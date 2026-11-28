@@ -11,12 +11,12 @@
 export const FORMAT_VERSION = 1;
 
 export const SCHEMA = {
-  top: ['netatlas', 'title', 'description', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'layout'],
+  top: ['netatlas', 'title', 'description', 'doc_base', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'layout'],
   protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
-  group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'attrs'],
-  device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'description', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy'],
+  group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
+  device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy'],
   /** a device's services (its `services:`): a DHCP server, a DNS server, the Hypervisor and the Container engine; a VPN gateway's VPN gateway, a Security gateway's Domain separation */
   netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
   wireless: ['controller', 'networks'],
@@ -102,13 +102,13 @@ export const SCHEMA = {
   netPolicy: ['default', 'stateful', 'zones', 'rules'],
   policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
   policyZone: ['name', 'interfaces'],
-  link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'description', 'attrs'],
+  link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'description', 'doc', 'attrs'],
   /** one end of a link written as a mapping */
   linkEnd: ['device', 'interface', 'speed', 'duplex'],
-  network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'attrs'],
-  relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'attrs'],
+  network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
+  relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'doc', 'attrs'],
   /** a non-IP physical interconnect (`interconnects:`, model/interconnect.ts) */
-  interconnect: ['id', 'label', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'attrs'],
+  interconnect: ['id', 'label', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'doc', 'attrs'],
   /** an interconnect's technology, or the protocol it carries */
   icTechnology: ['name', 'version'],
   /** an attachment of a port to an interconnect: an entry of its `endpoints` */

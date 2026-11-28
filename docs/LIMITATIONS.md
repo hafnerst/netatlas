@@ -1066,3 +1066,14 @@ and SVG out), printing layouts, multi-user editing.
   browser's generic one.
 * The automated browser test needs a Chromium-based browser; Firefox and
   Safari are covered by the manual `#selftest` procedure.
+* **Documentation links (`doc:`) open as the browser allows.** NetAtlas
+  opens a link only on a click, in a new tab. Whether a `file:` link opens
+  depends on the browser and on where NetAtlas itself was opened from:
+  browsers generally refuse `file:` links from a page served over `http:`
+  or `https:`, and some (or their policies) also from a page opened from a
+  file. Such a click then does nothing; copy the URL from the Edit tab
+  instead. A `file://server/…` link on Windows reaches that server over the
+  network when it is opened, as any such link does. The page cannot tell
+  where the model file is, so a relative link without a `doc_base` resolves
+  against where `netatlas.html` was opened from. Only one link per object,
+  and none on interfaces.

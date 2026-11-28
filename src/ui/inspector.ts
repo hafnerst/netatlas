@@ -33,6 +33,7 @@ import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
 import { Endpoint, endpointText } from '../model/types';
 import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
+import { docHref } from '../model/doc-link';
 import { suggestedServices } from '../analysis/identity';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
@@ -84,6 +85,8 @@ export interface EditorHost {
   selected(sel: EditorSel): void;
   dialog(opts: DialogOpts): Promise<string>;
   toast(msg: string): void;
+  /** open a documentation link (`doc:`) in a new tab, after checking it (false: not an allowed link) */
+  openDoc?(href: string): boolean;
   /** how the model's file is saved, in words (for the model settings) */
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
@@ -980,7 +983,17 @@ export class Editor {
     if (ENTITY_KINDS.every((k) => this.doc.entities(k).length === 0)) {
       w.appendChild(this.e('p', { class: 'hint-empty' }, ['This model is empty. Add a device, link, network, relation, group or protocol with “+ Add” in the Objects list; nothing is filled in for you.']));
     }
-    w.appendChild(this.group('Model', [this.textField(['title'], 'Title', 'top'), this.textField(['description'], 'Description', 'top', 'textarea')], 'model'));
+    w.appendChild(
+      this.group(
+        'Model',
+        [
+          this.textField(['title'], 'Title', 'top'),
+          this.textField(['description'], 'Description', 'top', 'textarea'),
+          this.textField(['doc_base'], 'Documentation base URL', 'top', 'text', undefined, 'Optional: an http:, https: or file: URL of the folder that relative documentation links resolve against, e.g. file:///srv/netdocs/.', 'file:///srv/netdocs/'),
+        ],
+        'model',
+      ),
+    );
     w.appendChild(
       this.group('File', [
         this.field('Model format version', this.e('span', { class: 'ro' }, [this.doc.text(['netatlas']) || '(missing)']), ['netatlas'], 'The YAML format version (not the app version). Only 1 is supported.'),
@@ -1095,7 +1108,7 @@ export class Editor {
     const g = (title: string, kids: Array<HTMLElement | null>, key: string): void => {
       w.appendChild(this.group(title, kids, key));
     };
-    const notes = (): void => g('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea')], 'notes');
+    const notes = (): void => g('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea'), kind === 'protocol' ? null : this.docField(base, o)], 'notes');
     if (kind === 'device') {
       // a guest (a VM, a container): its host is its first field, its location is the host's
       const dtype = doc.text(base.concat('type')) || '';
@@ -2585,6 +2598,25 @@ export class Editor {
       ctl = dl ? this.e('span', { class: 'ctl' }, [inp, dl.node]) : inp;
     }
     return this.field(label, ctl, p, help);
+  }
+
+  /**
+   * An object's documentation link (`doc:`, model/doc-link.ts): one URL,
+   * shown in the diagram as a link icon. With a valid link, a button opens it.
+   */
+  private docField(base: Path, order: string): HTMLElement {
+    const p = base.concat('doc');
+    const f = this.textField(p, 'Documentation link', order, 'text', undefined, 'One http:, https: or file: URL, or a path relative to the model’s documentation base URL. It is drawn as a link icon in the diagram; a click on the icon opens it in a new tab.', 'https: or file: URL');
+    const model = this.doc.result.model;
+    const raw = this.doc.text(p);
+    const href = raw !== undefined ? docHref(raw, model ? model.docBase : undefined) : null;
+    if (href && this.host.openDoc) {
+      const label = f.querySelector('label');
+      const open = this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-href': href, title: 'Open ' + href + ' in a new tab' }, ['Open ↗']);
+      if (label && label.nextSibling) f.insertBefore(open, label.nextSibling.nextSibling);
+      else f.appendChild(open);
+    }
+    return f;
   }
 
   private idField(base: Path, kind: EntityKind): HTMLElement {
@@ -5815,6 +5847,9 @@ export class Editor {
         this.host.changed();
         return true;
       }
+      case 'open-doc':
+        if (this.host.openDoc) this.host.openDoc(btn.getAttribute('data-href') || '');
+        return true;
       case 'to-attrs': {
         const k = btn.getAttribute('data-k') as string;
         const r = doc.moveIntoAttrs(p, k);

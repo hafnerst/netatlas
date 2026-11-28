@@ -37,6 +37,7 @@ import { TextBlock } from '../layout/text';
 import { networkMembers } from '../model/derive';
 import { Device, LineStyle, Model, ProtocolDef, Relation, relationDevices } from '../model/types';
 import { Attrs, LabelPlacer, addressLineAttrs, alongSegment, centerRect, fieldAttrs, leaderLine, textLines } from './labels';
+import { docBadges } from './doc-badges';
 import { EntryItem, cssToken, detour, deviceNode, entryItems, entryNodes, groupFrames, groupRects, nodeOverlaps, SceneResult  } from './physical';
 import { nextHopTargets } from '../analysis/routing';
 import { VNode, h } from './scene';
@@ -451,17 +452,21 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
   for (const r of labelRects) rects.push({ x: r.x - 14, y: r.y - 14, w: r.w + 28, h: r.h + 28 });
   // and so do the bends of routes led around other boxes
   for (const r of routeRects) rects.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
+  const root = h('g', { class: 'scene scene-logical' + (opts.orthogonal ? ' orthogonal' : '') }, [
+    h('g', { class: 'layer-groups' }, groupNodes),
+    h('g', { class: 'layer-members' }, members),
+    h('g', { class: 'layer-relations' }, relNodes),
+    h('g', { class: 'layer-next-hops' }, nhLines.nodes),
+    h('g', { class: 'layer-nodes' }, nodeLayer),
+    h('g', { class: 'layer-ports' }, portNodes),
+    h('g', { class: 'layer-labels' }, groupTitles.concat(labels)),
+  ]);
+  // the documentation links: on top of everything, so a click always reaches them
+  const docs = docBadges(model, root);
+  if (docs.length) root.children.push(h('g', { class: 'layer-docs' }, docs));
   return {
     conflicts: placer.conflicts + nodeOverlaps(Array.from(nodes.values()).filter((n) => n.kind !== 'network' || opts.showNetworks).map((n) => boxRect(n))),
-    root: h('g', { class: 'scene scene-logical' + (opts.orthogonal ? ' orthogonal' : '') }, [
-      h('g', { class: 'layer-groups' }, groupNodes),
-      h('g', { class: 'layer-members' }, members),
-      h('g', { class: 'layer-relations' }, relNodes),
-      h('g', { class: 'layer-next-hops' }, nhLines.nodes),
-      h('g', { class: 'layer-nodes' }, nodeLayer),
-      h('g', { class: 'layer-ports' }, portNodes),
-      h('g', { class: 'layer-labels' }, groupTitles.concat(labels)),
-    ]),
+    root,
     bounds: unionRect(rects),
   };
 }
