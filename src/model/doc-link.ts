@@ -19,8 +19,14 @@ export const MAX_DOC_URL = 2048;
 /** a base that only resolves relative links during validation (never shown or opened) */
 const PROBE_BASE = 'file:///netatlas-doc-base/';
 
-/** C0 control characters and DEL: never part of a link (the URL parser would silently drop some of them) */
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/**
+ * Control characters (C0, DEL, C1) and invisible formatting characters
+ * (zero-width, bidirectional overrides and isolates, the byte order mark):
+ * never part of a link. The URL parser would silently drop some of them,
+ * and the others can make a link read as something it is not
+ * ("…\u202efdp.exe" shows as "…exe.pdf").
+ */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const WINDOWS_PATH = /^[a-z]:[\\/]/i;
 const UNC_PATH = /^\\\\/;
@@ -34,7 +40,7 @@ export function isAbsoluteDoc(raw: string): boolean {
 export function docUrlProblem(raw: string): string | null {
   if (!raw.trim()) return 'is empty';
   if (raw.length > MAX_DOC_URL) return `is ${raw.length} characters long; the limit is ${MAX_DOC_URL}`;
-  if (CONTROL.test(raw)) return 'contains a control character (a tab or a line break)';
+  if (CONTROL.test(raw)) return 'contains a control or invisible formatting character (e.g. a tab, a line break or a right-to-left mark)';
   if (WINDOWS_PATH.test(raw)) return `is a Windows path: write it as a file: URL ("file:///${raw.replace(/\\/g, '/')}")`;
   if (UNC_PATH.test(raw)) return `is a Windows network path: write it as a file: URL ("file:${raw.replace(/\\/g, '/')}")`;
   let u: URL;

@@ -2155,6 +2155,7 @@ const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
 const dom_1 = __req("ui/dom");
 const doc_links_1 = __req("ui/doc-links");
+const doc_badges_1 = __req("diagram/doc-badges");
 const doc_link_1 = __req("model/doc-link");
 const theme_1 = __req("ui/theme");
 const export_style_1 = __req("ui/export-style");
@@ -10512,7 +10513,7 @@ class App {
             if (active && active !== this.doc.body && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'))
                 active.blur();
             // a documentation link's icon: a click opens it (read here: once the pointer is captured, the release is reported on the canvas)
-            const docEl = e.target.closest('.doc-link[data-doc]');
+            const docEl = e.target.closest('.doc-link[data-doc-of]');
             if (docEl) {
                 drag = { mode: 'pan', ref: null, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, doc: docEl };
                 try {
@@ -10594,7 +10595,11 @@ class App {
             svg.classList.remove('dragging');
             if (!d.moved) {
                 if (d.doc) {
-                    this.openDocLink(d.doc.getAttribute('data-doc') || '');
+                    // the link of the icon's object, from the model (never the page's copy of it)
+                    const s = this.session;
+                    const href = s ? (0, doc_badges_1.docOf)(s.model, d.doc.getAttribute('data-doc-of') || '') : null;
+                    if (href)
+                        this.openDocLink(href);
                     return;
                 }
                 // a dot of the protocol simulation: the packet inspector
@@ -10654,10 +10659,10 @@ class App {
         const tip = this.$('tooltip');
         const s = this.session;
         // a documentation link's icon: the URL it opens
-        const docEl = e.target.closest('.doc-link[data-doc]');
+        const docEl = e.target.closest('.doc-link[data-doc-of]');
         if (s && docEl) {
             this.markAttached(null);
-            this.showTip(e, (0, doc_links_1.docTipLines)(s.model, docEl.getAttribute('data-doc-of') || '', docEl.getAttribute('data-doc') || '', this.doc.baseURI));
+            this.showTip(e, (0, doc_links_1.docTipLines)(s.model, docEl.getAttribute('data-doc-of') || '', this.doc.baseURI));
             return;
         }
         const target = e.target.closest('[data-ref]');
@@ -10821,7 +10826,8 @@ class App {
         }
         this.withProbe(clone, () => (0, export_style_1.inlineComputedStyles)(clone, this.doc.defaultView));
         // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon)
-        (0, doc_links_1.linkDocIcons)(clone, this.doc);
+        if (this.session)
+            (0, doc_links_1.linkDocIcons)(clone, this.doc, this.session.model);
         back.setAttribute('fill', bg);
         back.removeAttribute('stroke');
         return { text: new XMLSerializer().serializeToString(clone), width: Math.round(b.w), height: Math.round(b.h), background: bg };
@@ -25507,7 +25513,8 @@ class Reader {
     /** A documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL, absolute or relative; anything else is an error and left out. */
     doc(m, path) {
         const n = get(m, 'doc');
-        const s = this.str(n, path + '.doc', doc_link_1.MAX_DOC_URL);
+        // read whole: an overlong link is refused by docUrlProblem (with its length), never kept cut short
+        const s = this.str(n, path + '.doc', Number.MAX_SAFE_INTEGER);
         if (s === undefined)
             return undefined;
         const problem = (0, doc_link_1.docUrlProblem)(s);
@@ -25582,8 +25589,14 @@ exports.DOC_SCHEMES = ['http:', 'https:', 'file:'];
 exports.MAX_DOC_URL = 2048;
 /** a base that only resolves relative links during validation (never shown or opened) */
 const PROBE_BASE = 'file:///netatlas-doc-base/';
-/** C0 control characters and DEL: never part of a link (the URL parser would silently drop some of them) */
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/**
+ * Control characters (C0, DEL, C1) and invisible formatting characters
+ * (zero-width, bidirectional overrides and isolates, the byte order mark):
+ * never part of a link. The URL parser would silently drop some of them,
+ * and the others can make a link read as something it is not
+ * ("…\u202efdp.exe" shows as "…exe.pdf").
+ */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const WINDOWS_PATH = /^[a-z]:[\\/]/i;
 const UNC_PATH = /^\\\\/;
@@ -25598,7 +25611,7 @@ function docUrlProblem(raw) {
     if (raw.length > exports.MAX_DOC_URL)
         return `is ${raw.length} characters long; the limit is ${exports.MAX_DOC_URL}`;
     if (CONTROL.test(raw))
-        return 'contains a control character (a tab or a line break)';
+        return 'contains a control or invisible formatting character (e.g. a tab, a line break or a right-to-left mark)';
     if (WINDOWS_PATH.test(raw))
         return `is a Windows path: write it as a file: URL ("file:///${raw.replace(/\\/g, '/')}")`;
     if (UNC_PATH.test(raw))
@@ -31366,7 +31379,7 @@ function build(root, c) {
     const title = r.field(top, 'title', '', L.maxLabel) || 'Untitled network';
     const description = r.field(top, 'description', '', L.maxDescription);
     const docBaseNode = (0, reader_1.get)(top, 'doc_base');
-    let docBase = r.str(docBaseNode, 'doc_base', doc_link_1.MAX_DOC_URL);
+    let docBase = r.str(docBaseNode, 'doc_base', Number.MAX_SAFE_INTEGER); // whole: docBaseProblem refuses an overlong base
     if (docBase !== undefined) {
         const problem = (0, doc_link_1.docBaseProblem)(docBase);
         if (problem) {
@@ -53383,16 +53396,18 @@ exports.linkDocIcons = linkDocIcons;
 /**
  * Documentation links (`doc:`, model/doc-link.ts) in the UI: what the
  * pointer over a link icon shows, and the hyperlinks of the SVG export.
- * The scene carries a link only as data (`data-doc`); this is the one place
- * that turns it into an `href`, and only after checking it again.
+ * The scene's icon names its object (`data-doc-of`); the URL is always
+ * taken from the model (docOf: validated and resolved there), never read
+ * back from the page, so no text of the page can become an `href`.
  */
 const doc_badges_1 = __req("diagram/doc-badges");
 const doc_link_1 = __req("model/doc-link");
 const dom_1 = __req("ui/dom");
-/** The tooltip of a link icon: the URL as configured, where it leads when that differs (a relative link), and what a click does. */
-function docTipLines(model, ref, href, pageBase) {
-    const raw = (0, doc_badges_1.docRawOf)(model, ref) || href;
-    const url = (0, doc_link_1.docOpenUrl)(href, pageBase);
+/** The tooltip of `ref`'s link icon: the URL as configured, where it leads when that differs (a relative link), and what a click does. */
+function docTipLines(model, ref, pageBase) {
+    const href = (0, doc_badges_1.docOf)(model, ref);
+    const raw = (0, doc_badges_1.docRawOf)(model, ref) || href || '';
+    const url = href ? (0, doc_link_1.docOpenUrl)(href, pageBase) : null;
     if (!url)
         return [raw, 'Not an allowed link: only http:, https: and file: links open'];
     const lines = [raw];
@@ -53402,18 +53417,18 @@ function docTipLines(model, ref, href, pageBase) {
     return lines;
 }
 /**
- * In an exported picture: every link icon becomes a hyperlink to its URL
- * (as the diagram has it: a relative link stays relative, to where the
- * file is kept), with the URL as its tooltip. An icon whose URL is not an
- * allowed http:, https: or file: link is left as it is, without a link.
+ * In an exported picture: every link icon becomes a hyperlink to its
+ * object's URL (as the diagram has it: a relative link stays relative, to
+ * where the file is kept), with the URL as its tooltip. An icon whose object
+ * has no allowed http:, https: or file: link is left as it is, without a link.
  */
-function linkDocIcons(svg, doc) {
-    const icons = svg.querySelectorAll('.doc-link[data-doc]');
+function linkDocIcons(svg, doc, model) {
+    const icons = svg.querySelectorAll('.doc-link[data-doc-of]');
     let n = 0;
     for (let i = 0; i < icons.length; i++) {
         const g = icons[i];
-        const href = (g.getAttribute('data-doc') || '').trim();
-        if ((0, doc_link_1.docUrlProblem)(href) || !g.parentNode)
+        const href = (0, doc_badges_1.docOf)(model, g.getAttribute('data-doc-of') || '');
+        if (!href || !g.parentNode)
             continue;
         const a = doc.createElementNS(dom_1.SVG_NS, 'a');
         a.setAttribute('href', href);
@@ -54080,7 +54095,7 @@ const MANUAL = [
         notes: [
             'The Edit tab marks what is selected with **▸ Selected** and a bar on the left: the object\'s header, the selected interface\'s card, or, when you clicked a line of the diagram such as an address, VLAN or VRF, that very field. It scrolls there if needed.',
             'The **Problems** tab lists every error and warning; click one to go to the object.',
-            'A device, cable, network, group, relation or interconnect can have one **documentation link** (**Notes → Documentation link**: an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Documentation base URL**). The diagram shows a small link icon on it: point at the icon to see the URL, click it to open the link in a new tab. **Open documentation link of selection** in the command palette does the same.',
+            'A device, cable, network, group, relation or interconnect can have one **documentation link** (**Notes → Documentation link**: an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). The diagram shows a small link icon on it: point at the icon to see the URL, click it to open the link in a new tab. **Open documentation link of selection** in the command palette does the same.',
             'Drag the grip on the side panel\'s left edge to make it wider or narrower (double-click resets it), or focus it with `Tab` and use `←` and `→`. The width is remembered in this browser.',
         ],
         figures: [
@@ -56274,7 +56289,7 @@ class Editor {
         w.appendChild(this.group('Model', [
             this.textField(['title'], 'Title', 'top'),
             this.textField(['description'], 'Description', 'top', 'textarea'),
-            this.textField(['doc_base'], 'Documentation base URL', 'top', 'text', undefined, 'Optional: an http:, https: or file: URL of the folder that relative documentation links resolve against, e.g. file:///srv/netdocs/.', 'file:///srv/netdocs/'),
+            this.textField(['doc_base'], 'Link base URL', 'top', 'text', undefined, 'Optional: the http:, https: or file: folder that relative links resolve against.', 'file:///srv/netdocs/'),
         ], 'model'));
         w.appendChild(this.group('File', [
             this.field('Model format version', this.e('span', { class: 'ro' }, [this.doc.text(['netatlas']) || '(missing)']), ['netatlas'], 'The YAML format version (not the app version). Only 1 is supported.'),
@@ -57945,19 +57960,24 @@ class Editor {
      */
     docField(base, order) {
         const p = base.concat('doc');
-        const f = this.textField(p, 'Documentation link', order, 'text', undefined, 'One http:, https: or file: URL, or a path relative to the model’s documentation base URL. It is drawn as a link icon in the diagram; a click on the icon opens it in a new tab.', 'https: or file: URL');
-        const model = this.doc.result.model;
-        const raw = this.doc.text(p);
-        const href = raw !== undefined ? (0, doc_link_1.docHref)(raw, model ? model.docBase : undefined) : null;
+        const f = this.textField(p, 'Documentation link', order, 'text', undefined, 'An http:, https: or file: URL, or a path relative to the model’s link base URL.', 'https: or file: URL');
+        const href = this.docLinkAt(p);
         if (href && this.host.openDoc) {
             const label = f.querySelector('label');
-            const open = this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-href': href, title: 'Open ' + href + ' in a new tab' }, ['Open ↗']);
+            // the button names the field only: a click resolves the link from the model again (docLinkAt), never from the page
+            const open = this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-doc-p': J(p), title: 'Open ' + href + ' in a new tab' }, ['Open ↗']);
             if (label && label.nextSibling)
                 f.insertBefore(open, label.nextSibling.nextSibling);
             else
                 f.appendChild(open);
         }
         return f;
+    }
+    /** The documentation link at `p` (a `doc:` key) as the diagram uses it: validated and resolved against the model's `doc_base` (null: none, or not allowed). */
+    docLinkAt(p) {
+        const model = this.doc.result.model;
+        const raw = this.doc.text(p);
+        return raw !== undefined ? (0, doc_link_1.docHref)(raw, model ? model.docBase : undefined) : null;
     }
     idField(base, kind) {
         const val = this.doc.text(base.concat('id')) || '';
@@ -61322,10 +61342,13 @@ class Editor {
                 this.host.changed();
                 return true;
             }
-            case 'open-doc':
-                if (this.host.openDoc)
-                    this.host.openDoc(btn.getAttribute('data-href') || '');
+            case 'open-doc': {
+                const dp = P(btn.getAttribute('data-doc-p'));
+                const href = dp[dp.length - 1] === 'doc' ? this.docLinkAt(dp) : null;
+                if (href && this.host.openDoc)
+                    this.host.openDoc(href);
                 return true;
+            }
             case 'to-attrs': {
                 const k = btn.getAttribute('data-k');
                 const r = doc.moveIntoAttrs(p, k);

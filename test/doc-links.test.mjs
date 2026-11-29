@@ -51,6 +51,8 @@ test('docUrlProblem: http:, https: and file: links, absolute or relative, are al
 test('docUrlProblem: every other scheme, control characters and Windows paths are refused', () => {
   const bad = ['mailto:noc@example.org', 'javascript:alert(1)', 'JaVaScRiPt:alert(1)', ' javascript:alert(1)', 'data:text/html,<b>x</b>', 'blob:https://x/1', 'ftp://x/y', 'vbscript:x', 'tel:123', 'java\tscript:alert(1)', 'java\nscript:alert(1)', 'https://x\u0000y', '', '   ', 'C:\\docs\\a.pdf', '\\\\server\\share\\a.pdf', 'https://' + 'x'.repeat(L.MAX_DOC_URL)];
   for (const b of bad) assert.notEqual(L.docUrlProblem(b), null, JSON.stringify(b.slice(0, 40)));
+  // invisible characters that disguise a link: C1 controls, zero-width, bidirectional overrides and isolates, the BOM
+  for (const c of ['\u0085', '\u200b', '\u200e', '\u202e', '\u2066', '\ufeff']) assert.match(L.docUrlProblem('https://a.example/' + c + 'fdp.exe') || '', /invisible formatting/, c.charCodeAt(0).toString(16));
   assert.match(L.docUrlProblem('mailto:noc@example.org'), /only http:, https: and file:/);
   assert.match(L.docUrlProblem('C:\\docs\\a.pdf'), /file:\/\/\/C:\/docs\/a\.pdf/);
 });
@@ -88,6 +90,14 @@ test('a refused link or base is an error at its place, and the object has no lin
   assert.equal(errs.length, 1);
   const r = validate.loadModel(BASE.replace('"https://vendor.example/r2.pdf"', '"javascript:alert(1)"'));
   assert.equal(r.model.index.devices.get('r2').doc, undefined);
+  // an overlong link or base: one error, and it is left out (never kept cut short)
+  const long = 'https://wiki.example/' + 'a'.repeat(L.MAX_DOC_URL + 50);
+  errs = docErrors(BASE.replace('"https://vendor.example/r2.pdf"', JSON.stringify(long)));
+  assert.equal(errs.length, 1);
+  assert.match(errs[0].message, /characters long; the limit is 2048/);
+  assert.equal(validate.loadModel(BASE.replace('"https://vendor.example/r2.pdf"', JSON.stringify(long))).model.index.devices.get('r2').doc, undefined);
+  const longBase = 'file:///' + 'b'.repeat(L.MAX_DOC_URL + 50);
+  assert.equal(validate.loadModel(BASE.replace('file:///srv/netdocs', longBase)).model.docBase, undefined);
   // a list: one link per object
   errs = docErrors(BASE.replace('doc: "https://vendor.example/r2.pdf"', 'doc: [https://a.example, https://b.example]'));
   assert.equal(errs.length, 1);

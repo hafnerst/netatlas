@@ -6985,7 +6985,7 @@ export async function runSelfTest(app: App, doc: Document): Promise<Check[]> {
           const at = { bubbles: true, cancelable: true, button: 0, pointerId: 21, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
           box.dispatchEvent(new PointerEvent('pointermove', at));
           const tip = q('#tooltip') as HTMLElement;
-          check('… the pointer over the icon shows the configured URL', !!tip && !tip.hidden && (tip.textContent || '').indexOf('https:' + '//wiki.example/l1') >= 0, tip ? tip.textContent || '' : '');
+          check('… the pointer over the icon shows the configured URL', !!tip && !tip.hidden && Array.prototype.some.call(tip.children, (l: Element) => l.textContent === 'https:' + '//wiki.example/l1'), tip ? tip.textContent || '' : '');
           box.dispatchEvent(new PointerEvent('pointerdown', at));
           box.dispatchEvent(new PointerEvent('pointerup', at));
           await tick();

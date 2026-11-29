@@ -2,9 +2,10 @@
  * The documentation links in the diagram (`doc:`, model/doc-link.ts): a
  * small link icon on each drawn object that has one. A click on it opens
  * the link (ui/app.ts), the pointer over it shows the URL, and the SVG
- * export makes it a hyperlink. The icon carries the link only as data
- * (`data-doc`): the scene never has an `href` (ui/dom.ts drops it), and the
- * URL is checked again wherever it is opened or written out.
+ * export makes it a hyperlink. The icon names its object (`data-doc-of`)
+ * and shows the link only as data (`data-doc`): the scene never has an
+ * `href` (ui/dom.ts drops it), and what is opened or written out is always
+ * the object's link taken from the model again (docOf), never this copy.
  *
  * Where it sits: at the top right corner of the object's box (a device, a
  * network, a group's frame, a bus's bar, a relation's label), on a hub, or

@@ -989,7 +989,7 @@ export class Editor {
         [
           this.textField(['title'], 'Title', 'top'),
           this.textField(['description'], 'Description', 'top', 'textarea'),
-          this.textField(['doc_base'], 'Documentation base URL', 'top', 'text', undefined, 'Optional: an http:, https: or file: URL of the folder that relative documentation links resolve against, e.g. file:///srv/netdocs/.', 'file:///srv/netdocs/'),
+          this.textField(['doc_base'], 'Link base URL', 'top', 'text', undefined, 'Optional: the http:, https: or file: folder that relative links resolve against.', 'file:///srv/netdocs/'),
         ],
         'model',
       ),
@@ -2606,17 +2606,23 @@ export class Editor {
    */
   private docField(base: Path, order: string): HTMLElement {
     const p = base.concat('doc');
-    const f = this.textField(p, 'Documentation link', order, 'text', undefined, 'One http:, https: or file: URL, or a path relative to the model’s documentation base URL. It is drawn as a link icon in the diagram; a click on the icon opens it in a new tab.', 'https: or file: URL');
-    const model = this.doc.result.model;
-    const raw = this.doc.text(p);
-    const href = raw !== undefined ? docHref(raw, model ? model.docBase : undefined) : null;
+    const f = this.textField(p, 'Documentation link', order, 'text', undefined, 'An http:, https: or file: URL, or a path relative to the model’s link base URL.', 'https: or file: URL');
+    const href = this.docLinkAt(p);
     if (href && this.host.openDoc) {
       const label = f.querySelector('label');
-      const open = this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-href': href, title: 'Open ' + href + ' in a new tab' }, ['Open ↗']);
+      // the button names the field only: a click resolves the link from the model again (docLinkAt), never from the page
+      const open = this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-doc-p': J(p), title: 'Open ' + href + ' in a new tab' }, ['Open ↗']);
       if (label && label.nextSibling) f.insertBefore(open, label.nextSibling.nextSibling);
       else f.appendChild(open);
     }
     return f;
+  }
+
+  /** The documentation link at `p` (a `doc:` key) as the diagram uses it: validated and resolved against the model's `doc_base` (null: none, or not allowed). */
+  private docLinkAt(p: Path): string | null {
+    const model = this.doc.result.model;
+    const raw = this.doc.text(p);
+    return raw !== undefined ? docHref(raw, model ? model.docBase : undefined) : null;
   }
 
   private idField(base: Path, kind: EntityKind): HTMLElement {
@@ -5847,9 +5853,12 @@ export class Editor {
         this.host.changed();
         return true;
       }
-      case 'open-doc':
-        if (this.host.openDoc) this.host.openDoc(btn.getAttribute('data-href') || '');
+      case 'open-doc': {
+        const dp = P(btn.getAttribute('data-doc-p'));
+        const href = dp[dp.length - 1] === 'doc' ? this.docLinkAt(dp) : null;
+        if (href && this.host.openDoc) this.host.openDoc(href);
         return true;
+      }
       case 'to-attrs': {
         const k = btn.getAttribute('data-k') as string;
         const r = doc.moveIntoAttrs(p, k);

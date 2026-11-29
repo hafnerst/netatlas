@@ -224,8 +224,9 @@ links:
 
 * **Allowed links:** `http:`, `https:` and `file:` URLs only. Any other
   scheme (`mailto:`, `javascript:`, `data:`, `ftp:` …) is an error, and so
-  are control characters (a tab or a line break) and text over 2048
-  characters. A link with an error is left out: nothing is drawn for it. A
+  are control characters (a tab or a line break), invisible formatting
+  characters (zero-width, right-to-left marks and overrides) and text over
+  2048 characters. A link with an error is left out: nothing is drawn for it. A
   Windows path is an error that says how to write it as a `file:` URL
   (`C:\docs\a.pdf` → `file:///C:/docs/a.pdf`, `\\server\share\a.pdf` →
   `file://server/share/a.pdf`). Spaces are allowed; the link opens with them

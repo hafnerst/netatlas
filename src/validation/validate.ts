@@ -21,7 +21,7 @@ import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
 import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, get, isNull, kindOf, scalarText, suggest } from './reader';
 import { isVm } from '../model/virtual';
-import { MAX_DOC_URL, docBaseProblem } from '../model/doc-link';
+import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
 import { checkPtp } from './ptp';
@@ -130,7 +130,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   const title = r.field(top, 'title', '', L.maxLabel) || 'Untitled network';
   const description = r.field(top, 'description', '', L.maxDescription);
   const docBaseNode = get(top, 'doc_base');
-  let docBase = r.str(docBaseNode, 'doc_base', MAX_DOC_URL);
+  let docBase = r.str(docBaseNode, 'doc_base', Number.MAX_SAFE_INTEGER); // whole: docBaseProblem refuses an overlong base
   if (docBase !== undefined) {
     const problem = docBaseProblem(docBase);
     if (problem) {

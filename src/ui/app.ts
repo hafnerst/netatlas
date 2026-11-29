@@ -15,6 +15,7 @@ import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpo
 import { Device, Endpoint, Model } from '../model/types';
 import { el, materialize, mount, setPaint } from './dom';
 import { docTipLines, linkDocIcons } from './doc-links';
+import { docOf } from '../diagram/doc-badges';
 import { docOpenUrl } from '../model/doc-link';
 import { ThemeController, themeButtonText } from './theme';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
@@ -7999,7 +8000,7 @@ export class App {
       const active = this.doc.activeElement as HTMLElement | null;
       if (active && active !== this.doc.body && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
       // a documentation link's icon: a click opens it (read here: once the pointer is captured, the release is reported on the canvas)
-      const docEl = (e.target as Element).closest('.doc-link[data-doc]');
+      const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
       if (docEl) {
         drag = { mode: 'pan', ref: null, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, doc: docEl };
         try {
@@ -8073,7 +8074,10 @@ export class App {
       svg.classList.remove('dragging');
       if (!d.moved) {
         if (d.doc) {
-          this.openDocLink(d.doc.getAttribute('data-doc') || '');
+          // the link of the icon's object, from the model (never the page's copy of it)
+          const s = this.session;
+          const href = s ? docOf(s.model, d.doc.getAttribute('data-doc-of') || '') : null;
+          if (href) this.openDocLink(href);
           return;
         }
         // a dot of the protocol simulation: the packet inspector
@@ -8131,10 +8135,10 @@ export class App {
     const tip = this.$('tooltip');
     const s = this.session;
     // a documentation link's icon: the URL it opens
-    const docEl = (e.target as Element).closest('.doc-link[data-doc]');
+    const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
     if (s && docEl) {
       this.markAttached(null);
-      this.showTip(e, docTipLines(s.model, docEl.getAttribute('data-doc-of') || '', docEl.getAttribute('data-doc') || '', this.doc.baseURI));
+      this.showTip(e, docTipLines(s.model, docEl.getAttribute('data-doc-of') || '', this.doc.baseURI));
       return;
     }
     const target = (e.target as Element).closest('[data-ref]');
@@ -8290,7 +8294,7 @@ export class App {
     }
     this.withProbe(clone, () => inlineComputedStyles(clone, this.doc.defaultView as Window));
     // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon)
-    linkDocIcons(clone, this.doc);
+    if (this.session) linkDocIcons(clone, this.doc, this.session.model);
     back.setAttribute('fill', bg);
     back.removeAttribute('stroke');
     return { text: new XMLSerializer().serializeToString(clone), width: Math.round(b.w), height: Math.round(b.h), background: bg };

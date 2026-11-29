@@ -1073,7 +1073,9 @@ and SVG out), printing layouts, multi-user editing.
   or `https:`, and some (or their policies) also from a page opened from a
   file. Such a click then does nothing; copy the URL from the Edit tab
   instead. A `file://server/…` link on Windows reaches that server over the
-  network when it is opened, as any such link does. The page cannot tell
+  network when it is opened, as any such link does, and Windows may offer
+  that server the user's sign-in (NTLM) while connecting: open `file://host/…`
+  links only from models you trust. The page cannot tell
   where the model file is, so a relative link without a `doc_base` resolves
   against where `netatlas.html` was opened from. Only one link per object,
   and none on interfaces.
