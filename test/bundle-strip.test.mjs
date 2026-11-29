@@ -80,10 +80,18 @@ test('adversarial code: the comments go, the indentation outside literals goes, 
 for (const [entry, file] of [['app/main', 'dist/netatlas.html'], ['app/main-test', 'build/netatlas-test.html']]) {
   test(`${file}: against the unstripped bundle, only line-leading whitespace differs; literals and the </script / <!-- escaping are the same`, () => {
     const script = (html) => {
-      // (any case and attributes: the page is HTML, and its one inline script is the bundle)
-      const m = /<script\b[^>]*>([\s\S]*)<\/script\s*>/i.exec(html);
-      assert.ok(m, 'one inline script');
-      return m[1];
+      // the page as scripts/build.mjs writes it: exactly one inline script, the bundle, between these two tags
+      // (no regular expression: the bundle escapes every </script and <!-- inside, so a plain search is exact)
+      const open = '<script>';
+      const close = '</script>';
+      const lower = html.toLowerCase();
+      // ("<script" may appear as text inside the bundle, e.g. in the self-test's strings; only "</script" must not)
+      assert.equal(lower.split('</script').length - 1, 1, 'one closing tag: every </script inside the bundle is escaped');
+      const start = html.indexOf(open);
+      assert.equal(lower.indexOf('<script'), start, 'the first <script is the inline script\'s own tag');
+      const end = html.indexOf(close, start);
+      assert.ok(start >= 0 && end > start, 'the script tags as the build writes them');
+      return html.slice(start + open.length, end);
     };
     const full = script(page(entry, { strip: false }).html);
     const built = page(entry).html;
