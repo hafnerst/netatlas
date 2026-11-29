@@ -26,6 +26,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+### Fixed
+
+* **Communication and the path trace no longer contradict the simulation** in two cases:
+  a policy rule by source port is now "undecided" for a trace (the client picks
+  its port at run time) instead of being skipped, and an inline IDS/IPS's
+  block list is applied, so a service it blocks is reported as blocked by
+  policy, not as reachable. The simulation is unchanged.
+
 ## [0.1.6] - 2026-11-02
 
 A patch release: the application is the same as 0.1.5, and only the
