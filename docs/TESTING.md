@@ -112,8 +112,9 @@ took 10 % longer and 1.1 MiB more heap, the log staying at its cap.
 
 `.github/workflows/ci.yml` runs on every pull request into `dev` or
 `main`, on every push to them, and by hand. Each job is a check; the names
-are the ones the branch rules require (proposed:
-[docs/rulesets/dev-main-required-checks.json](rulesets/dev-main-required-checks.json)).
+are the ones the branch rules require
+([docs/rulesets/dev-main-required-checks.json](rulesets/dev-main-required-checks.json),
+applied as Ruleset B).
 *Suite time* is measured on a 12-thread Windows development machine
 (Node 24.22, Chrome 155); the jobs on GitHub's 4-core runners add the
 installation and the build and have not been measured yet, so expect more.
