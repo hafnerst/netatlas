@@ -12,6 +12,7 @@ import { Coverage, ResultInfo, coverageText, exportFooter, exportHeader } from '
 import { EXP_CHANGE_TEXT, ExpChangeKind } from '../analysis/whatif';
 import { CapacityChange, CapacityResult, DemandResult, ResourceLoad, bpsText } from '../analysis/capacity';
 import { FAILURE_DOMAIN_KINDS, Model } from '../model/types';
+import { csvNumber, csvText } from '../model/csv';
 import { el } from './dom';
 import { ContextBarActions, ContextBarState, contextBar, limitsDetails } from './analysis-ui';
 import { EvidenceAction, EvidenceView } from './evidence';
@@ -173,15 +174,10 @@ export function shownSpofRows(rows: SpofRow[], st: SpofViewState): SpofRow[] {
   return out;
 }
 
-const csvCell = (v: string | number): string => {
-  const t = String(v);
-  return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-};
-
-/** The rows as CSV (a header row, then one line per row; the context in every line). */
+/** The rows as CSV (a header row, then one line per row; the context in every line). Counts are number cells, everything else text cells (model/csv.ts). */
 export function spofCsv(rows: SpofRow[], context = 'Configured model · Entire architecture'): string {
   const head = ['element', 'type', 'cuts_off', 'relations_down', 'devices_cut_off', 'relations_down_count', 'structural_impact', 'services_unavailable', 'service_impact', 'requirements_unsatisfied', 'requirements', 'context'];
-  return [head.join(',')].concat(rows.map((r) => [r.element, r.type, r.cuts, r.relations, r.devicesCut, r.relationsDown, r.impact, r.service === null ? '' : r.service, r.serviceText, r.reqs === null ? '' : r.reqs, r.reqText, context].map(csvCell).join(','))).join('\n') + '\n';
+  return [head.join(',')].concat(rows.map((r) => [csvText(r.element), csvText(r.type), csvText(r.cuts), csvText(r.relations), csvNumber(r.devicesCut), csvNumber(r.relationsDown), csvNumber(r.impact), r.service === null ? '' : csvNumber(r.service), csvText(r.serviceText), r.reqs === null ? '' : csvNumber(r.reqs), csvText(r.reqText), csvText(context)].join(','))).join('\n') + '\n';
 }
 
 /** A measure as an explicit value: a count, None affected, Checking, Not evaluated, with what is indeterminate. */
