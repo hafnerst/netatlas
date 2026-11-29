@@ -385,10 +385,13 @@ anything else.
   few small classes (`ModelDoc`, `Session`, `App`, `Editor`). The UI layer
   is still the largest part (`app.ts`, `inspector.ts`); splitting it further
   would mostly move code around without clearer boundaries.
-* **Bundling.** `tsc` compiles to CommonJS in `build/js/`, and
-  `scripts/build.mjs` wraps the modules (entry `app/main`) into one inline
-  script and inlines the CSS. The output is deterministic, so a checked-in
-  HTML file can be verified against the source (below).
+* **Bundling.** `tsc` compiles to CommonJS in `build/js/` without comments
+  (`removeComments`), and `scripts/build.mjs` removes each line's
+  indentation outside string, template and regular-expression literals
+  (found by TypeScript's parser; the build fails if a literal would
+  change), wraps the modules (entry `app/main`) into one inline script and
+  inlines the CSS. The output is deterministic, so a checked-in HTML file
+  can be verified against the source (below).
 
 ## Extending
 
