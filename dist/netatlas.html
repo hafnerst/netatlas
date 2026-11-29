@@ -46385,6 +46385,7 @@ const IND = '  ';
 const MAX_FLOW_LINE = 140;
 function stringifyYaml(root) {
 const out = [];
+keepEnd = 0;
 if (root) {
 if (root.kind === 'map')
 emitMapBody(root, '', out, null);
@@ -46394,14 +46395,14 @@ else {
 lead(root, '', out);
 const t = scalarInline(root, false);
 if (t === null)
-emitBlockScalarLines('', root, '', out, true);
+emitBlockScalarLines('', root, '  ', out, true);
 else
 out.push(t + trailing(root));
 }
 if (root.endComments)
 for (const c of root.endComments)
 out.push(c);
-while (out.length && out[out.length - 1] === '')
+while (out.length > keepEnd && out[out.length - 1] === '')
 out.pop();
 }
 while (out.length && out[0] === '')
@@ -46515,7 +46516,10 @@ for (const l of body.split('\n'))
 out.push(l === '' ? '' : childIndent + l);
 for (let i = 1; i < trail; i++)
 out.push('');
+if (chomp === '+')
+keepEnd = out.length;
 }
+let keepEnd = 0;
 function trailing(n) {
 if (!n.comment)
 return '';

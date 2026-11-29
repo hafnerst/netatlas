@@ -157,6 +157,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   and settle shortly afterwards, results are reused (also after undo and
   redo), and small models show the state at once as before.
 
+* **A text block that keeps its trailing blank lines** (`|+`) no longer loses
+  them when it is the last thing in the file: saving and reloading used to cut
+  the value short. A text block as the whole document is written with its
+  indent too.
+
 ### Security
 
 * Opening or pasting a model with a very long line no longer makes the
