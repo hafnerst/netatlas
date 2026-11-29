@@ -14,9 +14,10 @@ import type { SavedView } from '../model/views';
 import { POLICY_PROTOCOLS, ROUTE_POLICY_KEYS, ROUTE_RULE_KEYS } from '../model/routing-policy';
 import { ROUTER_ID_KEY, ServiceRegistry, builtinServices, paramsAt } from '../model/services';
 import { Pt } from '../layout/geometry';
-import { LAYOUT_VIEWS, LayoutView, resolvePositions, samePositions } from '../layout/positions';
-import { ArrangeStrategy, STRATEGIES, STRATEGY_LABEL, STRATEGY_ROUTING, strategyPositions } from '../layout/strategies';
-import { layoutInput, layoutSignature } from '../layout/input';
+import { LAYOUT_VIEWS, LayoutView, resolvePositions, samePositions, viewNodes } from '../layout/positions';
+import { ArrangeStrategy, STRATEGIES, STRATEGY_LABEL, STRATEGY_ROUTING, strategyFromDefault, strategyPositions } from '../layout/strategies';
+import { LayoutInput, layoutInput, layoutSignature } from '../layout/input';
+
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { parseAddress } from '../model/ip';
 import { Model, VLAN_MAX, VLAN_MIN } from '../model/types';
@@ -33,6 +34,36 @@ import { keepTrivia, sameSet, setKey } from './tree';
 import { isGuest } from '../model/virtual';
 import { DeviceLike, capabilities, layer3Option, deviceRoutingRole } from '../model/capabilities';
 import { kindsOf, modesOf, purposeDef, deviceTypeLabel, hasPurpose } from '../model/device-types';
+
+/** A model's layout input and its signature, built once per model (a model never changes once it is built). */
+const inputs = new WeakMap<Model, { input: LayoutInput; sig: string }>();
+function inputOf(m: Model): { input: LayoutInput; sig: string } {
+  let r = inputs.get(m);
+  if (!r) {
+    const input = layoutInput(m);
+    inputs.set(m, (r = { input, sig: layoutSignature(input) }));
+  }
+  return r;
+}
+
+/** The ids of the nodes a view of a model draws, once per model and view. */
+const nodeIds = new WeakMap<Model, { physical?: string[]; logical?: string[] }>();
+function nodeIdsOf(m: Model, view: LayoutView): string[] {
+  let c = nodeIds.get(m);
+  if (!c) nodeIds.set(m, (c = {}));
+  let ids = c[view];
+  if (!ids) ids = c[view] = viewNodes(view, inputOf(m).input).map((n) => n.id);
+  return ids;
+}
+
+/** How many layout signatures' auto-arrange results a document keeps per view. */
+const MEMO_KEEP = 4;
+
+/** What is known of the strategies a view shows without computing one: those known to match, those not decided yet. */
+export interface KnownArranged {
+  matches: ArrangeStrategy[];
+  unknown: ArrangeStrategy[];
+}
 
 export { setKey };
 
@@ -299,10 +330,37 @@ export class ModelDoc {
 
   // ---------------------------------------------------------------- layout
 
-  /** Positions that are displayed for a view (stored, else auto-arranged). */
+  /**
+   * Positions that are displayed for a view (stored, else auto-arranged).
+   * Computed once per model (a model never changes once it is built); the
+   * caller must not change the map.
+   */
   displayedPositions(view: LayoutView): Map<string, Pt> {
     const m = this.result.model;
-    return m ? resolvePositions(view, layoutInput(m), m.layout[view]) : new Map();
+    if (!m) return new Map();
+    let c = this.shownMemo.get(m);
+    if (!c) this.shownMemo.set(m, (c = {}));
+    let p = c[view];
+    if (!p) {
+      // no stored position of a node it draws: the Default arrangement, kept with the strategies' results
+      p = this.storedShown(view) ? resolvePositions(view, inputOf(m).input, m.layout[view]) : this.autoLayout(view, 'default');
+      c[view] = p;
+    }
+    return p;
+  }
+
+  /** Does the view draw a node at a stored position (else it shows the Default arrangement)? Once per model. */
+  private storedShown(view: LayoutView): boolean {
+    const m = this.result.model;
+    if (!m) return false;
+    let c = this.storedMemo.get(m);
+    if (!c) this.storedMemo.set(m, (c = {}));
+    let v = c[view];
+    if (v === undefined) {
+      const stored = m.layout[view];
+      v = c[view] = stored.size > 0 && nodeIdsOf(m, view).some((id) => stored.has(id));
+    }
+    return v;
   }
 
   /** Does the document store positions for this view? */
@@ -314,9 +372,11 @@ export class ModelDoc {
   private maintainLayout(pre: Model): void {
     const post = this.result.model;
     if (!post) return;
-    const preIn = layoutInput(pre);
-    const postIn = layoutInput(post);
-    if (layoutSignature(preIn) === layoutSignature(postIn)) return;
+    const preI = inputOf(pre);
+    const postI = inputOf(post);
+    if (preI.sig === postI.sig) return;
+    const preIn = preI.input;
+    const postIn = postI.input;
     let changed = false;
     for (const view of LAYOUT_VIEWS) {
       const shown = resolvePositions(view, preIn, pre.layout[view]);
@@ -349,28 +409,57 @@ export class ModelDoc {
 
   // ------------------------------------------------------------ layout status
 
+  /**
+   * Auto-arrange results per view and layout signature ("view\nsignature" →
+   * strategy → positions), the most recently used last; MEMO_KEEP
+   * signatures per view are kept, so undo and redo find theirs again.
+   */
   private autoMemo = new Map<string, Map<ArrangeStrategy, Map<string, Pt>>>();
+  private shownMemo = new WeakMap<Model, { physical?: Map<string, Pt>; logical?: Map<string, Pt> }>();
+  private storedMemo = new WeakMap<Model, { physical?: boolean; logical?: boolean }>();
+  /** How many auto-arrange results this document has computed (a work counter: the tests read it). */
+  layoutRuns = 0;
+
+  /** The current model's results of a view (created when `create`), marked as the most recently used. */
+  private memoOf(view: LayoutView, create: boolean): Map<ArrangeStrategy, Map<string, Pt>> | undefined {
+    const m = this.result.model;
+    if (!m) return undefined;
+    const key = view + '\n' + inputOf(m).sig;
+    let r = this.autoMemo.get(key);
+    if (r) {
+      this.autoMemo.delete(key);
+      this.autoMemo.set(key, r);
+      return r;
+    }
+    if (!create) return undefined;
+    this.autoMemo.set(key, (r = new Map()));
+    const mine = Array.from(this.autoMemo.keys()).filter((k) => k.indexOf(view + '\n') === 0);
+    mine.slice(0, Math.max(0, mine.length - MEMO_KEEP)).forEach((k) => this.autoMemo.delete(k));
+    return r;
+  }
 
   /**
    * Auto-arrange result of a strategy for the current model (cached per layout signature; each strategy is
-   * computed when it is first asked for, so arranging with Default never waits for the others).
+   * computed when it is first asked for, from the Default result it keeps, so arranging with Default never waits
+   * for the others and the others never compute Default again).
    */
   autoLayout(view: LayoutView, strategy: ArrangeStrategy = 'default'): Map<string, Pt> {
     const m = this.result.model;
     if (!m) return new Map();
-    const input = layoutInput(m);
-    const key = view + '\n' + layoutSignature(input);
-    let r = this.autoMemo.get(key);
-    if (!r) {
-      r = new Map();
-      // keep only the latest results per view
-      Array.from(this.autoMemo.keys()).forEach((k) => {
-        if (k.indexOf(view + '\n') === 0) this.autoMemo.delete(k);
-      });
-      this.autoMemo.set(key, r);
-    }
+    const r = this.memoOf(view, true) as Map<ArrangeStrategy, Map<string, Pt>>;
     let pos = r.get(strategy);
-    if (!pos) r.set(strategy, (pos = strategyPositions(view, input, strategy)));
+    if (pos) return pos;
+    const input = inputOf(m).input;
+    let base = r.get('default');
+    if (!base) {
+      base = strategyPositions(view, input, 'default');
+      this.layoutRuns++;
+      r.set('default', base);
+    }
+    if (strategy === 'default') return base;
+    pos = strategyFromDefault(view, input, base, strategy);
+    this.layoutRuns++;
+    r.set(strategy, pos);
     return pos;
   }
 
@@ -379,13 +468,53 @@ export class ModelDoc {
    * order (empty when none matches). Several strategies match when they
    * give identical positions for this model; the first is the one the
    * view counts as arranged with. Derived from the positions every time,
-   * never from the last button pressed.
+   * never from the last button pressed. Computes what is not known yet
+   * (see arrangedWithKnown); use it where the answer is needed now (an
+   * Auto-arrange about to run), not on every render.
    */
   arrangedWith(view: LayoutView): ArrangeStrategy[] {
-    const shown = this.displayedPositions(view);
-    const routing = this.routing(view);
+    this.settleLayoutStatus(view);
+    return this.arrangedWithKnown(view).matches;
+  }
+
+  /**
+   * What is known of arrangedWith without computing an auto-arrangement:
+   * the strategies known to match (in STRATEGIES order) and those not
+   * decided yet, because their result for this model is not computed. With
+   * nothing unknown, `matches` is exactly arrangedWith. Cheap: it only
+   * compares positions already computed.
+   */
+  arrangedWithKnown(view: LayoutView): KnownArranged {
+    const m = this.result.model;
+    if (!m) return { matches: [], unknown: [] };
     // a strategy's result is its positions and its routing (Structured: orthogonal; the others: the standard routing)
-    return STRATEGIES.filter((s) => STRATEGY_ROUTING[s] === routing && samePositions(shown, this.autoLayout(view, s)));
+    const routing = this.routing(view);
+    const r = this.memoOf(view, false);
+    const shown = this.storedShown(view) ? this.displayedPositions(view) : r && r.get('default');
+    const matches: ArrangeStrategy[] = [];
+    const unknown: ArrangeStrategy[] = [];
+    for (const s of STRATEGIES) {
+      if (STRATEGY_ROUTING[s] !== routing) continue;
+      const auto = r && r.get(s);
+      if (!shown || !auto) unknown.push(s);
+      else if (samePositions(shown, auto)) matches.push(s);
+    }
+    return { matches, unknown };
+  }
+
+  /** Compute what the layout status of a view still needs (the strategies of its routing); afterwards nothing is unknown. */
+  settleLayoutStatus(view: LayoutView): void {
+    const m = this.result.model;
+    if (!m) return;
+    if (!this.storedShown(view)) this.autoLayout(view, 'default');
+    const routing = this.routing(view);
+    for (const s of STRATEGIES) if (STRATEGY_ROUTING[s] === routing) this.autoLayout(view, s);
+  }
+
+  /** How many nodes a view draws: what its auto-arrangement's cost grows with (the UI computes a small view's status at once). */
+  viewSize(view: LayoutView): number {
+    const m = this.result.model;
+    return m ? nodeIdsOf(m, view).length : 0;
   }
 
   /** How the lines of a view are routed: 'orthogonal' (stored by Structured), else undefined (the standard routing). */
@@ -401,12 +530,28 @@ export class ModelDoc {
    *   'edited'  it matches none only because the model changed after arranging
    *             (edits keep existing positions stable instead of re-arranging).
    * Derived from the document every time: it is correct after undo, reload,
-   * or when nodes are back at their calculated positions.
+   * or when nodes are back at their calculated positions. Computes what is
+   * not known yet (see layoutStatusKnown).
    */
   layoutStatus(view: LayoutView): 'auto' | 'manual' | 'edited' {
+    const k = this.layoutStatusKnown(view);
+    if (k !== 'pending') return k;
+    this.settleLayoutStatus(view);
+    return this.layoutStatusKnown(view) as 'auto' | 'manual' | 'edited';
+  }
+
+  /**
+   * layoutStatus as far as it is known without computing an
+   * auto-arrangement: 'pending' while it depends on a strategy's result
+   * that is not computed yet (settleLayoutStatus computes it); otherwise
+   * exactly layoutStatus.
+   */
+  layoutStatusKnown(view: LayoutView): 'auto' | 'manual' | 'edited' | 'pending' {
     const m = this.result.model;
     if (!m || (m.layout[view].size === 0 && !m.layout.routing[view])) return 'auto';
-    if (this.arrangedWith(view).length) return 'auto';
+    const k = this.arrangedWithKnown(view);
+    if (k.matches.length) return 'auto';
+    if (k.unknown.length) return 'pending';
     const shown = this.displayedPositions(view);
     return Array.from(m.layout.manual[view]).some((id) => shown.has(id)) ? 'manual' : 'edited';
   }
@@ -470,7 +615,7 @@ export class ModelDoc {
   movePositions(view: LayoutView, updates: Map<string, Pt>, label = 'Move'): boolean {
     const m = this.result.model;
     if (!m) return false;
-    const next = new Map(resolvePositions(view, layoutInput(m), m.layout[view]));
+    const next = new Map(resolvePositions(view, inputOf(m).input, m.layout[view]));
     updates.forEach((p, id) => {
       if (next.has(id)) next.set(id, { x: Math.round(p.x), y: Math.round(p.y) });
     });

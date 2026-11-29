@@ -86,7 +86,15 @@ interface SNode {
 
 /** Positions of one view, arranged with a strategy. */
 export function strategyPositions(view: LayoutView, input: LayoutInput, strategy: ArrangeStrategy): Map<string, Pt> {
-  const base = autoPositions(view, input);
+  return strategyFromDefault(view, input, autoPositions(view, input), strategy);
+}
+
+/**
+ * A strategy's positions from the Default result of the same input (`base`
+ * = autoPositions(view, input)), so a caller that keeps the Default result
+ * does not compute it again; the same as strategyPositions.
+ */
+export function strategyFromDefault(view: LayoutView, input: LayoutInput, base: Map<string, Pt>, strategy: ArrangeStrategy): Map<string, Pt> {
   if (strategy === 'default' || base.size === 0) return base;
   return withRoom(view, input, base, strategy === 'structured' ? structured : compact);
 }

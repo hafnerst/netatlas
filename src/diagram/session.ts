@@ -34,8 +34,8 @@
  */
 import { Pt } from '../layout/geometry';
 import { collapseGroups, hidingGroup } from '../model/collapse';
-import { LayoutView, autoPositions, resolvePositions, samePositions } from '../layout/positions';
-import { ArrangeStrategy, STRATEGIES, STRATEGY_ROUTING, strategyPositions } from '../layout/strategies';
+import { LayoutView, resolvePositions, samePositions, viewNodes } from '../layout/positions';
+import { ArrangeStrategy, STRATEGIES, STRATEGY_ROUTING, strategyFromDefault, strategyPositions } from '../layout/strategies';
 import { LayoutInput, layoutInput } from '../layout/input';
 import { LogicalLayout, logicalLayoutFrom, logicalSpecs } from '../layout/logical';
 import { PhysicalLayout, physicalBoxes } from '../layout/physical';
@@ -517,7 +517,7 @@ export class Session {
       // a filtered view is arranged once, when it is first shown; afterwards it only changes when the user moves or arranges it
       // (as Structured when the complete view is routed that way, else as Default)
       if (!t) this.tempRouting[view] = null;
-      if (!t) t = this.temp[view] = this.model.layout.routing[view] === 'orthogonal' ? strategyPositions(view, this.viewInput(view), 'structured') : autoPositions(view, this.viewInput(view));
+      if (!t) t = this.temp[view] = this.strategyFor(view, this.viewInput(view), this.model.layout.routing[view] === 'orthogonal' ? 'structured' : 'default');
       return t;
     }
     return this.resolvedPositions(view);
@@ -542,21 +542,87 @@ export class Session {
   }
 
   /**
+   * Auto-arrange results of the filtered views, per layout input (a
+   * subset's input is built anew whenever the subset or the model changes)
+   * and "view|strategy"; each strategy computed once, from the Default
+   * result kept here.
+   */
+  private arranged = new WeakMap<LayoutInput, Map<string, Map<string, Pt>>>();
+  /** How many auto-arrange results the filtered views have computed (a work counter: the tests read it). */
+  layoutRuns = 0;
+
+  private strategyFor(view: LayoutView, input: LayoutInput, st: ArrangeStrategy): Map<string, Pt> {
+    let r = this.arranged.get(input);
+    if (!r) this.arranged.set(input, (r = new Map()));
+    let pos = r.get(view + '|' + st);
+    if (pos) return pos;
+    let base = r.get(view + '|default');
+    if (!base) {
+      base = strategyPositions(view, input, 'default');
+      this.layoutRuns++;
+      r.set(view + '|default', base);
+    }
+    if (st === 'default') return base;
+    pos = strategyFromDefault(view, input, base, st);
+    this.layoutRuns++;
+    r.set(view + '|' + st, pos);
+    return pos;
+  }
+
+  /**
    * Layout status of a filtered view: 'auto' while it shows Auto-arrange of
    * its subset, 'manual' after a node was moved. (The complete views get
-   * theirs from the document.)
+   * theirs from the document.) Computes what is not known yet.
    */
   filteredStatus(view: LayoutView): 'auto' | 'manual' {
     return this.filteredArrangedWith(view).length ? 'auto' : 'manual';
   }
 
-  /** The strategies whose result a filtered view shows now, in STRATEGIES order (see ModelDoc.arrangedWith). */
+  /** filteredStatus as far as it is known without computing an auto-arrangement ('pending': see filteredArrangedWithKnown). */
+  filteredStatusKnown(view: LayoutView): 'auto' | 'manual' | 'pending' {
+    const k = this.filteredArrangedWithKnown(view);
+    return k.matches.length ? 'auto' : k.unknown.length ? 'pending' : 'manual';
+  }
+
+  /** The strategies whose result a filtered view shows now, in STRATEGIES order (see ModelDoc.arrangedWith). Computes what is not known yet. */
   filteredArrangedWith(view: LayoutView): ArrangeStrategy[] {
+    this.settleFiltered(view);
+    return this.filteredArrangedWithKnown(view).matches;
+  }
+
+  /** filteredArrangedWith as far as it is known without computing (see ModelDoc.arrangedWithKnown): matches, and the strategies not decided yet. */
+  filteredArrangedWithKnown(view: LayoutView): { matches: ArrangeStrategy[]; unknown: ArrangeStrategy[] } {
     const cur = this.positionsFor(view);
+    const r = this.arranged.get(this.viewInput(view));
+    const routing = this.routingFor(view);
+    const matches: ArrangeStrategy[] = [];
+    const unknown: ArrangeStrategy[] = [];
+    for (const st of STRATEGIES) {
+      if (STRATEGY_ROUTING[st] !== routing) continue;
+      const auto = r && r.get(view + '|' + st);
+      if (!auto) unknown.push(st);
+      else if (samePositions(cur, auto)) matches.push(st);
+    }
+    return { matches, unknown };
+  }
+
+  /** Compute what a filtered view's layout status still needs; afterwards nothing is unknown. */
+  settleFiltered(view: LayoutView): void {
     const input = this.viewInput(view);
     const routing = this.routingFor(view);
-    return STRATEGIES.filter((st) => STRATEGY_ROUTING[st] === routing && samePositions(cur, strategyPositions(view, input, st)));
+    for (const st of STRATEGIES) if (STRATEGY_ROUTING[st] === routing) this.strategyFor(view, input, st);
   }
+
+  /** How many nodes a filtered view draws (what its auto-arrangement's cost grows with). */
+  filteredViewSize(view: LayoutView): number {
+    const input = this.viewInput(view);
+    let c = this.sizes.get(input);
+    if (!c) this.sizes.set(input, (c = {}));
+    let n = c[view];
+    if (n === undefined) n = c[view] = viewNodes(view, input).length;
+    return n;
+  }
+  private sizes = new WeakMap<LayoutInput, { physical?: number; logical?: number }>();
 
   /**
    * How a view's cables and relations are routed now: 'orthogonal' (the
@@ -576,7 +642,7 @@ export class Session {
    */
   arrangeFiltered(strategy: ArrangeStrategy = 'default'): number {
     const view = this.state.view;
-    const auto = strategyPositions(view, this.viewInput(view), strategy);
+    const auto = this.strategyFor(view, this.viewInput(view), strategy);
     const cur = this.positionsFor(view);
     let moved = 0;
     auto.forEach((p, id) => {
