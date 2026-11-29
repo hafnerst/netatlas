@@ -14,6 +14,9 @@ import { ArrangeStrategy, STRATEGIES, STRATEGY_LABEL, STRATEGY_ROUTING } from '.
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
 import { el, materialize, mount, setPaint } from './dom';
+import { docTipLines, linkDocIcons } from './doc-links';
+import { docOf } from '../diagram/doc-badges';
+import { docOpenUrl } from '../model/doc-link';
 import { ThemeController, themeButtonText } from './theme';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
@@ -184,6 +187,7 @@ export class App {
       selected: (sel) => this.editorSelected(sel),
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
+      openDoc: (href) => this.openDocLink(href),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
     }, () => this.mdoc);
@@ -7978,7 +7982,7 @@ export class App {
   private wireCanvas(): void {
     const svg = this.svg;
     const tip = this.$('tooltip');
-    let drag: null | { mode: 'pan' | 'node'; ref: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; id: number; detail: SelDetail | null; flight?: number | null } = null;
+    let drag: null | { mode: 'pan' | 'node'; ref: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; id: number; detail: SelDetail | null; flight?: number | null; doc?: Element | null } = null;
 
     svg.addEventListener(
       'wheel',
@@ -7995,6 +7999,17 @@ export class App {
       // commit a field being edited before the diagram takes over
       const active = this.doc.activeElement as HTMLElement | null;
       if (active && active !== this.doc.body && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
+      // a documentation link's icon: a click opens it (read here: once the pointer is captured, the release is reported on the canvas)
+      const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
+      if (docEl) {
+        drag = { mode: 'pan', ref: null, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, doc: docEl };
+        try {
+          svg.setPointerCapture(e.pointerId);
+        } catch (err) {
+          /* ignore */
+        }
+        return;
+      }
       const target = (e.target as Element).closest('[data-ref]');
       const node = (e.target as Element).closest('.node');
       const ref = target ? target.getAttribute('data-ref') : null;
@@ -8058,6 +8073,13 @@ export class App {
       drag = null;
       svg.classList.remove('dragging');
       if (!d.moved) {
+        if (d.doc) {
+          // the link of the icon's object, from the model (never the page's copy of it)
+          const s = this.session;
+          const href = s ? docOf(s.model, d.doc.getAttribute('data-doc-of') || '') : null;
+          if (href) this.openDocLink(href);
+          return;
+        }
         // a dot of the protocol simulation: the packet inspector
         const fl = d.flight;
         if (fl !== null && fl !== undefined && this.simCtl) {
@@ -8112,6 +8134,13 @@ export class App {
   private hover(e: PointerEvent): void {
     const tip = this.$('tooltip');
     const s = this.session;
+    // a documentation link's icon: the URL it opens
+    const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
+    if (s && docEl) {
+      this.markAttached(null);
+      this.showTip(e, docTipLines(s.model, docEl.getAttribute('data-doc-of') || '', this.doc.baseURI));
+      return;
+    }
     const target = (e.target as Element).closest('[data-ref]');
     if (!s || !target) {
       tip.hidden = true;
@@ -8130,6 +8159,12 @@ export class App {
       tip.hidden = true;
       return;
     }
+    this.showTip(e, lines);
+  }
+
+  /** The diagram's tooltip beside the pointer: the first line as its title. */
+  private showTip(e: PointerEvent, lines: string[]): void {
+    const tip = this.$('tooltip');
     while (tip.firstChild) tip.removeChild(tip.firstChild);
     lines.forEach((l, i) => tip.appendChild(el(this.doc, 'div', { class: i === 0 ? 'tt-title' : 'tt-line' }, [l])));
     const wrap = this.$('canvas-wrap').getBoundingClientRect();
@@ -8148,6 +8183,22 @@ export class App {
    */
   exportSvg(): string {
     return this.buildExport().text;
+  }
+
+  /**
+   * Open a documentation link (`doc:`) in a new tab, after checking it once
+   * more: only an http:, https: or file: URL is ever opened, never with
+   * access back to this page (noopener) or a referrer.
+   */
+  openDocLink(href: string): boolean {
+    const url = docOpenUrl(href, this.doc.baseURI);
+    const win = this.doc.defaultView;
+    if (!url || !win) {
+      this.toast('This documentation link can’t be opened: only http:, https: and file: links are allowed.');
+      return false;
+    }
+    win.open(url, '_blank', 'noopener,noreferrer');
+    return true;
   }
 
   /**
@@ -8242,6 +8293,8 @@ export class App {
       clone.appendChild(frame);
     }
     this.withProbe(clone, () => inlineComputedStyles(clone, this.doc.defaultView as Window));
+    // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon)
+    if (this.session) linkDocIcons(clone, this.doc, this.session.model);
     back.setAttribute('fill', bg);
     back.removeAttribute('stroke');
     return { text: new XMLSerializer().serializeToString(clone), width: Math.round(b.w), height: Math.round(b.h), background: bg };

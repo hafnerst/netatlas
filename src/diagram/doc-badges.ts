@@ -1,0 +1,153 @@
+/**
+ * The documentation links in the diagram (`doc:`, model/doc-link.ts): a
+ * small link icon on each drawn object that has one. A click on it opens
+ * the link (ui/app.ts), the pointer over it shows the URL, and the SVG
+ * export makes it a hyperlink. The icon names its object (`data-doc-of`)
+ * and shows the link only as data (`data-doc`): the scene never has an
+ * `href` (ui/dom.ts drops it), and what is opened or written out is always
+ * the object's link taken from the model again (docOf), never this copy.
+ *
+ * Where it sits: at the top right corner of the object's box (a device, a
+ * network, a group's frame, a bus's bar, a relation's label), on a hub, or
+ * — for a line without a label — at the middle of the line. A cable's or
+ * an interconnect's label leaves room for it beside its first line (placed
+ * there by its renderer).
+ */
+import { Model } from '../model/types';
+import { docHref } from '../model/doc-link';
+import { VNode, h, hasClass, walk } from './scene';
+
+/** the icon's size (a square) */
+export const DOC_BADGE = 14;
+
+/** The documentation link of an object of the diagram, by its ref, as written in the model (undefined: none). */
+export function docRawOf(model: Model, ref: string): string | undefined {
+  const i = ref.indexOf(':');
+  if (i < 0) return undefined;
+  const kind = ref.slice(0, i);
+  const id = ref.slice(i + 1);
+  const ix = model.index;
+  const o =
+    kind === 'device'
+      ? ix.devices.get(id)
+      : kind === 'link'
+        ? ix.links.get(id)
+        : kind === 'network'
+          ? ix.networks.get(id)
+          : kind === 'group'
+            ? ix.groups.get(id)
+            : kind === 'relation' || kind === 'hub'
+              ? ix.relations.get(id)
+              : kind === 'interconnect'
+                ? ix.interconnects.get(id)
+                : undefined;
+  return o ? o.doc : undefined;
+}
+
+/** The documentation link of an object of the diagram, by its ref, as the diagram uses it (null: none, or not allowed). */
+export function docOf(model: Model, ref: string): string | null {
+  const raw = docRawOf(model, ref);
+  return raw === undefined ? null : docHref(raw, model.docBase);
+}
+
+/** The link icon of `ref`'s documentation link `href`, centred at (cx, cy). */
+export function docBadge(ref: string, href: string, cx: number, cy: number): VNode {
+  const s = DOC_BADGE;
+  const x = cx - s / 2;
+  const y = cy - s / 2;
+  const p = (dx: number, dy: number): string => r1(x + dx) + ' ' + r1(y + dy);
+  // "opens elsewhere": a box open at its top right, an arrow leaving it
+  const glyph = `M${p(6.5, 3.5)}L${p(3.5, 3.5)}L${p(3.5, 10.5)}L${p(10.5, 10.5)}L${p(10.5, 7.5)}M${p(8, 3)}L${p(11, 3)}L${p(11, 6)}M${p(11, 3)}L${p(6.5, 7.5)}`;
+  return h('g', { class: 'doc-link', 'data-doc': href, 'data-doc-of': ref, 'aria-label': 'Documentation link: ' + href }, [
+    h('rect', { class: 'doc-box', x, y, width: s, height: s, rx: 3.5 }),
+    h('path', { class: 'doc-glyph', d: glyph }),
+  ]);
+}
+
+interface Anchor {
+  rank: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * The link icons of every drawn object with a documentation link that its
+ * renderer did not place itself (those already in `root` are left as they
+ * are): one per object, at its best anchor.
+ */
+export function docBadges(model: Model, root: VNode): VNode[] {
+  const placed = new Set<string>();
+  const anchors = new Map<string, Anchor>();
+  const offer = (ref: string, a: Anchor): void => {
+    const prev = anchors.get(ref);
+    if (!prev || a.rank < prev.rank) anchors.set(ref, a);
+  };
+  walk(root, (v) => {
+    if (hasClass(v, 'doc-link')) {
+      placed.add(v.attrs['data-doc-of']);
+      return;
+    }
+    let ref = v.attrs['data-ref'];
+    if (v.tag !== 'g' || !ref) return;
+    if (ref.indexOf('hub:') === 0) ref = 'relation:' + ref.slice(4);
+    const box =
+      hasClass(v, 'node') || hasClass(v, 'group') || hasClass(v, 'pill')
+        ? v.children.find((c) => c.tag === 'rect' && (hasClass(c, 'dev-box') || hasClass(c, 'net-box') || hasClass(c, 'group-box') || hasClass(c, 'ic-bar') || hasClass(c, 'pill-box')))
+        : undefined;
+    if (box) {
+      const x = num(box.attrs.x);
+      const y = num(box.attrs.y);
+      const w = num(box.attrs.width);
+      // (on the arc of a rounded corner, not beside it)
+      const inset = Math.min(num(box.attrs.rx), num(box.attrs.height) / 2) * 0.29;
+      offer(ref, { rank: hasClass(v, 'pill') ? 1 : 0, x: x + w - inset, y: y + inset });
+      return;
+    }
+    const hub = hasClass(v, 'hub-rel') ? v.children.find((c) => c.tag === 'circle' && hasClass(c, 'hub')) : undefined;
+    if (hub) {
+      const r = num(hub.attrs.r);
+      offer(ref, { rank: 2, x: num(hub.attrs.cx) + r * 0.71, y: num(hub.attrs.cy) - r * 0.71 });
+      return;
+    }
+    const hit = v.children.find((c) => c.tag === 'path' && hasClass(c, 'hit'));
+    const mid = hit ? polylineMiddle(hit.attrs.d) : null;
+    if (mid) offer(ref, { rank: 3, x: mid.x, y: mid.y });
+  });
+  const out: VNode[] = [];
+  anchors.forEach((a, ref) => {
+    if (placed.has(ref)) return;
+    const href = docOf(model, ref);
+    if (href) out.push(docBadge(ref, href, a.x, a.y));
+  });
+  return out;
+}
+
+/** The point halfway along a path of straight segments ("M x y L x y …"); null for anything else. */
+export function polylineMiddle(d: string | undefined): { x: number; y: number } | null {
+  if (!d || !/^M[-\d.\s]+(?:L[-\d.\s]+)*$/.test(d.trim())) return null;
+  const nums = d.match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length < 4 || nums.length % 2) return null;
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < nums.length; i += 2) pts.push({ x: Number(nums[i]), y: Number(nums[i + 1]) });
+  let total = 0;
+  for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+  let left = total / 2;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    if (len >= left && len > 0) {
+      const t = left / len;
+      return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t };
+    }
+    left -= len;
+  }
+  return pts[0];
+}
+
+function num(v: string | undefined): number {
+  const n = Number(v);
+  return isFinite(n) ? n : 0;
+}
+
+function r1(v: number): string {
+  return String(Math.round(v * 10) / 10);
+}

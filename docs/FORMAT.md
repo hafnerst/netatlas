@@ -37,6 +37,7 @@ netatlas: 1            # required format version
 title: My network      # optional
 description: |         # optional
   Free text.
+doc_base: file:///srv/netdocs/  # optional: where relative documentation links point
 protocols: [...]       # optional: define or restyle protocols
 groups: [...]
 devices: [...]
@@ -51,6 +52,13 @@ views: [...]           # optional: saved views (display state: diagram, focus, f
 checks: {...}          # optional: switch consistency checks off or change their severity
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
+
+### Changes since 0.1.6
+
+New, with nothing to convert: the optional key `doc` on a device, a link, a
+network, a group, a relation and an interconnect, and the optional top-level
+`doc_base` ([Documentation links](#documentation-links-doc-doc_base)). A
+file without them means what it meant, and still says `netatlas: 1`.
 
 ### Changes since 0.1.4
 
@@ -197,6 +205,60 @@ An endpoint that names an interface the device doesn't have is an error at
 that endpoint, and nothing is attached in its place. A relation with more
 than one endpoint on the same device is bound by the first of them.
 
+## Documentation links (`doc`, `doc_base`)
+
+A device, a link (cable), a network, a group, a relation and an interconnect
+can each have **one documentation link** in `doc`: a datasheet, a runbook, a
+wiki page, a cable plan, an IPAM or inventory entry.
+
+```yaml
+doc_base: file:///srv/netdocs/            # optional, top level
+devices:
+  - id: core1
+    doc: https://wiki.example.org/core1   # absolute
+  - id: core2
+    doc: runbooks/core2.pdf               # relative: file:///srv/netdocs/runbooks/core2.pdf
+links:
+  - {id: l1, a: core1:e1, b: core2:e1, doc: "file:///srv/netdocs/cables/l1.pdf"}
+```
+
+* **Allowed links:** `http:`, `https:` and `file:` URLs only. Any other
+  scheme (`mailto:`, `javascript:`, `data:`, `ftp:` …) is an error, and so
+  are control characters (a tab or a line break), invisible formatting
+  characters (zero-width, right-to-left marks and overrides) and text over
+  2048 characters. A link with an error is left out: nothing is drawn for it. A
+  Windows path is an error that says how to write it as a `file:` URL
+  (`C:\docs\a.pdf` → `file:///C:/docs/a.pdf`, `\\server\share\a.pdf` →
+  `file://server/share/a.pdf`). Spaces are allowed; the link opens with them
+  percent-encoded.
+* **One link per object:** `doc` is a single value; a list is an error. Put
+  more links on the page it points to.
+* **Relative links:** a link without a scheme (`runbooks/core2.pdf`,
+  `../plans/l1.pdf`) is resolved against `doc_base`. `doc_base` must be an
+  absolute `http:`, `https:` or `file:` URL without a query or fragment. It
+  is always taken as a folder: a missing `/` at the end is added, so
+  `file:///srv/netdocs` and `file:///srv/netdocs/` mean the same. Without a
+  `doc_base`, a relative link is resolved against where `netatlas.html`
+  itself is opened from (the browser does not tell the page where the
+  model file is).
+* **In the diagram:** an object with a link gets a small link icon: at the
+  top right corner of a device, a network, a group's frame, a bus's bar or
+  a relation's label, beside the label of a cable or a point-to-point
+  interconnect, and on the line where the label is hidden. The pointer over
+  it shows the URL as written (and where it leads when that differs). A
+  click opens it in a new tab; it does not select the object. With the
+  object selected, the command palette's **Open documentation link of
+  selection** does the same, and its Edit tab has the link with an
+  **Open ↗** button (Notes).
+* **In an exported SVG:** each icon is a hyperlink to its link, as the
+  diagram has it (a relative link without a `doc_base` stays relative). A
+  PNG has no links.
+* **Nothing is fetched:** NetAtlas never loads a link. It is opened only when
+  you click it, in a new tab with no access back to NetAtlas and no
+  referrer. Whether a browser opens a `file:` link from a page that was
+  itself opened from a file, or from a web server, is the browser's
+  decision (see [LIMITATIONS](LIMITATIONS.md)).
+
 ## `groups`
 
 | Key | Required | Description |
@@ -206,6 +268,7 @@ than one endpoint on the same device is bound by the first of them.
 | `kind` | | Free text, e.g. `site`, `building`, `floor`, `room`, `rack`, `provider`, `cloud`, `zone`. There is no default: a group without a kind is drawn as a plain box. `site`/`campus`/`building`/`datacenter`/`region` are emphasised; `provider`/`cloud`/`external` are drawn dashed. The kind is shown in the group's title bar and in the legend. A public cloud has three kinds of its own: `cloud_region`, `vpc` and `vnet` (see [Public cloud](#public-cloud-regions-vpcs-and-vnets)). |
 | `provider` | | A cloud group's (`cloud_region`, `vpc`, `vnet`) provider: `aws`, `azure`, `gcp`, `oci` or any other name. Drawn with the kind ("VPC · AWS"). An error on any other group. |
 | `parent` | | Id of the enclosing group (at most 8 levels) |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `description`, `attrs` | | |
 
 ## `devices`
@@ -230,6 +293,7 @@ than one endpoint on the same device is bound by the first of them.
 | `router_id` | | The router ID the device's protocols share: the id of one of its **loopbacks** (`lo0`: its IPv4 address is used) or an **IPv4 address** without a prefix length (`10.255.0.1`). Applies only while an enabled protocol uses a router ID (OSPF, BGP, EIGRP, LDP); otherwise it is reported as not applicable. See [Routing services](#routing-services-protocols). |
 | `simulation` | | The device's **simulation attributes** (the device-level ones, and defaults for its objects where an attribute allows it), for the [protocol simulation](#simulation-parameters-and-device-attributes): only what it overrides, e.g. `simulation: {arp_timeout: 300, spf_delay: 50ms, boot_time: 2min}`. Everything else it inherits from the simulation's values or the defaults. |
 | `protocols` | | The **routing services** the device runs, with their parameters: `protocols: {bgp: {asn: 65001}, ospf: {}}`. Layer 3+ devices only (a switch with `layer3: true`). See [Routing services](#routing-services-protocols). |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL, drawn as a link icon |
 | `description`, `attrs` | | |
 | `interfaces` | | List of the device's **physical interfaces** (its ports, below). The shorthand `interfaces: [eth0, eth1]` is allowed. |
 | `logical_interfaces` | | List of the device's **logical interfaces** (below): loopbacks, virtual interfaces and tunnel interfaces; a VM's virtual NICs (`vnic`) and a container's network attachments (`veth`). |
@@ -2075,6 +2139,7 @@ devices:
 | `direction` | | `unidirectional`: traffic only from end `a` to end `b` (simplex fibre, a data diode, a TAP or SPAN feed), drawn with an arrow at end `b`; the path tracer and the simulated traffic never use it the other way. `bidirectional` is the default and is not written. Anything else is an error. |
 | `simulation` | | The cable's settings for the [protocol simulation](#simulation-parameters-and-device-attributes): `latency` (its propagation delay; a bare number is in ms, or `250us`, `2ms`), `loss` (the share of frames lost, in percent). Flapping is not a cable's: a port flaps (its `simulation: {flapping: "on"}`, or Interface actions → Start flapping) and its cable follows; `flapping` here is an unknown key that says so. Configured here, they take precedence over everything else. |
 | `wireless_network` | wireless connections at a radio: yes | The Wi-Fi network (its `id`) of the end with Wireless access the connection is associated with: it takes that network's VLAN. An error on any other link. |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL (a cable plan, a circuit's contract) |
 | `label`, `cable` (cable/circuit id), `description`, `attrs` | | |
 
 Rules: a port can have at most one cable — except a radio of a Wireless
@@ -2201,6 +2266,7 @@ interconnects:
 | `access` | | `peer` (the default): every participant may send its own data. `controller_target`: controllers initiate every transfer with targets (Master / Slave). |
 | `endpoints` | yes | The attachments: `{port: device:port, role, data, system_controller}`. `port` names an opaque port; a port is attached to one interconnect only. |
 | `traffic` | | Illustrative data it carries while the simulation runs ([below](#illustrative-data-on-interconnects)): a list of `{initiator, from, to, interval, count, size}`. |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `label`, `description`, `attrs` | | |
 
 An endpoint's keys:
@@ -2317,6 +2383,7 @@ Their positions are kept in `layout.physical` under their ids.
 | `cidr` | required: **exactly one** IPv4 or IPv6 prefix **with a prefix length**, written as one value: `10.10.10.0/24` or `2001:db8::/64`. The prefix decides who is a member. A list is an error, even a one-element list; use one network per prefix (e.g. an IPv4 and an IPv6 network for one segment, both with the same `vlan`). |
 | `vlan` | the VLAN ID (1–4094) this IP network lives in, if any |
 | `simulation` | the VLAN's **simulation attributes** (the snooping querier, unregistered multicast, fast leave), for every switch carrying the VLAN (IGMP / MLD snooping itself is each switch's `igmp_mld_snooping`); only on a network with a `vlan`. See [Levels](#levels-where-an-attribute-is-written). |
+| `doc` | its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `description`, `attrs` | |
 
 A network is always an IP network: there is no `kind`. It has no `vrf` (a VRF
@@ -2388,6 +2455,7 @@ The exact rules:
 | `over` | | Id, or list of ids, of the **links, relations or networks this relation is carried over** (its underlay: what it depends on). This is how GRE-over-IPsec, OSPF-over-GRE, a tunnel over specific internet uplinks, LACP over member cables, or VRRP and OSPF on a LAN segment (`over: net-users`) is expressed. Nothing is assumed when it is left out. Cycles are rejected. |
 | `direction` | | `bidirectional` (the default when the key is left out) or `unidirectional`: the relation flows one way, **from the first endpoint to the last**, and is drawn with an arrow at the last endpoint's device (e.g. syslog, replication). The order of the endpoints then carries meaning. A multipoint relation (3+ devices, drawn as a hub) gets no arrow. Any other value is an error. |
 | `label`, `description` | | |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `attrs` | | **Protocol-specific attributes**, free-form (see below) |
 | `simulation` | | The relation's **simulation attributes** (a VRRP group's advertisement interval, an IPsec tunnel's lifetimes and DPD, a load balancer pool's health checks, a server's response time): only what it overrides. See [Levels](#levels-where-an-attribute-is-written). |
 

@@ -568,6 +568,12 @@ button.ref:hover { text-decoration: underline; }
 .ic-role rect { fill: var(--panel); stroke: var(--opaque); stroke-width: 1; }
 .ic-role text { font-size: 9.5px; font-weight: 700; fill: var(--text); }
 .port.opaque-port { fill: var(--opaque); }
+/* a documentation link (doc:): a small icon that opens it; the URL shows on hover */
+.doc-link { cursor: pointer; }
+.doc-box { fill: var(--panel); stroke: var(--accent); stroke-width: 1.2; }
+.doc-glyph { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.doc-link:hover .doc-box, .doc-link.doc-hover .doc-box { fill: var(--accent); }
+.doc-link:hover .doc-glyph, .doc-link.doc-hover .doc-glyph { stroke: var(--panel); }
 .ic.selected .ic-line, .ic.selected .ic-bar { filter: drop-shadow(0 0 3px var(--sel)); }
 .pi-notice { margin: 8px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-left: 3px solid var(--opaque); border-radius: 4px; font-size: 12px; }
 /* the layer-2 tagging of a link end, under its port's name: "U 10 · T 20,30" */

@@ -21,6 +21,7 @@ import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
 import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, get, isNull, kindOf, scalarText, suggest } from './reader';
 import { isVm } from '../model/virtual';
+import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
 import { AppNodes, checkApplications } from './applications';
 import { checkPtp } from './ptp';
@@ -128,6 +129,15 @@ function build(root: YNode | null, c: Ctx): Model | null {
   }
   const title = r.field(top, 'title', '', L.maxLabel) || 'Untitled network';
   const description = r.field(top, 'description', '', L.maxDescription);
+  const docBaseNode = get(top, 'doc_base');
+  let docBase = r.str(docBaseNode, 'doc_base', Number.MAX_SAFE_INTEGER); // whole: docBaseProblem refuses an overlong base
+  if (docBase !== undefined) {
+    const problem = docBaseProblem(docBase);
+    if (problem) {
+      c.error(docBaseNode as YNode, 'doc_base', `doc_base ${problem}`);
+      docBase = undefined;
+    } else docBase = docBase.trim();
+  }
 
   // Every top-level entity shares one id namespace, so "over:" and selections are unambiguous.
   const ids = new Map<string, { kind: string; line: number }>();
@@ -236,6 +246,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       ...(provider !== undefined && CLOUD_GROUP_KINDS.some((k) => k.id === kind) ? { provider } : {}),
       parent: r.field(m, 'parent', gpath, 200),
       description: r.field(m, 'description', gpath, L.maxDescription),
+      doc: r.doc(m, gpath),
       attrs: r.attrs(get(m, 'attrs'), gpath + '.attrs'),
       line: m.line,
     });
@@ -340,6 +351,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       group: group !== undefined && groupMap.has(group) ? group : undefined,
       tier,
       description: r.field(m, 'description', dpath, L.maxDescription),
+      doc: r.doc(m, dpath),
       attrs: r.attrs(get(m, 'attrs'), dpath + '.attrs'),
       interfaces: [],
       opaquePorts: [],
@@ -898,6 +910,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       simulation: readLinkSimulation(r, c, get(m, 'simulation'), lpath + '.simulation'),
       wirelessNetwork: r.field(m, 'wireless_network', lpath, 200),
       description: r.field(m, 'description', lpath, L.maxDescription),
+      doc: r.doc(m, lpath),
       attrs: r.attrs(get(m, 'attrs'), lpath + '.attrs'),
       line: m.line,
     });
@@ -955,6 +968,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       vlan: r.vlanId(get(m, 'vlan'), npath + '.vlan'),
       simulation: nsb ? nsb.values : undefined,
       description: r.field(m, 'description', npath, L.maxDescription),
+      doc: r.doc(m, npath),
       attrs: r.attrs(get(m, 'attrs'), npath + '.attrs'),
       line: m.line,
     });
@@ -1035,6 +1049,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       direction: directionField(r, c, m, rpath, 'from the first endpoint to the last'),
       simulation: undefined,
       description: r.field(m, 'description', rpath, L.maxDescription),
+      doc: r.doc(m, rpath),
       attrs: r.attrs(get(m, 'attrs'), rpath + '.attrs'),
       line: m.line,
     };
@@ -1249,6 +1264,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     version: FORMAT_VERSION,
     title,
     description,
+    docBase,
     groups,
     devices,
     links,
@@ -2217,6 +2233,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       traffic,
       label: r.field(m, 'label', ipath, L.maxLabel),
       description: r.field(m, 'description', ipath, L.maxDescription),
+      doc: r.doc(m, ipath),
       attrs: r.attrs(get(m, 'attrs'), ipath + '.attrs'),
       line: m.line,
     });

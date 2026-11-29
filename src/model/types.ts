@@ -45,6 +45,8 @@ export interface Group {
   provider?: string;
   parent?: string;
   description?: string;
+  /** its documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL as written, absolute or relative to the model's `doc_base` */
+  doc?: string;
   attrs: Attrs;
   line: number;
 }
@@ -279,6 +281,8 @@ export interface Interconnect {
   traffic: IcTraffic[];
   label?: string;
   description?: string;
+  /** its documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL as written, absolute or relative to the model's `doc_base` */
+  doc?: string;
   attrs: Attrs;
   line: number;
 }
@@ -369,6 +373,8 @@ export interface Device {
   /** the routing services the device enables (its `protocols:`), sorted by id; empty unless the type is Layer 3+ */
   services: ServiceConfig[];
   description?: string;
+  /** its documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL as written, absolute or relative to the model's `doc_base` */
+  doc?: string;
   attrs: Attrs;
   /** physical interfaces (ports) with a network stack, in file order */
   interfaces: Interface[];
@@ -871,6 +877,8 @@ export interface Link {
   /** a wireless connection: the Wi-Fi network (of the end with Wireless access) it is associated with, by its id */
   wirelessNetwork?: string;
   description?: string;
+  /** its documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL as written, absolute or relative to the model's `doc_base` */
+  doc?: string;
   attrs: Attrs;
   line: number;
 }
@@ -897,6 +905,8 @@ export interface Network {
   /** the VLAN's simulation attributes (its `simulation:` block; only with a VLAN), by registry key */
   simulation?: Map<string, number | string>;
   description?: string;
+  /** its documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL as written, absolute or relative to the model's `doc_base` */
+  doc?: string;
   attrs: Attrs;
   line: number;
   /**
@@ -924,6 +934,8 @@ export interface Relation {
   /** the relation's simulation attributes (its `simulation:` block: a session's, a tunnel's, a service's), by registry key */
   simulation?: Map<string, number | string>;
   description?: string;
+  /** its documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL as written, absolute or relative to the model's `doc_base` */
+  doc?: string;
   attrs: Attrs;
   line: number;
 }
@@ -1063,6 +1075,8 @@ export interface Model {
   version: number;
   title: string;
   description?: string;
+  /** the base relative documentation links resolve against (`doc_base:`, model/doc-link.ts), as written */
+  docBase?: string;
   groups: Group[];
   devices: Device[];
   links: Link[];

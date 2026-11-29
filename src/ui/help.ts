@@ -117,6 +117,7 @@ const MANUAL: Section[] = [
     notes: [
       'The Edit tab marks what is selected with **▸ Selected** and a bar on the left: the object\'s header, the selected interface\'s card, or, when you clicked a line of the diagram such as an address, VLAN or VRF, that very field. It scrolls there if needed.',
       'The **Problems** tab lists every error and warning; click one to go to the object.',
+      'A device, cable, network, group, relation or interconnect can have one **documentation link** (**Notes → Documentation link**: an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). The diagram shows a small link icon on it: point at the icon to see the URL, click it to open the link in a new tab. **Open documentation link of selection** in the command palette does the same.',
       'Drag the grip on the side panel\'s left edge to make it wider or narrower (double-click resets it), or focus it with `Tab` and use `←` and `→`. The width is remembered in this browser.',
     ],
     figures: [

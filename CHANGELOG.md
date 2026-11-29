@@ -12,6 +12,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* **Documentation links** ([#115](https://github.com/hafnerst/netatlas/issues/115)):
+  a device, a cable, a network, a group, a relation and an interconnect can
+  each have one link in the new optional key `doc` (an `http:`, `https:` or
+  `file:` URL), and the new top-level `doc_base` is where relative links
+  point. The diagram draws a small link icon on each such object: the
+  pointer over it shows the URL, and a click opens it in a new tab. The Edit
+  tab has the field (Notes) with an **Open ↗** button, the command palette
+  has **Open documentation link of selection**, and an exported SVG makes
+  each icon a hyperlink. Any other scheme is a validation error and is
+  never opened. Model format stays `netatlas: 1`; files without the keys
+  are unchanged.
+
 ## [0.1.6] - 2026-11-02
 
 A patch release: the application is the same as 0.1.5, and only the

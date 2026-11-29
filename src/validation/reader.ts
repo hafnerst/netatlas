@@ -5,6 +5,7 @@
  */
 import { Attrs, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
+import { docUrlProblem } from '../model/doc-link';
 
 export interface Issue {
   /** error and warning: the format's rules (validate.ts); a consistency check (analysis/checks.ts) may also report info */
@@ -260,6 +261,20 @@ export class Reader {
       return undefined;
     }
     return node.value;
+  }
+
+  /** A documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL, absolute or relative; anything else is an error and left out. */
+  doc(m: YMap, path: string): string | undefined {
+    const n = get(m, 'doc');
+    // read whole: an overlong link is refused by docUrlProblem (with its length), never kept cut short
+    const s = this.str(n, path + '.doc', Number.MAX_SAFE_INTEGER);
+    if (s === undefined) return undefined;
+    const problem = docUrlProblem(s);
+    if (problem) {
+      this.c.error(n as YNode, path + '.doc', `the documentation link ${problem}`);
+      return undefined;
+    }
+    return s.trim();
   }
 
   /** Display-only flattening of attrs; the document keeps the full structure. */
