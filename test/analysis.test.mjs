@@ -177,9 +177,68 @@ test('next hops: directly connected, recursive through another route, an exit in
   // a next hop that resolves only through the route itself is not usable; a default route never resolves a next hop
   const loop = model(net.replace('{prefix: 10.255.0.2/32, via: 10.0.12.2}', '{prefix: 10.255.0.0/24, via: 10.255.0.2}'));
   const lr = R.resolveRoute(loop, loop.index.devices.get('r1').routes[7]);
-  assert.deepEqual([lr.ok, lr.reason], [false, 'unresolved'], 'its only way to the next hop is itself');
+  assert.deepEqual([lr.ok, lr.reason], [false, 'loop'], 'its only way to the next hop is itself');
+  assert.equal(lr.detail, 'the next hop 10.255.0.2 resolves through itself');
   assert.equal(R.resolveRoute(loop, loop.index.devices.get('r1').routes[6]).ok, false, 'its next hop is reachable only by the default route');
   assert.deepEqual(hops(R.lookup(loop, 'r1', '', A('10.60.0.1'))), ['e0>10.0.12.2'], '… so traffic to it takes the default route');
+});
+
+/** A router whose static routes are `routes` (lines of the routes: list), with one connected network. */
+const routerWith = (routes) => model(`netatlas: 1
+devices:
+  - id: r1
+    type: router
+    interfaces:
+      - {id: e0, ip: 10.0.12.1/30}
+    routes:
+${routes.map((r) => '      - ' + r).join('\n')}
+`);
+
+test('recursion: routes whose next hops lie only inside their own prefix are a loop, said as one, and cost little work', () => {
+  for (let k = 1; k <= 6; k++) {
+    const m = routerWith(Array.from({ length: k }, (_, i) => `{prefix: 10.1.0.0/16, via: 10.1.0.${i + 1}}`));
+    R.resolveStats.evaluations = 0;
+    const t0 = Date.now();
+    const d = R.lookup(m, 'r1', '', A('10.1.5.5'));
+    const ms = Date.now() - t0;
+    const work = R.resolveStats.evaluations;
+    assert.equal(d.kind, 'none', `${k} routes`);
+    assert.ok(ms < 2000, `${k} routes took ${ms} ms`);
+    // (the number of routes resolved, not the time: 415 for six before it was bounded by the depth only, now each route is resolved once or few times)
+    assert.ok(work <= 600, `${k} routes: ${work} resolutions`);
+    assert.deepEqual(d.unusable.map((u) => u.reason), new Array(k).fill('loop'), `${k} routes: every one is a loop`);
+    assert.match(d.unusable[0].detail, /^the next hop 10\.1\.0\.\d resolves through itself$/);
+  }
+  // more of them than one lookup resolves: still bounded, said as too deep, never a hang
+  const many = routerWith(Array.from({ length: 12 }, (_, i) => `{prefix: 10.1.0.0/16, via: 10.1.0.${i + 1}}`));
+  R.resolveStats.evaluations = 0;
+  const t1 = Date.now();
+  assert.equal(R.lookup(many, 'r1', '', A('10.1.5.5')).kind, 'none');
+  assert.ok(Date.now() - t1 < 5000 && R.resolveStats.evaluations <= 2100, `12 routes: ${R.resolveStats.evaluations} resolutions`);
+});
+
+test('recursion: two routes through each other are a loop; a chain deeper than 8 is too deep; a chain of 5 resolves', () => {
+  const two = routerWith(['{prefix: 10.1.0.0/16, via: 10.2.0.1}', '{prefix: 10.2.0.0/16, via: 10.1.0.1}']);
+  const r = R.resolveRoute(two, two.index.devices.get('r1').routes[0]);
+  assert.deepEqual([r.ok, r.reason], [false, 'loop']);
+  assert.match(r.detail, /resolves through itself/);
+  assert.equal(R.lookup(two, 'r1', '', A('10.1.5.5')).unusable[0].reason, 'loop');
+  const chain = (n) => routerWith([...Array.from({ length: n }, (_, i) => `{prefix: 10.${100 + i}.0.0/16, via: 10.${101 + i}.0.1}`), `{prefix: 10.${100 + n}.0.0/16, via: 10.0.12.2}`]);
+  const deep = chain(10);
+  const dr = R.resolveRoute(deep, deep.index.devices.get('r1').routes[0]);
+  assert.deepEqual([dr.ok, dr.reason], [false, 'too-deep']);
+  assert.match(dr.detail, /does not resolve within 8 steps/);
+  const ok = chain(5);
+  const okr = R.resolveRoute(ok, ok.index.devices.get('r1').routes[0]);
+  assert.ok(okr.ok && okr.recursive, 'five steps resolve');
+  assert.deepEqual(okr.hops.map((h) => h.iface + '>' + M.formatAddr(h.gateway)), ['e0>10.0.12.2']);
+  // a next hop that is only a missing route stays "no route"; one that matches a route which cannot be used says why
+  const none = routerWith(['{prefix: 10.9.0.0/16, via: 172.16.0.1}']);
+  assert.equal(R.resolveRoute(none, none.index.devices.get('r1').routes[0]).detail, 'no route to the next hop 172.16.0.1 in the default table');
+  const via = routerWith(['{prefix: 10.9.0.0/16, via: 172.16.0.1}', '{prefix: 172.16.0.0/16, via: 172.17.0.1}']);
+  const vr = R.resolveRoute(via, via.index.devices.get('r1').routes[0]);
+  assert.equal(vr.reason, 'unresolved');
+  assert.equal(vr.detail, 'no usable route to the next hop 172.16.0.1 in the default table (no route to the next hop 172.17.0.1 in the default table)');
 });
 
 test('failures: an interface that is down has no connected networks; routes through it are not used; the floating route takes over', () => {

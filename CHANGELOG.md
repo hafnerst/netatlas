@@ -26,6 +26,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+### Fixed
+
+* **Static routes that resolve through each other** no longer slow the analysis down:
+  routes whose next hops lie only inside their own prefix used to take seconds
+  to resolve (about eight times longer with every extra route). They are now
+  resolved in milliseconds, and the explanation says "the next hop resolves
+  through itself" or "does not resolve within 8 steps" instead of "no route to
+  the next hop".
+
 ## [0.1.6] - 2026-11-02
 
 A patch release: the application is the same as 0.1.5, and only the
