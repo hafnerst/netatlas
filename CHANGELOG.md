@@ -26,6 +26,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+### Security
+
+* CSV exports (Copy CSV and Save CSV in Addressing, Single points of
+  failure and the design checks) no longer let text from a model act as a
+  spreadsheet formula: a text cell that starts with `=`, `+`, `-`, `@` or a
+  tab now begins with an apostrophe (`'`). Numbers stay numbers, and every
+  other cell is written as before.
+
 ## [0.1.6] - 2026-11-02
 
 A patch release: the application is the same as 0.1.5, and only the
