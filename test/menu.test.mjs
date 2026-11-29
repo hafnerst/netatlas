@@ -346,7 +346,11 @@ test('Auto-arrange: three direct options (Default, Compact, Structured) in one l
   // no check mark or edit icon any more
   assert.doesNotMatch(html + app + css, /arrange-icon|LAYOUT_STATUS_ICON|\\u270E/);
   // the state comes from the positions (document or filtered session), never from the last button pressed
-  assert.match(app, /const matches = filtered \? s\.filteredArrangedWith\(view\) : d\.arrangedWith\(view\);/);
+  // (what is known of them without computing a large view's auto-arrangement: App.layoutStatusOf; pending until settled, never guessed)
+  assert.match(app, /const known = this\.layoutStatusOf\(view\);/);
+  assert.match(app, /const matches = known\.matches;/);
+  assert.match(app, /const k = s\.filteredArrangedWithKnown\(v\);\s+return \{ status: s\.filteredStatusKnown\(v\), matches: k\.matches, pending: k\.unknown\.length > 0 \};/);
+  assert.match(app, /const k = d\.arrangedWithKnown\(v\);\s+return \{ status: d\.layoutStatusKnown\(v\), matches: k\.matches, pending: k\.unknown\.length > 0 \};/);
   assert.match(app, /const isCurrent = st === current;\s+const same = !isCurrent && matches\.indexOf\(st\) >= 0;\s+b\.disabled = isCurrent \|\| same;\s+b\.setAttribute\('aria-pressed', isCurrent \? 'true' : 'false'\);/);
   // the A key and any other caller go through the same check, so a disabled option cannot be bypassed
   assert.match(app, /if \(\(s\.isFiltered\(\) \? s\.filteredArrangedWith\(view\) : d\.arrangedWith\(view\)\)\.indexOf\(strategy\) >= 0\) return;/);
