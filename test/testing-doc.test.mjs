@@ -22,7 +22,7 @@ function written(file) {
 
 /** The count a row states for a file: `test/x.test.mjs` (12 tests), also "(4 tests, real keys)"; undefined when the row states none. */
 function stated(file) {
-  const m = new RegExp('`test/' + file.replace(/[.]/g, '\\.') + '` \\((\\d+) tests?[,)]').exec(doc);
+  const m = new RegExp('`test/' + file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '` \\((\\d+) tests?[,)]').exec(doc);
   return m ? Number(m[1]) : undefined;
 }
 
