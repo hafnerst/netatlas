@@ -127,6 +127,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   designated ports send BPDUs. ARP detects and defends address conflicts
   (RFC 5227). IGMP / MLD hosts repeat an unsolicited report as the
   querier's robustness variable says.
+* **Editing a large model no longer freezes the page for seconds** after
+  each change. The Auto-arrange buttons used to work out, on every edit,
+  which option the diagram matches by arranging the whole model with all
+  three options. Now a large view's buttons show "checking" for a moment
+  and settle shortly afterwards, results are reused (also after undo and
+  redo), and small models show the state at once as before.
 
 ### Security
 

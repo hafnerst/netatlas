@@ -304,6 +304,21 @@ anything else.
   functions of the Default result, so they inherit its determinism; which
   one a view "is arranged with" is found by comparing positions, never
   stored.
+  *Cost:* arranging a large view takes seconds, so the status is never
+  computed on the way of an edit. `ModelDoc` keeps each strategy's result
+  per view and layout signature (the last four, so undo and redo find
+  theirs; Compact and Structured from the Default kept,
+  `strategyFromDefault`), and the layout input, the displayed positions and
+  the view's nodes once per model. `arrangedWithKnown` /
+  `layoutStatusKnown` (and the session's `filtered…Known` for a filtered
+  view) only compare results already computed and say "pending" for what
+  is missing; `settleLayoutStatus` computes it. The UI settles a view of at
+  most 40 nodes at once (every example); a larger one shows a neutral
+  pending state (no option pressed, every option available, `aria-busy`)
+  and is settled 400 ms later (`App.updateLayoutStatus`,
+  `scheduleLayoutStatus`). Running an option decides exactly
+  (`arrangedWith`). *Trade-off:* a large view's status appears a moment
+  after an edit, and computing it still takes the main thread then.
 * **Modified is a comparison, not a flag.** `ModelDoc` keeps the text it was
   opened or last saved with; the model is modified when its export differs.
   Undo back to the saved state is therefore unmodified, and a save records
