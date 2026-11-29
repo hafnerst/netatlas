@@ -1678,7 +1678,7 @@ export class App {
         ]),
       );
       const sim = this.simulation;
-      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'span', { class: 'sim-marker-text' }, [sim.marker()])]));
+      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
       const rest = el(this.doc, 'span', { class: 'status-rest' });
       st.appendChild(rest);
       const parts: Array<HTMLElement | string> = [
@@ -2681,6 +2681,8 @@ export class App {
     this.svg.setAttribute('aria-label', v && s ? `Network diagram — simulated state: ${this.simNote().replace(/^Simulation: /, '')}` : 'Network diagram');
     if (!s || (!f && !t && !v && !w)) return;
     if (v) {
+      const ended = this.doc.getElementById('sim-ended-live');
+      if (ended) ended.textContent = '';
       this.$('sim-text').textContent = `${this.simNote()}. The model is unchanged; editing is paused.`;
       this.$('sim-short').textContent = `Simulation running · ${v.marker()}`;
     }
@@ -3433,6 +3435,9 @@ export class App {
     this.syncLock();
     sim.stop();
     this.simChanged();
+    // the clock is no live text; the end of the simulation is said once (Playing / Paused: the simulation panel)
+    const ended = this.doc.getElementById('sim-ended-live');
+    if (ended) ended.textContent = 'Simulation stopped.';
     const back = this.doc.activeElement;
     if (!back || back === this.doc.body) (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
     return true;

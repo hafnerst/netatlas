@@ -67,6 +67,8 @@ test('WCAG 2.2 AA in both themes: 4.5:1 for text, 3:1 for control boundaries, fo
     for (const bg of ['accent', 'error', 'warn']) assert.ok(P.contrast(v('on-accent'), v(bg)) >= 4.5, `${name}: on-accent on ${bg}`);
     // the selection in the Edit tab: text of every kind stays readable on its tint, and its bar is a 3:1 boundary
     for (const fg of ['text', 'muted', 'accent', 'link', 'error', 'warn', 'ok']) assert.ok(P.contrast(v(fg), v('marked-bg')) >= 4.5, `${name}: ${fg} on marked-bg ${P.contrast(v(fg), v('marked-bg')).toFixed(2)}`);
+    // the warning colour is text on every surface and soft background it is used on (menu hover, banners, tints)
+    for (const s2 of ['bg', 'panel', 'raised', 'canvas', 'accent-soft', 'marked-bg', 'sim-soft', 'exp-soft', 'an-soft']) assert.ok(P.contrast(v('warn'), v(s2)) >= 4.5, `${name}: warn on ${s2} ${P.contrast(v('warn'), v(s2)).toFixed(2)}`);
     for (const s2 of ['panel', 'canvas', 'marked-bg']) assert.ok(P.contrast(v('marked-bar'), v(s2)) >= 3, `${name}: marked-bar on ${s2}`);
     for (const fg of ['control-border', 'frame', 'accent', 'sel', 'dev-stroke', 'group-stroke', 'member']) for (const s of ['panel', 'canvas', 'bg']) assert.ok(P.contrast(v(fg), v(s)) >= 3, `${name}: ${fg} on ${s} ${P.contrast(v(fg), v(s)).toFixed(2)}`);
   }
