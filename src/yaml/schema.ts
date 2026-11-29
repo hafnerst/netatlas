@@ -128,3 +128,48 @@ export const SCHEMA = {
 };
 
 export type SchemaKind = keyof typeof SCHEMA;
+
+/**
+ * Keys and values that earlier releases accepted and the format no longer has. One table, read by the
+ * validation (an unknown key or device type that is listed here says what replaced it, instead of a
+ * spelling suggestion) and by test/former.test.mjs, which loads a file per entry. Built from the
+ * "Upgrading" notes of CHANGELOG.md; the model format stays `netatlas: 1`, with no conversion of old files.
+ *
+ *   scope  where the key is: 'top', 'device', 'interface' (also logical interfaces), 'linkEnd', 'relation',
+ *          'relEndpoint', or the device's 'type' value ('deviceType')
+ *   since  the release whose CHANGELOG section describes the removal
+ *   now    what to write instead (shown in parentheses after the unknown key or type)
+ */
+export interface Former {
+  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType';
+  kind: 'key' | 'value';
+  old: string;
+  now: string;
+  since: string;
+}
+
+const PORT_VLANS = 'a port\'s VLANs are configured on the port: "vlans" on the device\'s interface';
+
+export const FORMER: Former[] = [
+  { scope: 'top', kind: 'key', old: 'scenarios', since: '0.1.3', now: 'the protocol simulation replaced the scenarios: delete this section' },
+  { scope: 'top', kind: 'key', old: 'risk_groups', since: '0.1.3', now: 'risk groups are gone, shared failures are modeled under "failure_domains:": delete this section' },
+  { scope: 'device', kind: 'key', old: 'asn', since: '0.1.3', now: 'the AS number belongs to BGP: enable it with protocols: {bgp: {asn: …}}' },
+  { scope: 'interface', kind: 'key', old: 'dhcp', since: '0.1.4', now: 'write "ipv4: dhcp" instead: the IPv4 method replaced the earlier DHCP flag' },
+  { scope: 'linkEnd', kind: 'key', old: 'mode', since: '0.1.3', now: PORT_VLANS + ' (one VLAN: access; several: trunk)' },
+  { scope: 'linkEnd', kind: 'key', old: 'untagged', since: '0.1.3', now: 'a port\'s VLANs are configured on the port: "vlans" (an access port\'s VLAN) and "native" (a trunk\'s untagged VLAN) on the device\'s interface' },
+  { scope: 'linkEnd', kind: 'key', old: 'tagged', since: '0.1.3', now: PORT_VLANS },
+  { scope: 'linkEnd', kind: 'key', old: 'networks', since: '0.1.3', now: PORT_VLANS + '; a cable\'s networks follow from its two ports' },
+  { scope: 'linkEnd', kind: 'key', old: 'vlans', since: '0.1.2', now: PORT_VLANS },
+  { scope: 'relation', kind: 'key', old: 'directed', since: '0.1.2', now: 'write "direction: unidirectional" (or bidirectional, the default) instead of directed: true / false' },
+  { scope: 'relation', kind: 'key', old: 'network', since: '0.1.2', now: 'a network the relation runs over goes into "over:"' },
+  { scope: 'relEndpoint', kind: 'key', old: 'role', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
+  { scope: 'relEndpoint', kind: 'key', old: 'address', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
+  { scope: 'relEndpoint', kind: 'key', old: 'attrs', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
+  { scope: 'deviceType', kind: 'value', old: 'separation_gateway', since: '0.1.3', now: 'renamed "security_gateway" in 0.1.3' },
+];
+
+/** What replaced a removed key or value (see FORMER), or undefined. */
+export function formerNow(scope: string, kind: Former['kind'], old: string): string | undefined {
+  const f = FORMER.find((x) => x.scope === scope && x.kind === kind && x.old === old);
+  return f ? f.now : undefined;
+}

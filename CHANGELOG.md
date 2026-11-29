@@ -40,6 +40,19 @@ code had passed on `dev`.
 Nothing to do: model files, saved settings and the behaviour are
 unchanged.
 
+### Changed
+
+- Error messages for model files say what to write. A link or relation end
+  written `a.e0` (or with a space or `/`) says to write `a:e0`. A key that
+  an earlier release accepted and the format no longer has now names its
+  replacement: `scenarios`, `risk_groups`, a relation's `directed`, `network`
+  and endpoint `role`, `address`, `attrs`, a link end's `networks` and
+  `vlans`, and the device type `separation_gateway`
+  ([the list](docs/FORMAT.md#keys-and-values-that-were-removed)). Common
+  slips get the key that is meant (`name` → `title` or `label`,
+  `addresses` → `ip`, a link's `ends`, a network's `subnet`). An empty file
+  is reported as a file, not a document. What is valid does not change.
+
 ### Fixed
 
 - The in-browser self-test's check of the simulation panel waits for the
