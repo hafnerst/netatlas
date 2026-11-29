@@ -18,7 +18,8 @@ docs/z ────PR───┘
 ## Working on a task
 
 These rules apply to every contributor, including the automation account
-**@hafnerst-agent**.
+**@hafnerst-agent**. AI agents also read [AGENTS.md](AGENTS.md) (Claude Code
+loads it through `CLAUDE.md`): orientation and the lessons learned so far.
 
 1. **Start from the latest `dev`.** Fetch it first. Never assume an earlier PR
    was merged: check that it actually is on `dev`.

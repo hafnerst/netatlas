@@ -1,0 +1,119 @@
+# Instructions for AI agents
+
+This file orients AI coding agents (Claude Code, Codex and others) working
+on NetAtlas. It adds to the human documentation without replacing it. When
+this file and the documentation disagree, the documentation and the
+maintainer's current request win: say where they conflict instead of picking
+the convenient reading.
+
+Read first, for any task: [CONTRIBUTING.md](CONTRIBUTING.md),
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/TESTING.md](docs/TESTING.md). Depending on the task, also read
+[docs/FORMAT.md](docs/FORMAT.md), [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
+and [docs/REPOSITORY-SETTINGS.md](docs/REPOSITORY-SETTINGS.md).
+
+## The product
+
+NetAtlas is an offline network-architecture workbench. It is one
+self-contained HTML file, `dist/netatlas.html`, committed to the repository.
+It reads and writes YAML models (`netatlas: 1`), draws a physical and a
+logical view, analyzes them and runs a deterministic protocol simulation.
+Keep it that way:
+
+* No runtime or application-library dependencies. The only package is the
+  TypeScript compiler. No cloud services, telemetry or external assets: the
+  page may load nothing.
+* Deterministic: results never depend on file order, time or machine.
+* The model format `netatlas: 1` is independent of the application version.
+  Change the format only when the task authorizes it, and then update
+  validation, the schema, the editor, the examples, the fixtures and
+  FORMAT.md together.
+* Describe behaviour at the level that is implemented: static feasibility is
+  not runtime success, and unknown or unsupported is not success.
+
+## Authority
+
+The maintainer, **@hafnerst**, reviews, merges, chooses versions and
+releases. Agents inspect, plan, implement, test and prepare pull requests.
+
+* Branch from the latest `origin/dev` as `feature/`, `fix/`, `docs/` or
+  `chore/<topic>`. Use one branch per task, and never push to `dev` or
+  `main`.
+* Open the PR into `dev`, fill in the template, request review from
+  @hafnerst, then stop. An opened or approved PR is not a merged one.
+* No agent approves, merges, enables auto-merge, changes repository settings
+  or protections, creates tags, starts the Release workflow, approves the
+  `release` environment or publishes a release.
+* Ordinary work goes under `## [Unreleased]` in CHANGELOG.md. Never bump the
+  version unless asked to prepare a release.
+* Push to a branch under review only for requested or necessary changes. A
+  push dismisses an existing approval.
+
+## Code map
+
+Layers, each importing only those below it (enforced by
+`test/architecture.test.mjs`): `model` → `analysis` → `validation` /
+`layout` → `diagram` / `editor` → `ui` → `app`, with `yaml` beside them.
+All network logic is in `src/analysis/` (DOM-free). `src/ui/dom.ts` is the
+only code that creates DOM elements, and the UI never builds YAML: it calls
+`ModelDoc` operations (`src/editor/document.ts`). The format's keys are in
+`src/yaml/schema.ts`. Reuse the existing definitions (identity, routing,
+policy, results, the support catalog) instead of writing parallel ones.
+
+## Generated files
+
+`npm run build` regenerates `dist/netatlas.html`, `src/generated/`,
+`docs/SUPPORT.md` and the uncommitted test build `build/netatlas-test.html`.
+Never edit generated files by hand. Commit them together with their sources.
+In a conflict, resolve the sources, rebuild and run `npm run check:dist`.
+Never pick one side of the bundle.
+
+## Verifying
+
+* `npm ci`, then during development `npm run typecheck`, `npm run build`
+  and `npm run test:unit`.
+* Run `npm run verify` on a **committed, clean tree**. `check:repro` fails
+  on uncommitted generated files, so commit locally first.
+* The browser, public and viewport suites need Chrome, Edge or Chromium.
+  Without one they are reported as *skipped*: never claim them as passed.
+  CI runs them with `--strict`.
+* The browser self-test (`src/app/selftest.ts`) encodes UI rules that unit
+  tests do not. Examples: the interface never calls the model a "document",
+  and editor hints in a device form stay under 90 characters. Read the checks
+  near the UI you change.
+* Some unit tests have time budgets (e.g. `layout.test.mjs`,
+  `arrange-crossings.test.mjs`) and fail on an overloaded machine. Re-run
+  them alone on a quiet machine, and report the first failure honestly.
+* Never weaken an assertion, skip a test, or raise a budget or timeout to
+  get a green result. The runner never retries a failed file.
+
+## Security
+
+A model file is untrusted input. Values from it reach the page only as text
+or through validated definitions. Examples: documentation links are allowed
+only as `http:`, `https:` or `file:` (`src/model/doc-link.ts`), and
+`src/ui/dom.ts` drops `href`, `src`, `style` and `on*` attributes from the
+scene. Take anything that is opened or exported from the model, never read
+it back from the page. CodeQL runs on every PR: fix its findings, don't
+dismiss them.
+
+## Several agents at once
+
+* Each agent works in its own git worktree, started from the agreed `dev`
+  commit. Never switch branches, stage or clean in another agent's tree.
+* Each shared file (`src/ui/app.ts`, `package.json`, `package-lock.json`,
+  `CHANGELOG.md`) has one owner per task. One integration owner regenerates
+  the generated files after the work is combined.
+* A handover states what changed and why, the files, the commits, the tests
+  and their results (skipped ones too), the assumptions, the limitations,
+  the unfinished criteria and the integration risks. "Done" is not a
+  handover.
+
+## Keeping this file current
+
+This file records lessons that hold for anyone working on NetAtlas. When a
+task teaches you one, verified against the current code or a real run, note
+it as an "AGENTS.md candidate" in your handover. The coordinating agent
+collects the candidates into a `docs/` PR for the maintainer's review.
+Remove what has become wrong. Machine-specific or team-specific notes don't
+belong here.
