@@ -80,7 +80,8 @@ test('adversarial code: the comments go, the indentation outside literals goes, 
 for (const [entry, file] of [['app/main', 'dist/netatlas.html'], ['app/main-test', 'build/netatlas-test.html']]) {
   test(`${file}: against the unstripped bundle, only line-leading whitespace differs; literals and the </script / <!-- escaping are the same`, () => {
     const script = (html) => {
-      const m = /<script>([\s\S]*)<\/script>/.exec(html);
+      // (any case and attributes: the page is HTML, and its one inline script is the bundle)
+      const m = /<script\b[^>]*>([\s\S]*)<\/script\s*>/i.exec(html);
       assert.ok(m, 'one inline script');
       return m[1];
     };
