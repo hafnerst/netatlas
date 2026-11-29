@@ -234,7 +234,13 @@ set it up again **before** the next release run:
    attestation) for that job only.
 
 The job also refuses to run when anyone but the repository owner started
-the run. Both are guards, not walls: see "Write access is broad" above.
+the run. After the approval, and before it attests or attaches anything, it
+reads the tag again through the API (peeling an annotated tag to its
+commit) and stops unless the tag still names the commit the verifying job
+checked out, tested and packaged; the draft is created with that commit as
+its target. So the tag must not move between verification and publishing,
+however long the approval waits. The approval and these checks are guards,
+not walls: see "Write access is broad" above.
 
 The workflow attaches the assets to a **draft**; publishing it is a manual
 step. It never replaces an attached asset with different content and never
@@ -247,11 +253,13 @@ File: [`docs/rulesets/release-tags.json`](rulesets/release-tags.json).
 returns for it, and @hafnerst confirmed its bypass (*Repository admin,
 always*), which only an admin can read. It restricts creating, moving and deleting
 `v*` tags to the *Repository admin* role (@hafnerst), so that no other
-account can create the tag the release workflow packages. Your own tag push
-then counts as a rule bypass, which GitHub records. Apply it like Ruleset B
-(*New ruleset → Import*) if you want that; the release workflow does not
-depend on it. It is optional because the workflow already checks that the
-tag names the version in `package.json` and a commit on `main`.
+account can create the tag the release workflow packages, or move it while
+a run waits for approval. Your own tag push then counts as a rule bypass,
+which GitHub records. If it is ever removed, apply it again like Ruleset B
+(*New ruleset → Import*). The release workflow does not depend on it, which
+is why it is optional: the workflow already checks that the tag names the
+version in `package.json` and a commit on `main`, and its publishing job
+checks that the tag still names the verified commit.
 
 ## GitHub Actions settings
 
