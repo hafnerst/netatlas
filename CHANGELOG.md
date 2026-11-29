@@ -26,6 +26,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+### Security
+
+* Opening or pasting a model with a very long line no longer makes the
+  page unresponsive: reading a model now takes time in proportion to its
+  size, as [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md) states, also at the
+  2 MiB input limit.
+
 ## [0.1.6] - 2026-11-02
 
 A patch release: the application is the same as 0.1.5, and only the
