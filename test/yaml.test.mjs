@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { yaml, example, exampleNames } from './helpers.mjs';
+import { yaml, load, example, exampleNames } from './helpers.mjs';
 
 const P = (s, limits) => yaml.toPlain(yaml.parseYaml(s, limits));
 const rejects = (s, re, line) => {
@@ -117,6 +117,59 @@ test('limits: size, depth, node count, scalar length', () => {
   assert.throws(() => yaml.parseYaml('- 1\n'.repeat(1000), { maxNodes: 100 }), /more than 100 nodes/);
   assert.throws(() => yaml.parseYaml('a: ' + 'x'.repeat(200), { maxScalarLength: 100 }), /longer than 100/);
   assert.throws(() => yaml.parseYaml('\n'.repeat(20), { maxLines: 10 }), /limit is 10/);
+});
+
+test('long lines are parsed in linear time: limit-sized lines are answered within a second', () => {
+  // Each line is trimmed and scanned before the scalar and key limits apply, so that work must be
+  // linear in the line length (docs/YAML-SUBSET.md, "Resource limits"). A run of blanks that does not
+  // end the line used to cost quadratic time: about 12 s at 80 000 characters, hours at the input limit.
+  // A smaller size first, so a regression fails in seconds instead of hanging on the full size.
+  const BUDGET_MS = 1000;
+  const time = (label, s, expect) => {
+    const t = performance.now();
+    let outcome = 'parsed';
+    try {
+      yaml.parseYaml(s);
+    } catch (e) {
+      assert.equal(e.name, 'YamlError', `${label}: ${e}`);
+      outcome = e.message;
+    }
+    const ms = performance.now() - t;
+    assert.ok(ms < BUDGET_MS, `${label} (${s.length} characters) took ${ms.toFixed(0)} ms; the budget is ${BUDGET_MS} ms`);
+    assert.match(outcome, expect, label);
+  };
+  const full = yaml.DEFAULT_YAML_LIMITS.maxBytes - 64;
+  for (const n of [64000, full]) {
+    const blanks = ' '.repeat(n);
+    time(`a value with blanks before its last character, n=${n}`, 'a: x' + blanks + 'y', /scalar is longer than 10000/);
+    time(`a value with mixed spaces and tabs, n=${n}`, 'a: x' + ' \t'.repeat(n / 2) + 'y', /scalar is longer than 10000/);
+    time(`a key with blanks inside, n=${n}`, 'k' + blanks + 'x: 1', /mapping key is longer than 256/);
+    time(`a comment of blanks, n=${n}`, 'a: 1 #' + blanks + 'x', /^parsed$/);
+    time(`trailing blanks only, n=${n}`, 'a: x' + blanks, /^parsed$/);
+    time(`a flow item with blanks inside, n=${n}`, 'a: [x' + blanks + 'y]', /scalar is longer than 10000/);
+    time(`a flow key with blanks inside, n=${n}`, 'a: {x' + blanks + 'y: 1}', /scalar is longer than 10000/);
+    time(`a long double-quoted key, n=${n}`, '"' + 'a'.repeat(n) + '": 1', /mapping key is longer than 256/);
+    time(`a long single-quoted key, n=${n}`, "'" + 'a'.repeat(n) + "': 1", /mapping key is longer than 256/);
+  }
+  // the trims keep their meaning: trailing blanks are dropped, inner ones kept
+  assert.deepEqual(P('a: x \t y \t \nk  : v\nb: [p q  , r]  \n'), { a: 'x \t y', k: 'v', b: ['p q', 'r'] });
+});
+
+test('writing a block scalar with a long run of line breaks takes linear time', () => {
+  const { stringifyYaml } = load('yaml/write.js');
+  const n = 100000;
+  // a run of line feeds that does not end the value, and one that does (kept by "|+"; a key
+  // follows, so the kept line feeds are not the end of the file)
+  for (const v of ['x' + '\n'.repeat(n) + 'y', 'x' + '\n'.repeat(n)]) {
+    const root = yaml.mapNode([['a', yaml.strNode(v)], ['b', yaml.strNode('z')]]);
+    const s = root.entries.get('a').value;
+    s.style = 'literal';
+    const t = performance.now();
+    const out = stringifyYaml(root);
+    const ms = performance.now() - t;
+    assert.ok(ms < 1000, `writing took ${ms.toFixed(0)} ms`);
+    assert.equal(yaml.toPlain(yaml.parseYaml(out, { maxLines: n + 10, maxScalarLength: n + 10 })).a, v);
+  }
 });
 
 test('"billion laughs" style input is impossible: aliases are refused before any expansion', () => {
