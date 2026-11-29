@@ -269,14 +269,14 @@ committed); `node scripts/release-check.mjs --tag vX.Y.Z` also checks a
 tag on the current commit.
 
 (GitHub itself can't require that the source branch of a PR into `main` is
-`dev`. CI's *Release PR source* check does, once it is a required check; see
+`dev`. CI's *Release PR source* check does, as a required check; see
 [docs/REPOSITORY-SETTINGS.md](docs/REPOSITORY-SETTINGS.md).)
 
 ## Repository settings
 
 The branch rules (pull requests required, approval by the code owner, no
-force pushes or deletion) are configured as a GitHub **ruleset**; that only
-the maintainer merges is policy. The exact settings, what is applied and
-what is only proposed (the required CI checks, the release-tag rules), and
-what they can and cannot enforce, are in
+force pushes or deletion, CI's checks passing) and the release-tag rule are
+configured as GitHub **rulesets**; that only the maintainer merges is
+policy. The exact settings, what is applied, and what they can and cannot
+enforce, are in
 [docs/REPOSITORY-SETTINGS.md](docs/REPOSITORY-SETTINGS.md).
