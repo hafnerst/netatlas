@@ -37770,6 +37770,7 @@ __defs["yaml/parse"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.YamlError = exports.DEFAULT_YAML_LIMITS = void 0;
 exports.resolvePlain = resolvePlain;
+exports.trimEndBlanks = trimEndBlanks;
 exports.parseYaml = parseYaml;
 exports.toPlain = toPlain;
 exports.strNode = strNode;
@@ -37834,6 +37835,22 @@ function resolvePlain(s) {
 function isWs(c) {
     return c === ' ' || c === '\t';
 }
+/**
+ * `s` without trailing spaces and tabs: the same result as
+ * `s.replace(/[ \t]+$/, '')`, in linear time. (That regex retries from
+ * every position of a long run of blanks that does not end the string,
+ * which is quadratic in the line length.)
+ */
+function trimEndBlanks(s) {
+    let e = s.length;
+    while (e > 0) {
+        const c = s.charCodeAt(e - 1);
+        if (c !== 0x20 && c !== 0x09)
+            break;
+        e--;
+    }
+    return e === s.length ? s : s.slice(0, e);
+}
 class Parser {
     constructor(limits) {
         this.limits = limits;
@@ -37877,7 +37894,7 @@ class Parser {
             if (text.charAt(0) === '\t' && text.trim() !== '' && text.trim().charAt(0) !== '#') {
                 throw new YamlError('tab characters are not allowed for indentation (use spaces)', no, indent + 1);
             }
-            const trimmed = text.replace(/[ \t]+$/, '');
+            const trimmed = trimEndBlanks(text);
             if (ended) {
                 if (trimmed === '' || trimmed.charAt(0) === '#')
                     continue;
@@ -38123,7 +38140,7 @@ class Parser {
             key = q.value;
         }
         else {
-            key = t.slice(0, colon).replace(/[ \t]+$/, '');
+            key = trimEndBlanks(t.slice(0, colon));
             this.rejectIndicator(key, l, 0, true);
         }
         if (key === '<<' && c0 !== '"' && c0 !== "'") {
@@ -38195,7 +38212,7 @@ class Parser {
                 break;
             }
         }
-        const raw = t.slice(off, end).replace(/[ \t]+$/, '');
+        const raw = trimEndBlanks(t.slice(off, end));
         if (/:(?:[ \t]|$)/.test(raw)) {
             throw new YamlError('a plain value may not contain ": " (a nested mapping must go on the next line; otherwise quote the value)', l.no, col);
         }
@@ -38442,7 +38459,7 @@ class FlowParser {
             }
             this.i++;
         }
-        const raw = this.t.slice(start, this.i).replace(/[ \t]+$/, '');
+        const raw = trimEndBlanks(this.t.slice(start, this.i));
         if (raw === '' && isKey)
             this.err('empty key in flow mapping');
         if (raw === '' && this.i >= this.t.length) {
@@ -38523,22 +38540,38 @@ function scanQuoted(t, off, lineNo, indent) {
             if (i >= t.length) {
                 throw new YamlError('unterminated single-quoted scalar — multi-line quoted scalars are not supported', lineNo, indent + off + 1);
             }
-            const ch = t.charAt(i);
-            if (ch === "'") {
-                if (t.charAt(i + 1) === "'") {
-                    out += "'";
-                    i += 2;
-                    continue;
-                }
-                return { value: out, end: i + 1 };
+            // copy the run up to the next quote at once (not character by character)
+            const j = t.indexOf("'", i);
+            if (j < 0) {
+                i = t.length;
+                continue;
             }
-            out += ch;
-            i++;
+            out += t.slice(i, j);
+            i = j;
+            if (t.charAt(i + 1) === "'") {
+                out += "'";
+                i += 2;
+                continue;
+            }
+            return { value: out, end: i + 1 };
         }
     }
     for (;;) {
         if (i >= t.length) {
             throw new YamlError('unterminated double-quoted scalar — multi-line quoted scalars are not supported', lineNo, indent + off + 1);
+        }
+        // copy the run up to the next quote or backslash at once
+        let j = i;
+        while (j < t.length) {
+            const cc = t.charCodeAt(j);
+            if (cc === 0x22 || cc === 0x5c)
+                break;
+            j++;
+        }
+        if (j > i) {
+            out += t.slice(i, j);
+            i = j;
+            continue;
         }
         const ch = t.charAt(i);
         if (ch === '"')
@@ -38569,8 +38602,6 @@ function scanQuoted(t, off, lineNo, indent) {
             }
             throw new YamlError(`unknown escape sequence "\\${e}"`, lineNo, indent + i + 1);
         }
-        out += ch;
-        i++;
     }
 }
 /** Parse a YAML-subset document. Returns null for an empty document. */
@@ -52567,9 +52598,16 @@ function scalarInline(n, inFlow) {
         return n.raw;
     return typeof v === 'number' ? numberText(v) : v ? 'true' : 'false';
 }
+/** How many line feeds end `v` (linear; a regex such as /\n+$/ is quadratic on a long run of them that does not end the string). */
+function trailingNewlines(v) {
+    let n = 0;
+    while (n < v.length && v.charCodeAt(v.length - 1 - n) === 0x0a)
+        n++;
+    return n;
+}
 /** Can the string be written as a literal block scalar in this subset? */
 function blockRepresentable(v) {
-    const body = v.replace(/\n+$/, '');
+    const body = v.slice(0, v.length - trailingNewlines(v));
     if (body === '')
         return false;
     const lines = body.split('\n');
@@ -52591,8 +52629,7 @@ function blockRepresentable(v) {
 }
 function emitBlockScalarLines(head, n, childIndent, out, root = false) {
     const v = n.value;
-    const m = /\n*$/.exec(v);
-    const trail = m ? m[0].length : 0;
+    const trail = trailingNewlines(v);
     const chomp = trail === 0 ? '-' : trail === 1 ? '' : '+';
     const h = (root ? '' : head + ' ') + '|' + chomp;
     out.push(h + trailing(n));
