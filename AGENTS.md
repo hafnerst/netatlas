@@ -54,9 +54,11 @@ releases. Agents inspect, plan, implement, test and prepare pull requests.
 Layers, each importing only those below it (enforced by
 `test/architecture.test.mjs`): `model` → `analysis` → `validation` /
 `layout` → `diagram` / `editor` → `ui` → `app`, with `yaml` beside them.
-All network logic is in `src/analysis/` (DOM-free). `src/ui/dom.ts` is the
-only code that creates DOM elements, and the UI never builds YAML: it calls
-`ModelDoc` operations (`src/editor/document.ts`). The format's keys are in
+All network logic is in `src/analysis/` (DOM-free). The diagram is rendered
+only through `src/ui/dom.ts`, which keeps text as text nodes and filters
+attribute names. Other UI code also creates elements directly: never feed
+model text to anything but `textContent` or `setAttribute`. The UI never
+builds YAML: it calls `ModelDoc` operations (`src/editor/document.ts`). The format's keys are in
 `src/yaml/schema.ts`. Reuse the existing definitions (identity, routing,
 policy, results, the support catalog) instead of writing parallel ones.
 
