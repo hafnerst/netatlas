@@ -88,7 +88,7 @@
   --member: #868e96;
   --pill: #ffffff;
   --error: #c92a2a;
-  --warn: #b35900;
+  --warn: #a85200;
   --sel: #d9730d;
   --trace: #a61e8a;
   /* the non-IP interconnects: dashed lines and buses, diamond ports (never colour alone) */
@@ -3964,7 +3964,7 @@ class App {
             ]));
             const sim = this.simulation;
             if (sim)
-                st.appendChild((0, dom_1.el)(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [(0, dom_1.el)(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), (0, dom_1.el)(this.doc, 'span', { class: 'sim-marker-text' }, [sim.marker()])]));
+                st.appendChild((0, dom_1.el)(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [(0, dom_1.el)(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), (0, dom_1.el)(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
             const rest = (0, dom_1.el)(this.doc, 'span', { class: 'status-rest' });
             st.appendChild(rest);
             const parts = [
@@ -4993,6 +4993,9 @@ class App {
         if (!s || (!f && !t && !v && !w))
             return;
         if (v) {
+            const ended = this.doc.getElementById('sim-ended-live');
+            if (ended)
+                ended.textContent = '';
             this.$('sim-text').textContent = `${this.simNote()}. The model is unchanged; editing is paused.`;
             this.$('sim-short').textContent = `Simulation running · ${v.marker()}`;
         }
@@ -5775,6 +5778,10 @@ class App {
         this.syncLock();
         sim.stop();
         this.simChanged();
+        // the clock is no live text; the end of the simulation is said once (Playing / Paused: the simulation panel)
+        const ended = this.doc.getElementById('sim-ended-live');
+        if (ended)
+            ended.textContent = 'Simulation stopped.';
         const back = this.doc.activeElement;
         if (!back || back === this.doc.body)
             this.doc.getElementById('canvas').focus();
@@ -53889,7 +53896,9 @@ __defs["ui/dialogs"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.closeDialogWith = closeDialogWith;
+exports.initialFocusValue = initialFocusValue;
 exports.showDialog = showDialog;
+exports.toastDuration = toastDuration;
 exports.showToast = showToast;
 /** Modal dialog and toast. Content is built from text nodes and elements only. */
 const dom_1 = __req("ui/dom");
@@ -53899,6 +53908,21 @@ const DONE_EVENT = 'netatlas-dialog-done';
 function closeDialogWith(from, value) {
     const Ev = from.ownerDocument.defaultView.CustomEvent;
     from.dispatchEvent(new Ev(DONE_EVENT, { bubbles: true, detail: value }));
+}
+/**
+ * Which button of a dialog gets the focus when it opens, as the `data-value` of that button: the first
+ * .primary one. A dialog whose only highlighted button is .danger never puts the focus on it (a stray
+ * Enter or Space would confirm the deletion): Cancel has it instead; `null` when no button should (the
+ * dialog itself then does).
+ */
+function initialFocusValue(buttons) {
+    const primary = buttons.find((b) => b.kind === 'primary');
+    if (primary)
+        return primary.value;
+    if (!buttons.some((b) => b.kind === 'danger'))
+        return null;
+    const cancel = buttons.find((b) => b.value === 'cancel');
+    return cancel ? cancel.value : null;
 }
 /**
  * Show the page's <dialog id="modal"> and resolve with the value of the
@@ -53912,7 +53936,7 @@ function showDialog(doc, opts) {
     dlg.className = opts.className || '';
     dlg.setAttribute('aria-labelledby', 'modal-title');
     const form = (0, dom_1.el)(doc, 'div', { class: 'modal-inner' });
-    const title = (0, dom_1.el)(doc, 'h2', { id: 'modal-title' }, [opts.title]);
+    const title = (0, dom_1.el)(doc, 'h2', { id: 'modal-title', tabindex: '-1' }, [opts.title]);
     const closeX = opts.closeButton ? (0, dom_1.el)(doc, 'button', { type: 'button', class: 'modal-x', 'aria-label': 'Close', title: 'Close (Esc)' }, ['×']) : null;
     form.appendChild(closeX ? (0, dom_1.el)(doc, 'div', { class: 'modal-head' }, [title, closeX]) : title);
     const bodyEl = (0, dom_1.el)(doc, 'div', { class: 'modal-body' });
@@ -53950,12 +53974,14 @@ function showDialog(doc, opts) {
             dlg.setAttribute('open', '');
         if (opts.ready)
             opts.ready(dlg);
-        const primary = btns.querySelector('.primary, .danger');
+        const want = initialFocusValue(opts.buttons);
+        const marked = opts.buttons.some((b) => b.kind === 'primary' || b.kind === 'danger');
+        const primary = want === null ? null : Array.prototype.find.call(btns.children, (c) => c.getAttribute('data-value') === want) || null;
         const target = opts.focus ? bodyEl.querySelector(opts.focus) : null;
         if (target)
             target.focus();
-        else if (primary && !bodyEl.querySelector('input'))
-            primary.focus();
+        else if (marked && !bodyEl.querySelector('input'))
+            (primary || title).focus();
         else {
             const inp = bodyEl.querySelector('input');
             if (inp) {
@@ -53966,18 +53992,51 @@ function showDialog(doc, opts) {
     });
 }
 let toastTimer = 0;
-/** Show a short message in the page's #toast element for 3.5 s. */
+/** How long a toast stays, in ms: 3.5 s for a few words, longer for a sentence (60 ms a character, at most 15 s). */
+function toastDuration(msg) {
+    return Math.min(15000, Math.max(3500, 1500 + 60 * msg.length));
+}
+/** How long a toast stays after the pointer or the focus leaves it, in ms. */
+const TOAST_GRACE = 2500;
+/** Elements whose hover and focus keep their toast: the pointer or the focus is in them. */
+const toastHeld = new WeakMap();
+/**
+ * Show a short message in the page's #toast element. It stays for toastDuration(msg), and as long as the
+ * pointer is over it or the focus is in it (then TOAST_GRACE more).
+ */
 function showToast(doc, msg) {
     const t = doc.getElementById('toast');
     t.textContent = msg;
     t.hidden = false;
     const win = doc.defaultView;
-    if (win) {
+    if (!win)
+        return;
+    let held = toastHeld.get(t);
+    const start = (ms) => {
         win.clearTimeout(toastTimer);
         toastTimer = win.setTimeout(() => {
             t.hidden = true;
-        }, 3500);
+        }, ms);
+    };
+    if (!held) {
+        const h = { pointer: false, focus: false };
+        held = h;
+        toastHeld.set(t, h);
+        const hold = (kind, on) => {
+            h[kind] = on;
+            if (h.pointer || h.focus)
+                win.clearTimeout(toastTimer);
+            else if (!t.hidden)
+                start(TOAST_GRACE);
+        };
+        t.addEventListener('mouseenter', () => hold('pointer', true));
+        t.addEventListener('mouseleave', () => hold('pointer', false));
+        t.addEventListener('focusin', () => hold('focus', true));
+        t.addEventListener('focusout', () => hold('focus', false));
     }
+    // a new message while the pointer is on the toast: it stays until the pointer leaves
+    if (!held.pointer && !held.focus)
+        start(toastDuration(msg));
 }
 
 };
@@ -54015,6 +54074,7 @@ const MANUAL = [
             'The same commands are in the **File** menu at any time. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
             'NetAtlas is this one HTML file: open `netatlas.html` (the built file, not `src/index.html`) in Chrome, Edge, Firefox or Safari. It needs no server, no installation and no network connection, so it also works on a computer without one.',
             '**File → Close model** returns to the start screen; with unsaved changes it offers to save first, to discard them or to cancel.',
+            'A confirmation that deletes or replaces something opens with the keyboard on **Cancel**, so a stray `Enter` does nothing. Short messages (“Saved …”) appear at the top of the diagram for a few seconds, longer ones for longer; they wait while the pointer is over them.',
         ],
         figures: [['start', 'The start screen: New model, Open model… or Load example.']],
     },
@@ -54326,6 +54386,7 @@ const MANUAL = [
             'On the right, **Actions**: **Network events**, six actions each with its own form: **Send network packets**, **Join multicast group**, **Leave multicast group**, **Start multicast stream**, **Interface actions** and **Start application** (each chooses its device and interface itself; nothing needs to be selected first). The two buttons beside the **Network events** heading, **Expand all** and **Collapse all**, open or close those six forms at once (not Active events, not a form’s **More options**); hiding a form keeps what you typed and stops nothing; a button that would change nothing is disabled. Below them **Active events**, everything they started with its state and result, and the other changes in effect (a failed cable, a device powered off); then the selected device’s **Simulation** settings. A click in the diagram opens a menu for that object: **Fail link**, **Power off**, its tables, its broadcast domain, and the four actions with that device filled in.',
             'Under them, the **simulation panel**, by default its header and exactly three rows of the status and three of the log (also its lowest; measured, so it fits the theme and zoom): **Play / Pause**, **Step**, the state (*Playing*, *Paused*, *Paused: inspecting packet*), the **Speed**, the **Pacing**, **Skip idle time**, the simulated time and **Exit simulation**; on the left the **Status** of the protocols’ sessions, or a table of the selected device; on the right the **Event log**, filtered by text, layer, cast and protocol, and **Show all senders**. While you point at the log or use it, new events wait, so that a row doesn’t move under your click. Drag the line above the panel to change its height (or focus it and use `↑` `↓`, `Enter` for the default; double-click it for the default); it is remembered.',
             '`F6` moves the keyboard between the setup, the diagram, the actions and the simulation panel (`Shift+F6` back).',
+            'A screen reader announces *Playing*, *Paused* and the end of the simulation, not the running clock; read the time in the simulation panel.',
             'After **Exit simulation** the Objects list and the Inspector are back, with the tab and the selection you had; the diagram keeps its zoom and position.',
         ],
         notes: ['In a window narrower than 1100 px the side panels are narrower. Below 860 px **Setup** and **Actions** are tabs above the simulation panel; in a window that is also not tall, **Diagram**, **Setup** and **Actions** take turns there. The page never scrolls.'],
@@ -102409,7 +102470,7 @@ __req("app/main");
       </div>
       <div id="mb-sim" class="mb-row" hidden>
         <span class="mb-icon" aria-hidden="true">◈</span>
-        <span id="sim-text" class="mb-text" role="status"></span>
+        <span id="sim-text" class="mb-text"></span>
         <span id="sim-short" class="mb-text mb-short" aria-hidden="true"></span>
 
         <button id="sim-exit-banner" type="button" class="mini" data-command="sim.exit">Exit simulation</button>
@@ -102468,6 +102529,7 @@ __req("app/main");
     <div id="tooltip" role="tooltip" hidden></div>
     <div id="drop-hint" aria-hidden="true">Drop the YAML file to open it</div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
+    <span id="sim-ended-live" class="sr-only" role="status"></span>
   </section>
   <aside id="side" aria-label="Inspector">
     <div id="side-splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Width of the side panel" aria-controls="side" tabindex="0" title="Drag to change the width of the side panel; double-click to reset it. With the keyboard: ← wider, → narrower (Shift: faster), Enter resets"></div>
@@ -102503,6 +102565,9 @@ __req("app/main");
           <h4 id="keys-keyboard">Keyboard</h4>
           <dl>
             <div><dt><kbd>Esc</kbd></dt><dd>clear</dd></div>
+            <div><dt><kbd>/</kbd></dt><dd>find</dd></div>
+            <div><dt><kbd>Ctrl+K</kbd></dt><dd>command palette</dd></div>
+            <div><dt><kbd>F6</kbd></dt><dd>next panel</dd></div>
             <div><dt><kbd>P</kbd> / <kbd>L</kbd></dt><dd>view</dd></div>
             <div><dt><kbd>Ctrl+Z</kbd> / <kbd>Y</kbd></dt><dd>undo / redo</dd></div>
             <div><dt><kbd>C</kbd></dt><dd>connect</dd></div>
