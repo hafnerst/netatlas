@@ -1130,6 +1130,7 @@ export class Engine {
       leases: (device: string) => self.leaseConnected(device),
       extraRoutes: (device: string, vrf: string) => self.leaseRoutes(device, vrf),
       dv: (protocol: string) => (self.protocols && self.protocols.dvTables ? self.protocols.dvTables(protocol) : null),
+      maxPaths: (device: string) => self.params.num('ecmp-max', device),
     };
     return this.ctxObj;
   }
@@ -1178,6 +1179,7 @@ export class Engine {
       },
       leases: (device: string) => this.leaseConnected(device),
       extraRoutes: (device: string, vrf: string) => this.leaseRoutes(device, vrf),
+      maxPaths: (device: string) => this.params.num('ecmp-max', device),
     };
   }
 

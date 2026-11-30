@@ -434,10 +434,21 @@ simulation over the adjacencies that are up).
 | `redistribute` | other sources the device originates too: `connected`, `static` (routes whose next hop is on a connected network, an exit interface or a black hole), another routing protocol's routes it learned. A route keeps the routing domains it came through (a protocol's connected set of adjacencies) and never re-enters one of them: no redistribution loop |
 | `import`, `export` | ordered rules, the first that matches decides, an implicit deny at the end. `action` (`permit`, `deny`) is required; `prefix` (none: every route) matches a route inside it of exactly its length, or of a length from `ge` to `le`; `peer` limits a rule to one neighbour. BGP: `local_pref` on an import rule, `prepend` (1–10) on an export rule |
 
-Selection: the lowest cost over the adjacencies (`cost`, else a hop); for
-BGP first the highest local preference (100 unless an import rule sets it;
-eBGP resets it), then the shortest AS path; a route whose AS path holds the
-receiver's AS is refused. Export filters apply to BGP, EIGRP and RIP; OSPF
+Selection: the lowest metric over the adjacencies, each adding its `cost`,
+else the protocol's default: OSPF 100 Mbit/s ÷ the interface's speed (at
+least 1; a speed not written counts as 1 Gbit/s), IS-IS 10, RIP 1; a router's
+own networks count with their interface's cost (OSPF, IS-IS) or metric 1
+(RIP). EIGRP uses the classic composite metric (RFC 7868 §5.6, K1 = K3 = 1):
+256 × (10⁷ ÷ the lowest bandwidth in kbit/s on the way + the summed delays in
+tens of µs), a delay of 1 at 1 Gbit/s and faster, 10 at 100 Mbit/s, 100
+below; its `cost` is the interface's delay. OSPF gives what it
+redistributes an external type 2 metric of 20 (an intra-area route wins
+over it). A router uses at most 4 equal-cost next hops (its `max_paths`).
+For BGP first the highest local preference (100 unless an import rule sets it;
+eBGP resets it), then the shortest AS path, then eBGP over iBGP, the lowest
+cost, the lowest BGP Identifier of the peer and the lowest peer address — one
+best path, no BGP multipath; a route whose AS path holds the receiver's AS is
+refused. Export filters apply to BGP, EIGRP and RIP; OSPF
 and IS-IS flood what they learn, so they have no `export` (an error), and
 their `import` decides only what a router installs (the routers behind it
 still learn the route). The hop evidence of Trace path names a route's
@@ -2539,7 +2550,7 @@ single value or per device:
 
 | Relations | Key | Meaning (without it) |
 |---|---|---|
-| routing protocols | `cost` (1–16777215) | what an adjacency adds to a route's metric, from that device (1: a hop count) |
+| routing protocols | `cost` (1–16777215) | what an adjacency adds to a route's metric, from that device: OSPF's interface cost (default 100 Mbit/s ÷ the speed), IS-IS's metric (default 10), EIGRP's delay in tens of µs, RIP's hops (default 1) |
 | routing protocols | `distance` (1–255) | the administrative distance of the routes learned over it (eBGP 20, EIGRP 90, OSPF 110, IS-IS 115, RIP 120, iBGP 200) |
 
 ```yaml

@@ -64,7 +64,7 @@ export interface ServiceDef {
 const int = (key: string, label: string, scope: ParamScope, min: number, max: number, extra: Partial<ParamDef> = {}): ParamDef => ({ key, label, type: 'int', scope, min, max, ...extra });
 
 /** Routing-protocol endpoint parameters the path tracer reads (per adjacency). */
-const COST = (max: number): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help: 'Added to a route’s metric over this adjacency (without it: a hop).' });
+const COST = (max: number, help: string): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help });
 const DISTANCE: ParamDef = int('distance', 'Administrative distance', 'endpoint', 1, 255, { help: 'Of the routes learned over it (without it: the default).' });
 
 /** The groups of first-hop redundancy protocols: written at the interface. */
@@ -110,7 +110,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
       int('priority', 'Router priority', 'endpoint', 0, 255, { suggest: ['1'], help: 'DR / BDR election on broadcast and non-broadcast networks (default 1); 0: never DR or BDR.' }),
       int('hello', 'Hello interval (s)', 'endpoint', 1, 65535, { suggest: ['10'] }),
       int('dead', 'Dead interval (s)', 'endpoint', 1, 65535, { suggest: ['40'] }),
-      COST(65535),
+      COST(65535, 'The interface cost (without it: 100 Mbit/s ÷ the link speed, at least 1).'),
       DISTANCE,
     ],
   },
@@ -123,7 +123,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     params: [
       { key: 'net', label: 'NET (system ID)', type: 'net', scope: 'device', required: true, help: 'e.g. 49.0001.1921.6800.1001.00: area, system ID, selector 00.' },
       { key: 'level', label: 'Level', type: 'enum', scope: 'device', values: ['level-1', 'level-2', 'level-1-2'], suggest: ['level-2'] },
-      COST(16777215),
+      COST(16777215, 'The interface metric (without it: 10).'),
       DISTANCE,
     ],
   },
@@ -133,7 +133,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     routerId: 'optional',
     sessions: true,
     builtin: true,
-    params: [int('asn', 'EIGRP AS number', 'device', 1, 65535, { required: true, help: 'The autonomous system of the EIGRP process (1–65535).' }), COST(4294967295), DISTANCE],
+    params: [int('asn', 'EIGRP AS number', 'device', 1, 65535, { required: true, help: 'The autonomous system of the EIGRP process (1–65535).' }), COST(4294967295, 'The interface delay in tens of µs (without it: 1 at 1 Gbit/s, 10 at 100 Mbit/s).'), DISTANCE],
   },
   {
     id: 'rip',
@@ -267,6 +267,13 @@ export function routerIdFor(d: Device | undefined, id: string): RouterIdValue | 
 /** A device's local BGP AS number (only with BGP enabled). */
 export function bgpAsn(d: Device | undefined): number | undefined {
   const s = serviceOf(d, 'bgp');
+  const v = s ? s.values.get('asn') : undefined;
+  return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
+}
+
+/** A device's EIGRP AS number (only with EIGRP enabled). */
+export function eigrpAsn(d: Device | undefined): number | undefined {
+  const s = serviceOf(d, 'eigrp');
   const v = s ? s.values.get('asn') : undefined;
   return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
 }

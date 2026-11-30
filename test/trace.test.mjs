@@ -220,14 +220,16 @@ relations:
   - {id: o-cd, protocol: ospf, endpoints: ["c:z", "d:c"]}
 `;
 
-test('routes learned over OSPF adjacencies: hop count without costs (equal-cost), the lower cost where written', () => {
+test('routes learned over OSPF adjacencies: the reference-bandwidth cost without written costs (equal-cost), the lower cost where written', () => {
   const m = model(ospf);
   const t = trace(m, 'a:lan', 'd:lan');
   assert.deepEqual(t.paths.map(devs), [['a', 'b', 'd'], ['a', 'c', 'd']]);
   const via = t.paths[0].hops[0].via;
   assert.equal(via.kind, 'dynamic');
   assert.equal(via.relation, 'o-ab');
-  assert.match(via.text, /OSPF route 10\.0\.4\.0\/24 over o-ab \(cost 2, distance 110\)/);
+  // cost 3: a–b 1 and b–d 1 (100 Mbit/s reference ÷ a link of unknown speed, taken as 1 Gbit/s: at least 1) and d's LAN
+  // interface 1, as a router's stub link counts in its router LSA (RFC 2328 §12.4.1.1; Cisco [110/3])
+  assert.match(via.text, /OSPF route 10\.0\.4\.0\/24 over o-ab \(cost 3, distance 110\)/);
   assert.ok(T.traceRefs(t).main.has('relation:o-ab') && T.traceRefs(t).main.has('relation:o-bd'));
   // a cost on a–b (per device) makes the way over c cheaper
   const cm = model(ospf.replace('{id: o-ab, protocol: ospf, endpoints: ["a:x", "b:x"]}', '{id: o-ab, protocol: ospf, endpoints: ["a:x", "b:x"], attrs: {cost: {a: 50}}}'));

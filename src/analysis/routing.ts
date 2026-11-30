@@ -20,12 +20,19 @@
  *              routes propagate from neighbour to neighbour through the
  *              filters (export, then import), each router keeping the best: the
  *              cheapest chain of adjacencies, with the relation's `cost`
- *              (per device: `cost.<device>`) per adjacency, else 1 (a hop
- *              count); for BGP first the highest local preference and the
+ *              (per device: `cost.<device>`) per adjacency, else the
+ *              protocol's default (defaultCost: OSPF the reference
+ *              bandwidth ÷ the interface's, IS-IS 10, RIP a hop; EIGRP's
+ *              composite metric of bandwidth and delay, eigrpMetric); a
+ *              router's own networks count with their interface's cost; for BGP first the highest local preference and the
  *              shortest AS path (a route with the receiver's AS in its path
- *              is refused). The distance is the protocol's usual default
- *              (eBGP 20, EIGRP 90, OSPF 110, IS-IS 115, RIP 120, iBGP 200)
- *              unless the relation writes `distance`. Without a policy,
+ *              is refused), and one best path (rank: no BGP multipath). The distance is the protocol's usual default
+ *              (eBGP 20, EIGRP 90, OSPF 110, IS-IS 115, RIP 120, EIGRP
+ *              external 170, iBGP 200)
+ *              unless the relation writes `distance`. An adjacency whose
+ *              ends' Hellos or OPENs refuse each other (OSPF area and
+ *              timers, IS-IS levels and areas, EIGRP AS, BGP peer AS:
+ *              adjacencyRefusal) is missing, as in the simulation. Without a policy,
  *              static routes are not advertised and nothing is
  *              redistributed; areas, route maps beyond the policy subset,
  *              communities and route reflection are not applied (see
@@ -34,7 +41,8 @@
  *
  * Selection (lookup): the longest matching prefix among the usable entries
  * of the table; for that prefix the lowest distance, then the lowest
- * metric; every entry left over is used (equal-cost multipath). A next hop
+ * metric; every entry left over is used (equal-cost multipath), up to the
+ * device's maximum paths (`max_paths`, 4 by default as on Cisco IOS). A next hop
  * is resolved recursively, but never through a default route.
  *
  * Determinism: tables, candidates and next hops are sorted by values
@@ -45,15 +53,21 @@
  * that is not up has no connected networks and can't be an exit.
  */
 import { compareRoutes, routeLine } from '../model/addresses';
+import { parseSpeed } from '../model/speed';
 import { deviceRoutingRole } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { normalizeProtocol, protocolBase } from '../model/protocols';
-import { bgpAsn, hasService, routerIdFor } from '../model/services';
+import { bgpAsn, eigrpAsn, hasService, routerIdFor } from '../model/services';
 import { Device, Interface, Model, Relation, Route, deviceInterfaces, relationDevices, routeKey } from '../model/types';
 import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
 import { vethNetwork, isContainer } from '../model/virtual';
-import { DEFAULT_LOCAL_PREF, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
+import { DEFAULT_LOCAL_PREF, DEFAULT_MAX_PATHS, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
 import { l2Domain, netOf } from './sim/net';
+
+/** RIP's infinity: a metric of 16 is unreachable (RFC 2453 §3.6). */
+export const RIP_INFINITY = 16;
+/** The metric a RIP router advertises for what it originates (a directly connected network's cost; the default metric of a redistributed route). */
+export const RIP_OWN_METRIC = 1;
 
 /** Distance a static route without `distance` gets in route selection. */
 export const DEFAULT_STATIC_DISTANCE = 1;
@@ -111,6 +125,16 @@ export interface RoutingCtx {
    * protocol over the model's adjacencies
    */
   dv?: (protocol: string) => DvTables | null;
+  /** how many equal-cost next hops a device uses (the simulation's `max_paths` in effect); without it, the device's written `max_paths`, else DEFAULT_MAX_PATHS */
+  maxPaths?: (device: string) => number;
+}
+
+/** How many equal-cost next hops a device uses: the state's value, else its `simulation: max_paths`, else 4 (DEFAULT_MAX_PATHS). */
+export function maxPathsOf(model: Model, device: string, ctx?: RoutingCtx): number {
+  if (ctx && ctx.maxPaths) return Math.max(1, ctx.maxPaths(device));
+  const d = model.index.devices.get(device);
+  const v = d && d.simulation ? Number(d.simulation.get('ecmp-max')) : NaN;
+  return Number.isInteger(v) && v >= 1 ? v : DEFAULT_MAX_PATHS;
 }
 
 /** A route a distance-vector router holds: the prefix, its metric, the relation and neighbour it came from, where it was originated. */
@@ -528,11 +552,18 @@ export interface Decision {
   hops: DecisionHop[];
   /** entries that would match but are not usable, with the reason (for explanations) */
   unusable: Array<{ entry: RibEntry; detail: string; reason?: ResolveFailure }>;
+  /** more equal-cost next hops than the device uses: `max` of `of` kept (the first in the table's order) */
+  capped?: { max: number; of: number };
 }
 
 /** The forwarding decision of `device` in `vrf` for `dest`. */
 export function lookup(model: Model, device: string, vrf: string, dest: IpAddr, ctx?: RoutingCtx): Decision {
-  return lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), [], newMemo());
+  const d = lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), [], newMemo());
+  // a router spreads over at most its maximum paths (the first ones in the table's order, as the simulation forwards)
+  const max = d.kind === 'forward' ? maxPathsOf(model, device, ctx) : 0;
+  if (d.kind !== 'forward' || d.hops.length <= max) return d;
+  const hops = d.hops.slice(0, max);
+  return { ...d, hops, entries: d.entries.filter((e) => hops.some((h) => h.entry === e)), capped: { max, of: d.hops.length } };
 }
 
 function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx: RoutingCtx | undefined, stack: RibEntry[], memo: ResolveMemo): Decision {
@@ -596,6 +627,8 @@ export const ROUTING_PROTOCOLS: readonly string[] = ['bgp', 'eigrp', 'isis', 'os
 
 const IGP_DISTANCE: { [p: string]: number } = { eigrp: 90, ospf: 110, isis: 115, rip: 120 };
 const EBGP_DISTANCE = 20;
+/** An external EIGRP route's distance (one redistributed into EIGRP: Cisco's 170). */
+const EIGRP_EXTERNAL_DISTANCE = 170;
 const IBGP_DISTANCE = 200;
 
 /** The value of a protocol parameter for one endpoint device: `key.<device>`, else the single `key` (undefined when neither). */
@@ -604,6 +637,137 @@ export function relParam(r: Relation, key: string, device: string): string | und
   if (own) return own[1];
   const one = r.attrs.find(([k]) => k === key);
   return one ? one[1] : undefined;
+}
+
+/** "300ms", "1s", "1.5", "40" → ms (a bare number in `unit`); null when it isn't one. */
+export function parseDuration(text: string, unit: 'ms' | 's'): number | null {
+  const m = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s|sec|min|m|h)?\s*$/i.exec(text);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const u = (m[2] || unit).toLowerCase();
+  return Math.round(u === 'ms' ? n : u === 'min' || u === 'm' ? n * 60000 : u === 'h' ? n * 3600000 : n * 1000);
+}
+
+/** An OSPF area as a number: "0", "0.0.0.0" and "10" / "0.0.0.10" compare equal. */
+export function areaKey(s: string): string {
+  const a = parsePrefix(s.trim(), false);
+  if (a && a.version === 4 && s.indexOf('/') < 0) return String(Number(addrBig(a)));
+  return /^[0-9]+$/.test(s.trim()) ? String(Number(s.trim())) : s.trim().toLowerCase();
+}
+
+/** An IS-IS router's identity from its NET (area.system-id.selector: "49.0001.1921.6800.1001.00") and its level; sys '' without a NET. */
+export interface IsisIdentity {
+  sys: string;
+  area: string;
+  level: 'level-1' | 'level-2' | 'level-1-2';
+}
+
+export function isisNet(d: Device | undefined): IsisIdentity {
+  const svc = d ? d.services.find((x) => x.id === 'isis') : undefined;
+  const parts = (svc ? svc.values.get('net') || '' : '').trim().toLowerCase().split('.');
+  const lv = svc ? svc.values.get('level') : undefined;
+  const level = lv === 'level-1' || lv === 'level-1-2' ? lv : 'level-2';
+  // a NET: an area of one or more fields, a six-byte system ID (three fields), the selector
+  if (parts.length >= 5) return { sys: parts.slice(-4, -1).join('.'), area: parts.slice(0, -4).join('.'), level };
+  return { sys: '', area: '', level };
+}
+
+/** Why two IS-IS routers' IIHs make no adjacency (ISO 10589 §8.4): no level in common, level 1 only across areas, the same system ID; '' when they can. */
+export function isisRefusal(me: IsisIdentity, d: { sys?: string; area?: string; level?: string }): string {
+  if (d.sys === me.sys) return `the same system ID ${me.sys} (a duplicate system ID)`;
+  const l1 = (x: string | undefined): boolean => x === 'level-1' || x === 'level-1-2';
+  const l2 = (x: string | undefined): boolean => x === 'level-2' || x === 'level-1-2';
+  if (l2(me.level) && l2(d.level)) return '';
+  if (l1(me.level) && l1(d.level)) return d.area === me.area ? '' : `level 1 only, and area ${d.area} there, ${me.area} here`;
+  return `no level in common (${d.level} there, ${me.level} here)`;
+}
+
+/** An OSPF end's network type: the relation's `network-type`, else point-to-point on a tunnel interface, else broadcast. */
+export function ospfNetworkType(model: Model, r: Relation, dev: string): string {
+  const v = (relParam(r, 'network-type', dev) || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+  if (v === 'point-to-point' || v === 'non-broadcast' || v === 'point-to-multipoint' || v === 'broadcast') return v;
+  const ep = r.endpoints.find((e) => e.device === dev && e.iface !== undefined);
+  const i = ep ? model.index.interfaces.get(dev + ':' + ep.iface) : undefined;
+  return i && i.type === 'tunnel' ? 'point-to-point' : 'broadcast';
+}
+
+/**
+ * Do two ends' OSPF network types describe their link alike in the router
+ * LSAs? Broadcast and non-broadcast both make it a transit network,
+ * point-to-point and point-to-multipoint both point-to-point links. A
+ * multi-access type against a point-to-point one does not: the Hellos
+ * match (the type is not in them) and the adjacency forms, but SPF's
+ * two-way check fails (RFC 2328 §12.4.1, §16.1) — no routes over it, as
+ * on real routers.
+ */
+export function ospfTypesAgree(a: string, b: string): boolean {
+  const multi = (t: string): boolean => t === 'broadcast' || t === 'non-broadcast';
+  return multi(a) === multi(b);
+}
+
+/** OSPF's Hello parameters of one end of a relation (RFC 2328 §10.5): its area, hello and dead interval (4 × hello unless written) in ms. */
+function ospfHelloParams(r: Relation, dev: string): { area: string; hello: number; dead: number } {
+  const hello = parseDuration(relParam(r, 'hello', dev) || '', 's') || 10000;
+  const dead = parseDuration(relParam(r, 'dead', dev) || '', 's') || 4 * hello;
+  return { area: areaKey(relParam(r, 'area', dev) || '0'), hello, dead };
+}
+
+/**
+ * OSPFv2's Network Mask check (RFC 2328 §10.5): on an IPv4 network that is
+ * not point-to-point, the two ends' prefix lengths on their common network
+ * must be the same; '' when they are (or it does not apply).
+ */
+function ospfMaskRefusal(model: Model, r: Relation, a: Adjacency): string {
+  if (a.via.version !== 4 || !a.iface) return '';
+  if (ospfNetworkType(model, r, a.from) === 'point-to-point' || ospfNetworkType(model, r, a.to) === 'point-to-point') return '';
+  const mine = connectedOf(model, a.from).find((c) => c.iface === a.iface && inPrefix(c.net, a.via));
+  const theirs = connectedOf(model, a.to).find((c) => c.iface === a.peerIface && compareAddr(c.addr, a.via) === 0);
+  if (!mine || !theirs || mine.net.prefix === theirs.net.prefix) return '';
+  return `OSPF network mask /${mine.net.prefix} on ${a.from}, /${theirs.net.prefix} on ${a.to}: their Hellos are discarded`;
+}
+
+/**
+ * Why a routing protocol refuses the adjacency of a relation between two of
+ * its devices, as the simulation does from their Hellos or OPENs; '' when
+ * nothing written in the model does: OSPF's area, hello and dead interval
+ * (RFC 2328 §10.5), IS-IS's levels, areas and system IDs (ISO 10589 §8.4),
+ * EIGRP's AS number (RFC 7868 §5.3.1), BGP's peer AS (RFC 4271 §6.2). The
+ * simulation's own timer parameters (a device's `simulation:` block, the
+ * simulation-wide values) are not read here.
+ */
+export function adjacencyRefusal(model: Model, r: Relation, protocol: string, a: string, b: string): string {
+  const da = model.index.devices.get(a);
+  const db = model.index.devices.get(b);
+  if (protocol === 'ospf') {
+    const x = ospfHelloParams(r, a);
+    const y = ospfHelloParams(r, b);
+    const sec = (ms: number): string => `${ms / 1000} s`;
+    if (x.area !== y.area) return `OSPF area ${x.area} on ${a}, ${y.area} on ${b}: their Hellos are discarded`;
+    if (x.hello !== y.hello) return `OSPF hello interval ${sec(x.hello)} on ${a}, ${sec(y.hello)} on ${b}: their Hellos are discarded`;
+    if (x.dead !== y.dead) return `OSPF dead interval ${sec(x.dead)} on ${a}, ${sec(y.dead)} on ${b}: their Hellos are discarded`;
+    const ta = ospfNetworkType(model, r, a);
+    const tb = ospfNetworkType(model, r, b);
+    if (!ospfTypesAgree(ta, tb)) return `OSPF network type ${ta} on ${a}, ${tb} on ${b}: the adjacency forms, but their router LSAs disagree (SPF's two-way check fails)`;
+  } else if (protocol === 'isis') {
+    const x = isisNet(da);
+    const y = isisNet(db);
+    const why = x.sys && y.sys ? isisRefusal(x, y) : '';
+    if (why) return `IS-IS between ${a} and ${b}: ${why}`;
+  } else if (protocol === 'eigrp') {
+    const x = eigrpAsn(da);
+    const y = eigrpAsn(db);
+    if (x !== undefined && y !== undefined && x !== y) return `EIGRP AS ${x} on ${a}, AS ${y} on ${b}: they are no neighbours`;
+  } else if (protocol === 'bgp') {
+    const ibgp = normalizeProtocol(r.protocol) === 'ibgp';
+    for (const [me, peer] of [[a, b], [b, a]]) {
+      const own = bgpAsn(model.index.devices.get(me));
+      const theirs = bgpAsn(model.index.devices.get(peer));
+      const v = relParam(r, 'peer-as', me);
+      const expect = v !== undefined && /^\s*[0-9]+\s*$/.test(v) ? Number(v) : ibgp ? own : theirs;
+      if (theirs !== undefined && expect !== undefined && expect !== theirs) return `BGP: ${me} expects ${peer} in AS ${expect}, but its OPEN says AS ${theirs} (Bad Peer AS)`;
+    }
+  }
+  return '';
 }
 
 /** The routing protocol of a relation ("ospf", "bgp" …), or null when it is not one. */
@@ -628,6 +792,18 @@ export interface Adjacency {
   peerIface: string;
   cost: number;
   distance: number;
+  /** the relation writes its distance (else the protocol's default) */
+  distanceSet?: boolean;
+  /** BGP: an external session (the two ends in different ASes) */
+  ebgp?: boolean;
+  /** EIGRP: the bandwidth (kbit/s) and delay (tens of µs) of `from`'s interface towards the neighbour (RFC 7868 §5.6) */
+  eigrp?: EigrpHop;
+}
+
+/** What a hop adds to an EIGRP route: its interface's bandwidth (kbit/s, the minimum counts) and delay (tens of microseconds, summed). */
+export interface EigrpHop {
+  bw: number;
+  delay: number;
 }
 
 /** An adjacency of the model that can't form: the two have no network in common (or an interface is down). */
@@ -696,7 +872,9 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
     const p = n && n.cidr ? parsePrefix(n.cidr) : null;
     if (p) overNets.push(networkOf(p));
   }
-  const cost = positiveInt(relParam(r, 'cost', from), 1, 16777215);
+  const written = relParam(r, 'cost', from);
+  const own = written !== undefined && /^\s*[0-9]+\s*$/.test(written) && Number(written) >= 1 && Number(written) <= 4294967295 ? Number(written) : null;
+  const costOf = (iface: string | undefined): number => (own !== null ? own : defaultCost(model, protocol, from, iface));
   const fa = model.index.devices.get(from);
   const fb = model.index.devices.get(to);
   const ownDistance = positiveInt(relParam(r, 'distance', from), 0, 255);
@@ -705,6 +883,14 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   const asB = bgpAsn(fb);
   const ibgp = normalizeProtocol(r.protocol) === 'ibgp' || (normalizeProtocol(r.protocol) !== 'ebgp' && asA !== undefined && asA === asB);
   const distance = ownDistance || (protocol === 'bgp' ? (ibgp ? IBGP_DISTANCE : EBGP_DISTANCE) : IGP_DISTANCE[protocol]);
+  const extra = (iface: string | undefined): { distanceSet?: boolean; ebgp?: boolean; eigrp?: EigrpHop } => {
+    const x: { distanceSet?: boolean; ebgp?: boolean; eigrp?: EigrpHop } = {};
+    if (ownDistance) x.distanceSet = true;
+    if (protocol === 'bgp') x.ebgp = !ibgp;
+    // EIGRP: a written cost is the interface's delay (tens of µs, as Cisco's `delay`)
+    if (protocol === 'eigrp') x.eigrp = own !== null ? { bw: eigrpHop(model, from, iface).bw, delay: own } : eigrpHop(model, from, iface);
+    return x;
+  };
   // a network both are connected to (in the relation's `over` first, then the longest prefix)
   type Cand = { a: Connected; b: Connected; over: boolean };
   const cands: Cand[] = [];
@@ -724,14 +910,14 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   cands.sort((x, y) => Number(y.over) - Number(x.over) || y.a.net.prefix - x.a.net.prefix || cmpStr(x.a.iface, y.a.iface) || cmpStr(x.b.iface, y.b.iface) || compareAddr(x.b.addr, y.b.addr));
   if (cands.length) {
     const c = cands[0];
-    return { relation: r.id, protocol, from, to, fromVrf: c.a.vrf, toVrf: c.b.vrf, iface: c.a.iface, via: c.b.addr, peerIface: c.b.iface, cost, distance };
+    return { relation: r.id, protocol, from, to, fromVrf: c.a.vrf, toVrf: c.b.vrf, iface: c.a.iface, via: c.b.addr, peerIface: c.b.iface, cost: costOf(c.a.iface), distance, ...extra(c.a.iface) };
   }
   // BGP may peer between addresses that are not on a shared network (loopbacks): the session's next hop resolves through the table
   if (protocol === 'bgp') {
     const peer = bgpPeerAddress(model, to, bIfs, ctx);
     if (peer) {
       const fromVrf = aIfs && aIfs.length ? ifaceVrf(model, from, aIfs[0]) : '';
-      return { relation: r.id, protocol, from, to, fromVrf, toVrf: peer.vrf, via: peer.addr, peerIface: peer.iface, cost, distance };
+      return { relation: r.id, protocol, from, to, fromVrf, toVrf: peer.vrf, via: peer.addr, peerIface: peer.iface, cost: own !== null ? own : 1, distance, ...extra(undefined) };
     }
   }
   // IS-IS forms its adjacency on the link, whatever the addresses (its PDUs are frames): over an unnumbered interface (no
@@ -739,7 +925,7 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   // interfaces in different subnets have no IPv4 next hop for each other
   if (protocol === 'isis') {
     const hop = isisLinkHop(model, r, from, to, aIfs, bIfs, ctx);
-    if (hop && typeof hop !== 'string') return { relation: r.id, protocol, from, to, fromVrf: ifaceVrf(model, from, hop.iface), toVrf: hop.peer.vrf, iface: hop.iface, via: hop.peer.addr, peerIface: hop.peerIface, cost, distance };
+    if (hop && typeof hop !== 'string') return { relation: r.id, protocol, from, to, fromVrf: ifaceVrf(model, from, hop.iface), toVrf: hop.peer.vrf, iface: hop.iface, via: hop.peer.addr, peerIface: hop.peerIface, cost: costOf(hop.iface), distance, ...extra(hop.iface) };
     if (typeof hop === 'string') return hop;
   }
   if (down) return `an interface between ${from} and ${to} is down`;
@@ -815,6 +1001,65 @@ function bgpPeerAddress(model: Model, device: string, ifaces: string[] | null, c
   return loop || null;
 }
 
+/** The speed an interface is taken to run at when none is known (Cisco's GigabitEthernet bandwidth). */
+export const DEFAULT_IFACE_BPS = 1e9;
+
+/**
+ * An interface's bandwidth in bit/s, as a router takes it for its metrics:
+ * its cable's speed (the link's, else the slower of the ports' written
+ * speeds); an aggregate the sum of its members'; null when none is
+ * written (a VLAN interface, a tunnel, a port without a speed).
+ */
+export function ifaceBps(model: Model, device: string, iface: string | undefined): number | null {
+  if (iface === undefined) return null;
+  const i = model.index.interfaces.get(device + ':' + iface);
+  if (i && i.members.length) {
+    const m = i.members.map((x) => ifaceBps(model, device, x));
+    return m.every((x) => x !== null) ? (m as number[]).reduce((a, b) => a + b, 0) : null;
+  }
+  const l = model.links.find((x) => (x.a.device === device && x.a.iface === iface) || (x.b.device === device && x.b.iface === iface));
+  if (!l) return null;
+  const own = parseSpeed(l.speed);
+  if (own !== null) return own;
+  const ends = [parseSpeed(l.a.speed), parseSpeed(l.b.speed)].filter((x): x is number => x !== null);
+  return ends.length ? Math.min(...ends) : null;
+}
+
+/** OSPF's reference bandwidth (100 Mbit/s, the default of Cisco IOS and Junos): an interface's cost is it ÷ the bandwidth, at least 1. */
+export const OSPF_REFERENCE_BPS = 1e8;
+/** IS-IS's default metric of an interface (ISO 10589; Cisco, Junos). */
+export const ISIS_DEFAULT_METRIC = 10;
+
+/**
+ * The default cost of an interface for a protocol, when nothing is
+ * written: OSPF the reference bandwidth ÷ its bandwidth (at least 1),
+ * IS-IS 10, RIP a hop (1), BGP 1 (its tie-break, not a protocol metric);
+ * EIGRP's own composite metric is computed from eigrpHop instead.
+ */
+export function defaultCost(model: Model, protocol: string, device: string, iface: string | undefined): number {
+  if (protocol === 'ospf') return Math.max(1, Math.floor(OSPF_REFERENCE_BPS / (ifaceBps(model, device, iface) || DEFAULT_IFACE_BPS)));
+  if (protocol === 'isis') return ISIS_DEFAULT_METRIC;
+  return 1;
+}
+
+/**
+ * EIGRP's bandwidth and delay of an interface (RFC 7868 §5.6.2; the
+ * defaults of Cisco IOS): its bandwidth in kbit/s, and a delay of 10 µs at
+ * 1 Gbit/s and faster, 100 µs at 100 Mbit/s and faster, else 1000 µs.
+ */
+export function eigrpHop(model: Model, device: string, iface: string | undefined): EigrpHop {
+  const bps = ifaceBps(model, device, iface) || DEFAULT_IFACE_BPS;
+  return { bw: Math.max(1, Math.floor(bps / 1000)), delay: bps >= 1e9 ? 1 : bps >= 1e8 ? 10 : 100 };
+}
+
+/** EIGRP's classic composite metric with K1 = K3 = 1 (RFC 7868 §5.6.2.2): 256 × (10^7 ÷ the minimum bandwidth in kbit/s + the delays in tens of µs). */
+export function eigrpMetric(h: EigrpHop): number {
+  return 256 * (Math.floor(1e7 / h.bw) + h.delay);
+}
+
+/** The metric an OSPF router gives what it redistributes (an external type 2 route: Cisco's default 20, not raised along the way). */
+export const OSPF_EXTERNAL_METRIC = 20;
+
 function positiveInt(v: string | undefined, dflt: number, max: number): number {
   if (v === undefined || !/^\s*[0-9]+\s*$/.test(v)) return dflt;
   const n = Number(v);
@@ -834,6 +1079,11 @@ interface DynRoute {
   policy: string[];
   /** a link-state import filter refused it here: it is flooded on, not installed */
   notInstalled?: string;
+  /** EIGRP: the minimum bandwidth and the summed delay so far (the metric is computed from them) */
+  eigrp?: EigrpHop;
+  /** OSPF: an external type 2 route (redistributed): its metric stays, `fwd` is the cost of the way to its origin */
+  ext2?: boolean;
+  fwd?: number;
 }
 
 /** The policy of a device's routing protocol (none written: none). */
@@ -843,11 +1093,59 @@ function policyOf(model: Model, device: string, protocol: string): RoutingPolicy
   return svc ? svc.policy : undefined;
 }
 
-/** Is `a` a better BGP / IGP route than `b` (-1), as good (0), or worse (1)? */
-function rank(protocol: string, a: DynRoute, b: DynRoute): number {
+/**
+ * A device's BGP Identifier as the simulation's OPEN carries it: its BGP
+ * (or shared) router ID, else its highest loopback IPv4 address, else its
+ * highest IPv4 address; null without any.
+ */
+export function bgpIdentifier(model: Model, device: string): IpAddr | null {
+  const own = routerIdFor(model.index.devices.get(device), 'bgp');
+  const rid = own && own.address ? parseAddress(own.address) : null;
+  if (rid && rid.version === 4) return rid;
+  const v4 = connectedOf(model, device).filter((c) => c.addr.version === 4);
+  const isLoop = (c: Connected): boolean => {
+    const i = model.index.interfaces.get(device + ':' + c.iface);
+    return !!i && i.type === 'loopback';
+  };
+  const pick = (l: Connected[]): IpAddr | null => (l.length ? l.map((c) => c.addr).sort(compareAddr)[l.length - 1] : null);
+  return pick(v4.filter(isLoop)) || pick(v4.filter((c) => !isLoop(c)));
+}
+
+/**
+ * Is `a` a better BGP / IGP route than `b` (-1), as good (0), or worse (1)?
+ * An IGP: the lower metric; equal ones are both used (equal-cost multipath).
+ * BGP picks one best path (RFC 4271 §9.1.2.2; no multipath, as routers do
+ * by default): the higher local preference, the shorter AS path, a route
+ * from an eBGP peer over one from an iBGP peer, the lower cost of the way
+ * (the IGP cost to the next hop), then the lower BGP Identifier of the
+ * peer, then the lower peer address. (Origin and MED are not modeled: all
+ * equal.)
+ */
+function rank(protocol: string, a: DynRoute, b: DynRoute, bgpId?: (dev: string) => IpAddr | null): number {
   if (protocol === 'bgp') {
     if (a.localPref !== b.localPref) return a.localPref > b.localPref ? -1 : 1;
     if (a.asPath.length !== b.asPath.length) return a.asPath.length < b.asPath.length ? -1 : 1;
+    const ea = !!a.via[0] && !!a.via[0].ebgp;
+    const eb = !!b.via[0] && !!b.via[0].ebgp;
+    if (ea !== eb) return ea ? -1 : 1;
+    if (a.metric !== b.metric) return a.metric < b.metric ? -1 : 1;
+    if (a.via[0] && b.via[0] && bgpId) {
+      const ia = bgpId(a.via[0].to);
+      const ib = bgpId(b.via[0].to);
+      const c = ia && ib ? compareAddr(ia, ib) : 0;
+      if (c) return c;
+      const v = compareAddr(a.via[0].via, b.via[0].via);
+      if (v) return v;
+    }
+    return 0;
+  }
+  if (protocol === 'ospf') {
+    // RFC 2328 §16.4: an intra-domain route over an external one; external type 2 by its metric, then the cost of the way
+    if (!!a.ext2 !== !!b.ext2) return a.ext2 ? 1 : -1;
+    if (a.metric !== b.metric) return a.metric < b.metric ? -1 : 1;
+    const fa = a.fwd || 0;
+    const fb = b.fwd || 0;
+    return fa < fb ? -1 : fa > fb ? 1 : 0;
   }
   return a.metric < b.metric ? -1 : a.metric > b.metric ? 1 : 0;
 }
@@ -885,7 +1183,7 @@ function prefixKey(net: IpPrefix): string {
 
 /** Are two routes the same for the fixpoint (metric, preference, AS path, adjacencies, history, installed)? */
 function sameRoute(a: DynRoute, b: DynRoute): boolean {
-  if (a.metric !== b.metric || a.localPref !== b.localPref || !!a.notInstalled !== !!b.notInstalled) return false;
+  if (a.metric !== b.metric || a.localPref !== b.localPref || !!a.notInstalled !== !!b.notInstalled || (a.fwd || 0) !== (b.fwd || 0) || !!a.ext2 !== !!b.ext2) return false;
   if (a.asPath.length !== b.asPath.length || a.via.length !== b.via.length || a.origin.history.length !== b.origin.history.length) return false;
   for (let i = 0; i < a.asPath.length; i++) if (a.asPath[i] !== b.asPath[i]) return false;
   for (let i = 0; i < a.via.length; i++) if (a.via[i] !== b.via[i]) return false;
@@ -929,8 +1227,16 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
           missing.push({ relation: r.id, protocol, from, to, detail: `${lookupProtocolLabel(model, protocol)} is not enabled on ${off.join(' and ')}` });
           continue;
         }
+        // what the two ends' Hellos or OPENs say refuses the adjacency (the simulation's sessions refuse it alike)
+        const refused = adjacencyRefusal(model, r, protocol, from, to);
+        if (refused) {
+          missing.push({ relation: r.id, protocol, from, to, detail: refused });
+          continue;
+        }
         const a = adjacencyHop(model, r, protocol, from, to, protoCtx(ctx, protocol));
+        const mask = typeof a === 'string' || protocol !== 'ospf' ? '' : ospfMaskRefusal(model, r, a);
         if (typeof a === 'string') missing.push({ relation: r.id, protocol, from, to, detail: a });
+        else if (mask) missing.push({ relation: r.id, protocol, from, to, detail: mask });
         else adjacencies.push(a);
       }
     }
@@ -988,14 +1294,35 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
     if (!v) staticsMemo.set(k, (v = directStatics(model, dev, vrf, protoCtx(ctx, p))));
     return v;
   };
-  /** what a router originates into a protocol now (its own routes: metric 0) */
+  /** what a router originates into a protocol now (its own routes: metric 0; RIP 1) */
   const originate = (p: string, n: string): Map<string, DynRoute> => {
     const [dev, vrf] = n.split('\0');
     const pol = policyOf(model, dev, p);
     const out = new Map<string, DynRoute>();
-    const add = (net: IpPrefix, origin: RouteOrigin): void => {
+    // what a router originates, with the protocol's metric of it: its interface's cost for a connected network (OSPF the
+    // reference bandwidth ÷ the bandwidth, IS-IS 10, EIGRP the interface's bandwidth and delay), RIP 1 (RFC 2453 §3.6),
+    // OSPF external type 2 with 20 for what it redistributes or a default route, BGP 0
+    const ownRoute = (p: string, net: IpPrefix, origin: RouteOrigin, iface: string | undefined): DynRoute => {
+      const r: DynRoute = { net, metric: 0, via: [], asPath: [], localPref: DEFAULT_LOCAL_PREF, origin, policy: [] };
+      const connected = origin.how === 'connected' || origin.how === 'advertised' || (origin.how === 'redistributed' && origin.from === 'connected' && p !== 'ospf');
+      if (p === 'rip') r.metric = RIP_OWN_METRIC;
+      else if (p === 'ospf' && !connected) {
+        r.metric = OSPF_EXTERNAL_METRIC;
+        r.ext2 = true;
+        r.fwd = 0;
+      } else if (p === 'ospf') r.metric = iface !== undefined ? defaultCost(model, p, dev, iface) : 0;
+      // (IS-IS: what it redistributes with metric 0, Cisco's default)
+      else if (p === 'isis') r.metric = iface !== undefined && origin.how !== 'redistributed' ? defaultCost(model, p, dev, iface) : 0;
+      else if (p === 'eigrp') {
+        // (a redistributed or default route: the seed metric of `default-metric 1000000 1 …`, a 1 Gbit/s, 10 µs hop)
+        r.eigrp = connected && iface !== undefined ? eigrpHop(model, dev, iface) : { bw: DEFAULT_IFACE_BPS / 1000, delay: 1 };
+        r.metric = eigrpMetric(r.eigrp);
+      }
+      return r;
+    };
+    const add = (net: IpPrefix, origin: RouteOrigin, iface?: string): void => {
       const k = prefixKey(net);
-      if (!out.has(k)) out.set(k, { net, metric: 0, via: [], asPath: [], localPref: DEFAULT_LOCAL_PREF, origin, policy: [] });
+      if (!out.has(k)) out.set(k, ownRoute(p, net, origin, iface));
     };
     const own = conn(p, dev, vrf);
     const statics = staticsOf(p, dev, vrf);
@@ -1004,12 +1331,13 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
         const pp = parsePrefix(t);
         if (!pp) continue;
         const net = networkOf(pp);
-        if (own.some((c) => comparePrefix(c.net, net) === 0) || statics.some((x) => comparePrefix(x, net) === 0)) add(net, { device: dev, how: 'advertised', history: [] });
+        const c = own.find((x) => comparePrefix(x.net, net) === 0);
+        if (c || statics.some((x) => comparePrefix(x, net) === 0)) add(net, { device: dev, how: 'advertised', history: [] }, c ? c.iface : undefined);
       }
-    } else for (const c of own) add(c.net, { device: dev, how: 'connected', history: [] });
+    } else for (const c of own) add(c.net, { device: dev, how: 'connected', history: [] }, c.iface);
     if (pol) {
       for (const src of pol.redistribute) {
-        if (src === 'connected') for (const c of own) add(c.net, { device: dev, how: 'redistributed', from: 'connected', history: [] });
+        if (src === 'connected') for (const c of own) add(c.net, { device: dev, how: 'redistributed', from: 'connected', history: [] }, c.iface);
         else if (src === 'static') for (const x of statics) add(x, { device: dev, how: 'redistributed', from: 'static', history: [] });
         else {
           // another protocol's routes this router learned (not its own: they are its connected networks already), never back into a domain they came through
@@ -1033,6 +1361,11 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
       }
     }
     return out;
+  };
+  const bgpIds = new Map<string, IpAddr | null>();
+  const bgpIdOf = (dev: string): IpAddr | null => {
+    if (!bgpIds.has(dev)) bgpIds.set(dev, bgpIdentifier(model, dev));
+    return bgpIds.get(dev) as IpAddr | null;
   };
   // propagate until nothing changes (bounded: a route is never longer than the routers there are)
   const maxRounds = Array.from(nodesOf.values()).reduce((x, l) => x + l.length, 0) + 4;
@@ -1104,7 +1437,23 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
               asPath = Array(prepend + 1).fill(theirAs as number).concat(r.asPath);
               localPref = DEFAULT_LOCAL_PREF;
             }
-            const cand: DynRoute = { net: r.net, metric: r.metric + a.cost, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
+            // the protocol's metric over this hop: RIP 1 to 15 per hop and 16 unreachable (RFC 2453 §3.6, as sim/rip.ts); EIGRP
+            // the composite of the minimum bandwidth and the summed delays (RFC 7868 §5.6); OSPF external type 2 keeps its
+            // metric and counts the way apart; the others add the hop's cost
+            let metric = r.metric + a.cost;
+            let eig: EigrpHop | undefined;
+            if (p === 'rip') metric = r.metric + Math.min(a.cost, RIP_INFINITY - 1);
+            else if (p === 'eigrp' && r.eigrp && a.eigrp) {
+              eig = { bw: Math.min(r.eigrp.bw, a.eigrp.bw), delay: r.eigrp.delay + a.eigrp.delay };
+              metric = eigrpMetric(eig);
+            } else if (p === 'ospf' && r.ext2) metric = r.metric;
+            if (p === 'rip' && metric >= RIP_INFINITY) continue;
+            const cand: DynRoute = { net: r.net, metric, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
+            if (eig) cand.eigrp = eig;
+            if (p === 'ospf' && r.ext2) {
+              cand.ext2 = true;
+              cand.fwd = (r.fwd || 0) + a.cost;
+            }
             if (myPol && myPol.import.length) {
               const d = filterRoute(myPol.import, r.net, a.to, 'import');
               if (!d.permit) {
@@ -1122,9 +1471,9 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
               continue;
             }
             if (!cur.via.length) continue; // its own route
-            const c = rank(p, cand, cur);
+            const c = rank(p, cand, cur, bgpIdOf);
             if (c < 0) out.set(k, cand);
-            else if (c === 0 && !!cand.notInstalled === !!cur.notInstalled) for (const x of cand.via) if (cur.via.indexOf(x) < 0) cur.via.push(x);
+            else if (c === 0 && p !== 'bgp' && !!cand.notInstalled === !!cur.notInstalled) for (const x of cand.via) if (cur.via.indexOf(x) < 0) cur.via.push(x);
           }
         }
         if (sameTable(out, tableOf(p, n))) continue;
@@ -1150,7 +1499,9 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
         if (!r.via.length || r.notInstalled) continue;
         if (ownNets.some((o) => comparePrefix(o.net, r.net) === 0)) continue;
         for (const a of r.via) {
-          const e: RibEntry = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance: a.distance, metric: r.metric, iface: a.iface, via: a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
+          // EIGRP: a route redistributed into it is external — distance 170 (Cisco), unless the relation writes one
+          const distance = p === 'eigrp' && r.origin.how === 'redistributed' && !a.distanceSet ? EIGRP_EXTERNAL_DISTANCE : a.distance;
+          const e: RibEntry = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance, metric: r.metric, iface: a.iface, via: a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
           if (p === 'bgp') {
             e.asPath = r.asPath.slice();
             e.localPref = r.localPref;
