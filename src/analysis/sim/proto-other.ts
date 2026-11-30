@@ -23,6 +23,7 @@ import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from 
 import { Msg, Pkt, SessionStatus } from './types';
 import { pimValue } from '../pim-rp';
 import { routerId } from './proto-routing';
+import { VIRTUAL_KEYS } from '../identity';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const addr = (s: string): IpAddr => parseAddress(s) as IpAddr;
@@ -119,18 +120,23 @@ export function installFhrp(P: ProtocolSim): void {
       for (const sv of i.services) {
         if (FHRP.indexOf(sv.id) < 0) continue;
         const g = Number(sv.values.get('group'));
-        const vipText = sv.values.get('virtual_ip');
-        const vip = vipText ? parseAddress(vipText) : null;
         const l3 = P.sd(d.id).l3.get(i.id);
-        if (!vip || !l3 || !Number.isFinite(g)) continue;
-        const owner = (sv.id === 'vrrp' || sv.id === 'carp') && l3.addrs.some((a) => compareAddr(a.addr, vip) === 0);
-        const prio = owner ? 255 : Number(sv.values.get('priority') || '100');
-        // its group's relation: the one naming this interface, else one naming the device as a whole (never another
-        // interface's group's — its attributes, preempt, are that group's)
-        const rels = P.m.relations.filter((r) => P.e.base(r) === sv.id && relationDevices(r).indexOf(d.id) >= 0);
-        const rel = rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === i.id)) || rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === undefined));
-        const pre = rel ? rel.attrs.find(([k]) => k === 'preempt') : undefined;
-        members.push({ key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : !hsrpLike(sv.id)), state: initState(sv.id), gen: 0, heardAt: -1, rel });
+        if (!l3 || !Number.isFinite(g)) continue;
+        // one virtual router per address family (RFC 9568 §1: an IPv4 and an IPv6 one may share the VRID): the group's
+        // virtual_ip and, for a dual-stack group, its virtual_ipv6 — the same keys the static analysis reads
+        for (const key of VIRTUAL_KEYS) {
+          const vipText = sv.values.get(key);
+          const vip = vipText ? parseAddress(vipText) : null;
+          if (!vip || members.some((x) => x.dev === d.id && x.l3 === l3 && x.protocol === sv.id && x.group === g && x.vip.version === vip.version)) continue;
+          const owner = (sv.id === 'vrrp' || sv.id === 'carp') && l3.addrs.some((a) => compareAddr(a.addr, vip) === 0);
+          const prio = owner ? 255 : Number(sv.values.get('priority') || '100');
+          // its group's relation: the one naming this interface, else one naming the device as a whole (never another
+          // interface's group's — its attributes, preempt, are that group's)
+          const rels = P.m.relations.filter((r) => P.e.base(r) === sv.id && relationDevices(r).indexOf(d.id) >= 0);
+          const rel = rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === i.id)) || rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === undefined));
+          const pre = rel ? rel.attrs.find(([k]) => k === 'preempt') : undefined;
+          members.push({ key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : !hsrpLike(sv.id)), state: initState(sv.id), gen: 0, heardAt: -1, rel });
+        }
       }
     }
   }

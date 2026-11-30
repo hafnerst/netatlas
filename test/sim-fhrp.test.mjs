@@ -106,3 +106,37 @@ test('VRRP: the master alone advertises (IP 112, TTL 255); the address owner is 
   P.handlers.get('vrrp')('r2', s.engine.net.devices.get('r2').l3.get('lan'), pkt.msg, pkt);
   assert.ok(s.events().slice(n).some((e) => e.kind === 'drop' && /with TTL 254 \(RFC 5798 §7\.1: only TTL 255\)/.test(e.detail)));
 });
+
+// A dual-stack group (virtual_ip and virtual_ipv6): one virtual router per family (RFC 9568 §1), as the static analysis reads it.
+const DUAL = (proto, prios) =>
+  LAN(proto, prios)
+    .replace(/ip: (10\.0\.0\.\d+)\/24, protocols/g, (_, a) => `ip: [${a}/24, "2001:db8::${a.split('.')[3]}/64"], protocols`)
+    .replace(/virtual_ip: 10\.0\.0\.1,/g, 'virtual_ip: 10.0.0.1, virtual_ipv6: "2001:db8::1",')
+    .replace('ip: 10.0.0.100/24}], routes: [', 'ip: [10.0.0.100/24, "2001:db8::100/64"]}], routes: [{prefix: "::/0", via: "2001:db8::1"}, ');
+
+test('VRRP and HSRP, dual stack: the virtual_ipv6 is a virtual router of its own — elected, advertised in IPv6, answered and taken over', () => {
+  for (const [proto, holder, dst, mac] of [
+    ['vrrp', 'Master', 'ff02::12', '00:00:5e:00:02:01'],
+    ['hsrp', 'Active', 'ff02::66', '00:05:73:a0:00:01'],
+  ]) {
+    const s = sim(DUAL(proto, [120, 110]));
+    s.runTo(60000);
+    const v6 = (dev) => s.status().find((r) => r.device === dev && r.name.startsWith('group 1 (2001:db8::1)'));
+    assert.ok(v6('r1') && v6('r2'), `${proto}: an IPv6 member on each router`);
+    assert.equal(v6('r1').state, holder, proto);
+    assert.match(v6('r1').detail, new RegExp(`virtual MAC ${mac}`), proto);
+    const ad = s.events().filter((e) => e.kind === 'message' && e.device === 'r1' && e.protocol === proto && e.hdr && e.hdr.l3[0].dst === dst);
+    assert.ok(ad.length > 0, `${proto}: advertised to ${dst}`);
+    assert.match(ad[0].hdr.l3[0].src, /^fe80:/, `${proto}: from the link-local address`);
+    const t = s.sendTest({ from: 'h', to: '2001:db8::1', kind: 'icmp' });
+    s.runTo(s.now + 3000);
+    assert.equal(t.ok, true, `${proto}: ${t.result}`);
+    // the holder fails: the other router takes over the IPv6 virtual address too
+    s.powerOff('r1');
+    s.runTo(s.now + 40000);
+    assert.equal(v6('r2').state, holder, proto);
+    const t2 = s.sendTest({ from: 'h', to: '2001:db8::1', kind: 'icmp' });
+    s.runTo(s.now + 3000);
+    assert.equal(t2.ok, true, `${proto} after failover: ${t2.result}`);
+  }
+});
