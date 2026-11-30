@@ -2134,6 +2134,7 @@ exports.App = exports.DOCK_ROWS = exports.DOCK_KEY = void 0;
 const addresses_1 = __req("model/addresses");
 const document_1 = __req("editor/document");
 const files_1 = __req("ui/files");
+const layout_status_1 = __req("ui/layout-status");
 const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
 const dom_1 = __req("ui/dom");
@@ -2245,7 +2246,7 @@ this.yamlRange = null;
 this.yamlMarkKey = '';
 this.yamlTimer = null;
 this.problemsShown = { error: true, warning: true, info: true };
-this.layoutStatusTimer = null;
+this.statusTimer = new layout_status_1.LayoutStatusTimer(() => this.updateLayoutStatus(true));
 this.optWidth = new Map();
 this.moreBtnWidth = 0;
 this.moreBtnFull = 0;
@@ -3697,16 +3698,19 @@ this.updateDevicesControl();
 this.updateLayoutStatus();
 this.layoutFilters();
 }
-updateLayoutStatus() {
+updateLayoutStatus(exact = false) {
 const d = this.mdoc;
 const s = this.session;
 const group = this.$('arrange-group');
 const desc = this.$('arrange-status');
 const buttons = strategies_1.STRATEGIES.map((st) => this.$('btn-arrange-' + st));
 let pendingShown = false;
+let known = null;
 for (const v of ['physical', 'logical']) {
 if (d && s) {
-const k = this.layoutStatusOf(v);
+const k = (0, layout_status_1.viewLayoutStatus)(d, s, v, exact && v === s.state.view);
+if (v === s.state.view)
+known = k;
 group.setAttribute('data-status-' + v, k.status);
 group.setAttribute('data-strategy-' + v, !k.pending && k.matches.length ? k.matches[0] : '');
 if (k.pending && v === s.state.view)
@@ -3722,6 +3726,7 @@ group.removeAttribute('data-status');
 group.removeAttribute('data-view');
 group.removeAttribute('data-filtered');
 group.removeAttribute('aria-busy');
+this.statusTimer.cancel();
 for (const b of buttons) {
 b.disabled = true;
 b.setAttribute('aria-pressed', 'false');
@@ -3733,7 +3738,7 @@ return;
 }
 const view = s.state.view;
 const filtered = s.isFiltered();
-const known = this.layoutStatusOf(view);
+known = known || (0, layout_status_1.viewLayoutStatus)(d, s, view, exact);
 const status = known.status;
 group.setAttribute('data-status', status);
 group.setAttribute('data-view', view);
@@ -3754,7 +3759,7 @@ const msg = `Checking how the ${filtered ? 'filtered ' : ''}${view} view is arra
 if (desc.textContent !== msg)
 desc.textContent = msg;
 group.title = msg;
-this.scheduleLayoutStatus();
+this.statusTimer.request();
 return;
 }
 group.removeAttribute('aria-busy');
@@ -3783,39 +3788,8 @@ if (desc.textContent !== msg)
 desc.textContent = msg;
 group.title = msg;
 }
-layoutStatusOf(v) {
-const d = this.mdoc;
-const s = this.session;
-if (s.isFiltered()) {
-if (s.filteredViewSize(v) <= SYNC_STATUS_NODES)
-s.settleFiltered(v);
-const k = s.filteredArrangedWithKnown(v);
-return { status: s.filteredStatusKnown(v), matches: k.matches, pending: k.unknown.length > 0 };
-}
-if (d.viewSize(v) <= SYNC_STATUS_NODES)
-d.settleLayoutStatus(v);
-const k = d.arrangedWithKnown(v);
-return { status: d.layoutStatusKnown(v), matches: k.matches, pending: k.unknown.length > 0 };
-}
-scheduleLayoutStatus() {
-if (this.layoutStatusTimer !== null)
-return;
-this.layoutStatusTimer = setTimeout(() => {
-this.layoutStatusTimer = null;
-const d = this.mdoc;
-const s = this.session;
-if (!d || !s)
-return;
-const v = s.state.view;
-if (s.isFiltered())
-s.settleFiltered(v);
-else
-d.settleLayoutStatus(v);
-this.updateLayoutStatus();
-}, LAYOUT_STATUS_DELAY);
-}
 layoutStatusSettled() {
-return this.layoutStatusTimer === null && this.$('arrange-group').getAttribute('aria-busy') !== 'true';
+return !this.statusTimer.armed && this.$('arrange-group').getAttribute('aria-busy') !== 'true';
 }
 get findOpen() {
 return !this.$('find-bar').hidden;
@@ -9909,8 +9883,6 @@ App.MENUS = [
 ];
 App.RECENT_KEY = 'netatlas.palette.recent';
 App.RECENT_MAX = 8;
-const SYNC_STATUS_NODES = 40;
-const LAYOUT_STATUS_DELAY = 400;
 const FILTERED_STATUS_MESSAGE = {
 manual: 'This filtered view has temporarily moved positions. Each Auto-arrange option re-arranges the devices shown.',
 };
@@ -46827,6 +46799,66 @@ reject(e instanceof Error ? e : new Error(String(e)));
 img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
 });
 }
+
+};
+__defs["ui/layout-status"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.LayoutStatusTimer = exports.LAYOUT_STATUS_DELAY = exports.SYNC_STATUS_NODES = void 0;
+exports.viewLayoutStatus = viewLayoutStatus;
+exports.SYNC_STATUS_NODES = 40;
+exports.LAYOUT_STATUS_DELAY = 400;
+function viewLayoutStatus(d, s, v, exact) {
+if (s.isFiltered(v)) {
+if (exact || s.filteredViewSize(v) <= exports.SYNC_STATUS_NODES)
+s.settleFiltered(v);
+const k = s.filteredArrangedWithKnown(v);
+if (!exact || !k.unknown.length)
+return { status: s.filteredStatusKnown(v), matches: k.matches, pending: k.unknown.length > 0 };
+return { status: k.matches.length ? 'auto' : 'manual', matches: k.matches, pending: false };
+}
+if (exact || d.viewSize(v) <= exports.SYNC_STATUS_NODES)
+d.settleLayoutStatus(v);
+const k = d.arrangedWithKnown(v);
+const status = d.layoutStatusKnown(v);
+if (!exact || !k.unknown.length)
+return { status, matches: k.matches, pending: k.unknown.length > 0 };
+return { status: k.matches.length ? 'auto' : status === 'pending' ? 'manual' : status, matches: k.matches, pending: false };
+}
+class LayoutStatusTimer {
+constructor(run, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, delay = exports.LAYOUT_STATUS_DELAY) {
+this.run = run;
+this.timers = timers;
+this.delay = delay;
+this.timer = null;
+this.running = false;
+this.runs = 0;
+}
+request() {
+if (this.timer !== null || this.running)
+return;
+this.timer = this.timers.set(() => {
+this.timer = null;
+this.running = true;
+this.runs++;
+try {
+this.run();
+}
+finally {
+this.running = false;
+}
+}, this.delay);
+}
+get armed() {
+return this.timer !== null;
+}
+cancel() {
+if (this.timer !== null)
+this.timers.clear(this.timer);
+this.timer = null;
+}
+}
+exports.LayoutStatusTimer = LayoutStatusTimer;
 
 };
 __defs["model/connect"] = function (module, exports) {
