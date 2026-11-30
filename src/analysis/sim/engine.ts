@@ -91,9 +91,10 @@ import { declaredUnderlay, encapStack, layerEnds, tunnelRelation, tracePath } fr
 import { ASSUMED_ENCAP, EncapDef, encapDef, ipHeaderBytes, layerText, maxInnerStack, outerLength } from '../encap';
 import { BROADCAST, isGroupMac, isLinkLocalGroup, isMulticastIp, multicastMac, rng, solicitedNode, modelSeed, shortMac } from './mac';
 import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, linkPort } from './net';
-import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef, parsePorts, portsMatch } from './params';
+import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef } from './params';
 import { ArpRow, ArpType, Cast, DropCause, Flight, Headers, L4, MacRow, McDecision, McPort, Msg, NdState, NetEvent, PacketRecord, Pkt, Quote, SimEvent, SnoopResult, TableTimer, Track, Transition, WaitRecord } from './types';
 import { parseSpeed } from '../../model/speed';
+import { inspectionBlock } from '../inspection';
 import { capabilities } from '../../model/capabilities';
 import { SeparationSim } from './separation';
 import { domainOf, otherDomain } from '../separation';
@@ -5126,20 +5127,11 @@ function inNetText(text: string, a: IpAddr): boolean {
   return !!p && p.version === a.version && inPrefix(p, a);
 }
 
-/** The Inspection rule of an IDS/IPS that a frame matches ("tcp/23"), else null. */
+/** The Inspection rule of an IDS/IPS that a frame matches ("tcp/23"), else null (analysis/inspection.ts: the static analysis's too). */
 function inspectionMatch(model: Model, dev: string, frame: Frame): string | null {
-  const d = model.index.devices.get(dev);
-  const ins = d && d.appServices ? d.appServices.get('inspection') : undefined;
-  const block = ins && Array.isArray(ins.values.block) ? (ins.values.block as string[]) : [];
   const pkt = frame.ip;
-  if (!block.length || !pkt || !pkt.l4) return null;
-  const proto = pkt.l4.proto;
-  if (proto !== 'tcp' && proto !== 'udp' && proto !== 'icmp') return null;
-  for (const b of block) {
-    const r = parsePorts(b);
-    if ('list' in r && portsMatch(r.list, proto, proto === 'icmp' ? 0 : (pkt.l4.dport as number))) return b;
-  }
-  return null;
+  if (!pkt || !pkt.l4) return null;
+  return inspectionBlock(model, dev, pkt.l4.proto, pkt.l4.dport as number);
 }
 
 /** A flow's identity at NAT, one side of it: TCP and UDP the port, an ICMP echo (request or reply) its identifier. */

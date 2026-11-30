@@ -26,6 +26,57 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+### Changed
+
+* **Smaller file:** `netatlas.html` ships without the source comments and
+  indentation, which makes it a quarter smaller (4.9 MiB instead of
+  6.6 MiB). Nothing else changes: the same code, texts and behaviour.
+* **Error messages for model files say what to write.** A link or relation end
+  written `a.e0` (or with a space or `/`) says to write `a:e0`. A key that
+  an earlier release accepted and the format no longer has now names its
+  replacement: `scenarios`, `risk_groups`, a relation's `directed`, `network`
+  and endpoint `role`, `address`, `attrs`, a link end's `networks` and
+  `vlans`, and the device type `separation_gateway`
+  ([the list](docs/FORMAT.md#keys-and-values-that-were-removed)). Common
+  slips get the key that is meant (`name` → `title` or `label`,
+  `addresses` → `ip`, a link's `ends`, a network's `subnet`). An empty file
+  is reported as a file, not a document. What is valid does not change.
+
+### Fixed
+
+* **Static routes that resolve through each other** no longer slow the analysis down:
+  routes whose next hops lie only inside their own prefix used to take seconds
+  to resolve (about eight times longer with every extra route). They are now
+  resolved in milliseconds, and the explanation says "the next hop resolves
+  through itself" or "does not resolve within 8 steps" instead of "no route to
+  the next hop".
+* **Accessibility:** a screen reader no longer hears the running simulation
+  clock several times a second; it announces *Playing*, *Paused* and
+  *Simulation stopped* only. A confirmation that only offers a destructive
+  action (such as Delete) opens with the keyboard on **Cancel**, so a stray
+  `Enter` cannot confirm it. A message at the top of the diagram now stays
+  longer when it is longer, and waits while the pointer is over it. In the
+  light theme the warning colour is darker, so it reads at 4.5:1 on every
+  tinted background (menu highlight, banners). The *Mouse & keyboard* card
+  also lists `/`, `Ctrl+K` and `F6`.
+* **Communication and the path trace no longer contradict the simulation** in two cases:
+  a policy rule by source port is now "undecided" for a trace (the client picks
+  its port at run time) instead of being skipped, and an inline IDS/IPS's
+  block list is applied, so a service it blocks is reported as blocked by
+  policy, not as reachable. The simulation is unchanged.
+
+### Security
+
+* Opening or pasting a model with a very long line no longer makes the
+  page unresponsive: reading a model now takes time in proportion to its
+  size, as [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md) states, also at the
+  2 MiB input limit.
+* CSV exports (Copy CSV and Save CSV in Addressing, Single points of
+  failure and the design checks) no longer let text from a model act as a
+  spreadsheet formula: a text cell that starts with `=`, `+`, `-`, `@` or a
+  tab now begins with an apostrophe (`'`). Numbers stay numbers, and every
+  other cell is written as before.
+
 ## [0.1.6] - 2026-11-02
 
 A patch release: the application is the same as 0.1.5, and only the

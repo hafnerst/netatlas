@@ -10,7 +10,7 @@ import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRouting
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
 import { YMap, YNode, YSeq, YamlError, YamlLimits, parseYaml } from '../yaml/parse';
-import { FORMAT_VERSION, SCHEMA } from '../yaml/schema';
+import { FORMAT_VERSION, SCHEMA, formerNow } from '../yaml/schema';
 import { readDemands } from './demands';
 import { readExpectations, readFailureDomains } from './expectations';
 import { readMulticast } from './multicast';
@@ -19,7 +19,7 @@ import { NetServiceNodes, checkNetServices, readAddressList, readNetServices } f
 import { readVlanRanges, vlanTextOf } from './vlans';
 import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
-import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, get, isNull, kindOf, scalarText, suggest } from './reader';
+import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, endpointHint, get, isNull, kindOf, scalarText, suggest } from './reader';
 import { isVm } from '../model/virtual';
 import { docBaseProblem } from '../model/doc-link';
 import { readServiceBlock, checkServices, ServiceNodes } from './services';
@@ -114,12 +114,12 @@ function build(root: YNode | null, c: Ctx): Model | null {
   const L = c.limits;
   if (!root) {
     const dummy: YNode = { kind: 'scalar', value: null, raw: '', quoted: false, line: 1, col: 1 };
-    c.error(dummy, '', `the document is empty — expected a mapping starting with "netatlas: ${FORMAT_VERSION}"`);
+    c.error(dummy, '', `the file is empty — a model starts with "netatlas: ${FORMAT_VERSION}"`);
     return null;
   }
   const top = r.map(root, '(document)');
   if (!top) return null;
-  r.keys(top, TOP_KEYS, '', '');
+  r.keys(top, TOP_KEYS, '', '', {}, 'top');
 
   const verNode = get(top, 'netatlas');
   if (isNull(verNode)) {
@@ -230,7 +230,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const path = `groups[${i}]`;
     const m = r.map(n, path);
     if (!m) return;
-    r.keys(m, GROUP_KEYS, path, ATTRS_HINT);
+    r.keys(m, GROUP_KEYS, path, ATTRS_HINT, {}, 'group');
     const id = r.id(m, path);
     if (!id || !claim(id, 'group', m, path)) return;
     const gpath = `groups.${id}`;
@@ -317,7 +317,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const path = `devices[${i}]`;
     const m = r.map(n, path);
     if (!m) return;
-    r.keys(m, DEVICE_KEYS, path, ATTRS_HINT, { asn: 'the AS number belongs to BGP: enable it with protocols: {bgp: {asn: …}}' });
+    r.keys(m, DEVICE_KEYS, path, ATTRS_HINT, {}, 'device');
     const id = r.id(m, path);
     if (!id) return;
     const dpath = `devices.${id}`;
@@ -421,7 +421,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         im = { kind: 'map', entries: new Map([['id', { key: 'id', keyLine: inode.line, value: inode }]]), line: inode.line, col: inode.col };
       } else im = r.map(inode, ipath);
       if (!im) return null;
-      r.keys(im, SCHEMA[where], ipath, ATTRS_HINT, { dhcp: 'write "ipv4: dhcp" instead: the IPv4 method replaced the earlier DHCP flag' });
+      r.keys(im, SCHEMA[where], ipath, ATTRS_HINT, {}, 'interface');
       const iid = r.id(im, ipath, IFACE_RE, 'interface id');
       if (!iid) return null;
       const key = ifaceKey(id, iid);
@@ -796,7 +796,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       device = colon < 0 ? s : s.slice(0, colon);
       iface = colon < 0 ? undefined : s.slice(colon + 1);
     } else if (n.kind === 'map') {
-      r.keys(n, extended ? EP_KEYS : LINK_END_KEYS, path, '', extended ? {} : MOVED_TO_PORT);
+      r.keys(n, extended ? EP_KEYS : LINK_END_KEYS, path, '', {}, extended ? 'relEndpoint' : 'linkEnd');
       device = r.reqStr(n, 'device', path, 200);
       iface = r.field(n, 'interface', path, 200);
       // what the port at this end is set to (speed, duplex); its VLANs are the port's
@@ -809,7 +809,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const dev = deviceMap.get(device);
     const devNode = n.kind === 'map' ? (get(n, 'device') as YNode) : n;
     if (!dev) {
-      c.error(devNode, path, `unknown device "${device}"${suggest(device, deviceMap.keys())}`);
+      c.error(devNode, path, `unknown device "${device}"${endpointHint(device, deviceMap) || suggest(device, deviceMap.keys())}`);
       return null;
     }
     if (iface !== undefined && opaquePorts.has(ifaceKey(device, iface))) {
@@ -843,7 +843,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const path = `links[${i}]`;
     const m = r.map(n, path);
     if (!m) return;
-    r.keys(m, LINK_KEYS, path, ATTRS_HINT);
+    r.keys(m, LINK_KEYS, path, ATTRS_HINT, {}, 'link');
     const id = r.id(m, path);
     if (!id) return;
     const lpath = `links.${id}`;
@@ -924,7 +924,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const path = `networks[${i}]`;
     const m = r.map(n, path);
     if (!m) return;
-    r.keys(m, NET_KEYS, path, ATTRS_HINT);
+    r.keys(m, NET_KEYS, path, ATTRS_HINT, {}, 'network');
     const id = r.id(m, path);
     if (!id) return;
     const npath = `networks.${id}`;
@@ -985,7 +985,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const path = `relations[${i}]`;
     const m = r.map(n, path);
     if (!m) return;
-    r.keys(m, REL_KEYS, path, ATTRS_HINT);
+    r.keys(m, REL_KEYS, path, ATTRS_HINT, {}, 'relation');
     const id = r.id(m, path);
     if (!id) return;
     const rpath = `relations.${id}`;
@@ -1416,13 +1416,6 @@ interface L2Tag {
   duplex?: Duplex;
 }
 
-/** What a link end used to say about VLANs, and where it is written now. */
-const MOVED_TO_PORT: { [k: string]: string } = {
-  mode: 'a port\'s VLANs are configured on the port: "vlans" on the device\'s interface (one VLAN: access; several: trunk)',
-  untagged: 'a port\'s VLANs are configured on the port: "vlans" (an access port\'s VLAN) and "native" (a trunk\'s untagged VLAN) on the device\'s interface',
-  tagged: 'a port\'s VLANs are configured on the port: "vlans" on the device\'s interface',
-};
-
 /** The settings of a link end's port: its speed and duplex (both optional; nothing is assumed). */
 function readEndSettings(r: Reader, c: Ctx, n: YMap, path: string): L2Tag {
   const out: L2Tag = {};
@@ -1698,7 +1691,8 @@ function deviceType(r: Reader, m: YMap, dpath: string, c: Ctx): string {
     gateway: ' (a VPN endpoint is a vpn_gateway, a NAT or cloud gateway a router (kind: cloud_gateway), a protocol gateway a system with purpose: l3_forwarder, a boundary between security domains a security_gateway)',
     proxy: ' (an application proxy is a server, vm or container; a boundary between security domains is a security_gateway)',
   };
-  const why = hints[t.toLowerCase()] || suggest(t, DEVICE_TYPE_IDS, 20);
+  const renamed = formerNow('deviceType', 'value', t);
+  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || suggest(t, DEVICE_TYPE_IDS, 20);
   c.error(get(m, 'type') as YNode, dpath + '.type', `unknown device type "${t}"${why}`);
   return NO_DEVICE_TYPE;
 }
@@ -2134,7 +2128,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       const port = colon < 0 ? '' : ref.slice(colon + 1);
       const dev = deviceMap.get(device);
       if (!dev) {
-        c.error(pn, epath + '.port', `unknown device "${device}"${suggest(device, deviceMap.keys())}`);
+        c.error(pn, epath + '.port', `unknown device "${device}"${endpointHint(device, deviceMap) || suggest(device, deviceMap.keys())}`);
         return;
       }
       if (!port) {

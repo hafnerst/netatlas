@@ -100,9 +100,16 @@ export function scalarInline(n: YScalar, inFlow: boolean): string | null {
   return typeof v === 'number' ? numberText(v) : v ? 'true' : 'false';
 }
 
+/** How many line feeds end `v` (linear; a regex such as /\n+$/ is quadratic on a long run of them that does not end the string). */
+function trailingNewlines(v: string): number {
+  let n = 0;
+  while (n < v.length && v.charCodeAt(v.length - 1 - n) === 0x0a) n++;
+  return n;
+}
+
 /** Can the string be written as a literal block scalar in this subset? */
 function blockRepresentable(v: string): boolean {
-  const body = v.replace(/\n+$/, '');
+  const body = v.slice(0, v.length - trailingNewlines(v));
   if (body === '') return false;
   const lines = body.split('\n');
   const firstContent = lines.find((l) => l !== '');
@@ -120,8 +127,7 @@ function blockRepresentable(v: string): boolean {
 
 function emitBlockScalarLines(head: string, n: YScalar, childIndent: string, out: string[], root = false): void {
   const v = n.value as string;
-  const m = /\n*$/.exec(v);
-  const trail = m ? m[0].length : 0;
+  const trail = trailingNewlines(v);
   const chomp = trail === 0 ? '-' : trail === 1 ? '' : '+';
   const h = (root ? '' : head + ' ') + '|' + chomp;
   out.push(h + trailing(n));
