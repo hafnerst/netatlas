@@ -597,7 +597,10 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
 
 // ------------------------------------------------------------------ IS-IS
 
-const ISIS_MAC = '01:80:c2:00:00:15';
+/** The IS-IS group a router's PDUs go to (ISO 10589 §8.4.1): AllL1ISs for a level-1-only router, else AllL2ISs. */
+function isisMac(P: ProtocolSim, dev: string): { mac: string; name: string } {
+  return isisIdentity(P, dev).level === 'level-1' ? { mac: '01:80:c2:00:00:14', name: 'AllL1ISs' } : { mac: '01:80:c2:00:00:15', name: 'AllL2ISs' };
+}
 
 /** A device's IS-IS identity from its NET and its level (routing.ts isisNet); without a NET, its router ID as the system ID. */
 export function isisIdentity(P: ProtocolSim, dev: string): IsisIdentity {
@@ -616,13 +619,14 @@ function isisCsnp(P: ProtocolSim, s: Sess, why: string): void {
   isisFrame(P, s, 'CSNP', `${why}: the database summary, ${sum.map((x) => x.k.slice(0, x.k.indexOf('|')) + '#' + x.seq).join(', ') || 'empty'}`, { summary: sum });
 }
 
-/** An IS-IS PDU on the session's link: a frame to AllL2ISs (IS-IS runs on the link layer, not over IP). */
+/** An IS-IS PDU on the session's link: a frame to AllL1ISs or AllL2ISs (IS-IS runs on the link layer, not over IP). */
 function isisFrame(P: ProtocolSim, s: Sess, type: string, detail: string, data: { [k: string]: unknown }): void {
   if (!P.e.isL3Up(s.dev, s.local.l3.id)) return;
-  const m = P.msg(s, type, `${s.dev} on ${s.local.l3.id} to ${ISIS_MAC} (AllL2ISs): ${detail}`, data);
+  const to = isisMac(P, s.dev);
+  const m = P.msg(s, type, `${s.dev} on ${s.local.l3.id} to ${to.mac} (${to.name}): ${detail}`, data);
   P.e.note('message', s.protocol, s.dev, s.peer, type, '', m.detail, P.e.now, m);
   P.lane(s.rel, s.dev, s.peer, m, 2 * P.e.hopTime());
-  P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: ISIS_MAC, msg: m, pdu: true });
+  P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: to.mac, msg: m, pdu: true });
 }
 
 /**
@@ -652,10 +656,11 @@ const isis: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
         const me = isisIdentity(P, s.dev);
         // the neighbours it hears on the link, by their system IDs
         const seen = (P.byRel.get(s.rel.id) || []).filter((o) => o.dev === s.dev && o.state !== 'Down' && typeof o.x.peerSys === 'string').map((o) => o.x.peerSys as string);
-        const m = P.msg(s, 'IIH', `${s.dev} on ${s.local.l3.id} to ${ISIS_MAC} (AllL2ISs): system ID ${me.sys}${me.area ? ', area ' + me.area : ''}, ${me.level}, hold ${P.timer(s, s.profile, 'dead').text}; neighbours seen: ${seen.join(', ') || 'none'}`, { seen, sys: me.sys, area: me.area, level: me.level });
+        const to = isisMac(P, s.dev);
+        const m = P.msg(s, 'IIH', `${s.dev} on ${s.local.l3.id} to ${to.mac} (${to.name}): system ID ${me.sys}${me.area ? ', area ' + me.area : ''}, ${me.level}, hold ${P.timer(s, s.profile, 'dead').text}; neighbours seen: ${seen.join(', ') || 'none'}`, { seen, sys: me.sys, area: me.area, level: me.level });
         P.e.note('message', s.protocol, s.dev, s.peer, 'IIH', '', m.detail, P.e.now, m);
         for (const o of (P.byRel.get(s.rel.id) || []).filter((q) => q.dev === s.dev)) P.lane(s.rel, s.dev, o.peer, m, 2 * P.e.hopTime());
-        P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: ISIS_MAC, msg: m, pdu: true });
+        P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: to.mac, msg: m, pdu: true });
       },
     );
   },

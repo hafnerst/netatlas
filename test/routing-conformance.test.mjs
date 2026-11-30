@@ -161,3 +161,16 @@ test('BGP: the same BGP Identifier is refused only from an internal peer (RFC 62
   assert.ok(states(ibgp).every((x) => !/Established/.test(x)), states(ibgp).join(', '));
   assert.ok(ibgp.events().some((e) => e.protocol === 'bgp' && /Bad BGP Identifier \(1\.1\.1\.1 is r[12]'s own, from an internal peer\)/.test(e.detail)));
 });
+
+test('IS-IS: a level-1-only router sends its PDUs to AllL1ISs (01:80:c2:00:00:14), a level-2 one to AllL2ISs (ISO 10589 §8.4.1)', () => {
+  const l1 = new S.Simulation(model(PAIR({ p1: 'isis: {net: 49.0001.0000.0000.0001.00, level: level-1}', p2: 'isis: {net: 49.0001.0000.0000.0002.00, level: level-1}', proto: 'isis' })));
+  l1.runTo(60000);
+  assert.deepEqual(states(l1), ['r1 Up', 'r2 Up']);
+  const dst = (s, what) => Array.from(new Set(s.events().filter((e) => e.kind === 'message' && e.protocol === 'isis' && e.what === what && e.hdr).map((e) => e.hdr.l2.dst)));
+  assert.deepEqual(dst(l1, 'IIH'), ['01:80:c2:00:00:14']);
+  assert.deepEqual(dst(l1, 'CSNP'), ['01:80:c2:00:00:14']);
+  assert.equal(l1.routeLookup('r1', '10.2.0.5').kind, 'forward');
+  const l2 = new S.Simulation(model(PAIR({ p1: 'isis: {net: 49.0001.0000.0000.0001.00}', p2: 'isis: {net: 49.0002.0000.0000.0002.00}', proto: 'isis' })));
+  l2.runTo(60000);
+  assert.deepEqual(dst(l2, 'IIH'), ['01:80:c2:00:00:15']);
+});
