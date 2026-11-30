@@ -26,7 +26,9 @@
  *              composite metric of bandwidth and delay, eigrpMetric); a
  *              router's own networks count with their interface's cost; for BGP first the highest local preference and the
  *              shortest AS path (a route with the receiver's AS in its path
- *              is refused), and one best path (rank: no BGP multipath). The distance is the protocol's usual default
+ *              is refused), and one best path (rank: no BGP multipath);
+ *              iBGP split horizon and route reflection (RFC 4271 §9.2,
+ *              RFC 4456: rrClient, ORIGINATOR_ID, CLUSTER_LIST). The distance is the protocol's usual default
  *              (eBGP 20, EIGRP 90, OSPF 110, IS-IS 115, RIP 120, EIGRP
  *              external 170, iBGP 200)
  *              unless the relation writes `distance`. An adjacency whose
@@ -35,7 +37,7 @@
  *              adjacencyRefusal) is missing, as in the simulation. Without a policy,
  *              static routes are not advertised and nothing is
  *              redistributed; areas, route maps beyond the policy subset,
- *              communities and route reflection are not applied (see
+ *              and communities are not applied (see
  *              dynamicEntries). The simulation installs the same routes
  *              over the adjacencies that are up (RoutingCtx.adjUp).
  *
@@ -264,6 +266,9 @@ export interface RibEntry {
   /** dynamic, BGP: the AS path (nearest AS first) and the local preference */
   asPath?: number[];
   localPref?: number;
+  /** dynamic, BGP, a reflected route (RFC 4456): the device that brought it into the AS, and the reflectors' clusters it crossed */
+  originator?: string;
+  clusters?: string[];
   /** dynamic: the policy decisions on its way here ("hq-rtr1 export rule 1 (permit 0.0.0.0/0 to br1)") */
   policy?: string[];
   /** static, not written: a container's default route via its network's gateway, in words */
@@ -796,6 +801,9 @@ export interface Adjacency {
   distanceSet?: boolean;
   /** BGP: an external session (the two ends in different ASes) */
   ebgp?: boolean;
+  /** iBGP route reflection (RFC 4456): `to` is a route-reflector client of `from` (`rr-client.<from>: true`), and `from` one of `to` */
+  toIsClient?: boolean;
+  fromIsClient?: boolean;
   /** EIGRP: the bandwidth (kbit/s) and delay (tens of µs) of `from`'s interface towards the neighbour (RFC 7868 §5.6) */
   eigrp?: EigrpHop;
 }
@@ -883,10 +891,14 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
   const asB = bgpAsn(fb);
   const ibgp = normalizeProtocol(r.protocol) === 'ibgp' || (normalizeProtocol(r.protocol) !== 'ebgp' && asA !== undefined && asA === asB);
   const distance = ownDistance || (protocol === 'bgp' ? (ibgp ? IBGP_DISTANCE : EBGP_DISTANCE) : IGP_DISTANCE[protocol]);
-  const extra = (iface: string | undefined): { distanceSet?: boolean; ebgp?: boolean; eigrp?: EigrpHop } => {
-    const x: { distanceSet?: boolean; ebgp?: boolean; eigrp?: EigrpHop } = {};
+  const extra = (iface: string | undefined): { distanceSet?: boolean; ebgp?: boolean; eigrp?: EigrpHop; toIsClient?: boolean; fromIsClient?: boolean } => {
+    const x: { distanceSet?: boolean; ebgp?: boolean; eigrp?: EigrpHop; toIsClient?: boolean; fromIsClient?: boolean } = {};
     if (ownDistance) x.distanceSet = true;
-    if (protocol === 'bgp') x.ebgp = !ibgp;
+    if (protocol === 'bgp') {
+      x.ebgp = !ibgp;
+      if (ibgp && rrClient(r, from)) x.toIsClient = true;
+      if (ibgp && rrClient(r, to)) x.fromIsClient = true;
+    }
     // EIGRP: a written cost is the interface's delay (tens of µs, as Cisco's `delay`)
     if (protocol === 'eigrp') x.eigrp = own !== null ? { bw: eigrpHop(model, from, iface).bw, delay: own } : eigrpHop(model, from, iface);
     return x;
@@ -1084,6 +1096,16 @@ interface DynRoute {
   /** OSPF: an external type 2 route (redistributed): its metric stays, `fwd` is the cost of the way to its origin */
   ext2?: boolean;
   fwd?: number;
+  /**
+   * BGP, a route a reflector passed on (RFC 4456 §8): ORIGINATOR_ID (the
+   * device that brought it into the AS), CLUSTER_LIST (the clusters it
+   * crossed, nearest first: each reflector's BGP Identifier) and its next
+   * hop, unchanged by the reflector (the originator's address as the first
+   * reflector learned it)
+   */
+  originator?: string;
+  clusters?: string[];
+  nextHop?: IpAddr;
 }
 
 /** The policy of a device's routing protocol (none written: none). */
@@ -1112,14 +1134,24 @@ export function bgpIdentifier(model: Model, device: string): IpAddr | null {
 }
 
 /**
+ * Is the other end of a BGP relation a route-reflector client of `device`
+ * (RFC 4456)? Written on the reflector's side: `rr-client: {<reflector>:
+ * true}`, as a reflector's configuration names its clients.
+ */
+export function rrClient(r: Relation, device: string): boolean {
+  return (relParam(r, 'rr-client', device) || '').trim().toLowerCase() === 'true';
+}
+
+/**
  * Is `a` a better BGP / IGP route than `b` (-1), as good (0), or worse (1)?
  * An IGP: the lower metric; equal ones are both used (equal-cost multipath).
  * BGP picks one best path (RFC 4271 §9.1.2.2; no multipath, as routers do
  * by default): the higher local preference, the shorter AS path, a route
  * from an eBGP peer over one from an iBGP peer, the lower cost of the way
  * (the IGP cost to the next hop), then the lower BGP Identifier of the
- * peer, then the lower peer address. (Origin and MED are not modeled: all
- * equal.)
+ * peer (a reflected route's ORIGINATOR_ID instead, RFC 4456 §9), the
+ * shorter CLUSTER_LIST, then the lower peer address. (Origin and MED are
+ * not modeled: all equal.)
  */
 function rank(protocol: string, a: DynRoute, b: DynRoute, bgpId?: (dev: string) => IpAddr | null): number {
   if (protocol === 'bgp') {
@@ -1130,10 +1162,13 @@ function rank(protocol: string, a: DynRoute, b: DynRoute, bgpId?: (dev: string) 
     if (ea !== eb) return ea ? -1 : 1;
     if (a.metric !== b.metric) return a.metric < b.metric ? -1 : 1;
     if (a.via[0] && b.via[0] && bgpId) {
-      const ia = bgpId(a.via[0].to);
-      const ib = bgpId(b.via[0].to);
+      const ia = bgpId(a.originator || a.via[0].to);
+      const ib = bgpId(b.originator || b.via[0].to);
       const c = ia && ib ? compareAddr(ia, ib) : 0;
       if (c) return c;
+      const ca = a.clusters ? a.clusters.length : 0;
+      const cb = b.clusters ? b.clusters.length : 0;
+      if (ca !== cb) return ca < cb ? -1 : 1;
       const v = compareAddr(a.via[0].via, b.via[0].via);
       if (v) return v;
     }
@@ -1184,6 +1219,7 @@ function prefixKey(net: IpPrefix): string {
 /** Are two routes the same for the fixpoint (metric, preference, AS path, adjacencies, history, installed)? */
 function sameRoute(a: DynRoute, b: DynRoute): boolean {
   if (a.metric !== b.metric || a.localPref !== b.localPref || !!a.notInstalled !== !!b.notInstalled || (a.fwd || 0) !== (b.fwd || 0) || !!a.ext2 !== !!b.ext2) return false;
+  if (a.originator !== b.originator || (a.clusters || []).join(',') !== (b.clusters || []).join(',') || !sameAddr(a.nextHop, b.nextHop)) return false;
   if (a.asPath.length !== b.asPath.length || a.via.length !== b.via.length || a.origin.history.length !== b.origin.history.length) return false;
   for (let i = 0; i < a.asPath.length; i++) if (a.asPath[i] !== b.asPath[i]) return false;
   for (let i = 0; i < a.via.length; i++) if (a.via[i] !== b.via[i]) return false;
@@ -1362,6 +1398,10 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
     }
     return out;
   };
+  // a route reflector: a BGP speaker with a client on one of its relations
+  const reflectors = new Set<string>();
+  for (const r of rels) if (routingProtocol(model, r) === 'bgp') for (const d of relationDevices(r)) if (rrClient(r, d)) reflectors.add(d);
+  const isReflector = (dev: string): boolean => reflectors.has(dev);
   const bgpIds = new Map<string, IpAddr | null>();
   const bgpIdOf = (dev: string): IpAddr | null => {
     if (!bgpIds.has(dev)) bgpIds.set(dev, bgpIdentifier(model, dev));
@@ -1429,6 +1469,24 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
               evidence.push(`${a.to} ${d.text}`);
               prepend = d.prepend || 0;
             }
+            // iBGP (RFC 4271 §9.2): a route learned from an internal peer is not advertised to another internal peer — unless the
+            // advertiser reflects it (RFC 4456 §8): one from a client to every peer, one from a non-client to its clients only
+            let reflect: { originator: string; clusters: string[]; nextHop: IpAddr } | null = null;
+            if (p === 'bgp' && !ebgp && r.via.length) {
+              const lv = r.via[0];
+              if (bgpAsn(model.index.devices.get(lv.to)) === theirAs) {
+                if (!lv.toIsClient && !a.fromIsClient) continue;
+                if (lv.to === dev) continue;
+                const cluster = bgpIdOf(a.to);
+                reflect = { originator: r.originator || lv.to, clusters: [cluster ? formatAddr(cluster) : a.to].concat(r.clusters || []), nextHop: r.nextHop || lv.via };
+              }
+            }
+            // the reflection's loop prevention (RFC 4456 §8): its own ORIGINATOR_ID, or its own cluster in the CLUSTER_LIST
+            if (reflect) {
+              if (reflect.originator === dev) continue;
+              const mine = bgpIdOf(dev);
+              if (mine && isReflector(dev) && reflect.clusters.indexOf(formatAddr(mine)) >= 0) continue;
+            }
             // BGP: the AS path, loop prevention, local preference (eBGP resets it)
             let asPath = r.asPath;
             let localPref = r.localPref;
@@ -1450,6 +1508,11 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
             if (p === 'rip' && metric >= RIP_INFINITY) continue;
             const cand: DynRoute = { net: r.net, metric, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
             if (eig) cand.eigrp = eig;
+            if (reflect) {
+              cand.originator = reflect.originator;
+              cand.clusters = reflect.clusters;
+              cand.nextHop = reflect.nextHop;
+            }
             if (p === 'ospf' && r.ext2) {
               cand.ext2 = true;
               cand.fwd = (r.fwd || 0) + a.cost;
@@ -1501,10 +1564,15 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
         for (const a of r.via) {
           // EIGRP: a route redistributed into it is external — distance 170 (Cisco), unless the relation writes one
           const distance = p === 'eigrp' && r.origin.how === 'redistributed' && !a.distanceSet ? EIGRP_EXTERNAL_DISTANCE : a.distance;
-          const e: RibEntry = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance, metric: r.metric, iface: a.iface, via: a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
+          // (a reflected route's next hop is its originator's address, unchanged by the reflector: resolved through the table)
+          const e: RibEntry = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance, metric: r.metric, iface: r.nextHop ? undefined : a.iface, via: r.nextHop || a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
           if (p === 'bgp') {
             e.asPath = r.asPath.slice();
             e.localPref = r.localPref;
+            if (r.originator) {
+              e.originator = r.originator;
+              e.clusters = (r.clusters || []).slice();
+            }
           }
           if (r.policy.length) e.policy = r.policy.slice();
           list.push(e);
