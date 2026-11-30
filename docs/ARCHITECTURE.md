@@ -313,10 +313,12 @@ anything else.
   `layoutStatusKnown` (and the session's `filtered…Known` for a filtered
   view) only compare results already computed and say "pending" for what
   is missing; `settleLayoutStatus` computes it. The UI settles a view of at
-  most 40 nodes at once (every example); a larger one shows a neutral
-  pending state (no option pressed, every option available, `aria-busy`)
-  and is settled 400 ms later (`App.updateLayoutStatus`,
-  `scheduleLayoutStatus`). Running an option decides exactly
+  most 40 nodes at once (every example; the self-test's own 96-device model
+  is larger); a larger one shows a neutral pending state (no option
+  pressed, every option available, `aria-busy`) and is settled 400 ms later
+  (`App.updateLayoutStatus`, `ui/layout-status.ts`). That one settling shows
+  the view exactly, never pending again, and the timer never re-arms from
+  its own run: every pending state ends. Running an option decides exactly
   (`arrangedWith`). *Trade-off:* a large view's status appears a moment
   after an edit, and computing it still takes the main thread then.
 * **Modified is a comparison, not a flag.** `ModelDoc` keeps the text it was

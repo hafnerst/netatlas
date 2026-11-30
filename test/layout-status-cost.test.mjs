@@ -7,12 +7,11 @@
 // once by the UI, so they never show "pending".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { load, root, example, exampleNames } from './helpers.mjs';
+import { load, example, exampleNames } from './helpers.mjs';
 
 const { ModelDoc } = load('editor/document.js');
 const { Session } = load('diagram/session.js');
+const LS = load('ui/layout-status.js');
 const VIEWS = ['physical', 'logical'];
 
 /** About 300 devices: sites with a router, a switch and servers, an OSPF ring between the routers, addresses and default routes. */
@@ -101,12 +100,88 @@ test('a large filtered view: its status is pending until settled, then exactly f
   assert.equal(s.layoutRuns, runs + 1);
 });
 
-test('every example is small enough that the UI settles its status at once (no pending state in the self-test)', () => {
-  const m = /const SYNC_STATUS_NODES = (\d+);/.exec(readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8'));
-  assert.ok(m, 'SYNC_STATUS_NODES in src/ui/app.ts');
-  const limit = Number(m[1]);
+test('every example is small enough that the UI settles its status at once (the self-test’s own 96-device model is not: see below)', () => {
+  const limit = LS.SYNC_STATUS_NODES;
   for (const f of exampleNames) {
     const doc = ModelDoc.fromText(example(f), f, 'file').doc;
     for (const v of VIEWS) assert.ok(doc.viewSize(v) <= limit, `${f} ${v}: ${doc.viewSize(v)} nodes`);
   }
+});
+
+/** The browser self-test's own large model (src/app/selftest.ts, "a large diagram: 96 devices in 8 groups"): above SYNC_STATUS_NODES. */
+function selfTestLarge() {
+  const lines = ['netatlas: 1', 'title: Large network with many devices', 'groups:'];
+  for (let g = 0; g < 8; g++) lines.push(`  - {id: site-${g}, label: Site number ${g} with a long descriptive name, kind: site}`);
+  lines.push('devices:');
+  for (let g = 0; g < 8; g++)
+    for (let n = 0; n < 12; n++) {
+      const r = n === 0 ? '' : 'routed: true, ';
+      lines.push(`  - id: d${g}-${n}`, `    label: Device ${n} of site ${g}`, `    type: ${n === 0 ? 'router' : 'switch'}`, ...(n === 0 ? [] : ['    layer3: true']), `    group: site-${g}`, '    interfaces:', `      - {id: up, ${r}ip: 10.${g}.0.${n + 1}/24}`, `      - {id: down${r ? ', routed: true' : ''}}`, `      - {id: wan${r ? ', routed: true' : ''}}`);
+      lines.push('    logical_interfaces:', `      - {id: lo0, type: loopback, ip: 10.255.${g}.${n + 1}/32}`);
+    }
+  lines.push('links:');
+  for (let g = 0; g < 8; g++) {
+    // (exactly as the self-test writes it: several cables on one port, so the model it loads has errors)
+    for (let n = 1; n < 12; n++) lines.push(`  - {id: l${g}-${n}, a: "d${g}-${n}:up", b: "d${g}-${n - 1}:${n === 1 ? 'down' : 'down'}", speed: 10G}`.replace(`d${g}-${n - 1}:down`, n % 3 === 1 ? `d${g}-0:down` : `d${g}-${n - 1}:down`));
+    lines.push(`  - {id: wan-${g}, a: "d${g}-0:wan", b: "d${(g + 1) % 8}-0:up", speed: 100G, label: backbone ${g}}`);
+  }
+  lines.push('networks:');
+  for (let g = 0; g < 8; g++) lines.push(`  - {id: net-${g}, label: Site ${g} access, cidr: 10.${g}.0.0/24, vlan: ${100 + g}}`);
+  lines.push('  - {id: net-lo, label: Loopbacks, cidr: 10.255.0.0/16}');
+  return lines.join('\n') + '\n';
+}
+
+/** Fake timers: what is armed, run by hand. */
+function fakeTimers() {
+  const armed = [];
+  return { armed, set: (fn) => (armed.push(fn), armed.length), clear: () => armed.splice(0), fire: () => armed.splice(0).forEach((fn) => fn()) };
+}
+
+test('the status timer ends every pending state after one run: a request from inside its own run is not taken, so it can never re-arm itself', () => {
+  const t = fakeTimers();
+  // a run that asks again (as a status that stayed pending would): before the fix the App's timer re-armed itself here, forever
+  let timer;
+  timer = new LS.LayoutStatusTimer(() => timer.request(), t);
+  timer.request();
+  timer.request();
+  assert.equal(t.armed.length, 1, 'one settling armed at most');
+  t.fire();
+  assert.equal(timer.runs, 1);
+  assert.equal(t.armed.length, 0, 'its own run armed nothing');
+  assert.equal(timer.armed, false);
+  // a later request (a new edit) arms one again; cancel drops it
+  timer.request();
+  assert.equal(timer.armed, true);
+  timer.cancel();
+  assert.equal(timer.armed, false);
+});
+
+test('the self-test’s 96-device model: pending at first in both views (complete and filtered), and one exact settling of the view on screen ends it', () => {
+  const doc = ModelDoc.fromText(selfTestLarge(), 'large-network.yaml', 'file').doc;
+  assert.ok(doc.result.model && doc.result.model.devices.length === 96, 'drawn although it has errors, as in the self-test');
+  const s = new Session(doc.result.model);
+  for (const v of VIEWS) assert.ok(doc.viewSize(v) > LS.SYNC_STATUS_NODES, `${v}: ${doc.viewSize(v)} nodes`);
+  for (const filtered of [false, true]) {
+    if (filtered) s.setDevices(doc.result.model.devices.slice(0, 80).map((d) => d.id));
+    for (const v of VIEWS) {
+      s.setView(v);
+      const shown = LS.viewLayoutStatus(doc, s, v, false);
+      assert.equal(shown.pending, true, `${v}${filtered ? ' filtered' : ''}: pending before it is settled`);
+      const exact = LS.viewLayoutStatus(doc, s, v, true);
+      assert.equal(exact.pending, false);
+      assert.notEqual(exact.status, 'pending');
+      // and from then on known without computing
+      assert.deepEqual(LS.viewLayoutStatus(doc, s, v, false), exact, `${v}${filtered ? ' filtered' : ''}`);
+    }
+  }
+});
+
+test('exact never answers pending, even if settling left a strategy unknown (a defect would otherwise re-arm the timer forever)', () => {
+  // a document that never learns anything: every strategy stays unknown
+  const stuck = { viewSize: () => 500, settleLayoutStatus: () => {}, arrangedWithKnown: () => ({ matches: [], unknown: ['default', 'compact'] }), layoutStatusKnown: () => 'pending' };
+  const s = { isFiltered: () => false };
+  assert.equal(LS.viewLayoutStatus(stuck, s, 'physical', false).pending, true);
+  assert.deepEqual(LS.viewLayoutStatus(stuck, s, 'physical', true), { status: 'manual', matches: [], pending: false });
+  const fs = { isFiltered: () => true, filteredViewSize: () => 500, settleFiltered: () => {}, filteredArrangedWithKnown: () => ({ matches: [], unknown: ['default'] }), filteredStatusKnown: () => 'pending' };
+  assert.deepEqual(LS.viewLayoutStatus(stuck, fs, 'logical', true), { status: 'manual', matches: [], pending: false });
 });

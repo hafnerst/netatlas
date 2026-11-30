@@ -10,6 +10,7 @@ import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, ifaceSchemaKind
 import type { Path } from '../editor/document';
 import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
+import { LayoutStatusTimer, ViewStatus, viewLayoutStatus } from './layout-status';
 import { ArrangeStrategy, STRATEGIES, STRATEGY_LABEL, STRATEGY_ROUTING } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
@@ -1745,21 +1746,25 @@ export class App {
    * state: aria-busy on the group, every option available and none pressed,
    * data-strategy-<view> empty, and data-status-<view> "pending" unless the
    * status itself is known (a view without stored positions is "auto"),
-   * until the view on screen is settled shortly afterwards
-   * (scheduleLayoutStatus). Running an option still decides exactly
-   * (arrangeCurrentView, arrangeBlocked).
+   * until the view on screen is settled shortly afterwards (statusTimer:
+   * ui/layout-status.ts). That settling shows the view on screen `exact`:
+   * computed, never pending, so it never asks for another one — every
+   * pending state ends after one settling. Running an option still decides
+   * exactly (arrangeCurrentView, arrangeBlocked).
    */
-  private updateLayoutStatus(): void {
+  private updateLayoutStatus(exact = false): void {
     const d = this.mdoc;
     const s = this.session;
     const group = this.$('arrange-group');
     const desc = this.$('arrange-status');
     const buttons = STRATEGIES.map((st) => this.$('btn-arrange-' + st) as HTMLButtonElement);
     let pendingShown = false;
+    let known: ViewStatus | null = null;
     for (const v of ['physical', 'logical'] as View[]) {
       // a filtered view has its own, temporary layout status
       if (d && s) {
-        const k = this.layoutStatusOf(v);
+        const k = viewLayoutStatus(d, s, v, exact && v === s.state.view);
+        if (v === s.state.view) known = k;
         group.setAttribute('data-status-' + v, k.status);
         group.setAttribute('data-strategy-' + v, !k.pending && k.matches.length ? k.matches[0] : '');
         if (k.pending && v === s.state.view) pendingShown = true;
@@ -1773,6 +1778,7 @@ export class App {
       group.removeAttribute('data-view');
       group.removeAttribute('data-filtered');
       group.removeAttribute('aria-busy');
+      this.statusTimer.cancel();
       for (const b of buttons) {
         b.disabled = true;
         b.setAttribute('aria-pressed', 'false');
@@ -1784,7 +1790,7 @@ export class App {
     }
     const view = s.state.view;
     const filtered = s.isFiltered();
-    const known = this.layoutStatusOf(view);
+    known = known || viewLayoutStatus(d, s, view, exact);
     const status = known.status;
     group.setAttribute('data-status', status);
     group.setAttribute('data-view', view);
@@ -1803,7 +1809,7 @@ export class App {
       const msg = `Checking how the ${filtered ? 'filtered ' : ''}${view} view is arranged…`;
       if (desc.textContent !== msg) desc.textContent = msg;
       group.title = msg;
-      this.scheduleLayoutStatus();
+      this.statusTimer.request();
       return;
     }
     group.removeAttribute('aria-busy');
@@ -1833,53 +1839,12 @@ export class App {
     group.title = msg;
   }
 
-  /**
-   * A view's layout status as far as it is known now (document, or the
-   * session for a filtered view): a view of at most SYNC_STATUS_NODES nodes
-   * is settled first, so it is always exact; a larger one is 'pending'
-   * while a strategy's result is still missing (`pending`: the strategies
-   * shown are not decided yet).
-   */
-  private layoutStatusOf(v: View): { status: 'auto' | 'manual' | 'edited' | 'pending'; matches: ArrangeStrategy[]; pending: boolean } {
-    const d = this.mdoc as ModelDoc;
-    const s = this.session as Session;
-    if (s.isFiltered()) {
-      if (s.filteredViewSize(v) <= SYNC_STATUS_NODES) s.settleFiltered(v);
-      const k = s.filteredArrangedWithKnown(v);
-      return { status: s.filteredStatusKnown(v), matches: k.matches, pending: k.unknown.length > 0 };
-    }
-    if (d.viewSize(v) <= SYNC_STATUS_NODES) d.settleLayoutStatus(v);
-    const k = d.arrangedWithKnown(v);
-    return { status: d.layoutStatusKnown(v), matches: k.matches, pending: k.unknown.length > 0 };
-  }
-
-  private layoutStatusTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
-   * Settle the layout status of the view on screen LAYOUT_STATUS_DELAY ms
-   * after it became pending (edits within that time are settled together),
-   * then show it. It always works on the state at that moment (document,
-   * model, filter, view), so a late timer can't show a stale result; if
-   * that is pending again by then, the update schedules the next one. The
-   * other view is settled when it is shown.
-   */
-  private scheduleLayoutStatus(): void {
-    if (this.layoutStatusTimer !== null) return;
-    this.layoutStatusTimer = setTimeout(() => {
-      this.layoutStatusTimer = null;
-      const d = this.mdoc;
-      const s = this.session;
-      if (!d || !s) return;
-      const v = s.state.view;
-      if (s.isFiltered()) s.settleFiltered(v);
-      else d.settleLayoutStatus(v);
-      this.updateLayoutStatus();
-    }, LAYOUT_STATUS_DELAY);
-  }
+  /** Settles the view on screen once, shortly after it became pending (ui/layout-status.ts: never re-armed by its own run). */
+  private statusTimer = new LayoutStatusTimer(() => this.updateLayoutStatus(true));
 
   /** Has the layout status of the view on screen been decided (no settling pending)? The self-test waits for it. */
   layoutStatusSettled(): boolean {
-    return this.layoutStatusTimer === null && this.$('arrange-group').getAttribute('aria-busy') !== 'true';
+    return !this.statusTimer.armed && this.$('arrange-group').getAttribute('aria-busy') !== 'true';
   }
 
   // ------------------------------------------------------------ Find menu
@@ -8465,15 +8430,6 @@ export class App {
 
 /** Outcome of a save: written to the linked or chosen file, downloaded as a copy, cancelled, or failed (changes kept). */
 export type SaveResult = 'saved' | 'downloaded' | 'canceled' | 'failed';
-
-/**
- * A view of at most this many nodes gets its layout status at once, on every
- * update: its auto-arrangements take well under 0.25 s (every example; the
- * largest, layout-stress, has 30). A larger view's status is settled after
- * LAYOUT_STATUS_DELAY ms (App.scheduleLayoutStatus).
- */
-const SYNC_STATUS_NODES = 40;
-const LAYOUT_STATUS_DELAY = 400;
 
 /** What the Auto-arrange group says about a filtered view that matches no strategy (its positions are temporary). */
 const FILTERED_STATUS_MESSAGE: { [k in 'manual']: string } = {
