@@ -12,7 +12,7 @@ release reads and writes model format 1.
 > an earlier release can therefore fail to load even though it says
 > `netatlas: 1`: there is no backward compatibility and no conversion. Keys
 > that are gone are reported as errors that say what to write instead (see
-> [Changes since 0.1.3](#changes-since-013)).
+> [Keys and values that were removed](#keys-and-values-that-were-removed)).
 
 A netatlas file describes **one** network architecture. It separates two
 things that are often mixed up in diagrams:
@@ -75,6 +75,29 @@ path MTU no longer counts it as unknown). A relation a tunnel is carried
 family and VRF — where it names interfaces (see *Relations* under
 `over`).
 
+### Keys and values that were removed
+
+Each of these was accepted by an earlier release. The format is still
+`netatlas: 1` and nothing is converted: a file that uses one gets an error
+that names the replacement, and still opens as a draft so it can be fixed in
+the editor. The table is the `FORMER` list in `src/yaml/schema.ts`; a test
+loads one file per row.
+
+| Where | Removed | Since | Write instead |
+|---|---|---|---|
+| top level | `scenarios` | 0.1.3 | delete it: the protocol simulation replaced the scenarios |
+| top level | `risk_groups` | 0.1.3 | delete it; shared failures are [`failure_domains`](#failure_domains-shared-failure-domains) |
+| a device | `asn` | 0.1.3 | the AS number is BGP's parameter: `protocols: {bgp: {asn: …}}` |
+| a device's `type` | `separation_gateway` | 0.1.3 | `security_gateway` |
+| an interface | `dhcp` | 0.1.4 | `ipv4: dhcp` (`dhcp: false` is deleted) |
+| a link end (`a`, `b`) | `mode`, `untagged`, `tagged`, `networks`, `vlans` | 0.1.3 | the port's `vlans` and `native` on the device's interface |
+| a relation | `directed` | 0.1.2 | `direction: unidirectional` (or `bidirectional`, the default) |
+| a relation | `network` | 0.1.2 | the network goes into `over` |
+| a relation's endpoint | `role`, `address`, `attrs` | 0.1.2 | nothing: an endpoint is a device or `device:interface`; other data goes in the relation's `attrs` |
+
+An interface end is written `device:interface`; `device.interface` is an
+unknown device, and the error says to use the colon.
+
 ### Changes since 0.1.3
 
 These changes are made within format 1 (files keep `netatlas: 1`), and they
@@ -111,11 +134,12 @@ A file that loaded in 0.1.3 can also get new consistency findings from
 checks added since; findings never block loading, and each says what it
 is about.
 
-Unknown keys are errors (with "did you mean …?" suggestions), so typos never
-silently disappear. That includes `scenarios:` and `risk_groups:`, which
-earlier development versions had: the protocol simulation replaces the
-scenarios, and a file that still has them gets them reported; delete
-them. Put any custom data under `attrs:`; it is shown in the
+Unknown keys are errors (with "did you mean …?" suggestions, and for a few
+common slips such as `name:` or `addresses:` the key that is meant), so
+typos never silently disappear. That includes `scenarios:` and
+`risk_groups:`, which earlier development versions had: the protocol
+simulation replaces the scenarios, and a file that still has them gets them
+reported; delete them ([removed keys](#keys-and-values-that-were-removed)). Put any custom data under `attrs:`; it is shown in the
 details panel.
 
 ## Configure once, derive elsewhere
