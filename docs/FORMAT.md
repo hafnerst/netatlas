@@ -3120,7 +3120,7 @@ a list of `VLAN: value` pairs, ranges allowed.
 | BGP keepalive | 1 min | 1 s – 21845 s | Cisco IOS: keepalive 60 s, hold 180 s; RFC 4271 §10 suggests 30 s and 90 s | configured: a BGP relation’s keepalive and hold |
 | BFD interval | 300 ms | 3 ms – 10 s | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s interval and multiplier |
 | BFD multiplier | 3 | 1 – 255 | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s multiplier |
-| VRRP advertisement interval | 1 s | 10 ms – 40.95 s | RFC 5798 §5.2.7 (100 centiseconds) | attribute `vrrp_advert` (relation) |
+| VRRP advertisement interval | 1 s | 10 ms – 40.95 s | RFC 9568 §5.2.7 (100 centiseconds) | attribute `vrrp_advert` (relation) |
 | IGMP / MLD query interval | 125 s | 1 s – 3175 s | RFC 3376 §8.2 and RFC 3810 §9.2 (125 s) | attribute `igmp_query_interval` (interface) |
 | Route recomputation delay | 200 ms | 0 s – 1 min | Junos spf-options delay (200 ms) | attribute `spf_delay` (device) |
 
@@ -3248,7 +3248,7 @@ which the RFC allows.
 
 | Key | Attribute | Default | Range | Source of the default | Applies to | Also device-wide |
 |---|---|---|---|---|---|---|
-| `vrrp_advert` | VRRP advertisement interval (s) | 1 s | 10 ms – 40.95 s | RFC 5798 §5.2.7 (100 centiseconds) | `vrrp`, `hsrp`, `carp`, `glbp` relations |  |
+| `vrrp_advert` | VRRP advertisement interval (s) | 1 s | 10 ms – 40.95 s | RFC 9568 §5.2.7 (100 centiseconds) | `vrrp`, `hsrp`, `carp`, `glbp` relations |  |
 | `ike_lifetime` | IKE SA lifetime (s) | 24 h | 1 min – 8760 h | Cisco IKEv2 (86 400 s) | `ipsec` relations | yes |
 | `child_lifetime` | Child SA lifetime (s) | 1 h | 1 min – 8760 h | Cisco IOS and strongSwan (1 h) | `ipsec` relations | yes |
 | `rekey_margin` | Rekey margin (s) | 9 min | 0 s – 24 h | strongSwan margintime (9 min) | `ipsec` relations | yes |

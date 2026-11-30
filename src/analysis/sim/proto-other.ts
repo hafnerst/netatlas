@@ -51,7 +51,7 @@ interface FhrpMember {
   vmac: string;
   prio: number;
   preempt: boolean;
-  /** VRRP: the virtual address is one of the interface's own (priority 255, RFC 5798 §6.1) */
+  /** VRRP: the virtual address is one of the interface's own (priority 255, RFC 9568 §6.1) */
   owner: boolean;
   state: string;
   gen: number;
@@ -71,7 +71,7 @@ function hsrpLike(protocol: string): boolean {
   return protocol === 'hsrp' || protocol === 'glbp';
 }
 
-/** the state a member is in while its interface is down, by its protocol's name for it (RFC 5798 Initialize, RFC 2281 Initial, carp(4) INIT) */
+/** the state a member is in while its interface is down, by its protocol's name for it (RFC 9568 Initialize, RFC 2281 Initial, carp(4) INIT) */
 function initState(protocol: string): string {
   return protocol === 'vrrp' ? 'Initialize' : protocol === 'carp' ? 'Init' : 'Initial';
 }
@@ -79,7 +79,7 @@ function initState(protocol: string): string {
 /**
  * The redundancy groups on the interfaces, each protocol's own way:
  *
- *   VRRP (RFC 5798) and CARP: the master alone advertises (IP protocol
+ *   VRRP (RFC 9568) and CARP: the master alone advertises (IP protocol
  *   112 to 224.0.0.18 / ff02::12, TTL 255 — a receiver takes only TTL 255,
  *   §7.1; IPv6 from the interface's link-local address, §5.1.2.1); a
  *   backup becomes master after the master down interval (3 × the
@@ -151,7 +151,7 @@ export function installFhrp(P: ProtocolSim): void {
     const down = hsrpLike(m.protocol) ? (hold ? hold.seconds : 10) * 1000 : 3 * a + Math.round(((256 - m.prio) / 256) * a);
     return { adv: a, down };
   };
-  /** its source and primary address: IPv4 the interface's first, IPv6 its link-local one (RFC 5798 §1.6, §5.1.2.1) */
+  /** its source and primary address: IPv4 the interface's first, IPv6 its link-local one (RFC 9568 §1.6, §5.1.2.1) */
   const srcOf = (m: FhrpMember): IpAddr | null => {
     if (m.vip.version === 6) return m.l3.ll ? m.l3.ll.addr : null;
     const a = m.l3.addrs.find((x) => x.addr.version === 4);
@@ -191,14 +191,14 @@ export function installFhrp(P: ProtocolSim): void {
     const smac = holds(m.state) ? m.vmac : m.l3.mac;
     const port = m.protocol === 'hsrp' ? (m.vip.version === 6 ? 2029 : 1985) : 3222;
     // HSRP in IPv4 (v1, v2): TTL 1 (RFC 2281 §5); in IPv6 255 (a link-local message, as ND's); GLBP: 255 (Cisco's GLBP, Wireshark's
-    // check of 224.0.0.102); VRRP and CARP: 255 (RFC 5798 §5.1.1.3)
+    // check of 224.0.0.102); VRRP and CARP: 255 (RFC 9568 §5.1.1.3)
     const ttl = m.protocol === 'hsrp' && m.vip.version === 4 ? 1 : 255;
     const msg: Msg = { protocol: m.protocol, type, label: `${label(m)} ${type}${hs ? ' (' + m.state + ')' : ''}`, detail: `${label(m)}${v2 ? ' version 2' : ''} ${type}: group ${m.group}, ${hs ? 'state ' + m.state + ', ' : ''}priority ${m.prio}${m.owner ? ' (the address owner)' : ''}, virtual ${formatAddr(m.vip)}, from ${m.dev}:${m.l3.id} ${formatAddr(src)} (source MAC ${smac}${smac === m.vmac ? ', the virtual MAC' : ''}) to ${formatAddr(group)} (${multicastMac(group)})${hs ? `, UDP ${port}` : ', IP protocol 112'}, ${m.vip.version === 6 ? 'hop limit' : 'TTL'} ${ttl}`, relation: m.rel ? m.rel.id : undefined, data: { from: m.dev, group: m.group, vip: formatAddr(m.vip), prio: m.prio, ip: formatAddr(src), state: m.state, op: type } };
     P.e.note('message', m.protocol, m.dev, '', type, m.state, msg.detail, P.e.now, msg);
     if (m.rel) for (const o of peersOf(m)) P.lane(m.rel, m.dev, o.dev, msg, 2 * P.e.hopTime());
     const pkt = P.e.newPacket(src, group, m.l3.vrf, msg, m.rel ? [m.rel.id] : [], ttl);
     pkt.l4 = hs ? { proto: 'udp', num: 17, sport: port, dport: port } : { proto: 'other', num: 112 };
-    // HSRP: UDP + its 20 bytes; VRRP / CARP: the 8-byte header + the one virtual address (4 or 16 bytes, RFC 5798 §5.1)
+    // HSRP: UDP + its 20 bytes; VRRP / CARP: the 8-byte header + the one virtual address (4 or 16 bytes, RFC 9568 §5.1)
     pkt.len = hs ? 8 + (v2 ? (m.vip.version === 6 ? 52 : 40) : 20) : 8 + (m.vip.version === 6 ? 16 : 4);
     P.e.emit(m.dev, m.l3, { src: smac, dst: multicastMac(group), msg, ip: pkt });
   };
@@ -230,13 +230,13 @@ export function installFhrp(P: ProtocolSim): void {
     P.e.after(timers(m).down, wait);
   };
   const vrStart = (m: FhrpMember, why: string): void => {
-    // RFC 5798 §6.4.1: the owner of the address (priority 255) is master at once; the others start as backup
+    // RFC 9568 §6.4.1: the owner of the address (priority 255) is master at once; the others start as backup
     if (m.owner) master(m, `${why}: it owns ${formatAddr(m.vip)} (priority 255)`);
     else backup(m, why);
   };
   const vrIn = (m: FhrpMember, d: { prio?: number; ip?: string; from?: string }, ttl: number): void => {
     if (ttl !== 255) {
-      P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} discards a ${label(m)} advertisement with TTL ${ttl} (RFC 5798 §7.1: only TTL 255)`);
+      P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} discards a ${label(m)} advertisement with TTL ${ttl} (RFC 9568 §7.1: only TTL 255)`);
       return;
     }
     const theirs = d.prio || 0;
@@ -248,9 +248,9 @@ export function installFhrp(P: ProtocolSim): void {
         else m.heardAt = P.e.now;
       } else if (!m.preempt || theirs >= m.prio) m.heardAt = P.e.now;
       else {
-        // RFC 5798 §6.4.2: a lower priority's advertisement is discarded (the master down timer runs on): it takes over when that expires
+        // RFC 9568 §6.4.2: a lower priority's advertisement is discarded (the master down timer runs on): it takes over when that expires
         m.lower = { dev: d.from || '', prio: theirs };
-        P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} (priority ${m.prio}, preempt) discards ${d.from}'s advertisement with priority ${theirs}: it becomes Master when its master down timer expires (RFC 5798 §6.4.2)`);
+        P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} (priority ${m.prio}, preempt) discards ${d.from}'s advertisement with priority ${theirs}: it becomes Master when its master down timer expires (RFC 9568 §6.4.2)`);
       }
     } else if (m.state === 'Master' && higher) {
       m.heardAt = P.e.now;
@@ -349,10 +349,10 @@ export function installFhrp(P: ProtocolSim): void {
         if (m.protocol !== proto || m.dev !== dev || !l3 || m.l3.id !== l3.id || m.group !== d.group || m.vip.version !== fam || d.from === dev || m.state === initState(m.protocol)) continue;
         if (d.vip !== formatAddr(m.vip)) {
           const drop = m.protocol === 'carp';
-          P.e.note(drop ? 'drop' : 'message', m.protocol, m.dev, d.from || '', msg.type, m.state, `${m.dev}:${m.l3.id}: ${label(m)} group ${m.group} from ${d.from} names virtual address ${d.vip}, here ${formatAddr(m.vip)} — a misconfiguration${drop ? '; discarded (its HMAC covers the addresses)' : ', logged (RFC 5798 §7.1)'}`);
+          P.e.note(drop ? 'drop' : 'message', m.protocol, m.dev, d.from || '', msg.type, m.state, `${m.dev}:${m.l3.id}: ${label(m)} group ${m.group} from ${d.from} names virtual address ${d.vip}, here ${formatAddr(m.vip)} — a misconfiguration${drop ? '; discarded (its HMAC covers the addresses)' : ', logged (RFC 9568 §7.1)'}`);
           if (drop) continue;
         }
-        // RFC 5798 §7.1: the owner of the address discards the advertisements of its group
+        // RFC 9568 §7.1: the owner of the address discards the advertisements of its group
         if (m.protocol === 'vrrp' && m.owner) continue;
         if (hsrpLike(m.protocol)) hsIn(m, d);
         else vrIn(m, d, pkt ? pkt.ttl : 255);
@@ -1181,7 +1181,8 @@ const service: TcpBehaviour = {
         return;
       default:
         if (p.id === 'https' && msg.type === p.request && s.x.tls !== 'done') {
-          // application data before the client's Finished: not taken (a TLS server answers with an alert and closes)
+          // application data before the client's Finished: not taken (dropped; a real TLS server answers with an alert and
+          // closes — not modeled: over the in-order TCP stream the client's Finished always arrives first)
           P.e.note('drop', s.protocol, s.dev, s.peer, msg.type, s.state, `${p.label} ${s.rel.id}: ${s.dev} takes no request before the client's Finished (the handshake is not complete)`);
           return;
         }

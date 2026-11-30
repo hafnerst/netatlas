@@ -281,7 +281,7 @@ what the advertisements it received told it (below).
   name; a member takes its group's relation (the one naming its
   interface, else one naming the device) for its attributes, preempt;
   a different virtual address under the same group is logged (VRRP,
-  HSRP, GLBP) or, for CARP, discarded. VRRP (RFC 5798) preempts by its
+  HSRP, GLBP) or, for CARP, discarded. VRRP (RFC 9568) preempts by its
   master down timer: a Backup accepts an equal or higher priority (an
   equal one does not preempt, whatever the addresses), discards a lower
   one and takes over when the timer (3 × the interval + its skew)
