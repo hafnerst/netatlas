@@ -236,8 +236,14 @@ what the advertisements it received told it (below).
   networks (or, with a policy, what it advertises, a default route and
   what it redistributes) and passes on what it learns through the ordered
   import and export filters; the lowest cost wins (a hop unless a `cost`
-  is written), for BGP first the highest local preference and the
-  shortest AS path. In the simulation each router computes them from the
+  is written: no OSPF reference bandwidth, no IS-IS default metric of 10,
+  no EIGRP composite metric), equal costs are all used. BGP keeps one best
+  path (RFC 4271 §9.1.2.2, no multipath): the highest local preference,
+  the shortest AS path, eBGP over iBGP, the lowest cost, the lowest BGP
+  Identifier of the peer, the lowest peer address. RIP counts as the
+  protocol does (own networks 1, 16 unreachable). A route redistributed
+  into EIGRP has distance 170. The static analysis uses every equal-cost
+  path; the simulation at most `max_paths`. In the simulation each router computes them from the
   records it has learned, one database per routing instance (a protocol in
   a VRF): each record is a router's adjacencies of that instance and its
   interfaces that are up, with a sequence number, carried only by that
@@ -253,7 +259,12 @@ what the advertisements it received told it (below).
   router knows another router's interfaces by the newest record of it,
   whatever its instance. An adjacency forms only where the two have a
   network in common (a BGP session may also run between loopbacks; IS-IS
-  forms on a cable whatever the addresses).
+  forms on a cable whatever the addresses), and only where what the two
+  ends' Hellos or OPENs carry accepts each other: OSPF's area, hello and
+  dead interval, IS-IS's levels, areas and system IDs, EIGRP's AS, BGP's
+  peer AS. The static analysis compares what the model writes; the
+  simulation's timer attributes (a device's `simulation:` block) only
+  the simulation sees.
 * **RIP is a distance vector** of its own: each router's table (prefix,
   metric, the neighbour it came from, a timeout) comes from its
   neighbours' Responses only, with split horizon and poisoned reverse,
@@ -302,14 +313,16 @@ what the advertisements it received told it (below).
   that reset it is not kept, the neighbour learned again from its next
   Hello); a
   lost neighbour is a Query to the others, each answering with a Reply
-  (stuck in active after 3 min without one); DUAL's feasibility condition
+  (stuck in active after 3 min without one); a Hello of another AS number
+  is discarded (no neighbour); DUAL's feasibility condition
   is not modelled (another neighbour's route is used at once). Only the
   init Update has its own sequence numbers and retry limit; other reliable
   packets use the shared 5 s retransmission.
 * **OSPF.** The DR election follows RFC 2328 (Waiting, BackupSeen,
   priority, non-preemptive) per interface; Hellos whose intervals, area or
   network type differ are discarded (a network-type mismatch never forms
-  an adjacency in the simulation, whatever a vendor would do). The database
+  an adjacency in the simulation, whatever a vendor would do; the Hello's
+  network mask is not compared, RFC 2328 §10.5). The database
   exchange negotiates master and slave by router ID and rejects a DBD
   whose MTU is larger than the interface's (stuck in ExStart / Exchange);
   one DBD holds the database (no M-bit paging). A DBD in Exchange,
@@ -328,12 +341,19 @@ what the advertisements it received told it (below).
   that is up is closed. Both ends send their OPEN when the TCP connection
   is established (RFC 4271 §8.2.2), the passive one too; a connection is
   the session's when its SYN came from the peer's session, so a test to
-  port 179 stays its own. The OPEN's capabilities are its address family.
+  port 179 stays its own. The OPEN's capabilities are its address family;
+  a 4-byte AS is shown as is (no AS_TRANS). The receiver's own BGP
+  Identifier is refused only from an internal peer (RFC 6286 §2.2).
 * **BFD** (RFC 5880, 5881): one transmit stream per session, at least 1 s
   apart while not Up, from an ephemeral port to 3784 with TTL 255; Down
   takes down the clients on its own interface or address pair only (a
   client between loopbacks is served by every single-hop BFD session to
-  its peer).
+  its peer). No multihop BFD (RFC 5883, UDP 4784): a BFD relation forms
+  only between addresses on a common network.
+* **LDP** (RFC 5036): link Hellos to 224.0.0.2, the higher transport
+  address opens the session; over IPv6 the link Hellos go unicast to the
+  peer (RFC 7552 sends them to ff02::2). Labels are not used for
+  forwarding.
 * **Ports between peers.** IKE from and to UDP 500, LDP's Hellos 646, RIP
   520 (RIPng 521), GTP-U, L2TP and WireGuard their port both ways; BFD, VXLAN and
   Geneve from an ephemeral port of each side to theirs; client and server
