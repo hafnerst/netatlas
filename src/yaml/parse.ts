@@ -152,6 +152,22 @@ function isWs(c: string): boolean {
   return c === ' ' || c === '\t';
 }
 
+/**
+ * `s` without trailing spaces and tabs: the same result as
+ * `s.replace(/[ \t]+$/, '')`, in linear time. (That regex retries from
+ * every position of a long run of blanks that does not end the string,
+ * which is quadratic in the line length.)
+ */
+export function trimEndBlanks(s: string): string {
+  let e = s.length;
+  while (e > 0) {
+    const c = s.charCodeAt(e - 1);
+    if (c !== 0x20 && c !== 0x09) break;
+    e--;
+  }
+  return e === s.length ? s : s.slice(0, e);
+}
+
 class Parser {
   private lines: Line[] = [];
   private pos = 0;
@@ -198,7 +214,7 @@ class Parser {
       if (text.charAt(0) === '\t' && text.trim() !== '' && text.trim().charAt(0) !== '#') {
         throw new YamlError('tab characters are not allowed for indentation (use spaces)', no, indent + 1);
       }
-      const trimmed = text.replace(/[ \t]+$/, '');
+      const trimmed = trimEndBlanks(text);
       if (ended) {
         if (trimmed === '' || trimmed.charAt(0) === '#') continue;
         throw new YamlError(
@@ -452,7 +468,7 @@ class Parser {
       const q = scanQuoted(t, 0, l.no, l.indent);
       key = q.value;
     } else {
-      key = t.slice(0, colon).replace(/[ \t]+$/, '');
+      key = trimEndBlanks(t.slice(0, colon));
       this.rejectIndicator(key, l, 0, true);
     }
     if (key === '<<' && c0 !== '"' && c0 !== "'") {
@@ -514,7 +530,7 @@ class Parser {
         break;
       }
     }
-    const raw = t.slice(off, end).replace(/[ \t]+$/, '');
+    const raw = trimEndBlanks(t.slice(off, end));
     if (/:(?:[ \t]|$)/.test(raw)) {
       throw new YamlError(
         'a plain value may not contain ": " (a nested mapping must go on the next line; otherwise quote the value)',
@@ -736,7 +752,7 @@ class FlowParser {
       }
       this.i++;
     }
-    const raw = this.t.slice(start, this.i).replace(/[ \t]+$/, '');
+    const raw = trimEndBlanks(this.t.slice(start, this.i));
     if (raw === '' && isKey) this.err('empty key in flow mapping');
     if (raw === '' && this.i >= this.t.length) {
       this.err('flow collection is not closed on this line — multi-line flow collections are not supported');
@@ -820,17 +836,20 @@ function scanQuoted(t: string, off: number, lineNo: number, indent: number): { v
           indent + off + 1,
         );
       }
-      const ch = t.charAt(i);
-      if (ch === "'") {
-        if (t.charAt(i + 1) === "'") {
-          out += "'";
-          i += 2;
-          continue;
-        }
-        return { value: out, end: i + 1 };
+      // copy the run up to the next quote at once (not character by character)
+      const j = t.indexOf("'", i);
+      if (j < 0) {
+        i = t.length;
+        continue;
       }
-      out += ch;
-      i++;
+      out += t.slice(i, j);
+      i = j;
+      if (t.charAt(i + 1) === "'") {
+        out += "'";
+        i += 2;
+        continue;
+      }
+      return { value: out, end: i + 1 };
     }
   }
   for (;;) {
@@ -840,6 +859,18 @@ function scanQuoted(t: string, off: number, lineNo: number, indent: number): { v
         lineNo,
         indent + off + 1,
       );
+    }
+    // copy the run up to the next quote or backslash at once
+    let j = i;
+    while (j < t.length) {
+      const cc = t.charCodeAt(j);
+      if (cc === 0x22 || cc === 0x5c) break;
+      j++;
+    }
+    if (j > i) {
+      out += t.slice(i, j);
+      i = j;
+      continue;
     }
     const ch = t.charAt(i);
     if (ch === '"') return { value: out, end: i + 1 };
@@ -869,8 +900,6 @@ function scanQuoted(t: string, off: number, lineNo: number, indent: number): { v
       }
       throw new YamlError(`unknown escape sequence "\\${e}"`, lineNo, indent + i + 1);
     }
-    out += ch;
-    i++;
   }
 }
 
