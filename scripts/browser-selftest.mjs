@@ -60,33 +60,14 @@ export function findBrowser() {
 export function run(browser, url, extra) {
   const profile = mkdtempSync(join(tmpdir(), 'netatlas-'));
   try {
-    return execFileSync(
-      browser,
-      [
-        '--headless=new',
-        '--disable-gpu',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-extensions',
-        '--disable-background-networking',
-        '--disable-component-update',
-        '--disable-sync',
-        // any DNS lookup fails: proves nothing on the page needs the network
-        '--host-resolver-rules=MAP * ~NOTFOUND',
-        // a mouse, as on a desktop, also on a machine without a pointing device (CI's Linux runners)
-        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
-        `--user-data-dir=${profile}`,
-        // the self-test's waits run on virtual time, and a busy page uses it up faster than an idle one: the same run needs under
-        // 1 minute of it alone here, and more than 3 minutes on a loaded CI runner (it stopped part-way at 180000 there).
-        // A finished page ends the browser at once whatever is left, so the budget only bounds a page that never finishes;
-        // the real-time timeout below is the guard against a hang.
-        '--virtual-time-budget=900000',
-        ...extra,
-        url,
-      ],
-      // about 30 s alone, but several times that while npm test runs the other browser tests in parallel
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300000, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
+    return runChrome(browser, url, extra, profile);
+  } catch (e) {
+    // stopped (the real-time timeout) or failed: the page's console says how far the self-test got (it logs every check)
+    const err = /** @type {Error & {stderr?: string | Buffer}} */ (e);
+    const log = err.stderr ? String(err.stderr) : '';
+    const done = [...log.matchAll(/netatlas-selftest (\d+): (.*?)"?, source:/g)];
+    if (done.length) err.message += `; the last finished check was ${done[done.length - 1][1]}: ${done[done.length - 1][2]}`;
+    throw err;
   } finally {
     try {
       rmSync(profile, { recursive: true, force: true });
@@ -94,6 +75,39 @@ export function run(browser, url, extra) {
       /* the browser may still hold files briefly */
     }
   }
+}
+
+function runChrome(browser, url, extra, profile) {
+  return execFileSync(
+    browser,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--disable-sync',
+      // any DNS lookup fails: proves nothing on the page needs the network
+      '--host-resolver-rules=MAP * ~NOTFOUND',
+      // a mouse, as on a desktop, also on a machine without a pointing device (CI's Linux runners)
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
+      `--user-data-dir=${profile}`,
+      // the self-test's waits run on virtual time, and a busy page uses it up faster than an idle one: the same run needs under
+      // 1 minute of it alone here, and more than 3 minutes on a loaded CI runner (it stopped part-way at 180000 there).
+      // A finished page ends the browser at once whatever is left, so the budget only bounds a page that never finishes;
+      // the real-time timeout below is the guard against a hang.
+      '--virtual-time-budget=900000',
+      // the page's console on stderr: the self-test logs every check, so a run that has to be stopped says where it was
+      '--enable-logging=stderr',
+      '--v=0',
+      ...extra,
+      url,
+    ],
+    // about 30 s alone, but several times that while npm test runs the other browser tests in parallel
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300000, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
 }
 
 function decode(s) {

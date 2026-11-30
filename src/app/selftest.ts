@@ -59,8 +59,10 @@ export async function runSelfTest(app: App, doc: Document): Promise<Check[]> {
   const checks: Check[] = [];
   const check = (name: string, ok: boolean, detail?: string): void => {
     checks.push({ name, ok, detail });
-    // if the run never finishes, the page still says how far it got
+    // if the run never finishes, the page still says how far it got — and the console (Chrome's log on stderr, which
+    // scripts/browser-selftest.mjs reads when the browser has to be stopped)
     doc.body.setAttribute('data-selftest-last', `${checks.length}: ${name}`);
+    console.info(`netatlas-selftest ${checks.length}: ${name}`);
   };
   const count = (sel: string): number => doc.querySelectorAll('#viewport ' + sel).length;
   const q = (sel: string): HTMLElement | null => doc.querySelector(sel) as HTMLElement | null;
