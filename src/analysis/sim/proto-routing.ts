@@ -1071,7 +1071,10 @@ function bgpOpenError(P: ProtocolSim, s: Sess, o: BgpOpen | undefined): string {
   const exp = bgpExpectedAs(P, s);
   if (o.as === null || exp.as === null || o.as !== exp.as) return `OPEN Message Error / Bad Peer AS: AS ${o.as === null ? '?' : o.as} in the OPEN, ${s.dev} expects ${exp.as === null ? 'an AS it does not know' : 'AS ' + exp.as} (${exp.how})`;
   if (o.hold === 1 || o.hold === 2) return `OPEN Message Error / Unacceptable Hold Time (${o.hold} s)`;
-  if (o.id === routerId(P, s.dev, 'bgp')) return `OPEN Message Error / Bad BGP Identifier (${o.id} is ${s.dev}'s own)`;
+  // RFC 6286 §2.2 (updating RFC 4271 §6.2): an identifier of 0, or the receiver's own from an internal peer; an external peer may
+  // have the same one (the AS number tells them apart)
+  if (o.id === '0.0.0.0') return 'OPEN Message Error / Bad BGP Identifier (0.0.0.0)';
+  if (o.id === routerId(P, s.dev, 'bgp') && o.as === bgpOwnAs(P, s.dev)) return `OPEN Message Error / Bad BGP Identifier (${o.id} is ${s.dev}'s own, from an internal peer)`;
   return '';
 }
 

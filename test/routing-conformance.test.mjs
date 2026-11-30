@@ -150,3 +150,14 @@ test('RIP: the static analysis counts as the simulation does — own networks ad
   assert.ok(!nets.some((x) => x.startsWith('10.15.0.0/24')), nets.join(', '));
   assert.equal(R.lookup(long, 'r0', '', parseAddress('10.15.0.5')).kind, 'none');
 });
+
+test('BGP: the same BGP Identifier is refused only from an internal peer (RFC 6286 §2.2); an eBGP session with it comes up', () => {
+  const ebgp = new S.Simulation(model(PAIR({ p1: 'bgp: {asn: 1}', p2: 'bgp: {asn: 2, router_id: 1.1.1.1}', proto: 'ebgp' })));
+  ebgp.runTo(30000);
+  assert.deepEqual(states(ebgp), ['r1 Established', 'r2 Established']);
+  assert.equal(ebgp.routeLookup('r1', '10.2.0.5').kind, 'forward');
+  const ibgp = new S.Simulation(model(PAIR({ p1: 'bgp: {asn: 1}', p2: 'bgp: {asn: 1, router_id: 1.1.1.1}', proto: 'ibgp' })));
+  ibgp.runTo(30000);
+  assert.ok(states(ibgp).every((x) => !/Established/.test(x)), states(ibgp).join(', '));
+  assert.ok(ibgp.events().some((e) => e.protocol === 'bgp' && /Bad BGP Identifier \(1\.1\.1\.1 is r[12]'s own, from an internal peer\)/.test(e.detail)));
+});
