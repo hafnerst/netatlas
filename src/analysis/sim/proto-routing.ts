@@ -12,7 +12,7 @@ import { compareAddr, formatAddr } from '../ipmath';
 import { IsisIdentity, areaKey, isisNet, isisRefusal, lookup, relParam } from '../routing';
 import { fmtSec, hashIndex } from './engine';
 import { durationText } from './params';
-import { ADV_RXMT, Behaviour, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
+import { ADV_RXMT, Behaviour, bfdMultihop, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpSend } from './proto-tcp';
 import { RipEntry } from './rip';
 
@@ -1214,6 +1214,9 @@ const bgp: TcpBehaviour & { down: (P: ProtocolSim, s: Sess, why: string, notify?
 
 // ------------------------------------------------------------------ LDP (link and targeted)
 
+/** All Routers (RFC 7552 §6.1: LDP's IPv6 link Hellos). */
+const LDP6_GROUP = addr('ff02::2');
+
 const ldp: TcpBehaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void } = {
   start(P, s) {
     const targeted = s.protocol !== 'ldp';
@@ -1222,12 +1225,22 @@ const ldp: TcpBehaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void
     tcpListen(P, s);
     every(P, s, () => P.timer(s, s.profile, 'hello').ms, () => {
       const hello = P.timer(s, s.profile, 'hello');
-      if (targeted || ipOf(s.local).version === 6) P.unicast(s, name, `transport address ${formatAddr(ipOf(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`);
+      const text = `transport address ${formatAddr(ipOf(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`;
+      if (targeted) P.unicast(s, name, text);
       else {
         const key = `ldp-hello|${s.rel.id}|${s.dev}|${Math.floor(P.e.now / hello.ms)}`;
         if (!P.shared.has(key)) {
-          P.shared.set(key, true);
-          P.multicast(s, group, 'Hello', `transport address ${formatAddr(ipOf(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`);
+          // RFC 7552 §6.1: an IPv6 link Hello goes to ff02::2 from the interface's link-local address, hop limit 255 (§9);
+          // none while that address is not valid yet (the next Hello goes once it is)
+          if (ipOf(s.local).version === 6) {
+            const ll = s.local.l3.ll;
+            if (!ll) return;
+            P.shared.set(key, true);
+            P.multicast(s, LDP6_GROUP, 'Hello', text, {}, '', { src: ll.addr, hop: 255 });
+          } else {
+            P.shared.set(key, true);
+            P.multicast(s, group, 'Hello', text);
+          }
         }
       }
     });
@@ -1344,8 +1357,13 @@ const bfd: Behaviour = {
       if (P.e.isL3Up(s.dev, s.local.l3.id)) P.unicast(s, 'Control', `state ${s.state}, desired min TX ${fmtSec(tx)}${tx !== iv.ms ? ' (at least 1 s while not Up)' : ''}, required min RX ${fmtSec(iv.ms)}, detect multiplier ${n}`, { state: s.state, minTx: tx, minRx: iv.ms, mult: n });
     });
   },
-  rx(P, s, msg) {
+  rx(P, s, msg, pkt) {
     const d = (msg.data || {}) as { state?: string; minTx?: number; minRx?: number; mult?: number };
+    // RFC 5881 §5: a single-hop Control packet must arrive with TTL / hop limit 255 (it crossed no router); else discarded
+    if (pkt && !bfdMultihop(s) && pkt.ttl !== 255) {
+      P.e.note('drop', 'bfd', s.dev, s.peer, 'Control', s.state, `BFD ${s.rel.id}: ${s.dev} discards a Control packet from ${s.peer} with TTL ${pkt.ttl}: a single-hop session takes only 255 (RFC 5881 §5)`);
+      return;
+    }
     const peerState = d.state || 'Down';
     const iv = P.timer(s, s.profile, 'interval');
     // RFC 5880 §6.8.4: the detection time is the PEER's detect multiplier × the larger of this end's Required Min RX and the

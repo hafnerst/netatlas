@@ -92,7 +92,14 @@ export function ipOf(x: Side): IpAddr {
 
 /** A session's transport as its family has it (RIPng UDP 521, RIPv2 UDP 520): the profile's `proto6` over IPv6. */
 export function protoOf(s: Sess): string {
+  if (s.profile.behaviour === 'bfd' && bfdMultihop(s)) return 'UDP 4784';
   return s.profile.proto6 && s.local.addr && s.local.addr.version === 6 ? s.profile.proto6 : s.profile.proto;
+}
+
+/** Is a BFD session multihop (RFC 5883): its peer's address on none of its interface's networks? */
+export function bfdMultihop(s: Sess): boolean {
+  const r = s.remote.addr;
+  return !!r && !s.local.l3.addrs.some((a) => inPrefix(a.net, r) && a.net.prefix < (a.net.version === 4 ? 32 : 128));
 }
 
 /** One device's view of a session with a peer. */
@@ -404,8 +411,9 @@ export class ProtocolSim implements Protocols {
       this.e.note('note', profile.id, a, b, 'not simulated', '', `${r.id}: ${a} and ${b} have no addresses to exchange ${profile.label} messages with`, 0);
       return [];
     }
-    // link-local protocols (hellos to a multicast group, single-hop BFD) only pair devices on a common network
-    if (!sides.shared && LINK_LOCAL.indexOf(profile.behaviour) >= 0 && !(profile.behaviour === 'ldp' && profile.id !== 'ldp')) {
+    // link-local protocols (hellos to a multicast group) only pair devices on a common network; BFD between other addresses is
+    // multihop (RFC 5883), targeted LDP unicast
+    if (!sides.shared && LINK_LOCAL.indexOf(profile.behaviour) >= 0 && !(profile.behaviour === 'ldp' && profile.id !== 'ldp') && profile.behaviour !== 'bfd') {
       this.e.note('note', profile.id, a, b, 'no adjacency', '', `${r.id}: ${a} and ${b} have no network in common, so no ${profile.label} adjacency forms between them`, 0);
       return [];
     }

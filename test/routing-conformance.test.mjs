@@ -174,3 +174,45 @@ test('IS-IS: a level-1-only router sends its PDUs to AllL1ISs (01:80:c2:00:00:14
   l2.runTo(60000);
   assert.deepEqual(dst(l2, 'IIH'), ['01:80:c2:00:00:15']);
 });
+
+test('LDP over IPv6: link Hellos go to ff02::2 from the link-local address with hop limit 255 (RFC 7552 §6.1, §9); the session comes up', () => {
+  const text = `netatlas: 1
+devices:
+  - {id: r1, type: router, router_id: 1.1.1.1, interfaces: [{id: a, ip: 2001:db8::1/64}], protocols: {ldp: {}}}
+  - {id: r2, type: router, router_id: 2.2.2.2, interfaces: [{id: a, ip: 2001:db8::2/64}], protocols: {ldp: {}}}
+links:
+  - {id: l12, a: "r1:a", b: "r2:a"}
+relations:
+  - {id: x12, protocol: ldp, endpoints: ["r1:a", "r2:a"]}
+`;
+  const s = new S.Simulation(model(text));
+  s.runTo(30000);
+  assert.deepEqual(states(s), ['r1 Operational', 'r2 Operational']);
+  const hellos = s.events().filter((e) => e.kind === 'message' && e.protocol === 'ldp' && e.what === 'Hello' && e.hdr);
+  assert.ok(hellos.length);
+  for (const h of hellos) {
+    const ip = h.hdr.l3[0];
+    assert.equal(ip.dst, 'ff02::2');
+    assert.match(ip.src, /^fe80:/);
+    assert.equal(ip.ttl, 255);
+  }
+});
+
+test('BFD: a session between addresses on no common network is multihop, on UDP 4784 (RFC 5883 §5), and comes up; one on a link stays on 3784 with TTL 255 (RFC 5881)', () => {
+  const text = `netatlas: 1
+devices:
+  - {id: r1, type: router, logical_interfaces: [{id: lo0, type: loopback, ip: [10.255.0.1/32]}], interfaces: [{id: a, ip: 10.0.12.1/30}], routes: [{prefix: 10.255.0.2/32, via: 10.0.12.2}], protocols: {bfd: {}}}
+  - {id: r2, type: router, logical_interfaces: [{id: lo0, type: loopback, ip: [10.255.0.2/32]}], interfaces: [{id: a, ip: 10.0.12.2/30}], routes: [{prefix: 10.255.0.1/32, via: 10.0.12.1}], protocols: {bfd: {}}}
+links:
+  - {id: l12, a: "r1:a", b: "r2:a"}
+relations:
+  - {id: hop1, protocol: bfd, endpoints: ["r1:a", "r2:a"]}
+  - {id: multi, protocol: bfd, endpoints: ["r1:lo0", "r2:lo0"]}
+`;
+  const s = new S.Simulation(model(text));
+  s.runTo(15000);
+  const ctl = (net) => s.events().filter((e) => e.kind === 'message' && e.protocol === 'bfd' && e.what === 'Control' && e.detail.includes(net));
+  assert.ok(ctl('10.255.0.').length && ctl('10.255.0.').every((e) => /UDP 4784/.test(e.detail)), (ctl('10.255.0.')[0] || {}).detail);
+  assert.ok(ctl('10.0.12.').length && ctl('10.0.12.').every((e) => /UDP 3784/.test(e.detail)), (ctl('10.0.12.')[0] || {}).detail);
+  assert.deepEqual(states(s), ['r1 Up', 'r1 Up', 'r2 Up', 'r2 Up']);
+});
