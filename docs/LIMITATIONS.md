@@ -399,7 +399,7 @@ protocol, ports, interfaces and zones, an explicit default action,
 stateful or stateless), and, without one, a firewall's implicit policy (its
 relations and allow list). Besides it: a Security gateway's domain
 separation (filtering bridge, filtering router, protocol break), a VPN
-gateway's tunnels and an IDS/IPS's inspection. NAT: the NAT service (PAT, source NAT, port forwarding) and a
+gateway's tunnels and an inline IDS/IPS's inspection (its block list, for the service of a trace; see below). NAT: the NAT service (PAT, source NAT, port forwarding) and a
 load balancer's source NAT in the simulation; container bridges' NAT (SNAT
 to the host's address, DNAT for published ports) in both.
 
@@ -449,15 +449,27 @@ to the host's address, DNAT for published ports) in both.
   keeps it), never "Permitted"; the simulation drops a packet whose
   decision can't be made and says why. A rule a known protocol or port
   can't match is no reason for an undecided decision; an earlier undecided
-  rule still stops the evaluation (first match).
+  rule still stops the evaluation (first match). A rule by **source port**
+  (`sport`) is undecided for a trace and a communication check, which have
+  no source port (the client picks it at run time): the policy layer is
+  indeterminate and says so, never denied or permitted by skipping the
+  rule. Only TCP and UDP flows wait for it, and a rule that another
+  condition (protocol, destination port, address) can't match is not
+  undecided. The simulation decides it per packet.
 * **NAT is one translation per flow** — TCP and UDP by their ports, an ICMP
   echo by its identifier; an ICMP error about a translated packet goes back
   to the inside host with its quoted header translated back (PMTUD through
   NAT) — (no port exhaustion, no hairpin NAT);
   the path tracer names a container's published ports without checking the
   port numbers, and does not apply the NAT service (the simulation does).
-* **An IDS/IPS's inspection** matches protocols and ports; inline it blocks,
-  passively it alerts. Failed open, it passes frames unchecked.
+* **An IDS/IPS's inspection** matches protocols and destination ports (TCP,
+  UDP, ICMP); inline it blocks, passively it alerts. The path trace and the
+  communication check apply the block list of an inline (or pass-through)
+  device on the way, with the same matching as the simulation: a service
+  on the list is denied there ("Blocked by policy"); without a service the
+  layer is indeterminate. Passive devices alert in the simulation only.
+  Failed open (a state of the simulation), it passes frames unchecked; a
+  static check never assumes it.
 * **A Security gateway is a model of a boundary**, not of a product: a
   protocol break models HTTPS requests, DNS queries and syslog messages
   only; anything else is reported as a limitation.

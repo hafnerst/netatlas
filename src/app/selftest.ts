@@ -24,6 +24,7 @@ import { EXAMPLES } from '../generated/examples';
 import { FIXTURES, INTERNAL_EXAMPLES } from '../generated/test-examples';
 import { PNG_MAX_PIXELS, PNG_MAX_SIDE, WritableFile, pngScale, svgToPng } from '../ui/files';
 import { App } from '../ui/app';
+import { showDialog, showToast } from '../ui/dialogs';
 import type { Experiment } from '../model/experiments';
 import { SimAnimator } from '../ui/sim-anim';
 import type { Activity } from '../analysis/sim/pacing';
@@ -2812,8 +2813,15 @@ export async function runSelfTest(app: App, doc: Document): Promise<Check[]> {
         /inset/.test(after.boxShadow) && /2px/.test(after.boxShadow) && after.pointerEvents === 'none' && !!badge && /Simulation running/.test(badge.textContent || '') && doc.defaultView!.getComputedStyle(badge).borderTopStyle === 'solid',
         after.boxShadow,
       );
+      const liveOf = (e: Element | null): Element | null => (e ? e.closest('[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"]') : null);
+      check(
+        `${theme}: the ticking simulation clock is in no live region (the banner text, the status bar marker); a screen reader hears Playing / Paused and the end only`,
+        !!q('#sim-text') && !liveOf(q('#sim-text')) && !!q('#status .sim-marker-text') && q('#status .sim-marker-text')!.closest('[aria-hidden="true"]') !== null && !q('#sim-state-live')!.textContent!.match(/t = /) && q('#sim-ended-live')!.textContent === '',
+        `${liveOf(q('#sim-text'))} / ${q('#sim-state-live')!.textContent}`,
+      );
       (q('#btn-sim-exit') as HTMLButtonElement).click();
       await tick();
+      check(`${theme}: Exit simulation: the end is said once, in the polite live region`, q('#sim-ended-live')!.textContent === 'Simulation stopped.' && q('#sim-ended-live')!.getAttribute('role') === 'status');
       check(
         `${theme}: Exit simulation from srv’s Edit tab: no “Editing is paused” notice or disabled Exit simulation is left, the form takes input, the Objects list can add again; the Edit tab as before, with the last selection (pc1, from Show DNS cache)`,
         !q('.lock-note') && !q('#side-body [data-command="sim.exit"]') && !q('#side-body fieldset[disabled]') && !!q('#side-body input:not([disabled])') &&
@@ -4569,10 +4577,35 @@ export async function runSelfTest(app: App, doc: Document): Promise<Check[]> {
         'interaction help: open, in two labelled groups (Pointer, Keyboard) listing every documented action',
         keys.open && keys.tagName === 'DETAILS' && /Mouse & keyboard/.test((keys.querySelector('summary') as HTMLElement).textContent || '') && groups.length === 2 &&
           groups.map((g) => (g.querySelector('h4') as HTMLElement).textContent).join() === 'Pointer,Keyboard' &&
-          pairs === 'Drag background: pan | Wheel: zoom | Drag node: move | Click: select | Right-click: connect | Esc: clear | P / L: view | Ctrl+Z / Y: undo / redo | C: connect | Ctrl+S: save',
+          pairs === 'Drag background: pan | Wheel: zoom | Drag node: move | Click: select | Right-click: connect | Esc: clear | /: find | Ctrl+K: command palette | F6: next panel | P / L: view | Ctrl+Z / Y: undo / redo | C: connect | Ctrl+S: save',
         pairs,
       );
       check('… readable: side by side in a wide panel, nothing outside it, no text below 10.5px', Math.abs(rect(groups[0]).top - rect(groups[1]).top) < 2 && keyMisfits().length === 0, keyMisfits().join('; '));
+      // a dialog whose highlighted button is dangerous opens on Cancel; a primary one keeps its focus
+      const focusOf = async (buttons: Array<{ label: string; value: string; kind?: 'primary' | 'danger' }>): Promise<string> => {
+        const done = showDialog(doc, { title: 'Focus check', body: ['Is this right?'], buttons });
+        await tick(10);
+        const at = doc.activeElement as HTMLElement | null;
+        const v = at && at.closest('#modal') ? at.getAttribute('data-value') || at.tagName : 'outside';
+        (q('#modal [data-value="cancel"]') as HTMLButtonElement).click();
+        await done;
+        return v;
+      };
+      const onDanger = await focusOf([{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }]);
+      const onPrimary = await focusOf([{ label: 'Cancel', value: 'cancel' }, { label: 'Save', value: 'go', kind: 'primary' }]);
+      const onBoth = await focusOf([{ label: 'Cancel', value: 'cancel' }, { label: 'Discard', value: 'x', kind: 'danger' }, { label: 'Save', value: 'go', kind: 'primary' }]);
+      check('a dialog whose highlighted button is dangerous opens with the focus on Cancel; one with a primary button keeps it on that', onDanger === 'cancel' && onPrimary === 'go' && onBoth === 'go', `${onDanger} / ${onPrimary} / ${onBoth}`);
+      // the toast waits while the pointer is over it
+      const toast = q('#toast') as HTMLElement;
+      showToast(doc, 'Saved.');
+      toast.dispatchEvent(new MouseEvent('mouseenter'));
+      await tick(3800);
+      const stayed = !toast.hidden;
+      toast.dispatchEvent(new MouseEvent('mouseleave'));
+      showToast(doc, 'x'.repeat(120));
+      await tick(3800);
+      check('the toast stays while the pointer is over it, and a long message stays longer than 3.5 s', stayed && !toast.hidden, `${stayed} ${toast.hidden}`);
+      toast.hidden = true;
       main.style.gridTemplateColumns = '150px minmax(0, 1fr) 240px';
       await tick(30);
       check('… in a narrow panel the groups stack, and still nothing is cut off', rect(groups[1]).top >= rect(groups[0]).bottom - 1 && keyMisfits().length === 0, keyMisfits().join('; '));

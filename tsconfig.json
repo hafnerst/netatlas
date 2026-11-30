@@ -9,7 +9,7 @@
     "noUnusedLocals": true,
     "rootDir": "src",
     "outDir": "build/js",
-    "removeComments": false,
+    "removeComments": true,
     "sourceMap": false,
     "declaration": false,
     "types": []

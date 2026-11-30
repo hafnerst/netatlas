@@ -25,6 +25,20 @@ export function closeDialogWith(from: Element, value: string): void {
 }
 
 /**
+ * Which button of a dialog gets the focus when it opens, as the `data-value` of that button: the first
+ * .primary one. A dialog whose only highlighted button is .danger never puts the focus on it (a stray
+ * Enter or Space would confirm the deletion): Cancel has it instead; `null` when no button should (the
+ * dialog itself then does).
+ */
+export function initialFocusValue(buttons: DialogOpts['buttons']): string | null {
+  const primary = buttons.find((b) => b.kind === 'primary');
+  if (primary) return primary.value;
+  if (!buttons.some((b) => b.kind === 'danger')) return null;
+  const cancel = buttons.find((b) => b.value === 'cancel');
+  return cancel ? cancel.value : null;
+}
+
+/**
  * Show the page's <dialog id="modal"> and resolve with the value of the
  * clicked button ("cancel" on Esc), or the value its body closes it with
  * (closeDialogWith). The primary button, or the first input, gets the focus.
@@ -35,7 +49,7 @@ export function showDialog(doc: Document, opts: DialogOpts): Promise<string> {
   dlg.className = opts.className || '';
   dlg.setAttribute('aria-labelledby', 'modal-title');
   const form = el(doc, 'div', { class: 'modal-inner' });
-  const title = el(doc, 'h2', { id: 'modal-title' }, [opts.title]);
+  const title = el(doc, 'h2', { id: 'modal-title', tabindex: '-1' }, [opts.title]);
   const closeX = opts.closeButton ? el(doc, 'button', { type: 'button', class: 'modal-x', 'aria-label': 'Close', title: 'Close (Esc)' }, ['×']) : null;
   form.appendChild(closeX ? el(doc, 'div', { class: 'modal-head' }, [title, closeX]) : title);
   const bodyEl = el(doc, 'div', { class: 'modal-body' });
@@ -67,10 +81,12 @@ export function showDialog(doc: Document, opts: DialogOpts): Promise<string> {
     if (typeof dlg.showModal === 'function') dlg.showModal();
     else dlg.setAttribute('open', '');
     if (opts.ready) opts.ready(dlg);
-    const primary = btns.querySelector('.primary, .danger') as HTMLElement | null;
+    const want = initialFocusValue(opts.buttons);
+    const marked = opts.buttons.some((b) => b.kind === 'primary' || b.kind === 'danger');
+    const primary = want === null ? null : (Array.prototype.find.call(btns.children, (c: Element) => c.getAttribute('data-value') === want) as HTMLElement | undefined) || null;
     const target = opts.focus ? (bodyEl.querySelector(opts.focus) as HTMLElement | null) : null;
     if (target) target.focus();
-    else if (primary && !bodyEl.querySelector('input')) primary.focus();
+    else if (marked && !bodyEl.querySelector('input')) (primary || title).focus();
     else {
       const inp = bodyEl.querySelector('input') as HTMLInputElement | null;
       if (inp) {
@@ -83,16 +99,48 @@ export function showDialog(doc: Document, opts: DialogOpts): Promise<string> {
 
 let toastTimer = 0;
 
-/** Show a short message in the page's #toast element for 3.5 s. */
+/** How long a toast stays, in ms: 3.5 s for a few words, longer for a sentence (60 ms a character, at most 15 s). */
+export function toastDuration(msg: string): number {
+  return Math.min(15000, Math.max(3500, 1500 + 60 * msg.length));
+}
+
+/** How long a toast stays after the pointer or the focus leaves it, in ms. */
+const TOAST_GRACE = 2500;
+
+/** Elements whose hover and focus keep their toast: the pointer or the focus is in them. */
+const toastHeld = new WeakMap<HTMLElement, { pointer: boolean; focus: boolean }>();
+
+/**
+ * Show a short message in the page's #toast element. It stays for toastDuration(msg), and as long as the
+ * pointer is over it or the focus is in it (then TOAST_GRACE more).
+ */
 export function showToast(doc: Document, msg: string): void {
   const t = doc.getElementById('toast') as HTMLElement;
   t.textContent = msg;
   t.hidden = false;
   const win = doc.defaultView;
-  if (win) {
+  if (!win) return;
+  let held = toastHeld.get(t);
+  const start = (ms: number): void => {
     win.clearTimeout(toastTimer);
     toastTimer = win.setTimeout(() => {
       t.hidden = true;
-    }, 3500);
+    }, ms);
+  };
+  if (!held) {
+    const h = { pointer: false, focus: false };
+    held = h;
+    toastHeld.set(t, h);
+    const hold = (kind: 'pointer' | 'focus', on: boolean): void => {
+      h[kind] = on;
+      if (h.pointer || h.focus) win.clearTimeout(toastTimer);
+      else if (!t.hidden) start(TOAST_GRACE);
+    };
+    t.addEventListener('mouseenter', () => hold('pointer', true));
+    t.addEventListener('mouseleave', () => hold('pointer', false));
+    t.addEventListener('focusin', () => hold('focus', true));
+    t.addEventListener('focusout', () => hold('focus', false));
   }
+  // a new message while the pointer is on the toast: it stays until the pointer leaves
+  if (!held.pointer && !held.focus) start(toastDuration(msg));
 }
