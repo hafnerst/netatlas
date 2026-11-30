@@ -208,7 +208,7 @@ export const SIM_PROFILES: readonly SimProfile[] = [
     proto: 'LLDP',
     mac: '01:80:c2:00:00:0e',
     keepalive: { msg: 'LLDPDU', both: true },
-    timers: [T('hello', 'Transmit interval', 30, 'IEEE 802.1AB-2016 msgTxInterval'), T('dead', 'TTL (4 × interval)', 120, 'msgTxHold 4 × 30 s, as devices show it (the standard adds 1 s: 121 s)')],
+    timers: [T('hello', 'Transmit interval', 30, 'IEEE 802.1AB-2016 msgTxInterval'), T('dead', 'TTL (interval × hold + 1)', 121, 'IEEE 802.1AB-2016 §9.2.5.22 txTTL = msgTxInterval × msgTxHold + 1 (devices may show 120)')],
     states: ['no neighbour', 'neighbour known'],
     failure: 'The neighbour entry ages out after its TTL.',
     restore: 'The next LLDPDU recreates it.',

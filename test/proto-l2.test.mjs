@@ -66,3 +66,23 @@ test('IGMPv3: a join is reported and retransmitted [Robustness Variable] − 1 t
     assert.equal(rep.length, total, `robustness ${rob}: ${rep.map((e) => e.t).join(', ')}`);
   }
 });
+
+test('LLDP: the TTL is msgTxInterval × msgTxHold + 1 = 121 s, and a new neighbour starts the fast transmission (4 LLDPDUs a second apart; IEEE 802.1AB-2016 §9.2.5)', () => {
+  const s = sim(`netatlas: 1
+title: lldp
+devices:
+  - {id: a, type: switch, interfaces: [{id: p1, vlans: 1}]}
+  - {id: b, type: switch, interfaces: [{id: p1, vlans: 1}]}
+links:
+  - {id: l1, a: "a:p1", b: "b:p1"}
+relations:
+  - {id: lldp1, protocol: lldp, endpoints: [a, b]}
+`);
+  s.runTo(20000);
+  const sent = s.events().filter((e) => e.device === 'a' && e.what === 'LLDPDU' && /TTL/.test(e.detail));
+  assert.match(sent[0].detail, /TTL 121 s/);
+  // the first at link-up, then four more within 5 s of the neighbour being known, then one every 30 s
+  const within = sent.filter((e) => e.t < 10000).length;
+  assert.ok(within >= 5, `LLDPDUs of a in the first 10 s: ${within}`);
+  assert.ok(sent.filter((e) => e.t >= 10000).length === 0, 'then quiet until the 30 s interval');
+});

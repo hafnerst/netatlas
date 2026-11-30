@@ -1477,6 +1477,7 @@ export function installL2Adverts(P: ProtocolSim): void {
     const hello = helloOf('');
     const ttl = (p.timers.find((t) => t.key === 'dead') || { seconds: 120 }).seconds * 1000;
     const mac = p.mac || STP_MAC;
+    const ticks = new Map<Port, () => void>();
     P.bootHooks.push(() => {
       for (const x of ports) {
         const tick = (): void => {
@@ -1496,6 +1497,7 @@ export function installL2Adverts(P: ProtocolSim): void {
             } else P.onPort(base, x.dev, x.port, mac, p.messages[0].name, `${p.label} ${p.messages[0].name}`, `${p.messages[0].name} from ${x.dev}:${x.port}: system ${x.dev}, port ${x.port}, TTL ${fmtSec(ttl)}`, { ttl }, x.peer, r);
           }
         };
+        ticks.set(x, tick);
         P.whenPortUp(x.dev, x.port, () => P.periodic(() => true, () => helloOf(x.dev), tick));
       }
     });
@@ -1508,6 +1510,12 @@ export function installL2Adverts(P: ProtocolSim): void {
       x.ttl = typeof from.ttl === 'number' ? from.ttl : ttl;
       if (!x.known && base !== 'stp') {
         x.known = true;
+        // LLDP fast start (IEEE 802.1AB-2016 §9.2.5, txFastInit 4, msgFastTx 1 s): a new neighbour is answered with LLDPDUs a second apart
+        if (base === 'lldp') {
+          const send = ticks.get(x) as () => void;
+          const gen = x.gen;
+          for (let n = 1; n <= 4; n++) P.e.after(n * 1000, () => { if (x.gen === gen && x.known) send(); });
+        }
         P.e.note('state', base, dev, x.peer, 'neighbour known', 'neighbour known', `${p.label} on ${dev}:${x.port}: neighbour ${x.peer} port ${x.peerPort} (for ${fmtSec(x.ttl)}, the TTL it announced)`);
       }
       const g = x.gen;

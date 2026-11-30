@@ -230,16 +230,16 @@ test('LLDP: the neighbour silent while the link stays up (its advertisements los
   assert.equal(lldpState(s, 'a'), 'neighbour known', 'within its TTL');
   s.runTo(t0 + 130000);
   assert.equal(lldpState(s, 'a'), 'no neighbour');
-  assert.ok(s.events().some((e) => e.t >= t0 && e.device === 'a' && e.what === 'neighbour aged out' && /aged out after 2 min/.test(e.detail)));
+  assert.ok(s.events().some((e) => e.t >= t0 && e.device === 'a' && e.what === 'neighbour aged out' && /aged out after 121 s/.test(e.detail)));
 });
 
 test('LLDP: a neighbour is kept for the time-to-live its own advertisement announced', () => {
   const s = new S.Simulation(model(LLDP));
   s.runTo(40000);
   const ev = s.events().find((e) => e.device === 'a' && e.what === 'neighbour known');
-  assert.match(ev.detail, /neighbour b port p1 \(for 2 min, the TTL it announced\)/);
+  assert.match(ev.detail, /neighbour b port p1 \(for 121 s, the TTL it announced\)/);
   const msg = s.events().find((e) => e.kind === 'message' && e.protocol === 'lldp' && e.device === 'b');
-  assert.match(msg.detail, /TTL 2 min/);
+  assert.match(msg.detail, /TTL 121 s/);
 });
 
 // ---- BFD for its clients: one transmit stream, its own clients only, the slow rate until Up (RFC 5880, RFC 5882)
