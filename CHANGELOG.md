@@ -32,6 +32,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   indentation, which makes it a quarter smaller (4.9 MiB instead of
   6.6 MiB). Nothing else changes: the same code, texts and behaviour.
 
+### Fixed
+
+* **Static routes that resolve through each other** no longer slow the analysis down:
+  routes whose next hops lie only inside their own prefix used to take seconds
+  to resolve (about eight times longer with every extra route). They are now
+  resolved in milliseconds, and the explanation says "the next hop resolves
+  through itself" or "does not resolve within 8 steps" instead of "no route to
+  the next hop".
+
 ### Security
 
 * Opening or pasting a model with a very long line no longer makes the

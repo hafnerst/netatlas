@@ -59,6 +59,8 @@ import { l2Domain, netOf } from './sim/net';
 export const DEFAULT_STATIC_DISTANCE = 1;
 /** How deep a next hop may resolve through other routes. */
 const MAX_RECURSION = 8;
+/** How many routes one lookup resolves at most (routes that cover each other's next hops multiply the ways to resolve them). */
+const MAX_RESOLVES = 2000;
 
 /** The routing table a VRF name selects: '' is the default (global) table. */
 export function vrfKey(vrf: string | undefined): string {
@@ -361,9 +363,54 @@ export interface NextHop {
   gateway?: IpAddr;
 }
 
+export type ResolveFailure = 'unresolved' | 'loop' | 'blackhole' | 'self' | 'down' | 'too-deep';
+
 export type Resolution =
   | { ok: true; hops: NextHop[]; recursive: boolean }
-  | { ok: false; reason: 'unresolved' | 'loop' | 'blackhole' | 'self' | 'down' | 'too-deep'; detail: string };
+  | { ok: false; reason: ResolveFailure; detail: string };
+
+/** How much work the resolution of next hops did (for tests: the work must stay small however the routes cover each other). */
+export const resolveStats = { evaluations: 0 };
+
+/**
+ * What one lookup computes once: the tables it reads, the connected networks, and the resolution of each route
+ * (cached only when it does not depend on the routes above it in the recursion). `low` is the lowest stack
+ * position a loop or the depth limit referred to while the current route was resolved (the cache rule).
+ */
+interface ResolveMemo {
+  rib: Map<string, RibEntry[]>;
+  conn: Map<string, Connected[]>;
+  res: Map<string, Resolution>;
+  low: number;
+  work: number;
+}
+
+function newMemo(): ResolveMemo {
+  return { rib: new Map(), conn: new Map(), res: new Map(), low: Infinity, work: 0 };
+}
+
+/** The identity of a table entry in a recursion (not the object: tables are built again on every read). */
+function entryKey(e: RibEntry): string {
+  return [e.kind, e.device, e.vrf, prefixText(e.net), e.via ? formatAddr(e.via) : '', e.iface || '', e.relation || '', e.blackhole ? 'b' : '', e.distance, e.metric].join('|');
+}
+
+/** " 10.0.0.1" for a route with a next hop address, else nothing. */
+function hopText(e: RibEntry): string {
+  return e.via ? ' ' + formatAddr(e.via) : '';
+}
+
+function memoRib(model: Model, device: string, vrf: string, ctx: RoutingCtx | undefined, memo: ResolveMemo): RibEntry[] {
+  const k = device + '|' + vrf;
+  let r = memo.rib.get(k);
+  if (!r) memo.rib.set(k, (r = ribOf(model, device, vrf, ctx)));
+  return r;
+}
+
+function memoConn(model: Model, device: string, ctx: RoutingCtx | undefined, memo: ResolveMemo): Connected[] {
+  let r = memo.conn.get(device);
+  if (!r) memo.conn.set(device, (r = connectedIn(model, device, ctx)));
+  return r;
+}
 
 /**
  * Resolve the next hop of a table entry:
@@ -379,16 +426,45 @@ export type Resolution =
  *                   a default route would reach counts as unreachable, so a
  *                   floating route can take over).
  */
-export function resolveEntry(model: Model, e: RibEntry, ctx0?: RoutingCtx, stack: RibEntry[] = []): Resolution {
+export function resolveEntry(model: Model, e: RibEntry, ctx0?: RoutingCtx, stack: RibEntry[] = [], memo: ResolveMemo = newMemo()): Resolution {
   const ctx = deviceCtx(ctx0, e.device);
+  if (e.kind === 'connected' || e.blackhole) return resolveCore(model, e, ctx, stack, memo);
+  if (stack.length >= MAX_RECURSION) {
+    memo.low = -1;
+    return { ok: false, reason: 'too-deep', detail: `the next hop${hopText(e)} does not resolve within ${MAX_RECURSION} steps` };
+  }
+  if (memo.work >= MAX_RESOLVES) {
+    memo.low = -1;
+    return { ok: false, reason: 'too-deep', detail: `the next hop${hopText(e)} does not resolve: the routes cover each other's next hops in too many ways` };
+  }
+  const key = entryKey(e);
+  const at = stack.findIndex((x) => entryKey(x) === key);
+  if (at >= 0) {
+    memo.low = Math.min(memo.low, at);
+    return { ok: false, reason: 'loop', detail: `the next hop${hopText(e)} resolves through itself` };
+  }
+  const cached = memo.res.get(key);
+  if (cached) return cached;
+  memo.work++;
+  const outer = memo.low;
+  memo.low = Infinity;
+  const r = resolveCore(model, e, ctx, stack, memo);
+  // (a result that referred to no route above this one is the same wherever it is asked for)
+  if (memo.low >= stack.length) {
+    memo.res.set(key, r);
+    memo.low = outer;
+  } else memo.low = Math.min(outer, memo.low);
+  return r;
+}
+
+function resolveCore(model: Model, e: RibEntry, ctx: RoutingCtx | undefined, stack: RibEntry[], memo: ResolveMemo): Resolution {
+  resolveStats.evaluations++;
   if (e.kind === 'connected') {
     const iface = e.iface as string;
     return isUp(ctx, e.device, iface) ? { ok: true, hops: [{ iface }], recursive: false } : { ok: false, reason: 'down', detail: `${iface} is down` };
   }
   if (e.blackhole) return { ok: false, reason: 'blackhole', detail: 'a blackhole route drops the traffic' };
-  if (stack.length >= MAX_RECURSION) return { ok: false, reason: 'too-deep', detail: `the next hop does not resolve within ${MAX_RECURSION} steps` };
-  if (stack.indexOf(e) >= 0) return { ok: false, reason: 'loop', detail: 'the next hop resolves through itself' };
-  const conn = connectedIn(model, e.device, ctx).filter((c) => c.vrf === e.vrf);
+  const conn = memoConn(model, e.device, ctx, memo).filter((c) => c.vrf === e.vrf);
   if (e.via && conn.some((c) => compareAddr(c.addr, e.via as IpAddr) === 0)) {
     return { ok: false, reason: 'self', detail: `${formatAddr(e.via)} is an address of ${e.device} itself` };
   }
@@ -396,7 +472,7 @@ export function resolveEntry(model: Model, e: RibEntry, ctx0?: RoutingCtx, stack
     const iface = e.iface;
     if (!isUp(ctx, e.device, iface)) return { ok: false, reason: 'down', detail: `exit interface ${iface} is down` };
     if (!e.via) return { ok: true, hops: [{ iface }], recursive: false };
-    const own = connectedIn(model, e.device, ctx).filter((c) => c.iface === iface);
+    const own = memoConn(model, e.device, ctx, memo).filter((c) => c.iface === iface);
     // (a link-local next hop, fe80::/10, is on the exit interface's link whatever its prefixes: a router's address in router discovery)
     const ll = e.via.version === 6 && e.via.bytes[0] === 0xfe && (e.via.bytes[1] & 0xc0) === 0x80;
     if (own.length && !ll && !own.some((c) => inPrefix(c.net, e.via as IpAddr))) {
@@ -413,11 +489,15 @@ export function resolveEntry(model: Model, e: RibEntry, ctx0?: RoutingCtx, stack
     return { ok: true, hops: ifaces.map((iface) => ({ iface, gateway: via })), recursive: false };
   }
   // recursively: through the route the table would use for the next hop, never this route itself
-  const d = lookupWith(model, e.device, e.vrf, via, ctx, stack.concat(e));
+  const d = lookupWith(model, e.device, e.vrf, via, ctx, stack.concat(e), memo);
   if (d.kind === 'forward') return { ok: true, hops: d.hops.map((h) => ({ iface: h.iface, gateway: h.gateway || via })), recursive: true };
   if (d.kind === 'local') return { ok: false, reason: 'self', detail: `${formatAddr(via)} is an address of ${e.device} itself` };
   if (d.kind === 'blackhole') return { ok: false, reason: 'blackhole', detail: `the next hop ${formatAddr(via)} resolves to a blackhole route` };
-  return { ok: false, reason: 'unresolved', detail: `no route to the next hop ${formatAddr(via)} in ${vrfName(e.vrf)}` };
+  // (the routes that matched but could not be used say why: a loop or the depth limit is said as such, never as a missing route)
+  const nested = d.unusable[0];
+  if (!nested) return { ok: false, reason: 'unresolved', detail: `no route to the next hop ${formatAddr(via)} in ${vrfName(e.vrf)}` };
+  if (nested.reason === 'loop' || nested.reason === 'too-deep') return { ok: false, reason: nested.reason, detail: nested.detail };
+  return { ok: false, reason: 'unresolved', detail: `no usable route to the next hop ${formatAddr(via)} in ${vrfName(e.vrf)} (${nested.detail})` };
 }
 
 /** Resolve a route of the model (its next hop; see resolveEntry). */
@@ -447,24 +527,24 @@ export interface Decision {
   entries: RibEntry[];
   hops: DecisionHop[];
   /** entries that would match but are not usable, with the reason (for explanations) */
-  unusable: Array<{ entry: RibEntry; detail: string }>;
+  unusable: Array<{ entry: RibEntry; detail: string; reason?: ResolveFailure }>;
 }
 
 /** The forwarding decision of `device` in `vrf` for `dest`. */
 export function lookup(model: Model, device: string, vrf: string, dest: IpAddr, ctx?: RoutingCtx): Decision {
-  return lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), []);
+  return lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), [], newMemo());
 }
 
-function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx: RoutingCtx | undefined, stack: RibEntry[]): Decision {
+function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx: RoutingCtx | undefined, stack: RibEntry[], memo: ResolveMemo): Decision {
   const none: Decision = { kind: 'none', entries: [], hops: [], unusable: [] };
-  if (connectedIn(model, device, ctx).some((c) => c.vrf === vrf && compareAddr(c.addr, dest) === 0 && isUp(ctx, device, c.iface))) {
+  if (memoConn(model, device, ctx, memo).some((c) => c.vrf === vrf && compareAddr(c.addr, dest) === 0 && isUp(ctx, device, c.iface))) {
     return { kind: 'local', entries: [], hops: [], unusable: [] };
   }
   // resolving a next hop (stack not empty): default routes don't count
-  const matching = ribOf(model, device, vrf, ctx).filter((e) => inPrefix(e.net, dest) && (!stack.length || e.net.prefix > 0));
+  const matching = memoRib(model, device, vrf, ctx, memo).filter((e) => inPrefix(e.net, dest) && (!stack.length || e.net.prefix > 0));
   // longest prefix first; within one prefix by distance and metric (the table's order)
   const byLen = matching.slice().sort((a, b) => b.net.prefix - a.net.prefix || compareEntries(a, b));
-  const unusable: Array<{ entry: RibEntry; detail: string }> = [];
+  const unusable: Array<{ entry: RibEntry; detail: string; reason?: ResolveFailure }> = [];
   let i = 0;
   while (i < byLen.length) {
     const len = byLen[i].net.prefix;
@@ -477,9 +557,9 @@ function lookupWith(model: Model, device: string, vrf: string, dest: IpAddr, ctx
         usable.push({ e, res: null });
         continue;
       }
-      const res = resolveEntry(model, e, ctx, stack);
+      const res = resolveEntry(model, e, ctx, stack, memo);
       if (res.ok) usable.push({ e, res });
-      else unusable.push({ entry: e, detail: res.detail });
+      else unusable.push({ entry: e, detail: res.detail, reason: res.reason });
     }
     if (!usable.length) continue;
     const bestD = Math.min(...usable.map((u) => u.e.distance));
