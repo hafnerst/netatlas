@@ -402,7 +402,10 @@ relations and allow list). Besides it: a Security gateway's domain
 separation (filtering bridge, filtering router, protocol break), a VPN
 gateway's tunnels and an inline IDS/IPS's inspection (its block list, for the service of a trace; see below). NAT: the NAT service (PAT, source NAT, port forwarding) and a
 load balancer's source NAT in the simulation; container bridges' NAT (SNAT
-to the host's address, DNAT for published ports) in both.
+to the host's address, DNAT for published ports) in both. A translation the
+simulation made expires when idle: TCP 2 h 4 min (RFC 5382), UDP 5 min (RFC
+4787), an ICMP echo 60 s (RFC 5508), other IP protocols 10 min; a packet in
+either direction refreshes it.
 
 **Simplifications.**
 

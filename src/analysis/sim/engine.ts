@@ -2622,7 +2622,28 @@ export class Engine {
 
   /** translations of container hosts: "host|outside src|remote|proto|port" → the container's address */
   /** source translations: by "device|outside address|remote|protocol|outside port", the inside address, port and VRF they stand for */
-  private natTable = new Map<string, { inside: IpAddr; port?: number; vrf: string }>();
+  private natTable = new Map<string, { inside: IpAddr; port?: number; vrf: string; proto: string; at: number }>();
+
+  /**
+   * A translation's idle timeout, by its protocol: TCP 2 h 4 min (RFC 5382 REQ-5, the established minimum), UDP 5 min
+   * (RFC 4787 REQ-5c, the recommended default), an ICMP echo 60 s (RFC 5508 REQ-2), a protocol without ports (ESP,
+   * GRE) 10 min (Linux nf_conntrack_generic_timeout).
+   */
+  private natIdle(proto: string): number {
+    return proto === 'tcp' ? 7440000 : proto === 'udp' ? 300000 : proto === 'icmp' ? 60000 : 600000;
+  }
+
+  /** A live translation by its key (an idle one past its timeout is removed: the next packet finds none); `use` refreshes it. */
+  private natGet(k: string, use = false): { inside: IpAddr; port?: number; vrf: string; proto: string; at: number } | undefined {
+    const e = this.natTable.get(k);
+    if (!e) return undefined;
+    if (this.now - e.at > this.natIdle(e.proto)) {
+      this.natTable.delete(k);
+      return undefined;
+    }
+    if (use) e.at = this.now;
+    return e;
+  }
   /** the next outside port a PAT tries on a collision, per device */
   private patNext = new Map<string, number>();
 
@@ -2643,23 +2664,24 @@ export class Engine {
     const proto = pkt.l4 ? pkt.l4.proto : '';
     const sport = natPort(pkt.l4, 'src');
     const base = `${dev}|${formatAddr(to)}|${formatAddr(pkt.dst)}|${proto}|`;
-    const mine = (e: { inside: IpAddr; port?: number; vrf: string } | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
+    const mine = (e: { inside: IpAddr; port?: number; vrf: string; proto: string; at: number } | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
     let port = sport;
     if (pat && sport !== undefined) {
-      const cur = this.natTable.get(base + sport);
+      const cur = this.natGet(base + sport);
       if (cur && !mine(cur)) {
         // the same flow translated before keeps its port
-        const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e));
+        const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e) && !!this.natGet(k));
         if (again) port = Number(again[0].slice(base.length));
         else {
           let n = this.patNext.get(dev) || 1024;
-          while (this.natTable.has(base + n)) n = n >= 65535 ? 1024 : n + 1;
+          while (this.natGet(base + n)) n = n >= 65535 ? 1024 : n + 1;
           this.patNext.set(dev, n >= 65535 ? 1024 : n + 1);
           port = n;
         }
       }
     }
-    this.natTable.set(base + (port !== undefined ? port : ''), { inside: pkt.src, port: sport, vrf });
+    // (each packet out refreshes its translation: RFC 4787 REQ-6)
+    this.natTable.set(base + (port !== undefined ? port : ''), { inside: pkt.src, port: sport, vrf, proto, at: this.now });
     return port;
   }
 
@@ -2722,7 +2744,7 @@ export class Engine {
     const q = pkt.l4 && pkt.l4.proto === 'icmp' ? pkt.l4.quote : undefined;
     if (q) {
       const qport = q.proto === 'icmp' ? q.echoId : q.sport;
-      const e = this.natTable.get(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
+      const e = this.natGet(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
       if (e) {
         const inside = formatAddr(e.inside);
         const quote = { ...q, src: inside, sport: q.proto === 'icmp' ? q.sport : e.port, echoId: q.proto === 'icmp' ? e.port : q.echoId, flow: q.flow.replace(`${q.src}:${qport !== undefined ? qport : 0}>`, `${inside}:${e.port !== undefined ? e.port : 0}>`) };
@@ -2732,7 +2754,8 @@ export class Engine {
     }
     const dport = natPort(pkt.l4, 'dst');
     const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${proto}|${dport !== undefined ? dport : ''}`;
-    const back = this.natTable.get(k);
+    // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
+    const back = this.natGet(k, true);
     if (back) {
       const moved = back.port !== undefined && back.port !== dport;
       this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
