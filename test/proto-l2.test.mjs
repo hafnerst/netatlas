@@ -30,3 +30,19 @@ test('STP: BPDUs and the status show the configured bridge priority, not always 
   assert.equal(row.state, 'Root bridge');
   assert.match(row.detail, /^bridge 4096\./);
 });
+
+test('STP: equal costs and priorities between two bridges: the lower port number wins ("p2" before "p10"), as on a switch — not the text order', () => {
+  const s = sim(`netatlas: 1
+title: t
+devices:
+  - {id: a, type: switch, simulation: {bridge_priority: 4096}, interfaces: [{id: p2, vlans: 1}, {id: p10, vlans: 1}]}
+  - {id: b, type: switch, interfaces: [{id: p2, vlans: 1}, {id: p10, vlans: 1}]}
+links:
+  - {id: l1, a: "a:p2", b: "b:p2"}
+  - {id: l2, a: "a:p10", b: "b:p10"}
+`);
+  s.runTo(5000);
+  const t = s.engine.tree(1);
+  assert.deepEqual(Array.from(t.rootPorts), ['b|p2']);
+  assert.deepEqual(Array.from(t.blocked), ['b|p10']);
+});
