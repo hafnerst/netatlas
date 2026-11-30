@@ -286,7 +286,9 @@ what the advertisements it received told it (below).
   equal one does not preempt, whatever the addresses), discards a lower
   one and takes over when the timer (3 × the interval + its skew)
   expires; a Master steps down for a higher priority, or an equal one
-  from a higher primary address; IPv6 from the link-local address. HSRP
+  from a higher primary address; IPv6 from the link-local address. The
+  state is called Master, as IOS-XE, Junos and EOS print it (RFC 9568
+  renamed it Active). HSRP
   (RFC 2281) decides an equal priority by the address, also for its Coup;
   version 2 (Cisco's) where version 1 can't carry the group — above 255,
   or IPv6 (UDP 2029 to ff02::66). CARP preempts only with `preempt: true`
@@ -348,7 +350,11 @@ what the advertisements it received told it (below).
   answered from the kept response there, a DPD on its way is answered
   there; a DPD of a side's own still outstanding on it ends with it, the
   next one goes in the new SA; a request waiting behind the IKE rekey goes
-  in the new SA with message ID 0. Dead peer detection every interval; either side
+  in the new SA with message ID 0. Dead peer detection every interval; an
+  unanswered DPD request is sent again every interval, `dpd_retries` times
+  (as Junos's interval and threshold; strongSwan instead
+  retransmits it on its IKE schedule, 4 s × 1.8ⁿ, and gives up after 165 s);
+  IKE requests are retransmitted on strongSwan's schedule; either side
   rekeys by its own lifetime — the responder halfway between the
   initiator's rekey time and its lifetime's end (no simultaneous rekeying,
   no nonce comparison). NAT-T is not modelled.
