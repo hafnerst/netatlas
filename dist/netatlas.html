@@ -47284,7 +47284,7 @@ steps: [
 'A **saved failure set** (a failure domain: a named set of components assumed to become unavailable together — a rack, a room, shared power, a conduit, a provider) is an optional shortcut: **Add saved failure set…** copies its components into the condition, each marked as coming from it; removing one there does not change the saved set. **Define failure domains…** opens their editor: **Add failure domain**, a name, its kind and its members — a model edit with undo. A group of the diagram is no failure domain unless one names it; deleting one names the requirements that use it.',
 '**Resilience: capacity**: the traffic the model states (demands, applications with an interval) against the speeds it states, with no failure or under a failure condition: per demand the resource and direction that decide, the bounds of an equal split over equal-cost paths and of all on one path, what is missing (a speed not written), and what changes under the condition (overloaded although still carried, no longer carried, now depending on the distribution).',
 ],
-notes: ['An outage is a hypothetical condition on the configured model, not a probability or a production availability; no protocol convergence, recovery time or transient loss is claimed, and capacity is no measured throughput or hardware performance. Losing a DHCP server stops new assignments and renewals; leases already given last until they end. The failure follows the model: what runs `over` it, LAGs with their minimum links, VRRP groups failing over. Nothing in the model changes. The tables can be copied or saved as CSV or text, with the context and coverage.'],
+notes: ['An outage is a hypothetical condition on the configured model, not a probability or a production availability; no protocol convergence, recovery time or transient loss is claimed, and capacity is no measured throughput or hardware performance. Losing a DHCP server stops new assignments and renewals; leases already given last until they end. The failure follows the model: what runs `over` it, LAGs with their minimum links, VRRP groups failing over. Nothing in the model changes. The tables can be copied or saved as CSV or text, with the context and coverage. In a CSV, a text cell that starts with `=`, `+`, `-`, `@` or a tab begins with an apostrophe (`\'`), so that a spreadsheet shows it as text and never runs it as a formula; counts stay numbers.'],
 figures: [['spof', 'Resilience for the enterprise WAN: single-component failures with their separate measures, and the evidence of the firewall failing alone.']],
 },
 {
@@ -47694,7 +47694,7 @@ title: 'See the addressing',
 steps: [
 'Choose **Analyze → Addressing** (or press `I`). The results list the networks of each VRF, the default table first, each under the network that contains it: **prefix**, **VLAN**, **name**, **gateway or VIP**, **hosts** in use, how much is **allocated** (configured, reserved, acquired, DHCP pool, nested networks: each address counted once), the **next unallocated** address and the ranges **unallocated in model**. While a simulation runs it can read a snapshot: the addresses DHCP, SLAAC and DHCPv6 gave.',
 'Filter by words, and choose what to show: **All networks**, **Conflicts** (an address used twice in one scope — confirmed where the model puts the owners in one scope, possible where a scope is not known — and the reuse the model separates, which is legitimate), **Overlaps**, or **Outside declared networks**.',
-'Select a network (its row) or an issue: its members, pools and reservations, allocation and unallocated ranges, or the conflict’s owners and why, are in the evidence panel. **▸ members** still opens a row’s members in place. **Copy CSV** and **Save CSV** give the table with its allocation and context.',
+'Select a network (its row) or an issue: its members, pools and reservations, allocation and unallocated ranges, or the conflict’s owners and why, are in the evidence panel. **▸ members** still opens a row’s members in place. **Copy CSV** and **Save CSV** give the table with its allocation and context. In a CSV, a text cell that starts with `=`, `+`, `-`, `@` or a tab begins with an apostrophe (`\'`), so that a spreadsheet shows it as text and never runs it as a formula; counts stay numbers.',
 ],
 notes: [
 'Unallocated in the model is not free in the real network: an address outside NetAtlas may still be in use. When you add an address in the Edit tab, **Next free address** offers the lowest address unallocated in the model of a network of the interface’s VRF (never in a DHCP pool or reserved).',
@@ -79408,6 +79408,7 @@ const communication_1 = __req("analysis/communication");
 const result_1 = __req("analysis/result");
 const trace_1 = __req("analysis/trace");
 const types_1 = __req("model/types");
+const csv_1 = __req("model/csv");
 const dom_1 = __req("ui/dom");
 const analysis_ui_1 = __req("ui/analysis-ui");
 function newExpectForm() {
@@ -79754,14 +79755,13 @@ for (const l of (0, result_1.exportFooter)(run.info))
 lines.push(l);
 return lines.join('\n') + '\n';
 }
-const csvCell = (v) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
 function designCsv(model, run, outdated) {
 const head = ['id', 'name', 'expect', 'from', 'to', 'service', 'failure', 'verdict', 'reason', 'context'];
 const ctx = (0, result_1.contextText)(run.info.context) + (outdated ? ' (outdated)' : '');
 const lines = [head.join(',')];
 for (const r of run.results) {
 const e = model.expectations.find((x) => x.id === r.id);
-lines.push([r.id, r.name, r.expect, e ? e.from : '', e && e.to ? e.to : '', e && e.service ? e.service : '', e ? e.failure.join('; ') : '', r.verdict, r.reason, ctx].map(csvCell).join(','));
+lines.push([r.id, r.name, r.expect, e ? e.from : '', e && e.to ? e.to : '', e && e.service ? e.service : '', e ? e.failure.join('; ') : '', r.verdict, r.reason, ctx].map(csv_1.csvText).join(','));
 }
 return lines.join('\r\n') + '\r\n';
 }
@@ -79877,6 +79877,30 @@ return out;
 }
 
 };
+__defs["model/csv"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.looksLikeFormula = looksLikeFormula;
+exports.csvText = csvText;
+exports.csvNumber = csvNumber;
+const FORMULA_START = /^[=+\-@\t\r]/;
+const NEEDS_QUOTES = /[",\r\n]/;
+function looksLikeFormula(s) {
+return FORMULA_START.test(s);
+}
+function csvText(s) {
+const t = looksLikeFormula(s) ? "'" + s : s;
+return NEEDS_QUOTES.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function csvNumber(v, fractionDigits) {
+if (typeof v === 'bigint')
+return v.toString();
+if (!Number.isFinite(v))
+return csvText(String(v));
+return fractionDigits === undefined ? String(v) : v.toFixed(fractionDigits);
+}
+
+};
 __defs["ui/spof"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -79906,6 +79930,7 @@ const result_1 = __req("analysis/result");
 const whatif_1 = __req("analysis/whatif");
 const capacity_1 = __req("analysis/capacity");
 const types_1 = __req("model/types");
+const csv_1 = __req("model/csv");
 const dom_1 = __req("ui/dom");
 const analysis_ui_1 = __req("ui/analysis-ui");
 const CAP_CHANGE_TEXT = { overload: 'Overloaded although still carried', lost: 'No longer carried', distribution: 'Now depends on the distribution', unknown: 'Insufficient information', relieved: 'Fits again', unchanged: 'Unchanged' };
@@ -80001,13 +80026,9 @@ return (st.desc ? -c : c) || a.rank - b.rank;
 });
 return out;
 }
-const csvCell = (v) => {
-const t = String(v);
-return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-};
 function spofCsv(rows, context = 'Configured model · Entire architecture') {
 const head = ['element', 'type', 'cuts_off', 'relations_down', 'devices_cut_off', 'relations_down_count', 'structural_impact', 'services_unavailable', 'service_impact', 'requirements_unsatisfied', 'requirements', 'context'];
-return [head.join(',')].concat(rows.map((r) => [r.element, r.type, r.cuts, r.relations, r.devicesCut, r.relationsDown, r.impact, r.service === null ? '' : r.service, r.serviceText, r.reqs === null ? '' : r.reqs, r.reqText, context].map(csvCell).join(','))).join('\n') + '\n';
+return [head.join(',')].concat(rows.map((r) => [(0, csv_1.csvText)(r.element), (0, csv_1.csvText)(r.type), (0, csv_1.csvText)(r.cuts), (0, csv_1.csvText)(r.relations), (0, csv_1.csvNumber)(r.devicesCut), (0, csv_1.csvNumber)(r.relationsDown), (0, csv_1.csvNumber)(r.impact), r.service === null ? '' : (0, csv_1.csvNumber)(r.service), (0, csv_1.csvText)(r.serviceText), r.reqs === null ? '' : (0, csv_1.csvNumber)(r.reqs), (0, csv_1.csvText)(r.reqText), (0, csv_1.csvText)(context)].join(','))).join('\n') + '\n';
 }
 function measureText(n, indet, running, unit) {
 if (n === null)
@@ -88377,6 +88398,7 @@ const addressing_1 = __req("analysis/addressing");
 const ipmath_1 = __req("analysis/ipmath");
 const snapshot_1 = __req("analysis/snapshot");
 const ipv6_1 = __req("model/ipv6");
+const csv_1 = __req("model/csv");
 const dom_1 = __req("ui/dom");
 exports.ADDR_ISSUES = [
 { id: 'all', label: 'All networks', help: 'Every network, then every issue' },
@@ -88773,9 +88795,6 @@ if (!o)
 return null;
 return { kind: 'Addressing issue', title: `Outside the declared networks: ${o.address}`, explanation: [(0, dom_1.el)(doc, 'p', { class: 'small' }, [`${o.device}:${o.iface} has ${o.address} in ${scope(o.vrf)}, and no network of the model holds it${o.loopback ? ' (a loopback)' : ''}. Declare its network to see its allocation; nothing is assumed about it.`])], evidence: [], refs: [`iface:${o.device}:${o.iface}`, 'device:' + o.device] };
 }
-function csvField(v) {
-return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-}
 function addressingCsv(ov, context = 'Configured model') {
 const head = ['vrf', 'prefix', 'vlan', 'name', 'network_id', 'nested_in', 'gateways', 'members', 'used', 'size', 'utilization', 'ipv6_64s', 'next_free', 'free_ranges', 'configured', 'reserved', 'acquired', 'dhcp_pool', 'in_subnets', 'unallocated', 'allocated', 'dhcp_pools', 'context'];
 const lines = [head.join(',')];
@@ -88787,32 +88806,30 @@ const members = n.members
 .concat(n.dhcp.map((c) => `${c.device}:${c.iface} dhcp`), n.auto.map((c) => `${c.device}:${c.iface} ${c.method}`));
 const a = n.alloc;
 lines.push([
-g.vrf,
-n.text,
-n.vlan !== undefined ? String(n.vlan) : '',
-n.label,
-n.id,
-parent,
-n.gateways.map((x) => `${x.text} (${x.kind === 'vip' ? 'VIP' : 'gateway'}: ${x.source})`).join('; '),
-members.join('; '),
-n.used.toString(),
-n.size.toString(),
-n.percent !== null ? n.percent.toFixed(1) : '',
-n.nets64 !== null ? n.nets64.toString() : '',
-n.nextFree || '',
-n.free.map((r) => (0, ipmath_1.rangeText)(r, n.version).replace(' – ', '-')).join('; '),
-a.configured.toString(),
-a.reserved.toString(),
-a.acquired.toString(),
-a.pool.toString(),
-a.subnets.toString(),
-a.unallocated.toString(),
-n.allocatedPercent !== null ? n.allocatedPercent.toFixed(1) : '',
-n.pools.map((p) => `${p.range} on ${p.device}`).join('; '),
-context,
-]
-.map(csvField)
-.join(','));
+(0, csv_1.csvText)(g.vrf),
+(0, csv_1.csvText)(n.text),
+n.vlan !== undefined ? (0, csv_1.csvNumber)(n.vlan) : '',
+(0, csv_1.csvText)(n.label),
+(0, csv_1.csvText)(n.id),
+(0, csv_1.csvText)(parent),
+(0, csv_1.csvText)(n.gateways.map((x) => `${x.text} (${x.kind === 'vip' ? 'VIP' : 'gateway'}: ${x.source})`).join('; ')),
+(0, csv_1.csvText)(members.join('; ')),
+(0, csv_1.csvNumber)(n.used),
+(0, csv_1.csvNumber)(n.size),
+n.percent !== null ? (0, csv_1.csvNumber)(n.percent, 1) : '',
+n.nets64 !== null ? (0, csv_1.csvNumber)(n.nets64) : '',
+(0, csv_1.csvText)(n.nextFree || ''),
+(0, csv_1.csvText)(n.free.map((r) => (0, ipmath_1.rangeText)(r, n.version).replace(' – ', '-')).join('; ')),
+(0, csv_1.csvNumber)(a.configured),
+(0, csv_1.csvNumber)(a.reserved),
+(0, csv_1.csvNumber)(a.acquired),
+(0, csv_1.csvNumber)(a.pool),
+(0, csv_1.csvNumber)(a.subnets),
+(0, csv_1.csvNumber)(a.unallocated),
+n.allocatedPercent !== null ? (0, csv_1.csvNumber)(n.allocatedPercent, 1) : '',
+(0, csv_1.csvText)(n.pools.map((p) => `${p.range} on ${p.device}`).join('; ')),
+(0, csv_1.csvText)(context),
+].join(','));
 }
 }
 return lines.join('\r\n') + '\r\n';

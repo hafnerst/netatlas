@@ -71,6 +71,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   page unresponsive: reading a model now takes time in proportion to its
   size, as [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md) states, also at the
   2 MiB input limit.
+* CSV exports (Copy CSV and Save CSV in Addressing, Single points of
+  failure and the design checks) no longer let text from a model act as a
+  spreadsheet formula: a text cell that starts with `=`, `+`, `-`, `@` or a
+  tab now begins with an apostrophe (`'`). Numbers stay numbers, and every
+  other cell is written as before.
 
 ## [0.1.6] - 2026-11-02
 
