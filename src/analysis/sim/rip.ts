@@ -39,18 +39,16 @@
  * implementations, RIPv1. DOM-free.
  */
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../../model/ip';
-import { DvRoute, DvTables, RouteOrigin, originatedRoutes, relParam } from '../routing';
+import { DvRoute, DvTables, RIP_INFINITY, RIP_OWN_METRIC, RouteOrigin, originatedRoutes, relParam } from '../routing';
 import { filterRoute } from '../../model/routing-policy';
 import { prefixText } from '../ipmath';
 import { hashIndex } from './engine';
 import { ProtocolSim, Sess, ipOf } from './protocols';
 
-/** RIP's infinity: a metric of 16 is unreachable. */
-export const RIP_INFINITY = 16;
+/** RIP's infinity and the metric of what a router originates: one definition with the route computation's. */
+export { RIP_INFINITY, RIP_OWN_METRIC };
 /** The garbage-collection timer (RFC 2453 §3.8): a route at 16 is advertised so long, then deleted. */
 export const RIP_GARBAGE = 120000;
-/** The metric a router advertises for what it originates (a directly connected network's cost; the default metric of a redistributed route). */
-export const RIP_OWN_METRIC = 1;
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 

@@ -434,10 +434,21 @@ simulation over the adjacencies that are up).
 | `redistribute` | other sources the device originates too: `connected`, `static` (routes whose next hop is on a connected network, an exit interface or a black hole), another routing protocol's routes it learned. A route keeps the routing domains it came through (a protocol's connected set of adjacencies) and never re-enters one of them: no redistribution loop |
 | `import`, `export` | ordered rules, the first that matches decides, an implicit deny at the end. `action` (`permit`, `deny`) is required; `prefix` (none: every route) matches a route inside it of exactly its length, or of a length from `ge` to `le`; `peer` limits a rule to one neighbour. BGP: `local_pref` on an import rule, `prepend` (1–10) on an export rule |
 
-Selection: the lowest cost over the adjacencies (`cost`, else a hop); for
-BGP first the highest local preference (100 unless an import rule sets it;
-eBGP resets it), then the shortest AS path; a route whose AS path holds the
-receiver's AS is refused. Export filters apply to BGP, EIGRP and RIP; OSPF
+Selection: the lowest metric over the adjacencies, each adding its `cost`,
+else the protocol's default: OSPF 100 Mbit/s ÷ the interface's speed (at
+least 1; a speed not written counts as 1 Gbit/s), IS-IS 10, RIP 1; a router's
+own networks count with their interface's cost (OSPF, IS-IS) or metric 1
+(RIP). EIGRP uses the classic composite metric (RFC 7868 §5.6, K1 = K3 = 1):
+256 × (10⁷ ÷ the lowest bandwidth in kbit/s on the way + the summed delays in
+tens of µs), a delay of 1 at 1 Gbit/s and faster, 10 at 100 Mbit/s, 100
+below; its `cost` is the interface's delay. OSPF gives what it
+redistributes an external type 2 metric of 20 (an intra-area route wins
+over it). A router uses at most 4 equal-cost next hops (its `max_paths`).
+For BGP first the highest local preference (100 unless an import rule sets it;
+eBGP resets it), then the shortest AS path, then eBGP over iBGP, the lowest
+cost, the lowest BGP Identifier of the peer and the lowest peer address — one
+best path, no BGP multipath; a route whose AS path holds the receiver's AS is
+refused. Export filters apply to BGP, EIGRP and RIP; OSPF
 and IS-IS flood what they learn, so they have no `export` (an error), and
 their `import` decides only what a router installs (the routers behind it
 still learn the route). The hop evidence of Trace path names a route's
@@ -2539,7 +2550,7 @@ single value or per device:
 
 | Relations | Key | Meaning (without it) |
 |---|---|---|
-| routing protocols | `cost` (1–16777215) | what an adjacency adds to a route's metric, from that device (1: a hop count) |
+| routing protocols | `cost` (1–16777215) | what an adjacency adds to a route's metric, from that device: OSPF's interface cost (default 100 Mbit/s ÷ the speed), IS-IS's metric (default 10), EIGRP's delay in tens of µs, RIP's hops (default 1) |
 | routing protocols | `distance` (1–255) | the administrative distance of the routes learned over it (eBGP 20, EIGRP 90, OSPF 110, IS-IS 115, RIP 120, iBGP 200) |
 
 ```yaml
@@ -2652,8 +2663,9 @@ the protocol's default, as the event log says): OSPF `hello`, `dead`,
 `area`, `network-type` and `priority`; BGP `hold`, `keepalive` and
 `peer-as`; BFD
 `interval` (`300ms`, `1s`) and `multiplier`; PIM `rp` (the RP: an address
-or a device); IGMP `group` (default 239.1.1.1); VRRP / HSRP `preempt`
-(`false` turns it off). A switch's spanning-tree bridge priority is its
+or a device); IGMP `group` (default 239.1.1.1); VRRP / HSRP / GLBP / CARP
+`preempt` (`true` or `false`; on by default for VRRP, off for HSRP, GLBP and
+CARP, as the vendors and carp(4) default). A switch's spanning-tree bridge priority is its
 simulation attribute `bridge_priority` (default 32768; per VLAN with
 `bridge_priority_vlans` for MSTP and PVST), a port's cost and priority are
 the port's `stp_cost` and `stp_port_priority`. A protocol the model defines
@@ -3119,8 +3131,8 @@ a list of `VLAN: value` pairs, ranges allowed.
 | BGP keepalive | 1 min | 1 s – 21845 s | Cisco IOS: keepalive 60 s, hold 180 s; RFC 4271 §10 suggests 30 s and 90 s | configured: a BGP relation’s keepalive and hold |
 | BFD interval | 300 ms | 3 ms – 10 s | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s interval and multiplier |
 | BFD multiplier | 3 | 1 – 255 | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s multiplier |
-| VRRP advertisement interval | 1 s | 10 ms – 40.95 s | RFC 5798 §5.2.7 (100 centiseconds) | attribute `vrrp_advert` (relation) |
-| IGMP / MLD query interval | 125 s | 1 s – 3175 s | RFC 3376 §8.2 and RFC 3810 §9.2 (125 s) | attribute `igmp_query_interval` (interface) |
+| VRRP advertisement interval | 1 s | 10 ms – 40.95 s | RFC 9568 §5.2.7 (100 centiseconds) | attribute `vrrp_advert` (relation) |
+| IGMP / MLD query interval | 125 s | 1 s – 3175 s | RFC 9776 §8.2 and RFC 9777 §9.2 (125 s) | attribute `igmp_query_interval` (interface) |
 | Route recomputation delay | 200 ms | 0 s – 1 min | Junos spf-options delay (200 ms) | attribute `spf_delay` (device) |
 
 #### Layer 4 – Transport (8)
@@ -3197,7 +3209,7 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `arp_retries` | ARP retries | 3 | 1 – 10 | RFC 4861 MAX_MULTICAST_SOLICIT (used for ARP as well) | interfaces with an address | yes |
 | `ndp_reachable_time` | NDP reachable time (s) | 30 s | 1 s – 1 h | RFC 4861 REACHABLE_TIME | interfaces with an address | yes |
 | `icmp_errors` | Send ICMP errors | On | `on`, `off` | RFC 1812 §4.3 and RFC 4443 (routers and hosts send them) | interfaces with an address | yes |
-| `igmp_query_interval` | IGMP / MLD query interval (s) | 125 s | 1 s – 3175 s | RFC 3376 §8.2 and RFC 3810 §9.2 (125 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `igmp_query_interval` | IGMP / MLD query interval (s) | 125 s | 1 s – 3175 s | RFC 9776 §8.2 and RFC 9777 §9.2 (125 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
 | `stp` | Spanning tree on this port | On | `on`, `off` | every port takes part (Cisco, Junos) | switch ports and their aggregates of switches |  |
 | `stp_cost` | Port path cost | by speed (802.1D-2004: 20 000 at 1 Gbit/s) | 0 (by speed) – 200000000 | IEEE 802.1D-2004 Table 17-3 (20 Tbit/s ÷ speed) | switch ports and their aggregates of switches |  |
 | `stp_port_priority` | Port priority | 128 | 0 – 240 | IEEE 802.1D-2004 §17.13.10 (128) | switch ports and their aggregates of switches |  |
@@ -3214,12 +3226,13 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `dhcp_retries` | DHCP retries | 4 | 1 – 20 | RFC 2131 §4.1 (4, 8, 16, 32 s: about a minute) | DHCP clients (`ipv4: dhcp`) |  |
 | `dhcp_backoff` | DHCP retransmission delay (s) | 4 s | 100 ms – 64 s | RFC 2131 §4.1 (4 s, doubled each time up to 64 s) | DHCP clients (`ipv4: dhcp`) |  |
 | `link_local_fallback` | Link-local fallback | Off | `on`, `off` | off unless set (RFC 3927: Windows and macOS use it) | DHCP clients (`ipv4: dhcp`) |  |
-| `igmp_version` | IGMP / MLD version | IGMPv3 / MLDv2 | `v3`, `v2` | Linux, Windows and current routers (RFC 3376, RFC 3810) | interfaces with an address | yes |
-| `unsolicited_report_interval` | Unsolicited report interval (s) | by version: v2 10 s, v3 1 s | 0 (by version: v2 10 s, v3 1 s) – 1 min | RFC 2236 §8.10 (10 s) and RFC 3376 §8.11 (1 s) | interfaces with an address | yes |
+| `arp_probe` | ARP probe of the offered address | Off | `on`, `off` | RFC 2131 §3.1 step 5 (SHOULD); off unless set: ISC dhclient does not probe, Windows and dhcpcd do | DHCP clients (`ipv4: dhcp`) |  |
+| `igmp_version` | IGMP / MLD version | IGMPv3 / MLDv2 | `v3`, `v2` | Linux, Windows and current routers (RFC 9776, RFC 9777) | interfaces with an address | yes |
+| `unsolicited_report_interval` | Unsolicited report interval (s) | by version: v2 10 s, v3 1 s | 0 (by version: v2 10 s, v3 1 s) – 1 min | RFC 2236 §8.10 (10 s) and RFC 9776 §8.11 (1 s) | interfaces with an address | yes |
 | `igmp_querier` | IGMP / MLD querier | On | `on`, `off` | on where a router runs PIM or IGMP (Cisco IOS, Junos) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …) | yes |
-| `igmp_max_response` | Query response interval (s) | 10 s | 100 ms – 25 s | RFC 3376 §8.3 (10 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
-| `igmp_robustness` | Robustness variable | 2 | 1 – 7 | RFC 3376 §8.1 (2) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
-| `last_member_query_interval` | Last member query interval (s) | 1 s | 100 ms – 25 s | RFC 3376 §8.8 (1 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `igmp_max_response` | Query response interval (s) | 10 s | 100 ms – 25 s | RFC 9776 §8.3 (10 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `igmp_robustness` | Robustness variable | 2 | 1 – 7 | RFC 9776 §8.1 (2) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `last_member_query_interval` | Last member query interval (s) | 1 s | 100 ms – 25 s | RFC 9776 §8.8 (1 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
 | `pim_dr_priority` | PIM DR priority | 1 | 0 – 4294967295 | RFC 7761 §4.3.2 (1) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …) |  |
 | `multicast_passthrough` | Multicast passthrough | Off | `on`, `off` | firewalls drop multicast unless configured (PAN-OS, Cisco ASA) | interfaces with an address of firewalls |  |
 | `multicast_to_unicast` | Multicast to unicast | Off | `on`, `off` | off unless configured (Cisco VideoStream, Aruba) | access-point radios of access points |  |
@@ -3247,7 +3260,7 @@ which the RFC allows.
 
 | Key | Attribute | Default | Range | Source of the default | Applies to | Also device-wide |
 |---|---|---|---|---|---|---|
-| `vrrp_advert` | VRRP advertisement interval (s) | 1 s | 10 ms – 40.95 s | RFC 5798 §5.2.7 (100 centiseconds) | `vrrp`, `hsrp`, `carp`, `glbp` relations |  |
+| `vrrp_advert` | VRRP advertisement interval (s) | 1 s | 10 ms – 40.95 s | RFC 9568 §5.2.7 (100 centiseconds) | `vrrp`, `hsrp`, `carp`, `glbp` relations |  |
 | `ike_lifetime` | IKE SA lifetime (s) | 24 h | 1 min – 8760 h | Cisco IKEv2 (86 400 s) | `ipsec` relations | yes |
 | `child_lifetime` | Child SA lifetime (s) | 1 h | 1 min – 8760 h | Cisco IOS and strongSwan (1 h) | `ipsec` relations | yes |
 | `rekey_margin` | Rekey margin (s) | 9 min | 0 s – 24 h | strongSwan margintime (9 min) | `ipsec` relations | yes |
@@ -3372,8 +3385,8 @@ highest router ID.
 
 What the simulation does with them:
 
-- **The querier election** (IGMPv2 / IGMPv3, MLDv1 / MLDv2; RFC 3376 §6.6,
-  RFC 3810 §7.6). The **candidates** are configured: every interface with
+- **The querier election** (IGMPv2 / IGMPv3, MLDv1 / MLDv2; RFC 9776 §6.6,
+  RFC 9777 §7.6). The **candidates** are configured: every interface with
   an address of a router that runs PIM (or is the router end of an IGMP
   relation) whose `igmp_querier` is on (the default there), and every VLAN
   of a switch with the VLAN's `snooping_querier: on`, its snooping enabled
@@ -3411,7 +3424,7 @@ What the simulation does with them:
   random delay (from the seed) up to the response interval, and (v2) sends
   none when it heard another member's report first. What the switches and
   routers learned of it lasts the membership interval (robustness × query
-  interval + response interval) and is refreshed by these answers; if they
+  interval + 2 × response interval; IGMPv2 / MLDv1: one response interval) and is refreshed by these answers; if they
   don't arrive (its cable down, a filter), the network forgets it while the
   host still wants the group, and learns it again from its next answer. A
   host that is off sends nothing; on again it reports its groups. A
@@ -3427,7 +3440,7 @@ What the simulation does with them:
   ([`igmp_mld_snooping`](#igmp--mld-snooping-per-vlan)). Enabled: router
   ports from queries and PIM Hellos (for the router-port aging time), member
   ports per VLAN and group from reports (for the membership interval:
-  robustness × query interval + response interval; refreshed by the
+  robustness × query interval + 2 × response interval (IGMPv2 / MLDv1: one); refreshed by the
   answers to queries; with fast leave a leave removes the port at once,
   else the port is *leave pending* for robustness × last member query
   interval — the querier's group-specific queries, 2 × 1 s by default —
@@ -3697,8 +3710,11 @@ Services):
   A server answers from its zones (following a CNAME within them),
   NXDOMAIN for a missing name in a zone it has, through its forwarders for
   other names (a DNS server of the model), else SERVFAIL. The resolver
-  caches each answer for the record's TTL (`record_ttl` of the zone), tries
-  each server twice with a 5 s timeout, and else reports a timeout. *Send
+  caches each answer for the record's TTL (`record_ttl` of the zone) and a
+  negative answer (NXDOMAIN, or the name without a record of the type) for
+  the same TTL (RFC 2308's SOA minimum; the model has no SOA), asks each
+  server in turn with a 5 s timeout, goes round twice and hands over to the
+  next server at a SERVFAIL, and else reports a timeout. *Send
   test* and test traffic accept a host name: the resolution is a dependency
   of the connection, which waits for it.
 * **Tables.** *Show DHCP leases* on a DHCP server (each lease with its
@@ -3709,8 +3725,8 @@ Services):
 
 Simplifications: one lease per interface; DHCPv6 on the server's own link
 only (no DHCPv6 relay or prefix delegation);
-no DHCPDECLINE, DHCPRELEASE or DHCPINFORM; no relay agent information
-(option 82); offers are broadcast; no negative caching, DNSSEC or TCP
+no DHCPRELEASE or DHCPINFORM (DHCPDECLINE only after the optional `arp_probe`); no relay agent information
+(option 82); offers are broadcast; a negative DNS answer is cached for the zone's TTL; no DNSSEC or TCP
 fallback, and no recursion beyond the model's DNS servers.
 
 ### What the parameters do

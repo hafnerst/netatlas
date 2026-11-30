@@ -643,7 +643,9 @@ export function spanningTree(net: SimNet, vlan: number, linkDown: (id: string) =
   const bridges = Array.from(net.devices.values()).filter((d) => d.bridge && !d.virt);
   const mac = (d: SimDevice): string => d.bridgeId.split('.')[1] || '00:00:00:00:00:00';
   const bid = (id: string): string => `${String(cfg.priority(id, vlan)).padStart(5, '0')}.${mac(net.devices.get(id) as SimDevice)}`;
-  const pid = (dev: string, bp: string): string => `${String(cfg.portPriority(dev, bp)).padStart(3, '0')}.${bp}`;
+  // the port number breaks a tie of priorities (802.1Q-2022 clause 13): a lower number wins, so "p2" before "p10", not by text
+  const natural = (bp: string): string => bp.replace(/\d+/g, (n) => n.padStart(10, '0'));
+  const pid = (dev: string, bp: string): string => `${String(cfg.portPriority(dev, bp)).padStart(3, '0')}.${natural(bp)}`;
   for (const b of bridges) {
     const out: Edge[] = [];
     for (const bp of Array.from(b.bridgePorts.values()).sort((x, y) => cmp(x.id, y.id))) {

@@ -10252,13 +10252,14 @@ exports.hasService = hasService;
 exports.ifaceServiceOf = ifaceServiceOf;
 exports.routerIdFor = routerIdFor;
 exports.bgpAsn = bgpAsn;
+exports.eigrpAsn = eigrpAsn;
 exports.serviceOfProtocol = serviceOfProtocol;
 exports.routerIdServices = routerIdServices;
 const ip_1 = __req("model/ip");
 exports.PARAM_TYPES = ['int', 'text', 'ipv4', 'address', 'enum', 'area', 'net'];
 exports.PARAM_SCOPES = ['device', 'interface', 'endpoint'];
 const int = (key, label, scope, min, max, extra = {}) => ({ key, label, type: 'int', scope, min, max, ...extra });
-const COST = (max) => int('cost', 'Cost', 'endpoint', 1, max, { help: 'Added to a route’s metric over this adjacency (without it: a hop).' });
+const COST = (max, help) => int('cost', 'Cost', 'endpoint', 1, max, { help });
 const DISTANCE = int('distance', 'Administrative distance', 'endpoint', 1, 255, { help: 'Of the routes learned over it (without it: the default).' });
 const fhrp = (id, label, groupMax, groupMin, prioMax) => ({
 id,
@@ -10301,7 +10302,7 @@ int('process', 'Process ID', 'device', 1, 65535, { suggest: ['1'], help: 'Only w
 int('priority', 'Router priority', 'endpoint', 0, 255, { suggest: ['1'], help: 'DR / BDR election on broadcast and non-broadcast networks (default 1); 0: never DR or BDR.' }),
 int('hello', 'Hello interval (s)', 'endpoint', 1, 65535, { suggest: ['10'] }),
 int('dead', 'Dead interval (s)', 'endpoint', 1, 65535, { suggest: ['40'] }),
-COST(65535),
+COST(65535, 'The interface cost (without it: 100 Mbit/s ÷ the link speed, at least 1).'),
 DISTANCE,
 ],
 },
@@ -10314,7 +10315,7 @@ builtin: true,
 params: [
 { key: 'net', label: 'NET (system ID)', type: 'net', scope: 'device', required: true, help: 'e.g. 49.0001.1921.6800.1001.00: area, system ID, selector 00.' },
 { key: 'level', label: 'Level', type: 'enum', scope: 'device', values: ['level-1', 'level-2', 'level-1-2'], suggest: ['level-2'] },
-COST(16777215),
+COST(16777215, 'The interface metric (without it: 10).'),
 DISTANCE,
 ],
 },
@@ -10324,7 +10325,7 @@ label: 'EIGRP',
 routerId: 'optional',
 sessions: true,
 builtin: true,
-params: [int('asn', 'EIGRP AS number', 'device', 1, 65535, { required: true, help: 'The autonomous system of the EIGRP process (1–65535).' }), COST(4294967295), DISTANCE],
+params: [int('asn', 'EIGRP AS number', 'device', 1, 65535, { required: true, help: 'The autonomous system of the EIGRP process (1–65535).' }), COST(4294967295, 'The interface delay in tens of µs (without it: 1 at 1 Gbit/s, 10 at 100 Mbit/s).'), DISTANCE],
 },
 {
 id: 'rip',
@@ -10430,6 +10431,11 @@ return s.routerId || d.routerId;
 }
 function bgpAsn(d) {
 const s = serviceOf(d, 'bgp');
+const v = s ? s.values.get('asn') : undefined;
+return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
+}
+function eigrpAsn(d) {
+const s = serviceOf(d, 'eigrp');
 const v = s ? s.values.get('asn') : undefined;
 return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
 }
@@ -11796,6 +11802,7 @@ exports.NDP_CONSTANTS = {
 MAX_RTR_SOLICITATION_DELAY: 1 * S,
 RTR_SOLICITATION_INTERVAL: 4 * S,
 MAX_RTR_SOLICITATIONS: 3,
+MAX_RTR_SOLICITATION_INTERVAL: 3600 * S,
 MAX_INITIAL_RTR_ADVERT_INTERVAL: 16 * S,
 MAX_INITIAL_RTR_ADVERTISEMENTS: 3,
 MAX_RA_DELAY_TIME: 0.5 * S,
@@ -15380,6 +15387,7 @@ exports.readStoredParams = readStoredParams;
 const device_types_1 = __req("model/device-types");
 const capabilities_1 = __req("model/capabilities");
 const speed_1 = __req("model/speed");
+const routing_policy_1 = __req("model/routing-policy");
 exports.PARAM_LEVELS = ['device', 'interface', 'vlan', 'relation', 'service'];
 const S = 1000;
 const P = (d) => d;
@@ -15433,8 +15441,8 @@ P({ key: 'ospf-hello', yaml: 'ospf_hello', label: 'OSPF hello interval', layer: 
 P({ key: 'bgp-keepalive', yaml: 'bgp_keepalive', label: 'BGP keepalive', layer: 3, kind: 'duration', base: 's', dflt: 60 * S, min: S, max: 21845 * S, source: 'Cisco IOS: keepalive 60 s, hold 180 s; RFC 4271 §10 suggests 30 s and 90 s', help: 'The hold time is 3 × keepalive.', configured: 'a BGP relation’s keepalive and hold' }),
 P({ key: 'bfd-interval', yaml: 'bfd_interval', label: 'BFD interval', layer: 3, kind: 'duration', base: 'ms', dflt: 300, min: 3, max: 10 * S, source: 'a common configuration (RFC 5880 sets none)', help: 'Detection time: interval × multiplier.', configured: 'a BFD relation’s interval and multiplier' }),
 P({ key: 'bfd-multiplier', yaml: 'bfd_multiplier', label: 'BFD multiplier', layer: 3, kind: 'count', dflt: 3, min: 1, max: 255, source: 'a common configuration (RFC 5880 sets none)', help: 'Missed packets before the session goes down.', pairOf: 'bfd-interval', configured: 'a BFD relation’s multiplier' }),
-P({ key: 'vrrp-advert', level: 'relation', rels: ['vrrp', 'hsrp', 'carp', 'glbp'], device: ['all'], yaml: 'vrrp_advert', label: 'VRRP advertisement interval', layer: 3, kind: 'duration', base: 's', dflt: S, min: 10, max: 40950, source: 'RFC 5798 §5.2.7 (100 centiseconds)', help: 'The master-down interval is 3 × interval + skew. CARP uses it as well.' }),
-P({ key: 'igmp-query', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_query_interval', label: 'IGMP / MLD query interval', layer: 3, kind: 'duration', base: 's', dflt: 125 * S, min: S, max: 3175 * S, source: 'RFC 3376 §8.2 and RFC 3810 §9.2 (125 s)', help: 'How often the querier asks which groups have members.', device: ['router', 'switch'] }),
+P({ key: 'vrrp-advert', level: 'relation', rels: ['vrrp', 'hsrp', 'carp', 'glbp'], device: ['all'], yaml: 'vrrp_advert', label: 'VRRP advertisement interval', layer: 3, kind: 'duration', base: 's', dflt: S, min: 10, max: 40950, source: 'RFC 9568 §5.2.7 (100 centiseconds)', help: 'The master-down interval is 3 × interval + skew. CARP uses it as well.' }),
+P({ key: 'igmp-query', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_query_interval', label: 'IGMP / MLD query interval', layer: 3, kind: 'duration', base: 's', dflt: 125 * S, min: S, max: 3175 * S, source: 'RFC 9776 §8.2 and RFC 9777 §9.2 (125 s)', help: 'How often the querier asks which groups have members.', device: ['router', 'switch'] }),
 P({ key: 'spf-delay', yaml: 'spf_delay', label: 'Route recomputation delay', layer: 3, kind: 'duration', base: 'ms', dflt: 200, min: 0, max: 60 * S, source: 'Junos spf-options delay (200 ms)', help: 'SPF and FIB update after a change: the old routes are used meanwhile.', device: ['router'] }),
 P({ key: 'tcp-syn-retries', yaml: 'tcp_syn_retries', label: 'TCP SYN retries', layer: 4, kind: 'count', dflt: 6, min: 0, max: 20, source: 'Linux net.ipv4.tcp_syn_retries (about 127 s in all)', help: 'Retransmitted SYNs before a connection attempt times out.', device: ['ip'] }),
 P({ key: 'tcp-rto', yaml: 'tcp_rto', label: 'TCP initial retransmission timeout', layer: 4, kind: 'duration', base: 's', dflt: S, min: 10, max: 60 * S, source: 'RFC 6298 §2.1', help: 'Wait before the first retransmission; it doubles each time.' }),
@@ -15445,7 +15453,7 @@ P({ key: 'test-interval', yaml: 'test_interval', label: 'Test traffic interval',
 P({ key: 'test-type', yaml: 'test_type', label: 'Test traffic type', layer: 4, kind: 'enum', dflt: 'icmp', options: TEST_TYPES, source: 'ping, the usual first test', help: 'ICMP echo, a TCP connection or a UDP request (a relation’s own port wins).', device: ['endpoint'] }),
 P({ key: 'app-timeout', yaml: 'app_timeout', label: 'Application response timeout', layer: 4, kind: 'duration', base: 's', dflt: 5 * S, min: 100, max: 600 * S, source: 'dig’s default timeout (5 s); Windows ping waits 4 s', help: 'A test without an answer within it is reported as timed out.', device: ['endpoint'] }),
 P({ key: 'boot-time', yaml: 'boot_time', label: 'Boot time', layer: 0, kind: 'duration', base: 's', dflt: 30 * S, dfltByType: { container: 2 * S, vm: 20 * S, router: 60 * S, firewall: 60 * S, vpn_gateway: 60 * S, security_gateway: 60 * S, load_balancer: 60 * S }, min: 0, max: 3600 * S, source: 'a demonstration value (containers start in seconds, chassis routers in minutes)', help: 'Power on: the time until its interfaces come up.', device: ['all'] }),
-P({ key: 'ecmp-max', yaml: 'max_paths', label: 'Maximum ECMP paths', layer: 0, kind: 'count', dflt: 4, min: 1, max: 64, source: 'Cisco IOS maximum-paths (4)', help: 'Equal-cost next hops it spreads flows over.', device: ['router'] }),
+P({ key: 'ecmp-max', yaml: 'max_paths', label: 'Maximum ECMP paths', layer: 0, kind: 'count', dflt: routing_policy_1.DEFAULT_MAX_PATHS, min: 1, max: 64, source: 'Cisco IOS maximum-paths (4)', help: 'Equal-cost next hops it spreads flows over.', device: ['router'] }),
 P({ key: 'mac-table-size', yaml: 'mac_table_size', label: 'MAC table size', layer: 0, kind: 'count', dflt: 8192, min: 1, max: 1000000, source: 'a small access switch (data sheets: 8 K–16 K entries)', help: 'When it is full, new addresses are not learned and their frames are flooded.', device: ['switch'] }),
 P({ key: 'stp-hello', yaml: 'stp_hello', label: 'STP hello time', layer: 0, kind: 'duration', base: 's', dflt: 2 * S, min: S, max: 10 * S, source: 'IEEE 802.1D-2004 Table 17-1', help: 'RSTP: a switch further from a failure takes over after 3 hellos.', device: ['switch'] }),
 P({ key: 'stp-forward-delay', yaml: 'stp_forward_delay', label: 'STP forward delay', layer: 0, kind: 'duration', base: 's', dflt: 15 * S, min: 4 * S, max: 30 * S, source: 'IEEE 802.1D-2004 Table 17-1', help: 'STP: listening and learning each take this long.', device: ['switch'] }),
@@ -15580,6 +15588,7 @@ P({ key: 'dns-ttl', yaml: 'record_ttl', label: 'Record TTL', layer: 0, level: 's
 P({ key: 'dhcp-retries', yaml: 'dhcp_retries', label: 'DHCP retries', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'count', dflt: 4, min: 1, max: 20, source: 'RFC 2131 §4.1 (4, 8, 16, 32 s: about a minute)', help: 'DHCPDISCOVERs without an offer before the client pauses (5 min) and starts again.', device: ['ip'] }),
 P({ key: 'dhcp-backoff', yaml: 'dhcp_backoff', label: 'DHCP retransmission delay', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'duration', base: 's', dflt: 4 * S, min: 100, max: 64 * S, source: 'RFC 2131 §4.1 (4 s, doubled each time up to 64 s)', help: 'The wait for an offer after the first DHCPDISCOVER; it doubles each time.', device: ['ip'] }),
 P({ key: 'link-local', yaml: 'link_local_fallback', label: 'Link-local fallback', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless set (RFC 3927: Windows and macOS use it)', help: 'Without a DHCP server: a 169.254.0.0/16 address until a lease comes.', device: ['ip'] }),
+P({ key: 'dhcp-arp-probe', yaml: 'arp_probe', label: 'ARP probe of the offered address', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2131 §3.1 step 5 (SHOULD); off unless set: ISC dhclient does not probe, Windows and dhcpcd do', help: 'Probes the lease address with ARP (3 × 1 s) first; one in use is declined.', device: ['ip'] }),
 P({
 key: 'igmp-version', level: 'interface', devDefault: true, ifaces: ['ip'],
 yaml: 'igmp_version',
@@ -15591,15 +15600,15 @@ options: [
 { value: 'v3', label: 'IGMPv3 / MLDv2 (source lists)' },
 { value: 'v2', label: 'IGMPv2 / MLDv1' },
 ],
-source: 'Linux, Windows and current routers (RFC 3376, RFC 3810)',
+source: 'Linux, Windows and current routers (RFC 9776, RFC 9777)',
 help: 'v3 reports name sources (needed for SSM); v2 reports are suppressed by others.',
 device: ['ip'],
 }),
-P({ key: 'igmp-unsolicited', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'unsolicited_report_interval', label: 'Unsolicited report interval', layer: 0, kind: 'duration', base: 's', dflt: 0, min: 0, max: 60 * S, zero: 'by version: v2 10 s, v3 1 s', source: 'RFC 2236 §8.10 (10 s) and RFC 3376 §8.11 (1 s)', help: 'Between the repeated reports of a join or leave; 0: by the IGMP version.', device: ['ip'] }),
+P({ key: 'igmp-unsolicited', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'unsolicited_report_interval', label: 'Unsolicited report interval', layer: 0, kind: 'duration', base: 's', dflt: 0, min: 0, max: 60 * S, zero: 'by version: v2 10 s, v3 1 s', source: 'RFC 2236 §8.10 (10 s) and RFC 9776 §8.11 (1 s)', help: 'Between the repeated reports of a join or leave; 0: by the IGMP version.', device: ['ip'] }),
 P({ key: 'igmp-querier', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_querier', label: 'IGMP / MLD querier', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'on where a router runs PIM or IGMP (Cisco IOS, Junos)', help: 'It takes part in the querier election of its subnets (the lowest address wins).', device: ['router'] }),
-P({ key: 'igmp-max-resp', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_max_response', label: 'Query response interval', layer: 0, kind: 'duration', base: 's', dflt: 10 * S, min: 100, max: 25 * S, source: 'RFC 3376 §8.3 (10 s)', help: 'Members answer a query after a random delay up to this.', device: ['router', 'switch'] }),
-P({ key: 'igmp-robustness', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_robustness', label: 'Robustness variable', layer: 0, kind: 'count', dflt: 2, min: 1, max: 7, source: 'RFC 3376 §8.1 (2)', help: 'Repeats of reports and group queries; membership lasts robustness × query + response.', device: ['router', 'switch'] }),
-P({ key: 'igmp-lmqi', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'last_member_query_interval', label: 'Last member query interval', layer: 0, kind: 'duration', base: 's', dflt: S, min: 100, max: 25 * S, source: 'RFC 3376 §8.8 (1 s)', help: 'After a leave: group-specific queries this far apart, then the group goes.', device: ['router', 'switch'] }),
+P({ key: 'igmp-max-resp', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_max_response', label: 'Query response interval', layer: 0, kind: 'duration', base: 's', dflt: 10 * S, min: 100, max: 25 * S, source: 'RFC 9776 §8.3 (10 s)', help: 'Members answer a query after a random delay up to this.', device: ['router', 'switch'] }),
+P({ key: 'igmp-robustness', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_robustness', label: 'Robustness variable', layer: 0, kind: 'count', dflt: 2, min: 1, max: 7, source: 'RFC 9776 §8.1 (2)', help: 'Repeats of reports and group queries; membership lasts robustness × query + response.', device: ['router', 'switch'] }),
+P({ key: 'igmp-lmqi', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'last_member_query_interval', label: 'Last member query interval', layer: 0, kind: 'duration', base: 's', dflt: S, min: 100, max: 25 * S, source: 'RFC 9776 §8.8 (1 s)', help: 'After a leave: group-specific queries this far apart, then the group goes.', device: ['router', 'switch'] }),
 P({ key: 'pim-dr-priority', level: 'interface', ifaces: ['routed'], yaml: 'pim_dr_priority', label: 'PIM DR priority', layer: 0, kind: 'count', dflt: 1, min: 0, max: 4294967295, source: 'RFC 7761 §4.3.2 (1)', help: 'The designated router of a segment: the highest priority, then address.', device: ['router'] }),
 P({
 key: 'spt-switchover',
@@ -16251,6 +16260,65 @@ return parseFloat(m[1]) * mult[m[2].toLowerCase()];
 }
 
 };
+__defs["model/routing-policy"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.DEFAULT_LOCAL_PREF = exports.DEFAULT_MAX_PATHS = exports.REDISTRIBUTE_SOURCES = exports.LINK_STATE = exports.ROUTE_RULE_KEYS = exports.ROUTE_POLICY_KEYS = exports.POLICY_PROTOCOLS = void 0;
+exports.ruleMatches = ruleMatches;
+exports.ruleText = ruleText;
+exports.filterRoute = filterRoute;
+const ip_1 = __req("model/ip");
+exports.POLICY_PROTOCOLS = ['bgp', 'eigrp', 'isis', 'ospf', 'rip'];
+exports.ROUTE_POLICY_KEYS = ['advertise', 'default_route', 'redistribute', 'import', 'export'];
+exports.ROUTE_RULE_KEYS = ['action', 'prefix', 'ge', 'le', 'peer', 'local_pref', 'prepend'];
+exports.LINK_STATE = ['ospf', 'isis'];
+exports.REDISTRIBUTE_SOURCES = ['connected', 'static', 'bgp', 'eigrp', 'isis', 'ospf', 'rip'];
+exports.DEFAULT_MAX_PATHS = 4;
+exports.DEFAULT_LOCAL_PREF = 100;
+function ruleMatches(rule, net, peer) {
+if (rule.peer !== undefined && rule.peer !== peer)
+return false;
+if (rule.prefix === undefined)
+return true;
+const p = (0, ip_1.parsePrefix)(rule.prefix);
+if (!p || p.version !== net.version || net.prefix < p.prefix)
+return false;
+let bits = p.prefix;
+for (let i = 0; i < p.bytes.length && bits > 0; i++, bits -= 8) {
+const mask = bits >= 8 ? 0xff : (0xff << (8 - bits)) & 0xff;
+if ((p.bytes[i] & mask) !== (net.bytes[i] & mask))
+return false;
+}
+if (rule.ge === undefined && rule.le === undefined)
+return net.prefix === p.prefix;
+const lo = rule.ge !== undefined ? rule.ge : p.prefix;
+const hi = rule.le !== undefined ? rule.le : p.version === 4 ? 32 : 128;
+return net.prefix >= lo && net.prefix <= hi;
+}
+function ruleText(rule, dir) {
+const m = rule.prefix === undefined ? 'any route' : `${rule.prefix}${rule.ge !== undefined ? ' ge ' + rule.ge : ''}${rule.le !== undefined ? ' le ' + rule.le : ''}`;
+const sets = [rule.localPref !== undefined ? `local-pref ${rule.localPref}` : '', rule.prepend !== undefined ? `prepend ${rule.prepend}` : ''].filter((x) => x);
+const towards = dir === 'import' ? 'from' : 'to';
+return `${rule.action} ${m}${rule.peer !== undefined ? ` ${towards} ${rule.peer}` : ''}${sets.length ? ', ' + sets.join(', ') : ''}`;
+}
+function filterRoute(rules, net, peer, dir) {
+if (!rules.length)
+return { permit: true, text: '' };
+for (let k = 0; k < rules.length; k++) {
+const r = rules[k];
+if (!ruleMatches(r, net, peer))
+continue;
+const out = { permit: r.action === 'permit', rule: k + 1, text: `${dir} rule ${k + 1} (${ruleText(r, dir)})` };
+if (r.localPref !== undefined)
+out.localPref = r.localPref;
+if (r.prepend !== undefined)
+out.prepend = r.prepend;
+return out;
+}
+return { permit: false, text: `${dir} filter: no rule matches (the implicit deny at the end)` };
+}
+
+};
 __defs["analysis/trace"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -16788,7 +16856,7 @@ if (best) {
 why.rule =
 d.kind === 'blackhole'
 ? `the selected entry for ${(0, ipmath_1.prefixText)(best.net)} is a blackhole route`
-: `the longest matching prefix ${(0, ipmath_1.prefixText)(best.net)}, then the lowest distance (${best.distance}) and metric (${best.metric})${d.hops.length > 1 ? `: ${d.hops.length} equal-cost next hops` : ''}`;
+: `the longest matching prefix ${(0, ipmath_1.prefixText)(best.net)}, then the lowest distance (${best.distance}) and metric (${best.metric})${d.capped ? `: ${d.hops.length} of ${d.capped.of} equal-cost next hops (its maximum paths, ${d.capped.max})` : d.hops.length > 1 ? `: ${d.hops.length} equal-cost next hops` : ''}`;
 }
 else
 why.rule = 'no matching entry can be used';
@@ -16893,9 +16961,17 @@ function up(ctx, device, iface) {
 return !ctx.up || ctx.up(device, iface);
 }
 function vipHolder(model, a, ctx, except) {
+const own = (g) => (0, routing_1.connectedOf)(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
+const prio = (g) => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => (0, ipmath_1.compareAddr)(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
+const primary = (g) => (a.version === 4 ? own(g)[0] : undefined);
+const byAddr = (x, y) => {
+const px = primary(x);
+const py = primary(y);
+return px && py ? (0, ipmath_1.compareAddr)(py, px) : 0;
+};
 const members = (0, identity_1.virtualGateways)(model)
 .filter((g) => (0, ipmath_1.compareAddr)(g.address, a) === 0)
-.sort((x, y) => (y.priority || 0) - (x.priority || 0) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
+.sort((x, y) => prio(y) - prio(x) || byAddr(x, y) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
 if (!members.length)
 return null;
 const svc = (model.services.get(members[0].service) || { label: members[0].service }).label;
@@ -19153,7 +19229,7 @@ label: 'STP (RSTP)',
 group: 'Layer 2',
 behaviour: 'stp',
 messages: [{ name: 'BPDU', does: 'Configuration BPDU from the root and the designated bridges, every hello time' }],
-transport: 'IEEE 802.1D / 802.1w BPDU to 01:80:c2:00:00:00 (not forwarded by bridges)',
+transport: 'IEEE 802.1Q-2022 clause 13 (802.1D-2004 and 802.1w, which it contains) BPDU to 01:80:c2:00:00:00 (not forwarded by bridges)',
 proto: 'LLC',
 mac: '01:80:c2:00:00:00',
 timers: [T('hello', 'Hello time', 2, 'IEEE 802.1D / 802.1w default'), T('max-age', 'Max age', 20, 'IEEE 802.1D default'), T('forward-delay', 'Forward delay', 15, 'IEEE 802.1D default')],
@@ -19171,7 +19247,7 @@ transport: 'IEEE 802.1AB, Ethernet type 0x88cc to 01:80:c2:00:00:0e (not forward
 proto: 'LLDP',
 mac: '01:80:c2:00:00:0e',
 keepalive: { msg: 'LLDPDU', both: true },
-timers: [T('hello', 'Transmit interval', 30, 'IEEE 802.1AB msgTxInterval'), T('dead', 'TTL (4 × interval)', 120, 'IEEE 802.1AB msgTxHold 4')],
+timers: [T('hello', 'Transmit interval', 30, 'IEEE 802.1AB-2016 msgTxInterval'), T('dead', 'TTL (interval × hold + 1)', 121, 'IEEE 802.1AB-2016 §9.2.5.22 txTTL = msgTxInterval × msgTxHold + 1 (devices may show 120)')],
 states: ['no neighbour', 'neighbour known'],
 failure: 'The neighbour entry ages out after its TTL.',
 restore: 'The next LLDPDU recreates it.',
@@ -19339,9 +19415,10 @@ messages: [
 { name: 'Address', does: 'the peer’s interface addresses' },
 { name: 'Label Mapping', does: 'a label for each prefix (FEC)' },
 ],
-transport: 'Hello UDP 646 to 224.0.0.2; session TCP 646',
+transport: 'Hello UDP 646 to 224.0.0.2 (IPv6: ff02::2 from the link-local address, RFC 7552); session TCP 646',
 proto: 'UDP/TCP 646',
 group4: '224.0.0.2',
+group6: 'ff02::2',
 timers: [T('hello', 'Link hello interval', 5, 'RFC 5036 / common default'), T('dead', 'Hello hold time', 15, 'RFC 5036 (3 × hello)'), T('keepalive', 'Keepalive interval', 60, 'common default'), T('hold', 'Session hold time', 180, 'common default')],
 states: ['Non-existent', 'Initialized', 'OpenSent', 'OpenRec', 'Operational'],
 failure: 'The hello hold time expires; the session closes and the labels are withdrawn.',
@@ -19378,10 +19455,10 @@ messages: [
 { name: 'Membership Report', does: 'a receiver joins a group (and answers queries)' },
 { name: 'Leave Group', does: 'a receiver leaves' },
 ],
-transport: 'IP protocol 2 (IGMPv2 / v3) to 224.0.0.1 and the group; MLD: ICMPv6 to ff02::1',
+transport: 'IP protocol 2: queries to 224.0.0.1 (group-specific: the group), IGMPv2 reports to the group, IGMPv3 reports to 224.0.0.22, Leave to 224.0.0.2; MLD: ICMPv6, queries to ff02::1, MLDv2 reports to ff02::16',
 proto: 'IP 2',
 group4: '224.0.0.1',
-timers: [T('query', 'Query interval', 125, 'RFC 3376'), T('dead', 'Group membership interval', 260, 'RFC 3376')],
+timers: [T('query', 'Query interval', 125, 'RFC 9776 §8.2'), T('dead', 'Group membership interval', 270, 'RFC 9776 §8.4 (2 × 125 s + 2 × 10 s)')],
 states: ['No members', 'Members'],
 failure: 'Without reports the group membership times out.',
 restore: 'The receiver reports again.',
@@ -19394,7 +19471,7 @@ label: 'BFD',
 group: 'Routing',
 behaviour: 'bfd',
 messages: [{ name: 'Control', does: 'Control packets both ways at the negotiated rate; each carries the sender’s state' }],
-transport: 'UDP 3784 (single hop), unicast between the peers',
+transport: 'UDP 3784 (single hop, TTL 255, RFC 5881); UDP 4784 between addresses on no common network (multihop, RFC 5883); unicast between the peers',
 proto: 'UDP 3784',
 timers: [T('interval', 'Transmit interval', 1, 'RFC 5880 sets none; 1 s, the slow rate RFC 5880 §6.8.3 requires before the session is up', 'interval'), T('multiplier', 'Detect multiplier', 3, 'common default', 'multiplier')],
 states: ['Down', 'Init', 'Up'],
@@ -19411,7 +19488,7 @@ transport: 'IP protocol 112 to 224.0.0.18 / ff02::12; virtual MAC 00:00:5e:00:01
 proto: 'IP 112',
 group4: '224.0.0.18',
 group6: 'ff02::12',
-timers: [T('hello', 'Advertisement interval', 1, 'RFC 5798'), T('dead', 'Master down interval (3 × interval + skew)', 3, 'RFC 5798 §6.1')],
+timers: [T('hello', 'Advertisement interval', 1, 'RFC 9568'), T('dead', 'Master down interval (3 × interval + skew)', 3, 'RFC 9568 §6.1')],
 states: ['Initialize', 'Backup', 'Master'],
 failure: 'The backup misses three advertisements, becomes Master and sends a gratuitous ARP for the virtual address with the virtual MAC.',
 restore: 'A higher-priority member that preempts becomes Master again (with a gratuitous ARP).',
@@ -19456,7 +19533,7 @@ group4: '224.0.0.18',
 timers: [T('hello', 'Advertisement base', 1, 'OpenBSD carp(4) default'), T('dead', 'Master down (3 × advertisement)', 3, 'OpenBSD carp(4)')],
 states: ['Init', 'Backup', 'Master'],
 failure: 'The backup becomes master after three missed advertisements and sends a gratuitous ARP.',
-restore: 'The preempting member becomes master again.',
+restore: 'With preempt: true (off by default, as carp(4)), the higher-priority member becomes master again.',
 },
 {
 id: 'ha-sync',
@@ -19492,7 +19569,7 @@ messages: [
 { name: 'INFORMATIONAL', does: 'Dead Peer Detection: an empty request, answered while the peer is alive' },
 { name: 'ESP', does: 'the protected traffic (what runs over the tunnel, e.g. GRE)' },
 ],
-transport: 'IKE UDP 500 (4500 behind NAT); ESP IP protocol 50',
+transport: 'IKE UDP 500; ESP IP protocol 50 (NAT traversal — UDP 4500 — is not modeled)',
 proto: 'UDP 500',
 encap: 'ESP',
 dataMsg: 'ESP',
@@ -19957,22 +20034,25 @@ advert: { level: 'modeled', does: 'Periodic advertisements and each neighbour en
 lacp: { level: 'modeled', does: 'LACPDUs on every member (slow or fast rate), bundling and min-links are simulated; an aggregate bundles only members whose partner (its system and aggregate) is the same.', not: 'system and port priorities, standby links beyond the maximum.' },
 ospf: { level: 'modeled', does: 'Hellos (their intervals, area and network type must match), the interface states with the DR and BDR election of RFC 2328 (priority 0, Waiting, non-preemptive), the adjacency states up to Full: the DBD exchange negotiates master and slave by router ID and rejects a DBD whose interface MTU is larger than its own (stuck in ExStart), then LSR, LSU, LSAck with retransmission; LSUs are taken only from a neighbour in Exchange or beyond; each router’s routes come from the records its OSPF LSUs brought it (flooded, acknowledged, sent again after 5 s), never from another protocol’s.', not: 'LSA types and contents field by field (a record per router: its OSPF adjacencies and its interfaces), DBD paging and the M bit (one DBD holds the database), area types and inter-area summarization, authentication.' },
 isis: { level: 'modeled', does: 'IIHs, CSNPs, PSNPs and LSPs as frames on the link: the adjacency forms over the cable whatever the interfaces’ IP addresses, by the NET’s system ID and area and the level (level 1 only within an area, never with a duplicate system ID), with the three-way handshake and the holding time; each router’s routes come from the records its IS-IS LSPs brought it (an unnumbered interface: out of it to the neighbour’s own address; numbered interfaces in different subnets: no IPv4 next hop, said so).', not: 'LSPs field by field (a record per router), separate level-1 and level-2 databases and route leaking, the designated IS, authentication.' },
-eigrp: { level: 'modeled', does: 'Hellos, the init Updates and their ACKs, the neighbour states with their hold time; a change is sent as a reliable Update, a lost neighbour as a Query that every other neighbour must answer with a Reply (one that has not after the 3 min active timer is reset: stuck in active); routes come from what its Updates and Queries brought, from neighbours that are Up.', not: 'DUAL’s feasibility condition and the Active hold of a route (another neighbour’s route is used at once), metrics from bandwidth and delay.' },
+eigrp: { level: 'modeled', does: 'Hellos (one of another AS number is discarded: no neighbour), the init Updates and their ACKs, the neighbour states with their hold time; a change is sent as a reliable Update, a lost neighbour as a Query that every other neighbour must answer with a Reply (one that has not after the 3 min active timer is reset: stuck in active); routes come from what its Updates and Queries brought, from neighbours that are Up.', not: 'DUAL’s feasibility condition and the Active hold of a route (another neighbour’s route is used at once), metrics from bandwidth and delay.' },
 rip: { level: 'modeled', does: 'A distance vector: Responses carry prefixes and metrics (the router’s own with 0, through its export filter); a receiver adds the cost (1), takes a new prefix below 16, its neighbour’s new metric whatever it is (16: withdrawn) and another neighbour’s only when lower; split horizon with poisoned reverse; a route not refreshed for the timeout (180 s) is set to 16 and deleted after 120 s; an interface going down invalidates its routes at once; every change goes out in a triggered Response after 1 to 5 s, the whole table every 30 s; RIPv2 on UDP 520, RIPng on UDP 521 with its Responses from the link-local address (hop count 255 to ff02::9), checked on input.', not: 'authentication, hold-down timers, RIPv1, route tags beyond the origin carried for redistribution.' },
-bgp: { level: 'modeled', does: 'The session over a TCP connection of the transport, OPEN as structured parameters (AS checked, hold time negotiated, 0 for none), KEEPALIVE, the hold timer, NOTIFICATION and UPDATEs (taken only in Established); each router’s routes come from what its BGP UPDATEs brought it — never from another protocol’s floods — through the routing-policy subset (advertised prefixes, a default route, redistribution, ordered import/export filters, local preference, AS-path length and prepending).', not: 'NLRI field by field (an UPDATE carries the speakers’ records: their BGP sessions and interfaces), communities, MED, route reflection, iBGP split horizon, authentication.' },
+bgp: { level: 'modeled', does: 'The session over a TCP connection of the transport, OPEN as structured parameters (AS checked, hold time negotiated, 0 for none), KEEPALIVE, the hold timer, NOTIFICATION and UPDATEs (taken only in Established); each router’s routes come from what its BGP UPDATEs brought it — never from another protocol’s floods — through the routing-policy subset (advertised prefixes, a default route, redistribution, ordered import/export filters, local preference, AS-path length and prepending) and one best path per prefix (eBGP over iBGP, then cost, then the lowest BGP Identifier: no multipath).', not: 'NLRI field by field (an UPDATE carries the speakers’ records: their BGP sessions and interfaces), communities, MED, route reflection, iBGP split horizon, authentication.' },
 ldp: { level: 'modeled', does: 'Hellos, the session over a TCP connection of the transport (with its hold time) and its label mapping messages are simulated.', not: 'label-switched forwarding: traffic follows the IP path.' },
 pim: { level: 'modeled', does: 'Hellos with the DR election, Join/Prune, Register and Register-Stop, the RPF check and multicast forwarding (sparse, SSM, dense) are simulated; each router uses its own RP (its static RP, its relations’ rp, else the candidate RP with the highest router ID among those whose Bootstraps reached it — each kept for its holdtime of 2.5 Bootstrap periods, then dropped — of the group’s address family).', not: 'a separate bootstrap router and C-RP-Advertisements (each candidate floods its own Bootstrap), BSR and RP priorities, group ranges per RP, Auto-RP, asserts.' },
 igmp: { level: 'modeled', does: 'Reports, leaves, queries, the querier election and switches’ snooping per VLAN are simulated; every message with TTL 1 and the Router Alert option, its length by its version; MLD from the link-local address once valid (:: for a host’s Report before), the querier elected by link-local address; a message without Router Alert, or MLD from a global address, is ignored.', not: 'IGMP proxying, IGMPv1, source-specific queries.' },
-bfd: { level: 'modeled', does: 'Control packets with the three-way state machine; each end sends no faster than the peer takes, and detects after the peer’s multiplier × the slower interval (RFC 5880 §6.8.4, from what the Control packets say); a session down takes its client protocols down.', not: 'echo mode, demand mode, authentication.' },
-fhrp: { level: 'modeled', does: 'Each protocol its own election: VRRP and CARP a master that alone advertises (IP 112, TTL 255, only TTL 255 taken; the address owner master at once with priority 255; preemption by default); HSRP and GLBP’s gateway an Active and a Standby that both send Hellos (UDP, HSRP with TTL 1), the others Listen, a Speaking router becomes Standby or Active after the hold time, preemption only when configured (Coup and Resign); the holder of the virtual address answers with the virtual MAC, failover with a gratuitous ARP.', not: 'object tracking and priority decrements, GLBP’s load sharing (one virtual forwarder: the gateway’s), VRRP’s accept mode, authentication.' },
+bfd: { level: 'modeled', does: 'Control packets with the three-way state machine; each end sends no faster than the peer takes, and detects after the peer’s multiplier × the slower interval (RFC 5880 §6.8.4, from what the Control packets say); a session down takes its client protocols down. Single hop on UDP 3784 with TTL 255 (RFC 5881), multihop between addresses on no common network on UDP 4784 (RFC 5883).', not: 'echo mode, demand mode, authentication.' },
+fhrp: { level: 'modeled', does: 'Each protocol its own election: VRRP and CARP a master that alone advertises (IP 112, TTL 255, only TTL 255 taken; the address owner master at once with priority 255; VRRP preempts by default, CARP only with preempt: true, as carp(4)); HSRP and GLBP’s gateway an Active and a Standby that both send Hellos (UDP, HSRP with TTL 1), the others Listen, a Speaking router becomes Standby or Active after the hold time, preemption only when configured (Coup and Resign); the holder of the virtual address answers with the virtual MAC, failover with a gratuitous ARP.', not: 'object tracking and priority decrements, GLBP’s load sharing (one virtual forwarder: the gateway’s), VRRP’s accept mode, authentication.' },
 ike: { level: 'modeled', does: 'IKEv2 exchanges, SA lifetimes, rekeying and dead peer detection are simulated; traffic is carried in ESP.', not: 'cryptographic operations: proposals, keys and authentication are not checked.' },
 session: { level: 'modeled', does: 'A generic session: its profile’s handshake steps in order, its keepalives and its dead interval (WireGuard its own timers: the handshake sent again every 5 s for up to 90 s, a new one after 120 s, keys rejected after 180 s; SSL VPN over a TCP connection of the transport); traffic is encapsulated where the profile has a header.', not: SESSION_NOT },
 data: { level: 'modeled', does: 'Traffic is encapsulated in its header along the relation and decapsulated at the far end.', not: 'a control plane of its own (learning, signalling).' },
 service: { level: 'modeled', does: 'Requests (and their answers) cross the network at a demonstration interval between the relation’s ends: reachability, firewall policy and closed ports apply.', not: 'message contents and the server’s application logic.' },
-'dhcp-server': { level: 'modeled', does: 'DISCOVER, OFFER, REQUEST and ACK, relays, leases with renewal, rebinding and expiry are simulated from the servers’ scopes; DHCPv6 (stateful and stateless) on the server’s own link.', not: 'DHCPDECLINE, RELEASE, INFORM, option 82; DHCPv6 relays and prefix delegation.' },
+'dhcp-server': { level: 'modeled', does: 'DISCOVER, OFFER, REQUEST and ACK, relays, leases with renewal, rebinding and expiry (an unanswered REQUEST is sent again; with arp_probe on, the client probes the offered address with ARP and declines one that answers) are simulated from the servers’ scopes; DHCPv6 (stateful and stateless) on the server’s own link.', not: 'RELEASE, INFORM, option 82; DHCPv6 relays, prefix delegation, Rapid Commit.' },
 };
 const BY_PROTOCOL = {
-dns: { level: 'modeled', does: 'A relation’s demonstration queries cross the network; name resolution itself (A / AAAA, CNAME, forwarders, the resolver cache) is simulated from the DNS servers’ zones.', not: 'DNSSEC, TCP fallback, recursion beyond the model’s servers.' },
+dns: { level: 'modeled', does: 'A relation’s demonstration queries cross the network; name resolution itself (A / AAAA, CNAME, forwarders, the resolver cache; the resolver asks each server in turn, two rounds, and goes on to the next at a SERVFAIL, as glibc does) is simulated from the DNS servers’ zones.', not: 'negative caching by a real SOA minimum (the zone’s record TTL stands for it, RFC 2308), DNSSEC, TCP fallback, recursion beyond the model’s servers.' },
+snmp: { level: 'modeled', does: 'The manager polls each agent (GetRequest, GetResponse over UDP 161) at the polling interval and sends a request again after each timeout (net-snmp: 5 retries); an agent that answers none is not responding.', not: 'message contents, MIB objects, traps and informs (UDP 162), SNMPv3 security.' },
+radius: { level: 'modeled', does: 'Access-Request and Access-Accept over UDP 1812, sent again after 2 s and 4 s when unanswered (RFC 5080 §2.2.1, three requests); TACACS+ (written as the protocol tacacs) over a TCP connection to port 49.', not: 'credentials, attributes, the shared secret, accounting (1813), failover to another server.' },
+netflow: { level: 'modeled', does: 'Flow export datagrams to the collector at a demonstration interval (one way): UDP 2055 for NetFlow, UDP 4739 for the protocol written as ipfix (RFC 7011), UDP 6343 as sflow.', not: 'templates, flow records and their contents.' },
 ntp: { level: 'modeled', does: 'Client requests and server responses at the poll interval; each response carries the stratum its server knows (16: unsynchronized), and a client knows its upstreams only by those responses — synchronized to one that answered below 16, its stratum one more; a source answering 16 ends it at once, one silent for 8 polls (the reach register) too.', not: 'clock filtering, selection and discipline: no offset or accuracy is computed.' },
 https: { level: 'modeled', does: 'TCP connections of the transport with the TLS 1.3 flights (ClientHello; ServerHello with the server’s Finished; the client’s Finished before its first request — the server takes no request before it), then requests and answers at a demonstration interval.', not: 'TLS itself: certificates, cipher negotiation and encryption are not checked; session resumption.' },
 stp: BY_BEHAVIOUR.stp,
@@ -20003,9 +20083,10 @@ exports.MAC_AGING_DEFAULT = 300;
 __defs["analysis/routing"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.routeText = exports.ROUTING_PROTOCOLS = exports.resolveStats = exports.DEFAULT_STATIC_DISTANCE = void 0;
+exports.routeText = exports.OSPF_EXTERNAL_METRIC = exports.ISIS_DEFAULT_METRIC = exports.OSPF_REFERENCE_BPS = exports.DEFAULT_IFACE_BPS = exports.ROUTING_PROTOCOLS = exports.resolveStats = exports.DEFAULT_STATIC_DISTANCE = exports.RIP_OWN_METRIC = exports.RIP_INFINITY = void 0;
 exports.vrfKey = vrfKey;
 exports.vrfName = vrfName;
+exports.maxPathsOf = maxPathsOf;
 exports.deviceCtx = deviceCtx;
 exports.connectedIn = connectedIn;
 exports.connectedOf = connectedOf;
@@ -20019,11 +20100,23 @@ exports.resolveEntry = resolveEntry;
 exports.resolveRoute = resolveRoute;
 exports.lookup = lookup;
 exports.relParam = relParam;
+exports.parseDuration = parseDuration;
+exports.areaKey = areaKey;
+exports.isisNet = isisNet;
+exports.isisRefusal = isisRefusal;
+exports.ospfNetworkType = ospfNetworkType;
+exports.ospfTypesAgree = ospfTypesAgree;
+exports.adjacencyRefusal = adjacencyRefusal;
 exports.routingProtocol = routingProtocol;
 exports.originatedRoutes = originatedRoutes;
 exports.routingAdjacencies = routingAdjacencies;
 exports.dynamicEntries = dynamicEntries;
 exports.isisCircuit = isisCircuit;
+exports.ifaceBps = ifaceBps;
+exports.defaultCost = defaultCost;
+exports.eigrpHop = eigrpHop;
+exports.eigrpMetric = eigrpMetric;
+exports.bgpIdentifier = bgpIdentifier;
 exports.routeRef = routeRef;
 exports.canRoute = canRoute;
 exports.forwards = forwards;
@@ -20032,6 +20125,7 @@ exports.addrId = addrId;
 exports.nextHopTargets = nextHopTargets;
 exports.nextHopCandidates = nextHopCandidates;
 const addresses_1 = __req("model/addresses");
+const speed_1 = __req("model/speed");
 const capabilities_1 = __req("model/capabilities");
 const ip_1 = __req("model/ip");
 const protocols_1 = __req("model/protocols");
@@ -20041,6 +20135,8 @@ const ipmath_1 = __req("analysis/ipmath");
 const virtual_1 = __req("model/virtual");
 const routing_policy_1 = __req("model/routing-policy");
 const net_1 = __req("analysis/sim/net");
+exports.RIP_INFINITY = 16;
+exports.RIP_OWN_METRIC = 1;
 exports.DEFAULT_STATIC_DISTANCE = 1;
 const MAX_RECURSION = 8;
 const MAX_RESOLVES = 2000;
@@ -20049,6 +20145,13 @@ return vrf || '';
 }
 function vrfName(vrf) {
 return vrf ? `VRF ${vrf}` : 'the default table';
+}
+function maxPathsOf(model, device, ctx) {
+if (ctx && ctx.maxPaths)
+return Math.max(1, ctx.maxPaths(device));
+const d = model.index.devices.get(device);
+const v = d && d.simulation ? Number(d.simulation.get('ecmp-max')) : NaN;
+return Number.isInteger(v) && v >= 1 ? v : routing_policy_1.DEFAULT_MAX_PATHS;
 }
 function deviceCtx(ctx, device) {
 if (!ctx || !ctx.at)
@@ -20321,7 +20424,12 @@ return { ok: false, reason: 'unresolved', detail: 'the route cannot be read' };
 return resolveEntry(model, e, ctx);
 }
 function lookup(model, device, vrf, dest, ctx) {
-return lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), [], newMemo());
+const d = lookupWith(model, device, vrf, dest, deviceCtx(ctx, device), [], newMemo());
+const max = d.kind === 'forward' ? maxPathsOf(model, device, ctx) : 0;
+if (d.kind !== 'forward' || d.hops.length <= max)
+return d;
+const hops = d.hops.slice(0, max);
+return { ...d, hops, entries: d.entries.filter((e) => hops.some((h) => h.entry === e)), capped: { max, of: d.hops.length } };
 }
 function lookupWith(model, device, vrf, dest, ctx, stack, memo) {
 const none = { kind: 'none', entries: [], hops: [], unusable: [] };
@@ -20379,6 +20487,7 @@ return s ? s.label : id;
 exports.ROUTING_PROTOCOLS = ['bgp', 'eigrp', 'isis', 'ospf', 'rip'];
 const IGP_DISTANCE = { eigrp: 90, ospf: 110, isis: 115, rip: 120 };
 const EBGP_DISTANCE = 20;
+const EIGRP_EXTERNAL_DISTANCE = 170;
 const IBGP_DISTANCE = 200;
 function relParam(r, key, device) {
 const own = r.attrs.find(([k]) => k === key + '.' + device);
@@ -20386,6 +20495,112 @@ if (own)
 return own[1];
 const one = r.attrs.find(([k]) => k === key);
 return one ? one[1] : undefined;
+}
+function parseDuration(text, unit) {
+const m = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s|sec|min|m|h)?\s*$/i.exec(text);
+if (!m)
+return null;
+const n = Number(m[1]);
+const u = (m[2] || unit).toLowerCase();
+return Math.round(u === 'ms' ? n : u === 'min' || u === 'm' ? n * 60000 : u === 'h' ? n * 3600000 : n * 1000);
+}
+function areaKey(s) {
+const a = (0, ip_1.parsePrefix)(s.trim(), false);
+if (a && a.version === 4 && s.indexOf('/') < 0)
+return String(Number((0, ipmath_1.addrBig)(a)));
+return /^[0-9]+$/.test(s.trim()) ? String(Number(s.trim())) : s.trim().toLowerCase();
+}
+function isisNet(d) {
+const svc = d ? d.services.find((x) => x.id === 'isis') : undefined;
+const parts = (svc ? svc.values.get('net') || '' : '').trim().toLowerCase().split('.');
+const lv = svc ? svc.values.get('level') : undefined;
+const level = lv === 'level-1' || lv === 'level-1-2' ? lv : 'level-2';
+if (parts.length >= 5)
+return { sys: parts.slice(-4, -1).join('.'), area: parts.slice(0, -4).join('.'), level };
+return { sys: '', area: '', level };
+}
+function isisRefusal(me, d) {
+if (d.sys === me.sys)
+return `the same system ID ${me.sys} (a duplicate system ID)`;
+const l1 = (x) => x === 'level-1' || x === 'level-1-2';
+const l2 = (x) => x === 'level-2' || x === 'level-1-2';
+if (l2(me.level) && l2(d.level))
+return '';
+if (l1(me.level) && l1(d.level))
+return d.area === me.area ? '' : `level 1 only, and area ${d.area} there, ${me.area} here`;
+return `no level in common (${d.level} there, ${me.level} here)`;
+}
+function ospfNetworkType(model, r, dev) {
+const v = (relParam(r, 'network-type', dev) || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+if (v === 'point-to-point' || v === 'non-broadcast' || v === 'point-to-multipoint' || v === 'broadcast')
+return v;
+const ep = r.endpoints.find((e) => e.device === dev && e.iface !== undefined);
+const i = ep ? model.index.interfaces.get(dev + ':' + ep.iface) : undefined;
+return i && i.type === 'tunnel' ? 'point-to-point' : 'broadcast';
+}
+function ospfTypesAgree(a, b) {
+const multi = (t) => t === 'broadcast' || t === 'non-broadcast';
+return multi(a) === multi(b);
+}
+function ospfHelloParams(r, dev) {
+const hello = parseDuration(relParam(r, 'hello', dev) || '', 's') || 10000;
+const dead = parseDuration(relParam(r, 'dead', dev) || '', 's') || 4 * hello;
+return { area: areaKey(relParam(r, 'area', dev) || '0'), hello, dead };
+}
+function ospfMaskRefusal(model, r, a) {
+if (a.via.version !== 4 || !a.iface)
+return '';
+if (ospfNetworkType(model, r, a.from) === 'point-to-point' || ospfNetworkType(model, r, a.to) === 'point-to-point')
+return '';
+const mine = connectedOf(model, a.from).find((c) => c.iface === a.iface && (0, ipmath_1.inPrefix)(c.net, a.via));
+const theirs = connectedOf(model, a.to).find((c) => c.iface === a.peerIface && (0, ipmath_1.compareAddr)(c.addr, a.via) === 0);
+if (!mine || !theirs || mine.net.prefix === theirs.net.prefix)
+return '';
+return `OSPF network mask /${mine.net.prefix} on ${a.from}, /${theirs.net.prefix} on ${a.to}: their Hellos are discarded`;
+}
+function adjacencyRefusal(model, r, protocol, a, b) {
+const da = model.index.devices.get(a);
+const db = model.index.devices.get(b);
+if (protocol === 'ospf') {
+const x = ospfHelloParams(r, a);
+const y = ospfHelloParams(r, b);
+const sec = (ms) => `${ms / 1000} s`;
+if (x.area !== y.area)
+return `OSPF area ${x.area} on ${a}, ${y.area} on ${b}: their Hellos are discarded`;
+if (x.hello !== y.hello)
+return `OSPF hello interval ${sec(x.hello)} on ${a}, ${sec(y.hello)} on ${b}: their Hellos are discarded`;
+if (x.dead !== y.dead)
+return `OSPF dead interval ${sec(x.dead)} on ${a}, ${sec(y.dead)} on ${b}: their Hellos are discarded`;
+const ta = ospfNetworkType(model, r, a);
+const tb = ospfNetworkType(model, r, b);
+if (!ospfTypesAgree(ta, tb))
+return `OSPF network type ${ta} on ${a}, ${tb} on ${b}: the adjacency forms, but their router LSAs disagree (SPF's two-way check fails)`;
+}
+else if (protocol === 'isis') {
+const x = isisNet(da);
+const y = isisNet(db);
+const why = x.sys && y.sys ? isisRefusal(x, y) : '';
+if (why)
+return `IS-IS between ${a} and ${b}: ${why}`;
+}
+else if (protocol === 'eigrp') {
+const x = (0, services_1.eigrpAsn)(da);
+const y = (0, services_1.eigrpAsn)(db);
+if (x !== undefined && y !== undefined && x !== y)
+return `EIGRP AS ${x} on ${a}, AS ${y} on ${b}: they are no neighbours`;
+}
+else if (protocol === 'bgp') {
+const ibgp = (0, protocols_1.normalizeProtocol)(r.protocol) === 'ibgp';
+for (const [me, peer] of [[a, b], [b, a]]) {
+const own = (0, services_1.bgpAsn)(model.index.devices.get(me));
+const theirs = (0, services_1.bgpAsn)(model.index.devices.get(peer));
+const v = relParam(r, 'peer-as', me);
+const expect = v !== undefined && /^\s*[0-9]+\s*$/.test(v) ? Number(v) : ibgp ? own : theirs;
+if (theirs !== undefined && expect !== undefined && expect !== theirs)
+return `BGP: ${me} expects ${peer} in AS ${expect}, but its OPEN says AS ${theirs} (Bad Peer AS)`;
+}
+}
+return '';
 }
 function routingProtocol(model, r) {
 const base = (0, protocols_1.protocolBase)(model.protocols, r.protocol);
@@ -20430,7 +20645,9 @@ const p = n && n.cidr ? (0, ip_1.parsePrefix)(n.cidr) : null;
 if (p)
 overNets.push((0, ipmath_1.networkOf)(p));
 }
-const cost = positiveInt(relParam(r, 'cost', from), 1, 16777215);
+const written = relParam(r, 'cost', from);
+const own = written !== undefined && /^\s*[0-9]+\s*$/.test(written) && Number(written) >= 1 && Number(written) <= 4294967295 ? Number(written) : null;
+const costOf = (iface) => (own !== null ? own : defaultCost(model, protocol, from, iface));
 const fa = model.index.devices.get(from);
 const fb = model.index.devices.get(to);
 const ownDistance = positiveInt(relParam(r, 'distance', from), 0, 255);
@@ -20438,6 +20655,16 @@ const asA = (0, services_1.bgpAsn)(fa);
 const asB = (0, services_1.bgpAsn)(fb);
 const ibgp = (0, protocols_1.normalizeProtocol)(r.protocol) === 'ibgp' || ((0, protocols_1.normalizeProtocol)(r.protocol) !== 'ebgp' && asA !== undefined && asA === asB);
 const distance = ownDistance || (protocol === 'bgp' ? (ibgp ? IBGP_DISTANCE : EBGP_DISTANCE) : IGP_DISTANCE[protocol]);
+const extra = (iface) => {
+const x = {};
+if (ownDistance)
+x.distanceSet = true;
+if (protocol === 'bgp')
+x.ebgp = !ibgp;
+if (protocol === 'eigrp')
+x.eigrp = own !== null ? { bw: eigrpHop(model, from, iface).bw, delay: own } : eigrpHop(model, from, iface);
+return x;
+};
 const cands = [];
 let down = false;
 for (const a of connectedOf(model, from)) {
@@ -20458,19 +20685,19 @@ cands.push({ a, b, over: overNets.some((p) => (0, ipmath_1.comparePrefix)(p, a.n
 cands.sort((x, y) => Number(y.over) - Number(x.over) || y.a.net.prefix - x.a.net.prefix || cmpStr(x.a.iface, y.a.iface) || cmpStr(x.b.iface, y.b.iface) || (0, ipmath_1.compareAddr)(x.b.addr, y.b.addr));
 if (cands.length) {
 const c = cands[0];
-return { relation: r.id, protocol, from, to, fromVrf: c.a.vrf, toVrf: c.b.vrf, iface: c.a.iface, via: c.b.addr, peerIface: c.b.iface, cost, distance };
+return { relation: r.id, protocol, from, to, fromVrf: c.a.vrf, toVrf: c.b.vrf, iface: c.a.iface, via: c.b.addr, peerIface: c.b.iface, cost: costOf(c.a.iface), distance, ...extra(c.a.iface) };
 }
 if (protocol === 'bgp') {
 const peer = bgpPeerAddress(model, to, bIfs, ctx);
 if (peer) {
 const fromVrf = aIfs && aIfs.length ? ifaceVrf(model, from, aIfs[0]) : '';
-return { relation: r.id, protocol, from, to, fromVrf, toVrf: peer.vrf, via: peer.addr, peerIface: peer.iface, cost, distance };
+return { relation: r.id, protocol, from, to, fromVrf, toVrf: peer.vrf, via: peer.addr, peerIface: peer.iface, cost: own !== null ? own : 1, distance, ...extra(undefined) };
 }
 }
 if (protocol === 'isis') {
 const hop = isisLinkHop(model, r, from, to, aIfs, bIfs, ctx);
 if (hop && typeof hop !== 'string')
-return { relation: r.id, protocol, from, to, fromVrf: ifaceVrf(model, from, hop.iface), toVrf: hop.peer.vrf, iface: hop.iface, via: hop.peer.addr, peerIface: hop.peerIface, cost, distance };
+return { relation: r.id, protocol, from, to, fromVrf: ifaceVrf(model, from, hop.iface), toVrf: hop.peer.vrf, iface: hop.iface, via: hop.peer.addr, peerIface: hop.peerIface, cost: costOf(hop.iface), distance, ...extra(hop.iface) };
 if (typeof hop === 'string')
 return hop;
 }
@@ -20533,6 +20760,41 @@ return !!i && i.type === 'loopback';
 });
 return loop || null;
 }
+exports.DEFAULT_IFACE_BPS = 1e9;
+function ifaceBps(model, device, iface) {
+if (iface === undefined)
+return null;
+const i = model.index.interfaces.get(device + ':' + iface);
+if (i && i.members.length) {
+const m = i.members.map((x) => ifaceBps(model, device, x));
+return m.every((x) => x !== null) ? m.reduce((a, b) => a + b, 0) : null;
+}
+const l = model.links.find((x) => (x.a.device === device && x.a.iface === iface) || (x.b.device === device && x.b.iface === iface));
+if (!l)
+return null;
+const own = (0, speed_1.parseSpeed)(l.speed);
+if (own !== null)
+return own;
+const ends = [(0, speed_1.parseSpeed)(l.a.speed), (0, speed_1.parseSpeed)(l.b.speed)].filter((x) => x !== null);
+return ends.length ? Math.min(...ends) : null;
+}
+exports.OSPF_REFERENCE_BPS = 1e8;
+exports.ISIS_DEFAULT_METRIC = 10;
+function defaultCost(model, protocol, device, iface) {
+if (protocol === 'ospf')
+return Math.max(1, Math.floor(exports.OSPF_REFERENCE_BPS / (ifaceBps(model, device, iface) || exports.DEFAULT_IFACE_BPS)));
+if (protocol === 'isis')
+return exports.ISIS_DEFAULT_METRIC;
+return 1;
+}
+function eigrpHop(model, device, iface) {
+const bps = ifaceBps(model, device, iface) || exports.DEFAULT_IFACE_BPS;
+return { bw: Math.max(1, Math.floor(bps / 1000)), delay: bps >= 1e9 ? 1 : bps >= 1e8 ? 10 : 100 };
+}
+function eigrpMetric(h) {
+return 256 * (Math.floor(1e7 / h.bw) + h.delay);
+}
+exports.OSPF_EXTERNAL_METRIC = 20;
 function positiveInt(v, dflt, max) {
 if (v === undefined || !/^\s*[0-9]+\s*$/.test(v))
 return dflt;
@@ -20544,12 +20806,51 @@ const d = model.index.devices.get(device);
 const svc = d ? d.services.find((x) => x.id === protocol) : undefined;
 return svc ? svc.policy : undefined;
 }
-function rank(protocol, a, b) {
+function bgpIdentifier(model, device) {
+const own = (0, services_1.routerIdFor)(model.index.devices.get(device), 'bgp');
+const rid = own && own.address ? (0, ip_1.parseAddress)(own.address) : null;
+if (rid && rid.version === 4)
+return rid;
+const v4 = connectedOf(model, device).filter((c) => c.addr.version === 4);
+const isLoop = (c) => {
+const i = model.index.interfaces.get(device + ':' + c.iface);
+return !!i && i.type === 'loopback';
+};
+const pick = (l) => (l.length ? l.map((c) => c.addr).sort(ipmath_1.compareAddr)[l.length - 1] : null);
+return pick(v4.filter(isLoop)) || pick(v4.filter((c) => !isLoop(c)));
+}
+function rank(protocol, a, b, bgpId) {
 if (protocol === 'bgp') {
 if (a.localPref !== b.localPref)
 return a.localPref > b.localPref ? -1 : 1;
 if (a.asPath.length !== b.asPath.length)
 return a.asPath.length < b.asPath.length ? -1 : 1;
+const ea = !!a.via[0] && !!a.via[0].ebgp;
+const eb = !!b.via[0] && !!b.via[0].ebgp;
+if (ea !== eb)
+return ea ? -1 : 1;
+if (a.metric !== b.metric)
+return a.metric < b.metric ? -1 : 1;
+if (a.via[0] && b.via[0] && bgpId) {
+const ia = bgpId(a.via[0].to);
+const ib = bgpId(b.via[0].to);
+const c = ia && ib ? (0, ipmath_1.compareAddr)(ia, ib) : 0;
+if (c)
+return c;
+const v = (0, ipmath_1.compareAddr)(a.via[0].via, b.via[0].via);
+if (v)
+return v;
+}
+return 0;
+}
+if (protocol === 'ospf') {
+if (!!a.ext2 !== !!b.ext2)
+return a.ext2 ? 1 : -1;
+if (a.metric !== b.metric)
+return a.metric < b.metric ? -1 : 1;
+const fa = a.fwd || 0;
+const fb = b.fwd || 0;
+return fa < fb ? -1 : fa > fb ? 1 : 0;
 }
 return a.metric < b.metric ? -1 : a.metric > b.metric ? 1 : 0;
 }
@@ -20584,7 +20885,7 @@ PREFIX_KEYS.set(net, k);
 return k;
 }
 function sameRoute(a, b) {
-if (a.metric !== b.metric || a.localPref !== b.localPref || !!a.notInstalled !== !!b.notInstalled)
+if (a.metric !== b.metric || a.localPref !== b.localPref || !!a.notInstalled !== !!b.notInstalled || (a.fwd || 0) !== (b.fwd || 0) || !!a.ext2 !== !!b.ext2)
 return false;
 if (a.asPath.length !== b.asPath.length || a.via.length !== b.via.length || a.origin.history.length !== b.origin.history.length)
 return false;
@@ -20638,9 +20939,17 @@ if (off.length) {
 missing.push({ relation: r.id, protocol, from, to, detail: `${lookupProtocolLabel(model, protocol)} is not enabled on ${off.join(' and ')}` });
 continue;
 }
+const refused = adjacencyRefusal(model, r, protocol, from, to);
+if (refused) {
+missing.push({ relation: r.id, protocol, from, to, detail: refused });
+continue;
+}
 const a = adjacencyHop(model, r, protocol, from, to, protoCtx(ctx, protocol));
+const mask = typeof a === 'string' || protocol !== 'ospf' ? '' : ospfMaskRefusal(model, r, a);
 if (typeof a === 'string')
 missing.push({ relation: r.id, protocol, from, to, detail: a });
+else if (mask)
+missing.push({ relation: r.id, protocol, from, to, detail: mask });
 else
 adjacencies.push(a);
 }
@@ -20705,10 +21014,30 @@ const originate = (p, n) => {
 const [dev, vrf] = n.split('\0');
 const pol = policyOf(model, dev, p);
 const out = new Map();
-const add = (net, origin) => {
+const ownRoute = (p, net, origin, iface) => {
+const r = { net, metric: 0, via: [], asPath: [], localPref: routing_policy_1.DEFAULT_LOCAL_PREF, origin, policy: [] };
+const connected = origin.how === 'connected' || origin.how === 'advertised' || (origin.how === 'redistributed' && origin.from === 'connected' && p !== 'ospf');
+if (p === 'rip')
+r.metric = exports.RIP_OWN_METRIC;
+else if (p === 'ospf' && !connected) {
+r.metric = exports.OSPF_EXTERNAL_METRIC;
+r.ext2 = true;
+r.fwd = 0;
+}
+else if (p === 'ospf')
+r.metric = iface !== undefined ? defaultCost(model, p, dev, iface) : 0;
+else if (p === 'isis')
+r.metric = iface !== undefined && origin.how !== 'redistributed' ? defaultCost(model, p, dev, iface) : 0;
+else if (p === 'eigrp') {
+r.eigrp = connected && iface !== undefined ? eigrpHop(model, dev, iface) : { bw: exports.DEFAULT_IFACE_BPS / 1000, delay: 1 };
+r.metric = eigrpMetric(r.eigrp);
+}
+return r;
+};
+const add = (net, origin, iface) => {
 const k = prefixKey(net);
 if (!out.has(k))
-out.set(k, { net, metric: 0, via: [], asPath: [], localPref: routing_policy_1.DEFAULT_LOCAL_PREF, origin, policy: [] });
+out.set(k, ownRoute(p, net, origin, iface));
 };
 const own = conn(p, dev, vrf);
 const statics = staticsOf(p, dev, vrf);
@@ -20718,18 +21047,19 @@ const pp = (0, ip_1.parsePrefix)(t);
 if (!pp)
 continue;
 const net = (0, ipmath_1.networkOf)(pp);
-if (own.some((c) => (0, ipmath_1.comparePrefix)(c.net, net) === 0) || statics.some((x) => (0, ipmath_1.comparePrefix)(x, net) === 0))
-add(net, { device: dev, how: 'advertised', history: [] });
+const c = own.find((x) => (0, ipmath_1.comparePrefix)(x.net, net) === 0);
+if (c || statics.some((x) => (0, ipmath_1.comparePrefix)(x, net) === 0))
+add(net, { device: dev, how: 'advertised', history: [] }, c ? c.iface : undefined);
 }
 }
 else
 for (const c of own)
-add(c.net, { device: dev, how: 'connected', history: [] });
+add(c.net, { device: dev, how: 'connected', history: [] }, c.iface);
 if (pol) {
 for (const src of pol.redistribute) {
 if (src === 'connected')
 for (const c of own)
-add(c.net, { device: dev, how: 'redistributed', from: 'connected', history: [] });
+add(c.net, { device: dev, how: 'redistributed', from: 'connected', history: [] }, c.iface);
 else if (src === 'static')
 for (const x of statics)
 add(x, { device: dev, how: 'redistributed', from: 'static', history: [] });
@@ -20758,6 +21088,12 @@ add(def, { device: dev, how: 'default', history: [] });
 }
 }
 return out;
+};
+const bgpIds = new Map();
+const bgpIdOf = (dev) => {
+if (!bgpIds.has(dev))
+bgpIds.set(dev, bgpIdentifier(model, dev));
+return bgpIds.get(dev);
 };
 const maxRounds = Array.from(nodesOf.values()).reduce((x, l) => x + l.length, 0) + 4;
 const originMemo = new Map();
@@ -20829,7 +21165,25 @@ continue;
 asPath = Array(prepend + 1).fill(theirAs).concat(r.asPath);
 localPref = routing_policy_1.DEFAULT_LOCAL_PREF;
 }
-const cand = { net: r.net, metric: r.metric + a.cost, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
+let metric = r.metric + a.cost;
+let eig;
+if (p === 'rip')
+metric = r.metric + Math.min(a.cost, exports.RIP_INFINITY - 1);
+else if (p === 'eigrp' && r.eigrp && a.eigrp) {
+eig = { bw: Math.min(r.eigrp.bw, a.eigrp.bw), delay: r.eigrp.delay + a.eigrp.delay };
+metric = eigrpMetric(eig);
+}
+else if (p === 'ospf' && r.ext2)
+metric = r.metric;
+if (p === 'rip' && metric >= exports.RIP_INFINITY)
+continue;
+const cand = { net: r.net, metric, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
+if (eig)
+cand.eigrp = eig;
+if (p === 'ospf' && r.ext2) {
+cand.ext2 = true;
+cand.fwd = (r.fwd || 0) + a.cost;
+}
 if (myPol && myPol.import.length) {
 const d = (0, routing_policy_1.filterRoute)(myPol.import, r.net, a.to, 'import');
 if (!d.permit) {
@@ -20851,10 +21205,10 @@ continue;
 }
 if (!cur.via.length)
 continue;
-const c = rank(p, cand, cur);
+const c = rank(p, cand, cur, bgpIdOf);
 if (c < 0)
 out.set(k, cand);
-else if (c === 0 && !!cand.notInstalled === !!cur.notInstalled)
+else if (c === 0 && p !== 'bgp' && !!cand.notInstalled === !!cur.notInstalled)
 for (const x of cand.via)
 if (cur.via.indexOf(x) < 0)
 cur.via.push(x);
@@ -20887,7 +21241,8 @@ continue;
 if (ownNets.some((o) => (0, ipmath_1.comparePrefix)(o.net, r.net) === 0))
 continue;
 for (const a of r.via) {
-const e = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance: a.distance, metric: r.metric, iface: a.iface, via: a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
+const distance = p === 'eigrp' && r.origin.how === 'redistributed' && !a.distanceSet ? EIGRP_EXTERNAL_DISTANCE : a.distance;
+const e = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance, metric: r.metric, iface: a.iface, via: a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
 if (p === 'bgp') {
 e.asPath = r.asPath.slice();
 e.localPref = r.localPref;
@@ -20981,64 +21336,6 @@ out.push({ address: (0, ipmath_1.formatAddr)(c.addr), device: d.id, iface: c.ifa
 }
 }
 return out.sort((p, q) => (0, ipmath_1.compareAddr)(p.a, q.a)).map(({ address, device: dv, iface, via }) => ({ address, device: dv, iface, via }));
-}
-
-};
-__defs["model/routing-policy"] = function (module, exports) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEFAULT_LOCAL_PREF = exports.REDISTRIBUTE_SOURCES = exports.LINK_STATE = exports.ROUTE_RULE_KEYS = exports.ROUTE_POLICY_KEYS = exports.POLICY_PROTOCOLS = void 0;
-exports.ruleMatches = ruleMatches;
-exports.ruleText = ruleText;
-exports.filterRoute = filterRoute;
-const ip_1 = __req("model/ip");
-exports.POLICY_PROTOCOLS = ['bgp', 'eigrp', 'isis', 'ospf', 'rip'];
-exports.ROUTE_POLICY_KEYS = ['advertise', 'default_route', 'redistribute', 'import', 'export'];
-exports.ROUTE_RULE_KEYS = ['action', 'prefix', 'ge', 'le', 'peer', 'local_pref', 'prepend'];
-exports.LINK_STATE = ['ospf', 'isis'];
-exports.REDISTRIBUTE_SOURCES = ['connected', 'static', 'bgp', 'eigrp', 'isis', 'ospf', 'rip'];
-exports.DEFAULT_LOCAL_PREF = 100;
-function ruleMatches(rule, net, peer) {
-if (rule.peer !== undefined && rule.peer !== peer)
-return false;
-if (rule.prefix === undefined)
-return true;
-const p = (0, ip_1.parsePrefix)(rule.prefix);
-if (!p || p.version !== net.version || net.prefix < p.prefix)
-return false;
-let bits = p.prefix;
-for (let i = 0; i < p.bytes.length && bits > 0; i++, bits -= 8) {
-const mask = bits >= 8 ? 0xff : (0xff << (8 - bits)) & 0xff;
-if ((p.bytes[i] & mask) !== (net.bytes[i] & mask))
-return false;
-}
-if (rule.ge === undefined && rule.le === undefined)
-return net.prefix === p.prefix;
-const lo = rule.ge !== undefined ? rule.ge : p.prefix;
-const hi = rule.le !== undefined ? rule.le : p.version === 4 ? 32 : 128;
-return net.prefix >= lo && net.prefix <= hi;
-}
-function ruleText(rule, dir) {
-const m = rule.prefix === undefined ? 'any route' : `${rule.prefix}${rule.ge !== undefined ? ' ge ' + rule.ge : ''}${rule.le !== undefined ? ' le ' + rule.le : ''}`;
-const sets = [rule.localPref !== undefined ? `local-pref ${rule.localPref}` : '', rule.prepend !== undefined ? `prepend ${rule.prepend}` : ''].filter((x) => x);
-const towards = dir === 'import' ? 'from' : 'to';
-return `${rule.action} ${m}${rule.peer !== undefined ? ` ${towards} ${rule.peer}` : ''}${sets.length ? ', ' + sets.join(', ') : ''}`;
-}
-function filterRoute(rules, net, peer, dir) {
-if (!rules.length)
-return { permit: true, text: '' };
-for (let k = 0; k < rules.length; k++) {
-const r = rules[k];
-if (!ruleMatches(r, net, peer))
-continue;
-const out = { permit: r.action === 'permit', rule: k + 1, text: `${dir} rule ${k + 1} (${ruleText(r, dir)})` };
-if (r.localPref !== undefined)
-out.localPref = r.localPref;
-if (r.prepend !== undefined)
-out.prepend = r.prepend;
-return out;
-}
-return { permit: false, text: `${dir} filter: no rule matches (the implicit deny at the end)` };
 }
 
 };
@@ -21508,7 +21805,8 @@ const edges = new Map();
 const bridges = Array.from(net.devices.values()).filter((d) => d.bridge && !d.virt);
 const mac = (d) => d.bridgeId.split('.')[1] || '00:00:00:00:00:00';
 const bid = (id) => `${String(cfg.priority(id, vlan)).padStart(5, '0')}.${mac(net.devices.get(id))}`;
-const pid = (dev, bp) => `${String(cfg.portPriority(dev, bp)).padStart(3, '0')}.${bp}`;
+const natural = (bp) => bp.replace(/\d+/g, (n) => n.padStart(10, '0'));
+const pid = (dev, bp) => `${String(cfg.portPriority(dev, bp)).padStart(3, '0')}.${natural(bp)}`;
 for (const b of bridges) {
 const out = [];
 for (const bp of Array.from(b.bridgePorts.values()).sort((x, y) => cmp(x.id, y.id))) {
@@ -21927,7 +22225,7 @@ return `00:00:0c:9f:f${hi}:${hex2(group & 0xff)}`;
 if (protocol === 'hsrp')
 return `00:00:0c:07:ac:${hex2(group & 0xff)}`;
 if (protocol === 'glbp')
-return `00:07:b4:00:${hex2((group >> 2) & 0xff)}:${hex2(((group & 3) << 6) | 1)}`;
+return `00:07:b4:${hex2((group >> 8) & 0x03)}:${hex2(group & 0xff)}:01`;
 return `00:00:5e:00:0${version === 6 ? 2 : 1}:${hex2(group & 0xff)}`;
 }
 function shortMac(mac) {
@@ -23991,7 +24289,7 @@ id: 'dhcp',
 label: 'DHCP server',
 badge: 'DHCP',
 help: 'Leases addresses to the clients of its scopes.',
-support: { level: 'modeled', does: 'IPv4 leases from its scopes (DISCOVER, OFFER, REQUEST and ACK, through relays too, renewal, rebinding and expiry); DHCPv6 from its IPv6 scopes on its own link, stateful (Solicit, Advertise, Request, Reply, renewal) and stateless (DNS servers only).', not: 'DHCPDECLINE, RELEASE, INFORM, option 82; DHCPv6 relays and prefix delegation.' },
+support: { level: 'modeled', does: 'IPv4 leases from its scopes (DISCOVER, OFFER, REQUEST and ACK, through relays too, renewal, rebinding and expiry); DHCPv6 from its IPv6 scopes on its own link, stateful (Solicit, Advertise, Request, Reply, renewal) and stateless (DNS servers only).', not: 'RELEASE, INFORM, option 82; DHCPv6 relays, prefix delegation, Rapid Commit.' },
 types: ['router', 'switch', 'firewall', ...SERVERS],
 needs: l3Switch,
 params: [],
@@ -24026,7 +24324,7 @@ id: 'aaa',
 label: 'AAA',
 badge: 'AAA',
 help: 'Authenticates its clients by RADIUS or TACACS+.',
-support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply).', not: 'credentials and the shared secret are not checked; no accounting.' },
+support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply): RADIUS over UDP 1812, TACACS+ over a TCP connection to port 49.', not: 'credentials and the shared secret are not checked; no accounting; no failover to another server; RADIUS requests are sent again after 2 s and 4 s, TACACS+ has no session or authentication exchange of its own.' },
 types: SERVERS,
 params: [
 { key: 'protocol', label: 'Protocol', type: 'enum', required: true, options: [{ id: 'radius', label: 'RADIUS' }, { id: 'tacacs', label: 'TACACS+' }], help: 'RADIUS (UDP 1812) or TACACS+ (TCP 49).' },
@@ -24039,7 +24337,7 @@ id: 'syslog',
 label: 'Syslog collector',
 badge: 'LOG',
 help: 'Collects log messages from its senders.',
-support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply).', not: 'message contents, severities and facilities.' },
+support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply), to the collector’s own port and transport (UDP 514 if empty).', not: 'message contents, severities and facilities.' },
 types: [...SERVERS, 'system'],
 needs: systemHost,
 params: [
@@ -24201,7 +24499,7 @@ id: 'ptp',
 label: 'PTP',
 badge: 'PTP',
 help: 'Precision Time Protocol (IEEE 1588-2008): an ordinary, boundary or transparent clock.',
-support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality.' },
+support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality; IEEE 1588-2019 (PTP version 2.1, the edition that replaced 2008) is not modeled beyond what it shares with 2008: its High Accuracy profile, special ports and mixed unicast / multicast mode are missing, and the messages carry no minor version.' },
 types: ['endpoint', 'server', 'storage', 'system', 'switch', 'router', 'firewall'],
 needs: (c, d) => (d.type === 'system' && !c.host && !c.l2Forward && !c.l3Forward ? 'only a System that is a host or a forwarder keeps a PTP clock' : !c.ipStack ? 'PTP over UDP/IPv4 needs an IP stack' : null),
 params: [
@@ -29925,10 +30223,9 @@ return a < b ? -1 : a > b ? 1 : 0;
 __defs["analysis/checks-more"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MORE_CHECKS = void 0;
+exports.MORE_CHECKS = exports.areaKey = void 0;
 exports.speedBps = speedBps;
 exports.baseProtocol = baseProtocol;
-exports.areaKey = areaKey;
 exports.vipKey = vipKey;
 exports.addrsOf = addrsOf;
 exports.tunnelOuterFamily = tunnelOuterFamily;
@@ -29939,6 +30236,7 @@ const services_1 = __req("model/services");
 const types_1 = __req("model/types");
 const ipmath_1 = __req("analysis/ipmath");
 const routing_1 = __req("analysis/routing");
+Object.defineProperty(exports, "areaKey", { enumerable: true, get: function () { return routing_1.areaKey; } });
 const encap_1 = __req("analysis/encap");
 const trace_1 = __req("analysis/trace");
 const iref = (i) => `iface:${i.device}:${i.id}`;
@@ -29961,12 +30259,6 @@ return own ? own[1] : undefined;
 }
 function baseProtocol(model, r) {
 return (0, protocols_1.protocolBase)(model.protocols, r.protocol);
-}
-function areaKey(s) {
-const a = (0, ip_1.parsePrefix)(s.trim(), false);
-if (a && a.version === 4 && s.indexOf('/') < 0)
-return String(Number((0, ipmath_1.addrBig)(a)));
-return /^[0-9]+$/.test(s.trim()) ? String(Number(s.trim())) : s.trim().toLowerCase();
 }
 function macKey(s) {
 return s.toLowerCase().replace(/[^0-9a-f]/g, '');
@@ -30358,7 +30650,7 @@ severity: 'error',
 title: 'OSPF area differs between the two ends',
 reads: 'relations with protocol ospf: attrs area.<device>',
 run(model, emit) {
-ospfCompare(model, emit, 'area', areaKey, (r, a, b, va, vb) => `OSPF ${r.id}: ${a} is in area ${va}, ${b} in area ${vb}`);
+ospfCompare(model, emit, 'area', routing_1.areaKey, (r, a, b, va, vb) => `OSPF ${r.id}: ${a} is in area ${va}, ${b} in area ${vb}`);
 },
 },
 {
@@ -37848,6 +38140,8 @@ this.natTable = new Map();
 this.patNext = new Map();
 this.dnatTable = new Map();
 this.leakNoted = new Map();
+this.probes = new Map();
+this.conflicts = new Set();
 this.hostedOff = new Map();
 this.parked = new Set();
 this.vmHost = new Map();
@@ -38380,6 +38674,7 @@ return !self.protocols || self.protocols.adjUp(relation, from, to);
 leases: (device) => self.leaseConnected(device),
 extraRoutes: (device, vrf) => self.leaseRoutes(device, vrf),
 dv: (protocol) => (self.protocols && self.protocols.dvTables ? self.protocols.dvTables(protocol) : null),
+maxPaths: (device) => self.params.num('ecmp-max', device),
 };
 return this.ctxObj;
 }
@@ -38434,6 +38729,7 @@ return v !== undefined ? v : true;
 },
 leases: (device) => this.leaseConnected(device),
 extraRoutes: (device, vrf) => this.leaseRoutes(device, vrf),
+maxPaths: (device) => this.params.num('ecmp-max', device),
 };
 }
 analysisSnapshot(down) {
@@ -38766,6 +39062,12 @@ enabled: (dev, bp) => this.params.str('stp-port', dev, (0, params_1.ifaceRef)(de
 rootGuard: (dev, bp) => this.params.str('stp-root-guard', dev, (0, params_1.ifaceRef)(dev, bp)) === 'on',
 };
 }
+bridgeText(dev, vlan) {
+const sd = this.net.devices.get(dev);
+if (!sd)
+return dev;
+return `${this.stpConfig().priority(dev, vlan)}.${sd.bridgeId.split('.')[1] || '00:00:00:00:00:00'}`;
+}
 portSpeed(dev, bp) {
 const sd = this.net.devices.get(dev);
 const b = sd.bridgePorts.get(bp);
@@ -38825,6 +39127,24 @@ this.fwdAt.delete(key);
 this.note('link', 'stp', dev, o.device, 'Listening', 'listening', `${dev}:${bp} (to ${o.device}) listens and learns for 2 × forward delay ${(0, params_1.durationText)(fd)} (STP; edge port ${(0, params_1.resolvedText)(edge)}): it forwards at t = ${fmtSec(until)}`);
 this.at(until, () => this.note('link', 'stp', dev, '', 'Port forwarding', 'forwarding', `${dev}:${bp} is forwarding (listening and learning are over)`));
 }
+edgePort(dev, bp) {
+const sd = this.net.devices.get(dev);
+const b = sd ? sd.bridgePorts.get(bp) : undefined;
+if (!sd || !b)
+return false;
+if (this.params.str('stp-edge', dev, (0, params_1.ifaceRef)(dev, bp)) === 'on')
+return true;
+if (this.params.str('stp-mode', dev) === 'stp')
+return false;
+return b.members.every((m) => {
+const e = this.net.ends.get((0, net_1.portKey)(dev, m));
+if (!e)
+return false;
+const o = (0, net_1.otherEnd)(this.net, e);
+const od = this.net.devices.get(o.device);
+return !(od && od.bridge && od.caps.switchFeatures);
+});
+}
 stpOff(dev) {
 const sd = this.net.devices.get(dev);
 return !!sd && sd.caps.switchFeatures && this.params.str('stp-mode', dev) === 'off';
@@ -38883,7 +39203,7 @@ return true;
 const f = this.fwdAt.get(dev + '|' + bp + '|' + vlan);
 return f !== undefined && this.now < f;
 }
-convergence(dev, bp, direct) {
+convergence(dev, bp, direct, restored = false) {
 const mode = this.params.str('stp-mode', dev);
 const hello = this.params.num('stp-hello', dev);
 const fd = this.params.num('stp-forward-delay', dev);
@@ -38891,10 +39211,14 @@ const age = this.params.num('stp-max-age', dev);
 const rapid = mode === 'rstp' ? 'RSTP' : mode === 'mstp' ? 'MSTP' : 'Rapid PVST+';
 if (mode === 'off')
 return { ms: 0, why: 'no spanning tree' };
+if (mode === 'stp' && restored && !direct)
+return { ms: 2 * fd, why: `STP: a restored link, listening and learning, 2 × forward delay ${(0, params_1.durationText)(fd)} (no old information to age out)` };
 if (mode === 'stp')
 return direct ? { ms: 2 * fd, why: `STP: listening and learning, 2 × forward delay ${(0, params_1.durationText)(fd)}` } : { ms: age + 2 * fd, why: `STP: max age ${(0, params_1.durationText)(age)} + 2 × forward delay ${(0, params_1.durationText)(fd)}` };
 if (this.params.str('stp-link-type', dev, (0, params_1.ifaceRef)(dev, bp)) === 'shared')
 return { ms: 2 * fd, why: `${rapid} on a shared link: listening and learning, 2 × forward delay ${(0, params_1.durationText)(fd)}` };
+if (restored)
+return { ms: 0, why: `${rapid}: a restored link, proposal and agreement` };
 return direct ? { ms: 0, why: `${rapid}: the alternate port takes over at once` } : { ms: 3 * hello, why: `${rapid}: 3 × hello ${(0, params_1.durationText)(hello)} before the old information ages out` };
 }
 recomputeTrees(changed = []) {
@@ -38906,6 +39230,7 @@ const l = this.net.links.get(id);
 if (l)
 at.add(l.a.device).add(l.b.device);
 }
+const restored = changed.length > 0 && changed.every((id) => this.linkUp(id));
 for (const [vlan, t] of old) {
 const n = this.tree(vlan);
 const same = n.root === t.root && n.blocked.size === t.blocked.size && n.ports.size === t.ports.size && Array.from(n.blocked).every((k) => t.blocked.has(k)) && Array.from(n.ports).every((k) => t.ports.has(k));
@@ -38915,7 +39240,7 @@ const opened = Array.from(n.ports).filter((k) => !n.blocked.has(k) && (t.blocked
 const waits = [];
 for (const k of opened) {
 const [dev, bp] = k.split('|');
-const c = this.convergence(dev, bp, at.has(dev));
+const c = this.convergence(dev, bp, at.has(dev), restored);
 if (c.ms <= 0)
 continue;
 const key = dev + '|' + bp + '|' + vlan;
@@ -38928,11 +39253,13 @@ this.fwdAt.delete(key);
 this.note('link', 'stp', dev, '', 'Port forwarding', 'forwarding', `${dev}:${bp} is forwarding in ${vlan ? 'VLAN ' + vlan : 'the untagged frames'} (the spanning tree converged)`);
 });
 }
-this.note('link', 'stp', n.root || '', '', 'Topology change', '', `The spanning tree of ${vlan ? 'VLAN ' + vlan : 'the untagged frames'} changed${opened.length ? ': ' + opened.map(net_1.portRefOf).join(', ') + ' forwarding' : ''}; the MAC tables of the VLAN are flushed${waits.length ? '. ' + waits.join('; ') : ''}`);
-for (const tab of this.macs.values()) {
+this.note('link', 'stp', n.root || '', '', 'Topology change', '', `The spanning tree of ${vlan ? 'VLAN ' + vlan : 'the untagged frames'} changed${opened.length ? ': ' + opened.map(net_1.portRefOf).join(', ') + ' forwarding' : ''}${opened.length ? '; the MAC tables of the VLAN are flushed (not on edge ports)' : ''}${waits.length ? '. ' + waits.join('; ') : ''}`);
+if (opened.length) {
+for (const [dev, tab] of this.macs) {
 for (const [k, e] of Array.from(tab))
-if (e.type === 'dynamic' && e.vlan === vlan)
+if (e.type === 'dynamic' && e.vlan === vlan && !this.edgePort(dev, e.port))
 tab.delete(k);
+}
 }
 }
 this.endStorms();
@@ -39735,6 +40062,39 @@ this.note('message', msg.protocol, sd.id, '', msg.type, '', msg.detail, this.now
 this.transmit(sd.id, member, { src: m.mac, dst: mac_1.BROADCAST, msg }, c === 'tagged' ? vlan : null, this.now, undefined, new Set([sd.id]));
 }
 }
+natIdle(e) {
+if (e.proto === 'tcp')
+return e.tcp === 'established' ? 7440000 : 240000;
+return e.proto === 'udp' ? 300000 : e.proto === 'icmp' ? 60000 : 600000;
+}
+natTcp(e, l4, inbound) {
+if (e.proto !== 'tcp' || !l4)
+return;
+const f = l4.flags || [];
+const has = (x) => f.indexOf(x) >= 0;
+if (has('RST') || has('FIN'))
+e.tcp = 'closing';
+else if (!inbound && has('SYN') && !has('ACK')) {
+e.tcp = 'opening';
+e.replied = false;
+}
+else if (inbound)
+e.replied = true;
+else if (e.tcp === 'opening' && e.replied && has('ACK') && !has('SYN'))
+e.tcp = 'established';
+}
+natGet(k, use = false) {
+const e = this.natTable.get(k);
+if (!e)
+return undefined;
+if (this.now - e.at > this.natIdle(e)) {
+this.natTable.delete(k);
+return undefined;
+}
+if (use)
+e.at = this.now;
+return e;
+}
 translate(dev, to, pkt, vrf, pat) {
 const proto = pkt.l4 ? pkt.l4.proto : '';
 const sport = natPort(pkt.l4, 'src');
@@ -39742,21 +40102,29 @@ const base = `${dev}|${(0, ipmath_1.formatAddr)(to)}|${(0, ipmath_1.formatAddr)(
 const mine = (e) => !!e && (0, ipmath_1.compareAddr)(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
 let port = sport;
 if (pat && sport !== undefined) {
-const cur = this.natTable.get(base + sport);
+const cur = this.natGet(base + sport);
 if (cur && !mine(cur)) {
-const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e));
+const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e) && !!this.natGet(k));
 if (again)
 port = Number(again[0].slice(base.length));
 else {
 let n = this.patNext.get(dev) || 1024;
-while (this.natTable.has(base + n))
+while (this.natGet(base + n))
 n = n >= 65535 ? 1024 : n + 1;
 this.patNext.set(dev, n >= 65535 ? 1024 : n + 1);
 port = n;
 }
 }
 }
-this.natTable.set(base + (port !== undefined ? port : ''), { inside: pkt.src, port: sport, vrf });
+const k = base + (port !== undefined ? port : '');
+const was = this.natGet(k);
+const e = { inside: pkt.src, port: sport, vrf, proto, at: this.now };
+if (proto === 'tcp') {
+e.tcp = was && mine(was) ? was.tcp : 'opening';
+e.replied = was && mine(was) ? was.replied : false;
+}
+this.natTcp(e, pkt.l4, false);
+this.natTable.set(k, e);
 return port;
 }
 bridgeNet(dev, l3) {
@@ -39810,7 +40178,7 @@ const proto = pkt.l4 ? pkt.l4.proto : '';
 const q = pkt.l4 && pkt.l4.proto === 'icmp' ? pkt.l4.quote : undefined;
 if (q) {
 const qport = q.proto === 'icmp' ? q.echoId : q.sport;
-const e = this.natTable.get(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
+const e = this.natGet(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
 if (e) {
 const inside = (0, ipmath_1.formatAddr)(e.inside);
 const quote = { ...q, src: inside, sport: q.proto === 'icmp' ? q.sport : e.port, echoId: q.proto === 'icmp' ? e.port : q.echoId, flow: q.flow.replace(`${q.src}:${qport !== undefined ? qport : 0}>`, `${inside}:${e.port !== undefined ? e.port : 0}>`) };
@@ -39820,8 +40188,9 @@ return { ...pkt, dst: e.inside, vrf: e.vrf, l4: { ...pkt.l4, quote } };
 }
 const dport = natPort(pkt.l4, 'dst');
 const k = `${dev}|${(0, ipmath_1.formatAddr)(pkt.dst)}|${(0, ipmath_1.formatAddr)(pkt.src)}|${proto}|${dport !== undefined ? dport : ''}`;
-const back = this.natTable.get(k);
+const back = this.natGet(k, true);
 if (back) {
+this.natTcp(back, pkt.l4, true);
 const moved = back.port !== undefined && back.port !== dport;
 this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${(0, ipmath_1.formatAddr)(pkt.dst)}${moved ? ':' + dport : ''} → ${(0, ipmath_1.formatAddr)(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
 return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port) : pkt.l4 };
@@ -40685,13 +41054,30 @@ if (a.addr.version === 4)
 return a;
 return undefined;
 }
+arpProbe(dev, l3, target, conflict) {
+this.probes.set(dev + ':' + l3.id, { target, conflict });
+const zero = { version: 4, bytes: [0, 0, 0, 0] };
+const msg = { protocol: 'arp', type: 'ARP Probe', label: `ARP Probe who has ${(0, ipmath_1.formatAddr)(target)}?`, detail: `ARP Probe (RFC 5227): ${dev}:${l3.id} (${l3.mac}) asks who has ${(0, ipmath_1.formatAddr)(target)}, sender address 0.0.0.0 — it checks the address its DHCP server gave it before it uses it` };
+this.note('message', msg.protocol, dev, '', msg.type, '', msg.detail, this.now, msg);
+this.emit(dev, l3, { src: l3.mac, dst: mac_1.BROADCAST, msg, arp: { op: 'request', sha: l3.mac, spa: zero, tha: '00:00:00:00:00:00', tpa: target } });
+}
+endProbe(dev, iface) {
+this.probes.delete(dev + ':' + iface);
+}
 arpReceive(dev, l3, frame, a) {
+const probing = this.probes.get(dev + ':' + l3.id);
+if (probing && (0, ipmath_1.compareAddr)(a.spa, probing.target) === 0) {
+probing.conflict(a.sha);
+return;
+}
+const probe = a.op === 'request' && a.spa.version === 4 && a.spa.bytes.every((b) => b === 0);
 const tab = this.arp.get(dev);
 const key = this.entryKey(l3.id, a.spa);
 const e = tab.get(key);
 const lent = this.borrowed(dev, l3);
 const ownTarget = l3.addrs.some((x) => (0, ipmath_1.compareAddr)(x.addr, a.tpa) === 0) || (!!lent && (0, ipmath_1.compareAddr)(lent.addr, a.tpa) === 0);
 const vip = this.protocols ? this.protocols.owns(dev, l3.id).find((o) => (0, ipmath_1.compareAddr)(o.addr, a.tpa) === 0) : undefined;
+this.addressConflict(dev, l3, a, ownTarget);
 if (a.gratuitous) {
 if (e && e.mac !== a.sha)
 this.learnEntry(dev, l3, a.spa, a.sha, isVirtual(a.sha) ? 'virtual' : 'gratuitous', 'gratuitous ARP');
@@ -40700,6 +41086,7 @@ e.refreshed = this.now;
 return;
 }
 if ((ownTarget || vip) && a.op === 'request') {
+if (!probe)
 this.learnEntry(dev, l3, a.spa, a.sha, 'dynamic', 'ARP Request for us');
 const mac = vip ? vip.mac : l3.mac;
 const label = `ARP Reply ${(0, ipmath_1.formatAddr)(a.tpa)} is at ${(0, mac_1.shortMac)(mac)}`;
@@ -40715,6 +41102,20 @@ return;
 }
 if (e && e.mac && e.mac !== a.sha)
 this.learnEntry(dev, l3, a.spa, a.sha, isVirtual(a.sha) ? 'virtual' : 'dynamic', 'ARP from the owner');
+}
+addressConflict(dev, l3, a, ownTarget) {
+if (a.sha === l3.mac || isVirtual(a.sha))
+return;
+const unspecified = a.spa.bytes.every((b) => b === 0);
+const mine = unspecified ? (ownTarget ? a.tpa : null) : l3.addrs.find((x) => x.addr.version === 4 && (0, ipmath_1.compareAddr)(x.addr, a.spa) === 0) ? a.spa : null;
+if (!mine || mine.version !== 4)
+return;
+const k = `${dev}|${l3.id}|${(0, ipmath_1.formatAddr)(mine)}`;
+if (this.conflicts.has(k))
+return;
+this.conflicts.add(k);
+this.note('state', 'arp', dev, '', 'address conflict', 'conflict', `${dev}:${l3.id}: ${(0, ipmath_1.formatAddr)(mine)} is also claimed by ${a.sha} (${unspecified ? 'an ARP Probe for it' : 'an ARP with it as the sender'}): a duplicate IPv4 address (RFC 5227); ${dev} defends its address with an ARP announcement`);
+this.gratuitous(dev, l3, mine, l3.mac, `defending the address against ${a.sha} (RFC 5227 §2.4)`);
 }
 ndReceive(dev, l3, frame, nd) {
 const tab = this.arp.get(dev);
@@ -42414,17 +42815,18 @@ return 20 + (l4.mss !== undefined ? 4 : 0);
 __defs["analysis/sim/protocols"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ProtocolSim = exports.ADV_RXMT = void 0;
+exports.parseDuration = exports.ProtocolSim = exports.ADV_RXMT = void 0;
 exports.ipOf = ipOf;
 exports.protoOf = protoOf;
+exports.bfdMultihop = bfdMultihop;
 exports.relationProfile = relationProfile;
-exports.parseDuration = parseDuration;
 const ip_1 = __req("model/ip");
 const protocols_1 = __req("model/protocols");
 const sim_profiles_1 = __req("model/sim-profiles");
 const types_1 = __req("model/types");
 const ipmath_1 = __req("analysis/ipmath");
 const routing_1 = __req("analysis/routing");
+Object.defineProperty(exports, "parseDuration", { enumerable: true, get: function () { return routing_1.parseDuration; } });
 const rip_1 = __req("analysis/sim/rip");
 const engine_1 = __req("analysis/sim/engine");
 const net_1 = __req("analysis/sim/net");
@@ -42452,7 +42854,13 @@ throw new Error(`${x.dev}:${x.l3.id} has no IP address: a session without one se
 return x.addr;
 }
 function protoOf(s) {
+if (s.profile.behaviour === 'bfd' && bfdMultihop(s))
+return 'UDP 4784';
 return s.profile.proto6 && s.local.addr && s.local.addr.version === 6 ? s.profile.proto6 : s.profile.proto;
+}
+function bfdMultihop(s) {
+const r = s.remote.addr;
+return !!r && !s.local.l3.addrs.some((a) => (0, ipmath_1.inPrefix)(a.net, r) && a.net.prefix < (a.net.version === 4 ? 32 : 128));
 }
 const TIMER_PARAMS = {
 'ospf.hello': { key: 'ospf-hello' },
@@ -42669,7 +43077,7 @@ return [];
 this.e.note('note', profile.id, a, b, 'not simulated', '', `${r.id}: ${a} and ${b} have no addresses to exchange ${profile.label} messages with`, 0);
 return [];
 }
-if (!sides.shared && LINK_LOCAL.indexOf(profile.behaviour) >= 0 && !(profile.behaviour === 'ldp' && profile.id !== 'ldp')) {
+if (!sides.shared && LINK_LOCAL.indexOf(profile.behaviour) >= 0 && !(profile.behaviour === 'ldp' && profile.id !== 'ldp') && profile.behaviour !== 'bfd') {
 this.e.note('note', profile.id, a, b, 'no adjacency', '', `${r.id}: ${a} and ${b} have no network in common, so no ${profile.label} adjacency forms between them`, 0);
 return [];
 }
@@ -42841,7 +43249,7 @@ const v = (0, routing_1.relParam)(s.rel, param, dev || s.dev);
 if (v === undefined)
 return null;
 const c = /multiplier|retries/.test(k);
-const ms = c ? (/^[0-9]+$/.test(v.trim()) ? Number(v) * 1000 : null) : parseDuration(v, k === 'interval' ? 'ms' : 's');
+const ms = c ? (/^[0-9]+$/.test(v.trim()) ? Number(v) * 1000 : null) : (0, routing_1.parseDuration)(v, k === 'interval' ? 'ms' : 's');
 return ms !== null && ms > 0 ? ms : null;
 };
 const ms = own(key, def && def.param);
@@ -43452,11 +43860,18 @@ return out;
 }
 }
 exports.ProtocolSim = ProtocolSim;
+const ALIAS_PROTO = { ipfix: 'UDP 4739', sflow: 'UDP 6343', tacacs: 'TCP 49', 'tacacs+': 'TCP 49' };
+function aliasProto(m, r, base) {
+const key = r.protocol.trim().toLowerCase();
+return key !== base && !m.protocols.has(key) ? ALIAS_PROTO[key] : undefined;
+}
 function relationProfile(m, r) {
 const base = (0, protocols_1.protocolBase)(m.protocols, r.protocol);
 const p = (0, sim_profiles_1.simProfile)(base);
-if (p)
-return p;
+if (p) {
+const own = p.behaviour === 'service' ? (0, service_relations_1.serviceProtoOf)(r) || aliasProto(m, r, base) : undefined;
+return own ? { ...p, proto: own } : p;
+}
 const def = (0, protocols_1.lookupProtocol)(m.protocols, r.protocol, r.category);
 return (0, sim_profiles_1.customProfile)('custom:' + base, def.label);
 }
@@ -43466,29 +43881,21 @@ return a.net.prefix === b.net.prefix && (0, ipmath_1.compareAddr)(a.net, b.net) 
 function netText(a) {
 return (0, ipmath_1.formatAddr)(a.net) + '/' + a.net.prefix;
 }
-function parseDuration(text, unit) {
-const m = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s|sec|min|m|h)?\s*$/i.exec(text);
-if (!m)
-return null;
-const n = Number(m[1]);
-const u = (m[2] || unit).toLowerCase();
-return Math.round(u === 'ms' ? n : u === 'min' || u === 'm' ? n * 60000 : u === 'h' ? n * 3600000 : n * 1000);
-}
 
 };
 __defs["analysis/sim/rip"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RipSim = exports.RIP_OWN_METRIC = exports.RIP_GARBAGE = exports.RIP_INFINITY = void 0;
+exports.RipSim = exports.RIP_GARBAGE = exports.RIP_OWN_METRIC = exports.RIP_INFINITY = void 0;
 const ip_1 = __req("model/ip");
 const routing_1 = __req("analysis/routing");
+Object.defineProperty(exports, "RIP_INFINITY", { enumerable: true, get: function () { return routing_1.RIP_INFINITY; } });
+Object.defineProperty(exports, "RIP_OWN_METRIC", { enumerable: true, get: function () { return routing_1.RIP_OWN_METRIC; } });
 const routing_policy_1 = __req("model/routing-policy");
 const ipmath_1 = __req("analysis/ipmath");
 const engine_1 = __req("analysis/sim/engine");
 const protocols_1 = __req("analysis/sim/protocols");
-exports.RIP_INFINITY = 16;
 exports.RIP_GARBAGE = 120000;
-exports.RIP_OWN_METRIC = 1;
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 class RipSim {
 constructor(P) {
@@ -43521,7 +43928,7 @@ if (!t)
 return [];
 const out = [];
 for (const r of t.routes.values())
-if (r.metric < exports.RIP_INFINITY && r.relation)
+if (r.metric < routing_1.RIP_INFINITY && r.relation)
 out.push({ net: r.net, metric: r.metric, relation: r.relation, peer: r.peer, origin: r.origin });
 return out.sort((a, b) => cmp((0, ipmath_1.prefixText)(a.net), (0, ipmath_1.prefixText)(b.net)));
 }
@@ -43553,7 +43960,7 @@ for (const [k, o] of Array.from(t.own)) {
 if (now.has(k))
 continue;
 t.own.delete(k);
-const r = { net: o.net, metric: exports.RIP_INFINITY, relation: '', peer: '', iface: '', origin: o.origin, gen: 0, garbage: true };
+const r = { net: o.net, metric: routing_1.RIP_INFINITY, relation: '', peer: '', iface: '', origin: o.origin, gen: 0, garbage: true };
 t.routes.set(k, r);
 this.collect(t, k, r);
 this.mark(t, k);
@@ -43579,11 +43986,11 @@ return;
 out.push({ prefix: k, metric, origin });
 };
 for (const [k, o] of t.own)
-add(k, o.net, exports.RIP_OWN_METRIC, o.origin);
+add(k, o.net, routing_1.RIP_OWN_METRIC, o.origin);
 for (const [k, r] of t.routes) {
 if (t.own.has(k))
 continue;
-add(k, r.net, r.iface === s.local.l3.id ? exports.RIP_INFINITY : r.metric, r.origin);
+add(k, r.net, r.iface === s.local.l3.id ? routing_1.RIP_INFINITY : r.metric, r.origin);
 }
 return out.sort((a, b) => cmp(a.prefix, b.prefix));
 }
@@ -43601,7 +44008,7 @@ let learned = 0;
 const bad = [];
 for (const e of entries) {
 const net = (0, ip_1.parsePrefix)(e.prefix);
-if (!net || !Number.isInteger(e.metric) || e.metric < 1 || e.metric > exports.RIP_INFINITY) {
+if (!net || !Number.isInteger(e.metric) || e.metric < 1 || e.metric > routing_1.RIP_INFINITY) {
 bad.push(`${e.prefix} metric ${e.metric}`);
 continue;
 }
@@ -43609,11 +44016,11 @@ if (t.own.has(e.prefix))
 continue;
 if (pol && pol.import.length && !(0, routing_policy_1.filterRoute)(pol.import, net, s.peer, 'import').permit)
 continue;
-const m = Math.min(exports.RIP_INFINITY, e.metric + cost);
+const m = Math.min(routing_1.RIP_INFINITY, e.metric + cost);
 const cur = t.routes.get(e.prefix);
 const same = !!cur && cur.relation === s.rel.id && cur.peer === s.peer;
-if (!cur || (cur.garbage && !same && m < exports.RIP_INFINITY)) {
-if (m >= exports.RIP_INFINITY)
+if (!cur || (cur.garbage && !same && m < routing_1.RIP_INFINITY)) {
+if (m >= routing_1.RIP_INFINITY)
 continue;
 const r = { net, metric: m, relation: s.rel.id, peer: s.peer, iface: s.local.l3.id, origin: e.origin, gen: 0, garbage: false };
 t.routes.set(e.prefix, r);
@@ -43623,12 +44030,12 @@ learned++;
 continue;
 }
 if (same) {
-if (m < exports.RIP_INFINITY)
+if (m < routing_1.RIP_INFINITY)
 this.refresh(t, e.prefix, cur, timeout.ms, timeout.text);
 if (m !== cur.metric) {
 cur.metric = m;
 cur.origin = e.origin;
-if (m >= exports.RIP_INFINITY) {
+if (m >= routing_1.RIP_INFINITY) {
 this.collect(t, e.prefix, cur);
 this.P.e.note('route', 'rip', s.dev, s.peer, 'withdrawn', '', `${s.dev}: ${e.prefix} is unreachable through ${s.peer} (metric 16 in its Response): set to 16, deleted after ${exports.RIP_GARBAGE / 1000} s`);
 }
@@ -43661,7 +44068,7 @@ const g = ++r.gen;
 this.P.e.after(ms, () => {
 if (r.gen !== g || !this.live(t) || t.routes.get(k) !== r || r.garbage)
 return;
-r.metric = exports.RIP_INFINITY;
+r.metric = routing_1.RIP_INFINITY;
 this.collect(t, k, r);
 this.P.e.note('route', 'rip', t.dev, r.peer, 'timed out', '', `${t.dev}: ${k} from ${r.peer} timed out (${text} without a Response bringing it): set to 16, deleted after ${exports.RIP_GARBAGE / 1000} s`);
 this.mark(t, k);
@@ -43680,9 +44087,9 @@ const t = this.tables.get(s.dev + '\0' + s.local.l3.vrf);
 if (!t)
 return;
 for (const [k, r] of t.routes) {
-if (r.relation !== s.rel.id || r.peer !== s.peer || r.metric >= exports.RIP_INFINITY)
+if (r.relation !== s.rel.id || r.peer !== s.peer || r.metric >= routing_1.RIP_INFINITY)
 continue;
-r.metric = exports.RIP_INFINITY;
+r.metric = routing_1.RIP_INFINITY;
 this.collect(t, k, r);
 this.mark(t, k);
 }
@@ -43739,7 +44146,9 @@ exports.RipSim = RipSim;
 __defs["analysis/sim/service-relations"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.SERVICE_PROTO_ATTR = void 0;
 exports.upstreamOf = upstreamOf;
+exports.serviceProtoOf = serviceProtoOf;
 exports.serviceRelations = serviceRelations;
 const names_1 = __req("analysis/names");
 const protocols_1 = __req("model/protocols");
@@ -43748,14 +44157,24 @@ function upstreamOf(r) {
 const a = r.attrs.find(([k]) => k === 'upstream');
 return a ? a[1] : undefined;
 }
+exports.SERVICE_PROTO_ATTR = 'service-proto';
+function serviceProtoOf(r) {
+const a = r.attrs.find(([k]) => k === exports.SERVICE_PROTO_ATTR);
+return a ? a[1] : undefined;
+}
 function serviceRelations(model, owner = () => null) {
 const out = [];
 const has = (protocol, a, b, upstream) => model.relations.some((r) => (0, protocols_1.protocolBase)(model.protocols, r.protocol) === protocol && (0, types_1.relationDevices)(r).indexOf(a) >= 0 && (0, types_1.relationDevices)(r).indexOf(b) >= 0) ||
 out.some((r) => r.protocol === protocol && r.endpoints[0].device === a && r.endpoints[1].device === b && upstreamOf(r) === upstream);
-const add = (id, protocol, client, server, label, upstream) => {
+const add = (id, protocol, client, server, label, upstream, proto) => {
 if (client === server || !model.index.devices.has(client) || !model.index.devices.has(server) || has(protocol, client, server, upstream))
 return;
-out.push({ id, protocol, category: 'service', label, endpoints: [{ device: client }, { device: server }], over: [], direction: 'unidirectional', attrs: upstream ? [['upstream', upstream]] : [], line: 0 });
+const attrs = [];
+if (upstream)
+attrs.push(['upstream', upstream]);
+if (proto)
+attrs.push([exports.SERVICE_PROTO_ATTR, proto]);
+out.push({ id, protocol, category: 'service', label, endpoints: [{ device: client }, { device: server }], over: [], direction: 'unidirectional', attrs, line: 0 });
 };
 const list = (v) => (Array.isArray(v) ? v.map((x) => String(x)) : []);
 for (const d of model.devices.slice().sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) {
@@ -43772,11 +44191,12 @@ add(`ntp-of-${d.id}-${k + 1}`, 'ntp', d.id, o, `NTP: ${d.id} asks ${o} at ${u}`,
 const aaa = svc.get('aaa');
 if (aaa)
 for (const c of list(aaa.values.clients))
-add(`aaa-${c}-${d.id}`, 'radius', c, d.id, `AAA: ${c} authenticates at ${d.id}`);
+add(`aaa-${c}-${d.id}`, 'radius', c, d.id, `AAA: ${c} authenticates at ${d.id}`, undefined, aaa.values.protocol === 'tacacs' ? 'TCP 49' : undefined);
 const log = svc.get('syslog');
+const logProto = log ? `${log.values.transport === 'tcp' ? 'TCP' : 'UDP'} ${typeof log.values.port === 'number' ? log.values.port : 514}` : '';
 if (log)
 for (const s of list(log.values.senders))
-add(`syslog-${s}-${d.id}`, 'syslog', s, d.id, `Syslog: ${s} logs to ${d.id}`);
+add(`syslog-${s}-${d.id}`, 'syslog', s, d.id, `Syslog: ${s} logs to ${d.id}`, undefined, logProto === 'UDP 514' ? undefined : logProto);
 const mon = svc.get('monitoring');
 if (mon)
 for (const t of list(mon.values.targets))
@@ -47204,7 +47624,7 @@ steps: [
 'Select a router, Layer 3 switch, firewall, load balancer, proxy or gateway. Its **Protocols** card lists what it runs.',
 'If its relations use a protocol it doesn’t run, a suggestion such as **+ Enable OSPF · used by ospf-13** enables it with one click. Otherwise choose one under **Enable a protocol…**.',
 'Fill in what the protocol requires: BGP’s **Local AS number**, OSPF’s **Router ID** (a loopback such as `lo0`, or an IPv4 address), IS-IS’s NET. Until then they are errors, here and in Problems.',
-'For VRRP or HSRP, open the interface and press **+ VRRP group**: its group number, virtual IP and priority.',
+'For VRRP or HSRP, open the interface and press **+ VRRP group**: its group number, virtual IP and priority. Preemption is on for VRRP and off for HSRP, GLBP and CARP; the relation’s `preempt: true` or `false` changes it.',
 '**Disable** removes a protocol and its values, after listing them; Ctrl+Z brings them back.',
 '**Routing policy** (a collapsed line on BGP, OSPF, IS-IS, EIGRP and RIP) says what the device advertises: by default every connected network, else the prefixes under **Advertise**; a **Default route** (always, or only while it has one); what it **Redistributes**; and the ordered **Import** and **Export** rules (**+ permit rule**, **+ deny rule**; action, prefix, peer, the lengths and BGP’s local preference or prepend under **More**). The first matching rule decides; a route no rule matches is denied. OSPF and IS-IS flood what they learn: they have **Import** rules only, which decide what the router installs.',
 ],
@@ -47589,7 +48009,7 @@ steps: [
 'Test traffic and **Send test** to a host name ask DNS first (*DNS A? srv.campus.example*, answered *DNS A srv.campus.example = 10.20.30.10*), then connect; a name missing from the server’s zone ends in NXDOMAIN, an unreachable server in a timeout.',
 'Click the server for **Show DHCP leases** and **Show DNS zone**, a client for **Show DNS cache**.',
 ],
-notes: ['One lease per interface; IPv4 DHCP crosses relays, DHCPv6 is served on the server’s own link only (no DHCPv6 relay). DNS has no negative caching and asks only the model’s servers. The model is never changed: after the simulation the client’s line says the lease is assigned in a simulation.'],
+notes: ['One lease per interface; IPv4 DHCP crosses relays, DHCPv6 is served on the server’s own link only (no DHCPv6 relay). A negative DNS answer is cached for the zone’s TTL; the resolver asks only the model’s servers. The model is never changed: after the simulation the client’s line says the lease is assigned in a simulation.'],
 figures: [['dhcp-sim', 'The simulation of enterprise-campus.yaml: the clients’ leases in the diagram, and srv’s DHCP leases in the simulation panel.']],
 },
 {
@@ -47621,7 +48041,7 @@ steps: [
 'Their packets are drawn like those of **Send network packets**, whatever protocols and senders are ticked (a model without multicast has none to tick): the join’s IGMP / MLD reports from the host’s interface (and what they cause at once: a multicast router’s PIM Join towards the source or RP, its group-specific query after a leave), the stream’s datagrams from its source and each copy the switches and routers make, as far as the simulation forwards them. Where they stop (a router that runs no PIM, a switch whose snooping knows no member and no router port, a VLAN’s end), the stream’s event says so. A dot opens the packet inspector; the event’s **Details** open its first message; the event log marks them **Test**.',
 'Both are listed under **Active events**. A join is *In progress* until a multicast router records the membership (*membership recorded by core1:Vlan10*), or until its reports are sent without any router recording it (*a member on its own segment only*); then it is *Completed*, and the membership stays, with **Leave group**. A stream is *In progress* (*Paused* while the simulation is) until **Stop stream**, which cancels its later datagrams; its line says its interval (*every 1 s of simulated time*), counts the datagrams its source sent (the copies multicast makes are not counted) and, apart from them, those each member received. Its source powered off, it sends nothing (*not sending: srv is off*) until it is up again. A host’s menu also leaves its groups and stops its streams, those of the model too. Fail a link on the tree: the routers’ RPF interfaces change, they join the new way and prune the old, and the members receive again.',
 ],
-notes: ['The election follows RFC 3376 / RFC 3810 (IGMPv2 / v3, MLDv1 / v2): the lowest address wins, the startup queries and the other querier present interval as specified; IGMPv1 is not simulated. All IGMP / MLD timers run on the simulated clock (in Real time pacing it follows real time).', 'The consistency checks report a switch VLAN without a snooping choice (an error), receivers without a querier in their subnet, sparse-mode groups without a rendezvous point, and a router whose route towards a source has no PIM neighbour.', 'A router keeps a member of named sources (an IGMPv3 / MLDv2 join with `sources` in the model) and a member of every source apart on one LAN: while someone there wants every source, every source is forwarded; when that membership ends, only the named sources stay. No group-and-source query is sent. An IPv6 stream goes from its interface’s global address, its MLD messages from the link-local one.', 'Snooping forwards by group: an IGMPv3 / MLDv2 member’s sources are shown in the snooping table but not filtered at the switch. A switch’s snooping querier sends IGMP queries only; IPv6 members are learned from their own reports. Memberships age in simulated time (robustness × query interval + response interval).'],
+notes: ['The election follows RFC 9776 / RFC 9777 (IGMPv2 / v3, MLDv1 / v2): the lowest address wins, the startup queries and the other querier present interval as specified; IGMPv1 is not simulated. All IGMP / MLD timers run on the simulated clock (in Real time pacing it follows real time).', 'The consistency checks report a switch VLAN without a snooping choice (an error), receivers without a querier in their subnet, sparse-mode groups without a rendezvous point, and a router whose route towards a source has no PIM neighbour.', 'A router keeps a member of named sources (an IGMPv3 / MLDv2 join with `sources` in the model) and a member of every source apart on one LAN: while someone there wants every source, every source is forwarded; when that membership ends, only the named sources stay. No group-and-source query is sent. An IPv6 stream goes from its interface’s global address, its MLD messages from the link-local one.', 'Snooping forwards by group: an IGMPv3 / MLDv2 member’s sources are shown in the snooping table but not filtered at the switch. A switch’s snooping querier sends IGMP queries only; IPv6 members are learned from their own reports. Memberships age in simulated time (robustness × query interval + response interval).'],
 figures: [
 ['querier', 'The querier election in the internal example multicast-querier.yaml: q1 (10.5.0.1) is the elected querier of VLAN 10 (its mark beside its status); q2, a candidate with a higher address, is on standby.'],
 ['mroutes', 'r1’s multicast routes in the simulation panel: the RP, the shared tree (*, 239.1.1.1) and the sources’ trees, each with its incoming and outgoing interfaces.'],
@@ -48182,7 +48602,7 @@ exports.ANALYSIS_SUPPORT = [
 {
 id: 'trace',
 name: 'Path tracing (Communication)',
-does: 'Longest-prefix forwarding over connected networks, static routes (distance, metric, recursive next hops) and the routes of enabled routing protocols’ adjacencies through the routing-policy subset (advertised prefixes, a default route, redistribution with its origin history, ordered import/export filters, BGP local preference and AS path); equal-cost paths (up to 16), VRFs, VRRP / HSRP holders, tunnels with their traced underlay, the layer-2 way through VLANs and Wi-Fi networks; the filtering decision of network policies (routers, Layer 3 switches, firewalls) Security gateways and an inline IDS/IPS’s block list for a given service; NAT of container bridges.',
+does: 'Longest-prefix forwarding over connected networks, static routes (distance, metric, recursive next hops) and the routes of enabled routing protocols’ adjacencies through the routing-policy subset (advertised prefixes, a default route, redistribution with its origin history, ordered import/export filters, BGP’s one best path: local preference, AS path, eBGP over iBGP, cost, BGP Identifier); the IGPs’ default metrics (OSPF reference bandwidth, IS-IS 10, EIGRP’s composite metric) and their equal-cost paths (up to the device’s maximum paths, 4), VRFs, VRRP / HSRP holders, tunnels with their traced underlay, the layer-2 way through VLANs and Wi-Fi networks; the filtering decision of network policies (routers, Layer 3 switches, firewalls) Security gateways and an inline IDS/IPS’s block list for a given service; NAT of container bridges.',
 not: 'the NAT service’s translations (the simulation applies them), policy-based routing, MPLS label forwarding, multicast forwarding (the simulation forwards multicast), spanning-tree blocking (the cable way is the shortest one through layer-2 devices), an IDS/IPS that has failed open (a state of the simulation).',
 },
 {
@@ -68608,6 +69028,7 @@ const protocols_1 = __req("analysis/sim/protocols");
 const proto_tcp_1 = __req("analysis/sim/proto-tcp");
 const pim_rp_1 = __req("analysis/pim-rp");
 const proto_routing_1 = __req("analysis/sim/proto-routing");
+const identity_1 = __req("analysis/identity");
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const addr = (s) => (0, ip_1.parseAddress)(s);
 function every(P, s, ms, fn) {
@@ -68632,17 +69053,21 @@ for (const sv of i.services) {
 if (FHRP.indexOf(sv.id) < 0)
 continue;
 const g = Number(sv.values.get('group'));
-const vipText = sv.values.get('virtual_ip');
-const vip = vipText ? (0, ip_1.parseAddress)(vipText) : null;
 const l3 = P.sd(d.id).l3.get(i.id);
-if (!vip || !l3 || !Number.isFinite(g))
+if (!l3 || !Number.isFinite(g))
+continue;
+for (const key of identity_1.VIRTUAL_KEYS) {
+const vipText = sv.values.get(key);
+const vip = vipText ? (0, ip_1.parseAddress)(vipText) : null;
+if (!vip || members.some((x) => x.dev === d.id && x.l3 === l3 && x.protocol === sv.id && x.group === g && x.vip.version === vip.version))
 continue;
 const owner = (sv.id === 'vrrp' || sv.id === 'carp') && l3.addrs.some((a) => (0, ipmath_1.compareAddr)(a.addr, vip) === 0);
 const prio = owner ? 255 : Number(sv.values.get('priority') || '100');
 const rels = P.m.relations.filter((r) => P.e.base(r) === sv.id && (0, types_1.relationDevices)(r).indexOf(d.id) >= 0);
 const rel = rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === i.id)) || rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === undefined));
 const pre = rel ? rel.attrs.find(([k]) => k === 'preempt') : undefined;
-members.push({ key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: (0, mac_1.virtualMac)(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : !hsrpLike(sv.id)), state: initState(sv.id), gen: 0, heardAt: -1, rel });
+members.push({ key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: (0, mac_1.virtualMac)(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : sv.id === 'vrrp'), state: initState(sv.id), gen: 0, heardAt: -1, rel });
+}
 }
 }
 }
@@ -68736,7 +69161,7 @@ backup(m, why);
 };
 const vrIn = (m, d, ttl) => {
 if (ttl !== 255) {
-P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} discards a ${label(m)} advertisement with TTL ${ttl} (RFC 5798 §7.1: only TTL 255)`);
+P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} discards a ${label(m)} advertisement with TTL ${ttl} (RFC 9568 §7.1: only TTL 255)`);
 return;
 }
 const theirs = d.prio || 0;
@@ -68752,12 +69177,16 @@ else if (!m.preempt || theirs >= m.prio)
 m.heardAt = P.e.now;
 else {
 m.lower = { dev: d.from || '', prio: theirs };
-P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} (priority ${m.prio}, preempt) discards ${d.from}'s advertisement with priority ${theirs}: it becomes Master when its master down timer expires (RFC 5798 §6.4.2)`);
+P.e.note('drop', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} (priority ${m.prio}, preempt) discards ${d.from}'s advertisement with priority ${theirs}: it becomes Master when its master down timer expires (RFC 9568 §6.4.2)`);
 }
 }
 else if (m.state === 'Master' && higher) {
 m.heardAt = P.e.now;
 backup(m, `${d.from} has priority ${theirs}`);
+}
+else if (m.state === 'Master' && m.protocol === 'vrrp' && theirs < m.prio) {
+P.e.note('note', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} (priority ${m.prio}) hears ${d.from}'s advertisement with the lower priority ${theirs}: it advertises at once (RFC 9568 §6.4.3)`);
+say(m);
 }
 };
 const hsTick = (m) => {
@@ -68847,7 +69276,7 @@ if (m.protocol !== proto || m.dev !== dev || !l3 || m.l3.id !== l3.id || m.group
 continue;
 if (d.vip !== (0, ipmath_1.formatAddr)(m.vip)) {
 const drop = m.protocol === 'carp';
-P.e.note(drop ? 'drop' : 'message', m.protocol, m.dev, d.from || '', msg.type, m.state, `${m.dev}:${m.l3.id}: ${label(m)} group ${m.group} from ${d.from} names virtual address ${d.vip}, here ${(0, ipmath_1.formatAddr)(m.vip)} — a misconfiguration${drop ? '; discarded (its HMAC covers the addresses)' : ', logged (RFC 5798 §7.1)'}`);
+P.e.note(drop ? 'drop' : 'message', m.protocol, m.dev, d.from || '', msg.type, m.state, `${m.dev}:${m.l3.id}: ${label(m)} group ${m.group} from ${d.from} names virtual address ${d.vip}, here ${(0, ipmath_1.formatAddr)(m.vip)} — a misconfiguration${drop ? '; discarded (its HMAC covers the addresses)' : ', logged (RFC 9568 §7.1)'}`);
 if (drop)
 continue;
 }
@@ -68877,7 +69306,9 @@ vrStart(m, `interface ${l3.id} came up`);
 P.extraStatus.push(() => members.map((m) => ({ protocol: m.protocol, name: `group ${m.group} (${(0, ipmath_1.formatAddr)(m.vip)}): ${m.dev}:${m.l3.id}`, device: m.dev, peer: '', state: m.state, detail: `priority ${m.prio}${m.owner ? ' (address owner)' : ''}${m.preempt ? ', preempt' : ''}; virtual MAC ${m.vmac}`, up: m.state !== initState(m.protocol), relation: m.rel ? m.rel.id : undefined })));
 }
 const IKE_TRIES = 5;
-const IKE_RTO = 2000;
+const IKE_RTO = 4000;
+const IKE_BASE = 1.8;
+const ikeWait = (n) => Math.round(IKE_RTO * Math.pow(IKE_BASE, n - 1));
 function ikeRekeyed(P, s, newSa, rekeyer) {
 const x = s.x;
 const old = x.sa;
@@ -68920,7 +69351,7 @@ x.pending = { mid, type, tries: 0, tok, what, sa };
 const send = (n) => P.unicast(s, type, `request (message ID ${mid})${n ? `, sent again (${n})` : ''}: ${detail}`, { ...data, mid, sa }, state);
 send(0);
 const again = (n) => {
-P.later(s, IKE_RTO * Math.pow(2, n - 1), () => {
+P.later(s, ikeWait(n), () => {
 const p = x.pending;
 if (!p || p.tok !== tok)
 return;
@@ -69489,7 +69920,7 @@ s.x.detail = `${p.request} every ${P.timer(s, p, 'hello').text}${p.id === 'snmp'
 },
 start(P, s) {
 const p = s.profile;
-const tcp = /^TCP/.test(p.proto) && p.id !== 'radius';
+const tcp = /^TCP/.test(p.proto);
 const sender = p.fromServer ? !s.initiator : s.initiator;
 if (tcp && !sender)
 (0, proto_tcp_1.tcpListen)(P, s);
@@ -69501,12 +69932,19 @@ if (p.id === 'snmp') {
 const timeout = P.param('snmp-timeout', s.dev);
 const asked = P.e.now;
 s.x.asked = asked;
-P.later(s, Number(timeout.value), () => {
+const unanswered = () => {
 const answered = s.x.answered;
-if (s.x.asked === asked && (answered === undefined || answered < asked)) {
-if (s.up || s.state !== 'Not responding')
-P.setState(s, 'Not responding', false, `no GetResponse within the SNMP timeout ${P.paramText(timeout)}`);
+return s.x.asked === asked && (answered === undefined || answered < asked);
+};
+for (let n = 1; n <= SNMP_RETRIES; n++) {
+P.later(s, n * Number(timeout.value), () => {
+if (unanswered())
+svcSend(P, s, p.request, `${p.messages[0].does} (retry ${n} of ${SNMP_RETRIES}: no GetResponse within ${P.paramText(timeout)})`);
+});
 }
+P.later(s, (SNMP_RETRIES + 1) * Number(timeout.value), () => {
+if (unanswered() && (s.up || s.state !== 'Not responding'))
+P.setState(s, 'Not responding', false, `no GetResponse to ${SNMP_RETRIES + 1} requests within the SNMP timeout ${P.paramText(timeout)} each`);
 });
 }
 if (tcp && !(0, proto_tcp_1.tcpOpen)(s)) {
@@ -69516,6 +69954,8 @@ return;
 if (tcp && !s.x.open)
 return;
 svcSend(P, s, p.request, p.messages[0].does);
+if (p.id === 'radius' && !tcp)
+radiusRetransmit(P, s);
 });
 },
 tcp(P, s, ev, why) {
@@ -69579,8 +70019,33 @@ P.setState(s, p.states[0], true, 'received');
 }
 },
 };
+const SNMP_RETRIES = 5;
+const RADIUS_RT = [2000, 4000, 8000];
+function radiusRetransmit(P, s) {
+const asked = P.e.now;
+s.x.asked = asked;
+const unanswered = () => {
+const answered = s.x.answered;
+return s.x.asked === asked && (answered === undefined || answered < asked);
+};
+let at = 0;
+RADIUS_RT.forEach((rt, i) => {
+at += rt;
+P.later(s, at, () => {
+if (!unanswered())
+return;
+if (i < RADIUS_RT.length - 1)
+svcSend(P, s, s.profile.request, `${s.profile.messages[0].does} (sent again, ${i + 2} of ${RADIUS_RT.length}: no answer within ${(0, params_1.durationText)(rt)}, RFC 5080)`);
+else {
+P.e.note('state', s.protocol, s.dev, s.peer, 'no answer', s.state, `${s.profile.label} ${s.rel.id}: ${s.dev} got no ${s.profile.response} for ${RADIUS_RT.length} ${s.profile.request}s (the last waited ${(0, params_1.durationText)(rt)}): it gives up on this request`);
+if (s.up)
+P.setState(s, s.profile.states[0], false, `no ${s.profile.response} for ${RADIUS_RT.length} requests`);
+}
+});
+});
+}
 function svcSend(P, s, type, detail) {
-if (/^TCP/.test(s.profile.proto) && s.profile.id !== 'radius') {
+if (/^TCP/.test(s.profile.proto)) {
 (0, proto_tcp_1.tcpSend)(P, s, type, detail, /ClientHello/.test(type) ? 517 : /ServerHello/.test(type) ? 1400 : 300);
 return;
 }
@@ -69841,6 +70306,7 @@ const helloOf = (dev) => (base === 'stp' ? Number(P.param('stp-hello', dev).valu
 const hello = helloOf('');
 const ttl = (p.timers.find((t) => t.key === 'dead') || { seconds: 120 }).seconds * 1000;
 const mac = p.mac || STP_MAC;
+const ticks = new Map();
 P.bootHooks.push(() => {
 for (const x of ports) {
 const tick = () => {
@@ -69849,16 +70315,20 @@ const sd = P.sd(x.dev);
 if (base === 'stp') {
 const bp = sd.portOf.get(x.port);
 const bport = bp ? sd.bridgePorts.get(bp) : undefined;
-const blocked = !!bport && P.e.net.vlans.some((v) => (0, net_1.carries)(bport.vlans, v) && P.e.blocked(x.dev, bport.id, v));
+const designated = !bport || !P.e.net.vlans.some((v) => (0, net_1.carries)(bport.vlans, v)) || P.e.net.vlans.some((v) => (0, net_1.carries)(bport.vlans, v) && !P.e.blocked(x.dev, bport.id, v) && !P.e.tree(v).rootPorts.has((0, net_1.portKey)(x.dev, bport.id)));
+const blocked = !designated;
 if (!blocked) {
-const root = stpRoot(P, devs);
-P.onPort('stp', x.dev, x.port, mac, 'BPDU', `${P.param('stp-mode', x.dev).value === 'stp' ? 'STP' : 'RSTP'} BPDU`, `${P.param('stp-mode', x.dev).value === 'stp' ? 'Configuration BPDU (802.1D)' : 'RST BPDU (802.1w)'} from ${x.dev}:${x.port}: root ${root || '?'}, bridge ${sd.bridgeId || x.dev}, hello ${(0, engine_1.fmtSec)(helloOf(x.dev))}`, {}, x.peer, r);
+const rootOf = stpRootOf(P, devs);
+const root = rootOf ? P.e.bridgeText(rootOf.dev, rootOf.vlan) : '';
+const rootVlan = rootOf ? rootOf.vlan : null;
+P.onPort('stp', x.dev, x.port, mac, 'BPDU', `${P.param('stp-mode', x.dev).value === 'stp' ? 'STP' : 'RSTP'} BPDU`, `${P.param('stp-mode', x.dev).value === 'stp' ? 'Configuration BPDU (802.1D)' : 'RST BPDU (802.1w)'} from ${x.dev}:${x.port}: root ${root || '?'}, bridge ${rootVlan === null ? sd.bridgeId || x.dev : P.e.bridgeText(x.dev, rootVlan)}, hello ${(0, engine_1.fmtSec)(helloOf(x.dev))}`, {}, x.peer, r);
 }
 }
 else
 P.onPort(base, x.dev, x.port, mac, p.messages[0].name, `${p.label} ${p.messages[0].name}`, `${p.messages[0].name} from ${x.dev}:${x.port}: system ${x.dev}, port ${x.port}, TTL ${(0, engine_1.fmtSec)(ttl)}`, { ttl }, x.peer, r);
 }
 };
+ticks.set(x, tick);
 P.whenPortUp(x.dev, x.port, () => P.periodic(() => true, () => helloOf(x.dev), tick));
 }
 });
@@ -69871,6 +70341,13 @@ x.heard = P.e.now;
 x.ttl = typeof from.ttl === 'number' ? from.ttl : ttl;
 if (!x.known && base !== 'stp') {
 x.known = true;
+if (base === 'lldp') {
+const send = ticks.get(x);
+const gen = x.gen;
+for (let n = 1; n <= 4; n++)
+P.e.after(n * 1000, () => { if (x.gen === gen && x.known)
+send(); });
+}
 P.e.note('state', base, dev, x.peer, 'neighbour known', 'neighbour known', `${p.label} on ${dev}:${x.port}: neighbour ${x.peer} port ${x.peerPort} (for ${(0, engine_1.fmtSec)(x.ttl)}, the TTL it announced)`);
 }
 const g = x.gen;
@@ -69905,16 +70382,15 @@ if (x.dev === dev)
 forget(x, `${dev} was powered off`);
 });
 P.extraStatus.push(() => base === 'stp'
-? devs.filter((d) => P.sd(d) && P.sd(d).bridge).map((d) => ({ protocol: 'stp', name: `${r.id}: ${d}`, device: d, peer: '', state: stpRoot(P, devs) === (P.sd(d).bridgeId || d) ? 'Root bridge' : 'Forwarding', detail: `bridge ${P.sd(d).bridgeId}; blocked: ${stpBlockedPorts(P, d).join(', ') || 'none'}`, up: true, relation: r.id }))
+? devs.filter((d) => P.sd(d) && P.sd(d).bridge).map((d) => ({ protocol: 'stp', name: `${r.id}: ${d}`, device: d, peer: '', state: (stpRootOf(P, devs) || { dev: '' }).dev === d ? 'Root bridge' : 'Forwarding', detail: `bridge ${(() => { const q = stpRootOf(P, devs); return q ? P.e.bridgeText(d, q.vlan) : P.sd(d).bridgeId; })()}; blocked: ${stpBlockedPorts(P, d).join(', ') || 'none'}`, up: true, relation: r.id }))
 : ports.map((x) => ({ protocol: base, name: `${x.dev}:${x.port} → ${x.peer}:${x.peerPort}`, device: x.dev, peer: x.peer, state: x.known ? 'neighbour known' : 'no neighbour', detail: `every ${(0, engine_1.fmtSec)(hello)}, TTL ${(0, engine_1.fmtSec)(ttl)}${x.known ? `; the neighbour's last advertisement ${(0, engine_1.fmtSec)(P.e.now - x.heard)} ago announced ${(0, engine_1.fmtSec)(x.ttl)}` : ''}`, up: x.known, relation: r.id })));
 }
 }
-function stpRoot(P, devs) {
+function stpRootOf(P, devs) {
 const theirs = P.e.net.vlans.find((v) => devs.some((d) => P.sd(d) && Array.from(P.sd(d).bridgePorts.values()).some((bp) => (0, net_1.carries)(bp.vlans, v))));
 const v = theirs !== undefined ? theirs : P.e.net.vlans.length ? P.e.net.vlans[0] : 0;
 const t = P.e.tree(v);
-const sd = t.root ? P.e.net.devices.get(t.root) : undefined;
-return sd ? sd.bridgeId : '';
+return t.root ? { dev: t.root, vlan: v } : null;
 }
 function stpBlockedPorts(P, dev) {
 const sd = P.sd(dev);
@@ -70260,7 +70736,6 @@ const ip_1 = __req("model/ip");
 const protocols_1 = __req("model/protocols");
 const services_1 = __req("model/services");
 const ipmath_1 = __req("analysis/ipmath");
-const checks_more_1 = __req("analysis/checks-more");
 const routing_1 = __req("analysis/routing");
 const engine_1 = __req("analysis/sim/engine");
 const params_1 = __req("analysis/sim/params");
@@ -70331,7 +70806,7 @@ const n = Number(v);
 return n <= 255 ? n : 1;
 }
 function ospfArea(s) {
-return (0, checks_more_1.areaKey)((0, routing_1.relParam)(s.rel, 'area', s.dev) || '0');
+return (0, routing_1.areaKey)((0, routing_1.relParam)(s.rel, 'area', s.dev) || '0');
 }
 function onIface(P, dev, iface) {
 return Array.from(P.sessions.values())
@@ -70513,11 +70988,19 @@ const hello = P.timer(s, s.profile, 'hello');
 const dead = P.timer(s, s.profile, 'dead');
 const seen = Array.from(new Set(onIface(P, s.dev, s.local.l3.id).filter((o) => o.state !== 'Down').map((o) => o.x.peerRid).filter((x) => !!x)));
 const area = ospfArea(s);
-P.multicast(s, group, 'Hello', `router ID ${rid}, area ${(0, routing_1.relParam)(s.rel, 'area', s.dev) || '0'}, priority ${prio}, hello ${hello.text}, dead ${dead.text}, ${f.type}, neighbours seen: ${seen.length ? seen.join(', ') : 'none'}${elects(f.type) ? `, DR ${f.dr || '0.0.0.0'}, BDR ${f.bdr || '0.0.0.0'}` : ''}`, { rid, prio, seen, hello: hello.ms, dead: dead.ms, area, type: f.type, dr: f.dr, bdr: f.bdr });
+const mask = ospfMask(s);
+P.multicast(s, group, 'Hello', `router ID ${rid}, area ${(0, routing_1.relParam)(s.rel, 'area', s.dev) || '0'}${mask !== undefined ? `, network mask /${mask}` : ''}, priority ${prio}, hello ${hello.text}, dead ${dead.text}, ${f.type}, neighbours seen: ${seen.length ? seen.join(', ') : 'none'}${elects(f.type) ? `, DR ${f.dr || '0.0.0.0'}, BDR ${f.bdr || '0.0.0.0'}` : ''}`, { rid, prio, seen, hello: hello.ms, dead: dead.ms, area, type: f.type, dr: f.dr, bdr: f.bdr, mask });
 });
 }
 function ospfMtu(P, s) {
 return Number(P.e.mtu(s.dev, s.local.l3).value);
+}
+function ospfMask(s) {
+const me = s.local.addr;
+if (!me || me.version !== 4)
+return undefined;
+const a = s.local.l3.addrs.find((x) => (0, ipmath_1.compareAddr)(x.addr, me) === 0);
+return a ? a.net.prefix : undefined;
 }
 function ospfMismatch(P, s, d) {
 const hello = P.timer(s, s.profile, 'hello');
@@ -70528,9 +71011,9 @@ if (d.dead !== undefined && d.dead !== dead.ms)
 return `dead interval ${(0, engine_1.fmtSec)(d.dead)} in its Hello, ${dead.text} here`;
 if (d.area !== undefined && d.area !== ospfArea(s))
 return `area ${d.area} in its Hello, ${ospfArea(s)} here`;
-const t = ospfIf(P, s).type;
-if (d.type !== undefined && d.type !== t)
-return `network type ${d.type} there, ${t} here`;
+const mask = ospfMask(s);
+if (d.mask !== undefined && mask !== undefined && d.mask !== mask && ospfIf(P, s).type !== 'point-to-point')
+return `network mask /${d.mask} in its Hello, /${mask} here`;
 return '';
 }
 function ospfDown(P, s, why) {
@@ -70581,6 +71064,11 @@ x.mismatch = undefined;
 const f = ospfIf(P, s);
 if (f.state === 'Down')
 ospfIfUp(P, s);
+if (d.type !== undefined && x.peerType !== d.type) {
+x.peerType = d.type;
+if (!(0, routing_1.ospfTypesAgree)(f.type, d.type))
+P.e.note('drop', 'ospf', s.dev, s.peer, 'network types disagree', s.state, `OSPF ${s.rel.id}: ${s.dev} runs ${f.type}, ${s.peer} ${d.type}: the Hellos match (the network type is not in them) and the adjacency forms, but their router LSAs disagree (a transit network on one side, a point-to-point link on the other) — SPF's two-way check fails, no routes over it (RFC 2328 §16.1)`);
+}
 const prioWas = x.peerPrio;
 const declWas = `${x.peerDr}|${x.peerBdr}`;
 x.peerRid = d.rid;
@@ -70733,9 +71221,12 @@ return ['Exchange', 'Loading', 'Full'].indexOf(s.state) >= 0;
 },
 floodsDuring: ['Exchange', 'Loading'],
 adjUp(P, s) {
+const f = ospfIf(P, s);
+const peerType = s.x.peerType;
+if (peerType !== undefined && !(0, routing_1.ospfTypesAgree)(f.type, peerType))
+return false;
 if (s.state === 'Full')
 return true;
-const f = ospfIf(P, s);
 if (s.state !== '2-Way' || !elects(f.type) || !f.drDev)
 return false;
 const meFull = s.dev === f.drDev || Array.from(P.sessions.values()).some((o) => o.protocol === 'ospf' && o.dev === s.dev && o.peer === f.drDev && o.state === 'Full');
@@ -70747,28 +71238,12 @@ return P.recordsIn(s.dev, P.instanceOf(s)).some((r) => r.origin === f.drDev && r
 },
 down: ospfDown,
 };
-const ISIS_MAC = '01:80:c2:00:00:15';
-function isisIdentity(P, dev) {
-const d = P.m.index.devices.get(dev);
-const svc = d ? d.services.find((x) => x.id === 'isis') : undefined;
-const net = svc ? (svc.values.get('net') || '').trim().toLowerCase() : '';
-const parts = net.split('.');
-const lv = svc ? svc.values.get('level') : undefined;
-const level = lv === 'level-1' || lv === 'level-1-2' ? lv : 'level-2';
-if (parts.length >= 5)
-return { sys: parts.slice(-4, -1).join('.'), area: parts.slice(0, -4).join('.'), level };
-return { sys: routerId(P, dev, 'isis'), area: '', level };
+function isisMac(P, dev) {
+return isisIdentity(P, dev).level === 'level-1' ? { mac: '01:80:c2:00:00:14', name: 'AllL1ISs' } : { mac: '01:80:c2:00:00:15', name: 'AllL2ISs' };
 }
-function isisMismatch(me, d) {
-if (d.sys === me.sys)
-return `the same system ID ${me.sys} (a duplicate system ID)`;
-const l1 = (x) => x === 'level-1' || x === 'level-1-2';
-const l2 = (x) => x === 'level-2' || x === 'level-1-2';
-if (l2(me.level) && l2(d.level))
-return '';
-if (l1(me.level) && l1(d.level))
-return d.area === me.area ? '' : `level 1 only, and area ${d.area} there, ${me.area} here`;
-return `no level in common (${d.level} there, ${me.level} here)`;
+function isisIdentity(P, dev) {
+const id = (0, routing_1.isisNet)(P.m.index.devices.get(dev));
+return id.sys ? id : { ...id, sys: routerId(P, dev, 'isis') };
 }
 function isisSummary(P, s) {
 return P.dbOf(s).map((r) => ({ k: r.origin + '|' + r.inst, seq: r.seq }));
@@ -70780,10 +71255,11 @@ isisFrame(P, s, 'CSNP', `${why}: the database summary, ${sum.map((x) => x.k.slic
 function isisFrame(P, s, type, detail, data) {
 if (!P.e.isL3Up(s.dev, s.local.l3.id))
 return;
-const m = P.msg(s, type, `${s.dev} on ${s.local.l3.id} to ${ISIS_MAC} (AllL2ISs): ${detail}`, data);
+const to = isisMac(P, s.dev);
+const m = P.msg(s, type, `${s.dev} on ${s.local.l3.id} to ${to.mac} (${to.name}): ${detail}`, data);
 P.e.note('message', s.protocol, s.dev, s.peer, type, '', m.detail, P.e.now, m);
 P.lane(s.rel, s.dev, s.peer, m, 2 * P.e.hopTime());
-P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: ISIS_MAC, msg: m, pdu: true });
+P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: to.mac, msg: m, pdu: true });
 }
 const isis = {
 learns(_P, s) {
@@ -70802,18 +71278,19 @@ if (!P.e.isL3Up(s.dev, s.local.l3.id) || s.local.l3.kind === 'tunnel')
 return;
 const me = isisIdentity(P, s.dev);
 const seen = (P.byRel.get(s.rel.id) || []).filter((o) => o.dev === s.dev && o.state !== 'Down' && typeof o.x.peerSys === 'string').map((o) => o.x.peerSys);
-const m = P.msg(s, 'IIH', `${s.dev} on ${s.local.l3.id} to ${ISIS_MAC} (AllL2ISs): system ID ${me.sys}${me.area ? ', area ' + me.area : ''}, ${me.level}, hold ${P.timer(s, s.profile, 'dead').text}; neighbours seen: ${seen.join(', ') || 'none'}`, { seen, sys: me.sys, area: me.area, level: me.level });
+const to = isisMac(P, s.dev);
+const m = P.msg(s, 'IIH', `${s.dev} on ${s.local.l3.id} to ${to.mac} (${to.name}): system ID ${me.sys}${me.area ? ', area ' + me.area : ''}, ${me.level}, hold ${P.timer(s, s.profile, 'dead').text}; neighbours seen: ${seen.join(', ') || 'none'}`, { seen, sys: me.sys, area: me.area, level: me.level });
 P.e.note('message', s.protocol, s.dev, s.peer, 'IIH', '', m.detail, P.e.now, m);
 for (const o of (P.byRel.get(s.rel.id) || []).filter((q) => q.dev === s.dev))
 P.lane(s.rel, s.dev, o.peer, m, 2 * P.e.hopTime());
-P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: ISIS_MAC, msg: m, pdu: true });
+P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: to.mac, msg: m, pdu: true });
 });
 },
 rx(P, s, msg) {
 const d = (msg.data || {});
 if (msg.type === 'IIH') {
 const me = isisIdentity(P, s.dev);
-const bad = isisMismatch(me, d);
+const bad = (0, routing_1.isisRefusal)(me, d);
 if (bad) {
 if (s.x.mismatch !== bad) {
 s.x.mismatch = bad;
@@ -70880,14 +71357,25 @@ return;
 P.shared.set(key, true);
 const group = addr((0, protocols_2.ipOf)(s.local).version === 4 ? s.profile.group4 : s.profile.group6);
 P.periodic(() => true, () => P.timer(s, s.profile, 'hello').ms, () => {
+const as = (0, services_1.eigrpAsn)(P.m.index.devices.get(s.dev));
 if (P.e.isL3Up(s.dev, s.local.l3.id))
-P.multicast(s, group, 'Hello', `hold ${P.timer(s, s.profile, 'dead').text}`);
+P.multicast(s, group, 'Hello', `AS ${as === undefined ? '?' : as}, hold ${P.timer(s, s.profile, 'dead').text}`, { as });
 });
 },
 rx(P, s, msg) {
 const d = (msg.data || {});
 const hold = P.timer(s, s.profile, 'dead');
 if (msg.type === 'Hello') {
+const own = (0, services_1.eigrpAsn)(P.m.index.devices.get(s.dev));
+if (d.as !== own) {
+const bad = `AS ${d.as === undefined ? '?' : d.as} in its Hello, AS ${own === undefined ? '?' : own} here`;
+if (s.x.mismatch !== bad) {
+s.x.mismatch = bad;
+P.e.note('drop', 'eigrp', s.dev, s.peer, 'Hello ignored', s.state, `EIGRP ${s.rel.id}: ${s.dev} discards ${s.peer}'s Hello: ${bad} — no neighbour`);
+}
+return;
+}
+s.x.mismatch = undefined;
 deadCheck(P, s, hold.ms, () => eigrp.down(P, s, `hold time expired (${hold.text})`));
 if (s.state === 'Down') {
 P.setState(s, 'Pending', false, `Hello from ${s.peer}`);
@@ -71159,8 +71647,10 @@ if (o.as === null || exp.as === null || o.as !== exp.as)
 return `OPEN Message Error / Bad Peer AS: AS ${o.as === null ? '?' : o.as} in the OPEN, ${s.dev} expects ${exp.as === null ? 'an AS it does not know' : 'AS ' + exp.as} (${exp.how})`;
 if (o.hold === 1 || o.hold === 2)
 return `OPEN Message Error / Unacceptable Hold Time (${o.hold} s)`;
-if (o.id === routerId(P, s.dev, 'bgp'))
-return `OPEN Message Error / Bad BGP Identifier (${o.id} is ${s.dev}'s own)`;
+if (o.id === '0.0.0.0')
+return 'OPEN Message Error / Bad BGP Identifier (0.0.0.0)';
+if (o.id === routerId(P, s.dev, 'bgp') && o.as === bgpOwnAs(P, s.dev))
+return `OPEN Message Error / Bad BGP Identifier (${o.id} is ${s.dev}'s own, from an internal peer)`;
 return '';
 }
 function bgpNegotiate(P, s, peer) {
@@ -71289,6 +71779,7 @@ else
 P.later(s, 1000, () => P.setState(s, 'Active', false, 'waiting for the peer to connect again'));
 },
 };
+const LDP6_GROUP = addr('ff02::2');
 const ldp = {
 start(P, s) {
 const targeted = s.protocol !== 'ldp';
@@ -71297,13 +71788,23 @@ const name = targeted ? 'Targeted Hello' : 'Hello';
 (0, proto_tcp_1.tcpListen)(P, s);
 every(P, s, () => P.timer(s, s.profile, 'hello').ms, () => {
 const hello = P.timer(s, s.profile, 'hello');
-if (targeted || (0, protocols_2.ipOf)(s.local).version === 6)
-P.unicast(s, name, `transport address ${(0, ipmath_1.formatAddr)((0, protocols_2.ipOf)(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`);
+const text = `transport address ${(0, ipmath_1.formatAddr)((0, protocols_2.ipOf)(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`;
+if (targeted)
+P.unicast(s, name, text);
 else {
 const key = `ldp-hello|${s.rel.id}|${s.dev}|${Math.floor(P.e.now / hello.ms)}`;
 if (!P.shared.has(key)) {
+if ((0, protocols_2.ipOf)(s.local).version === 6) {
+const ll = s.local.l3.ll;
+if (!ll)
+return;
 P.shared.set(key, true);
-P.multicast(s, group, 'Hello', `transport address ${(0, ipmath_1.formatAddr)((0, protocols_2.ipOf)(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`);
+P.multicast(s, LDP6_GROUP, 'Hello', text, {}, '', { src: ll.addr, hop: 255 });
+}
+else {
+P.shared.set(key, true);
+P.multicast(s, group, 'Hello', text);
+}
 }
 }
 });
@@ -71419,8 +71920,12 @@ if (P.e.isL3Up(s.dev, s.local.l3.id))
 P.unicast(s, 'Control', `state ${s.state}, desired min TX ${(0, engine_1.fmtSec)(tx)}${tx !== iv.ms ? ' (at least 1 s while not Up)' : ''}, required min RX ${(0, engine_1.fmtSec)(iv.ms)}, detect multiplier ${n}`, { state: s.state, minTx: tx, minRx: iv.ms, mult: n });
 });
 },
-rx(P, s, msg) {
+rx(P, s, msg, pkt) {
 const d = (msg.data || {});
+if (pkt && !(0, protocols_2.bfdMultihop)(s) && pkt.ttl !== 255) {
+P.e.note('drop', 'bfd', s.dev, s.peer, 'Control', s.state, `BFD ${s.rel.id}: ${s.dev} discards a Control packet from ${s.peer} with TTL ${pkt.ttl}: a single-hop session takes only 255 (RFC 5881 §5)`);
+return;
+}
 const peerState = d.state || 'Down';
 const iv = P.timer(s, s.profile, 'interval');
 const n = typeof d.mult === 'number' ? d.mult : Math.max(1, Math.round(P.timer(s, s.profile, 'multiplier').ms / 1000));
@@ -71489,6 +71994,7 @@ this.rifs = new Map();
 this.snoops = new Map();
 this.sqs = new Map();
 this.heard = new Map();
+this.qrv = new Map();
 this.mroutes = new Map();
 this.streams = [];
 this.rx = new Map();
@@ -71824,10 +72330,13 @@ this.e.note('state', 'igmp', dev, '', 'joins', 'member', `${dev}:${iface} joins 
 this.e.stateVersion++;
 this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited)'));
 const gen = ++hg.gen;
-this.e.after(this.unsolicited(dev, iface), () => {
+const rob = this.qrv.get(`${dev}|${iface}|${g.version}`) || 2;
+for (let n = 1; n < rob; n++) {
+this.e.after(n * this.unsolicited(dev, iface), () => {
 if (hg.gen === gen && (this.hosts.get(key) || new Map()).get(hg.group) === hg)
 this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited, repeated)'));
 });
+}
 return null;
 }
 unsolicited(dev, iface) {
@@ -72117,7 +72626,8 @@ return this.e.params.num('igmp-robustness', dev, null, at) * this.e.params.num('
 }
 gmi(dev, iface) {
 const at = iface ? (0, params_1.ifaceRef)(dev, iface) : null;
-return this.e.params.num('igmp-robustness', dev, null, at) * this.e.params.num('igmp-query', dev, null, at) + this.e.params.num('igmp-max-resp', dev, null, at);
+const resp = this.e.params.num('igmp-max-resp', dev, null, at);
+return this.e.params.num('igmp-robustness', dev, null, at) * this.e.params.num('igmp-query', dev, null, at) + (this.ver(dev, iface) === 'v2' ? 1 : 2) * resp;
 }
 generalQuery(ri) {
 const src = this.queryAddr(ri);
@@ -72128,7 +72638,7 @@ const v = ri.addr.version;
 const all = A(v === 4 ? '224.0.0.1' : 'ff02::1');
 const mrt = this.e.params.num('igmp-max-resp', ri.dev, null, this.at(ri));
 const vn = this.verName(v, this.ver(ri.dev, ri.l3.id));
-this.igmpSend(ri.dev, ri.l3, src, all, 'Query', `${this.name(v)} Query (general)`, `${vn} General Query from ${ri.dev} (${(0, ipmath_1.formatAddr)(src)}, the querier) to ${(0, ipmath_1.formatAddr)(all)}: which groups have members? Answer within ${(0, params_1.durationText)(mrt)}`, { type: 'Membership Query (general)', version: vn, maxResp: mrt / 1000 }, { maxResp: mrt, querier: (0, ipmath_1.formatAddr)(src) });
+this.igmpSend(ri.dev, ri.l3, src, all, 'Query', `${this.name(v)} Query (general)`, `${vn} General Query from ${ri.dev} (${(0, ipmath_1.formatAddr)(src)}, the querier) to ${(0, ipmath_1.formatAddr)(all)}: which groups have members? Answer within ${(0, params_1.durationText)(mrt)}`, { type: 'Membership Query (general)', version: vn, maxResp: mrt / 1000 }, { maxResp: mrt, querier: (0, ipmath_1.formatAddr)(src), qrv: this.ver(ri.dev, ri.l3.id) === 'v3' ? this.e.params.num('igmp-robustness', ri.dev, null, this.at(ri)) : undefined });
 }
 groupQuery(ri, group) {
 const src = this.queryAddr(ri);
@@ -72178,6 +72688,8 @@ else
 this.memberReported(ri, d.group, (0, ipmath_1.formatAddr)(pkt.src), msg, d.sources || []);
 return;
 }
+if (msg.type === 'Query' && !d.group && typeof d.qrv === 'number')
+this.qrv.set(`${dev}|${l3.id}|${v}`, d.qrv);
 if (msg.type === 'Query')
 this.heard.set(`${dev}|${l3.id}|${v}`, { from: `${(0, ipmath_1.formatAddr)(pkt.src)}${d.from ? ' (' + d.from + ')' : ''}`, at: this.e.now });
 const m = this.hosts.get(dev + '|' + l3.id);
@@ -73640,6 +74152,7 @@ const LEG_PORTS = {
 'to-client': [67, 68],
 };
 const RENEW_MIN = 60000;
+const DECLINE_PAUSE = 10000;
 class NetServicesSim {
 clientStatus(dev, iface) {
 const c = this.clients.get(dev + ':' + iface);
@@ -73651,6 +74164,7 @@ this.scopes = [];
 this.clients = new Map();
 this.onLeaseFailed = null;
 this.cache = new Map();
+this.negative = new Map();
 this.queries = new Map();
 this.qid = 0;
 this.v6Dns = null;
@@ -73704,6 +74218,7 @@ exclude: new Set(s.exclude),
 res: new Map(s.reservations.map((r) => [r.mac, r.ip])),
 domain: s.domain,
 leases: new Map(),
+declined: new Map(),
 });
 });
 }
@@ -73785,17 +74300,79 @@ if (!l3)
 return;
 c.state = 'REQUESTING';
 c.offer = { ip: (0, ip_1.parseAddress)(d.yiaddr), server: (0, ip_1.parseAddress)(d.server), prefix: d.prefix || 24, gateway: d.gateway ? (0, ip_1.parseAddress)(d.gateway) : undefined, dns: (d.dns || []).map((x) => (0, ip_1.parseAddress)(x)), lease: d.lease || netservices_1.DEFAULT_LEASE, domain: d.domain };
-const gen = ++c.gen;
-const q = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: d.yiaddr, server: d.server };
-const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${d.yiaddr}`, `DHCPREQUEST from ${c.dev}:${c.iface} (${c.mac}, xid ${hex(c.xid)}), broadcast: it takes ${d.yiaddr} from server ${d.server}`, q);
+c.gen++;
+this.requestOffer(c, 1);
+}
+requestOffer(c, n) {
+const l3 = this.l3(c);
+const o = c.offer;
+if (!l3 || !o || c.state !== 'REQUESTING')
+return;
+const gen = c.gen;
+const ip = (0, ipmath_1.formatAddr)(o.ip);
+const q = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: ip, server: (0, ipmath_1.formatAddr)(o.server) };
+const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${ip}`, `DHCPREQUEST from ${c.dev}:${c.iface} (${c.mac}, xid ${hex(c.xid)}), broadcast: it takes ${ip} from server ${(0, ipmath_1.formatAddr)(o.server)}${n > 1 ? ` (sent again, ${n})` : ''}`, q);
 this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPREQUEST', '', m.detail, this.P.e.now, m);
 this.send(c.dev, ZERO, BROADCAST, l3.vrf, m, 'to-server', l3);
-this.P.e.after(Number(this.P.e.params.get('dhcp-backoff', c.dev, null, (0, params_1.ifaceRef)(c.dev, c.iface)).value), () => {
+const base = Number(this.P.e.params.get('dhcp-backoff', c.dev, null, (0, params_1.ifaceRef)(c.dev, c.iface)).value);
+this.P.e.after(Math.min(BACKOFF_MAX, base * Math.pow(2, n - 1)), () => {
 if (c.gen !== gen || c.state !== 'REQUESTING')
 return;
+if (n < this.retries(c)) {
+this.requestOffer(c, n + 1);
+return;
+}
 c.state = 'INIT';
 c.attempt = 0;
-this.discover(c, 'no DHCPACK for its request');
+this.discover(c, `no DHCPACK after ${n} DHCPREQUESTs`);
+});
+}
+probe(c, ack) {
+const l3 = this.l3(c);
+if (!l3 || !ack.yiaddr)
+return;
+const target = (0, ip_1.parseAddress)(ack.yiaddr);
+c.state = 'PROBING';
+const gen = ++c.gen;
+let taken = false;
+this.P.e.note('state', 'dhcp', c.dev, '', 'ARP probe', 'probing', `${c.dev}:${c.iface} got a DHCPACK for ${ack.yiaddr}: it probes the address with ARP before it uses it (3 probes, 1 s apart)`);
+for (let n = 0; n < 3; n++) {
+this.P.e.after(n * 1000, () => {
+if (c.gen === gen && c.state === 'PROBING' && !taken)
+this.P.e.arpProbe(c.dev, l3, target, (by) => {
+if (c.gen !== gen || c.state !== 'PROBING' || taken)
+return;
+taken = true;
+this.P.e.endProbe(c.dev, c.iface);
+this.decline(c, ack, by);
+});
+});
+}
+this.P.e.after(3000, () => {
+if (c.gen !== gen || c.state !== 'PROBING' || taken)
+return;
+this.P.e.endProbe(c.dev, c.iface);
+c.state = 'REQUESTING';
+c.probed = true;
+this.acked(c, ack);
+});
+}
+decline(c, ack, by) {
+const l3 = this.l3(c);
+if (!l3)
+return;
+const q = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: ack.yiaddr, server: ack.server };
+const m = this.msg('DHCPDECLINE', `DHCPDECLINE ${ack.yiaddr}`, `DHCPDECLINE from ${c.dev}:${c.iface} (${c.mac}), broadcast: ${ack.yiaddr} is in use (an ARP answer from ${by}); it asks again in ${(0, params_1.durationText)(DECLINE_PAUSE)}`, q);
+this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPDECLINE', '', m.detail, this.P.e.now, m);
+this.send(c.dev, ZERO, BROADCAST, l3.vrf, m, 'to-server', l3);
+c.state = 'INIT';
+c.attempt = 0;
+c.probed = false;
+c.offer = undefined;
+const gen = ++c.gen;
+this.P.e.after(DECLINE_PAUSE, () => {
+if (c.gen === gen && c.state === 'INIT')
+this.discover(c, 'its address was declined');
 });
 }
 acked(c, d) {
@@ -73803,6 +74380,11 @@ if (d.xid !== c.xid || !d.yiaddr)
 return;
 if (c.state !== 'REQUESTING' && c.state !== 'RENEWING' && c.state !== 'REBINDING')
 return;
+if (c.state === 'REQUESTING' && !c.probed && this.P.e.params.get('dhcp-arp-probe', c.dev, null, (0, params_1.ifaceRef)(c.dev, c.iface)).value === 'on') {
+this.probe(c, d);
+return;
+}
+c.probed = false;
 const ip = (0, ip_1.parseAddress)(d.yiaddr);
 const prefix = d.prefix || (c.offer ? c.offer.prefix : 24);
 const net = { ...(0, ipmath_1.networkOf)({ version: 4, bytes: ip.bytes, prefix }) };
@@ -73841,8 +74423,8 @@ c.state = rebind ? 'REBINDING' : 'RENEWING';
 if (!again)
 c.xid = (hash(`${c.dev}|${c.iface}|renew|${this.P.e.now}`) >>> 0) % 0xffffffff;
 const gen = c.gen;
-const d = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, ciaddr: (0, ipmath_1.formatAddr)(l.addr.addr), requested: (0, ipmath_1.formatAddr)(l.addr.addr) };
-const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${(0, ipmath_1.formatAddr)(l.addr.addr)} (${rebind ? 'rebind' : 'renew'})`, `DHCPREQUEST from ${c.dev}:${c.iface} (${(0, ipmath_1.formatAddr)(l.addr.addr)}): ${rebind ? 'rebinding at T2 (7/8 of the lease), broadcast to any server' : `renewing at T1 (half the lease), unicast to its server ${l.server ? (0, ipmath_1.formatAddr)(l.server) : ''}`}${again ? ` (sent again, ${again})` : ''}`, d);
+const d = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, ciaddr: (0, ipmath_1.formatAddr)(l.addr.addr) };
+const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${(0, ipmath_1.formatAddr)(l.addr.addr)} (${rebind ? 'rebind' : 'renew'})`, `DHCPREQUEST from ${c.dev}:${c.iface} (ciaddr ${(0, ipmath_1.formatAddr)(l.addr.addr)}, no requested-IP option): ${rebind ? 'rebinding at T2 (7/8 of the lease), broadcast to any server' : `renewing at T1 (half the lease), unicast to its server ${l.server ? (0, ipmath_1.formatAddr)(l.server) : ''}`}${again ? ` (sent again, ${again})` : ''}`, d);
 this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPREQUEST', '', m.detail, this.P.e.now, m);
 if (rebind || !l.server)
 this.send(c.dev, l.addr.addr, BROADCAST, l3.vrf, m, 'to-server', l3);
@@ -73886,7 +74468,7 @@ this.discover(c, 'a DHCPNAK');
 }
 return;
 }
-if (type === 'DHCPDISCOVER' || type === 'DHCPREQUEST') {
+if (type === 'DHCPDISCOVER' || type === 'DHCPREQUEST' || type === 'DHCPDECLINE') {
 const relayTo = this.relayOf(dev, l3);
 if (relayTo.length && !d.giaddr && isBroadcast(pkt.dst)) {
 const own = l3.addrs.find((a) => a.addr.version === 4);
@@ -73929,6 +74511,15 @@ this.P.e.note('drop', 'dhcp', dev, d.from, msg.type, '', `${dev} has no DHCP sco
 return;
 }
 const now = this.P.e.now;
+if (msg.type === 'DHCPDECLINE') {
+const ip = d.requested || '';
+if (d.server && (0, ipmath_1.compareAddr)((0, ip_1.parseAddress)(d.server), this.serverAddr(dev, l3)) !== 0)
+return;
+s.leases.delete(ip);
+s.declined.set(ip, now + s.lease);
+this.P.e.note('table', 'dhcp', dev, d.from, 'DHCPDECLINE', '', `${dev} takes ${ip} out of scope ${s.index + 1}: ${d.from} declined it (it is in use); it is not offered again for ${(0, params_1.durationText)(s.lease)}`);
+return;
+}
 for (const [k, r] of Array.from(s.leases))
 if ((r.state === 'offered' && now - (r.expires - OFFER_HOLD) > OFFER_HOLD) || r.expires <= now)
 s.leases.delete(k);
@@ -73958,12 +74549,13 @@ if (r.mac === d.chaddr && r.state === 'offered')
 s.leases.delete(k);
 return;
 }
-const want = d.requested ? (0, ip_1.parseAddress)(d.requested) : null;
+const asked = d.requested || d.ciaddr;
+const want = asked ? (0, ip_1.parseAddress)(asked) : null;
 const held = want ? s.leases.get((0, ipmath_1.formatAddr)(want)) : undefined;
 const reserved = want ? s.res.get(d.chaddr) === (0, ipmath_1.formatAddr)(want) : false;
 const ok = !!want && (0, ipmath_1.inPrefix)(s.net, want) && ((!!held && held.mac === d.chaddr) || reserved || (!held && (0, netservices_1.inRange)(want, s.start, s.end) && !s.exclude.has((0, ipmath_1.formatAddr)(want)) && !this.reservedForOther(s, want, d.chaddr)));
 if (!ok) {
-const m = this.msg('DHCPNAK', 'DHCPNAK', `DHCPNAK from ${dev} to ${d.from} (${d.chaddr}): ${d.requested || '?'} is not its to give (${!want ? 'none asked for' : !(0, ipmath_1.inPrefix)(s.net, want) ? 'not in the scope’s network' : 'leased to another client'})`, { ...d, server: (0, ipmath_1.formatAddr)(me) });
+const m = this.msg('DHCPNAK', 'DHCPNAK', `DHCPNAK from ${dev} to ${d.from} (${d.chaddr}): ${asked || '?'} is not its to give (${!want ? 'none asked for' : !(0, ipmath_1.inPrefix)(s.net, want) ? 'not in the scope’s network' : 'leased to another client'})`, { ...d, server: (0, ipmath_1.formatAddr)(me) });
 this.answer(dev, l3, me, m, d);
 return;
 }
@@ -74014,7 +74606,7 @@ const a = { version: 4, bytes: v.slice() };
 if ((0, ipmath_1.compareAddr)(a, s.end) > 0)
 break;
 const t = (0, ipmath_1.formatAddr)(a);
-const free = !s.exclude.has(t) && !s.leases.has(t) && !this.reservedForOther(s, a, mac);
+const free = !s.exclude.has(t) && !s.leases.has(t) && !((s.declined.get(t) || 0) > this.P.e.now) && !this.reservedForOther(s, a, mac);
 if (free && (!ping || !this.P.e.ownerOf(a)))
 return a;
 if (free && ping)
@@ -74045,26 +74637,37 @@ this.P.e.note('table', 'dns', dev, '', 'DNS cache', '', `${dev} has ${key} ${qty
 cb({ addr: hit.addr });
 return;
 }
+const neg = this.negative.get(dev);
+const nhit = neg ? neg.get(key + '|' + qtype) : undefined;
+if (nhit && nhit.expires > this.P.e.now) {
+this.P.e.note('table', 'dns', dev, '', 'DNS cache', '', `${dev} has the negative answer for ${key} ${qtype} in its DNS cache (${nhit.rcode} from ${nhit.server}; ${(0, params_1.durationText)(nhit.expires - this.P.e.now)} left, RFC 2308): it asks no server`);
+cb({ error: nhit.rcode === 'NXDOMAIN' ? `DNS: ${key} does not exist (NXDOMAIN, cached from ${nhit.server})` : `DNS: ${key} has no ${qtype} record (cached from ${nhit.server})` });
+return;
+}
 const servers = this.dnsServers(dev);
 if (!servers.length) {
 cb({ error: `${dev} has no DNS server (none from a DHCP lease, none configured in dns_servers)` });
 return;
 }
-const q = { dev, name: key, qtype, servers, si: 0, attempt: 0, id: ++this.qid, done: false, cb, attempts: [] };
+const q = { dev, name: key, qtype, servers, si: 0, attempt: 1, id: ++this.qid, done: false, cb, attempts: [] };
 this.queries.set(q.id, q);
 this.ask(q);
 }
 ask(q) {
 if (q.done)
 return;
-if (q.si >= q.servers.length) {
+if (q.attempt > DNS_ATTEMPTS) {
 q.done = true;
 this.queries.delete(q.id);
+const last = q.attempts[q.attempts.length - 1];
+if (last && last.outcome === 'error' && q.servfail) {
+q.cb({ error: `DNS: ${last.server} could not resolve ${q.name} (SERVFAIL)`, attempts: q.attempts });
+return;
+}
 q.cb({ error: `DNS: no answer for ${q.name} from ${q.servers.map(ipmath_1.formatAddr).join(', ')} (${DNS_ATTEMPTS} × ${(0, params_1.durationText)(DNS_TIMEOUT)} each; timed out)`, attempts: q.attempts });
 return;
 }
 const srv = q.servers[q.si];
-q.attempt++;
 const d = { id: q.id, name: q.name, qtype: q.qtype, from: q.dev };
 const m = { protocol: 'dns', type: 'Query', label: `DNS ${q.qtype}? ${q.name}`, detail: `DNS query from ${q.dev} to ${(0, ipmath_1.formatAddr)(srv)}:53 (UDP): ${q.qtype}? ${q.name} (id ${q.id}${q.attempt > 1 ? ', attempt ' + q.attempt : ''})`, data: d };
 const from = this.P.transport ? this.P.transport.sourceFor(q.dev, srv) : null;
@@ -74087,12 +74690,16 @@ this.P.e.after(DNS_TIMEOUT, () => {
 if (q.done || q.attempt !== at || q.si !== si)
 return;
 q.attempts.push({ server: (0, ipmath_1.formatAddr)(srv), attempt: at, outcome: 'lost', at: this.P.e.now });
-if (q.attempt >= DNS_ATTEMPTS) {
-q.si++;
-q.attempt = 0;
-}
+this.nextServer(q);
 this.P.e.withTest(test, () => this.ask(q));
 });
+}
+nextServer(q) {
+q.si++;
+if (q.si >= q.servers.length) {
+q.si = 0;
+q.attempt++;
+}
 }
 queryRefused(dev, q, what) {
 if (q.dport !== 53 || q.sport === undefined)
@@ -74100,10 +74707,9 @@ return false;
 const query = Array.from(this.queries.values()).find((x) => !x.done && x.dev === dev && !x.forFor && 49152 + (x.id % 16000) === q.sport && x.si < x.servers.length && (0, ipmath_1.formatAddr)(x.servers[x.si]) === q.dst);
 if (!query)
 return false;
-this.P.e.note('note', 'dns', dev, this.P.e.ownerOf(query.servers[query.si]) || '', 'Query refused', '', `${dev}: ${what} about its DNS query to ${q.dst}: ${q.dst} runs no DNS — ${query.si + 1 < query.servers.length ? 'it asks its next DNS server, ' + (0, ipmath_1.formatAddr)(query.servers[query.si + 1]) : 'it has no other DNS server'}`);
+this.P.e.note('note', 'dns', dev, this.P.e.ownerOf(query.servers[query.si]) || '', 'Query refused', '', `${dev}: ${what} about its DNS query to ${q.dst}: ${q.dst} runs no DNS — ${query.si + 1 < query.servers.length ? 'it asks its next DNS server, ' + (0, ipmath_1.formatAddr)(query.servers[query.si + 1]) : query.attempt < DNS_ATTEMPTS ? 'it has no other DNS server: it asks again' : 'it has no other DNS server'}`);
 query.attempts.push({ server: q.dst, attempt: query.attempt, outcome: 'refused', at: this.P.e.now });
-query.si++;
-query.attempt = 0;
+this.nextServer(query);
 this.ask(query);
 return true;
 }
@@ -74129,6 +74735,14 @@ if (msg.type === 'Response') {
 const q = this.queries.get(d.id);
 if (!q || q.done || q.dev !== dev)
 return;
+if (d.rcode === 'SERVFAIL') {
+q.attempts.push({ server: (0, ipmath_1.formatAddr)(pkt.src), attempt: q.attempt, outcome: 'error', at: this.P.e.now });
+q.servfail = true;
+this.nextServer(q);
+this.P.e.note('note', 'dns', dev, '', 'SERVFAIL', '', `${dev}: ${(0, ipmath_1.formatAddr)(pkt.src)} answers SERVFAIL for ${q.name}: ${q.attempt > DNS_ATTEMPTS ? 'no query left' : 'it asks ' + (0, ipmath_1.formatAddr)(q.servers[q.si]) + (q.si === 0 ? ' (the next round)' : '')}`);
+this.ask(q);
+return;
+}
 q.done = true;
 this.queries.delete(q.id);
 if (q.forFor) {
@@ -74143,8 +74757,14 @@ c.set(q.name + '|' + q.qtype, { addr: a, expires: this.P.e.now + (d.ttl || 0), s
 this.cache.set(dev, c);
 q.cb({ addr: a, attempts: q.attempts });
 }
-else
+else {
+if ((d.rcode === 'NXDOMAIN' || d.rcode === 'NOERROR') && d.ttl) {
+const n = this.negative.get(dev) || new Map();
+n.set(q.name + '|' + q.qtype, { rcode: d.rcode === 'NXDOMAIN' ? 'NXDOMAIN' : 'NODATA', expires: this.P.e.now + d.ttl, server: (0, ipmath_1.formatAddr)(pkt.src) });
+this.negative.set(dev, n);
+}
 q.cb({ attempts: q.attempts, error: d.rcode === 'NXDOMAIN' ? `DNS: ${q.name} does not exist (NXDOMAIN from ${(0, ipmath_1.formatAddr)(pkt.src)})` : `DNS: ${(0, ipmath_1.formatAddr)(pkt.src)} could not resolve ${q.name} (${d.rcode || 'SERVFAIL'})` });
+}
 return;
 }
 if (msg.type !== 'Query')
@@ -74165,7 +74785,7 @@ if (!zone) {
 const fw = dns.forwarders.map((x) => (0, ip_1.parseAddress)(x)).filter((a) => !!a && this.P.e.ownerOf(a) !== dev);
 if (fw.length) {
 this.P.e.note('note', 'dns', dev, '', 'forward', '', `${dev} has no zone for ${d.name}: it asks its forwarder ${fw.map(ipmath_1.formatAddr).join(', ')}`);
-const q = { dev, name: d.name, qtype: d.qtype, servers: fw, si: 0, attempt: 0, id: ++this.qid, done: false, attempts: [], cb: (r) => {
+const q = { dev, name: d.name, qtype: d.qtype, servers: fw, si: 0, attempt: 1, id: ++this.qid, done: false, attempts: [], cb: (r) => {
 if (r.error)
 this.reply(dev, l3, pkt, 'SERVFAIL', [], 0, undefined, `its forwarders gave no answer: ${r.error.replace(/^DNS: /, '')}`);
 }, forFor: { dev, q: pkt, l3 } };
@@ -74227,13 +74847,17 @@ const hit = c ? c.get((0, dns_1.dnsNameKey)(name) + '|' + qtype) : undefined;
 return !!hit && hit.expires > this.P.e.now;
 }
 cacheRows(dev) {
-const c = this.cache.get(dev);
-if (!c)
+const c = this.cache.get(dev) || new Map();
+const n = this.negative.get(dev) || new Map();
+if (!c.size && !n.size)
 return [];
 const out = [];
 for (const [k, v] of c)
 if (v.expires > this.P.e.now)
 out.push({ name: k.split('|')[0], type: v.type, value: (0, ipmath_1.formatAddr)(v.addr), server: v.server, expires: v.expires });
+for (const [k, v] of n)
+if (v.expires > this.P.e.now)
+out.push({ name: k.split('|')[0], type: k.split('|')[1], value: v.rcode === 'NXDOMAIN' ? 'NXDOMAIN (negative)' : 'no record (negative)', server: v.server, expires: v.expires });
 return out.sort((a, b) => cmp(a.name, b.name));
 }
 zoneRows(dev) {
@@ -75183,7 +75807,7 @@ continue;
 const k = d.id + ':' + i.id;
 const statics = () => (l3.kind === 'loopback' || l3.kind === 'tunnel' ? [] : l3.addrs.filter((x) => x.addr.version === 6 && !(x.addr.bytes[0] === 0xfe && (x.addr.bytes[1] & 0xc0) === 0x80)).map((sa) => ({ sa, kind: 'static', state: 'tentative', preferredUntil: Infinity, validUntil: Infinity, gen: 0 })));
 if ((0, ipv6_1.autoIpv6)(i.ipv6))
-this.hosts.set(k, { dev: d.id, iface: i.id, method: i.ipv6, l3, statics: statics(), addrs: [], routers: new Map(), onlink: new Map(), dns: new Map(), rs: 0, gen: 0, ra: false });
+this.hosts.set(k, { dev: d.id, iface: i.id, method: i.ipv6, l3, statics: statics(), addrs: [], routers: new Map(), onlink: new Map(), dns: new Map(), rs: 0, rt: 0, gen: 0, ra: false });
 if (i.ra && sd.caps.l3Forward)
 this.routers.set(k, { dev: d.id, iface: i.id, l3, ra: i.ra, statics: this.hosts.has(k) ? [] : statics(), sent: 0, last: -Infinity, gen: 0, answering: false });
 if (!this.hosts.has(k) && !this.routers.has(k) && l3.kind !== 'loopback' && l3.kind !== 'tunnel' && i.addresses.some((t) => t.indexOf(':') >= 0))
@@ -75475,6 +76099,7 @@ if (!this.e.deviceOn(h.dev) || h.disabled)
 return;
 h.gen++;
 h.rs = 0;
+h.rt = 0;
 h.ra = false;
 const ll = this.linkLocal(h.dev, h.iface, h.l3.mac);
 const a = { sa: ll.a, kind: 'link-local', state: 'tentative', preferredUntil: Infinity, validUntil: Infinity, gen: 0 };
@@ -75508,23 +76133,29 @@ if (had)
 this.note('table', 'ndp', h.dev, '', 'IPv6 configuration cleared', 'none', `${h.dev}:${h.iface}: its learned IPv6 addresses, default routers and DNS servers are gone (${why}); it starts over when the interface is up`);
 }
 solicit(h) {
-if (h.ra || h.rs >= ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATIONS || !h.ll)
+if (h.ra || !h.ll)
 return;
 h.rs++;
-const msg = { protocol: 'ndp', type: 'Router Solicitation', label: 'NDP RS', detail: `Router Solicitation (ICMPv6 133) from ${h.dev}:${h.iface} (${(0, ipmath_1.formatAddr)(h.ll.sa.addr)}) to ff02::2 (all routers): which routers are on this link? (${h.rs} of ${ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATIONS})`, data: { from: h.dev, inspect: { title: 'ICMPv6 – Router Solicitation', rows: [['Message', 'Router Solicitation (ICMPv6 133)'], ['Source link-layer address', h.l3.mac], ['Attempt', `${h.rs} of ${ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATIONS} (RTR_SOLICITATION_INTERVAL ${(0, params_1.durationText)(ipv6_1.NDP_CONSTANTS.RTR_SOLICITATION_INTERVAL)})`]] } } };
+const msg = { protocol: 'ndp', type: 'Router Solicitation', label: 'NDP RS', detail: `Router Solicitation (ICMPv6 133) from ${h.dev}:${h.iface} (${(0, ipmath_1.formatAddr)(h.ll.sa.addr)}) to ff02::2 (all routers): which routers are on this link? (number ${h.rs})`, data: { from: h.dev, inspect: { title: 'ICMPv6 – Router Solicitation', rows: [['Message', 'Router Solicitation (ICMPv6 133)'], ['Source link-layer address', h.l3.mac], ['Attempt', `${h.rs} (RTR_SOLICITATION_INTERVAL ${(0, params_1.durationText)(ipv6_1.NDP_CONSTANTS.RTR_SOLICITATION_INTERVAL)}, doubled each time up to ${(0, params_1.durationText)(ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATION_INTERVAL)}, RFC 7559)`]] } } };
 const pkt = this.e.newPacket(h.ll.sa.addr, ALL_ROUTERS, h.l3.vrf, msg, [], 255);
 pkt.l4 = { proto: 'icmp', num: 58, icmpType: 133, icmpCode: 0, icmpName: 'Router Solicitation' };
 pkt.len = 16;
 this.note('message', 'ndp', h.dev, '', msg.type, '', msg.detail, msg);
 this.e.send(h.dev, pkt, h.l3);
-this.later(h, ipv6_1.NDP_CONSTANTS.RTR_SOLICITATION_INTERVAL, () => {
+const rand = ((0, engine_1.hashIndex)(`${h.dev}|${h.iface}|rs|${h.rs}`, 2001) - 1000) / 10000;
+const rt = h.rt === 0 ? ipv6_1.NDP_CONSTANTS.RTR_SOLICITATION_INTERVAL * (1 + rand) : h.rt * (2 + rand);
+h.rt = rt > ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATION_INTERVAL ? ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATION_INTERVAL * (1 + rand) : rt;
+this.later(h, h.rt, () => {
 if (h.ra)
 return;
-if (h.rs < ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATIONS)
 this.solicit(h);
-else
-this.note('state', 'ndp', h.dev, '', 'no router', 'no router', `${h.dev}:${h.iface} got no Router Advertisement after ${ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATIONS} solicitations: no default router, no SLAAC address (an advertisement that comes later is still taken)`);
 });
+if (h.rs === ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATIONS) {
+this.later(h, h.rt, () => {
+if (!h.ra)
+this.note('state', 'ndp', h.dev, '', 'no router', 'no router', `${h.dev}:${h.iface} got no Router Advertisement after ${ipv6_1.NDP_CONSTANTS.MAX_RTR_SOLICITATIONS} solicitations: no default router, no SLAAC address yet (it keeps soliciting, ever more slowly, RFC 7559; an advertisement that comes later is taken)`);
+});
+}
 }
 ndpIn(dev, l3, msg, pkt) {
 const k = dev + ':' + l3.id;
@@ -75760,9 +76391,13 @@ c.tries++;
 c.xid = ++this.xid;
 this.send6(h, 'Solicit', `DHCPv6 Solicit from ${h.dev}:${h.iface} (${this.duid(h.l3.mac)}, IA_NA) to ff02::1:2: which server gives me an address? (${c.tries === 1 ? why : 'attempt ' + c.tries})`, { xid: c.xid, duid: this.duid(h.l3.mac), iana: true }, [['Transaction id', String(c.xid)], ['Client identifier', this.duid(h.l3.mac)], ['Options', 'IA_NA (an address), DNS servers (ORO)']]);
 const g = c.gen;
-this.later(h, c.rt, () => {
+this.later(h, c.tries === 1 ? c.rt * 1.05 : c.rt, () => {
 if (c.gen !== g || c.state !== 'SOLICIT' || h.dhcp !== c)
 return;
+if (c.offer) {
+this.takeAdvertise(h);
+return;
+}
 if (!c.offer) {
 c.failed = `no DHCPv6 server answered ${c.tries} Solicit${c.tries === 1 ? '' : 's'}`;
 if (c.tries === 3)
@@ -75787,6 +76422,14 @@ c.failed = `no DHCPv6 server answered ${c.tries} Information-request${c.tries ==
 c.rt = Math.min(ipv6_1.DHCP6.INF_MAX_RT, c.rt * 2);
 this.infoRequest(h, '');
 });
+}
+takeAdvertise(h) {
+const c = h.dhcp;
+c.state = 'REQUEST';
+c.tries = 0;
+c.gen++;
+c.xid = ++this.xid;
+this.request(h, 'request');
 }
 request(h, rebind) {
 const c = h.dhcp;
@@ -75821,14 +76464,15 @@ return;
 if (msg.type === 'Advertise' && c.state === 'SOLICIT') {
 if (!d.addr)
 return;
+if (c.offer)
+return;
 c.offer = { addr: (0, ip_1.parseAddress)(d.addr), preferred: d.preferred, valid: d.valid, dns: (d.dns || []).map((x) => (0, ip_1.parseAddress)(x)), domain: d.domain };
 c.server = d.serverId;
 c.serverAddr = (0, ip_1.parseAddress)(d.serverAddr);
-c.state = 'REQUEST';
-c.tries = 0;
-c.gen++;
-c.xid = ++this.xid;
-this.request(h, 'request');
+if (c.tries > 1 || d.preference === 255)
+this.takeAdvertise(h);
+else
+this.note('state', 'dhcpv6', h.dev, d.server || '', 'Advertise', 'DHCPv6 pending', `${h.dev}:${h.iface} got an Advertise from ${d.server}: it waits the first retransmission time (${(0, params_1.durationText)(ipv6_1.DHCP6.SOL_TIMEOUT)}, RFC 8415 §18.2.9) for a better one before it sends its Request (preference 255 would be taken at once)`);
 return;
 }
 if (msg.type !== 'Reply')

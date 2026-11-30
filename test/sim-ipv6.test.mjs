@@ -316,3 +316,16 @@ test('DHCPv6: the Replies to its Requests lost — Requests 1, 2, 4, 8, 16 s apa
   const sol = dhcpEv(s, 'pc', 'Solicit').filter((e) => e.t > req[9]);
   assert.ok(sol.length >= 1 && (req.length === 10 || sol[0].t < req[10]), 'Solicit after the tenth Request');
 });
+
+test('DHCPv6 (RFC 8415 §18.2.9): the first Advertise waits the first retransmission time for a better one; the Request follows it, not the Advertise', () => {
+  const s = sim(DHCP6(2));
+  settle(s, 10000);
+  const sol = dhcpEv(s, 'pc', 'Solicit')[0];
+  const adv = s.events().filter((e) => e.protocol === 'dhcpv6' && e.what === 'Advertise' && /to pc/.test(e.detail));
+  const req = dhcpEv(s, 'pc', 'Request')[0];
+  assert.ok(adv.length >= 1 && req);
+  assert.ok(req.t - sol.t > 1000, `the Request goes after the first RT (> SOL_TIMEOUT 1 s), not at the Advertise: ${req.t - sol.t} ms`);
+  assert.ok(req.t - sol.t < 1200);
+  assert.equal(dhcpEv(s, 'pc', 'Solicit').length, 1, 'one Solicit: an Advertise came before the first RT');
+  assert.equal(host(s, 'pc').dhcp.state, 'BOUND');
+});

@@ -108,7 +108,7 @@ test('multicast parameters: the query interval (Layer 3) completes its section; 
   assert.deepEqual(Pm.layerRows(3).length, 8);
   for (const k of ['igmp-snooping', 'unknown-mc']) assert.throws(() => Pm.paramDef(k), /unknown simulation parameter/);
   assert.equal(Pm.formatValue(Pm.paramDef('igmp-query'), Pm.paramDef('igmp-query').dflt), '125 s');
-  assert.match(Pm.paramDef('igmp-query').source, /RFC 3376/);
+  assert.match(Pm.paramDef('igmp-query').source, /RFC 9776/);
   assert.ok(Pm.paramDef('test-type').options.some((o) => o.value === 'multicast'));
   assert.equal(Pm.formatValue(Pm.paramDef('igmp-unsolicited'), 0), 'by version: v2 10 s, v3 1 s');
   const byType = new Map(Pm.attributesByType().map((x) => [x.type, x.keys]));
@@ -208,7 +208,7 @@ test('IGMPv3 and MLD: reports with records (and sources), to 224.0.0.22 / ff02::
   // (its first Report, at once when its link is up, goes from :: — its link-local address is still tentative: RFC 3590)
   assert.match(mld.detail, /MLDv2 Report from h1 \((::|fe80::[0-9a-f:]+)\) to ff02::16: TO_EX \(ff05::9, \{\}\)/);
   assert.equal(mld.hdr.l4.icmpType, 143);
-  // a join is a state change (TO_EX / ALLOW, RFC 3376 §5.1); an answer to a query is the current state (IS_EX / IS_IN)
+  // a join is a state change (TO_EX / ALLOW, RFC 9776 §5.1); an answer to a query is the current state (IS_EX / IS_IN)
   s.runTo(40000);
   const answered = ev(s, (e) => e.device === 'h1' && e.what === 'Report' && /answers the general query/.test(e.detail));
   assert.ok(answered.some((e) => /: IS_IN \(232\.9\.9\.9, \{10\.9\.0\.1\}\)/.test(e.detail)), answered.map((e) => e.detail).join(' | '));
@@ -217,9 +217,11 @@ test('IGMPv3 and MLD: reports with records (and sources), to 224.0.0.22 / ff02::
   const t = s.igmpTable('q1');
   assert.ok(t.rows.some((r) => r[1] === '232.9.9.9' && r[4] === '10.9.0.1'));
   assert.ok(t.rows.some((r) => r[1] === 'ff05::9'));
-  // h1 powered off: no more reports; after robustness × query + response (2 × 10 s + 10 s) the groups go
+  // h1 powered off: no more reports; after robustness × query + 2 × response (RFC 9776 §8.4: 2 × 10 s + 2 × 10 s) the groups go
   s.powerOff('h1');
-  s.runTo(s.now + 32000);
+  s.runTo(s.now + 30000);
+  assert.ok(s.igmpTable('q1').rows.some((r) => r[1] === '232.9.9.9'), 'still a member after one response interval less');
+  s.runTo(s.now + 12000);
   assert.ok(!s.igmpTable('q1').rows.some((r) => r[1] === '232.9.9.9'));
   assert.ok(ev(s, (e) => e.what === 'membership expired' && /no report within the membership interval/.test(e.detail)).length >= 1);
 });
@@ -586,7 +588,7 @@ test('MLD: from the link-local address once it is valid (:: before), with the Ro
   // IGMPv3: a Report 8 + 8 per record + 4 per source; the Router Alert option is 4 bytes of the IPv4 header
   const v4 = ev(s, (e) => e.kind === 'message' && e.protocol === 'igmp' && e.hdr && e.hdr.l3.length && e.hdr.l3[0].version === 4);
   for (const e of v4) assert.equal(e.hdr.l3[0].options, 'Router Alert (option 20)');
-  // a report from a global source is ignored by the router (RFC 3810 §5)
+  // a report from a global source is ignored by the router (RFC 9777 §5)
   const P = s.protocols;
   const ip = load('model/ip.js');
   const n = s.events().length;
@@ -598,7 +600,7 @@ test('MLD: from the link-local address once it is valid (:: before), with the Ro
   assert.ok(!s.igmpTable('q1').rows.some((r) => r[1] === 'ff05::7'));
 });
 
-// ------------------------------------------------------------------ IGMPv3 source state (RFC 3376 §6.4)
+// ------------------------------------------------------------------ IGMPv3 source state (RFC 9776 §6.4)
 
 /** s1 (10.1.0.10) and s2 (10.1.0.11) both stream 232.1.1.1; r1 — r2 (PIM, SSM); rxa joins (G, s1); rxb nothing yet */
 const SSM2 = `netatlas: 1
@@ -682,7 +684,7 @@ test('IGMPv3 sources: a second source on a group already known is joined (its ow
   assert.ok(rb2.last > t0 + 55000);
 });
 
-test('IGMPv3: a BLOCK naming only sources the router does not know (RFC 3376 §6.4.2: INCLUDE(A) + BLOCK(B) queries A*B — empty) changes nothing: the known source’s timer stays, no group-specific query; even with the member’s answers lost, rxa keeps receiving', () => {
+test('IGMPv3: a BLOCK naming only sources the router does not know (RFC 9776 §6.4.2: INCLUDE(A) + BLOCK(B) queries A*B — empty) changes nothing: the known source’s timer stays, no group-specific query; even with the member’s answers lost, rxa keeps receiving', () => {
   const s = sim(SSM2);
   s.runTo(90000);
   // rxb's reports never reach r2: its join of (G, s2) is unknown there
@@ -764,7 +766,7 @@ const r1State = (s, f) => {
   return { sources: row ? row[4] : null, star: out('*'), s1: out(f.S1), s2: out(f.S2) };
 };
 
-test('IGMPv3 / MLDv2, a member of one source and a member of every source on one LAN (RFC 3376 §6.4.1, RFC 3810 §7.4.1: INCLUDE + IS_EX {} → EXCLUDE {}): every source is forwarded, whichever joined first; the source-filtered member still takes only its source', () => {
+test('IGMPv3 / MLDv2, a member of one source and a member of every source on one LAN (RFC 9776 §6.4.1, RFC 9777 §7.4.1: INCLUDE + IS_EX {} → EXCLUDE {}): every source is forwarded, whichever joined first; the source-filtered member still takes only its source', () => {
   for (const f of FAM) {
     for (const order of [['rxa', 'rxb'], ['rxb', 'rxa']]) {
       const s = sim(MIX(f.v6));
@@ -825,7 +827,7 @@ test('IGMPv3 / MLDv2: a named source whose timer runs out while a member of ever
     s.joinGroup('rxa', 'eth0', f.G, [f.S1]);
     s.joinGroup('rxb', 'eth0', f.G, []);
     s.runTo(30000);
-    // rxa's reports never reach r1 from now on: s1's source timer runs out (the membership interval, 260 s)
+    // rxa's reports never reach r1 from now on: s1's source timer runs out (the membership interval, 270 s)
     s.engine.impair = (link, fr) => (fr.msg.protocol === 'igmp' && fr.msg.type === 'Report' && (fr.msg.data || {}).from === 'rxa' ? { lose: true } : null);
     const t0 = s.now;
     const w = window(s, 300000);

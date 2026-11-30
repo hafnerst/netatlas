@@ -691,3 +691,74 @@ test('RTO after a SYN timed out (RFC 6298 §5.7): the request lost once is sent 
   assert.equal(Math.round(run(true)), 3000);
   assert.equal(Math.round(run(false)), 1000);
 });
+
+test('NAT translations expire when idle (RFC 4787 REQ-5c UDP 5 min, RFC 5508 REQ-2 ICMP 60 s): a packet to the outside port within it is translated in, one after it is not', () => {
+  const s = sim(NAT.replace('listening: tcp/80', 'listening: [tcp/80, udp/5000]'));
+  s.runTo(2500);
+  const t1 = s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'udp', port: 5000 });
+  s.runTo(s.now + 3000);
+  const out = s.engine.flights.find((f) => f.track.ref === 'link:d' && f.hdr && f.hdr.l4 && f.hdr.l4.proto === 'udp' && f.hdr.l4.dport === 5000);
+  assert.ok(out, 'the request left translated');
+  const port = out.hdr.l4.sport;
+  const sent = t1.started;
+  const inbound = (at) => {
+    s.runTo(sent + at);
+    const t0 = s.now;
+    s.sendTest({ from: 'srv', to: '198.51.100.1', kind: 'udp', port });
+    s.runTo(t0 + 2000);
+    return s.events().some((e) => e.t >= t0 && e.device === 'n' && e.what === 'NAT reply');
+  };
+  assert.equal(inbound(240000), true, 'within 5 min: translated to the inside host');
+  // (that packet refreshed it — Linux conntrack: replies refresh too; idle 5 min from there)
+  assert.equal(inbound(240000 + 2000 + 301000), false, 'idle more than 5 min: no translation');
+  // an ICMP echo's translation: 60 s
+  const s2 = sim(NAT);
+  s2.runTo(2500);
+  const p = s2.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'icmp' });
+  s2.runTo(s2.now + 2000);
+  assert.equal(p.ok, true, p.result);
+  const key = Array.from(s2.engine.natTable.keys()).find((k) => k.split('|')[3] === 'icmp');
+  assert.ok(s2.engine.natGet(key), 'live');
+  s2.runTo(p.started + 61000 + 1000);
+  assert.equal(s2.engine.natGet(key), undefined, 'gone after 60 s idle');
+});
+
+test('NAT, TCP (RFC 5382 REQ-5): established 2 h 4 min; transitory — before the handshake completes, after a FIN or RST — 4 min', () => {
+  const tcpKey = (s, sport) => Array.from(s.engine.natTable.keys()).find((k) => k.split('|')[3] === 'tcp' && (sport === undefined || s.engine.natTable.get(k).port === sport));
+  // a connection kept open: established once the client's ACK followed the server's SYN-ACK — idle 30 min, still there
+  let s = sim(NAT);
+  s.runTo(2500);
+  const kept = s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'tcp', port: 80, keep: true });
+  s.runTo(s.now + 4000);
+  assert.equal(kept.ok, true, kept.result);
+  let k = tcpKey(s);
+  assert.equal(s.engine.natTable.get(k).tcp, 'established');
+  s.runTo(s.now + 30 * 60000);
+  assert.ok(s.engine.natGet(k), 'established: kept beyond 4 min idle');
+  // a connection closed with FIN: transitory — there at 3 min idle, gone after 4 min
+  s = sim(NAT);
+  s.runTo(2500);
+  const closed = s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'tcp', port: 80 });
+  s.runTo(s.now + 4000);
+  assert.equal(closed.ok, true, closed.result);
+  k = tcpKey(s);
+  const e = s.engine.natTable.get(k);
+  assert.equal(e.tcp, 'closing');
+  const last = e.at;
+  s.runTo(last + 180000);
+  assert.ok(s.engine.natGet(k), 'within 4 min');
+  s.runTo(last + 241000);
+  assert.equal(s.engine.natGet(k), undefined, 'gone after 4 min idle');
+  // a SYN the server never answers: opening (transitory) — 4 min
+  s = sim(NAT.replace('listening: tcp/80', 'listening: tcp/80, closed_port_reply: off'));
+  s.runTo(2500);
+  s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'tcp', port: 81 });
+  s.runTo(s.now + 1000);
+  k = tcpKey(s);
+  assert.equal(s.engine.natTable.get(k).tcp, 'opening');
+  // (its SYN retransmissions refresh it; after the last one, 4 min idle)
+  s.runTo(s.now + 130000);
+  const lastSyn = s.engine.natTable.get(k).at;
+  s.runTo(lastSyn + 241000);
+  assert.equal(s.engine.natGet(k), undefined, 'an attempt never answered: gone after 4 min idle');
+});

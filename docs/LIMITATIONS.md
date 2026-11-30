@@ -158,8 +158,8 @@ nested network, unallocated), and suggests only unallocated addresses.
 * **DHCP and DNS.** One lease per interface; each DHCP message has its leg's
   UDP ports (client 68 → 67, relay ↔ server 67 → 67, to the client 67 → 68)
   in its interface's VRF; renewing and rebinding are sent again after half
-  the time left. DNS has no negative caching,
-  DNSSEC or TCP fallback and recurses only through the model's DNS servers.
+  the time left. A negative DNS answer is cached for the zone's TTL (the model has no SOA minimum); there is
+  no DNSSEC or TCP fallback and recurses only through the model's DNS servers.
   A name belongs to whole interfaces, never one address of an interface. A
   DHCP client without a DHCP server in the model gets no address (or a
   link-local one with its fallback on). DHCP is not available on loopbacks.
@@ -167,9 +167,13 @@ nested network, unallocated), and suggests only unallocated addresses.
   address or prefix, a MAC address) and drawn with their key; other
   identifiers there (a route target, a VNI) stay in the details.
 
-**Not supported.** DHCPDECLINE, RELEASE, INFORM and option 82; DHCPv6
+**Not supported.** DHCPRELEASE, INFORM and option 82; DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
-privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP.
+privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP; IPv4
+address conflict detection's probing (RFC 5227: three ARP Probes and two
+announcements before an address is used — it is used at once here; a
+conflict is detected and defended once, but never given up); the random factor of the NDP reachable
+time (RFC 4861 §6.3.2: exactly the configured time here, not 0.5 to 1.5 times).
 
 ## Layer 2
 
@@ -192,7 +196,13 @@ rather than every VLAN.
   the start; after a change the ports converge with the mode's timer (RSTP
   at once or after 3 hellos, STP 30 or 50 s), not BPDU by BPDU. Loops are
   broken by a tree per VLAN unless the switches' spanning tree is set off;
-  a topology change flushes the VLAN's MAC tables. The path tracer takes
+  a topology change (a port starts forwarding) flushes the VLAN's MAC
+  tables at once, except the entries on edge ports; a link that comes back
+  gives its own ports the listening and learning of STP and no wait in the
+  rapid modes. A port's number, for a tie, is the number in its
+  interface's name. Path costs follow the long 802.1D-2004 values (1 Gbit/s:
+  20 000); Cisco's STP and Rapid PVST+ use the short values (4) unless
+  configured, so set `stp_cost` when comparing with such a switch. The path tracer takes
   the shortest cable way through layer-2 devices (as a tree might leave it).
 * **Layer 2 switches** have one management interface with addresses; a
   switch that routes says `layer3: true`.
@@ -200,8 +210,9 @@ rather than every VLAN.
   a member transmits at the rate its partner's timeout asks for (fast
   while it is short) and times out by its own; a member goes back to
   Attached (no traffic) when its partner says it is not in sync, and tells
-  its partner at once when it times out. Not modelled: churn detection,
-  marker PDUs, partner key details beyond the aggregate's identity.
+  its partner at once when it times out. Not modelled: active and passive mode (both ends
+  are active: two passive ends never bundle on a real switch), the
+  aggregate wait time, churn detection, marker PDUs, partner key details beyond the aggregate's identity.
 * **Wi-Fi without radio.** A client is associated with the network its
   connection names; WPA security is a label (no 4-way handshake or 802.1X).
   A network tunneled to its controller is not simulated (the simulation and
@@ -235,9 +246,20 @@ what the advertisements it received told it (below).
   algorithms.** Every router of an adjacency originates its connected
   networks (or, with a policy, what it advertises, a default route and
   what it redistributes) and passes on what it learns through the ordered
-  import and export filters; the lowest cost wins (a hop unless a `cost`
-  is written), for BGP first the highest local preference and the
-  shortest AS path. In the simulation each router computes them from the
+  import and export filters; the lowest metric wins, with the protocols'
+  default costs unless a `cost` is written (OSPF 100 Mbit/s ÷ the
+  interface's speed, IS-IS 10, RIP 1, EIGRP's classic composite metric —
+  no wide metrics: the model names no platform). An interface whose speed
+  is not written (a VLAN interface, a tunnel, a port without one) counts
+  as 1 Gbit/s; a tunnel is not given Cisco's 100 kbit/s. OSPF's external
+  routes are type 2 only (metric 20); areas, inter-area and type 1
+  externals are not modeled. Equal metrics are all used, up to the
+  device's maximum paths (`max_paths`, 4). BGP keeps one best
+  path (RFC 4271 §9.1.2.2, no multipath): the highest local preference,
+  the shortest AS path, eBGP over iBGP, the lowest cost, the lowest BGP
+  Identifier of the peer, the lowest peer address. RIP counts as the
+  protocol does (own networks 1, 16 unreachable). A route redistributed
+  into EIGRP has distance 170. In the simulation each router computes them from the
   records it has learned, one database per routing instance (a protocol in
   a VRF): each record is a router's adjacencies of that instance and its
   interfaces that are up, with a sequence number, carried only by that
@@ -253,7 +275,15 @@ what the advertisements it received told it (below).
   router knows another router's interfaces by the newest record of it,
   whatever its instance. An adjacency forms only where the two have a
   network in common (a BGP session may also run between loopbacks; IS-IS
-  forms on a cable whatever the addresses).
+  forms on a cable whatever the addresses), and only where what the two
+  ends' Hellos or OPENs carry accepts each other: OSPF's area, hello and
+  dead interval, the OSPFv2 network mask (not on point-to-point),
+  IS-IS's levels, areas and system IDs, EIGRP's AS, BGP's peer AS; OSPF
+  ends whose network types describe the link differently (broadcast or
+  non-broadcast against point-to-point or point-to-multipoint) form the
+  adjacency but carry no routes over it. The static analysis compares what the model writes; the
+  simulation's timer attributes (a device's `simulation:` block) only
+  the simulation sees.
 * **RIP is a distance vector** of its own: each router's table (prefix,
   metric, the neighbour it came from, a timeout) comes from its
   neighbours' Responses only, with split horizon and poisoned reverse,
@@ -281,16 +311,19 @@ what the advertisements it received told it (below).
   name; a member takes its group's relation (the one naming its
   interface, else one naming the device) for its attributes, preempt;
   a different virtual address under the same group is logged (VRRP,
-  HSRP, GLBP) or, for CARP, discarded. VRRP (RFC 5798) preempts by its
+  HSRP, GLBP) or, for CARP, discarded. VRRP (RFC 9568) preempts by its
   master down timer: a Backup accepts an equal or higher priority (an
   equal one does not preempt, whatever the addresses), discards a lower
   one and takes over when the timer (3 × the interval + its skew)
   expires; a Master steps down for a higher priority, or an equal one
-  from a higher primary address; IPv6 from the link-local address. HSRP
+  from a higher primary address; IPv6 from the link-local address. The
+  state is called Master, as IOS-XE, Junos and EOS print it (RFC 9568
+  renamed it Active). HSRP
   (RFC 2281) decides an equal priority by the address, also for its Coup;
   version 2 (Cisco's) where version 1 can't carry the group — above 255,
-  or IPv6 (UDP 2029 to ff02::66). CARP preempts at once for a strictly
-  higher priority. Not modelled: a priority-0 advertisement on shutdown
+  or IPv6 (UDP 2029 to ff02::66). CARP preempts only with `preempt: true`
+  (off by default, as carp(4)), then at once for a strictly higher
+  priority. Not modelled: a priority-0 advertisement on shutdown
   (an interface or device that goes down simply stops advertising),
   learned advertisement intervals, authentication; GLBP is one virtual
   forwarder (no load sharing); HSRP version 2's hop limit in IPv6 (255)
@@ -302,14 +335,17 @@ what the advertisements it received told it (below).
   that reset it is not kept, the neighbour learned again from its next
   Hello); a
   lost neighbour is a Query to the others, each answering with a Reply
-  (stuck in active after 3 min without one); DUAL's feasibility condition
+  (stuck in active after 3 min without one); a Hello of another AS number
+  is discarded (no neighbour); DUAL's feasibility condition
   is not modelled (another neighbour's route is used at once). Only the
   init Update has its own sequence numbers and retry limit; other reliable
   packets use the shared 5 s retransmission.
 * **OSPF.** The DR election follows RFC 2328 (Waiting, BackupSeen,
   priority, non-preemptive) per interface; Hellos whose intervals, area or
-  network type differ are discarded (a network-type mismatch never forms
-  an adjacency in the simulation, whatever a vendor would do). The database
+  (not on point-to-point) network mask differ are discarded (RFC 2328
+  §10.5). The network type is not in the Hello: ends of different types
+  form the adjacency, and a multi-access type against a point-to-point one
+  gives no routes (the two-way check of SPF). The database
   exchange negotiates master and slave by router ID and rejects a DBD
   whose MTU is larger than the interface's (stuck in ExStart / Exchange);
   one DBD holds the database (no M-bit paging). A DBD in Exchange,
@@ -328,12 +364,24 @@ what the advertisements it received told it (below).
   that is up is closed. Both ends send their OPEN when the TCP connection
   is established (RFC 4271 §8.2.2), the passive one too; a connection is
   the session's when its SYN came from the peer's session, so a test to
-  port 179 stays its own. The OPEN's capabilities are its address family.
+  port 179 stays its own. The OPEN's capabilities are its address family;
+  every speaker is taken to support 4-byte AS numbers (RFC 6793): the
+  model can't name a 2-byte-only speaker, so AS_TRANS (23456) and AS4_PATH
+  never appear. The receiver's own BGP
+  Identifier is refused only from an internal peer (RFC 6286 §2.2).
 * **BFD** (RFC 5880, 5881): one transmit stream per session, at least 1 s
   apart while not Up, from an ephemeral port to 3784 with TTL 255; Down
   takes down the clients on its own interface or address pair only (a
   client between loopbacks is served by every single-hop BFD session to
-  its peer).
+  its peer). A BFD relation between addresses on no common network
+  (loopbacks) is multihop (RFC 5883): UDP 4784, its packets routed, no TTL
+  check; a single-hop Control packet with a TTL other than 255 is
+  discarded (RFC 5881 §5).
+* **LDP** (RFC 5036): link Hellos to 224.0.0.2, the higher transport
+  address opens the session; over IPv6 (RFC 7552) the link Hellos go to
+  ff02::2 from the link-local address with hop limit 255. Labels are not
+  used for forwarding; the session parameters (keepalive, hold) are not
+  negotiated.
 * **Ports between peers.** IKE from and to UDP 500, LDP's Hellos 646, RIP
   520 (RIPng 521), GTP-U, L2TP and WireGuard their port both ways; BFD, VXLAN and
   Geneve from an ephemeral port of each side to theirs; client and server
@@ -347,7 +395,11 @@ what the advertisements it received told it (below).
   answered from the kept response there, a DPD on its way is answered
   there; a DPD of a side's own still outstanding on it ends with it, the
   next one goes in the new SA; a request waiting behind the IKE rekey goes
-  in the new SA with message ID 0. Dead peer detection every interval; either side
+  in the new SA with message ID 0. Dead peer detection every interval; an
+  unanswered DPD request is sent again every interval, `dpd_retries` times
+  (as Junos's interval and threshold; strongSwan instead
+  retransmits it on its IKE schedule, 4 s × 1.8ⁿ, and gives up after 165 s);
+  IKE requests are retransmitted on strongSwan's schedule; either side
   rekeys by its own lifetime — the responder halfway between the
   initiator's rekey time and its lifetime's end (no simultaneous rekeying,
   no nonce comparison). NAT-T is not modelled.
@@ -401,7 +453,11 @@ relations and allow list). Besides it: a Security gateway's domain
 separation (filtering bridge, filtering router, protocol break), a VPN
 gateway's tunnels and an inline IDS/IPS's inspection (its block list, for the service of a trace; see below). NAT: the NAT service (PAT, source NAT, port forwarding) and a
 load balancer's source NAT in the simulation; container bridges' NAT (SNAT
-to the host's address, DNAT for published ports) in both.
+to the host's address, DNAT for published ports) in both. A translation the
+simulation made expires when idle: TCP 2 h 4 min once its handshake completed,
+4 min before that and after a FIN or RST (RFC 5382), UDP 5 min (RFC
+4787), an ICMP echo 60 s (RFC 5508), other IP protocols 10 min; a packet in
+either direction refreshes it.
 
 **Simplifications.**
 
@@ -542,7 +598,11 @@ Network events, attributed to their event.
   address wins, startup queries, the other querier present interval); a
   switch's snooping querier takes part by its VLAN interface's address. A
   leave report is sent once; a lost leave is covered by the membership
-  interval.
+  interval. A host repeats its join report
+  Robustness Variable − 1 times (the QRV of the last IGMPv3 / MLDv2 general
+  query it heard, else 2), and a router's membership interval is robustness × query interval + 2 ×
+  response interval for IGMPv3 / MLDv2 (RFC 9776, 9777), one response
+  interval for IGMPv2 / MLDv1.
 * **PIM.** Each router uses its own RP: its static `rp`, else its PIM
   relations' `rp`, else the candidate RP with the highest router ID among
   those whose Bootstraps reached it (each candidate floods its own every
@@ -561,7 +621,7 @@ Network events, attributed to their event.
   sources the router does not have changes nothing. A member of every
   source (EXCLUDE {}, or an IGMPv2 / MLDv1 report) beside members of named
   sources: every source is forwarded while that group timer runs; when it
-  runs out only the named sources stay (RFC 3376 §6.5) — a member leaving
+  runs out only the named sources stay (RFC 9776 §6.5) — a member leaving
   or a named source's timer running out does not end the group while
   another member still wants it. A BLOCK is
   followed up with group-specific queries (no group-and-source query);
@@ -583,7 +643,7 @@ candidate election.
 
 ## Timing
 
-**Implemented.** PTP (IEEE 1588-2008, its Default delay request-response
+**Implemented.** PTP (IEEE 1588-2008; the 2019 edition, PTP version 2.1, is compatible with it, but its additions are not modeled: the High Accuracy profile, special ports, the mixed unicast / multicast mode. The Default delay request-response
 profile over UDP/IPv4, two-step: the best master clock algorithm, port
 states, boundary clocks, end-to-end transparent clocks) and NTP (requests at
 the poll interval, synchronization state and stratum) in the simulation. The

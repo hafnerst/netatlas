@@ -43,14 +43,16 @@
  * followed within its zones), NXDOMAIN for a name in a zone it doesn't
  * have, its forwarders for a name in none of its zones (a DNS server of the
  * model; else SERVFAIL). The resolver caches an answer for the record's TTL
- * (NXDOMAIN is not cached), tries each server twice with a 5 s timeout
- * (resolv.conf: timeout 5, attempts 2) and gives up with a timeout. Send
+ * (a negative answer, NXDOMAIN or no data, is cached for the zone's TTL, RFC 2308: its SOA minimum, which the model has no field for), asks each server in turn with a 5 s timeout and
+ * goes round twice (resolv.conf: timeout 5, attempts 2, as glibc does): a
+ * server that fails (SERVFAIL, port unreachable, no answer) hands over to the
+ * next one, and gives up with a timeout after the second round. Send
  * test and test traffic to a name resolve it first: the connection waits
  * for the answer.
  *
  * Simplifications: IPv4 only for DHCP (no DHCPv6); one lease per
  * interface; no DHCPDECLINE / DHCPRELEASE / DHCPINFORM; no option 82; the
- * offer is broadcast (the client's broadcast flag); no negative caching, no
+ * offer is broadcast (the client's broadcast flag); no
  * DNSSEC, no TCP fallback, no recursion beyond the model's servers.
  */
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
@@ -121,9 +123,11 @@ interface Scope {
   res: Map<string, string>;
   domain?: string;
   leases: Map<string, LeaseRow>;
+  /** addresses a client declined (in use elsewhere): not offered again until the time given (ms) */
+  declined: Map<string, number>;
 }
 
-type ClientState = 'INIT' | 'SELECTING' | 'REQUESTING' | 'BOUND' | 'RENEWING' | 'REBINDING';
+type ClientState = 'INIT' | 'SELECTING' | 'REQUESTING' | 'PROBING' | 'BOUND' | 'RENEWING' | 'REBINDING';
 
 /** The legs of a DHCP exchange and their UDP ports (source, destination). */
 type DhcpLeg = 'to-server' | 'relay-to-server' | 'server-to-relay' | 'to-client';
@@ -135,6 +139,8 @@ const LEG_PORTS: { [leg in DhcpLeg]: [number, number] } = {
 };
 /** RENEWING and REBINDING: a request unanswered is sent again after half the time left (to T2, to the lease's end), at least this long (RFC 2131 §4.4.5). */
 const RENEW_MIN = 60000;
+/** a client waits this long after a DHCPDECLINE before it asks again (RFC 2131 §3.1 step 5: at least 10 s) */
+const DECLINE_PAUSE = 10000;
 
 interface Client {
   dev: string;
@@ -143,6 +149,8 @@ interface Client {
   state: ClientState;
   xid: number;
   attempt: number;
+  /** its offered address passed the ARP probe (or none was asked for) */
+  probed?: boolean;
   /** bumped whenever its timers are replaced */
   gen: number;
   offer?: { ip: IpAddr; server: IpAddr; prefix: number; gateway?: IpAddr; dns: IpAddr[]; lease: number; domain?: string };
@@ -206,6 +214,8 @@ interface Query {
   cb: (r: { addr?: IpAddr; error?: string; attempts?: DnsAttempt[] }) => void;
   /** a server forwarding it: the client's query it answers */
   forFor?: { dev: string; q: Pkt; l3: L3Iface };
+  /** a server answered SERVFAIL (the exhausted query says so, not a timeout) */
+  servfail?: boolean;
   /** what each query to a server came to, in order (a Send test's diagnosis: a lost query before the answer) */
   attempts: DnsAttempt[];
 }
@@ -222,6 +232,8 @@ export class NetServicesSim {
     return c ? { state: c.state, attempt: c.attempt, failed: c.failed ? { ...c.failed } : undefined } : null;
   }
   private cache = new Map<string, Map<string, { addr: IpAddr; expires: number; server: string; type: string }>>();
+  /** negative answers (RFC 2308): NXDOMAIN and no-data, by host, then name|type, until their negative TTL ends */
+  private negative = new Map<string, Map<string, { rcode: 'NXDOMAIN' | 'NODATA'; expires: number; server: string }>>();
   private queries = new Map<number, Query>();
   private qid = 0;
 
@@ -271,6 +283,7 @@ export class NetServicesSim {
           res: new Map(s.reservations.map((r) => [r.mac, r.ip])),
           domain: s.domain,
           leases: new Map(),
+          declined: new Map(),
         });
       });
     }
@@ -365,17 +378,83 @@ export class NetServicesSim {
     if (!l3) return;
     c.state = 'REQUESTING';
     c.offer = { ip: parseAddress(d.yiaddr) as IpAddr, server: parseAddress(d.server) as IpAddr, prefix: d.prefix || 24, gateway: d.gateway ? (parseAddress(d.gateway) as IpAddr) : undefined, dns: (d.dns || []).map((x) => parseAddress(x) as IpAddr), lease: d.lease || DEFAULT_LEASE, domain: d.domain };
-    const gen = ++c.gen;
-    const q: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: d.yiaddr, server: d.server };
-    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${d.yiaddr}`, `DHCPREQUEST from ${c.dev}:${c.iface} (${c.mac}, xid ${hex(c.xid)}), broadcast: it takes ${d.yiaddr} from server ${d.server}`, q);
+    c.gen++;
+    this.requestOffer(c, 1);
+  }
+
+  /**
+   * The broadcast DHCPREQUEST for the offer taken. Unanswered it is sent again with the same backoff as the DISCOVER (RFC 2131 §4.1: 4 s
+   * doubled up to 64 s) for the client's retries; then the exchange starts over with a DISCOVER.
+   */
+  private requestOffer(c: Client, n: number): void {
+    const l3 = this.l3(c);
+    const o = c.offer;
+    if (!l3 || !o || c.state !== 'REQUESTING') return;
+    const gen = c.gen;
+    const ip = formatAddr(o.ip);
+    const q: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: ip, server: formatAddr(o.server) };
+    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${ip}`, `DHCPREQUEST from ${c.dev}:${c.iface} (${c.mac}, xid ${hex(c.xid)}), broadcast: it takes ${ip} from server ${formatAddr(o.server)}${n > 1 ? ` (sent again, ${n})` : ''}`, q);
     this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPREQUEST', '', m.detail, this.P.e.now, m);
     this.send(c.dev, ZERO, BROADCAST, l3.vrf, m, 'to-server', l3);
-    // no answer: from the start
-    this.P.e.after(Number(this.P.e.params.get('dhcp-backoff', c.dev, null, ifaceRef(c.dev, c.iface)).value), () => {
+    const base = Number(this.P.e.params.get('dhcp-backoff', c.dev, null, ifaceRef(c.dev, c.iface)).value);
+    this.P.e.after(Math.min(BACKOFF_MAX, base * Math.pow(2, n - 1)), () => {
       if (c.gen !== gen || c.state !== 'REQUESTING') return;
+      if (n < this.retries(c)) {
+        this.requestOffer(c, n + 1);
+        return;
+      }
       c.state = 'INIT';
       c.attempt = 0;
-      this.discover(c, 'no DHCPACK for its request');
+      this.discover(c, `no DHCPACK after ${n} DHCPREQUESTs`);
+    });
+  }
+
+  /**
+   * RFC 2131 §3.1 step 5: the client probes the address of its DHCPACK with ARP (RFC 5227: three probes, 1 s apart, then it waits 1 s
+   * more) before it uses it. An answer means another host has it: DHCPDECLINE, and a new exchange after 10 s (§3.1).
+   */
+  private probe(c: Client, ack: DhcpData): void {
+    const l3 = this.l3(c);
+    if (!l3 || !ack.yiaddr) return;
+    const target = parseAddress(ack.yiaddr) as IpAddr;
+    c.state = 'PROBING';
+    const gen = ++c.gen;
+    let taken = false;
+    this.P.e.note('state', 'dhcp', c.dev, '', 'ARP probe', 'probing', `${c.dev}:${c.iface} got a DHCPACK for ${ack.yiaddr}: it probes the address with ARP before it uses it (3 probes, 1 s apart)`);
+    for (let n = 0; n < 3; n++) {
+      this.P.e.after(n * 1000, () => {
+        if (c.gen === gen && c.state === 'PROBING' && !taken) this.P.e.arpProbe(c.dev, l3, target, (by) => {
+          if (c.gen !== gen || c.state !== 'PROBING' || taken) return;
+          taken = true;
+          this.P.e.endProbe(c.dev, c.iface);
+          this.decline(c, ack, by);
+        });
+      });
+    }
+    this.P.e.after(3000, () => {
+      if (c.gen !== gen || c.state !== 'PROBING' || taken) return;
+      this.P.e.endProbe(c.dev, c.iface);
+      c.state = 'REQUESTING';
+      c.probed = true;
+      this.acked(c, ack);
+    });
+  }
+
+  /** DHCPDECLINE: the offered address is in use (RFC 2131 §3.1 step 5, §4.4.1): the server marks it; the client starts over after 10 s. */
+  private decline(c: Client, ack: DhcpData, by: string): void {
+    const l3 = this.l3(c);
+    if (!l3) return;
+    const q: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: ack.yiaddr, server: ack.server };
+    const m = this.msg('DHCPDECLINE', `DHCPDECLINE ${ack.yiaddr}`, `DHCPDECLINE from ${c.dev}:${c.iface} (${c.mac}), broadcast: ${ack.yiaddr} is in use (an ARP answer from ${by}); it asks again in ${durationText(DECLINE_PAUSE)}`, q);
+    this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPDECLINE', '', m.detail, this.P.e.now, m);
+    this.send(c.dev, ZERO, BROADCAST, l3.vrf, m, 'to-server', l3);
+    c.state = 'INIT';
+    c.attempt = 0;
+    c.probed = false;
+    c.offer = undefined;
+    const gen = ++c.gen;
+    this.P.e.after(DECLINE_PAUSE, () => {
+      if (c.gen === gen && c.state === 'INIT') this.discover(c, 'its address was declined');
     });
   }
 
@@ -383,6 +462,11 @@ export class NetServicesSim {
   private acked(c: Client, d: DhcpData): void {
     if (d.xid !== c.xid || !d.yiaddr) return;
     if (c.state !== 'REQUESTING' && c.state !== 'RENEWING' && c.state !== 'REBINDING') return;
+    if (c.state === 'REQUESTING' && !c.probed && this.P.e.params.get('dhcp-arp-probe', c.dev, null, ifaceRef(c.dev, c.iface)).value === 'on') {
+      this.probe(c, d);
+      return;
+    }
+    c.probed = false;
     const ip = parseAddress(d.yiaddr) as IpAddr;
     const prefix = d.prefix || (c.offer ? c.offer.prefix : 24);
     const net = { ...networkOf({ version: 4, bytes: ip.bytes, prefix }) };
@@ -424,8 +508,9 @@ export class NetServicesSim {
     c.state = rebind ? 'REBINDING' : 'RENEWING';
     if (!again) c.xid = (hash(`${c.dev}|${c.iface}|renew|${this.P.e.now}`) >>> 0) % 0xffffffff;
     const gen = c.gen;
-    const d: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, ciaddr: formatAddr(l.addr.addr), requested: formatAddr(l.addr.addr) };
-    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${formatAddr(l.addr.addr)} (${rebind ? 'rebind' : 'renew'})`, `DHCPREQUEST from ${c.dev}:${c.iface} (${formatAddr(l.addr.addr)}): ${rebind ? 'rebinding at T2 (7/8 of the lease), broadcast to any server' : `renewing at T1 (half the lease), unicast to its server ${l.server ? formatAddr(l.server) : ''}`}${again ? ` (sent again, ${again})` : ''}`, d);
+    // (RFC 2131 Table 5: RENEWING and REBINDING carry the address in ciaddr and no requested-IP option)
+    const d: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, ciaddr: formatAddr(l.addr.addr) };
+    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${formatAddr(l.addr.addr)} (${rebind ? 'rebind' : 'renew'})`, `DHCPREQUEST from ${c.dev}:${c.iface} (ciaddr ${formatAddr(l.addr.addr)}, no requested-IP option): ${rebind ? 'rebinding at T2 (7/8 of the lease), broadcast to any server' : `renewing at T1 (half the lease), unicast to its server ${l.server ? formatAddr(l.server) : ''}`}${again ? ` (sent again, ${again})` : ''}`, d);
     this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPREQUEST', '', m.detail, this.P.e.now, m);
     if (rebind || !l.server) this.send(c.dev, l.addr.addr, BROADCAST, l3.vrf, m, 'to-server', l3);
     else this.send(c.dev, l.addr.addr, l.server, l3.vrf, m, 'to-server');
@@ -469,7 +554,7 @@ export class NetServicesSim {
       }
       return;
     }
-    if (type === 'DHCPDISCOVER' || type === 'DHCPREQUEST') {
+    if (type === 'DHCPDISCOVER' || type === 'DHCPREQUEST' || type === 'DHCPDECLINE') {
       // a relay: a client's broadcast on an interface with a DHCP relay goes to its servers as unicast
       const relayTo = this.relayOf(dev, l3);
       if (relayTo.length && !d.giaddr && isBroadcast(pkt.dst)) {
@@ -523,6 +608,15 @@ export class NetServicesSim {
       return;
     }
     const now = this.P.e.now;
+    if (msg.type === 'DHCPDECLINE') {
+      // the address is in use elsewhere: the lease goes, and it is not offered again for the scope's lease time (RFC 2131 §4.3.3)
+      const ip = d.requested || '';
+      if (d.server && compareAddr(parseAddress(d.server) as IpAddr, this.serverAddr(dev, l3)) !== 0) return;
+      s.leases.delete(ip);
+      s.declined.set(ip, now + s.lease);
+      this.P.e.note('table', 'dhcp', dev, d.from, 'DHCPDECLINE', '', `${dev} takes ${ip} out of scope ${s.index + 1}: ${d.from} declined it (it is in use); it is not offered again for ${durationText(s.lease)}`);
+      return;
+    }
     // (offers not taken in time are free again; ended leases too)
     for (const [k, r] of Array.from(s.leases)) if ((r.state === 'offered' && now - (r.expires - OFFER_HOLD) > OFFER_HOLD) || r.expires <= now) s.leases.delete(k);
     const me = this.serverAddr(dev, l3);
@@ -550,12 +644,13 @@ export class NetServicesSim {
       for (const [k, r] of Array.from(s.leases)) if (r.mac === d.chaddr && r.state === 'offered') s.leases.delete(k);
       return;
     }
-    const want = d.requested ? (parseAddress(d.requested) as IpAddr) : null;
+    const asked = d.requested || d.ciaddr;
+    const want = asked ? (parseAddress(asked) as IpAddr) : null;
     const held = want ? s.leases.get(formatAddr(want)) : undefined;
     const reserved = want ? s.res.get(d.chaddr) === formatAddr(want) : false;
     const ok = !!want && inPrefix(s.net, want) && ((!!held && held.mac === d.chaddr) || reserved || (!held && inRange(want, s.start, s.end) && !s.exclude.has(formatAddr(want)) && !this.reservedForOther(s, want, d.chaddr)));
     if (!ok) {
-      const m = this.msg('DHCPNAK', 'DHCPNAK', `DHCPNAK from ${dev} to ${d.from} (${d.chaddr}): ${d.requested || '?'} is not its to give (${!want ? 'none asked for' : !inPrefix(s.net, want) ? 'not in the scope’s network' : 'leased to another client'})`, { ...d, server: formatAddr(me) });
+      const m = this.msg('DHCPNAK', 'DHCPNAK', `DHCPNAK from ${dev} to ${d.from} (${d.chaddr}): ${asked || '?'} is not its to give (${!want ? 'none asked for' : !inPrefix(s.net, want) ? 'not in the scope’s network' : 'leased to another client'})`, { ...d, server: formatAddr(me) });
       this.answer(dev, l3, me, m, d);
       return;
     }
@@ -601,7 +696,7 @@ export class NetServicesSim {
       const a: IpAddr = { version: 4, bytes: v.slice() };
       if (compareAddr(a, s.end) > 0) break;
       const t = formatAddr(a);
-      const free = !s.exclude.has(t) && !s.leases.has(t) && !this.reservedForOther(s, a, mac);
+      const free = !s.exclude.has(t) && !s.leases.has(t) && !((s.declined.get(t) || 0) > this.P.e.now) && !this.reservedForOther(s, a, mac);
       // the ping check: an address some device answers for is skipped
       if (free && (!ping || !this.P.e.ownerOf(a))) return a;
       if (free && ping) this.P.e.note('note', 'dhcp', s.dev, this.P.e.ownerOf(a) || '', 'ping check', '', `${s.dev}'s ping check: ${t} answers (${this.P.e.ownerOf(a)}): it is skipped`);
@@ -629,7 +724,7 @@ export class NetServicesSim {
 
   /**
    * Resolve a name for a host: from its cache, else by asking its DNS
-   * servers (each twice, 5 s apart); `cb` gets the address or why not.
+   * servers (in turn, 5 s each, two rounds); `cb` gets the address or why not.
    */
   resolve(dev: string, name: string, qtype: 'A' | 'AAAA', cb: (r: { addr?: IpAddr; error?: string; attempts?: DnsAttempt[] }) => void): void {
     const key = dnsNameKey(name);
@@ -640,26 +735,38 @@ export class NetServicesSim {
       cb({ addr: hit.addr });
       return;
     }
+    const neg = this.negative.get(dev);
+    const nhit = neg ? neg.get(key + '|' + qtype) : undefined;
+    if (nhit && nhit.expires > this.P.e.now) {
+      this.P.e.note('table', 'dns', dev, '', 'DNS cache', '', `${dev} has the negative answer for ${key} ${qtype} in its DNS cache (${nhit.rcode} from ${nhit.server}; ${durationText(nhit.expires - this.P.e.now)} left, RFC 2308): it asks no server`);
+      cb({ error: nhit.rcode === 'NXDOMAIN' ? `DNS: ${key} does not exist (NXDOMAIN, cached from ${nhit.server})` : `DNS: ${key} has no ${qtype} record (cached from ${nhit.server})` });
+      return;
+    }
     const servers = this.dnsServers(dev);
     if (!servers.length) {
       cb({ error: `${dev} has no DNS server (none from a DHCP lease, none configured in dns_servers)` });
       return;
     }
-    const q: Query = { dev, name: key, qtype, servers, si: 0, attempt: 0, id: ++this.qid, done: false, cb, attempts: [] };
+    const q: Query = { dev, name: key, qtype, servers, si: 0, attempt: 1, id: ++this.qid, done: false, cb, attempts: [] };
     this.queries.set(q.id, q);
     this.ask(q);
   }
 
   private ask(q: Query): void {
     if (q.done) return;
-    if (q.si >= q.servers.length) {
+    if (q.attempt > DNS_ATTEMPTS) {
       q.done = true;
       this.queries.delete(q.id);
+      // (every query came back as SERVFAIL: that is the answer, not a timeout)
+      const last = q.attempts[q.attempts.length - 1];
+      if (last && last.outcome === 'error' && q.servfail) {
+        q.cb({ error: `DNS: ${last.server} could not resolve ${q.name} (SERVFAIL)`, attempts: q.attempts });
+        return;
+      }
       q.cb({ error: `DNS: no answer for ${q.name} from ${q.servers.map(formatAddr).join(', ')} (${DNS_ATTEMPTS} × ${durationText(DNS_TIMEOUT)} each; timed out)`, attempts: q.attempts });
       return;
     }
     const srv = q.servers[q.si];
-    q.attempt++;
     const d: DnsData = { id: q.id, name: q.name, qtype: q.qtype, from: q.dev };
     const m: Msg = { protocol: 'dns', type: 'Query', label: `DNS ${q.qtype}? ${q.name}`, detail: `DNS query from ${q.dev} to ${formatAddr(srv)}:53 (UDP): ${q.qtype}? ${q.name} (id ${q.id}${q.attempt > 1 ? ', attempt ' + q.attempt : ''})`, data: d as unknown as { [k: string]: unknown } };
     // (its source and VRF as any of its packets get them: by the route to the server)
@@ -683,12 +790,18 @@ export class NetServicesSim {
     this.P.e.after(DNS_TIMEOUT, () => {
       if (q.done || q.attempt !== at || q.si !== si) return;
       q.attempts.push({ server: formatAddr(srv), attempt: at, outcome: 'lost', at: this.P.e.now });
-      if (q.attempt >= DNS_ATTEMPTS) {
-        q.si++;
-        q.attempt = 0;
-      }
+      this.nextServer(q);
       this.P.e.withTest(test, () => this.ask(q));
     });
+  }
+
+  /** The next query goes to the next server; after the last one, the next round (the resolver's `attempts`, glibc: every server in turn, then again). */
+  private nextServer(q: Query): void {
+    q.si++;
+    if (q.si >= q.servers.length) {
+      q.si = 0;
+      q.attempt++;
+    }
   }
 
   /**
@@ -699,10 +812,9 @@ export class NetServicesSim {
     if (q.dport !== 53 || q.sport === undefined) return false;
     const query = Array.from(this.queries.values()).find((x) => !x.done && x.dev === dev && !x.forFor && 49152 + (x.id % 16000) === q.sport && x.si < x.servers.length && formatAddr(x.servers[x.si]) === q.dst);
     if (!query) return false;
-    this.P.e.note('note', 'dns', dev, this.P.e.ownerOf(query.servers[query.si]) || '', 'Query refused', '', `${dev}: ${what} about its DNS query to ${q.dst}: ${q.dst} runs no DNS — ${query.si + 1 < query.servers.length ? 'it asks its next DNS server, ' + formatAddr(query.servers[query.si + 1]) : 'it has no other DNS server'}`);
+    this.P.e.note('note', 'dns', dev, this.P.e.ownerOf(query.servers[query.si]) || '', 'Query refused', '', `${dev}: ${what} about its DNS query to ${q.dst}: ${q.dst} runs no DNS — ${query.si + 1 < query.servers.length ? 'it asks its next DNS server, ' + formatAddr(query.servers[query.si + 1]) : query.attempt < DNS_ATTEMPTS ? 'it has no other DNS server: it asks again' : 'it has no other DNS server'}`);
     query.attempts.push({ server: q.dst, attempt: query.attempt, outcome: 'refused', at: this.P.e.now });
-    query.si++;
-    query.attempt = 0;
+    this.nextServer(query);
     this.ask(query);
     return true;
   }
@@ -721,6 +833,15 @@ export class NetServicesSim {
     if (msg.type === 'Response') {
       const q = this.queries.get(d.id);
       if (!q || q.done || q.dev !== dev) return;
+      if (d.rcode === 'SERVFAIL') {
+        // a server that failed is no answer: the resolver asks the next one (glibc), again in the next round, until its attempts are used
+        q.attempts.push({ server: formatAddr(pkt.src), attempt: q.attempt, outcome: 'error', at: this.P.e.now });
+        q.servfail = true;
+        this.nextServer(q);
+        this.P.e.note('note', 'dns', dev, '', 'SERVFAIL', '', `${dev}: ${formatAddr(pkt.src)} answers SERVFAIL for ${q.name}: ${q.attempt > DNS_ATTEMPTS ? 'no query left' : 'it asks ' + formatAddr(q.servers[q.si]) + (q.si === 0 ? ' (the next round)' : '')}`);
+        this.ask(q);
+        return;
+      }
       q.done = true;
       this.queries.delete(q.id);
       if (q.forFor) {
@@ -734,7 +855,15 @@ export class NetServicesSim {
         c.set(q.name + '|' + q.qtype, { addr: a, expires: this.P.e.now + (d.ttl || 0), server: formatAddr(pkt.src), type: q.qtype });
         this.cache.set(dev, c);
         q.cb({ addr: a, attempts: q.attempts });
-      } else q.cb({ attempts: q.attempts, error: d.rcode === 'NXDOMAIN' ? `DNS: ${q.name} does not exist (NXDOMAIN from ${formatAddr(pkt.src)})` : `DNS: ${formatAddr(pkt.src)} could not resolve ${q.name} (${d.rcode || 'SERVFAIL'})` });
+      } else {
+        // RFC 2308 §5: a negative answer (NXDOMAIN, or NOERROR without data) is cached for the TTL the server gives (its SOA minimum: here the zone's record TTL)
+        if ((d.rcode === 'NXDOMAIN' || d.rcode === 'NOERROR') && d.ttl) {
+          const n = this.negative.get(dev) || new Map();
+          n.set(q.name + '|' + q.qtype, { rcode: d.rcode === 'NXDOMAIN' ? 'NXDOMAIN' : 'NODATA', expires: this.P.e.now + d.ttl, server: formatAddr(pkt.src) });
+          this.negative.set(dev, n);
+        }
+        q.cb({ attempts: q.attempts, error: d.rcode === 'NXDOMAIN' ? `DNS: ${q.name} does not exist (NXDOMAIN from ${formatAddr(pkt.src)})` : `DNS: ${formatAddr(pkt.src)} could not resolve ${q.name} (${d.rcode || 'SERVFAIL'})` });
+      }
       return;
     }
     if (msg.type !== 'Query') return;
@@ -758,7 +887,7 @@ export class NetServicesSim {
       if (fw.length) {
         this.P.e.note('note', 'dns', dev, '', 'forward', '', `${dev} has no zone for ${d.name}: it asks its forwarder ${fw.map(formatAddr).join(', ')}`);
         // (none of them answering: the client gets SERVFAIL, as from a forwarding server whose forwarders time out)
-        const q: Query = { dev, name: d.name, qtype: d.qtype, servers: fw, si: 0, attempt: 0, id: ++this.qid, done: false, attempts: [], cb: (r) => {
+        const q: Query = { dev, name: d.name, qtype: d.qtype, servers: fw, si: 0, attempt: 1, id: ++this.qid, done: false, attempts: [], cb: (r) => {
           if (r.error) this.reply(dev, l3, pkt, 'SERVFAIL', [], 0, undefined, `its forwarders gave no answer: ${r.error.replace(/^DNS: /, '')}`);
         }, forFor: { dev, q: pkt, l3 } };
         this.queries.set(q.id, q);
@@ -828,10 +957,12 @@ export class NetServicesSim {
 
   /** A host's resolver cache (Show DNS cache). */
   cacheRows(dev: string): DnsCacheRow[] {
-    const c = this.cache.get(dev);
-    if (!c) return [];
+    const c = this.cache.get(dev) || new Map();
+    const n = this.negative.get(dev) || new Map();
+    if (!c.size && !n.size) return [];
     const out: DnsCacheRow[] = [];
     for (const [k, v] of c) if (v.expires > this.P.e.now) out.push({ name: k.split('|')[0], type: v.type, value: formatAddr(v.addr), server: v.server, expires: v.expires });
+    for (const [k, v] of n) if (v.expires > this.P.e.now) out.push({ name: k.split('|')[0], type: k.split('|')[1], value: v.rcode === 'NXDOMAIN' ? 'NXDOMAIN (negative)' : 'no record (negative)', server: v.server, expires: v.expires });
     return out.sort((a, b) => cmp(a.name, b.name));
   }
 
