@@ -73,3 +73,23 @@ test('LACP wait_while (2 s): a member is attached 2 s after it first heard its p
   assert.ok(att && heard);
   assert.ok(att.t - heard.t >= 2000, `attached ${att.t - heard.t} ms after the first LACPDU`);
 });
+
+// the static side: the same rule in the checks and the failure analysis
+const A = load('analysis/checks.js');
+const F = load('analysis/failure.js');
+const lacpFindings = (text) => A.runChecks(model(text)).filter((f) => f.check === 'lag-lacp-passive');
+
+test('LACP passive on both ends: a finding naming both ends, said once; active on one end gives none', () => {
+  const f = lacpFindings(LAG('passive', 'passive'));
+  assert.equal(f.length, 1);
+  assert.match(f[0].message, /sw1:po1 and sw2:po1: LACP passive on both ends: the aggregate never forms/);
+  assert.equal(lacpFindings(LAG('passive', 'active')).length, 0);
+  assert.equal(lacpFindings(LAG('', '')).length, 0);
+});
+
+test('LACP passive on both ends: the failure analysis has the aggregate down with no failure at all', () => {
+  const r = F.simulate(model(LAG('passive', 'passive')), []);
+  assert.equal(r.ifaces.get('sw1:po1'), 'down');
+  assert.match(r.why.get('iface:sw1:po1'), /LACP passive on both ends/);
+  assert.equal(F.simulate(model(LAG('passive', 'active')), []).ifaces.get('sw1:po1'), 'up');
+});

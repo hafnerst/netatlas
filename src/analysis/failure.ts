@@ -34,6 +34,7 @@
  * Deterministic: the result depends on the set of failed objects and the
  * model, never on the order of either.
  */
+import { lacpNeverForms } from './lacp';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Model, Relation, Route, deviceInterfaces, ifaceKey, relationDevices, Device, FailureDomain } from '../model/types';
 import { networkMembers, subinterfaceParent } from '../model/derive';
@@ -165,6 +166,10 @@ export function simulate(model: Model, refs: string[]): FailureResult {
         const lid = model.index.ifaceLink.get(key);
         if (lid && links.get(lid) === 'down') changed = set(ifaces, key, 'down', ref, `its cable ${lid} is down`) || changed;
       } else if (i.type === 'virtual' && i.members.length) {
+        if (lacpNeverForms(model, i)) {
+          changed = set(ifaces, key, 'down', ref, 'LACP passive on both ends: the aggregate never forms') || changed;
+          continue;
+        }
         const up = i.members.filter((m) => ifState(i.device, m) !== 'down').length;
         const min = i.minLinks !== undefined ? i.minLinks : 1;
         if (up < min) changed = set(ifaces, key, 'down', ref, `${up} of ${i.members.length} member ports up, ${min} needed${i.minLinks !== undefined ? ' (min_links)' : ''}`) || changed;

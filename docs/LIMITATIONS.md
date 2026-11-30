@@ -213,7 +213,7 @@ rather than every VLAN.
   its partner at once when it times out. The mode (`lacp_mode`, active or
   passive) is modelled: a passive aggregate sends LACPDUs only after it has
   heard one, two passive ends never bundle, and a member is selected after
-  the 2 s wait-while timer. The static checks do not read the mode. Not
+  the 2 s wait-while timer. The check `lag-lacp-passive` and the failure analysis read it too (one definition, `src/analysis/lacp.ts`). Not
   modelled: churn detection, marker PDUs, partner key details beyond the aggregate's identity.
 * **Wi-Fi without radio.** A client is associated with the network its
   connection names; WPA security is a label (no 4-way handshake or 802.1X).

@@ -7,6 +7,7 @@
  * every aggregate's members, STP, LLDP and CDP, gratuitous ARP at boot,
  * PIM with IGMP, and the model's traffic demands.
  */
+import { passivePair } from '../lacp';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { simProfile } from '../../model/sim-profiles';
 import { bpsText, representativeText } from '../../model/speed';
@@ -1398,8 +1399,8 @@ export function installLacp(P: ProtocolSim): void {
   const partnerMem = (m: Mem): Mem | undefined => mems.find((x) => x.dev === m.peer && x.port === m.peerPort);
   /** why a member has no partner: both ends passive, nobody sends the first LACPDU */
   const bothPassive = (m: Mem): boolean => {
-    const o = partnerMem(m);
-    return passive(m) && !!o && passive(o);
+    const agg = P.m.devices.find((d) => d.id === m.dev)!.logical.find((i) => i.id === m.agg)!;
+    return !!passivePair(P.m, agg, m.port);
   };
   /** how often a member sends: fast while its partner's LACP_Timeout (in its last LACPDU) is short, else slow (802.1AX periodic machine) */
   const txEvery = (m: Mem): number => (m.partnerShort ? 1000 : 30000);
