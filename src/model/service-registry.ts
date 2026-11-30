@@ -347,13 +347,13 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     id: 'mqtt_broker',
     label: 'MQTT broker',
     badge: 'MQTT',
-    help: 'Takes its clients’ publications and passes each to the subscribers whose filters match (MQTT 3.1.1).',
-    support: { level: 'modeled', does: 'CONNECT / CONNACK (a second client with the same identifier takes over), SUBSCRIBE with + and # filters, the fan-out of each PUBLISH to the matching subscribers (QoS 0, QoS 1 with PUBACK and DUP retries), UNSUBSCRIBE, PINGREQ and the keep alive (1.5 ×), DISCONNECT; its sessions, subscriptions and counters.', not: 'QoS 2, persistent sessions (every session is clean), retained messages, wills, authentication, TLS and payload contents.' },
+    help: 'Takes its clients’ publications and passes each to the subscribers whose filters match (MQTT 5.0).',
+    support: { level: 'modeled', does: 'MQTT 5.0: CONNECT / CONNACK (a second client with the same identifier is sent DISCONNECT 0x8E and taken over), SUBSCRIBE with + and # filters, the fan-out of each PUBLISH to the matching subscribers (QoS 0, QoS 1 with PUBACK, 0x10 when nobody matches; never resent while connected), UNSUBSCRIBE, PINGREQ and the keep alive (1.5 ×, then DISCONNECT 0x8D), DISCONNECT; its sessions, subscriptions and counters.', not: 'QoS 2, persistent sessions (every session is clean), retained messages, wills, authentication, TLS and payload contents; the 5.0 properties (user properties, topic aliases, shared subscriptions, flow control).' },
     types: [...SERVERS, 'system'],
     needs: systemHost,
     params: [
       { key: 'port', label: 'Listener port', type: 'port', ...PORT, help: 'The TCP port its clients connect to (1883, the IANA port without TLS, if empty).', placeholder: '1883' },
-      { key: 'retry_interval', label: 'QoS 1 retry interval', type: 'duration', advanced: true, help: 'A QoS 1 delivery without PUBACK goes again (DUP) after this (empty: 20 s, a default).', placeholder: '20s' },
+      { key: 'retry_interval', label: 'QoS 1 retry interval', type: 'duration', advanced: true, help: 'No effect: MQTT 5.0 never resends while connected. Kept so saved models load.', placeholder: '' },
     ],
   },
   {

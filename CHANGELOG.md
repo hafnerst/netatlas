@@ -73,6 +73,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   `ipv4: dhcp`): the client probes the offered address with ARP and declines
   one that answers. Off unless set, as ISC dhclient. Model format stays
   `netatlas: 1`.
+* **MQTT 5.0** replaces MQTT 3.1.1 in the simulation (OASIS MQTT 5.0):
+  CONNECT says protocol level 5 with Clean Start; CONNACK, SUBACK, UNSUBACK
+  and PUBACK carry reason codes (PUBACK 0x10 when no one subscribes); a
+  client whose identifier is taken over gets DISCONNECT 0x8E, a silent one
+  DISCONNECT 0x8D; most packets are one byte larger (the properties
+  length). An unacknowledged QoS 1 PUBLISH is no longer sent again while
+  connected (MQTT 5.0 §4.4): the `retry_interval` settings stay valid in a
+  model but have no effect. Model format stays `netatlas: 1`.
 
 ### Fixed
 

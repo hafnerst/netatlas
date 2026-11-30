@@ -191,7 +191,7 @@ test('references: renaming an application updates its peers; removing it removes
   assert.ok(b.valid, b.errors.map((e) => e.message).join('\n'));
 });
 
-test('topic matching (MQTT 3.1.1 §4.7): + one level, # the rest and its parent, $ topics never by a leading wildcard', () => {
+test('topic matching (MQTT 5.0 §4.7): + one level, # the rest and its parent, $ topics never by a leading wildcard', () => {
   const m = apps.topicMatches;
   assert.ok(m('sensors/+/temperature', 'sensors/room1/temperature'));
   assert.ok(!m('sensors/+/temperature', 'sensors/room1/humidity'));

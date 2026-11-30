@@ -825,7 +825,7 @@ function mqttOf(mq: MqttEvidence, d: Diagnosis): RuntimePart {
       text = `none of the run's publications ${topics} reached the broker (see the publisher's leg): nothing to deliver to it`;
     } else if (G === R) {
       st = 'established';
-      text = `received ${G} of the ${plural(R, 'publication')} of run #${r.id} ${topics} that reached the broker${twice ? ` (${twice} more than once: a QoS 1 DUP, as MQTT 3.1.1 allows)` : ''}; ${subNow}`;
+      text = `received ${G} of the ${plural(R, 'publication')} of run #${r.id} ${topics} that reached the broker${twice ? ` (${twice} more than once)` : ''}; ${subNow}`;
     } else if (G + tl.subOpen === R && !enRoute.length) {
       st = 'indeterminate';
       text = `received every retained one of the ${plural(R, 'publication')} of run #${r.id} ${topics} that reached the broker; ${plural(tl.subOpen, 'earlier copy', 'earlier copies')} to it ${tl.subOpen === 1 ? 'is' : 'are'} unavailable — aged out of the records before a receipt; ${subNow}`;
