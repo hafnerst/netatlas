@@ -110,7 +110,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'DHCP server',
     badge: 'DHCP',
     help: 'Leases addresses to the clients of its scopes.',
-    support: { level: 'modeled', does: 'IPv4 leases from its scopes (DISCOVER, OFFER, REQUEST and ACK, through relays too, renewal, rebinding and expiry); DHCPv6 from its IPv6 scopes on its own link, stateful (Solicit, Advertise, Request, Reply, renewal) and stateless (DNS servers only).', not: 'DHCPDECLINE, RELEASE, INFORM, option 82; DHCPv6 relays and prefix delegation.' },
+    support: { level: 'modeled', does: 'IPv4 leases from its scopes (DISCOVER, OFFER, REQUEST and ACK, through relays too, renewal, rebinding and expiry); DHCPv6 from its IPv6 scopes on its own link, stateful (Solicit, Advertise, Request, Reply, renewal) and stateless (DNS servers only).', not: 'DHCPDECLINE, RELEASE, INFORM, option 82, the client’s ARP probe of the offered address, the retransmission of an unanswered DHCPREQUEST (the exchange starts over with a DISCOVER); DHCPv6 relays, prefix delegation, Rapid Commit.' },
     types: ['router', 'switch', 'firewall', ...SERVERS],
     needs: l3Switch,
     params: [],
@@ -145,7 +145,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'AAA',
     badge: 'AAA',
     help: 'Authenticates its clients by RADIUS or TACACS+.',
-    support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply).', not: 'credentials and the shared secret are not checked; no accounting.' },
+    support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply): RADIUS over UDP 1812, TACACS+ over a TCP connection to port 49.', not: 'credentials and the shared secret are not checked; no accounting; RADIUS retransmission and server failover (RFC 5080), TACACS+ sessions.' },
     types: SERVERS,
     params: [
       { key: 'protocol', label: 'Protocol', type: 'enum', required: true, options: [{ id: 'radius', label: 'RADIUS' }, { id: 'tacacs', label: 'TACACS+' }], help: 'RADIUS (UDP 1812) or TACACS+ (TCP 49).' },
@@ -158,7 +158,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Syslog collector',
     badge: 'LOG',
     help: 'Collects log messages from its senders.',
-    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply).', not: 'message contents, severities and facilities.' },
+    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply), to the collector’s own port and transport (UDP 514 if empty).', not: 'message contents, severities and facilities.' },
     types: [...SERVERS, 'system'],
     needs: systemHost,
     params: [
@@ -320,7 +320,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'PTP',
     badge: 'PTP',
     help: 'Precision Time Protocol (IEEE 1588-2008): an ordinary, boundary or transparent clock.',
-    support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality.' },
+    support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality; IEEE 1588-2019 (PTP version 2.1, the edition that replaced 2008) is not modeled beyond what it shares with 2008: its High Accuracy profile, special ports and mixed unicast / multicast mode are missing, and the messages carry no minor version.' },
     types: ['endpoint', 'server', 'storage', 'system', 'switch', 'router', 'firewall'],
     needs: (c, d) => (d.type === 'system' && !c.host && !c.l2Forward && !c.l3Forward ? 'only a System that is a host or a forwarder keeps a PTP clock' : !c.ipStack ? 'PTP over UDP/IPv4 needs an IP stack' : null),
     params: [

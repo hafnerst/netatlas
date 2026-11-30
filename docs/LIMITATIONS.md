@@ -583,7 +583,7 @@ candidate election.
 
 ## Timing
 
-**Implemented.** PTP (IEEE 1588-2008, its Default delay request-response
+**Implemented.** PTP (IEEE 1588-2008; the 2019 edition, PTP version 2.1, is compatible with it, but its additions are not modeled: the High Accuracy profile, special ports, the mixed unicast / multicast mode. The Default delay request-response
 profile over UDP/IPv4, two-step: the best master clock algorithm, port
 states, boundary clocks, end-to-end transparent clocks) and NTP (requests at
 the poll interval, synchronization state and stratum) in the simulation. The
