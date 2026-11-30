@@ -369,17 +369,34 @@ export class NetServicesSim {
     if (!l3) return;
     c.state = 'REQUESTING';
     c.offer = { ip: parseAddress(d.yiaddr) as IpAddr, server: parseAddress(d.server) as IpAddr, prefix: d.prefix || 24, gateway: d.gateway ? (parseAddress(d.gateway) as IpAddr) : undefined, dns: (d.dns || []).map((x) => parseAddress(x) as IpAddr), lease: d.lease || DEFAULT_LEASE, domain: d.domain };
-    const gen = ++c.gen;
-    const q: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: d.yiaddr, server: d.server };
-    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${d.yiaddr}`, `DHCPREQUEST from ${c.dev}:${c.iface} (${c.mac}, xid ${hex(c.xid)}), broadcast: it takes ${d.yiaddr} from server ${d.server}`, q);
+    c.gen++;
+    this.requestOffer(c, 1);
+  }
+
+  /**
+   * The broadcast DHCPREQUEST for the offer taken. Unanswered it is sent again with the same backoff as the DISCOVER (RFC 2131 §4.1: 4 s
+   * doubled up to 64 s) for the client's retries; then the exchange starts over with a DISCOVER.
+   */
+  private requestOffer(c: Client, n: number): void {
+    const l3 = this.l3(c);
+    const o = c.offer;
+    if (!l3 || !o || c.state !== 'REQUESTING') return;
+    const gen = c.gen;
+    const ip = formatAddr(o.ip);
+    const q: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: ip, server: formatAddr(o.server) };
+    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${ip}`, `DHCPREQUEST from ${c.dev}:${c.iface} (${c.mac}, xid ${hex(c.xid)}), broadcast: it takes ${ip} from server ${formatAddr(o.server)}${n > 1 ? ` (sent again, ${n})` : ''}`, q);
     this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPREQUEST', '', m.detail, this.P.e.now, m);
     this.send(c.dev, ZERO, BROADCAST, l3.vrf, m, 'to-server', l3);
-    // no answer: from the start
-    this.P.e.after(Number(this.P.e.params.get('dhcp-backoff', c.dev, null, ifaceRef(c.dev, c.iface)).value), () => {
+    const base = Number(this.P.e.params.get('dhcp-backoff', c.dev, null, ifaceRef(c.dev, c.iface)).value);
+    this.P.e.after(Math.min(BACKOFF_MAX, base * Math.pow(2, n - 1)), () => {
       if (c.gen !== gen || c.state !== 'REQUESTING') return;
+      if (n < this.retries(c)) {
+        this.requestOffer(c, n + 1);
+        return;
+      }
       c.state = 'INIT';
       c.attempt = 0;
-      this.discover(c, 'no DHCPACK for its request');
+      this.discover(c, `no DHCPACK after ${n} DHCPREQUESTs`);
     });
   }
 
@@ -428,8 +445,9 @@ export class NetServicesSim {
     c.state = rebind ? 'REBINDING' : 'RENEWING';
     if (!again) c.xid = (hash(`${c.dev}|${c.iface}|renew|${this.P.e.now}`) >>> 0) % 0xffffffff;
     const gen = c.gen;
-    const d: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, ciaddr: formatAddr(l.addr.addr), requested: formatAddr(l.addr.addr) };
-    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${formatAddr(l.addr.addr)} (${rebind ? 'rebind' : 'renew'})`, `DHCPREQUEST from ${c.dev}:${c.iface} (${formatAddr(l.addr.addr)}): ${rebind ? 'rebinding at T2 (7/8 of the lease), broadcast to any server' : `renewing at T1 (half the lease), unicast to its server ${l.server ? formatAddr(l.server) : ''}`}${again ? ` (sent again, ${again})` : ''}`, d);
+    // (RFC 2131 Table 5: RENEWING and REBINDING carry the address in ciaddr and no requested-IP option)
+    const d: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, ciaddr: formatAddr(l.addr.addr) };
+    const m = this.msg('DHCPREQUEST', `DHCPREQUEST ${formatAddr(l.addr.addr)} (${rebind ? 'rebind' : 'renew'})`, `DHCPREQUEST from ${c.dev}:${c.iface} (ciaddr ${formatAddr(l.addr.addr)}, no requested-IP option): ${rebind ? 'rebinding at T2 (7/8 of the lease), broadcast to any server' : `renewing at T1 (half the lease), unicast to its server ${l.server ? formatAddr(l.server) : ''}`}${again ? ` (sent again, ${again})` : ''}`, d);
     this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPREQUEST', '', m.detail, this.P.e.now, m);
     if (rebind || !l.server) this.send(c.dev, l.addr.addr, BROADCAST, l3.vrf, m, 'to-server', l3);
     else this.send(c.dev, l.addr.addr, l.server, l3.vrf, m, 'to-server');
@@ -554,12 +572,13 @@ export class NetServicesSim {
       for (const [k, r] of Array.from(s.leases)) if (r.mac === d.chaddr && r.state === 'offered') s.leases.delete(k);
       return;
     }
-    const want = d.requested ? (parseAddress(d.requested) as IpAddr) : null;
+    const asked = d.requested || d.ciaddr;
+    const want = asked ? (parseAddress(asked) as IpAddr) : null;
     const held = want ? s.leases.get(formatAddr(want)) : undefined;
     const reserved = want ? s.res.get(d.chaddr) === formatAddr(want) : false;
     const ok = !!want && inPrefix(s.net, want) && ((!!held && held.mac === d.chaddr) || reserved || (!held && inRange(want, s.start, s.end) && !s.exclude.has(formatAddr(want)) && !this.reservedForOther(s, want, d.chaddr)));
     if (!ok) {
-      const m = this.msg('DHCPNAK', 'DHCPNAK', `DHCPNAK from ${dev} to ${d.from} (${d.chaddr}): ${d.requested || '?'} is not its to give (${!want ? 'none asked for' : !inPrefix(s.net, want) ? 'not in the scope’s network' : 'leased to another client'})`, { ...d, server: formatAddr(me) });
+      const m = this.msg('DHCPNAK', 'DHCPNAK', `DHCPNAK from ${dev} to ${d.from} (${d.chaddr}): ${asked || '?'} is not its to give (${!want ? 'none asked for' : !inPrefix(s.net, want) ? 'not in the scope’s network' : 'leased to another client'})`, { ...d, server: formatAddr(me) });
       this.answer(dev, l3, me, m, d);
       return;
     }
