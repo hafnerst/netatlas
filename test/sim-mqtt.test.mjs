@@ -1,4 +1,4 @@
-// MQTT 3.1.1 in the simulation (analysis/sim/mqtt.ts): broker-mediated publish / subscribe over TCP.
+// MQTT 5.0 in the simulation (analysis/sim/mqtt.ts): broker-mediated publish / subscribe over TCP.
 // Connection and subscription lifecycle, exact and wildcard filters, delivery only through the broker
 // and only to matching subscribers, QoS 0 and QoS 1 (PUBACK, DUP retries), a second client with the
 // same identifier, keep alive and reconnection, unsubscribe and disconnect, network failures and policy,
@@ -123,28 +123,27 @@ test('publish through the broker: exact and wildcard subscribers get it, a nonma
   assert.match(view(s, pub.id).summary, /^connected · 6 published \(6 acknowledged\)$/);
 });
 
-test('QoS 1 without PUBACK: sent again with DUP after the retry interval, by the client and by the broker; lost with a connection that closes', () => {
+test('QoS 1 without PUBACK is never sent again while the connection lasts (MQTT 5.0 §4.4): the retry interval has no effect, and the publication is lost with the connection', () => {
   const text = NET({ ...BASE, sensor: '        - {id: temp, name: T, profile: mqtt_client, broker: broker, publish: [sensors/room1/temperature], interval: 3s, qos: "1", retry_interval: 2s}' }).replace('      mqtt_broker: {}', '      mqtt_broker: {retry_interval: 2s}');
   const s = sim(text);
   settle(s, 3000);
   s.actApp('hmi', 'view');
   settle(s, 2000);
-  s.engine.withTest(null, () => {});
   const a = s.actApp('sensor', 'temp');
   const c = client(s, 'sensor', 'temp');
   for (let i = 0; i < 200 && !(c.published === 1 && c.pubacked === 1); i++) s.runTo(s.now + 10);
   assert.equal(c.pubacked, 1);
-  // the subscriber's cable fails: the broker's next QoS 1 delivery gets no PUBACK, and goes again with DUP
+  // the subscriber's cable fails: the broker's next QoS 1 delivery gets no PUBACK — and no DUP follows
   s.fail('link:l3');
   s.play(3200);
   settle(s, 3000);
-  assert.ok(s.events().some((e) => /PUBLISH from the broker broker to hmi-view again: sensors\/room1\/temperature, QoS 1, packet \d+, DUP/.test(e.detail)), 'the broker retries');
-  // the publisher's cable fails: its next publication gets no PUBACK, and goes again with DUP
+  // the publisher's cable fails: its next publication gets no PUBACK — and no DUP follows
   s.fail('link:l2');
   s.play(3200);
   settle(s, 3000);
-  assert.ok(c.run.retried >= 1, 'at least one DUP from the client');
-  assert.ok(s.events().some((e) => /PUBLISH from sensor-temp to sensors\/room1\/temperature again: QoS 1, packet \d+, DUP/.test(e.detail)));
+  assert.equal(c.run.retried, 0, 'no DUP from the client');
+  assert.ok(!s.events().some((e) => /DUP \(no PUBACK|again: .*QoS 1, packet \d+, DUP/.test(e.detail)), 'no DUP from either side');
+  assert.ok(!s.events().some((e) => e.what === 'MQTT PUBLISH' && /\(DUP\)/.test(e.detail)));
   void a;
 });
 
@@ -180,7 +179,7 @@ test('the broker drops a client it hears nothing from for 1.5 × its keep alive'
   assert.equal(s.mqtt.brokers.get('broker').sessions.has('hmi-view'), false);
 });
 
-test('a second client with the same identifier takes the session over; the first is disconnected (MQTT 3.1.1 §3.1.4)', () => {
+test('a second client with the same identifier takes the session over; the first gets DISCONNECT 0x8E and is disconnected (MQTT 5.0 §3.1.4)', () => {
   // (validation reports the duplicate identifier; the broker's behaviour when it comes twice all the same)
   const text = NET({ ...BASE, logger: '        - {id: hum, name: H, profile: mqtt_client, broker: broker, client_id: shared, subscribe: [a/#]}', hmi: '        - {id: view, name: V, profile: mqtt_client, broker: broker, client_id: shared, subscribe: [b/#]}' });
   const r = validate.loadModel(text);
@@ -194,7 +193,9 @@ test('a second client with the same identifier takes the session over; the first
   const b = s.mqtt.brokers.get('broker');
   assert.equal(b.takeovers, 1);
   assert.equal(b.sessions.get('shared').dev, 'hmi', 'the newer connection holds the session');
-  assert.ok(s.events().some((e) => /a new CONNECT with the client identifier shared .* it closes the existing connection of logger\/hum/.test(e.detail)));
+  assert.ok(s.events().some((e) => /a new CONNECT with the client identifier shared .* it sends DISCONNECT \(0x8E Session taken over\) to the existing connection of logger\/hum and closes it/.test(e.detail)));
+  assert.ok(s.events().some((e) => e.what === 'MQTT DISCONNECT' && /broker to shared: 0x8E Session taken over/.test(e.detail)), 'the DISCONNECT packet');
+  assert.ok(s.events().some((e) => /logger\/hum.*the broker broker sent DISCONNECT with reason code 0x8E Session taken over/.test(e.detail)), 'the first client sees it');
   assert.notEqual(client(s, 'logger', 'hum').state, 'Connected', 'the first is disconnected (and reconnects: the two take turns, as real clients with one identifier do)');
 });
 
@@ -525,7 +526,7 @@ test('SUBSCRIBE / UNSUBSCRIBE identifiers: a SUBACK or UNSUBACK of another ident
 const M = load('analysis/sim/mqtt.js');
 const segBytes = (s, re) => s.events().filter((e) => re.test(e.detail)).map((e) => Number(/, (\d+) bytes$/.exec(e.detail)[1]));
 
-test('MQTT strings are counted in UTF-8 bytes (3.1.1 §1.5.3): ASCII 1, é 2, € 3, 😀 4 — CONNECT, SUBSCRIBE and PUBLISH sizes of a client identifier, topic filter and topic with them; the remaining length takes a second byte at 128', () => {
+test('MQTT strings are counted in UTF-8 bytes (5.0 §1.5.4): ASCII 1, é 2, € 3, 😀 4 — CONNECT, SUBSCRIBE and PUBLISH sizes of a client identifier, topic filter and topic with them; the remaining length takes a second byte at 128', () => {
   assert.equal(M.utf8Bytes('abc'), 3);
   assert.equal(M.utf8Bytes('é'), 2);
   assert.equal(M.utf8Bytes('€'), 3);
@@ -543,26 +544,26 @@ test('MQTT strings are counted in UTF-8 bytes (3.1.1 §1.5.3): ASCII 1, é 2, �
   s.actApp('hmi', 'view');
   s.actApp('sensor', 'temp');
   settle(s, 4000);
-  // CONNECT: 10 + (2 + 9) = 21 remaining → 23
-  assert.deepEqual(segBytes(s, /^MQTT CONNECT from zaehler-1/), [23]);
-  // SUBSCRIBE: packet id 2 + filter 'häus/+/😀' (2 + 12) + QoS 1 = 17 remaining → 19 (code units would have said 17)
-  assert.deepEqual(segBytes(s, /^MQTT SUBSCRIBE \(packet 1\) from hmi-view/), [19]);
-  // PUBLISH: topic (2 + 14) + packet id 2 + payload 98 = 116 remaining → 118 (in UTF-16 code units: 111 → 113)
-  assert.deepEqual(segBytes(s, /^MQTT PUBLISH from zaehler-1 to häus\/€\/😀: QoS 1/).slice(0, 1), [118]);
+  // CONNECT: 10 + properties length 1 + (2 + 9) = 22 remaining → 24
+  assert.deepEqual(segBytes(s, /^MQTT CONNECT from zaehler-1/), [24]);
+  // SUBSCRIBE: packet id 2 + properties length 1 + filter 'häus/+/😀' (2 + 12) + options 1 = 18 remaining → 20 (code units would have said 18)
+  assert.deepEqual(segBytes(s, /^MQTT SUBSCRIBE \(packet 1\) from hmi-view/), [20]);
+  // PUBLISH: topic (2 + 14) + packet id 2 + properties length 1 + payload 98 = 117 remaining → 119 (in UTF-16 code units: 112 → 114)
+  assert.deepEqual(segBytes(s, /^MQTT PUBLISH from zaehler-1 to häus\/€\/😀: QoS 1/).slice(0, 1), [119]);
   assert.equal(client(s, 'hmi', 'view').received.get('häus/€/😀'), 1, 'delivered: the filter matches by its characters');
-  // the remaining length's second byte: payload 110 → 128 remaining → 1 + 2 + 128 = 131 (in code units 123: one byte, 125)
+  // the remaining length's second byte: payload 110 → 129 remaining → 1 + 2 + 129 = 132 (in code units 124: one byte, 126)
   const V = { ...U, sensor: U.sensor.replace('payload_size: 98', 'payload_size: 110') };
   const v = sim(NET(V));
   settle(v, 3000);
   v.actApp('sensor', 'temp');
   settle(v, 3000);
-  assert.deepEqual(segBytes(v, /^MQTT PUBLISH from zaehler-1 to häus\/€\/😀: QoS 1/).slice(0, 1), [131]);
+  assert.deepEqual(segBytes(v, /^MQTT PUBLISH from zaehler-1 to häus\/€\/😀: QoS 1/).slice(0, 1), [132]);
 });
 
 test('a PUBLISH whose UTF-8 size passes the MSS goes in two TCP segments where its UTF-16 length would have fit one: 1460 bytes of TCP payload at most (MTU 1500)', () => {
-  // topic of 100 '€' = 300 bytes (100 code units); QoS 0: remaining = 302 + payload; packet = 1 + 2 + remaining
+  // topic of 100 '€' = 300 bytes (100 code units); QoS 0: remaining = 302 + 1 + payload; packet = 1 + 2 + remaining
   const topic = '€'.repeat(100);
-  // UTF-8: 1 + 2 + 302 + 1160 = 1465 > 1460 → two segments; in code units 1 + 2 + 102 + 1160 = 1265 would have fit one
+  // UTF-8: 1 + 2 + 303 + 1160 = 1466 > 1460 → two segments (303: the topic 302 and the properties length 1); in code units 1 + 2 + 103 + 1160 = 1266 would have fit one
   const W = {
     sensor: `        - {id: temp, name: T, profile: mqtt_client, broker: broker, publish: ["${topic}"], payload_size: 1160}`,
     hmi: REC.hmi,
@@ -575,6 +576,27 @@ test('a PUBLISH whose UTF-8 size passes the MSS goes in two TCP segments where i
   // (the PUBLISH's segments: "… ack N, 1460 bytes … (segment 1 of 2)")
   const segs = s.events().filter((e) => e.device === 'sensor' && e.kind === 'message' && /→ 10\.0\.0\.5:1883 .*\(segment \d+ of \d+\)$/.test(e.detail)).map((e) => Number(/ack \d+, (\d+) bytes/.exec(e.detail)[1]));
   assert.equal(segs.length, 2, `segments: ${segs.join(', ')}`);
-  assert.equal(segs.reduce((x, y) => x + y, 0), 1465, segs.join(' + '));
+  assert.equal(segs.reduce((x, y) => x + y, 0), 1466, segs.join(' + '));
   assert.ok(segs.every((x) => x <= 1460));
+});
+
+test('MQTT 5.0 reason codes: PUBACK 0x10 with no subscriber, DISCONNECT 0x8D at the keep alive timeout; CONNACK and PUBACK sizes carry the reason code and properties length', () => {
+  const s = sim(NET({ ...BASE, sensor: '        - {id: temp, name: T, profile: mqtt_client, broker: broker, publish: [lonely/topic], qos: "1"}', hmi: '        - {id: view, name: V, profile: mqtt_client, broker: broker, subscribe: ["other/#"], keepalive: 10s}' }));
+  settle(s, 3000);
+  s.actApp('sensor', 'temp');
+  s.actApp('hmi', 'view');
+  settle(s, 4000);
+  const ev = (re) => s.events().filter((e) => re.test(e.detail));
+  assert.ok(ev(/^MQTT CONNECT from sensor-temp: protocol MQTT, level 5 \(5\.0\), Clean Start/).length === 1);
+  assert.ok(ev(/MQTT CONNACK from broker to sensor-temp: 0x00 Success|connection accepted \(0x00 Success/).length >= 1);
+  assert.equal(ev(/^MQTT SUBACK \(packet 1\) from broker to hmi-view: 0 /).length, 1, 'granted QoS 0');
+  assert.ok(ev(/MQTT PUBACK \(packet 1\) from broker .*reason code 0x10 No matching subscribers/).length >= 1);
+  // sizes: CONNACK has flags, reason code and the properties length (3), a PUBACK with a reason code 3 (2 as the short form)
+  assert.deepEqual(segBytes(s, /^MQTT CONNACK from broker to sensor-temp/), [1 + 1 + 3]);
+  assert.deepEqual(segBytes(s, /^MQTT PUBACK \(packet 1\) from broker to sensor-temp/).slice(0, 1), [1 + 1 + 3]);
+  // the broker that hears nothing for 1.5 × the keep alive says why before it closes
+  s.fail('link:l3');
+  settle(s, 40000);
+  assert.ok(ev(/nothing from hmi-view for 15 s .* it sends DISCONNECT \(0x8D Keep Alive timeout\)/).length === 1);
+  assert.ok(ev(/^MQTT DISCONNECT from broker to hmi-view: 0x8D Keep Alive timeout/).length >= 1, 'the packet was sent');
 });

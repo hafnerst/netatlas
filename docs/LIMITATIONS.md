@@ -686,7 +686,7 @@ messages, TSN, holdover quality; NTP and PTP never discipline each other.
 ## Applications and services
 
 **Implemented.** Application profiles send TCP or UDP requests and answers,
-one-way datagrams or MQTT 3.1.1 (QoS 0 and 1) between the model's devices;
+one-way datagrams or MQTT 5.0 (QoS 0 and 1) between the model's devices;
 services (DNS, NTP, syslog, RADIUS / TACACS+, SNMP, CAPWAP, storage, proxies,
 load balancers) as their request / answer exchanges.
 

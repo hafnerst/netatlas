@@ -1547,7 +1547,7 @@ The parameters of the services without a section of their own:
 | `nat` | **`inside`**, **`outside`** (interfaces), **`rules`**: each **`type`** `pat` / `snat` (**`source`**, `to`) or `dnat` (**`protocol`**, **`port`**, **`to`**, `to_port`) | translates on the way from inside to outside (PAT, source NAT) and forwards outside ports in (destination NAT), the replies translated back; the path tracer notes the translation |
 | `wireless_controller` | **`aps`** (devices: controller-managed access points) | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
 | `storage` | **`protocols`** (`nfs`, `smb`, `iscsi`) | listens on TCP 2049, 445, 3260 |
-| `mqtt_broker` | `port` (1883), `retry_interval` (advanced) | an MQTT 3.1.1 broker: [MQTT](#mqtt-broker-and-clients) |
+| `mqtt_broker` | `port` (1883), `retry_interval` (advanced) | an MQTT 5.0 broker: [MQTT](#mqtt-broker-and-clients) |
 | `applications` | a list: [Applications](#applications-servicesapplications) | each listener, client and periodic sender |
 | `ptp` | [PTP](#ptp-servicesptp) | a PTP clock |
 | `inspection` | `block` (`tcp/23`, `udp/69`, `icmp`) | an inline IDS/IPS drops what it blocks; a passive one raises an alert and lets it pass |
@@ -1639,8 +1639,8 @@ which fields it has:
 
 ### MQTT broker and clients
 
-A device with the `mqtt_broker` service is an MQTT broker (version 3.1.1,
-the one modelled), listening on TCP `port` (1883). An application with the
+A device with the `mqtt_broker` service is an MQTT broker (version 5.0,
+the only one modelled), listening on TCP `port` (1883). An application with the
 profile `mqtt_client` connects to its `broker` (a device of the model with
 the service); it publishes to its `publish` topics (no wildcards: each
 topic gets one message every `interval`) and subscribes to its `subscribe`
@@ -1650,17 +1650,24 @@ filter starting with a wildcard). Its `client_id` (empty:
 simulation a second CONNECT with an identifier in use takes the session
 over, as the standard says).
 
-In the simulation, over TCP: CONNECT and CONNACK (clean sessions only),
+In the simulation, over TCP: CONNECT (protocol level 5, Clean Start 1,
+session expiry 0) and CONNACK (clean sessions only),
 SUBSCRIBE and SUBACK, PUBLISH to the broker, which forwards a copy to every
 matching subscription at the lower QoS of the two; QoS 0, and QoS 1 with
-PUBACK and a retry with DUP (QoS 2 is not modelled); PINGREQ and PINGRESP
-after `keepalive` of silence (the broker drops a client after 1.5 ×);
+PUBACK (reason code 0x10 when nobody is subscribed); a PUBLISH is not sent
+again while the connection lasts (MQTT 5.0 §4.4 allows a resend only when a
+session that outlived its connection is resumed, and these sessions are
+clean), so `retry_interval`, of earlier versions, has no effect and is kept
+only so that saved models load (QoS 2 is not modelled); a client with an
+identifier in use is sent DISCONNECT 0x8E when another connects with it;
+PINGREQ and PINGRESP
+after `keepalive` of silence (the broker sends DISCONNECT 0x8D and drops a client after 1.5 ×);
 UNSUBSCRIBE and DISCONNECT when stopped; a reconnect 5 s after a lost
 connection. Every message goes through the broker: no IP multicast, no
 IGMP. *Show MQTT sessions* (the broker) lists its clients and their
 subscriptions, *Show MQTT clients* a client's state, its publications and
 what it received by topic. A message's inspection shows its fixed header,
-topic, QoS and packet id and the payload's size, never its contents or any
+topic, QoS, reason code and packet id and the payload's size, never its contents or any
 credentials (none are modelled: no authentication, no TLS, no retained
 messages, no will).
 

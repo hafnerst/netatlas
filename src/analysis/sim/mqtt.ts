@@ -1,33 +1,38 @@
 /**
- * MQTT 3.1.1 (OASIS Standard, 2014) in the simulation: the brokers (the
+ * MQTT 5.0 (OASIS Standard, 2019) in the simulation: the brokers (the
  * MQTT broker service) and their clients (applications of the profile
  * mqtt_client). Broker-mediated application traffic over TCP, never IP
  * multicast: a subscription is the broker's state, no IGMP membership.
  *
  * A client, once started, opens a TCP connection to its broker (its
  * address of the client's family, the broker's port or 1883) and sends
- * CONNECT with its client identifier and keep alive; the broker answers
- * CONNACK (0: accepted). A client already connected with the same
- * identifier is disconnected first [MQTT-3.1.4-2]. Every session is clean
- * (CleanSession = 1): nothing of it outlives its connection, so a
- * reconnecting client subscribes again.
+ * CONNECT (protocol level 5) with its client identifier, keep alive, Clean
+ * Start 1 and Session Expiry Interval 0; the broker answers CONNACK (reason
+ * code 0x00 Success). A client already connected with the same identifier is
+ * sent DISCONNECT 0x8E (Session taken over) and closed [MQTT-3.1.4-3]. Every
+ * session is clean: nothing of it outlives its connection, so a reconnecting
+ * client subscribes again.
  *
  * Subscriptions: SUBSCRIBE with the client's topic filters and QoS, SUBACK
- * with the QoS granted per filter (at most 1; 0x80 for an invalid one).
- * Publications: PUBLISH to the broker, which passes it to every session
- * whose filters match the topic (+ one level, # the rest, §4.7), with the
- * lower of the publication's and the highest matching granted QoS
- * [MQTT-3.8.4-6, MQTT-3.3.5-1]; nobody else gets it. QoS 1: the receiver
- * of a PUBLISH answers PUBACK with its packet identifier; one without
- * PUBACK is sent again with DUP after the retry interval while the
- * connection lasts (allowed by 3.1.1 §4.4, not required: a modelling
- * default of 20 s); what is still unacknowledged when the connection
- * closes is lost with the clean session. QoS 2 is not modelled.
+ * with a reason code per filter (the QoS granted, at most 1; 0x8F Topic
+ * Filter invalid). UNSUBACK answers with 0x00 per filter, 0x11 for one it
+ * had no subscription for. Publications: PUBLISH to the broker, which passes
+ * it to every session whose filters match the topic (+ one level, # the
+ * rest, §4.7), with the lower of the publication's and the highest matching
+ * granted QoS; nobody else gets it. QoS 1: the receiver of a PUBLISH answers
+ * PUBACK with its packet identifier (the broker with reason code 0x10 No
+ * matching subscribers when nobody was subscribed; success is the short
+ * form). A PUBLISH is never sent again while the connection lasts: 5.0 §4.4
+ * allows a resend only when a session that outlived its connection is
+ * resumed, and these sessions are clean (so the retry interval settings of
+ * earlier versions have no effect); what is still unacknowledged when the
+ * connection closes is lost with the session. QoS 2 is not modelled.
  *
  * Keep alive: a client sends PINGREQ when it sent nothing for its keep
  * alive (the broker answers PINGRESP); without PINGRESP within a keep
- * alive it closes the connection. The broker closes a connection it heard
- * nothing on for 1.5 × the keep alive [MQTT-3.1.2-24]. A client whose
+ * alive it closes the connection. The broker sends DISCONNECT 0x8D (Keep
+ * Alive timeout) and closes a connection it heard nothing on for 1.5 × the
+ * keep alive [MQTT-3.1.2-22]. A client whose
  * connection closed (or could not be opened) connects again after a
  * reconnect delay (a modelling default of 5 s) until it is stopped; Stop
  * unsubscribes, disconnects (DISCONNECT, then FIN) and ends the run. A
@@ -35,16 +40,16 @@
  * goes on across reconnections (one round per interval; a round that falls
  * while it is not connected is not published, the next one is).
  *
- * Packet identifiers: 1–65535, each side its own (§2.3.1), wrapping after
+ * Packet identifiers: 1–65535, each side its own (§2.2.1), wrapping after
  * 65535 and skipping one still waiting for its acknowledgment; SUBACK and
  * UNSUBACK complete only the request of their identifier.
  *
  * Each logical publication has a bounded record (MqttPublication, the
  * latest PUBS_KEPT): its run, client, topic, QoS and packet identifier,
- * the packets that carried it (DUPs and TCP retransmissions included), its
+ * the packets that carried it (TCP retransmissions included), its
  * receipt at the broker, its PUBACK, its loss with a closed connection or
  * its cancellation by Stop (DISCONNECT ends the clean session with it
- * unacknowledged: discarded, §3.1.2.4), and each subscriber the broker
+ * unacknowledged: discarded), and each subscriber the broker
  * passed it to, with that subscriber's receipt — what a diagnosis
  * correlates its legs by, so an earlier run's, another publisher's or
  * another topic's traffic never stands for it. A record that ages out is
@@ -54,9 +59,13 @@
  * first, so one still open stays (up to twice the bound).
  *
  * Not modelled: QoS 2, persistent sessions, retained messages, wills,
- * user names and passwords, TLS, payload contents. Message sizes follow
- * the packets' fixed and variable headers (their strings in UTF-8 bytes,
- * §1.5.3), the payload as configured.
+ * user names and passwords, enhanced authentication, TLS, payload
+ * contents, and the 5.0 properties (user properties, topic aliases, shared
+ * subscriptions, subscription options other than the QoS, flow control by
+ * Receive Maximum, request/response). A packet's properties are empty: each
+ * packet that carries them has the one byte of their length. Message sizes
+ * follow the packets' fixed and variable headers (their strings in UTF-8
+ * bytes, §1.5.4), the payload as configured.
  */
 import { IpAddr } from '../../model/ip';
 import { APP_DEFAULTS, AppInstance, mqttClientId, mqttRole, topicFilterProblem, topicMatches } from '../../model/applications';
@@ -78,7 +87,23 @@ export const RECONNECT_DELAY = 5000;
 function packetBytes(rest: number): number {
   return 1 + (rest < 128 ? 1 : rest < 16384 ? 2 : rest < 2097152 ? 3 : 4) + rest;
 }
-/** The bytes of a string in UTF-8 (MQTT's encoding of its strings, 3.1.1 §1.5.3): one to four per character, by code point. */
+/** The properties of a packet with none: their length, one byte (MQTT 5.0 §2.2.2: a variable byte integer, 0). */
+const NO_PROPS = 1;
+
+/** The reason codes of MQTT 5.0 (§2.4) the model uses, by code. */
+const REASON: { [code: number]: string } = {
+  0x00: 'Success',
+  0x10: 'No matching subscribers',
+  0x11: 'No subscription existed',
+  0x80: 'Unspecified error',
+  0x85: 'Client Identifier not valid',
+  0x8d: 'Keep Alive timeout',
+  0x8e: 'Session taken over',
+  0x8f: 'Topic Filter invalid',
+};
+const reasonText = (code: number): string => `0x${code.toString(16).toUpperCase().padStart(2, '0')} ${REASON[code] || 'error'}`;
+
+/** The bytes of a string in UTF-8 (MQTT's encoding of its strings, 5.0 §1.5.4): one to four per character, by code point. */
 export function utf8Bytes(s: string): number {
   let n = 0;
   for (let i = 0; i < s.length; i++) {
@@ -93,7 +118,7 @@ export function utf8Bytes(s: string): number {
   }
   return n;
 }
-/** A UTF-8 encoded string of an MQTT packet: its two-byte length and its bytes (3.1.1 §1.5.3). */
+/** A UTF-8 encoded string of an MQTT packet: its two-byte length and its bytes (5.0 §1.5.4). */
 const str = (s: string): number => 2 + utf8Bytes(s);
 
 /**
@@ -105,7 +130,7 @@ function settled(p: MqttPublication): boolean {
   return pub && p.deliveries.every((d) => d.rx !== undefined);
 }
 
-/** Packet identifiers are 16 bits, never 0 (3.1.1 §2.3.1). */
+/** Packet identifiers are 16 bits, never 0 (5.0 §2.2.1). */
 const PID_MAX = 65535;
 /**
  * The next packet identifier of one side (client and broker each have their own, 3.1.1 §2.3.1): counting on from the last
@@ -197,7 +222,6 @@ interface BrokerSession {
 interface Broker {
   dev: string;
   port: number;
-  retry: number;
   sessions: Map<string, BrokerSession>;
   received: number;
   delivered: number;
@@ -324,7 +348,7 @@ export class MqttSim {
       const svc = d.appServices ? d.appServices.get('mqtt_broker') : undefined;
       if (!svc) continue;
       const port = typeof svc.values.port === 'number' ? (svc.values.port as number) : MQTT_PORT;
-      const b: Broker = { dev: d.id, port, retry: typeof svc.values.retry_interval === 'number' ? (svc.values.retry_interval as number) : APP_DEFAULTS.mqttRetry, sessions: new Map(), received: 0, delivered: 0, unmatched: 0, takeovers: 0 };
+      const b: Broker = { dev: d.id, port, sessions: new Map(), received: 0, delivered: 0, unmatched: 0, takeovers: 0 };
       this.brokers.set(d.id, b);
       // (its connections' own segments — the handshake, the acknowledgments — are drawn and filtered as MQTT's)
       T.appListen(d.id, port, `MQTT broker ${d.id}`, { message: (s, m) => this.brokerIn(b, s, m), closed: (s, why) => this.brokerClosed(b, s, why) }, { protocol: 'mqtt', label: 'MQTT' });
@@ -447,7 +471,7 @@ export class MqttSim {
   /** The TCP connection is open: CONNECT. */
   private opened(c: MqttRun, s: AppSocket): void {
     const ka = this.keepalive(c);
-    this.send(c, s, 'CONNECT', `client ${c.clientId}`, `MQTT CONNECT from ${c.clientId}: protocol MQTT, level 4 (3.1.1), clean session, keep alive ${ka / 1000} s`, packetBytes(10 + str(c.clientId)), { clientId: c.clientId, keepalive: ka, clean: true, client: c.run.dev, app: c.run.app.id });
+    this.send(c, s, 'CONNECT', `client ${c.clientId}`, `MQTT CONNECT from ${c.clientId}: protocol MQTT, level 5 (5.0), Clean Start, session expiry 0, keep alive ${ka / 1000} s`, packetBytes(10 + NO_PROPS + str(c.clientId)), { clientId: c.clientId, keepalive: ka, clean: true, sessionExpiry: 0, client: c.run.dev, app: c.run.app.id });
   }
 
   private keepalive(c: MqttRun): number {
@@ -466,7 +490,7 @@ export class MqttSim {
     switch (m.type) {
       case 'MQTT CONNACK': {
         if (d.rc !== 0) {
-          this.note(c, 'refused', 'Disconnected', `${this.name(c)}: the broker refused the connection (CONNACK return code ${d.rc})`);
+          this.note(c, 'refused', 'Disconnected', `${this.name(c)}: the broker refused the connection (CONNACK reason code ${reasonText(Number(d.rc))})`);
           s.close('CONNACK refused');
           return;
         }
@@ -474,13 +498,13 @@ export class MqttSim {
         // (a clean session: nothing of the last one is in flight — its packet identifiers start over)
         c.nextPid = 1;
         c.subPid = c.unsubPid = null;
-        this.note(c, 'connected', 'Connected', `${this.name(c)} is connected to ${c.broker} (CONNACK 0: accepted, no session present: a clean session)`);
+        this.note(c, 'connected', 'Connected', `${this.name(c)} is connected to ${c.broker} (CONNACK 0x00 Success, no session present: Clean Start)`);
         const subs = c.run.app.subscribe;
         if (subs.length) {
           const qos = c.run.app.qos || 0;
           const pid = nextPid(c, (x) => this.clientPidInUse(c, x)) as number;
           c.subPid = pid;
-          this.send(c, s, 'SUBSCRIBE', subs.length === 1 ? subs[0] : `${subs.length} filters`, `MQTT SUBSCRIBE (packet ${pid}) from ${c.clientId}: ${subs.map((f) => `${f} (QoS ${qos})`).join(', ')}`, packetBytes(2 + subs.reduce((n, f) => n + str(f) + 1, 0)), { pid, filters: subs.map((f) => ({ filter: f, qos })) });
+          this.send(c, s, 'SUBSCRIBE', subs.length === 1 ? subs[0] : `${subs.length} filters`, `MQTT SUBSCRIBE (packet ${pid}) from ${c.clientId}: ${subs.map((f) => `${f} (QoS ${qos})`).join(', ')}`, packetBytes(2 + NO_PROPS + subs.reduce((n, f) => n + str(f) + 1, 0)), { pid, filters: subs.map((f) => ({ filter: f, qos })) });
         }
         this.armKeepalive(c);
         this.startPublishing(c);
@@ -492,7 +516,7 @@ export class MqttSim {
         c.subPid = null;
         const codes = (d.codes as number[]) || [];
         c.run.app.subscribe.forEach((f, k) => c.granted.set(f, codes[k] !== undefined ? codes[k] : 0x80));
-        this.note(c, 'subscribed', 'Connected', `${this.name(c)}: SUBACK ${c.run.app.subscribe.map((f, k) => `${f} → ${codes[k] === 0x80 ? 'refused (0x80)' : 'QoS ' + codes[k]}`).join(', ')}`);
+        this.note(c, 'subscribed', 'Connected', `${this.name(c)}: SUBACK ${c.run.app.subscribe.map((f, k) => `${f} → ${codes[k] >= 0x80 ? 'refused (' + reasonText(codes[k]) + ')' : 'QoS ' + codes[k]}`).join(', ')}`);
         return;
       }
       case 'MQTT PUBACK': {
@@ -500,6 +524,7 @@ export class MqttSim {
         if (!f) return;
         c.inflight.delete(d.pid as number);
         c.pubacked++;
+        if (d.reason) this.note(c, 'acknowledged', 'Connected', `${this.name(c)}: PUBACK (packet ${d.pid}) with reason code ${reasonText(Number(d.reason))}: the broker passed the publication to nobody`);
         const p = this.publication(f.pub);
         if (p && p.acked === undefined) p.acked = this.e.now;
         return;
@@ -520,6 +545,10 @@ export class MqttSim {
       }
       case 'MQTT PINGRESP':
         c.pingAt = null;
+        return;
+      case 'MQTT DISCONNECT':
+        // 5.0 §3.14: the server may say why before it closes the connection (3.1.1 had no server DISCONNECT)
+        this.note(c, 'disconnected by the broker', 'Disconnected', `${this.name(c)}: the broker ${c.broker} sent DISCONNECT with reason code ${reasonText(Number(d.reason))}`);
         return;
       case 'MQTT UNSUBACK':
         if (d.pid !== c.unsubPid) return;
@@ -617,7 +646,7 @@ export class MqttSim {
       return;
     }
     c.published++;
-    const bytes = packetBytes(str(topic) + (qos ? 2 : 0) + size);
+    const bytes = packetBytes(str(topic) + (qos ? 2 : 0) + NO_PROPS + size);
     const rec = this.newPublication(c, topic, qos ? 1 : 0, pid);
     const carried = (pkt: number): void => {
       rec.pkts.push(pkt);
@@ -627,19 +656,8 @@ export class MqttSim {
     if (!qos) return;
     const f = { topic, bytes, tries: 0, gen: c.gen, pub: rec.id };
     c.inflight.set(pid, f);
-    const retry = c.run.app.retryInterval !== undefined ? c.run.app.retryInterval : APP_DEFAULTS.mqttRetry;
-    const again = (): void => {
-      this.later(c, retry, () => {
-        // (this publication's own: its packet identifier, once acknowledged, may be another's later)
-        if (c.inflight.get(pid) !== f || !c.sock || !c.sock.open) return;
-        f.tries++;
-        c.run.retried++;
-        rec.dups++;
-        this.send(c, c.sock, 'PUBLISH', `${topic} (DUP)`, `MQTT PUBLISH from ${c.clientId} to ${topic} again: QoS 1, packet ${pid}, DUP (no PUBACK within ${durationText(retry)})`, bytes, { topic, qos, pid, dup: true, payload: size, from: c.run.dev, pub: rec.id }, carried);
-        again();
-      });
-    };
-    again();
+    // (5.0 §4.4: an unacknowledged PUBLISH is resent only when a session that outlives its connection is resumed: these sessions are
+    // clean, so the publication is lost with its connection — it is never sent again while the connection lasts)
   }
 
   /** A publisher's run ends once its publications are acknowledged (QoS 1) or sent (QoS 0): it disconnects. */
@@ -689,7 +707,7 @@ export class MqttSim {
         if (subs.length) {
           const pid = nextPid(c, (x) => this.clientPidInUse(c, x)) as number;
           c.unsubPid = pid;
-          this.send(c, s, 'UNSUBSCRIBE', subs.length === 1 ? subs[0] : `${subs.length} filters`, `MQTT UNSUBSCRIBE (packet ${pid}) from ${c.clientId}: ${subs.join(', ')}`, packetBytes(2 + subs.reduce((n, f) => n + str(f), 0)), { pid, filters: subs });
+          this.send(c, s, 'UNSUBSCRIBE', subs.length === 1 ? subs[0] : `${subs.length} filters`, `MQTT UNSUBSCRIBE (packet ${pid}) from ${c.clientId}: ${subs.join(', ')}`, packetBytes(2 + NO_PROPS + subs.reduce((n, f) => n + str(f), 0)), { pid, filters: subs });
           // (no UNSUBACK in time: it disconnects all the same)
           this.later(c, 3000, () => {
             if (c.state !== 'Stopped' && c.sock) this.disconnect(c, c.sock);
@@ -748,21 +766,24 @@ export class MqttSim {
       case 'MQTT CONNECT': {
         const cid = d.clientId as string;
         if (!cid) {
-          bsend('CONNACK', 'refused', `MQTT CONNACK from ${b.dev}: 2, identifier rejected`, packetBytes(2), { rc: 2 });
+          bsend('CONNACK', 'refused', `MQTT CONNACK from ${b.dev}: ${reasonText(0x85)}`, packetBytes(3), { rc: 0x85 });
           return;
         }
         const old = b.sessions.get(cid);
         if (old && old.sock !== s) {
           // [MQTT-3.1.4-2]: a client already connected with this identifier is disconnected
           b.takeovers++;
-          this.e.note('state', 'mqtt', b.dev, old.dev, 'session taken over', '', `MQTT broker ${b.dev}: a new CONNECT with the client identifier ${cid} from ${formatAddr(s.remote)}: it closes the existing connection of ${old.dev}${old.app ? '/' + old.app : ''} (MQTT 3.1.1 §3.1.4)`);
+          this.e.note('state', 'mqtt', b.dev, old.dev, 'session taken over', '', `MQTT broker ${b.dev}: a new CONNECT with the client identifier ${cid} from ${formatAddr(s.remote)}: it sends DISCONNECT (${reasonText(0x8e)}) to the existing connection of ${old.dev}${old.app ? '/' + old.app : ''} and closes it (MQTT 5.0 §3.1.4)`);
           b.sessions.delete(cid);
           old.gen++;
-          old.sock.close(`the client identifier ${cid} connected again elsewhere`);
+          const oldSock = old.sock;
+          oldSock.send(mqttMsg('DISCONNECT', cid, `MQTT DISCONNECT from ${b.dev} to ${cid}: ${reasonText(0x8e)}`, packetBytes(1), { reason: 0x8e }));
+          // (the close a moment after the DISCONNECT, so both are in order on the wire)
+          this.e.after(50, () => oldSock.close(`the client identifier ${cid} connected again elsewhere`));
         }
         const ns: BrokerSession = { clientId: cid, sock: s, dev: String(d.client || this.e.ownerOf(s.remote) || formatAddr(s.remote)), app: d.app as string | undefined, keepalive: Number(d.keepalive) || 0, heard: this.e.now, subs: new Map(), nextPid: 1, inflight: new Map(), gen: 0, since: this.e.now, delivered: 0, acked: 0 };
         b.sessions.set(cid, ns);
-        bsend('CONNACK', 'accepted', `MQTT CONNACK from ${b.dev} to ${cid}: 0, connection accepted (session present 0: clean session)`, packetBytes(2), { rc: 0, sessionPresent: false });
+        bsend('CONNACK', 'accepted', `MQTT CONNACK from ${b.dev} to ${cid}: 0, connection accepted (0x00 Success, session present 0: Clean Start)`, packetBytes(3), { rc: 0, sessionPresent: false });
         this.brokerKeepalive(b, ns);
         return;
       }
@@ -770,29 +791,32 @@ export class MqttSim {
         if (!sess) return;
         const filters = (d.filters as Array<{ filter: string; qos: number }>) || [];
         const codes = filters.map((f) => {
-          if (topicFilterProblem(f.filter)) return 0x80;
+          if (topicFilterProblem(f.filter)) return 0x8f;
           const q = (Math.min(1, f.qos) as 0 | 1);
           sess.subs.set(f.filter, q);
           return q;
         });
-        this.e.note('table', 'mqtt', b.dev, sess.dev, 'subscribed', '', `MQTT broker ${b.dev}: ${sess.clientId} subscribes to ${filters.map((f, k) => `${f.filter} (granted ${codes[k] === 0x80 ? 'none: 0x80' : 'QoS ' + codes[k]})`).join(', ')}`);
-        bsend('SUBACK', `packet ${d.pid}`, `MQTT SUBACK (packet ${d.pid}) from ${b.dev} to ${sess.clientId}: ${codes.map((x) => (x === 0x80 ? '0x80' : String(x))).join(', ')}`, packetBytes(2 + codes.length), { pid: d.pid, codes });
+        this.e.note('table', 'mqtt', b.dev, sess.dev, 'subscribed', '', `MQTT broker ${b.dev}: ${sess.clientId} subscribes to ${filters.map((f, k) => `${f.filter} (${codes[k] >= 0x80 ? 'refused: ' + reasonText(codes[k]) : 'granted QoS ' + codes[k]})`).join(', ')}`);
+        bsend('SUBACK', `packet ${d.pid}`, `MQTT SUBACK (packet ${d.pid}) from ${b.dev} to ${sess.clientId}: ${codes.map((x) => (x >= 0x80 ? reasonText(x) : String(x))).join(', ')}`, packetBytes(2 + NO_PROPS + codes.length), { pid: d.pid, codes });
         return;
       }
       case 'MQTT UNSUBSCRIBE': {
         if (!sess) return;
         const fl = (d.filters as string[]) || [];
-        for (const f of fl) sess.subs.delete(f);
+        const ucodes = fl.map((f) => (sess.subs.delete(f) ? 0x00 : 0x11));
         this.e.note('table', 'mqtt', b.dev, sess.dev, 'unsubscribed', '', `MQTT broker ${b.dev}: ${sess.clientId} unsubscribes from ${fl.join(', ')}`);
-        bsend('UNSUBACK', `packet ${d.pid}`, `MQTT UNSUBACK (packet ${d.pid}) from ${b.dev} to ${sess.clientId}`, packetBytes(2), { pid: d.pid });
+        bsend('UNSUBACK', `packet ${d.pid}`, `MQTT UNSUBACK (packet ${d.pid}) from ${b.dev} to ${sess.clientId}: ${ucodes.map(reasonText).join(', ')}`, packetBytes(2 + NO_PROPS + ucodes.length), { pid: d.pid, codes: ucodes });
         return;
       }
       case 'MQTT PUBLISH': {
         if (!sess) return;
         const topic = d.topic as string;
         const qos = d.qos as 0 | 1;
-        if (qos === 1) bsend('PUBACK', `packet ${d.pid}`, `MQTT PUBACK (packet ${d.pid}) from ${b.dev} to ${sess.clientId}: it has the publication to ${topic}`, packetBytes(2), { pid: d.pid });
-        // a DUP of a publication it already passed on (its PUBACK was lost): passed on again, as MQTT 3.1.1 allows at QoS 1
+        if (qos === 1) {
+          // 5.0 §3.4.2.1: PUBACK with 0x10 when no subscription matched (success is the short form: no reason code)
+          const nobody = !Array.from(b.sessions.values()).some((x) => Array.from(x.subs.keys()).some((f) => topicMatches(f, topic)));
+          bsend('PUBACK', `packet ${d.pid}`, `MQTT PUBACK (packet ${d.pid}) from ${b.dev} to ${sess.clientId}: it has the publication to ${topic}${nobody ? ` — reason code ${reasonText(0x10)}` : ''}`, packetBytes(nobody ? 3 : 2), nobody ? { pid: d.pid, reason: 0x10 } : { pid: d.pid });
+        }
         b.received++;
         const p = this.publication(d.pub);
         if (p) {
@@ -851,7 +875,7 @@ export class MqttSim {
       this.e.note('drop', 'mqtt', b.dev, s.dev, 'not delivered', '', `MQTT broker ${b.dev}: no packet identifier free for ${s.clientId} (all ${PID_MAX} wait for PUBACK): the publication to ${topic} is not delivered to it`);
       return;
     }
-    const bytes = packetBytes(str(topic) + (q ? 2 : 0) + payload);
+    const bytes = packetBytes(str(topic) + (q ? 2 : 0) + NO_PROPS + payload);
     b.delivered++;
     s.delivered++;
     const traffic = this.e.testCtx !== null ? this.e.testCtx : undefined;
@@ -873,18 +897,7 @@ export class MqttSim {
     if (!q) return;
     const f = { topic, bytes, tries: 0, gen: s.gen, traffic, pub: pub ? pub.id : undefined };
     s.inflight.set(pid, f);
-    const g = s.gen;
-    const again = (): void => {
-      this.e.after(b.retry, () => {
-        if (s.gen !== g || s.inflight.get(pid) !== f || !s.sock.open) return;
-        f.tries++;
-        const md = mqttMsg('PUBLISH', `${topic} (DUP)`, `MQTT PUBLISH from the broker ${b.dev} to ${s.clientId} again: ${topic}, QoS 1, packet ${pid}, DUP (no PUBACK within ${durationText(b.retry)})`, bytes, { topic, qos: q, pid, dup: true, payload, pub: pub ? pub.id : undefined });
-        md.carried = carried;
-        this.e.withTest(traffic, () => s.sock.send(md));
-        again();
-      });
-    };
-    again();
+    // (no DUP while the connection lasts: MQTT 5.0 §4.4; an unacknowledged delivery is lost with the clean session)
   }
 
   /** The broker's side of the keep alive: nothing heard for 1.5 × the client's keep alive closes the connection. */
@@ -895,10 +908,12 @@ export class MqttSim {
     const tick = (): void => {
       if (s.gen !== g || b.sessions.get(s.clientId) !== s || !s.sock.open) return;
       if (this.e.now - s.heard >= limit) {
-        this.e.note('state', 'mqtt', b.dev, s.dev, 'keep alive expired', '', `MQTT broker ${b.dev}: nothing from ${s.clientId} for ${durationText(limit)} (1.5 × its keep alive): it closes the connection and ends the session`);
+        this.e.note('state', 'mqtt', b.dev, s.dev, 'keep alive expired', '', `MQTT broker ${b.dev}: nothing from ${s.clientId} for ${durationText(limit)} (1.5 × its keep alive): it sends DISCONNECT (${reasonText(0x8d)}), closes the connection and ends the session`);
         b.sessions.delete(s.clientId);
         s.gen++;
-        s.sock.close('keep alive expired');
+        const sock = s.sock;
+        sock.send(mqttMsg('DISCONNECT', s.clientId, `MQTT DISCONNECT from ${b.dev} to ${s.clientId}: ${reasonText(0x8d)}`, packetBytes(1), { reason: 0x8d }));
+        this.e.after(50, () => sock.close('keep alive expired'));
         return;
       }
       this.e.after(Math.max(1000, s.keepalive / 4), tick);
@@ -939,7 +954,7 @@ export class MqttSim {
         `${c.run.app.id} (${c.clientId})`,
         `${c.broker}:${c.port}`,
         `${c.state}${c.lastClose && c.state !== 'Connected' ? ` (${c.lastClose})` : ''}`,
-        c.run.app.subscribe.map((f) => `${f}: ${c.granted.has(f) ? (c.granted.get(f) === 0x80 ? 'refused' : 'QoS ' + c.granted.get(f)) : 'not granted'}`).join(', ') || '—',
+        c.run.app.subscribe.map((f) => `${f}: ${c.granted.has(f) ? ((c.granted.get(f) as number) >= 0x80 ? 'refused' : 'QoS ' + c.granted.get(f)) : 'not granted'}`).join(', ') || '—',
         `${c.published}${c.run.app.qos ? ` (${c.pubacked} acknowledged, ${c.inflight.size} waiting)` : ''}`,
         Array.from(c.received.entries()).sort((x, y) => cmp(x[0], y[0])).map(([t, n]) => `${t}: ${n}`).join(', ') || '—',
       ]);
@@ -970,9 +985,9 @@ export class MqttSim {
     const status: ActionView['status'] = going ? 'running' : r.stopped && r.count !== null && c.rounds >= r.count ? 'completed' : 'stopped';
     const ka = this.keepalive(c);
     const details = [
-      `${r.dev}/${r.app.id} (${r.app.name}): MQTT 3.1.1 ${mqttRole(r.app)} of the broker ${c.broker}:${c.port}, client identifier ${c.clientId}, clean session, keep alive ${ka ? durationText(ka) : 'off'}; started ${atText(a.at)}.`,
+      `${r.dev}/${r.app.id} (${r.app.name}): MQTT 5.0 ${mqttRole(r.app)} of the broker ${c.broker}:${c.port}, client identifier ${c.clientId}, clean session, keep alive ${ka ? durationText(ka) : 'off'}; started ${atText(a.at)}.`,
       r.app.publish.length ? `Publishes to ${r.app.publish.join(', ')} at QoS ${r.app.qos || 0}${r.interval ? `, every ${durationText(r.interval)}${r.how === 'event' ? ' of real time' : ''}` : ', once'}${r.count !== null ? ` (${r.count} round${r.count === 1 ? '' : 's'})` : ' until stopped'}.` : 'Publishes nothing.',
-      r.app.subscribe.length ? `Subscribes to ${r.app.subscribe.map((f) => `${f} (${c.granted.has(f) ? (c.granted.get(f) === 0x80 ? 'refused' : 'granted QoS ' + c.granted.get(f)) : 'not granted now'})`).join(', ')}.` : 'Subscribes to nothing.',
+      r.app.subscribe.length ? `Subscribes to ${r.app.subscribe.map((f) => `${f} (${c.granted.has(f) ? ((c.granted.get(f) as number) >= 0x80 ? 'refused' : 'granted QoS ' + c.granted.get(f)) : 'not granted now'})`).join(', ')}.` : 'Subscribes to nothing.',
       `Connections opened: ${c.connects}${c.lastClose ? `; the last one closed: ${c.lastClose}` : ''}.`,
       `Published: ${c.published}${r.app.qos ? `, acknowledged (PUBACK): ${c.pubacked}, waiting: ${c.inflight.size}, retried (DUP): ${r.retried}, lost with a closed connection: ${c.lost}` : ''}.`,
       `Received: ${c.received.size ? Array.from(c.received.entries()).sort((x, y) => cmp(x[0], y[0])).map(([t, n]) => `${t} × ${n}`).join(', ') : 'nothing'} (only what matches its filters: the broker passes nothing else).`,
@@ -1014,16 +1029,17 @@ function mqttMsg(type: string, short: string, detail: string, bytes: number, dat
   void short;
   // what the packet inspector lists: the packet's fields, never a payload's contents or a credential
   const rows: Array<[string, string]> = [['Packet', type], ['Size', `${bytes} bytes (fixed and variable header${data.payload !== undefined ? ', payload' : ''})`]];
-  if (data.clientId !== undefined) rows.push(['Client identifier', String(data.clientId)], ['Clean session', 'yes'], ['Keep alive', `${Number(data.keepalive) / 1000} s`]);
-  if (data.rc !== undefined) rows.push(['Return code', `${data.rc}${data.rc === 0 ? ' (connection accepted)' : data.rc === 2 ? ' (identifier rejected)' : ''}`]);
+  if (data.clientId !== undefined) rows.push(['Client identifier', String(data.clientId)], ['Clean Start', 'yes (session expiry 0)'], ['Keep alive', `${Number(data.keepalive) / 1000} s`]);
+  if (data.rc !== undefined) rows.push(['Reason code', reasonText(Number(data.rc))]);
+  if (data.reason !== undefined) rows.push(['Reason code', reasonText(Number(data.reason))]);
   if (data.topic !== undefined) rows.push(['Topic', String(data.topic)]);
   if (data.qos !== undefined) rows.push(['QoS', String(data.qos)]);
   if (data.pid) rows.push(['Packet identifier', String(data.pid)]);
-  if (data.dup !== undefined) rows.push(['DUP', data.dup ? 'set (sent again)' : 'not set']);
+  if (data.dup !== undefined) rows.push(['DUP', 'not set']);
   if (data.payload !== undefined) rows.push(['Payload', `${data.payload} bytes (its contents are not modelled)`]);
   if (data.filters !== undefined) rows.push(['Topic filters', (data.filters as Array<string | { filter: string; qos: number }>).map((f) => (typeof f === 'string' ? f : `${f.filter} (QoS ${f.qos})`)).join(', ')]);
-  if (data.codes !== undefined) rows.push(['Granted', (data.codes as number[]).map((x) => (x === 0x80 ? '0x80 (failure)' : 'QoS ' + x)).join(', ')]);
-  return { protocol: 'mqtt', type: 'MQTT ' + type, label: 'MQTT ' + type, detail, bytes, data: { ...data, inspect: { title: 'Application – MQTT 3.1.1', rows } } };
+  if (data.codes !== undefined) rows.push([data.pid && data.filters === undefined && type === 'UNSUBACK' ? 'Reason codes' : 'Granted', (data.codes as number[]).map((x) => (type === 'UNSUBACK' || x >= 0x80 ? reasonText(x) : 'QoS ' + x)).join(', ')]);
+  return { protocol: 'mqtt', type: 'MQTT ' + type, label: 'MQTT ' + type, detail, bytes, data: { ...data, inspect: { title: 'Application – MQTT 5.0', rows } } };
 }
 
 /** "publisher and subscriber" for the details. */
