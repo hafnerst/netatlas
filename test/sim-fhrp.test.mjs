@@ -184,3 +184,23 @@ test('VRRP (RFC 9568 §6.4.3): a Master that hears a lower priority advertises a
   assert.ok(s.events().some((e) => e.t >= t0 && e.device === 'r1' && /advertises at once \(RFC 9568 §6\.4\.3\)/.test(e.detail)));
   assert.equal(state(s, 'r1'), 'Master');
 });
+
+test('CARP: no preemption by default (carp(4): net.inet.carp.preempt is disabled by default) — the returning higher priority stays Backup; preempt: true takes over at once', () => {
+  for (const [attrs, want] of [
+    [undefined, 'r2'],
+    ['{preempt: true}', 'r1'],
+  ]) {
+    const s = sim(LAN('carp', [200, 100], attrs ? { attrs } : {}));
+    s.runTo(20000);
+    assert.equal(state(s, 'r1'), 'Master');
+    s.powerOff('r1');
+    s.runTo(s.now + 20000);
+    assert.equal(state(s, 'r2'), 'Master');
+    s.powerOn('r1');
+    // (a router boots in about a minute, then its interface comes up)
+    s.runTo(s.now + 120000);
+    assert.notEqual(state(s, 'r1'), 'Init');
+    const master = ['r1', 'r2'].filter((d) => state(s, d) === 'Master');
+    assert.deepEqual(master, [want], `preempt ${attrs || '(default)'}`);
+  }
+});

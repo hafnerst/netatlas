@@ -89,7 +89,8 @@ function initState(protocol: string): string {
  *   advertisements of a lower priority — an equal one it accepts — and
  *   becomes master when its master down timer expires (§6.4.2); a master
  *   steps down for a higher priority, or an equal one from a higher
- *   primary address (§6.4.3). CARP: a preempting backup that outranks the
+ *   primary address (§6.4.3). CARP (preemption off by default, as carp(4)'s
+ *   net.inet.carp.preempt): a preempting backup that outranks the
  *   master takes over at once (carp(4)).
  *   HSRP (RFC 2281) and GLBP's gateway election: the Active and the
  *   Standby router both send Hellos (HSRP version 1: UDP 1985 to 224.0.0.2
@@ -135,7 +136,7 @@ export function installFhrp(P: ProtocolSim): void {
           const rels = P.m.relations.filter((r) => P.e.base(r) === sv.id && relationDevices(r).indexOf(d.id) >= 0);
           const rel = rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === i.id)) || rels.find((r) => r.endpoints.some((e) => e.device === d.id && e.iface === undefined));
           const pre = rel ? rel.attrs.find(([k]) => k === 'preempt') : undefined;
-          members.push({ key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : !hsrpLike(sv.id)), state: initState(sv.id), gen: 0, heardAt: -1, rel });
+          members.push({ key: `${sv.id}|${d.id}|${i.id}|${g}|${vip.version}`, protocol: sv.id, dev: d.id, l3, group: g, vip, vmac: virtualMac(sv.id, g, vip.version), prio, owner, preempt: owner || (pre ? pre[1] !== 'false' : sv.id === 'vrrp'), state: initState(sv.id), gen: 0, heardAt: -1, rel });
         }
       }
     }

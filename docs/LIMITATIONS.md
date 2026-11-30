@@ -289,8 +289,9 @@ what the advertisements it received told it (below).
   from a higher primary address; IPv6 from the link-local address. HSRP
   (RFC 2281) decides an equal priority by the address, also for its Coup;
   version 2 (Cisco's) where version 1 can't carry the group — above 255,
-  or IPv6 (UDP 2029 to ff02::66). CARP preempts at once for a strictly
-  higher priority. Not modelled: a priority-0 advertisement on shutdown
+  or IPv6 (UDP 2029 to ff02::66). CARP preempts only with `preempt: true`
+  (off by default, as carp(4)), then at once for a strictly higher
+  priority. Not modelled: a priority-0 advertisement on shutdown
   (an interface or device that goes down simply stops advertising),
   learned advertisement intervals, authentication; GLBP is one virtual
   forwarder (no load sharing); HSRP version 2's hop limit in IPv6 (255)

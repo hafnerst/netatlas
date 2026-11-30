@@ -2652,8 +2652,9 @@ the protocol's default, as the event log says): OSPF `hello`, `dead`,
 `area`, `network-type` and `priority`; BGP `hold`, `keepalive` and
 `peer-as`; BFD
 `interval` (`300ms`, `1s`) and `multiplier`; PIM `rp` (the RP: an address
-or a device); IGMP `group` (default 239.1.1.1); VRRP / HSRP `preempt`
-(`false` turns it off). A switch's spanning-tree bridge priority is its
+or a device); IGMP `group` (default 239.1.1.1); VRRP / HSRP / GLBP / CARP
+`preempt` (`true` or `false`; on by default for VRRP, off for HSRP, GLBP and
+CARP, as the vendors and carp(4) default). A switch's spanning-tree bridge priority is its
 simulation attribute `bridge_priority` (default 32768; per VLAN with
 `bridge_priority_vlans` for MSTP and PVST), a port's cost and priority are
 the port's `stp_cost` and `stp_port_priority`. A protocol the model defines
