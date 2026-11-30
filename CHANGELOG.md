@@ -40,6 +40,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   resolved in milliseconds, and the explanation says "the next hop resolves
   through itself" or "does not resolve within 8 steps" instead of "no route to
   the next hop".
+* **Accessibility:** a screen reader no longer hears the running simulation
+  clock several times a second; it announces *Playing*, *Paused* and
+  *Simulation stopped* only. A confirmation that only offers a destructive
+  action (such as Delete) opens with the keyboard on **Cancel**, so a stray
+  `Enter` cannot confirm it. A message at the top of the diagram now stays
+  longer when it is longer, and waits while the pointer is over it. In the
+  light theme the warning colour is darker, so it reads at 4.5:1 on every
+  tinted background (menu highlight, banners). The *Mouse & keyboard* card
+  also lists `/`, `Ctrl+K` and `F6`.
 
 ### Security
 
