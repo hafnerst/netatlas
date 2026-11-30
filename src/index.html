@@ -200,7 +200,7 @@
       </div>
       <div id="mb-sim" class="mb-row" hidden>
         <span class="mb-icon" aria-hidden="true">◈</span>
-        <span id="sim-text" class="mb-text" role="status"></span>
+        <span id="sim-text" class="mb-text"></span>
         <span id="sim-short" class="mb-text mb-short" aria-hidden="true"></span>
 
         <button id="sim-exit-banner" type="button" class="mini" data-command="sim.exit">Exit simulation</button>
@@ -259,6 +259,7 @@
     <div id="tooltip" role="tooltip" hidden></div>
     <div id="drop-hint" aria-hidden="true">Drop the YAML file to open it</div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
+    <span id="sim-ended-live" class="sr-only" role="status"></span>
   </section>
   <aside id="side" aria-label="Inspector">
     <div id="side-splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Width of the side panel" aria-controls="side" tabindex="0" title="Drag to change the width of the side panel; double-click to reset it. With the keyboard: ← wider, → narrower (Shift: faster), Enter resets"></div>
@@ -294,6 +295,9 @@
           <h4 id="keys-keyboard">Keyboard</h4>
           <dl>
             <div><dt><kbd>Esc</kbd></dt><dd>clear</dd></div>
+            <div><dt><kbd>/</kbd></dt><dd>find</dd></div>
+            <div><dt><kbd>Ctrl+K</kbd></dt><dd>command palette</dd></div>
+            <div><dt><kbd>F6</kbd></dt><dd>next panel</dd></div>
             <div><dt><kbd>P</kbd> / <kbd>L</kbd></dt><dd>view</dd></div>
             <div><dt><kbd>Ctrl+Z</kbd> / <kbd>Y</kbd></dt><dd>undo / redo</dd></div>
             <div><dt><kbd>C</kbd></dt><dd>connect</dd></div>
