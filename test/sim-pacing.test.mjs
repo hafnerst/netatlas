@@ -143,13 +143,29 @@ test('a quiet screen with busy hidden traffic: a jump does a bounded amount of w
   const sim = new S.Simulation(model(PS));
   // nothing is shown: every jump runs through hidden events only
   const q = new P.Pacer({ engine: sim.engine, shown: () => false, travel: travelOf(sim.engine), headers: (f) => f.hdr }, 48);
+  // (a virtual clock instead of the machine's: each look at the wall clock costs 0.1 ms, so the frame's budget is a number of
+  // looks — one per event the frame runs — and the assertion holds on a busy host as on an idle one)
+  const real = Date.now;
+  let t = 1e12;
+  let looks = 0;
+  Date.now = () => {
+    looks++;
+    return (t += 0.1);
+  };
   let worst = 0;
-  for (let i = 0; i < 40; i++) {
-    const t = Date.now();
-    q.frame(16);
-    worst = Math.max(worst, Date.now() - t);
+  try {
+    for (let i = 0; i < 40; i++) {
+      looks = 0;
+      q.frame(16);
+      worst = Math.max(worst, looks);
+    }
+  } finally {
+    Date.now = real;
   }
-  assert.ok(worst < P.JUMP_BUDGET + 250, `worst frame ${worst} ms`);
+  // (a frame has two places that spend a budget: the clock's jump and the search for the next shown event)
+  const allowed = 2 * Math.ceil(P.JUMP_BUDGET / 0.1) + 20;
+  assert.ok(worst > 10, `a frame works (${worst} looks at the clock)`);
+  assert.ok(worst <= allowed, `a frame looks at the clock at most ${allowed} times (two budgets of ${P.JUMP_BUDGET} ms at 0.1 ms a look): ${worst}`);
   assert.ok(sim.now > 1000, 'and it does move on');
 });
 
@@ -349,16 +365,21 @@ test('Follow message: its conversation is always drawn (beyond the bundling and 
   // what was on screen then: its next hops go on (a conversation drawn is drawn to its end), nothing new starts
   const before = new Set(p.items.filter((x) => x.drawn).map((x) => x.key));
   // (the page's clock stands still meanwhile: each frame's work budget is never cut short, so a slow machine falling behind is not read as being held)
+  const followed = new Map();
   const real = Date.now;
   const fixed = real();
   Date.now = () => fixed;
   try {
-    for (let i = 0; i < 300; i++) p.frame(16);
+    for (let i = 0; i < 300; i++) {
+      p.frame(16);
+      // (looked at while they are there: a finished item has left the list by the end, which left the check below about nothing)
+      for (const x of p.items) if (x.key === it.key && x !== it) followed.set(x, x.drawn);
+    }
   } finally {
     Date.now = real;
   }
-  const mine = p.items.filter((x) => x.key === it.key && x !== it);
-  assert.ok(mine.every((x) => x.drawn), 'the conversation followed is drawn');
+  assert.ok(followed.size > 0, 'the followed conversation has later items than the one followed');
+  assert.ok(Array.from(followed.values()).every((drawn) => drawn), 'the conversation followed is drawn');
   const others = p.items.filter((x) => x.key !== it.key && x.f.t0 > t0 && x.f.view === 'physical');
   assert.ok(others.length > 0, 'other traffic meanwhile');
   assert.ok(others.every((x) => !x.drawn || before.has(x.key)), 'no other conversation started (no room with limit 0)');

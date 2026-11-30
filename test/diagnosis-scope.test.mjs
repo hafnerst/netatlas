@@ -163,6 +163,7 @@ test('MQTT topic scope: a subscriber of s/a only is established when every s/a p
   const forSub = mq.pubs.filter((p) => p.topic === 's/a' && p.brokerRx !== undefined);
   assert.ok(forSub.length >= 3);
   assert.ok(forSub.every((p) => p.deliveries.some((x) => x.clientId === mq.subscribers[0].clientId && x.rx !== undefined)), 'each s/a publication received');
+  assert.ok(mq.pubs.filter((p) => p.topic === 's/b').length > 0, 'the run published s/b, so the next line is not about nothing');
   assert.ok(mq.pubs.filter((p) => p.topic === 's/b').every((p) => !p.deliveries.some((x) => x.clientId === mq.subscribers[0].clientId)), 'the broker rightly passed no s/b to it');
   const d = mqDiag(s, m);
   const L = legsOf(d);
@@ -305,6 +306,7 @@ test('MQTT retention: an earlier failure followed by enough successes to cross t
   const mq = s.mqttEvidence('pa', 'a', [{ dev: 'sub', app: 'v' }]);
   const cid = mq.subscribers[0].clientId;
   const kept = mq.pubs.filter((p) => p.brokerRx !== undefined);
+  assert.ok(kept.length > 0, 'some publications were retained');
   assert.ok(kept.every((p) => p.deliveries.some((x) => x.clientId === cid && x.rx !== undefined)), 'every retained publication reached it');
   const t = mq.tally['s/a'];
   assert.ok(t.rx - t.subs[cid].got - t.subs[cid].open >= 20, `the tally keeps those it was not passed (${JSON.stringify(t)})`);
