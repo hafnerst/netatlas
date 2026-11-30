@@ -168,3 +168,19 @@ test('GLBP virtual MAC: 0007.b4XX.XXYY — the group in XXXX, the forwarder (1) 
   assert.equal(mac.virtualMac('glbp', 10, 4), '00:07:b4:00:0a:01');
   assert.equal(mac.virtualMac('glbp', 1023, 6), '00:07:b4:03:ff:01');
 });
+
+test('VRRP (RFC 9568 §6.4.3): a Master that hears a lower priority advertises at once (not at its next interval); a higher one it yields to', () => {
+  const s = sim(LAN('vrrp', [200, 100]));
+  s.runTo(20500);
+  assert.deepEqual(['r1', 'r2'].map((d) => state(s, d)), ['Master', 'Backup']);
+  const ip = load('model/ip.js');
+  const P = s.protocols;
+  const t0 = s.now;
+  // another router on the segment, Master with priority 50 (it came up, or a split healed), advertises
+  const pkt = s.engine.newPacket(ip.parseAddress('10.0.0.9'), ip.parseAddress('224.0.0.18'), '', { protocol: 'vrrp', type: 'Advertisement', label: 'VRRP Advertisement', detail: '', data: { from: 'rx', group: 1, vip: '10.0.0.1', prio: 50, ip: '10.0.0.9' } }, [], 255);
+  P.handlers.get('vrrp')('r1', s.engine.net.devices.get('r1').l3.get('lan'), pkt.msg, pkt);
+  const ads = s.events().filter((e) => e.t >= t0 && e.kind === 'message' && e.device === 'r1' && e.what === 'Advertisement');
+  assert.ok(ads.length && ads[0].t === t0, 'an advertisement at once');
+  assert.ok(s.events().some((e) => e.t >= t0 && e.device === 'r1' && /advertises at once \(RFC 9568 §6\.4\.3\)/.test(e.detail)));
+  assert.equal(state(s, 'r1'), 'Master');
+});

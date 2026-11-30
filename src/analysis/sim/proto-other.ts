@@ -254,6 +254,11 @@ export function installFhrp(P: ProtocolSim): void {
     } else if (m.state === 'Master' && higher) {
       m.heardAt = P.e.now;
       backup(m, `${d.from} has priority ${theirs}`);
+    } else if (m.state === 'Master' && m.protocol === 'vrrp' && theirs < m.prio) {
+      // RFC 9568 §6.4.3: an Active that hears a lower priority sends an advertisement at once — the other router, a
+      // Master too (it came up, or a split healed), hears it and becomes Backup without waiting for the next interval
+      P.e.note('note', m.protocol, m.dev, d.from || '', 'Advertisement', m.state, `${m.dev} (priority ${m.prio}) hears ${d.from}'s advertisement with the lower priority ${theirs}: it advertises at once (RFC 9568 §6.4.3)`);
+      say(m);
     }
   };
 
