@@ -114,3 +114,39 @@ test('EIGRP: a route redistributed into EIGRP is external — distance 170, not 
   const e = R.dynamicEntries(m, 'r1', '');
   assert.deepEqual(e.map((x) => `${pfx(x.net)} ${x.distance}`).sort(), ['10.2.0.0/24 90', '192.168.9.0/24 170']);
 });
+
+/** A chain r0 — r1 — … — r<n-1> of RIP routers, each with a LAN 10.<k>.0.0/24 and a link 172.16.<k>.0/30 to the next. */
+const RIP_CHAIN = (n) => {
+  const devs = [];
+  const links = [];
+  const rels = [];
+  for (let k = 0; k < n; k++) {
+    const ifs = [`{id: lan, ip: 10.${k}.0.1/24}`];
+    if (k > 0) ifs.push(`{id: w, ip: 172.16.${k - 1}.2/30}`);
+    if (k < n - 1) ifs.push(`{id: e, ip: 172.16.${k}.1/30}`);
+    devs.push(`  - {id: r${k}, type: router, interfaces: [${ifs.join(', ')}], protocols: {rip: {}}}`);
+    if (k < n - 1) {
+      links.push(`  - {id: l${k}, a: "r${k}:e", b: "r${k + 1}:w"}`);
+      rels.push(`  - {id: rip${k}, protocol: rip, endpoints: ["r${k}:e", "r${k + 1}:w"]}`);
+    }
+  }
+  return `netatlas: 1\ndevices:\n${devs.join('\n')}\nlinks:\n${links.join('\n')}\nrelations:\n${rels.join('\n')}\n`;
+};
+
+test('RIP: the static analysis counts as the simulation does — own networks advertised with metric 1, + 1 per hop, 16 unreachable (RFC 2453 §3.6)', () => {
+  const m = model(RIP_CHAIN(3));
+  const stat = (dev, p) => R.dynamicEntries(m, dev, '').filter((e) => pfx(e.net) === p).map((e) => e.metric);
+  assert.deepEqual(stat('r0', '10.1.0.0/24'), [2]);
+  assert.deepEqual(stat('r0', '10.2.0.0/24'), [3]);
+  const s = new S.Simulation(m);
+  s.runTo(60000);
+  const simMetric = (dev, p) => s.protocols.rip.routes(dev, '').filter((r) => pfx(r.net) === p).map((r) => r.metric);
+  assert.deepEqual(simMetric('r0', '10.1.0.0/24'), stat('r0', '10.1.0.0/24'));
+  assert.deepEqual(simMetric('r0', '10.2.0.0/24'), stat('r0', '10.2.0.0/24'));
+  // 16 routers in a row: r0 reaches the LAN 14 routers away (metric 15), not the one 15 away (16)
+  const long = model(RIP_CHAIN(16));
+  const nets = R.dynamicEntries(long, 'r0', '').map((e) => `${pfx(e.net)} ${e.metric}`);
+  assert.ok(nets.includes('10.14.0.0/24 15'), nets.join(', '));
+  assert.ok(!nets.some((x) => x.startsWith('10.15.0.0/24')), nets.join(', '));
+  assert.equal(R.lookup(long, 'r0', '', parseAddress('10.15.0.5')).kind, 'none');
+});

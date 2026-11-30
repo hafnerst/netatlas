@@ -59,6 +59,11 @@ import { vethNetwork, isContainer } from '../model/virtual';
 import { DEFAULT_LOCAL_PREF, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
 import { l2Domain, netOf } from './sim/net';
 
+/** RIP's infinity: a metric of 16 is unreachable (RFC 2453 §3.6). */
+export const RIP_INFINITY = 16;
+/** The metric a RIP router advertises for what it originates (a directly connected network's cost; the default metric of a redistributed route). */
+export const RIP_OWN_METRIC = 1;
+
 /** Distance a static route without `distance` gets in route selection. */
 export const DEFAULT_STATIC_DISTANCE = 1;
 /** How deep a next hop may resolve through other routes. */
@@ -1138,14 +1143,15 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
     if (!v) staticsMemo.set(k, (v = directStatics(model, dev, vrf, protoCtx(ctx, p))));
     return v;
   };
-  /** what a router originates into a protocol now (its own routes: metric 0) */
+  /** what a router originates into a protocol now (its own routes: metric 0; RIP 1) */
   const originate = (p: string, n: string): Map<string, DynRoute> => {
     const [dev, vrf] = n.split('\0');
     const pol = policyOf(model, dev, p);
     const out = new Map<string, DynRoute>();
     const add = (net: IpPrefix, origin: RouteOrigin): void => {
       const k = prefixKey(net);
-      if (!out.has(k)) out.set(k, { net, metric: 0, via: [], asPath: [], localPref: DEFAULT_LOCAL_PREF, origin, policy: [] });
+      // (RIP: advertised with metric 1, as the simulation's routers do — RFC 2453 §3.6; the other protocols count from 0)
+      if (!out.has(k)) out.set(k, { net, metric: p === 'rip' ? RIP_OWN_METRIC : 0, via: [], asPath: [], localPref: DEFAULT_LOCAL_PREF, origin, policy: [] });
     };
     const own = conn(p, dev, vrf);
     const statics = staticsOf(p, dev, vrf);
@@ -1259,7 +1265,10 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
               asPath = Array(prepend + 1).fill(theirAs as number).concat(r.asPath);
               localPref = DEFAULT_LOCAL_PREF;
             }
-            const cand: DynRoute = { net: r.net, metric: r.metric + a.cost, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
+            // RIP: a cost of 1 to 15 per hop, and 16 is unreachable (RFC 2453 §3.6, as sim/rip.ts)
+            const metric = p === 'rip' ? r.metric + Math.min(a.cost, RIP_INFINITY - 1) : r.metric + a.cost;
+            if (p === 'rip' && metric >= RIP_INFINITY) continue;
+            const cand: DynRoute = { net: r.net, metric, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
             if (myPol && myPol.import.length) {
               const d = filterRoute(myPol.import, r.net, a.to, 'import');
               if (!d.permit) {
