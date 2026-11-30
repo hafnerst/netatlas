@@ -18,7 +18,7 @@ relations:
   - {id: stp1, protocol: stp, endpoints: [a, b]}
 `;
 
-test('STP: BPDUs and the status show the configured bridge priority, not always 32768 (IEEE 802.1Q-2022 §13.26.2: priority and MAC)', () => {
+test('STP: BPDUs and the status show the configured bridge priority, not always 32768 (IEEE 802.1Q-2022 clause 13.2: priority and MAC)', () => {
   const s = sim(STP);
   s.runTo(10000);
   const a = s.events().filter((e) => e.what === 'BPDU' && e.device === 'a')[0];
@@ -84,7 +84,7 @@ relations:
   assert.ok(sent.filter((e) => e.t >= 10000).length === 0, 'then quiet until the 30 s interval');
 });
 
-test('STP: only designated ports send BPDUs: the root bridge does, the other bridge\'s root port does not (802.1Q-2022 §13.26)', () => {
+test('STP: only designated ports send BPDUs: the root bridge does, the other bridge\'s root port does not (802.1Q-2022 clause 13)', () => {
   const s = sim(STP);
   s.runTo(10000);
   assert.ok(s.events().filter((e) => e.what === 'BPDU' && e.device === 'a').length > 0);
@@ -105,7 +105,7 @@ links:
   - {id: hb, a: "h:eth0", b: "b:p3"}
 `;
 
-test('RSTP: a topology change (a port starts forwarding) flushes the VLAN\'s MAC entries on non-edge ports only; the host port\'s entry stays (802.1Q-2022 §13.26)', () => {
+test('RSTP: a topology change (a port starts forwarding) flushes the VLAN\'s MAC entries on non-edge ports only; the host port\'s entry stays (802.1Q-2022 clause 13)', () => {
   const s = sim(RING);
   s.runTo(20000);
   const dyn = (dev) => s.macTable(dev).filter((r) => r.type === 'dynamic').map((r) => r.port);

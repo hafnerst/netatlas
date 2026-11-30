@@ -1487,7 +1487,7 @@ export function installL2Adverts(P: ProtocolSim): void {
               // BPDUs leave designated ports only
               const bp = sd.portOf.get(x.port);
               const bport = bp ? sd.bridgePorts.get(bp) : undefined;
-              // (IEEE 802.1Q-2022 §13.26: only a designated port transmits Configuration / RST BPDUs; a root port and an alternate port send none)
+              // (IEEE 802.1Q-2022 clause 13: only a designated port transmits Configuration / RST BPDUs; a root port and an alternate port send none)
               const designated = !bport || !P.e.net.vlans.some((v) => carries(bport.vlans, v)) || P.e.net.vlans.some((v) => carries(bport.vlans, v) && !P.e.blocked(x.dev, bport.id, v) && !P.e.tree(v).rootPorts.has(portKey(x.dev, bport.id)));
               const blocked = !designated;
               if (!blocked) {

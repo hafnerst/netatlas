@@ -1773,7 +1773,7 @@ export class Engine {
         });
       }
       this.note('link', 'stp', n.root || '', '', 'Topology change', '', `The spanning tree of ${vlan ? 'VLAN ' + vlan : 'the untagged frames'} changed${opened.length ? ': ' + opened.map(portRefOf).join(', ') + ' forwarding' : ''}${opened.length ? '; the MAC tables of the VLAN are flushed (not on edge ports)' : ''}${waits.length ? '. ' + waits.join('; ') : ''}`);
-      // a topology change is signalled when a port starts forwarding (802.1Q-2022 §13.26: an edge port never causes one) and flushes the
+      // a topology change is signalled when a port starts forwarding (802.1Q-2022 clause 13: an edge port never causes one) and flushes the
       // VLAN's dynamic entries on the non-edge ports; entries on edge ports (hosts) stay
       if (opened.length) {
         for (const [dev, tab] of this.macs) {
