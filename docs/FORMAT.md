@@ -436,8 +436,10 @@ simulation over the adjacencies that are up).
 
 Selection: the lowest cost over the adjacencies (`cost`, else a hop); for
 BGP first the highest local preference (100 unless an import rule sets it;
-eBGP resets it), then the shortest AS path; a route whose AS path holds the
-receiver's AS is refused. Export filters apply to BGP, EIGRP and RIP; OSPF
+eBGP resets it), then the shortest AS path, then eBGP over iBGP, the lowest
+cost, the lowest BGP Identifier of the peer and the lowest peer address — one
+best path, no BGP multipath; a route whose AS path holds the receiver's AS is
+refused. Export filters apply to BGP, EIGRP and RIP; OSPF
 and IS-IS flood what they learn, so they have no `export` (an error), and
 their `import` decides only what a router installs (the routers behind it
 still learn the route). The hop evidence of Trace path names a route's
