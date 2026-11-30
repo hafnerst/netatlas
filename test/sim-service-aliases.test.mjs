@@ -20,7 +20,8 @@ const detail = (proto, what) => {
   return (s.events().find((e) => e.kind === 'message' && e.what === what) || { detail: '' }).detail;
 };
 
-test('ipfix goes to UDP 4739, netflow to UDP 2055', () => {
+test('ipfix goes to UDP 4739, sflow to UDP 6343, netflow to UDP 2055', () => {
+  assert.match(detail('sflow', 'Flow export'), /UDP 6343/);
   assert.match(detail('ipfix', 'Flow export'), /UDP 4739/);
   assert.match(detail('netflow', 'Flow export'), /UDP 2055/);
 });

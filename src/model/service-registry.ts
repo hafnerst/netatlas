@@ -145,7 +145,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'AAA',
     badge: 'AAA',
     help: 'Authenticates its clients by RADIUS or TACACS+.',
-    support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply): RADIUS over UDP 1812, TACACS+ over a TCP connection to port 49.', not: 'credentials and the shared secret are not checked; no accounting; RADIUS retransmission and server failover (RFC 5080), TACACS+ sessions.' },
+    support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply): RADIUS over UDP 1812, TACACS+ over a TCP connection to port 49.', not: 'credentials and the shared secret are not checked; no accounting; no failover to another server; RADIUS requests are sent again after 2 s and 4 s, TACACS+ has no session or authentication exchange of its own.' },
     types: SERVERS,
     params: [
       { key: 'protocol', label: 'Protocol', type: 'enum', required: true, options: [{ id: 'radius', label: 'RADIUS' }, { id: 'tacacs', label: 'TACACS+' }], help: 'RADIUS (UDP 1812) or TACACS+ (TCP 49).' },

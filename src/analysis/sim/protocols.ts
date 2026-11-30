@@ -1365,10 +1365,10 @@ export class ProtocolSim implements Protocols {
 }
 
 /**
- * Aliases that differ from their protocol in the transport: IPFIX is UDP 4739 (RFC 7011 §10.3.1; NetFlow v9 is 2055 by convention),
+ * Aliases that differ from their protocol in the transport: IPFIX is UDP 4739 (RFC 7011 §10.3.1; NetFlow v9 is 2055 by convention), sFlow UDP 6343 (sflow.org),
  * TACACS+ is TCP 49 (RFC 8907 §3.1; RADIUS is UDP 1812). Only when the name is the alias, not a definition of the model's own.
  */
-const ALIAS_PROTO: { [alias: string]: string } = { ipfix: 'UDP 4739', tacacs: 'TCP 49', 'tacacs+': 'TCP 49' };
+const ALIAS_PROTO: { [alias: string]: string } = { ipfix: 'UDP 4739', sflow: 'UDP 6343', tacacs: 'TCP 49', 'tacacs+': 'TCP 49' };
 function aliasProto(m: Model, r: Relation, base: string): string | undefined {
   const key = r.protocol.trim().toLowerCase();
   return key !== base && !m.protocols.has(key) ? ALIAS_PROTO[key] : undefined;
