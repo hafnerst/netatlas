@@ -32,7 +32,7 @@ const FILES = {
 };
 
 test('every entry of FORMER has a file, and each file’s error names the replacement', () => {
-  const names = FORMER.map((f) => `${f.scope} ${f.kind === 'key' ? 'key' : 'value'} ${f.old}`).map((n) => n.replace(/^deviceType value/, 'deviceType value'));
+  const names = FORMER.map((f) => `${f.scope} ${f.kind === 'key' ? 'key' : 'value'} ${f.old}`);
   assert.deepEqual(Object.keys(FILES).sort(), names.sort(), 'one file per FORMER entry, and no entry without a file');
   for (const f of FORMER) assert.match(f.since, /^0\.1\.\d+$/, `${f.old}: the release`);
   for (const [name, c] of Object.entries(FILES)) {
