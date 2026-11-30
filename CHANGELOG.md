@@ -26,6 +26,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+### Changed
+
+* **Smaller file:** `netatlas.html` ships without the source comments and
+  indentation, which makes it a quarter smaller (4.9 MiB instead of
+  6.6 MiB). Nothing else changes: the same code, texts and behaviour.
+
 ## [0.1.6] - 2026-11-02
 
 A patch release: the application is the same as 0.1.5, and only the
