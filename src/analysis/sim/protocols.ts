@@ -26,7 +26,7 @@ import { L3Iface, SimDevice, SimAddr, portKey } from './net';
 import { ParamChange, Resolved, formatValue, ifaceRef, relRef, sourceText } from './params';
 import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
-import { serviceRelations, upstreamOf } from './service-relations';
+import { serviceProtoOf, serviceRelations, upstreamOf } from './service-relations';
 import type { Transport } from './transport';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -1368,7 +1368,11 @@ export class ProtocolSim implements Protocols {
 export function relationProfile(m: Model, r: Relation): SimProfile {
   const base = protocolBase(m.protocols, r.protocol);
   const p = simProfile(base);
-  if (p) return p;
+  if (p) {
+    // a service relation the simulation makes up from a device's service (TACACS+, a syslog collector's own port): the transport that service listens on
+    const own = p.behaviour === 'service' ? serviceProtoOf(r) : undefined;
+    return own ? { ...p, proto: own } : p;
+  }
   const def = lookupProtocol(m.protocols, r.protocol, r.category);
   return customProfile('custom:' + base, def.label);
 }

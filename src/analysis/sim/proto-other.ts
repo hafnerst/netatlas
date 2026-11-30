@@ -1101,7 +1101,7 @@ const service: TcpBehaviour = {
   },
   start(P, s) {
     const p = s.profile;
-    const tcp = /^TCP/.test(p.proto) && p.id !== 'radius';
+    const tcp = /^TCP/.test(p.proto);
     // requests come from the clients (from the server for SNMP); over TCP the server listens for their connections
     const sender = p.fromServer ? !s.initiator : s.initiator;
     if (tcp && !sender) tcpListen(P, s);
@@ -1187,7 +1187,7 @@ const service: TcpBehaviour = {
 
 /** A service's message: over its TCP connection for a TCP profile (HTTPS), else as a datagram of its own; an NTP response with the server's stratum as it knows it. */
 function svcSend(P: ProtocolSim, s: Sess, type: string, detail: string): void {
-  if (/^TCP/.test(s.profile.proto) && s.profile.id !== 'radius') {
+  if (/^TCP/.test(s.profile.proto)) {
     tcpSend(P, s, type, detail, /ClientHello/.test(type) ? 517 : /ServerHello/.test(type) ? 1400 : 300);
     return;
   }
