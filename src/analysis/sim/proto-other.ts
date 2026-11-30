@@ -1484,10 +1484,12 @@ export function installL2Adverts(P: ProtocolSim): void {
           if (P.e.portUp(x.dev, x.port) && P.e.deviceOn(x.dev)) {
             const sd = P.sd(x.dev);
             if (base === 'stp') {
-              // BPDUs leave forwarding ports only (a blocked port listens)
+              // BPDUs leave designated ports only
               const bp = sd.portOf.get(x.port);
               const bport = bp ? sd.bridgePorts.get(bp) : undefined;
-              const blocked = !!bport && P.e.net.vlans.some((v) => carries(bport.vlans, v) && P.e.blocked(x.dev, bport.id, v));
+              // (IEEE 802.1Q-2022 §13.26: only a designated port transmits Configuration / RST BPDUs; a root port and an alternate port send none)
+              const designated = !bport || !P.e.net.vlans.some((v) => carries(bport.vlans, v)) || P.e.net.vlans.some((v) => carries(bport.vlans, v) && !P.e.blocked(x.dev, bport.id, v) && !P.e.tree(v).rootPorts.has(portKey(x.dev, bport.id)));
+              const blocked = !designated;
               if (!blocked) {
                 const rootOf = stpRootOf(P, devs);
                 const root = rootOf ? P.e.bridgeText(rootOf.dev, rootOf.vlan) : '';

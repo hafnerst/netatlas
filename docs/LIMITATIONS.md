@@ -203,8 +203,7 @@ rather than every VLAN.
   away from the cable). A port's number, for a tie, is the number in its
   interface's name. Path costs follow the long 802.1D-2004 values (1 Gbit/s:
   20 000); Cisco's STP and Rapid PVST+ use the short values (4) unless
-  configured, so set `stp_cost` when comparing with such a switch. BPDUs
-  leave every forwarding port, not the designated ones only. The path tracer takes
+  configured, so set `stp_cost` when comparing with such a switch. The path tracer takes
   the shortest cable way through layer-2 devices (as a tree might leave it).
 * **Layer 2 switches** have one management interface with addresses; a
   switch that routes says `layer3: true`.
