@@ -3218,6 +3218,7 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `stp_root_guard` | Root guard | Off | `on`, `off` | off unless configured (Cisco spanning-tree guard root) | switch ports and their aggregates of switches |  |
 | `stp_link_type` | Link type | Auto | `auto`, `point-to-point`, `shared` | IEEE 802.1w (auto: by duplex) | switch ports and their aggregates of switches |  |
 | `lacp_rate` | LACP rate | Slow | `slow`, `fast` | IEEE 802.1AX (slow periodic time) | aggregates (LAGs) of devices with an aggregate (LACP) |  |
+| `lacp_mode` | LACP mode | Active | `active`, `passive` | IEEE 802.1AX-2020 (Actor_Activity: active or passive), Cisco channel-group mode, Junos lacp passive | aggregates (LAGs) of devices with an aggregate (LACP) |  |
 | `beacon_interval` | Beacon interval (ms) | 102.4 ms | 10 ms – 10 s | IEEE 802.11 (100 TU = 102.4 ms) | access-point radios of access points |  |
 | `respond_to_ping` | Respond to ping | On | `on`, `off` | RFC 1122 §3.2.2.6 (every host answers echo requests) | interfaces with an address | yes |
 | `directed_broadcast` | Forward directed broadcasts | Off | `on`, `off` | RFC 2644 (off by default since 1999) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …) |  |

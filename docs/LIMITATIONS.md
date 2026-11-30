@@ -210,9 +210,11 @@ rather than every VLAN.
   a member transmits at the rate its partner's timeout asks for (fast
   while it is short) and times out by its own; a member goes back to
   Attached (no traffic) when its partner says it is not in sync, and tells
-  its partner at once when it times out. Not modelled: active and passive mode (both ends
-  are active: two passive ends never bundle on a real switch), the
-  aggregate wait time, churn detection, marker PDUs, partner key details beyond the aggregate's identity.
+  its partner at once when it times out. The mode (`lacp_mode`, active or
+  passive) is modelled: a passive aggregate sends LACPDUs only after it has
+  heard one, two passive ends never bundle, and a member is selected after
+  the 2 s wait-while timer. The static checks do not read the mode. Not
+  modelled: churn detection, marker PDUs, partner key details beyond the aggregate's identity.
 * **Wi-Fi without radio.** A client is associated with the network its
   connection names; WPA security is a label (no 4-way handshake or 802.1X).
   A network tunneled to its controller is not simulated (the simulation and
