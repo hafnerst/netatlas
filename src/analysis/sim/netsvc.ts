@@ -43,8 +43,10 @@
  * followed within its zones), NXDOMAIN for a name in a zone it doesn't
  * have, its forwarders for a name in none of its zones (a DNS server of the
  * model; else SERVFAIL). The resolver caches an answer for the record's TTL
- * (NXDOMAIN is not cached), tries each server twice with a 5 s timeout
- * (resolv.conf: timeout 5, attempts 2) and gives up with a timeout. Send
+ * (NXDOMAIN is not cached), asks each server in turn with a 5 s timeout and
+ * goes round twice (resolv.conf: timeout 5, attempts 2, as glibc does): a
+ * server that fails (SERVFAIL, port unreachable, no answer) hands over to the
+ * next one, and gives up with a timeout after the second round. Send
  * test and test traffic to a name resolve it first: the connection waits
  * for the answer.
  *
@@ -206,6 +208,8 @@ interface Query {
   cb: (r: { addr?: IpAddr; error?: string; attempts?: DnsAttempt[] }) => void;
   /** a server forwarding it: the client's query it answers */
   forFor?: { dev: string; q: Pkt; l3: L3Iface };
+  /** a server answered SERVFAIL (the exhausted query says so, not a timeout) */
+  servfail?: boolean;
   /** what each query to a server came to, in order (a Send test's diagnosis: a lost query before the answer) */
   attempts: DnsAttempt[];
 }
@@ -629,7 +633,7 @@ export class NetServicesSim {
 
   /**
    * Resolve a name for a host: from its cache, else by asking its DNS
-   * servers (each twice, 5 s apart); `cb` gets the address or why not.
+   * servers (in turn, 5 s each, two rounds); `cb` gets the address or why not.
    */
   resolve(dev: string, name: string, qtype: 'A' | 'AAAA', cb: (r: { addr?: IpAddr; error?: string; attempts?: DnsAttempt[] }) => void): void {
     const key = dnsNameKey(name);
@@ -645,21 +649,26 @@ export class NetServicesSim {
       cb({ error: `${dev} has no DNS server (none from a DHCP lease, none configured in dns_servers)` });
       return;
     }
-    const q: Query = { dev, name: key, qtype, servers, si: 0, attempt: 0, id: ++this.qid, done: false, cb, attempts: [] };
+    const q: Query = { dev, name: key, qtype, servers, si: 0, attempt: 1, id: ++this.qid, done: false, cb, attempts: [] };
     this.queries.set(q.id, q);
     this.ask(q);
   }
 
   private ask(q: Query): void {
     if (q.done) return;
-    if (q.si >= q.servers.length) {
+    if (q.attempt > DNS_ATTEMPTS) {
       q.done = true;
       this.queries.delete(q.id);
+      // (every query came back as SERVFAIL: that is the answer, not a timeout)
+      const last = q.attempts[q.attempts.length - 1];
+      if (last && last.outcome === 'error' && q.servfail) {
+        q.cb({ error: `DNS: ${last.server} could not resolve ${q.name} (SERVFAIL)`, attempts: q.attempts });
+        return;
+      }
       q.cb({ error: `DNS: no answer for ${q.name} from ${q.servers.map(formatAddr).join(', ')} (${DNS_ATTEMPTS} × ${durationText(DNS_TIMEOUT)} each; timed out)`, attempts: q.attempts });
       return;
     }
     const srv = q.servers[q.si];
-    q.attempt++;
     const d: DnsData = { id: q.id, name: q.name, qtype: q.qtype, from: q.dev };
     const m: Msg = { protocol: 'dns', type: 'Query', label: `DNS ${q.qtype}? ${q.name}`, detail: `DNS query from ${q.dev} to ${formatAddr(srv)}:53 (UDP): ${q.qtype}? ${q.name} (id ${q.id}${q.attempt > 1 ? ', attempt ' + q.attempt : ''})`, data: d as unknown as { [k: string]: unknown } };
     // (its source and VRF as any of its packets get them: by the route to the server)
@@ -683,12 +692,18 @@ export class NetServicesSim {
     this.P.e.after(DNS_TIMEOUT, () => {
       if (q.done || q.attempt !== at || q.si !== si) return;
       q.attempts.push({ server: formatAddr(srv), attempt: at, outcome: 'lost', at: this.P.e.now });
-      if (q.attempt >= DNS_ATTEMPTS) {
-        q.si++;
-        q.attempt = 0;
-      }
+      this.nextServer(q);
       this.P.e.withTest(test, () => this.ask(q));
     });
+  }
+
+  /** The next query goes to the next server; after the last one, the next round (the resolver's `attempts`, glibc: every server in turn, then again). */
+  private nextServer(q: Query): void {
+    q.si++;
+    if (q.si >= q.servers.length) {
+      q.si = 0;
+      q.attempt++;
+    }
   }
 
   /**
@@ -699,10 +714,9 @@ export class NetServicesSim {
     if (q.dport !== 53 || q.sport === undefined) return false;
     const query = Array.from(this.queries.values()).find((x) => !x.done && x.dev === dev && !x.forFor && 49152 + (x.id % 16000) === q.sport && x.si < x.servers.length && formatAddr(x.servers[x.si]) === q.dst);
     if (!query) return false;
-    this.P.e.note('note', 'dns', dev, this.P.e.ownerOf(query.servers[query.si]) || '', 'Query refused', '', `${dev}: ${what} about its DNS query to ${q.dst}: ${q.dst} runs no DNS — ${query.si + 1 < query.servers.length ? 'it asks its next DNS server, ' + formatAddr(query.servers[query.si + 1]) : 'it has no other DNS server'}`);
+    this.P.e.note('note', 'dns', dev, this.P.e.ownerOf(query.servers[query.si]) || '', 'Query refused', '', `${dev}: ${what} about its DNS query to ${q.dst}: ${q.dst} runs no DNS — ${query.si + 1 < query.servers.length ? 'it asks its next DNS server, ' + formatAddr(query.servers[query.si + 1]) : query.attempt < DNS_ATTEMPTS ? 'it has no other DNS server: it asks again' : 'it has no other DNS server'}`);
     query.attempts.push({ server: q.dst, attempt: query.attempt, outcome: 'refused', at: this.P.e.now });
-    query.si++;
-    query.attempt = 0;
+    this.nextServer(query);
     this.ask(query);
     return true;
   }
@@ -721,6 +735,15 @@ export class NetServicesSim {
     if (msg.type === 'Response') {
       const q = this.queries.get(d.id);
       if (!q || q.done || q.dev !== dev) return;
+      if (d.rcode === 'SERVFAIL') {
+        // a server that failed is no answer: the resolver asks the next one (glibc), again in the next round, until its attempts are used
+        q.attempts.push({ server: formatAddr(pkt.src), attempt: q.attempt, outcome: 'error', at: this.P.e.now });
+        q.servfail = true;
+        this.nextServer(q);
+        this.P.e.note('note', 'dns', dev, '', 'SERVFAIL', '', `${dev}: ${formatAddr(pkt.src)} answers SERVFAIL for ${q.name}: ${q.attempt > DNS_ATTEMPTS ? 'no query left' : 'it asks ' + formatAddr(q.servers[q.si]) + (q.si === 0 ? ' (the next round)' : '')}`);
+        this.ask(q);
+        return;
+      }
       q.done = true;
       this.queries.delete(q.id);
       if (q.forFor) {
@@ -758,7 +781,7 @@ export class NetServicesSim {
       if (fw.length) {
         this.P.e.note('note', 'dns', dev, '', 'forward', '', `${dev} has no zone for ${d.name}: it asks its forwarder ${fw.map(formatAddr).join(', ')}`);
         // (none of them answering: the client gets SERVFAIL, as from a forwarding server whose forwarders time out)
-        const q: Query = { dev, name: d.name, qtype: d.qtype, servers: fw, si: 0, attempt: 0, id: ++this.qid, done: false, attempts: [], cb: (r) => {
+        const q: Query = { dev, name: d.name, qtype: d.qtype, servers: fw, si: 0, attempt: 1, id: ++this.qid, done: false, attempts: [], cb: (r) => {
           if (r.error) this.reply(dev, l3, pkt, 'SERVFAIL', [], 0, undefined, `its forwarders gave no answer: ${r.error.replace(/^DNS: /, '')}`);
         }, forFor: { dev, q: pkt, l3 } };
         this.queries.set(q.id, q);
