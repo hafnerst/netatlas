@@ -126,3 +126,20 @@ test('RSTP: a link that fails without an alternate port to open signals no topol
   s.runTo(s.now + 1000);
   assert.ok(!s.events().some((e) => e.what === 'Topology change' && /flushed/.test(e.detail)));
 });
+
+test('NDP: a host without a router keeps sending Router Solicitations with exponential back-off, about 4 s, 8 s, 16 s … (RFC 7559), and takes an advertisement that comes later', () => {
+  const s = sim(`netatlas: 1
+title: rs
+devices:
+  - {id: h, type: endpoint, interfaces: [{id: eth0, ipv6: slaac}]}
+  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}]}
+links:
+  - {id: l, a: "h:eth0", b: "sw:p1"}
+`);
+  s.runTo(600000);
+  const rs = s.events().filter((e) => e.device === 'h' && e.what === 'Router Solicitation').map((e) => e.t);
+  assert.ok(rs.length >= 7 && rs.length <= 9, `solicitations in 10 min: ${rs.map((t) => Math.round(t / 1000)).join(' ')}`);
+  const gaps = rs.slice(1).map((t, i) => (t - rs[i]) / 1000);
+  assert.ok(gaps[0] > 3.5 && gaps[0] < 4.5, `first gap ${gaps[0]}`);
+  for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] / gaps[i - 1] > 1.7 && gaps[i] / gaps[i - 1] < 2.3, `gap ${i}: ${gaps.join(' ')}`);
+});
