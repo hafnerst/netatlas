@@ -370,10 +370,15 @@ export function installFhrp(P: ProtocolSim): void {
 
 // ------------------------------------------------------------------ IPsec (IKEv2)
 
-/** IKEv2 retransmits a request this often before giving up (RFC 7296 §2.1 leaves it to the implementation; strongSwan: 5 retransmissions). */
+/** IKEv2 retransmits a request this often before giving up (RFC 7296 §2.1 leaves it to the implementation; strongSwan retransmit_tries 5). */
 const IKE_TRIES = 5;
-/** The first retransmission after this, doubled each time (strongSwan's 4 s × 1.8ⁿ, simplified). */
-const IKE_RTO = 2000;
+/**
+ * The wait before retransmission n (1…) and, for n = IKE_TRIES + 1, before giving up: strongSwan's retransmit_timeout
+ * 4 s × retransmit_base 1.8^(n−1) — 4, 7.2, 13, 23.3, 42 s, given up 75.6 s after the fifth (165 s after the request).
+ */
+const IKE_RTO = 4000;
+const IKE_BASE = 1.8;
+const ikeWait = (n: number): number => Math.round(IKE_RTO * Math.pow(IKE_BASE, n - 1));
 
 /** One side's IKE state: its own requests' message IDs, the one outstanding, the peer's last request answered, its SAs' lifetimes. */
 interface IkeX {
@@ -474,7 +479,7 @@ function ikeRequest(P: ProtocolSim, s: Sess, type: string, detail: string, state
   const send = (n: number): void => P.unicast(s, type, `request (message ID ${mid})${n ? `, sent again (${n})` : ''}: ${detail}`, { ...data, mid, sa }, state);
   send(0);
   const again = (n: number): void => {
-    P.later(s, IKE_RTO * Math.pow(2, n - 1), () => {
+    P.later(s, ikeWait(n), () => {
       const p = x.pending;
       if (!p || p.tok !== tok) return;
       if (n > IKE_TRIES) {

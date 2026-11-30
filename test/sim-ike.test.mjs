@@ -60,9 +60,10 @@ test('IKEv2: each end detects a dead peer by its own DPD — the other end’s s
   s.runTo(t0 + 120000);
   const bDown = s.events().find((e) => e.t >= t0 && e.kind === 'state' && e.device === 'b');
   assert.ok(bDown && bDown.t > aDown.t && /Dead Peer Detection|a starts a new IKE SA; b's established SAs serve until the new one is authenticated/.test(bDown.detail), bDown && bDown.detail);
-  // the messages pass again: a negotiates anew (its recovery timer), both Established
+  // the messages pass again: a negotiates anew (its recovery timer), both Established — at the latest when its current
+  // IKE_SA_INIT, retransmitted on strongSwan's schedule (4 s × 1.8^n, given up after 165 s), is given up and sent anew
   s.engine.impair = null;
-  s.runTo(s.now + 60000);
+  s.runTo(s.now + 120000);
   assert.deepEqual([st(s, 'a'), st(s, 'b')], ['Established', 'Established']);
 });
 
@@ -299,7 +300,7 @@ test('IKEv2: the IKE SA rekey request delayed past its retransmission — the re
   const s = new S.Simulation(model(TUN('{ike_lifetime: 120, dpd_interval: 600}')));
   s.runTo(30000);
   let n = 0;
-  s.engine.impair = (link, f) => (f.msg.protocol === 'ipsec' && f.msg.type === 'CREATE_CHILD_SA' && !(f.msg.data || {}).response && (f.msg.data || {}).what === 'ike' && n++ === 0 ? { delay: 3000 } : null);
+  s.engine.impair = (link, f) => (f.msg.protocol === 'ipsec' && f.msg.type === 'CREATE_CHILD_SA' && !(f.msg.data || {}).response && (f.msg.data || {}).what === 'ike' && n++ === 0 ? { delay: 5000 } : null);
   const t0 = s.now;
   s.runTo(t0 + 50000);
   assert.ok(n >= 2, 'the original and its retransmission');
@@ -358,4 +359,17 @@ test('IKEv2: the responder rekeys the IKE SA itself (its own lifetime shorter), 
   assert.ok(msgs(s, 'a', 'CREATE_CHILD_SA', t0).some((e) => /sent again on the old IKE SA/.test(e.detail)));
   assert.ok(notes(s, 'b', 'old IKE SA deleted', t0).length === 1);
   converged(s, t0);
+});
+
+test('IKEv2 retransmission: strongSwan’s schedule — 4 s × 1.8^(n−1) (4, 7.2, 13, 23.3, 42 s), 5 retransmissions, given up 165 s after the request', () => {
+  const s = sim('{dpd_interval: 600}');
+  // the responder never answers: a's IKE_SA_INIT is retransmitted until given up
+  s.engine.impair = (link, f) => (f.msg.protocol === 'ipsec' && (f.msg.data || {}).response ? { lose: true } : null);
+  s.runTo(400000);
+  const req = msgs(s, 'a', 'IKE_SA_INIT').filter((e) => !/response/.test(e.detail));
+  const t = req.slice(0, 6).map((e) => Math.round(e.t - req[0].t));
+  assert.deepEqual(t, [0, 4000, 11200, 24160, 47488, 89478]);
+  const failed = s.events().find((e) => e.kind === 'state' && e.device === 'a' && /unanswered after 5 retransmissions/.test(e.detail));
+  assert.ok(failed, 'given up');
+  assert.equal(Math.round(failed.t - req[0].t), 165061);
 });
