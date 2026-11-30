@@ -46,3 +46,23 @@ links:
   assert.deepEqual(Array.from(t.rootPorts), ['b|p2']);
   assert.deepEqual(Array.from(t.blocked), ['b|p10']);
 });
+
+const MC = (rob) => `netatlas: 1
+title: mc
+devices:
+  - {id: r, type: router, protocols: {pim: {}}, interfaces: [{id: e0, ip: 10.5.0.1/24}], simulation: {igmp_robustness: ${rob}}}
+  - {id: h, type: endpoint, interfaces: [{id: eth0, ip: 10.5.0.11/24}]}
+links:
+  - {id: l, a: "r:e0", b: "h:eth0"}
+`;
+
+test('IGMPv3: a join is reported and retransmitted [Robustness Variable] − 1 times, the variable being the querier\'s QRV (RFC 9776 §5.1)', () => {
+  for (const [rob, total] of [[2, 2], [3, 3], [1, 1]]) {
+    const s = sim(MC(rob));
+    s.runTo(20000);
+    s.joinGroup('h', 'eth0', '239.2.2.2', []);
+    s.runTo(40000);
+    const rep = s.events().filter((e) => e.device === 'h' && e.what === 'Report' && /joins \(unsolicited/.test(e.detail));
+    assert.equal(rep.length, total, `robustness ${rob}: ${rep.map((e) => e.t).join(', ')}`);
+  }
+});

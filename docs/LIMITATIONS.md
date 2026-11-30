@@ -556,8 +556,8 @@ Network events, attributed to their event.
   switch's snooping querier takes part by its VLAN interface's address. A
   leave report is sent once; a lost leave is covered by the membership
   interval. A host repeats its join report
-  once (a Robustness Variable of 2 is assumed, not read from the queries),
-  and a router's membership interval is robustness × query interval + 2 ×
+  Robustness Variable − 1 times (the QRV of the last IGMPv3 / MLDv2 general
+  query it heard, else 2), and a router's membership interval is robustness × query interval + 2 ×
   response interval for IGMPv3 / MLDv2 (RFC 9776, 9777), one response
   interval for IGMPv2 / MLDv1.
 * **PIM.** Each router uses its own RP: its static `rp`, else its PIM

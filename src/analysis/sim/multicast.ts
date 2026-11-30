@@ -338,6 +338,8 @@ export class Multicast {
   private sqs = new Map<string, SQ>();
   /** the last query each host interface heard, by "dev|iface|family" */
   private heard = new Map<string, { from: string; at: number }>();
+  /** the Robustness Variable a host last heard in a general query (QRV, RFC 9776 §4.1.6), by "device|interface|family" */
+  private qrv = new Map<string, number>();
   /** multicast routes by device, then "S|G" ("*|G") */
   private mroutes = new Map<string, Map<string, MRoute>>();
   readonly streams: Stream[] = [];
@@ -709,9 +711,14 @@ export class Multicast {
     // a join of Network events: they are its traffic (its answers to later queries are the membership's, not the join's)
     this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited)'));
     const gen = ++hg.gen;
-    this.e.after(this.unsolicited(dev, iface), () => {
-      if (hg.gen === gen && (this.hosts.get(key) || new Map()).get(hg.group) === hg) this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited, repeated)'));
-    });
+    // retransmitted [Robustness Variable] − 1 times (RFC 9776 §5.1, RFC 9777 §6.1; RFC 2236 §3 / RFC 2710 §4 too), the value
+    // of the last general query heard (its QRV), else 2
+    const rob = this.qrv.get(`${dev}|${iface}|${g.version}`) || 2;
+    for (let n = 1; n < rob; n++) {
+      this.e.after(n * this.unsolicited(dev, iface), () => {
+        if (hg.gen === gen && (this.hosts.get(key) || new Map()).get(hg.group) === hg) this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited, repeated)'));
+      });
+    }
     return null;
   }
 
@@ -1073,7 +1080,7 @@ export class Multicast {
     const all = A(v === 4 ? '224.0.0.1' : 'ff02::1');
     const mrt = this.e.params.num('igmp-max-resp', ri.dev, null, this.at(ri));
     const vn = this.verName(v, this.ver(ri.dev, ri.l3.id));
-    this.igmpSend(ri.dev, ri.l3, src, all, 'Query', `${this.name(v)} Query (general)`, `${vn} General Query from ${ri.dev} (${formatAddr(src)}, the querier) to ${formatAddr(all)}: which groups have members? Answer within ${durationText(mrt)}`, { type: 'Membership Query (general)', version: vn, maxResp: mrt / 1000 }, { maxResp: mrt, querier: formatAddr(src) });
+    this.igmpSend(ri.dev, ri.l3, src, all, 'Query', `${this.name(v)} Query (general)`, `${vn} General Query from ${ri.dev} (${formatAddr(src)}, the querier) to ${formatAddr(all)}: which groups have members? Answer within ${durationText(mrt)}`, { type: 'Membership Query (general)', version: vn, maxResp: mrt / 1000 }, { maxResp: mrt, querier: formatAddr(src), qrv: this.ver(ri.dev, ri.l3.id) === 'v3' ? this.e.params.num('igmp-robustness', ri.dev, null, this.at(ri)) : undefined });
   }
 
   private groupQuery(ri: RIface, group: string): void {
@@ -1091,7 +1098,7 @@ export class Multicast {
 
   /** IGMP / MLD at a device: a router learns members and queriers; a host answers queries (or suppresses its answer). */
   private igmpIn(dev: string, l3: L3Iface, msg: Msg, pkt: Pkt): void {
-    const d = (msg.data || {}) as { group?: string; leave?: boolean; sources?: string[]; maxResp?: number; querier?: string; from?: string };
+    const d = (msg.data || {}) as { group?: string; leave?: boolean; sources?: string[]; maxResp?: number; qrv?: number; querier?: string; from?: string };
     if (d.from === dev) return;
     const v = pkt.src.version;
     // what IGMPv3 / MLD take (RFC 9776 §9.1, RFC 9777 §5): the Router Alert option, a hop limit of 1 (MLD), an MLD source that
@@ -1125,6 +1132,7 @@ export class Multicast {
     }
     // a host
     // (the last query it heard: who queries its LAN, for its memberships table)
+    if (msg.type === 'Query' && !d.group && typeof d.qrv === 'number') this.qrv.set(`${dev}|${l3.id}|${v}`, d.qrv);
     if (msg.type === 'Query') this.heard.set(`${dev}|${l3.id}|${v}`, { from: `${formatAddr(pkt.src)}${d.from ? ' (' + d.from + ')' : ''}`, at: this.e.now });
     const m = this.hosts.get(dev + '|' + l3.id);
     if (!m) return;
