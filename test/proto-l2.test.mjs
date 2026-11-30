@@ -90,3 +90,39 @@ test('STP: only designated ports send BPDUs: the root bridge does, the other bri
   assert.ok(s.events().filter((e) => e.what === 'BPDU' && e.device === 'a').length > 0);
   assert.equal(s.events().filter((e) => e.what === 'BPDU' && e.device === 'b').length, 0);
 });
+
+const RING = `netatlas: 1
+title: tri
+devices:
+  - {id: a, type: switch, simulation: {bridge_priority: 4096}, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]}
+  - {id: b, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+  - {id: c, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]}
+  - {id: h, type: endpoint, interfaces: [{id: eth0, ip: 10.0.0.9/24}]}
+links:
+  - {id: ab, a: "a:p1", b: "b:p1"}
+  - {id: ac, a: "a:p2", b: "c:p1"}
+  - {id: bc, a: "b:p2", b: "c:p2"}
+  - {id: hb, a: "h:eth0", b: "b:p3"}
+`;
+
+test('RSTP: a topology change (a port starts forwarding) flushes the VLAN\'s MAC entries on non-edge ports only; the host port\'s entry stays (802.1Q-2022 §13.26)', () => {
+  const s = sim(RING);
+  s.runTo(20000);
+  const dyn = (dev) => s.macTable(dev).filter((r) => r.type === 'dynamic').map((r) => r.port);
+  assert.ok(dyn('b').includes('p3'), `b learned the host on its edge port: ${dyn('b')}`);
+  assert.ok(dyn('c').length > 0, 'c learned it too, on a bridge port');
+  s.fail('link:ab');
+  s.runTo(s.now + 1000);
+  assert.ok(dyn('b').includes('p3'), 'the entry on the edge port stays');
+  assert.equal(dyn('c').length, 0, 'the entries on non-edge ports are flushed');
+});
+
+test('RSTP: a link that fails without an alternate port to open signals no topology change and flushes nothing', () => {
+  const s = sim(RING.replace(/  - \{id: bc[^\n]*\n/, ''));
+  s.runTo(20000);
+  const before = s.macTable('c').filter((r) => r.type === 'dynamic').length;
+  assert.ok(before > 0);
+  s.fail('link:ab');
+  s.runTo(s.now + 1000);
+  assert.ok(!s.events().some((e) => e.what === 'Topology change' && /flushed/.test(e.detail)));
+});

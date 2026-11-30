@@ -196,11 +196,10 @@ rather than every VLAN.
   the start; after a change the ports converge with the mode's timer (RSTP
   at once or after 3 hellos, STP 30 or 50 s), not BPDU by BPDU. Loops are
   broken by a tree per VLAN unless the switches' spanning tree is set off;
-  a topology change flushes the VLAN's MAC tables (at once and wholly: a
-  switch flushes when a port starts forwarding, not at a link failure, and
-  not the edge ports'). A port that starts forwarding after a link comes
-  *back* waits like one after a failure (STP: max age + 2 × forward delay
-  away from the cable). A port's number, for a tie, is the number in its
+  a topology change (a port starts forwarding) flushes the VLAN's MAC
+  tables at once, except the entries on edge ports; a link that comes back
+  gives its own ports the listening and learning of STP and no wait in the
+  rapid modes. A port's number, for a tie, is the number in its
   interface's name. Path costs follow the long 802.1D-2004 values (1 Gbit/s:
   20 000); Cisco's STP and Rapid PVST+ use the short values (4) unless
   configured, so set `stp_cost` when comparing with such a switch. The path tracer takes
