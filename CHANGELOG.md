@@ -12,13 +12,6 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
-### Security
-
-* For maintainers: the Release workflow now checks, after the `release`
-  environment's approval, that the tag still names the commit it verified,
-  and attaches nothing if the tag moved; the draft release targets that
-  commit. Nothing changes in the app.
-
 ### Added
 
 * **Documentation links** ([#115](https://github.com/hafnerst/netatlas/issues/115)):
@@ -48,6 +41,38 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   slips get the key that is meant (`name` → `title` or `label`,
   `addresses` → `ip`, a link's `ends`, a network's `subnet`). An empty file
   is reported as a file, not a document. What is valid does not change.
+* **Protocols follow their current standards and real devices' defaults**
+  (Analyze and Simulate alike). What you will see differ:
+  * **Routing metrics:** without a written `cost`, OSPF costs 100 Mbit/s
+    ÷ the link speed (at least 1), IS-IS 10 per link and EIGRP its
+    composite metric from bandwidth and delay, as Cisco and Junos do (it was
+    1 per hop). Paths can change where links of different speeds meet.
+    OSPF external (E2) routes cost 20, and redistributed EIGRP routes have
+    distance 170. A written `cost` or `distance` still wins.
+  * **BGP** installs one best path per prefix (RFC 4271 §9.1.2.2), each
+    with its own AS path, instead of equal-cost paths.
+  * **Analyze and Trace path** use at most 4 equal-cost paths, as the
+    simulation does, and say so.
+  * **CARP** no longer takes the master role back by default, as carp(4):
+    write `preempt: true` on the relation for the old behaviour.
+  * **IGMPv3 and MLDv2** memberships expire after 270 s by default
+    (RFC 9776 / 9777; Linux still uses 260 s).
+  * **Timings follow the standards:** IKEv2 retransmits on strongSwan's
+    schedule (4, 7.2, 13 … s, given up after 165 s); NAT translations
+    expire when idle (TCP 2 h 4 min, 4 min before the handshake completes
+    or after FIN, UDP 5 min, ICMP 60 s); DHCPv6 waits about 1 s for a
+    better server; SNMP polls retry 5 times (Not responding after 6 s);
+    RADIUS retransmits (RFC 5080); IPv6 Router Solicitations back off
+    (RFC 7559); a DHCP REQUEST is sent again when it is not answered.
+  * **Ports and addresses:** IPFIX uses UDP 4739, sFlow UDP 6343, TACACS+
+    TCP 49; level-1 IS-IS sends to AllL1ISs; LDP over IPv6 says Hello to
+    ff02::2; a BFD session between addresses on no common network is a
+    multihop session (UDP 4784); GLBP's virtual MAC is Cisco's
+    (00:07:b4:00:01:01 for group 1); LLDP's TTL is 121 s.
+* **New optional simulation setting** `arp_probe` (interfaces with
+  `ipv4: dhcp`): the client probes the offered address with ARP and declines
+  one that answers. Off unless set, as ISC dhclient. Model format stays
+  `netatlas: 1`.
 
 ### Fixed
 
@@ -71,6 +96,29 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   its port at run time) instead of being skipped, and an inline IDS/IPS's
   block list is applied, so a service it blocks is reported as blocked by
   policy, not as reachable. The simulation is unchanged.
+* **Static analysis and simulation agree on routing protocols:** Analyze,
+  Trace path and Communication no longer route over an OSPF, IS-IS, EIGRP
+  or BGP adjacency that the protocols refuse (different OSPF area, hello
+  or dead interval or network mask, IS-IS level or area, EIGRP AS, BGP
+  peer AS). Trace path names the reason. Two EIGRP routers of different AS
+  are no longer neighbours in the simulation, and RIP metrics in Analyze
+  match the simulation (16 is unreachable). An eBGP session between
+  routers with the same router ID now comes up (RFC 6286).
+* **First-hop redundancy:** a group's `virtual_ipv6` is now simulated (it
+  was never elected or answered), and Trace path names the same active
+  gateway as the simulation (default priority 100, the address owner
+  first). A VRRP master answers a lower-priority advertisement at once
+  (RFC 9568 §6.4.3).
+* **Services:** TACACS+ clients connect over TCP 49 (they were simulated as
+  RADIUS over UDP), and a syslog collector receives on its own port and
+  transport. The DNS resolver asks each server in turn and moves on at
+  SERVFAIL, and caches negative answers (RFC 2308).
+* **Layer 2:** STP shows the configured bridge priority and breaks port
+  ties by number (p2 before p10); a restored link converges without waiting
+  for max age, a topology change no longer flushes edge ports, and only
+  designated ports send BPDUs. ARP detects and defends address conflicts
+  (RFC 5227). IGMP / MLD hosts repeat an unsolicited report as the
+  querier's robustness variable says.
 
 ### Security
 
@@ -83,6 +131,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   spreadsheet formula: a text cell that starts with `=`, `+`, `-`, `@` or a
   tab now begins with an apostrophe (`'`). Numbers stay numbers, and every
   other cell is written as before.
+* For maintainers: the Release workflow now checks, after the `release`
+  environment's approval, that the tag still names the commit it verified,
+  and attaches nothing if the tag moved; the draft release targets that
+  commit. Nothing changes in the app.
 
 ## [0.1.6] - 2026-11-02
 
