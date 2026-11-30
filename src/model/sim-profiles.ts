@@ -419,7 +419,7 @@ export const SIM_PROFILES: readonly SimProfile[] = [
     transport: 'IP protocol 2 (IGMPv2 / v3) to 224.0.0.1 and the group; MLD: ICMPv6 to ff02::1',
     proto: 'IP 2',
     group4: '224.0.0.1',
-    timers: [T('query', 'Query interval', 125, 'RFC 3376'), T('dead', 'Group membership interval', 260, 'RFC 3376')],
+    timers: [T('query', 'Query interval', 125, 'RFC 9776 §8.2'), T('dead', 'Group membership interval', 270, 'RFC 9776 §8.4 (2 × 125 s + 2 × 10 s)')],
     states: ['No members', 'Members'],
     failure: 'Without reports the group membership times out.',
     restore: 'The receiver reports again.',

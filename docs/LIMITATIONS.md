@@ -561,7 +561,7 @@ Network events, attributed to their event.
   sources the router does not have changes nothing. A member of every
   source (EXCLUDE {}, or an IGMPv2 / MLDv1 report) beside members of named
   sources: every source is forwarded while that group timer runs; when it
-  runs out only the named sources stay (RFC 3376 §6.5) — a member leaving
+  runs out only the named sources stay (RFC 9776 §6.5) — a member leaving
   or a named source's timer running out does not end the group while
   another member still wants it. A BLOCK is
   followed up with group-specific queries (no group-and-source query);
