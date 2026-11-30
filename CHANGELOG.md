@@ -12,6 +12,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Security
+
+* For maintainers: the Release workflow now checks, after the `release`
+  environment's approval, that the tag still names the commit it verified,
+  and attaches nothing if the tag moved; the draft release targets that
+  commit. Nothing changes in the app.
+
 ### Added
 
 * **Documentation links** ([#115](https://github.com/hafnerst/netatlas/issues/115)):

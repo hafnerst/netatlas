@@ -253,9 +253,13 @@ application version. Steps for a release `X.Y.Z`:
    * writes the assets: `netatlas.html`, `SHA256SUMS`, `provenance.json`
      (version, commit, model format, toolchain, checksum), and a build
      provenance attestation for `netatlas.html`;
-   * waits for the approval of the `release` environment, then attaches the
-     assets to a **draft** release with the `CHANGELOG.md` section as notes.
-   It never moves a tag, never replaces an attached asset that differs (the
+   * waits for the approval of the `release` environment, checks that the tag
+     still names the commit it verified (an annotated tag counts as its
+     commit), then attaches the assets to a **draft** release on that commit
+     with the `CHANGELOG.md` section as notes.
+   The tag must not move between the run's start and the approval: if it
+   does, the run stops before it attests or attaches anything; start a new
+   run for the tag as it is then. It never moves a tag, never replaces an attached asset that differs (the
    run fails instead), and on a re-run leaves identical assets alone.
 5. **Publish** the draft on GitHub after reading it (*Releases → Edit →
    Publish release*). That is the maintainer's step.

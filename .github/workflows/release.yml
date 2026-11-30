@@ -8,6 +8,10 @@
 # "Releasing"; the environment that guards the publishing job is in
 # docs/REPOSITORY-SETTINGS.md.
 #
+# The tag is pinned: the publishing job checks, after the approval, that the
+# tag still names the commit the verifying job checked out, tested and
+# packaged, and attaches nothing if it moved.
+#
 # Re-running is safe: an asset that is already attached with the same content
 # is left alone; one with different content is never replaced (the run fails
 # and says so); a release that is already published gets missing assets only.
@@ -44,6 +48,8 @@ jobs:
     timeout-minutes: 60
     outputs:
       prerelease: ${{ steps.package.outputs.prerelease }}
+      # the commit that was checked out from the tag and verified: publish attaches only to it
+      commit: ${{ steps.tagged.outputs.commit }}
     steps:
       - name: The tag is vX.Y.Z or vX.Y.Z-pre
         env:
@@ -60,9 +66,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: The tagged commit is on main
+        id: tagged
         run: |
           git merge-base --is-ancestor HEAD origin/main || { echo "::error::the tagged commit $(git rev-parse HEAD) is not on main"; exit 1; }
           echo "tagged commit $(git rev-parse HEAD), on main"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -144,6 +152,33 @@ jobs:
             echo "::error::a release is attached only when its owner $OWNER starts the run (this one: $ACTOR)"
             exit 1
           fi
+      # the approval can come long after the verification: the tag must still name the commit that was
+      # verified and packaged, or the draft would be attached to a tag that names other code
+      - name: The tag still names the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          VERIFIED: ${{ needs.verify.outputs.commit }}
+        run: |
+          if ! printf '%s' "$VERIFIED" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::the verify job reported no verified commit (\"$VERIFIED\")"
+            exit 1
+          fi
+          # refs/tags/$TAG as GitHub has it now; an annotated tag is peeled to the commit it names
+          if ! obj=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha'); then
+            echo "::error::the tag $TAG cannot be read from GitHub (deleted?); it was verified at $VERIFIED"
+            exit 1
+          fi
+          for _ in 1 2 3 4 5; do
+            [ "${obj%% *}" = tag ] || break
+            obj=$(gh api "repos/$GH_REPO/git/tags/${obj#* }" --jq '.object.type + " " + .object.sha') || { echo "::error::cannot read the annotated tag $TAG"; exit 1; }
+          done
+          if [ "$obj" != "commit $VERIFIED" ]; then
+            echo "::error::the tag $TAG now names $obj, not the verified commit $VERIFIED: it moved after verification, so nothing is attached (start a new run for the tag as it is now)"
+            exit 1
+          fi
+          echo "the tag $TAG still names the verified commit $VERIFIED"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
@@ -159,10 +194,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          VERIFIED: ${{ needs.verify.outputs.commit }}
         run: |
           assets="netatlas.html SHA256SUMS provenance.json"
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            flags=(--draft --verify-tag --title "NetAtlas $TAG" --notes-file release/release-notes.md)
+            flags=(--draft --verify-tag --target "$VERIFIED" --title "NetAtlas $TAG" --notes-file release/release-notes.md)
             if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
             gh release create "$TAG" "${flags[@]}" release/netatlas.html release/SHA256SUMS release/provenance.json
             echo "created the draft release $TAG with $assets; review and publish it on GitHub"
