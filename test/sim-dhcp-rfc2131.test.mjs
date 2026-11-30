@@ -58,3 +58,44 @@ test('a renewing REQUEST has ciaddr and no requested-IP option; the server still
   assert.equal(msgs(s, 'DHCPDISCOVER').length, 1);
   assert.ok(s.events().some((e) => e.what === 'Renewed'));
 });
+
+const PROBE = (probe, dup) => `netatlas: 1
+devices:
+  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}], services: {dhcp: {scopes: [{network: lan, range: 10.0.0.100-10.0.0.110, gateway: 10.0.0.1, dns: [10.0.0.10], lease: 1h}]}}}
+  - {id: pc, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp${probe ? ', simulation: {arp_probe: on}' : ''}}]}
+${dup ? '  - {id: dup, type: endpoint, interfaces: [{id: eth0, ip: 10.0.0.120/24}]}\n' : ''}  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
+links:
+  - {id: a, a: "srv:eth0", b: "sw:p1"}
+  - {id: b, a: "pc:eth0", b: "sw:p2"}
+  - {id: c, a: "dup:eth0", b: "sw:p3"}
+networks:
+  - {id: lan, cidr: 10.0.0.0/24}
+`.replace(dup ? '' : '  - {id: c, a: "dup:eth0", b: "sw:p3"}\n', '');
+const bound = (s) => s.leases().find((l) => l.dev === 'pc');
+
+test('ARP probe (RFC 2131 §3.1 step 5): off by default, the lease is used at the ACK; on, three probes first', () => {
+  const off = new S.Simulation(model(PROBE(false, false)));
+  off.runTo(10000);
+  assert.equal(off.events().filter((e) => e.what === 'ARP Probe').length, 0);
+  const tOff = off.events().find((e) => e.what === 'Bound').t;
+  const on = new S.Simulation(model(PROBE(true, false)));
+  on.runTo(10000);
+  assert.equal(on.events().filter((e) => e.kind === 'message' && e.what === 'ARP Probe').length, 3);
+  const tOn = on.events().find((e) => e.what === 'Bound').t;
+  assert.ok(Math.abs(tOn - tOff - 3000) < 50, `bound 3 s later: ${tOn - tOff}`);
+});
+
+test('an offered address that answers the probe is declined: DHCPDECLINE, the server offers another, 10 s later', () => {
+  const s = new S.Simulation(model(PROBE(true, true)));
+  // dup answers for 10.0.0.100, an address the model cannot know it has (the validation forbids a static address inside a scope)
+  const a = s.engine.net.devices.get('dup').l3.get('eth0').addrs[0];
+  a.addr = { version: 4, bytes: [10, 0, 0, 100] };
+  s.runTo(40000);
+  const dec = s.events().find((e) => e.what === 'DHCPDECLINE' && e.device === 'pc');
+  assert.ok(dec, 'declined');
+  assert.match(dec.detail, /10\.0\.0\.100 is in use/);
+  assert.ok(s.events().some((e) => e.device === 'srv' && /declined it/.test(e.detail)));
+  const discovers = s.events().filter((e) => e.what === 'DHCPDISCOVER' && e.device === 'pc');
+  assert.ok(discovers[1].t - dec.t >= 9999, 'a new exchange after 10 s');
+  assert.equal(bound(s).text, '10.0.0.101/24');
+});

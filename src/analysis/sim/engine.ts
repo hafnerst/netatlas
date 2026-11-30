@@ -3661,7 +3661,35 @@ export class Engine {
     return undefined;
   }
 
+  /** ARP probes in progress (RFC 5227 §2.1): dev|iface → the address probed and what to tell when somebody claims it */
+  private probes = new Map<string, { target: IpAddr; conflict: (by: string) => void }>();
+
+  /**
+   * An ARP Probe (RFC 5227): a broadcast request for `target` from the unspecified address 0.0.0.0, sent from an interface that has no
+   * address yet (a DHCP client checking the address it was offered, RFC 2131 §3.1). Any ARP seen on the interface with the target as its
+   * sender address — the owner's reply — calls `conflict` with the MAC that answered.
+   */
+  arpProbe(dev: string, l3: L3Iface, target: IpAddr, conflict: (by: string) => void): void {
+    this.probes.set(dev + ':' + l3.id, { target, conflict });
+    const zero: IpAddr = { version: 4, bytes: [0, 0, 0, 0] };
+    const msg: Msg = { protocol: 'arp', type: 'ARP Probe', label: `ARP Probe who has ${formatAddr(target)}?`, detail: `ARP Probe (RFC 5227): ${dev}:${l3.id} (${l3.mac}) asks who has ${formatAddr(target)}, sender address 0.0.0.0 — it checks the address its DHCP server gave it before it uses it` };
+    this.note('message', msg.protocol, dev, '', msg.type, '', msg.detail, this.now, msg);
+    this.emit(dev, l3, { src: l3.mac, dst: BROADCAST, msg, arp: { op: 'request', sha: l3.mac, spa: zero, tha: '00:00:00:00:00:00', tpa: target } });
+  }
+
+  /** The probe of an interface ends (its time is over, or the address was claimed). */
+  endProbe(dev: string, iface: string): void {
+    this.probes.delete(dev + ':' + iface);
+  }
+
   private arpReceive(dev: string, l3: L3Iface, frame: Frame, a: ArpPdu): void {
+    const probing = this.probes.get(dev + ':' + l3.id);
+    if (probing && compareAddr(a.spa, probing.target) === 0) {
+      probing.conflict(a.sha);
+      return;
+    }
+    // (a probe's sender is 0.0.0.0: a host that has the address answers it, and learns nobody)
+    const probe = a.op === 'request' && a.spa.version === 4 && a.spa.bytes.every((b) => b === 0);
     const tab = this.arp.get(dev) as Map<string, ArpEntry>;
     const key = this.entryKey(l3.id, a.spa);
     const e = tab.get(key);
@@ -3677,7 +3705,7 @@ export class Engine {
     }
     // RFC 826: the target learns the sender; others only update an entry they have
     if ((ownTarget || vip) && a.op === 'request') {
-      this.learnEntry(dev, l3, a.spa, a.sha, 'dynamic', 'ARP Request for us');
+      if (!probe) this.learnEntry(dev, l3, a.spa, a.sha, 'dynamic', 'ARP Request for us');
       const mac = vip ? vip.mac : l3.mac;
       const label = `ARP Reply ${formatAddr(a.tpa)} is at ${shortMac(mac)}`;
       const sim = !vip && l3.macSimulated ? ' (simulated)' : vip ? ' (virtual MAC)' : '';

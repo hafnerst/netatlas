@@ -123,9 +123,11 @@ interface Scope {
   res: Map<string, string>;
   domain?: string;
   leases: Map<string, LeaseRow>;
+  /** addresses a client declined (in use elsewhere): not offered again until the time given (ms) */
+  declined: Map<string, number>;
 }
 
-type ClientState = 'INIT' | 'SELECTING' | 'REQUESTING' | 'BOUND' | 'RENEWING' | 'REBINDING';
+type ClientState = 'INIT' | 'SELECTING' | 'REQUESTING' | 'PROBING' | 'BOUND' | 'RENEWING' | 'REBINDING';
 
 /** The legs of a DHCP exchange and their UDP ports (source, destination). */
 type DhcpLeg = 'to-server' | 'relay-to-server' | 'server-to-relay' | 'to-client';
@@ -137,6 +139,8 @@ const LEG_PORTS: { [leg in DhcpLeg]: [number, number] } = {
 };
 /** RENEWING and REBINDING: a request unanswered is sent again after half the time left (to T2, to the lease's end), at least this long (RFC 2131 §4.4.5). */
 const RENEW_MIN = 60000;
+/** a client waits this long after a DHCPDECLINE before it asks again (RFC 2131 §3.1 step 5: at least 10 s) */
+const DECLINE_PAUSE = 10000;
 
 interface Client {
   dev: string;
@@ -145,6 +149,8 @@ interface Client {
   state: ClientState;
   xid: number;
   attempt: number;
+  /** its offered address passed the ARP probe (or none was asked for) */
+  probed?: boolean;
   /** bumped whenever its timers are replaced */
   gen: number;
   offer?: { ip: IpAddr; server: IpAddr; prefix: number; gateway?: IpAddr; dns: IpAddr[]; lease: number; domain?: string };
@@ -277,6 +283,7 @@ export class NetServicesSim {
           res: new Map(s.reservations.map((r) => [r.mac, r.ip])),
           domain: s.domain,
           leases: new Map(),
+          declined: new Map(),
         });
       });
     }
@@ -402,10 +409,64 @@ export class NetServicesSim {
     });
   }
 
+  /**
+   * RFC 2131 §3.1 step 5: the client probes the address of its DHCPACK with ARP (RFC 5227: three probes, 1 s apart, then it waits 1 s
+   * more) before it uses it. An answer means another host has it: DHCPDECLINE, and a new exchange after 10 s (§3.1).
+   */
+  private probe(c: Client, ack: DhcpData): void {
+    const l3 = this.l3(c);
+    if (!l3 || !ack.yiaddr) return;
+    const target = parseAddress(ack.yiaddr) as IpAddr;
+    c.state = 'PROBING';
+    const gen = ++c.gen;
+    let taken = false;
+    this.P.e.note('state', 'dhcp', c.dev, '', 'ARP probe', 'probing', `${c.dev}:${c.iface} got a DHCPACK for ${ack.yiaddr}: it probes the address with ARP before it uses it (3 probes, 1 s apart)`);
+    for (let n = 0; n < 3; n++) {
+      this.P.e.after(n * 1000, () => {
+        if (c.gen === gen && c.state === 'PROBING' && !taken) this.P.e.arpProbe(c.dev, l3, target, (by) => {
+          if (c.gen !== gen || c.state !== 'PROBING' || taken) return;
+          taken = true;
+          this.P.e.endProbe(c.dev, c.iface);
+          this.decline(c, ack, by);
+        });
+      });
+    }
+    this.P.e.after(3000, () => {
+      if (c.gen !== gen || c.state !== 'PROBING' || taken) return;
+      this.P.e.endProbe(c.dev, c.iface);
+      c.state = 'REQUESTING';
+      c.probed = true;
+      this.acked(c, ack);
+    });
+  }
+
+  /** DHCPDECLINE: the offered address is in use (RFC 2131 §3.1 step 5, §4.4.1): the server marks it; the client starts over after 10 s. */
+  private decline(c: Client, ack: DhcpData, by: string): void {
+    const l3 = this.l3(c);
+    if (!l3) return;
+    const q: DhcpData = { xid: c.xid, chaddr: c.mac, from: c.dev, iface: c.iface, requested: ack.yiaddr, server: ack.server };
+    const m = this.msg('DHCPDECLINE', `DHCPDECLINE ${ack.yiaddr}`, `DHCPDECLINE from ${c.dev}:${c.iface} (${c.mac}), broadcast: ${ack.yiaddr} is in use (an ARP answer from ${by}); it asks again in ${durationText(DECLINE_PAUSE)}`, q);
+    this.P.e.note('message', 'dhcp', c.dev, '', 'DHCPDECLINE', '', m.detail, this.P.e.now, m);
+    this.send(c.dev, ZERO, BROADCAST, l3.vrf, m, 'to-server', l3);
+    c.state = 'INIT';
+    c.attempt = 0;
+    c.probed = false;
+    c.offer = undefined;
+    const gen = ++c.gen;
+    this.P.e.after(DECLINE_PAUSE, () => {
+      if (c.gen === gen && c.state === 'INIT') this.discover(c, 'its address was declined');
+    });
+  }
+
   /** DHCPACK: the lease applies (and its renewal, rebinding and end are scheduled). */
   private acked(c: Client, d: DhcpData): void {
     if (d.xid !== c.xid || !d.yiaddr) return;
     if (c.state !== 'REQUESTING' && c.state !== 'RENEWING' && c.state !== 'REBINDING') return;
+    if (c.state === 'REQUESTING' && !c.probed && this.P.e.params.get('dhcp-arp-probe', c.dev, null, ifaceRef(c.dev, c.iface)).value === 'on') {
+      this.probe(c, d);
+      return;
+    }
+    c.probed = false;
     const ip = parseAddress(d.yiaddr) as IpAddr;
     const prefix = d.prefix || (c.offer ? c.offer.prefix : 24);
     const net = { ...networkOf({ version: 4, bytes: ip.bytes, prefix }) };
@@ -493,7 +554,7 @@ export class NetServicesSim {
       }
       return;
     }
-    if (type === 'DHCPDISCOVER' || type === 'DHCPREQUEST') {
+    if (type === 'DHCPDISCOVER' || type === 'DHCPREQUEST' || type === 'DHCPDECLINE') {
       // a relay: a client's broadcast on an interface with a DHCP relay goes to its servers as unicast
       const relayTo = this.relayOf(dev, l3);
       if (relayTo.length && !d.giaddr && isBroadcast(pkt.dst)) {
@@ -547,6 +608,15 @@ export class NetServicesSim {
       return;
     }
     const now = this.P.e.now;
+    if (msg.type === 'DHCPDECLINE') {
+      // the address is in use elsewhere: the lease goes, and it is not offered again for the scope's lease time (RFC 2131 §4.3.3)
+      const ip = d.requested || '';
+      if (d.server && compareAddr(parseAddress(d.server) as IpAddr, this.serverAddr(dev, l3)) !== 0) return;
+      s.leases.delete(ip);
+      s.declined.set(ip, now + s.lease);
+      this.P.e.note('table', 'dhcp', dev, d.from, 'DHCPDECLINE', '', `${dev} takes ${ip} out of scope ${s.index + 1}: ${d.from} declined it (it is in use); it is not offered again for ${durationText(s.lease)}`);
+      return;
+    }
     // (offers not taken in time are free again; ended leases too)
     for (const [k, r] of Array.from(s.leases)) if ((r.state === 'offered' && now - (r.expires - OFFER_HOLD) > OFFER_HOLD) || r.expires <= now) s.leases.delete(k);
     const me = this.serverAddr(dev, l3);
@@ -626,7 +696,7 @@ export class NetServicesSim {
       const a: IpAddr = { version: 4, bytes: v.slice() };
       if (compareAddr(a, s.end) > 0) break;
       const t = formatAddr(a);
-      const free = !s.exclude.has(t) && !s.leases.has(t) && !this.reservedForOther(s, a, mac);
+      const free = !s.exclude.has(t) && !s.leases.has(t) && !((s.declined.get(t) || 0) > this.P.e.now) && !this.reservedForOther(s, a, mac);
       // the ping check: an address some device answers for is skipped
       if (free && (!ping || !this.P.e.ownerOf(a))) return a;
       if (free && ping) this.P.e.note('note', 'dhcp', s.dev, this.P.e.ownerOf(a) || '', 'ping check', '', `${s.dev}'s ping check: ${t} answers (${this.P.e.ownerOf(a)}): it is skipped`);

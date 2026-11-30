@@ -308,6 +308,7 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'dhcp-retries', yaml: 'dhcp_retries', label: 'DHCP retries', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'count', dflt: 4, min: 1, max: 20, source: 'RFC 2131 §4.1 (4, 8, 16, 32 s: about a minute)', help: 'DHCPDISCOVERs without an offer before the client pauses (5 min) and starts again.', device: ['ip'] }),
   P({ key: 'dhcp-backoff', yaml: 'dhcp_backoff', label: 'DHCP retransmission delay', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'duration', base: 's', dflt: 4 * S, min: 100, max: 64 * S, source: 'RFC 2131 §4.1 (4 s, doubled each time up to 64 s)', help: 'The wait for an offer after the first DHCPDISCOVER; it doubles each time.', device: ['ip'] }),
   P({ key: 'link-local', yaml: 'link_local_fallback', label: 'Link-local fallback', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless set (RFC 3927: Windows and macOS use it)', help: 'Without a DHCP server: a 169.254.0.0/16 address until a lease comes.', device: ['ip'] }),
+  P({ key: 'dhcp-arp-probe', yaml: 'arp_probe', label: 'ARP probe of the offered address', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2131 §3.1 step 5 (SHOULD); off unless set: ISC dhclient does not probe, Windows and dhcpcd do', help: 'Probes the lease address with ARP (3 × 1 s) first; one in use is declined.', device: ['ip'] }),
   // multicast
   P({
     key: 'igmp-version', level: 'interface', devDefault: true, ifaces: ['ip'],

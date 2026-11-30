@@ -167,7 +167,7 @@ nested network, unallocated), and suggests only unallocated addresses.
   address or prefix, a MAC address) and drawn with their key; other
   identifiers there (a route target, a VNI) stay in the details.
 
-**Not supported.** DHCPDECLINE, RELEASE, INFORM and option 82; DHCPv6
+**Not supported.** DHCPRELEASE, INFORM and option 82; DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
 privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP.
 
