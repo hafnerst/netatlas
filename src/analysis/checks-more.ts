@@ -14,7 +14,7 @@ import { protocolBase } from '../model/protocols';
 import { bgpAsn } from '../model/services';
 import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
-import { vrfKey, vrfName } from './routing';
+import { areaKey, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
 import { encapStack, layerEnds, tunnelRelation } from './trace';
 
@@ -59,12 +59,8 @@ export function baseProtocol(model: Model, r: Relation): string {
   return protocolBase(model.protocols, r.protocol);
 }
 
-/** An OSPF area as a number: "0", "0.0.0.0" and "10" / "0.0.0.10" compare equal. */
-export function areaKey(s: string): string {
-  const a = parsePrefix(s.trim(), false);
-  if (a && a.version === 4 && s.indexOf('/') < 0) return String(Number(addrBig(a)));
-  return /^[0-9]+$/.test(s.trim()) ? String(Number(s.trim())) : s.trim().toLowerCase();
-}
+/** An OSPF area as a number (one definition with the route computation). */
+export { areaKey };
 
 function macKey(s: string): string {
   return s.toLowerCase().replace(/[^0-9a-f]/g, '');

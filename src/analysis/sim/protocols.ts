@@ -19,7 +19,7 @@ import { lookupProtocol, protocolBase } from '../../model/protocols';
 import { SimProfile, customProfile, simProfile } from '../../model/sim-profiles';
 import { Model, Relation, relationDevices } from '../../model/types';
 import { compareAddr, formatAddr, inPrefix } from '../ipmath';
-import { DvTables, isisCircuit, relParam, routingProtocol } from '../routing';
+import { DvTables, isisCircuit, parseDuration, relParam, routingProtocol } from '../routing';
 import { RipSim } from './rip';
 import { Engine, Frame, IcmpKind, Protocols, fmtSec, hashIndex } from './engine';
 import { L3Iface, SimDevice, SimAddr, portKey } from './net';
@@ -1381,11 +1381,5 @@ function netText(a: SimAddr): string {
   return formatAddr(a.net) + '/' + a.net.prefix;
 }
 
-/** "300ms", "1s", "1.5", "40" → ms (a bare number in `unit`); null when it isn't one. */
-export function parseDuration(text: string, unit: 'ms' | 's'): number | null {
-  const m = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s|sec|min|m|h)?\s*$/i.exec(text);
-  if (!m) return null;
-  const n = Number(m[1]);
-  const u = (m[2] || unit).toLowerCase();
-  return Math.round(u === 'ms' ? n : u === 'min' || u === 'm' ? n * 60000 : u === 'h' ? n * 3600000 : n * 1000);
-}
+/** A duration as written (one definition with the route computation's). */
+export { parseDuration };

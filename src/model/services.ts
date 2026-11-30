@@ -271,6 +271,13 @@ export function bgpAsn(d: Device | undefined): number | undefined {
   return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
 }
 
+/** A device's EIGRP AS number (only with EIGRP enabled). */
+export function eigrpAsn(d: Device | undefined): number | undefined {
+  const s = serviceOf(d, 'eigrp');
+  const v = s ? s.values.get('asn') : undefined;
+  return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
+}
+
 /** The service a relation's protocol is (by its base protocol), when it is one. */
 export function serviceOfProtocol(model: Model, base: string): ServiceDef | undefined {
   return model.services.get(base);

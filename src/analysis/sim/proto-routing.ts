@@ -7,10 +7,9 @@
  */
 import { IpAddr, parseAddress } from '../../model/ip';
 import { normalizeProtocol } from '../../model/protocols';
-import { bgpAsn, routerIdFor } from '../../model/services';
+import { bgpAsn, eigrpAsn, routerIdFor } from '../../model/services';
 import { compareAddr, formatAddr } from '../ipmath';
-import { areaKey } from '../checks-more';
-import { lookup, relParam } from '../routing';
+import { IsisIdentity, areaKey, isisNet, isisRefusal, lookup, relParam } from '../routing';
 import { fmtSec, hashIndex } from './engine';
 import { durationText } from './params';
 import { ADV_RXMT, Behaviour, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
@@ -600,27 +599,10 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
 
 const ISIS_MAC = '01:80:c2:00:00:15';
 
-/** A device's IS-IS identity from its NET (area.system-id.selector: "49.0001.1921.6800.1001.00"), and its level. */
-export function isisIdentity(P: ProtocolSim, dev: string): { sys: string; area: string; level: 'level-1' | 'level-2' | 'level-1-2' } {
-  const d = P.m.index.devices.get(dev);
-  const svc = d ? d.services.find((x) => x.id === 'isis') : undefined;
-  const net = svc ? (svc.values.get('net') || '').trim().toLowerCase() : '';
-  const parts = net.split('.');
-  const lv = svc ? svc.values.get('level') : undefined;
-  const level = lv === 'level-1' || lv === 'level-1-2' ? lv : 'level-2';
-  // a NET: an area of one or more fields, a six-byte system ID (three fields), the selector
-  if (parts.length >= 5) return { sys: parts.slice(-4, -1).join('.'), area: parts.slice(0, -4).join('.'), level };
-  return { sys: routerId(P, dev, 'isis'), area: '', level };
-}
-
-/** Why two IS-IS routers' IIHs make no adjacency (ISO 10589 §8.4): no level in common, level 1 only across areas, the same system ID; '' when they can. */
-function isisMismatch(me: ReturnType<typeof isisIdentity>, d: { sys?: string; area?: string; level?: string }): string {
-  if (d.sys === me.sys) return `the same system ID ${me.sys} (a duplicate system ID)`;
-  const l1 = (x: string | undefined): boolean => x === 'level-1' || x === 'level-1-2';
-  const l2 = (x: string | undefined): boolean => x === 'level-2' || x === 'level-1-2';
-  if (l2(me.level) && l2(d.level)) return '';
-  if (l1(me.level) && l1(d.level)) return d.area === me.area ? '' : `level 1 only, and area ${d.area} there, ${me.area} here`;
-  return `no level in common (${d.level} there, ${me.level} here)`;
+/** A device's IS-IS identity from its NET and its level (routing.ts isisNet); without a NET, its router ID as the system ID. */
+export function isisIdentity(P: ProtocolSim, dev: string): IsisIdentity {
+  const id = isisNet(P.m.index.devices.get(dev));
+  return id.sys ? id : { ...id, sys: routerId(P, dev, 'isis') };
 }
 
 /** The summary of a session's database a CSNP carries: each LSP by its origin and sequence number. */
@@ -681,7 +663,7 @@ const isis: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
     const d = (msg.data || {}) as { seen?: string[]; sys?: string; area?: string; level?: string; acks?: number; summary?: Array<{ k: string; seq: number }>; req?: string[] };
     if (msg.type === 'IIH') {
       const me = isisIdentity(P, s.dev);
-      const bad = isisMismatch(me, d);
+      const bad = isisRefusal(me, d);
       if (bad) {
         if (s.x.mismatch !== bad) {
           s.x.mismatch = bad;
@@ -753,14 +735,26 @@ const eigrp: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void 
       () => true,
       () => P.timer(s, s.profile, 'hello').ms,
       () => {
-        if (P.e.isL3Up(s.dev, s.local.l3.id)) P.multicast(s, group, 'Hello', `hold ${P.timer(s, s.profile, 'dead').text}`);
+        const as = eigrpAsn(P.m.index.devices.get(s.dev));
+        if (P.e.isL3Up(s.dev, s.local.l3.id)) P.multicast(s, group, 'Hello', `AS ${as === undefined ? '?' : as}, hold ${P.timer(s, s.profile, 'dead').text}`, { as });
       },
     );
   },
   rx(P, s, msg) {
-    const d = (msg.data || {}) as { init?: boolean; seq?: number; ack?: number };
+    const d = (msg.data || {}) as { init?: boolean; seq?: number; ack?: number; as?: number };
     const hold = P.timer(s, s.profile, 'dead');
     if (msg.type === 'Hello') {
+      // RFC 7868 §5.3.1: a Hello of another AS (the autonomous system number of its header) is discarded — no neighbour
+      const own = eigrpAsn(P.m.index.devices.get(s.dev));
+      if (d.as !== own) {
+        const bad = `AS ${d.as === undefined ? '?' : d.as} in its Hello, AS ${own === undefined ? '?' : own} here`;
+        if (s.x.mismatch !== bad) {
+          s.x.mismatch = bad;
+          P.e.note('drop', 'eigrp', s.dev, s.peer, 'Hello ignored', s.state, `EIGRP ${s.rel.id}: ${s.dev} discards ${s.peer}'s Hello: ${bad} — no neighbour`);
+        }
+        return;
+      }
+      s.x.mismatch = undefined;
       deadCheck(P, s, hold.ms, () => eigrp.down(P, s, `hold time expired (${hold.text})`));
       if (s.state === 'Down') {
         P.setState(s, 'Pending', false, `Hello from ${s.peer}`);

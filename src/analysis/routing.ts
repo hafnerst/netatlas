@@ -25,7 +25,10 @@
  *              shortest AS path (a route with the receiver's AS in its path
  *              is refused). The distance is the protocol's usual default
  *              (eBGP 20, EIGRP 90, OSPF 110, IS-IS 115, RIP 120, iBGP 200)
- *              unless the relation writes `distance`. Without a policy,
+ *              unless the relation writes `distance`. An adjacency whose
+ *              ends' Hellos or OPENs refuse each other (OSPF area and
+ *              timers, IS-IS levels and areas, EIGRP AS, BGP peer AS:
+ *              adjacencyRefusal) is missing, as in the simulation. Without a policy,
  *              static routes are not advertised and nothing is
  *              redistributed; areas, route maps beyond the policy subset,
  *              communities and route reflection are not applied (see
@@ -48,7 +51,7 @@ import { compareRoutes, routeLine } from '../model/addresses';
 import { deviceRoutingRole } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { normalizeProtocol, protocolBase } from '../model/protocols';
-import { bgpAsn, hasService, routerIdFor } from '../model/services';
+import { bgpAsn, eigrpAsn, hasService, routerIdFor } from '../model/services';
 import { Device, Interface, Model, Relation, Route, deviceInterfaces, relationDevices, routeKey } from '../model/types';
 import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
 import { vethNetwork, isContainer } from '../model/virtual';
@@ -606,6 +609,97 @@ export function relParam(r: Relation, key: string, device: string): string | und
   return one ? one[1] : undefined;
 }
 
+/** "300ms", "1s", "1.5", "40" → ms (a bare number in `unit`); null when it isn't one. */
+export function parseDuration(text: string, unit: 'ms' | 's'): number | null {
+  const m = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s|sec|min|m|h)?\s*$/i.exec(text);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const u = (m[2] || unit).toLowerCase();
+  return Math.round(u === 'ms' ? n : u === 'min' || u === 'm' ? n * 60000 : u === 'h' ? n * 3600000 : n * 1000);
+}
+
+/** An OSPF area as a number: "0", "0.0.0.0" and "10" / "0.0.0.10" compare equal. */
+export function areaKey(s: string): string {
+  const a = parsePrefix(s.trim(), false);
+  if (a && a.version === 4 && s.indexOf('/') < 0) return String(Number(addrBig(a)));
+  return /^[0-9]+$/.test(s.trim()) ? String(Number(s.trim())) : s.trim().toLowerCase();
+}
+
+/** An IS-IS router's identity from its NET (area.system-id.selector: "49.0001.1921.6800.1001.00") and its level; sys '' without a NET. */
+export interface IsisIdentity {
+  sys: string;
+  area: string;
+  level: 'level-1' | 'level-2' | 'level-1-2';
+}
+
+export function isisNet(d: Device | undefined): IsisIdentity {
+  const svc = d ? d.services.find((x) => x.id === 'isis') : undefined;
+  const parts = (svc ? svc.values.get('net') || '' : '').trim().toLowerCase().split('.');
+  const lv = svc ? svc.values.get('level') : undefined;
+  const level = lv === 'level-1' || lv === 'level-1-2' ? lv : 'level-2';
+  // a NET: an area of one or more fields, a six-byte system ID (three fields), the selector
+  if (parts.length >= 5) return { sys: parts.slice(-4, -1).join('.'), area: parts.slice(0, -4).join('.'), level };
+  return { sys: '', area: '', level };
+}
+
+/** Why two IS-IS routers' IIHs make no adjacency (ISO 10589 §8.4): no level in common, level 1 only across areas, the same system ID; '' when they can. */
+export function isisRefusal(me: IsisIdentity, d: { sys?: string; area?: string; level?: string }): string {
+  if (d.sys === me.sys) return `the same system ID ${me.sys} (a duplicate system ID)`;
+  const l1 = (x: string | undefined): boolean => x === 'level-1' || x === 'level-1-2';
+  const l2 = (x: string | undefined): boolean => x === 'level-2' || x === 'level-1-2';
+  if (l2(me.level) && l2(d.level)) return '';
+  if (l1(me.level) && l1(d.level)) return d.area === me.area ? '' : `level 1 only, and area ${d.area} there, ${me.area} here`;
+  return `no level in common (${d.level} there, ${me.level} here)`;
+}
+
+/** OSPF's Hello parameters of one end of a relation (RFC 2328 §10.5): its area, hello and dead interval (4 × hello unless written) in ms. */
+function ospfHelloParams(r: Relation, dev: string): { area: string; hello: number; dead: number } {
+  const hello = parseDuration(relParam(r, 'hello', dev) || '', 's') || 10000;
+  const dead = parseDuration(relParam(r, 'dead', dev) || '', 's') || 4 * hello;
+  return { area: areaKey(relParam(r, 'area', dev) || '0'), hello, dead };
+}
+
+/**
+ * Why a routing protocol refuses the adjacency of a relation between two of
+ * its devices, as the simulation does from their Hellos or OPENs; '' when
+ * nothing written in the model does: OSPF's area, hello and dead interval
+ * (RFC 2328 §10.5), IS-IS's levels, areas and system IDs (ISO 10589 §8.4),
+ * EIGRP's AS number (RFC 7868 §5.3.1), BGP's peer AS (RFC 4271 §6.2). The
+ * simulation's own timer parameters (a device's `simulation:` block, the
+ * simulation-wide values) are not read here.
+ */
+export function adjacencyRefusal(model: Model, r: Relation, protocol: string, a: string, b: string): string {
+  const da = model.index.devices.get(a);
+  const db = model.index.devices.get(b);
+  if (protocol === 'ospf') {
+    const x = ospfHelloParams(r, a);
+    const y = ospfHelloParams(r, b);
+    const sec = (ms: number): string => `${ms / 1000} s`;
+    if (x.area !== y.area) return `OSPF area ${x.area} on ${a}, ${y.area} on ${b}: their Hellos are discarded`;
+    if (x.hello !== y.hello) return `OSPF hello interval ${sec(x.hello)} on ${a}, ${sec(y.hello)} on ${b}: their Hellos are discarded`;
+    if (x.dead !== y.dead) return `OSPF dead interval ${sec(x.dead)} on ${a}, ${sec(y.dead)} on ${b}: their Hellos are discarded`;
+  } else if (protocol === 'isis') {
+    const x = isisNet(da);
+    const y = isisNet(db);
+    const why = x.sys && y.sys ? isisRefusal(x, y) : '';
+    if (why) return `IS-IS between ${a} and ${b}: ${why}`;
+  } else if (protocol === 'eigrp') {
+    const x = eigrpAsn(da);
+    const y = eigrpAsn(db);
+    if (x !== undefined && y !== undefined && x !== y) return `EIGRP AS ${x} on ${a}, AS ${y} on ${b}: they are no neighbours`;
+  } else if (protocol === 'bgp') {
+    const ibgp = normalizeProtocol(r.protocol) === 'ibgp';
+    for (const [me, peer] of [[a, b], [b, a]]) {
+      const own = bgpAsn(model.index.devices.get(me));
+      const theirs = bgpAsn(model.index.devices.get(peer));
+      const v = relParam(r, 'peer-as', me);
+      const expect = v !== undefined && /^\s*[0-9]+\s*$/.test(v) ? Number(v) : ibgp ? own : theirs;
+      if (theirs !== undefined && expect !== undefined && expect !== theirs) return `BGP: ${me} expects ${peer} in AS ${expect}, but its OPEN says AS ${theirs} (Bad Peer AS)`;
+    }
+  }
+  return '';
+}
+
 /** The routing protocol of a relation ("ospf", "bgp" …), or null when it is not one. */
 export function routingProtocol(model: Model, r: Relation): string | null {
   const base = protocolBase(model.protocols, r.protocol);
@@ -927,6 +1021,12 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
         const off = [from, to].filter((d) => !hasService(model, d, protocol));
         if (off.length) {
           missing.push({ relation: r.id, protocol, from, to, detail: `${lookupProtocolLabel(model, protocol)} is not enabled on ${off.join(' and ')}` });
+          continue;
+        }
+        // what the two ends' Hellos or OPENs say refuses the adjacency (the simulation's sessions refuse it alike)
+        const refused = adjacencyRefusal(model, r, protocol, from, to);
+        if (refused) {
+          missing.push({ relation: r.id, protocol, from, to, detail: refused });
           continue;
         }
         const a = adjacencyHop(model, r, protocol, from, to, protoCtx(ctx, protocol));
