@@ -169,7 +169,11 @@ nested network, unallocated), and suggests only unallocated addresses.
 
 **Not supported.** DHCPRELEASE, INFORM and option 82; DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
-privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP.
+privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP; IPv4
+address conflict detection's probing (RFC 5227: three ARP Probes and two
+announcements before an address is used — it is used at once here; a
+conflict is detected and defended once, but never given up); the random factor of the NDP reachable
+time (RFC 4861 §6.3.2: exactly the configured time here, not 0.5 to 1.5 times).
 
 ## Layer 2
 
@@ -192,7 +196,13 @@ rather than every VLAN.
   the start; after a change the ports converge with the mode's timer (RSTP
   at once or after 3 hellos, STP 30 or 50 s), not BPDU by BPDU. Loops are
   broken by a tree per VLAN unless the switches' spanning tree is set off;
-  a topology change flushes the VLAN's MAC tables. The path tracer takes
+  a topology change (a port starts forwarding) flushes the VLAN's MAC
+  tables at once, except the entries on edge ports; a link that comes back
+  gives its own ports the listening and learning of STP and no wait in the
+  rapid modes. A port's number, for a tie, is the number in its
+  interface's name. Path costs follow the long 802.1D-2004 values (1 Gbit/s:
+  20 000); Cisco's STP and Rapid PVST+ use the short values (4) unless
+  configured, so set `stp_cost` when comparing with such a switch. The path tracer takes
   the shortest cable way through layer-2 devices (as a tree might leave it).
 * **Layer 2 switches** have one management interface with addresses; a
   switch that routes says `layer3: true`.
@@ -200,8 +210,9 @@ rather than every VLAN.
   a member transmits at the rate its partner's timeout asks for (fast
   while it is short) and times out by its own; a member goes back to
   Attached (no traffic) when its partner says it is not in sync, and tells
-  its partner at once when it times out. Not modelled: churn detection,
-  marker PDUs, partner key details beyond the aggregate's identity.
+  its partner at once when it times out. Not modelled: active and passive mode (both ends
+  are active: two passive ends never bundle on a real switch), the
+  aggregate wait time, churn detection, marker PDUs, partner key details beyond the aggregate's identity.
 * **Wi-Fi without radio.** A client is associated with the network its
   connection names; WPA security is a label (no 4-way handshake or 802.1X).
   A network tunneled to its controller is not simulated (the simulation and
@@ -542,7 +553,11 @@ Network events, attributed to their event.
   address wins, startup queries, the other querier present interval); a
   switch's snooping querier takes part by its VLAN interface's address. A
   leave report is sent once; a lost leave is covered by the membership
-  interval.
+  interval. A host repeats its join report
+  Robustness Variable − 1 times (the QRV of the last IGMPv3 / MLDv2 general
+  query it heard, else 2), and a router's membership interval is robustness × query interval + 2 ×
+  response interval for IGMPv3 / MLDv2 (RFC 9776, 9777), one response
+  interval for IGMPv2 / MLDv1.
 * **PIM.** Each router uses its own RP: its static `rp`, else its PIM
   relations' `rp`, else the candidate RP with the highest router ID among
   those whose Bootstraps reached it (each candidate floods its own every
@@ -561,7 +576,7 @@ Network events, attributed to their event.
   sources the router does not have changes nothing. A member of every
   source (EXCLUDE {}, or an IGMPv2 / MLDv1 report) beside members of named
   sources: every source is forwarded while that group timer runs; when it
-  runs out only the named sources stay (RFC 3376 §6.5) — a member leaving
+  runs out only the named sources stay (RFC 9776 §6.5) — a member leaving
   or a named source's timer running out does not end the group while
   another member still wants it. A BLOCK is
   followed up with group-specific queries (no group-and-source query);

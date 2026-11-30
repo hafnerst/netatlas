@@ -1512,23 +1512,29 @@ export function installL2Adverts(P: ProtocolSim): void {
     const hello = helloOf('');
     const ttl = (p.timers.find((t) => t.key === 'dead') || { seconds: 120 }).seconds * 1000;
     const mac = p.mac || STP_MAC;
+    const ticks = new Map<Port, () => void>();
     P.bootHooks.push(() => {
       for (const x of ports) {
         const tick = (): void => {
           if (P.e.portUp(x.dev, x.port) && P.e.deviceOn(x.dev)) {
             const sd = P.sd(x.dev);
             if (base === 'stp') {
-              // BPDUs leave forwarding ports only (a blocked port listens)
+              // BPDUs leave designated ports only
               const bp = sd.portOf.get(x.port);
               const bport = bp ? sd.bridgePorts.get(bp) : undefined;
-              const blocked = !!bport && P.e.net.vlans.some((v) => carries(bport.vlans, v) && P.e.blocked(x.dev, bport.id, v));
+              // (IEEE 802.1Q-2022 clause 13: only a designated port transmits Configuration / RST BPDUs; a root port and an alternate port send none)
+              const designated = !bport || !P.e.net.vlans.some((v) => carries(bport.vlans, v)) || P.e.net.vlans.some((v) => carries(bport.vlans, v) && !P.e.blocked(x.dev, bport.id, v) && !P.e.tree(v).rootPorts.has(portKey(x.dev, bport.id)));
+              const blocked = !designated;
               if (!blocked) {
-                const root = stpRoot(P, devs);
-                P.onPort('stp', x.dev, x.port, mac, 'BPDU', `${P.param('stp-mode', x.dev).value === 'stp' ? 'STP' : 'RSTP'} BPDU`, `${P.param('stp-mode', x.dev).value === 'stp' ? 'Configuration BPDU (802.1D)' : 'RST BPDU (802.1w)'} from ${x.dev}:${x.port}: root ${root || '?'}, bridge ${sd.bridgeId || x.dev}, hello ${fmtSec(helloOf(x.dev))}`, {}, x.peer, r);
+                const rootOf = stpRootOf(P, devs);
+                const root = rootOf ? P.e.bridgeText(rootOf.dev, rootOf.vlan) : '';
+                const rootVlan = rootOf ? rootOf.vlan : null;
+                P.onPort('stp', x.dev, x.port, mac, 'BPDU', `${P.param('stp-mode', x.dev).value === 'stp' ? 'STP' : 'RSTP'} BPDU`, `${P.param('stp-mode', x.dev).value === 'stp' ? 'Configuration BPDU (802.1D)' : 'RST BPDU (802.1w)'} from ${x.dev}:${x.port}: root ${root || '?'}, bridge ${rootVlan === null ? sd.bridgeId || x.dev : P.e.bridgeText(x.dev, rootVlan)}, hello ${fmtSec(helloOf(x.dev))}`, {}, x.peer, r);
               }
             } else P.onPort(base, x.dev, x.port, mac, p.messages[0].name, `${p.label} ${p.messages[0].name}`, `${p.messages[0].name} from ${x.dev}:${x.port}: system ${x.dev}, port ${x.port}, TTL ${fmtSec(ttl)}`, { ttl }, x.peer, r);
           }
         };
+        ticks.set(x, tick);
         P.whenPortUp(x.dev, x.port, () => P.periodic(() => true, () => helloOf(x.dev), tick));
       }
     });
@@ -1541,6 +1547,12 @@ export function installL2Adverts(P: ProtocolSim): void {
       x.ttl = typeof from.ttl === 'number' ? from.ttl : ttl;
       if (!x.known && base !== 'stp') {
         x.known = true;
+        // LLDP fast start (IEEE 802.1AB-2016 §9.2.5, txFastInit 4, msgFastTx 1 s): a new neighbour is answered with LLDPDUs a second apart
+        if (base === 'lldp') {
+          const send = ticks.get(x) as () => void;
+          const gen = x.gen;
+          for (let n = 1; n <= 4; n++) P.e.after(n * 1000, () => { if (x.gen === gen && x.known) send(); });
+        }
         P.e.note('state', base, dev, x.peer, 'neighbour known', 'neighbour known', `${p.label} on ${dev}:${x.port}: neighbour ${x.peer} port ${x.peerPort} (for ${fmtSec(x.ttl)}, the TTL it announced)`);
       }
       const g = x.gen;
@@ -1571,19 +1583,19 @@ export function installL2Adverts(P: ProtocolSim): void {
     });
     P.extraStatus.push((): SessionStatus[] =>
       base === 'stp'
-        ? devs.filter((d) => P.sd(d) && P.sd(d).bridge).map((d) => ({ protocol: 'stp', name: `${r.id}: ${d}`, device: d, peer: '', state: stpRoot(P, devs) === (P.sd(d).bridgeId || d) ? 'Root bridge' : 'Forwarding', detail: `bridge ${P.sd(d).bridgeId}; blocked: ${stpBlockedPorts(P, d).join(', ') || 'none'}`, up: true, relation: r.id }))
+        ? devs.filter((d) => P.sd(d) && P.sd(d).bridge).map((d) => ({ protocol: 'stp', name: `${r.id}: ${d}`, device: d, peer: '', state: (stpRootOf(P, devs) || { dev: '' }).dev === d ? 'Root bridge' : 'Forwarding', detail: `bridge ${(() => { const q = stpRootOf(P, devs); return q ? P.e.bridgeText(d, q.vlan) : P.sd(d).bridgeId; })()}; blocked: ${stpBlockedPorts(P, d).join(', ') || 'none'}`, up: true, relation: r.id }))
         : ports.map((x) => ({ protocol: base, name: `${x.dev}:${x.port} → ${x.peer}:${x.peerPort}`, device: x.dev, peer: x.peer, state: x.known ? 'neighbour known' : 'no neighbour', detail: `every ${fmtSec(hello)}, TTL ${fmtSec(ttl)}${x.known ? `; the neighbour's last advertisement ${fmtSec(P.e.now - x.heard)} ago announced ${fmtSec(x.ttl)}` : ''}`, up: x.known, relation: r.id })),
     );
   }
 }
 
 /** The root of the spanning tree of the first VLAN the bridges `devs` carry (the network's first VLAN, or untagged, when they carry none). */
-function stpRoot(P: ProtocolSim, devs: string[]): string {
+/** The root bridge of that tree and the VLAN it was read in. */
+function stpRootOf(P: ProtocolSim, devs: string[]): { dev: string; vlan: number } | null {
   const theirs = P.e.net.vlans.find((v) => devs.some((d) => P.sd(d) && Array.from(P.sd(d).bridgePorts.values()).some((bp) => carries(bp.vlans, v))));
   const v = theirs !== undefined ? theirs : P.e.net.vlans.length ? P.e.net.vlans[0] : 0;
   const t = P.e.tree(v);
-  const sd = t.root ? P.e.net.devices.get(t.root) : undefined;
-  return sd ? sd.bridgeId : '';
+  return t.root ? { dev: t.root, vlan: v } : null;
 }
 
 function stpBlockedPorts(P: ProtocolSim, dev: string): string[] {

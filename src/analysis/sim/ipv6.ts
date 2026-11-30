@@ -33,8 +33,8 @@
  * its DNS servers.
  *
  * Host side: once its link-local address is valid, an automatic interface
- * sends up to three Router Solicitations 4 s apart until an advertisement
- * comes. Each advertisement: its router a default router for its
+ * sends Router Solicitations until an advertisement comes: about 4 s apart
+ * first, each interval about twice the last up to 3600 s (RFC 7559). Each advertisement: its router a default router for its
  * lifetime (0: no longer one), each on-link prefix a connected network for
  * its valid lifetime, each autonomous /64 an address (SLAAC: prefix and
  * interface identifier, tentative until DAD passes, preferred until its
@@ -131,6 +131,8 @@ interface HostIf {
   onlink: Map<string, { net: IpAddr & { prefix: number }; until: number }>;
   dns: Map<string, { addr: IpAddr; until: number; source: string }>;
   rs: number;
+  /** the last Router Solicitation interval (ms; 0 before the first) */
+  rt: number;
   gen: number;
   ra: boolean;
   dhcp?: D6Client;
@@ -209,7 +211,7 @@ export class Ipv6Sim {
         const k = d.id + ':' + i.id;
         // its written global IPv6 addresses: each tentative until its duplicate address detection passes (not a loopback's or a tunnel's)
         const statics = (): V6Addr[] => (l3.kind === 'loopback' || l3.kind === 'tunnel' ? [] : l3.addrs.filter((x) => x.addr.version === 6 && !(x.addr.bytes[0] === 0xfe && (x.addr.bytes[1] & 0xc0) === 0x80)).map((sa): V6Addr => ({ sa, kind: 'static', state: 'tentative', preferredUntil: Infinity, validUntil: Infinity, gen: 0 })));
-        if (autoIpv6(i.ipv6)) this.hosts.set(k, { dev: d.id, iface: i.id, method: i.ipv6 as Ipv6Method, l3, statics: statics(), addrs: [], routers: new Map(), onlink: new Map(), dns: new Map(), rs: 0, gen: 0, ra: false });
+        if (autoIpv6(i.ipv6)) this.hosts.set(k, { dev: d.id, iface: i.id, method: i.ipv6 as Ipv6Method, l3, statics: statics(), addrs: [], routers: new Map(), onlink: new Map(), dns: new Map(), rs: 0, rt: 0, gen: 0, ra: false });
         if (i.ra && sd.caps.l3Forward) this.routers.set(k, { dev: d.id, iface: i.id, l3, ra: i.ra, statics: this.hosts.has(k) ? [] : statics(), sent: 0, last: -Infinity, gen: 0, answering: false });
         // static IPv6 alone enables IPv6 on the interface: its link-local address (RFC 4291 §2.1), no advertisements or autoconfiguration needed
         if (!this.hosts.has(k) && !this.routers.has(k) && l3.kind !== 'loopback' && l3.kind !== 'tunnel' && i.addresses.some((t) => t.indexOf(':') >= 0)) this.plain.set(k, { dev: d.id, iface: i.id, l3, statics: statics(), gen: 0 });
@@ -484,6 +486,7 @@ export class Ipv6Sim {
     if (!this.e.deviceOn(h.dev) || h.disabled) return;
     h.gen++;
     h.rs = 0;
+    h.rt = 0;
     h.ra = false;
     const ll = this.linkLocal(h.dev, h.iface, h.l3.mac);
     const a: V6Addr = { sa: ll.a, kind: 'link-local', state: 'tentative', preferredUntil: Infinity, validUntil: Infinity, gen: 0 };
@@ -515,21 +518,34 @@ export class Ipv6Sim {
     if (had) this.note('table', 'ndp', h.dev, '', 'IPv6 configuration cleared', 'none', `${h.dev}:${h.iface}: its learned IPv6 addresses, default routers and DNS servers are gone (${why}); it starts over when the interface is up`);
   }
 
-  /** Router Solicitations: up to three, 4 s apart, until an advertisement comes. */
+  /**
+   * Router Solicitations (RFC 4861 §6.3.7 as updated by RFC 7559): the first at once (after the random delay), the next after about
+   * 4 s (RTR_SOLICITATION_INTERVAL), then each interval about twice the last (the exponential back-off, each with a random
+   * factor of ±10 %, from the simulation's own sequence), never more than about 3600 s (MAX_RTR_SOLICITATION_INTERVAL), until
+   * an advertisement comes: a host without a router keeps asking, ever more slowly. After MAX_RTR_SOLICITATIONS (3) the
+   * state says there is no router yet.
+   */
   private solicit(h: HostIf): void {
-    if (h.ra || h.rs >= N.MAX_RTR_SOLICITATIONS || !h.ll) return;
+    if (h.ra || !h.ll) return;
     h.rs++;
-    const msg: Msg = { protocol: 'ndp', type: 'Router Solicitation', label: 'NDP RS', detail: `Router Solicitation (ICMPv6 133) from ${h.dev}:${h.iface} (${formatAddr(h.ll.sa.addr)}) to ff02::2 (all routers): which routers are on this link? (${h.rs} of ${N.MAX_RTR_SOLICITATIONS})`, data: { from: h.dev, inspect: { title: 'ICMPv6 – Router Solicitation', rows: [['Message', 'Router Solicitation (ICMPv6 133)'], ['Source link-layer address', h.l3.mac], ['Attempt', `${h.rs} of ${N.MAX_RTR_SOLICITATIONS} (RTR_SOLICITATION_INTERVAL ${durationText(N.RTR_SOLICITATION_INTERVAL)})`]] } } };
+    const msg: Msg = { protocol: 'ndp', type: 'Router Solicitation', label: 'NDP RS', detail: `Router Solicitation (ICMPv6 133) from ${h.dev}:${h.iface} (${formatAddr(h.ll.sa.addr)}) to ff02::2 (all routers): which routers are on this link? (number ${h.rs})`, data: { from: h.dev, inspect: { title: 'ICMPv6 – Router Solicitation', rows: [['Message', 'Router Solicitation (ICMPv6 133)'], ['Source link-layer address', h.l3.mac], ['Attempt', `${h.rs} (RTR_SOLICITATION_INTERVAL ${durationText(N.RTR_SOLICITATION_INTERVAL)}, doubled each time up to ${durationText(N.MAX_RTR_SOLICITATION_INTERVAL)}, RFC 7559)`]] } } };
     const pkt = this.e.newPacket(h.ll.sa.addr, ALL_ROUTERS, h.l3.vrf, msg, [], 255);
     pkt.l4 = { proto: 'icmp', num: 58, icmpType: 133, icmpCode: 0, icmpName: 'Router Solicitation' };
     pkt.len = 16;
     this.note('message', 'ndp', h.dev, '', msg.type, '', msg.detail, msg);
     this.e.send(h.dev, pkt, h.l3);
-    this.later(h, N.RTR_SOLICITATION_INTERVAL, () => {
+    const rand = (hashIndex(`${h.dev}|${h.iface}|rs|${h.rs}`, 2001) - 1000) / 10000;
+    const rt = h.rt === 0 ? N.RTR_SOLICITATION_INTERVAL * (1 + rand) : h.rt * (2 + rand);
+    h.rt = rt > N.MAX_RTR_SOLICITATION_INTERVAL ? N.MAX_RTR_SOLICITATION_INTERVAL * (1 + rand) : rt;
+    this.later(h, h.rt, () => {
       if (h.ra) return;
-      if (h.rs < N.MAX_RTR_SOLICITATIONS) this.solicit(h);
-      else this.note('state', 'ndp', h.dev, '', 'no router', 'no router', `${h.dev}:${h.iface} got no Router Advertisement after ${N.MAX_RTR_SOLICITATIONS} solicitations: no default router, no SLAAC address (an advertisement that comes later is still taken)`);
+      this.solicit(h);
     });
+    if (h.rs === N.MAX_RTR_SOLICITATIONS) {
+      this.later(h, h.rt, () => {
+        if (!h.ra) this.note('state', 'ndp', h.dev, '', 'no router', 'no router', `${h.dev}:${h.iface} got no Router Advertisement after ${N.MAX_RTR_SOLICITATIONS} solicitations: no default router, no SLAAC address yet (it keeps soliciting, ever more slowly, RFC 7559; an advertisement that comes later is taken)`);
+      });
+    }
   }
 
   private ndpIn(dev: string, l3: L3Iface, msg: Msg, pkt: Pkt): boolean {
