@@ -582,7 +582,7 @@ const MANUAL: Section[] = [
       'Test traffic and **Send test** to a host name ask DNS first (*DNS A? srv.campus.example*, answered *DNS A srv.campus.example = 10.20.30.10*), then connect; a name missing from the server’s zone ends in NXDOMAIN, an unreachable server in a timeout.',
       'Click the server for **Show DHCP leases** and **Show DNS zone**, a client for **Show DNS cache**.',
     ],
-    notes: ['One lease per interface; IPv4 DHCP crosses relays, DHCPv6 is served on the server’s own link only (no DHCPv6 relay). DNS has no negative caching and asks only the model’s servers. The model is never changed: after the simulation the client’s line says the lease is assigned in a simulation.'],
+    notes: ['One lease per interface; IPv4 DHCP crosses relays, DHCPv6 is served on the server’s own link only (no DHCPv6 relay). A negative DNS answer is cached for the zone’s TTL; the resolver asks only the model’s servers. The model is never changed: after the simulation the client’s line says the lease is assigned in a simulation.'],
     figures: [['dhcp-sim', 'The simulation of enterprise-campus.yaml: the clients’ leases in the diagram, and srv’s DHCP leases in the simulation panel.']],
   },
   {

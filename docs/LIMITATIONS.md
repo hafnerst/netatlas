@@ -158,8 +158,8 @@ nested network, unallocated), and suggests only unallocated addresses.
 * **DHCP and DNS.** One lease per interface; each DHCP message has its leg's
   UDP ports (client 68 → 67, relay ↔ server 67 → 67, to the client 67 → 68)
   in its interface's VRF; renewing and rebinding are sent again after half
-  the time left. DNS has no negative caching,
-  DNSSEC or TCP fallback and recurses only through the model's DNS servers.
+  the time left. A negative DNS answer is cached for the zone's TTL (the model has no SOA minimum); there is
+  no DNSSEC or TCP fallback and recurses only through the model's DNS servers.
   A name belongs to whole interfaces, never one address of an interface. A
   DHCP client without a DHCP server in the model gets no address (or a
   link-local one with its fallback on). DHCP is not available on loopbacks.

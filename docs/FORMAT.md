@@ -3697,8 +3697,11 @@ Services):
   A server answers from its zones (following a CNAME within them),
   NXDOMAIN for a missing name in a zone it has, through its forwarders for
   other names (a DNS server of the model), else SERVFAIL. The resolver
-  caches each answer for the record's TTL (`record_ttl` of the zone), tries
-  each server twice with a 5 s timeout, and else reports a timeout. *Send
+  caches each answer for the record's TTL (`record_ttl` of the zone) and a
+  negative answer (NXDOMAIN, or the name without a record of the type) for
+  the same TTL (RFC 2308's SOA minimum; the model has no SOA), asks each
+  server in turn with a 5 s timeout, goes round twice and hands over to the
+  next server at a SERVFAIL, and else reports a timeout. *Send
   test* and test traffic accept a host name: the resolution is a dependency
   of the connection, which waits for it.
 * **Tables.** *Show DHCP leases* on a DHCP server (each lease with its
@@ -3710,7 +3713,7 @@ Services):
 Simplifications: one lease per interface; DHCPv6 on the server's own link
 only (no DHCPv6 relay or prefix delegation);
 no DHCPDECLINE, DHCPRELEASE or DHCPINFORM; no relay agent information
-(option 82); offers are broadcast; no negative caching, DNSSEC or TCP
+(option 82); offers are broadcast; a negative DNS answer is cached for the zone's TTL; no DNSSEC or TCP
 fallback, and no recursion beyond the model's DNS servers.
 
 ### What the parameters do

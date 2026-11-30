@@ -43,7 +43,7 @@
  * followed within its zones), NXDOMAIN for a name in a zone it doesn't
  * have, its forwarders for a name in none of its zones (a DNS server of the
  * model; else SERVFAIL). The resolver caches an answer for the record's TTL
- * (NXDOMAIN is not cached), asks each server in turn with a 5 s timeout and
+ * (a negative answer, NXDOMAIN or no data, is cached for the zone's TTL, RFC 2308: its SOA minimum, which the model has no field for), asks each server in turn with a 5 s timeout and
  * goes round twice (resolv.conf: timeout 5, attempts 2, as glibc does): a
  * server that fails (SERVFAIL, port unreachable, no answer) hands over to the
  * next one, and gives up with a timeout after the second round. Send
@@ -52,7 +52,7 @@
  *
  * Simplifications: IPv4 only for DHCP (no DHCPv6); one lease per
  * interface; no DHCPDECLINE / DHCPRELEASE / DHCPINFORM; no option 82; the
- * offer is broadcast (the client's broadcast flag); no negative caching, no
+ * offer is broadcast (the client's broadcast flag); no
  * DNSSEC, no TCP fallback, no recursion beyond the model's servers.
  */
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
@@ -226,6 +226,8 @@ export class NetServicesSim {
     return c ? { state: c.state, attempt: c.attempt, failed: c.failed ? { ...c.failed } : undefined } : null;
   }
   private cache = new Map<string, Map<string, { addr: IpAddr; expires: number; server: string; type: string }>>();
+  /** negative answers (RFC 2308): NXDOMAIN and no-data, by host, then name|type, until their negative TTL ends */
+  private negative = new Map<string, Map<string, { rcode: 'NXDOMAIN' | 'NODATA'; expires: number; server: string }>>();
   private queries = new Map<number, Query>();
   private qid = 0;
 
@@ -663,6 +665,13 @@ export class NetServicesSim {
       cb({ addr: hit.addr });
       return;
     }
+    const neg = this.negative.get(dev);
+    const nhit = neg ? neg.get(key + '|' + qtype) : undefined;
+    if (nhit && nhit.expires > this.P.e.now) {
+      this.P.e.note('table', 'dns', dev, '', 'DNS cache', '', `${dev} has the negative answer for ${key} ${qtype} in its DNS cache (${nhit.rcode} from ${nhit.server}; ${durationText(nhit.expires - this.P.e.now)} left, RFC 2308): it asks no server`);
+      cb({ error: nhit.rcode === 'NXDOMAIN' ? `DNS: ${key} does not exist (NXDOMAIN, cached from ${nhit.server})` : `DNS: ${key} has no ${qtype} record (cached from ${nhit.server})` });
+      return;
+    }
     const servers = this.dnsServers(dev);
     if (!servers.length) {
       cb({ error: `${dev} has no DNS server (none from a DHCP lease, none configured in dns_servers)` });
@@ -776,7 +785,15 @@ export class NetServicesSim {
         c.set(q.name + '|' + q.qtype, { addr: a, expires: this.P.e.now + (d.ttl || 0), server: formatAddr(pkt.src), type: q.qtype });
         this.cache.set(dev, c);
         q.cb({ addr: a, attempts: q.attempts });
-      } else q.cb({ attempts: q.attempts, error: d.rcode === 'NXDOMAIN' ? `DNS: ${q.name} does not exist (NXDOMAIN from ${formatAddr(pkt.src)})` : `DNS: ${formatAddr(pkt.src)} could not resolve ${q.name} (${d.rcode || 'SERVFAIL'})` });
+      } else {
+        // RFC 2308 §5: a negative answer (NXDOMAIN, or NOERROR without data) is cached for the TTL the server gives (its SOA minimum: here the zone's record TTL)
+        if ((d.rcode === 'NXDOMAIN' || d.rcode === 'NOERROR') && d.ttl) {
+          const n = this.negative.get(dev) || new Map();
+          n.set(q.name + '|' + q.qtype, { rcode: d.rcode === 'NXDOMAIN' ? 'NXDOMAIN' : 'NODATA', expires: this.P.e.now + d.ttl, server: formatAddr(pkt.src) });
+          this.negative.set(dev, n);
+        }
+        q.cb({ attempts: q.attempts, error: d.rcode === 'NXDOMAIN' ? `DNS: ${q.name} does not exist (NXDOMAIN from ${formatAddr(pkt.src)})` : `DNS: ${formatAddr(pkt.src)} could not resolve ${q.name} (${d.rcode || 'SERVFAIL'})` });
+      }
       return;
     }
     if (msg.type !== 'Query') return;
@@ -870,10 +887,12 @@ export class NetServicesSim {
 
   /** A host's resolver cache (Show DNS cache). */
   cacheRows(dev: string): DnsCacheRow[] {
-    const c = this.cache.get(dev);
-    if (!c) return [];
+    const c = this.cache.get(dev) || new Map();
+    const n = this.negative.get(dev) || new Map();
+    if (!c.size && !n.size) return [];
     const out: DnsCacheRow[] = [];
     for (const [k, v] of c) if (v.expires > this.P.e.now) out.push({ name: k.split('|')[0], type: v.type, value: formatAddr(v.addr), server: v.server, expires: v.expires });
+    for (const [k, v] of n) if (v.expires > this.P.e.now) out.push({ name: k.split('|')[0], type: k.split('|')[1], value: v.rcode === 'NXDOMAIN' ? 'NXDOMAIN (negative)' : 'no record (negative)', server: v.server, expires: v.expires });
     return out.sort((a, b) => cmp(a.name, b.name));
   }
 
