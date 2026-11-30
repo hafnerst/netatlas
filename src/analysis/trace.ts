@@ -41,7 +41,7 @@ import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf } from '../model/derive';
 import { compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
-import { virtualGateways } from './identity';
+import { VirtualGateway, virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { inspectionBlock, inspectionList } from './inspection';
@@ -851,16 +851,29 @@ function up(ctx: RoutingCtx, device: string, iface: string): boolean {
 
 /**
  * A virtual address of a redundancy group (VRRP, HSRP …: the `virtual_ip`
- * of an interface's group) and its active member: the highest `priority`
- * (a member without one counts as 0), then the first by device id; a member
- * that is down hands over to the next. The group's relation (the
- * redundancy relation one of the member interfaces is an endpoint of) is
- * marked with it.
+ * or `virtual_ipv6` of an interface's group) and its active member, elected
+ * as the protocols (and the simulation) do: the owner of the address — VRRP
+ * and CARP, an interface that has it as its own — with priority 255 (RFC
+ * 9568 §6.1), else the `priority` (100 when not written: RFC 9568 §5.2.4,
+ * RFC 2281 §5.1, Cisco GLBP), the highest wins; an equal one goes to the
+ * higher primary address, the interface's first of the family (RFC 9568
+ * §6.4.3, RFC 2281 §5.1; IPv6 elects by link-local addresses, which the
+ * model may not write: then by device id). A member that is down hands
+ * over to the next. The group's relation (the redundancy relation one of
+ * the member interfaces is an endpoint of) is marked with it.
  */
 export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): { holder: Holder; relation?: string; note: string } | null {
+  const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
+  const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
+  const primary = (g: VirtualGateway): IpAddr | undefined => (a.version === 4 ? own(g)[0] : undefined);
+  const byAddr = (x: VirtualGateway, y: VirtualGateway): number => {
+    const px = primary(x);
+    const py = primary(y);
+    return px && py ? compareAddr(py, px) : 0;
+  };
   const members = virtualGateways(model)
     .filter((g) => compareAddr(g.address, a) === 0)
-    .sort((x, y) => (y.priority || 0) - (x.priority || 0) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
+    .sort((x, y) => prio(y) - prio(x) || byAddr(x, y) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
   if (!members.length) return null;
   const svc = (model.services.get(members[0].service) || { label: members[0].service }).label;
   const what = `${svc}${members[0].group !== undefined ? ' group ' + members[0].group : ''}`;

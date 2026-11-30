@@ -140,3 +140,24 @@ test('VRRP and HSRP, dual stack: the virtual_ipv6 is a virtual router of its own
     assert.equal(t2.ok, true, `${proto} after failover: ${t2.result}`);
   }
 });
+
+test('the static holder of a virtual address is the one the simulation elects: priority 100 when not written, the owner 255, an equal one by the higher address', () => {
+  const T = load('analysis/trace.js');
+  const ip = load('model/ip.js');
+  const cases = [
+    ['vrrp', [null, 50], {}, 'r1'], // no priority written: 100 > 50
+    ['vrrp', [100, 100], {}, 'r2'], // equal: the higher primary address (10.0.0.3)
+    ['hsrp', [100, 100], {}, 'r2'],
+    ['vrrp', [100, 200], { vip: '10.0.0.2' }, 'r1'], // r1 owns the address: 255
+  ];
+  for (const [proto, prios, x, want] of cases) {
+    const text = LAN(proto, prios, x).replace(/, priority: null/g, '');
+    const m = model(text);
+    const s = sim(text);
+    s.runTo(90000);
+    const simHolder = ['r1', 'r2'].find((d) => ['Master', 'Active'].includes(state(s, d)));
+    const h = T.vipHolder(m, ip.parseAddress(x.vip || '10.0.0.1'), {}, null);
+    assert.equal(simHolder, want, `${proto} ${prios}: the simulation`);
+    assert.equal(h.holder.device, want, `${proto} ${prios}: the static analysis (${h.note})`);
+  }
+});
