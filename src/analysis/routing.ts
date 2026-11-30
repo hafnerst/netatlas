@@ -660,11 +660,48 @@ export function isisRefusal(me: IsisIdentity, d: { sys?: string; area?: string; 
   return `no level in common (${d.level} there, ${me.level} here)`;
 }
 
+/** An OSPF end's network type: the relation's `network-type`, else point-to-point on a tunnel interface, else broadcast. */
+export function ospfNetworkType(model: Model, r: Relation, dev: string): string {
+  const v = (relParam(r, 'network-type', dev) || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+  if (v === 'point-to-point' || v === 'non-broadcast' || v === 'point-to-multipoint' || v === 'broadcast') return v;
+  const ep = r.endpoints.find((e) => e.device === dev && e.iface !== undefined);
+  const i = ep ? model.index.interfaces.get(dev + ':' + ep.iface) : undefined;
+  return i && i.type === 'tunnel' ? 'point-to-point' : 'broadcast';
+}
+
+/**
+ * Do two ends' OSPF network types describe their link alike in the router
+ * LSAs? Broadcast and non-broadcast both make it a transit network,
+ * point-to-point and point-to-multipoint both point-to-point links. A
+ * multi-access type against a point-to-point one does not: the Hellos
+ * match (the type is not in them) and the adjacency forms, but SPF's
+ * two-way check fails (RFC 2328 §12.4.1, §16.1) — no routes over it, as
+ * on real routers.
+ */
+export function ospfTypesAgree(a: string, b: string): boolean {
+  const multi = (t: string): boolean => t === 'broadcast' || t === 'non-broadcast';
+  return multi(a) === multi(b);
+}
+
 /** OSPF's Hello parameters of one end of a relation (RFC 2328 §10.5): its area, hello and dead interval (4 × hello unless written) in ms. */
 function ospfHelloParams(r: Relation, dev: string): { area: string; hello: number; dead: number } {
   const hello = parseDuration(relParam(r, 'hello', dev) || '', 's') || 10000;
   const dead = parseDuration(relParam(r, 'dead', dev) || '', 's') || 4 * hello;
   return { area: areaKey(relParam(r, 'area', dev) || '0'), hello, dead };
+}
+
+/**
+ * OSPFv2's Network Mask check (RFC 2328 §10.5): on an IPv4 network that is
+ * not point-to-point, the two ends' prefix lengths on their common network
+ * must be the same; '' when they are (or it does not apply).
+ */
+function ospfMaskRefusal(model: Model, r: Relation, a: Adjacency): string {
+  if (a.via.version !== 4 || !a.iface) return '';
+  if (ospfNetworkType(model, r, a.from) === 'point-to-point' || ospfNetworkType(model, r, a.to) === 'point-to-point') return '';
+  const mine = connectedOf(model, a.from).find((c) => c.iface === a.iface && inPrefix(c.net, a.via));
+  const theirs = connectedOf(model, a.to).find((c) => c.iface === a.peerIface && compareAddr(c.addr, a.via) === 0);
+  if (!mine || !theirs || mine.net.prefix === theirs.net.prefix) return '';
+  return `OSPF network mask /${mine.net.prefix} on ${a.from}, /${theirs.net.prefix} on ${a.to}: their Hellos are discarded`;
 }
 
 /**
@@ -686,6 +723,9 @@ export function adjacencyRefusal(model: Model, r: Relation, protocol: string, a:
     if (x.area !== y.area) return `OSPF area ${x.area} on ${a}, ${y.area} on ${b}: their Hellos are discarded`;
     if (x.hello !== y.hello) return `OSPF hello interval ${sec(x.hello)} on ${a}, ${sec(y.hello)} on ${b}: their Hellos are discarded`;
     if (x.dead !== y.dead) return `OSPF dead interval ${sec(x.dead)} on ${a}, ${sec(y.dead)} on ${b}: their Hellos are discarded`;
+    const ta = ospfNetworkType(model, r, a);
+    const tb = ospfNetworkType(model, r, b);
+    if (!ospfTypesAgree(ta, tb)) return `OSPF network type ${ta} on ${a}, ${tb} on ${b}: the adjacency forms, but their router LSAs disagree (SPF's two-way check fails)`;
   } else if (protocol === 'isis') {
     const x = isisNet(da);
     const y = isisNet(db);
@@ -1085,7 +1125,9 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
           continue;
         }
         const a = adjacencyHop(model, r, protocol, from, to, protoCtx(ctx, protocol));
+        const mask = typeof a === 'string' || protocol !== 'ospf' ? '' : ospfMaskRefusal(model, r, a);
         if (typeof a === 'string') missing.push({ relation: r.id, protocol, from, to, detail: a });
+        else if (mask) missing.push({ relation: r.id, protocol, from, to, detail: mask });
         else adjacencies.push(a);
       }
     }

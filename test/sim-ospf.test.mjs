@@ -183,11 +183,10 @@ test('OSPF point-to-point: no Waiting and no election; Full within seconds; a tu
   assert.equal(stateOf(b, 'r1', 'r2'), 'Full');
 });
 
-test('OSPF Hellos that do not match: different intervals, areas or network types make no adjacency (and say why)', () => {
+test('OSPF Hellos that do not match: different intervals or areas make no adjacency (and say why); different network types give no routes', () => {
   for (const [attrs, why] of [
     [['hello.r1: 5', 'dead.r1: 20'], /hello interval 10 s in its Hello, 5 s \(configured\) here|hello interval 5 s in its Hello, 10 s/],
     [['area.r1: 0', 'area.r2: 1'], /area 1 in its Hello, 0 here|area 0 in its Hello, 1 here/],
-    [['network-type.r1: point-to-point'], /network type (broadcast|point-to-point) there, (point-to-point|broadcast) here/],
   ]) {
     const s = sim(lan(2, { attrs }));
     s.runTo(60000);
@@ -196,6 +195,13 @@ test('OSPF Hellos that do not match: different intervals, areas or network types
     assert.ok(s.events().some((e) => e.what === 'Hello ignored' && why.test(e.detail)), attrs.join(', '));
     assert.notEqual(route(s, 'r1', '10.2.0.1').kind, 'forward', attrs.join(', '));
   }
+  // the network type is not in the Hello (RFC 2328 §A.3.2): broadcast against point-to-point is no Hello mismatch, but the two
+  // router LSAs describe the link differently and SPF's two-way check fails (§16.1) — no routes over it, said so
+  const nt = sim(lan(2, { attrs: ['network-type.r1: point-to-point'] }));
+  nt.runTo(60000);
+  assert.ok(!nt.events().some((e) => e.what === 'Hello ignored'));
+  assert.ok(nt.events().some((e) => e.what === 'network types disagree' && /runs (broadcast|point-to-point), r[12] (point-to-point|broadcast).*SPF's two-way check fails/.test(e.detail)));
+  assert.notEqual(route(nt, 'r1', '10.2.0.1').kind, 'forward');
   // equal values written differently match (area 0 and 0.0.0.0)
   const ok = sim(lan(2, { attrs: ['area.r1: 0', 'area.r2: 0.0.0.0', 'network-type: point-to-point'] }));
   ok.runTo(15000);

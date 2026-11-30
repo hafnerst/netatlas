@@ -216,3 +216,17 @@ relations:
   assert.ok(ctl('10.0.12.').length && ctl('10.0.12.').every((e) => /UDP 3784/.test(e.detail)), (ctl('10.0.12.')[0] || {}).detail);
   assert.deepEqual(states(s), ['r1 Up', 'r1 Up', 'r2 Up', 'r2 Up']);
 });
+
+test('OSPFv2: a Hello whose network mask differs is discarded on a broadcast network, not on a point-to-point one (RFC 2328 §10.5)', () => {
+  const mask = (attrs) => PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs }).replace('10.0.12.2/30', '10.0.12.2/29');
+  const m = model(mask(''));
+  assert.deepEqual(learned(m, 'r1'), []);
+  assert.ok(R.routingAdjacencies(m).missing.some((x) => /OSPF network mask \/30 on r1, \/29 on r2/.test(x.detail)));
+  // point-to-point: the mask is not compared — the adjacency forms (r1 also learns r2's /29 of the link)
+  assert.deepEqual(learned(model(mask('network-type: point-to-point')), 'r1'), ['10.0.12.0/29', '10.2.0.0/24']);
+  // broadcast and non-broadcast describe the link alike: routes; broadcast against point-to-point: none (the LSAs disagree)
+  assert.deepEqual(learned(model(PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs: 'network-type: {r1: broadcast, r2: non-broadcast}' })), 'r1'), ['10.2.0.0/24']);
+  const pp = model(PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs: 'network-type: {r1: broadcast, r2: point-to-point}' }));
+  assert.deepEqual(learned(pp, 'r1'), []);
+  assert.ok(R.routingAdjacencies(pp).missing.some((x) => /network type broadcast on r1, point-to-point on r2: the adjacency forms, but their router LSAs disagree/.test(x.detail)));
+});

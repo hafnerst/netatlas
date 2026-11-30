@@ -9,7 +9,7 @@ import { IpAddr, parseAddress } from '../../model/ip';
 import { normalizeProtocol } from '../../model/protocols';
 import { bgpAsn, eigrpAsn, routerIdFor } from '../../model/services';
 import { compareAddr, formatAddr } from '../ipmath';
-import { IsisIdentity, areaKey, isisNet, isisRefusal, lookup, relParam } from '../routing';
+import { IsisIdentity, areaKey, isisNet, isisRefusal, lookup, ospfTypesAgree, relParam } from '../routing';
 import { fmtSec, hashIndex } from './engine';
 import { durationText } from './params';
 import { ADV_RXMT, Behaviour, bfdMultihop, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
@@ -84,6 +84,8 @@ interface OspfX {
   peerBdr?: string;
   /** the last incompatibility noted (said once until it changes) */
   mismatch?: string;
+  /** the network type the neighbour runs (what its Hellos show: a DR / BDR or none) */
+  peerType?: string;
   /** the database exchange (RFC 2328 §10.6, §10.8): this router's DD sequence number, whether it is master, the neighbour's initial DD sequence number (the master's for a slave: its answer's number), the last DBD problem noted */
   dd?: number;
   master?: boolean;
@@ -355,7 +357,8 @@ function ospfHellos(P: ProtocolSim, s: Sess): void {
       const dead = P.timer(s, s.profile, 'dead');
       const seen = Array.from(new Set(onIface(P, s.dev, s.local.l3.id).filter((o) => o.state !== 'Down').map((o) => (o.x as OspfX).peerRid).filter((x): x is string => !!x)));
       const area = ospfArea(s);
-      P.multicast(s, group, 'Hello', `router ID ${rid}, area ${relParam(s.rel, 'area', s.dev) || '0'}, priority ${prio}, hello ${hello.text}, dead ${dead.text}, ${f.type}, neighbours seen: ${seen.length ? seen.join(', ') : 'none'}${elects(f.type) ? `, DR ${f.dr || '0.0.0.0'}, BDR ${f.bdr || '0.0.0.0'}` : ''}`, { rid, prio, seen, hello: hello.ms, dead: dead.ms, area, type: f.type, dr: f.dr, bdr: f.bdr });
+      const mask = ospfMask(s);
+      P.multicast(s, group, 'Hello', `router ID ${rid}, area ${relParam(s.rel, 'area', s.dev) || '0'}${mask !== undefined ? `, network mask /${mask}` : ''}, priority ${prio}, hello ${hello.text}, dead ${dead.text}, ${f.type}, neighbours seen: ${seen.length ? seen.join(', ') : 'none'}${elects(f.type) ? `, DR ${f.dr || '0.0.0.0'}, BDR ${f.bdr || '0.0.0.0'}` : ''}`, { rid, prio, seen, hello: hello.ms, dead: dead.ms, area, type: f.type, dr: f.dr, bdr: f.bdr, mask });
     },
   );
 }
@@ -365,15 +368,28 @@ function ospfMtu(P: ProtocolSim, s: Sess): number {
   return Number(P.e.mtu(s.dev, s.local.l3).value);
 }
 
-/** Why a neighbour's Hello can't make an adjacency (RFC 2328 §10.5: the intervals and the area must match; the network types too, in the simulation); '' when it can. */
-function ospfMismatch(P: ProtocolSim, s: Sess, d: { hello?: number; dead?: number; area?: string; type?: string }): string {
+/** The prefix length of the session's IPv4 address: an OSPFv2 Hello's Network Mask (OSPFv3's Hello has none, RFC 5340 §4.2.4). */
+function ospfMask(s: Sess): number | undefined {
+  const me = s.local.addr;
+  if (!me || me.version !== 4) return undefined;
+  const a = s.local.l3.addrs.find((x) => compareAddr(x.addr, me) === 0);
+  return a ? a.net.prefix : undefined;
+}
+
+/**
+ * Why a neighbour's Hello can't make an adjacency (RFC 2328 §10.5): the
+ * area, the hello and dead intervals, and — except on a point-to-point
+ * network — the network mask must match; '' when it can. The network type
+ * is not in the Hello (see ospfTypesAgree).
+ */
+function ospfMismatch(P: ProtocolSim, s: Sess, d: { hello?: number; dead?: number; area?: string; mask?: number }): string {
   const hello = P.timer(s, s.profile, 'hello');
   const dead = P.timer(s, s.profile, 'dead');
   if (d.hello !== undefined && d.hello !== hello.ms) return `hello interval ${fmtSec(d.hello)} in its Hello, ${hello.text} here`;
   if (d.dead !== undefined && d.dead !== dead.ms) return `dead interval ${fmtSec(d.dead)} in its Hello, ${dead.text} here`;
   if (d.area !== undefined && d.area !== ospfArea(s)) return `area ${d.area} in its Hello, ${ospfArea(s)} here`;
-  const t = ospfIf(P, s).type;
-  if (d.type !== undefined && d.type !== t) return `network type ${d.type} there, ${t} here`;
+  const mask = ospfMask(s);
+  if (d.mask !== undefined && mask !== undefined && d.mask !== mask && ospfIf(P, s).type !== 'point-to-point') return `network mask /${d.mask} in its Hello, /${mask} here`;
   return '';
 }
 
@@ -405,7 +421,7 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
     ospfHellos(P, s);
   },
   rx(P, s, msg) {
-    const d = (msg.data || {}) as { rid?: string; prio?: number; seen?: string[]; reply?: boolean; phase?: string; hello?: number; dead?: number; area?: string; type?: string; dr?: string; bdr?: string };
+    const d = (msg.data || {}) as { rid?: string; prio?: number; seen?: string[]; reply?: boolean; phase?: string; hello?: number; dead?: number; area?: string; type?: string; dr?: string; bdr?: string; mask?: number };
     const x = s.x as OspfX;
     switch (msg.type) {
       case 'Hello': {
@@ -422,6 +438,10 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
         x.mismatch = undefined;
         const f = ospfIf(P, s);
         if (f.state === 'Down') ospfIfUp(P, s);
+        if (d.type !== undefined && x.peerType !== d.type) {
+          x.peerType = d.type;
+          if (!ospfTypesAgree(f.type, d.type)) P.e.note('drop', 'ospf', s.dev, s.peer, 'network types disagree', s.state, `OSPF ${s.rel.id}: ${s.dev} runs ${f.type}, ${s.peer} ${d.type}: the Hellos match (the network type is not in them) and the adjacency forms, but their router LSAs disagree (a transit network on one side, a point-to-point link on the other) — SPF's two-way check fails, no routes over it (RFC 2328 §16.1)`);
+        }
         const prioWas = x.peerPrio;
         const declWas = `${x.peerDr}|${x.peerBdr}`;
         x.peerRid = d.rid;
@@ -581,8 +601,11 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
   // RFC 2328 §13.3: a change is flooded to every neighbour in Exchange or beyond (and sent again until acknowledged), not only to the Full ones
   floodsDuring: ['Exchange', 'Loading'],
   adjUp(P, s) {
-    if (s.state === 'Full') return true;
     const f = ospfIf(P, s);
+    // a multi-access network type against a point-to-point one: Full, but the LSAs do not describe the same link
+    const peerType = (s.x as OspfX).peerType;
+    if (peerType !== undefined && !ospfTypesAgree(f.type, peerType)) return false;
+    if (s.state === 'Full') return true;
     if (s.state !== '2-Way' || !elects(f.type) || !f.drDev) return false;
     // two DROthers: they reach each other through the DR's network LSA — this router Full with the DR, and the DR's record (as
     // its LSUs brought it here) naming the other one as its neighbour; never the other router's own state, which it cannot see
