@@ -158,8 +158,8 @@ nested network, unallocated), and suggests only unallocated addresses.
 * **DHCP and DNS.** One lease per interface; each DHCP message has its leg's
   UDP ports (client 68 → 67, relay ↔ server 67 → 67, to the client 67 → 68)
   in its interface's VRF; renewing and rebinding are sent again after half
-  the time left. DNS has no negative caching,
-  DNSSEC or TCP fallback and recurses only through the model's DNS servers.
+  the time left. A negative DNS answer is cached for the zone's TTL (the model has no SOA minimum); there is
+  no DNSSEC or TCP fallback and recurses only through the model's DNS servers.
   A name belongs to whole interfaces, never one address of an interface. A
   DHCP client without a DHCP server in the model gets no address (or a
   link-local one with its fallback on). DHCP is not available on loopbacks.
@@ -167,7 +167,7 @@ nested network, unallocated), and suggests only unallocated addresses.
   address or prefix, a MAC address) and drawn with their key; other
   identifiers there (a route target, a VNI) stay in the details.
 
-**Not supported.** DHCPDECLINE, RELEASE, INFORM and option 82; DHCPv6
+**Not supported.** DHCPRELEASE, INFORM and option 82; DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
 privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP.
 
@@ -583,7 +583,7 @@ candidate election.
 
 ## Timing
 
-**Implemented.** PTP (IEEE 1588-2008, its Default delay request-response
+**Implemented.** PTP (IEEE 1588-2008; the 2019 edition, PTP version 2.1, is compatible with it, but its additions are not modeled: the High Accuracy profile, special ports, the mixed unicast / multicast mode. The Default delay request-response
 profile over UDP/IPv4, two-step: the best master clock algorithm, port
 states, boundary clocks, end-to-end transparent clocks) and NTP (requests at
 the poll interval, synchronization state and stratum) in the simulation. The

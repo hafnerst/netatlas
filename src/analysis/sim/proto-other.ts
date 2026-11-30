@@ -17,7 +17,7 @@ import { encapStack } from '../trace';
 import { fmtSec } from './engine';
 import { isMulticastIp, multicastMac, virtualMac } from './mac';
 import { L3Iface, carries, otherEnd, portKey, linkPort } from './net';
-import { ifaceRef, relRef } from './params';
+import { durationText, ifaceRef, relRef } from './params';
 import { Behaviour, ProtocolSim, Sess, ipOf } from './protocols';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpOpen, tcpSend } from './proto-tcp';
 import { Msg, Pkt, SessionStatus } from './types';
@@ -1101,23 +1101,30 @@ const service: TcpBehaviour = {
   },
   start(P, s) {
     const p = s.profile;
-    const tcp = /^TCP/.test(p.proto) && p.id !== 'radius';
+    const tcp = /^TCP/.test(p.proto);
     // requests come from the clients (from the server for SNMP); over TCP the server listens for their connections
     const sender = p.fromServer ? !s.initiator : s.initiator;
     if (tcp && !sender) tcpListen(P, s);
     if (!sender) return;
     service.refresh!(P, s);
     every(P, s, () => P.timer(s, p, 'hello').ms, () => {
-      // SNMP: an agent that did not answer the last poll within the manager's timeout is not responding
+      // SNMP: the manager sends the request again after each timeout (net-snmp: 5 retries); an agent that answered none of the
+      // 1 + retries requests within (1 + retries) timeouts is not responding
       if (p.id === 'snmp') {
         const timeout = P.param('snmp-timeout', s.dev);
         const asked = P.e.now;
         s.x.asked = asked;
-        P.later(s, Number(timeout.value), () => {
+        const unanswered = (): boolean => {
           const answered = s.x.answered as number | undefined;
-          if (s.x.asked === asked && (answered === undefined || answered < asked)) {
-            if (s.up || s.state !== 'Not responding') P.setState(s, 'Not responding', false, `no GetResponse within the SNMP timeout ${P.paramText(timeout)}`);
-          }
+          return s.x.asked === asked && (answered === undefined || answered < asked);
+        };
+        for (let n = 1; n <= SNMP_RETRIES; n++) {
+          P.later(s, n * Number(timeout.value), () => {
+            if (unanswered()) svcSend(P, s, p.request as string, `${p.messages[0].does} (retry ${n} of ${SNMP_RETRIES}: no GetResponse within ${P.paramText(timeout)})`);
+          });
+        }
+        P.later(s, (SNMP_RETRIES + 1) * Number(timeout.value), () => {
+          if (unanswered() && (s.up || s.state !== 'Not responding')) P.setState(s, 'Not responding', false, `no GetResponse to ${SNMP_RETRIES + 1} requests within the SNMP timeout ${P.paramText(timeout)} each`);
         });
       }
       if (tcp && !tcpOpen(s)) {
@@ -1127,6 +1134,7 @@ const service: TcpBehaviour = {
       }
       if (tcp && !s.x.open) return;
       svcSend(P, s, p.request as string, p.messages[0].does);
+      if (p.id === 'radius' && !tcp) radiusRetransmit(P, s);
     });
   },
   tcp(P, s, ev, why) {
@@ -1185,9 +1193,36 @@ const service: TcpBehaviour = {
   },
 };
 
+/** net-snmp's default retries after the first request (snmpcmd -r) */
+const SNMP_RETRIES = 5;
+/** RADIUS retransmission (RFC 5080 §2.2.1): IRT 2 s, doubled each time, MRC 3 requests (a common client setting; the RFC leaves it to the client) */
+const RADIUS_RT = [2000, 4000, 8000];
+
+/** An Access-Request unanswered is sent again after 2 s, then 4 s; after the third (8 s) the client gives up. */
+function radiusRetransmit(P: ProtocolSim, s: Sess): void {
+  const asked = P.e.now;
+  s.x.asked = asked;
+  const unanswered = (): boolean => {
+    const answered = s.x.answered as number | undefined;
+    return s.x.asked === asked && (answered === undefined || answered < asked);
+  };
+  let at = 0;
+  RADIUS_RT.forEach((rt, i) => {
+    at += rt;
+    P.later(s, at, () => {
+      if (!unanswered()) return;
+      if (i < RADIUS_RT.length - 1) svcSend(P, s, s.profile.request as string, `${s.profile.messages[0].does} (sent again, ${i + 2} of ${RADIUS_RT.length}: no answer within ${durationText(rt)}, RFC 5080)`);
+      else {
+        P.e.note('state', s.protocol, s.dev, s.peer, 'no answer', s.state, `${s.profile.label} ${s.rel.id}: ${s.dev} got no ${s.profile.response} for ${RADIUS_RT.length} ${s.profile.request}s (the last waited ${durationText(rt)}): it gives up on this request`);
+        if (s.up) P.setState(s, s.profile.states[0], false, `no ${s.profile.response} for ${RADIUS_RT.length} requests`);
+      }
+    });
+  });
+}
+
 /** A service's message: over its TCP connection for a TCP profile (HTTPS), else as a datagram of its own; an NTP response with the server's stratum as it knows it. */
 function svcSend(P: ProtocolSim, s: Sess, type: string, detail: string): void {
-  if (/^TCP/.test(s.profile.proto) && s.profile.id !== 'radius') {
+  if (/^TCP/.test(s.profile.proto)) {
     tcpSend(P, s, type, detail, /ClientHello/.test(type) ? 517 : /ServerHello/.test(type) ? 1400 : 300);
     return;
   }

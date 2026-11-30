@@ -751,8 +751,14 @@ export class Ipv6Sim {
     c.xid = ++this.xid;
     this.send6(h, 'Solicit', `DHCPv6 Solicit from ${h.dev}:${h.iface} (${this.duid(h.l3.mac)}, IA_NA) to ff02::1:2: which server gives me an address? (${c.tries === 1 ? why : 'attempt ' + c.tries})`, { xid: c.xid, duid: this.duid(h.l3.mac), iana: true }, [['Transaction id', String(c.xid)], ['Client identifier', this.duid(h.l3.mac)], ['Options', 'IA_NA (an address), DNS servers (ORO)']]);
     const g = c.gen;
-    this.later(h, c.rt, () => {
+    // RFC 8415 §15: the first RT of a Solicit is strictly more than SOL_TIMEOUT (RT = IRT + RAND × IRT, RAND in 0 … 0.1: here the middle, +5 %)
+    this.later(h, c.tries === 1 ? c.rt * 1.05 : c.rt, () => {
       if (c.gen !== g || c.state !== 'SOLICIT' || h.dhcp !== c) return;
+      if (c.offer) {
+        // (the first retransmission time is over: the Advertise waited for is taken)
+        this.takeAdvertise(h);
+        return;
+      }
       if (!c.offer) {
         c.failed = `no DHCPv6 server answered ${c.tries} Solicit${c.tries === 1 ? '' : 's'}`;
         if (c.tries === 3) this.note('state', 'dhcpv6', h.dev, '', 'no DHCPv6 server', 'DHCPv6 pending', `${h.dev}:${h.iface}: ${c.failed}; it goes on soliciting (backing off up to ${durationText(DHCP6.SOL_MAX_RT)})`);
@@ -775,6 +781,16 @@ export class Ipv6Sim {
       c.rt = Math.min(DHCP6.INF_MAX_RT, c.rt * 2);
       this.infoRequest(h, '');
     });
+  }
+
+  /** The Advertise (the best one so far) is taken: a Request to its server. */
+  private takeAdvertise(h: HostIf): void {
+    const c = h.dhcp as D6Client;
+    c.state = 'REQUEST';
+    c.tries = 0;
+    c.gen++;
+    c.xid = ++this.xid;
+    this.request(h, 'request');
   }
 
   private request(h: HostIf, rebind: 'request' | 'renew' | 'rebind'): void {
@@ -804,14 +820,14 @@ export class Ipv6Sim {
     if (!c || d.xid !== c.xid) return;
     if (msg.type === 'Advertise' && c.state === 'SOLICIT') {
       if (!d.addr) return;
+      // RFC 8415 §18.2.9: the first Advertise is not taken at once: the client waits the first retransmission time for a better one
+      // (a higher preference; a server in the model has the default 0), unless the first RT has passed or the preference is 255
+      if (c.offer) return;
       c.offer = { addr: parseAddress(d.addr) as IpAddr, preferred: d.preferred as number, valid: d.valid as number, dns: (d.dns || []).map((x) => parseAddress(x) as IpAddr), domain: d.domain };
       c.server = d.serverId;
       c.serverAddr = parseAddress(d.serverAddr as string) as IpAddr;
-      c.state = 'REQUEST';
-      c.tries = 0;
-      c.gen++;
-      c.xid = ++this.xid;
-      this.request(h, 'request');
+      if (c.tries > 1 || d.preference === 255) this.takeAdvertise(h);
+      else this.note('state', 'dhcpv6', h.dev, d.server || '', 'Advertise', 'DHCPv6 pending', `${h.dev}:${h.iface} got an Advertise from ${d.server}: it waits the first retransmission time (${durationText(DHCP6.SOL_TIMEOUT)}, RFC 8415 §18.2.9) for a better one before it sends its Request (preference 255 would be taken at once)`);
       return;
     }
     if (msg.type !== 'Reply') return;
@@ -1107,6 +1123,8 @@ interface D6Data {
   info?: boolean;
   addr?: string;
   preferred?: number;
+  /** the server preference option (RFC 8415 §21.8): none is the default 0, 255 is taken at once */
+  preference?: number;
   valid?: number;
   dns?: string[];
   domain?: string;
