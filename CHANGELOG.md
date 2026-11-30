@@ -26,13 +26,32 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+### Changed
+
+* **Smaller file:** `netatlas.html` ships without the source comments and
+  indentation, which makes it a quarter smaller (4.9 MiB instead of
+  6.6 MiB). Nothing else changes: the same code, texts and behaviour.
+
 ### Fixed
 
+* **Static routes that resolve through each other** no longer slow the analysis down:
+  routes whose next hops lie only inside their own prefix used to take seconds
+  to resolve (about eight times longer with every extra route). They are now
+  resolved in milliseconds, and the explanation says "the next hop resolves
+  through itself" or "does not resolve within 8 steps" instead of "no route to
+  the next hop".
 * **Communication and the path trace no longer contradict the simulation** in two cases:
   a policy rule by source port is now "undecided" for a trace (the client picks
   its port at run time) instead of being skipped, and an inline IDS/IPS's
   block list is applied, so a service it blocks is reported as blocked by
   policy, not as reachable. The simulation is unchanged.
+
+### Security
+
+* Opening or pasting a model with a very long line no longer makes the
+  page unresponsive: reading a model now takes time in proportion to its
+  size, as [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md) states, also at the
+  2 MiB input limit.
 
 ## [0.1.6] - 2026-11-02
 
