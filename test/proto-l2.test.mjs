@@ -1,0 +1,32 @@
+// Layer-2 protocol conformance (REV-PROTO-bugfix): spanning tree bridge
+// identifiers, ARP / NDP / IGMP details.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { load, model } from './helpers.mjs';
+
+const S = load('analysis/sim/simulation.js');
+const sim = (text, opts) => new S.Simulation(model(text), opts);
+
+const STP = `netatlas: 1
+title: stp-id
+devices:
+  - {id: a, type: switch, simulation: {bridge_priority: 4096}, interfaces: [{id: p1, vlans: 1}]}
+  - {id: b, type: switch, interfaces: [{id: p1, vlans: 1}]}
+links:
+  - {id: l1, a: "a:p1", b: "b:p1"}
+relations:
+  - {id: stp1, protocol: stp, endpoints: [a, b]}
+`;
+
+test('STP: BPDUs and the status show the configured bridge priority, not always 32768 (IEEE 802.1Q-2022 §13.26.2: priority and MAC)', () => {
+  const s = sim(STP);
+  s.runTo(10000);
+  const bpdu = s.events().filter((e) => e.what === 'BPDU' && e.device === 'b');
+  assert.ok(bpdu.length > 0);
+  assert.match(bpdu[0].detail, /root 4096\.[0-9a-f:]{17}, bridge 32768\./);
+  const a = s.events().filter((e) => e.what === 'BPDU' && e.device === 'a')[0];
+  assert.match(a.detail, /root 4096\.[0-9a-f:]{17}, bridge 4096\./);
+  const row = s.status().find((r) => r.protocol === 'stp' && r.device === 'a');
+  assert.equal(row.state, 'Root bridge');
+  assert.match(row.detail, /^bridge 4096\./);
+});

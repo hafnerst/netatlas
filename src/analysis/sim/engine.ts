@@ -1558,6 +1558,13 @@ export class Engine {
     };
   }
 
+  /** A bridge's identifier as BPDUs and the status show it: its priority in the VLAN (the configured one), then its MAC ("4096.02:…"). */
+  bridgeText(dev: string, vlan: number): string {
+    const sd = this.net.devices.get(dev);
+    if (!sd) return dev;
+    return `${this.stpConfig().priority(dev, vlan)}.${sd.bridgeId.split('.')[1] || '00:00:00:00:00:00'}`;
+  }
+
   /** A bridge port's speed (bit/s): its cable's, an aggregate's the sum of its members' that are up. */
   private portSpeed(dev: string, bp: string): number {
     const sd = this.net.devices.get(dev) as SimDevice;
