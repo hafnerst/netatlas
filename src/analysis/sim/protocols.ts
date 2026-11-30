@@ -1364,13 +1364,23 @@ export class ProtocolSim implements Protocols {
   }
 }
 
+/**
+ * Aliases that differ from their protocol in the transport: IPFIX is UDP 4739 (RFC 7011 §10.3.1; NetFlow v9 is 2055 by convention),
+ * TACACS+ is TCP 49 (RFC 8907 §3.1; RADIUS is UDP 1812). Only when the name is the alias, not a definition of the model's own.
+ */
+const ALIAS_PROTO: { [alias: string]: string } = { ipfix: 'UDP 4739', tacacs: 'TCP 49', 'tacacs+': 'TCP 49' };
+function aliasProto(m: Model, r: Relation, base: string): string | undefined {
+  const key = r.protocol.trim().toLowerCase();
+  return key !== base && !m.protocols.has(key) ? ALIAS_PROTO[key] : undefined;
+}
+
 /** The profile a relation's protocol simulates (a custom one for a protocol without a built-in profile). */
 export function relationProfile(m: Model, r: Relation): SimProfile {
   const base = protocolBase(m.protocols, r.protocol);
   const p = simProfile(base);
   if (p) {
     // a service relation the simulation makes up from a device's service (TACACS+, a syslog collector's own port): the transport that service listens on
-    const own = p.behaviour === 'service' ? serviceProtoOf(r) : undefined;
+    const own = p.behaviour === 'service' ? serviceProtoOf(r) || aliasProto(m, r, base) : undefined;
     return own ? { ...p, proto: own } : p;
   }
   const def = lookupProtocol(m.protocols, r.protocol, r.category);
