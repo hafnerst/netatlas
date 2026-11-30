@@ -210,6 +210,19 @@ export interface Protocols {
   viewOf?(dev: string): Array<{ origin: string; inst: string; seq: number; at: number; adj: string[]; up: string[] }> | null;
 }
 
+/** A source translation of the NAT table: the inside end it stands for, when it was last used, a TCP one's state. */
+interface NatEntry {
+  inside: IpAddr;
+  port?: number;
+  vrf: string;
+  proto: string;
+  at: number;
+  /** TCP: opening (no completed handshake), established, closing (a FIN or RST passed) — RFC 5382 REQ-5 */
+  tcp?: 'opening' | 'established' | 'closing';
+  /** TCP: the outside end has answered */
+  replied?: boolean;
+}
+
 interface QItem {
   t: number;
   seq: number;
@@ -2622,22 +2635,41 @@ export class Engine {
 
   /** translations of container hosts: "host|outside src|remote|proto|port" → the container's address */
   /** source translations: by "device|outside address|remote|protocol|outside port", the inside address, port and VRF they stand for */
-  private natTable = new Map<string, { inside: IpAddr; port?: number; vrf: string; proto: string; at: number }>();
+  private natTable = new Map<string, NatEntry>();
 
   /**
-   * A translation's idle timeout, by its protocol: TCP 2 h 4 min (RFC 5382 REQ-5, the established minimum), UDP 5 min
-   * (RFC 4787 REQ-5c, the recommended default), an ICMP echo 60 s (RFC 5508 REQ-2), a protocol without ports (ESP,
-   * GRE) 10 min (Linux nf_conntrack_generic_timeout).
+   * A translation's idle timeout, by its protocol: TCP 2 h 4 min once its handshake completed (RFC 5382 REQ-5, the
+   * established minimum), 4 min before that and after a FIN or RST (REQ-5, the transitory minimum); UDP 5 min (RFC
+   * 4787 REQ-5c, the recommended default), an ICMP echo 60 s (RFC 5508 REQ-2), a protocol without ports (ESP, GRE)
+   * 10 min (Linux nf_conntrack_generic_timeout).
    */
-  private natIdle(proto: string): number {
-    return proto === 'tcp' ? 7440000 : proto === 'udp' ? 300000 : proto === 'icmp' ? 60000 : 600000;
+  private natIdle(e: NatEntry): number {
+    if (e.proto === 'tcp') return e.tcp === 'established' ? 7440000 : 240000;
+    return e.proto === 'udp' ? 300000 : e.proto === 'icmp' ? 60000 : 600000;
+  }
+
+  /**
+   * A TCP translation's state after a segment through it (RFC 5382 §5: established once the handshake completed — the
+   * inside end's ACK after the outside end answered; transitory before that and once a FIN or RST passed; a new SYN
+   * from the inside starts over).
+   */
+  private natTcp(e: NatEntry, l4: L4 | undefined, inbound: boolean): void {
+    if (e.proto !== 'tcp' || !l4) return;
+    const f = l4.flags || [];
+    const has = (x: string): boolean => f.indexOf(x) >= 0;
+    if (has('RST') || has('FIN')) e.tcp = 'closing';
+    else if (!inbound && has('SYN') && !has('ACK')) {
+      e.tcp = 'opening';
+      e.replied = false;
+    } else if (inbound) e.replied = true;
+    else if (e.tcp === 'opening' && e.replied && has('ACK') && !has('SYN')) e.tcp = 'established';
   }
 
   /** A live translation by its key (an idle one past its timeout is removed: the next packet finds none); `use` refreshes it. */
-  private natGet(k: string, use = false): { inside: IpAddr; port?: number; vrf: string; proto: string; at: number } | undefined {
+  private natGet(k: string, use = false): NatEntry | undefined {
     const e = this.natTable.get(k);
     if (!e) return undefined;
-    if (this.now - e.at > this.natIdle(e.proto)) {
+    if (this.now - e.at > this.natIdle(e)) {
       this.natTable.delete(k);
       return undefined;
     }
@@ -2664,7 +2696,7 @@ export class Engine {
     const proto = pkt.l4 ? pkt.l4.proto : '';
     const sport = natPort(pkt.l4, 'src');
     const base = `${dev}|${formatAddr(to)}|${formatAddr(pkt.dst)}|${proto}|`;
-    const mine = (e: { inside: IpAddr; port?: number; vrf: string; proto: string; at: number } | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
+    const mine = (e: NatEntry | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
     let port = sport;
     if (pat && sport !== undefined) {
       const cur = this.natGet(base + sport);
@@ -2680,8 +2712,16 @@ export class Engine {
         }
       }
     }
-    // (each packet out refreshes its translation: RFC 4787 REQ-6)
-    this.natTable.set(base + (port !== undefined ? port : ''), { inside: pkt.src, port: sport, vrf, proto, at: this.now });
+    // (each packet out refreshes its translation: RFC 4787 REQ-6; a TCP one keeps its state)
+    const k = base + (port !== undefined ? port : '');
+    const was = this.natGet(k);
+    const e: NatEntry = { inside: pkt.src, port: sport, vrf, proto, at: this.now };
+    if (proto === 'tcp') {
+      e.tcp = was && mine(was) ? was.tcp : 'opening';
+      e.replied = was && mine(was) ? was.replied : false;
+    }
+    this.natTcp(e, pkt.l4, false);
+    this.natTable.set(k, e);
     return port;
   }
 
@@ -2757,6 +2797,7 @@ export class Engine {
     // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
     const back = this.natGet(k, true);
     if (back) {
+      this.natTcp(back, pkt.l4, true);
       const moved = back.port !== undefined && back.port !== dport;
       this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
       return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };

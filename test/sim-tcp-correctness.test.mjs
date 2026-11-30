@@ -722,3 +722,43 @@ test('NAT translations expire when idle (RFC 4787 REQ-5c UDP 5 min, RFC 5508 REQ
   s2.runTo(p.started + 61000 + 1000);
   assert.equal(s2.engine.natGet(key), undefined, 'gone after 60 s idle');
 });
+
+test('NAT, TCP (RFC 5382 REQ-5): established 2 h 4 min; transitory — before the handshake completes, after a FIN or RST — 4 min', () => {
+  const tcpKey = (s, sport) => Array.from(s.engine.natTable.keys()).find((k) => k.split('|')[3] === 'tcp' && (sport === undefined || s.engine.natTable.get(k).port === sport));
+  // a connection kept open: established once the client's ACK followed the server's SYN-ACK — idle 30 min, still there
+  let s = sim(NAT);
+  s.runTo(2500);
+  const kept = s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'tcp', port: 80, keep: true });
+  s.runTo(s.now + 4000);
+  assert.equal(kept.ok, true, kept.result);
+  let k = tcpKey(s);
+  assert.equal(s.engine.natTable.get(k).tcp, 'established');
+  s.runTo(s.now + 30 * 60000);
+  assert.ok(s.engine.natGet(k), 'established: kept beyond 4 min idle');
+  // a connection closed with FIN: transitory — there at 3 min idle, gone after 4 min
+  s = sim(NAT);
+  s.runTo(2500);
+  const closed = s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'tcp', port: 80 });
+  s.runTo(s.now + 4000);
+  assert.equal(closed.ok, true, closed.result);
+  k = tcpKey(s);
+  const e = s.engine.natTable.get(k);
+  assert.equal(e.tcp, 'closing');
+  const last = e.at;
+  s.runTo(last + 180000);
+  assert.ok(s.engine.natGet(k), 'within 4 min');
+  s.runTo(last + 241000);
+  assert.equal(s.engine.natGet(k), undefined, 'gone after 4 min idle');
+  // a SYN the server never answers: opening (transitory) — 4 min
+  s = sim(NAT.replace('listening: tcp/80', 'listening: tcp/80, closed_port_reply: off'));
+  s.runTo(2500);
+  s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'tcp', port: 81 });
+  s.runTo(s.now + 1000);
+  k = tcpKey(s);
+  assert.equal(s.engine.natTable.get(k).tcp, 'opening');
+  // (its SYN retransmissions refresh it; after the last one, 4 min idle)
+  s.runTo(s.now + 130000);
+  const lastSyn = s.engine.natTable.get(k).at;
+  s.runTo(lastSyn + 241000);
+  assert.equal(s.engine.natGet(k), undefined, 'an attempt never answered: gone after 4 min idle');
+});
