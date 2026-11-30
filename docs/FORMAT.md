@@ -372,7 +372,7 @@ can declare its own). A parameter is written in one of three places, its
 
 | Protocol | Device parameters | Interface parameters | Endpoint parameters (relation `attrs`) | Router ID |
 |---|---|---|---|---|
-| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `distance` | optional |
+| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `rr-client` (`true` on the reflector's side), `distance` | optional |
 | `ospf` | `process` (1–65535) | | `area`, `network-type`, `priority` (0–255), `hello`, `dead`, `cost`, `distance` | **required** |
 | `isis` | **`net`** (a NET: `49.0001.1921.6800.1001.00`), `level` (`level-1`, `level-2`, `level-1-2`) | | `cost`, `distance` | |
 | `eigrp` | **`asn`** (1–65535) | | `cost`, `distance` | optional |
@@ -452,8 +452,29 @@ refused. Export filters apply to BGP, EIGRP and RIP; OSPF
 and IS-IS flood what they learn, so they have no `export` (an error), and
 their `import` decides only what a router installs (the routers behind it
 still learn the route). The hop evidence of Trace path names a route's
-origin, its AS path and local preference, and the rules on its way. Not
-modeled: communities, MED, route reflection and iBGP split horizon,
+origin, its AS path and local preference, and the rules on its way.
+
+iBGP follows RFC 4271 §9.2: a route learned from an internal peer is not
+passed to another internal peer, so a partial iBGP mesh does not learn
+everything — unless a **route reflector** passes it on (RFC 4456). The
+reflector names its clients on its side of each iBGP relation,
+`rr-client: {<reflector>: true}`, as a reflector's configuration names its
+clients. It passes a client's route to every peer and a non-client's to its
+clients only. A reflected route keeps its next hop (the originator's
+address, reached through the routing table), and carries its ORIGINATOR_ID
+and CLUSTER_LIST: a router refuses its own route back, a reflector a route
+that already crossed its cluster, and between equal routes the originator's
+BGP Identifier and then the shorter CLUSTER_LIST decide (RFC 4456 §9). A
+reflector's cluster is its own BGP Identifier (no `cluster-id`). Trace
+path's Why names the reflection. The check `bgp-rr-client` reports an
+`rr-client` on an eBGP session, one written for both ends, or a value other
+than true or false.
+
+```yaml
+- {id: ibgp-hub-s1, protocol: ibgp, endpoints: ["hub:lo0", "s1:lo0"], attrs: {rr-client: {hub: true}}}   # s1 is a client of hub
+```
+
+Not modeled: communities, MED, a shared cluster ID of redundant reflectors,
 summarisation of learned routes, areas, route maps beyond these matches and
 sets.
 
@@ -2536,6 +2557,7 @@ so it can't disagree:
 |---|---|---|
 | `ospf` (and its aliases) | `area`, `network-type`, `hello`, `dead`, per device | the same key of the other endpoint |
 | `bgp`, `ebgp`, `ibgp` | `peer-as` per device; `type: ibgp`/`ebgp` on a plain `bgp` relation | the other device's BGP `asn` |
+| `bgp`, `ibgp` | `rr-client` per device (the reflector's) | an iBGP session: both ends in one AS |
 
 These keys are the protocols' [endpoint parameters](#routing-services-protocols):
 the Edit tab shows them as fields of the relation, one per endpoint device.
@@ -4018,6 +4040,7 @@ VLANs is routed, not "access in VLAN 1").
 | `ospf-network-type-mismatch` | warning | different OSPF network types at the two ends | OSPF relations: `network-type.<device>` |
 | `ospf-timer-mismatch` | error | different hello or dead intervals at the two ends | OSPF relations: `hello.<device>`, `dead.<device>` |
 | `bgp-peer-as` | error | a peer AS that is not the other device's AS | BGP relations: `peer-as.<device>`; devices: `protocols.bgp.asn` |
+| `bgp-rr-client` | error | an `rr-client` on an eBGP session, written for both ends, or not `true` / `false` | BGP relations: `rr-client.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-session-type` | error | iBGP between devices in different AS numbers, or eBGP within one | `ibgp`/`ebgp` relations (or `bgp` with `type`); devices: `protocols.bgp.asn` |
 | `tunnel-endpoint-mismatch` | error | a tunnel whose destination is not what its peer is sourced from | tunnel relations between two tunnel interfaces; tunnel interfaces: `source`, `destination`; interfaces: `ip` |
 | `tunnel-underlay` | warning | a tunnel whose `over` does not connect its endpoints (links join their two devices, networks their members, relations their devices) | tunnel relations: endpoints, `over` |

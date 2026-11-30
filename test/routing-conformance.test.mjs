@@ -404,3 +404,19 @@ relations:
   // the computation ends (no loop) and is deterministic
   assert.deepEqual(R.dynamicEntries(model(text), 'a', '').map((e) => pfx(e.net)), R.dynamicEntries(m, 'a', '').map((e) => pfx(e.net)));
 });
+
+test('the check bgp-rr-client: an rr-client on an eBGP session, written for both ends, or not true / false, is an error', () => {
+  const msgs = (attrs, proto = 'ibgp', as2 = 1) => {
+    const r = validate.loadModel(PAIR({ p1: 'bgp: {asn: 1}', p2: `bgp: {asn: ${as2}}`, proto, attrs }));
+    return r.findings.filter((f) => f.check === 'bgp-rr-client').map((f) => `${f.severity}: ${f.message}`);
+  };
+  assert.deepEqual(msgs('rr-client: {r1: true}'), []);
+  assert.deepEqual(msgs('rr-client: {r1: true}', 'ebgp', 2), ['error: BGP x12: rr-client on an eBGP session (r1 in AS 1, r2 in AS 2): route reflection is within one AS']);
+  assert.deepEqual(msgs('rr-client: true'), ['error: BGP x12: rr-client is written for both ends; write it for the reflector only (rr-client: {<reflector>: true})']);
+  assert.deepEqual(msgs('rr-client: {r1: yes}'), ['error: BGP x12: rr-client.r1 is "yes"; it is true or false']);
+  // the Edit tab offers it as a parameter of BGP relations, per endpoint device
+  const Sv = load('model/services.js');
+  const p = Sv.builtinServices().get('bgp').params.find((x) => x.key === 'rr-client');
+  assert.deepEqual([p.scope, p.type, p.values], ['endpoint', 'enum', ['true', 'false']]);
+  assert.ok(p.help.length < 90);
+});
