@@ -49,6 +49,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   light theme the warning colour is darker, so it reads at 4.5:1 on every
   tinted background (menu highlight, banners). The *Mouse & keyboard* card
   also lists `/`, `Ctrl+K` and `F6`.
+* **Communication and the path trace no longer contradict the simulation** in two cases:
+  a policy rule by source port is now "undecided" for a trace (the client picks
+  its port at run time) instead of being skipped, and an inline IDS/IPS's
+  block list is applied, so a service it blocks is reported as blocked by
+  policy, not as reachable. The simulation is unchanged.
 
 ### Security
 

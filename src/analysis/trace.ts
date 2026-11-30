@@ -44,6 +44,7 @@ import { compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText
 import { virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
+import { inspectionBlock, inspectionList } from './inspection';
 import { PolicyFlow, PolicyUnknown, configuredIds, ctxIds, policyDecision, policyKind, relationTransport, undecided } from './policy';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
@@ -1142,6 +1143,7 @@ function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: 
   const c = capabilities(dev);
   if (inPort === undefined || outPort === undefined) return null;
   if (c.securityGateway) return policyDenied(w, dev, inPort, outPort, notes);
+  if (c.inspection && (c.inline || c.passThrough)) return inspectionDenied(w, dev, notes);
   // (a router's or Layer 3 switch's policy applies to what it routes, not to what it bridges within a VLAN)
   return c.firewallPolicy ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
 }
@@ -1174,6 +1176,27 @@ function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: st
     return null;
   }
   return d.text;
+}
+
+/**
+ * An inline IDS/IPS's Inspection on the walk's traffic (analysis/inspection.ts, the matching the simulation uses): a
+ * service its block list names is denied there. Without a service (and not an outer packet of a tunnel, which is no
+ * TCP, UDP or ICMP flow of the block list) a non-empty block list leaves the decision to the service: undecided.
+ */
+function inspectionDenied(w: Walk, dev: Device, notes: string[]): string | null {
+  if (!inspectionList(w.model, dev.id).length) return null;
+  if (!w.svc) {
+    if (w.outer) return null;
+    const text = `${dev.id}'s Inspection blocks some services: give a service to trace its decision`;
+    notes.push(text);
+    if (w.und) w.und.push({ device: dev.id, by: 'service', text });
+    return null;
+  }
+  const rule = inspectionBlock(w.model, dev.id, w.svc.proto, w.svc.port);
+  const what = w.svc.proto === 'icmp' ? 'ICMP' : `${w.svc.proto}/${w.svc.port === undefined ? 0 : w.svc.port}`;
+  if (rule) return `${dev.id} blocks ${what}: its Inspection blocks ${rule}`;
+  notes.push(`${dev.id} inspects it: ${what} is not in its block list`);
+  return null;
 }
 
 /** A routed hop the walk's traffic may not take: a filtering router's policy, a VPN gateway's tunnels. */

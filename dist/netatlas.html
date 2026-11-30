@@ -16290,6 +16290,7 @@ const ipmath_1 = __req("analysis/ipmath");
 const identity_1 = __req("analysis/identity");
 const trace_virtual_1 = __req("analysis/trace-virtual");
 const virtual_1 = __req("model/virtual");
+const inspection_1 = __req("analysis/inspection");
 const policy_1 = __req("analysis/policy");
 const separation_1 = __req("analysis/separation");
 const device_types_1 = __req("model/device-types");
@@ -17148,6 +17149,8 @@ if (inPort === undefined || outPort === undefined)
 return null;
 if (c.securityGateway)
 return policyDenied(w, dev, inPort, outPort, notes);
+if (c.inspection && (c.inline || c.passThrough))
+return inspectionDenied(w, dev, notes);
 return c.firewallPolicy ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
 }
 function networkPolicyDenied(w, dev, inIface, outIface, notes) {
@@ -17174,6 +17177,25 @@ notes.push(d.text);
 return null;
 }
 return d.text;
+}
+function inspectionDenied(w, dev, notes) {
+if (!(0, inspection_1.inspectionList)(w.model, dev.id).length)
+return null;
+if (!w.svc) {
+if (w.outer)
+return null;
+const text = `${dev.id}'s Inspection blocks some services: give a service to trace its decision`;
+notes.push(text);
+if (w.und)
+w.und.push({ device: dev.id, by: 'service', text });
+return null;
+}
+const rule = (0, inspection_1.inspectionBlock)(w.model, dev.id, w.svc.proto, w.svc.port);
+const what = w.svc.proto === 'icmp' ? 'ICMP' : `${w.svc.proto}/${w.svc.port === undefined ? 0 : w.svc.port}`;
+if (rule)
+return `${dev.id} blocks ${what}: its Inspection blocks ${rule}`;
+notes.push(`${dev.id} inspects it: ${what} is not in its block list`);
+return null;
 }
 function forwardDenied(w, dev, inIface, outIface, notes) {
 const c = (0, capabilities_1.capabilities)(dev);
@@ -18754,6 +18776,29 @@ return out;
 }
 
 };
+__defs["analysis/inspection"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.inspectionList = inspectionList;
+exports.inspectionBlock = inspectionBlock;
+const params_1 = __req("analysis/sim/params");
+function inspectionList(model, dev) {
+const d = model.index.devices.get(dev);
+const ins = d && d.appServices ? d.appServices.get('inspection') : undefined;
+return ins && Array.isArray(ins.values.block) ? ins.values.block.filter((b) => String(b).trim().toLowerCase() !== 'none') : [];
+}
+function inspectionBlock(model, dev, proto, dport) {
+if (proto !== 'tcp' && proto !== 'udp' && proto !== 'icmp')
+return null;
+for (const b of inspectionList(model, dev)) {
+const r = (0, params_1.parsePorts)(b);
+if ('list' in r && (0, params_1.portsMatch)(r.list, proto, proto === 'icmp' ? 0 : dport))
+return b;
+}
+return null;
+}
+
+};
 __defs["analysis/policy"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -18904,11 +18949,15 @@ if (r.proto !== 'any' && r.proto !== f.proto)
 return false;
 if (r.dport !== undefined && (f.dport === undefined || !(0, net_policy_1.portInSpec)(r.dport, f.dport)))
 return false;
-if (r.sport !== undefined && (f.sport === undefined || !(0, net_policy_1.portInSpec)(r.sport, f.sport)))
+if (r.sport !== undefined) {
+if (f.sport === undefined && (f.proto === 'tcp' || f.proto === 'udp'))
+unknown.push('source-port');
+else if (f.sport === undefined || !(0, net_policy_1.portInSpec)(r.sport, f.sport))
 return false;
 }
 }
-for (const k of ['source', 'service', 'identity'])
+}
+for (const k of ['source', 'service', 'source-port', 'identity'])
 if (unknown.indexOf(k) >= 0)
 return k;
 return true;
@@ -18956,6 +19005,8 @@ const r = pol.rules[k];
 const m = ruleMatches(model, pol, r, f, svcKnown);
 if (m === false)
 continue;
+if (m === 'source-port')
+return { permit: true, text: `${dev.id}’s policy decides by the source port at rule ${k + 1} (${(0, net_policy_1.policyRuleText)(r)}): the client chooses it at run time, so a static trace can't — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), undecidedBy: m };
 if (m === 'service' || m === 'source')
 return { permit: true, text: `${dev.id}’s policy decides by ${m === 'service' ? 'the service' : 'the source address'} at rule ${k + 1} (${(0, net_policy_1.policyRuleText)(r)}): give ${m === 'service' ? 'a service' : 'a source'} to evaluate it`, kind, byDefault: false, rule: -(k + 1), undecidedBy: m };
 if (m === 'identity')
@@ -34310,6 +34361,7 @@ const snapshot_1 = __req("analysis/snapshot");
 const trace_1 = __req("analysis/trace");
 const transport_1 = __req("analysis/sim/transport");
 const params_1 = __req("analysis/sim/params");
+const inspection_1 = __req("analysis/inspection");
 const ipmath_1 = __req("analysis/ipmath");
 function parseCommEnd(model, text) {
 const t = text.trim();
@@ -34732,7 +34784,7 @@ lacks.push(u.by);
 for (const h of p.hops)
 for (const l2 of h.l2) {
 const d = model.index.devices.get(l2);
-if (d && (0, capabilities_1.capabilities)(d).securityGateway)
+if (d && ((0, capabilities_1.capabilities)(d).securityGateway || ((0, capabilities_1.capabilities)(d).inspection && (0, inspection_1.inspectionList)(model, l2).length)))
 filters.add(l2);
 }
 }
@@ -34742,6 +34794,8 @@ if (unknown && lacks.indexOf('identity') >= 0)
 return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by which device an address is (one taken at runtime, or one several devices have): not established here — analyze a simulation snapshot, or name the address`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
 if (unknown && lacks.indexOf('source') >= 0 && lacks.indexOf('service') < 0)
 return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the source address: give a source to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
+if (unknown && lacks.indexOf('source-port') >= 0 && lacks.indexOf('service') < 0 && lacks.indexOf('source') < 0)
+return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the client's source port, which it chooses at run time: not established by a static check — the simulation decides it per packet`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
 if (unknown || (!svc && filters.size))
 return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} filter${filters.size === 1 ? 's' : ''} by service: give a service (or an application) to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
 return { id: 'policy', verdict: 'satisfied', text: `Permitted by ${Array.from(filters).join(', ')}`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
@@ -37568,6 +37622,7 @@ const mac_1 = __req("analysis/sim/mac");
 const net_1 = __req("analysis/sim/net");
 const params_1 = __req("analysis/sim/params");
 const speed_1 = __req("model/speed");
+const inspection_1 = __req("analysis/inspection");
 const capabilities_1 = __req("model/capabilities");
 const separation_1 = __req("analysis/sim/separation");
 const separation_2 = __req("analysis/separation");
@@ -41971,21 +42026,10 @@ const p = (0, ip_1.parsePrefix)(text, false);
 return !!p && p.version === a.version && (0, ipmath_1.inPrefix)(p, a);
 }
 function inspectionMatch(model, dev, frame) {
-const d = model.index.devices.get(dev);
-const ins = d && d.appServices ? d.appServices.get('inspection') : undefined;
-const block = ins && Array.isArray(ins.values.block) ? ins.values.block : [];
 const pkt = frame.ip;
-if (!block.length || !pkt || !pkt.l4)
+if (!pkt || !pkt.l4)
 return null;
-const proto = pkt.l4.proto;
-if (proto !== 'tcp' && proto !== 'udp' && proto !== 'icmp')
-return null;
-for (const b of block) {
-const r = (0, params_1.parsePorts)(b);
-if ('list' in r && (0, params_1.portsMatch)(r.list, proto, proto === 'icmp' ? 0 : pkt.l4.dport))
-return b;
-}
-return null;
+return (0, inspection_1.inspectionBlock)(model, dev, pkt.l4.proto, pkt.l4.dport);
 }
 function natPort(l4, side) {
 if (!l4)
@@ -48077,14 +48121,14 @@ exports.ANALYSIS_SUPPORT = [
 {
 id: 'trace',
 name: 'Path tracing (Communication)',
-does: 'Longest-prefix forwarding over connected networks, static routes (distance, metric, recursive next hops) and the routes of enabled routing protocols’ adjacencies through the routing-policy subset (advertised prefixes, a default route, redistribution with its origin history, ordered import/export filters, BGP local preference and AS path); equal-cost paths (up to 16), VRFs, VRRP / HSRP holders, tunnels with their traced underlay, the layer-2 way through VLANs and Wi-Fi networks; the filtering decision of network policies (routers, Layer 3 switches, firewalls) and Security gateways for a given service; NAT of container bridges.',
-not: 'the NAT service’s translations (the simulation applies them), policy-based routing, MPLS label forwarding, multicast forwarding (the simulation forwards multicast), spanning-tree blocking (the cable way is the shortest one through layer-2 devices).',
+does: 'Longest-prefix forwarding over connected networks, static routes (distance, metric, recursive next hops) and the routes of enabled routing protocols’ adjacencies through the routing-policy subset (advertised prefixes, a default route, redistribution with its origin history, ordered import/export filters, BGP local preference and AS path); equal-cost paths (up to 16), VRFs, VRRP / HSRP holders, tunnels with their traced underlay, the layer-2 way through VLANs and Wi-Fi networks; the filtering decision of network policies (routers, Layer 3 switches, firewalls) Security gateways and an inline IDS/IPS’s block list for a given service; NAT of container bridges.',
+not: 'the NAT service’s translations (the simulation applies them), policy-based routing, MPLS label forwarding, multicast forwarding (the simulation forwards multicast), spanning-tree blocking (the cable way is the shortest one through layer-2 devices), an IDS/IPS that has failed open (a state of the simulation).',
 },
 {
 id: 'policy',
 name: 'Network policy',
 does: 'One engine for Communication, Design review and the simulation: a router’s, Layer 3 switch’s or firewall’s ordered rules (addresses and objects, protocol, ports, interfaces and zones, an explicit default action), the rule that decided named (also for the packets of relations and tunnels through it, and IP protocols without ports by `proto: any` rules and the default action, tracked by address pair and IP protocol number); a firewall without one: its relations and allow list. A rule naming a device: that device’s addresses, checked against the device the traffic reaches (an address several devices have and no owner known: undecided, never permitted).',
-not: 'a return decision statically (the simulation keeps a stateful policy’s sessions); application identification, TLS inspection, user identities, NAT rules, VLAN ACLs.',
+not: 'a rule by source port for a trace (the client’s port is chosen at run time: undecided; the simulation decides it per packet), a return decision statically (the simulation keeps a stateful policy’s sessions); application identification, TLS inspection, user identities, NAT rules, VLAN ACLs.',
 },
 {
 id: 'communication',
