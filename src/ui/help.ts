@@ -196,7 +196,7 @@ const MANUAL: Section[] = [
       'Select a router, Layer 3 switch, firewall, load balancer, proxy or gateway. Its **Protocols** card lists what it runs.',
       'If its relations use a protocol it doesn’t run, a suggestion such as **+ Enable OSPF · used by ospf-13** enables it with one click. Otherwise choose one under **Enable a protocol…**.',
       'Fill in what the protocol requires: BGP’s **Local AS number**, OSPF’s **Router ID** (a loopback such as `lo0`, or an IPv4 address), IS-IS’s NET. Until then they are errors, here and in Problems.',
-      'For VRRP or HSRP, open the interface and press **+ VRRP group**: its group number, virtual IP and priority.',
+      'For VRRP or HSRP, open the interface and press **+ VRRP group**: its group number, virtual IP and priority. Preemption is on for VRRP and off for HSRP, GLBP and CARP; the relation’s `preempt: true` or `false` changes it.',
       '**Disable** removes a protocol and its values, after listing them; Ctrl+Z brings them back.',
       '**Routing policy** (a collapsed line on BGP, OSPF, IS-IS, EIGRP and RIP) says what the device advertises: by default every connected network, else the prefixes under **Advertise**; a **Default route** (always, or only while it has one); what it **Redistributes**; and the ordered **Import** and **Export** rules (**+ permit rule**, **+ deny rule**; action, prefix, peer, the lengths and BGP’s local preference or prepend under **More**). The first matching rule decides; a route no rule matches is denied. OSPF and IS-IS flood what they learn: they have **Import** rules only, which decide what the router installs.',
     ],

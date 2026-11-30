@@ -292,16 +292,19 @@ what the advertisements it received told it (below).
   name; a member takes its group's relation (the one naming its
   interface, else one naming the device) for its attributes, preempt;
   a different virtual address under the same group is logged (VRRP,
-  HSRP, GLBP) or, for CARP, discarded. VRRP (RFC 5798) preempts by its
+  HSRP, GLBP) or, for CARP, discarded. VRRP (RFC 9568) preempts by its
   master down timer: a Backup accepts an equal or higher priority (an
   equal one does not preempt, whatever the addresses), discards a lower
   one and takes over when the timer (3 × the interval + its skew)
   expires; a Master steps down for a higher priority, or an equal one
-  from a higher primary address; IPv6 from the link-local address. HSRP
+  from a higher primary address; IPv6 from the link-local address. The
+  state is called Master, as IOS-XE, Junos and EOS print it (RFC 9568
+  renamed it Active). HSRP
   (RFC 2281) decides an equal priority by the address, also for its Coup;
   version 2 (Cisco's) where version 1 can't carry the group — above 255,
-  or IPv6 (UDP 2029 to ff02::66). CARP preempts at once for a strictly
-  higher priority. Not modelled: a priority-0 advertisement on shutdown
+  or IPv6 (UDP 2029 to ff02::66). CARP preempts only with `preempt: true`
+  (off by default, as carp(4)), then at once for a strictly higher
+  priority. Not modelled: a priority-0 advertisement on shutdown
   (an interface or device that goes down simply stops advertising),
   learned advertisement intervals, authentication; GLBP is one virtual
   forwarder (no load sharing); HSRP version 2's hop limit in IPv6 (255)
@@ -358,7 +361,11 @@ what the advertisements it received told it (below).
   answered from the kept response there, a DPD on its way is answered
   there; a DPD of a side's own still outstanding on it ends with it, the
   next one goes in the new SA; a request waiting behind the IKE rekey goes
-  in the new SA with message ID 0. Dead peer detection every interval; either side
+  in the new SA with message ID 0. Dead peer detection every interval; an
+  unanswered DPD request is sent again every interval, `dpd_retries` times
+  (as Junos's interval and threshold; strongSwan instead
+  retransmits it on its IKE schedule, 4 s × 1.8ⁿ, and gives up after 165 s);
+  IKE requests are retransmitted on strongSwan's schedule; either side
   rekeys by its own lifetime — the responder halfway between the
   initiator's rekey time and its lifetime's end (no simultaneous rekeying,
   no nonce comparison). NAT-T is not modelled.
@@ -412,7 +419,11 @@ relations and allow list). Besides it: a Security gateway's domain
 separation (filtering bridge, filtering router, protocol break), a VPN
 gateway's tunnels and an inline IDS/IPS's inspection (its block list, for the service of a trace; see below). NAT: the NAT service (PAT, source NAT, port forwarding) and a
 load balancer's source NAT in the simulation; container bridges' NAT (SNAT
-to the host's address, DNAT for published ports) in both.
+to the host's address, DNAT for published ports) in both. A translation the
+simulation made expires when idle: TCP 2 h 4 min once its handshake completed,
+4 min before that and after a FIN or RST (RFC 5382), UDP 5 min (RFC
+4787), an ICMP echo 60 s (RFC 5508), other IP protocols 10 min; a packet in
+either direction refreshes it.
 
 **Simplifications.**
 
