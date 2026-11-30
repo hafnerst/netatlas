@@ -3700,6 +3700,7 @@ export class Engine {
     const lent = this.borrowed(dev, l3);
     const ownTarget = l3.addrs.some((x) => compareAddr(x.addr, a.tpa) === 0) || (!!lent && compareAddr(lent.addr, a.tpa) === 0);
     const vip = this.protocols ? this.protocols.owns(dev, l3.id).find((o) => compareAddr(o.addr, a.tpa) === 0) : undefined;
+    this.addressConflict(dev, l3, a, ownTarget);
     if (a.gratuitous) {
       // a gratuitous ARP updates an entry the receiver has (RFC 826's merge; Linux's default): it creates none, so a
       // freshly booted network still resolves every next hop with a request and a reply
@@ -3723,6 +3724,27 @@ export class Engine {
       return;
     }
     if (e && e.mac && e.mac !== a.sha) this.learnEntry(dev, l3, a.spa, a.sha, isVirtual(a.sha) ? 'virtual' : 'dynamic', 'ARP from the owner');
+  }
+
+  /** Addresses a device already reported as in conflict, by "device|interface|address" (it defends once, RFC 5227 §2.4). */
+  private conflicts = new Set<string>();
+
+  /**
+   * IPv4 address conflict detection, the receiving side (RFC 5227 §2.1.1, §2.4): an ARP that names an address of this interface
+   * as its sender, from another hardware address, or an ARP Probe (sender 0.0.0.0) for it from another one, is a conflict. The
+   * device says so and defends its address once with an ARP announcement. (Not modeled: the probing before use — an address
+   * is in use at once here — and giving the address up.)
+   */
+  private addressConflict(dev: string, l3: L3Iface, a: ArpPdu, ownTarget: boolean): void {
+    if (a.sha === l3.mac || isVirtual(a.sha)) return;
+    const unspecified = a.spa.bytes.every((b) => b === 0);
+    const mine = unspecified ? (ownTarget ? a.tpa : null) : l3.addrs.find((x) => x.addr.version === 4 && compareAddr(x.addr, a.spa) === 0) ? a.spa : null;
+    if (!mine || mine.version !== 4) return;
+    const k = `${dev}|${l3.id}|${formatAddr(mine)}`;
+    if (this.conflicts.has(k)) return;
+    this.conflicts.add(k);
+    this.note('state', 'arp', dev, '', 'address conflict', 'conflict', `${dev}:${l3.id}: ${formatAddr(mine)} is also claimed by ${a.sha} (${unspecified ? 'an ARP Probe for it' : 'an ARP with it as the sender'}): a duplicate IPv4 address (RFC 5227); ${dev} defends its address with an ARP announcement`);
+    this.gratuitous(dev, l3, mine, l3.mac, `defending the address against ${a.sha} (RFC 5227 §2.4)`);
   }
 
   private ndReceive(dev: string, l3: L3Iface, frame: Frame, nd: NdPdu): void {

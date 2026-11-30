@@ -143,3 +143,22 @@ links:
   assert.ok(gaps[0] > 3.5 && gaps[0] < 4.5, `first gap ${gaps[0]}`);
   for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] / gaps[i - 1] > 1.7 && gaps[i] / gaps[i - 1] < 2.3, `gap ${i}: ${gaps.join(' ')}`);
 });
+
+test('ARP: an address claimed by another hardware address is a conflict — said once, defended with an announcement (RFC 5227 §2.1.1, §2.4)', () => {
+  const s = sim(`netatlas: 1
+title: dup
+devices:
+  - {id: h1, type: endpoint, interfaces: [{id: eth0, ip: 10.0.0.5/24}]}
+  - {id: h2, type: endpoint, interfaces: [{id: eth0, ip: 10.0.0.5/24}]}
+  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]}
+links:
+  - {id: l1, a: "h1:eth0", b: "sw:p1"}
+  - {id: l2, a: "h2:eth0", b: "sw:p2"}
+`);
+  s.runTo(30000);
+  const c = s.events().filter((e) => e.what === 'address conflict');
+  assert.deepEqual(c.map((e) => e.device).sort(), ['h1', 'h2'], 'each says so once');
+  assert.match(c[0].detail, /10\.0\.0\.5 is also claimed by .* duplicate IPv4 address/);
+  const defend = s.events().filter((e) => e.what === 'Gratuitous ARP' && /defending/.test(e.detail));
+  assert.equal(defend.length, 2);
+});

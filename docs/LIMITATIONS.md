@@ -170,8 +170,9 @@ nested network, unallocated), and suggests only unallocated addresses.
 **Not supported.** DHCPDECLINE, RELEASE, INFORM and option 82; DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
 privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP; IPv4
-address conflict detection (RFC 5227: ARP probes and announcements, a
-clash with an address in use); the random factor of the NDP reachable
+address conflict detection's probing (RFC 5227: three ARP Probes and two
+announcements before an address is used — it is used at once here; a
+conflict is detected and defended once, but never given up); the random factor of the NDP reachable
 time (RFC 4861 §6.3.2: exactly the configured time here, not 0.5 to 1.5 times).
 
 ## Layer 2
