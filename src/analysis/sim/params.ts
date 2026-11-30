@@ -19,6 +19,7 @@
 import { DEVICE_TYPE_IDS } from '../../model/device-types';
 import { Capabilities, capabilities, layer3Option } from '../../model/capabilities';
 import { parseSpeed } from '../../model/speed';
+import { DEFAULT_MAX_PATHS } from '../../model/routing-policy';
 
 export type ParamKind = 'duration' | 'count' | 'percent' | 'speed' | 'enum' | 'list';
 export type ParamValue = number | string;
@@ -169,7 +170,7 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'app-timeout', yaml: 'app_timeout', label: 'Application response timeout', layer: 4, kind: 'duration', base: 's', dflt: 5 * S, min: 100, max: 600 * S, source: 'dig’s default timeout (5 s); Windows ping waits 4 s', help: 'A test without an answer within it is reported as timed out.', device: ['endpoint'] }),
   // ------------------------------------------------------------ device attributes only
   P({ key: 'boot-time', yaml: 'boot_time', label: 'Boot time', layer: 0, kind: 'duration', base: 's', dflt: 30 * S, dfltByType: { container: 2 * S, vm: 20 * S, router: 60 * S, firewall: 60 * S, vpn_gateway: 60 * S, security_gateway: 60 * S, load_balancer: 60 * S }, min: 0, max: 3600 * S, source: 'a demonstration value (containers start in seconds, chassis routers in minutes)', help: 'Power on: the time until its interfaces come up.', device: ['all'] }),
-  P({ key: 'ecmp-max', yaml: 'max_paths', label: 'Maximum ECMP paths', layer: 0, kind: 'count', dflt: 4, min: 1, max: 64, source: 'Cisco IOS maximum-paths (4)', help: 'Equal-cost next hops it spreads flows over.', device: ['router'] }),
+  P({ key: 'ecmp-max', yaml: 'max_paths', label: 'Maximum ECMP paths', layer: 0, kind: 'count', dflt: DEFAULT_MAX_PATHS, min: 1, max: 64, source: 'Cisco IOS maximum-paths (4)', help: 'Equal-cost next hops it spreads flows over.', device: ['router'] }),
   P({ key: 'mac-table-size', yaml: 'mac_table_size', label: 'MAC table size', layer: 0, kind: 'count', dflt: 8192, min: 1, max: 1000000, source: 'a small access switch (data sheets: 8 K–16 K entries)', help: 'When it is full, new addresses are not learned and their frames are flooded.', device: ['switch'] }),
   P({ key: 'stp-hello', yaml: 'stp_hello', label: 'STP hello time', layer: 0, kind: 'duration', base: 's', dflt: 2 * S, min: S, max: 10 * S, source: 'IEEE 802.1D-2004 Table 17-1', help: 'RSTP: a switch further from a failure takes over after 3 hellos.', device: ['switch'] }),
   P({ key: 'stp-forward-delay', yaml: 'stp_forward_delay', label: 'STP forward delay', layer: 0, kind: 'duration', base: 's', dflt: 15 * S, min: 4 * S, max: 30 * S, source: 'IEEE 802.1D-2004 Table 17-1', help: 'STP: listening and learning each take this long.', device: ['switch'] }),

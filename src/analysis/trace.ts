@@ -735,7 +735,7 @@ function explainDecision(model: Model, at: At, dest: IpAddr, destText: string, d
     why.rule =
       d.kind === 'blackhole'
         ? `the selected entry for ${prefixText(best.net)} is a blackhole route`
-        : `the longest matching prefix ${prefixText(best.net)}, then the lowest distance (${best.distance}) and metric (${best.metric})${d.hops.length > 1 ? `: ${d.hops.length} equal-cost next hops` : ''}`;
+        : `the longest matching prefix ${prefixText(best.net)}, then the lowest distance (${best.distance}) and metric (${best.metric})${d.capped ? `: ${d.hops.length} of ${d.capped.of} equal-cost next hops (its maximum paths, ${d.capped.max})` : d.hops.length > 1 ? `: ${d.hops.length} equal-cost next hops` : ''}`;
   } else why.rule = 'no matching entry can be used';
   const matching = ribOf(model, at.device, at.vrf, ctx)
     .filter((e) => inPrefix(e.net, dest) && !d.entries.some((x) => same(x, e)))

@@ -52,6 +52,9 @@ export const LINK_STATE: readonly string[] = ['ospf', 'isis'];
 /** What a protocol may redistribute. */
 export const REDISTRIBUTE_SOURCES: readonly string[] = ['connected', 'static', 'bgp', 'eigrp', 'isis', 'ospf', 'rip'];
 /** The default local preference of a BGP route. */
+/** How many equal-cost next hops a router uses unless its `max_paths` says otherwise (Cisco IOS maximum-paths 4): the analysis and the simulation alike. */
+export const DEFAULT_MAX_PATHS = 4;
+
 export const DEFAULT_LOCAL_PREF = 100;
 
 export interface RouteFilterRule {

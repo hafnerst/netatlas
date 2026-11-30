@@ -175,6 +175,98 @@ test('IS-IS: a level-1-only router sends its PDUs to AllL1ISs (01:80:c2:00:00:14
   assert.deepEqual(dst(l2, 'IIH'), ['01:80:c2:00:00:15']);
 });
 
+/** PAIR with a speed on the cable. */
+const SPEED = (x, speed) => PAIR(x).replace('{id: l12, a: "r1:a", b: "r2:a"}', `{id: l12, a: "r1:a", b: "r2:a", speed: ${speed}}`);
+const metricTo = (m, p) => R.dynamicEntries(m, 'r1', '').filter((e) => pfx(e.net) === p).map((e) => e.metric);
+
+test('default metrics as routers have them: OSPF reference bandwidth 100 Mbit/s ÷ the link speed (at least 1), IS-IS 10 per interface, EIGRP the classic composite metric (RFC 7868 §5.6); a written cost wins — the same in the simulation', () => {
+  const ospf = { p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf' };
+  // the neighbour's LAN: the link's cost + the LAN interface's (its stub link, RFC 2328 §12.4.1.1); a speed not written: 1 Gbit/s
+  assert.deepEqual(metricTo(model(SPEED(ospf, '1G')), '10.2.0.0/24'), [2]);
+  assert.deepEqual(metricTo(model(SPEED(ospf, '10M')), '10.2.0.0/24'), [11]);
+  assert.deepEqual(metricTo(model(PAIR(ospf)), '10.2.0.0/24'), [2]);
+  assert.deepEqual(metricTo(model(PAIR({ ...ospf, attrs: 'cost: 7' })), '10.2.0.0/24'), [8]);
+  const isis = { p1: 'isis: {net: 49.0001.0000.0000.0001.00}', p2: 'isis: {net: 49.0001.0000.0000.0002.00}', proto: 'isis' };
+  assert.deepEqual(metricTo(model(PAIR(isis)), '10.2.0.0/24'), [20]);
+  assert.deepEqual(metricTo(model(PAIR({ ...isis, attrs: 'cost: 5' })), '10.2.0.0/24'), [15]);
+  const eigrp = { p1: 'eigrp: {asn: 1}', p2: 'eigrp: {asn: 1}', proto: 'eigrp' };
+  // 256 × (10^7 ÷ 1 000 000 kbit/s + 1 + 1): Cisco's 3072 over Gigabit Ethernet; 100 Mbit/s: 256 × (100 + 10 + 1)
+  assert.deepEqual(metricTo(model(SPEED(eigrp, '1G')), '10.2.0.0/24'), [3072]);
+  assert.deepEqual(metricTo(model(SPEED(eigrp, '100M')), '10.2.0.0/24'), [28416]);
+  // a written EIGRP cost is the interface's delay in tens of µs (Cisco's `delay`): 256 × (10 + 5 + 1)
+  assert.deepEqual(metricTo(model(SPEED({ ...eigrp, attrs: 'cost: 5' }, '1G')), '10.2.0.0/24'), [4096]);
+  // the simulation installs the same metrics
+  for (const [x, sp, want] of [[ospf, '10M', 11], [isis, '1G', 20], [eigrp, '100M', 28416]]) {
+    const s = new S.Simulation(model(SPEED(x, sp)));
+    s.runTo(90000);
+    // (the simulation's decision: the routing tables r1 installed from what it learned)
+    const e = R.lookup(s.model, 'r1', '', parseAddress('10.2.0.5'), s.engine.ctx('r1'));
+    assert.equal(e.kind, 'forward', x.proto);
+    assert.deepEqual(e.entries.map((y) => y.metric), [want], x.proto);
+  }
+});
+
+test('OSPF: the slower way loses by its cost; a redistributed route is external type 2 — metric 20 along the way, an intra-area route preferred over it (RFC 2328 §16.4)', () => {
+  // r1 — r2 over 1G and r1 — r3 — r2 over 10G + 10G: Cisco costs 1 vs 1 + 1, so the direct way; with 10M on r1 — r2: 10 vs 2
+  const tri = (sp12) => `netatlas: 1
+devices:
+  - {id: r1, type: router, router_id: 1.1.1.1, interfaces: [{id: a, ip: 10.0.12.1/30}, {id: b, ip: 10.0.13.1/30}], protocols: {ospf: {}}}
+  - {id: r2, type: router, router_id: 2.2.2.2, interfaces: [{id: a, ip: 10.0.12.2/30}, {id: b, ip: 10.0.23.2/30}, {id: lan, ip: 10.2.0.1/24}], routes: [{prefix: 192.168.9.0/24, via: 10.2.0.9}], protocols: {ospf: {redistribute: [static]}}}
+  - {id: r3, type: router, router_id: 3.3.3.3, interfaces: [{id: a, ip: 10.0.13.2/30}, {id: b, ip: 10.0.23.1/30}], protocols: {ospf: {}}}
+links:
+  - {id: l12, a: "r1:a", b: "r2:a", speed: ${sp12}}
+  - {id: l13, a: "r1:b", b: "r3:a", speed: 10G}
+  - {id: l23, a: "r3:b", b: "r2:b", speed: 10G}
+relations:
+  - {id: o12, protocol: ospf, endpoints: ["r1:a", "r2:a"]}
+  - {id: o13, protocol: ospf, endpoints: ["r1:b", "r3:a"]}
+  - {id: o23, protocol: ospf, endpoints: ["r3:b", "r2:b"]}
+`;
+  const via = (m, p) => R.dynamicEntries(m, 'r1', '').filter((e) => pfx(e.net) === p).map((e) => `${e.peer} ${e.metric}`).sort();
+  assert.deepEqual(via(model(tri('1G')), '10.2.0.0/24'), ['r2 2']);
+  assert.deepEqual(via(model(tri('10M')), '10.2.0.0/24'), ['r3 3']);
+  // the redistributed static route: external type 2, metric 20 wherever it is learned, the cheaper way to r2 chosen
+  assert.deepEqual(via(model(tri('1G')), '192.168.9.0/24'), ['r2 20']);
+  assert.deepEqual(via(model(tri('10M')), '192.168.9.0/24'), ['r3 20']);
+});
+
+test('OSPFv2: a Hello whose network mask differs is discarded on a broadcast network, not on a point-to-point one (RFC 2328 §10.5)', () => {
+  const mask = (attrs) => PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs }).replace('10.0.12.2/30', '10.0.12.2/29');
+  const m = model(mask(''));
+  assert.deepEqual(learned(m, 'r1'), []);
+  assert.ok(R.routingAdjacencies(m).missing.some((x) => /OSPF network mask \/30 on r1, \/29 on r2/.test(x.detail)));
+  // point-to-point: the mask is not compared — the adjacency forms (r1 also learns r2's /29 of the link)
+  assert.deepEqual(learned(model(mask('network-type: point-to-point')), 'r1'), ['10.0.12.0/29', '10.2.0.0/24']);
+  // broadcast and non-broadcast describe the link alike: routes; broadcast against point-to-point: none (the LSAs disagree)
+  assert.deepEqual(learned(model(PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs: 'network-type: {r1: broadcast, r2: non-broadcast}' })), 'r1'), ['10.2.0.0/24']);
+  const pp = model(PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs: 'network-type: {r1: broadcast, r2: point-to-point}' }));
+  assert.deepEqual(learned(pp, 'r1'), []);
+  assert.ok(R.routingAdjacencies(pp).missing.some((x) => /network type broadcast on r1, point-to-point on r2: the adjacency forms, but their router LSAs disagree/.test(x.detail)));
+});
+
+test('ECMP: a router uses at most its maximum paths (4 by default, its max_paths when written), in the static analysis as in the simulation, and says so', () => {
+  const ecmp = (sim = '') => {
+    const ifs = [0, 1, 2, 3, 4].map((k) => `{id: g${k}, ip: 10.0.${k}.1/30}`).join(', ');
+    const routes = [0, 1, 2, 3, 4].map((k) => `{prefix: 10.9.0.0/24, via: 10.0.${k}.2}`).join(', ');
+    const peers = [0, 1, 2, 3, 4].map((k) => `  - {id: p${k}, type: router, interfaces: [{id: a, ip: 10.0.${k}.2/30}]}`).join('\n');
+    const links = [0, 1, 2, 3, 4].map((k) => `  - {id: l${k}, a: "r0:g${k}", b: "p${k}:a"}`).join('\n');
+    return `netatlas: 1\ndevices:\n  - {id: r0, type: router, interfaces: [${ifs}], routes: [${routes}]${sim}}\n${peers}\nlinks:\n${links}\n`;
+  };
+  const m = model(ecmp());
+  const d = R.lookup(m, 'r0', '', parseAddress('10.9.0.5'));
+  assert.deepEqual(d.hops.map((h) => h.iface), ['g0', 'g1', 'g2', 'g3']);
+  assert.deepEqual(d.capped, { max: 4, of: 5 });
+  // Trace path names the cap at the hop
+  const T = load('analysis/trace.js');
+  const t = T.tracePath(model(ecmp().replace("{id: r0, type: router, interfaces: [", "{id: r0, type: router, interfaces: [{id: lan, ip: 10.8.0.1/24}, ")), { from: 'r0:lan', to: '10.9.0.5' });
+  assert.match(t.paths[0].hops[0].why.rule, /4 of 5 equal-cost next hops \(its maximum paths, 4\)/);
+  assert.equal(R.lookup(model(ecmp(', simulation: {max_paths: 2}')), 'r0', '', parseAddress('10.9.0.5')).hops.length, 2);
+  const s = new S.Simulation(m);
+  s.runTo(5000);
+  assert.equal(R.lookup(s.model, 'r0', '', parseAddress('10.9.0.5'), s.engine.ctx('r0')).hops.length, 4);
+  assert.match(s.routeLookup('r0', '10.9.0.5').text, /out g0, .*out g3$/);
+});
+
 test('LDP over IPv6: link Hellos go to ff02::2 from the link-local address with hop limit 255 (RFC 7552 §6.1, §9); the session comes up', () => {
   const text = `netatlas: 1
 devices:
@@ -215,18 +307,4 @@ relations:
   assert.ok(ctl('10.255.0.').length && ctl('10.255.0.').every((e) => /UDP 4784/.test(e.detail)), (ctl('10.255.0.')[0] || {}).detail);
   assert.ok(ctl('10.0.12.').length && ctl('10.0.12.').every((e) => /UDP 3784/.test(e.detail)), (ctl('10.0.12.')[0] || {}).detail);
   assert.deepEqual(states(s), ['r1 Up', 'r1 Up', 'r2 Up', 'r2 Up']);
-});
-
-test('OSPFv2: a Hello whose network mask differs is discarded on a broadcast network, not on a point-to-point one (RFC 2328 §10.5)', () => {
-  const mask = (attrs) => PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs }).replace('10.0.12.2/30', '10.0.12.2/29');
-  const m = model(mask(''));
-  assert.deepEqual(learned(m, 'r1'), []);
-  assert.ok(R.routingAdjacencies(m).missing.some((x) => /OSPF network mask \/30 on r1, \/29 on r2/.test(x.detail)));
-  // point-to-point: the mask is not compared — the adjacency forms (r1 also learns r2's /29 of the link)
-  assert.deepEqual(learned(model(mask('network-type: point-to-point')), 'r1'), ['10.0.12.0/29', '10.2.0.0/24']);
-  // broadcast and non-broadcast describe the link alike: routes; broadcast against point-to-point: none (the LSAs disagree)
-  assert.deepEqual(learned(model(PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs: 'network-type: {r1: broadcast, r2: non-broadcast}' })), 'r1'), ['10.2.0.0/24']);
-  const pp = model(PAIR({ p1: 'ospf: {}', p2: 'ospf: {}', proto: 'ospf', attrs: 'network-type: {r1: broadcast, r2: point-to-point}' }));
-  assert.deepEqual(learned(pp, 'r1'), []);
-  assert.ok(R.routingAdjacencies(pp).missing.some((x) => /network type broadcast on r1, point-to-point on r2: the adjacency forms, but their router LSAs disagree/.test(x.detail)));
 });
