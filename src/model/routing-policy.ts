@@ -30,8 +30,10 @@
  *                   it has no export filter, and its `import:` filter only
  *                   decides what the device installs.
  *
- * BGP selection: the highest local preference (100 by default; eBGP
- * resets it), then the shortest AS path, then the lowest cost; a route
+ * BGP selection, one best path (RFC 4271 §9.1.2.2; no multipath): the
+ * highest local preference (100 by default; eBGP resets it), then the
+ * shortest AS path, an eBGP route over an iBGP one, the lowest cost, the
+ * lowest BGP Identifier of the peer, the lowest peer address; a route
  * whose AS path holds the receiver's AS is refused (loop prevention). Not
  * modeled: route maps beyond these matches and sets, communities, MED,
  * route reflection, iBGP split horizon, summarisation, areas. Pure.

@@ -66,3 +66,51 @@ test('EIGRP: a Hello of another AS is discarded — no neighbour in the simulati
   assert.deepEqual(states(t), ['r1 Up', 'r2 Up']);
   assert.ok(t.events().some((e) => e.kind === 'message' && e.protocol === 'eigrp' && e.what === 'Hello' && /AS 10, hold/.test(e.detail)));
 });
+
+/** r1 (AS 1) with eBGP to r2 (AS 2) and r3 (AS 3), both of which peer with r4 (AS 4), which has the LAN 10.4.0.0/24. */
+const DIAMOND = (x = {}) => `netatlas: 1
+devices:
+  - {id: r1, type: router, interfaces: [{id: a, ip: 10.0.12.1/30}, {id: b, ip: 10.0.13.1/30}], protocols: {bgp: {asn: 1}}}
+  - {id: r2, type: router, router_id: ${x.r2 || '2.2.2.2'}, interfaces: [{id: a, ip: 10.0.12.2/30}, {id: b, ip: 10.0.24.1/30}], protocols: {bgp: {asn: 2}}}
+  - {id: r3, type: router, router_id: ${x.r3 || '3.3.3.3'}, interfaces: [{id: a, ip: 10.0.13.2/30}, {id: b, ip: 10.0.34.1/30}], protocols: {bgp: {asn: ${x.as3 || 3}}}}
+  - {id: r4, type: router, interfaces: [{id: a, ip: 10.0.24.2/30}, {id: b, ip: 10.0.34.2/30}, {id: lan, ip: 10.4.0.1/24}], protocols: {bgp: {asn: 4}}}
+links:
+  - {id: l12, a: "r1:a", b: "r2:a"}
+  - {id: l13, a: "r1:b", b: "r3:a"}
+  - {id: l24, a: "r2:b", b: "r4:a"}
+  - {id: l34, a: "r3:b", b: "r4:b"}
+relations:
+  - {id: b12, protocol: ebgp, endpoints: ["r1:a", "r2:a"]${x.b12 || ''}}
+  - {id: b13, protocol: ebgp, endpoints: ["r1:b", "r3:a"]}
+  - {id: b24, protocol: ebgp, endpoints: ["r2:b", "r4:a"]}
+  - {id: b34, protocol: ebgp, endpoints: ["r3:b", "r4:b"]}
+`;
+const bgpTo = (m, dev, p) => R.dynamicEntries(m, dev, '').filter((e) => pfx(e.net) === p).map((e) => `${e.peer} [${e.asPath.join(' ')}]`);
+
+test('BGP picks one best path (RFC 4271 §9.1.2.2): no multipath between equal paths, the lower BGP Identifier of the peer wins, each path with its own AS path', () => {
+  const m = model(DIAMOND());
+  // two paths of equal local preference and AS-path length: r2's (identifier 2.2.2.2) wins over r3's (3.3.3.3)
+  assert.deepEqual(bgpTo(m, 'r1', '10.4.0.0/24'), ['r2 [2 4]']);
+  const d = R.lookup(m, 'r1', '', parseAddress('10.4.0.5'));
+  assert.deepEqual(d.hops.map((h) => h.iface), ['a']);
+  // the identifiers the other way round: r3's path
+  assert.deepEqual(bgpTo(model(DIAMOND({ r2: '9.9.9.9' })), 'r1', '10.4.0.0/24'), ['r3 [3 4]']);
+  // the shorter AS path still wins first, whatever the identifiers (prepending on r2's export makes r2's longer)
+  const pre = model(DIAMOND({ r2: '1.0.0.1' }).replace('protocols: {bgp: {asn: 2}}', 'protocols: {bgp: {asn: 2, export: [{action: permit, prefix: 10.4.0.0/24, prepend: 2}, {action: permit}]}}'));
+  assert.deepEqual(bgpTo(pre, 'r1', '10.4.0.0/24'), ['r3 [3 4]']);
+});
+
+test('BGP: a route from an eBGP peer is preferred over one from an iBGP peer before any cost or identifier (RFC 4271 §9.1.2.2 d)', () => {
+  // r3 in r1's AS: r1 hears 10.4/24 from r2 (eBGP, AS path 2 4) and from r3 (iBGP, AS path 4) — the AS path decides first: r3's
+  const m = model(DIAMOND({ as3: 1 }).replace('{id: b13, protocol: ebgp', '{id: b13, protocol: ibgp'));
+  assert.deepEqual(bgpTo(m, 'r1', '10.4.0.0/24'), ['r3 [4]']);
+  // equal AS paths (r4 prepends towards r3): eBGP r2 beats iBGP r3 although r3's identifier is lower
+  const e = model(DIAMOND({ as3: 1, r2: '9.9.9.9', r3: '1.0.0.9' }).replace('{id: b13, protocol: ebgp', '{id: b13, protocol: ibgp').replace('protocols: {bgp: {asn: 4}}', 'protocols: {bgp: {asn: 4, export: [{action: permit, prefix: 10.4.0.0/24, peer: r3, prepend: 1}, {action: permit}]}}'));
+  assert.deepEqual(bgpTo(e, 'r1', '10.4.0.0/24'), ['r2 [2 4]']);
+});
+
+test('EIGRP: a route redistributed into EIGRP is external — distance 170, not 90 (Cisco D EX)', () => {
+  const m = model(PAIR({ p1: 'eigrp: {asn: 10}', p2: 'eigrp: {asn: 10, redistribute: [static]}', proto: 'eigrp' }).replace("interfaces: [{id: a, ip: 10.0.12.2/30}, {id: lan, ip: 10.2.0.1/24}]", "interfaces: [{id: a, ip: 10.0.12.2/30}, {id: lan, ip: 10.2.0.1/24}], routes: [{prefix: 192.168.9.0/24, via: 10.2.0.9}]"));
+  const e = R.dynamicEntries(m, 'r1', '');
+  assert.deepEqual(e.map((x) => `${pfx(x.net)} ${x.distance}`).sort(), ['10.2.0.0/24 90', '192.168.9.0/24 170']);
+});
