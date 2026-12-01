@@ -59664,6 +59664,7 @@ const communication_1 = __req("analysis/communication");
 const exec_scope_1 = __req("analysis/exec-scope");
 const expectations_1 = __req("analysis/expectations");
 const failure_1 = __req("analysis/failure");
+const internals_1 = __req("analysis/sim/internals");
 const relevance_1 = __req("analysis/sim/relevance");
 const simulation_1 = __req("analysis/sim/simulation");
 exports.OUTCOME_TEXT = { satisfied: 'Satisfied', violated: 'Violated', indeterminate: 'Indeterminate', unsupported: 'Unsupported' };
@@ -59757,6 +59758,7 @@ const params = {};
 for (const p of exp.params)
 params[p.key] = p.value;
 this.sim = new simulation_1.Simulation(this.model, { params });
+this.engine = (0, internals_1.engineOf)(this.sim);
 const n = model.devices.length;
 const scopeLine = !scope ? `Entire model (${n} device${n === 1 ? '' : 's'})` : `${(0, experiments_1.scopeText)(exp.scope)}: ${scope.devices.size} of ${n} devices run${scope.caveats.length ? ` — may differ from the entire model: ${scope.caveats.join('; ')}` : ''}`;
 this.res = { experiment: exp.id, name: exp.name, fingerprint, timing: 'scenario', duration: exp.duration, settle: exp.settle, start: exp.start, scope: scopeLine, reached: -exp.settle, state: 'running', params: exp.params.slice(), actions: [], observations: [], events: [], summary: '' };
@@ -59786,7 +59788,7 @@ now() {
 return this.sim.now - this.exp.settle;
 }
 at(t, fn) {
-this.sim.engine.at(this.exp.settle + t, () => {
+this.engine.at(this.exp.settle + t, () => {
 if (this.res.state !== 'running')
 return;
 fn();
@@ -59797,7 +59799,7 @@ prepare() {
 if (this.prepared || this.res.state !== 'running')
 return;
 this.prepared = true;
-const e = this.sim.engine;
+const e = this.engine;
 if (this.exp.start === 'cold') {
 const off = [];
 let guests = 0;
@@ -59880,7 +59882,7 @@ for (const y of [settle + x, settle + x + (o.within || 0)])
 if (y > t + 1e-6)
 best = Math.min(best, y);
 });
-this.sim.engine.booting.forEach((until, dev) => {
+this.engine.booting.forEach((until, dev) => {
 if (until > t + 1e-6 && this.relevance.spec.devices.has(dev))
 best = Math.min(best, until);
 });
@@ -59906,7 +59908,7 @@ return found;
 status() {
 if (this.res.state !== 'running' || !this.prepared)
 return [];
-const e = this.sim.engine;
+const e = this.engine;
 const out = [];
 const devs = Array.from(this.relevance.spec.devices.keys());
 const booting = devs.filter((d) => {
@@ -60038,18 +60040,18 @@ const refused = this.res.actions.filter((a) => a.state === 'refused' || a.state 
 this.res.summary = `${n} observation${n === 1 ? '' : 's'}: ${['satisfied', 'violated', 'indeterminate', 'unsupported'].filter((k) => c[k]).map((k) => `${c[k]} ${k}`).join(', ') || 'none'}${refused ? `; ${refused} action${refused === 1 ? '' : 's'} not submitted` : ''}${state === 'stopped' ? ' (stopped)' : ''}`;
 }
 comingUp(dev) {
-const p = this.sim.engine.powerState(dev);
+const p = this.engine.powerState(dev);
 if (!p)
 return false;
 if (p.state === 'booting')
 return true;
-return p.state === 'off' && !!p.why && /waits for its host|down with its host|container engine/.test(p.why) && this.sim.engine.off.has(dev) && this.hostComing(dev);
+return p.state === 'off' && !!p.why && /waits for its host|down with its host|container engine/.test(p.why) && this.engine.off.has(dev) && this.hostComing(dev);
 }
 hostComing(dev) {
-const h = this.sim.engine.hostNow(dev);
+const h = this.engine.hostNow(dev);
 if (h === undefined)
 return false;
-const p = this.sim.engine.powerState(h);
+const p = this.engine.powerState(h);
 return !!p && (p.state === 'booting' || p.state === 'on');
 }
 apply(a, index, due) {
@@ -60133,7 +60135,7 @@ log(done.length > 0, done.length ? `${a.do === 'fail' ? 'failed' : 'restored'}: 
 return;
 }
 case 'shut':
-log(s.shut(dev, iface), s.engine.isShut(dev, iface) ? `shut ${a.target}` : `${a.target} can't be shut`);
+log(s.shut(dev, iface), this.engine.isShut(dev, iface) ? `shut ${a.target}` : `${a.target} can't be shut`);
 return;
 case 'no_shut':
 log(s.noShut(dev, iface), `brought ${a.target} up`);
@@ -60297,7 +60299,7 @@ return verdict(n >= need ? 'delivered' : 'not delivered', `${n >= need ? 'delive
 case 'device': {
 if (outside(o.target))
 return out('indeterminate', `${o.target} is outside the experiment's scope`);
-const ps = s.engine.powerState(o.target);
+const ps = this.engine.powerState(o.target);
 if (!ps)
 return out('unsupported', `${o.target} has no power lifecycle of its own (a passive or external object)`);
 if (ps.state === 'booting')
@@ -60310,13 +60312,13 @@ return verdict(match, `${o.target} ${actual === 'operational' ? 'is operational'
 case 'interface': {
 if (!this.model.index.interfaces.has((0, types_1.ifaceKey)(dev, iface)))
 return out('indeterminate', `${o.target} is not in the experiment's scope`);
-const up = s.engine.portUp(dev, iface) && !s.downRefs().some((r) => r === `iface:${dev}:${iface}`);
+const up = this.engine.portUp(dev, iface) && !s.downRefs().some((r) => r === `iface:${dev}:${iface}`);
 return verdict(up ? 'up' : 'down', `${o.target} is ${up ? 'up' : 'down'}`);
 }
 case 'link': {
 if (!this.model.index.links.has(o.target))
 return out('indeterminate', `${o.target} is not in the experiment's scope`);
-const up = s.engine.cableUp(o.target) && s.engine.linkUp(o.target);
+const up = this.engine.cableUp(o.target) && this.engine.linkUp(o.target);
 return verdict(up ? 'up' : 'down', `${o.target} is ${up ? 'up' : 'down'}`);
 }
 case 'address': {
@@ -60452,6 +60454,23 @@ if (!obs.some((x) => x.changed))
 lines.push('Every observation came out as before.');
 lines.push(diverge ? `The event sequences part at event ${diverge.index + 1}: before “${diverge.before || 'nothing'}”, now “${diverge.after || 'nothing'}”.` : 'The event sequences are the same.');
 return { observations: obs, diverge, modelChanged: before.fingerprint !== after.fingerprint, incomplete: Array.from(new Set(incomplete)), lines };
+}
+
+};
+__defs["analysis/sim/internals"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.registerEngine = registerEngine;
+exports.engineOf = engineOf;
+const engines = new WeakMap();
+function registerEngine(sim, engine) {
+engines.set(sim, engine);
+}
+function engineOf(sim) {
+const e = engines.get(sim);
+if (!e)
+throw new Error('a Simulation without an engine');
+return e;
 }
 
 };
@@ -60674,6 +60693,7 @@ const actions_1 = __req("analysis/sim/actions");
 const test_plan_1 = __req("analysis/sim/test-plan");
 const ip_1 = __req("model/ip");
 const applications_1 = __req("model/applications");
+const internals_1 = __req("analysis/sim/internals");
 var engine_2 = __req("analysis/sim/engine");
 Object.defineProperty(exports, "fmtSec", { enumerable: true, get: function () { return engine_2.fmtSec; } });
 var travel_1 = __req("analysis/sim/travel");
@@ -60751,6 +60771,7 @@ this.actionCount = 0;
 this.actSeq = 0;
 this.model = model;
 this.engine = new engine_1.Engine(model, opts);
+(0, internals_1.registerEngine)(this, this.engine);
 this.protocols = new protocols_1.ProtocolSim(this.engine, { ...proto_routing_1.ROUTING_BEHAVIOURS, ...proto_other_1.OTHER_BEHAVIOURS });
 (0, proto_other_1.installBootGarp)(this.protocols);
 (0, proto_other_1.installFhrp)(this.protocols);
@@ -61216,6 +61237,100 @@ return this.multicast.memberTable(dev);
 }
 mrouteTable(dev) {
 return this.multicast.mrouteTable(dev);
+}
+querierRoles() {
+return this.multicast.querierRoles();
+}
+querierTable(dev) {
+return this.multicast.querierTable(dev);
+}
+snoopRoles(dev) {
+return this.multicast.snoopRoles(dev);
+}
+joinedGroups(dev) {
+return this.multicast.joined(dev);
+}
+streamsOf(dev) {
+return this.multicast.streamsOf(dev);
+}
+restartStream(dev, iface, group) {
+return this.multicast.restartStream(dev, iface, group);
+}
+startableApps(dev) {
+return this.apps.startable(dev);
+}
+stateTables(dev) {
+const out = [];
+if (this.multicast.igmpDevice(dev))
+out.push('igmp');
+if (this.multicast.querierDevice(dev))
+out.push('querier');
+if (this.multicast.mcRouter(dev))
+out.push('mroute');
+if (this.multicast.snoopDevice(dev))
+out.push('snoop');
+if (this.multicast.memberDevice(dev))
+out.push('members');
+if (this.netsvc.hasLeases(dev))
+out.push('dhcp');
+if (this.netsvc.hasZones(dev))
+out.push('dnszone');
+if (this.netsvc.resolves(dev))
+out.push('dnscache');
+if (this.mqtt.brokers.has(dev))
+out.push('mqtt');
+if (this.mqtt.clients.some((c) => c.run.dev === dev))
+out.push('mqttc');
+if (this.ipv6.hasTable(dev))
+out.push('ipv6');
+if (this.ptp.clocks.has(dev))
+out.push('ptp');
+if (this.ntp.has(dev))
+out.push('ntp');
+return out;
+}
+ipv6Table(dev) {
+return this.ipv6.table(dev);
+}
+ptpTable(dev) {
+return this.ptp.table(dev);
+}
+ntpTable(dev) {
+return this.ntp.table(dev);
+}
+ipv6Marks() {
+const out = [];
+for (const h of this.ipv6.hosts.values()) {
+const mark = this.ipv6.mark(h.dev, h.iface);
+if (mark)
+out.push({ dev: h.dev, iface: h.iface, mark });
+}
+return out;
+}
+ptpMarks() {
+const out = new Map();
+for (const dev of Array.from(this.ptp.clocks.keys()).sort()) {
+const m = this.ptp.mark(dev);
+if (m)
+out.set(dev, m);
+}
+return out;
+}
+listeningText(dev) {
+return this.transport.listening(dev).text;
+}
+findTest(id) {
+return this.transport.tests.find((x) => x.id === id);
+}
+opaqueRoute(from, to, initiator) {
+return this.opaque.route(from, to, initiator);
+}
+opaqueDown() {
+return { failed: this.opaque.failed, detached: this.opaque.detached, shut: this.opaque.shut };
+}
+ifaceMac(dev, iface) {
+const m = this.engine.net.macs.get(dev + ':' + iface);
+return m ? m.mac : undefined;
 }
 downRefs() {
 return this.engine.downRefs();
@@ -83702,18 +83817,12 @@ tx.setAttribute('x', (x + 15).toFixed(1));
 }
 }
 ptpMarks() {
-const out = new Map();
-for (const dev of Array.from(this.sim.ptp.clocks.keys()).sort()) {
-const m = this.sim.ptp.mark(dev);
-if (m)
-out.set(dev, m);
-}
-return out;
+return this.sim.ptpMarks();
 }
 snoopBadges() {
 const out = new Map();
 for (const id of this.sim.simDeviceIds().sort()) {
-const rs = this.sim.multicast.snoopRoles(id);
+const rs = this.sim.snoopRoles(id);
 if (rs.length)
 out.set(id, rs);
 }
@@ -83722,7 +83831,7 @@ return out;
 querierMarks() {
 const out = new Map();
 const by = new Map();
-for (const q of this.sim.multicast.querierRoles()) {
+for (const q of this.sim.querierRoles()) {
 if (q.kind === 'switch')
 continue;
 if (q.role !== 'querier' && q.role !== 'starting' && q.role !== 'non-querier')
@@ -83756,7 +83865,7 @@ return out;
 queryDiagnostics() {
 const now = this.sim.now;
 const target = now + this.pacer.behind;
-return this.sim.multicast.querierRoles().map((q) => {
+return this.sim.querierRoles().map((q) => {
 const next = q.nextAt < 0 ? 'none' : q.nextAt <= target && q.nextAt > now ? 'overdue' : 'scheduled';
 const hops = q.lastQuery < 0 ? [] : this.sim.allFlights.filter((f) => f.protocol === 'igmp' && f.sender === q.dev && /Query/.test(f.label) && f.t0 >= q.lastQuery - 1 && f.view === this.host.view()).map((f) => {
 const it = this.pacer.find(f.id);
@@ -84027,41 +84136,13 @@ if (d.arp)
 out.push('conn');
 if (this.isFirewall(dev))
 out.push('fw');
-if (this.sim.multicast.igmpDevice(dev))
-out.push('igmp');
-if (this.sim.multicast.querierDevice(dev))
-out.push('querier');
-if (this.sim.multicast.mcRouter(dev))
-out.push('mroute');
-if (this.sim.multicast.snoopDevice(dev))
-out.push('snoop');
-if (this.sim.multicast.memberDevice(dev))
-out.push('members');
-if (this.sim.netsvc.hasLeases(dev))
-out.push('dhcp');
-if (this.sim.netsvc.hasZones(dev))
-out.push('dnszone');
-if (this.sim.netsvc.resolves(dev))
-out.push('dnscache');
-if (this.sim.mqtt.brokers.has(dev))
-out.push('mqtt');
-if (this.sim.mqtt.clients.some((c) => c.run.dev === dev))
-out.push('mqttc');
-if (this.sim.ipv6.hasTable(dev))
-out.push('ipv6');
-if (this.sim.ptp.clocks.has(dev))
-out.push('ptp');
-if (this.sim.ntp.has(dev))
-out.push('ntp');
+out.push(...this.sim.stateTables(dev));
 return out;
 }
 ipv6Marks() {
 const out = new Map();
-for (const h of this.sim.ipv6.hosts.values()) {
-const m = this.sim.ipv6.mark(h.dev, h.iface);
-if (m)
-out.set(`iface:${h.dev}:${h.iface}`, m);
-}
+for (const m of this.sim.ipv6Marks())
+out.set(`iface:${m.dev}:${m.iface}`, m.mark);
 return out;
 }
 leaseMarks() {
@@ -84094,7 +84175,7 @@ return () => this.sim.snoopTable(dev);
 if (kind === 'members')
 return () => this.sim.memberTable(dev);
 if (kind === 'querier')
-return () => this.sim.multicast.querierTable(dev);
+return () => this.sim.querierTable(dev);
 if (kind === 'mroute')
 return () => this.sim.mrouteTable(dev);
 if (kind === 'dhcp')
@@ -84108,17 +84189,17 @@ return () => this.sim.mqttBrokerTable(dev);
 if (kind === 'mqttc')
 return () => this.sim.mqttClientTable(dev);
 if (kind === 'ipv6')
-return () => this.sim.ipv6.table(dev);
+return () => this.sim.ipv6Table(dev);
 if (kind === 'ptp')
-return () => this.sim.ptp.table(dev);
+return () => this.sim.ptpTable(dev);
 if (kind === 'ntp')
-return () => this.sim.ntp.table(dev);
+return () => this.sim.ntpTable(dev);
 if (kind === 'arp')
 return () => ({ v4: this.sim.arpTable(dev), v6: this.sim.ndTable(dev), timers: this.sim.arpTimers(dev), scale: this.sim.timerScale });
 if (kind === 'mac')
 return () => ({ rows: this.sim.macTable(dev), timers: this.sim.macTimers(dev), scale: this.sim.timerScale });
 if (kind === 'conn')
-return () => ({ rows: this.sim.connTable(dev), listening: this.sim.transport.listening(dev).text });
+return () => ({ rows: this.sim.connTable(dev), listening: this.sim.listeningText(dev) });
 return () => ({ rows: this.sim.sessionTable(dev), timers: this.sim.sessionTimers(dev).map(timerOf) });
 }
 isFirewall(dev) {
@@ -84279,18 +84360,18 @@ items.push({ label: 'Use as sender', act: () => void this.setSender(dev, true) }
 const sdv = this.sim.simDevice(dev);
 if (d && d.arp && sdv && !sdv.routes) {
 items.push({ label: 'Join multicast group…', act: () => this.multicastFrom(dev, 'join') });
-for (const j of this.sim.multicast.joined(dev))
+for (const j of this.sim.joinedGroups(dev))
 items.push({ label: `Leave group ${j.group}`, act: () => void this.leaveGroup(dev, j.iface, j.group) });
-if (this.sim.multicast.joined(dev).length)
+if (this.sim.joinedGroups(dev).length)
 items.push({ label: 'Leave multicast group…', act: () => this.multicastFrom(dev, 'leave') });
 items.push({ label: 'Start multicast stream…', act: () => this.multicastFrom(dev, 'stream') });
-if (this.sim.apps.startable(dev).length)
+if (this.sim.startableApps(dev).length)
 items.push({ label: 'Start application…', act: () => this.appFrom(dev) });
-for (const st of this.sim.multicast.streamsOf(dev)) {
+for (const st of this.sim.streamsOf(dev)) {
 if (st.running)
 items.push({ label: `Stop stream ${st.group}`, act: () => void this.stopStream(dev, st.iface, st.group) });
 else
-items.push({ label: `Start stream ${st.group} again`, act: () => void this.did(this.sim.multicast.restartStream(dev, st.iface, st.group), `${dev} streams to ${st.group} again`) });
+items.push({ label: `Start stream ${st.group} again`, act: () => void this.did(this.sim.restartStream(dev, st.iface, st.group), `${dev} streams to ${st.group} again`) });
 }
 }
 this.domainItems(dev, items, x, y);
@@ -84501,7 +84582,7 @@ inspectTest(testId) {
 const e = this.sim.events().find((x) => x.test === testId && x.kind === 'message' && !!x.hdr);
 if (e)
 return this.inspectEvent(e.seq);
-const t = this.sim.transport.tests.find((x) => x.id === testId);
+const t = this.sim.findTest(testId);
 return !!t && t.pktIds.length > 0 && this.inspectPacket(t.pktIds[0], `the first packet of message ${t.msg || 1}${t.app ? ' of ' + t.app : ''}`);
 }
 testRunning() {
@@ -86533,9 +86614,9 @@ this.sync();
 }
 sync() {
 const sim = this.host.sim();
-const devs = hostOptions(sim).map((o) => (!o.value || o.disabled || sim.multicast.joined(o.value).length ? o : { ...o, label: `${o.value} — no membership`, disabled: true }));
-this.t.sync(devs, (d) => hostIfaces(sim, d).map((o) => (o.disabled || sim.multicast.joined(d).some((j) => j.iface === o.value) ? o : { ...o, label: `${o.label} — no membership`, disabled: true })));
-const groups = this.t.dev.value && this.t.iface.value ? sim.multicast.joined(this.t.dev.value).filter((j) => j.iface === this.t.iface.value) : [];
+const devs = hostOptions(sim).map((o) => (!o.value || o.disabled || sim.joinedGroups(o.value).length ? o : { ...o, label: `${o.value} — no membership`, disabled: true }));
+this.t.sync(devs, (d) => hostIfaces(sim, d).map((o) => (o.disabled || sim.joinedGroups(d).some((j) => j.iface === o.value) ? o : { ...o, label: `${o.label} — no membership`, disabled: true })));
+const groups = this.t.dev.value && this.t.iface.value ? sim.joinedGroups(this.t.dev.value).filter((j) => j.iface === this.t.iface.value) : [];
 fill(this.doc, this.group, [{ value: '', label: groups.length ? 'Select…' : this.t.iface.value ? 'No membership here' : 'Choose an interface first' }].concat(groups.map((j) => ({ value: j.group, label: `${j.group} (${(0, ip_1.parseAddress)(j.group).version === 4 ? 'IGMP' : 'MLD'}${j.sources.length ? ', sources ' + j.sources.join(', ') : ''})` }))));
 this.group.disabled = !groups.length;
 const ctx = this.group.value ? sim.leaveContext(this.t.dev.value, this.t.iface.value, this.group.value) : '';
@@ -86643,11 +86724,11 @@ const devs = [{ value: '', label: 'Select…' }];
 for (const d of sim.model.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1))) {
 if (!d.applications || !d.applications.length)
 continue;
-const n = sim.apps.startable(d.id).length;
+const n = sim.startableApps(d.id).length;
 devs.push({ value: d.id, label: n ? d.id : `${d.id} — listeners only`, disabled: !n });
 }
 fill(this.doc, this.dev, devs);
-const apps = this.dev.value ? sim.apps.startable(this.dev.value) : [];
+const apps = this.dev.value ? sim.startableApps(this.dev.value) : [];
 fill(this.doc, this.app, [{ value: '', label: apps.length ? 'Select…' : this.dev.value ? 'No application to start' : 'Choose a device first' }].concat(apps.map((a) => ({ value: a.id, label: (0, applications_1.appSummary)(a) }))));
 if (apps.length === 1 && !this.app.value)
 this.app.value = apps[0].id;
@@ -86856,7 +86937,7 @@ const spec = this.spec();
 let why = !ic ? 'Choose an interconnect.' : !spec.initiator ? 'Choose who initiates it.' : !spec.from ? 'Choose where the data comes from.' : !spec.to.length ? 'Choose where it goes.' : null;
 if (!why)
 for (const t of spec.to) {
-const r = sim.opaque.route(spec.from, t, spec.initiator);
+const r = sim.opaqueRoute(spec.from, t, spec.initiator);
 if (typeof r === 'string') {
 why = r.charAt(0).toUpperCase() + r.slice(1) + '.';
 break;
@@ -86890,7 +86971,7 @@ this.sync();
 }
 sync() {
 const sim = this.host.sim();
-const o = sim.opaque;
+const o = sim.opaqueDown();
 const opts = [{ value: '', label: 'Select…' }];
 for (const ic of sim.model.interconnects)
 opts.push({ value: 'interconnect=' + ic.id, label: `Interconnect ${ic.id}${o.failed.has(ic.id) ? ' (failed)' : ''}`, disabled: o.failed.has(ic.id) });
