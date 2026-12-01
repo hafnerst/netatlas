@@ -195,7 +195,7 @@ export async function protocolSimulation(ctx: SelfTestContext): Promise<void> {
     ctl.runTo(sim.now + 30000);
     await tick();
     check(`${theme}: at a timer scale of 1:60 entries age out or are refreshed (core1’s 300 s timeout is 5 s here), and the tables say so`, sim.events().some((e) => e.device === 'core1' && e.kind === 'table' && /refreshing|expired/.test(e.detail)) && /1:60/.test(st.textContent || ''));
-    const coreMac = sim.engine.net.macs.get('core1:Vlan10')!.mac;
+    const coreMac = sim.ifaceMac('core1', 'Vlan10')!;
     const before = sim.macTable('acc-sw').find((x) => x.mac === coreMac);
     ctl.failLink('link:l-acc-core1');
     ctl.runTo(sim.now + 15000);
@@ -264,7 +264,7 @@ export async function protocolSimulation(ctx: SelfTestContext): Promise<void> {
     check(`${theme}: the dots’ shapes are explained: a circle unicast, a square broadcast, a diamond multicast`, doc.querySelectorAll('#sim-shapes svg').length === 3 && /unicast.*broadcast.*multicast/.test(q('#sim-shapes')!.textContent || ''));
     ctl.advance(300);
     const fi = ctl.pacer.items.find((it) => !!it.f.hdr && it.f.view === 'physical' && it.drawn);
-    const fl = fi ? fi.f : sim.engine.flights.filter((f) => !!f.hdr && f.view === 'physical').slice(-1)[0];
+    const fl = fi ? fi.f : sim.allFlights.filter((f) => !!f.hdr && f.view === 'physical').slice(-1)[0];
     ctl.setPlaying(true);
     if (fl) ctl.inspectFlight(fl.id);
     await tick();
