@@ -1743,6 +1743,7 @@ export class App {
       st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${this.loadErrors.length} error(s)` : 'No model open · everything runs locally in this page';
       this.doc.title = 'netatlas';
     }
+    this.announceStatus();
     // the diagram filters need a drawn model: on the start screen they are greyed out and show their defaults
     const opts: Array<[string, boolean]> = [
       ['opt-labels', s ? s.state.showLabels : true],
@@ -1767,6 +1768,27 @@ export class App {
     this.updateDevicesControl();
     this.updateLayoutStatus();
     this.layoutFilters();
+  }
+
+  /** what announceStatus last said: the model it was about, and its error count */
+  private announced: { doc: ModelDoc | null; errors: number } | null = null;
+
+  /**
+   * The status line is not a live region: it is rebuilt on every change (in a simulation, every few seconds), and a
+   * screen reader would read the whole line again each time (A11Y-11). What really changes is said once, in
+   * #status-live: a model opened or closed, and a new error count. Saving, linking and edits have their own toast.
+   */
+  private announceStatus(): void {
+    const live = this.doc.getElementById('status-live');
+    const d = this.mdoc;
+    const errors = d ? d.errors.length : 0;
+    const was = this.announced;
+    this.announced = { doc: d, errors };
+    if (!live || !was) return;
+    let say = '';
+    if (was.doc !== d) say = d ? `Opened ${d.fileName}: ${this.fileState().text}${errors ? `, ${errors} error${errors > 1 ? 's' : ''}` : ''}.` : 'No model open.';
+    else if (d && was.errors !== errors) say = errors ? `${errors} error${errors > 1 ? 's' : ''} in the model.` : 'No errors in the model.';
+    if (say && live.textContent !== say) live.textContent = say;
   }
 
   /** The Auto-arrange buttons and the layout status of the shown view (ArrangeController.updateStatus). */

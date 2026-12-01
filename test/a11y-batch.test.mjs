@@ -83,6 +83,16 @@ test('the simulation clock is in no live region: the banner text is plain, the s
   assert.match(app, /'Simulation stopped\.'/);
 });
 
+test('the status bar is no live region (it is rebuilt on every change); what really changes is said once, in its own status element', () => {
+  assert.match(html, /<footer id="status"><\/footer>/);
+  assert.doesNotMatch(/<footer[^>]*>/.exec(html)[0], /aria-live|role=/);
+  assert.match(html, /<span id="status-live" class="sr-only" role="status"><\/span>/);
+  const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
+  // said: a model opened or closed, a new error count; set only when the text differs
+  assert.match(app, /private announceStatus\(\): void \{/);
+  assert.match(app, /if \(say && live\.textContent !== say\) live\.textContent = say;/);
+});
+
 test('the on-page Mouse & keyboard card lists Ctrl+K, / and F6, as the Help shortcut table does', () => {
   const card = /<h4 id="keys-keyboard">Keyboard<\/h4>([\s\S]*?)<\/dl>/.exec(html)[1];
   for (const k of ['/', 'Ctrl+K', 'F6']) {
