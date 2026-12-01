@@ -8,7 +8,7 @@
  * interval and size are checked for their ranges.
  */
 import { paramDef, parseValue } from '../analysis/sim/params';
-import { isLinkLocalGroup, isMulticastIp, isSsmGroup } from '../analysis/sim/mac';
+import { isLinkLocalGroup, isMulticastIp, isSsmGroup } from '../analysis/mac';
 import { IpAddr, parseAddress } from '../model/ip';
 import { McJoin, McStream, MulticastConfig } from '../model/types';
 import { SCHEMA } from '../yaml/schema';

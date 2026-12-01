@@ -38,14 +38,13 @@ import { capabilities } from '../model/capabilities';
 import { autoIpv6 } from '../model/ipv6';
 import { dnsNameProblem } from '../model/dns';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
-import { NamedService, appListeners, namedServices, serviceListeners } from './listeners';
+import { NamedService, appListeners, boundInterfaces, deviceListening, namedServices, serviceListeners, writtenListening } from './listeners';
 import { answerAt, addressOwner, resolversOf } from './names';
 import { AnalysisContext, ResultInfo, Verdict, allOf, configuredContext, resultInfo } from './result';
 import { RoutingCtx, connectedIn, lookup } from './routing';
 import { AnalysisSnapshot, ADDR_METHOD_TEXT, methodOf } from './snapshot';
 import { Trace, TraceEnd, TraceOutcome, TraceService, endpointChoices, isAsymmetric, outcomeLines, parseService, parseTraceEnd, returnRequest, traceOutcome, tracePath } from './trace';
-import { boundInterfaces, deviceListening, writtenListening } from './sim/transport';
-import { portsMatch } from './sim/params';
+import { portsMatch } from './ports';
 import { inspectionList } from './inspection';
 import { compareAddr, formatAddr } from './ipmath';
 

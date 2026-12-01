@@ -64,7 +64,7 @@ import { Device, Interface, Model, Relation, Route, deviceInterfaces, relationDe
 import { addrBig, compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
 import { vethNetwork, isContainer } from '../model/virtual';
 import { DEFAULT_LOCAL_PREF, DEFAULT_MAX_PATHS, LINK_STATE, RoutingPolicy, filterRoute } from '../model/routing-policy';
-import { l2Domain, netOf } from './sim/net';
+import { l2Domain, netOf } from './net';
 
 /** RIP's infinity: a metric of 16 is unreachable (RFC 2453 §3.6). */
 export const RIP_INFINITY = 16;
@@ -948,7 +948,7 @@ function adjacencyHop(model: Model, r: Relation, protocol: string, from: string,
 /**
  * IS-IS's circuit between two routers: an interface of each (the relation's
  * endpoint interfaces when written) that one's frames reach — over their
- * cable or through the bridges between them (sim/net.ts l2Domain: one
+ * cable or through the bridges between them (analysis/net.ts l2Domain: one
  * definition with the simulation), whatever their IP addresses; its two
  * interface ids, or null.
  */

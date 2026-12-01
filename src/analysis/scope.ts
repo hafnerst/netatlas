@@ -11,7 +11,7 @@
  *             native VLAN, a Wi-Fi network's VLAN, a port group's, a
  *             container network), inline devices between their paired
  *             ports. The simulation forwards in the same domain (one
- *             definition: sim/net.ts l2Domain). A VLAN number alone never
+ *             definition: analysis/net.ts l2Domain). A VLAN number alone never
  *             joins two segments, and a port without a VLAN context (a
  *             trunk) is not known rather than every VLAN. A link-local
  *             address (fe80::/10, 169.254.0.0/16) is unique only within its
@@ -26,7 +26,7 @@
  */
 import { Model, relationDevices } from '../model/types';
 import { hostOf, isGuest } from '../model/virtual';
-import { L2State, l2Domain, netOf, portKey } from './sim/net';
+import { L2State, l2Domain, netOf, portKey } from './net';
 import type { RoutingCtx } from './routing';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -43,7 +43,7 @@ export interface SegmentInfo {
 
 /**
  * The segment of an interface (see the module comment): the broadcast
- * domain the simulation forwards in (sim/net.ts l2Domain: one definition),
+ * domain the simulation forwards in (analysis/net.ts l2Domain: one definition),
  * in the configured model or in a failure's state. A port that names no
  * VLAN context (a trunk, a radio with several Wi-Fi networks) needs `vlan`:
  * without it the segment is not known (an unknown VLAN never means every

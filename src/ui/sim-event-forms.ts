@@ -9,11 +9,10 @@
  * form can't promise what the operation then refuses.
  */
 import { parseAddress } from '../model/ip';
-import { isSsmGroup } from '../analysis/sim/mac';
-import { Simulation, TestSource } from '../analysis/sim/simulation';
+import { isSsmGroup } from '../analysis/mac';
+import { OpaqueSpec, Simulation, TestSource } from '../analysis/sim/simulation';
 import { el } from './dom';
 import { appProfile, appSummary } from '../model/applications';
-import { OpaqueSpec } from '../analysis/sim/opaque';
 import { ROLE_BADGE, ROLE_TEXT, initiates, sends, technologyText } from '../model/interconnect';
 
 /** What the forms ask of the controller. */
@@ -72,7 +71,7 @@ function show(root: HTMLElement, id: string, on: boolean): void {
 function hostOptions(sim: Simulation): Opt[] {
   return [{ value: '', label: 'Select…' }].concat(
     sim.testSources().map((x: TestSource) => {
-      const sd = sim.engine.net.devices.get(x.id);
+      const sd = sim.simDevice(x.id);
       const why = !x.ok ? x.short : sd && sd.routes ? 'A router (joins by PIM)' : '';
       return { value: x.id, label: why ? `${x.id} — ${why}` : x.id, disabled: !!why, title: x.ok ? undefined : x.reason } as Opt;
     }),
@@ -451,11 +450,11 @@ export class IfaceForm {
   }
 
   private isShut(): boolean {
-    return !!this.dev() && !!this.iface() && this.host.sim().engine.isShut(this.dev(), this.iface());
+    return !!this.dev() && !!this.iface() && this.host.sim().isShut(this.dev(), this.iface());
   }
 
   private isFlapping(): boolean {
-    return !!this.dev() && !!this.iface() && !!this.host.sim().engine.flapOf(`iface:${this.dev()}:${this.iface()}`);
+    return !!this.dev() && !!this.iface() && !!this.host.sim().flapOf(`iface:${this.dev()}:${this.iface()}`);
   }
 
   /** A button pressed: its action once (a second press within half a second counts as the same press). */
@@ -473,8 +472,8 @@ export class IfaceForm {
   sync(): void {
     const sim = this.host.sim();
     const devs: Opt[] = [{ value: '', label: 'Select…' }].concat(sim.model.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1)).map((d) => ({ value: d.id, label: d.id })));
-    const flapping = (dev: string, i: string): boolean => !!sim.engine.flapOf(`iface:${dev}:${i}`);
-    this.t.sync(devs, (d) => this.host.interfacesOf(d).map((i) => ({ value: i.id, label: i.label + (sim.engine.isShut(d, i.id) ? ' (shut)' : i.cabled && flapping(d, i.id) ? ' (flapping)' : '') })));
+    const flapping = (dev: string, i: string): boolean => !!sim.flapOf(`iface:${dev}:${i}`);
+    this.t.sync(devs, (d) => this.host.interfacesOf(d).map((i) => ({ value: i.id, label: i.label + (sim.isShut(d, i.id) ? ' (shut)' : i.cabled && flapping(d, i.id) ? ' (flapping)' : '') })));
     const dev = this.dev();
     const i = this.iface();
     const info = dev && i ? this.host.interfacesOf(dev).find((x) => x.id === i) : undefined;
@@ -493,14 +492,14 @@ export class IfaceForm {
     let text = '';
     let mark = '';
     if (dev && i) {
-      const st = sim.engine.portStatus(dev, i);
+      const st = sim.portStatus(dev, i);
       const oper = st.oper === 'up' ? 'link up' : st.oper === 'no cable' ? 'no cable' : st.oper === 'negotiating' ? 'link coming up' : `link down${st.why && st.why !== 'shut' ? ` (${st.why})` : ''}`;
       if (shut) {
         mark = 'shut';
         text = `⏻ Shut: administratively down · ${oper}`;
       } else if (flap) {
-        const fo = sim.engine.flapOf(`iface:${dev}:${i}`);
-        const n = sim.engine.params.num('flap-cycles');
+        const fo = sim.flapOf(`iface:${dev}:${i}`);
+        const n = sim.params.num('flap-cycles');
         mark = 'flapping';
         text = `↯ Flapping: ${fo && fo.down ? 'down' : 'up'} now, cycle ${fo ? fo.done + (fo.down ? 1 : 0) : 0}${n ? ' of ' + n : ''} · administratively up`;
       } else text = `Administratively up · ${oper}`;

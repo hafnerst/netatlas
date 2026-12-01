@@ -5,7 +5,9 @@
  * layer-3 interfaces (routed ports, VLAN interfaces, subinterfaces,
  * aggregates) with their addresses, VLAN and MAC address; the cables
  * between ports; and, for a set of failed cables, the spanning tree of
- * every VLAN that keeps layer 2 loop-free. Pure and deterministic.
+ * every VLAN that keeps layer 2 loop-free. Pure and deterministic. One
+ * definition for the simulation (analysis/sim) and the static analysis
+ * (the layer-2 domain, l2Domain: scope.ts, routing.ts, exec-scope.ts).
  *
  * Bridges: switches (Layer 2 and Layer 3), access points, IDS / IPS and
  * clouds, the devices the path tracer passes at layer 2, and every device
@@ -36,13 +38,13 @@
  *           in the VLAN of the network the far end's addresses are in (when
  *           that is one VLAN), else 0.
  */
-import { interfaceVlans, isBridgePort, portL2, subinterfaceParent, endL2 } from '../../model/derive';
-import { deviceRoutingRole, isLayer2Switch, Capabilities, capabilities } from '../../model/capabilities';
-import { parsePrefix, IpAddr } from '../../model/ip';
-import { Device, Interface, Link, LinkEnd, Model, PortGroup, deviceInterfaces, ifaceKey } from '../../model/types';
-import { cnetRef, clusterMembers, networkAttachments, portGroupAttachments, portGroupL2, portGroupOf, virtBridgeId, virtLinkId, vswitchRef, isVm } from '../../model/virtual';
-import { networkOf } from '../ipmath';
-import { ipConfigured } from '../../model/ipv6';
+import { interfaceVlans, isBridgePort, portL2, subinterfaceParent, endL2 } from '../model/derive';
+import { deviceRoutingRole, isLayer2Switch, Capabilities, capabilities } from '../model/capabilities';
+import { parsePrefix, IpAddr } from '../model/ip';
+import { Device, Interface, Link, LinkEnd, Model, PortGroup, deviceInterfaces, ifaceKey } from '../model/types';
+import { cnetRef, clusterMembers, networkAttachments, portGroupAttachments, portGroupL2, portGroupOf, virtBridgeId, virtLinkId, vswitchRef, isVm } from '../model/virtual';
+import { networkOf } from './ipmath';
+import { ipConfigured } from '../model/ipv6';
 import { IfaceMac, interfaceMacs } from './mac';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

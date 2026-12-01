@@ -44,7 +44,7 @@ import { failureCondition } from './failure';
 import { routingProtocol } from './routing';
 import { Path, tracePath } from './trace';
 import { hostOf } from '../model/virtual';
-import { l2Domain, netOf } from './sim/net';
+import { l2Domain, netOf } from './net';
 import { keptInterconnects, opaqueIndex, scopedTraffic } from '../model/interconnect';
 
 export type ExecScopeKind = 'entire' | 'communication' | 'dependencies' | 'group' | 'vlan' | 'domain';

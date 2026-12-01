@@ -26,7 +26,7 @@ import { Device, Model, deviceInterfaces, ifaceKey, relationDevices } from '../m
 import { compareAddr, inPrefix, networkOf } from './ipmath';
 import { autoIpv6 } from '../model/ipv6';
 import { RoutingCtx, connectedIn } from './routing';
-import { parsePorts, portsMatch } from './sim/params';
+import { parsePorts, portsMatch } from './ports';
 
 /** One direction of a flow as a policy sees it. */
 export interface PolicyFlow {

@@ -18,10 +18,13 @@ import { failableRef } from '../failure';
 import { lookup } from '../routing';
 import { formatAddr } from '../ipmath';
 import type { AnalysisSnapshot, SnapTiming } from '../snapshot';
-import { DevicePower, Engine, EngineOptions, fmtSec, subnetBroadcast } from './engine';
+import { DevicePower, Engine, EngineOptions, Flap, fmtSec, subnetBroadcast } from './engine';
+import type { PacerClock } from './pacing';
+import type { SimDevice } from '../net';
 import { OTHER_BEHAVIOURS, installBootGarp, installCustomL2, installDemands, installFhrp, installL2Adverts, installLacp } from './proto-other';
 import { ROUTING_BEHAVIOURS } from './proto-routing';
-import { ProtocolSim, relationProfile } from './protocols';
+import { ProtocolSim } from './protocols';
+import { relationProfile } from '../relation-profile';
 import { ParamChange, ParamValue, Resolved, SimParams, durationText, formatValue } from './params';
 import { Multicast } from './multicast';
 import { DnsCacheRow, LeaseRow, NetServicesSim, ZoneRow } from './netsvc';
@@ -35,9 +38,21 @@ import { PtpSim } from './ptp';
 import { ACTION_TITLE, ActionRecord, ActionView, CANCELLED, MAX_ACTIONS, SendRun, actionView } from './actions';
 import { TestPlan, directedTarget, messageTime, needsInterface, planProblem, usesPorts } from './test-plan';
 import { IpAddr, parseAddress } from '../../model/ip';
-import { ArpRow, ConnRow, Flight, GridTable, MacRow, NetEvent, PacketRecord, SessionRow, SessionStatus, SimEvent, TableTimer } from './types';
+import { ArpRow, ConnRow, Flight, GridTable, MacRow, McDecision, NetEvent, PacketRecord, SessionRow, SessionStatus, SimEvent, TableTimer } from './types';
 import type { MqttEvidence, RuntimeEvidence } from '../diagnosis';
 import { mqttClientId } from '../../model/applications';
+
+// What the presentation reads besides the Simulation: the facade names it, so ui/ imports no engine module (test/architecture.test.mjs).
+export { fmtSec } from './engine';
+export type { Test, TestKind } from './transport';
+export type { QuerierInfo, SnoopRole } from './multicast';
+export type { OpaqueSpec } from './opaque';
+export { travelScale } from './travel';
+export type { TravelScale } from './travel';
+export { STATUS_ICON, STATUS_LABEL } from './actions';
+export type { ActionView } from './actions';
+export { appRunRecord } from './apps';
+export { tcpFlagsLong, tcpFlagsText, tcpHeaderLen } from './tcp';
 
 
 /** The groups of the protocol checkboxes, in their order (Start simulation…, the Simulation setup panel). */
@@ -823,6 +838,104 @@ export class Simulation {
   /** The flights in the air at t (or any time since `since`: the reduced-motion steps). */
   flights(t: number, view: 'physical' | 'logical', since = t): Flight[] {
     return this.engine.flightsAt(t, view, since);
+  }
+
+  // ------------------------------------------------------------ the state, read (the presentation reads the engine only through these)
+
+  /** The clock and event queue the presentation's pacing drives (pacing.ts). */
+  get clock(): PacerClock {
+    return this.engine;
+  }
+
+  /** Bumped whenever what the diagram marks changes (an event, a cable going down or up). */
+  get stateVersion(): number {
+    return this.engine.stateVersion;
+  }
+
+  /** How many of the oldest events were dropped from the log. */
+  get logDropped(): number {
+    return this.engine.logDropped;
+  }
+
+  /** Every hop sent so far, in the order sent. */
+  get allFlights(): readonly Flight[] {
+    return this.engine.flights;
+  }
+
+  /** The multicast forwarding decisions, by the flight they were made for. */
+  get mcDecisions(): ReadonlyMap<number, McDecision[]> {
+    return this.engine.mcDecisions;
+  }
+
+  /** A VM restarted on another member of its HA cluster: where it runs now. */
+  get vmHost(): ReadonlyMap<string, string> {
+    return this.engine.vmHost;
+  }
+
+  /** Choose the senders (null: every device), at the current time; logged. They choose what is shown, never what runs or is generated. */
+  setSenders(s: Set<string> | null, text: string): void {
+    this.engine.setSenders(s, text);
+  }
+
+  /** The devices and bridges (virtual switches, container networks) the simulation runs, in no particular order. */
+  simDeviceIds(): string[] {
+    return Array.from(this.engine.net.devices.keys());
+  }
+
+  /** A device or bridge as the simulation runs it (analysis/net.ts). */
+  simDevice(id: string): SimDevice | undefined {
+    return this.engine.net.devices.get(id);
+  }
+
+  /** Is a device powered off, or still booting? */
+  isOff(dev: string): boolean {
+    return this.engine.off.has(dev);
+  }
+
+  /** Is a device still booting? */
+  isBooting(dev: string): boolean {
+    return this.engine.booting.has(dev);
+  }
+
+  /** Is a container host's engine stopped? */
+  isEngineStopped(dev: string): boolean {
+    return this.engine.enginesOff.has(dev);
+  }
+
+  /** Has an interface a cable in the simulation (a host's uplink: its cable ends at its virtual switch)? */
+  isCabled(dev: string, iface: string): boolean {
+    const p = this.engine.simPort(dev, iface);
+    return this.engine.net.ends.has(p.device + '|' + p.port);
+  }
+
+  /** Is an interface shut? */
+  isShut(dev: string, iface: string): boolean {
+    return this.engine.isShut(dev, iface);
+  }
+
+  /** The flapping going on now on a port's cable (from this port or its other end). */
+  flapOf(ref: string): Flap | undefined {
+    return this.engine.flapOf(ref);
+  }
+
+  /** An interface's state: administrative and in operation. */
+  portStatus(dev: string, iface: string): { admin: 'up' | 'down'; oper: 'up' | 'down' | 'negotiating' | 'no cable'; why: string } {
+    return this.engine.portStatus(dev, iface);
+  }
+
+  /** A device's interfaces a broadcast can start from (with an IPv4 or IPv6 address, not a loopback or tunnel). */
+  broadcastIfaces(dev: string): string[] {
+    return this.engine.broadcastIfaces(dev);
+  }
+
+  /** The VLANs a cable carries at its bridge ends (0: untagged; [0] when neither end is a bridge). */
+  linkVlans(link: string): number[] {
+    return this.engine.linkVlans(link);
+  }
+
+  /** Every simulated cable's traversal cost (the readable pacing's scale, travel.ts). */
+  cableCosts(): number[] {
+    return this.engine.cableCosts();
   }
 
   /** Run towards t, stopping at the first moment a message that `visible` accepts is sent; returns the time reached. */

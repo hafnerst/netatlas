@@ -182,7 +182,7 @@ test('the exchanges services imply: NTP to its upstreams, RADIUS from the AAA se
   assert.ok(has('snmp', 'srv'), 'SNMP polls');
   assert.ok(has('capwap', 'ap1') && has('capwap', 'wlc'), 'CAPWAP echo and its answer');
   // the services listen on their ports
-  const L = load('analysis/sim/transport.js');
+  const L = load('analysis/listeners.js');
   const srv = model(example('enterprise-campus.yaml')).index.devices.get('srv');
   assert.deepEqual(L.serviceListening(srv).map((r) => `${r.proto}/${r.from}`).sort(), ['udp/123', 'udp/1812', 'udp/514']);
 });

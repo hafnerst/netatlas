@@ -20,6 +20,7 @@ import { DEVICE_TYPE_IDS } from '../../model/device-types';
 import { Capabilities, capabilities, layer3Option } from '../../model/capabilities';
 import { parseSpeed } from '../../model/speed';
 import { DEFAULT_MAX_PATHS } from '../../model/routing-policy';
+import { PortRule, parsePorts, portRule, portsText } from '../ports';
 
 export type ParamKind = 'duration' | 'count' | 'percent' | 'speed' | 'enum' | 'list';
 export type ParamValue = number | string;
@@ -774,48 +775,11 @@ export function helpText(def: ParamDef, type?: string): string {
 
 // ------------------------------------------------------------ lists: ports and test targets
 
-/** A port rule of a list: a transport and a port range ("tcp/443", "udp/5000-5010"), ICMP, or anything. */
-export interface PortRule {
-  proto: 'tcp' | 'udp' | 'icmp' | 'any';
-  from: number;
-  to: number;
-}
-
 /** A test target: a device (optionally an interface of it) or an address, with the test to run against it (none: the test type in effect). */
 export interface Target {
   /** a device id ("web1", "web1:eth0") or an address */
   to: string;
   test?: PortRule;
-}
-
-/** "tcp/443, udp/53, icmp, any" (or "none") → the rules; an error text for a bad entry. */
-export function parsePorts(text: string): { list: PortRule[] } | { error: string } {
-  const out: PortRule[] = [];
-  const t = text.trim();
-  if (t.toLowerCase() === 'none') return { list: out };
-  for (const raw of t.split(/[,\s]+/).filter((x) => x)) {
-    const r = portRule(raw);
-    if (!r) return { error: `has "${raw}": write tcp/443, udp/53, tcp/8000-8080, icmp or any` };
-    out.push(r);
-  }
-  if (!out.length) return { error: 'is empty (write none for no entry)' };
-  return { list: out };
-}
-
-function portRule(raw: string): PortRule | null {
-  const x = raw.trim().toLowerCase();
-  if (x === 'icmp' || x === 'any') return { proto: x, from: 0, to: 0 };
-  const m = /^(tcp|udp)\/([0-9]{1,5})(?:-([0-9]{1,5}))?$/.exec(x);
-  if (!m) return null;
-  const from = Number(m[2]);
-  const to = m[3] !== undefined ? Number(m[3]) : from;
-  if (from < 1 || to > 65535 || to < from) return null;
-  return { proto: m[1] as 'tcp' | 'udp', from, to };
-}
-
-export function portsText(list: PortRule[]): string {
-  if (!list.length) return '';
-  return list.map((r) => (r.proto === 'icmp' || r.proto === 'any' ? r.proto : `${r.proto}/${r.from}${r.to !== r.from ? '-' + r.to : ''}`)).join(', ');
 }
 
 /** "web1 tcp/443, 10.0.0.9, db1:eth0 udp/53" (or "none") → the targets. */
@@ -840,11 +804,6 @@ export function parseTargets(text: string): { list: Target[] } | { error: string
 
 export function targetsText(list: Target[]): string {
   return list.map((x) => x.to + (x.test ? ' ' + portsText([x.test]) : '')).join(', ');
-}
-
-/** Does a port rule list match a packet (its transport and destination port; ICMP by its kind)? */
-export function portsMatch(list: PortRule[], proto: string, port: number): boolean {
-  return list.some((r) => r.proto === 'any' || (r.proto === proto && (proto === 'icmp' || (port >= r.from && port <= r.to))));
 }
 
 // ------------------------------------------------------------ resolution

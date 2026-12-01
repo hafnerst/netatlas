@@ -1,4 +1,4 @@
-// Runtime identities and the random streams (analysis/sim/mac.ts, engine.ts):
+// Runtime identities and the random streams (analysis/mac.ts, engine.ts):
 // a MAC written in the model is the interface's — a duplicate too, kept as
 // the fault it is (never replaced, whatever the YAML's order); a generated
 // MAC comes from the model's title and the interface's own key; every
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { load, model } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
-const M = load('analysis/sim/mac.js');
+const M = load('analysis/mac.js');
 
 const LAN = (x = {}) => `netatlas: 1
 title: identity

@@ -8,7 +8,7 @@
 import { formatAddr, inPrefix, networkOf } from './ipmath';
 import { IpAddr, parsePrefix } from '../model/ip';
 import { Device, Model, deviceInterfaces } from '../model/types';
-import { broadcastPeers, buildNet } from './sim/net';
+import { broadcastPeers, buildNet } from './net';
 import { capabilities } from '../model/capabilities';
 
 type Emit = (f: { message: string; refs: string[]; at: { ref: string; field?: string } }) => void;
