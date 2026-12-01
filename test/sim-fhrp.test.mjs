@@ -163,7 +163,7 @@ test('the static holder of a virtual address is the one the simulation elects: p
 });
 
 test('GLBP virtual MAC: 0007.b4XX.XXYY — the group in XXXX, the forwarder (1) in YY (Cisco: group 1 → 0007.b400.0101)', () => {
-  const mac = load('analysis/sim/mac.js');
+  const mac = load('analysis/mac.js');
   assert.equal(mac.virtualMac('glbp', 1, 4), '00:07:b4:00:01:01');
   assert.equal(mac.virtualMac('glbp', 10, 4), '00:07:b4:00:0a:01');
   assert.equal(mac.virtualMac('glbp', 1023, 6), '00:07:b4:03:ff:01');

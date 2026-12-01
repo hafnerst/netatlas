@@ -9,7 +9,7 @@ import { load, model, errorsOf, example } from './helpers.mjs';
 
 const D = load('editor/document.js');
 const IC = load('model/interconnect.js');
-const NET = load('analysis/sim/net.js');
+const NET = load('analysis/net.js');
 const S = load('analysis/sim/simulation.js');
 const ROUTING = load('analysis/routing.js');
 

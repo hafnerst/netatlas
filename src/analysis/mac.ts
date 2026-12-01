@@ -5,8 +5,8 @@
  * solicited-node address of IPv6 neighbour discovery, and a seeded random
  * generator for the timeline's jitter. Pure and deterministic.
  */
-import { IpAddr } from '../../model/ip';
-import { Model, deviceInterfaces } from '../../model/types';
+import { IpAddr } from '../model/ip';
+import { Model, deviceInterfaces } from '../model/types';
 
 export const BROADCAST = 'ff:ff:ff:ff:ff:ff';
 

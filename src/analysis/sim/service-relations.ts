@@ -18,19 +18,11 @@
 import { addressHolders } from '../names';
 import { protocolBase } from '../../model/protocols';
 import { Model, Relation, relationDevices } from '../../model/types';
+import { SERVICE_PROTO_ATTR } from '../relation-profile';
 
 /** The address an NTP upstream relation asks (its configured upstream), or undefined for any other relation. */
 export function upstreamOf(r: Relation): string | undefined {
   const a = r.attrs.find(([k]) => k === 'upstream');
-  return a ? a[1] : undefined;
-}
-
-/** The attribute a made-up service relation carries when its service listens on another transport or port than its protocol's default. */
-export const SERVICE_PROTO_ATTR = 'service-proto';
-
-/** The transport a made-up service relation uses ("TCP 49", "UDP 6514"), when it is not its protocol's default; else undefined. */
-export function serviceProtoOf(r: Relation): string | undefined {
-  const a = r.attrs.find(([k]) => k === SERVICE_PROTO_ATTR);
   return a ? a[1] : undefined;
 }
 

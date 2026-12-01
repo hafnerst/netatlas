@@ -1,0 +1,52 @@
+/**
+ * The profile a relation simulates, and the transport and ports of a
+ * profile: one definition for the simulation (analysis/sim) and the static
+ * analysis (listeners.ts: the ports a device serves). Pure.
+ */
+import { lookupProtocol, protocolBase } from '../model/protocols';
+import { SimProfile, customProfile, simProfile } from '../model/sim-profiles';
+import { Model, Relation } from '../model/types';
+
+/** The attribute a made-up service relation carries when its service listens on another transport or port than its protocol's default. */
+export const SERVICE_PROTO_ATTR = 'service-proto';
+
+/** The transport a made-up service relation uses ("TCP 49", "UDP 6514"), when it is not its protocol's default; else undefined. */
+export function serviceProtoOf(r: Relation): string | undefined {
+  const a = r.attrs.find(([k]) => k === SERVICE_PROTO_ATTR);
+  return a ? a[1] : undefined;
+}
+
+/**
+ * Aliases that differ from their protocol in the transport: IPFIX is UDP 4739 (RFC 7011 §10.3.1; NetFlow v9 is 2055 by convention), sFlow UDP 6343 (sflow.org),
+ * TACACS+ is TCP 49 (RFC 8907 §3.1; RADIUS is UDP 1812). Only when the name is the alias, not a definition of the model's own.
+ */
+const ALIAS_PROTO: { [alias: string]: string } = { ipfix: 'UDP 4739', sflow: 'UDP 6343', tacacs: 'TCP 49', 'tacacs+': 'TCP 49' };
+function aliasProto(m: Model, r: Relation, base: string): string | undefined {
+  const key = r.protocol.trim().toLowerCase();
+  return key !== base && !m.protocols.has(key) ? ALIAS_PROTO[key] : undefined;
+}
+
+/** The profile a relation's protocol simulates (a custom one for a protocol without a built-in profile). */
+export function relationProfile(m: Model, r: Relation): SimProfile {
+  const base = protocolBase(m.protocols, r.protocol);
+  const p = simProfile(base);
+  if (p) {
+    // a service relation the simulation makes up from a device's service (TACACS+, a syslog collector's own port): the transport that service listens on
+    const own = p.behaviour === 'service' ? serviceProtoOf(r) || aliasProto(m, r, base) : undefined;
+    return own ? { ...p, proto: own } : p;
+  }
+  const def = lookupProtocol(m.protocols, r.protocol, r.category);
+  return customProfile('custom:' + base, def.label);
+}
+
+/** The transport of a profile ("TCP 443", "UDP 2055 / 4739", "IP 89"): its protocol and its ports. */
+export function profileTransport(proto: string): { proto: 'tcp' | 'udp' | 'other'; ports: number[]; num: number } {
+  const m = /\b(TCP|UDP)\s+([0-9]{1,5})((?:\s*\/\s*[0-9]{1,5})*)/.exec(proto);
+  if (m) {
+    const ports = [Number(m[2])];
+    for (const x of (m[3] || '').split('/').map((y) => y.trim()).filter((y) => y)) ports.push(Number(x));
+    return { proto: m[1] === 'TCP' ? 'tcp' : 'udp', ports, num: m[1] === 'TCP' ? 6 : 17 };
+  }
+  const ip = /\bIP(?: protocol)?\s+([0-9]{1,3})/.exec(proto);
+  return { proto: 'other', ports: [], num: ip ? Number(ip[1]) : 0 };
+}

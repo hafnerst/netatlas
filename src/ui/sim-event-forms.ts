@@ -9,7 +9,7 @@
  * form can't promise what the operation then refuses.
  */
 import { parseAddress } from '../model/ip';
-import { isSsmGroup } from '../analysis/sim/mac';
+import { isSsmGroup } from '../analysis/mac';
 import { Simulation, TestSource } from '../analysis/sim/simulation';
 import { el } from './dom';
 import { appProfile, appSummary } from '../model/applications';

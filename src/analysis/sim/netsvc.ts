@@ -60,7 +60,7 @@ import { Device, DhcpScope, Model, deviceInterfaces } from '../../model/types';
 import { compareAddr, formatAddr, inPrefix, networkOf, prefixText } from '../ipmath';
 import { DEFAULT_LEASE, inRange, inZone } from '../../model/netservices';
 import { durationText, ifaceRef, scopeRef, zoneRef } from './params';
-import { L3Iface, Lease, SimAddr } from './net';
+import { L3Iface, Lease, SimAddr } from '../net';
 import { ProtocolSim } from './protocols';
 import { Msg, Pkt, Quote } from './types';
 import { dnsNameKey } from '../../model/dns';

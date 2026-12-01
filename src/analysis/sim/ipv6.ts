@@ -70,7 +70,7 @@ import { compareAddr, formatAddr, inPrefix, networkOf, prefixText } from '../ipm
 import { Connected, RibEntry } from '../routing';
 import type { SnapAddr } from '../snapshot';
 import { hashIndex } from './engine';
-import { L3Iface, SimAddr } from './net';
+import { L3Iface, SimAddr } from '../net';
 import { durationText } from './params';
 import { ProtocolSim } from './protocols';
 import { GridTable, Msg, Pkt } from './types';

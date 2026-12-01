@@ -14,7 +14,8 @@
  * controller-managed access point and its controller list each other.
  */
 import { formatAddr } from '../analysis/ipmath';
-import { parsePorts, parseValue } from '../analysis/sim/params';
+import { parseValue } from '../analysis/sim/params';
+import { parsePorts } from '../analysis/ports';
 import { capabilities } from '../model/capabilities';
 import { portL2, isBridgePort } from '../model/derive';
 import { parseAddress, parsePrefix } from '../model/ip';

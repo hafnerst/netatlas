@@ -30,7 +30,7 @@
  * became of the messages before it.
  */
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
-import { isMulticastIp } from './mac';
+import { isMulticastIp } from '../mac';
 import { TestKind } from './transport';
 
 export type Delivery = 'unicast' | 'multicast' | 'broadcast' | 'directed';

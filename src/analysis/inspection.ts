@@ -5,7 +5,7 @@
  * service of a trace), so the two cannot disagree. Pure.
  */
 import { Model } from '../model/types';
-import { parsePorts, portsMatch } from './sim/params';
+import { parsePorts, portsMatch } from './ports';
 
 /** The block list of a device's Inspection, as written ("tcp/23", "udp/161", "icmp"); empty when it has none. */
 export function inspectionList(model: Model, dev: string): string[] {

@@ -54,7 +54,7 @@ import { IpAddr, parseAddress } from '../../model/ip';
 import { GmAttrs, PTP_DEFAULTS, PTP_GENERAL_PORT, PTP_EVENT_PORT, PTP_GROUP, PTP_LOCK, PTP_TIMESTAMPING, PtpClockKind, PtpDataset, Recommended, clockIdentity, compareDatasets, parseClockOffset, parseDrift, portIdentity, stateDecision } from '../../model/ptp';
 import { Frame, hashIndex } from './engine';
 import { Multicast } from './multicast';
-import { L3Iface } from './net';
+import { L3Iface } from '../net';
 import { durationText } from './params';
 import { ProtocolSim } from './protocols';
 import { GridTable, Msg, Pkt } from './types';

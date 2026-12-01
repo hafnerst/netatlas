@@ -16,7 +16,7 @@
  */
 import type { IpAddr } from '../../model/ip';
 import { compareAddr, formatAddr } from '../ipmath';
-import { profileTransport } from './transport';
+import { profileTransport } from '../relation-profile';
 import type { AppMessage, AppSocket } from './transport';
 import { Behaviour, ProtocolSim, Sess, ipOf } from './protocols';
 import { Msg } from './types';
