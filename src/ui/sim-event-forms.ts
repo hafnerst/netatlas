@@ -233,9 +233,9 @@ export class LeaveForm {
   sync(): void {
     const sim = this.host.sim();
     // the hosts with a membership now; the others listed with the reason
-    const devs = hostOptions(sim).map((o) => (!o.value || o.disabled || sim.multicast.joined(o.value).length ? o : { ...o, label: `${o.value} — no membership`, disabled: true }));
-    this.t.sync(devs, (d) => hostIfaces(sim, d).map((o) => (o.disabled || sim.multicast.joined(d).some((j) => j.iface === o.value) ? o : { ...o, label: `${o.label} — no membership`, disabled: true })));
-    const groups = this.t.dev.value && this.t.iface.value ? sim.multicast.joined(this.t.dev.value).filter((j) => j.iface === this.t.iface.value) : [];
+    const devs = hostOptions(sim).map((o) => (!o.value || o.disabled || sim.joinedGroups(o.value).length ? o : { ...o, label: `${o.value} — no membership`, disabled: true }));
+    this.t.sync(devs, (d) => hostIfaces(sim, d).map((o) => (o.disabled || sim.joinedGroups(d).some((j) => j.iface === o.value) ? o : { ...o, label: `${o.label} — no membership`, disabled: true })));
+    const groups = this.t.dev.value && this.t.iface.value ? sim.joinedGroups(this.t.dev.value).filter((j) => j.iface === this.t.iface.value) : [];
     fill(this.doc, this.group, [{ value: '', label: groups.length ? 'Select…' : this.t.iface.value ? 'No membership here' : 'Choose an interface first' }].concat(groups.map((j) => ({ value: j.group, label: `${j.group} (${(parseAddress(j.group) as { version: number }).version === 4 ? 'IGMP' : 'MLD'}${j.sources.length ? ', sources ' + j.sources.join(', ') : ''})` }))));
     this.group.disabled = !groups.length;
     const ctx = this.group.value ? sim.leaveContext(this.t.dev.value, this.t.iface.value, this.group.value) : '';
@@ -372,11 +372,11 @@ export class AppForm {
     const devs: Opt[] = [{ value: '', label: 'Select…' }];
     for (const d of sim.model.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1))) {
       if (!d.applications || !d.applications.length) continue;
-      const n = sim.apps.startable(d.id).length;
+      const n = sim.startableApps(d.id).length;
       devs.push({ value: d.id, label: n ? d.id : `${d.id} — listeners only`, disabled: !n });
     }
     fill(this.doc, this.dev, devs);
-    const apps = this.dev.value ? sim.apps.startable(this.dev.value) : [];
+    const apps = this.dev.value ? sim.startableApps(this.dev.value) : [];
     fill(this.doc, this.app, [{ value: '', label: apps.length ? 'Select…' : this.dev.value ? 'No application to start' : 'Choose a device first' }].concat(apps.map((a) => ({ value: a.id, label: appSummary(a) }))));
     if (apps.length === 1 && !this.app.value) this.app.value = apps[0].id;
     this.app.disabled = !apps.length;
@@ -625,7 +625,7 @@ export class OpaqueForm {
     let why: string | null = !ic ? 'Choose an interconnect.' : !spec.initiator ? 'Choose who initiates it.' : !spec.from ? 'Choose where the data comes from.' : !spec.to.length ? 'Choose where it goes.' : null;
     if (!why)
       for (const t of spec.to) {
-        const r = sim.opaque.route(spec.from, t, spec.initiator);
+        const r = sim.opaqueRoute(spec.from, t, spec.initiator);
         if (typeof r === 'string') {
           why = r.charAt(0).toUpperCase() + r.slice(1) + '.';
           break;
@@ -671,7 +671,7 @@ export class OpaqueFailForm {
 
   sync(): void {
     const sim = this.host.sim();
-    const o = sim.opaque;
+    const o = sim.opaqueDown();
     const opts: Opt[] = [{ value: '', label: 'Select…' }];
     for (const ic of sim.model.interconnects) opts.push({ value: 'interconnect=' + ic.id, label: `Interconnect ${ic.id}${o.failed.has(ic.id) ? ' (failed)' : ''}`, disabled: o.failed.has(ic.id) });
     for (const ic of sim.model.interconnects)

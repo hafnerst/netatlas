@@ -124,6 +124,25 @@ test('the simulation allowlists name modules that exist, and the import scan see
   assert.ok(importKinds('analysis/diagnosis').some((x) => x.target.startsWith('analysis/sim/') && x.typeOnly), 'the scan tells type-only imports');
 });
 
+/** Simulation's engine and sub-simulators: private, so the compiler keeps every reader on Simulation's methods */
+export const SIM_PRIVATE = ['engine', 'protocols', 'transport', 'multicast', 'netsvc', 'apps', 'mqtt', 'ipv6', 'ntp', 'opaque', 'ptp'];
+
+test("Simulation's engine and sub-simulators stay private, and nothing outside analysis/sim/ reaches them", () => {
+  const src = readFileSync(join(root, 'src', 'analysis', 'sim', 'simulation.ts'), 'utf8');
+  for (const f of SIM_PRIVATE) assert.match(src, new RegExp(`\\n  private readonly ${f}: \\w+;`), `Simulation.${f} is declared private`);
+  // (TypeScript lets a private member through bracket access, sim['engine'] or (sim as any)['engine']: forbid those ways around it too)
+  const around = new RegExp(`\\bsim(?:\\(\\))?(?:\\s+as\\s+\\w+\\s*\\))?\\s*\\[\\s*['"\`](?:${SIM_PRIVATE.join('|')})['"\`]\\s*\\]`, 'i');
+  const violations = [];
+  for (const id of modules()) {
+    if (id.startsWith('analysis/sim/')) continue;
+    const text = readFileSync(join(root, 'src', id + '.ts'), 'utf8');
+    if (around.test(text)) violations.push(id);
+  }
+  assert.deepEqual(violations, []);
+  // the engine accessor of the simulation's own modules is no facade
+  assert.ok(!Object.prototype.hasOwnProperty.call(SIM_FACADE, 'internals'), 'analysis/sim/internals stays out of SIM_FACADE');
+});
+
 // Behavior follows from capabilities (src/model/capabilities.ts), not from type names: outside the
 // registries (device types, services), the resolver, the icon lookup (presentation) and the self-test (which names example
 // devices), no module compares a device's type with a type id. See FORMAT.md, "Capabilities".

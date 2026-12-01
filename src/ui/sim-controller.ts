@@ -965,18 +965,13 @@ export class SimController implements SimulationMode {
    */
   /** Each PTP clock's role now (the clocks' own view, never the configuration's): grandmaster, synchronized, acquiring, holdover … */
   ptpMarks(): Map<string, { text: string; state: string; detail: string }> {
-    const out = new Map<string, { text: string; state: string; detail: string }>();
-    for (const dev of Array.from(this.sim.ptp.clocks.keys()).sort()) {
-      const m = this.sim.ptp.mark(dev);
-      if (m) out.set(dev, m);
-    }
-    return out;
+    return this.sim.ptpMarks();
   }
 
   snoopBadges(): Map<string, SnoopRole[]> {
     const out = new Map<string, SnoopRole[]>();
     for (const id of this.sim.simDeviceIds().sort()) {
-      const rs = this.sim.multicast.snoopRoles(id);
+      const rs = this.sim.snoopRoles(id);
       if (rs.length) out.set(id, rs);
     }
     return out;
@@ -997,7 +992,7 @@ export class SimController implements SimulationMode {
   querierMarks(): Map<string, { text: string; state: QuerierMark; detail: string }> {
     const out = new Map<string, { text: string; state: QuerierMark; detail: string }>();
     const by = new Map<string, QuerierInfo[]>();
-    for (const q of this.sim.multicast.querierRoles()) {
+    for (const q of this.sim.querierRoles()) {
       // (a switch's candidacy is in its per-VLAN snooping badges)
       if (q.kind === 'switch') continue;
       if (q.role !== 'querier' && q.role !== 'starting' && q.role !== 'non-querier') continue;
@@ -1039,7 +1034,7 @@ export class SimController implements SimulationMode {
   queryDiagnostics(): Array<{ dev: string; lan: string; role: string; next: 'none' | 'scheduled' | 'overdue'; nextAt: number; overdueBy: number; lastQuery: number; hops: Array<{ flight: number; on: string; display: string }> }> {
     const now = this.sim.now;
     const target = now + this.pacer.behind;
-    return this.sim.multicast.querierRoles().map((q) => {
+    return this.sim.querierRoles().map((q) => {
       const next: 'none' | 'scheduled' | 'overdue' = q.nextAt < 0 ? 'none' : q.nextAt <= target && q.nextAt > now ? 'overdue' : 'scheduled';
       const hops = q.lastQuery < 0 ? [] : this.sim.allFlights.filter((f) => f.protocol === 'igmp' && f.sender === q.dev && /Query/.test(f.label) && f.t0 >= q.lastQuery - 1 && f.view === this.host.view()).map((f) => {
         const it = this.pacer.find(f.id);
@@ -1365,31 +1360,15 @@ export class SimController implements SimulationMode {
     if (d.mac) out.push('mac');
     if (d.arp) out.push('conn');
     if (this.isFirewall(dev)) out.push('fw');
-    if (this.sim.multicast.igmpDevice(dev)) out.push('igmp');
-    if (this.sim.multicast.querierDevice(dev)) out.push('querier');
-    if (this.sim.multicast.mcRouter(dev)) out.push('mroute');
-    if (this.sim.multicast.snoopDevice(dev)) out.push('snoop');
-    if (this.sim.multicast.memberDevice(dev)) out.push('members');
-    // DHCP and DNS: a server's leases and zones, a host's resolver cache
-    if (this.sim.netsvc.hasLeases(dev)) out.push('dhcp');
-    if (this.sim.netsvc.hasZones(dev)) out.push('dnszone');
-    if (this.sim.netsvc.resolves(dev)) out.push('dnscache');
-    // MQTT: a broker's sessions, a device's clients
-    if (this.sim.mqtt.brokers.has(dev)) out.push('mqtt');
-    if (this.sim.mqtt.clients.some((c) => c.run.dev === dev)) out.push('mqttc');
-    if (this.sim.ipv6.hasTable(dev)) out.push('ipv6');
-    if (this.sim.ptp.clocks.has(dev)) out.push('ptp');
-    if (this.sim.ntp.has(dev)) out.push('ntp');
+    // multicast, DHCP and DNS, MQTT, IPv6, PTP, NTP
+    out.push(...this.sim.stateTables(dev));
     return out;
   }
 
   /** Automatic IPv6 as the diagram writes it into the interfaces' reserved lines. */
   ipv6Marks(): Map<string, string> {
     const out = new Map<string, string>();
-    for (const h of this.sim.ipv6.hosts.values()) {
-      const m = this.sim.ipv6.mark(h.dev, h.iface);
-      if (m) out.set(`iface:${h.dev}:${h.iface}`, m);
-    }
+    for (const m of this.sim.ipv6Marks()) out.set(`iface:${m.dev}:${m.iface}`, m.mark);
     return out;
   }
 
@@ -1422,19 +1401,19 @@ export class SimController implements SimulationMode {
     if (kind === 'igmp') return () => this.sim.igmpTable(dev);
     if (kind === 'snoop') return () => this.sim.snoopTable(dev);
     if (kind === 'members') return () => this.sim.memberTable(dev);
-    if (kind === 'querier') return () => this.sim.multicast.querierTable(dev);
+    if (kind === 'querier') return () => this.sim.querierTable(dev);
     if (kind === 'mroute') return () => this.sim.mrouteTable(dev);
     if (kind === 'dhcp') return () => this.sim.leaseGrid(dev);
     if (kind === 'dnscache') return () => this.sim.dnsCacheGrid(dev);
     if (kind === 'dnszone') return () => this.sim.dnsZoneGrid(dev);
     if (kind === 'mqtt') return () => this.sim.mqttBrokerTable(dev);
     if (kind === 'mqttc') return () => this.sim.mqttClientTable(dev);
-    if (kind === 'ipv6') return () => this.sim.ipv6.table(dev);
-    if (kind === 'ptp') return () => this.sim.ptp.table(dev);
-    if (kind === 'ntp') return () => this.sim.ntp.table(dev);
+    if (kind === 'ipv6') return () => this.sim.ipv6Table(dev);
+    if (kind === 'ptp') return () => this.sim.ptpTable(dev);
+    if (kind === 'ntp') return () => this.sim.ntpTable(dev);
     if (kind === 'arp') return () => ({ v4: this.sim.arpTable(dev), v6: this.sim.ndTable(dev), timers: this.sim.arpTimers(dev), scale: this.sim.timerScale });
     if (kind === 'mac') return () => ({ rows: this.sim.macTable(dev), timers: this.sim.macTimers(dev), scale: this.sim.timerScale });
-    if (kind === 'conn') return () => ({ rows: this.sim.connTable(dev), listening: this.sim.transport.listening(dev).text });
+    if (kind === 'conn') return () => ({ rows: this.sim.connTable(dev), listening: this.sim.listeningText(dev) });
     return () => ({ rows: this.sim.sessionTable(dev), timers: this.sim.sessionTimers(dev).map(timerOf) });
   }
 
@@ -1617,13 +1596,13 @@ export class SimController implements SimulationMode {
       const sdv = this.sim.simDevice(dev);
       if (d && d.arp && sdv && !sdv.routes) {
         items.push({ label: 'Join multicast group…', act: () => this.multicastFrom(dev, 'join') });
-        for (const j of this.sim.multicast.joined(dev)) items.push({ label: `Leave group ${j.group}`, act: () => void this.leaveGroup(dev, j.iface, j.group) });
-        if (this.sim.multicast.joined(dev).length) items.push({ label: 'Leave multicast group…', act: () => this.multicastFrom(dev, 'leave') });
+        for (const j of this.sim.joinedGroups(dev)) items.push({ label: `Leave group ${j.group}`, act: () => void this.leaveGroup(dev, j.iface, j.group) });
+        if (this.sim.joinedGroups(dev).length) items.push({ label: 'Leave multicast group…', act: () => this.multicastFrom(dev, 'leave') });
         items.push({ label: 'Start multicast stream…', act: () => this.multicastFrom(dev, 'stream') });
-        if (this.sim.apps.startable(dev).length) items.push({ label: 'Start application…', act: () => this.appFrom(dev) });
-        for (const st of this.sim.multicast.streamsOf(dev)) {
+        if (this.sim.startableApps(dev).length) items.push({ label: 'Start application…', act: () => this.appFrom(dev) });
+        for (const st of this.sim.streamsOf(dev)) {
           if (st.running) items.push({ label: `Stop stream ${st.group}`, act: () => void this.stopStream(dev, st.iface, st.group) });
-          else items.push({ label: `Start stream ${st.group} again`, act: () => void this.did(this.sim.multicast.restartStream(dev, st.iface, st.group), `${dev} streams to ${st.group} again`) });
+          else items.push({ label: `Start stream ${st.group} again`, act: () => void this.did(this.sim.restartStream(dev, st.iface, st.group), `${dev} streams to ${st.group} again`) });
         }
       }
       this.domainItems(dev, items, x, y);
@@ -1844,7 +1823,7 @@ export class SimController implements SimulationMode {
     const e = this.sim.events().find((x) => x.test === testId && x.kind === 'message' && !!x.hdr);
     if (e) return this.inspectEvent(e.seq);
     // (an application's message started with the simulation carries no test id in the log: its first packet's record)
-    const t = this.sim.transport.tests.find((x) => x.id === testId);
+    const t = this.sim.findTest(testId);
     return !!t && t.pktIds.length > 0 && this.inspectPacket(t.pktIds[0], `the first packet of message ${t.msg || 1}${t.app ? ' of ' + t.app : ''}`);
   }
 
