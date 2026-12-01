@@ -78,38 +78,72 @@ test('pointer: only the row under the pointer shows Duplicate and Delete; they a
   }
 });
 
-test('keyboard: the focused row shows its quick actions, Tab reaches them, Enter acts and the focus stays in the list', { skip, timeout: 120000 }, async () => {
+test('keyboard: one Tab stop per section of the object list, the arrows move between its rows, which show their quick actions; Shift+F10, Delete and Ctrl+D act; the focus stays in the list', { skip, timeout: 120000 }, async () => {
   const page = await start({ width: 1440, height: 900 });
   try {
-    // put the focus on the Collapse all button, then walk with Tab into the device list
+    const FOCUS = `(() => { const a = document.activeElement; const r = a.closest('.ol-row'); const sec = a.closest('[data-section]'); return { act: a.getAttribute('data-act'), label: a.getAttribute('aria-label'), sec: sec ? sec.getAttribute('data-section') : null, row: r ? r.querySelector('.ol-item').getAttribute('data-ref') : null }; })()`;
+    // each section: its heading and its rows are one Tab stop (the quick actions none), its "+ Add" another
+    const stops = await page.eval(`[...document.querySelectorAll('#outline-body [data-section]')].map((s) => [s.getAttribute('data-section'), [...s.querySelectorAll('.ol-toggle, .ol-item')].filter((e) => e.tabIndex === 0).length, s.querySelectorAll('.ol-quick button[tabindex="-1"]').length === s.querySelectorAll('.ol-quick button').length, s.querySelector('.ol-list').getAttribute('role'), !!document.getElementById(s.querySelector('.ol-list').getAttribute('aria-describedby'))])`);
+    assert.ok(stops.length >= 5, JSON.stringify(stops));
+    for (const [sec, n, quickOut, role, described] of stops) assert.deepEqual([n, quickOut, role, described], [1, true, 'group', true], sec);
+    // Tab from Collapse all: the Devices heading, its "+ Add", then the next section — not 15 devices × 3 stops
     await page.eval(`document.querySelector('#outline-body [data-act="fold-all"]').focus(), true`);
     const seen = [];
-    let focus = null;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 6; i++) {
       await page.key('Tab', 'Tab', 9);
-      focus = await page.eval(`(() => { const a = document.activeElement; const r = a.closest('.ol-row'); return { act: a.getAttribute('data-act'), label: a.getAttribute('aria-label'), row: r ? r.querySelector('.ol-item').getAttribute('data-ref') : null }; })()`);
-      const shown = await page.eval(SHOWN);
-      // whatever row has the focus is the one (and only one) that shows its buttons; elsewhere none is shown
-      assert.deepEqual(shown, focus.row ? [focus.row] : [], JSON.stringify(focus));
-      seen.push(focus.act);
-      if (focus.row === 'device:hq-fw' && focus.act === 'dup-entity') break;
+      const f = await page.eval(FOCUS);
+      seen.push(`${f.sec}:${f.act}`);
     }
-    assert.equal(focus.label, 'Duplicate device hq-fw', 'Tab reaches the quick actions: ' + seen.join(' '));
-    // Enter duplicates; the copy is selected and ready to fill in: the cursor is in its first field (its ID, the proposed id selected)
+    assert.deepEqual(seen.slice(0, 4), ['device:fold', 'device:add-entity', 'link:fold', 'link:add-entity'], seen.join(' '));
+    // into the device rows: Down from the heading; the focused row (and only it) shows its quick actions
+    await page.eval(`document.querySelector('#outline-body [data-section="device"] .ol-toggle').focus(), true`);
+    await page.key('ArrowDown', 'ArrowDown', 40);
+    let focus = await page.eval(FOCUS);
+    const first = focus.row;
+    assert.ok(first && focus.act === 'select', JSON.stringify(focus));
+    assert.deepEqual(await page.eval(SHOWN), [first]);
+    for (let i = 0; i < 20 && focus.row !== 'device:hq-fw'; i++) {
+      await page.key('ArrowDown', 'ArrowDown', 40);
+      focus = await page.eval(FOCUS);
+    }
+    assert.equal(focus.row, 'device:hq-fw');
+    assert.deepEqual(await page.eval(SHOWN), ['device:hq-fw']);
+    // the arrows moved the Tab stop: Tab out and Shift+Tab back return to this row
+    assert.equal(await page.eval(`document.querySelector('${row('device:hq-fw')}').tabIndex`), 0);
+    // Home: the heading; End: the last row; Up and Down stay in the section
+    await page.key('Home', 'Home', 36);
+    assert.equal((await page.eval(FOCUS)).act, 'fold');
+    await page.key('End', 'End', 35);
+    assert.equal((await page.eval(FOCUS)).sec, 'device');
+    await page.eval(`document.querySelector('${row('device:hq-fw')}').focus(), true`);
+    // an arrow does not pan the diagram, a letter is still a shortcut (L: the logical view)
+    const zoom = await page.eval(`document.getElementById('viewport').getAttribute('transform')`);
+    await page.key('ArrowLeft', 'ArrowLeft', 37);
+    assert.equal((await page.eval(FOCUS)).act, 'fold', 'Left: back to the heading');
+    await page.key('ArrowRight', 'ArrowRight', 39);
+    assert.equal(await page.eval(`document.getElementById('viewport').getAttribute('transform')`), zoom, 'the diagram did not move');
+    await page.eval(`document.querySelector('${row('device:hq-fw')}').focus(), true`);
+    // Shift+F10: its quick actions; Enter on Duplicate duplicates, the copy is selected and ready to fill in: the cursor is in its first field (its ID, the proposed id selected)
+    await page.key('F10', 'F10', 121, 8);
+    focus = await page.eval(FOCUS);
+    assert.equal(focus.label, 'Duplicate device hq-fw', JSON.stringify(focus));
+    await page.key('ArrowRight', 'ArrowRight', 39);
+    assert.equal((await page.eval(FOCUS)).label, 'Delete device hq-fw', 'Right: the next action');
+    await page.key('Escape', 'Escape', 27);
+    assert.equal((await page.eval(FOCUS)).row, 'device:hq-fw', 'Esc: back to the row');
+    assert.equal((await page.eval(STATE)).sel, null, 'Esc in the actions does not clear anything else');
+    await page.key('F10', 'F10', 121, 8);
     await page.key('Enter', 'Enter', 13);
     let s = await page.eval(STATE);
     assert.equal(s.sel, 'device:hq-fw2');
     const field = await page.eval(`(() => { const a = document.activeElement; return { t: a.getAttribute('data-t'), value: a.value, selected: a.value.slice(a.selectionStart, a.selectionEnd), inEdit: !!a.closest('#side-body') }; })()`);
     assert.deepEqual(field, { t: 'id', value: 'hq-fw2', selected: 'hq-fw2', inEdit: true });
-    // back in the list (Shift+Tab would take a while): the copy's row, which shows its actions while focused
-    await page.eval(`document.querySelector('#outline-body .ol-item[data-ref="device:hq-fw2"]').focus(), true`);
+    // back in the list: the copy's row, which shows its actions while focused
+    await page.eval(`document.querySelector('${row('device:hq-fw2')}').focus(), true`);
     assert.equal((await page.eval(STATE)).focus, 'device:hq-fw2');
     assert.deepEqual(await page.eval(SHOWN), ['device:hq-fw2']);
-    // Tab, Tab: Delete of the copy; Enter asks, Esc cancels; the focus returns to the Delete button
-    await page.key('Tab', 'Tab', 9);
-    await page.key('Tab', 'Tab', 9);
-    assert.equal((await page.eval(STATE)).focus, 'Delete device hq-fw2');
-    await page.key('Enter', 'Enter', 13);
+    // Delete: asks, Esc cancels; the focus returns to the row's Delete button, in the list
+    await page.key('Delete', 'Delete', 46);
     assert.equal((await page.eval(STATE)).dialog, true);
     await page.key('Escape', 'Escape', 27);
     s = await page.eval(STATE);
@@ -118,6 +152,20 @@ test('keyboard: the focused row shows its quick actions, Tab reaches them, Enter
     assert.equal(s.focus, 'Delete device hq-fw2');
     // the keyboard focus ring is visible on the focused button
     assert.match(await page.eval(`getComputedStyle(document.activeElement).outlineStyle`), /solid/);
+    // Ctrl+D on a row duplicates it, as its Duplicate button does
+    await page.eval(`document.querySelector('${row('device:hq-fw2')}').focus(), true`);
+    await page.key('d', 'KeyD', 68, 2);
+    s = await page.eval(STATE);
+    assert.equal(s.sel, 'device:hq-fw3');
+    assert.match(s.devices, /hq-fw3/);
+    // Delete with the confirmation: the device goes, the focus stays in the device list
+    await page.eval(`document.querySelector('${row('device:hq-fw3')}').focus(), true`);
+    await page.key('Delete', 'Delete', 46);
+    await page.click('#modal [data-value="delete"]');
+    await page.settle(100);
+    s = await page.eval(STATE);
+    assert.doesNotMatch(s.devices, /hq-fw3/);
+    assert.equal((await page.eval(FOCUS)).sec, 'device', JSON.stringify(await page.eval(FOCUS)));
   } finally {
     await page.close();
   }

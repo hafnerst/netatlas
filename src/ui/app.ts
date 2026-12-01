@@ -82,6 +82,7 @@ import { ParamValue, readStoredParams } from '../analysis/sim/params';
 import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
+import { applyRoving, outlineKey, rovingFocus } from './outline-keys';
 import { generateMac } from '../analysis/helpers';
 import { Command, buildCommands, isMac, keyLabel, matchesKey } from './commands';
 import { PaletteItem, commandItems, objectItems, paletteList, rankItems, resultsText } from './palette';
@@ -1243,6 +1244,9 @@ export class App {
    * entry or one of its quick actions had the focus, the focus goes back to
    * that entry (after Duplicate: to the copy, which is now selected).
    */
+  /** the Objects list's Tab stop in each section (outline-keys.ts): what last had the focus there */
+  private outlineStops = new Map<string, string>();
+
   private renderOutline(): void {
     const box = this.$('outline-body');
     const a = this.doc.activeElement as HTMLElement | null;
@@ -1250,6 +1254,7 @@ export class App {
     const kind = a ? a.getAttribute('data-kind') : null;
     const index = a ? a.getAttribute('data-index') : null;
     this.editor.renderOutline(box, this.selectionContext());
+    applyRoving(box, this.outlineStops);
     if (this.editLock() && this.simulation) {
       const edits = box.querySelectorAll('[data-act="add-entity"], [data-act="dup-entity"], [data-act="del-entity"]');
       for (let i = 0; i < edits.length; i++) {
@@ -5074,8 +5079,12 @@ export class App {
         e.preventDefault();
         e.stopPropagation();
         void this.editor.onClick(this.$('outline-body').querySelector('[data-act="filter-close"]') as HTMLElement);
+      } else if (outlineKey(e, (b) => this.guarded(() => this.editor.onClick(b)))) {
+        e.preventDefault();
+        e.stopPropagation();
       }
     });
+    outline.addEventListener('focusin', (e) => rovingFocus(e.target as Element, this.outlineStops));
     results.addEventListener('click', (e) => {
       const go = (e.target as Element).closest('[data-goto]');
       if (go) this.select(go.getAttribute('data-goto'), true);

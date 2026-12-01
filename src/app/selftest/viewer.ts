@@ -350,6 +350,11 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     const total = olItems().length;
     const olBtn = (ref: string): HTMLButtonElement | null => doc.querySelector(`#outline-body .ol-item[data-ref="${ref}"]`) as HTMLButtonElement | null;
     // outline and diagram agree with the model-derived context; nothing hidden, reordered or disabled
+    // reachable from the keyboard: its section's one Tab stop, or a row of that section's roving group (the arrows reach it: A11Y-4)
+    const keyboardReachable = (b: HTMLButtonElement): boolean => {
+      const sec = b.closest('[data-section]');
+      return b.tabIndex === 0 || (b.tabIndex === -1 && !!sec && Array.from(sec.querySelectorAll('.ol-toggle, .ol-item')).some((e) => (e as HTMLElement).tabIndex === 0));
+    };
     const ctxOk = (ref: string): [boolean, string] => {
       const s = app.session!;
       const ctx = selectionContext(s.model, ref);
@@ -362,7 +367,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
         const r = b.getAttribute('data-ref') as string;
         const want = contextState(ctx, r);
         if (b.getAttribute('data-ctx') !== want) bad.push(`${r}: ${b.getAttribute('data-ctx')} ≠ ${want}`);
-        if (b.disabled || b.tabIndex < 0 || b.hidden || doc.defaultView!.getComputedStyle(b).display === 'none' || doc.defaultView!.getComputedStyle(b).visibility !== 'visible') bad.push(r + ' not usable');
+        if (b.disabled || !keyboardReachable(b) || b.hidden || doc.defaultView!.getComputedStyle(b).display === 'none' || doc.defaultView!.getComputedStyle(b).visibility !== 'visible') bad.push(r + ' not usable');
       }
       if (doc.querySelectorAll('#outline-body .ctx-selected').length !== 1) bad.push('not exactly one selected entry');
       const hint = q('#outline-body .ol-ctx-hint');
