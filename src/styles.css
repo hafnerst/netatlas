@@ -2052,7 +2052,6 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #arrange-group, body:not([data-state="loaded"]) #filters-slot, body:not([data-state="loaded"]) #filters-pop-wrap { display: none; }
 /* groups are told apart by a thin divider, not by a dashed frame (it looked like the start screen's drop zone) */
 .tool-group { border: 0; border-left: 1px solid var(--frame); border-radius: 0; padding: 0 0 0 8px; }
-.filters-group { padding-left: 8px; }
 /* the group labels (View, Auto-arrange, Filters) cost 17 px of height: they are for wide windows only (the groups keep their names) */
 @container (max-width: 1600px) {
   .tool-group { gap: 0; }
@@ -2103,3 +2102,24 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .topbar[data-tb="6"] { gap: 5px; padding-left: 8px; padding-right: 8px; }
 .topbar[data-tb="6"] .brand { margin-right: 0; }
 .topbar[data-tb="6"] .seg button { padding-left: 9px; padding-right: 9px; }
+/* one reason line at the top of a model-dependent menu while no model is open (instead of the same tooltip on every entry) */
+.dropdown.menu > .menu-reason { display: none; padding: 4px 8px 6px; font-size: 11.5px; font-style: italic; color: var(--muted); border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+body:not([data-state="loaded"]) .dropdown.menu > .menu-reason { display: block; }
+/* the status line, narrow: the file badge and whether the model is valid; the counts and the title are in the line's tooltip */
+@media (max-width: 700px) {
+  #status .st-counts, #status .st-note { display: none; }
+}
+/* ux-toolbar: small windows */
+/* a short window (under 700 px high): a workspace's banner is one slim row, its name and Exit; the full sentence stays for screen readers */
+@media (max-height: 700px) {
+  .mode-banner #mb-ws .mb-text:not(.mb-short), .mode-banner #mb-sim .mb-text:not(.mb-short) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mode-banner #mb-ws .mb-short, .mode-banner #mb-sim .mb-short { display: block; flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .mode-banner #mb-ws, .mode-banner #mb-sim { flex-wrap: nowrap; }
+}
+/* the Experiments dock is as tall as its content, up to the height set for the dock: the diagram takes the rest */
+body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: minmax(0, 1fr) fit-content(var(--dock-h, 280px)); }
+/* a short window: a dialog has one scroll area (its body); the lists inside it show all their rows */
+@media (max-height: 700px) {
+  dialog#modal.sim-start-dialog .pp-list, dialog#modal.sim-start-dialog .snd-list, dialog#modal.sim-start-dialog .sim-scroll { max-height: none; overflow: visible; flex: none; min-height: 0; }
+  dialog#modal.sim-start-dialog .modal-body > .pp { min-height: 0; flex: none; }
+}

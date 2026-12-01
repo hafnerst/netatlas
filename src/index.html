@@ -17,7 +17,7 @@
 </script>
 </head>
 <body data-state="empty" data-view="none" data-dirty="false">
-<header class="topbar">
+<header class="topbar" id="topbar">
   <div class="brand" title="netatlas __VERSION__ — offline network architecture diagrams and editor">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2.6"/><circle cx="19" cy="6" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M7.4 6.8h9.2M6.3 8.3l4.4 7.4M17.7 8.3l-4.4 7.4"/></svg>
     <span>netatlas</span><span class="version" title="netatlas version">v__VERSION__</span>
@@ -38,6 +38,7 @@
   <div class="menu-wrap">
     <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture">Export <span class="caret" aria-hidden="true">▾</span></button>
     <div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>
+      <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-export-as" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="export-formats" title="Open or create a model first" disabled><span class="mi-label">Export view as…</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
       <div id="export-formats" class="submenu" role="menu" aria-label="Export view as" hidden>
         <button id="btn-export-png" type="button" role="menuitem" data-command="export.png" data-format="png" title="Open or create a model first" disabled><span class="mi-label">PNG</span><span class="mi-hint">image</span></button>
@@ -48,6 +49,7 @@
   <div class="menu-wrap">
     <button id="find-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="find-menu" title="Find: find in the diagram, filter the object list">Find <span class="caret" aria-hidden="true">▾</span></button>
     <div id="find-menu" class="dropdown menu" role="menu" aria-label="Find" hidden>
+      <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-find" type="button" role="menuitem" data-command="find.diagram" title="Open or create a model first" disabled><span class="mi-label">Find in diagram…</span><span class="mi-hint">/</span></button>
       <button id="btn-outline-filter" type="button" role="menuitem" data-command="find.outline" title="Open or create a model first" disabled><span class="mi-label">Filter object list…</span></button>
       <button id="btn-views" type="button" role="menuitem" aria-haspopup="dialog" data-command="view.saved" title="Open or create a model first" disabled><span class="mi-label">Saved views…</span></button>
@@ -58,18 +60,19 @@
   <div class="menu-wrap">
     <button id="analyze-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="analyze-menu" title="Analyze: questions about the architecture the model describes, answered with their evidence">Analyze <span class="caret" aria-hidden="true">▾</span></button>
     <div id="analyze-menu" class="dropdown menu" role="menu" aria-label="Analyze" hidden>
+      <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-an-overview" type="button" role="menuitem" data-command="analyze.overview" title="Open or create a model first" disabled><span class="mi-label">Overview</span></button>
-      <div class="menu-sep" role="separator"></div>
+      <div class="menu-title" role="presentation">Question</div>
       <button id="btn-trace" type="button" role="menuitem" data-command="trace.open" title="Open or create a model first" disabled><span class="mi-label">Communication</span><span class="mi-hint">T</span></button>
-      <button id="btn-diagnose" type="button" role="menuitem" data-command="analyze.diagnose" title="Open or create a model first" disabled><span class="mi-label">Diagnose selected communication</span><span class="mi-hint">Shift+D</span></button>
+      <button id="btn-diagnose" type="button" role="menuitem" data-command="analyze.diagnose" title="Open or create a model first" disabled><span class="mi-label">Diagnose communication</span><span class="mi-hint">Shift+D</span></button>
       <button id="btn-trace-exit" type="button" role="menuitem" data-command="trace.exit" title="No path is traced" disabled><span class="mi-label">Clear path trace</span><span class="mi-hint">Esc</span></button>
-      <div class="menu-sep" role="separator"></div>
-      <button id="btn-spof" type="button" role="menuitem" data-command="analyze.spof" title="Open or create a model first" disabled><span class="mi-label">Resilience: single-component failures</span></button>
-      <button id="btn-whatif" type="button" role="menuitem" data-command="analyze.outage" title="Open or create a model first" disabled><span class="mi-label">Resilience: outage impact</span></button>
-      <button id="btn-capacity" type="button" role="menuitem" data-command="analyze.capacity" title="Open or create a model first" disabled><span class="mi-label">Resilience: capacity</span></button>
-      <div class="menu-sep" role="separator"></div>
-      <button id="btn-checks" type="button" role="menuitem" data-command="analyze.checks" title="Open or create a model first" disabled><span class="mi-label">Design review: requirements</span></button>
-      <button id="btn-findings" type="button" role="menuitem" data-command="analyze.findings" title="Open or create a model first" disabled><span class="mi-label">Design review: findings</span></button>
+      <div class="menu-title" role="presentation">Resilience</div>
+      <button id="btn-spof" type="button" role="menuitem" data-command="analyze.spof" title="Open or create a model first" disabled><span class="mi-label">Single-component failures</span></button>
+      <button id="btn-whatif" type="button" role="menuitem" data-command="analyze.outage" title="Open or create a model first" disabled><span class="mi-label">Outage impact</span></button>
+      <button id="btn-capacity" type="button" role="menuitem" data-command="analyze.capacity" title="Open or create a model first" disabled><span class="mi-label">Capacity</span></button>
+      <div class="menu-title" role="presentation">Design review</div>
+      <button id="btn-checks" type="button" role="menuitem" data-command="analyze.checks" title="Open or create a model first" disabled><span class="mi-label">Requirements</span></button>
+      <button id="btn-findings" type="button" role="menuitem" data-command="analyze.findings" title="Open or create a model first" disabled><span class="mi-label">Findings</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-addressing" type="button" role="menuitem" data-command="analyze.addressing" title="Open or create a model first" disabled><span class="mi-label">Addressing</span><span class="mi-hint">I</span></button>
       <div class="menu-sep" role="separator"></div>
@@ -80,6 +83,7 @@
   <div class="menu-wrap">
     <button id="simulate-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="simulate-menu" title="Simulate: a hypothetical state in a window of its own; it never changes the model">Simulate <span class="caret" aria-hidden="true">▾</span></button>
     <div id="simulate-menu" class="dropdown menu" role="menu" aria-label="Simulate" hidden>
+      <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-sim-start" type="button" role="menuitem" data-command="sim.start" aria-haspopup="dialog" title="Open or create a model first" disabled><span class="mi-label">Start simulation…</span></button>
       <button id="btn-experiments" type="button" role="menuitem" data-command="sim.experiments" title="Open or create a model first" disabled><span class="mi-label">Experiments…</span></button>
       <div class="menu-sep" role="separator"></div>
@@ -161,8 +165,8 @@
   <label class="opt logical-only" data-priority="1" title="Show the static routes in the device boxes and the lines to their next hops (off: hidden; nothing moves, nothing is deleted)"><input id="opt-routes" type="checkbox" checked disabled> Routes</label>
 
   <div class="more-filters-wrap">
-    <button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters<span id="more-filters-count" class="mf-count"></span> <span class="caret" aria-hidden="true">▾</span></button>
-    <div id="more-filters" class="dropdown more-filters" role="group" aria-label="More diagram filters" hidden></div>
+    <button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters<span id="more-filters-count" class="mf-count"></span> <span class="caret" aria-hidden="true">▾</span></button>
+    <div id="more-filters" class="dropdown more-filters" role="dialog" aria-label="More diagram filters" hidden></div>
   </div>
   </div>
   </div>
@@ -237,9 +241,9 @@
     <div id="filter-hint" class="filter-hint" role="status" hidden><span class="fh-icon" aria-hidden="true">⧉</span> <span id="filter-hint-text">Filtered-view positions are temporary and are not saved in YAML.</span></div>
     <div id="overlap-hint" class="overlap-hint" role="status" hidden><span aria-hidden="true">⚠</span> <span id="overlap-hint-text"></span></div>
     <div class="zoombar" role="toolbar" aria-label="Zoom">
-      <button id="zoom-in" type="button" title="Zoom in (+)">+</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
       <span id="zoom-level">100%</span>
-      <button id="zoom-out" type="button" title="Zoom out (−)">−</button>
+      <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button>
       <button id="zoom-fit" type="button" title="Fit to screen (0)">Fit</button>
       <button id="zoom-focus" type="button" data-command="focus.enter" title="Open or create a model first" disabled><span aria-hidden="true">◎ </span>Focus</button>
     </div>

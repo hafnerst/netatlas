@@ -98,9 +98,9 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
     const bar = rect(q('#status') as HTMLElement);
     check(
       'status bar: the file name is a badge at the start (full name and how it is saved as tooltip); a long name is cut with "…" inside the bar, the rest of the status follows on the same line, the page does not scroll',
-      !!badge && badge === (q('#status') as HTMLElement).firstElementChild && badge.title.indexOf(LONGNAME + ': ') === 0 && /opened read-only/.test(badge.title) &&
+      !!badge && badge === (q('#status') as HTMLElement).firstElementChild && badge.title.indexOf(LONGNAME + ': ') === 0 && /not linked to a file/.test(badge.title) &&
         (q('#status .fname-text') as HTMLElement).scrollWidth > (q('#status .fname-text') as HTMLElement).clientWidth && view.getComputedStyle(q('#status .fname-text') as HTMLElement).textOverflow === 'ellipsis' &&
-        rect(badge).right <= bar.right && /1 devices/.test(q('#status .status-rest')!.textContent || '') && Math.abs(rect(q('#status .status-rest') as HTMLElement).top - rect(badge).top) < 6 &&
+        rect(badge).right <= bar.right && /1 device\b/.test(q('#status .status-rest')!.textContent || '') && Math.abs(rect(q('#status .status-rest') as HTMLElement).top - rect(badge).top) < 6 &&
         doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
     );
 
@@ -108,6 +108,8 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
     app.loadExampleNamed('enterprise-wan.yaml');
     click('[data-view-btn="logical"]');
     await tick();
+    // (the Filters row exists at the header's level 0; at a narrower window the group lives in the Filters popover)
+    app.pinToolbarLevel(0);
     const top = q('header.topbar') as HTMLElement;
     const more = q('#more-filters-btn') as HTMLButtonElement;
     const group = q('#view-filters') as HTMLElement;
@@ -161,6 +163,7 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
     );
     servers.click();
     await tick();
+    app.pinToolbarLevel(null);
 
     // the Find menu: Find in diagram… and Filter object list… live there (and nowhere else), with the menus' keyboard rules
     const viewBtn = q('#find-btn') as HTMLButtonElement;

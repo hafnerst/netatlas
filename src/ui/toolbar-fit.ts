@@ -114,6 +114,8 @@ export class ToolbarFit {
   readonly filtersPop: Popover;
   private readonly need = new Map<number, number>();
   private running = false;
+  /** A level held by a test (the Filters row can only be tried at level 0); null: chosen by the width. */
+  private pinned: number | null = null;
 
   constructor(
     private readonly doc: Document,
@@ -259,6 +261,12 @@ export class ToolbarFit {
     }
   }
 
+  /** Hold the header at a level (self-test only), or with null let the width choose again. */
+  pin(level: number | null): void {
+    this.pinned = level;
+    this.layout();
+  }
+
   /** Forget what was measured (the content changed: a model opened, a font loaded, the zoom changed). */
   invalidate(): void {
     this.need.clear();
@@ -269,6 +277,10 @@ export class ToolbarFit {
     if (this.running || !this.header.clientWidth) return;
     this.running = true;
     try {
+      if (this.pinned !== null) {
+        this.apply(this.pinned);
+        return;
+      }
       const cw = (): number => this.header.clientWidth + 0.5;
       let at = LEVELS.indexOf(this.level);
       if (at < 0) at = 0;

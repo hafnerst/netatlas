@@ -83,6 +83,7 @@ import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
 import { ToolbarFit } from './toolbar-fit';
+import { plural } from './plural';
 import { generateMac } from '../analysis/helpers';
 import { Command, buildCommands, isMac, keyLabel, matchesKey } from './commands';
 import { PaletteItem, commandItems, objectItems, paletteList, rankItems, resultsText } from './palette';
@@ -817,7 +818,7 @@ export class App {
     if (this.copyName) return { kind: 'copy', text: `copy downloaded as “${this.copyName}”, not linked to a file` };
     if (this.example !== null) return { kind: 'example', text: 'built-in example, not saved as a file of yours' };
     if (d.origin === 'new') return { kind: 'new', text: 'new model, not saved yet' };
-    return { kind: 'unlinked', text: 'opened read-only: Save model as… to save it' };
+    return { kind: 'unlinked', text: 'not linked to a file: Save model as… to write it' };
   }
 
   /**
@@ -1788,8 +1789,21 @@ export class App {
       pb.textContent = e + w + f ? `Problems (${e + w + f})` : 'Problems';
       pb.classList.toggle('has-errors', e > 0 || (!!d && d.findings.some((x) => x.severity === 'error')));
     }
-    (this.$('btn-undo') as HTMLButtonElement).disabled = !d || !d.canUndo() || d.undoLocked();
-    (this.$('btn-redo') as HTMLButtonElement).disabled = !d || !d.canRedo() || d.undoLocked(true);
+    const undoBtn = this.$('btn-undo') as HTMLButtonElement;
+    const redoBtn = this.$('btn-redo') as HTMLButtonElement;
+    undoBtn.disabled = !d || !d.canUndo() || d.undoLocked();
+    redoBtn.disabled = !d || !d.canRedo() || d.undoLocked(true);
+    // each one names its step ("Undo: Add device"; the tooltip adds the key), or says why there is nothing to do
+    const stepName = (verb: 'Undo' | 'Redo', keys: string, label: string | null, locked: boolean): [string, string] => {
+      const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? `${verb}: paused during the simulation` : `${verb}: ${label}`;
+      return [name, `${name} (${keys})`];
+    };
+    const [undoName, undoTip] = stepName('Undo', 'Ctrl+Z', d ? d.canUndo() : null, !!d && d.undoLocked());
+    const [redoName, redoTip] = stepName('Redo', 'Ctrl+Y', d ? d.canRedo() : null, !!d && d.undoLocked(true));
+    undoBtn.setAttribute('aria-label', undoName);
+    undoBtn.title = undoTip;
+    redoBtn.setAttribute('aria-label', redoName);
+    redoBtn.title = redoTip;
     this.updateFileMenu();
     // exporting needs a diagram: a model that could be drawn
     const ex = this.$('btn-export-as') as HTMLButtonElement;
@@ -1799,8 +1813,6 @@ export class App {
     this.syncCommands();
     this.updateModeBanner();
     if (!s && this.findOpen) this.closeFind();
-    this.$('btn-undo').title = d && d.canUndo() ? (d.undoLocked() ? 'Undo: paused during the simulation' : `Undo: ${d.canUndo()} (Ctrl+Z)`) : 'Undo (Ctrl+Z)';
-    this.$('btn-redo').title = d && d.canRedo() ? (d.undoLocked(true) ? 'Redo: paused during the simulation' : `Redo: ${d.canRedo()} (Ctrl+Y)`) : 'Redo (Ctrl+Y)';
     const st = this.$('status');
     while (st.firstChild) st.removeChild(st.firstChild);
     if (d) {
@@ -1819,15 +1831,17 @@ export class App {
       if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
       const rest = el(this.doc, 'span', { class: 'status-rest' });
       st.appendChild(rest);
+      // in the order of their value: the file, whether the model is valid, the counts, then the model's own title (the rest of a narrow bar is cut)
       const parts: Array<HTMLElement | string> = [
         el(this.doc, 'span', { class: 'file-state', 'data-file': fs.kind }, [fs.text]),
         d.dirty ? el(this.doc, 'span', { class: 'dirty' }, ['unsaved changes']) : '',
-        m ? `${m.title} · ${m.devices.length} devices · ${m.index.interfaces.size} interfaces · ${m.links.length} cables · ${m.networks.length} networks · ${m.relations.length} logical relations${m.interconnects.length ? ` · ${m.interconnects.length} non-IP interconnect${m.interconnects.length === 1 ? '' : 's'}` : ''}` : '',
-        d.errors.length ? el(this.doc, 'span', { class: 'errcount' }, [`${d.errors.length} error${d.errors.length > 1 ? 's' : ''}`]) : '',
-        d.warnings.length ? `${d.warnings.length} warning${d.warnings.length > 1 ? 's' : ''}` : '',
-        d.findings.length ? `${d.findings.length} check finding${d.findings.length > 1 ? 's' : ''}` : '',
+        d.errors.length ? el(this.doc, 'span', { class: 'errcount' }, [plural(d.errors.length, 'error')]) : '',
+        d.warnings.length ? plural(d.warnings.length, 'warning') : '',
+        d.findings.length ? plural(d.findings.length, 'check finding') : '',
+        m ? el(this.doc, 'span', { class: 'st-counts' }, [`${plural(m.devices.length, 'device')} · ${plural(m.index.interfaces.size, 'interface')} · ${plural(m.links.length, 'cable')} · ${plural(m.networks.length, 'network')} · ${plural(m.relations.length, 'logical relation')}${m.interconnects.length ? ` · ${plural(m.interconnects.length, 'non-IP interconnect')}` : ''}`]) : '',
         s && s.isFiltered() ? el(this.doc, 'span', { class: 'filtered-note' }, [`showing ${s.shownDevices().size} of ${s.model.devices.length} devices`]) : '',
         s && !this.typesSummary().all ? el(this.doc, 'span', { class: 'filtered-note types-note' }, [`device types: ${this.typesSummary().text} (off: ${this.typesSummary().off.join(', ')})`]) : '',
+        m ? el(this.doc, 'span', { class: 'st-note' }, [m.title]) : '',
       ].filter((p) => p !== '');
       parts.forEach((p, i) => {
         if (i) rest.appendChild(this.doc.createTextNode(' · '));
@@ -1836,7 +1850,7 @@ export class App {
       rest.title = rest.textContent || '';
       this.doc.title = `${d.dirty ? '● ' : ''}${m ? m.title : d.fileName} — netatlas`;
     } else {
-      st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${this.loadErrors.length} error(s)` : 'No model open · everything runs locally in this page';
+      st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${plural(this.loadErrors.length, 'error')}` : 'No model open · everything runs locally in this page';
       this.doc.title = 'netatlas';
     }
     // the diagram filters need a drawn model: on the start screen they are greyed out and show their defaults
@@ -2096,6 +2110,11 @@ export class App {
     }
   }
 
+  /** Self-test: hold the header at a collapse level (0 = nothing collapsed), or null to let the width choose. */
+  pinToolbarLevel(level: number | null): void {
+    this.tbFit.pin(level);
+  }
+
   /** The header's level controller and the overflow button (ToolbarFit). */
   private wireToolbarFit(): void {
     this.tbFit = new ToolbarFit(
@@ -2169,6 +2188,11 @@ export class App {
         e.preventDefault();
         boxes[(at + (e.key === 'ArrowDown' ? 1 : boxes.length - 1)) % boxes.length].focus();
       }
+    });
+    // the focus leaving the drop-down (Tab, or a press that takes it elsewhere) closes it: a popover nobody is in must not cover the diagram
+    (btn.parentElement as HTMLElement).addEventListener('focusout', (e) => {
+      const to = (e as FocusEvent).relatedTarget as Node | null;
+      if (!panel.hidden && to && !(btn.parentElement as HTMLElement).contains(to)) this.openMoreFilters(false);
     });
     this.doc.addEventListener('pointerdown', (e) => {
       if (!panel.hidden && !(e.target as Element).closest('.more-filters-wrap')) this.openMoreFilters(false);
@@ -3449,12 +3473,13 @@ export class App {
   /** the element last focused in each region, so that F6 returns there */
   private regionFocus = new Map<string, HTMLElement>();
 
-  /** The regions F6 moves between, in order: the left panel, the diagram, the right panel, the simulation panel, a tool window. */
+  /** The regions F6 moves between, in order: the header, the left panel, the diagram, the right panel, the simulation panel, a tool window. */
   private regions(): HTMLElement[] {
     const d = this.doc;
     const out: HTMLElement[] = [];
     const vis = (e: HTMLElement | null): e is HTMLElement => !!e && !e.hidden && e.getClientRects().length > 0;
-    for (const id of ['outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
+    // (the header is the first region: the menus are one F6 away from anywhere)
+    for (const id of ['topbar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
       const e = d.getElementById(id) as HTMLElement | null;
       // (the narrow simulation layout shows some of them, as its tabs say: the others are not there)
       if (vis(e) && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden') out.push(e);
@@ -3489,7 +3514,7 @@ export class App {
   private wireRegions(): void {
     this.doc.addEventListener('focusin', (e) => {
       const t = e.target as HTMLElement;
-      for (const id of ['outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
+      for (const id of ['topbar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
         const r = this.doc.getElementById(id);
         if (r && r.contains(t)) this.regionFocus.set(id, t);
       }

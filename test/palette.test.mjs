@@ -98,10 +98,19 @@ test('ranking: without a query the recent entries, then every command; with one,
     { key: 'ref:device:r1', kind: 'object', label: 'r1', sub: 'device', keys: '', words: 'router', state: { enabled: true }, mode: false },
   ];
   const empty = P.rankItems(items, '', ['ref:device:r1', 'cmd:gone']);
-  assert.deepEqual(empty.items.map((x) => [x.key, x.recent]), [['ref:device:r1', true], ['cmd:a', false], ['cmd:b', false]]);
+  assert.deepEqual(empty.items.map((x) => [x.key, x.recent]), [['ref:device:r1', true], ['cmd:b', false], ['cmd:a', false]], 'what can be run comes first');
   const q = P.rankItems(items, 'model', []);
-  assert.deepEqual(q.items.map((x) => x.key), ['cmd:a', 'cmd:b']);
-  assert.equal(q.items[0].state.reason, 'Open or create a model first');
+  assert.deepEqual(q.items.map((x) => x.key).sort(), ['cmd:a', 'cmd:b']);
+  assert.equal(q.items.find((x) => x.key === 'cmd:a').state.reason, 'Open or create a model first');
+  // at equal scores an available command ranks before an unavailable one
+  const tie = [
+    { key: 'cmd:x', kind: 'command', label: 'Exit thing', sub: 'File', keys: '', words: '', state: { enabled: false, reason: 'Nothing is on' }, mode: false },
+    { key: 'cmd:y', kind: 'command', label: 'Exit thing', sub: 'File', keys: '', words: '', state: { enabled: true }, mode: false },
+  ];
+  assert.deepEqual(P.rankItems(tie, 'exit', []).items.map((x) => x.key), ['cmd:y', 'cmd:x']);
+  // a reason that says "Not available" is not prefixed with "Unavailable:" again
+  assert.equal(P.reasonLine('Not available: this model is not linked to a file.'), 'Not available: this model is not linked to a file.');
+  assert.equal(P.reasonLine('Focus mode is off'), 'Unavailable: Focus mode is off');
   assert.deepEqual(P.rankItems(items, 'load', []).items.map((x) => x.key), ['cmd:b'], 'keywords count');
   assert.deepEqual(P.rankItems(items, 'r1', []).items.map((x) => x.key), ['ref:device:r1']);
   assert.equal(P.resultsText(0, 0, 'zz'), 'No results.');

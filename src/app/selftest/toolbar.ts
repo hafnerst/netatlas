@@ -14,9 +14,9 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     const bs = STRATS.map(arrangeBtn);
     const rs = bs.map((b) => (b ? b.getBoundingClientRect() : null));
     check(
-      'Auto-arrange: three options in the top toolbar (Default, Compact, Structured), visible and labelled as one group, disabled without a status until a model is open; no check mark or edit icon',
-      !!group && !!group.closest('header.topbar') && /^Auto-arrange$/.test((q('#arrange-title') as HTMLElement).textContent || '') &&
-        bs.every((b, i) => !!b && b.disabled && b.getAttribute('aria-pressed') === 'false' && !!rs[i] && rs[i]!.width > 30 && rs[i]!.height > 10 && rs[i]!.top < 60 && b.getAttribute('aria-label') === 'Auto-arrange: ' + b.textContent) &&
+      'Auto-arrange: three options in the top toolbar (Default, Compact, Structured), labelled as one group, disabled without a status until a model is open (and the group hidden on the start screen: nothing to arrange); no check mark or edit icon',
+      !!group && !!group.closest('header.topbar') && /^Auto-arrange$/.test((q('#arrange-title') as HTMLElement).textContent || '') && getComputedStyle(group).display === 'none' &&
+        bs.every((b) => !!b && b.disabled && b.getAttribute('aria-pressed') === 'false' && b.getAttribute('aria-label') === 'Auto-arrange: ' + b.textContent) && rs.length === 3 &&
         bs.map((b) => b.textContent).join() === 'Default,Compact,Structured' && !q('.arrange-icon') && shown().st === '' && shown().desc === '' && !q('#layout-status') && !q('#btn-arrange') &&
         doc.querySelectorAll('header.topbar [data-view-btn]').length === 2,
       bs.map((b) => (b ? b.textContent + (b.disabled ? ' (disabled)' : '') : 'missing')).join(', '),
@@ -28,11 +28,13 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     const bar = 'header.topbar';
     const menuBtn = q('#menu-btn') as HTMLButtonElement | null;
     const menu = q('#main-menu') as HTMLElement | null;
+    // (View and Auto-arrange are hidden on the start screen; they are checked as visible direct controls once a model is open, below)
     const direct = ['#btn-undo', '#btn-redo', '[data-view-btn="physical"]', '[data-view-btn="logical"]', '#btn-arrange-default', '#btn-arrange-compact', '#btn-arrange-structured', '#menu-btn', '#export-btn', '#find-btn', '#help-btn'];
+    const startHidden = ['[data-view-btn="physical"]', '[data-view-btn="logical"]', '#btn-arrange-default', '#btn-arrange-compact', '#btn-arrange-structured'];
     check(
       'toolbar: logo and version, the File, Export, Find and Help menus, and undo/redo, Physical/Logical and Auto-arrange as direct controls; no "Current model" button',
       !!q(bar + ' .brand svg') && /^v\d+\.\d+\.\d+/.test((q(bar + ' .brand .version') || { textContent: '' }).textContent || '') && !!menuBtn && /^File/.test((menuBtn.textContent || '').trim()) &&
-        direct.every((d) => !!q(bar + ' ' + d) && !(q(bar + ' ' + d) as HTMLElement).closest('.dropdown') && (q(bar + ' ' + d) as HTMLElement).getBoundingClientRect().width > 10) &&
+        direct.every((d) => !!q(bar + ' ' + d) && (startHidden.indexOf(d) >= 0 || (!(q(bar + ' ' + d) as HTMLElement).closest('.dropdown') && (q(bar + ' ' + d) as HTMLElement).getBoundingClientRect().width > 10))) &&
         !q('#btn-model') && !q('#model-badge') && !/Current model/.test((q(bar) as HTMLElement).textContent || ''),
     );
     check(
@@ -358,6 +360,20 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       await choose();
       clean.push(`new:${!q('#modal[open]') && onStart()}`);
       await app.loadFile(new File([exampleNamed('minimal.yaml')!.text], 'mine.yaml'));
+      {
+        // with a model open the groups are there: View, Auto-arrange and Filters, visible, in the one-row header (not in a menu)
+        const hd = q('header.topbar') as HTMLElement;
+        const lvl = hd.getAttribute('data-tb');
+        const inRow = (sel: string): boolean => {
+          const e = q(sel) as HTMLElement | null;
+          return !!e && e.getBoundingClientRect().width > 10 && e.getBoundingClientRect().bottom <= hd.getBoundingClientRect().bottom && !e.closest('.dropdown');
+        };
+        check(
+          'with a model open, View and Auto-arrange are visible direct controls of the header (at level 0, or Arrange in its popover button at a narrower level), and the header is one row',
+          hd.getBoundingClientRect().height < 60 && inRow('[data-view-btn="physical"]') && inRow('[data-view-btn="logical"]') && (lvl === '0' ? ['default', 'compact', 'structured'].every((st) => inRow('#btn-arrange-' + st)) : inRow('#arrange-menu-btn') || Number(lvl) >= 3),
+          `level ${lvl}, height ${hd.getBoundingClientRect().height}`,
+        );
+      }
       await choose();
       clean.push(`file:${!q('#modal[open]') && onStart()}`);
       app.loadExample(0);
