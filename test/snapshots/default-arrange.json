@@ -448,11 +448,11 @@
  },
  "consistency-checks.yaml physical": {
   "positions": [
-   "ct-host 1048 919",
+   "ct-host 1048 987",
    "dhcp-pc 144 306",
    "dhcp-r 257 71",
    "dhcp1 404 306",
-   "hv-a 726 1002",
+   "hv-a 726 1070",
    "hv-b 1415 525",
    "mc-r1 602 75",
    "mc-r2 828 75",
@@ -463,35 +463,36 @@
    "r1 1310 221",
    "r2 1056 221",
    "r3 1560 221",
-   "sw1 525 625",
-   "sw2 957 625",
-   "sw3 1183 625"
+   "sw1 525 659",
+   "sw2 957 659",
+   "sw3 1183 659"
   ],
-  "scene": "72cdd8fb6c6874cf"
+  "scene": "6c9931b9dd44047d"
  },
  "consistency-checks.yaml logical": {
   "positions": [
    "core-12 335 136",
    "dhcp-lan 1808 353",
-   "dhcp-pc 1206 818",
+   "dhcp-pc 1722 818",
    "dhcp-r 1707 70",
    "dhcp1 1960 612",
-   "mc-r1 1476 829",
-   "mc-r2 1730 846",
+   "mc-r1 1992 829",
+   "mc-r2 94 1144",
    "mc-r3 70 811",
    "mc-r4 370 811",
-   "mc-rx 1984 811",
-   "mc-src 85 1113",
+   "mc-rx 348 1109",
+   "mc-src 593 1127",
    "r1 734 350",
    "r2 105 484",
    "r3 1239 408",
-   "sw1 591 1151",
-   "users 856 1071",
+   "sw1 1194 885",
+   "sw2 1426 868",
+   "users 1080 1085",
    "vm-a1 934 901",
-   "vm-a2 332 1095",
+   "vm-a2 840 1109",
    "voice 657 787"
   ],
-  "scene": "c760b3a58b9cfbfe"
+  "scene": "3edea3fe3b6642ed"
  },
  "device-types.yaml physical": {
   "positions": [

@@ -210,9 +210,11 @@ rather than every VLAN.
   a member transmits at the rate its partner's timeout asks for (fast
   while it is short) and times out by its own; a member goes back to
   Attached (no traffic) when its partner says it is not in sync, and tells
-  its partner at once when it times out. Not modelled: active and passive mode (both ends
-  are active: two passive ends never bundle on a real switch), the
-  aggregate wait time, churn detection, marker PDUs, partner key details beyond the aggregate's identity.
+  its partner at once when it times out. The mode (`lacp_mode`, active or
+  passive) is modelled: a passive aggregate sends LACPDUs only after it has
+  heard one, two passive ends never bundle, and a member is selected after
+  the 2 s wait-while timer. The check `lag-lacp-passive` and the failure analysis read it too (one definition, `src/analysis/lacp.ts`). Not
+  modelled: churn detection, marker PDUs, partner key details beyond the aggregate's identity.
 * **Wi-Fi without radio.** A client is associated with the network its
   connection names; WPA security is a label (no 4-way handshake or 802.1X).
   A network tunneled to its controller is not simulated (the simulation and
@@ -369,6 +371,13 @@ what the advertisements it received told it (below).
   model can't name a 2-byte-only speaker, so AS_TRANS (23456) and AS4_PATH
   never appear. The receiver's own BGP
   Identifier is refused only from an internal peer (RFC 6286 §2.2).
+  iBGP split horizon and route reflection (RFC 4271 §9.2, RFC 4456) decide
+  the routes; a reflector's cluster is its own BGP Identifier. A route
+  passed on over iBGP without reflection has the advertising router as
+  next hop (as with next-hop-self); a reflected one the originator's
+  address. The records the UPDATEs carry (the speakers' sessions and
+  interfaces) still travel the whole iBGP chain: they say what exists, the
+  routes follow the rules.
 * **BFD** (RFC 5880, 5881): one transmit stream per session, at least 1 s
   apart while not Up, from an ephemeral port to 3784 with TTL 255; Down
   takes down the clients on its own interface or address pair only (a
@@ -435,8 +444,8 @@ what the advertisements it received told it (below).
   without a type, can't have routes; a gateway is a static default route.
 
 **Not supported.** Route maps beyond the policy subset's matches and sets
-(FORMAT.md, *Routing policy*), communities, MED, route reflection and iBGP
-split horizon, export filters of link-state protocols, OSPF areas and LSA
+(FORMAT.md, *Routing policy*), communities, MED, a cluster ID shared by
+redundant route reflectors, export filters of link-state protocols, OSPF areas and LSA
 types, summarisation of learned routes, per-VRF protocol instances,
 policy-based routing, MPLS label forwarding (traffic follows the IP path),
 and vendor specifics of static routes (tracking objects, BFD for static

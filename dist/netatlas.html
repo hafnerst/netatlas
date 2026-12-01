@@ -10317,6 +10317,7 @@ int('asn', 'Local AS number', 'device', 1, 4294967295, { required: true, help: '
 int('peer-as', 'Peer AS expected', 'endpoint', 1, 4294967295, { help: 'The AS this device expects the other end to be in.' }),
 int('hold', 'Hold time (s)', 'endpoint', 0, 65535, { suggest: ['90'], help: 'The hold time this device proposes in its OPEN; the session uses the smaller of both. 0: no keepalives and no hold timer; 1 and 2 are refused by the peer.' }),
 int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { suggest: ['30'], help: 'At most a third of the negotiated hold time is used.' }),
+{ key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).' },
 DISTANCE,
 ],
 },
@@ -15643,6 +15644,21 @@ source: 'IEEE 802.1AX (slow periodic time)',
 help: 'How often LACPDUs go out on the members of its aggregates.',
 device: ['aggregate'],
 }),
+P({
+key: 'lacp-mode', level: 'interface', ifaces: ['lag'],
+yaml: 'lacp_mode',
+label: 'LACP mode',
+layer: 0,
+kind: 'enum',
+dflt: 'active',
+options: [
+{ value: 'active', label: 'Active (sends LACPDUs at once)' },
+{ value: 'passive', label: 'Passive (answers only after it heard one)' },
+],
+source: 'IEEE 802.1AX-2020 (Actor_Activity: active or passive), Cisco channel-group mode, Junos lacp passive',
+help: 'Two passive ends never bundle: neither sends the first LACPDU.',
+device: ['aggregate'],
+}),
 P({ key: 'ha-failover', yaml: 'ha_failover', label: 'HA failover detection', layer: 0, kind: 'duration', base: 's', dflt: 3 * S, min: 100, max: 300 * S, source: 'a common setting (3 missed heartbeats of 1 s)', help: 'Its HA sync relation is down after this long without a heartbeat.', device: ['firewall'], configured: 'an HA sync relation’s dead' }),
 P({
 key: 'ips-fail',
@@ -16969,7 +16985,7 @@ if (e.kind === 'dynamic') {
 const p = protoLabel(model, e.protocol || '');
 const o = e.origin;
 const origin = o && (o.how !== 'connected' || o.history.length) ? `; originated by ${o.device} (${o.how === 'redistributed' ? `redistributed out of ${o.from}` : o.how === 'default' ? 'its default route' : o.how === 'advertised' ? 'advertised' : 'connected'}${o.history.length ? ', through ' + o.history.join(' → ') : ''})` : '';
-const bgp = e.asPath ? `; AS path ${e.asPath.length ? e.asPath.join(' ') : '(empty: own AS)'}, local preference ${e.localPref}` : '';
+const bgp = e.asPath ? `; AS path ${e.asPath.length ? e.asPath.join(' ') : '(empty: own AS)'}, local preference ${e.localPref}${e.originator ? `, reflected by ${e.peer} (originator ${e.originator}, cluster list ${(e.clusters || []).join(' ')})` : ''}` : '';
 const pol = e.policy && e.policy.length ? `; ${e.policy.join('; ')}` : '';
 return { kind: 'dynamic', text: `${p} route ${(0, ipmath_1.prefixText)(e.net)} over ${e.relation} (cost ${e.metric}, distance ${e.distance}${origin}${bgp}${pol})`, relation: e.relation };
 }
@@ -20175,12 +20191,12 @@ ndp: { level: 'modeled', does: 'Neighbor Solicitation and Advertisement with the
 garp: { level: 'modeled', does: 'Announcements when an interface comes up and when a redundancy group’s master changes are simulated.', not: 'ARP inspection or conflict handling beyond the log.' },
 stp: { level: 'modeled', does: 'A spanning tree per VLAN blocks loops; ports converge with the RSTP or STP timers and BPDUs are shown.', not: 'the tree is computed from the topology, not negotiated BPDU by BPDU; no MSTP regions.' },
 advert: { level: 'modeled', does: 'Periodic advertisements and each neighbour entry with its hold time are simulated.', not: 'their TLV contents.' },
-lacp: { level: 'modeled', does: 'LACPDUs on every member (slow or fast rate), bundling and min-links are simulated; an aggregate bundles only members whose partner (its system and aggregate) is the same.', not: 'system and port priorities, standby links beyond the maximum.' },
+lacp: { level: 'modeled', does: 'LACPDUs on every member (slow or fast rate), active and passive mode, the 2 s wait-while, bundling and min-links are simulated; an aggregate bundles only members whose partner (its system and aggregate) is the same.', not: 'system and port priorities, standby links beyond the maximum.' },
 ospf: { level: 'modeled', does: 'Hellos (their intervals, area and network type must match), the interface states with the DR and BDR election of RFC 2328 (priority 0, Waiting, non-preemptive), the adjacency states up to Full: the DBD exchange negotiates master and slave by router ID and rejects a DBD whose interface MTU is larger than its own (stuck in ExStart), then LSR, LSU, LSAck with retransmission; LSUs are taken only from a neighbour in Exchange or beyond; each router’s routes come from the records its OSPF LSUs brought it (flooded, acknowledged, sent again after 5 s), never from another protocol’s.', not: 'LSA types and contents field by field (a record per router: its OSPF adjacencies and its interfaces), DBD paging and the M bit (one DBD holds the database), area types and inter-area summarization, authentication.' },
 isis: { level: 'modeled', does: 'IIHs, CSNPs, PSNPs and LSPs as frames on the link: the adjacency forms over the cable whatever the interfaces’ IP addresses, by the NET’s system ID and area and the level (level 1 only within an area, never with a duplicate system ID), with the three-way handshake and the holding time; each router’s routes come from the records its IS-IS LSPs brought it (an unnumbered interface: out of it to the neighbour’s own address; numbered interfaces in different subnets: no IPv4 next hop, said so).', not: 'LSPs field by field (a record per router), separate level-1 and level-2 databases and route leaking, the designated IS, authentication.' },
 eigrp: { level: 'modeled', does: 'Hellos (one of another AS number is discarded: no neighbour), the init Updates and their ACKs, the neighbour states with their hold time; a change is sent as a reliable Update, a lost neighbour as a Query that every other neighbour must answer with a Reply (one that has not after the 3 min active timer is reset: stuck in active); routes come from what its Updates and Queries brought, from neighbours that are Up.', not: 'DUAL’s feasibility condition and the Active hold of a route (another neighbour’s route is used at once), metrics from bandwidth and delay.' },
 rip: { level: 'modeled', does: 'A distance vector: Responses carry prefixes and metrics (the router’s own with 0, through its export filter); a receiver adds the cost (1), takes a new prefix below 16, its neighbour’s new metric whatever it is (16: withdrawn) and another neighbour’s only when lower; split horizon with poisoned reverse; a route not refreshed for the timeout (180 s) is set to 16 and deleted after 120 s; an interface going down invalidates its routes at once; every change goes out in a triggered Response after 1 to 5 s, the whole table every 30 s; RIPv2 on UDP 520, RIPng on UDP 521 with its Responses from the link-local address (hop count 255 to ff02::9), checked on input.', not: 'authentication, hold-down timers, RIPv1, route tags beyond the origin carried for redistribution.' },
-bgp: { level: 'modeled', does: 'The session over a TCP connection of the transport, OPEN as structured parameters (AS checked, hold time negotiated, 0 for none), KEEPALIVE, the hold timer, NOTIFICATION and UPDATEs (taken only in Established); each router’s routes come from what its BGP UPDATEs brought it — never from another protocol’s floods — through the routing-policy subset (advertised prefixes, a default route, redistribution, ordered import/export filters, local preference, AS-path length and prepending) and one best path per prefix (eBGP over iBGP, then cost, then the lowest BGP Identifier: no multipath).', not: 'NLRI field by field (an UPDATE carries the speakers’ records: their BGP sessions and interfaces), communities, MED, route reflection, iBGP split horizon, authentication.' },
+bgp: { level: 'modeled', does: 'The session over a TCP connection of the transport, OPEN as structured parameters (AS checked, hold time negotiated, 0 for none), KEEPALIVE, the hold timer, NOTIFICATION and UPDATEs (taken only in Established); each router’s routes come from what its BGP UPDATEs brought it — never from another protocol’s floods — through the routing-policy subset (advertised prefixes, a default route, redistribution, ordered import/export filters, local preference, AS-path length and prepending) and one best path per prefix (eBGP over iBGP, then cost, then the lowest BGP Identifier: no multipath); iBGP split horizon and route reflection with ORIGINATOR_ID and CLUSTER_LIST (RFC 4456, `rr-client` on the reflector’s side).', not: 'NLRI field by field (an UPDATE carries the speakers’ records: their BGP sessions and interfaces), communities, MED, a cluster ID shared by redundant reflectors, authentication.' },
 ldp: { level: 'modeled', does: 'Hellos, the session over a TCP connection of the transport (with its hold time) and its label mapping messages are simulated.', not: 'label-switched forwarding: traffic follows the IP path.' },
 pim: { level: 'modeled', does: 'Hellos with the DR election, Join/Prune, Register and Register-Stop, the RPF check and multicast forwarding (sparse, SSM, dense) are simulated; each router uses its own RP (its static RP, its relations’ rp, else the candidate RP with the highest router ID among those whose Bootstraps reached it — each kept for its holdtime of 2.5 Bootstrap periods, then dropped — of the group’s address family).', not: 'a separate bootstrap router and C-RP-Advertisements (each candidate floods its own Bootstrap), BSR and RP priorities, group ranges per RP, Auto-RP, asserts.' },
 igmp: { level: 'modeled', does: 'Reports, leaves, queries, the querier election and switches’ snooping per VLAN are simulated; every message with TTL 1 and the Router Alert option, its length by its version; MLD from the link-local address once valid (:: for a host’s Report before), the querier elected by link-local address; a message without Router Alert, or MLD from a global address, is ignored.', not: 'IGMP proxying, IGMPv1, source-specific queries.' },
@@ -20261,6 +20277,7 @@ exports.defaultCost = defaultCost;
 exports.eigrpHop = eigrpHop;
 exports.eigrpMetric = eigrpMetric;
 exports.bgpIdentifier = bgpIdentifier;
+exports.rrClient = rrClient;
 exports.routeRef = routeRef;
 exports.canRoute = canRoute;
 exports.forwards = forwards;
@@ -20803,8 +20820,13 @@ const extra = (iface) => {
 const x = {};
 if (ownDistance)
 x.distanceSet = true;
-if (protocol === 'bgp')
+if (protocol === 'bgp') {
 x.ebgp = !ibgp;
+if (ibgp && rrClient(r, from))
+x.toIsClient = true;
+if (ibgp && rrClient(r, to))
+x.fromIsClient = true;
+}
 if (protocol === 'eigrp')
 x.eigrp = own !== null ? { bw: eigrpHop(model, from, iface).bw, delay: own } : eigrpHop(model, from, iface);
 return x;
@@ -20963,6 +20985,9 @@ return !!i && i.type === 'loopback';
 const pick = (l) => (l.length ? l.map((c) => c.addr).sort(ipmath_1.compareAddr)[l.length - 1] : null);
 return pick(v4.filter(isLoop)) || pick(v4.filter((c) => !isLoop(c)));
 }
+function rrClient(r, device) {
+return (relParam(r, 'rr-client', device) || '').trim().toLowerCase() === 'true';
+}
 function rank(protocol, a, b, bgpId) {
 if (protocol === 'bgp') {
 if (a.localPref !== b.localPref)
@@ -20976,11 +21001,15 @@ return ea ? -1 : 1;
 if (a.metric !== b.metric)
 return a.metric < b.metric ? -1 : 1;
 if (a.via[0] && b.via[0] && bgpId) {
-const ia = bgpId(a.via[0].to);
-const ib = bgpId(b.via[0].to);
+const ia = bgpId(a.originator || a.via[0].to);
+const ib = bgpId(b.originator || b.via[0].to);
 const c = ia && ib ? (0, ipmath_1.compareAddr)(ia, ib) : 0;
 if (c)
 return c;
+const ca = a.clusters ? a.clusters.length : 0;
+const cb = b.clusters ? b.clusters.length : 0;
+if (ca !== cb)
+return ca < cb ? -1 : 1;
 const v = (0, ipmath_1.compareAddr)(a.via[0].via, b.via[0].via);
 if (v)
 return v;
@@ -21030,6 +21059,8 @@ return k;
 }
 function sameRoute(a, b) {
 if (a.metric !== b.metric || a.localPref !== b.localPref || !!a.notInstalled !== !!b.notInstalled || (a.fwd || 0) !== (b.fwd || 0) || !!a.ext2 !== !!b.ext2)
+return false;
+if (a.originator !== b.originator || (a.clusters || []).join(',') !== (b.clusters || []).join(',') || !sameAddr(a.nextHop, b.nextHop))
 return false;
 if (a.asPath.length !== b.asPath.length || a.via.length !== b.via.length || a.origin.history.length !== b.origin.history.length)
 return false;
@@ -21233,6 +21264,13 @@ add(def, { device: dev, how: 'default', history: [] });
 }
 return out;
 };
+const reflectors = new Set();
+for (const r of rels)
+if (routingProtocol(model, r) === 'bgp')
+for (const d of (0, types_1.relationDevices)(r))
+if (rrClient(r, d))
+reflectors.add(d);
+const isReflector = (dev) => reflectors.has(dev);
 const bgpIds = new Map();
 const bgpIdOf = (dev) => {
 if (!bgpIds.has(dev))
@@ -21301,6 +21339,25 @@ continue;
 evidence.push(`${a.to} ${d.text}`);
 prepend = d.prepend || 0;
 }
+let reflect = null;
+if (p === 'bgp' && !ebgp && r.via.length) {
+const lv = r.via[0];
+if ((0, services_1.bgpAsn)(model.index.devices.get(lv.to)) === theirAs) {
+if (!lv.toIsClient && !a.fromIsClient)
+continue;
+if (lv.to === dev)
+continue;
+const cluster = bgpIdOf(a.to);
+reflect = { originator: r.originator || lv.to, clusters: [cluster ? (0, ipmath_1.formatAddr)(cluster) : a.to].concat(r.clusters || []), nextHop: r.nextHop || lv.via };
+}
+}
+if (reflect) {
+if (reflect.originator === dev)
+continue;
+const mine = bgpIdOf(dev);
+if (mine && isReflector(dev) && reflect.clusters.indexOf((0, ipmath_1.formatAddr)(mine)) >= 0)
+continue;
+}
 let asPath = r.asPath;
 let localPref = r.localPref;
 if (ebgp) {
@@ -21324,6 +21381,11 @@ continue;
 const cand = { net: r.net, metric, via: [a], asPath, localPref, origin: r.origin, policy: evidence };
 if (eig)
 cand.eigrp = eig;
+if (reflect) {
+cand.originator = reflect.originator;
+cand.clusters = reflect.clusters;
+cand.nextHop = reflect.nextHop;
+}
 if (p === 'ospf' && r.ext2) {
 cand.ext2 = true;
 cand.fwd = (r.fwd || 0) + a.cost;
@@ -21386,10 +21448,14 @@ if (ownNets.some((o) => (0, ipmath_1.comparePrefix)(o.net, r.net) === 0))
 continue;
 for (const a of r.via) {
 const distance = p === 'eigrp' && r.origin.how === 'redistributed' && !a.distanceSet ? EIGRP_EXTERNAL_DISTANCE : a.distance;
-const e = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance, metric: r.metric, iface: a.iface, via: a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
+const e = { kind: 'dynamic', device: srcDev, vrf: srcVrf, net: r.net, distance, metric: r.metric, iface: r.nextHop ? undefined : a.iface, via: r.nextHop || a.via, blackhole: false, protocol: p, relation: a.relation, peer: a.to, origin: r.origin };
 if (p === 'bgp') {
 e.asPath = r.asPath.slice();
 e.localPref = r.localPref;
+if (r.originator) {
+e.originator = r.originator;
+e.clusters = (r.clusters || []).slice();
+}
 }
 if (r.policy.length)
 e.policy = r.policy.slice();
@@ -30382,6 +30448,7 @@ const protocols_1 = __req("model/protocols");
 const services_1 = __req("model/services");
 const types_1 = __req("model/types");
 const ipmath_1 = __req("analysis/ipmath");
+const lacp_1 = __req("analysis/lacp");
 const routing_1 = __req("analysis/routing");
 Object.defineProperty(exports, "areaKey", { enumerable: true, get: function () { return routing_1.areaKey; } });
 const encap_1 = __req("analysis/encap");
@@ -30706,6 +30773,34 @@ at: { ref: iref(agg), field: 'min_links' },
 },
 },
 {
+id: 'lag-lacp-passive',
+severity: 'error',
+title: 'Aggregate with LACP passive on both ends',
+reads: 'virtual interfaces: members, simulation lacp_mode; links (cabling)',
+run(model, emit) {
+for (const d of model.devices) {
+for (const agg of d.logical) {
+if (!(0, lacp_1.lacpNeverForms)(model, agg))
+continue;
+const far = new Map();
+for (const m of agg.members) {
+const f = (0, lacp_1.passivePair)(model, agg, m);
+if (f)
+far.set(f.device + ':' + f.id, f);
+}
+const others = Array.from(far.values()).filter((f) => f.device + ':' + f.id > d.id + ':' + agg.id);
+if (!others.length)
+continue;
+emit({
+message: `aggregate ${d.id}:${agg.id} and ${others.map((f) => f.device + ':' + f.id).join(', ')}: LACP passive on both ends: the aggregate never forms`,
+refs: [iref(agg)].concat(others.map((f) => iref(f))),
+at: { ref: iref(agg), field: 'simulation' },
+});
+}
+}
+},
+},
+{
 id: 'link-subnet-mismatch',
 severity: 'error',
 title: 'Addresses at the two ends of a cable in different subnets',
@@ -30863,6 +30958,37 @@ if (t === 'ibgp' && asns.length > 1)
 emit({ message: `${r.id} is iBGP, but its devices are in different AS numbers (${devs.map((x) => `${x.id} AS ${x.asn}`).join(', ')})`, refs: ['relation:' + r.id].concat(devs.map((x) => 'device:' + x.id)), at: { ref: 'relation:' + r.id, field: 'protocol' } });
 if (t === 'ebgp' && asns.length === 1)
 emit({ message: `${r.id} is eBGP, but all its devices are in AS ${asns[0]}`, refs: ['relation:' + r.id].concat(devs.map((x) => 'device:' + x.id)), at: { ref: 'relation:' + r.id, field: 'protocol' } });
+}
+},
+},
+{
+id: 'bgp-rr-client',
+severity: 'error',
+title: 'Route-reflector client that can’t be one',
+reads: 'BGP relations: rr-client, rr-client.<device>; devices: protocols.bgp.asn',
+run(model, emit) {
+for (const r of model.relations) {
+if (baseProtocol(model, r) !== 'bgp')
+continue;
+const keys = r.attrs.filter(([k]) => k === 'rr-client' || k.indexOf('rr-client.') === 0);
+if (!keys.length)
+continue;
+const at = { ref: 'relation:' + r.id, field: 'attrs' };
+const refs = ['relation:' + r.id].concat((0, types_1.relationDevices)(r).map((d) => 'device:' + d));
+if (keys.some(([k]) => k === 'rr-client'))
+emit({ message: `BGP ${r.id}: rr-client is written for both ends; write it for the reflector only (rr-client: {<reflector>: true})`, refs, at });
+for (const [k, v] of keys) {
+if (['true', 'false'].indexOf(v.trim().toLowerCase()) < 0)
+emit({ message: `BGP ${r.id}: ${k} is "${v}"; it is true or false`, refs, at });
+}
+const on = keys.filter(([, v]) => v.trim().toLowerCase() === 'true');
+if (!on.length)
+continue;
+const devs = (0, types_1.relationDevices)(r);
+const asns = devs.map((d) => (0, services_1.bgpAsn)(model.index.devices.get(d)));
+const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
+if (ebgp)
+emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
 }
 },
 },
@@ -31033,6 +31159,39 @@ if (va === undefined || vb === undefined || norm(va) === norm(vb))
 continue;
 emit({ message: text(r, devs[0], devs[1], va, vb), refs: ['relation:' + r.id, 'device:' + devs[0], 'device:' + devs[1]], at: { ref: 'relation:' + r.id, field: 'attrs' } });
 }
+}
+
+};
+__defs["analysis/lacp"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.lacpPassive = lacpPassive;
+exports.farAggregate = farAggregate;
+exports.passivePair = passivePair;
+exports.lacpNeverForms = lacpNeverForms;
+const types_1 = __req("model/types");
+function lacpPassive(agg) {
+var _a;
+return ((_a = agg.simulation) === null || _a === void 0 ? void 0 : _a.get('lacp-mode')) === 'passive';
+}
+function farAggregate(model, device, port) {
+const lid = model.index.ifaceLink.get((0, types_1.ifaceKey)(device, port));
+const l = lid ? model.index.links.get(lid) : undefined;
+if (!l)
+return undefined;
+const far = l.a.device === device && l.a.iface === port ? l.b : l.a;
+const d = model.devices.find((x) => x.id === far.device);
+return d && d.logical.find((i) => i.type === 'virtual' && far.iface !== undefined && i.members.indexOf(far.iface) >= 0);
+}
+function passivePair(model, agg, port) {
+if (!lacpPassive(agg))
+return undefined;
+const far = farAggregate(model, agg.device, port);
+return far && lacpPassive(far) ? far : undefined;
+}
+function lacpNeverForms(model, agg) {
+const cabled = agg.members.filter((m) => model.index.ifaceLink.has((0, types_1.ifaceKey)(agg.device, m)));
+return cabled.length > 0 && cabled.every((m) => !!passivePair(model, agg, m));
 }
 
 };
@@ -65679,6 +65838,7 @@ exports.lostPairs = lostPairs;
 exports.failedText = failedText;
 exports.failureLine = failureLine;
 exports.refLabel = refLabel;
+const lacp_1 = __req("analysis/lacp");
 const protocols_1 = __req("model/protocols");
 const types_1 = __req("model/types");
 const derive_1 = __req("model/derive");
@@ -65797,6 +65957,10 @@ if (lid && links.get(lid) === 'down')
 changed = set(ifaces, key, 'down', ref, `its cable ${lid} is down`) || changed;
 }
 else if (i.type === 'virtual' && i.members.length) {
+if ((0, lacp_1.lacpNeverForms)(model, i)) {
+changed = set(ifaces, key, 'down', ref, 'LACP passive on both ends: the aggregate never forms') || changed;
+continue;
+}
 const up = i.members.filter((m) => ifState(i.device, m) !== 'down').length;
 const min = i.minLinks !== undefined ? i.minLinks : 1;
 if (up < min)
@@ -69279,6 +69443,7 @@ exports.installL2Adverts = installL2Adverts;
 exports.installBootGarp = installBootGarp;
 exports.installDemands = installDemands;
 exports.installCustomL2 = installCustomL2;
+const lacp_1 = __req("analysis/lacp");
 const ip_1 = __req("model/ip");
 const sim_profiles_1 = __req("model/sim-profiles");
 const speed_1 = __req("model/speed");
@@ -70450,6 +70615,12 @@ const r = P.param('lacp-rate', m.dev, (0, params_1.ifaceRef)(m.dev, m.agg));
 const fast = r.value === 'fast';
 return { every: fast ? 1000 : 30000, timeout: fast ? 3000 : 90000, text: P.paramText(r) };
 };
+const passive = (m) => P.param('lacp-mode', m.dev, (0, params_1.ifaceRef)(m.dev, m.agg)).value === 'passive';
+const partnerMem = (m) => mems.find((x) => x.dev === m.peer && x.port === m.peerPort);
+const bothPassive = (m) => {
+const agg = P.m.devices.find((d) => d.id === m.dev).logical.find((i) => i.id === m.agg);
+return !!(0, lacp_1.passivePair)(P.m, agg, m.port);
+};
 const txEvery = (m) => (m.partnerShort ? 1000 : 30000);
 const txText = (m) => (m.partnerShort ? 'its partner’s timeout is short' : m.partnerShort === false ? 'its partner’s timeout is long' : 'no partner heard yet');
 const set = (m, st, why) => {
@@ -70478,7 +70649,14 @@ P.bootHooks.push(() => {
 for (const m of mems) {
 P.whenPortUp(m.dev, m.port, () => {
 started.add(m);
+if (!passive(m)) {
+m.talking = true;
 startTx(m, undefined, 'periodic', true);
+}
+else if (bothPassive(m) && !P.shared.has('lacp-passive|' + m.dev + '|' + m.port)) {
+P.shared.set('lacp-passive|' + m.dev + '|' + m.port, true);
+P.e.note('state', 'lacp', m.dev, m.peer, 'not bundled', 'Detached', `LACP ${m.dev}:${m.agg} member ${m.port}: both ends are passive (${m.dev}:${m.agg} and ${m.peer}:${partnerMem(m).agg}), so neither sends the first LACPDU: it is not bundled`);
+}
 });
 }
 });
@@ -70489,6 +70667,10 @@ const m = mems.find((x) => x.dev === dev && frame && P.e.net.ends.get((0, net_1.
 if (!m)
 return;
 m.heard = P.e.now;
+if (passive(m) && !m.talking && started.has(m)) {
+m.talking = true;
+startTx(m, 200, 'periodic', true);
+}
 const short = (msg.data || {}).timeout === 'short';
 if (m.partnerShort !== short) {
 const was = m.partnerShort;
@@ -70501,6 +70683,10 @@ const timeout = rate(m).timeout;
 P.e.after(timeout, () => {
 if (m.gen === g && P.e.now - m.heard >= timeout - 1 && m.state !== 'Detached') {
 set(m, 'Detached', `no LACPDU for ${(0, engine_1.fmtSec)(timeout)} (LACP rate ${rate(m).text})`);
+if (passive(m)) {
+m.talking = false;
+m.txGen++;
+}
 if (P.e.portUp(m.dev, m.port))
 send(m, 'its partner timed out');
 }
@@ -70519,8 +70705,18 @@ P.e.note('state', 'lacp', m.dev, m.peer, 'not bundled', 'Detached', `LACP ${m.de
 return;
 }
 if (m.state === 'Detached') {
+if (!m.waiting) {
+m.waiting = true;
+const gw = m.gen;
+send(m, 'wait_while 2 s before it is selected');
+P.e.after(2000, () => {
+m.waiting = false;
+if (m.gen !== gw || m.state !== 'Detached' || !P.e.portUp(m.dev, m.port))
+return;
 set(m, 'Attached', `partner ${m.peer}:${m.peerPort}`);
 send(m, 'answers the partner');
+});
+}
 }
 else if (m.state === 'Attached' && theirs !== 'Detached') {
 set(m, 'Collecting / Distributing', 'partner in sync');
@@ -70539,15 +70735,19 @@ continue;
 if (!up) {
 m.gen++;
 set(m, 'Detached', 'its link went down');
+if (passive(m)) {
+m.talking = false;
+m.txGen++;
 }
-else if (started.has(m)) {
+}
+else if (started.has(m) && (!passive(m) || m.talking)) {
 m.gen++;
 m.partnerShort = undefined;
 startTx(m, 200, 'link up again', false);
 }
 }
 });
-P.extraStatus.push(() => mems.map((m) => ({ protocol: 'lacp', name: `${m.dev}:${m.agg} member ${m.port} → ${m.peer}:${m.peerPort}`, device: m.dev, peer: m.peer, state: m.state, detail: `LACPDU every ${(0, engine_1.fmtSec)(txEvery(m))} (${txText(m)}), timeout ${(0, engine_1.fmtSec)(rate(m).timeout)} (LACP rate ${rate(m).text})`, up: m.state === 'Collecting / Distributing', relation: m.rel ? m.rel.id : undefined })));
+P.extraStatus.push(() => mems.map((m) => ({ protocol: 'lacp', name: `${m.dev}:${m.agg} member ${m.port} → ${m.peer}:${m.peerPort}`, device: m.dev, peer: m.peer, state: m.state, detail: m.state === 'Detached' && bothPassive(m) ? `no LACPDU: both ends are passive (${m.dev}:${m.agg} and ${m.peer}:${partnerMem(m).agg}), neither sends the first one` : `${passive(m) ? 'passive, ' : ''}LACPDU every ${(0, engine_1.fmtSec)(txEvery(m))} (${txText(m)}), timeout ${(0, engine_1.fmtSec)(rate(m).timeout)} (LACP rate ${rate(m).text})`, up: m.state === 'Collecting / Distributing', relation: m.rel ? m.rel.id : undefined })));
 }
 function installL2Adverts(P) {
 const STP_MAC = '01:80:c2:00:00:00';
@@ -80712,12 +80912,14 @@ const MEANING = {
 'lag-member-speed': M('risk', 'Use members of one speed.', 'Load is shared unevenly; some switches reject such a bundle.'),
 'lag-peer-devices': M('contradiction', 'Cable every member to the same peer (or configure MLAG on the peers).', 'The bundle can’t form as written.'),
 'lag-min-links': M('contradiction', 'Lower min_links to the number of members, or add members.', 'The aggregate can never be up.'),
+'lag-lacp-passive': M('contradiction', 'Set LACP active on at least one end.', 'Neither end sends the first LACPDU: the aggregate never forms, and its members carry nothing.'),
 'link-subnet-mismatch': M('contradiction', 'Put both ends of the cable in one subnet.', 'The two interfaces can’t reach each other directly; routing over the cable fails.'),
 'address-reserved': M('contradiction', 'Use a host address of the subnet (not its network or broadcast address).'),
 'duplicate-mac': M('contradiction', 'Give each interface its own MAC address.', 'Switches learn the address in two places: frames go to the wrong port.'),
 'ospf-area-mismatch': M('contradiction', 'Use the same OSPF area on both ends of the adjacency.', 'The adjacency does not form: routes over it are missing.'),
 'ospf-network-type-mismatch': M('contradiction', 'Use the same OSPF network type on both ends.', 'The adjacency may not form, or forms but routes wrongly.'),
 'ospf-timer-mismatch': M('contradiction', 'Use the same hello and dead intervals on both ends.', 'The adjacency does not form.'),
+'bgp-rr-client': M('contradiction', 'Write rr-client for the reflector only, true, on an iBGP session.', 'No route is reflected over the session as written.'),
 'bgp-peer-as': M('contradiction', 'Make each side’s peer AS match the other’s local AS.', 'The session does not establish: no routes are exchanged.'),
 'bgp-session-type': M('contradiction', 'Correct the session type or the AS numbers.'),
 'tunnel-endpoint-mismatch': M('contradiction', 'Point each tunnel end at the other’s source.', 'The tunnel can’t come up: what runs over it fails.'),

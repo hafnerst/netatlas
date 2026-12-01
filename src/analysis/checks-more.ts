@@ -14,6 +14,7 @@ import { protocolBase } from '../model/protocols';
 import { bgpAsn } from '../model/services';
 import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
+import { lacpNeverForms, passivePair } from './lacp';
 import { areaKey, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
 import { encapStack, layerEnds, tunnelRelation } from './trace';
@@ -358,6 +359,32 @@ export const MORE_CHECKS: MoreCheck[] = [
     },
   },
   {
+    id: 'lag-lacp-passive',
+    severity: 'error',
+    title: 'Aggregate with LACP passive on both ends',
+    reads: 'virtual interfaces: members, simulation lacp_mode; links (cabling)',
+    run(model, emit) {
+      for (const d of model.devices) {
+        for (const agg of d.logical) {
+          if (!lacpNeverForms(model, agg)) continue;
+          const far = new Map<string, Interface>();
+          for (const m of agg.members) {
+            const f = passivePair(model, agg, m);
+            if (f) far.set(f.device + ':' + f.id, f);
+          }
+          // said once per pair: from the end that sorts first
+          const others = Array.from(far.values()).filter((f) => f.device + ':' + f.id > d.id + ':' + agg.id);
+          if (!others.length) continue;
+          emit({
+            message: `aggregate ${d.id}:${agg.id} and ${others.map((f) => f.device + ':' + f.id).join(', ')}: LACP passive on both ends: the aggregate never forms`,
+            refs: [iref(agg)].concat(others.map((f) => iref(f))),
+            at: { ref: iref(agg), field: 'simulation' },
+          });
+        }
+      }
+    },
+  },
+  {
     id: 'link-subnet-mismatch',
     severity: 'error',
     title: 'Addresses at the two ends of a cable in different subnets',
@@ -496,6 +523,33 @@ export const MORE_CHECKS: MoreCheck[] = [
         const asns = Array.from(new Set(devs.map((x) => x.asn as number)));
         if (t === 'ibgp' && asns.length > 1) emit({ message: `${r.id} is iBGP, but its devices are in different AS numbers (${devs.map((x) => `${x.id} AS ${x.asn}`).join(', ')})`, refs: ['relation:' + r.id].concat(devs.map((x) => 'device:' + x.id)), at: { ref: 'relation:' + r.id, field: 'protocol' } });
         if (t === 'ebgp' && asns.length === 1) emit({ message: `${r.id} is eBGP, but all its devices are in AS ${asns[0]}`, refs: ['relation:' + r.id].concat(devs.map((x) => 'device:' + x.id)), at: { ref: 'relation:' + r.id, field: 'protocol' } });
+      }
+    },
+  },
+  {
+    id: 'bgp-rr-client',
+    severity: 'error',
+    title: 'Route-reflector client that can’t be one',
+    reads: 'BGP relations: rr-client, rr-client.<device>; devices: protocols.bgp.asn',
+    run(model, emit) {
+      for (const r of model.relations) {
+        if (baseProtocol(model, r) !== 'bgp') continue;
+        const keys = r.attrs.filter(([k]) => k === 'rr-client' || k.indexOf('rr-client.') === 0);
+        if (!keys.length) continue;
+        const at = { ref: 'relation:' + r.id, field: 'attrs' };
+        const refs = ['relation:' + r.id].concat(relationDevices(r).map((d) => 'device:' + d));
+        // (written once for both ends, each would be the other's client: say which end reflects)
+        if (keys.some(([k]) => k === 'rr-client')) emit({ message: `BGP ${r.id}: rr-client is written for both ends; write it for the reflector only (rr-client: {<reflector>: true})`, refs, at });
+        for (const [k, v] of keys) {
+          if (['true', 'false'].indexOf(v.trim().toLowerCase()) < 0) emit({ message: `BGP ${r.id}: ${k} is "${v}"; it is true or false`, refs, at });
+        }
+        const on = keys.filter(([, v]) => v.trim().toLowerCase() === 'true');
+        if (!on.length) continue;
+        // a client is an internal peer (RFC 4456 §2): on an eBGP session, nothing is reflected
+        const devs = relationDevices(r);
+        const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
+        const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
+        if (ebgp) emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
       }
     },
   },

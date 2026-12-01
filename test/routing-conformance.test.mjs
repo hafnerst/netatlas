@@ -308,3 +308,115 @@ relations:
   assert.ok(ctl('10.0.12.').length && ctl('10.0.12.').every((e) => /UDP 3784/.test(e.detail)), (ctl('10.0.12.')[0] || {}).detail);
   assert.deepEqual(states(s), ['r1 Up', 'r1 Up', 'r2 Up', 'r2 Up']);
 });
+
+/** r1 — r2 — r3 (— r4 from r2) in AS 1, iBGP over each link; r1, r3 and r4 each with a LAN; `rel` adds attrs per relation. */
+const IBGP = (rel = {}) => `netatlas: 1
+devices:
+  - {id: r1, type: router, router_id: 1.1.1.1, interfaces: [{id: a, ip: 10.0.12.1/30}, {id: lan, ip: 10.1.0.1/24}], protocols: {bgp: {asn: 1}}}
+  - {id: r2, type: router, router_id: 2.2.2.2, interfaces: [{id: a, ip: 10.0.12.2/30}, {id: b, ip: 10.0.23.1/30}, {id: c, ip: 10.0.24.1/30}], protocols: {bgp: {asn: 1}}}
+  - {id: r3, type: router, router_id: 3.3.3.3, interfaces: [{id: b, ip: 10.0.23.2/30}, {id: lan, ip: 10.3.0.1/24}], protocols: {bgp: {asn: 1}}}
+  - {id: r4, type: router, router_id: 4.4.4.4, interfaces: [{id: c, ip: 10.0.24.2/30}, {id: lan, ip: 10.4.0.1/24}], protocols: {bgp: {asn: 1}}}
+links:
+  - {id: l12, a: "r1:a", b: "r2:a"}
+  - {id: l23, a: "r2:b", b: "r3:b"}
+  - {id: l24, a: "r2:c", b: "r4:c"}
+relations:
+  - {id: i12, protocol: ibgp, endpoints: ["r1:a", "r2:a"]${rel.i12 || ''}}
+  - {id: i23, protocol: ibgp, endpoints: ["r2:b", "r3:b"]${rel.i23 || ''}}
+  - {id: i24, protocol: ibgp, endpoints: ["r2:c", "r4:c"]${rel.i24 || ''}}
+`;
+const RRC = ', attrs: {rr-client: {r2: true}}';
+const lans = (m, dev) => learned(m, dev).filter((p) => /^10\.[134]\.0\.0\/24$/.test(p));
+
+test('iBGP split horizon (RFC 4271 §9.2): a route learned from an internal peer is not passed to another internal peer — a partial mesh loses routes, as a real network does', () => {
+  const m = model(IBGP());
+  // r2 learns every LAN (each from the router that originates it), but passes none on
+  assert.deepEqual(lans(m, 'r2'), ['10.1.0.0/24', '10.3.0.0/24', '10.4.0.0/24']);
+  assert.deepEqual(lans(m, 'r1'), []);
+  assert.deepEqual(lans(m, 'r3'), []);
+  assert.equal(R.lookup(m, 'r1', '', parseAddress('10.3.0.5')).kind, 'none');
+  // the simulation alike
+  const s = new S.Simulation(m);
+  s.runTo(60000);
+  assert.equal(s.routeLookup('r1', '10.3.0.5').kind, 'none');
+  assert.equal(s.routeLookup('r2', '10.3.0.5').kind, 'forward');
+});
+
+test('route reflection (RFC 4456 §8): a reflector passes a client’s route to every peer and a non-client’s to its clients only, with ORIGINATOR_ID, CLUSTER_LIST and the originator as next hop', () => {
+  // r1 and r3 clients of r2, r4 a non-client
+  const m = model(IBGP({ i12: RRC, i23: RRC }));
+  assert.deepEqual(lans(m, 'r1'), ['10.3.0.0/24', '10.4.0.0/24']);
+  assert.deepEqual(lans(m, 'r3'), ['10.1.0.0/24', '10.4.0.0/24']);
+  // a non-client hears the clients' routes, not another non-client's (there is none here) — and is told nothing back from itself
+  assert.deepEqual(lans(m, 'r4'), ['10.1.0.0/24', '10.3.0.0/24']);
+  const e = R.dynamicEntries(m, 'r3', '').find((x) => pfx(x.net) === '10.1.0.0/24');
+  assert.equal(e.originator, 'r1');
+  assert.deepEqual(e.clusters, ['2.2.2.2']);
+  // its next hop is r1's address (unchanged by the reflector), resolved through r2
+  assert.equal([...e.via.bytes].join('.'), '10.0.12.1');
+  assert.equal(e.iface, undefined);
+  const d = R.lookup(m, 'r3', '', parseAddress('10.1.0.5'));
+  assert.deepEqual(d.hops.map((h) => `${h.iface} ${[...h.gateway.bytes].join('.')}`), ['b 10.0.23.1']);
+  // Trace path's Why names the reflection
+  const T = load('analysis/trace.js');
+  const t = T.tracePath(m, { from: 'r3:lan', to: '10.1.0.5' });
+  assert.match(t.paths[0].hops[0].via.text, /reflected by r2 \(originator r1, cluster list 2\.2\.2\.2\)/);
+  // two non-clients: r3 and r4 non-clients of r2 (only r1 a client): r3 hears r1's LAN, not r4's
+  const nc = model(IBGP({ i12: RRC }));
+  assert.deepEqual(lans(nc, 'r3'), ['10.1.0.0/24']);
+  assert.deepEqual(lans(nc, 'r4'), ['10.1.0.0/24']);
+  assert.deepEqual(lans(nc, 'r1'), ['10.3.0.0/24', '10.4.0.0/24']);
+  // the simulation installs the same
+  const s = new S.Simulation(m);
+  s.runTo(60000);
+  assert.equal(s.routeLookup('r3', '10.1.0.5').kind, 'forward');
+  assert.equal(s.routeLookup('r1', '10.4.0.5').kind, 'forward');
+  const sn = new S.Simulation(nc);
+  sn.runTo(60000);
+  assert.equal(sn.routeLookup('r3', '10.4.0.5').kind, 'none');
+  assert.equal(sn.routeLookup('r3', '10.1.0.5').kind, 'forward');
+});
+
+test('route reflection between two reflectors: the originator never takes its own route back (ORIGINATOR_ID, RFC 4456 §8); the direct route beats the reflected copy; the computation ends', () => {
+  // two reflectors a and b, each the other's client, and c a client of both: c's route reaches a directly and as b's
+  // reflection (CLUSTER_LIST [b]); c is offered its own route back by both and refuses it
+  const text = `netatlas: 1
+devices:
+  - {id: a, type: router, router_id: 10.0.0.1, interfaces: [{id: x, ip: 10.0.1.1/30}, {id: y, ip: 10.0.3.1/30}], protocols: {bgp: {asn: 1}}}
+  - {id: b, type: router, router_id: 10.0.0.2, interfaces: [{id: x, ip: 10.0.2.1/30}, {id: y, ip: 10.0.3.2/30}], protocols: {bgp: {asn: 1}}}
+  - {id: c, type: router, router_id: 10.0.0.3, interfaces: [{id: x, ip: 10.0.1.2/30}, {id: y, ip: 10.0.2.2/30}, {id: lan, ip: 10.9.0.1/24}], protocols: {bgp: {asn: 1}}}
+links:
+  - {id: ac, a: "a:x", b: "c:x"}
+  - {id: bc, a: "b:x", b: "c:y"}
+  - {id: ab, a: "a:y", b: "b:y"}
+relations:
+  - {id: i-ac, protocol: ibgp, endpoints: ["a:x", "c:x"], attrs: {rr-client: {a: true}}}
+  - {id: i-bc, protocol: ibgp, endpoints: ["b:x", "c:y"], attrs: {rr-client: {b: true}}}
+  - {id: i-ab, protocol: ibgp, endpoints: ["a:y", "b:y"], attrs: {rr-client: {a: true, b: true}}}
+`;
+  const m = model(text);
+  const at = (dev) => R.dynamicEntries(m, dev, '').filter((e) => pfx(e.net) === '10.9.0.0/24');
+  // a hears c's LAN from c itself (no reflection: no originator) — and the copy b reflects (cluster list [b]) loses
+  assert.deepEqual(at('a').map((e) => [e.peer, e.originator || '', (e.clusters || []).join(' ')]), [['c', '', '']]);
+  assert.deepEqual(at('b').map((e) => [e.peer, e.originator || '', (e.clusters || []).join(' ')]), [['c', '', '']]);
+  // c's own LAN is never learned back
+  assert.deepEqual(at('c'), []);
+  // the computation ends (no loop) and is deterministic
+  assert.deepEqual(R.dynamicEntries(model(text), 'a', '').map((e) => pfx(e.net)), R.dynamicEntries(m, 'a', '').map((e) => pfx(e.net)));
+});
+
+test('the check bgp-rr-client: an rr-client on an eBGP session, written for both ends, or not true / false, is an error', () => {
+  const msgs = (attrs, proto = 'ibgp', as2 = 1) => {
+    const r = validate.loadModel(PAIR({ p1: 'bgp: {asn: 1}', p2: `bgp: {asn: ${as2}}`, proto, attrs }));
+    return r.findings.filter((f) => f.check === 'bgp-rr-client').map((f) => `${f.severity}: ${f.message}`);
+  };
+  assert.deepEqual(msgs('rr-client: {r1: true}'), []);
+  assert.deepEqual(msgs('rr-client: {r1: true}', 'ebgp', 2), ['error: BGP x12: rr-client on an eBGP session (r1 in AS 1, r2 in AS 2): route reflection is within one AS']);
+  assert.deepEqual(msgs('rr-client: true'), ['error: BGP x12: rr-client is written for both ends; write it for the reflector only (rr-client: {<reflector>: true})']);
+  assert.deepEqual(msgs('rr-client: {r1: yes}'), ['error: BGP x12: rr-client.r1 is "yes"; it is true or false']);
+  // the Edit tab offers it as a parameter of BGP relations, per endpoint device
+  const Sv = load('model/services.js');
+  const p = Sv.builtinServices().get('bgp').params.find((x) => x.key === 'rr-client');
+  assert.deepEqual([p.scope, p.type, p.values], ['endpoint', 'enum', ['true', 'false']]);
+  assert.ok(p.help.length < 90);
+});
