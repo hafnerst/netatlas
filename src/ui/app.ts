@@ -4944,7 +4944,7 @@ export class App {
         e.preventDefault();
         return;
       }
-      if (t.getAttribute('data-t') !== 'draft') return;
+      if (t.getAttribute('data-t') !== 'draft' && t.getAttribute('data-t') !== 'draft-end') return;
       if (e.key === 'Enter' && t.tagName === 'INPUT') {
         e.preventDefault();
         this.editor.createDraft();

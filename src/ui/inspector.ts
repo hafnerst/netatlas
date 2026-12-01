@@ -977,13 +977,16 @@ export class Editor {
     if (again) again.focus();
   }
 
-  /** Discard the draft (nothing was added to the model). */
+  /** Discard the draft (nothing was added to the model); one from + Add gives the focus back to that + Add. */
   cancelDraft(say = true): void {
     if (!this.draft) return;
     const kind = this.draft.kind;
+    const pick = !!this.draft.pick;
     this.draft = null;
     if (say) this.host.toast(`The new ${kind === 'link' ? 'physical link' : 'relation'} was discarded; nothing was added.`);
     this.host.changed('filter');
+    const add = pick ? (this.d.querySelector(`#outline [data-act="add-entity"][data-kind="${kind}"]`) as HTMLElement | null) : null;
+    if (add) add.focus();
   }
 
   /** What still keeps the draft from being created, by field ('' fields are fine). */
