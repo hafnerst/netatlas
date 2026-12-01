@@ -657,7 +657,7 @@ export class Editor {
     this.simOutside = !!opts.simOutside;
     while (box.firstChild) box.removeChild(box.firstChild);
     const doc = this.getDoc();
-    const wrap = this.e('div', { class: 'inspector' });
+    const wrap = this.e('div', { class: 'inspector' + (this.allHints() ? ' all-hints' : '') });
     box.appendChild(wrap);
     if (!doc) {
       wrap.appendChild(this.e('p', { class: 'muted' }, ['No model open.']));
@@ -684,6 +684,74 @@ export class Editor {
     else {
       this.renderEntity(wrap, s.kind, s.index);
       this.markSelection(wrap);
+    }
+    nameControls(wrap);
+    this.hintToggles(wrap);
+    wrap.appendChild(this.hintsPref());
+  }
+
+  // ------------------------------------------------------------ field hints
+
+  /** the "Show all field hints" preference (remembered in this browser) */
+  private static readonly HINTS_KEY = 'netatlas.fieldHints';
+
+  private allHints(): boolean {
+    try {
+      const w = this.d.defaultView;
+      return !!w && !!w.localStorage && w.localStorage.getItem(Editor.HINTS_KEY) === 'all';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** Show every field's hint, or only those of the field in use (and of a field with an error). */
+  setAllHints(on: boolean): void {
+    try {
+      const w = this.d.defaultView;
+      if (w && w.localStorage) {
+        if (on) w.localStorage.setItem(Editor.HINTS_KEY, 'all');
+        else w.localStorage.removeItem(Editor.HINTS_KEY);
+      }
+    } catch (e) {
+      /* storage unavailable: for this page only */
+    }
+    const forms = this.d.querySelectorAll('#side-body .inspector');
+    for (let i = 0; i < forms.length; i++) forms[i].classList.toggle('all-hints', on);
+    const box = this.d.getElementById('hints-all') as HTMLInputElement | null;
+    if (box) box.checked = on;
+  }
+
+  /** The preference, at the end of the form. */
+  private hintsPref(): HTMLElement {
+    const box = this.e('input', { type: 'checkbox', id: 'hints-all', 'data-act': 'hints-all' }) as HTMLInputElement;
+    box.checked = this.allHints();
+    return this.e('div', { class: 'hint-pref' }, [box, this.e('label', { for: 'hints-all' }, ['Show all field hints'])]);
+  }
+
+  /**
+   * A field's hint is shown while the field is in use (it has the focus), has
+   * an error, or is required and empty, or when its toggle (ⓘ, after the
+   * label) is pressed; else it is folded away. It stays in the page as the
+   * control's description, so a screen reader says it with the field. The
+   * toggle is for the pointer: the keyboard reaches the hint by focusing the
+   * field, so the toggle is no extra Tab stop.
+   */
+  private hintToggles(wrap: HTMLElement): void {
+    const all = wrap.querySelectorAll('.field > .help');
+    for (let i = 0; i < all.length; i++) {
+      const h = all[i] as HTMLElement;
+      const f = h.parentElement as HTMLElement;
+      // a status rather than a hint (DHCP on), or a field built with its own toggle
+      if (f.hasAttribute('data-dhcp') || f.classList.contains('has-hint')) continue;
+      if (!h.id) h.id = 'fh-' + nextUid();
+      const lab = f.querySelector(':scope > label') as HTMLLabelElement | null;
+      const name = lab ? (lab.textContent || '').replace(/▸ Selected$/, '').trim() : '';
+      const ctls = controlsIn(f);
+      for (const c of ctls) if ((c.getAttribute('aria-describedby') || '').indexOf(h.id) < 0 && !f.querySelector('[role="group"][aria-describedby~="' + h.id + '"]')) describe(c, [h.id]);
+      const tog = this.e('button', { type: 'button', class: 'hint-tog', tabindex: '-1', 'aria-expanded': 'false', 'aria-controls': h.id, 'aria-label': name ? `Hint for ${name}` : 'Hint', title: h.textContent || '' }, ['i']);
+      f.classList.add('has-hint');
+      if (ctls.some((c) => (c.hasAttribute('required') || c.getAttribute('aria-required') === 'true') && !(c as HTMLInputElement).value)) f.classList.add('hint-needed');
+      f.insertBefore(tog, lab ? lab.nextSibling : f.firstChild);
     }
   }
 
@@ -824,6 +892,36 @@ export class Editor {
     const taken = this.doc.allIds();
     const base = (kind === 'relation' ? 'rel-' : '') + ends.map((e) => e.device).join('-');
     this.draft = { kind, ends, values: { id: this.doc.uniqueId(base, taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+  }
+
+  /**
+   * Tab or Shift+Tab out of a field whose text was edited. Committing the
+   * value redraws the form, which would drop the browser's own focus move
+   * (to the page), so the next control is found first, the value committed,
+   * and the focus put on that control again: found by its attributes, else
+   * at the same position in the form. False: nothing to do (the browser's
+   * own Tab applies).
+   */
+  tabAfterEdit(t: HTMLElement, back: boolean, commit: () => void): boolean {
+    const box = t.closest('#side-body') as HTMLElement | null;
+    const tt = t.getAttribute('data-t');
+    if (!box || !tt || tt === 'draft') return false;
+    const text = (t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'text') || t.tagName === 'TEXTAREA';
+    if (!text || (t as HTMLInputElement).value === (t as HTMLInputElement).defaultValue) return false;
+    const order = tabbables(this.d.body);
+    const next = order[order.indexOf(t) + (back ? -1 : 1)];
+    if (!next) return false;
+    const inBox = box.contains(next);
+    const pos = inBox ? tabbables(box).indexOf(next) : -1;
+    const key = focusAttrs(next);
+    commit();
+    let to: HTMLElement | null = next.isConnected ? next : null;
+    if (!to && inBox) {
+      const now = tabbables(box);
+      to = now.find((e) => sameFocusAttrs(e, key)) || now[Math.min(pos, now.length - 1)] || null;
+    }
+    if (to) to.focus();
+    return true;
   }
 
   /** Put the cursor in the draft's first required field (its ID), with the suggestion selected. */
@@ -1200,7 +1298,7 @@ export class Editor {
       // the protocol it carries and its connector: optional, folded until they are used
       const more = !!doc.get(base.concat('protocol')) || !!doc.get(base.concat('connector'));
       const det = this.e('details', { class: 'fgroup ic-more', 'data-group': 'ic-more' }, [
-        this.e('summary', { class: 'fgroup-title' }, ['Carried protocol and connector']),
+        this.e('summary', { class: 'fgroup-title' }, [this.e('span', { role: 'heading', 'aria-level': '4' }, ['Carried protocol and connector'])]),
         this.textField(base.concat('protocol', 'name'), 'Application protocol', 'icTechnology', 'text', PROTOCOL_SUGGESTIONS.slice(), 'What it carries, if it matters (Modbus RTU over RS-485 …): descriptive.'),
         this.textField(base.concat('protocol', 'version'), 'Protocol version', 'icTechnology', 'text'),
         this.textField(base.concat('connector'), 'Connector', o, 'text', ['USB-A', 'USB-B', 'USB-C', 'DB9', 'RJ45', 'M12', 'VPX'], 'Descriptive: it decides nothing.'),
@@ -2550,15 +2648,26 @@ export class Editor {
     return this.doc.issuesAt(p);
   }
 
+  /**
+   * A labelled field: its label, its control, its hint and its messages.
+   * The label names the control (`for`), or, when the field holds several
+   * controls, the group they form; the hint and the messages describe it
+   * (`aria-describedby`), and an error marks it invalid (`aria-invalid`).
+   */
   private field(label: string, control: HTMLElement, p: Path | string[], help?: string): HTMLElement {
     const path = p as Path;
     const iss = path.length && typeof path[0] === 'string' && path.length > 1 ? this.fieldIssues(path) : [];
-    const f = this.e('div', { class: 'field' + (iss.some((i) => i.severity === 'error') ? ' invalid' : '') }, [
-      this.e('label', {}, [label]),
-      control,
-      help ? this.e('div', { class: 'help' }, [help]) : null,
-    ]);
-    for (const is of iss) f.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    const invalid = iss.some((i) => i.severity === 'error');
+    const lab = this.e('label', {}, [label]);
+    const helpEl = help ? this.e('div', { class: 'help', id: 'fh-' + nextUid() }, [help]) : null;
+    const f = this.e('div', { class: 'field' + (invalid ? ' invalid' : '') }, [lab, control, helpEl]);
+    const described: string[] = helpEl ? [helpEl.id] : [];
+    for (const is of iss) {
+      const m = this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn', id: 'fm-' + nextUid() }, [is.message]);
+      described.push(m.id);
+      f.appendChild(m);
+    }
+    nameField(lab, control, described, invalid);
     return f;
   }
 
@@ -4392,7 +4501,6 @@ export class Editor {
       'aria-expanded': 'false',
       'aria-controls': uid + '-list',
       'aria-label': `Add VLANs to ${id}`,
-      'aria-describedby': uid + '-help',
       autocomplete: 'off',
       spellcheck: 'false',
       inputmode: 'text',
@@ -4479,9 +4587,8 @@ export class Editor {
     const label = `VLANs${switchPort ? ' *' : ''}`;
     const help = routed ? 'A routed port has no VLANs.' : 'One VLAN: access (untagged). Several: a trunk, tagged except its native VLAN.';
     const ctl = this.e('span', { class: 'ctl combo vlan-combo' }, [chips, input, list]);
+    // (the field describes the combobox by its hint)
     const f = this.field(label, ctl, vp, help);
-    const helpEl = f.querySelector('.help');
-    if (helpEl) helpEl.id = uid + '-help';
     // the mode badge beside the label (its words say it)
     const badge = this.modeBadge(l2);
     if (badge) f.insertBefore(badge, f.children[1] || null);
@@ -5070,7 +5177,7 @@ export class Editor {
           this.e('div', { class: 'g-row' }, [
             this.e('span', { class: 'g-idx' }, ['–']),
             this.generic(p.concat(k), it, depth + 1),
-            this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(p.concat(k)), title: 'Remove item' }, ['×']),
+            this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(p.concat(k)), title: 'Remove item', 'aria-label': `Remove item ${k + 1}` }, ['×']),
           ]),
         ),
       );
@@ -5086,7 +5193,7 @@ export class Editor {
     const val = scalarText(n);
     const typeTag = n.value === null ? 'null' : typeof n.value === 'string' ? '' : typeof n.value;
     return this.e('span', { class: 'ctl g-val' }, [
-      this.input(p, 'auto', val === undefined ? '' : val, { placeholder: n.value === null ? '(empty)' : '' }),
+      this.input(p, 'auto', val === undefined ? '' : val, { placeholder: n.value === null ? '(empty)' : '', 'aria-label': typeof p[p.length - 1] === 'number' ? `Item ${(p[p.length - 1] as number) + 1}` : `Value of ${String(p[p.length - 1])}` }),
       typeTag ? this.e('span', { class: 'g-type', title: 'YAML type of this value' }, [typeTag]) : null,
     ]);
   }
@@ -5101,9 +5208,9 @@ export class Editor {
       n.entries.forEach((e, k) => {
         box.appendChild(
           this.e('div', { class: 'g-row' }, [
-            this.input(p, 'g-key', k, { 'data-k': k, class: 'g-key' }),
+            this.input(p, 'g-key', k, { 'data-k': k, class: 'g-key', 'aria-label': `Key ${k}` }),
             this.generic(p.concat(k), e.value, depth + 1),
-            this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(p.concat(k)), title: 'Remove' }, ['×']),
+            this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(p.concat(k)), title: 'Remove', 'aria-label': `Remove ${k}` }, ['×']),
           ]),
         );
       });
@@ -5372,6 +5479,15 @@ export class Editor {
 
   /** Delegated click handling. Returns true if handled. */
   async onClick(target: HTMLElement): Promise<boolean> {
+    // a field's hint toggle: shows or folds the hint (no edit; not a [data-act], so it never commits a field first)
+    const hint = target.closest('.hint-tog') as HTMLElement | null;
+    if (hint) {
+      const f = hint.parentElement as HTMLElement;
+      const on = !f.classList.contains('hint-open');
+      f.classList.toggle('hint-open', on);
+      hint.setAttribute('aria-expanded', on ? 'true' : 'false');
+      return true;
+    }
     const btn = target.closest('[data-act]') as HTMLElement | null;
     if (!btn) return false;
     const act = btn.getAttribute('data-act') as string;
@@ -5381,6 +5497,9 @@ export class Editor {
     const index = Number(btn.getAttribute('data-index'));
     const p = P(btn.getAttribute('data-p'));
     switch (act) {
+      case 'hints-all':
+        this.setAllHints((btn as HTMLInputElement).checked);
+        return true;
       case 'netsvc': {
         const box = btn as unknown as HTMLInputElement;
         const id = btn.getAttribute('data-svc') as 'dhcp' | 'dns' | 'hypervisor' | 'container_engine';
@@ -5910,3 +6029,88 @@ interface SimOwner {
 
 /** The services whose fields this file draws in their own cards (not from their parameters' definitions). */
 const OWN_UI = ['dhcp', 'dns', 'hypervisor', 'container_engine', 'vpn', 'separation', 'applications'];
+
+/** The form controls in `root`, itself included. */
+function controlsIn(root: HTMLElement): HTMLElement[] {
+  const own = /^(INPUT|SELECT|TEXTAREA)$/.test(root.tagName) ? [root] : [];
+  return own.concat(Array.prototype.slice.call(root.querySelectorAll('input, select, textarea')) as HTMLElement[]);
+}
+
+/** Add ids to an element's `aria-describedby` (keeping those it has). */
+function describe(e: HTMLElement, ids: string[]): void {
+  if (!ids.length) return;
+  const had = (e.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x);
+  e.setAttribute('aria-describedby', had.concat(ids.filter((x) => had.indexOf(x) < 0)).join(' '));
+}
+
+/**
+ * Connect a field's label to its control: `for` when it holds one control,
+ * else a labelled group around the controls (each keeps its own name). The
+ * hint and the messages describe the control, or the group.
+ */
+function nameField(lab: HTMLElement, control: HTMLElement, described: string[], invalid: boolean): void {
+  const ctls = controlsIn(control).filter((c) => (c as HTMLInputElement).type !== 'hidden');
+  if (ctls.length === 1) {
+    const c = ctls[0];
+    if (!c.id) c.id = 'f-' + nextUid();
+    (lab as HTMLLabelElement).htmlFor = c.id;
+    describe(c, described);
+    if (invalid) c.setAttribute('aria-invalid', 'true');
+    return;
+  }
+  lab.id = 'fl-' + nextUid();
+  if (!control.getAttribute('role')) control.setAttribute('role', 'group');
+  if (!control.getAttribute('aria-label')) control.setAttribute('aria-labelledby', lab.id);
+  describe(control, described);
+  if (invalid) for (const c of ctls) c.setAttribute('aria-invalid', 'true');
+}
+
+/** A control's accessible name from markup: a label, aria-label or aria-labelledby. */
+function hasName(c: HTMLElement): boolean {
+  const labels = (c as HTMLInputElement).labels;
+  return !!((labels && labels.length) || (c.getAttribute('aria-label') || '').trim() || c.getAttribute('aria-labelledby'));
+}
+
+/**
+ * Name the form's controls that are still unnamed after it is built (the
+ * inputs of a list, a table row, a key–value pair): after their row's or
+ * field's label, their placeholder or their title. Run once per render.
+ */
+export function nameControls(root: HTMLElement): void {
+  const all = root.querySelectorAll('input, select, textarea');
+  for (let i = 0; i < all.length; i++) {
+    const c = all[i] as HTMLInputElement;
+    if (c.type === 'hidden' || hasName(c)) continue;
+    const field = c.closest('.field, .ep-params, [role="group"][aria-label], fieldset');
+    const own = field ? (field.getAttribute('aria-label') || ((field.querySelector(':scope > label, :scope > legend, :scope > .ep-params-label') || { textContent: '' }).textContent || '')).trim() : '';
+    const what = (c.getAttribute('placeholder') || c.getAttribute('title') || '').trim();
+    const name = own && what && what !== own ? `${own}: ${what}` : own || what;
+    if (name) c.setAttribute('aria-label', name);
+  }
+}
+
+/** The elements Tab reaches in `root`, in document order (no positive tabindex is used here). */
+function tabbables(root: HTMLElement): HTMLElement[] {
+  const all = root.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]');
+  const out: HTMLElement[] = [];
+  for (let i = 0; i < all.length; i++) {
+    const e = all[i] as HTMLElement;
+    if ((e as HTMLButtonElement).disabled || e.tabIndex < 0 || !e.getClientRects().length) continue;
+    if ((e as HTMLInputElement).type === 'hidden') continue;
+    out.push(e);
+  }
+  return out;
+}
+
+const FOCUS_ATTRS = ['data-t', 'data-p', 'data-k', 'data-act', 'data-svc', 'data-kind', 'data-index', 'data-command'];
+
+/** What finds a control again after the form is redrawn: its tag and data attributes (a summary: its card's). */
+function focusAttrs(e: HTMLElement): string {
+  const of = e.tagName === 'SUMMARY' && e.parentElement ? e.parentElement : e;
+  const own = FOCUS_ATTRS.concat(['data-card', 'data-group']).map((a) => a + '=' + (of.getAttribute(a) || '')).join('|');
+  return e.tagName + '|' + own;
+}
+
+function sameFocusAttrs(e: HTMLElement, key: string): boolean {
+  return /\|[a-z-]+=[^|]/.test(key) && focusAttrs(e) === key;
+}

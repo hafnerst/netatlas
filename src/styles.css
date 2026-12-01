@@ -2046,3 +2046,16 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .ex-ws, .ex-step, .ex-sel, .ex-sel > *, .ex-grid > *, .an-left > *, .an-right > * { min-width: 0; }
 .ex-sel, .ex-step .ex-grid { grid-template-columns: minmax(0, 1fr); }
 .ex-grid .tf-row { grid-template-columns: minmax(4.5em, 6.5em) minmax(0, 1fr); }
+
+/* ux-forms: field hints (FORM-1). A hint shows while its field is in use, has an
+   error or needs a value, or when its toggle (after the label) is pressed; the
+   preference "Show all field hints" shows them all. Hidden hints stay the
+   controls' descriptions (aria-describedby). */
+.inspector .field.has-hint { position: relative; }
+.inspector .field.has-hint > label { padding-right: 22px; }
+.inspector .field > .hint-tog { position: absolute; top: 0; right: 0; width: 16px; height: 16px; min-height: 0; padding: 0; border: 1px solid var(--control-border); border-radius: 50%; background: var(--canvas); color: var(--muted); font: italic 700 10.5px/14px Georgia, 'Times New Roman', serif; text-align: center; cursor: pointer; }
+.inspector .field > .hint-tog:hover, .inspector .field > .hint-tog[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
+.inspector .field.has-hint > .help { display: none; }
+.inspector .field.has-hint:has(input:focus, select:focus, textarea:focus) > .help, .inspector .field.has-hint.invalid > .help, .inspector .field.has-hint.hint-needed > .help,
+.inspector .field.has-hint.hint-open > .help, .inspector.all-hints .field.has-hint > .help { display: block; }
+.inspector .hint-pref { display: flex; align-items: center; gap: 6px; margin: 2px 2px 0; font-size: 11.5px; color: var(--muted); }

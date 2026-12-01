@@ -23,7 +23,8 @@ export class TabOverflow {
     private nav: HTMLElement,
     private pick: (tab: string) => void,
   ) {
-    this.btn = el(doc, 'button', { type: 'button', id: 'tabs-more-btn', class: 'tabs-more-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'tabs-more-menu' }, ['More', el(doc, 'span', { class: 'caret', 'aria-hidden': 'true' }, [' ▾'])]) as HTMLButtonElement;
+    // inside the tablist it is a tab of its own that opens a menu (the tabs it holds)
+    this.btn = el(doc, 'button', { type: 'button', role: 'tab', 'aria-selected': 'false', tabindex: '-1', id: 'tabs-more-btn', class: 'tabs-more-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'tabs-more-menu' }, ['More', el(doc, 'span', { class: 'caret', 'aria-hidden': 'true' }, [' ▾'])]) as HTMLButtonElement;
     this.wrap = el(doc, 'div', { class: 'tabs-more', hidden: '' }, [this.btn]);
     nav.appendChild(this.wrap);
     this.menu = el(doc, 'div', { id: 'tabs-more-menu', class: 'dropdown menu tabs-more-menu', role: 'menu', 'aria-label': 'More tabs', hidden: '' });
