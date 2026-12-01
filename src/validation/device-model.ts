@@ -17,6 +17,7 @@ import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, Reader, get, isNull, suggest } from './reader';
 import { readSvcSim } from './virtual';
+import { parsePortList, portInList } from '../model/port-spec';
 import { SvcDef, serviceDef, serviceEligibility, isBuiltIn } from '../model/service-registry';
 
 /** where a device's model parts are written, for the checks with the whole model */
@@ -347,7 +348,11 @@ function readSeparation(r: Reader, c: Ctx, n: YNode, path: string, dev: Device, 
     const ports = r.field(rm, 'ports', rp, 120);
     if ((proto === 'tcp' || proto === 'udp') && ports === undefined) c.error(rm, rp + '.ports', `rule "${id}" (${proto}) needs its destination ports: ports or ranges ("443", "8000-8080") or "any"`, { key: 'ports' });
     if (ports !== undefined && proto !== 'tcp' && proto !== 'udp') c.error(get(rm, 'ports') as YNode, rp + '.ports', `ports are for tcp and udp; rule "${id}" is ${proto || 'without a protocol'} — delete them`);
-    if (ports !== undefined && ports !== 'any' && !/^\s*\d{1,5}(\s*-\s*\d{1,5})?(\s*,\s*\d{1,5}(\s*-\s*\d{1,5})?)*\s*$/.test(ports)) c.error(get(rm, 'ports') as YNode, rp + '.ports', `"${ports}" is not a list of ports ("443", "80, 443", "8000-8080") or "any"`);
+    if (ports !== undefined && ports !== 'any') {
+      const parts = parsePortList(ports);
+      if (parts.some((x) => x.problem === 'syntax')) c.error(get(rm, 'ports') as YNode, rp + '.ports', `"${ports}" is not a list of ports ("443", "80, 443", "8000-8080") or "any"`);
+      else for (const x of parts) if (x.problem === 'range') c.warn(get(rm, 'ports') as YNode, rp + '.ports', `rule "${id}": "${x.text}" is out of 1–65535 or reversed; this part matches nothing`);
+    }
     const profile = r.field(rm, 'profile', rp, 200);
     if (s.implementation === 'protocol_break') {
       if (profile === undefined) c.error(rm, rp + '.profile', `rule "${id}" needs its transfer profile: in a protocol break, every permitted transfer is one the gateway terminates and starts again`, { key: 'profile' });
@@ -461,22 +466,10 @@ export function checkDeviceModel(c: Ctx, dev: Device, nodes: DeviceModelNodes, n
       const d = s.domains.find((x) => x.interfaces.indexOf(pr.listenInterface as string) >= 0);
       if (d && d.name !== ru.from) c.error(nodes.separationNode!, `${sp}.rules[${j}].profile`, `rule "${ru.id}" starts in "${ru.from}", but its profile "${pr.id}" listens in "${d.name}"`);
       const tp = TRANSFER_PROFILES.find((x) => x.id === pr.type);
-      if (tp && (ru.protocol !== tp.transport || (ru.ports !== undefined && ru.ports !== 'any' && pr.listenPort !== undefined && !portIn(ru.ports, pr.listenPort)))) {
+      if (tp && (ru.protocol !== tp.transport || (ru.ports !== undefined && ru.ports !== 'any' && pr.listenPort !== undefined && !portInList(ru.ports, pr.listenPort)))) {
         c.error(nodes.separationNode!, `${sp}.rules[${j}]`, `rule "${ru.id}" must match what its profile "${pr.id}" listens for: ${tp.transport} port ${pr.listenPort !== undefined ? pr.listenPort : tp.port}`);
       }
     });
   }
-}
-
-/** Is a port in a list of ports and ranges ("80, 443", "8000-8080")? */
-export function portIn(list: string, port: number): boolean {
-  if (list.trim() === 'any') return true;
-  return list.split(',').some((x) => {
-    const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(x);
-    if (!m) return false;
-    const a = Number(m[1]);
-    const b = m[2] !== undefined ? Number(m[2]) : a;
-    return port >= a && port <= b;
-  });
 }
 
