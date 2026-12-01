@@ -126,7 +126,9 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
       wideInline.length >= 1 && wideInline.join() === ORDER.slice(0, wideInline.length).join() && more.hidden === (wideInline.length === ORDER.length) && oneRow(),
       wideInline.join(),
     );
-    top.style.maxWidth = '540px';
+    // (the header no longer wraps, so a narrow toolbar is made by giving the Filters slot no more than its minimum room, the narrowest it can get)
+    const slot = q('#filters-slot') as HTMLElement;
+    slot.style.maxWidth = '0px';
     app.layoutFilters();
     await tick();
     const narrowInline = inline();
@@ -153,7 +155,7 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
       opened && offShown && (q('#more-filters') as HTMLElement).hidden && doc.activeElement === more,
       `${opened} ${more.textContent}`,
     );
-    top.style.maxWidth = '';
+    slot.style.maxWidth = '';
     app.layoutFilters();
     await tick();
     check(
