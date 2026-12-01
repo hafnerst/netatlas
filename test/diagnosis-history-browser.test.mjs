@@ -41,7 +41,7 @@ links:
   - {id: l3, a: "sw:p3", b: "pc:eth0"}
 `;
 
-const TRACE = (f) => `(() => { netatlas.openTrace(); Object.assign(netatlas.traceForm, ${JSON.stringify(f)}); return netatlas.runTrace(); })()`;
+const TRACE = (f) => `(() => { netatlas.openTrace(); netatlas.setTraceForm(${JSON.stringify(f)}); return netatlas.runTrace(); })()`;
 
 test('an IPv6 host-name check: prepared, sent from the form and compared — the AAAA send is its run; the IPv4 send of the same name is not', { skip, timeout: 180000 }, async () => {
   const page = await openPage(url, { width: 1440, height: 900 });
