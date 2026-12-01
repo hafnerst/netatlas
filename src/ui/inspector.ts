@@ -665,17 +665,20 @@ export class Editor {
     while (box.firstChild) box.removeChild(box.firstChild);
     const doc = this.getDoc();
     const wrap = this.e('div', { class: 'inspector' + (this.allHints() ? ' all-hints' : '') });
-    box.appendChild(wrap);
     if (!doc) {
+      box.appendChild(wrap);
       wrap.appendChild(this.e('p', { class: 'muted' }, ['No model open.']));
       return;
     }
     if (this.draft) {
+      // (the draft reads its own fields back by id as it is drawn: in the page)
+      box.appendChild(wrap);
       this.renderDraft(wrap, this.draft);
       return;
     }
     const s = this.sel;
     if (!s || (s.kind !== 'document' && !doc.entities(s.kind)[s.index])) {
+      box.appendChild(wrap);
       this.sel = null;
       this.markedKey = '';
       wrap.appendChild(this.e('h3', {}, ['Edit']));
@@ -695,6 +698,8 @@ export class Editor {
     nameControls(wrap);
     this.hintToggles(wrap);
     wrap.appendChild(this.hintsPref());
+    // a form is built outside the page and put in once: a large one costs one style pass, not one per element
+    box.appendChild(wrap);
     if (s.kind !== 'document') this.markSelection(wrap);
   }
 
@@ -757,6 +762,8 @@ export class Editor {
       const ctls = controlsIn(f);
       for (const c of ctls) if ((c.getAttribute('aria-describedby') || '').indexOf(h.id) < 0 && !f.querySelector('[role="group"][aria-describedby~="' + h.id + '"]')) describe(c, [h.id]);
       const tog = this.e('button', { type: 'button', class: 'hint-tog', tabindex: '-1', 'aria-expanded': 'false', 'aria-controls': h.id, 'aria-label': name ? `Hint for ${name}` : 'Hint', title: h.textContent || '' }, ['i']);
+      // (pressing it leaves the focus where it is: a focused field shows its hint anyway)
+      tog.addEventListener('mousedown', (ev) => ev.preventDefault());
       f.classList.add('has-hint');
       if (ctls.some((c) => (c.hasAttribute('required') || c.getAttribute('aria-required') === 'true') && !(c as HTMLInputElement).value)) f.classList.add('hint-needed');
       f.insertBefore(tog, lab ? lab.nextSibling : f.firstChild);
@@ -4165,7 +4172,7 @@ export class Editor {
     ]);
     if (!open) body.hidden = true;
     for (const def of defs) body.appendChild(this.simAttrRow(o, def, params, doc.text(o.path.concat('simulation', def.yaml))));
-    return this.e('section', { class: 'fgroup sim-section' + (o.top ? '' : ' sim-sub'), 'data-group': o.top ? 'simulation' : 'simulation-' + o.idBase, 'aria-labelledby': btnId }, [
+    return this.e('section', { class: 'fgroup sim-section' + (o.top ? '' : ' sim-sub') + (open ? '' : ' folded'), 'data-group': o.top ? 'simulation' : 'simulation-' + o.idBase, 'aria-labelledby': btnId }, [
       this.e(o.top ? 'h4' : 'h5', { class: 'fgroup-title fgroup-disclosure' }, [btn, this.e('span', { class: 'small muted' }, [set ? ` ${set} set on ${o.what}` : ' none set']) ]),
       body,
     ]);
@@ -6042,6 +6049,8 @@ export class Editor {
         btn.setAttribute('aria-expanded', open ? 'true' : 'false');
         const body = this.d.getElementById(btn.getAttribute('aria-controls') as string);
         if (body) body.hidden = !open;
+        const sec = btn.closest('.sim-section');
+        if (sec) sec.classList.toggle('folded', !open);
         if (open) this.open.add(key);
         else this.open.delete(key);
         return true;
@@ -6482,10 +6491,9 @@ function nameField(lab: HTMLElement, control: HTMLElement, described: string[], 
   if (invalid) for (const c of ctls) c.setAttribute('aria-invalid', 'true');
 }
 
-/** A control's accessible name from markup: a label, aria-label or aria-labelledby. */
-function hasName(c: HTMLElement): boolean {
-  const labels = (c as HTMLInputElement).labels;
-  return !!((labels && labels.length) || (c.getAttribute('aria-label') || '').trim() || c.getAttribute('aria-labelledby'));
+/** A control's accessible name from markup: a label (around it, or one of `labelled`: the ids of the form's label[for]), aria-label or aria-labelledby. */
+function hasName(c: HTMLElement, labelled: Set<string>): boolean {
+  return !!((c.id && labelled.has(c.id)) || c.closest('label') || (c.getAttribute('aria-label') || '').trim() || c.getAttribute('aria-labelledby'));
 }
 
 /**
@@ -6494,10 +6502,14 @@ function hasName(c: HTMLElement): boolean {
  * field's label, their placeholder or their title. Run once per render.
  */
 export function nameControls(root: HTMLElement): void {
+  // (the form may not be in the page yet: its labels are looked up in it, not through the document)
+  const labelled = new Set<string>();
+  const ls = root.querySelectorAll('label[for]');
+  for (let i = 0; i < ls.length; i++) labelled.add((ls[i] as HTMLLabelElement).htmlFor);
   const all = root.querySelectorAll('input, select, textarea');
   for (let i = 0; i < all.length; i++) {
     const c = all[i] as HTMLInputElement;
-    if (c.type === 'hidden' || hasName(c)) continue;
+    if (c.type === 'hidden' || hasName(c, labelled)) continue;
     const field = c.closest('.field, .ep-params, [role="group"][aria-label], fieldset');
     const own = field ? (field.getAttribute('aria-label') || ((field.querySelector(':scope > label, :scope > legend, :scope > .ep-params-label') || { textContent: '' }).textContent || '')).trim() : '';
     const what = (c.getAttribute('placeholder') || c.getAttribute('title') || '').trim();
