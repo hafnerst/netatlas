@@ -27,7 +27,9 @@ Keep it that way:
 * The model format `netatlas: 1` is independent of the application version.
   Change the format only when the task authorizes it, and then update
   validation, the schema, the editor, the examples, the fixtures and
-  FORMAT.md together.
+  FORMAT.md together. A removed key or value also goes into `FORMER`
+  (`src/yaml/schema.ts`) and FORMAT.md's table of removed keys;
+  `test/former.test.mjs` fails if either is missing.
 * Describe behaviour at the level that is implemented: static feasibility is
   not runtime success, and unknown or unsupported is not success.
 
@@ -62,6 +64,41 @@ builds YAML: it calls `ModelDoc` operations (`src/editor/document.ts`). The form
 `src/yaml/schema.ts`. Reuse the existing definitions (identity, routing,
 policy, results, the support catalog) instead of writing parallel ones.
 
+* **The simulation's facade.** The UI reaches the simulation only through
+  `analysis/sim/simulation.ts` and the short allowlist `SIM_FACADE` in
+  `test/architecture.test.mjs`. Read engine state through `Simulation`
+  methods, never through `sim.engine`. Definitions that the static analysis
+  shares with the simulation live in `analysis/` (`net.ts`, `ports.ts`,
+  `listeners.ts`, `relation-profile.ts`), never in `analysis/sim/`.
+* **Controllers.** `App` is being split into one controller per workspace,
+  each with a host interface (`SimController`, `AnalyzeController`). New
+  behaviour of the Analyze workspace (selection, Back, history, evidence
+  actions) goes in `ui/analyze-controller.ts`. A task's own logic goes in
+  its task module, not in `app.ts`.
+* **Render paths stay cheap.** On a render or edit path, call
+  `ModelDoc.arrangedWithKnown` / `layoutStatusKnown`, never `arrangedWith`
+  / `layoutStatus`: the exact ones compute auto-arrangements.
+
+## Static analysis and simulation agree
+
+Analyze, Trace path and Communication must decide a protocol fact exactly as
+the simulation does. Write each rule once and import it on both sides:
+
+* **Routing:** the rules live in `analysis/routing.ts` (`adjacencyRefusal`,
+  `defaultCost`, `DEFAULT_MAX_PATHS` …), and `sim/` imports them. Tables
+  from `ribOf` are rebuilt on each read, so compare entries with `entryKey`,
+  never by identity.
+* **FHRP:** the election exists twice, as `vipHolder` (`trace.ts`) and
+  `installFhrp` (`sim/proto-other.ts`), and both read virtual addresses
+  through `VIRTUAL_KEYS` (`analysis/identity.ts`). Change them together;
+  `test/sim-fhrp.test.mjs` checks that they agree.
+* **Service relations** that the simulation makes up
+  (`sim/service-relations.ts`) are not in `model.relations`. A fact about one,
+  such as its port or transport, must travel on the relation itself
+  (`service-proto`), or the simulation and `listeners.ts` disagree.
+* **Tests:** when adding either side of a decision, add a test that pairs
+  the static verdict with the simulated one.
+
 ## Generated files
 
 `npm run build` regenerates `dist/netatlas.html`, `src/generated/`,
@@ -69,6 +106,17 @@ policy, results, the support catalog) instead of writing parallel ones.
 Never edit generated files by hand. Commit them together with their sources.
 In a conflict, resolve the sources, rebuild and run `npm run check:dist`.
 Never pick one side of the bundle.
+
+* **Every code PR commits the bundle, so two open code PRs always
+  conflict.** Open the next one only after the previous one has merged,
+  then merge `dev` into it, rebuild and verify (maintainer's rule).
+* **`scripts/build.mjs` never rewrites JavaScript text with a regex** that
+  can reach inside literals. Use its TypeScript-based helpers (`literals()`,
+  `stripIndentation()`) and keep the literal-equality check.
+* **Changing an example or fixture** in `examples/` or `test/examples/` can
+  move its Default layout. Run `test/default-arrange.test.mjs`. Update the
+  snapshot (`UPDATE_SNAPSHOTS=1`) only after checking that just the edited
+  example's entries changed.
 
 ## Verifying
 
@@ -82,7 +130,21 @@ Never pick one side of the bundle.
 * The browser self-test (`src/app/selftest.ts`) encodes UI rules that unit
   tests do not. Examples: the interface never calls the model a "document",
   and editor hints in a device form stay under 90 characters. Read the checks
-  near the UI you change.
+  near the UI you change. It is split into sections,
+  `src/app/selftest/<section>.ts`, run in the order of `SECTIONS` in
+  `src/app/selftest.ts`. Add a check to the section of the UI it tests, and
+  start a new section by loading its model; a model load keeps the previous
+  view, so a section that needs a view chooses it.
+  `node scripts/browser-selftest.mjs --section=<name>` reruns one section.
+* The self-test runs with Chrome's virtual time. A UI timer that re-arms
+  itself from its own run spends the whole budget in real CPU, so the run
+  hits its real-time timeout even after the checks have finished. Never let a
+  timer re-arm itself.
+* Some unit tests read source files and pin exact lines, e.g.
+  `test/menu.test.mjs` reads `src/ui/app.ts`. Before refactoring UI code,
+  grep `test/` for `readFileSync(` on the files you change.
+* A test of a list at the end of a run can pass on an empty list. Collect
+  the items while they exist, and assert that the collection is not empty.
 * Some unit tests have time budgets (e.g. `layout.test.mjs`,
   `arrange-crossings.test.mjs`) and fail on an overloaded machine. Re-run
   them alone on a quiet machine, and report the first failure honestly.
@@ -97,7 +159,19 @@ only as `http:`, `https:` or `file:` (`src/model/doc-link.ts`), and
 `src/ui/dom.ts` drops `href`, `src`, `style` and `on*` attributes from the
 scene. Take anything that is opened or exported from the model, never read
 it back from the page. CodeQL runs on every PR: fix its findings, don't
-dismiss them.
+dismiss them. An unresolved review thread, CodeQL's too, blocks the merge:
+fix the code, reply in the thread, then resolve it.
+
+* **Parsers of untrusted input stay linear.** No regex with an unanchored
+  quantifier before `$` (such as `/[ \t]+$/`) on unbounded text, because
+  V8 retries it from every position. Trim with a loop or apply the length
+  limit first, and add a test with a limit-sized input
+  (`test/yaml.test.mjs` has one).
+* **CSV exports** use `csvText` / `csvNumber` from `src/model/csv.ts`,
+  which neutralize formula cells. Never join model text into a CSV by hand,
+  and choose number or text by the value's type, not by how it looks.
+* **A job that runs after an approval re-checks** what an earlier job
+  verified, such as the release tag's commit, instead of trusting the name.
 
 ## Several agents at once
 
