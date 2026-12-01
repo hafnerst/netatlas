@@ -28,7 +28,7 @@ import { TEST_ONLY } from './release-check.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const jsDir = join(root, 'build', 'js');
 
-// TEST_ONLY (scripts/release-check.mjs): the modules only the test build may contain
+// TEST_ONLY (scripts/release-check.mjs): the modules only the test build may contain, with everything under app/selftest/
 
 /** The node kinds whose text is data: never changed by the build. */
 const LITERAL_KINDS = new Set([
@@ -155,7 +155,8 @@ export function page(entry, { strip = true } = {}) {
 function main() {
   // the released application: the public examples only (src/app/main.ts)
   const release = page('app/main');
-  const leaked = release.modules.filter((m) => TEST_ONLY.indexOf(m) >= 0);
+  // and the self-test's sections (src/app/selftest/*), which only app/selftest imports
+  const leaked = release.modules.filter((m) => TEST_ONLY.indexOf(m) >= 0 || m.startsWith('app/selftest/'));
   if (leaked.length) throw new Error(`dist/netatlas.html would contain test-only modules: ${leaked.join(', ')} — the release entry (src/app/main.ts) must not import them`);
   const html = release.html;
   const modules = release.modules;
