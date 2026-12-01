@@ -71,7 +71,14 @@ The protocol simulation (`analysis/sim/`) is reached through its facade,
 
 The UI reads the simulation's state through `Simulation` methods
 (`stateVersion`, `simDevice`, `isOff`, `isCabled`, `portStatus`, `flapOf`,
-`clock` for the pacing, …), never through `sim.engine`. What the static
+`clock` for the pacing, `stateTables`, `querierRoles`, …). The engine and the
+sub-simulators (`engine`, `protocols`, `transport`, `multicast`, `netsvc`,
+`apps`, `mqtt`, `ipv6`, `ntp`, `opaque`, `ptp`) are `private` fields of
+`Simulation`, so the compiler rejects any other way in; the architecture test
+keeps them private and forbids bracket access around it. `sim/`'s own
+modules that drive the engine (the Experiments runner) get it from
+`sim/internals.ts`, which is not in the facade. Unit tests, plain
+JavaScript, may still read the fields: `private` binds the compiler only. What the static
 analysis shares with the simulation (the network and `l2Domain`, the port
 grammar, a device's listening ports, a relation's profile) lives in
 `analysis/` core modules that `sim/` imports, never the other way round.
