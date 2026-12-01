@@ -148,9 +148,99 @@ export function experimentsLeft(doc: Document, v: ExpWsView, act: ExpWsActions):
   box.appendChild(ul);
   const e = list.find((x) => x.id === v.sel.exp);
   if (!e) return box;
-  const k = v.index.get(e.id) as number;
   const sec = el(doc, 'section', { class: 'ex-sel', 'aria-labelledby': 'ex-sel-h' });
   sec.appendChild(el(doc, 'h3', { id: 'ex-sel-h', class: 'ex-sel-h' }, [e.name]));
+  // (master–detail, FORM-15: its settings are in the right panel while no step is selected; this entry shows them)
+  const editing = v.sel.list === null;
+  const facts = `${e.duration ? durText(e.duration) : 'no duration'} · ${e.start === 'cold' ? 'cold start' : e.settle ? `settles ${durText(e.settle)}` : 'freshly booted'} · ${scopeText(e.scope)}`;
+  const settings = el(doc, 'button', { type: 'button', class: 'ex-entry ex-settings', id: 'ex-settings', 'aria-pressed': editing ? 'true' : 'false', title: 'Its name, duration, start and scope, in the right panel' }, ['Settings · ', el(doc, 'span', { class: 'muted' }, [facts])]) as HTMLButtonElement;
+  settings.addEventListener('click', () => act.select({ exp: e.id, list: null, index: -1 }));
+  sec.appendChild(settings);
+  // the sequence: what it will do, entry by entry
+  const times = stepTimes(e);
+  const entries = (list: 'actions' | 'observe'): HTMLElement => {
+    const steps: Array<ExpAction | ExpObservation> = list === 'actions' ? e.actions : e.observations;
+    const ol = el(doc, 'ol', { class: 'ex-seq', 'aria-label': list === 'actions' ? 'Actions' : 'Observations', 'data-ex-list': list });
+    steps.forEach((s, n) => {
+      const label = list === 'actions' ? `action ${n + 1}` : `observation ${n + 1}`;
+      const miss = stepMissing(s, e.problems, label);
+      const t = (list === 'actions' ? times.actions : times.observations)[n];
+      const text = list === 'actions' ? actionText(s as ExpAction) : observationText(s as ExpObservation, e.duration);
+      const sel = v.sel.exp === e.id && v.sel.list === list && v.sel.index === n;
+      const b = el(doc, 'button', { type: 'button', class: 'ex-entry' + (miss.length ? ' incomplete' : ''), 'data-ex-step': `${list}:${n}`, 'aria-pressed': sel ? 'true' : 'false', title: typeof t === 'number' ? `${text} (at ${durText(t)} after the start)` : text }, [el(doc, 'span', { class: 'ex-mark', 'aria-hidden': 'true' }, [miss.length ? '⚠' : '✓']), ' ', text, miss.length ? el(doc, 'span', { class: 'sr-only' }, [` — not configured: ${miss.join('; ')}`]) : '']);
+      b.addEventListener('click', () => act.select({ exp: e.id, list, index: n }));
+      ol.appendChild(el(doc, 'li', {}, [b]));
+    });
+    return ol;
+  };
+  const adder = (list: 'actions' | 'observe'): HTMLElement => {
+    const s = el(doc, 'select', { id: list === 'actions' ? 'ex-add-action' : 'ex-add-observation', 'aria-label': list === 'actions' ? 'Add action' : 'Add observation' }) as HTMLSelectElement;
+    s.appendChild(el(doc, 'option', { value: '' }, [list === 'actions' ? '+ Add action…' : '+ Add observation…']));
+    for (const d of list === 'actions' ? EXP_ACTIONS : EXP_OBSERVE) s.appendChild(el(doc, 'option', { value: d.id }, [d.label]));
+    s.disabled = !!v.locked;
+    s.addEventListener('change', () => {
+      if (s.value) act.addStep(list, s.value);
+    });
+    return s;
+  };
+  sec.appendChild(el(doc, 'h4', { class: 'ex-sub' }, [`Actions (${e.actions.length})`]));
+  if (e.actions.length) sec.appendChild(entries('actions'));
+  sec.appendChild(adder('actions'));
+  sec.appendChild(el(doc, 'h4', { class: 'ex-sub' }, [`Observations (${e.observations.length})`]));
+  if (e.observations.length) sec.appendChild(entries('observe'));
+  sec.appendChild(adder('observe'));
+  // shortcuts from the diagram's selection
+  const sh = shortcuts(doc, v, act);
+  if (sh) sec.appendChild(sh);
+  // what blocks a run
+  if (e.problems.length) {
+    const pb = el(doc, 'details', { class: 'ex-problems', id: 'ex-problems', open: '' }, [el(doc, 'summary', {}, [`⚠ Can’t run yet (${e.problems.length})`])]);
+    const pl = el(doc, 'ul', { class: 'small' });
+    for (const p of e.problems.slice(0, 20)) {
+      const m = /^(action|observation) (\d+) /.exec(p);
+      if (m) {
+        const b = el(doc, 'button', { type: 'button', class: 'link' }, [p]);
+        b.addEventListener('click', () => act.select({ exp: e.id, list: m[1] === 'action' ? 'actions' : 'observe', index: Number(m[2]) - 1 }));
+        pl.appendChild(el(doc, 'li', {}, [b]));
+      } else pl.appendChild(el(doc, 'li', {}, [p]));
+    }
+    pb.appendChild(pl);
+    sec.appendChild(pb);
+  }
+  box.appendChild(sec);
+  return box;
+}
+
+/** Steps from the diagram's selection: its device, interface, cable or application, as the first steps one would take there. */
+function shortcuts(doc: Document, v: ExpWsView, act: ExpWsActions): HTMLElement | null {
+  const r = v.selected;
+  if (!r || v.locked) return null;
+  const c = r.indexOf(':');
+  const kind = r.slice(0, c);
+  const id = r.slice(c + 1);
+  const opts: Array<[string, 'actions' | 'observe', string, string]> = [];
+  if (kind === 'device') {
+    opts.push(['Power off', 'actions', 'power_off', id], ['Observe its state', 'observe', 'device', id]);
+    const d = v.model.index.devices.get(id);
+    for (const a of (d && d.applications) || []) opts.push([`Start ${a.id}`, 'actions', 'start_app', `${id}/${a.id}`]);
+  } else if (kind === 'iface') opts.push(['Shut', 'actions', 'shut', id], ['Observe the interface', 'observe', 'interface', id]);
+  else if (kind === 'link') opts.push(['Fail the cable', 'actions', 'fail', id], ['Observe the cable', 'observe', 'link', id]);
+  if (!opts.length) return null;
+  const row = el(doc, 'div', { class: 'ex-shortcuts', role: 'group', 'aria-label': `Steps for ${id}` }, [el(doc, 'span', { class: 'muted small' }, [`From the selection (${id}): `])]);
+  for (const [label, list, k2, target] of opts.slice(0, 4)) {
+    const b = el(doc, 'button', { type: 'button', class: 'mini', 'data-ex-shortcut': `${list}:${k2}` }, [label]);
+    b.addEventListener('click', () => act.addStep(list, k2, target));
+    row.appendChild(b);
+  }
+  return row;
+}
+
+// ------------------------------------------------------------------ the right panel
+
+/** An experiment's settings: name, duration, start, scope and what the scope runs (the right panel while no step is selected). */
+function experimentSettings(doc: Document, v: ExpWsView, act: ExpWsActions, e: Experiment): HTMLElement {
+  const k = v.index.get(e.id) as number;
+  const sec = el(doc, 'div', { class: 'ex-sel ex-settings-form' });
   const input = (path: string, kind: 'text' | 'int' | 'duration', value: string, label: string, id: string, ph = ''): HTMLElement => {
     const i = el(doc, 'input', { type: 'text', id, 'data-ex-p': path, autocomplete: 'off', spellcheck: 'false', placeholder: ph }) as HTMLInputElement;
     i.value = value;
@@ -217,57 +307,6 @@ export function experimentsLeft(doc: Document, v: ExpWsView, act: ExpWsActions):
   rl.appendChild(el(doc, 'li', { class: 'muted' }, ['The scope follows the model as it is when the run starts; the steps name their targets explicitly.']));
   resolved.appendChild(rl);
   sec.appendChild(resolved);
-  // the sequence: what it will do, entry by entry
-  const times = stepTimes(e);
-  const entries = (list: 'actions' | 'observe'): HTMLElement => {
-    const steps: Array<ExpAction | ExpObservation> = list === 'actions' ? e.actions : e.observations;
-    const ol = el(doc, 'ol', { class: 'ex-seq', 'aria-label': list === 'actions' ? 'Actions' : 'Observations', 'data-ex-list': list });
-    steps.forEach((s, n) => {
-      const label = list === 'actions' ? `action ${n + 1}` : `observation ${n + 1}`;
-      const miss = stepMissing(s, e.problems, label);
-      const t = (list === 'actions' ? times.actions : times.observations)[n];
-      const text = list === 'actions' ? actionText(s as ExpAction) : observationText(s as ExpObservation, e.duration);
-      const sel = v.sel.exp === e.id && v.sel.list === list && v.sel.index === n;
-      const b = el(doc, 'button', { type: 'button', class: 'ex-entry' + (miss.length ? ' incomplete' : ''), 'data-ex-step': `${list}:${n}`, 'aria-pressed': sel ? 'true' : 'false', title: typeof t === 'number' ? `${text} (at ${durText(t)} after the start)` : text }, [el(doc, 'span', { class: 'ex-mark', 'aria-hidden': 'true' }, [miss.length ? '⚠' : '✓']), ' ', text, miss.length ? el(doc, 'span', { class: 'sr-only' }, [` — not configured: ${miss.join('; ')}`]) : '']);
-      b.addEventListener('click', () => act.select({ exp: e.id, list, index: n }));
-      ol.appendChild(el(doc, 'li', {}, [b]));
-    });
-    return ol;
-  };
-  const adder = (list: 'actions' | 'observe'): HTMLElement => {
-    const s = el(doc, 'select', { id: list === 'actions' ? 'ex-add-action' : 'ex-add-observation', 'aria-label': list === 'actions' ? 'Add action' : 'Add observation' }) as HTMLSelectElement;
-    s.appendChild(el(doc, 'option', { value: '' }, [list === 'actions' ? '+ Add action…' : '+ Add observation…']));
-    for (const d of list === 'actions' ? EXP_ACTIONS : EXP_OBSERVE) s.appendChild(el(doc, 'option', { value: d.id }, [d.label]));
-    s.disabled = !!v.locked;
-    s.addEventListener('change', () => {
-      if (s.value) act.addStep(list, s.value);
-    });
-    return s;
-  };
-  sec.appendChild(el(doc, 'h4', { class: 'ex-sub' }, [`Actions (${e.actions.length})`]));
-  if (e.actions.length) sec.appendChild(entries('actions'));
-  sec.appendChild(adder('actions'));
-  sec.appendChild(el(doc, 'h4', { class: 'ex-sub' }, [`Observations (${e.observations.length})`]));
-  if (e.observations.length) sec.appendChild(entries('observe'));
-  sec.appendChild(adder('observe'));
-  // shortcuts from the diagram's selection
-  const sh = shortcuts(doc, v, act);
-  if (sh) sec.appendChild(sh);
-  // what blocks a run
-  if (e.problems.length) {
-    const pb = el(doc, 'details', { class: 'ex-problems', id: 'ex-problems', open: '' }, [el(doc, 'summary', {}, [`⚠ Can’t run yet (${e.problems.length})`])]);
-    const pl = el(doc, 'ul', { class: 'small' });
-    for (const p of e.problems.slice(0, 20)) {
-      const m = /^(action|observation) (\d+) /.exec(p);
-      if (m) {
-        const b = el(doc, 'button', { type: 'button', class: 'link' }, [p]);
-        b.addEventListener('click', () => act.select({ exp: e.id, list: m[1] === 'action' ? 'actions' : 'observe', index: Number(m[2]) - 1 }));
-        pl.appendChild(el(doc, 'li', {}, [b]));
-      } else pl.appendChild(el(doc, 'li', {}, [p]));
-    }
-    pb.appendChild(pl);
-    sec.appendChild(pb);
-  }
   // the rest
   const more = el(doc, 'details', { class: 'layer-ev ex-more' }, [el(doc, 'summary', {}, ['More'])]);
   more.appendChild(el(doc, 'p', { class: 'small' }, [`Id: ${e.id}`]));
@@ -278,35 +317,8 @@ export function experimentsLeft(doc: Document, v: ExpWsView, act: ExpWsActions):
   del.addEventListener('click', () => act.deleteExperiment(e.id));
   more.appendChild(del);
   sec.appendChild(more);
-  box.appendChild(sec);
-  return box;
+  return sec;
 }
-
-/** Steps from the diagram's selection: its device, interface, cable or application, as the first steps one would take there. */
-function shortcuts(doc: Document, v: ExpWsView, act: ExpWsActions): HTMLElement | null {
-  const r = v.selected;
-  if (!r || v.locked) return null;
-  const c = r.indexOf(':');
-  const kind = r.slice(0, c);
-  const id = r.slice(c + 1);
-  const opts: Array<[string, 'actions' | 'observe', string, string]> = [];
-  if (kind === 'device') {
-    opts.push(['Power off', 'actions', 'power_off', id], ['Observe its state', 'observe', 'device', id]);
-    const d = v.model.index.devices.get(id);
-    for (const a of (d && d.applications) || []) opts.push([`Start ${a.id}`, 'actions', 'start_app', `${id}/${a.id}`]);
-  } else if (kind === 'iface') opts.push(['Shut', 'actions', 'shut', id], ['Observe the interface', 'observe', 'interface', id]);
-  else if (kind === 'link') opts.push(['Fail the cable', 'actions', 'fail', id], ['Observe the cable', 'observe', 'link', id]);
-  if (!opts.length) return null;
-  const row = el(doc, 'div', { class: 'ex-shortcuts', role: 'group', 'aria-label': `Steps for ${id}` }, [el(doc, 'span', { class: 'muted small' }, [`From the selection (${id}): `])]);
-  for (const [label, list, k2, target] of opts.slice(0, 4)) {
-    const b = el(doc, 'button', { type: 'button', class: 'mini', 'data-ex-shortcut': `${list}:${k2}` }, [label]);
-    b.addEventListener('click', () => act.addStep(list, k2, target));
-    row.appendChild(b);
-  }
-  return row;
-}
-
-// ------------------------------------------------------------------ the right panel
 
 export function experimentsRight(doc: Document, v: ExpWsView, act: ExpWsActions): HTMLElement {
   const box = el(doc, 'div', { class: 'ex-step' });
@@ -319,6 +331,9 @@ export function experimentsRight(doc: Document, v: ExpWsView, act: ExpWsActions)
   const n = v.sel.index;
   const step = list === 'actions' ? e.actions[n] : list === 'observe' ? e.observations[n] : undefined;
   if (!list || !step) {
+    // the experiment's own settings (master–detail: the left column lists, this panel edits)
+    box.appendChild(el(doc, 'h3', { id: 'ex-step-h' }, ['Experiment settings']));
+    box.appendChild(experimentSettings(doc, v, act, e));
     box.appendChild(el(doc, 'p', { class: 'muted' }, ['Select an action or an observation in the sequence to configure it, or add one.']));
     box.appendChild(el(doc, 'p', { class: 'small' }, [`${e.actions.length} action${e.actions.length === 1 ? '' : 's'}, ${e.observations.length} observation${e.observations.length === 1 ? '' : 's'}; ${e.duration ? `runs ${durText(e.duration)}` : 'no duration yet'}${e.start === 'cold' ? ', from a cold start (every device boots)' : e.settle ? ` after ${durText(e.settle)} to settle` : ', from a freshly booted network'}.`]));
     return box;
