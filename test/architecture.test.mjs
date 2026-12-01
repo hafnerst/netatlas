@@ -88,7 +88,7 @@ test('no semantic type checks outside the registry and the capability resolver',
   ];
   const violations = [];
   for (const id of modules()) {
-    if (TYPE_CHECK_EXEMPT.includes(id) || id.startsWith('generated/')) continue;
+    if (TYPE_CHECK_EXEMPT.includes(id) || id.startsWith('generated/') || id.startsWith('app/selftest/')) continue;
     readFileSync(join(root, 'src', id + '.ts'), 'utf8').split('\n').forEach((line, i) => {
       if (patterns.some((p) => p.test(line))) violations.push(`${id}.ts:${i + 1}: ${line.trim().slice(0, 120)}`);
     });

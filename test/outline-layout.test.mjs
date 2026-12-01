@@ -36,9 +36,10 @@ test('the keyboard focus stays on the heading (or Collapse all) it was on; the s
 });
 
 test('the browser checks run it: the self-test and the released application’s self-test in both themes, the viewport check at every size', () => {
-  for (const f of ['selftest.ts', 'public-selftest.ts', 'viewport-check.ts']) {
+  // the full self-test's check is in its section selftest/services-wifi.ts
+  for (const f of ['selftest/services-wifi.ts', 'public-selftest.ts', 'viewport-check.ts']) {
     const src = readFileSync(join(root, 'src', 'app', f), 'utf8');
-    assert.match(src, /import \{ outlineStability \} from '\.\/outline-check';/, f);
+    assert.match(src, /import \{ outlineStability \} from '\.\.?\/outline-check';/, f);
     assert.match(src, /for \(const theme of \['light', 'dark'\]\)[\s\S]*outlineStability\(app, doc\)/, f);
   }
   const check = readFileSync(join(root, 'src', 'app', 'outline-check.ts'), 'utf8');
