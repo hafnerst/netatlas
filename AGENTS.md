@@ -66,15 +66,22 @@ policy, results, the support catalog) instead of writing parallel ones.
 
 * **The simulation's facade.** The UI reaches the simulation only through
   `analysis/sim/simulation.ts` and the short allowlist `SIM_FACADE` in
-  `test/architecture.test.mjs`. Read engine state through `Simulation`
-  methods, never through `sim.engine`. Definitions that the static analysis
-  shares with the simulation live in `analysis/` (`net.ts`, `ports.ts`,
-  `listeners.ts`, `relation-profile.ts`), never in `analysis/sim/`.
-* **Controllers.** `App` is being split into one controller per workspace,
-  each with a host interface (`SimController`, `AnalyzeController`). New
-  behaviour of the Analyze workspace (selection, Back, history, evidence
-  actions) goes in `ui/analyze-controller.ts`. A task's own logic goes in
-  its task module, not in `app.ts`.
+  `test/architecture.test.mjs`. `Simulation`'s engine and sub-simulators
+  are `private`: a new UI need gets a `Simulation` method, never a widened
+  field or bracket access. A `sim/` module that drives the engine (the
+  Experiments runner) uses `engineOf` from `sim/internals.ts`. Unit tests
+  (.mjs) may still read the fields, because `private` binds only the
+  compiler. Definitions that the static analysis shares with the simulation
+  live in `analysis/` (`net.ts`, `ports.ts`, `listeners.ts`,
+  `relation-profile.ts`), never in `analysis/sim/`.
+* **Controllers.** `App` is split into controllers, each with a host
+  interface: `SimController`, `AnalyzeController`, `ExperimentsController`
+  and `ArrangeController`. New behaviour of the Analyze workspace
+  (selection, Back, history, evidence actions) goes in
+  `ui/analyze-controller.ts`. Each Analyze task is a module
+  (`ui/*-task.ts`) registered with AnalyzeController: a task's own logic
+  goes there, not in `app.ts`, and calls between tasks go through the host,
+  never through imports between task modules.
 * **Render paths stay cheap.** On a render or edit path, call
   `ModelDoc.arrangedWithKnown` / `layoutStatusKnown`, never `arrangedWith`
   / `layoutStatus`: the exact ones compute auto-arrangements.
@@ -132,9 +139,12 @@ Never pick one side of the bundle.
   and editor hints in a device form stay under 90 characters. Read the checks
   near the UI you change. It is split into sections,
   `src/app/selftest/<section>.ts`, run in the order of `SECTIONS` in
-  `src/app/selftest.ts`. Add a check to the section of the UI it tests, and
-  start a new section by loading its model; a model load keeps the previous
-  view, so a section that needs a view chooses it.
+  `src/app/selftest.ts`. Add a check to the section of the UI it tests.
+  The runner resets before every section (`resetFor`: model closed, Dark
+  theme, no remembered simulation settings, then the section's example). A
+  section sets up everything else its checks need at its start, and never
+  relies on the section before it: a model load (`App.openDoc`) keeps the
+  view, the workspace and the Objects list's folding and filter.
   `node scripts/browser-selftest.mjs --section=<name>` reruns one section.
 * The self-test runs with Chrome's virtual time. A UI timer that re-arms
   itself from its own run spends the whole budget in real CPU, so the run
@@ -142,7 +152,11 @@ Never pick one side of the bundle.
   timer re-arm itself.
 * Some unit tests read source files and pin exact lines, e.g.
   `test/menu.test.mjs` reads `src/ui/app.ts`. Before refactoring UI code,
-  grep `test/` for `readFileSync(` on the files you change.
+  grep `test/` for `readFileSync(` on the files you change. When code moves
+  to another module, point such a test at both files instead of loosening
+  it. Browser tests and the self-test also reach App members at runtime
+  (`netatlas.<name>`), which TypeScript does not see: grep `test/`,
+  `scripts/` and `src/app/` before moving or renaming a member.
 * A test of a list at the end of a run can pass on an empty list. Collect
   the items while they exist, and assert that the collection is not empty.
 * Some unit tests have time budgets (e.g. `layout.test.mjs`,

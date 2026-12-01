@@ -7,15 +7,20 @@
  */
 import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
 import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, ifaceSchemaKind } from '../editor/document';
-import type { Path } from '../editor/document';
 import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
-import { LayoutStatusTimer, ViewStatus, viewLayoutStatus } from './layout-status';
-import { ArrangeStrategy, STRATEGIES, STRATEGY_LABEL, STRATEGY_ROUTING } from '../layout/strategies';
+import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
 import { el, materialize, mount, setPaint } from './dom';
-import { AnalyzeController, AnalyzeHost, AnalyzeParts } from './analyze-controller';
+import { AnalyzeController, AnalyzeHost } from './analyze-controller';
+import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
+import { ArrangeController, ArrangeHost } from './arrange-controller';
+import { TaskHost } from './analyze-task';
+import { AddressingTask } from './addressing-task';
+import { ReviewTask } from './review-task';
+import { CommTask } from './comm-task';
+import { ResilienceTask } from './resilience-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { docTipLines, linkDocIcons } from './doc-links';
 import { docOf } from '../diagram/doc-badges';
@@ -34,24 +39,16 @@ import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } f
 import { exportBoxes } from '../diagram/networks-box';
 import { Session, View } from '../diagram/session';
 import { SelectionContext, attachedRefs, search, selectionContext, splitRef } from '../model/queries';
-import { appProfile } from '../model/applications';
 import { sortedByName } from '../model/order';
 import { lookupProtocol, normalizeProtocol } from '../model/protocols';
 import { hostOf, isGuest, machineOf } from '../model/virtual';
 import { DEVICE_TYPES, deviceTypeInText, typeKey, typeKeyLabel, typeKeySubLabel, typeKeysOf } from '../model/device-types';
 import { isLayer2Switch, capabilities, ROUTING_PROTOCOL_TYPES } from '../model/capabilities';
 import { Issue } from '../validation/validate';
-import { CHECKS, Finding, SEVERITIES, Severity, checkById } from '../analysis/checks';
-import { AddressingOverview, addressingOverview } from '../analysis/addressing';
+import { SEVERITIES, Severity, checkById } from '../analysis/checks';
 import { FocusContext, contextFocus, focusContexts, focusSeeds, navigationIndex } from '../analysis/focus';
-import { Trace, TraceRequest, pathRefs, traceRefs } from '../analysis/trace';
-import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commQuestion, commRequest, commResults, formRequest, newTraceForm, sameRequest, traceExportText, traceSummary, traceVerdict } from './trace';
-import { policyRuleText } from '../model/net-policy';
-import { allowList } from '../analysis/policy';
-import { CommRequest, checkCommunication } from '../analysis/communication';
-import { appRunProblem, commIdentity, compareRun, expectationFields, handoffOf, runMatches, staleProblem } from '../analysis/comm-identity';
-import { mtuTestSizes, pathMtu } from '../analysis/mtu';
-import { diagnose, diagnosisRefs } from '../analysis/diagnosis';
+import { pathRefs, traceRefs } from '../analysis/trace';
+import { TraceForm, TraceRun, traceSummary, traceVerdict } from './trace';
 import { portL2 } from '../model/derive';
 import { ExecScope, communicationScope, dependencyScope, domainScope, entireScope, groupScope, vlanScope } from '../analysis/exec-scope';
 import { scopeChooser } from './scope-ui';
@@ -62,41 +59,32 @@ import { collapsedGroup } from '../model/collapse';
 import { viewsBody } from './views-ui';
 import { SavedView, viewSummary } from '../model/views';
 import { focusRef } from '../validation/views';
-import { ExpRunResult, ExperimentRunner, RunCompare, compareRuns, experimentScope } from '../analysis/sim/experiment';
-import { ExpSelection, ExpWsActions, ExpWsView, experimentRefs, experimentText, experimentsDock, experimentsLeft, experimentsRight, targetRefs } from './experiments';
-import { ExpAction, ExpObservation, actionDef, durText, durationYaml, observeDef } from '../model/experiments';
+import { ExpRunResult, ExperimentRunner } from '../analysis/sim/experiment';
+import { ExpSelection } from './experiments';
 import { resetDurationDrafts } from './duration-input';
 import { AnalyzeTask, ResilienceMode, ReviewMode, WORKSPACES, Workspace, applyPanels, inWorkspacePanel } from './workspace';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
-import { AnalysisContext, contextText, coverageText, resultInfo, simTimeText, verdictText } from '../analysis/result';
-import { fingerprintId, modelFingerprint } from '../model/fingerprint';
-import { ContextBarState, contextBar } from './analysis-ui';
-import { EvidenceView, editorPanel, evidenceHint } from './evidence';
-import { HistoryEntry, taskLabel } from './overview';
-import { DesignActions, DesignView, ExpectForm, FindingFilter, ShownFinding, designCsv, designText, findingEvidence, findingsRequest, findingsResults, formOf, newExpectForm, newFindingFilter, requirementEditorBody, requirementEvidence, requirementsRequest, requirementsResults } from './design-checks';
-import { ExpectationResult, ExpectationRun, evaluateExpectation, evaluateExpectations } from '../analysis/expectations';
-import { classCounts, groupFindings } from '../analysis/findings';
-import { FailureResult, ReachScope, Spof, SpofCandidate, failableRef, failureCondition, failureRefs, lostPairs, scopePairs, simulate, singlePointsOfFailure, spofCandidates } from '../analysis/failure';
-import { CapacityChange, CapacityResult, capacityAnalysis, compareCapacity } from '../analysis/capacity';
-import { DepChange, DepState, ServiceDependency, compareDependencies, dependencyBaseline, serviceDependencies } from '../analysis/dependencies';
-import { expChange, relevantDevices, whatIf } from '../analysis/whatif';
-import { CapacityActions, CapacityView, DomainForm, ReqHit, SpofRow, SpofSort, SpofView, WhatIfForm, capacityEvidence, capacityRequest, capacityResults, conditionEntries, domainsEditorBody, newSpofViewState, newWhatIfForm, progressLine, shownSpofRows, spofCsv, spofEvidence, spofRequest, spofResults, spofRows, spofTable, spofText } from './spof';
-import { OutageActions, OutagePick, OutageRun, OutageView, addPicks, expandSet, groupDevices, newOutageForm, outageEvidence, outagePreview, outageRequest, outageResults, outageText, pickLabel } from './outage';
+import { AnalysisContext, simTimeText, verdictText } from '../analysis/result';
+import { modelFingerprint } from '../model/fingerprint';
+import { ContextBarState } from './analysis-ui';
+import { HistoryEntry } from './overview';
+import { ExpectationRun } from '../analysis/expectations';
+import { FailureResult, failureRefs } from '../analysis/failure';
+import { OutageRun } from './outage';
 import { focusWindowBody } from './focus-window';
 import { ToolWindowOpts, ToolWindows } from './toolwindow';
 import { SimulationMode } from './simulation-mode';
-import { SPEEDS, SimController, SimStartOptions } from './sim-controller';
+import { SimController, SimStartOptions } from './sim-controller';
 import { protocolPicker } from './sim-protocols-ui';
 import { sendersPicker } from './sim-senders-ui';
 import { paramEditor } from './sim-params-ui';
 import { ParamValue, readStoredParams } from '../analysis/sim/params';
-import { Test, appRunRecord, protocolEntriesOf } from '../analysis/sim/simulation';
+import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
 import { generateMac } from '../analysis/helpers';
 import { Command, buildCommands, isMac, keyLabel, matchesKey } from './commands';
 import { PaletteItem, commandItems, objectItems, paletteList, rankItems, resultsText } from './palette';
-import { AddrSort, AddrViewState, addressingCsv, addressingRequest, addressingResults, allocText, issueDetail, networkDetail, newAddrViewState } from './addressing';
 
 /** How a severity is named in the Problems tab's filter. */
 const SEV_NAME: { [s in Severity]: string } = { error: 'Errors', warning: 'Warnings', info: 'Info' };
@@ -126,14 +114,6 @@ export interface LoadOutcome {
   warnings: Issue[];
 }
 
-/** A run in progress: its runner, the experiment, the document it belongs to, and its playback in the diagram (null: none). */
-interface ExpSlot {
-  runner: ExperimentRunner;
-  id: string;
-  doc: ModelDoc | null;
-  ctl: SimController | null;
-}
-
 export class App {
   session: Session | null = null;
   mdoc: ModelDoc | null = null;
@@ -141,6 +121,15 @@ export class App {
   private doc: Document;
   /** the Analyze workspace: its task, selections, history, layout and evidence (ui/analyze-controller.ts) */
   private readonly an: AnalyzeController;
+  /** the Experiments workspace (ui/experiments-controller.ts) */
+  private readonly ex: ExperimentsController;
+  /** Auto-arrange in the toolbar (ui/arrange-controller.ts) */
+  private readonly arr: ArrangeController;
+  /** the Analyze tasks (ui/*-task.ts) */
+  private readonly addr: AddressingTask;
+  private readonly review: ReviewTask;
+  private readonly comm: CommTask;
+  private readonly res: ResilienceTask;
   private $: <T extends Element = HTMLElement>(id: string) => T;
   private svg: SVGSVGElement;
   private viewport: SVGGElement;
@@ -175,6 +164,59 @@ export class App {
   constructor(doc: Document) {
     this.doc = doc;
     this.an = new AnalyzeController(this.analyzeHost());
+    this.ex = new ExperimentsController(this.experimentsHost());
+    this.arr = new ArrangeController(this.arrangeHost());
+    const tasks = this.taskHost();
+    this.addr = new AddressingTask(tasks);
+    this.review = new ReviewTask({
+      ...tasks,
+      editLock: () => this.editLock(),
+      refusedEdit: (e) => this.refusedEdit(e),
+      afterEdit: (note) => this.afterEdit(note),
+      dialog: (opts) => this.dialog(opts),
+      cancelEditor: () => this.cancelEditor(),
+      gotoIssue: (n) => this.gotoIssue(n),
+      exportOut: (kind, base, what, text, csv) => this.exportOut(kind, base, what, text, csv),
+      traceExpectation: (id) => this.traceExpectation(id),
+    });
+    this.comm = new CommTask({
+      ...tasks,
+      editLock: () => this.editLock(),
+      simCtl: () => this.simCtl,
+      workspace: () => this.workspace(),
+      revealPolicy: (dev, rule) => this.editor.revealPolicy(dev, rule),
+      renderSide: () => this.renderSide(),
+      applyHighlight: () => this.applyHighlight(),
+      updateChrome: () => this.updateChrome(),
+      setRequirementForm: (f) => {
+        this.review.form = f;
+      },
+      toExperiment: () => this.traceToExperiment(),
+    });
+    this.res = new ResilienceTask({
+      ...tasks,
+      inAnalyze: () => this.ws === 'analyze',
+      editLock: () => this.editLock(),
+      refusedEdit: (e) => this.refusedEdit(e),
+      afterEdit: (note) => this.afterEdit(note),
+      dialog: (opts) => this.dialog(opts),
+      exportOut: (kind, base, what, text, csv) => this.exportOut(kind, base, what, text, csv),
+      applyHighlight: () => this.applyHighlight(),
+      replacePanel: (id, content) => this.replacePanel(id, content),
+      renderSide: () => this.renderSide(),
+      renderOutline: () => this.renderOutline(),
+      guarded: (run) => this.guarded(run),
+      cancelEditor: () => this.cancelEditor(),
+      openExperiment: (id) => {
+        if (id) this.ex.sel = { exp: id, list: null, index: -1 };
+        return this.enterExperiments();
+      },
+    });
+    // (in this order: an Inspect next id is asked of each in turn, and each id is one task's)
+    this.an.register('communication', this.comm);
+    this.an.register('resilience', this.res);
+    this.an.register('review', this.review);
+    this.an.register('addressing', this.addr);
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
       if (!e) throw new Error('missing element #' + id);
@@ -306,9 +348,7 @@ export class App {
     const model = doc.result.model;
     this.session = model ? new Session(model) : null;
     if (this.session) this.session.setView(prevView);
-    this.traceRun = null;
-    this.traceKept = null;
-    this.traceError = '';
+    this.comm.forNewModel();
     this.endForNewModel();
     this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'legend';
     this.computeErrorRefs();
@@ -316,14 +356,14 @@ export class App {
     this.fit();
     this.renderOutline();
     // a workspace in front binds to the new model (Experiments: its first experiment; Analyze: the tool, nothing computed)
-    if (this.ws === 'experiments' && model && model.experiments.length) this.expSel = { exp: model.experiments[0].id, list: null, index: -1 };
+    if (this.ws === 'experiments' && model && model.experiments.length) this.ex.sel = { exp: model.experiments[0].id, list: null, index: -1 };
     if (this.ws === 'experiments' || this.ws === 'analyze') {
       if (!this.session) this.showWorkspace('edit');
       else {
         this.renderWorkspace();
         if (this.ws === 'analyze' && this.an.task === 'resilience' && this.an.modes.resilience === 'single') {
-          const j = this.spofJobNow();
-          if (!j.running && j.next < j.cands.length && !j.cancelled) this.stepSpofJob();
+          const j = this.res.spofJobNow();
+          if (!j.running && j.next < j.cands.length && !j.cancelled) this.res.stepSpofJob();
         }
         this.applyHighlight();
       }
@@ -905,9 +945,7 @@ export class App {
     this.errorRefs.clear();
     this.editor.reset();
     this.tab = 'legend';
-    this.traceRun = null;
-    this.traceKept = null;
-    this.traceError = '';
+    this.comm.forNewModel();
     this.endForNewModel();
     if (this.ws !== 'edit') this.showWorkspace('edit');
     this.zoom = { k: 1, tx: 0, ty: 0 };
@@ -1011,7 +1049,7 @@ export class App {
     // a device's lifecycle (powered off, booting): the simulation's own state, apart from what is down for other reasons
     const power = this.simulation && this.simulation.powerMarks ? this.simulation.powerMarks() : null;
     // a workspace's marks: an experiment's targets and verdicts, an analysis's subjects
-    const wsm = this.ws === 'experiments' ? this.expMarks() : this.ws === 'analyze' ? this.an.marks() : null;
+    const wsm = this.ws === 'experiments' ? this.ex.marks() : this.ws === 'analyze' ? this.an.marks() : null;
     this.svg.classList.toggle('has-ws-marks', !!wsm && wsm.size > 0);
     this.svg.classList.toggle('has-selection', !!keep);
     this.svg.classList.toggle('has-trace', !!tr);
@@ -1731,123 +1769,14 @@ export class App {
     this.layoutFilters();
   }
 
-  /**
-   * The Auto-arrange buttons (Default, Compact, Structured) and the layout
-   * status of the shown view. The strategy whose result the view shows is
-   * marked as selected (aria-pressed) and disabled: there is nothing to do.
-   * A strategy that gives exactly the same positions for this model is
-   * disabled too and says so, instead of pretending to differ. When no
-   * strategy matches (positions moved by hand, or edits since arranging),
-   * all three are available. Always derived from the positions themselves
-   * (document, or the session for a filtered view), never from the last
-   * button pressed, so it is right after undo, reload and manual moves.
-   *
-   * It never computes an auto-arrangement of a large view on the way: a view
-   * of at most SYNC_STATUS_NODES nodes is settled at once; a larger one
-   * shows what is already known (the strategies' results are kept per
-   * layout signature), and while that is not enough, a neutral pending
-   * state: aria-busy on the group, every option available and none pressed,
-   * data-strategy-<view> empty, and data-status-<view> "pending" unless the
-   * status itself is known (a view without stored positions is "auto"),
-   * until the view on screen is settled shortly afterwards (statusTimer:
-   * ui/layout-status.ts). That settling shows the view on screen `exact`:
-   * computed, never pending, so it never asks for another one — every
-   * pending state ends after one settling. Running an option still decides
-   * exactly (arrangeCurrentView, arrangeBlocked).
-   */
-  private updateLayoutStatus(exact = false): void {
-    const d = this.mdoc;
-    const s = this.session;
-    const group = this.$('arrange-group');
-    const desc = this.$('arrange-status');
-    const buttons = STRATEGIES.map((st) => this.$('btn-arrange-' + st) as HTMLButtonElement);
-    let pendingShown = false;
-    let known: ViewStatus | null = null;
-    for (const v of ['physical', 'logical'] as View[]) {
-      // a filtered view has its own, temporary layout status
-      if (d && s) {
-        const k = viewLayoutStatus(d, s, v, exact && v === s.state.view);
-        if (v === s.state.view) known = k;
-        group.setAttribute('data-status-' + v, k.status);
-        group.setAttribute('data-strategy-' + v, !k.pending && k.matches.length ? k.matches[0] : '');
-        if (k.pending && v === s.state.view) pendingShown = true;
-      } else {
-        group.removeAttribute('data-status-' + v);
-        group.removeAttribute('data-strategy-' + v);
-      }
-    }
-    if (!d || !s) {
-      group.removeAttribute('data-status');
-      group.removeAttribute('data-view');
-      group.removeAttribute('data-filtered');
-      group.removeAttribute('aria-busy');
-      this.statusTimer.cancel();
-      for (const b of buttons) {
-        b.disabled = true;
-        b.setAttribute('aria-pressed', 'false');
-        b.classList.remove('current', 'same');
-        b.title = 'Open or create a model first';
-      }
-      desc.textContent = '';
-      return;
-    }
-    const view = s.state.view;
-    const filtered = s.isFiltered();
-    known = known || viewLayoutStatus(d, s, view, exact);
-    const status = known.status;
-    group.setAttribute('data-status', status);
-    group.setAttribute('data-view', view);
-    if (filtered) group.setAttribute('data-filtered', 'true');
-    else group.removeAttribute('data-filtered');
-    if (pendingShown) {
-      // not known yet: neutral (nothing pressed, every option available; running one decides exactly), never a guess
-      group.setAttribute('aria-busy', 'true');
-      STRATEGIES.forEach((st, i) => {
-        const b = buttons[i];
-        b.disabled = false;
-        b.setAttribute('aria-pressed', 'false');
-        b.classList.remove('current', 'same');
-        b.title = `${STRATEGY_LABEL[st]}: ${STRATEGY_HELP[st]} (Checking whether the ${view} view already looks like this…)`;
-      });
-      const msg = `Checking how the ${filtered ? 'filtered ' : ''}${view} view is arranged…`;
-      if (desc.textContent !== msg) desc.textContent = msg;
-      group.title = msg;
-      this.statusTimer.request();
-      return;
-    }
-    group.removeAttribute('aria-busy');
-    const matches = known.matches;
-    const current = matches.length ? matches[0] : null;
-    STRATEGIES.forEach((st, i) => {
-      const b = buttons[i];
-      const isCurrent = st === current;
-      const same = !isCurrent && matches.indexOf(st) >= 0;
-      b.disabled = isCurrent || same;
-      b.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
-      b.classList.toggle('current', isCurrent);
-      b.classList.toggle('same', same);
-      const what = STRATEGY_HELP[st];
-      b.title = isCurrent
-        ? `${STRATEGY_LABEL[st]}: the ${view} view is arranged this way.`
-        : same
-          ? `${STRATEGY_LABEL[st]}: gives exactly the same positions as ${STRATEGY_LABEL[current as ArrangeStrategy]} for this ${filtered ? 'filtered view' : 'model'}, so there is nothing to change.`
-          : `${STRATEGY_LABEL[st]}: ${what} ${filtered ? 'Arranges the devices shown, temporarily; the saved layout is not changed.' : `Arranges the ${view} view; the other view is not changed.${st === 'default' ? ' (A)' : ''}`}`;
-    });
-    // after moves or edits, a view arranged with Structured keeps its right-angle lines: said, so it is no surprise
-    const routed = s.routingFor(view) === 'orthogonal' ? ' Its lines keep the right angles of Structured.' : '';
-    const msg = current
-      ? `The ${filtered ? 'filtered ' : ''}${view} view is arranged with ${STRATEGY_LABEL[current]}${matches.length > 1 ? ` (${matches.slice(1).map((x) => STRATEGY_LABEL[x]).join(', ')} ${matches.length > 2 ? 'give' : 'gives'} the same positions)` : ''}.`
-      : (filtered ? FILTERED_STATUS_MESSAGE.manual : LAYOUT_STATUS_MESSAGE[status as 'manual' | 'edited']) + routed;
-    if (desc.textContent !== msg) desc.textContent = msg;
-    group.title = msg;
+  /** The Auto-arrange buttons and the layout status of the shown view (ArrangeController.updateStatus). */
+  private updateLayoutStatus(): void {
+    this.arr.updateStatus();
   }
-
-  /** Settles the view on screen once, shortly after it became pending (ui/layout-status.ts: never re-armed by its own run). */
-  private statusTimer = new LayoutStatusTimer(() => this.updateLayoutStatus(true));
 
   /** Has the layout status of the view on screen been decided (no settling pending)? The self-test waits for it. */
   layoutStatusSettled(): boolean {
-    return !this.statusTimer.armed && this.$('arrange-group').getAttribute('aria-busy') !== 'true';
+    return this.arr.settled();
   }
 
   // ------------------------------------------------------------ Find menu
@@ -2473,14 +2402,7 @@ export class App {
 
   /** Why an Auto-arrange option can't run now ('' = it can). */
   arrangeBlocked(strategy: ArrangeStrategy): string {
-    const s = this.session;
-    const d = this.mdoc;
-    if (!s || !d) return 'Open or create a model first';
-    const view = s.state.view;
-    const matches = s.isFiltered() ? s.filteredArrangedWith(view) : d.arrangedWith(view);
-    if (matches[0] === strategy) return `The ${view} view is arranged this way`;
-    if (matches.indexOf(strategy) >= 0) return `The ${view} view already looks like ${STRATEGY_LABEL[strategy]}`;
-    return '';
+    return this.arr.blocked(strategy);
   }
 
   /** Is a toolbar filter switch on? */
@@ -2678,7 +2600,7 @@ export class App {
   private traceNote(): string {
     const r = this.currentTrace();
     if (!r) return '';
-    const run = this.traceRun;
+    const run = this.comm.run;
     const where = run && run.snap ? ` on the simulation snapshot at ${simTimeText(run.snap.at)}` : '';
     // (the banner says the path; where the check's verdict differs (a policy, a listener), it says that too)
     const overall = run && run.check.verdict !== traceVerdict(r.trace) ? ` · overall: ${verdictText(run.check.verdict, 'reach')}` : '';
@@ -2715,7 +2637,7 @@ export class App {
     this.$('mb-ws').hidden = !w;
     if (w) {
       this.$('ws-icon').textContent = w.icon;
-      this.$('ws-text').textContent = this.ws === 'experiments' ? this.expNoteLine() : this.an.noteLine();
+      this.$('ws-text').textContent = this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine();
       this.$('ws-short').textContent = w.name;
       this.$('ws-exit-banner').textContent = `Exit ${w.name}`;
     }
@@ -2847,50 +2769,23 @@ export class App {
     // the duration controls' units and unwritten drafts were the old model's
     resetDurationDrafts();
     // the report's background work and its result
-    const j = this.spofJob;
-    if (j) {
-      j.cancelled = true;
-      j.running = false;
-      if (j.timer !== null && this.doc.defaultView) this.doc.defaultView.clearTimeout(j.timer);
-      j.timer = null;
-    }
-    this.spofJob = null;
-    this.stopOutageReach(false);
-    this.oiRun = null;
-    this.oiForm = newOutageForm();
-    this.oiDeps = null;
-    this.domForm = null;
-    this.capRun = null;
-    this.capForm = newWhatIfForm();
+    this.res.forNewModel();
     // the evaluations and what was selected in them
-    this.dcRun = null;
-    this.dcForm = null;
+    this.review.forNewModel();
     this.an.editor = null;
     this.an.history = [];
     this.an.explore = null;
     this.an.backStack = [];
     this.an.savedView = null;
-    this.addrRun = null;
-    this.addrState.open.clear();
+    this.addr.forNewModel();
     // the trace's ends named the old model's objects (its options, as the VRF choice, are kept)
-    this.traceForm = { ...this.traceForm, from: '', to: '', service: '' };
+    this.comm.form = { ...this.comm.form, from: '', to: '', service: '' };
     this.an.sels.clear();
     this.an.selRefs = [];
     this.an.origin = null;
     this.an.focusEntered = false;
     // the experiments: a run in progress is the old model's (its slot is let go: nothing of it is kept)
-    if (this.expRunner) {
-      // its playback goes with it (the old model's simulation)
-      this.expRunner.runner.cancel();
-      this.endPlayback(this.expRunner);
-    }
-    this.expRunner = null;
-    this.expRuns.clear();
-    this.expCompare.clear();
-    this.expSel = { exp: null, list: null, index: -1 };
-    this.expFocusRefs.clear();
-    this.expDraft.clear();
-    this.expNote = '';
+    this.ex.forNewModel();
     this.modelGen++;
   }
 
@@ -3076,7 +2971,7 @@ export class App {
     if (!s) return [];
     const m = s.model;
     const out: ExecScope[] = [entireScope(m)];
-    const r = this.traceRun;
+    const r = this.comm.run;
     if (r && !r.check.error && !this.traceOutdated()) out.push(communicationScope(m, r.check));
     const sel = s.state.selected;
     const [kind, id] = sel ? splitRef(sel) : ['', ''];
@@ -3565,145 +3460,14 @@ export class App {
 
   // ------------------------------------------------------------ Resilience
 
-  /** the single-component failures' sort and filter (kept while the page is open; never saved) */
-  private spofState = newSpofViewState();
-  /**
-   * the report for one model: the structural single points at once, then the
-   * service and requirement impact of every candidate, checked in steps
-   * (time-sliced, never blocking the page; Stop ends it, the coverage says
-   * how far it got; leaving Resilience pauses it, coming back resumes it)
-   */
-  private spofJob: {
-    model: Model;
-    spofs: Spof[];
-    cands: SpofCandidate[];
-    deps: ServiceDependency[];
-    baseline: Map<string, DepState> | null;
-    service: Map<string, DepChange[]>;
-    /** the saved requirements with nothing failed, and each candidate's effect on them */
-    reqBase: ExpectationResult[] | null;
-    reqs: Map<string, ReqHit[]>;
-    next: number;
-    running: boolean;
-    cancelled: boolean;
-    timer: number | null;
-    rows: SpofRow[] | null;
-    at: number;
-  } | null = null;
-  /** Outage impact's question (components, exact refs), its result (frozen with its model), the device pairs being traced, the dependencies of the model on screen */
-  private oiForm = newOutageForm();
-  private oiRun: OutageRun | null = null;
-  private oiReach: { run: OutageRun; pairs: Array<[string, string]>; next: number; timer: number | null } | null = null;
-  private oiDeps: { model: Model; deps: ServiceDependency[]; baseline: Map<string, DepState> | null } | null = null;
-  private domForm: DomainForm | null = null;
-  /** Capacity's question (a failure condition, or none) and its result */
-  private capForm: WhatIfForm = newWhatIfForm();
-  private capRun: { model: Model; at: number; before: CapacityResult; after: CapacityResult | null; changes: CapacityChange[]; condition: string[] } | null = null;
-
-  /** The job for the model on screen (a new one when the model changed). */
-  private spofJobNow(): NonNullable<App['spofJob']> {
-    const s = this.session as Session;
-    const j = this.spofJob;
-    // (an edit leaves the report as computed, marked outdated: Refresh, or another model, starts a new one)
-    if (j && (j.model === s.model || !this.outdatedSince(j.model) || this.analyzeTask() === 'resilience')) return j;
-    if (j && j.timer !== null && this.doc.defaultView) this.doc.defaultView.clearTimeout(j.timer);
-    const cands = spofCandidates(s.model);
-    const spofs = singlePointsOfFailure(s.model);
-    this.spofJob = { model: s.model, spofs, cands, deps: serviceDependencies(s.model), baseline: null, service: new Map(), reqBase: null, reqs: new Map(), next: 0, running: false, cancelled: false, timer: null, rows: null, at: Date.now() };
-    return this.spofJob;
-  }
-
-  private spofRowsNow(): SpofRow[] {
-    const j = this.spofJobNow();
-    if (!j.rows) j.rows = spofRows(j.model, j.spofs, j.service, j.cands, j.reqs);
-    return j.rows;
-  }
-
-  /** Check the service and requirement impact of the candidates, a slice at a time (about 40 ms each), until done, paused or stopped. */
-  private stepSpofJob(): void {
-    const j = this.spofJob;
-    const win = this.doc.defaultView;
-    if (!j || !this.session || j.cancelled) return;
-    if (j.model !== this.session.model) {
-      // the model changed: the report stays as far as it got, outdated
-      j.running = false;
-      j.cancelled = true;
-      j.timer = null;
-      j.rows = null;
-      this.renderSpofTable();
-      return;
-    }
-    j.running = true;
-    const m = j.model;
-    if (!j.baseline) j.baseline = dependencyBaseline(m, j.deps);
-    const t0 = Date.now();
-    while (j.next < j.cands.length && Date.now() - t0 < 40) {
-      const c = j.cands[j.next++];
-      // (no configured dependency: nothing becomes unavailable, checked)
-      if (!j.deps.length) j.service.set(c.ref, []);
-      else {
-        const res = simulate(m, c.fail);
-        const hit = new Set(Array.from(failureRefs(res).keys()));
-        j.service.set(c.ref, compareDependencies(m, j.deps, j.baseline, res.ctx, hit, (d) => res.devices.get(d) === 'down'));
-      }
-      // the saved requirements under this failure, against the same baseline (as Failure scenario evaluates them)
-      if (!m.expectations.length) j.reqs.set(c.ref, []);
-      else {
-        if (!j.reqBase) j.reqBase = m.expectations.map((e) => evaluateExpectation(m, { ...e, failure: e.failure.slice() }));
-        const base = j.reqBase;
-        const hits: ReqHit[] = [];
-        m.expectations.forEach((e, k) => {
-          const ch = expChange(base[k], evaluateExpectation(m, { ...e, failure: e.failure.concat(c.fail.filter((x) => e.failure.indexOf(x) < 0)) }));
-          if (ch.change !== 'unchanged' && ch.change !== 'already-violated') hits.push({ id: e.id, name: e.name, change: ch.change });
-        });
-        j.reqs.set(c.ref, hits);
-      }
-    }
-    j.rows = null;
-    if (j.next >= j.cands.length) {
-      j.running = false;
-      j.timer = null;
-    } else if (win)
-      j.timer = win.setTimeout(() => {
-        // (a callback of a job that was replaced — another model, Refresh — does nothing: no stale or duplicate work)
-        if (this.spofJob === j && j.running) this.stepSpofJob();
-      }, 0);
-    else {
-      // (no window: finish at once)
-      this.stepSpofJob();
-      return;
-    }
-    this.renderSpofTable();
-  }
-
   /** Stop the check where it is (the coverage says how far it got). */
   stopSpofJob(): boolean {
-    const j = this.spofJob;
-    if (!j || !j.running) return false;
-    j.cancelled = true;
-    j.running = false;
-    if (j.timer !== null && this.doc.defaultView) this.doc.defaultView.clearTimeout(j.timer);
-    j.timer = null;
-    j.rows = null;
-    this.renderSpofTable();
-    const f = this.doc.getElementById('spof-filter');
-    if (f) f.focus();
-    return true;
-  }
-
-  /** Pause the check (another task in front): it resumes where it was when Single-component failures is shown again. */
-  private pauseSpofJob(): void {
-    const j = this.spofJob;
-    if (!j || !j.running) return;
-    j.running = false;
-    if (j.timer !== null && this.doc.defaultView) this.doc.defaultView.clearTimeout(j.timer);
-    j.timer = null;
+    return this.res.stopSpofJob();
   }
 
   /** Is the check done (for tests)? */
   spofServiceDone(): boolean {
-    const j = this.spofJob;
-    return !!j && !j.running && j.next >= j.cands.length;
+    return this.res.spofServiceDone();
   }
 
   /**
@@ -3712,278 +3476,7 @@ export class App {
    * requirement impact checked progressively. Nothing changes mode.
    */
   openSpof(): void {
-    if (!this.session) return;
-    const j = this.spofJobNow();
-    this.showAnalyze('resilience', 'single');
-    if (!j.running && j.next < j.cands.length && !j.cancelled) this.stepSpofJob();
-    if (!this.an.historyOf(j)) this.an.remember('resilience', 'single', 'Every cable, device and LAG failing alone', { kind: 'model', scope: 'Every cable, device and LAG, each failing alone' }, ['Hypothetical failure condition'], j.model, j, j.at);
-    const f = this.doc.getElementById('spof-filter');
-    if (f) f.focus();
-  }
-
-  private renderSpofWindow(): void {
-    if (this.analyzeTask() !== 'resilience' || !this.session) return;
-    this.an.render();
-    if (this.an.modes.resilience !== 'single') return;
-    const j = this.spofJobNow();
-    if (!j.running && j.next < j.cands.length && !j.cancelled) this.stepSpofJob();
-  }
-
-  /** Only the progress line, the table and the selected row's evidence again (the check's steps): the question and the focus stay. */
-  private renderSpofTable(): void {
-    if (this.analyzeTask() !== 'resilience' || this.an.modes.resilience !== 'single' || !this.session) return;
-    const body = this.doc.getElementById('ws-an-dock');
-    const old = body ? (body.querySelector('.spof-tables') as HTMLElement | null) : null;
-    const prog = body ? (body.querySelector('#spof-progress') as HTMLElement | null) : null;
-    if (!old || !prog) return;
-    const a = this.doc.activeElement as HTMLElement | null;
-    const key = a && old.contains(a) ? focusKey(a) : null;
-    const view = this.spofView();
-    old.replaceWith(spofTable(this.doc, this.spofRowsNow(), this.spofState, view));
-    prog.replaceWith(progressLine(this.doc, view.progress, { stop: () => void this.stopSpofJob() }));
-    if (key && body) {
-      const t = findFocusKey(body, key);
-      if (t) t.focus({ preventScroll: true });
-    }
-    // the selected row's evidence follows its check (the row stays selected by its object)
-    if (this.an.sel && this.an.sel !== '-') {
-      const right = this.an.evidence(this.spofEvidenceNow(), '');
-      const w = el(this.doc, 'div', { class: 'an-right', 'data-an-root': this.an.task }, [right.right]);
-      this.replacePanel('ws-an-right', w);
-      this.applyHighlight();
-    }
-  }
-
-  private spofView(): SpofView {
-    const j = this.spofJobNow();
-    const indet = j.baseline ? Array.from(j.baseline.values()).filter((x) => x.verdict !== 'satisfied' && x.verdict !== 'violated').length : 0;
-    const progress = { checked: j.next, total: j.cands.length, running: j.running, cancelled: j.cancelled, deps: j.deps.length, indeterminate: indet, reqs: j.model.expectations.length };
-    const bar = this.barState('spof', { kind: 'model', scope: 'Every cable, device and LAG, each failing alone' }, j.model, 'Failure analysis evaluates the configured model: applied to a simulation snapshot it would blend the simulation’s state with a hypothetical failure.');
-    bar.computedAt = j.at;
-    bar.layers = ['Hypothetical failure condition: each component alone'];
-    if (j.cancelled && j.next < j.cands.length) bar.incomplete = `Incomplete: the check was stopped after ${j.next} of ${j.cands.length} candidates (Refresh checks them all).`;
-    return {
-      bar,
-      progress,
-      cands: j.cands,
-      sel: this.an.sel.indexOf('spof:') === 0 ? this.an.sel.slice(5) : '',
-      info: resultInfo(
-        { kind: 'model', scope: 'Every cable, device and LAG, each failing alone' },
-        ['A failure propagates as the failure analysis models it (interfaces, aggregates, redundancy groups, relations over their underlay, static routes).', 'Service impact: the configured dependencies (application peers, MQTT brokers, DNS, DHCP, timing sources, syslog, AAA), each checked as the communication check does.', 'Requirements: every saved requirement under the failure as well, against its state with nothing failed.'],
-        ['Combinations of failures (Outage impact).', 'Dependencies the model does not configure; business importance.', 'Convergence and recovery times; probabilities.'],
-        { checked: progress.checked, eligible: progress.total, unit: 'candidates', cancelled: progress.cancelled },
-      ),
-    };
-  }
-
-  /** The evidence of the selected single-component failure. */
-  private spofEvidenceNow(): EvidenceView | null {
-    const sel = this.an.sel;
-    if (sel.indexOf('spof:') !== 0) return null;
-    const j = this.spofJobNow();
-    const r = this.spofRowsNow().find((x) => x.ref === sel.slice(5));
-    if (!r) return null;
-    return spofEvidence(this.doc, r, j.service.get(r.ref) || null, j.reqs.get(r.ref) || null, this.an.contextText({ kind: 'model', scope: 'This component failing alone' }, j.at, ['Hypothetical failure condition']), j.running);
-  }
-
-  private spofParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const s = this.session as Session;
-    const st = this.spofState;
-    const view = this.spofView();
-    const left = spofRequest(this.doc, st, view, {
-      refresh: () => {
-        this.spofJob = null;
-        this.an.sel = '';
-        this.openSpof();
-      },
-      source: (src) => this.setAnalysisSource(src),
-    });
-    left.addEventListener('input', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (!t.hasAttribute('data-spof-filter')) return;
-      st.filter = t.value;
-      this.an.render('results');
-    });
-    const bottom = spofResults(this.doc, this.spofRowsNow(), st, view, { stop: () => void this.stopSpofJob() });
-    bottom.addEventListener('click', (e) => {
-      const t = e.target as Element;
-      const sort = t.closest('[data-spof-sort]');
-      if (sort) {
-        const k = sort.getAttribute('data-spof-sort') as SpofSort;
-        st.desc = st.sort === k ? !st.desc : k === 'reqs' || k === 'cuts' || k === 'relations' || k === 'service';
-        st.sort = k;
-        this.an.render('results');
-        const again = this.doc.querySelector(`[data-spof-sort="${k}"]`) as HTMLElement | null;
-        if (again) again.focus();
-        return;
-      }
-      const show = t.closest('[data-spof-show]');
-      if (show) {
-        this.select(show.getAttribute('data-spof-show'), true);
-        return;
-      }
-      const wi = t.closest('[data-spof-whatif]');
-      if (wi) {
-        const refs = (wi.getAttribute('data-spof-whatif') || '').split(' ').filter((x) => x);
-        this.an.go('Resilience: single-component failures', () => void this.prepareOutage(refs));
-        return;
-      }
-      const out = t.closest('[data-spof-out]');
-      if (!out || !this.mdoc) return;
-      // what the table shows: filtered and sorted as on screen
-      const shown = shownSpofRows(this.spofRowsNow(), st);
-      const kind = out.getAttribute('data-spof-out') as string;
-      const base = pictureBaseName(this.mdoc.fileName) + '-single-points-of-failure';
-      const info = this.spofView().info;
-      const ctx = contextText(info.context) + (info.coverage ? ' · ' + coverageText(info.coverage) : '');
-      this.exportOut(kind, base, 'The single-component failures', () => spofText(s.model, shown, { info, version: this.appVersion(), outdated: this.outdatedSince(this.spofJobNow().model) }), () => spofCsv(shown, ctx));
-    });
-    const e = this.an.evidence(this.spofEvidenceNow(), 'Select a row to see what its failure affects: the requirements, the configured dependencies, the devices and relations.');
-    return { left, bottom, ...e };
-  }
-
-  /** The actions of Capacity (its optional failure condition). */
-  private capActions(): CapacityActions {
-    return {
-      refresh: () => void this.runCapacity(),
-      source: (src) => this.setAnalysisSource(src),
-      wiInput: (k, v) => {
-        (this.capForm as unknown as { [key: string]: string })[k] = v;
-        if (k === 'mode') {
-          this.an.render();
-          const b = this.doc.querySelector(`#ws-an-left [data-wi-mode="${v}"]`) as HTMLElement | null;
-          if (b) b.focus();
-        } else this.syncCapacityContext();
-      },
-      capRun: () => void this.runCapacity(),
-    };
-  }
-
-  /** Capacity's context line again in place (a draft condition shown as typed). */
-  private syncCapacityContext(): void {
-    const box = this.doc.querySelector('#ws-an-left .an-context');
-    if (!box || this.analyzeTask() !== 'resilience' || this.an.modes.resilience !== 'capacity') return;
-    box.replaceWith(contextBar(this.doc, this.capacityBar(), this.capActions()));
-  }
-
-  // ---- Outage impact (ui/outage.ts): components chosen, then compared with the same architecture without them
-
-  /** The diagram selection when it can join the outage condition: a device, cable, interface, relation or group not in it yet. */
-  private outageSelection(): { ref: string; label: string } | null {
-    const s = this.session;
-    const sel = s ? s.state.selected : null;
-    if (!s || !sel) return null;
-    const ok = failableRef(s.model, sel) || (sel.indexOf('group:') === 0 && groupDevices(s.model, sel.slice(6)).length > 0);
-    if (!ok || this.oiForm.picks.some((p) => p.ref === sel)) return null;
-    return { ref: sel, label: pickLabel(s.model, sel).id };
-  }
-
-  /** The configured dependencies of the model on screen (the single-component report's when it is of this model), their baseline when asked. */
-  private outageDeps(baseline: boolean): { deps: ServiceDependency[]; baseline: Map<string, DepState> | null } {
-    const s = this.session as Session;
-    const j0 = this.spofJob;
-    const j = j0 && j0.model === s.model ? j0 : this.oiDeps && this.oiDeps.model === s.model ? this.oiDeps : (this.oiDeps = { model: s.model, deps: serviceDependencies(s.model), baseline: null });
-    if (baseline && !j.baseline) j.baseline = dependencyBaseline(j.model, j.deps);
-    return { deps: j.deps, baseline: j.baseline };
-  }
-
-  /** The device-pair scope the form asks for (none: no device-pair check). */
-  private outageScope(): ReachScope | undefined {
-    const r = this.oiForm.reach;
-    return r === 'entire' ? { kind: 'entire' } : r.indexOf('group:') === 0 ? { kind: 'group', group: r.slice(6) } : undefined;
-  }
-
-  private outageBar(): ContextBarState {
-    const run = this.oiRun;
-    const bar = this.barState('oi', run ? run.result.info.context : null, run ? run.model : null, 'Outage impact evaluates the configured model: applied to a simulation snapshot it would blend the simulation’s state with a hypothetical outage.');
-    if (run) {
-      bar.computedAt = run.at;
-      bar.layers = [`Hypothetical outage: ${run.picks.map((p) => p.ref.slice(p.ref.indexOf(':') + 1)).join(', ')}`];
-      const key = (ps: OutagePick[]): string => ps.map((p) => p.ref).sort().join('\n');
-      if (key(this.oiForm.picks) !== key(run.picks)) bar.draft = 'The condition was changed after this result and is not applied yet: Analyze impact answers the new one; the result below is for the condition before.';
-      const c = run.result.reach ? run.result.reach.coverage : null;
-      if (c && (c.checked < c.eligible || c.cancelled)) bar.incomplete = `Device pairs: ${coverageText(c)}${run.reachRunning ? ' (still checking)' : ''}.`;
-    }
-    return bar;
-  }
-
-  /** Redraw the outage question with the keyboard on `focus` (a selector). */
-  private outageRedraw(focus: string): void {
-    this.an.render();
-    const x = this.doc.querySelector(focus) as HTMLElement | null;
-    if (x) x.focus();
-  }
-
-  private outageActions(): OutageActions {
-    return {
-      refresh: () => {
-        const r = this.oiRun;
-        if (!r) return;
-        this.oiForm = { ...this.oiForm, picks: r.picks.map((p) => ({ ref: p.ref, via: p.via.slice() })), offer: null };
-        this.runOutage();
-      },
-      source: (src) => this.setAnalysisSource(src),
-      oiAdd: (ref) => {
-        this.addToOutage([ref], '');
-        this.outageRedraw('#oi-search');
-      },
-      oiRemove: (ref) => {
-        const i = this.oiForm.picks.findIndex((p) => p.ref === ref);
-        this.oiForm = { ...this.oiForm, picks: this.oiForm.picks.filter((p) => p.ref !== ref) };
-        this.an.render();
-        const left = Array.from(this.doc.querySelectorAll('#ws-an-left [data-oi-remove]')) as HTMLElement[];
-        const b = left[Math.min(i, left.length - 1)] || this.doc.getElementById('oi-search');
-        if (b) b.focus();
-      },
-      oiClear: () => {
-        this.oiForm = { ...this.oiForm, picks: [], offer: null };
-        this.outageRedraw('#oi-search');
-      },
-      oiQuery: (q) => {
-        this.oiForm.query = q;
-      },
-      oiReach: (v) => {
-        this.oiForm = { ...this.oiForm, reach: v };
-        this.outageRedraw('#oi-reach');
-      },
-      oiOffer: (k) => {
-        const o = this.oiForm.offer;
-        if (!o) return;
-        this.oiForm = { ...this.oiForm, offer: null, picks: k === 'replace' ? [] : this.oiForm.picks };
-        if (k !== 'dismiss') this.addToOutage(o.refs, o.via);
-        this.outageRedraw(k === 'dismiss' ? '#oi-search' : '#oi-go');
-      },
-      oiSelection: () => {
-        const x = this.outageSelection();
-        if (x) this.addToOutage([x.ref], '');
-        this.outageRedraw('#oi-search');
-      },
-      oiRun: () => void this.runOutage(),
-      oiStop: () => this.stopOutageReach(true),
-      oiOut: (k) => {
-        if (k === 'experiment') return void this.outageToExperiment();
-        const r = this.oiRun;
-        const s = this.session as Session;
-        if (!r || !this.mdoc) return;
-        this.exportOut('text-' + k, pictureBaseName(this.mdoc.fileName) + '-outage-impact', 'The outage impact', () => outageText({ title: s.model.title, version: this.appVersion(), outdated: this.outdatedSince(r.model) }, r));
-      },
-      domains: () => this.openDomainsEditor(),
-    };
-  }
-
-  /** Add components (a saved failure set or a group adds its components) to the condition; nothing is evaluated. */
-  private addToOutage(refs: string[], via: string): void {
-    const s = this.session as Session;
-    let picks = this.oiForm.picks;
-    const notes: string[] = [];
-    for (const r of refs) {
-      const x = expandSet(s.model, r);
-      if (x.invalid.length) notes.push(`Not added from the ${x.label}: ${x.invalid.join(', ')} (not in the model).`);
-      if (!x.refs.length && x.via) notes.push(`The ${x.label} has no component to add.`);
-      picks = addPicks(picks, x.refs, x.via || via).picks;
-    }
-    this.oiForm = { ...this.oiForm, picks, query: '' };
-    if (notes.length) this.toast(notes.join(' '));
+    this.res.openSpof();
   }
 
   /**
@@ -3994,57 +3487,17 @@ export class App {
    * silently. Nothing is evaluated, edited or started.
    */
   prepareOutage(refs: string[]): boolean {
-    const s = this.session;
-    if (!s || !refs.length) return false;
-    const have = new Set(this.oiForm.picks.map((p) => p.ref));
-    if (!this.oiForm.picks.length || refs.every((r) => expandSet(s.model, r).refs.every((x) => have.has(x)))) {
-      this.oiForm = { ...this.oiForm, offer: null };
-      this.addToOutage(refs, '');
-    } else this.oiForm = { ...this.oiForm, offer: { refs: refs.slice(), via: '', label: refs.map((r) => pickLabel(s.model, r).id).join(', ') } };
-    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
-    else this.an.render();
-    const f = this.doc.querySelector(this.oiForm.offer ? '#oi-offer [data-oi-offer="add"]' : '#oi-go') as HTMLElement | null;
-    if (f) f.focus();
-    return true;
+    return this.res.prepareOutage(refs);
   }
 
   /** Is the diagram selection something Outage impact takes (a device, cable, interface, relation, or a group with devices)? */
   outageSelectable(): boolean {
-    const s = this.session;
-    const sel = s ? s.state.selected : null;
-    return !!s && !!sel && (failableRef(s.model, sel) || (sel.indexOf('group:') === 0 && groupDevices(s.model, sel.slice(6)).length > 0));
+    return this.res.outageSelectable();
   }
 
   /** Analyze outage impact…: the diagram selection prepared in Outage impact (not analyzed until asked). */
   outageFromSelection(): boolean {
-    const s = this.session;
-    const sel = s ? s.state.selected : null;
-    if (!s || !sel) return false;
-    if (!this.outageSelectable()) {
-      this.toast('Outage impact takes devices, cables, interfaces, relations and groups: select one of them.');
-      return false;
-    }
-    if (this.ws === 'analyze') this.an.go(taskLabel(this.an.task, this.analyzeMode()), () => void this.prepareOutage([sel]));
-    else this.prepareOutage([sel]);
-    return true;
-  }
-
-  private outageParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const s = this.session as Session;
-    const run = this.oiRun;
-    const scope = this.outageScope();
-    const sp = scope ? scopePairs(s.model, scope) : null;
-    const view: OutageView = { model: s.model, form: this.oiForm, run, bar: this.outageBar(), sel: this.an.sel, locked: this.editLock(), selection: this.outageSelection(), depsTotal: this.outageDeps(false).deps.length, pairs: sp ? { checked: sp.pairs.length, eligible: sp.eligible } : null };
-    const act = this.outageActions();
-    const left = outageRequest(this.doc, view, act);
-    const bottom = outageResults(this.doc, view, act);
-    if (this.an.editor === 'domains') return { left, bottom, right: this.domainsEditor(), empty: false };
-    const v = run && this.an.sel ? outageEvidence(this.doc, run, this.an.sel, this.an.contextText(run.result.info.context, run.at, view.bar.layers || [])) : null;
-    if (v) this.an.selRefs = v.objects.map((o) => o.ref);
-    const e = this.an.evidence(v, run ? 'Select a changed item — a component, requirement, dependency, demand or device pair — to see its state without and under the outage, and why.' : 'The evidence of a changed item appears here, under the outage it was computed for.');
-    // (with nothing selected, the diagram marks what is assumed unavailable)
-    if (!v && run) this.an.selRefs = run.result.refs.slice();
-    return { left, bottom, ...e };
+    return this.res.outageFromSelection();
   }
 
   /**
@@ -4056,219 +3509,28 @@ export class App {
    * refused with why; nothing is cut off silently.
    */
   runOutage(): OutageRun | null {
-    const s = this.session;
-    if (!s) return null;
-    const f = this.oiForm;
-    const pv = outagePreview(s.model, f.picks);
-    if (pv.blocked) {
-      this.toast(pv.blocked);
-      const x = this.doc.getElementById(f.picks.length ? 'oi-refuse' : 'oi-search') || this.doc.getElementById('oi-search');
-      if (x) x.focus();
-      return null;
-    }
-    this.stopOutageReach(false);
-    const d = this.outageDeps(true);
-    const result = whatIf(s.model, pv.refs, { deps: d.deps, baseline: d.baseline || undefined, exact: true });
-    const run: OutageRun = { model: s.model, at: Date.now(), result, picks: f.picks.map((p) => ({ ref: p.ref, via: p.via.slice() })), depsTotal: d.deps.length, reachRunning: false };
-    this.oiRun = run;
-    this.oiForm = { ...f, offer: null };
-    const scope = this.outageScope();
-    if (scope && result.result) this.startOutageReach(run, scope, d.deps);
-    const names = run.picks.map((p) => p.ref.slice(p.ref.indexOf(':') + 1)).join(', ');
-    this.an.remember('resilience', 'outage', `Outage of ${names}`, result.info.context, [`Hypothetical outage: ${names}`], s.model, run, run.at);
-    this.an.sels.delete('resilience:outage');
-    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
-    else this.an.render();
-    this.an.revealResults();
-    const r = this.doc.getElementById('oi-summary');
-    if (r) {
-      r.focus();
-      if (typeof r.scrollIntoView === 'function') r.scrollIntoView({ block: 'nearest' });
-    }
-    return run;
-  }
-
-  /** Trace the device pairs of a scope under the outage, a slice at a time (about 40 ms each), until done or stopped. */
-  private startOutageReach(run: OutageRun, scope: ReachScope, deps: ServiceDependency[]): void {
-    const sp = scopePairs(run.model, scope, relevantDevices(run.model, deps));
-    run.result.reach = { pairs: [], coverage: { checked: 0, eligible: sp.eligible, unit: 'device pairs', truncated: sp.omitted.length > 0, omitted: sp.omitted.length ? `${sp.omitted.length} device${sp.omitted.length === 1 ? '' : 's'} beyond the limit (${sp.omitted.slice(0, 6).join(', ')}${sp.omitted.length > 6 ? ' …' : ''})` : undefined } };
-    run.reachRunning = true;
-    this.oiReach = { run, pairs: sp.pairs, next: 0, timer: null };
-    this.stepOutageReach();
-  }
-
-  private stepOutageReach(): void {
-    const j = this.oiReach;
-    const w = j ? j.run.result : null;
-    if (!j || !w || !w.reach || !w.result) return;
-    j.timer = null;
-    const t0 = Date.now();
-    while (j.next < j.pairs.length && Date.now() - t0 < 40) {
-      const part = j.pairs.slice(j.next, j.next + 8);
-      for (const p of lostPairs(j.run.model, w.result, part)) w.reach.pairs.push(p);
-      j.next += part.length;
-      w.reach.coverage.checked = j.next;
-    }
-    if (j.next >= j.pairs.length) this.stopOutageReach(false);
-    else if (this.doc.defaultView) j.timer = this.doc.defaultView.setTimeout(() => this.stepOutageReach(), 0);
-    if (this.oiRun === j.run && this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage') this.an.render('results');
-  }
-
-  /** End the device-pair check (Stop: cancelled, the coverage says how far it got). */
-  private stopOutageReach(cancel: boolean): void {
-    const j = this.oiReach;
-    if (!j) return;
-    if (j.timer !== null && this.doc.defaultView) this.doc.defaultView.clearTimeout(j.timer);
-    this.oiReach = null;
-    const w = j.run.result;
-    j.run.reachRunning = false;
-    if (w.reach) {
-      if (j.next < j.pairs.length) w.reach.coverage.cancelled = true;
-      w.info = { ...w.info, coverage: w.reach.coverage };
-    }
-    if (cancel && this.oiRun === j.run) {
-      this.an.render();
-      const b = this.doc.getElementById('oi-summary');
-      if (b) b.focus();
-    }
+    return this.res.runOutage();
   }
 
   /** Prepare an experiment from the outage: its components failed 10 s after the start (one undo step; nothing runs). For recovery and transient behaviour over time. */
   async outageToExperiment(): Promise<boolean> {
-    const r = this.oiRun;
-    const d = this.mdoc;
-    const s = this.session;
-    if (!r || !d || !s) return false;
-    if (this.editLock()) {
-      this.toast(this.editLock());
-      return false;
-    }
-    const refs = r.picks.map((p) => p.ref).filter((x) => failableRef(s.model, x));
-    if (!refs.length || refs.length > 16) {
-      this.toast(refs.length ? `An experiment is prepared for at most 16 components; this outage has ${refs.length}.` : 'Nothing of this outage is in the model any more.');
-      return false;
-    }
-    const actions = refs.map((x, i): Array<[string, string]> => [['id', `out${i + 1}`], ['at', '10s'], ['do', x.indexOf('iface:') === 0 ? 'shut' : 'fail'], ['target', x.slice(x.indexOf(':') + 1)]]);
-    let k: number;
-    try {
-      k = d.addExperiment(`Outage of ${refs.map((x) => x.slice(x.indexOf(':') + 1)).join(', ')}`, '60s', { actions });
-    } catch (e) {
-      this.refusedEdit(e);
-      return false;
-    }
-    this.afterEdit('The experiment was added (Ctrl+Z undoes it): it fails these components 10 s after the start. Add the observations you need, then Run.');
-    const e = (this.session as Session).model.experiments[k];
-    if (e) this.expSel = { exp: e.id, list: null, index: -1 };
-    return this.enterExperiments();
-  }
-
-  private capacityBar(): ContextBarState {
-    const c = this.capRun;
-    const bar = this.barState('cap', c ? { kind: 'model', scope: 'The stated demands' } : null, c ? c.model : null, 'Capacity evaluates the configured model’s stated traffic and speeds.');
-    if (c) {
-      bar.computedAt = c.at;
-      if (c.condition.length) bar.layers = [`Hypothetical failure condition: ${c.condition.join(', ')}`];
-      if (conditionEntries(this.capForm).join(',') !== c.condition.join(',')) bar.draft = 'The condition was changed after this result: Evaluate capacity answers the new one.';
-    }
-    return bar;
-  }
-
-  private capacityParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const s = this.session as Session;
-    const c = this.capRun;
-    const view: CapacityView = { model: s.model, form: this.capForm, result: c ? { before: c.before, after: c.after, changes: c.changes, condition: c.condition } : null, bar: this.capacityBar(), sel: this.an.sel };
-    const left = capacityRequest(this.doc, view, this.capActions());
-    const bottom = capacityResults(this.doc, view);
-    const v = c && this.an.sel ? capacityEvidence(this.doc, view, this.an.sel, this.an.contextText({ kind: 'model', scope: 'The stated demands' }, c.at, view.bar.layers || [])) : null;
-    const e = this.an.evidence(v, c ? 'Select a demand to see the resources and directions it crosses.' : 'The evidence of a demand appears here.');
-    return { left, bottom, ...e };
+    return this.res.outageToExperiment();
   }
 
   /** Evaluate the stated demands against the stated capacity: in the configured model, and under Capacity's failure condition when one is given. */
   runCapacity(): boolean {
-    const s = this.session;
-    if (!s) return false;
-    const entries = conditionEntries(this.capForm);
-    const before = capacityAnalysis(s.model);
-    let after: CapacityResult | null = null;
-    if (entries.length) {
-      const fc = failureCondition(s.model, entries);
-      if (fc.unknown.length) {
-        this.toast(`Not in the model: ${fc.unknown.join(', ')}.`);
-        return false;
-      }
-      after = capacityAnalysis(s.model, simulate(s.model, fc.refs).ctx);
-    }
-    this.capRun = { model: s.model, at: Date.now(), before, after, changes: after && before.evaluated ? compareCapacity(before, after) : [], condition: entries };
-    this.an.remember('resilience', 'capacity', entries.length ? `Capacity under the failure of ${entries.join(', ')}` : 'Capacity of the stated demands', { kind: 'model', scope: 'The stated demands' }, entries.length ? [`Hypothetical failure condition: ${entries.join(', ')}`] : [], s.model, this.capRun, this.capRun.at);
-    this.an.sels.delete('resilience:capacity');
-    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'capacity')) this.showAnalyze('resilience', 'capacity');
-    else this.an.render();
-    this.an.revealResults();
-    const sum = this.doc.getElementById('cap-summary');
-    if (sum) sum.focus();
-    return true;
+    return this.res.runCapacity();
   }
-
-  // ---- the failure domains' editor (an explicit editor in the right panel)
 
   /** Configure failure domains…: the editor in the right panel (nothing is evaluated by it). */
   openDomainsEditor(): void {
-    this.an.editor = 'domains';
-    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
-    else this.an.render('results');
-    this.an.revealEvidence();
-  }
-
-  private domainsEditor(): HTMLElement {
-    const s = this.session as Session;
-    const f = this.domForm;
-    const lock = this.editLock();
-    const body = domainsEditorBody(this.doc, s.model, f, lock, {
-      edit: (id) => {
-        const d = s.model.failureDomains.find((x) => x.id === id);
-        const entry = (this.mdoc as ModelDoc).analysisEntries('failure_domains').find((x) => x.id === id);
-        if (!d || !entry) return;
-        this.domForm = { index: entry.index, label: d.label, kind: d.kind, members: d.members.join(', '), error: '' };
-        this.an.render('results');
-        const x = this.doc.getElementById('dom-f-label');
-        if (x) x.focus();
-      },
-      remove: (id) => void this.removeFailureDomain(id),
-      add: () => {
-        this.domForm = { index: -1, label: '', kind: 'rack', members: '', error: '' };
-        this.an.render('results');
-        const x = this.doc.getElementById('dom-f-label');
-        if (x) x.focus();
-      },
-      input: (k, v) => {
-        if (this.domForm) (this.domForm as unknown as { [key: string]: string | number })[k] = v;
-      },
-    });
-    return editorPanel(
-      this.doc,
-      {
-        title: f ? (f.index < 0 ? 'New failure domain' : `Edit failure domain “${f.label}”`) : 'Failure domains',
-        note: f ? 'Saved with the model as one undo step (Ctrl+Z undoes it). Results computed before are marked outdated; nothing is evaluated or started.' : 'The model’s failure domains. Add or edit one; Done leaves the editor.',
-        body,
-        locked: lock ? `${lock}. Editing is paused; nothing is ended to make it possible.` : '',
-        error: f ? f.error : '',
-        saveLabel: f ? (f.index < 0 ? 'Add failure domain' : 'Save changes') : 'Done',
-      },
-      {
-        save: () => {
-          if (this.domForm) this.saveDomainForm();
-          else this.cancelEditor();
-        },
-        cancel: () => this.cancelEditor(),
-      },
-    );
+    this.res.openDomainsEditor();
   }
 
   /** Cancel the editor shown: a form being filled in goes (the model is unchanged); the editor closes. */
   private cancelEditor(): void {
-    if (this.an.editor === 'domains' && this.domForm) {
-      this.domForm = null;
+    if (this.an.editor === 'domains' && this.res.domForm) {
+      this.res.domForm = null;
       this.an.render('results');
       const b = this.doc.getElementById('dom-add');
       if (b) b.focus();
@@ -4276,62 +3538,9 @@ export class App {
     }
     const was = this.an.editor;
     this.an.editor = null;
-    if (was === 'requirement') this.dcForm = null;
+    if (was === 'requirement') this.review.form = null;
     this.an.render('results');
     const b = this.doc.getElementById(was === 'domains' ? 'dom-config' : 'dc-add');
-    if (b) b.focus();
-  }
-
-  /** Save the failure domain form (one undo step); the form says what is missing. Nothing is evaluated. */
-  private saveDomainForm(): boolean {
-    const f = this.domForm;
-    const d = this.mdoc;
-    if (!f || !d) return false;
-    const members = f.members.split(/[\s,]+/).filter((x) => x);
-    if (!f.label.trim() || !members.length) {
-      f.error = !f.label.trim() ? 'Give the failure domain a name.' : 'Name its members: devices, cables, relations or groups.';
-      this.an.render('results');
-      const bad = this.doc.getElementById(!f.label.trim() ? 'dom-f-label' : 'dom-f-members');
-      if (bad) bad.focus();
-      return false;
-    }
-    try {
-      if (f.index < 0) d.addFailureDomain({ label: f.label.trim(), kind: f.kind, members });
-      else d.updateFailureDomain(f.index, { label: f.label.trim(), kind: f.kind, members });
-    } catch (e) {
-      this.refusedEdit(e);
-      return false;
-    }
-    this.domForm = null;
-    this.afterEdit(f.index < 0 ? 'The failure domain was added.' : 'The failure domain was changed.');
-    this.renderSpofWindow();
-    const b = this.doc.getElementById('dom-add');
-    if (b) b.focus();
-    return true;
-  }
-
-  /** Delete a failure domain after a confirmation that names the requirements that use it. */
-  private async removeFailureDomain(id: string): Promise<void> {
-    const d = this.mdoc;
-    if (!d) return;
-    const entry = d.analysisEntries('failure_domains').find((x) => x.id === id);
-    if (!entry) return;
-    const users = d.failureDomainUsers(id);
-    const a = await this.dialog({
-      title: `Delete the failure domain “${id}”?`,
-      body: users.length ? [`${users.length === 1 ? 'This requirement names it in its' : `These ${users.length} requirements name it in their`} failure condition; ${users.length === 1 ? 'it keeps' : 'they keep'} the name and can’t be evaluated until you change ${users.length === 1 ? 'it' : 'them'}:`, el(this.doc, 'ul', { class: 'removal-list' }, users.map((u) => el(this.doc, 'li', {}, [u]))) as unknown as string, 'You can undo this with Ctrl+Z.'] : ['Nothing names it. You can undo this with Ctrl+Z.'],
-      buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }],
-    });
-    if (a !== 'go') return;
-    try {
-      d.removeFailureDomain(entry.index);
-    } catch (e) {
-      this.refusedEdit(e);
-      return;
-    }
-    this.afterEdit('The failure domain was deleted.');
-    this.renderSpofWindow();
-    const b = this.doc.getElementById('dom-add');
     if (b) b.focus();
   }
 
@@ -4406,556 +3615,89 @@ export class App {
 
   // ------------------------------------------------------------ path trace
 
-  /** the Trace path form (kept while the page is open; never saved) */
-  private traceForm: TraceForm = newTraceForm();
-  /** why the form could not be traced ('' = it could) */
-  private traceError = '';
-  /** the check on screen, the model and snapshot it was computed on (computed again only by Trace or Refresh) */
-  private traceRun: (TraceRun & { model: Model; snap: AnalysisSnapshot | null; request: CommRequest; at: number }) | null = null;
   /** what the last handoff's prefill could not fill in (tests read it) */
-  lastPrefillMissed: string[] = [];
+  get lastPrefillMissed(): string[] {
+    return this.comm.lastPrefillMissed;
+  }
 
   /** The check on screen (it stays as computed: an edit marks it outdated, it is not computed again behind the user's back), or null. */
   currentTrace(): TraceRun | null {
-    return this.session ? this.traceRun : null;
+    return this.comm.current();
   }
 
   /** Is the check on screen outdated (the model changed since)? */
   traceOutdated(): boolean {
-    return !!this.traceRun && this.outdatedSince(this.traceRun.model);
+    return this.comm.outdated();
   }
 
-  /** A check of the model, on a snapshot of the simulation when one is chosen. */
-  private computeTrace(req: CommRequest, snap: AnalysisSnapshot | null): TraceRun {
-    const model = (this.session as Session).model;
-    const check = checkCommunication(model, req, snap);
-    const treq: TraceRequest = { from: req.from, to: req.to || '' };
-    if (req.vrf !== undefined) treq.vrf = req.vrf;
-    if (req.service !== undefined) treq.service = req.service;
-    const trace: Trace = check.trace || { request: treq, paths: [], truncated: false, error: check.error || check.headline };
-    let back: Trace | null = null;
-    if (req.back) back = check.reverse ? check.reverse.trace : { request: { from: treq.to, to: treq.from }, paths: [], truncated: false, error: check.error ? 'Not traced' : 'The destination is not a device of the model: there is no way back to trace' };
-    // the communication's identity: the handoff, the comparison and a saved expectation carry it on (nothing chosen again)
-    const identity = commIdentity(model, check);
-    const mtu = pathMtu(model, check);
-    // the diagnosis of the static answer (a recorded send joins it on Compare with simulation)
-    const diagnosis = diagnose({ check, context: check.info.context, mtu, canPrepare: !!this.simCtl });
-    return { req: trace.request, check, trace, back, identity, handoff: identity ? handoffOf(model, identity) : null, compare: null, mtu, diagnosis };
-  }
-
-  /**
-   * Go to a piece of a diagnosis' evidence: an object of the diagram (selected), a policy rule or default action (its
-   * device's Network policy, that row marked), a layer of the check (its evidence), a recorded packet, message or event
-   * (the packet inspector, that packet). A runtime record names its execution: one of an earlier simulation — whose
-   * numbers a later one reuses — is not available, and neither is one no longer kept; nothing else is opened instead.
-   * It selects or opens: the simulated clock does not move, nothing is sent, the model and its lock do not change.
-   */
+  /** Go to a piece of a diagnosis' evidence (CommTask.gotoEvidence). */
   gotoEvidence(ref: string): boolean {
-    const i = ref.indexOf(':');
-    const kind = ref.slice(0, i);
-    const rest = ref.slice(i + 1);
-    if (kind === 'layer') {
-      if (this.workspace() === 'analyze') this.selectAnalysisItem('layer:' + rest.replace(/^layer:/, ''));
-      else {
-        const d = this.doc.querySelector(`li[data-layer="${rest}"] details`) as HTMLDetailsElement | null;
-        if (d) d.open = true;
-      }
-      return true;
-    }
-    if (kind === 'policy') {
-      const c = rest.lastIndexOf(':');
-      const dev = rest.slice(0, c);
-      const which = rest.slice(c + 1);
-      if (!this.session) return false;
-      // in place, in every workspace (read-only: nothing is unlocked): the decision as it was when diagnosed; the current
-      // configuration (the Inspector) only when it is still the same
-      const view = this.ruleView(ref, dev, which);
-      this.diagRule = view;
-      if (this.session.model.index.devices.has(dev)) this.select('device:' + dev, true);
-      if (which !== 'implicit' && this.workspace() === 'edit' && !view.current && !view.missing) {
-        this.editor.revealPolicy(dev, which === 'default' ? 'default' : Number(which));
-        this.renderSide();
-      }
-      // (Analyze: the decision is the evidence on the right — a policy decision, the deciding rule marked)
-      if (this.analyzeTask() === 'communication') this.selectAnalysisItem('rule:' + ref);
-      else this.renderTraceWindow();
-      const box = this.doc.getElementById('diag-rule');
-      if (box) box.focus();
-      return !view.missing;
-    }
-    if (kind === 'test' || kind === 'packet' || kind === 'event') {
-      const ctl = this.simCtl;
-      if (!ctl) {
-        this.toast('That evidence belongs to a simulation that is no longer running: it is not available.');
-        return false;
-      }
-      const [execText, idText] = rest.split(':');
-      const n = Number(idText);
-      if (Number(execText) !== ctl.sim.exec || !Number.isFinite(n)) {
-        this.toast('That evidence belongs to an earlier simulation (a later one numbers its records anew): it is not available.');
-        return false;
-      }
-      let ok: boolean;
-      if (kind === 'packet') {
-        ok = ctl.inspectPacket(n);
-        if (!ok) this.toast('That packet’s record is no longer kept (the latest packets are): it is not available.');
-      } else if (kind === 'event') {
-        const kept = ctl.sim.eventKept(n);
-        ok = kept === 'kept' && ctl.inspectEvent(n);
-        if (!ok) {
-          const ev = kept === 'kept' ? ctl.sim.events().find((e) => e.seq === n) : null;
-          this.toast(ev ? `Recorded at t = ${(ev.t / 1000).toFixed(1)} s at ${ev.device || 'the network'}: ${ev.detail}` : 'That event is no longer kept (the event log keeps the latest events): it is not available.');
-        }
-      } else {
-        ok = ctl.inspectTest(n);
-        if (!ok) this.toast('That message’s packets are no longer kept, or it sent none: it is not available.');
-      }
-      return ok;
-    }
-    this.select(ref, true);
-    return true;
+    return this.comm.gotoEvidence(ref);
   }
 
-  /** the trace result left when Analyze or Trace path was left (its path off the diagram), restored on coming back */
-  private traceKept: NonNullable<App['traceRun']> | null = null;
-
-  /** a policy decision a diagnosis' link opened, shown in place (null: none) */
-  private diagRule: DiagRuleView | null = null;
-
-  /**
-   * A device's policy as a link shows it: its rules in order, the one that decided (a rule number, default, implicit)
-   * marked — from the model the diagnosis was made of (frozen with its result), never the model as it is now: a rule
-   * edited, removed or reordered since is not shown as the decision. A runtime decision's recorded rule text must be the
-   * rule shown, else the decision is said unavailable. A current policy that differs is said, as current configuration.
-   */
-  private ruleView(ref: string, dev: string, which: string): DiagRuleView {
-    const cur = (this.session as Session).model;
-    const r = this.traceRun;
-    const frozen = r ? r.model : cur;
-    const d = frozen.index.devices.get(dev);
-    const pt = (x: Device | undefined): string => (x && x.policy ? JSON.stringify([x.policy.default, x.policy.stateful, x.policy.rules.map((y) => policyRuleText(y))]) : '');
-    const now = cur.index.devices.get(dev);
-    const current = frozen === cur ? undefined : !now ? `${dev} is no longer in the model: shown as it was when diagnosed.` : pt(now) !== pt(d) ? 'The model changed after this diagnosis: these are the rules as they were when it was made (numbered as then). The current policy differs — its current configuration is in the Inspector (Edit), not this decision.' : undefined;
-    if (!d) return { ref, device: dev, summary: 'not in the model the diagnosis was made of', rows: [], missing: `${dev}’s policy at the time of the diagnosis is not available`, current };
-    const pol = d.policy;
-    if (which === 'implicit' || !pol) return { ref, device: dev, summary: pol ? `default ${pol.default}` : `no written network policy: its relations and its allow list decide${allowList(d).raw ? ' (also permits: ' + allowList(d).raw + ')' : ''}`, rows: [], missing: which !== 'implicit' && !pol ? `${dev} had no network policy when diagnosed: the decision is not available` : undefined, current };
-    const n = Number(which);
-    // (a decision the simulation recorded names its rule's text: the rule shown must be that one)
-    const recorded = r && r.diagnosis ? diagnosisRefs(r.diagnosis).find((x) => x.ref === ref && x.decided !== undefined) : undefined;
-    const rule = which !== 'default' && n >= 1 && n <= pol.rules.length ? pol.rules[n - 1] : undefined;
-    const mismatch = !!recorded && !!rule && policyRuleText(rule) !== recorded.decided;
-    const missing = which !== 'default' && !rule ? `${dev} had no rule ${which} in the model diagnosed: the decision is not available` : mismatch ? `The recorded decision was rule ${which} (${recorded ? recorded.decided : ''}), which is not the rule ${which} of the model diagnosed: the decision is not shown` : undefined;
-    const rows = pol.rules.map((x, k) => ({ n: k + 1, text: policyRuleText(x), on: !missing && which !== 'default' && k + 1 === n }));
-    return { ref, device: dev, summary: `${current ? 'As diagnosed: ' : ''}default ${pol.default}${pol.stateful === false ? ', stateless' : pol.stateful ? ', stateful' : ''} · ${pol.rules.length} rule${pol.rules.length === 1 ? '' : 's'}, first match wins`, rows, def: { text: `Default action: ${pol.default} (what no rule matches)`, on: which === 'default' }, missing, current };
-  }
-
-  /** The text a reference gives in the Trace form: a device or an interface; other objects give nothing. */
-  private traceEndOf(ref: string): string | null {
-    const [kind, id] = splitRef(ref);
-    return kind === 'device' || kind === 'iface' ? id : null;
-  }
-
-  /**
-   * Analyze → Trace path… (T): the Trace path window with its form; a
-   * selected device or interface fills an empty From (else an empty To), and
-   * the keyboard goes to the first empty field. The path stays marked in the
-   * diagram while the window is open; closing it removes the path.
-   */
+  /** Analyze → Trace path… (T): see CommTask.open. */
   openTrace(): void {
-    if (!this.session) return;
-    const sel = this.session.state.selected;
-    const end = sel ? this.traceEndOf(sel) : null;
-    if (end && !this.traceForm.from) this.traceForm.from = end;
-    else if (end && !this.traceForm.to && this.traceForm.from !== end) this.traceForm.to = end;
-    const id = !this.traceForm.from ? 'trace-from' : !this.traceForm.to ? 'trace-to' : 'trace-go';
-    if (this.analyzeTask() === 'communication') this.renderTraceWindow();
-    else this.showAnalyze('communication');
-    const f = this.doc.getElementById(id) as HTMLElement | null;
-    if (f) f.focus();
+    this.comm.open();
   }
 
-  /**
-   * Analyze → Diagnose communication… (Shift+D): the question taken from the
-   * selection — a device's one client application (to its configured peer or
-   * broker), else the device or interface as the source; a relation between
-   * its first two ends — into the Trace form, checked at once when it is
-   * complete, the keyboard on the diagnosis. Nothing else is chosen: an open
-   * field stays open (the form says so), nothing is sent.
-   */
+  /** Analyze → Diagnose communication… (Shift+D): see CommTask.diagnoseSelection. */
   diagnoseSelection(): void {
-    const s = this.session;
-    if (!s) return;
-    const sel = s.state.selected;
-    const [kind, id] = sel ? splitRef(sel) : ['', ''];
-    const m = s.model;
-    let from = '';
-    let to = '';
-    this.traceChoice = null;
-    if (kind === 'device' || kind === 'iface') {
-      const dev = kind === 'device' ? id : id.slice(0, id.indexOf(':'));
-      const d = m.index.devices.get(dev);
-      const clients = d && kind === 'device' ? (d.applications || []).filter((a) => (a.profile === 'mqtt_client' ? !!a.broker : !!a.peer) && appProfile(a.profile) && (appProfile(a.profile) as { client?: boolean }).client) : [];
-      if (clients.length === 1) from = `${dev}/${clients[0].id}`;
-      else if (clients.length > 1) {
-        // (several: which one is the user's to say — each, or the device itself to a destination still to give)
-        this.traceChoice = {
-          title: `${dev} runs ${clients.length} client applications: which communication?`,
-          options: clients
-            .map((a) => ({ label: `${dev}/${a.id} → ${a.profile === 'mqtt_client' ? 'broker ' + a.broker : a.peer}`, from: `${dev}/${a.id}`, to: '', why: `${a.name}: its configured ${a.profile === 'mqtt_client' ? 'broker' : 'peer'}` }))
-            .concat([{ label: `${dev} itself, to a destination you give`, from: dev, to: '', why: 'The device as the source: enter the destination' }]),
-        };
-      } else from = id;
-    } else if (kind === 'relation') {
-      const r = m.index.relations.get(id);
-      const ends = r ? r.endpoints : [];
-      if (ends.length >= 2) {
-        from = ends[0].iface ? `${ends[0].device}:${ends[0].iface}` : ends[0].device;
-        to = ends[1].iface ? `${ends[1].device}:${ends[1].iface}` : ends[1].device;
-      }
-    }
-    // (the task first: opening it takes the selection into an empty field, which this question has chosen already)
-    if (this.analyzeTask() !== 'communication') this.showAnalyze('communication');
-    // a new question: nothing of the one before it is carried over (its destination, service, VRF, family)
-    if (from || this.traceChoice) this.traceForm = { ...this.traceForm, from, to, service: '', vrf: 'auto', family: '' };
-    if (this.traceChoice) {
-      this.renderTraceWindow();
-      const b = this.doc.querySelector('#trace-choice button') as HTMLElement | null;
-      if (b) b.focus();
-      return;
-    }
-    const ready = !!this.traceForm.from && (!!this.traceForm.to || this.traceForm.from.indexOf('/') >= 0);
-    if (!ready || !this.runTrace()) {
-      this.openTrace();
-      return;
-    }
-    const sum = this.doc.getElementById('diag-summary');
-    if (sum) {
-      sum.setAttribute('tabindex', '-1');
-      sum.focus();
-    }
+    this.comm.diagnoseSelection();
   }
-
-  /** The choice Diagnose communication… asks for (several client applications), until one is taken; null: none. */
-  private traceChoice: { title: string; options: Array<{ label: string; from: string; to: string; why: string }> } | null = null;
 
   /** One of the choice's communications: into the form, checked when complete (else the keyboard on the field still open). */
   chooseTraceQuestion(from: string, to: string): void {
-    this.traceChoice = null;
-    this.traceForm = { ...this.traceForm, from, to, service: '', vrf: 'auto', family: '' };
-    const ready = !!from && (!!to || from.indexOf('/') >= 0);
-    if (!ready || !this.runTrace()) {
-      this.openTrace();
-      return;
-    }
-    const sum = this.doc.getElementById('diag-summary');
-    if (sum) {
-      sum.setAttribute('tabindex', '-1');
-      sum.focus();
-    }
+    this.comm.chooseQuestion(from, to);
   }
 
   /** Fill the Trace form (from the page or a test) without tracing. */
   setTraceForm(f: Partial<TraceForm>): void {
-    this.traceForm = { ...this.traceForm, ...f };
-    this.renderTraceWindow();
+    this.comm.setForm(f);
   }
 
   /** Draw the Trace window again (the check stays as computed). */
   redrawTrace(): void {
-    this.renderTraceWindow();
+    this.comm.redraw();
   }
 
-  private renderTraceWindow(): void {
-    if (this.analyzeTask() === 'communication' && this.session) this.an.render();
-  }
-
-  /** The task-wide state of Communication: the context (with a draft question, outdated), what can be prepared, the selection. */
-  private traceView(): TraceViewState {
-    const r = this.traceRun;
-    const bar = this.barState('trace', r ? r.check.info.context : null, r ? r.model : null);
-    if (r) {
-      bar.computedAt = r.at;
-      if (r.diagnosis && r.diagnosis.question.run) bar.layers = ['Recorded runtime exchange: ' + r.diagnosis.question.run];
-      const asked = formRequest(this.traceForm);
-      const src = this.analysisSnapshot() ? 'snapshot' : 'model';
-      bar.draft = !sameRequest(asked, r.request) ? 'The question was changed after this result: the answer below is to the question before. Check communication answers the new one.' : src !== r.check.info.context.kind ? `The next computation reads the ${src === 'snapshot' ? 'simulation snapshot' : 'configured model'}; the result shown was computed on the ${r.check.info.context.kind === 'snapshot' ? 'snapshot' : 'configured model'}.` : '';
-      if (r.diagnosis && r.diagnosis.evidenceLimited) bar.limited = 'Evidence-limited: some recorded evidence of this result is no longer kept.';
-    }
-    return { formError: this.traceError, bar, handoffBlocked: this.traceHandoffBlocked(), compareBlocked: this.traceCompareBlocked(), locked: this.editLock(), choice: this.traceChoice, rule: r ? this.diagRule : null, sel: this.analyzeSelection() };
-  }
-
-  /** The context line of Communication drawn again in place (a draft question shown as typed; the inputs stay as they are). */
-  private syncTraceContext(): void {
-    const box = this.doc.querySelector('#ws-an-left .trace-panel > .an-context');
-    if (!box || this.analyzeTask() !== 'communication') return;
-    box.replaceWith(contextBar(this.doc, this.traceView().bar, { refresh: () => void this.runTrace(true), source: (src) => this.setAnalysisSource(src) }));
-  }
-
-  private traceActions(): TracePanelActions {
-    return {
-      input: (field: 'from' | 'to' | 'vrf' | 'service' | 'family' | 'back', value: string | boolean) => {
-        if (field === 'back') this.traceForm.back = !!value;
-        else this.traceForm[field] = String(value);
-        if (this.traceError && (field === 'from' || field === 'to')) {
-          this.traceError = '';
-          const err = this.doc.getElementById('trace-error');
-          if (err) err.remove();
-          const inp = this.doc.getElementById('trace-' + field);
-          if (inp) inp.removeAttribute('aria-invalid');
-        }
-        this.syncTraceContext();
-      },
-      submit: () => void this.runTrace(),
-      swap: () => {
-        this.traceForm = { ...this.traceForm, from: this.traceForm.to, to: this.traceForm.from };
-        this.renderTraceWindow();
-        const b = this.doc.getElementById('trace-swap');
-        if (b) b.focus();
-      },
-      exit: () => {
-        this.exitTrace();
-        const go = this.doc.getElementById('trace-go');
-        if (go) go.focus();
-      },
-      copy: () => void this.copyTrace(),
-      save: () => void this.saveTraceText(),
-      refresh: () => void this.runTrace(true),
-      source: (src) => this.setAnalysisSource(src),
-      handoff: () => this.traceHandoff(),
-      compare: () => void this.compareTrace(),
-      saveExpectation: () => this.traceToExpectation(),
-      mtuTest: () => void this.traceMtuTest(),
-      experiment: () => void this.traceToExperiment(),
-      pick: (field, value) => {
-        this.traceForm[field] = value;
-        this.runTrace();
-        const f = this.doc.getElementById('trace-pick-' + field) || this.doc.getElementById('trace-go');
-        if (f) f.focus();
-      },
-      goto: (ref) => void this.gotoEvidence(ref),
-      choose: (from, to) => this.chooseTraceQuestion(from, to),
-      select: (key) => this.selectAnalysisItem(key),
-    };
-  }
-
-  /** Communication's three panels: the question, the answer and its results, the evidence of the selected item. */
-  private commParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const doc = this.doc;
-    const s = this.session as Session;
-    const r = this.traceRun;
-    const view = this.traceView();
-    const act = this.traceActions();
-    const left = commRequest(doc, s.model, this.traceForm, r, view, act);
-    if (!r) return { left, bottom: el(doc, 'p', { class: 'muted', id: 'an-empty' }, ['Ask a question on the left — From, To and, if it matters, the service — and Check communication: the answer, what is established, what blocks it and its paths appear here. Diagnose selected communication (Shift+D) asks about the selection.']), right: evidenceHint(doc, 'The evidence of a layer, a blocker, a path or a hop appears here: select it in the results.'), empty: true };
-    const bottom = commResults(doc, s.model, r, view, act);
-    const ctx = this.an.contextText(r.check.info.context, r.at, view.bar.layers || []);
-    const e = this.an.evidence(view.sel ? commEvidence(doc, r, view.sel, view, ctx) : null, 'Select a layer, a blocker, a path or a hop to see its evidence.');
-    return { left, bottom, ...e };
-  }
-  /**
-   * Trace the form's request: the communication check with its paths, marked
-   * in both views, the result in the window, and a banner that says what is
-   * traced. A request that can't be traced (an unknown end, no address) only
-   * says why. Nothing in the model changes; no undo step; nothing is sent in
-   * a running simulation (a snapshot is read). Opens the window when it isn't.
-   * `again`: Refresh, the request on screen computed again.
-   */
+  /** Trace the form's request (CommTask.check); `again`: Refresh, the request on screen computed again. */
   runTrace(again = false): boolean {
-    const s = this.session;
-    if (!s) return false;
-    if (this.analyzeTask() !== 'communication') this.openTrace();
-    const req = again && this.traceRun ? this.traceRun.request : formRequest(this.traceForm);
-    const snap = this.analysisSnapshot();
-    const run = this.computeTrace(req, snap);
-    if (run.check.error && /^(Source|Destination|Service): /.test(run.check.error)) {
-      this.traceError = run.check.error;
-      this.renderTraceWindow();
-      const bad = this.doc.getElementById(/^Destination/.test(run.check.error) ? 'trace-to' : /^Service/.test(run.check.error) ? 'trace-service' : 'trace-from');
-      if (bad) bad.focus();
-      return false;
-    }
-    this.traceError = '';
-    this.diagRule = null;
-    this.traceKept = null;
-    this.traceRun = { ...run, model: s.model, snap, request: req, at: Date.now() };
-    // a new result: its default evidence (an established blocker first), and a record of it in the session's history
-    this.an.sels.delete('communication');
-    this.an.origin = null;
-    this.an.remember('communication', '', commQuestion(req), run.check.info.context, [], s.model, this.traceRun, this.traceRun.at);
-    this.applyHighlight();
-    this.renderTraceWindow();
-    this.updateChrome();
-    this.an.revealResults();
-    return true;
+    return this.comm.check(again);
   }
 
   /** Remove the path trace from the diagram (the form keeps what was typed; the window stays open). */
   exitTrace(): boolean {
-    if (!this.traceRun) return false;
-    this.traceRun = null;
-    this.applyHighlight();
-    this.renderTraceWindow();
-    this.updateChrome();
-    const back = this.doc.activeElement;
-    if (!back || back === this.doc.body) (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
-    return true;
-  }
-
-  /** Why the check on screen can't be prepared in the simulation now ('' it can). */
-  private traceHandoffBlocked(): string {
-    const r = this.traceRun;
-    if (!r || !r.handoff || !r.identity) return 'Nothing to prepare: the check names no source and destination it could resolve';
-    if (!this.simCtl) return 'Start a simulation first (Simulate → Start simulation…)';
-    if (this.traceOutdated()) return 'The model changed since this check: press Refresh first';
-    return staleProblem(this.simCtl.sim.model, r.identity) || '';
-  }
-
-  /** Why there is nothing to compare the check with ('' there is). */
-  private traceCompareBlocked(): string {
-    const r = this.traceRun;
-    if (!r || !r.identity || !r.handoff) return 'Only a send of the simulation, or a client application’s own run, can be compared';
-    return this.simCtl ? '' : 'No simulation runs';
+    return this.comm.exit();
   }
 
   /** Prepare the same exchange in the running simulation: its Network events form, prefilled with the check's own choices; nothing is sent. */
   traceHandoff(): boolean {
-    const r = this.traceRun;
-    const h = r ? r.handoff : undefined;
-    const blocked = this.traceHandoffBlocked();
-    if (!this.simCtl || !h || blocked) {
-      if (blocked) this.toast(blocked + '.');
-      return false;
-    }
-    let missed: string[] = [];
-    if (h.kind === 'app' && h.app) this.simCtl.appFrom(h.device);
-    else if (h.prefill) missed = this.simCtl.prefillSend(h.prefill);
-    this.lastPrefillMissed = missed;
-    this.toast(`${h.text}: prefilled in Network events, not sent.${missed.length ? ' Not filled in: ' + missed.join('; ') + '.' : ''}`);
-    return true;
+    return this.comm.handoff();
   }
 
-  /**
-   * Prepare a path MTU test in the simulation: the same send, one byte over
-   * the payload the static path MTU allows, with Don't fragment. Nothing is
-   * sent; what to expect is said.
-   */
+  /** Prepare a path MTU test in the simulation (CommTask.mtuTest). Nothing is sent. */
   traceMtuTest(): boolean {
-    const r = this.traceRun;
-    const h = r ? r.handoff : undefined;
-    const sizes = r && r.mtu ? mtuTestSizes(r.mtu) : null;
-    if (!this.simCtl || !r || !h || !h.prefill || !sizes || this.traceHandoffBlocked()) return false;
-    // (a TCP connection segments by the path MTU: the test is an ICMP echo of that payload, as large as a segment's data)
-    const icmp = h.prefill.kind === 'tcp';
-    const pre = { ...h.prefill, kind: icmp ? ('icmp' as const) : h.prefill.kind, port: icmp ? undefined : h.prefill.port, size: icmp && r.mtu ? r.mtu.mtu! - (r.mtu.family === 4 ? 28 : 48) + 1 : sizes.tooBig, df: true };
-    this.simCtl.prefillSend(pre);
-    this.toast(`A send of ${pre.size} bytes with Don’t fragment is prefilled, not sent: one byte over what the static path MTU (${r.mtu ? r.mtu.mtu : '?'}) lets through.`);
-    return true;
+    return this.comm.mtuTest();
   }
 
-  /**
-   * The check beside what the simulation recorded of the same communication, with what explains a difference: for a
-   * client application, its own newest run (an MQTT client's: its run's own publications and each subscriber's receipt
-   * of them) — never a send prepared like it, never an earlier run; for any other question, the newest send that
-   * carries it (runMatches). Which run it is is said; nothing else is substituted when there is none.
-   */
+  /** The check beside what the simulation recorded of the same communication (CommTask.compare). */
   compareTrace(): boolean {
-    const r = this.traceRun;
-    if (!r || !r.identity || !this.simCtl || this.traceCompareBlocked()) return false;
-    const id = r.identity;
-    const sim = this.simCtl.sim;
-    const h = r.handoff;
-    if (h && h.kind === 'app' && id.source.device && h.app) {
-      const name = `${id.source.device}/${h.app}`;
-      // (its run answers only the communication it made: a question that overrides its destination, service, family or
-      // VRF is another communication — never compared with it, whatever the handoff warned)
-      const differs = (run: { tests: readonly Test[] }): boolean => {
-        const why = appRunProblem(r.model, id, run);
-        if (why) this.toast(`Not compared: ${name}’s run is not this question’s communication — ${why}. Ask about ${name} as configured, or send this communication itself (Prepare modeled test).`);
-        return !!why;
-      };
-      if (id.profile === 'mqtt_client') {
-        // (each subscriber leg is a check from that subscriber's application: "dev/app")
-        const subs = r.check.legs.map((g) => g.check.request.from.split('/')).filter((x) => x.length === 2).map((x) => ({ dev: x[0], app: x[1] }));
-        const mq = sim.mqttEvidence(id.source.device, h.app, subs);
-        if (!mq) {
-          this.toast(`Nothing to compare yet: ${name} has not run in this simulation — start it (Prepare modeled test), then compare.`);
-          return false;
-        }
-        if (differs({ tests: [] })) return false;
-        r.compare = null;
-        r.diagnosis = diagnose({ check: r.check, context: r.check.info.context, mtu: r.mtu, canPrepare: true, mqtt: mq });
-      } else {
-        const run = sim.appRunsOf(id.source.device, h.app)[0];
-        if (!run) {
-          this.toast(`Nothing to compare yet: ${name} has not run in this simulation — start it (Prepare modeled test), then compare. A send prepared like it is not its run.`);
-          return false;
-        }
-        if (differs(run)) return false;
-        r.compare = compareRun(r.model, r.check, appRunRecord(run), this.simCtl.snapshot());
-        r.diagnosis = diagnose({ check: r.check, context: r.check.info.context, mtu: r.mtu, canPrepare: true, runtime: { ...sim.appEvidence(run), comparison: r.compare } });
-      }
-      this.renderTraceWindow();
-      const sum = this.doc.getElementById('diag-summary');
-      if (sum) {
-        sum.setAttribute('tabindex', '-1');
-        sum.focus();
-      }
-      return true;
-    }
-    // (the newest send that carries it: testRuns lists the newest first)
-    const run = sim.testRuns().find((x) => runMatches(id, x, r.model));
-    if (!run) {
-      this.toast('Nothing to compare yet: no send carries this check (the same source interface — and the source address, for a check from an exact address —, destination address, family, port and routing context) — prepare it in the simulation and send it first.');
-      return false;
-    }
-    r.compare = compareRun(r.model, r.check, run, this.simCtl.snapshot());
-    // the diagnosis with the recorded send: its records as they are now, frozen with the result (never recomputed later)
-    r.diagnosis = diagnose({ check: r.check, context: r.check.info.context, mtu: r.mtu, canPrepare: true, runtime: { ...sim.runEvidence(run), comparison: r.compare } });
-    this.renderTraceWindow();
-    const sec = this.doc.getElementById('trace-compare-res');
-    if (sec) {
-      sec.setAttribute('tabindex', '-1');
-      sec.focus();
-    }
-    return true;
+    return this.comm.compare();
   }
 
   /** Keep the check on screen as a saved requirement: Design review's editor with its fields prefilled (nothing entered again, nothing saved yet). */
   traceToExpectation(): boolean {
-    const r = this.traceRun;
-    if (!r || !r.identity || this.editLock()) return false;
-    const f = expectationFields(r.identity);
-    this.an.go('Communication', () => {
-      this.dcForm = { ...newExpectForm(), expect: f.expect, from: f.from, to: f.to || '', service: f.service || '', vrf: f.vrf !== undefined ? f.vrf : '', family: f.family ? String(f.family) : '' };
-      this.an.editor = 'requirement';
-      this.showAnalyze('review', 'requirements');
-      this.an.revealEvidence();
-    });
-    const n = this.doc.getElementById('dc-f-name');
-    if (n) n.focus();
-    return true;
-  }
-
-  /** The check as text: its context, verdict and layers, the hops, the assumptions. */
-  private traceExport(): string {
-    const r = this.traceRun as NonNullable<App['traceRun']>;
-    return traceExportText({ title: (this.session as Session).model.title, version: this.appVersion(), outdated: this.traceOutdated(), fingerprint: fingerprintId(r.model) }, r);
+    return this.comm.toExpectation();
   }
 
   /** The check as text, on the clipboard (where the browser refuses: as a text file). */
   copyTrace(): boolean {
-    if (!this.traceRun) return false;
-    void this.copyText(this.traceExport(), 'The path trace was copied as text.', () => this.saveTraceText());
-    return true;
+    return this.comm.copy();
   }
 
   /** The check as a text file. */
   saveTraceText(): boolean {
-    if (!this.traceRun || !this.mdoc) return false;
-    const name = `${pictureBaseName(this.mdoc.fileName)}-path-trace.txt`;
-    downloadText(this.doc, this.traceExport(), name, 'text/plain');
-    this.toast(`Saved the path trace as “${name}”.`);
-    return true;
+    return this.comm.saveText();
   }
 
   // ------------------------------------------------------------ the palette
@@ -5118,161 +3860,24 @@ export class App {
 
   // ------------------------------------------------------------ Addressing
 
-  /** what Addressing shows (filter, sort, issue filter, open member lists): kept while the page is open, never saved */
-  private addrState: AddrViewState = newAddrViewState();
-
   /** Is Addressing in front? */
   get addressingOpen(): boolean {
-    return this.analyzeTask() === 'addressing';
+    return this.addr.isOpen;
   }
 
-  /**
-   * Analyze → Addressing (I): the networks of every VRF with their members,
-   * gateways, use and unallocated space, and the conflicts, reuse, overlaps
-   * and addresses outside the declared networks. Computed the first time it
-   * is opened for a model (an edit marks it outdated; Refresh computes it
-   * again). Filter, sort and the open member lists are kept. It never
-   * changes the model.
-   */
+  /** Analyze → Addressing (I): see AddressingTask.open. */
   openAddressing(): void {
-    if (!this.session) return;
-    if (!this.addrRun) this.computeAddressing();
-    this.showAnalyze('addressing');
-    const f = this.doc.getElementById('addr-filter');
-    if (f) f.focus();
-  }
-
-  /** the overview on screen, and the model and snapshot it was computed on (computed again by Refresh) */
-  private addrRun: { model: Model; snap: AnalysisSnapshot | null; ov: AddressingOverview; context: AnalysisContext; at: number } | null = null;
-
-  private computeAddressing(): void {
-    const s = this.session as Session;
-    const snap = this.analysisSnapshot();
-    this.addrRun = { model: s.model, snap, ov: addressingOverview(s.model, snap), context: snap ? { kind: 'snapshot', at: snap.at, scope: 'Entire architecture' } : { kind: 'model', scope: 'Entire architecture' }, at: Date.now() };
-    this.an.remember('addressing', '', 'The networks of every VRF and their issues', this.addrRun.context, [], s.model, this.addrRun, this.addrRun.at);
+    this.addr.open();
   }
 
   /** Refresh: the overview computed again (on a snapshot taken now, when one is chosen). */
   refreshAddressing(): void {
-    if (!this.session) return;
-    this.computeAddressing();
-    this.renderAddressingWindow();
-    const f = this.doc.getElementById('addr-filter');
-    if (f && this.doc.activeElement && this.doc.activeElement.hasAttribute('data-an-refresh')) f.focus();
-  }
-
-  private renderAddressingWindow(): void {
-    if (this.analyzeTask() === 'addressing' && this.session) this.an.render();
-  }
-
-  private addressingParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const doc = this.doc;
-    if (!this.addrRun) this.computeAddressing();
-    const run = this.addrRun as NonNullable<App['addrRun']>;
-    const ov = run.ov;
-    const st = this.addrState;
-    const bar = this.barState('addr', run.context, run.model);
-    bar.computedAt = run.at;
-    const src = this.analysisSnapshot() ? 'snapshot' : 'model';
-    if (src !== run.context.kind) bar.draft = `The next computation reads the ${src === 'snapshot' ? 'simulation snapshot' : 'configured model'}: Refresh answers on it; the result shown was computed on the ${run.context.kind === 'snapshot' ? 'snapshot' : 'configured model'}.`;
-    const ctxAct = { refresh: () => this.refreshAddressing(), source: (s2: 'model' | 'snapshot') => this.setAnalysisSource(s2) };
-    const req = addressingRequest(doc, ov, st, {
-      issue: (k) => {
-        st.issue = k;
-        this.an.render();
-        const b = this.doc.querySelector(`[data-addr-issue="${k}"]`) as HTMLElement | null;
-        if (b) b.focus();
-      },
-    });
-    req.addEventListener('input', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (!t.hasAttribute('data-addr-filter')) return;
-      st.filter = t.value;
-      this.an.render('results');
-    });
-    const left = el(doc, 'div', { class: 'addr-window' }, [contextBar(doc, bar, ctxAct), req]);
-    const bottom = addressingResults(doc, ov, st, this.an.sel);
-    bottom.addEventListener('click', (e) => {
-      const t = e.target as Element;
-      const go = t.closest('[data-addr-goto]');
-      if (go) {
-        this.select(go.getAttribute('data-addr-goto'), true);
-        return;
-      }
-      const sort = t.closest('[data-addr-sort]');
-      if (sort) {
-        const k = sort.getAttribute('data-addr-sort') as AddrSort;
-        st.desc = st.sort === k ? !st.desc : false;
-        st.sort = k;
-        this.an.render('results');
-        const again = this.doc.querySelector(`[data-addr-sort="${k}"]`) as HTMLElement | null;
-        if (again) again.focus();
-        return;
-      }
-      const tog = t.closest('[data-addr-toggle]');
-      if (tog) {
-        const key = tog.getAttribute('data-addr-toggle') as string;
-        const open = !st.open.has(key);
-        if (open) st.open.add(key);
-        else st.open.delete(key);
-        tog.setAttribute('aria-expanded', open ? 'true' : 'false');
-        tog.setAttribute('title', open ? 'Hide the members' : 'Show the members');
-        tog.textContent = tog.textContent!.replace(/^[▸▾]/, open ? '▾' : '▸');
-        const row = this.doc.getElementById(tog.getAttribute('aria-controls') as string);
-        if (row) row.hidden = !open;
-        const all = this.doc.querySelector('[data-addr-all]') as HTMLElement;
-        all.setAttribute('data-addr-all', st.open.size ? 'close' : 'open');
-        all.textContent = st.open.size ? 'Collapse all members' : 'Expand all members';
-        return;
-      }
-      const all = t.closest('[data-addr-all]');
-      if (all) {
-        if (all.getAttribute('data-addr-all') === 'open') for (const g of ov.vrfs) for (const n of g.networks) st.open.add(g.vrf + '|' + n.id);
-        else st.open.clear();
-        this.an.render('results');
-        (this.doc.querySelector('[data-addr-all]') as HTMLElement).focus();
-        return;
-      }
-      const csvBtn = t.closest('[data-addr-csv]');
-      if (csvBtn) {
-        if (csvBtn.getAttribute('data-addr-csv') === 'save') this.saveAddressingCsv();
-        else void this.copyText(addressingCsv(ov, this.addrContextText()), 'The network table was copied as CSV.');
-      }
-    });
-    // the selected network's or issue's details: on the right
-    const sel = this.an.sel;
-    const ctx = this.an.contextText(run.context, run.at);
-    let v: EvidenceView | null = null;
-    if (sel.indexOf('net:') === 0) {
-      const i = sel.indexOf('|');
-      const vrf = sel.slice(4, i);
-      const g = ov.vrfs.find((x) => x.vrf === vrf);
-      const n = g ? g.networks.find((x) => x.id === sel.slice(i + 1)) : undefined;
-      if (n) v = { kind: 'Network', title: `${n.label} — ${n.text}`, context: `${ctx} · ${vrf === '' ? 'default table' : 'VRF ' + vrf}`, explanation: [el(doc, 'p', { class: 'small' }, [`${n.members.length + n.dhcp.length + n.auto.length} member${n.members.length + n.dhcp.length + n.auto.length === 1 ? '' : 's'}; ${allocText(n)}. Unallocated in the model is not a claim that an address is free in the real network.`])], evidence: [networkDetail(doc, n)], objects: [{ ref: 'network:' + n.id, label: n.label }].concat(n.members.map((m) => ({ ref: 'device:' + m.device, label: m.device }))), next: [] };
-    } else if (sel.indexOf('issue:') === 0) {
-      const d = issueDetail(doc, ov, sel);
-      if (d) v = { kind: d.kind, title: d.title, context: ctx, explanation: d.explanation, evidence: d.evidence, objects: d.refs.map((r) => ({ ref: r, label: r.replace(/^[a-z]+:/, '') })), next: [] };
-    }
-    const e = this.an.evidence(v, 'Select a network (its row) or an issue to see its members, pools and reservations, allocation, unallocated ranges or its evidence.');
-    return { left, bottom, ...e };
+    this.addr.refresh();
   }
 
   /** Save the network table as "<model>-addressing.csv", downloaded like an exported picture (Addressing's Save CSV). */
   saveAddressingCsv(): boolean {
-    const s = this.session;
-    if (!s || !this.mdoc) return false;
-    const name = `${pictureBaseName(this.mdoc.fileName)}-addressing.csv`;
-    if (!this.addrRun) this.computeAddressing();
-    downloadText(this.doc, addressingCsv((this.addrRun as NonNullable<App['addrRun']>).ov, this.addrContextText()), name, 'text/csv');
-    this.toast(`Exported “${name}”.`);
-    return true;
-  }
-
-  /** The context of the overview on screen in words, for its CSV (and that it is outdated). */
-  private addrContextText(): string {
-    const r = this.addrRun;
-    if (!r) return 'Configured model · Entire architecture';
-    return contextText(r.context) + (this.outdatedSince(r.model) ? ' (outdated)' : '') + (this.appVersion() ? ' · NetAtlas ' + this.appVersion() : '');
+    return this.addr.saveCsv();
   }
 
   /** An export of a result (kind: csv- or text-, then copy or save): on the clipboard, or downloaded as "<base>.csv" / ".txt". */
@@ -5302,248 +3907,24 @@ export class App {
 
   // ------------------------------------------------------------ Design review
 
-  /** the evaluation on screen (computed by Evaluate, never on its own), the model and snapshot it was computed on */
-  private dcRun: { model: Model; snap: AnalysisSnapshot | null; run: ExpectationRun; at: number } | null = null;
-  private dcForm: ExpectForm | null = null;
-
-  /**
-   * Analyze → Design review: requirements: the saved requirements (evaluated
-   * on demand, statically: nothing is sent), with an explicit editor.
-   */
+  /** Analyze → Design review: requirements (ReviewTask.open). */
   openDesignChecks(): void {
-    if (!this.session) return;
-    this.showAnalyze('review', 'requirements');
-    const f = this.doc.getElementById('dc-evaluate') as HTMLButtonElement | null;
-    if (f && !f.disabled) f.focus();
-    else {
-      const a = this.doc.getElementById('dc-add');
-      if (a) a.focus();
-    }
-  }
-
-  private renderDesignChecks(): void {
-    if (this.analyzeTask() === 'review' && this.session) this.an.render();
+    this.review.open();
   }
 
   /** Evaluate the saved requirements now (on a snapshot of a running simulation, when one is chosen). */
   refreshDesignChecks(): ExpectationRun | null {
-    const s = this.session;
-    if (!s) return null;
-    const snap = this.analysisSnapshot();
-    this.dcRun = { model: s.model, snap, run: evaluateExpectations(s.model, snap), at: Date.now() };
-    this.an.remember('review', 'requirements', `${s.model.expectations.length} saved requirement${s.model.expectations.length === 1 ? '' : 's'}`, this.dcRun.run.info.context, [], s.model, this.dcRun, this.dcRun.at);
-    this.renderDesignChecks();
-    this.an.revealResults();
-    return this.dcRun.run;
-  }
-
-  /** The findings of the consistency checks as Design review shows them (with their index in the issue list, for Go to), and the model's input problems. */
-  private designFindings(): DesignView['findings'] {
-    const d = this.mdoc as ModelDoc;
-    const base = d.errors.length + d.warnings.length;
-    const asFinding = (is: Issue): Finding => ({ check: is.check || '', severity: is.severity, message: is.message, refs: is.refs || [], at: { ref: (is.refs && is.refs[0]) || is.path, field: is.path } });
-    const fs = d.findings.map(asFinding);
-    const { groups, singles } = groupFindings(fs);
-    const index = (f: Finding): number => base + fs.indexOf(f);
-    return {
-      groups: groups.map((g) => ({ g, n: g.findings.map((p) => index(p.finding)) })),
-      singles: singles.map((p) => ({ p, n: index(p.finding) })),
-      counts: classCounts(fs),
-      input: d.errors.concat(d.warnings).map((is, n) => ({ severity: is.severity, message: is.message, path: is.path, n })),
-    };
-  }
-
-  private designView(): DesignView {
-    const s = this.session as Session;
-    const r = this.dcRun;
-    const findings = this.designFindings();
-    // the findings at the place a requirement stops (its stop device and the cables and ports of that hop)
-    const related = new Map<string, ShownFinding[]>();
-    if (r) {
-      const all = findings.singles.concat(...findings.groups.map((g) => g.g.findings.map((p, k) => ({ p, n: g.n[k] }))));
-      for (const res of r.run.results) {
-        if (res.verdict === 'satisfied' || !res.check || !res.check.trace) continue;
-        const stopped = res.check.trace.paths.find((p) => p.end.kind === 'stopped');
-        if (!stopped) continue;
-        const last = stopped.hops[stopped.hops.length - 1];
-        const at = new Set<string>(['device:' + last.device].concat(last.links.map((l) => 'link:' + l), last.l2.map((x) => 'device:' + x), last.egress ? [`iface:${last.device}:${last.egress}`] : [], last.ingress ? [`iface:${last.device}:${last.ingress}`] : []));
-        const hit = all.filter((f) => f.p.finding.refs.some((x) => at.has(x)));
-        if (hit.length) related.set(res.id, hit.slice(0, 6));
-      }
-    }
-    const findingsMode = this.an.modes.review === 'findings';
-    const bar = findingsMode ? this.barState('dcf', { kind: 'model', scope: 'Entire architecture' }, null, 'The consistency checks read the configured model (they run with every edit).') : this.barState('dc', r ? r.run.info.context : null, r ? r.model : null);
-    if (!findingsMode && r) {
-      bar.computedAt = r.at;
-      const added = s.model.expectations.filter((e) => !r.run.results.some((x) => x.id === e.id)).length;
-      if (added) bar.draft = `${added} requirement${added === 1 ? ' was' : 's were'} added after this evaluation: Evaluate again includes ${added === 1 ? 'it' : 'them'}.`;
-    }
-    const off = Array.from(s.model.checks.entries()).filter((x) => x[1] === 'off').map((x) => x[0]).sort();
-    return { bar, run: r ? r.run : null, locked: this.editLock(), findings, coverage: { total: CHECKS.length, off }, filter: this.findFilter, related, sel: this.an.sel };
-  }
-
-  private designActions(): DesignActions {
-    const s = this.session as Session;
-    return {
-      refresh: () => void this.refreshDesignChecks(),
-      source: (src) => this.setAnalysisSource(src),
-      evaluate: () => {
-        this.refreshDesignChecks();
-        const st = this.doc.getElementById('dc-status');
-        if (st) st.setAttribute('tabindex', '-1');
-        const b = this.doc.getElementById('dc-evaluate');
-        if (b && !this.an.narrow()) b.focus();
-      },
-      add: () => {
-        this.dcForm = newExpectForm();
-        this.an.editor = 'requirement';
-        this.an.render('results');
-        this.an.revealEvidence();
-        const f = this.doc.getElementById('dc-f-name');
-        if (f) f.focus();
-      },
-      edit: (id) => this.editRequirement(id),
-      remove: (id) => void this.removeExpectation(id),
-      trace: (id) => this.an.go(`Design review: ${id}`, () => this.traceExpectation(id)),
-      goto: (n) => this.gotoIssue(n),
-      show: (ref) => this.select(ref, true),
-      filter: (k, v) => {
-        this.findFilter = { ...this.findFilter, [k]: v };
-        this.an.render('results');
-      },
-      out: (kind) => {
-        const run = this.dcRun;
-        if (!run || !this.mdoc) return;
-        const outdated = this.outdatedSince(run.model);
-        this.exportOut(kind, pictureBaseName(this.mdoc.fileName) + '-design-checks', 'The requirements', () => designText({ title: s.model.title, version: this.appVersion(), outdated }, s.model, run.run), () => designCsv(s.model, run.run, outdated));
-      },
-    };
+    return this.review.refresh();
   }
 
   /** Edit a saved requirement: its editor in the right panel (nothing is saved until Save changes). */
   editRequirement(id: string): void {
-    const s = this.session;
-    if (!s) return;
-    const k = s.model.expectations.findIndex((e) => e.id === id);
-    const entry = (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.id === id);
-    if (k < 0 || !entry) return;
-    this.dcForm = formOf(s.model.expectations[k], entry.index);
-    this.an.editor = 'requirement';
-    if (!(this.analyzeTask() === 'review' && this.an.modes.review === 'requirements')) this.showAnalyze('review', 'requirements');
-    else this.an.render('results');
-    this.an.revealEvidence();
-    const f = this.doc.getElementById('dc-f-name');
-    if (f) f.focus();
+    this.review.edit(id);
   }
 
   /** A requirement's communication, checked in Communication (Back returns to it). */
   private traceExpectation(id: string): void {
-    const s = this.session as Session;
-    const e = s.model.expectations.find((x) => x.id === id);
-    if (!e) return;
-    this.traceForm = { from: e.from, to: e.to || '', vrf: e.vrf !== undefined ? e.vrf : 'auto', service: e.service || '', family: e.family ? String(e.family) : '', back: false };
-    this.traceChoice = null;
-    this.showAnalyze('communication');
-    this.runTrace();
-  }
-
-  private requirementsParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const s = this.session as Session;
-    const v = this.designView();
-    const act = this.designActions();
-    const left = requirementsRequest(this.doc, s.model, v, act);
-    const bottom = requirementsResults(this.doc, s.model, v, act);
-    if (this.an.editor === 'requirement' && this.dcForm) {
-      const f = this.dcForm;
-      const lock = this.editLock();
-      const entry = f.index < 0 ? undefined : (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.index === f.index);
-      const orig = entry ? s.model.expectations.find((x) => x.id === entry.id) : undefined;
-      const right = editorPanel(
-        this.doc,
-        {
-          title: f.index < 0 ? 'New requirement' : `Edit requirement “${orig ? orig.name : f.name}”`,
-          note: 'Saved with the model as one undo step (Ctrl+Z undoes it). Results computed before are marked outdated; nothing is evaluated or started.',
-          body: requirementEditorBody(this.doc, s.model, f, {
-            input: (k, val) => {
-              (f as unknown as { [key: string]: string | number })[k] = val;
-              if (k === 'expect' || k === 'enforce' || k === 'method') {
-                this.an.render('results');
-                const back = this.doc.getElementById(k === 'enforce' ? 'dc-f-enforce-' + (val || 'unreachable') : 'dc-f-' + k);
-                if (back) back.focus();
-              }
-            },
-          }),
-          locked: lock ? `${lock}. Editing is paused; nothing is ended to make it possible.` : '',
-          error: f.error,
-          saveLabel: f.index < 0 ? 'Add requirement' : 'Save changes',
-        },
-        { save: () => void this.saveExpectationForm(), cancel: () => this.cancelEditor() },
-      );
-      return { left, bottom, right, empty: false };
-    }
-    const sel = this.an.sel;
-    let ev: EvidenceView | null = null;
-    if (sel.indexOf('exp:') === 0) {
-      const e = s.model.expectations.find((x) => x.id === sel.slice(4));
-      if (e) {
-        const r = this.dcRun ? this.dcRun.run.results.find((x) => x.id === e.id) : undefined;
-        ev = requirementEvidence(this.doc, s.model, e, r, v.related.get(e.id) || [], this.dcRun ? this.an.contextText(this.dcRun.run.info.context, this.dcRun.at) : 'Not evaluated', this.editLock());
-        if (this.dcRun && this.outdatedSince(this.dcRun.model)) ev.flags = ['Outdated: the model changed after this evaluation'];
-      }
-    }
-    const e = this.an.evidence(ev, 'Select a requirement to see its evidence: its layers, the failure applied, how it is enforced, the findings where it stops.');
-    return { left, bottom, ...e };
-  }
-
-  private findingsParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const v = this.designView();
-    const act = this.designActions();
-    const left = findingsRequest(this.doc, v, act);
-    const bottom = findingsResults(this.doc, v);
-    const sel = this.an.sel;
-    const ev = sel.indexOf('finding:') === 0 ? findingEvidence(this.doc, v, Number(sel.slice(8)), 'Configured model · checked with the model as it is now') : null;
-    const e = this.an.evidence(ev, 'Select a finding to see its possible consequence, its evidence and the next step.');
-    return { left, bottom, ...e };
-  }
-
-  /** Save the requirement editor: a new requirement, or the changed one (one undo step); it says what is missing. Nothing is evaluated. */
-  private saveExpectationForm(): boolean {
-    const f = this.dcForm;
-    const d = this.mdoc;
-    const s = this.session;
-    if (!f || !d || !s) return false;
-    const need = !f.name.trim() ? 'Give the requirement a name.' : !f.from.trim() ? 'Give its source: a device, an interface, an address or an application.' : (f.expect === 'available' || f.expect === 'blocked') && !f.to.trim() && f.from.indexOf('/') < 0 ? 'Give its destination: a device, an address, an application or a service.' : f.expect === 'blocked' && f.enforce === 'boundary' && !f.boundary.trim() ? 'Give the boundary: the device that must deny it.' : f.expect === 'timing' && !f.method ? 'Choose the timing method it accepts: PTP, NTP, or either.' : '';
-    if (need) {
-      f.error = need;
-      this.an.render('results');
-      const bad = this.doc.getElementById(!f.name.trim() ? 'dc-f-name' : !f.from.trim() ? 'dc-f-from' : /boundary/.test(need) ? 'dc-f-boundary' : /timing method/.test(need) ? 'dc-f-method' : 'dc-f-to');
-      if (bad) bad.focus();
-      return false;
-    }
-    // (an enforcement goes with a blocked requirement only, a boundary with enforce: boundary)
-    const blocked = f.expect === 'blocked';
-    const fields = { name: f.name, expect: f.expect, from: f.from, to: f.to, service: f.service, vrf: f.vrf, family: f.family, enforce: blocked ? f.enforce : '', boundary: blocked && f.enforce === 'boundary' ? f.boundary : '', method: f.expect === 'timing' ? f.method : '', failure: f.failure.split(/[\s,]+/).filter((x) => x), description: f.description };
-    let k: number;
-    try {
-      if (f.index < 0) k = d.addExpectation(fields);
-      else {
-        d.updateExpectation(f.index, fields);
-        k = f.index;
-      }
-    } catch (e) {
-      this.refusedEdit(e);
-      return false;
-    }
-    this.dcForm = null;
-    this.an.editor = null;
-    this.afterEdit(f.index < 0 ? 'The requirement was added: Evaluate checks it.' : 'The requirement was changed: Evaluate checks it again.');
-    // (nothing is evaluated: an evaluation on screen is now outdated; the requirement saved is selected)
-    const entry = (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.index === k);
-    if (entry) this.an.sels.set('review:requirements', 'exp:' + entry.id);
-    this.renderDesignChecks();
-    const b = this.doc.getElementById('dc-evaluate') || this.doc.getElementById('dc-add');
-    if (b) b.focus();
-    return true;
+    this.comm.checkRequirement(id);
   }
 
   // ------------------------------------------------------------ bulk port edits
@@ -5840,7 +4221,7 @@ export class App {
 
   /** The panels of the workspace in front, drawn again from the model (after an edit, a selection, a run's progress). */
   private renderWorkspace(): void {
-    if (this.ws === 'experiments') this.renderExperimentsWs();
+    if (this.ws === 'experiments') this.ex.render();
     else if (this.ws === 'analyze') this.an.render();
   }
 
@@ -5864,7 +4245,7 @@ export class App {
       this.exitSimulation();
     }
     if (this.ws === 'analyze') this.an.leave();
-    if (!this.expSel.exp || !this.session.model.experiments.some((x) => x.id === this.expSel.exp)) this.expSel = { exp: this.session.model.experiments.length ? this.session.model.experiments[0].id : null, list: null, index: -1 };
+    if (!this.ex.sel.exp || !this.session.model.experiments.some((x) => x.id === this.ex.sel.exp)) this.ex.sel = { exp: this.session.model.experiments.length ? this.session.model.experiments[0].id : null, list: null, index: -1 };
     this.showWorkspace('experiments');
     this.updateModeBanner();
     const first = this.doc.querySelector('#ws-exp-left .ex-item[aria-pressed="true"], #ex-new') as HTMLElement | null;
@@ -5875,7 +4256,7 @@ export class App {
   /** Leave Experiments (Exit, Esc): a running experiment is stopped after a confirmation; its results stay for this model. */
   async exitExperiments(): Promise<boolean> {
     if (this.ws !== 'experiments') return false;
-    if (this.expRunner) {
+    if (this.ex.busy()) {
       if (!(await this.confirmEnd('Stop and exit', 'Stop the running experiment?', 'The run stops where it is; what it observed so far is kept with this model.'))) return false;
       this.stopExperiment();
     }
@@ -5895,8 +4276,26 @@ export class App {
 
   // ------------------------------------------------------------ the Analyze workspace (ui/analyze-controller.ts; the tasks below and above)
 
-  /** the findings' filters (kept while the page is open) */
-  private findFilter: FindingFilter = newFindingFilter();
+  /** What every Analyze task needs of the app (ui/analyze-task.ts). */
+  private taskHost(): TaskHost {
+    const self = this;
+    return {
+      doc: this.doc,
+      an: () => self.an,
+      session: () => self.session,
+      mdoc: () => self.mdoc,
+      show: (task, mode) => self.showAnalyze(task, mode),
+      activeTask: () => self.analyzeTask(),
+      snapshot: () => self.analysisSnapshot(),
+      barState: (id, context, model, noSnapshot) => self.barState(id, context, model, noSnapshot),
+      setSource: (src) => self.setAnalysisSource(src),
+      outdatedSince: (m) => self.outdatedSince(m),
+      appVersion: () => self.appVersion(),
+      select: (ref, reveal) => self.select(ref, reveal),
+      toast: (t) => self.toast(t),
+      copyText: (text, done, orSave) => self.copyText(text, done, orSave),
+    };
+  }
 
   /** What the Analyze workspace needs of the app: its tasks, the diagram, the panels. */
   private analyzeHost(): AnalyzeHost {
@@ -5907,27 +4306,11 @@ export class App {
       mdoc: () => self.mdoc,
       inAnalyze: () => self.ws === 'analyze',
       show: (task, mode) => self.showAnalyze(task, mode),
-      leaveTasks: () => {
-        self.leaveTask('communication');
-        self.leaveTask('resilience');
-      },
-      taskParts: () => self.analyzeTaskParts(),
-      taskResult: () => self.analyzeResult(),
-      defaultItem: () => (self.an.task === 'communication' && self.traceRun ? commDefaultItem(self.traceRun) : ''),
-      taskNext: (id, ref) => self.analyzeNext(id, ref),
-      reopen: (h) => self.reopenResult(h),
-      recordBody: (h, outdated) => self.recordBody(h, outdated),
-      evaluatedRequirements: () => (self.dcRun ? { counts: self.dcRun.run.results.reduce((c: { [v: string]: number }, r) => ((c[r.verdict] = (c[r.verdict] || 0) + 1), c), {}), outdated: self.outdatedSince(self.dcRun.model), context: contextText(self.dcRun.run.info.context) } : null),
-      communicationFrom: (id) => {
-        self.traceForm = { ...self.traceForm, from: id, to: '', service: '', vrf: 'auto', family: '' };
-        self.traceChoice = null;
-        self.showAnalyze('communication');
-        const f = self.doc.getElementById('trace-to');
-        if (f) f.focus();
-      },
+      evaluatedRequirements: () => self.review.evaluated(),
+      communicationFrom: (id) => self.comm.from(id),
       addressingAt: (id) => {
         self.openAddressing();
-        const run = self.addrRun;
+        const run = self.addr.run;
         const g = run ? run.ov.vrfs.find((x) => x.networks.some((n) => n.id === id)) : undefined;
         if (g) self.an.selectItem(`net:${g.vrf}|${id}`);
       },
@@ -6056,7 +4439,7 @@ export class App {
   private showAnalyze(task: AnalyzeTask, mode?: ResilienceMode | ReviewMode): void {
     if (!this.session) return;
     const before = this.ws === 'analyze' ? this.an.key() : '';
-    if (this.ws === 'analyze' && this.an.task !== task) this.leaveTask(this.an.task);
+    if (this.ws === 'analyze' && this.an.task !== task) this.an.leaveTask(this.an.task);
     if (this.ws !== 'analyze') {
       this.analyzeFrom = this.ws;
       if ((this.ws === 'simulate' || this.ws === 'experiments') && this.simCtl && this.simCtl.playState() === 'Playing') this.simCtl.setPlaying(false, 'analyze');
@@ -6064,28 +4447,18 @@ export class App {
       if (this.toolWindow() && this.toolWindow() !== 'focus') this.closeToolWindow();
     }
     if (mode && task === 'resilience') {
-      if (this.an.modes.resilience === 'single' && mode !== 'single') this.pauseSpofJob();
+      if (this.an.modes.resilience === 'single' && mode !== 'single') this.res.pauseSpofJob();
       this.an.modes.resilience = mode as ResilienceMode;
     }
     if (mode && task === 'review') this.an.modes.review = mode as ReviewMode;
     this.an.task = task;
     // back to Communication: the result left there, as it was (marked outdated when the model changed since; never recomputed)
-    if (task === 'communication' && !this.traceRun && this.traceKept) this.traceRun = this.traceKept;
-    if (task === 'communication') this.traceKept = null;
+    if (task === 'communication') this.comm.enter();
     const switched = before !== this.an.key();
     if (this.ws !== 'analyze') this.showWorkspace('analyze');
     else this.an.render();
     if (switched) this.an.origin = null;
     this.updateModeBanner();
-  }
-
-  /** What a task leaves when another takes its place: the path in the diagram (the result is kept), the background check (paused). */
-  private leaveTask(task: AnalyzeTask): void {
-    if (task === 'communication' && this.traceRun) {
-      this.traceKept = this.traceRun;
-      this.exitTrace();
-    }
-    if (task === 'resilience') this.pauseSpofJob();
   }
 
   /** Exit Analyze: its overlays cleared; back to where it was entered from (a paused simulation resumes). */
@@ -6099,133 +4472,6 @@ export class App {
     this.updateModeBanner();
     (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
     return true;
-  }
-
-  /** The panels of the task in front (null: the overview, which the controller draws). */
-  private analyzeTaskParts(): AnalyzeParts | null {
-    switch (this.an.task) {
-      case 'communication':
-        return this.commParts();
-      case 'resilience':
-        return this.an.modes.resilience === 'single' ? this.spofParts() : this.an.modes.resilience === 'outage' ? this.outageParts() : this.capacityParts();
-      case 'review':
-        return this.an.modes.review === 'requirements' ? this.requirementsParts() : this.findingsParts();
-      case 'addressing':
-        return this.addressingParts();
-      default:
-        return null;
-    }
-  }
-
-  /** The result the task in front shows (its history entry follows it). */
-  private analyzeResult(): unknown {
-    if (this.an.task === 'communication') return this.traceRun;
-    if (this.an.task === 'resilience') return this.an.modes.resilience === 'outage' ? this.oiRun : this.an.modes.resilience === 'capacity' ? this.capRun : null;
-    if (this.an.task === 'review') return this.an.modes.review === 'requirements' ? this.dcRun : null;
-    if (this.an.task === 'addressing') return this.addrRun;
-    return null;
-  }
-
-  /** A task's action of the evidence panel's Inspect next (the controller's own are select, focus, requirement, finding and the history's). */
-  private analyzeNext(id: string, r: string): boolean {
-    switch (id) {
-      case 'goto':
-        void this.gotoEvidence(r);
-        break;
-      case 'refresh':
-        void this.runTrace(true);
-        break;
-      case 'handoff':
-        void this.traceHandoff();
-        break;
-      case 'compare':
-        void this.compareTrace();
-        break;
-      case 'mtu-test':
-        void this.traceMtuTest();
-        break;
-      case 'save-exp':
-        void this.traceToExpectation();
-        break;
-      case 'experiment':
-        void this.traceToExperiment();
-        break;
-      case 'scenario':
-        this.an.go(this.an.backLabel(), () => void this.prepareOutage(r.split(' ').filter((x) => x)));
-        break;
-      case 'whatif-provider':
-        this.an.go(this.an.backLabel(), () => void this.prepareOutage(['device:' + r]));
-        break;
-      case 'outage-add':
-        // (the same Outage impact: the provider joins the condition, not analyzed until asked)
-        this.addToOutage([r], '');
-        this.outageRedraw('#oi-go');
-        break;
-      case 'communication':
-        this.an.go(this.an.backLabel(), () => {
-          const q = JSON.parse(r) as CommRequest;
-          this.traceForm = { ...newTraceForm(), from: q.from, to: q.to || '', service: q.service || '', vrf: q.vrf !== undefined ? q.vrf : 'auto', family: q.family ? String(q.family) : '' };
-          this.traceChoice = null;
-          this.showAnalyze('communication');
-          this.runTrace();
-        });
-        break;
-      case 'trace':
-        this.an.go(this.an.backLabel(), () => this.traceExpectation(r));
-        break;
-      case 'edit':
-        this.editRequirement(r);
-        break;
-      case 'goto-field':
-        this.gotoIssue(Number(r));
-        break;
-      default:
-        return false;
-    }
-    return true;
-  }
-
-
-  /** A history entry's result back in its task: the report it was, as computed (outdated when the model changed since). */
-  private reopenResult(h: HistoryEntry): void {
-    if (h.task === 'communication') {
-      if (this.traceRun && this.traceRun !== h.data) this.exitTrace();
-      this.traceRun = h.data as NonNullable<App['traceRun']>;
-      this.traceKept = null;
-      this.diagRule = null;
-      this.traceForm = { ...newTraceForm(), from: this.traceRun.request.from, to: this.traceRun.request.to || '', vrf: this.traceRun.request.vrf !== undefined ? this.traceRun.request.vrf : 'auto', service: this.traceRun.request.service || '', family: this.traceRun.request.family ? String(this.traceRun.request.family) : '', back: !!this.traceRun.request.back };
-    } else if (h.task === 'resilience' && h.mode === 'single') {
-      // (the report it was: its check stays where it got, outdated when the model changed since)
-      if (this.spofJob && this.spofJob !== h.data) this.pauseSpofJob();
-      this.spofJob = h.data as NonNullable<App['spofJob']>;
-    } else if (h.task === 'resilience' && h.mode === 'outage') {
-      // (the result as computed; the question shows its condition again, so the two agree)
-      this.stopOutageReach(false);
-      this.oiRun = h.data as OutageRun;
-      this.oiForm = { ...this.oiForm, picks: this.oiRun.picks.map((p) => ({ ref: p.ref, via: p.via.slice() })), offer: null };
-    }
-    else if (h.task === 'resilience' && h.mode === 'capacity') this.capRun = h.data as NonNullable<App['capRun']>;
-    else if (h.task === 'review') this.dcRun = h.data as NonNullable<App['dcRun']>;
-    else if (h.task === 'addressing') this.addrRun = h.data as NonNullable<App['addrRun']>;
-  }
-
-  /** A history entry's answer for its offline record (AnalyzeController.historyRecord writes the head). */
-  private recordBody(h: HistoryEntry, outdated: boolean): string {
-    const s = this.session as Session;
-    let body = '';
-    if (h.task === 'communication') body = traceExportText({ title: s.model.title, version: this.appVersion(), outdated, fingerprint: h.fingerprint }, h.data as TraceRun);
-    else if (h.task === 'resilience' && h.mode === 'outage') body = outageText({ title: s.model.title, version: this.appVersion(), outdated }, h.data as OutageRun);
-    else if (h.task === 'review') body = designText({ title: s.model.title, version: this.appVersion(), outdated }, h.model, (h.data as NonNullable<App['dcRun']>).run);
-    else if (h.task === 'addressing') body = addressingCsv((h.data as NonNullable<App['addrRun']>).ov, contextText(h.context));
-    else if (h.task === 'resilience' && h.mode === 'single') {
-      const j = h.data as NonNullable<App['spofJob']>;
-      body = spofText(h.model, shownSpofRows(spofRows(j.model, j.spofs, j.service, j.cands, j.reqs), this.spofState), { info: this.spofView().info, version: this.appVersion(), outdated });
-    } else if (h.task === 'resilience' && h.mode === 'capacity') {
-      const c = h.data as NonNullable<App['capRun']>;
-      const res = c.after || c.before;
-      body = [res.text].concat(res.demands.map((d) => `${d.demand.label}: ${d.text}`), res.assumptions).join('\n') + '\n';
-    }
-    return body;
   }
 
   /** Zoom the diagram to the objects drawn for these references (false: none is drawn in this view). */
@@ -6260,109 +4506,57 @@ export class App {
     this.applyZoom();
     return true;
   }
-  // ------------------------------------------------------------ experiments
+  // ------------------------------------------------------------ experiments (ui/experiments-controller.ts)
 
-  /** the entry selected in the Experiments workspace: the only selection state of its panels */
-  private expSel: ExpSelection = { exp: null, list: null, index: -1 };
-  /** a step's device chosen before its interface or application (a draft: not in the model) */
-  private expDraft = new Map<string, string>();
-  private expNote = '';
-  /** the runs and comparisons of this model's experiments (this session; never saved): cleared when another model is loaded */
-  private expRuns = new Map<string, ExpRunResult[]>();
-  private expCompare = new Map<string, RunCompare>();
-  private expRunner: ExpSlot | null = null;
-  /** the panels' last drawing of a run's progress (progress is drawn at most every 250 ms) */
-  private expDrawn = 0;
+  /** What the Experiments workspace needs of the app: the model, the edit cycle, the panels, the simulation that plays a run. */
+  private experimentsHost(): ExperimentsHost {
+    const self = this;
+    return {
+      doc: this.doc,
+      session: () => self.session,
+      mdoc: () => self.mdoc,
+      inExperiments: () => self.ws === 'experiments',
+      simulating: () => !!self.simulation,
+      isSimulation: (ctl) => self.simulation === ctl,
+      exitSimulation: () => void self.exitSimulation(),
+      play: (slot, tick) => self.playExperiment(slot, tick),
+      editLock: () => self.editLock(),
+      refusedEdit: (e) => self.refusedEdit(e),
+      afterEdit: (note) => self.afterEdit(note),
+      dialog: (opts) => self.dialog(opts),
+      toast: (t) => self.toast(t),
+      copyText: (text, done) => self.copyText(text, done),
+      appVersion: () => self.appVersion(),
+      select: (ref, reveal) => self.select(ref, reveal),
+      replacePanel: (id, content) => self.replacePanel(id, content),
+      applyHighlight: () => self.applyHighlight(),
+      updateModeBanner: () => self.updateModeBanner(),
+    };
+  }
 
   /** The runs of an experiment so far (the newest last). */
   experimentRuns(id: string): ExpRunResult[] {
-    return this.expRuns.get(id) || [];
+    return this.ex.runsOf(id);
   }
 
   /** Is an experiment running? Its id, or null. */
   experimentRunning(): string | null {
-    return this.expRunner ? this.expRunner.id : null;
+    return this.ex.running();
   }
 
   /** The Experiments workspace's selection (tests). */
   experimentSelection(): ExpSelection {
-    return { ...this.expSel };
+    return this.ex.selection();
   }
 
   /** Select an experiment and, optionally, one of its steps (the panels and the diagram follow). */
   selectExperimentStep(sel: ExpSelection): void {
-    this.expSel = sel;
-    this.expNote = '';
-    // the step's target in the diagram
-    const s = this.session;
-    const e = s && sel.exp ? s.model.experiments.find((x) => x.id === sel.exp) : undefined;
-    const step = e && sel.list ? (sel.list === 'actions' ? e.actions[sel.index] : e.observations[sel.index]) : undefined;
-    const def = step ? (sel.list === 'actions' ? actionDef((step as ExpAction).do) : observeDef((step as ExpObservation).of)) : undefined;
-    const refs = s && step && def ? targetRefs(s.model, def.target, step.target, e) : [];
-    this.expFocusRefs = new Set(refs);
-    this.renderExperimentsWs();
-    this.applyHighlight();
+    this.ex.selectStep(sel);
   }
 
-  /** the selected step's targets (marked in the diagram) */
-  private expFocusRefs = new Set<string>();
-
-  /**
-   * Run the selected (or the given) experiment: a new runner from its
-   * defined start, played through the diagram (the simulation's own pacing,
-   * dots and inspector, only the experiment's traffic shown), or, without a
-   * page to draw on or when asked (`headless`), advanced in slices of the
-   * page's time. Both reach the same result: every step is an event of the
-   * simulation's clock. Stop cancels it. A runner replaced, stopped or
-   * belonging to a model that is no longer loaded is never advanced again
-   * and its result is never kept (its slot, compared on every tick).
-   */
-  runExperiment(id: string | null = this.expSel.exp, opts: { headless?: boolean } = {}): boolean {
-    const s = this.session;
-    if (!s || !id) return false;
-    const e = s.model.experiments.find((x) => x.id === id);
-    if (!e || e.problems.length) return false;
-    if (this.expRunner) this.stopExperiment();
-    // a simulation of the user's ends first (the transitions ask before; one simulation at a time)
-    if (this.simulation) this.exitSimulation();
-    const runner = new ExperimentRunner(s.model, e, modelFingerprint(s.model));
-    const slot: ExpSlot = { runner, id, doc: this.mdoc, ctl: null };
-    this.expRunner = slot;
-    this.expCompare.delete(id);
-    runner.prepare();
-    const win = this.doc.defaultView;
-    if (!win || runner.over) {
-      runner.runAll();
-      this.finishExperiment(slot);
-      return true;
-    }
-    if (!opts.headless) {
-      this.playExperiment(slot);
-      this.renderExperimentsWs();
-      return true;
-    }
-    const tick = (): void => {
-      if (this.expRunner !== slot) return;
-      if (this.mdoc !== slot.doc) {
-        // another model: this run is not its (nothing of it is kept)
-        slot.runner.cancel();
-        this.expRunner = null;
-        return;
-      }
-      const done = runner.step(30);
-      if (done) this.finishExperiment(slot);
-      else {
-        const now = Date.now();
-        if (now - this.expDrawn > 250) {
-          this.expDrawn = now;
-          this.renderExperimentsDock();
-        }
-        win.setTimeout(tick, 0);
-      }
-    };
-    this.renderExperimentsWs();
-    win.setTimeout(tick, 0);
-    return true;
+  /** Run the selected (or the given) experiment (ExperimentsController.run). */
+  runExperiment(id: string | null = this.ex.sel.exp, opts: { headless?: boolean } = {}): boolean {
+    return this.ex.run(id, opts);
   }
 
   /**
@@ -6372,7 +4566,7 @@ export class App {
    * the run). Its ticks advance nothing themselves: they draw the progress
    * and end the run when its last event has happened.
    */
-  private playExperiment(slot: ExpSlot): void {
+  private playExperiment(slot: ExpSlot, tick: () => void): void {
     const self = this;
     const r = slot.runner;
     const ctl = new SimController(
@@ -6390,7 +4584,7 @@ export class App {
           return { x: b.left, y: b.top, w: b.width, h: b.height };
         },
         toast: (t) => self.toast(t),
-        tick: () => self.experimentTick(slot),
+        tick,
         selected: () => (self.session ? self.session.state.selected : null),
         select: (ref) => self.select(ref, !!ref),
       },
@@ -6409,139 +4603,49 @@ export class App {
     this.startSimulation(ctl);
   }
 
-  /** A playing run's tick (about four a second): its end, or its progress drawn. */
-  private experimentTick(slot: ExpSlot): void {
-    if (this.expRunner !== slot) return;
-    if (this.mdoc !== slot.doc) {
-      this.stopExperiment();
-      return;
-    }
-    if (slot.runner.over) {
-      this.finishExperiment(slot);
-      return;
-    }
-    // the panel again when something it lists changed (a step, a verdict, what it waits for, play / pause); else the progress only
-    const r = slot.runner.result();
-    const c = slot.ctl;
-    const key = `${r.actions.map((x) => x.state).join()}|${r.observations.length}|${slot.runner.status().join('|')}|${c ? c.playing : ''}|${c ? c.speed : ''}`;
-    if (key !== this.expTickKey) {
-      this.expTickKey = key;
-      this.renderExperimentsDock();
-      this.applyHighlight();
-    } else {
-      const p = this.doc.getElementById('ex-progress');
-      const t = `${c ? (c.playing ? 'Playing' : 'Paused') : 'Running'} on scenario time: t = ${(Math.max(0, r.reached) / 1000).toFixed(1)} s of ${durText(r.duration)}`;
-      if (p && p.textContent !== t) p.textContent = t;
-      const bar = this.doc.getElementById('ex-progress-bar') as HTMLProgressElement | null;
-      if (bar) bar.value = Math.max(0, Math.min(r.duration, r.reached));
-      // (the action in progress is marked for a few seconds of scenario time)
-      if (this.expActKey !== this.expActNow(r)) this.applyHighlight();
-    }
-    this.updateModeBanner();
-  }
-
-  /** what the panels last showed of a playing run (redrawn when it changes) */
-  private expTickKey = '';
-  private expActKey = '';
-
-  /** The actions submitted in the last 3 s of scenario time (marked in the diagram as the action in progress). */
-  private expActNow(r: ExpRunResult): string {
-    return r.actions.filter((x) => (x.state === 'submitted' || x.state === 'undone' || x.state === 'waiting') && r.reached - x.at <= 3000 && r.reached >= x.at).map((x) => x.index).join(',');
-  }
-
   /** Run an experiment to its end at once (the self-test, small models). */
-  runExperimentNow(id: string | null = this.expSel.exp): ExpRunResult | null {
-    if (!this.runExperiment(id, { headless: true }) || !this.expRunner) return null;
-    const slot = this.expRunner;
-    slot.runner.runAll();
-    this.finishExperiment(slot);
-    return slot.runner.result();
+  runExperimentNow(id: string | null = this.ex.sel.exp): ExpRunResult | null {
+    return this.ex.runNow(id);
   }
 
   /** Skip to the result: the rest of a playing run at once (the same events, not shown). */
   skipExperiment(): boolean {
-    const slot = this.expRunner;
-    if (!slot) return false;
-    slot.runner.runAll();
-    this.finishExperiment(slot);
-    return true;
+    return this.ex.skip();
   }
 
   /** Play or pause a playing run (its clock); false when none plays. */
   pauseExperiment(on: boolean): boolean {
-    const slot = this.expRunner;
-    if (!slot || !slot.ctl) return false;
-    slot.ctl.setPlaying(!on, 'user');
-    this.renderExperimentsDock();
-    return true;
+    return this.ex.pause(on);
   }
 
   /** The runner of the run in progress (tests: its relevance and status). */
   experimentRunner(): ExperimentRunner | null {
-    return this.expRunner ? this.expRunner.runner : null;
+    return this.ex.runner();
   }
 
   /** The playback's controller while a run plays (tests, the dock's speed). */
   experimentPlayback(): SimController | null {
-    return this.expRunner ? this.expRunner.ctl : null;
-  }
-
-  /** The end of a playing run's display: its dots and states go, the model's state is shown again. */
-  private endPlayback(slot: ExpSlot): void {
-    if (slot.ctl && this.simulation === slot.ctl) this.exitSimulation();
-    else if (slot.ctl) slot.ctl.stop();
-    slot.ctl = null;
-  }
-
-  private finishExperiment(slot: ExpSlot): void {
-    if (this.expRunner !== slot || this.mdoc !== slot.doc) return;
-    this.expRunner = null;
-    this.endPlayback(slot);
-    const list = (this.expRuns.get(slot.id) || []).concat([slot.runner.result()]).slice(-5);
-    this.expRuns.set(slot.id, list);
-    this.renderExperimentsWs();
-    this.applyHighlight();
-    this.toast(`Experiment ${slot.id}: ${slot.runner.result().summary}.`);
+    return this.ex.playback();
   }
 
   /** Stop the running experiment: it keeps what it observed and says what was not reached; nothing of it runs on. */
   stopExperiment(): boolean {
-    const slot = this.expRunner;
-    if (!slot) return false;
-    slot.runner.cancel();
-    this.expRunner = null;
-    this.endPlayback(slot);
-    if (this.mdoc === slot.doc) {
-      const list = (this.expRuns.get(slot.id) || []).concat([slot.runner.result()]).slice(-5);
-      this.expRuns.set(slot.id, list);
-    }
-    this.renderExperimentsWs();
-    this.applyHighlight();
-    return true;
+    return this.ex.stop();
   }
 
   /** Reset an experiment's results (the runs of this session): the next Run starts the history again. */
-  resetExperiment(id: string | null = this.expSel.exp): boolean {
-    if (!id || (this.expRunner && this.expRunner.id === id)) return false;
-    this.expRuns.delete(id);
-    this.expCompare.delete(id);
-    this.renderExperimentsWs();
-    this.applyHighlight();
-    return true;
+  resetExperiment(id: string | null = this.ex.sel.exp): boolean {
+    return this.ex.reset(id);
   }
 
   /** Compare an experiment's last two runs. */
-  compareExperiment(id: string | null = this.expSel.exp): boolean {
-    const runs = id ? this.expRuns.get(id) || [] : [];
-    if (!id || runs.length < 2) return false;
-    this.expCompare.set(id, compareRuns(runs[runs.length - 2], runs[runs.length - 1]));
-    this.renderExperimentsWs();
-    return true;
+  compareExperiment(id: string | null = this.ex.sel.exp): boolean {
+    return this.ex.compareLast(id);
   }
 
   /** Keep the traced communication as an experiment: a send and the observation of its delivery (one undo step; nothing runs). */
   async traceToExperiment(): Promise<boolean> {
-    const r = this.traceRun;
+    const r = this.comm.run;
     const d = this.mdoc;
     if (!r || !r.identity || !d || this.editLock() || !r.handoff || r.handoff.kind !== 'send') return false;
     const req = r.identity.request;
@@ -6560,151 +4664,8 @@ export class App {
     }
     this.afterEdit('The experiment was added: press Run to run it.');
     const e = (this.session as Session).model.experiments[k];
-    if (e) this.expSel = { exp: e.id, list: null, index: -1 };
+    if (e) this.ex.sel = { exp: e.id, list: null, index: -1 };
     return this.enterExperiments();
-  }
-
-  private expView(): ExpWsView {
-    const s = this.session as Session;
-    const d = this.mdoc as ModelDoc;
-    const run = this.expRunner;
-    return {
-      model: s.model,
-      sel: this.expSel,
-      index: new Map<string, number>(d.analysisEntries('experiments').map((x) => [x.id, x.index] as [string, number])),
-      runs: this.expRuns,
-      running: run ? { id: run.id, reached: run.runner.result().reached, duration: run.runner.result().duration, settle: run.runner.result().settle, playback: !!run.ctl, playing: !!run.ctl && run.ctl.playing, speed: run.ctl ? run.ctl.speed : 1, status: run.runner.status(), live: run.runner.result() } : null,
-      speeds: SPEEDS,
-      compare: this.expCompare,
-      outdated: (r) => r.fingerprint !== modelFingerprint(s.model),
-      locked: this.editLock(),
-      scope: (e) => {
-        const sc = experimentScope(s.model, e);
-        return { run: sc.devices.size, total: s.model.devices.length, added: sc.included.map((x) => `${x.device}: ${x.why}`), boundary: sc.boundary.length, cannot: sc.cannot, caveats: sc.caveats };
-      },
-      draft: this.expDraft,
-      note: this.expNote,
-      selected: s.state.selected,
-    };
-  }
-
-  private expActions(): ExpWsActions {
-    const edit = (f: () => void, note?: string): boolean => {
-      try {
-        f();
-      } catch (e) {
-        this.refusedEdit(e);
-        return false;
-      }
-      this.afterEdit(note);
-      return true;
-    };
-    const d = (): ModelDoc => this.mdoc as ModelDoc;
-    const k = (): number => {
-      const e = this.expSel.exp ? d().analysisEntries('experiments').find((x) => x.id === this.expSel.exp) : undefined;
-      return e ? e.index : -1;
-    };
-    return {
-      newExperiment: () => {
-        const n = (this.session as Session).model.experiments.length + 1;
-        let idx = -1;
-        if (!edit(() => (idx = d().addExperiment(`Experiment ${n}`, '60s')), 'An experiment was added: add its actions and observations.')) return;
-        const e = (this.session as Session).model.experiments[idx];
-        if (e) this.selectExperimentStep({ exp: e.id, list: null, index: -1 });
-        const name = this.doc.getElementById('ex-name') as HTMLInputElement | null;
-        if (name) name.focus();
-      },
-      select: (sel) => this.selectExperimentStep(sel),
-      set: (path, kind, value) => {
-        const p = JSON.parse(path) as Path;
-        this.expNote = '';
-        edit(() => (kind === 'int' ? d().setInteger(p, value) : d().setText(p, value)));
-      },
-      setDuration: (path, ms) => {
-        // the model keeps one canonical value; the unit shown is the control's
-        const p = JSON.parse(path) as Path;
-        this.expNote = '';
-        edit(() => d().setText(p, ms === null ? '' : durationYaml(ms)));
-      },
-      setStart: (start) => void edit(() => d().setExperimentStart(k(), start)),
-      setKind: (list, n, kind) => {
-        let cleared: string[] = [];
-        if (!edit(() => (cleared = d().setStepKind(k(), list, n, kind)))) return;
-        const def = list === 'actions' ? actionDef(kind) : observeDef(kind);
-        this.expNote = cleared.length ? `Cleared: ${cleared.join(', ')} — ${def ? def.label : kind} takes ${cleared.length === 1 ? 'it' : 'them'} differently or not at all.` : '';
-        this.renderExperimentsWs();
-      },
-      addStep: (list, kind, target) => {
-        let n = -1;
-        if (!edit(() => (n = d().addStep(k(), list, kind, target)))) return;
-        this.selectExperimentStep({ exp: this.expSel.exp, list, index: n });
-        const kindSel = this.doc.getElementById('ex-target') || this.doc.getElementById('ex-target-dev') || this.doc.getElementById('ex-kind');
-        if (kindSel) (kindSel as HTMLElement).focus();
-      },
-      moveStep: (list, n, delta) => {
-        if (edit(() => d().moveStep(k(), list, n, delta))) this.selectExperimentStep({ exp: this.expSel.exp, list, index: n + delta });
-      },
-      deleteStep: (list, n) => {
-        if (!edit(() => d().remove(['experiments', k(), list, n], 'Delete step'))) return;
-        const e = (this.session as Session).model.experiments.find((x) => x.id === this.expSel.exp);
-        const left = e ? (list === 'actions' ? e.actions.length : e.observations.length) : 0;
-        this.selectExperimentStep({ exp: this.expSel.exp, list: left ? list : null, index: left ? Math.min(n, left - 1) : -1 });
-      },
-      setAfter: (list, n, a) => void edit(() => d().setStepAfter(k(), list, n, a)),
-      setScope: (kind, value) => void edit(() => d().setExperimentScope(k(), kind, value)),
-      setDraft: (key, dev) => {
-        // a device alone is a draft: the interface or application completes the target
-        this.expDraft.set(key, dev);
-        const [, list, n] = key.split('|');
-        const p = ['experiments', k(), list, Number(n), 'target'];
-        const cur = d().text(p) || '';
-        if (cur && !cur.startsWith(dev + ':') && !cur.startsWith(dev + '/')) edit(() => d().setText(p, ''));
-        else this.renderExperimentsWs();
-        const own = this.doc.getElementById('ex-target-own') as HTMLElement | null;
-        if (own) own.focus();
-      },
-      deleteExperiment: (id) => void this.removeExperiment(id),
-      run: () => void this.runExperiment(),
-      pause: (on) => void this.pauseExperiment(on),
-      speed: (x) => {
-        const c = this.experimentPlayback();
-        if (c) c.setSpeed(x);
-        this.renderExperimentsDock();
-      },
-      skip: () => void this.skipExperiment(),
-      stop: () => void this.stopExperiment(),
-      reset: () => void this.resetExperiment(),
-      compare: () => void this.compareExperiment(),
-      copy: () => {
-        const s = this.session as Session;
-        const id = this.expSel.exp;
-        const e = s.model.experiments.find((x) => x.id === id);
-        const runs = id ? this.expRuns.get(id) || [] : [];
-        if (!e || !runs.length) return;
-        void this.copyText(experimentText({ title: s.model.title, version: this.appVersion() }, e, runs[runs.length - 1], this.expCompare.get(e.id)), 'The experiment’s result was copied as text.');
-      },
-      showRef: (ref) => {
-        this.select(ref, true);
-        this.renderExperimentsWs();
-      },
-    };
-  }
-
-  /** Draw the Experiments panels again, keeping the keyboard focus on the same control and each panel's scroll. */
-  private renderExperimentsWs(): void {
-    if (this.ws !== 'experiments' || !this.session || !this.mdoc) return;
-    const v = this.expView();
-    const act = this.expActions();
-    this.replacePanel('ws-exp-left', experimentsLeft(this.doc, v, act));
-    this.replacePanel('ws-exp-right', experimentsRight(this.doc, v, act));
-    this.replacePanel('ws-exp-dock', experimentsDock(this.doc, v, act));
-    this.updateModeBanner();
-  }
-
-  private renderExperimentsDock(): void {
-    if (this.ws !== 'experiments' || !this.session || !this.mdoc) return;
-    this.replacePanel('ws-exp-dock', experimentsDock(this.doc, this.expView(), this.expActions()));
-    this.updateModeBanner();
   }
 
   /** Replace a panel body's content, keeping the focus on the same control (by id or data attribute) and the scroll. */
@@ -6724,90 +4685,6 @@ export class App {
       const t = findFocusKey(box, key);
       if (t) t.focus({ preventScroll: true });
     }
-  }
-
-  /** The diagram's marks of the Experiments workspace: the selected experiment's targets, the selected step's, and after a run each observation's verdict. */
-  private expMarks(): Map<string, string> | null {
-    const s = this.session;
-    if (this.ws !== 'experiments' || !s || !this.expSel.exp) return null;
-    const e = s.model.experiments.find((x) => x.id === this.expSel.exp);
-    if (!e) return null;
-    const out = new Map<string, string>();
-    for (const r of experimentRefs(s.model, e)) out.set(r, 'ws-target');
-    const runs = this.expRuns.get(e.id) || [];
-    const playing = this.expRunner && this.expRunner.id === e.id ? this.expRunner.runner.result() : null;
-    const last = playing || runs[runs.length - 1];
-    if (playing) {
-      // the action in progress (submitted or waiting in the last 3 s of scenario time)
-      const now = this.expActNow(playing);
-      this.expActKey = now;
-      for (const k of now ? now.split(',').map(Number) : []) {
-        const a = e.actions[k];
-        const def = a ? actionDef(a.do) : undefined;
-        for (const r of def ? targetRefs(s.model, def.target, a.target, e) : []) out.set(r, 'ws-act');
-      }
-    }
-    if (last)
-      for (const o of last.observations) {
-        const def = observeDef(o.obs.of);
-        for (const r of def ? targetRefs(s.model, def.target, o.obs.target, e) : []) out.set(r, o.outcome === 'satisfied' ? 'ws-ok' : o.outcome === 'violated' ? 'ws-bad' : out.get(r) || 'ws-target');
-      }
-    for (const r of this.expFocusRefs) out.set(r, (out.get(r) || 'ws-target') + ' ws-sel');
-    return out;
-  }
-
-  /** The Experiments banner's line: the selected experiment and its state, said in words. */
-  private expNoteLine(): string {
-    const s = this.session;
-    const e = s && this.expSel.exp ? s.model.experiments.find((x) => x.id === this.expSel.exp) : undefined;
-    if (!e) return 'Experiments: nothing runs until Run; the model is edited as usual.';
-    const runs = this.expRuns.get(e.id) || [];
-    const run = this.expRunner && this.expRunner.id === e.id ? this.expRunner : null;
-    const st = run ? `${run.ctl ? (run.ctl.playing ? 'playing' : 'paused') : 'running'} at t = ${(Math.max(0, run.runner.result().reached) / 1000).toFixed(1)} s, only its traffic shown` : e.problems.length ? 'not runnable yet' : runs.length ? 'run' : 'ready, not run';
-    return `Experiments: ${e.name} — ${st}.${run ? "" : " Nothing runs until Run."}`;
-  }
-
-  /** Delete an experiment after a confirmation. */
-  private async removeExperiment(id: string): Promise<void> {
-    const d = this.mdoc;
-    if (!d) return;
-    const entry = d.analysisEntries('experiments').find((x) => x.id === id);
-    if (!entry) return;
-    const a = await this.dialog({ title: `Delete the experiment “${id}”?`, body: ['It is removed from the model with its actions and observations. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
-    if (a !== 'go') return;
-    if (this.expRunner && this.expRunner.id === id) this.stopExperiment();
-    try {
-      d.removeExperiment(entry.index);
-    } catch (e) {
-      this.refusedEdit(e);
-      return;
-    }
-    this.expRuns.delete(id);
-    this.expCompare.delete(id);
-    const left = (this.session as Session).model.experiments;
-    this.expSel = { exp: left.length ? left[Math.min(entry.index, left.length - 1)].id : null, list: null, index: -1 };
-    this.afterEdit('The experiment was deleted.');
-  }
-
-  /** Delete an expectation after a confirmation. */
-  private async removeExpectation(id: string): Promise<void> {
-    const d = this.mdoc;
-    if (!d) return;
-    const entry = d.analysisEntries('expectations').find((x) => x.id === id);
-    if (!entry) return;
-    const a = await this.dialog({ title: `Delete the requirement “${id}”?`, body: ['The requirement is removed from the model. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
-    if (a !== 'go') return;
-    try {
-      d.removeExpectation(entry.index);
-    } catch (e) {
-      this.refusedEdit(e);
-      return;
-    }
-    this.an.sels.delete('review:requirements');
-    this.afterEdit('The requirement was deleted.');
-    this.renderDesignChecks();
-    const b = this.doc.getElementById('dc-add');
-    if (b) b.focus();
   }
 
   // ------------------------------------------------------------ Help menu
@@ -7249,7 +5126,7 @@ export class App {
       if (e.key === 'Escape') {
         if (this.conn) this.cancelConnection(true);
         else if (this.ws === 'analyze' && this.an.escape()) return;
-        else if (this.traceRun) this.exitTrace();
+        else if (this.comm.run) this.exitTrace();
         // (layered: a focus in Analyze ends before Analyze does)
         else if (this.ws === 'analyze' && this.session && this.session.state.focus && !inWorkspacePanel(e.target)) this.exitFocus();
         else if ((this.ws === 'experiments' || this.ws === 'analyze') && !inWorkspacePanel(e.target)) void this.exitWorkspace();
@@ -7540,67 +5417,25 @@ export class App {
     }
   }
 
-  /**
-   * Auto-arrange the view on screen with a strategy; the other view is never
-   * touched. Positions that were set by hand are only replaced after a
-   * confirmation that says what will change. A view that already shows this
-   * strategy's layout is left alone (its button is disabled then).
-   */
+  /** What Auto-arrange needs of the app: the model, dialogs and toasts, the edit cycle, drawing the diagram. */
+  private arrangeHost(): ArrangeHost {
+    const self = this;
+    return {
+      doc: this.doc,
+      session: () => self.session,
+      mdoc: () => self.mdoc,
+      dialog: (opts) => self.dialog(opts),
+      toast: (t) => self.toast(t),
+      afterEdit: (note) => self.afterEdit(note),
+      render: () => self.render(),
+      fit: () => self.fit(),
+      updateChrome: () => self.updateChrome(),
+    };
+  }
+
+  /** Auto-arrange the view on screen with a strategy (ArrangeController.run). */
   async arrangeCurrentView(strategy: ArrangeStrategy = 'default'): Promise<void> {
-    const d = this.mdoc;
-    const s = this.session;
-    if (!d || !s) return;
-    const view = s.state.view;
-    const how = strategy === 'default' ? '' : ` (${STRATEGY_LABEL[strategy]})`;
-    // nothing to arrange: the button is disabled, and the A key does nothing either
-    if ((s.isFiltered() ? s.filteredArrangedWith(view) : d.arrangedWith(view)).indexOf(strategy) >= 0) return;
-    if (s.isFiltered()) {
-      // only the devices shown, in this session only: the saved layout of the complete view is not changed
-      const moved = s.arrangeFiltered(strategy);
-      this.render();
-      if (moved) this.fit();
-      this.updateChrome();
-      this.toast(moved ? `Auto-arranged the filtered ${view} view${how}: ${moved} object${moved > 1 ? 's' : ''} moved. Temporary; the saved layout is unchanged.` : `Arranged the filtered ${view} view${how}: nothing moved, ${STRATEGY_ROUTING[strategy] ? 'the lines now run at right angles' : 'the lines are routed as standard again'}. Temporary; the saved layout is unchanged.`);
-      return;
-    }
-    const other: View = view === 'physical' ? 'logical' : 'physical';
-    const impact = d.arrangeImpact(view, strategy);
-    if (impact.manual.length) {
-      const m = s.model;
-      const name = (id: string): string => (m.index.devices.get(id) || m.index.networks.get(id) || { label: id }).label;
-      const shown = impact.manual.slice(0, 6).map(name);
-      const rest = impact.moved.length - impact.manual.length;
-      const n = impact.manual.length;
-      const a = await this.dialog({
-        title: `Replace manual positions in the ${view} view?`,
-        body: [
-          el(this.doc, 'p', {}, [
-            `${n} object${n > 1 ? 's were' : ' was'} positioned by hand in the ${view} view: ${shown.join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}. ` +
-              `Auto-arrange moves ${n > 1 ? 'them' : 'it'} back to the calculated layout` +
-              (rest > 0 ? `, together with ${rest} other object${rest > 1 ? 's' : ''} that no longer match${rest > 1 ? '' : 'es'} it.` : '.'),
-          ]),
-          el(this.doc, 'p', { class: 'muted' }, [`The ${other} view is not changed. You can undo this with Ctrl+Z.`]),
-        ],
-        buttons: [
-          { label: 'Cancel', value: 'cancel' },
-          { label: `Arrange ${view} view${how}`, value: 'arrange', kind: 'primary' },
-        ],
-      });
-      if (a !== 'arrange') return;
-      // the model or the view may have changed while the dialog was open
-      if (this.mdoc !== d || this.session !== s || s.state.view !== view) return;
-    }
-    const routingBefore = d.routing(view);
-    const res = d.arrange([view], strategy);
-    const note = !res.changed
-      ? 'Already arranged — nothing moved.'
-      : res.moved === 0
-        ? routingBefore !== STRATEGY_ROUTING[strategy]
-          ? `Arranged the ${view} view${how}: nothing moved, ${STRATEGY_ROUTING[strategy] ? 'the lines now run at right angles' : 'the lines are routed as standard again'}. Undo with Ctrl+Z.`
-          : 'Positions saved in the model; nothing moved.'
-        : `Auto-arranged the ${view} view${how}: ${res.moved} object${res.moved > 1 ? 's' : ''} moved. Undo with Ctrl+Z.`;
-    this.afterEdit(note);
-    if (res.moved) this.fit();
+    return this.arr.run(strategy);
   }
 
   /** set when a pointerdown already performed an editor action; the following mouse click is ignored */
@@ -8027,24 +5862,6 @@ export class App {
 
 /** Outcome of a save: written to the linked or chosen file, downloaded as a copy, cancelled, or failed (changes kept). */
 export type SaveResult = 'saved' | 'downloaded' | 'canceled' | 'failed';
-
-/** What the Auto-arrange group says about a filtered view that matches no strategy (its positions are temporary). */
-const FILTERED_STATUS_MESSAGE: { [k in 'manual']: string } = {
-  manual: 'This filtered view has temporarily moved positions. Each Auto-arrange option re-arranges the devices shown.',
-};
-
-/** What the Auto-arrange group says when the view on screen matches no strategy (text, never colour alone). */
-const LAYOUT_STATUS_MESSAGE = {
-  manual: 'This view has manually adjusted positions. Each Auto-arrange option replaces them after a confirmation.',
-  edited: 'This view no longer matches an Auto-arrange option: the model was edited after it was arranged.',
-};
-
-/** What each strategy is for (hover text of its button; the trade-offs are in the README). */
-const STRATEGY_HELP: { [s in ArrangeStrategy]: string } = {
-  default: 'the balanced standard layout: tiers and groups by cabling (physical), evenly spaced relations (logical); lines run straight or bend around boxes.',
-  compact: 'packed tight: rows of leaf devices folded, groups and parts packed side by side, less empty space; the smallest picture without overlaps.',
-  structured: 'rows and columns: devices in tiers on a grid, aligned with what they connect to; lines only horizontal and vertical with right-angle bends.',
-};
 
 /** A value for use inside a quoted CSS attribute selector. */
 function cssEscape(s: string): string {

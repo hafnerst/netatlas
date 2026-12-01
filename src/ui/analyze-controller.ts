@@ -24,6 +24,7 @@ import { EvidenceView, evidenceHint, evidencePanel, radioNav } from './evidence'
 import { downloadText, pictureBaseName } from './files';
 import { findFocusKey, focusKey } from './focus-key';
 import { Explorer, HistoryEntry, OverviewFacts, boundHistory, overviewEvidence, overviewRequest, overviewResults, runtimeAddressed, taskLabel } from './overview';
+import type { AnalyzeTaskModule } from './analyze-task';
 import { ANALYZE_TASKS, AnalyzeTask, REVIEW_MODES, RESILIENCE_MODES, ResilienceMode, ReviewMode } from './workspace';
 
 /** The three panels of a task: its question, its answer and results, the evidence of the selected item. */
@@ -45,20 +46,6 @@ export interface AnalyzeHost {
   inAnalyze(): boolean;
   /** enter Analyze with a task (or switch to it there) */
   show(task: AnalyzeTask, mode?: ResilienceMode | ReviewMode): void;
-  /** what the tasks leave when Analyze is left: the path in the diagram, the background check */
-  leaveTasks(): void;
-  /** the panels of the task in front (null: the overview, the controller's own) */
-  taskParts(): AnalyzeParts | null;
-  /** the result the task in front shows (its history entry follows it; null: none) */
-  taskResult(): unknown;
-  /** the item the task in front shows when none is chosen ('' none) */
-  defaultItem(): string;
-  /** a task's action from the evidence's Inspect next (false: not one of the tasks') */
-  taskNext(id: string, ref: string): boolean;
-  /** a history entry's result put back in its task (before the task is shown) */
-  reopen(h: HistoryEntry): void;
-  /** a history entry's answer as text, for its offline record */
-  recordBody(h: HistoryEntry, outdated: boolean): string;
   /** the Overview's facts of the evaluated requirements */
   evaluatedRequirements(): OverviewFacts['evaluated'];
   /** Overview: communication from this device or interface ('' none) */
@@ -101,6 +88,25 @@ export interface AnalyzeHost {
 }
 
 export class AnalyzeController {
+  /** the tasks (the overview is the controller's own), registered by the app */
+  private tasks = new Map<AnalyzeTask, AnalyzeTaskModule>();
+
+  /** Register a task's module: its panels, result, actions and history are asked of it. */
+  register(task: AnalyzeTask, m: AnalyzeTaskModule): void {
+    this.tasks.set(task, m);
+  }
+
+  /** The module of the task in front (none: the overview). */
+  private front(): AnalyzeTaskModule | undefined {
+    return this.tasks.get(this.task);
+  }
+
+  /** What a task leaves when another takes its place (the path in the diagram, the background check). */
+  leaveTask(task: AnalyzeTask): void {
+    const t = this.tasks.get(task);
+    if (t && t.leave) t.leave();
+  }
+
   /** the task in front in Analyze, and the mode inside Resilience and Design review */
   task: AnalyzeTask = 'overview';
   modes: { resilience: ResilienceMode; review: ReviewMode } = { resilience: 'single', review: 'requirements' };
@@ -158,12 +164,16 @@ export class AnalyzeController {
     const v = this.sel;
     if (v === '-') return '';
     if (v) return v;
-    return this.host.defaultItem();
+    const t = this.front();
+    return t && t.defaultItem ? t.defaultItem() : '';
   }
 
   /** Analyze's overlays and work are cleared (the path, a focus entered here, the background check); results and selections stay. */
   leave(): void {
-    this.host.leaveTasks();
+    // (what the tasks leave: the path in the diagram, the background check)
+    this.tasks.forEach((t) => {
+      if (t.leave) t.leave();
+    });
     const s = this.host.session();
     if (this.focusEntered && s && s.state.focus) this.host.exitFocus();
     this.focusEntered = false;
@@ -337,7 +347,8 @@ export class AnalyzeController {
     // reopen: the result as it was computed, in its task, with its selection (outdated when the model changed since)
     const back = this.host.inAnalyze() ? `${taskLabel(this.task, this.mode())}` : '';
     const open = (): void => {
-      this.host.reopen(h);
+      const t = this.tasks.get(h.task);
+      if (t) t.reopen(h);
       this.host.show(h.task, (h.mode || undefined) as ResilienceMode | ReviewMode | undefined);
       if (h.sel) this.sel = h.sel;
       this.host.applyHighlight();
@@ -356,7 +367,8 @@ export class AnalyzeController {
     const outdated = this.host.outdatedSince(h.model);
     const version = this.host.appVersion();
     const head = [`NetAtlas analysis record — ${s.model.title}`, `Task: ${taskLabel(h.task, h.mode)}`, `Question: ${h.question}`, `Context: ${contextText(h.context)}${h.layers.length ? ' · ' + h.layers.join(' · ') : ''}`, `Computed: ${new Date(h.at).toISOString()}`, `Model fingerprint: ${h.fingerprint}`, `Status: ${[outdated ? 'outdated (the model changed since)' : 'current', h.evidenceLimited ? 'evidence-limited' : ''].filter((x) => !!x).join(', ')}`, h.sel ? `Selected: ${h.sel}` : '', version ? `NetAtlas ${version}` : '', ''].filter((x, i, a) => x !== '' || i === a.length - 1);
-    const body = this.host.recordBody(h, outdated);
+    const t = this.tasks.get(h.task);
+    const body = t ? t.recordBody(h, outdated) : '';
     return head.join('\n') + '\n' + body + '\nA model-based result: it does not prove the behaviour of a production network.\n';
   }
 
@@ -377,7 +389,8 @@ export class AnalyzeController {
     doc.body.setAttribute('data-an-evidence', p.empty ? 'empty' : 'on');
     doc.body.setAttribute('data-an-layout', this.layout);
     // (the history follows the selection of the result it holds)
-    const h = this.host.taskResult();
+    const t = this.front();
+    const h = t ? t.result() : null;
     if (h) {
       const e = this.historyOf(h);
       if (e) e.sel = this.sel === '-' ? '' : this.sel;
@@ -455,7 +468,8 @@ export class AnalyzeController {
 
   /** The three panels of the task in front: its question, its answer and results, the evidence of the selected item. */
   private parts(): AnalyzeParts {
-    return this.host.taskParts() || this.overviewParts();
+    const t = this.front();
+    return t ? t.parts() : this.overviewParts();
   }
 
   /** An action of the evidence panel's Inspect next (see the module comments of trace.ts, spof.ts, design-checks.ts and overview.ts). */
@@ -488,7 +502,8 @@ export class AnalyzeController {
       case 'hist-export':
         return void this.historyAction(id.slice(5) as 'open' | 'pin' | 'unpin' | 'export', Number(r));
     }
-    this.host.taskNext(id, r);
+    // (the tasks' own actions: each id is one task's)
+    for (const t of Array.from(this.tasks.values())) if (t.next && t.next(id, r)) return;
   }
 
   /** What Back says it returns to: the task and the item in front. */
