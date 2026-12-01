@@ -177,12 +177,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 
 .topbar {
   position: relative; z-index: var(--z-toolbar);
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
   /* the toolbar compacts itself by its own width (below), so the diagram filters keep the first row */
   container-type: inline-size;
   padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
-  /* a narrow window wraps the toolbar onto more rows. It must not scroll or
-     clip: its menus and the search results open below it, over the page. */
+  /* the toolbar never wraps: ToolbarFit collapses parts by level (data-tb) as the window narrows.
+     It must not scroll or clip: its menus and the search results open below it, over the page. */
   min-width: 0;
 }
 .brand { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; margin-right: 6px; }
@@ -2046,3 +2046,60 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .ex-ws, .ex-step, .ex-sel, .ex-sel > *, .ex-grid > *, .an-left > *, .an-right > * { min-width: 0; }
 .ex-sel, .ex-step .ex-grid { grid-template-columns: minmax(0, 1fr); }
 .ex-grid .tf-row { grid-template-columns: minmax(4.5em, 6.5em) minmax(0, 1fr); }
+
+/* ux-toolbar: the one-line header (ToolbarFit, data-tb levels 0 and 3-6), its popovers and overflow menu */
+/* dead groups: without a model there is nothing to view, arrange or filter */
+body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #arrange-group, body:not([data-state="loaded"]) #filters-slot, body:not([data-state="loaded"]) #filters-pop-wrap { display: none; }
+/* groups are told apart by a thin divider, not by a dashed frame (it looked like the start screen's drop zone) */
+.tool-group { border: 0; border-left: 1px solid var(--frame); border-radius: 0; padding: 0 0 0 8px; }
+.filters-group { padding-left: 8px; }
+/* the group labels (View, Auto-arrange, Filters) cost 17 px of height: they are for wide windows only (the groups keep their names) */
+@container (max-width: 1600px) {
+  .tool-group { gap: 0; }
+  .tool-group-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+.topbar [hidden] { display: none; }
+.topbar .arrange-menu-wrap, .topbar .filters-pop-wrap { flex: none; }
+.arrange-pop, .filters-pop { left: 0; right: auto; padding: 8px; width: max-content; }
+.arrange-pop .arrange-btns { display: flex; }
+.arrange-pop .arrange-btn { padding: 4px 12px; }
+.filters-pop { min-width: min(300px, calc(100vw - 16px)); max-width: calc(100vw - 16px); display: flex; flex-direction: column; }
+.filters-pop[hidden], .arrange-pop[hidden] { display: none; }
+.filters-pop .tool-group { display: flex; border: 0; padding: 0; gap: 4px; }
+.filters-pop .tool-group-title { position: static; width: auto; height: auto; overflow: visible; clip: auto; text-align: left; font-size: 11px; text-transform: uppercase; }
+.filters-pop .view-filters { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; }
+.filters-pop .devices-wrap, .filters-pop .types-wrap { position: static; }
+.filters-pop .devices-panel { position: static; width: auto; max-width: none; box-shadow: none; margin: 4px 0 0; }
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { width: 100%; justify-content: space-between; }
+.filters-pop .opt { color: var(--text); min-height: 26px; }
+#filters-pop-btn.filtered, #arrange-menu-btn.filtered { border-color: var(--accent); color: var(--accent); }
+#arrange-menu-btn { white-space: nowrap; }
+/* the overflow menu: "⋯" (level 5) or "☰ Menu" (level 6). Its groups are accordions: the existing menus, moved, open inline */
+.overflow-btn svg { vertical-align: -3px; fill: currentColor; }
+.overflow-btn .ov-bars { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.overflow-btn .ov-bars, .overflow-btn .ov-text { display: none; }
+.topbar[data-tb="6"] .overflow-btn .ov-dots { display: none; }
+.topbar[data-tb="6"] .overflow-btn .ov-bars, .topbar[data-tb="6"] .overflow-btn .ov-text { display: inline; }
+.overflow-panel { left: 0; right: auto; min-width: min(240px, calc(100vw - 16px)); }
+.overflow-panel .menu-wrap { position: static; display: block; }
+.overflow-panel .menu-wrap > .menu-btn { display: flex; width: 100%; justify-content: space-between; align-items: center; border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; }
+.overflow-panel .menu-wrap > .menu-btn:hover:not(:disabled), .overflow-panel .menu-wrap > .menu-btn:focus-visible { background: var(--accent-soft); }
+.overflow-panel .menu-wrap > .menu-btn .caret { display: inline; }
+.overflow-panel .menu-wrap > .menu-btn[aria-expanded="false"] .caret { transform: rotate(-90deg); }
+.overflow-panel .dropdown.menu { position: static; box-shadow: none; border: 0; border-left: 2px solid var(--border); border-radius: 0; background: none; margin: 0 0 4px 12px; padding: 0 0 0 6px; min-width: 0; max-width: none; max-height: none; overflow: visible; }
+.overflow-panel .dropdown.menu[hidden] { display: none; }
+/* a menu that scrolls shows that there is more above or below (an edge shadow; no script) */
+.dropdown.menu { background: linear-gradient(var(--raised) 30%, transparent) top / 100% 18px no-repeat local, linear-gradient(transparent, var(--raised) 70%) bottom / 100% 18px no-repeat local, radial-gradient(farthest-side at 50% 0, var(--shadow), transparent) top / 100% 8px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, var(--shadow), transparent) bottom / 100% 8px no-repeat scroll, var(--raised); }
+.overflow-panel .dropdown.menu { background: none; }
+/* a touch screen: larger targets in the header and its menus */
+@media (pointer: coarse) {
+  .topbar button, .topbar select, .dropdown.menu button, .tabs button { min-height: 36px; }
+  .topbar .opt { min-height: 36px; }
+  button.mini, .icon-btn { min-height: 32px; }
+}
+.topbar > *, .topbar .menu-btn, .topbar .seg button { flex: none; white-space: nowrap; }
+.topbar > .filters-slot { flex: 1 1 0; }
+/* level 6 is built for 600 px: tighter gaps */
+.topbar[data-tb="6"] { gap: 5px; padding-left: 8px; padding-right: 8px; }
+.topbar[data-tb="6"] .brand { margin-right: 0; }
+.topbar[data-tb="6"] .seg button { padding-left: 9px; padding-right: 9px; }

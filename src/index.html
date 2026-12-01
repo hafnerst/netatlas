@@ -93,6 +93,14 @@
       <button id="btn-license" type="button" role="menuitem" data-command="help.license" aria-haspopup="dialog" title="The license NetAtlas is distributed under (Apache License, Version 2.0)"><span class="mi-label">License</span></button>
     </div>
   </div>
+  <div id="overflow-wrap" class="menu-wrap overflow-wrap" hidden>
+    <button id="overflow-btn" type="button" class="menu-btn overflow-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="overflow-menu" aria-label="More tools" title="More tools: the menus that do not fit in this window">
+      <svg class="ov-dots" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      <svg class="ov-bars" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      <span class="ov-text">Menu</span>
+    </button>
+    <div id="overflow-menu" class="dropdown menu overflow-panel" role="menu" aria-label="More tools" hidden></div>
+  </div>
   <input id="file" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
   <div class="btn-group">
     <button id="btn-undo" type="button" title="Undo (Ctrl+Z)" disabled aria-label="Undo">↶</button>
@@ -113,6 +121,10 @@
       <button id="btn-arrange-structured" type="button" class="arrange-btn" data-strategy="structured" aria-label="Auto-arrange: Structured" aria-pressed="false" disabled>Structured</button>
     </div>
     <span id="arrange-status" class="sr-only" aria-live="polite"></span>
+    <div id="arrange-menu-wrap" class="menu-wrap arrange-menu-wrap" hidden>
+      <button id="arrange-menu-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="arrange-pop" disabled>Arrange: <span id="arrange-menu-label">auto</span> <span class="caret" aria-hidden="true">▾</span></button>
+      <div id="arrange-pop" class="dropdown arrange-pop" role="dialog" aria-label="Auto-arrange" hidden></div>
+    </div>
   </div>
   <div id="filters-slot" class="filters-slot">
   <div id="filters-group" class="tool-group filters-group" role="group" aria-label="Diagram filters">
@@ -154,6 +166,10 @@
   </div>
   </div>
   </div>
+  </div>
+  <div id="filters-pop-wrap" class="menu-wrap filters-pop-wrap" hidden>
+    <button id="filters-pop-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="filters-pop" disabled>Filters<span id="filters-pop-count" class="mf-count"></span> <span class="caret" aria-hidden="true">▾</span></button>
+    <div id="filters-pop" class="dropdown filters-pop" role="dialog" aria-label="Diagram filters" hidden></div>
   </div>
   <div class="theme-wrap">
     <button id="theme-btn" type="button" class="theme-btn" aria-label="Theme" aria-describedby="theme-tip" data-theme-now="dark">
