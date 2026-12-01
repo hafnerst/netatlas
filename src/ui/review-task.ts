@@ -314,6 +314,21 @@ export class ReviewTask implements AnalyzeTaskModule {
     return this.host.an().modes.review === 'requirements' ? this.run : null;
   }
 
+  /** Its actions of the evidence's Inspect next: edit a requirement, go to a model problem. */
+  next(id: string, r: string): boolean {
+    switch (id) {
+      case 'edit':
+        this.edit(r);
+        break;
+      case 'goto-field':
+        this.host.gotoIssue(Number(r));
+        break;
+      default:
+        return false;
+    }
+    return true;
+  }
+
   reopen(h: HistoryEntry): void {
     this.run = h.data as DcRun;
   }

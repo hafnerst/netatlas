@@ -13,7 +13,7 @@ import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
 import { el, materialize, mount, setPaint } from './dom';
-import { AnalyzeController, AnalyzeHost, AnalyzeParts } from './analyze-controller';
+import { AnalyzeController, AnalyzeHost } from './analyze-controller';
 import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
 import { ArrangeController, ArrangeHost } from './arrange-controller';
 import { TaskHost } from './analyze-task';
@@ -212,6 +212,11 @@ export class App {
         return this.enterExperiments();
       },
     });
+    // (in this order: an Inspect next id is asked of each in turn, and each id is one task's)
+    this.an.register('communication', this.comm);
+    this.an.register('resilience', this.res);
+    this.an.register('review', this.review);
+    this.an.register('addressing', this.addr);
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
       if (!e) throw new Error('missing element #' + id);
@@ -4301,16 +4306,6 @@ export class App {
       mdoc: () => self.mdoc,
       inAnalyze: () => self.ws === 'analyze',
       show: (task, mode) => self.showAnalyze(task, mode),
-      leaveTasks: () => {
-        self.leaveTask('communication');
-        self.leaveTask('resilience');
-      },
-      taskParts: () => self.analyzeTaskParts(),
-      taskResult: () => self.analyzeResult(),
-      defaultItem: () => (self.an.task === 'communication' ? self.comm.defaultItem() : ''),
-      taskNext: (id, ref) => self.analyzeNext(id, ref),
-      reopen: (h) => self.reopenResult(h),
-      recordBody: (h, outdated) => self.recordBody(h, outdated),
       evaluatedRequirements: () => self.review.evaluated(),
       communicationFrom: (id) => self.comm.from(id),
       addressingAt: (id) => {
@@ -4444,7 +4439,7 @@ export class App {
   private showAnalyze(task: AnalyzeTask, mode?: ResilienceMode | ReviewMode): void {
     if (!this.session) return;
     const before = this.ws === 'analyze' ? this.an.key() : '';
-    if (this.ws === 'analyze' && this.an.task !== task) this.leaveTask(this.an.task);
+    if (this.ws === 'analyze' && this.an.task !== task) this.an.leaveTask(this.an.task);
     if (this.ws !== 'analyze') {
       this.analyzeFrom = this.ws;
       if ((this.ws === 'simulate' || this.ws === 'experiments') && this.simCtl && this.simCtl.playState() === 'Playing') this.simCtl.setPlaying(false, 'analyze');
@@ -4466,12 +4461,6 @@ export class App {
     this.updateModeBanner();
   }
 
-  /** What a task leaves when another takes its place: the path in the diagram (the result is kept), the background check (paused). */
-  private leaveTask(task: AnalyzeTask): void {
-    if (task === 'communication') this.comm.leave();
-    if (task === 'resilience') this.res.leave();
-  }
-
   /** Exit Analyze: its overlays cleared; back to where it was entered from (a paused simulation resumes). */
   async exitAnalyze(): Promise<boolean> {
     if (this.ws !== 'analyze') return false;
@@ -4483,66 +4472,6 @@ export class App {
     this.updateModeBanner();
     (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
     return true;
-  }
-
-  /** The panels of the task in front (null: the overview, which the controller draws). */
-  private analyzeTaskParts(): AnalyzeParts | null {
-    switch (this.an.task) {
-      case 'communication':
-        return this.comm.parts();
-      case 'resilience':
-        return this.res.parts();
-      case 'review':
-        return this.review.parts();
-      case 'addressing':
-        return this.addr.parts();
-      default:
-        return null;
-    }
-  }
-
-  /** The result the task in front shows (its history entry follows it). */
-  private analyzeResult(): unknown {
-    if (this.an.task === 'communication') return this.comm.result();
-    if (this.an.task === 'resilience') return this.res.result();
-    if (this.an.task === 'review') return this.review.result();
-    if (this.an.task === 'addressing') return this.addr.result();
-    return null;
-  }
-
-  /** A task's action of the evidence panel's Inspect next (the controller's own are select, focus, requirement, finding and the history's). */
-  private analyzeNext(id: string, r: string): boolean {
-    if (this.comm.next(id, r) || this.res.next(id, r)) return true;
-    switch (id) {
-      case 'edit':
-        this.editRequirement(r);
-        break;
-      case 'goto-field':
-        this.gotoIssue(Number(r));
-        break;
-      default:
-        return false;
-    }
-    return true;
-  }
-
-
-  /** A history entry's result back in its task: the report it was, as computed (outdated when the model changed since). */
-  private reopenResult(h: HistoryEntry): void {
-    if (h.task === 'communication') this.comm.reopen(h);
-    else if (h.task === 'resilience') this.res.reopen(h);
-    else if (h.task === 'review') this.review.reopen(h);
-    else if (h.task === 'addressing') this.addr.reopen(h);
-  }
-
-  /** A history entry's answer for its offline record (AnalyzeController.historyRecord writes the head). */
-  private recordBody(h: HistoryEntry, outdated: boolean): string {
-    let body = '';
-    if (h.task === 'communication') body = this.comm.recordBody(h, outdated);
-    else if (h.task === 'resilience') body = this.res.recordBody(h, outdated);
-    else if (h.task === 'review') body = this.review.recordBody(h, outdated);
-    else if (h.task === 'addressing') body = this.addr.recordBody(h);
-    return body;
   }
 
   /** Zoom the diagram to the objects drawn for these references (false: none is drawn in this view). */
