@@ -369,6 +369,8 @@ body[data-state="error"] #errors { display: block; }
    the two panels have nothing to show, so the start screen gets the whole area. */
 body[data-state="empty"] main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 body[data-state="empty"] #outline, body[data-state="empty"] #side { display: none; }
+/* ux-general: after a failed open there is no model, so only Problems is offered */
+body[data-state="error"] #side > .tabs [data-tab]:not([data-tab="problems"]) { display: none; }
 .start { width: min(720px, 100%); margin: 5vh auto 0; text-align: center; }
 .start-brand { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .start-brand svg { fill: var(--accent); stroke: var(--accent); stroke-width: 1.6; flex: none; }
@@ -940,8 +942,14 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .manual kbd, .man-keys kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--canvas); font: 600 11.5px/1.5 var(--font-mono); white-space: nowrap; }
 .man-lead { color: var(--muted); }
 .man-toc { margin: 0 0 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--canvas); }
-.man-toc ol { margin: 0; padding-left: 20px; columns: 2 220px; column-gap: 24px; }
-.man-toc li { break-inside: avoid; }
+/* ux-general: the contents list is grouped (five groups and a reference) with a filter */
+.man-filter-row { margin: 0 0 6px; }
+.man-filter { width: 100%; box-sizing: border-box; padding: 4px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; }
+.man-group-box { break-inside: avoid; margin: 4px 0 6px; }
+.man-group-box[hidden], .man-list li[hidden] { display: none; }
+.man-group { margin: 0 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.man-list { margin: 0; padding-left: 0; list-style: none; columns: 2 220px; column-gap: 24px; }
+.man-list li { break-inside: avoid; }
 .man-link { border: 0; background: none; padding: 1px 2px; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 .man-sec { padding-top: 10px; scroll-margin-top: 4px; }
 .man-sec + .man-sec { border-top: 1px solid var(--border); margin-top: 12px; }
@@ -1019,7 +1027,7 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .dl-label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .dl-label input { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; }
 .dl-warn { margin-top: 10px; border-left: 4px solid var(--error); padding: 6px 10px; background: var(--canvas); border-radius: 4px; }
-#toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: var(--z-announce); background: var(--text); color: var(--panel); padding: 6px 14px; border-radius: 8px; font-size: 12.5px; box-shadow: 0 6px 18px var(--shadow); max-width: 80%; }
+#toast { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: var(--z-announce); background: var(--text); color: var(--panel); padding: 6px 14px; border-radius: 8px; font-size: 12.5px; box-shadow: 0 6px 18px var(--shadow); max-width: 80%; }
 /* errors marked on the diagram */
 .device.has-error .dev-box, .network.has-error .net-box { stroke: var(--error) !important; stroke-width: 2.4 !important; stroke-dasharray: 5 3; }
 .rel.has-error .rel-line, .rel.has-error .tube-outer { stroke-dasharray: 3 3; }
@@ -2046,3 +2054,15 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .ex-ws, .ex-step, .ex-sel, .ex-sel > *, .ex-grid > *, .an-left > *, .an-right > * { min-width: 0; }
 .ex-sel, .ex-step .ex-grid { grid-template-columns: minmax(0, 1fr); }
 .ex-grid .tf-row { grid-template-columns: minmax(4.5em, 6.5em) minmax(0, 1fr); }
+
+/* ux-general: Help → About, and the Help buttons of the workspace banners */
+.about-list { margin: 8px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; }
+.about-list > div { display: contents; }
+.about-list dt { color: var(--muted); }
+.about-list dd { margin: 0; }
+/* ux-general: inline icons in banners, badges and notes sit on the text line */
+.mb-icon .icon-svg, .sim-badge-mark .icon-svg, .sim-marker .icon-svg, .sup-i .icon-svg, .fh-icon .icon-svg, .lock-note .icon-svg { display: inline-block; vertical-align: -3px; width: 15px; height: 15px; }
+.sup-i .icon-svg { width: 13px; height: 13px; vertical-align: -2px; }
+/* ux-general: a legend row whose sample is a word shows it above its sentence, so it cannot run into it */
+.legend-row-word { flex-direction: column; align-items: flex-start; gap: 2px; }
+.legend-row-word .swatch { width: 100%; max-width: 120px; }

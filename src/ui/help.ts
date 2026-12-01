@@ -790,6 +790,23 @@ function supportSection(doc: Document): HTMLElement {
   return sec;
 }
 
+/** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
+export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
+  { title: 'Basics', ids: ['open', 'save', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'routes', 'protocols', 'switches', 'checks'] },
+  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
+  { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
+  { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
+];
+
+/** The ids of every topic of the manual (the sections of MANUAL), for tests. */
+export function manualTopicIds(): string[] {
+  return MANUAL.map((s) => s.id);
+}
+
+/** The chapter that explains a workspace: its Help link opens the manual there. */
+export const WORKSPACE_TOPIC: Record<string, string> = { analyze: 'windows', experiments: 'experiments', simulate: 'simulate' };
+
 /**
  * The body of Help → User Manual: a list of the sections (buttons that
  * scroll to them, so the page's address never changes) and the sections.
@@ -798,14 +815,47 @@ export function manualBody(doc: Document): HTMLElement {
   const wrap = el(doc, 'div', { class: 'manual', tabindex: '0', role: 'region', 'aria-label': 'User manual' });
   wrap.appendChild(el(doc, 'p', { class: 'man-lead' }, ['NetAtlas draws and edits network architecture diagrams from a YAML model, entirely in this browser window. These are the basic tasks.']));
   const toc = el(doc, 'nav', { class: 'man-toc', 'aria-label': 'Sections of the manual' });
-  const list = el(doc, 'ol');
-  toc.appendChild(list);
-  wrap.appendChild(toc);
-  for (const s of MANUAL.concat([{ id: 'support', title: SUPPORT_TITLE }, { id: 'keys', title: 'Keyboard shortcuts' }])) {
-    const b = el(doc, 'button', { type: 'button', class: 'man-link', 'data-man-goto': 'man-' + s.id }, [s.title]);
-    list.appendChild(el(doc, 'li', {}, [b]));
+  const filter = el(doc, 'input', { type: 'search', class: 'man-filter', 'aria-label': 'Filter topics', placeholder: 'Filter topics…', autocomplete: 'off' }) as HTMLInputElement;
+  const count = el(doc, 'span', { class: 'sr-only', role: 'status' });
+  toc.appendChild(el(doc, 'div', { class: 'man-filter-row' }, [filter, count]));
+  const byId = new Map<string, Section>(MANUAL.map((s) => [s.id, s] as [string, Section]));
+  const extra: Array<{ title: string; items: Array<{ id: string; title: string }> }> = [{ title: 'Reference', items: [{ id: 'support', title: SUPPORT_TITLE }, { id: 'keys', title: 'Keyboard shortcuts' }] }];
+  const groups = MANUAL_GROUPS.map((g) => ({ title: g.title, items: g.ids.map((id) => byId.get(id)).filter((x): x is Section => !!x) as Array<{ id: string; title: string }> })).concat(extra);
+  const groupEls: Array<{ box: HTMLElement; rows: Array<{ li: HTMLElement; text: string }> }> = [];
+  for (const g of groups) {
+    const heading = el(doc, 'h4', { class: 'man-group' }, [g.title]);
+    const list = el(doc, 'ul', { class: 'man-list', 'aria-label': g.title });
+    const rows: Array<{ li: HTMLElement; text: string }> = [];
+    for (const s of g.items) {
+      const b = el(doc, 'button', { type: 'button', class: 'man-link', 'data-man-goto': 'man-' + s.id }, [s.title]);
+      const li = el(doc, 'li', {}, [b]);
+      list.appendChild(li);
+      rows.push({ li, text: s.title.toLowerCase() });
+    }
+    const box = el(doc, 'div', { class: 'man-group-box' }, [heading, list]);
+    toc.appendChild(box);
+    groupEls.push({ box, rows });
   }
-  for (const s of MANUAL) {
+  filter.addEventListener('input', () => {
+    const q = filter.value.trim().toLowerCase();
+    let shown = 0;
+    for (const g of groupEls) {
+      let any = false;
+      for (const r of g.rows) {
+        const hit = !q || r.text.indexOf(q) >= 0;
+        r.li.hidden = !hit;
+        if (hit) {
+          any = true;
+          shown++;
+        }
+      }
+      g.box.hidden = !any;
+    }
+    count.textContent = q ? `${shown} ${shown === 1 ? 'topic' : 'topics'}` : '';
+  });
+  wrap.appendChild(toc);
+  const ordered = ([] as Section[]).concat(...MANUAL_GROUPS.map((g) => g.ids.map((id) => byId.get(id)).filter((x): x is Section => !!x)));
+  for (const s of ordered) {
     const sec = el(doc, 'section', { class: 'man-sec', id: 'man-' + s.id, 'aria-labelledby': 'man-h-' + s.id });
     sec.appendChild(el(doc, 'h3', { id: 'man-h-' + s.id, tabindex: '-1' }, [s.title]));
     if (s.intro) sec.appendChild(el(doc, 'p', {}, rich(doc, s.intro)));
@@ -819,6 +869,7 @@ export function manualBody(doc: Document): HTMLElement {
   const keys = el(doc, 'section', { class: 'man-sec', id: 'man-keys', 'aria-labelledby': 'man-h-keys' });
   keys.appendChild(el(doc, 'h3', { id: 'man-h-keys', tabindex: '-1' }, ['Keyboard shortcuts']));
   keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['They work while the focus is not in a text field.']));
+  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect. A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
   keys.appendChild(
     el(doc, 'table', { class: 'man-keys' }, [
       el(
@@ -856,6 +907,20 @@ export function licenseBody(doc: Document): HTMLElement {
       el(doc, 'summary', {}, ['Full license text']),
       el(doc, 'p', { class: 'muted small' }, ['Included in this file, so it is available offline. It is the LICENSE file of the NetAtlas source.']),
       text,
+    ]),
+  ]);
+}
+
+/** The body of Help → About NetAtlas: what the page is, its version and format, and where the model stays. */
+export function aboutBody(doc: Document, version: string): HTMLElement {
+  const row = (k: string, v: Array<Node | string>): HTMLElement => el(doc, 'div', {}, [el(doc, 'dt', {}, [k]), el(doc, 'dd', {}, v)]);
+  return el(doc, 'div', { class: 'about' }, [
+    el(doc, 'p', {}, ['NetAtlas is an offline network-architecture workbench: one HTML file that draws, checks and simulates the network a YAML model describes.']),
+    el(doc, 'dl', { class: 'about-list' }, [
+      row('Version', [version || 'not stated in this build']),
+      row('Model format', ['netatlas: 1 (independent of the version)']),
+      row('License', [LICENSE_NAME]),
+      row('Your data', ['Models are read and written on this computer. This page loads nothing and sends nothing.']),
     ]),
   ]);
 }

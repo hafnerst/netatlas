@@ -12,7 +12,8 @@ import { Pt } from '../layout/geometry';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
-import { el, materialize, mount, setPaint } from './dom';
+import { el, icon, materialize, mount, setPaint } from './dom';
+import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
 import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
 import { ArrangeController, ArrangeHost } from './arrange-controller';
@@ -29,7 +30,7 @@ import { ThemeController, themeButtonText } from './theme';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
-import { licenseBody, manualBody } from './help';
+import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
@@ -96,6 +97,14 @@ type Tab = 'edit' | 'details' | 'legend' | 'relations' | 'problems' | 'yaml';
 const SIM_PARAMS_KEY = 'netatlas.sim.params';
 /** the simulation panel's height, chosen with its splitter (local storage) */
 // (a new key: heights remembered with the earlier, taller default don't override the three-row default)
+/** "Undone: Add device “d1”": the step a history entry names, kept to one short line. */
+function stepNote(what: string, step: string | null): string {
+  if (!step) return what + '.';
+  return `${what}: ${step.length > 48 ? step.slice(0, 47) + '…' : step}`;
+}
+
+const KEYS_KEY = 'netatlas.keysCard';
+
 export const DOCK_KEY = 'netatlas.simPanelHeight3';
 /** the senders chosen in Start simulation… or the Simulation setup, for the next start in this browser session (null: every device) */
 const SIM_SENDERS_KEY = 'netatlas.sim.senders';
@@ -135,7 +144,7 @@ export class App {
   private viewport: SVGGElement;
   private zoom = { k: 1, tx: 0, ty: 0 };
   private bounds: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  private tab: Tab = 'legend';
+  private tab: Tab = 'edit';
   private sourceLines: string[] = [];
   /** errors of a file that could not be opened at all (YAML syntax etc.) */
   private loadErrors: Issue[] = [];
@@ -318,6 +327,7 @@ export class App {
   private fail(name: string, errors: Issue[], lines: string[]): LoadOutcome {
     this.loadErrors = errors;
     this.loadErrorName = name;
+    if (!this.mdoc) this.tab = 'problems';
     if (this.mdoc) {
       const body: Array<Node | string> = [
         `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
@@ -350,7 +360,7 @@ export class App {
     if (this.session) this.session.setView(prevView);
     this.comm.forNewModel();
     this.endForNewModel();
-    this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'legend';
+    this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'edit';
     this.computeErrorRefs();
     this.render();
     this.fit();
@@ -638,16 +648,18 @@ export class App {
 
   undo(): void {
     const serial = this.mdoc ? this.mdoc.undoTop() : 0;
+    const step = this.mdoc ? this.mdoc.canUndo() : null;
     if (this.mdoc && this.mdoc.undo()) {
       this.editor.beforeUndo(serial);
-      this.afterEdit('Undone.');
+      this.afterEdit(stepNote('Undone', step));
       // a create taken back: the focus goes to what created it (its fields are gone)
       this.editor.focusAfterUndo(serial, this.$('side-body'), this.$('outline-body'));
     }
     this.syncLock();
   }
   redo(): void {
-    if (this.mdoc && this.mdoc.redo()) this.afterEdit('Redone.');
+    const step = this.mdoc ? this.mdoc.canRedo() : null;
+    if (this.mdoc && this.mdoc.redo()) this.afterEdit(stepNote('Redone', step));
     this.syncLock();
   }
 
@@ -944,7 +956,7 @@ export class App {
     this.sourceLines = [];
     this.errorRefs.clear();
     this.editor.reset();
-    this.tab = 'legend';
+    this.tab = 'edit';
     this.comm.forNewModel();
     this.endForNewModel();
     if (this.ws !== 'edit') this.showWorkspace('edit');
@@ -1189,7 +1201,28 @@ export class App {
     }
     const k = Math.max(0.05, Math.min(1.5, Math.min(W / Math.max(1, b.w), H / Math.max(1, b.h)) * 0.96));
     this.zoom = { k, tx: W / 2 - (b.x + b.w / 2) * k, ty: top + H / 2 - (b.y + b.h / 2) * k };
+    this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty };
     this.applyZoom();
+  }
+
+  /** The view `fit()` last set. While the view still equals it, the user has not panned or zoomed. */
+  private fitted: { k: number; tx: number; ty: number } | null = null;
+
+  /**
+   * Re-fit when the canvas changes size (panels get their width, a workspace opens, the window or a splitter
+   * moves), until the user pans or zooms. It fires on a size change only, so nothing re-arms itself.
+   */
+  private watchCanvasSize(): void {
+    const win = this.doc.defaultView as (Window & typeof globalThis) | null;
+    if (!win || typeof win.ResizeObserver !== 'function') return;
+    let last = '';
+    new win.ResizeObserver(() => {
+      const key = this.svg.clientWidth + 'x' + this.svg.clientHeight;
+      if (key === last || !this.svg.clientWidth) return;
+      last = key;
+      const f = this.fitted;
+      if (f && this.session && this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty) this.fit();
+    }).observe(this.svg);
   }
 
   /** Move the diagram by screen pixels (as the arrow keys do). */
@@ -1305,7 +1338,7 @@ export class App {
     const exit = el(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'sim.exit' }, ['Exit simulation']);
     exit.addEventListener('click', () => void this.exitSimulation());
     return el(this.doc, 'div', { class: 'lock-note', role: 'note' }, [
-      el(this.doc, 'p', {}, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'strong', {}, ['Editing is paused during the simulation.']), ` ${what}`]),
+      el(this.doc, 'p', {}, [el(this.doc, 'span', { 'aria-hidden': 'true' }, [icon(this.doc, 'simulation'), ' ']), el(this.doc, 'strong', {}, ['Editing is paused during the simulation.']), ` ${what}`]),
       exit,
     ]);
   }
@@ -1720,7 +1753,7 @@ export class App {
         ]),
       );
       const sim = this.simulation;
-      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
+      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, [icon(this.doc, 'simulation'), ' ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
       const rest = el(this.doc, 'span', { class: 'status-rest' });
       st.appendChild(rest);
       const parts: Array<HTMLElement | string> = [
@@ -2636,7 +2669,7 @@ export class App {
     banner.hidden = !f && !t && !v && !w;
     this.$('mb-ws').hidden = !w;
     if (w) {
-      this.$('ws-icon').textContent = w.icon;
+      this.setMark(this.$('ws-icon'), w.icon);
       this.$('ws-text').textContent = this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine();
       this.$('ws-short').textContent = w.name;
       this.$('ws-exit-banner').textContent = `Exit ${w.name}`;
@@ -2647,7 +2680,7 @@ export class App {
     this.doc.body.setAttribute('data-mode', [v ? 'simulation' : '', w ? 'workspace' : '', f ? 'focus' : '', t ? 'trace' : ''].filter((x) => x).join(' ') || 'none');
     // the diagram says whose state it shows: the model's, a simulated one, or a workspace's marks
     this.$('sim-badge').hidden = !v && !w;
-    this.$('sim-badge-mark').textContent = w ? w.icon : '◈';
+    this.setMark(this.$('sim-badge-mark'), w ? w.icon : 'simulation');
     this.$('sim-badge-text').textContent = w ? w.name : 'Simulation running';
     this.svg.setAttribute('aria-label', v && s ? `Network diagram — simulated state: ${this.simNote().replace(/^Simulation: /, '')}` : 'Network diagram');
     if (!s || (!f && !t && !v && !w)) return;
@@ -4702,23 +4735,44 @@ export class App {
    * keyboard scrolls it. Closing returns the focus to the Help menu button.
    * Neither needs a model, and neither changes one.
    */
-  async openHelp(which: 'manual' | 'license'): Promise<void> {
+  async openHelp(which: 'manual' | 'license' | 'about', topic?: string): Promise<void> {
     this.openMenu(null);
     const manual = which === 'manual';
     const done = this.dialog({
-      title: manual ? 'NetAtlas User Manual' : 'License',
-      body: [manual ? manualBody(this.doc) : licenseBody(this.doc)],
+      title: manual ? 'NetAtlas User Manual' : which === 'about' ? 'About NetAtlas' : 'License',
+      body: [manual ? manualBody(this.doc) : which === 'about' ? aboutBody(this.doc, this.appVersion()) : licenseBody(this.doc)],
       buttons: [{ label: 'Close', value: 'close', kind: 'primary' }],
-      className: 'help-dialog ' + (manual ? 'help-manual' : 'help-license'),
+      className: 'help-dialog ' + (manual ? 'help-manual' : which === 'about' ? 'help-about' : 'help-license'),
       closeButton: true,
       focus: manual ? '.manual' : undefined,
     });
     (this.doc.getElementById('modal') as HTMLElement).setAttribute('data-help', which);
+    // a chapter asked for: scroll to it and put the focus on its heading
+    const target = topic ? this.doc.getElementById('man-' + topic) : null;
+    const h = target ? (target.querySelector('h3') as HTMLElement | null) : null;
+    if (target && h) {
+      target.scrollIntoView({ block: 'start' });
+      h.focus({ preventScroll: true });
+    }
     await done;
     const dlg = this.doc.getElementById('modal') as HTMLElement;
     dlg.removeAttribute('data-help');
     dlg.className = '';
     this.$('help-btn').focus();
+  }
+
+  /** Draw a mark (an inline icon of ui/dom.ts) in a banner or badge span, once per name. */
+  private setMark(host: HTMLElement, name: IconName): void {
+    if (host.getAttribute('data-icon') === name) return;
+    host.setAttribute('data-icon', name);
+    while (host.firstChild) host.removeChild(host.firstChild);
+    host.appendChild(icon(this.doc, name));
+  }
+
+  /** The manual chapter of the workspace in front (Analyze, Experiments, a simulation), or null in plain editing. */
+  workspaceHelpTopic(): string | null {
+    if (this.simulation) return WORKSPACE_TOPIC.simulate;
+    return WORKSPACE_TOPIC[this.ws] || null;
   }
 
   // ---------------------------------------------------------------- events
@@ -5144,15 +5198,29 @@ export class App {
         this.applyZoom();
       }
     });
+    this.watchCanvasSize();
     if (win) {
       win.addEventListener('resize', () => {
         this.applyZoom();
         this.placeYamlMark();
         this.layoutFilters();
       });
-      // a short window starts with the mouse and keyboard help folded (it stays one click away)
+      // the mouse and keyboard card starts folded; what the user chooses is remembered
       const keys = doc.getElementById('keys') as HTMLDetailsElement | null;
-      if (keys && win.innerHeight <= 560) keys.open = false;
+      if (keys) {
+        try {
+          keys.open = win.localStorage.getItem(KEYS_KEY) === 'open';
+        } catch (err) {
+          /* no storage: it stays folded */
+        }
+        keys.addEventListener('toggle', () => {
+          try {
+            win.localStorage.setItem(KEYS_KEY, keys.open ? 'open' : 'closed');
+          } catch (err) {
+            /* not remembered */
+          }
+        });
+      }
     }
   }
 

@@ -528,7 +528,21 @@ export function buildCommands(): Command[] {
       run: (app) => app.applyInterfaceHelper('mtu'),
     },
     // ---------------------------------------------------------------- Help
+    { id: 'help.start', label: 'Getting started', group: 'Help', keywords: 'first steps begin introduction tutorial', state: () => on('The first chapters of the manual: open or create a model, save, views, themes'), run: (app) => void app.openHelp('manual', 'open') },
+    { id: 'help.keys', label: 'Keyboard shortcuts', group: 'Help', keywords: 'keys hotkeys mouse pointer cheat sheet', state: () => on('Every key and mouse action, in the manual'), run: (app) => void app.openHelp('manual', 'keys') },
+    {
+      id: 'help.workspace',
+      label: 'Help for this workspace',
+      group: 'Help',
+      keywords: 'manual chapter analyze experiments simulation context',
+      state: (app) => (app.workspaceHelpTopic() ? on('Open the manual at the chapter of the workspace you are in') : off('Open Analyze, Experiments or a simulation first')),
+      run: (app) => {
+        const t = app.workspaceHelpTopic();
+        if (t) void app.openHelp('manual', t);
+      },
+    },
     { id: 'help.manual', label: 'User Manual', group: 'Help', keywords: 'guide documentation', state: () => on('A short guide to NetAtlas’s basic tasks, with pictures'), run: (app) => void app.openHelp('manual') },
+    { id: 'help.about', label: 'About NetAtlas', group: 'Help', keywords: 'version format offline privacy', state: () => on('The version, the model format and what stays on this computer'), run: (app) => void app.openHelp('about') },
     { id: 'help.license', label: 'License', group: 'Help', keywords: 'apache', state: () => on('The license NetAtlas is distributed under (Apache License, Version 2.0)'), run: (app) => void app.openHelp('license') },
     // ---------------------------------------------------------------- Edit
     {
