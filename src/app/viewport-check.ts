@@ -367,7 +367,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         app.select('device:hq-rtr1');
         ctl.showTable('arp', 'hq-rtr1');
         await tick();
-        const fl = ctl.sim.engine.flights.filter((f) => !!f.hdr).slice(-1)[0];
+        const fl = ctl.sim.allFlights.filter((f) => !!f.hdr).slice(-1)[0];
         if (fl) ctl.inspectFlight(fl.id);
         // a layer of parameters open, Send test's options open, an event in effect
         (q('#sim-pw-l1-btn') as HTMLElement).click();

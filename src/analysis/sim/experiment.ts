@@ -64,6 +64,8 @@ import { ExecScope, dependencyScope, domainScope, entireScope, groupScope, scope
 import { evaluateExpectations } from '../expectations';
 import { failureCondition } from '../failure';
 import { ActionRecord } from './actions';
+import type { Engine } from './engine';
+import { engineOf } from './internals';
 import { Relevance, relevanceSpec } from './relevance';
 import { Simulation, TestRun } from './simulation';
 
@@ -217,6 +219,8 @@ const NEEDS_DEVICE = new Set(['send', 'shut', 'no_shut', 'flap', 'stop_flap', 'j
 export class ExperimentRunner {
   readonly gen = ++generation;
   private sim: Simulation;
+  /** the engine behind it: the run drives its clock and the devices' power (internals.ts) */
+  private engine: Engine;
   private model: Model;
   private sends = new Map<string, TestRun>();
   private apps = new Map<string, ActionRecord>();
@@ -243,6 +247,7 @@ export class ExperimentRunner {
     const params: { [k: string]: number | string } = {};
     for (const p of exp.params) params[p.key] = p.value;
     this.sim = new Simulation(this.model, { params });
+    this.engine = engineOf(this.sim);
     const n = model.devices.length;
     // (what the scope leaves out that can change the outcome is said with it: its results are the scope's, not the entire model's)
     const scopeLine = !scope ? `Entire model (${n} device${n === 1 ? '' : 's'})` : `${scopeText(exp.scope)}: ${scope.devices.size} of ${n} devices run${scope.caveats.length ? ` — may differ from the entire model: ${scope.caveats.join('; ')}` : ''}`;
@@ -283,7 +288,7 @@ export class ExperimentRunner {
 
   /** Run fn at a time after the start, if the run is still going then. */
   private at(t: number, fn: () => void): void {
-    this.sim.engine.at(this.exp.settle + t, () => {
+    this.engine.at(this.exp.settle + t, () => {
       if (this.res.state !== 'running') return;
       fn();
       this.res.reached = this.now();
@@ -298,7 +303,7 @@ export class ExperimentRunner {
   prepare(): void {
     if (this.prepared || this.res.state !== 'running') return;
     this.prepared = true;
-    const e = this.sim.engine;
+    const e = this.engine;
     if (this.exp.start === 'cold') {
       // every device with a power lifecycle off now, then on: they boot as the simulation boots them (guests with their host)
       const off: string[] = [];
@@ -387,7 +392,7 @@ export class ExperimentRunner {
       if (typeof x !== 'number') return;
       for (const y of [settle + x, settle + x + (o.within || 0)]) if (y > t + 1e-6) best = Math.min(best, y);
     });
-    this.sim.engine.booting.forEach((until, dev) => {
+    this.engine.booting.forEach((until, dev) => {
       if (until > t + 1e-6 && this.relevance.spec.devices.has(dev)) best = Math.min(best, until);
     });
     return best;
@@ -412,7 +417,7 @@ export class ExperimentRunner {
   /** What the run waits for now, in a few short lines ("Waiting for device boot: h1", "Waiting for DHCP: h1:eth0"). */
   status(): string[] {
     if (this.res.state !== 'running' || !this.prepared) return [];
-    const e = this.sim.engine;
+    const e = this.engine;
     const out: string[] = [];
     const devs = Array.from(this.relevance.spec.devices.keys());
     const booting = devs.filter((d) => {
@@ -531,16 +536,16 @@ export class ExperimentRunner {
 
   /** Is a device still coming up (booting, or off waiting for its host)? */
   private comingUp(dev: string): boolean {
-    const p = this.sim.engine.powerState(dev);
+    const p = this.engine.powerState(dev);
     if (!p) return false;
     if (p.state === 'booting') return true;
-    return p.state === 'off' && !!p.why && /waits for its host|down with its host|container engine/.test(p.why) && this.sim.engine.off.has(dev) && this.hostComing(dev);
+    return p.state === 'off' && !!p.why && /waits for its host|down with its host|container engine/.test(p.why) && this.engine.off.has(dev) && this.hostComing(dev);
   }
 
   private hostComing(dev: string): boolean {
-    const h = this.sim.engine.hostNow(dev);
+    const h = this.engine.hostNow(dev);
     if (h === undefined) return false;
-    const p = this.sim.engine.powerState(h);
+    const p = this.engine.powerState(h);
     return !!p && (p.state === 'booting' || p.state === 'on');
   }
 
@@ -623,7 +628,7 @@ export class ExperimentRunner {
         return;
       }
       case 'shut':
-        log(s.shut(dev, iface), s.engine.isShut(dev, iface) ? `shut ${a.target}` : `${a.target} can't be shut`);
+        log(s.shut(dev, iface), this.engine.isShut(dev, iface) ? `shut ${a.target}` : `${a.target} can't be shut`);
         return;
       case 'no_shut':
         log(s.noShut(dev, iface), `brought ${a.target} up`);
@@ -783,7 +788,7 @@ export class ExperimentRunner {
       }
       case 'device': {
         if (outside(o.target)) return out('indeterminate', `${o.target} is outside the experiment's scope`);
-        const ps = s.engine.powerState(o.target);
+        const ps = this.engine.powerState(o.target);
         if (!ps) return out('unsupported', `${o.target} has no power lifecycle of its own (a passive or external object)`);
         if (ps.state === 'booting') p.bootEnd = (ps.until as number) - settle;
         const actual = ps.state === 'off' ? 'off' : ps.state === 'booting' ? 'booting' : 'operational';
@@ -793,12 +798,12 @@ export class ExperimentRunner {
       }
       case 'interface': {
         if (!this.model.index.interfaces.has(ifaceKey(dev, iface))) return out('indeterminate', `${o.target} is not in the experiment's scope`);
-        const up = s.engine.portUp(dev, iface) && !s.downRefs().some((r) => r === `iface:${dev}:${iface}`);
+        const up = this.engine.portUp(dev, iface) && !s.downRefs().some((r) => r === `iface:${dev}:${iface}`);
         return verdict(up ? 'up' : 'down', `${o.target} is ${up ? 'up' : 'down'}`);
       }
       case 'link': {
         if (!this.model.index.links.has(o.target)) return out('indeterminate', `${o.target} is not in the experiment's scope`);
-        const up = s.engine.cableUp(o.target) && s.engine.linkUp(o.target);
+        const up = this.engine.cableUp(o.target) && this.engine.linkUp(o.target);
         return verdict(up ? 'up' : 'down', `${o.target} is ${up ? 'up' : 'down'}`);
       }
       case 'address': {
