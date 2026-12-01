@@ -15,7 +15,7 @@ import { bgpAsn } from '../model/services';
 import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
 import { lacpNeverForms, passivePair } from './lacp';
-import { areaKey, vrfKey, vrfName } from './routing';
+import { areaKey, parseClusterId, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
 import { encapStack, layerEnds, tunnelRelation } from './trace';
 
@@ -550,6 +550,43 @@ export const MORE_CHECKS: MoreCheck[] = [
         const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
         const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
         if (ebgp) emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+      }
+    },
+  },
+  {
+    id: 'bgp-cluster-id',
+    severity: 'error',
+    title: 'Cluster ID that can’t be one',
+    reads: 'BGP relations: cluster-id, cluster-id.<device>; devices: protocols.bgp.asn',
+    run(model, emit) {
+      const seen = new Map<string, Set<string>>();
+      for (const r of model.relations) {
+        if (baseProtocol(model, r) !== 'bgp') continue;
+        const keys = r.attrs.filter(([k]) => k === 'cluster-id' || k.indexOf('cluster-id.') === 0);
+        if (!keys.length) continue;
+        const at = { ref: 'relation:' + r.id, field: 'attrs' };
+        const devs = relationDevices(r);
+        const refs = ['relation:' + r.id].concat(devs.map((d) => 'device:' + d));
+        if (keys.some(([k]) => k === 'cluster-id')) emit({ message: `BGP ${r.id}: cluster-id is written for both ends; write it for the reflector only (cluster-id: {<reflector>: <id>})`, refs, at });
+        let bad = false;
+        for (const [k, v] of keys) {
+          if (parseClusterId(v) === null) {
+            bad = true;
+            emit({ message: `BGP ${r.id}: ${k} is "${v}"; it is a dotted quad (1.1.1.1) or a number from 0 to 4294967295`, refs, at });
+          } else if (k.indexOf('cluster-id.') === 0) {
+            const dev = k.slice('cluster-id.'.length);
+            if (!seen.has(dev)) seen.set(dev, new Set());
+            (seen.get(dev) as Set<string>).add(parseClusterId(v) as string);
+          }
+        }
+        if (bad) continue;
+        // a cluster ID belongs to a reflector, inside one AS (RFC 4456 §7)
+        const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
+        const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
+        if (ebgp) emit({ message: `BGP ${r.id}: cluster-id on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+      }
+      for (const [dev, ids] of seen) {
+        if (ids.size > 1) emit({ message: `${dev} has more than one cluster-id (${Array.from(ids).sort().join(', ')}); a reflector has one`, refs: ['device:' + dev], at: { ref: 'device:' + dev, field: 'protocols' } });
       }
     },
   },

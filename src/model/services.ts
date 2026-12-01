@@ -95,6 +95,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
       int('hold', 'Hold time (s)', 'endpoint', 0, 65535, { suggest: ['90'], help: 'The hold time this device proposes in its OPEN; the session uses the smaller of both. 0: no keepalives and no hold timer; 1 and 2 are refused by the peer.' }),
       int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { suggest: ['30'], help: 'At most a third of the negotiated hold time is used.' }),
       { key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).' },
+      { key: 'cluster-id', label: 'Cluster ID', type: 'text', scope: 'endpoint', help: 'On the reflector: its cluster, a dotted quad or a number (default: its router ID).' },
       DISTANCE,
     ],
   },

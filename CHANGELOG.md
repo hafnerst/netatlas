@@ -40,6 +40,17 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   Design-review error `lag-lacp-passive` say so.
   Model format stays `netatlas: 1`; files without the keys are unchanged.
 
+* **BGP cluster ID** (RFC 4456 §7): the new relation key
+  `cluster-id: {<reflector>: <id>}` (a dotted quad or a 32-bit number) lets
+  redundant route reflectors share one cluster. Without it a reflector's
+  cluster is its router ID, as before. Reflectors of one cluster drop a
+  route whose CLUSTER_LIST already holds it (§8), in Analyze and Simulate
+  alike, so a client that peers with only one of them no longer learns
+  routes through the other, as on real routers. The editor has the field
+  "Cluster ID", and the Design-review error `bgp-cluster-id` reports it on
+  an eBGP session, written for both ends, malformed, or different on one
+  reflector. Model format stays `netatlas: 1`.
+
 ### Changed
 
 * **Smaller file:** `netatlas.html` ships without the source comments and

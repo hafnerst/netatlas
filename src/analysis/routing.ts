@@ -1143,6 +1143,41 @@ export function rrClient(r: Relation, device: string): boolean {
 }
 
 /**
+ * A `cluster-id` value (RFC 4456 §7): an IPv4-style dotted quad or a 32-bit
+ * number, as the dotted quad it stands for; null when it is neither.
+ */
+export function parseClusterId(text: string): string | null {
+  const t = text.trim();
+  if (/^\d{1,10}$/.test(t)) {
+    const n = Number(t);
+    if (n > 4294967295) return null;
+    return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+  }
+  const a = parseAddress(t);
+  return a && a.version === 4 && /^\d{1,3}(\.\d{1,3}){3}$/.test(t) ? formatAddr(a) : null;
+}
+
+/**
+ * The cluster ID a reflector writes into CLUSTER_LIST (RFC 4456 §7): its
+ * `cluster-id` (written on the reflector's side of a BGP relation, like
+ * `rr-client`), else its BGP Identifier. Reflectors that share one are
+ * redundant members of one cluster. Several different values on one reflector
+ * (the check `bgp-cluster-id` reports it) resolve to the lowest.
+ */
+export function clusterIdOf(model: Model, device: string): string | null {
+  let best: IpAddr | null = null;
+  for (const r of model.relations) {
+    if (routingProtocol(model, r) !== 'bgp') continue;
+    const v = relParam(r, 'cluster-id', device);
+    const id = v === undefined ? null : parseClusterId(v);
+    const a = id ? parseAddress(id) : null;
+    if (a && (!best || compareAddr(a, best) < 0)) best = a;
+  }
+  const own = best || bgpIdentifier(model, device);
+  return own ? formatAddr(own) : null;
+}
+
+/**
  * Is `a` a better BGP / IGP route than `b` (-1), as good (0), or worse (1)?
  * An IGP: the lower metric; equal ones are both used (equal-cost multipath).
  * BGP picks one best path (RFC 4271 §9.1.2.2; no multipath, as routers do
@@ -1407,6 +1442,11 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
     if (!bgpIds.has(dev)) bgpIds.set(dev, bgpIdentifier(model, dev));
     return bgpIds.get(dev) as IpAddr | null;
   };
+  const clusters = new Map<string, string | null>();
+  const clusterOf = (dev: string): string | null => {
+    if (!clusters.has(dev)) clusters.set(dev, clusterIdOf(model, dev));
+    return clusters.get(dev) as string | null;
+  };
   // propagate until nothing changes (bounded: a route is never longer than the routers there are)
   const maxRounds = Array.from(nodesOf.values()).reduce((x, l) => x + l.length, 0) + 4;
   const originMemo = new Map<string, Map<string, DynRoute>>();
@@ -1477,15 +1517,15 @@ function computeDynamic(model: Model, ctx: RoutingCtx | undefined): DynState {
               if (bgpAsn(model.index.devices.get(lv.to)) === theirAs) {
                 if (!lv.toIsClient && !a.fromIsClient) continue;
                 if (lv.to === dev) continue;
-                const cluster = bgpIdOf(a.to);
-                reflect = { originator: r.originator || lv.to, clusters: [cluster ? formatAddr(cluster) : a.to].concat(r.clusters || []), nextHop: r.nextHop || lv.via };
+                const cluster = clusterOf(a.to);
+                reflect = { originator: r.originator || lv.to, clusters: [cluster || a.to].concat(r.clusters || []), nextHop: r.nextHop || lv.via };
               }
             }
             // the reflection's loop prevention (RFC 4456 §8): its own ORIGINATOR_ID, or its own cluster in the CLUSTER_LIST
             if (reflect) {
               if (reflect.originator === dev) continue;
-              const mine = bgpIdOf(dev);
-              if (mine && isReflector(dev) && reflect.clusters.indexOf(formatAddr(mine)) >= 0) continue;
+              const mine = isReflector(dev) ? clusterOf(dev) : null;
+              if (mine && reflect.clusters.indexOf(mine) >= 0) continue;
             }
             // BGP: the AS path, loop prevention, local preference (eBGP resets it)
             let asPath = r.asPath;

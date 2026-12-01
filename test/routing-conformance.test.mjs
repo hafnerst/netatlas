@@ -420,3 +420,59 @@ test('the check bgp-rr-client: an rr-client on an eBGP session, written for both
   assert.deepEqual([p.scope, p.type, p.values], ['endpoint', 'enum', ['true', 'false']]);
   assert.ok(p.help.length < 90);
 });
+
+// c is a client of reflector a only, d of reflector b only; a and b are non-client peers of each other
+const CLUSTER = (a, b) => `netatlas: 1
+devices:
+  - {id: a, type: router, router_id: 10.0.0.1, interfaces: [{id: x, ip: 10.0.1.1/30}, {id: y, ip: 10.0.3.1/30}], protocols: {bgp: {asn: 1}}}
+  - {id: b, type: router, router_id: 10.0.0.2, interfaces: [{id: x, ip: 10.0.2.1/30}, {id: y, ip: 10.0.3.2/30}], protocols: {bgp: {asn: 1}}}
+  - {id: c, type: router, router_id: 10.0.0.3, interfaces: [{id: x, ip: 10.0.1.2/30}, {id: lan, ip: 10.9.0.1/24}], protocols: {bgp: {asn: 1, advertise: [10.9.0.0/24]}}}
+  - {id: d, type: router, router_id: 10.0.0.4, interfaces: [{id: x, ip: 10.0.2.2/30}], protocols: {bgp: {asn: 1}}}
+links:
+  - {id: ac, a: "a:x", b: "c:x"}
+  - {id: bd, a: "b:x", b: "d:x"}
+  - {id: ab, a: "a:y", b: "b:y"}
+relations:
+  - {id: i-ac, protocol: ibgp, endpoints: ["a:x", "c:x"], attrs: {rr-client: {a: true}${a}}}
+  - {id: i-bd, protocol: ibgp, endpoints: ["b:x", "d:x"], attrs: {rr-client: {b: true}${b}}}
+  - {id: i-ab, protocol: ibgp, endpoints: ["a:y", "b:y"]}
+`;
+
+test('redundant reflectors with one cluster ID drop each other’s reflection (RFC 4456 §8): the own-cluster loop check, in Analyze and Simulate alike', () => {
+  const own = (m, dev) => R.dynamicEntries(m, dev, '').filter((e) => pfx(e.net) === '10.9.0.0/24');
+  const sim = (m, dev) => { const s = new S.Simulation(m); s.runTo(60000); return s.routeLookup(dev, '10.9.0.5').kind; };
+  // each reflector its own cluster (its BGP Identifier): b accepts a's reflection (CLUSTER_LIST [10.0.0.1]) and passes it on to d
+  const apart = model(CLUSTER('', ''));
+  assert.deepEqual(own(apart, 'b').map((e) => [e.originator, (e.clusters || []).join(' ')]), [['c', '10.0.0.1']]);
+  assert.deepEqual(own(apart, 'd').map((e) => [e.originator, (e.clusters || []).join(' ')]), [['c', '10.0.0.2 10.0.0.1']]);
+  assert.equal(sim(apart, 'd'), 'forward');
+  // one cluster ID: b's cluster is already in the list, so b refuses the route and d never hears it
+  const shared = model(CLUSTER(', cluster-id: {a: 7.7.7.7}', ', cluster-id: {b: 7.7.7.7}'));
+  assert.deepEqual(own(shared, 'b'), []);
+  assert.deepEqual(own(shared, 'd'), []);
+  assert.equal(sim(shared, 'd'), 'none');
+  // a number is the same ID as its dotted quad (0x07070707 = 117901063), and a reflector's own ID is a's cluster in the list
+  const num = model(CLUSTER(', cluster-id: {a: 117901063}', ', cluster-id: {b: 7.7.7.7}'));
+  assert.deepEqual(own(num, 'd'), []);
+  // only one of them names an ID: different clusters again, with the written ID in the list
+  const one = model(CLUSTER(', cluster-id: {a: 7.7.7.7}', ''));
+  assert.deepEqual(own(one, 'd').map((e) => (e.clusters || []).join(' ')), ['10.0.0.2 7.7.7.7']);
+});
+
+test('the check bgp-cluster-id: a cluster-id on an eBGP session, for both ends, malformed, or two on one reflector is an error; the editor offers it per endpoint device', () => {
+  const msgs = (attrs, proto = 'ibgp', as2 = 1) => {
+    const r = validate.loadModel(PAIR({ p1: 'bgp: {asn: 1}', p2: `bgp: {asn: ${as2}}`, proto, attrs }));
+    return r.findings.filter((f) => f.check === 'bgp-cluster-id').map((f) => `${f.severity}: ${f.message}`);
+  };
+  assert.deepEqual(msgs('cluster-id: {r1: 1.1.1.100}'), []);
+  assert.deepEqual(msgs('cluster-id: {r1: 4294967295}'), []);
+  assert.deepEqual(msgs('cluster-id: {r1: 1.1.1.100}', 'ebgp', 2), ['error: BGP x12: cluster-id on an eBGP session (r1 in AS 1, r2 in AS 2): route reflection is within one AS']);
+  assert.deepEqual(msgs('cluster-id: 1.1.1.100'), ['error: BGP x12: cluster-id is written for both ends; write it for the reflector only (cluster-id: {<reflector>: <id>})']);
+  for (const bad of ['4294967296', '1.1.1', '256.1.1.1', 'rr1', '::1']) {
+    assert.deepEqual(msgs(`cluster-id: {r1: "${bad}"}`), [`error: BGP x12: cluster-id.r1 is "${bad}"; it is a dotted quad (1.1.1.1) or a number from 0 to 4294967295`], bad);
+  }
+  const Sv = load('model/services.js');
+  const p = Sv.builtinServices().get('bgp').params.find((x) => x.key === 'cluster-id');
+  assert.deepEqual([p.scope, p.type], ['endpoint', 'text']);
+  assert.ok(p.help.length < 90);
+});

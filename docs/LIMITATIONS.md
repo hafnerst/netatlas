@@ -372,7 +372,7 @@ what the advertisements it received told it (below).
   never appear. The receiver's own BGP
   Identifier is refused only from an internal peer (RFC 6286 §2.2).
   iBGP split horizon and route reflection (RFC 4271 §9.2, RFC 4456) decide
-  the routes; a reflector's cluster is its own BGP Identifier. A route
+  the routes; a reflector's cluster ID is its `cluster-id`, else its own BGP Identifier. A route
   passed on over iBGP without reflection has the advertising router as
   next hop (as with next-hop-self); a reflected one the originator's
   address. The records the UPDATEs carry (the speakers' sessions and
@@ -444,8 +444,7 @@ what the advertisements it received told it (below).
   without a type, can't have routes; a gateway is a static default route.
 
 **Not supported.** Route maps beyond the policy subset's matches and sets
-(FORMAT.md, *Routing policy*), communities, MED, a cluster ID shared by
-redundant route reflectors, export filters of link-state protocols, OSPF areas and LSA
+(FORMAT.md, *Routing policy*), communities, MED, export filters of link-state protocols, OSPF areas and LSA
 types, summarisation of learned routes, per-VRF protocol instances,
 policy-based routing, MPLS label forwarding (traffic follows the IP path),
 and vendor specifics of static routes (tracking objects, BFD for static

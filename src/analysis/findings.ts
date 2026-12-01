@@ -68,6 +68,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'ospf-area-mismatch': M('contradiction', 'Use the same OSPF area on both ends of the adjacency.', 'The adjacency does not form: routes over it are missing.'),
   'ospf-network-type-mismatch': M('contradiction', 'Use the same OSPF network type on both ends.', 'The adjacency may not form, or forms but routes wrongly.'),
   'ospf-timer-mismatch': M('contradiction', 'Use the same hello and dead intervals on both ends.', 'The adjacency does not form.'),
+  'bgp-cluster-id': M('contradiction', 'Write cluster-id for the reflector only, once, as a dotted quad or a number, on an iBGP session.', 'The cluster ID is not used as written: redundant reflectors may not share a cluster.'),
   'bgp-rr-client': M('contradiction', 'Write rr-client for the reflector only, true, on an iBGP session.', 'No route is reflected over the session as written.'),
   'bgp-peer-as': M('contradiction', 'Make each side’s peer AS match the other’s local AS.', 'The session does not establish: no routes are exchanged.'),
   'bgp-session-type': M('contradiction', 'Correct the session type or the AS numbers.'),

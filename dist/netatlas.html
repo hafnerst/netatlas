@@ -9909,6 +9909,7 @@ int('peer-as', 'Peer AS expected', 'endpoint', 1, 4294967295, { help: 'The AS th
 int('hold', 'Hold time (s)', 'endpoint', 0, 65535, { suggest: ['90'], help: 'The hold time this device proposes in its OPEN; the session uses the smaller of both. 0: no keepalives and no hold timer; 1 and 2 are refused by the peer.' }),
 int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { suggest: ['30'], help: 'At most a third of the negotiated hold time is used.' }),
 { key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).' },
+{ key: 'cluster-id', label: 'Cluster ID', type: 'text', scope: 'endpoint', help: 'On the reflector: its cluster, a dotted quad or a number (default: its router ID).' },
 DISTANCE,
 ],
 },
@@ -19794,7 +19795,7 @@ ospf: { level: 'modeled', does: 'Hellos (their intervals, area and network type 
 isis: { level: 'modeled', does: 'IIHs, CSNPs, PSNPs and LSPs as frames on the link: the adjacency forms over the cable whatever the interfaces’ IP addresses, by the NET’s system ID and area and the level (level 1 only within an area, never with a duplicate system ID), with the three-way handshake and the holding time; each router’s routes come from the records its IS-IS LSPs brought it (an unnumbered interface: out of it to the neighbour’s own address; numbered interfaces in different subnets: no IPv4 next hop, said so).', not: 'LSPs field by field (a record per router), separate level-1 and level-2 databases and route leaking, the designated IS, authentication.' },
 eigrp: { level: 'modeled', does: 'Hellos (one of another AS number is discarded: no neighbour), the init Updates and their ACKs, the neighbour states with their hold time; a change is sent as a reliable Update, a lost neighbour as a Query that every other neighbour must answer with a Reply (one that has not after the 3 min active timer is reset: stuck in active); routes come from what its Updates and Queries brought, from neighbours that are Up.', not: 'DUAL’s feasibility condition and the Active hold of a route (another neighbour’s route is used at once), metrics from bandwidth and delay.' },
 rip: { level: 'modeled', does: 'A distance vector: Responses carry prefixes and metrics (the router’s own with 0, through its export filter); a receiver adds the cost (1), takes a new prefix below 16, its neighbour’s new metric whatever it is (16: withdrawn) and another neighbour’s only when lower; split horizon with poisoned reverse; a route not refreshed for the timeout (180 s) is set to 16 and deleted after 120 s; an interface going down invalidates its routes at once; every change goes out in a triggered Response after 1 to 5 s, the whole table every 30 s; RIPv2 on UDP 520, RIPng on UDP 521 with its Responses from the link-local address (hop count 255 to ff02::9), checked on input.', not: 'authentication, hold-down timers, RIPv1, route tags beyond the origin carried for redistribution.' },
-bgp: { level: 'modeled', does: 'The session over a TCP connection of the transport, OPEN as structured parameters (AS checked, hold time negotiated, 0 for none), KEEPALIVE, the hold timer, NOTIFICATION and UPDATEs (taken only in Established); each router’s routes come from what its BGP UPDATEs brought it — never from another protocol’s floods — through the routing-policy subset (advertised prefixes, a default route, redistribution, ordered import/export filters, local preference, AS-path length and prepending) and one best path per prefix (eBGP over iBGP, then cost, then the lowest BGP Identifier: no multipath); iBGP split horizon and route reflection with ORIGINATOR_ID and CLUSTER_LIST (RFC 4456, `rr-client` on the reflector’s side).', not: 'NLRI field by field (an UPDATE carries the speakers’ records: their BGP sessions and interfaces), communities, MED, a cluster ID shared by redundant reflectors, authentication.' },
+bgp: { level: 'modeled', does: 'The session over a TCP connection of the transport, OPEN as structured parameters (AS checked, hold time negotiated, 0 for none), KEEPALIVE, the hold timer, NOTIFICATION and UPDATEs (taken only in Established); each router’s routes come from what its BGP UPDATEs brought it — never from another protocol’s floods — through the routing-policy subset (advertised prefixes, a default route, redistribution, ordered import/export filters, local preference, AS-path length and prepending) and one best path per prefix (eBGP over iBGP, then cost, then the lowest BGP Identifier: no multipath); iBGP split horizon and route reflection with ORIGINATOR_ID and CLUSTER_LIST (RFC 4456, `rr-client` and `cluster-id` on the reflector’s side).', not: 'NLRI field by field (an UPDATE carries the speakers’ records: their BGP sessions and interfaces), communities, MED, authentication.' },
 ldp: { level: 'modeled', does: 'Hellos, the session over a TCP connection of the transport (with its hold time) and its label mapping messages are simulated.', not: 'label-switched forwarding: traffic follows the IP path.' },
 pim: { level: 'modeled', does: 'Hellos with the DR election, Join/Prune, Register and Register-Stop, the RPF check and multicast forwarding (sparse, SSM, dense) are simulated; each router uses its own RP (its static RP, its relations’ rp, else the candidate RP with the highest router ID among those whose Bootstraps reached it — each kept for its holdtime of 2.5 Bootstrap periods, then dropped — of the group’s address family).', not: 'a separate bootstrap router and C-RP-Advertisements (each candidate floods its own Bootstrap), BSR and RP priorities, group ranges per RP, Auto-RP, asserts.' },
 igmp: { level: 'modeled', does: 'Reports, leaves, queries, the querier election and switches’ snooping per VLAN are simulated; every message with TTL 1 and the Router Alert option, its length by its version; MLD from the link-local address once valid (:: for a host’s Report before), the querier elected by link-local address; a message without Router Alert, or MLD from a global address, is ignored.', not: 'IGMP proxying, IGMPv1, source-specific queries.' },
@@ -19876,6 +19877,8 @@ exports.eigrpHop = eigrpHop;
 exports.eigrpMetric = eigrpMetric;
 exports.bgpIdentifier = bgpIdentifier;
 exports.rrClient = rrClient;
+exports.parseClusterId = parseClusterId;
+exports.clusterIdOf = clusterIdOf;
 exports.routeRef = routeRef;
 exports.canRoute = canRoute;
 exports.forwards = forwards;
@@ -20586,6 +20589,31 @@ return pick(v4.filter(isLoop)) || pick(v4.filter((c) => !isLoop(c)));
 function rrClient(r, device) {
 return (relParam(r, 'rr-client', device) || '').trim().toLowerCase() === 'true';
 }
+function parseClusterId(text) {
+const t = text.trim();
+if (/^\d{1,10}$/.test(t)) {
+const n = Number(t);
+if (n > 4294967295)
+return null;
+return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+}
+const a = (0, ip_1.parseAddress)(t);
+return a && a.version === 4 && /^\d{1,3}(\.\d{1,3}){3}$/.test(t) ? (0, ipmath_1.formatAddr)(a) : null;
+}
+function clusterIdOf(model, device) {
+let best = null;
+for (const r of model.relations) {
+if (routingProtocol(model, r) !== 'bgp')
+continue;
+const v = relParam(r, 'cluster-id', device);
+const id = v === undefined ? null : parseClusterId(v);
+const a = id ? (0, ip_1.parseAddress)(id) : null;
+if (a && (!best || (0, ipmath_1.compareAddr)(a, best) < 0))
+best = a;
+}
+const own = best || bgpIdentifier(model, device);
+return own ? (0, ipmath_1.formatAddr)(own) : null;
+}
 function rank(protocol, a, b, bgpId) {
 if (protocol === 'bgp') {
 if (a.localPref !== b.localPref)
@@ -20875,6 +20903,12 @@ if (!bgpIds.has(dev))
 bgpIds.set(dev, bgpIdentifier(model, dev));
 return bgpIds.get(dev);
 };
+const clusters = new Map();
+const clusterOf = (dev) => {
+if (!clusters.has(dev))
+clusters.set(dev, clusterIdOf(model, dev));
+return clusters.get(dev);
+};
 const maxRounds = Array.from(nodesOf.values()).reduce((x, l) => x + l.length, 0) + 4;
 const originMemo = new Map();
 const originated = new Map();
@@ -20945,15 +20979,15 @@ if (!lv.toIsClient && !a.fromIsClient)
 continue;
 if (lv.to === dev)
 continue;
-const cluster = bgpIdOf(a.to);
-reflect = { originator: r.originator || lv.to, clusters: [cluster ? (0, ipmath_1.formatAddr)(cluster) : a.to].concat(r.clusters || []), nextHop: r.nextHop || lv.via };
+const cluster = clusterOf(a.to);
+reflect = { originator: r.originator || lv.to, clusters: [cluster || a.to].concat(r.clusters || []), nextHop: r.nextHop || lv.via };
 }
 }
 if (reflect) {
 if (reflect.originator === dev)
 continue;
-const mine = bgpIdOf(dev);
-if (mine && isReflector(dev) && reflect.clusters.indexOf((0, ipmath_1.formatAddr)(mine)) >= 0)
+const mine = isReflector(dev) ? clusterOf(dev) : null;
+if (mine && reflect.clusters.indexOf(mine) >= 0)
 continue;
 }
 let asPath = r.asPath;
@@ -30587,6 +30621,50 @@ const asns = devs.map((d) => (0, services_1.bgpAsn)(model.index.devices.get(d)))
 const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
 if (ebgp)
 emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+}
+},
+},
+{
+id: 'bgp-cluster-id',
+severity: 'error',
+title: 'Cluster ID that can’t be one',
+reads: 'BGP relations: cluster-id, cluster-id.<device>; devices: protocols.bgp.asn',
+run(model, emit) {
+const seen = new Map();
+for (const r of model.relations) {
+if (baseProtocol(model, r) !== 'bgp')
+continue;
+const keys = r.attrs.filter(([k]) => k === 'cluster-id' || k.indexOf('cluster-id.') === 0);
+if (!keys.length)
+continue;
+const at = { ref: 'relation:' + r.id, field: 'attrs' };
+const devs = (0, types_1.relationDevices)(r);
+const refs = ['relation:' + r.id].concat(devs.map((d) => 'device:' + d));
+if (keys.some(([k]) => k === 'cluster-id'))
+emit({ message: `BGP ${r.id}: cluster-id is written for both ends; write it for the reflector only (cluster-id: {<reflector>: <id>})`, refs, at });
+let bad = false;
+for (const [k, v] of keys) {
+if ((0, routing_1.parseClusterId)(v) === null) {
+bad = true;
+emit({ message: `BGP ${r.id}: ${k} is "${v}"; it is a dotted quad (1.1.1.1) or a number from 0 to 4294967295`, refs, at });
+}
+else if (k.indexOf('cluster-id.') === 0) {
+const dev = k.slice('cluster-id.'.length);
+if (!seen.has(dev))
+seen.set(dev, new Set());
+seen.get(dev).add((0, routing_1.parseClusterId)(v));
+}
+}
+if (bad)
+continue;
+const asns = devs.map((d) => (0, services_1.bgpAsn)(model.index.devices.get(d)));
+const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
+if (ebgp)
+emit({ message: `BGP ${r.id}: cluster-id on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+}
+for (const [dev, ids] of seen) {
+if (ids.size > 1)
+emit({ message: `${dev} has more than one cluster-id (${Array.from(ids).sort().join(', ')}); a reflector has one`, refs: ['device:' + dev], at: { ref: 'device:' + dev, field: 'protocols' } });
 }
 },
 },
@@ -81194,6 +81272,7 @@ const MEANING = {
 'ospf-area-mismatch': M('contradiction', 'Use the same OSPF area on both ends of the adjacency.', 'The adjacency does not form: routes over it are missing.'),
 'ospf-network-type-mismatch': M('contradiction', 'Use the same OSPF network type on both ends.', 'The adjacency may not form, or forms but routes wrongly.'),
 'ospf-timer-mismatch': M('contradiction', 'Use the same hello and dead intervals on both ends.', 'The adjacency does not form.'),
+'bgp-cluster-id': M('contradiction', 'Write cluster-id for the reflector only, once, as a dotted quad or a number, on an iBGP session.', 'The cluster ID is not used as written: redundant reflectors may not share a cluster.'),
 'bgp-rr-client': M('contradiction', 'Write rr-client for the reflector only, true, on an iBGP session.', 'No route is reflected over the session as written.'),
 'bgp-peer-as': M('contradiction', 'Make each side’s peer AS match the other’s local AS.', 'The session does not establish: no routes are exchanged.'),
 'bgp-session-type': M('contradiction', 'Correct the session type or the AS numbers.'),
