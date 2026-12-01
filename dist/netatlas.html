@@ -2134,6 +2134,7 @@ exports.App = exports.DOCK_ROWS = exports.DOCK_KEY = void 0;
 const addresses_1 = __req("model/addresses");
 const document_1 = __req("editor/document");
 const files_1 = __req("ui/files");
+const layout_status_1 = __req("ui/layout-status");
 const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
 const dom_1 = __req("ui/dom");
@@ -2245,6 +2246,7 @@ this.yamlRange = null;
 this.yamlMarkKey = '';
 this.yamlTimer = null;
 this.problemsShown = { error: true, warning: true, info: true };
+this.statusTimer = new layout_status_1.LayoutStatusTimer(() => this.updateLayoutStatus(true));
 this.optWidth = new Map();
 this.moreBtnWidth = 0;
 this.moreBtnFull = 0;
@@ -3696,17 +3698,23 @@ this.updateDevicesControl();
 this.updateLayoutStatus();
 this.layoutFilters();
 }
-updateLayoutStatus() {
+updateLayoutStatus(exact = false) {
 const d = this.mdoc;
 const s = this.session;
 const group = this.$('arrange-group');
 const desc = this.$('arrange-status');
 const buttons = strategies_1.STRATEGIES.map((st) => this.$('btn-arrange-' + st));
+let pendingShown = false;
+let known = null;
 for (const v of ['physical', 'logical']) {
 if (d && s) {
-group.setAttribute('data-status-' + v, s.isFiltered() ? s.filteredStatus(v) : d.layoutStatus(v));
-const m = s.isFiltered() ? s.filteredArrangedWith(v) : d.arrangedWith(v);
-group.setAttribute('data-strategy-' + v, m.length ? m[0] : '');
+const k = (0, layout_status_1.viewLayoutStatus)(d, s, v, exact && v === s.state.view);
+if (v === s.state.view)
+known = k;
+group.setAttribute('data-status-' + v, k.status);
+group.setAttribute('data-strategy-' + v, !k.pending && k.matches.length ? k.matches[0] : '');
+if (k.pending && v === s.state.view)
+pendingShown = true;
 }
 else {
 group.removeAttribute('data-status-' + v);
@@ -3717,6 +3725,8 @@ if (!d || !s) {
 group.removeAttribute('data-status');
 group.removeAttribute('data-view');
 group.removeAttribute('data-filtered');
+group.removeAttribute('aria-busy');
+this.statusTimer.cancel();
 for (const b of buttons) {
 b.disabled = true;
 b.setAttribute('aria-pressed', 'false');
@@ -3728,15 +3738,33 @@ return;
 }
 const view = s.state.view;
 const filtered = s.isFiltered();
-const matches = filtered ? s.filteredArrangedWith(view) : d.arrangedWith(view);
-const status = filtered ? s.filteredStatus(view) : d.layoutStatus(view);
-const current = matches.length ? matches[0] : null;
+known = known || (0, layout_status_1.viewLayoutStatus)(d, s, view, exact);
+const status = known.status;
 group.setAttribute('data-status', status);
 group.setAttribute('data-view', view);
 if (filtered)
 group.setAttribute('data-filtered', 'true');
 else
 group.removeAttribute('data-filtered');
+if (pendingShown) {
+group.setAttribute('aria-busy', 'true');
+strategies_1.STRATEGIES.forEach((st, i) => {
+const b = buttons[i];
+b.disabled = false;
+b.setAttribute('aria-pressed', 'false');
+b.classList.remove('current', 'same');
+b.title = `${strategies_1.STRATEGY_LABEL[st]}: ${STRATEGY_HELP[st]} (Checking whether the ${view} view already looks like this…)`;
+});
+const msg = `Checking how the ${filtered ? 'filtered ' : ''}${view} view is arranged…`;
+if (desc.textContent !== msg)
+desc.textContent = msg;
+group.title = msg;
+this.statusTimer.request();
+return;
+}
+group.removeAttribute('aria-busy');
+const matches = known.matches;
+const current = matches.length ? matches[0] : null;
 strategies_1.STRATEGIES.forEach((st, i) => {
 const b = buttons[i];
 const isCurrent = st === current;
@@ -3759,6 +3787,9 @@ const msg = current
 if (desc.textContent !== msg)
 desc.textContent = msg;
 group.title = msg;
+}
+layoutStatusSettled() {
+return !this.statusTimer.armed && this.$('arrange-group').getAttribute('aria-busy') !== 'true';
 }
 get findOpen() {
 return !this.$('find-bar').hidden;
@@ -11876,6 +11907,26 @@ Object.defineProperty(exports, "setKey", { enumerable: true, get: function () { 
 const virtual_1 = __req("model/virtual");
 const capabilities_1 = __req("model/capabilities");
 const device_types_1 = __req("model/device-types");
+const inputs = new WeakMap();
+function inputOf(m) {
+let r = inputs.get(m);
+if (!r) {
+const input = (0, input_1.layoutInput)(m);
+inputs.set(m, (r = { input, sig: (0, input_1.layoutSignature)(input) }));
+}
+return r;
+}
+const nodeIds = new WeakMap();
+function nodeIdsOf(m, view) {
+let c = nodeIds.get(m);
+if (!c)
+nodeIds.set(m, (c = {}));
+let ids = c[view];
+if (!ids)
+ids = c[view] = (0, positions_1.viewNodes)(view, inputOf(m).input).map((n) => n.id);
+return ids;
+}
+const MEMO_KEEP = 4;
 exports.MAX_INPUT_BYTES = parse_1.DEFAULT_YAML_LIMITS.maxBytes;
 exports.ENTITY_KINDS = ['device', 'link', 'network', 'relation', 'interconnect', 'group', 'protocol'];
 exports.SECTION = {
@@ -11917,6 +11968,9 @@ this.paths = new Map();
 this.edited = false;
 this.renames = new Map();
 this.autoMemo = new Map();
+this.shownMemo = new WeakMap();
+this.storedMemo = new WeakMap();
+this.layoutRuns = 0;
 this.root = root;
 this.fileName = fileName;
 this.origin = origin;
@@ -12045,7 +12099,31 @@ this.markChanged();
 }
 displayedPositions(view) {
 const m = this.result.model;
-return m ? (0, positions_1.resolvePositions)(view, (0, input_1.layoutInput)(m), m.layout[view]) : new Map();
+if (!m)
+return new Map();
+let c = this.shownMemo.get(m);
+if (!c)
+this.shownMemo.set(m, (c = {}));
+let p = c[view];
+if (!p) {
+p = this.storedShown(view) ? (0, positions_1.resolvePositions)(view, inputOf(m).input, m.layout[view]) : this.autoLayout(view, 'default');
+c[view] = p;
+}
+return p;
+}
+storedShown(view) {
+const m = this.result.model;
+if (!m)
+return false;
+let c = this.storedMemo.get(m);
+if (!c)
+this.storedMemo.set(m, (c = {}));
+let v = c[view];
+if (v === undefined) {
+const stored = m.layout[view];
+v = c[view] = stored.size > 0 && nodeIdsOf(m, view).some((id) => stored.has(id));
+}
+return v;
 }
 hasStoredLayout(view) {
 const m = this.result.model;
@@ -12055,10 +12133,12 @@ maintainLayout(pre) {
 const post = this.result.model;
 if (!post)
 return;
-const preIn = (0, input_1.layoutInput)(pre);
-const postIn = (0, input_1.layoutInput)(post);
-if ((0, input_1.layoutSignature)(preIn) === (0, input_1.layoutSignature)(postIn))
+const preI = inputOf(pre);
+const postI = inputOf(post);
+if (preI.sig === postI.sig)
 return;
+const preIn = preI.input;
+const postIn = postI.input;
 let changed = false;
 for (const view of positions_1.LAYOUT_VIEWS) {
 const shown = (0, positions_1.resolvePositions)(view, preIn, pre.layout[view]);
@@ -12089,41 +12169,105 @@ changed = true;
 if (changed)
 this.revalidate();
 }
+memoOf(view, create) {
+const m = this.result.model;
+if (!m)
+return undefined;
+const key = view + '\n' + inputOf(m).sig;
+let r = this.autoMemo.get(key);
+if (r) {
+this.autoMemo.delete(key);
+this.autoMemo.set(key, r);
+return r;
+}
+if (!create)
+return undefined;
+this.autoMemo.set(key, (r = new Map()));
+const mine = Array.from(this.autoMemo.keys()).filter((k) => k.indexOf(view + '\n') === 0);
+mine.slice(0, Math.max(0, mine.length - MEMO_KEEP)).forEach((k) => this.autoMemo.delete(k));
+return r;
+}
 autoLayout(view, strategy = 'default') {
 const m = this.result.model;
 if (!m)
 return new Map();
-const input = (0, input_1.layoutInput)(m);
-const key = view + '\n' + (0, input_1.layoutSignature)(input);
-let r = this.autoMemo.get(key);
-if (!r) {
-r = new Map();
-Array.from(this.autoMemo.keys()).forEach((k) => {
-if (k.indexOf(view + '\n') === 0)
-this.autoMemo.delete(k);
-});
-this.autoMemo.set(key, r);
-}
+const r = this.memoOf(view, true);
 let pos = r.get(strategy);
-if (!pos)
-r.set(strategy, (pos = (0, strategies_1.strategyPositions)(view, input, strategy)));
+if (pos)
+return pos;
+const input = inputOf(m).input;
+let base = r.get('default');
+if (!base) {
+base = (0, strategies_1.strategyPositions)(view, input, 'default');
+this.layoutRuns++;
+r.set('default', base);
+}
+if (strategy === 'default')
+return base;
+pos = (0, strategies_1.strategyFromDefault)(view, input, base, strategy);
+this.layoutRuns++;
+r.set(strategy, pos);
 return pos;
 }
 arrangedWith(view) {
-const shown = this.displayedPositions(view);
+this.settleLayoutStatus(view);
+return this.arrangedWithKnown(view).matches;
+}
+arrangedWithKnown(view) {
+const m = this.result.model;
+if (!m)
+return { matches: [], unknown: [] };
 const routing = this.routing(view);
-return strategies_1.STRATEGIES.filter((s) => strategies_1.STRATEGY_ROUTING[s] === routing && (0, positions_1.samePositions)(shown, this.autoLayout(view, s)));
+const r = this.memoOf(view, false);
+const shown = this.storedShown(view) ? this.displayedPositions(view) : r && r.get('default');
+const matches = [];
+const unknown = [];
+for (const s of strategies_1.STRATEGIES) {
+if (strategies_1.STRATEGY_ROUTING[s] !== routing)
+continue;
+const auto = r && r.get(s);
+if (!shown || !auto)
+unknown.push(s);
+else if ((0, positions_1.samePositions)(shown, auto))
+matches.push(s);
+}
+return { matches, unknown };
+}
+settleLayoutStatus(view) {
+const m = this.result.model;
+if (!m)
+return;
+if (!this.storedShown(view))
+this.autoLayout(view, 'default');
+const routing = this.routing(view);
+for (const s of strategies_1.STRATEGIES)
+if (strategies_1.STRATEGY_ROUTING[s] === routing)
+this.autoLayout(view, s);
+}
+viewSize(view) {
+const m = this.result.model;
+return m ? nodeIdsOf(m, view).length : 0;
 }
 routing(view) {
 const m = this.result.model;
 return m ? m.layout.routing[view] : undefined;
 }
 layoutStatus(view) {
+const k = this.layoutStatusKnown(view);
+if (k !== 'pending')
+return k;
+this.settleLayoutStatus(view);
+return this.layoutStatusKnown(view);
+}
+layoutStatusKnown(view) {
 const m = this.result.model;
 if (!m || (m.layout[view].size === 0 && !m.layout.routing[view]))
 return 'auto';
-if (this.arrangedWith(view).length)
+const k = this.arrangedWithKnown(view);
+if (k.matches.length)
 return 'auto';
+if (k.unknown.length)
+return 'pending';
 const shown = this.displayedPositions(view);
 return Array.from(m.layout.manual[view]).some((id) => shown.has(id)) ? 'manual' : 'edited';
 }
@@ -12170,7 +12314,7 @@ movePositions(view, updates, label = 'Move') {
 const m = this.result.model;
 if (!m)
 return false;
-const next = new Map((0, positions_1.resolvePositions)(view, (0, input_1.layoutInput)(m), m.layout[view]));
+const next = new Map((0, positions_1.resolvePositions)(view, inputOf(m).input, m.layout[view]));
 updates.forEach((p, id) => {
 if (next.has(id))
 next.set(id, { x: Math.round(p.x), y: Math.round(p.y) });
@@ -26590,6 +26734,7 @@ __defs["layout/strategies"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.STRATEGY_ROUTING = exports.STRATEGY_KEYWORDS = exports.STRATEGY_HINT = exports.STRATEGY_LABEL = exports.STRATEGIES = void 0;
 exports.strategyPositions = strategyPositions;
+exports.strategyFromDefault = strategyFromDefault;
 exports.allStrategyPositions = allStrategyPositions;
 const geometry_1 = __req("layout/geometry");
 const input_1 = __req("layout/input");
@@ -26622,7 +26767,9 @@ const COMPACT_SHRINK = 0.55;
 const COMPACT_GAP = { physical: [56, 72], logical: [64, 64] };
 const EPS = 0.5;
 function strategyPositions(view, input, strategy) {
-const base = (0, positions_1.autoPositions)(view, input);
+return strategyFromDefault(view, input, (0, positions_1.autoPositions)(view, input), strategy);
+}
+function strategyFromDefault(view, input, base, strategy) {
 if (strategy === 'default' || base.size === 0)
 return base;
 return withRoom(view, input, base, strategy === 'structured' ? structured : compact);
@@ -46654,6 +46801,66 @@ img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
 }
 
 };
+__defs["ui/layout-status"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.LayoutStatusTimer = exports.LAYOUT_STATUS_DELAY = exports.SYNC_STATUS_NODES = void 0;
+exports.viewLayoutStatus = viewLayoutStatus;
+exports.SYNC_STATUS_NODES = 40;
+exports.LAYOUT_STATUS_DELAY = 400;
+function viewLayoutStatus(d, s, v, exact) {
+if (s.isFiltered(v)) {
+if (exact || s.filteredViewSize(v) <= exports.SYNC_STATUS_NODES)
+s.settleFiltered(v);
+const k = s.filteredArrangedWithKnown(v);
+if (!exact || !k.unknown.length)
+return { status: s.filteredStatusKnown(v), matches: k.matches, pending: k.unknown.length > 0 };
+return { status: k.matches.length ? 'auto' : 'manual', matches: k.matches, pending: false };
+}
+if (exact || d.viewSize(v) <= exports.SYNC_STATUS_NODES)
+d.settleLayoutStatus(v);
+const k = d.arrangedWithKnown(v);
+const status = d.layoutStatusKnown(v);
+if (!exact || !k.unknown.length)
+return { status, matches: k.matches, pending: k.unknown.length > 0 };
+return { status: k.matches.length ? 'auto' : status === 'pending' ? 'manual' : status, matches: k.matches, pending: false };
+}
+class LayoutStatusTimer {
+constructor(run, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, delay = exports.LAYOUT_STATUS_DELAY) {
+this.run = run;
+this.timers = timers;
+this.delay = delay;
+this.timer = null;
+this.running = false;
+this.runs = 0;
+}
+request() {
+if (this.timer !== null || this.running)
+return;
+this.timer = this.timers.set(() => {
+this.timer = null;
+this.running = true;
+this.runs++;
+try {
+this.run();
+}
+finally {
+this.running = false;
+}
+}, this.delay);
+}
+get armed() {
+return this.timer !== null;
+}
+cancel() {
+if (this.timer !== null)
+this.timers.clear(this.timer);
+this.timer = null;
+}
+}
+exports.LayoutStatusTimer = LayoutStatusTimer;
+
+};
 __defs["model/connect"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -57925,6 +58132,9 @@ this.placementKey = '';
 this.simUp = null;
 this.simUpKey = '';
 this.beforeFocus = null;
+this.arranged = new WeakMap();
+this.layoutRuns = 0;
+this.sizes = new WeakMap();
 this.input = (0, input_1.layoutInput)(model);
 }
 setSimulated(res) {
@@ -58228,7 +58438,7 @@ let t = this.temp[view];
 if (!t)
 this.tempRouting[view] = null;
 if (!t)
-t = this.temp[view] = this.model.layout.routing[view] === 'orthogonal' ? (0, strategies_1.strategyPositions)(view, this.viewInput(view), 'structured') : (0, positions_1.autoPositions)(view, this.viewInput(view));
+t = this.temp[view] = this.strategyFor(view, this.viewInput(view), this.model.layout.routing[view] === 'orthogonal' ? 'structured' : 'default');
 return t;
 }
 return this.resolvedPositions(view);
@@ -58249,14 +58459,70 @@ this.temp[view] = next;
 this.state.positions[view].delete(ref);
 return true;
 }
+strategyFor(view, input, st) {
+let r = this.arranged.get(input);
+if (!r)
+this.arranged.set(input, (r = new Map()));
+let pos = r.get(view + '|' + st);
+if (pos)
+return pos;
+let base = r.get(view + '|default');
+if (!base) {
+base = (0, strategies_1.strategyPositions)(view, input, 'default');
+this.layoutRuns++;
+r.set(view + '|default', base);
+}
+if (st === 'default')
+return base;
+pos = (0, strategies_1.strategyFromDefault)(view, input, base, st);
+this.layoutRuns++;
+r.set(view + '|' + st, pos);
+return pos;
+}
 filteredStatus(view) {
 return this.filteredArrangedWith(view).length ? 'auto' : 'manual';
 }
+filteredStatusKnown(view) {
+const k = this.filteredArrangedWithKnown(view);
+return k.matches.length ? 'auto' : k.unknown.length ? 'pending' : 'manual';
+}
 filteredArrangedWith(view) {
+this.settleFiltered(view);
+return this.filteredArrangedWithKnown(view).matches;
+}
+filteredArrangedWithKnown(view) {
 const cur = this.positionsFor(view);
+const r = this.arranged.get(this.viewInput(view));
+const routing = this.routingFor(view);
+const matches = [];
+const unknown = [];
+for (const st of strategies_1.STRATEGIES) {
+if (strategies_1.STRATEGY_ROUTING[st] !== routing)
+continue;
+const auto = r && r.get(view + '|' + st);
+if (!auto)
+unknown.push(st);
+else if ((0, positions_1.samePositions)(cur, auto))
+matches.push(st);
+}
+return { matches, unknown };
+}
+settleFiltered(view) {
 const input = this.viewInput(view);
 const routing = this.routingFor(view);
-return strategies_1.STRATEGIES.filter((st) => strategies_1.STRATEGY_ROUTING[st] === routing && (0, positions_1.samePositions)(cur, (0, strategies_1.strategyPositions)(view, input, st)));
+for (const st of strategies_1.STRATEGIES)
+if (strategies_1.STRATEGY_ROUTING[st] === routing)
+this.strategyFor(view, input, st);
+}
+filteredViewSize(view) {
+const input = this.viewInput(view);
+let c = this.sizes.get(input);
+if (!c)
+this.sizes.set(input, (c = {}));
+let n = c[view];
+if (n === undefined)
+n = c[view] = (0, positions_1.viewNodes)(view, input).length;
+return n;
 }
 routingFor(view) {
 const t = this.isFiltered(view) ? this.tempRouting[view] : null;
@@ -58266,7 +58532,7 @@ return this.model.layout.routing[view];
 }
 arrangeFiltered(strategy = 'default') {
 const view = this.state.view;
-const auto = (0, strategies_1.strategyPositions)(view, this.viewInput(view), strategy);
+const auto = this.strategyFor(view, this.viewInput(view), strategy);
 const cur = this.positionsFor(view);
 let moved = 0;
 auto.forEach((p, id) => {

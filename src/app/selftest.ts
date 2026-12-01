@@ -59,8 +59,10 @@ export async function runSelfTest(app: App, doc: Document): Promise<Check[]> {
   const checks: Check[] = [];
   const check = (name: string, ok: boolean, detail?: string): void => {
     checks.push({ name, ok, detail });
-    // if the run never finishes, the page still says how far it got
+    // if the run never finishes, the page still says how far it got — and the console (Chrome's log on stderr, which
+    // scripts/browser-selftest.mjs reads when the browser has to be stopped)
     doc.body.setAttribute('data-selftest-last', `${checks.length}: ${name}`);
+    console.info(`netatlas-selftest ${checks.length}: ${name}`);
   };
   const count = (sel: string): number => doc.querySelectorAll('#viewport ' + sel).length;
   const q = (sel: string): HTMLElement | null => doc.querySelector(sel) as HTMLElement | null;
@@ -85,7 +87,7 @@ export async function runSelfTest(app: App, doc: Document): Promise<Check[]> {
     await tick(10);
     return !!b;
   };
-  /** layout status of a view, as tracked on the Auto-arrange group: "auto" | "manual" | "edited" */
+  /** layout status of a view, as tracked on the Auto-arrange group: "auto" | "manual" | "edited" ("pending" while a large view's is decided) */
   const status = (v: 'physical' | 'logical'): string => (q('#arrange-group') || { getAttribute: () => '' }).getAttribute('data-status-' + v) || '';
   const arrangeBtn = (s: string): HTMLButtonElement => q('#btn-arrange-' + s) as HTMLButtonElement;
   const STRATS = ['default', 'compact', 'structured'];
@@ -101,9 +103,11 @@ export async function runSelfTest(app: App, doc: Document): Promise<Check[]> {
   const MANUAL_MSG = 'This view has manually adjusted positions. Each Auto-arrange option replaces them after a confirmation.';
   /**
    * The Auto-arrange options' look: 'done' = one option pressed (the matching one) and disabled, the others
-   * available unless they give the same positions; 'todo' = nothing pressed, all three available.
+   * available unless they give the same positions; 'todo' = nothing pressed, all three available;
+   * 'pending' = the status is still being decided (a large view: App.updateLayoutStatus), never taken for 'todo'.
    */
   const arrangeLook = (): string => {
+    if (!app.layoutStatusSettled()) return 'pending';
     const bs = STRATS.map(arrangeBtn);
     const pressed = bs.filter((b) => b.getAttribute('aria-pressed') === 'true');
     if (pressed.length === 1 && pressed[0].disabled && pressed[0].classList.contains('current') && bs.every((b) => b === pressed[0] || b.disabled === b.classList.contains('same'))) return 'done';

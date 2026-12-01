@@ -304,6 +304,23 @@ anything else.
   functions of the Default result, so they inherit its determinism; which
   one a view "is arranged with" is found by comparing positions, never
   stored.
+  *Cost:* arranging a large view takes seconds, so the status is never
+  computed on the way of an edit. `ModelDoc` keeps each strategy's result
+  per view and layout signature (the last four, so undo and redo find
+  theirs; Compact and Structured from the Default kept,
+  `strategyFromDefault`), and the layout input, the displayed positions and
+  the view's nodes once per model. `arrangedWithKnown` /
+  `layoutStatusKnown` (and the session's `filtered…Known` for a filtered
+  view) only compare results already computed and say "pending" for what
+  is missing; `settleLayoutStatus` computes it. The UI settles a view of at
+  most 40 nodes at once (every example; the self-test's own 96-device model
+  is larger); a larger one shows a neutral pending state (no option
+  pressed, every option available, `aria-busy`) and is settled 400 ms later
+  (`App.updateLayoutStatus`, `ui/layout-status.ts`). That one settling shows
+  the view exactly, never pending again, and the timer never re-arms from
+  its own run: every pending state ends. Running an option decides exactly
+  (`arrangedWith`). *Trade-off:* a large view's status appears a moment
+  after an edit, and computing it still takes the main thread then.
 * **Modified is a comparison, not a flag.** `ModelDoc` keeps the text it was
   opened or last saved with; the model is modified when its export differs.
   Undo back to the saved state is therefore unmodified, and a save records
@@ -370,10 +387,13 @@ anything else.
   few small classes (`ModelDoc`, `Session`, `App`, `Editor`). The UI layer
   is still the largest part (`app.ts`, `inspector.ts`); splitting it further
   would mostly move code around without clearer boundaries.
-* **Bundling.** `tsc` compiles to CommonJS in `build/js/`, and
-  `scripts/build.mjs` wraps the modules (entry `app/main`) into one inline
-  script and inlines the CSS. The output is deterministic, so a checked-in
-  HTML file can be verified against the source (below).
+* **Bundling.** `tsc` compiles to CommonJS in `build/js/` without comments
+  (`removeComments`), and `scripts/build.mjs` removes each line's
+  indentation outside string, template and regular-expression literals
+  (found by TypeScript's parser; the build fails if a literal would
+  change), wraps the modules (entry `app/main`) into one inline script and
+  inlines the CSS. The output is deterministic, so a checked-in HTML file
+  can be verified against the source (below).
 
 ## Extending
 
