@@ -318,21 +318,24 @@ export interface PaceState {
   pulse: number;
 }
 
+/** The simulation's clock and events, as the pacing drives them (Simulation.clock). */
+export interface PacerClock {
+  now: number;
+  nextTime(): number | null;
+  /** true when it stopped before a delivery the presentation holds; `yieldNow`: the frame budget, asked within a moment too */
+  runUntil(t: number, stop: () => boolean, yieldNow?: () => boolean): boolean;
+  run(t: number): void;
+  readonly flightSerial: number;
+  flightsSince(serial: number): Flight[];
+  /** the presentation's hold the engine asks before a delivery (the pacing installs it; null: none) */
+  hold: ((flight: number) => boolean) | null;
+  /** the flight of the delivery next due that is held, if any */
+  heldNext(): number | null;
+}
+
 export interface PacerHost {
   /** the simulation's clock and events */
-  engine: {
-    now: number;
-    nextTime(): number | null;
-    /** true when it stopped before a delivery the presentation holds; `yieldNow`: the frame budget, asked within a moment too */
-    runUntil(t: number, stop: () => boolean, yieldNow?: () => boolean): boolean;
-    run(t: number): void;
-    readonly flightSerial: number;
-    flightsSince(serial: number): Flight[];
-    /** the presentation's hold the engine asks before a delivery (the pacing installs it; null: none) */
-    hold: ((flight: number) => boolean) | null;
-    /** the flight of the delivery next due that is held, if any */
-    heldNext(): number | null;
-  };
+  engine: PacerClock;
   /** is a flight one whose dot is drawn (its view, a protocol shown) */
   shown(f: Flight): boolean;
   /** the model's range of traversal costs (travel.ts; null: none known, every hop takes the neutral time) */

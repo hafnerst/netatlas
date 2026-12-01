@@ -58,13 +58,10 @@ import { ExecScope, scopedModel } from '../analysis/exec-scope';
 import { virtBridgeId } from '../model/virtual';
 import { leaseText } from '../model/addresses';
 import { FailureResult, refLabel, simulate } from '../analysis/failure';
-import { fmtSec } from '../analysis/sim/engine';
 import { CONV_LIMIT, FRAME_MAX, PACE_SCALES, PACE_SPEEDS, PaceMode, Pacer, conversationKey, flightKey, scaleText } from '../analysis/sim/pacing';
-import { TravelScale, travelScale } from '../analysis/sim/travel';
 import { ParamValue, Resolved, formatValue, sourceText } from '../analysis/sim/params';
-import { DeviceStateView, SimProtocolEntry, Simulation, hasLifecycle } from '../analysis/sim/simulation';
+import { DeviceStateView, OpaqueSpec, QuerierInfo, SimProtocolEntry, Simulation, SnoopRole, TestKind, TravelScale, fmtSec, hasLifecycle, travelScale } from '../analysis/sim/simulation';
 import { StatusPlacer } from './status-place';
-import { QuerierInfo, SnoopRole } from '../analysis/sim/multicast';
 import { SNOOP_FONT, SNOOP_GAP, SNOOP_ROW, snoopBlock } from '../layout/sizes';
 import { textWidth } from '../layout/text';
 
@@ -74,7 +71,6 @@ import { TestPlan } from '../analysis/sim/test-plan';
 import { TestForm } from './sim-test-form';
 import { AppForm, IfaceForm, JoinForm, LeaveForm, OpaqueFailForm, OpaqueForm, StreamForm } from './sim-event-forms';
 import { listKey, renderEvents } from './sim-event-list';
-import { TestKind } from '../analysis/sim/transport';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
 import { Flight, Headers, McDecision, NetEvent, SessionStatus, SimEvent, TableTimer, Track } from '../analysis/sim/types';
 import { lookupProtocol } from '../model/protocols';
@@ -241,12 +237,12 @@ export class SimController implements SimulationMode {
     // the senders: those chosen, else every device (the engine is told when they are not every device)
     const devs = host.model().devices;
     for (const d of devs) if (!o.senders || o.senders.indexOf(d.id) >= 0) this.senders.add(d.id);
-    if (this.senders.size !== devs.length) this.sim.engine.setSenders(this.senders, devs.filter((d) => this.senders.has(d.id)).map((d) => d.id).sort().join(', ') || 'none');
-    this.stateSeen = this.sim.engine.stateVersion;
+    if (this.senders.size !== devs.length) this.sim.setSenders(this.senders, devs.filter((d) => this.senders.has(d.id)).map((d) => d.id).sort().join(', ') || 'none');
+    this.stateSeen = this.sim.stateVersion;
     this.travel = this.travelOfModel();
     this.pacer = new Pacer(
       {
-        engine: this.sim.engine,
+        engine: this.sim.clock,
         // (shown: in the view on screen, of what is shown, and drawn there — a track of the scene the dot can travel)
         shown: (f) => f.view === this.host.view() && this.flightShown(f) && this.renderable(f),
         travel: () => this.travel,
@@ -296,7 +292,7 @@ export class SimController implements SimulationMode {
   highlighted(): Set<string> | null {
     if (!this.domain) return null;
     // what a broadcast reaches changes with what is up: computed again on every change
-    const k = this.sim.engine.stateVersion + '|' + this.sim.downRefs().join(',');
+    const k = this.sim.stateVersion + '|' + this.sim.downRefs().join(',');
     if (k !== this.domainKey) {
       this.domainKey = k;
       this.domain.refs = new Set(this.sim.broadcastDomain(this.domain.from).refs);
@@ -310,7 +306,7 @@ export class SimController implements SimulationMode {
     if (!d.refs.length) return false;
     const what = 'link' in from ? `cable ${from.link}${from.vlan ? ' in VLAN ' + from.vlan : ''}` : `${from.dev}:${from.iface}`;
     this.domain = { refs: new Set(d.refs), what, from };
-    this.domainKey = this.sim.engine.stateVersion + '|' + this.sim.downRefs().join(',');
+    this.domainKey = this.sim.stateVersion + '|' + this.sim.downRefs().join(',');
     this.host.changed();
     this.host.toast(`Broadcast domain of ${what}${d.vlan ? ' (VLAN ' + d.vlan + ')' : ''}: ${d.devices.length} device${d.devices.length === 1 ? '' : 's'}, ${d.links.length} cable${d.links.length === 1 ? '' : 's'} highlighted.`);
     this.actionsKey = '';
@@ -373,7 +369,7 @@ export class SimController implements SimulationMode {
    * which messages came first.
    */
   private travelOfModel(): TravelScale | null {
-    return travelScale(this.sim.engine.cableCosts());
+    return travelScale(this.sim.cableCosts());
   }
 
   /** Start or stop the clock as the state says (one frame per screen refresh; under reduced motion the same, with static arrows). */
@@ -626,7 +622,7 @@ export class SimController implements SimulationMode {
     next.forEach((id) => this.senders.add(id));
     const all = this.allSenders();
     const names = m.devices.filter((d) => next.has(d.id)).map((d) => d.id).sort();
-    this.sim.engine.setSenders(all ? null : next, all ? 'every device' : names.length ? names.join(', ') : 'none');
+    this.sim.setSenders(all ? null : next, all ? 'every device' : names.length ? names.join(', ') : 'none');
     if (this.sendersUi) this.sendersUi.set(this.senders);
     if (this.host.sendersChanged) this.host.sendersChanged(new Set(this.senders));
     this.pacer.reshow();
@@ -716,7 +712,7 @@ export class SimController implements SimulationMode {
 
   /** The devices' lifecycle now (computed again only when the simulation's state changed); a device outside the execution scope is "Not run". */
   private deviceStates(): Map<string, DeviceStateView> {
-    const ver = this.sim.engine.stateVersion;
+    const ver = this.sim.stateVersion;
     if (!this.powerStates || this.powerStates.ver !== ver) {
       const states = this.sim.deviceStates();
       if (this.scope) for (const d of this.host.model().devices) if (!this.scope.devices.has(d.id)) states.set(d.id, { state: 'outside', label: 'Not run', detail: `outside the execution scope (${this.scope.label}): not simulated, nothing answers from it` });
@@ -979,7 +975,7 @@ export class SimController implements SimulationMode {
 
   snoopBadges(): Map<string, SnoopRole[]> {
     const out = new Map<string, SnoopRole[]>();
-    for (const id of Array.from(this.sim.engine.net.devices.keys()).sort()) {
+    for (const id of this.sim.simDeviceIds().sort()) {
       const rs = this.sim.multicast.snoopRoles(id);
       if (rs.length) out.set(id, rs);
     }
@@ -1045,7 +1041,7 @@ export class SimController implements SimulationMode {
     const target = now + this.pacer.behind;
     return this.sim.multicast.querierRoles().map((q) => {
       const next: 'none' | 'scheduled' | 'overdue' = q.nextAt < 0 ? 'none' : q.nextAt <= target && q.nextAt > now ? 'overdue' : 'scheduled';
-      const hops = q.lastQuery < 0 ? [] : this.sim.engine.flights.filter((f) => f.protocol === 'igmp' && f.sender === q.dev && /Query/.test(f.label) && f.t0 >= q.lastQuery - 1 && f.view === this.host.view()).map((f) => {
+      const hops = q.lastQuery < 0 ? [] : this.sim.allFlights.filter((f) => f.protocol === 'igmp' && f.sender === q.dev && /Query/.test(f.label) && f.t0 >= q.lastQuery - 1 && f.view === this.host.view()).map((f) => {
         const it = this.pacer.find(f.id);
         const st = it ? this.pacer.state(it) : null;
         const display = f.dropped !== undefined ? 'lost on the way' : !this.flightShown(f) ? 'not drawn: its protocol is not shown' : !it ? 'gone from the screen (or before the display took it in)' : !it.drawn ? 'not drawn: cable activity (bundled)' : st && st.phase === 'waiting' ? 'still to come on screen' : st && (st.phase === 'moving' || st.phase === 'transit') ? 'on screen' : 'arrived';
@@ -1126,14 +1122,14 @@ export class SimController implements SimulationMode {
 
   /** The VMs on another host than their own now (restarted by their HA cluster). */
   placement(): Map<string, string> {
-    return new Map(this.sim.engine.vmHost);
+    return new Map(this.sim.vmHost);
   }
 
   /** Draw the dots now, and (when `ui`) the panels and the tables; what is down changed: the marks. */
   refresh(ui: boolean): void {
     if (this.stopped) return;
-    if (this.sim.engine.stateVersion !== this.stateSeen) {
-      this.stateSeen = this.sim.engine.stateVersion;
+    if (this.sim.stateVersion !== this.stateSeen) {
+      this.stateSeen = this.sim.stateVersion;
       this.actionsKey = '';
       this.host.changed();
     }
@@ -1355,8 +1351,7 @@ export class SimController implements SimulationMode {
 
   private cabled(dev: string, iface: string): boolean {
     // (a host's uplink: its cable ends at its virtual switch in the simulation)
-    const p = this.sim.engine.simPort(dev, iface);
-    return this.sim.engine.net.ends.has(p.device + '|' + p.port);
+    return this.sim.isCabled(dev, iface);
   }
 
   // ------------------------------------------------------------ the tables
@@ -1466,7 +1461,7 @@ export class SimController implements SimulationMode {
   /** The packet inspector for a dot (a flight): the simulation pauses first. */
   inspectFlight(id: number, near?: { x: number; y: number; w: number; h: number } | null): boolean {
     const it = this.pacer.find(id);
-    const f = it ? it.f : this.sim.engine.flights.find((x) => x.id === id);
+    const f = it ? it.f : this.sim.allFlights.find((x) => x.id === id);
     // illustrative data on a non-IP interconnect: its own rows, no layers
     const op = f ? f.illustrative : undefined;
     if (f && op) {
@@ -1495,7 +1490,7 @@ export class SimController implements SimulationMode {
    */
   forwardingOf(f: Flight): Array<{ title: string; d: McDecision }> {
     const out: Array<{ title: string; d: McDecision }> = [];
-    const dec = this.sim.engine.mcDecisions;
+    const dec = this.sim.mcDecisions;
     // (the decision that sent it: the one of the device at this hop's start)
     for (const d of f.parent !== undefined ? dec.get(f.parent) || [] : []) if (d.ports.some((p) => p.sent)) out.push({ title: `${d.layer === 'l2' ? 'Switching' : 'Routing'} at ${d.dev} (sent this hop)`, d });
     for (const d of dec.get(f.id) || []) out.push({ title: `${d.layer === 'l2' ? 'Switching' : 'Routing'} at ${d.dev} (where it arrived)`, d });
@@ -1619,7 +1614,7 @@ export class SimController implements SimulationMode {
       for (const k of ['ipv6', 'dhcp', 'dnszone', 'dnscache', 'mqtt', 'mqttc', 'ptp', 'ntp'] as DevTable[]) if (tabs.indexOf(k) >= 0) items.push({ label: show[k], act: () => void this.showTable(k, dev) });
       if (this.senders.has(dev)) items.push({ label: 'Stop as sender', act: () => void this.setSender(dev, false) });
       else items.push({ label: 'Use as sender', act: () => void this.setSender(dev, true) });
-      const sdv = this.sim.engine.net.devices.get(dev);
+      const sdv = this.sim.simDevice(dev);
       if (d && d.arp && sdv && !sdv.routes) {
         items.push({ label: 'Join multicast group…', act: () => this.multicastFrom(dev, 'join') });
         for (const j of this.sim.multicast.joined(dev)) items.push({ label: `Leave group ${j.group}`, act: () => void this.leaveGroup(dev, j.iface, j.group) });
@@ -1634,12 +1629,12 @@ export class SimController implements SimulationMode {
       this.domainItems(dev, items, x, y);
       // (an external network, a patch panel or TAP has no power of its own: no Power off)
       const lifecycle = hasLifecycle(this.sim.deviceState(dev));
-      if (lifecycle && this.sim.engine.off.has(dev)) items.push({ label: this.sim.engine.booting.has(dev) ? 'Power off (stop booting)' : 'Power on', act: () => (this.sim.engine.booting.has(dev) ? this.powerOff(dev) : this.powerOn(dev)) });
+      if (lifecycle && this.sim.isOff(dev)) items.push({ label: this.sim.isBooting(dev) ? 'Power off (stop booting)' : 'Power on', act: () => (this.sim.isBooting(dev) ? this.powerOff(dev) : this.powerOn(dev)) });
       else if (lifecycle) items.push({ label: 'Power off', act: () => this.powerOff(dev) });
       // a container host: its engine
       const md = this.sim.model.index.devices.get(dev);
-      if (md && md.containerEngine && !this.sim.engine.off.has(dev)) {
-        if (this.sim.engine.enginesOff.has(dev)) items.push({ label: 'Start container engine', act: () => this.did(this.sim.startEngine(dev), `${dev}: container engine started`) });
+      if (md && md.containerEngine && !this.sim.isOff(dev)) {
+        if (this.sim.isEngineStopped(dev)) items.push({ label: 'Start container engine', act: () => this.did(this.sim.startEngine(dev), `${dev}: container engine started`) });
         else items.push({ label: 'Stop container engine', act: () => this.did(this.sim.stopEngine(dev), `${dev}: container engine stopped`) });
       }
       const ifs = this.interfaces().filter((k) => k.indexOf(dev + ':') === 0);
@@ -1652,7 +1647,7 @@ export class SimController implements SimulationMode {
       // a virtual switch or a container network: the bridge the simulation runs it as
       const parts = r.split(':');
       const id = virtBridgeId(parts[1], parts.slice(2).join(':'));
-      if (this.sim.engine.net.devices.has(id)) items.push({ label: 'Show MAC table', act: () => void this.showTable('mac', id) });
+      if (!!this.sim.simDevice(id)) items.push({ label: 'Show MAC table', act: () => void this.showTable('mac', id) });
     }
     return items;
   }
@@ -1684,14 +1679,14 @@ export class SimController implements SimulationMode {
   /** Highlight broadcast domain (of its one interface, or a choice of them), or clear the highlight. */
   private domainItems(dev: string, items: MenuItem[], x: number, y: number): void {
     if (this.domain) items.push({ label: 'Clear broadcast domain highlight', act: () => this.clearDomain() });
-    const ifs = this.sim.engine.broadcastIfaces(dev);
+    const ifs = this.sim.broadcastIfaces(dev);
     if (ifs.length === 1) items.push({ label: 'Highlight broadcast domain', act: () => this.highlightDomain({ dev, iface: ifs[0] }) });
     else if (ifs.length > 1) items.push({ label: 'Highlight broadcast domain…', act: () => this.openMenu(`${dev}: broadcast domain of`, ifs.map((i) => ({ label: i, act: () => void this.highlightDomain({ dev, iface: i }) })), x, y) });
   }
 
   private linkDomainItems(link: string, items: MenuItem[], x: number, y: number): void {
     if (this.domain) items.push({ label: 'Clear broadcast domain highlight', act: () => this.clearDomain() });
-    const vlans = this.sim.engine.linkVlans(link);
+    const vlans = this.sim.linkVlans(link);
     if (vlans.length === 1) items.push({ label: 'Highlight broadcast domain', act: () => this.highlightDomain({ link, vlan: vlans[0] }) });
     else if (vlans.length > 1) items.push({ label: 'Highlight broadcast domain…', act: () => this.openMenu(`Cable ${link}: broadcast domain of`, vlans.map((v) => ({ label: v ? `VLAN ${v}` : 'untagged', act: () => void this.highlightDomain({ link, vlan: v }) })), x, y) });
   }
@@ -1819,7 +1814,7 @@ export class SimController implements SimulationMode {
   }
 
   /** Send illustrative data (Network events): its event in Active events; refused: why. */
-  private sendOpaque(spec: import('../analysis/sim/opaque').OpaqueSpec): string {
+  private sendOpaque(spec: OpaqueSpec): string {
     const a = this.sim.actOpaque(spec);
     this.eventsKey = '';
     this.refresh(true);
@@ -2081,7 +2076,7 @@ export class SimController implements SimulationMode {
 
   /** A device's interfaces for Interface actions: "eth0 - 10.0.0.1" (one with an address), "p1" (a port), cabled or not. */
   private interfaceChoices(dev: string): Array<{ id: string; label: string; cabled: boolean }> {
-    const sd = this.sim.engine.net.devices.get(dev);
+    const sd = this.sim.simDevice(dev);
     return this.interfaces()
       .filter((k) => k.indexOf(dev + ':') === 0)
       .map((k) => {
@@ -2095,10 +2090,10 @@ export class SimController implements SimulationMode {
   /** The flapping cycle in effect: "down 5 s, up 10 s, 3 cycles" (Layer 1 parameters). */
   private flapTimes(): string {
     const p = (k: string): string => {
-      const r = this.sim.engine.params.get(k);
+      const r = this.sim.params.get(k);
       return formatValue(r.def, r.value);
     };
-    const n = this.sim.engine.params.num('flap-cycles');
+    const n = this.sim.params.num('flap-cycles');
     return `down ${p('flap-down')}, up ${p('flap-up')}, ${n ? n + ' cycle' + (n === 1 ? '' : 's') : 'until stopped'}`;
   }
 
@@ -2421,7 +2416,7 @@ export class SimController implements SimulationMode {
     const lt = q('sim-log-table');
     const events = this.sim.events();
     const fk = `${Array.from(this.shown).join(',')}|${this.logFilter}|${this.logLayer}|${this.logCast}|${this.logProto}|${this.showAllSenders}|${Array.from(this.senders).length}`;
-    const lk = `${events.length}|${this.sim.engine.logDropped}|${fk}`;
+    const lk = `${events.length}|${this.sim.logDropped}|${fk}`;
     const held = !!lt && (lt.matches(':hover') || lt.contains(d.activeElement));
     const waiting = q('sim-log-held');
     if (lt && lk !== this.logKey && (!held || fk !== this.logFilterKey || !this.logKey)) {
@@ -2506,7 +2501,7 @@ export class SimController implements SimulationMode {
     const doc = this.host.doc;
     const { list, hidden, bySender } = this.logEvents(events);
     const shown = list.slice(-LOG_SHOWN);
-    note.textContent = `${list.length} event${list.length === 1 ? '' : 's'}${list.length > shown.length ? `, the newest ${shown.length} listed` : ''}${bySender ? (this.showAllSenders ? `; ${bySender} message${bySender === 1 ? '' : 's'} from non-senders included` : `; ${bySender} message${bySender === 1 ? '' : 's'} from non-senders hidden`) : ''}${hidden ? `; ${hidden} of hidden protocols not listed (they still run)` : ''}${this.sim.engine.logDropped ? `; the ${this.sim.engine.logDropped} oldest were dropped from the log` : ''}.`;
+    note.textContent = `${list.length} event${list.length === 1 ? '' : 's'}${list.length > shown.length ? `, the newest ${shown.length} listed` : ''}${bySender ? (this.showAllSenders ? `; ${bySender} message${bySender === 1 ? '' : 's'} from non-senders included` : `; ${bySender} message${bySender === 1 ? '' : 's'} from non-senders hidden`) : ''}${hidden ? `; ${hidden} of hidden protocols not listed (they still run)` : ''}${this.sim.logDropped ? `; the ${this.sim.logDropped} oldest were dropped from the log` : ''}.`;
     // keep the reader's place unless they are at the end
     const atEnd = this.logAtEnd;
     const top = box.scrollTop;
