@@ -7,6 +7,8 @@ export async function routingServices(ctx: SelfTestContext): Promise<void> {
   const { app, doc, click, q, check, setField, answerDialog } = ctx;
   // ------------------------------------------------ routing services (protocols) in the Edit tab
   {
+    // setup: the view this section's checks were written in (in a full run the section before leaves it)
+    app.setView('logical');
     app.loadExampleNamed('consistency-checks.yaml');
     await tick();
     const md = app.mdoc as ModelDoc;

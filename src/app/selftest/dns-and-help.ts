@@ -8,6 +8,8 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
     if (app.mdoc) app.mdoc.markSaved();
     const view = doc.defaultView as Window;
     const rect = (e: Element): DOMRect => e.getBoundingClientRect();
+    // setup: every section of the Objects list open (in a full run the toolbar section leaves it so)
+    app.setOutlineFolded([]);
     app.loadExampleNamed('enterprise-wan.yaml');
     click('[data-view-btn="logical"]');
     await tick();
