@@ -243,7 +243,13 @@ export async function dnsAndHelp(ctx: SelfTestContext): Promise<void> {
       const typesBtn = q('#types-btn') as HTMLButtonElement;
       const allOff = (): boolean => boxes.every((b) => b.disabled && b.checked) && devBtn.disabled && typesBtn.disabled && moreBtn.disabled;
       const wide = allOff() && doc.body.getAttribute('data-state') === 'empty';
-      const faded = boxes.every((b) => Number(doc.defaultView!.getComputedStyle(b.closest('label.opt') as Element).opacity) < 1);
+      // greyed out: in the inactive text colour (--disabled-text, the same in both themes), no longer by an opacity
+      const probe = doc.createElement('span');
+      probe.style.color = 'var(--disabled-text)';
+      doc.body.appendChild(probe);
+      const greyText = doc.defaultView!.getComputedStyle(probe).color;
+      probe.remove();
+      const faded = boxes.every((b) => doc.defaultView!.getComputedStyle(b.closest('label.opt') as Element).color === greyText && doc.defaultView!.getComputedStyle(b.closest('label.opt') as Element).opacity === '1');
       // clicks, keyboard focus and Space do nothing
       const tried: string[] = [];
       for (const b of boxes) {

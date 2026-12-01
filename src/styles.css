@@ -53,6 +53,10 @@
   --grid: #e9ecef;
   --text: #1f2328;
   --muted: #5f6879;
+  /* text de-emphasised on purpose in the diagram (around a selection, off a traced path): 3:1 on the canvas and the panels */
+  --dim-text: #858d97;
+  /* the text of an inactive control: about 3:1 on the surfaces controls sit on (not opacity, which differs by theme) */
+  --disabled-text: #868e98;
   /* separators and decorative outlines (not a control's only boundary) */
   --border: #d0d7de;
   /* the boundary of an input, select or button: 3:1 against the panels */
@@ -107,6 +111,8 @@
   --grid: #262b33;
   --text: #e3e6ea;
   --muted: #9ba4ae;
+  --dim-text: #6c7580;
+  --disabled-text: #737c87;
   --border: #353c45;
   --control-border: #737d88;
   --frame: #737d88;
@@ -162,14 +168,17 @@ body {
 button, select, input { font: inherit; color: inherit; }
 button, select {
   background: var(--panel);
-  border: 1px solid var(--border);
+  /* a 3:1 boundary, as for inputs and selects (A11Y-12): a button looks clickable next to a static chip */
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   padding: 4px 10px;
   cursor: pointer;
 }
 button:hover:not(:disabled), select:hover { border-color: var(--accent); }
 select { border-color: var(--control-border); }
-button:disabled { opacity: 0.45; cursor: default; }
+/* inactive: the text in --disabled-text and a decorative border, not an opacity that differs by theme (A11Y-14) */
+button:disabled { color: var(--disabled-text); border-color: var(--border); cursor: default; }
+button.primary:disabled { background: var(--panel); border-color: var(--border); color: var(--disabled-text); }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .muted { color: var(--muted); }
@@ -270,8 +279,6 @@ body[data-view="logical"] .physical-only { display: none; }
 body:not([data-mode="none"]) .find-bar, body:not([data-mode="none"]) .filter-hint { top: calc(var(--mode-banner-h, 40px) + 8px); }
 
 /* ---- path trace: the path, its equal-cost alternatives, the return path and where it stops, by line style and weight (not colour alone) */
-.has-trace .trace-off { opacity: .22; transition: opacity .15s; }
-.has-trace .group.trace-off, .has-trace .group-label.trace-off { opacity: .5; }
 .has-trace .trace-main .dev-box, .has-trace .trace-main .net-box { stroke: var(--trace) !important; stroke-width: 4 !important; }
 .has-trace .trace-alt .dev-box, .has-trace .trace-alt .net-box { stroke: var(--trace) !important; stroke-width: 3 !important; stroke-dasharray: 7 4; }
 .has-trace .trace-ret .dev-box, .has-trace .trace-ret .net-box { stroke: var(--trace) !important; stroke-width: 3 !important; stroke-dasharray: 1.5 3.5; stroke-linecap: round; }
@@ -321,7 +328,7 @@ dialog#modal.palette-dialog .modal-btns { display: none; }
 .menu-btn { font-weight: 600; }
 .menu-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .menu-btn .caret { font-size: 10px; margin-left: 2px; }
-.dropdown.menu button:disabled { opacity: .5; }
+.dropdown.menu button:disabled, .dropdown.menu button:disabled .mi-hint { color: var(--disabled-text); }
 .dropdown.menu { min-width: min(270px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px); }
 .dropdown.menu button { align-items: baseline; justify-content: space-between; border-radius: 5px; background: none; }
 .dropdown.menu button:hover:not(:disabled), .dropdown.menu button:focus-visible { background: var(--accent-soft); }
@@ -583,7 +590,6 @@ button.ref:hover { text-decoration: underline; }
 .if-entry.route-table { cursor: default; }
 .if-entry.route-table rect { stroke: var(--member); stroke-dasharray: 4 2; }
 .if-entry.route-table [data-ref^="route:"] { cursor: pointer; }
-.has-selection tspan.dim, .has-selection text.dim[data-ref^="route:"] { fill-opacity: .25; }
 .has-selection [data-ref^="route:"].hl:not(g), .selected[data-ref^="route:"]:not(g) { font-weight: 700; text-decoration: underline; }
 .next-hop { cursor: pointer; }
 .nh-line { fill: none; stroke: var(--member); stroke-width: 1.3; stroke-dasharray: 1.5 3.5; stroke-linecap: round; }
@@ -624,8 +630,6 @@ button.ref:hover { text-decoration: underline; }
 /* a trunk port (several VLANs): larger, with a thick frame in the text colour (its shape says it, not its colour) */
 .port.trunk { stroke: var(--text); stroke-width: 2.2; }
 /* selection / highlight */
-.has-selection .dim { opacity: .16; transition: opacity .15s; }
-.has-selection .group.dim, .has-selection .group-label.dim { opacity: .45; }
 .selected .dev-box, .selected .net-box { stroke: var(--sel) !important; stroke-width: 3 !important; }
 .selected .cable-line, .selected.port { filter: drop-shadow(0 0 3px var(--sel)); }
 .selected .tube-outer, .selected .rel-line { filter: drop-shadow(0 0 3px var(--sel)); }
@@ -1073,7 +1077,7 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .tool-group button { padding-top: 2px; padding-bottom: 2px; }
 .arrange-btns { display: flex; }
 /* without a model: the View and Filters labels fade like their controls */
-body:not([data-state="loaded"]) .view-group .tool-group-title, body:not([data-state="loaded"]) .filters-group .tool-group-title { opacity: .45; }
+body:not([data-state="loaded"]) .view-group .tool-group-title, body:not([data-state="loaded"]) .filters-group .tool-group-title { color: var(--disabled-text); }
 .arrange-btn { flex: 1 1 0; border-radius: 0; margin-left: -1px; padding: 2px 9px; white-space: nowrap; }
 .arrange-btns .arrange-btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 .arrange-btns .arrange-btn:last-child { border-radius: 0 6px 6px 0; }
@@ -1084,7 +1088,7 @@ body:not([data-state="loaded"]) .view-group .tool-group-title, body:not([data-st
 /* without a model: faded like the other controls that need a model */
 .arrange-group:not([data-status]) .arrange-btn:disabled, .arrange-group:not([data-status]) .arrange-title { opacity: .45; }
 /* the diagram filters on the start screen: greyed out like the other controls that need a model */
-.opt:has(input:disabled) { opacity: 0.45; cursor: default; }
+.opt:has(input:disabled) { color: var(--disabled-text); cursor: default; }
 
 /* The theme switch: an icon button at the right end of the toolbar, always shown (never in a menu).
    A toggle between Light and Dark: the icon shows the theme in effect (sun: light, moon: dark); the
@@ -1131,10 +1135,8 @@ body:not([data-state="loaded"]) .view-group .tool-group-title, body:not([data-st
 .sel-tag { flex: none; display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--marked-bar); border-radius: 99px; color: var(--accent); background: var(--panel); font-size: 10.5px; font-weight: 600; line-height: 1.5; letter-spacing: 0; text-transform: none; white-space: nowrap; vertical-align: 1px; }
 
 /* ---- failure simulation: down and degraded objects, by line style (dotted, dash-dot) and fading, not colour alone */
-.has-sim .sim-down { opacity: .55; }
 .has-sim .sim-down .dev-box, .has-sim .sim-down .net-box { stroke: var(--error) !important; stroke-width: 3.5 !important; stroke-dasharray: 2 4 !important; stroke-linecap: round; }
 .has-sim .sim-degraded .dev-box, .has-sim .sim-degraded .net-box { stroke: var(--warn) !important; stroke-width: 3 !important; stroke-dasharray: 10 4 2 4 !important; }
-.has-sim .sim-down.sim-booting { opacity: .75; }
 .has-sim .sim-down.sim-booting .dev-box { stroke: var(--accent) !important; stroke-dasharray: 7 3 !important; stroke-linecap: butt; }
 .has-sim .sim-down .cable-line, .has-sim .sim-down .rel-line, .has-sim .sim-down .tube-outer, .has-sim .sim-down.member { stroke-dasharray: 2 6 !important; stroke-linecap: round; }
 .has-sim .sim-degraded .cable-line, .has-sim .sim-degraded .rel-line, .has-sim .sim-degraded .tube-outer, .has-sim .sim-degraded.member { stroke-dasharray: 10 4 2 4 !important; }
@@ -1424,7 +1426,6 @@ svg.sim-dot-hover, svg.sim-dot-hover * { cursor: pointer !important; }
 .layer-sim .sim-hit circle { fill: none; pointer-events: none; }
 .layer-sim .sim-hit-under { stroke: var(--panel); opacity: 0.9; }
 .layer-sim .sim-hit-ring { stroke: var(--text); stroke-dasharray: 3 2; }
-.has-bcdomain [data-ref].bc-off { opacity: .28; }
 .has-bcdomain .bc-on .dev-box, .has-bcdomain .bc-on .net-box { stroke: var(--accent) !important; stroke-width: 3.5 !important; }
 .has-bcdomain .bc-on .cable-line { stroke: var(--accent) !important; stroke-width: 4 !important; }
 .has-bcdomain rect.bc-on.port, .has-bcdomain rect.bc-on.lport, .has-bcdomain .bc-on.if-entry rect, .has-bcdomain .bc-on.if-chip rect { stroke: var(--accent) !important; stroke-width: 2.5 !important; }
@@ -1454,7 +1455,6 @@ svg.sim-dot-hover, svg.sim-dot-hover * { cursor: pointer !important; }
 /* a Send test's messages: their labels bold (the word "Test" says it, not the weight alone); "Test" in the event log */
 .layer-sim-labels .sim-test text { font-weight: 700; }
 .sim-test-tag { display: inline-block; padding: 0 4px; border: 1px solid var(--sim); border-radius: 3px; font-size: 0.85em; font-weight: 700; line-height: 1.3; color: var(--text); }
-.layer-sim .faded, .layer-sim-labels .faded { opacity: 0.35; }
 /* the scenario behind Network events: grey dots that go on moving; nothing to point at */
 .layer-sim .sim-bg { fill: var(--muted) !important; stroke: var(--panel); opacity: 0.6; pointer-events: none; }
 /* the background's short labels: its kind in grey, nothing to point at */
@@ -1541,7 +1541,7 @@ body[data-panels="on"] #side > .tabs, body[data-panels="on"] #side-body, body[da
 .sp-h-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .sp-bulk-group { display: inline-flex; gap: 4px; flex: none; }
 button.sp-bulk { padding: 0; width: 28px; height: 28px; justify-content: center; color: var(--text); }
-button.sp-bulk:disabled { opacity: .38; cursor: default; }
+button.sp-bulk:disabled { cursor: default; }
 .sp-field { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; align-items: center; }
 .sp-field > label { font-size: 12.5px; font-weight: 600; }
 .sp-field > p { grid-column: 1 / -1; margin: 0; }
@@ -1563,8 +1563,8 @@ button.sp-bulk:disabled { opacity: .38; cursor: default; }
 .sim-t-cell { min-width: 0; }
 .sim-t-cell > [hidden] { display: none; }
 .sim-t-one { display: block; font-size: 12.5px; overflow-wrap: anywhere; padding: 4px 0; }
-.sim-test-form select:disabled, .sim-test-form input:disabled { opacity: 0.55; cursor: not-allowed; }
-.sim-test-form > label:has(+ select:disabled), .sim-test-form > label:has(+ span > input:disabled) { opacity: 0.6; }
+.sim-test-form select:disabled, .sim-test-form input:disabled { color: var(--disabled-text); border-color: var(--border); cursor: not-allowed; }
+.sim-test-form > label:has(+ select:disabled), .sim-test-form > label:has(+ span > input:disabled) { color: var(--disabled-text); }
 .sim-tests li > .mini { margin-left: 2px; }
 .sim-test-form > [hidden] { display: none; }
 .sim-tests { margin: 0; padding-left: 18px; font-size: 12px; }
@@ -2046,3 +2046,46 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .ex-ws, .ex-step, .ex-sel, .ex-sel > *, .ex-grid > *, .an-left > *, .an-right > * { min-width: 0; }
 .ex-sel, .ex-step .ex-grid { grid-template-columns: minmax(0, 1fr); }
 .ex-grid .tf-row { grid-template-columns: minmax(4.5em, 6.5em) minmax(0, 1fr); }
+
+/* ux-a11y: de-emphasis that keeps text readable (A11Y-5, D13). What is dimmed around a selection, off a traced path,
+   outside a highlighted broadcast domain or behind a followed message keeps its lines and shapes faint (an opacity on
+   the shapes only) and draws its text in --dim-text, 3:1 on the canvas and the panels in both themes. Never an opacity
+   on a group that holds text: it would fade the text with it, further in Light than in Dark. The nearest marked element
+   decides: what is highlighted inside a dimmed one stays at full strength. A device or cable that is down in a
+   simulation is information, not background: its text is --muted (4.5:1). test/theme.test.mjs measures the result. */
+.has-sim .sim-down :is(rect, path, line, polyline, polygon, circle, ellipse, use), .has-sim :is(rect, path, line, polyline, polygon, circle, ellipse, use).sim-down { opacity: .55; }
+.has-sim .sim-down.sim-booting :is(rect, path, line, polyline, polygon, circle, ellipse, use) { opacity: .75; }
+.has-sim .sim-down :is(text, tspan), .has-sim :is(text, tspan).sim-down { fill: var(--muted) !important; }
+.has-selection .dim :is(rect, path, line, polyline, polygon, circle, ellipse, use):not(.hl, .dim .hl *),
+.has-selection :is(rect, path, line, polyline, polygon, circle, ellipse, use).dim,
+.has-trace .trace-off :is(rect, path, line, polyline, polygon, circle, ellipse, use):not(.trace-main, .trace-alt, .trace-ret, .trace-off :is(.trace-main, .trace-alt, .trace-ret) *),
+.has-trace :is(rect, path, line, polyline, polygon, circle, ellipse, use).trace-off,
+.has-bcdomain .bc-off :is(rect, path, line, polyline, polygon, circle, ellipse, use):not(.bc-on, .bc-off .bc-on *),
+.has-bcdomain :is(rect, path, line, polyline, polygon, circle, ellipse, use).bc-off { opacity: .3; transition: opacity .15s; }
+.has-selection .group.dim :is(rect, path), .has-trace .group.trace-off :is(rect, path) { opacity: .5; }
+.layer-sim .faded, .layer-sim-labels .faded :is(rect, path, line, polyline, polygon, circle, ellipse, use) { opacity: .35; }
+.has-selection .dim .net-tint, .has-trace .trace-off .net-tint, .has-bcdomain .bc-off .net-tint { opacity: .04; }
+.has-selection .dim :is(text, tspan):not(.hl, .dim .hl *), .has-selection :is(text, tspan).dim,
+.has-trace .trace-off :is(text, tspan):not(.trace-main, .trace-alt, .trace-ret, .trace-off :is(.trace-main, .trace-alt, .trace-ret) *), .has-trace :is(text, tspan).trace-off,
+.has-bcdomain .bc-off :is(text, tspan):not(.bc-on, .bc-off .bc-on *), .has-bcdomain :is(text, tspan).bc-off,
+.layer-sim-labels .faded :is(text, tspan) { fill: var(--dim-text) !important; }
+
+/* ux-a11y: a segmented group (View, Auto-arrange) is one control: its outer edge is the 3:1 boundary (A11Y-12), the
+   lines between its segments are dividers (--border). A segment in a state (current, hovered, focused) keeps its own
+   colour on all four sides, so the divider never covers its edge (test/segments.test.mjs). */
+.seg button:not(:first-child):not(.active):not(:hover):not(:focus-visible), .arrange-btns .arrange-btn:not(:first-child):not(.current):not(:hover):not(:focus-visible) { border-left-color: var(--border); }
+.seg button:not(:last-child):not(.active):not(:hover):not(:focus-visible), .arrange-btns .arrange-btn:not(:last-child):not(.current):not(:hover):not(:focus-visible) { border-right-color: var(--border); }
+
+/* ux-a11y: forced colours (Windows High Contrast, A11Y-8). The system palette replaces every colour, so a state shown
+   by a background or a token alone would vanish: what is pressed, current or selected gets the system highlight, what
+   is inactive or de-emphasised GrayText (their tokens and opacities no longer show), and focus rings Highlight. */
+@media (forced-colors: active) {
+  [aria-pressed="true"], .seg button.active, .menu-btn.active, .arrange-btn.current, .tabs button.active, [role="tab"][aria-selected="true"], .ol-item[aria-current="true"] {
+    forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
+  }
+  .ol-item[aria-current="true"] * { color: HighlightText; }
+  button:disabled, button:disabled *, .dropdown.menu button:disabled .mi-hint, .opt:has(input:disabled), .sim-test-form > label:has(+ select:disabled) { color: GrayText; border-color: GrayText; }
+  button:focus-visible, select:focus-visible, input:focus-visible, .dropdown.menu button:focus-visible { outline-color: Highlight; }
+  .has-selection .dim :is(text, tspan):not(.hl, .dim .hl *), .has-selection :is(text, tspan).dim,
+  .has-trace .trace-off :is(text, tspan), .has-bcdomain .bc-off :is(text, tspan), .layer-sim-labels .faded :is(text, tspan) { fill: GrayText !important; }
+}

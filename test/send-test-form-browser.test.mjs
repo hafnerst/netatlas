@@ -58,8 +58,9 @@ for (const theme of ['light', 'dark']) {
       assert.equal(s.kinds, null, 'no protocol before the delivery type');
       assert.equal(s.need, '', 'the hint above says it once');
       assert.equal(s.longHelp, false, 'no summary line of interfaces');
-      const grey = await page.eval(`[getComputedStyle(document.getElementById('sim-t-from')).opacity, getComputedStyle(document.querySelector('label[for="sim-t-from"]')).opacity]`);
-      assert.ok(Number(grey[0]) < 1 && Number(grey[1]) < 1, grey.join(','));
+      // greyed: the field and its label in the inactive text colour (--disabled-text), not by an opacity that differs by theme
+      const grey = await page.eval(`(() => { const p = document.createElement('span'); p.style.color = 'var(--disabled-text)'; document.body.appendChild(p); const g = getComputedStyle(p).color; p.remove(); return [g, getComputedStyle(document.getElementById('sim-t-from')).color, getComputedStyle(document.querySelector('label[for="sim-t-from"]')).color]; })()`);
+      assert.ok(grey[1] === grey[0] && grey[2] === grey[0], grey.join(','));
       assert.equal(await page.eval(`document.getElementById('sim-t-from').getAttribute('aria-describedby')`), 'sim-t-type-help');
       // unicast: From and To enabled; every device in From, the ISP disabled with a short reason
       await set('sim-t-type', 'unicast');
