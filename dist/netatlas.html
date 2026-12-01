@@ -2091,8 +2091,9 @@ const start = () => {
 const app = new app_1.App(document);
 window.netatlas = app;
 const hash = location.hash.replace(/^#/, '');
-if (hash === 'selftest') {
-void hooks.selftest(app, document);
+const focused = /^selftest=([a-z0-9-]+)$/.exec(hash);
+if (hash === 'selftest' || focused) {
+void hooks.selftest(app, document, focused ? focused[1] : undefined);
 return;
 }
 if (hash === 'viewportcheck') {

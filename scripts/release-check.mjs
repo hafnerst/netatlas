@@ -54,6 +54,8 @@ export function internalNames(base = root) {
 export function inspectRelease(html, { version, internal = [], budget = SIZE_BUDGET } = {}) {
   const problems = [];
   for (const id of TEST_ONLY) if (html.includes(`__defs[${JSON.stringify(id)}]`)) problems.push(`contains the test-only module ${id}`);
+  // the self-test's sections and their shared context (src/app/selftest/*)
+  for (const m of html.matchAll(/__defs\["(app\/selftest\/[^"]*)"\]/g)) problems.push(`contains the test-only module ${m[1]}`);
   for (const name of internal) {
     const q = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (new RegExp(`["']?name["']?\\s*:\\s*["']${q}["']`).test(html)) problems.push(`contains the internal example or fixture ${name}`);

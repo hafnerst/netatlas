@@ -1,9 +1,12 @@
 import { App } from '../ui/app';
 import { applyTheme, readTheme } from '../ui/theme';
 
-/** What a build runs for a "#selftest" or "#viewportcheck" link instead of the application's start. */
+/**
+ * What a build runs for a "#selftest" or "#viewportcheck" link instead of the application's start.
+ * "#selftest=<section>" passes the section's name: the test build runs only that section of its self-test.
+ */
 export interface BootHooks {
-  selftest: (app: App, doc: Document) => unknown;
+  selftest: (app: App, doc: Document, section?: string) => unknown;
   viewportcheck: (app: App, doc: Document) => unknown;
 }
 
@@ -13,8 +16,9 @@ export function boot(hooks: BootHooks): void {
     const app = new App(document);
     (window as unknown as { netatlas: App }).netatlas = app;
     const hash = location.hash.replace(/^#/, '');
-    if (hash === 'selftest') {
-      void hooks.selftest(app, document);
+    const focused = /^selftest=([a-z0-9-]+)$/.exec(hash);
+    if (hash === 'selftest' || focused) {
+      void hooks.selftest(app, document, focused ? focused[1] : undefined);
       return;
     }
     if (hash === 'viewportcheck') {

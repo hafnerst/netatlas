@@ -5,6 +5,8 @@
 //
 //   node scripts/browser-selftest.mjs            the full self-test on the test build (build/netatlas-test.html#selftest:
 //                                                public and internal examples)
+//   node scripts/browser-selftest.mjs --section=<name>  only that section of the full self-test
+//                                                (build/netatlas-test.html#selftest=<name>; the names: src/app/selftest.ts)
 //   node scripts/browser-selftest.mjs --public   the released application's own self-test (dist/netatlas.html#selftest:
 //                                                its public examples, both themes, the Objects list, offline)
 //   node scripts/browser-selftest.mjs --shot     also write screenshots to dist/screenshots/
@@ -135,9 +137,10 @@ function runPage(hash, extra, page = testHtml) {
   return res;
 }
 
-export function runSelfTest() {
+/** The full self-test on the test build, or only its section `section`. */
+export function runSelfTest(section) {
   // desktop size: model panel, diagram and side panel next to each other
-  return runPage('selftest', ['--window-size=1600,1000']);
+  return runPage(section ? 'selftest=' + section : 'selftest', ['--window-size=1600,1000']);
 }
 
 /** The released application's own self-test (its public examples), at a desktop size or the given one. */
@@ -187,7 +190,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   console.log(`\n${failed ? 'FAIL' : 'PASS'}: viewport check at ${VIEWPORTS.length} window sizes`);
   process.exit(failed ? 1 : 0);
 } else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const res = process.argv.includes('--public') ? runPublicSelfTest() : runSelfTest();
+  const section = (process.argv.find((a) => a.startsWith('--section=')) || '').slice(10);
+  const res = process.argv.includes('--public') ? runPublicSelfTest() : runSelfTest(section || undefined);
   if (res.skipped) {
     console.log(`${strict ? 'FAIL' : 'SKIPPED'}: no Chrome/Edge/Chromium found (set NETATLAS_BROWSER=/path/to/browser)`);
     process.exit(strict ? 1 : 2);
@@ -205,7 +209,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const d of res.downloads.filter((x) => !/\.png$/.test(x.name))) writeFileSync(join(dir, d.name.replace(/[^A-Za-z0-9._-]/g, '_')), d.text);
     console.log(`\nsaved ${res.downloads.length} downloaded file(s) to dist/selftest-downloads/`);
   }
-  console.log(`\n${res.pass ? 'PASS' : 'FAIL'}: ${res.checks.filter((c) => c.ok).length}/${res.total} checks`);
+  // the test build's self-test reports its sections: how many checks each ran (a full run's total is their sum)
+  if (res.sections) console.log('\n' + res.sections.map((s) => `${s.pass ? 'ok  ' : 'FAIL'}  section ${s.name}: ${s.checks} checks`).join('\n'));
+  console.log(`\n${res.pass ? 'PASS' : 'FAIL'}: ${res.checks.filter((c) => c.ok).length}/${res.total} checks${res.sections ? ` in ${res.sections.length} section(s)` : ''}`);
   if (process.argv.includes('--shot')) {
     const outDir = join(root, 'dist', 'screenshots');
     mkdirSync(outDir, { recursive: true });
