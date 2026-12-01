@@ -630,6 +630,7 @@ export class App {
       this.tab = 'edit';
       const row = this.$('outline-body').querySelector('.ol-item.active') as HTMLElement | null;
       if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+      this.revealSelected();
     }
     // selecting opens the object's form, except where the panel already follows the selection (its details, its place in the YAML)
     if (note === 'select' && this.tab !== 'edit' && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
@@ -1171,6 +1172,26 @@ export class App {
 
   // --------------------------------------------------------------- zooming
 
+  /**
+   * A new object may be placed outside what the canvas shows: pan (never zoom) so that the selected one is
+   * in view, centred when it was not. The canvas is the diagram area only (the panels are beside it).
+   */
+  private revealSelected(): void {
+    const ref = this.session ? this.session.state.selected : null;
+    if (!ref) return;
+    const el = this.viewport.querySelector(`[data-ref="${ref.replace(/["\\]/g, '')}"]`);
+    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    const r = el.getBoundingClientRect();
+    const c = this.svg.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const m = 24;
+    const inside = r.left >= c.left + m && r.right <= c.right - m && r.top >= c.top + m && r.bottom <= c.bottom - m;
+    if (inside) return;
+    this.zoom.tx += c.left + c.width / 2 - (r.left + r.width / 2);
+    this.zoom.ty += c.top + c.height / 2 - (r.top + r.height / 2);
+    this.applyZoom();
+  }
+
   private applyZoom(): void {
     const z = this.zoom;
     this.viewport.setAttribute('transform', `translate(${round(z.tx)} ${round(z.ty)}) scale(${Math.round(z.k * 10000) / 10000})`);
@@ -1495,6 +1516,8 @@ export class App {
 
   /** which severities of check findings the Problems tab lists (a view setting; all by default) */
   private problemsShown: { [s in Severity]: boolean } = { error: true, warning: true, info: true };
+  /** which severities of the file's own problems (format errors and warnings) the Problems tab lists */
+  private formatShown: { [s in Severity]?: boolean } = { error: true, warning: true };
 
   /**
    * The Problems tab: first what breaks the file's format (errors and
@@ -1523,7 +1546,21 @@ export class App {
     const fsec = el(this.doc, 'section', { class: 'problems-sec', 'data-problems': 'format', 'aria-labelledby': 'pr-format' }, [
       el(this.doc, 'h4', { id: 'pr-format', class: 'fgroup-title' }, [`The file (${format.length ? format.length : 'no problems'})`]),
     ]);
-    fsec.appendChild(format.length ? this.issueList(format, d.edited ? [] : this.sourceLines, true) : el(this.doc, 'p', { class: 'muted small' }, ['✓ The file follows the format.']));
+    if (format.length) {
+      // what to fix first: the counts, and the way to narrow the list to errors or to warnings
+      const errs = format.filter((f) => f.severity === 'error').length;
+      const warns = format.length - errs;
+      fsec.appendChild(el(this.doc, 'p', { class: 'pr-summary small', 'data-problems-summary': '' }, [[errs ? `${errs} ${errs === 1 ? 'error' : 'errors'}` : '', warns ? `${warns} ${warns === 1 ? 'warning' : 'warnings'}` : ''].filter((x) => x).join(', ')]));
+      if (errs && warns) {
+        const bar = el(this.doc, 'div', { class: 'pr-filter', role: 'group', 'aria-label': 'Show problems of the file of these severities' });
+        for (const sv of ['error', 'warning'] as Severity[]) {
+          const on = this.formatShown[sv];
+          bar.appendChild(el(this.doc, 'button', { type: 'button', class: 'mini pr-sev sev-' + sv + (on ? ' active' : ''), 'aria-pressed': on ? 'true' : 'false', 'data-format-filter': sv, title: `${on ? 'Hide' : 'Show'} the ${sv === 'error' ? 'errors' : 'warnings'} of the file` }, [sv === 'error' ? `Errors (${errs})` : `Warnings (${warns})`]));
+        }
+        fsec.appendChild(bar);
+      }
+    }
+    fsec.appendChild(format.length ? this.issueList(format, d.edited ? [] : this.sourceLines, true, (is) => this.formatShown[is.severity] !== false || !(format.some((f) => f.severity === 'error') && format.some((f) => f.severity === 'warning'))) : el(this.doc, 'p', { class: 'muted small' }, ['✓ The file follows the format.']));
     body.appendChild(fsec);
     // the consistency checks
     const count = (s: Severity): number => findings.filter((f) => f.severity === s).length;
@@ -1589,9 +1626,10 @@ export class App {
     return Array.from(m.checks.entries()).map(([id, value]) => ({ id, value })).sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
-  private issueList(issues: Issue[], lines: string[], clickable = false): HTMLElement {
+  private issueList(issues: Issue[], lines: string[], clickable = false, only?: (is: Issue) => boolean): HTMLElement {
     const ul = el(this.doc, 'ul', { class: 'issues' });
     issues.forEach((is, n) => {
+      if (only && !only(is)) return;
       const loc = is.line > 0 ? `line ${is.line}` : '';
       const li = el(this.doc, 'li', { class: 'issue ' + is.severity + (clickable ? ' clickable' : ''), 'data-issue': String(n) }, [
         el(this.doc, 'div', { class: 'issue-head' }, [
@@ -1605,10 +1643,29 @@ export class App {
       if (is.line > 0 && is.line <= lines.length) {
         const src = lines[is.line - 1];
         li.appendChild(el(this.doc, 'pre', { class: 'src' }, [`${is.line} | ${src.length > 160 ? src.slice(0, 160) + '…' : src}`]));
+        // in the Problems tab (clickable: a click goes to the object) the line itself is one click away in the YAML text
+        if (clickable) li.appendChild(el(this.doc, 'button', { type: 'button', class: 'mini pr-line', 'data-yaml-line': String(is.line), title: `Show line ${is.line} in the YAML text` }, [`Go to line ${is.line}`]));
       }
       ul.appendChild(li);
     });
     return ul;
+  }
+
+  /** Open the YAML tab with a line of the text marked and in view (the line numbers of the file as it was opened). */
+  private showYamlLine(line: number): void {
+    this.tab = 'yaml';
+    this.renderSide();
+    const ta = this.doc.getElementById('yaml-src') as HTMLTextAreaElement | null;
+    if (!ta || !(line >= 1)) return;
+    const lines = ta.value.split('\n');
+    if (line > lines.length) return;
+    let start = 0;
+    for (let i = 0; i < line - 1; i++) start += lines[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(start, start + lines[line - 1].length);
+    const lh = parseFloat((this.doc.defaultView as Window).getComputedStyle(ta).lineHeight) || 16;
+    ta.scrollTop = Math.max(0, (line - 3) * lh);
+    this.placeYamlMark();
   }
 
   private gotoIssue(n: number): void {
@@ -1708,6 +1765,8 @@ export class App {
     const body = this.doc.body;
     body.setAttribute('data-state', d ? 'loaded' : this.loadErrors.length ? 'error' : 'empty');
     body.setAttribute('data-view', s ? s.state.view : 'none');
+    // a model with no device says what to do next, in the diagram (only in plain editing)
+    this.$('empty-card').hidden = !(s && !s.model.devices.length && this.ws === 'edit' && !this.simulation);
     body.setAttribute('data-dirty', d && d.dirty ? 'true' : 'false');
     const views = this.doc.querySelectorAll('[data-view-btn]');
     for (let i = 0; i < views.length; i++) {
@@ -2341,12 +2400,14 @@ export class App {
       menu.appendChild(el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [el(this.doc, 'span', { class: 'mi-label' }, [ex.name]), el(this.doc, 'span', { class: 'mi-hint mi-state' })])),
     );
     // the start screen's picker names each example by its title
-    const pick = this.$('start-example');
-    EXAMPLES.forEach((ex, i) => {
-      const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
-      const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
-      pick.appendChild(el(this.doc, 'option', { value: String(i) }, [title || ex.name]));
-    });
+    // (and the empty-model card's)
+    for (const pick of [this.$('start-example'), this.$('ec-example')]) {
+      EXAMPLES.forEach((ex, i) => {
+        const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
+        const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
+        pick.appendChild(el(this.doc, 'option', { value: String(i) }, [title || ex.name]));
+      });
+    }
   }
 
   // ------------------------------------------------------ dialogs / toasts
@@ -4834,6 +4895,25 @@ export class App {
       }
     });
 
+    // the card on an empty model: the same three ways on, in the diagram itself
+    const cardPick = this.$<HTMLSelectElement>('ec-example');
+    const cardLoad = this.$<HTMLButtonElement>('ec-load');
+    cardPick.addEventListener('change', () => {
+      cardLoad.disabled = cardPick.value === '';
+    });
+    cardLoad.addEventListener('click', async () => {
+      if (cardPick.value === '' || !(await this.confirmDiscard('Loading an example'))) return;
+      const i = Number(cardPick.value);
+      cardPick.value = '';
+      cardLoad.disabled = true;
+      this.loadExample(i);
+    });
+    this.$('ec-open').addEventListener('click', () => void open());
+    this.$('ec-add').addEventListener('click', () => {
+      const add = this.$('outline-body').querySelector('[data-act="add-entity"][data-kind="device"]') as HTMLElement | null;
+      if (add) add.click();
+    });
+
     // drag & drop a file anywhere
     // Every drag over and drop on the page is taken over, whatever is dragged and wherever it lands:
     // the browser's own reaction to a dropped file is to navigate to it, away from the app.
@@ -4939,6 +5019,22 @@ export class App {
       const go = t.closest('[data-goto]');
       if (go) {
         this.select(go.getAttribute('data-goto'), true);
+        return;
+      }
+      const fform = t.closest('[data-format-filter]');
+      if (fform) {
+        const sv = fform.getAttribute('data-format-filter') as Severity;
+        this.formatShown[sv] = !this.formatShown[sv];
+        // (never both off: nothing would be left to read)
+        if (!this.formatShown.error && !this.formatShown.warning) this.formatShown[sv === 'error' ? 'warning' : 'error'] = true;
+        this.renderSide();
+        const again = this.doc.querySelector(`[data-format-filter="${sv}"]`) as HTMLElement | null;
+        if (again) again.focus();
+        return;
+      }
+      const toLine = t.closest('[data-yaml-line]');
+      if (toLine) {
+        this.showYamlLine(Number(toLine.getAttribute('data-yaml-line')));
         return;
       }
       const filter = t.closest('[data-problems-filter]');

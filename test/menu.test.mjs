@@ -295,7 +295,7 @@ test('start screen: name, one sentence, three ways to begin; no link row, no lon
   assert.match(start, /<p class="start-note muted small">Your files stay on this computer\.<\/p>/);
   // the picker is filled from the user-facing examples only, by title
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
-  assert.match(app, /const pick = this\.\$\('start-example'\);\s*EXAMPLES\.forEach/);
+  assert.match(app, /for \(const pick of \[this\.\$\('start-example'\), this\.\$\('ec-example'\)\]\) \{\s*EXAMPLES\.forEach/);
   assert.doesNotMatch(app, /FIXTURES/);
   // drops are always taken over by the page, and replacing unsaved work is confirmed
   assert.match(app, /doc\.addEventListener\('dragover', \(e\) => \{\s*e\.preventDefault\(\);/);
@@ -406,20 +406,23 @@ test('toolbar groups: View, Auto-arrange and Filters each have a label above the
   assert.match(app, /const avail = slot\.clientWidth - chrome;/);
 });
 
-test('Help menu: right after Simulate, with User Manual and License (always available, each opening a dialog)', () => {
+test('Help menu: right after Simulate, with Getting started, User Manual, Keyboard shortcuts, About and License (always available, each opening a dialog)', () => {
   const at = ['id="analyze-btn"', 'id="simulate-btn"', 'id="help-btn"', 'id="btn-undo"'].map((x) => header.indexOf(x));
   assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < at[2] && at[2] < at[3], JSON.stringify(at));
   // nothing else stands between the Analyze and Simulate menus, and between Simulate and Help
   assert.match(header, /<div id="analyze-menu"[\s\S]*?\n    <\/div>\n  <\/div>\n  <div class="menu-wrap">\n    <button id="simulate-btn"/);
   assert.match(header, /<div id="simulate-menu"[\s\S]*?\n    <\/div>\n  <\/div>\n  <div class="menu-wrap">\n    <button id="help-btn"/);
-  assert.match(header, /<button id="help-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="help-menu" title="Help: user manual and license">Help <span class="caret"/);
+  assert.match(header, /<button id="help-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="help-menu" title="Help: manual, shortcuts, about and license">Help <span class="caret"/);
   const help = /<div id="help-menu" class="dropdown menu" role="menu" aria-label="Help" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = [...help.matchAll(/<button id="([^"]+)" type="button" role="menuitem" data-command="[^"]+" aria-haspopup="dialog"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(entries, [['btn-manual', 'User Manual'], ['btn-license', 'License']]);
+  assert.deepEqual(entries, [['btn-help-start', 'Getting started'], ['btn-manual', 'User Manual'], ['btn-help-keys', 'Keyboard shortcuts'], ['btn-about', 'About NetAtlas'], ['btn-license', 'License']]);
   assert.doesNotMatch(help, /disabled/, 'Help needs no model');
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
   assert.match(cmds, /id: 'help\.manual'[^\n]*run: \(app\) => void app\.openHelp\('manual'\)/);
+  assert.match(cmds, /id: 'help\.start'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'open'\)/);
+  assert.match(cmds, /id: 'help\.keys'[^\n]*run: \(app\) => void app\.openHelp\('manual', 'keys'\)/);
+  assert.match(cmds, /id: 'help\.about'[^\n]*run: \(app\) => void app\.openHelp\('about'\)/);
   assert.match(cmds, /id: 'help\.license'[^\n]*run: \(app\) => void app\.openHelp\('license'\)/);
   // both dialogs: a × as well as Close, Esc, and the focus back on the Help button afterwards
   assert.match(app, /closeButton: true,/);
@@ -477,5 +480,5 @@ test('Analyze menu: between Find and Simulate, built like the others: the task a
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
   assert.match(cmds, /id: 'analyze\.spof',\s+label: 'Resilience: single-component failures',\s+group: 'Analyze',/);
   assert.doesNotMatch(cmds, /id: 'sim\.spof'/);
-  assert.match(cmds, /id: 'analyze\.addressing',[\s\S]{0,120}keys: \{ combos: \[\{ key: 'i' \}\] \},[\s\S]{0,400}state: \(app\) => needDiagram\(app,/);
+  assert.match(cmds, /id: 'analyze\.addressing',[\s\S]{0,120}keys: \{ combos: \[\{ key: 'i' \}\] \},[\s\S]{0,400}state: \(app\) => needDevices\(app,/);
 });

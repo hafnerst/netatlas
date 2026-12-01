@@ -232,6 +232,17 @@
       <button id="zoom-fit" type="button" title="Fit to screen (0)">Fit</button>
       <button id="zoom-focus" type="button" data-command="focus.enter" title="Open or create a model first" disabled><span aria-hidden="true">◎ </span>Focus</button>
     </div>
+    <div id="empty-card" class="empty-card" role="group" aria-label="This model is empty" hidden>
+      <p class="ec-title">This model is empty.</p>
+      <div class="ec-actions">
+        <button id="ec-add" type="button" class="primary">+ Add device</button>
+        <button id="ec-open" type="button">Open a file…</button>
+        <span class="ec-row">
+          <select id="ec-example" aria-label="Example to load"><option value="">Load an example…</option></select>
+          <button id="ec-load" type="button" disabled>Load</button>
+        </span>
+      </div>
+    </div>
     <div id="empty" class="overlay">
       <div class="start">
         <div class="start-brand">

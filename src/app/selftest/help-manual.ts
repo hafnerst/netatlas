@@ -21,13 +21,13 @@ export async function helpManual(ctx: SelfTestContext): Promise<void> {
     const simNext = !(q('#simulate-menu') as HTMLElement).hidden && (q('#simulate-btn') as HTMLElement).getAttribute('aria-expanded') === 'true';
     key(q('#simulate-menu') as HTMLElement, 'ArrowRight');
     await tick();
-    const viaArrow = simNext && !(q('#help-menu') as HTMLElement).hidden && helpBtn.getAttribute('aria-expanded') === 'true' && doc.activeElement === q('#btn-manual');
+    const viaArrow = simNext && !(q('#help-menu') as HTMLElement).hidden && helpBtn.getAttribute('aria-expanded') === 'true' && doc.activeElement === q('#btn-help-start');
     const entries = textsOf('#help-menu button');
     key(q('#help-menu') as HTMLElement, 'Escape');
     await tick();
     check(
-      'the Simulate menu right after Analyze, then Help: User Manual and License, reached with the arrow keys; Esc closes it and returns to its button',
-      viaArrow && entries.join('|') === 'User Manual|License' && (q('#help-menu') as HTMLElement).hidden && doc.activeElement === helpBtn,
+      'the Simulate menu right after Analyze, then Help: Getting started, User Manual, Keyboard shortcuts, About NetAtlas and License, reached with the arrow keys; Esc closes it and returns to its button',
+      viaArrow && entries.join('|') === 'Getting started|User Manual|Keyboard shortcuts|About NetAtlas|License' && (q('#help-menu') as HTMLElement).hidden && doc.activeElement === helpBtn,
       `${viaArrow} ${entries.join('|')}`,
     );
 
@@ -83,6 +83,55 @@ export async function helpManual(ctx: SelfTestContext): Promise<void> {
       toArrange && behind && !dlg.open && app.helpOpen === null && doc.activeElement === helpBtn,
       `${toArrange} ${behind} ${dlg.open} ${doc.activeElement && doc.activeElement.id}`,
     );
+
+    // ux-general: the topics are in five groups plus a reference, a filter narrows them, and Help opens at a chapter
+    click('#help-btn');
+    click('#btn-manual');
+    await tick(20);
+    const groupTitles = (Array.prototype.map.call(doc.querySelectorAll('#modal .man-toc .man-group'), (h: Element) => h.textContent) as string[]).join('|');
+    const allLinks = doc.querySelectorAll('#modal .man-toc .man-link').length;
+    const sectionCount = doc.querySelectorAll('#modal .manual section.man-sec').length;
+    const filterBox = q('#modal .man-filter') as HTMLInputElement;
+    filterBox.value = 'broadcast';
+    filterBox.dispatchEvent(new Event('input', { bubbles: true }));
+    const shownLinks = Array.prototype.filter.call(doc.querySelectorAll('#modal .man-toc .man-link'), (b: HTMLElement) => !(b.closest('li') as HTMLElement).hidden) as HTMLElement[];
+    const hiddenGroups = Array.prototype.filter.call(doc.querySelectorAll('#modal .man-group-box'), (b: HTMLElement) => b.hidden).length;
+    filterBox.value = '';
+    filterBox.dispatchEvent(new Event('input', { bubbles: true }));
+    const restored = Array.prototype.every.call(doc.querySelectorAll('#modal .man-toc li'), (li: HTMLElement) => !li.hidden);
+    check(
+      'User Manual: topics in five groups and a reference, each topic listed once; the filter keeps the matching topics and hides empty groups',
+      groupTitles === 'Basics|Edit the model|Model format|Analyze|Simulate|Reference' && allLinks === sectionCount && shownLinks.length >= 1 && shownLinks.every((b) => /broadcast/i.test(b.textContent || '')) && hiddenGroups === 5 && restored,
+      `${groupTitles} ${allLinks}/${sectionCount} ${shownLinks.length} ${hiddenGroups} ${restored}`,
+    );
+    click('#modal [data-value="close"]');
+    await tick();
+    for (const [btn, section, what] of [['#btn-help-start', 'man-h-open', 'Getting started'], ['#btn-help-keys', 'man-h-keys', 'Keyboard shortcuts']] as Array<[string, string, string]>) {
+      click('#help-btn');
+      click(btn);
+      await tick(20);
+      check(`Help → ${what}: opens the manual at its chapter, the focus on its heading`, app.helpOpen === 'manual' && doc.activeElement === q('#' + section), `${app.helpOpen} ${doc.activeElement && doc.activeElement.id}`);
+      click('#modal [data-value="close"]');
+      await tick();
+    }
+    click('#help-btn');
+    click('#btn-about');
+    await tick(20);
+    const about = (q('#modal .about') as HTMLElement).textContent || '';
+    check('Help → About NetAtlas: the version, the model format, the license and that nothing leaves the computer', app.helpOpen === 'about' && /Version/.test(about) && /netatlas: 1/.test(about) && /Apache License/.test(about) && /sends nothing/.test(about), about);
+    click('#modal [data-value="close"]');
+    await tick();
+    // the workspace banners carry a Help link to their chapter
+    app.openAnalyzeOverview();
+    await tick(30);
+    const wsHelp = q('#ws-help-banner') as HTMLButtonElement;
+    wsHelp.click();
+    await tick(20);
+    check('the Analyze banner has a Help button that opens the manual at the Analyze chapter', app.helpOpen === 'manual' && doc.activeElement === q('#man-h-windows'), `${app.helpOpen} ${doc.activeElement && doc.activeElement.id}`);
+    click('#modal [data-value="close"]');
+    await tick();
+    await app.exitWorkspace();
+    await tick(30);
 
     // License: Apache License, Version 2.0, and the full LICENSE text embedded (no link to load anything)
     click('#help-btn');

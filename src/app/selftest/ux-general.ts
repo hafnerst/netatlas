@@ -1,0 +1,128 @@
+// Self-test section "ux-general" (src/app/selftest.ts runs it; "#selftest=ux-general" runs it alone):
+// the first view, the panel chrome, the empty model, named undo, new objects in view, the Problems summary.
+import { type SelfTestContext, tick } from './context';
+
+export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, q, click, check } = ctx;
+  const view = doc.defaultView as Window;
+  const rect = (e: Element): DOMRect => e.getBoundingClientRect();
+  const zoomK = (): number => (app as unknown as { zoom: { k: number } }).zoom.k;
+
+  // ---- GEN-1: the diagram is fitted once the panels have their width, and again when the canvas changes size
+  {
+    app.mdoc && app.mdoc.markSaved();
+    app.loadExampleNamed('enterprise-wan.yaml');
+    app.setView('physical');
+    await tick(60);
+    const canvas = rect(q('#canvas') as Element);
+    const inCanvas = (): boolean => {
+      const r = rect(q('#viewport') as Element);
+      return r.left >= canvas.left - 1 && r.right <= canvas.right + 1 && r.top >= canvas.top - 1 && r.bottom <= canvas.bottom + 1;
+    };
+    const first = inCanvas();
+    const main = q('main') as HTMLElement;
+    main.style.gridTemplateColumns = '150px minmax(0, 1fr) 240px';
+    await tick(80);
+    const c2 = rect(q('#canvas') as Element);
+    const r2 = rect(q('#viewport') as Element);
+    const refit = r2.left >= c2.left - 1 && r2.right <= c2.right + 1;
+    // a zoom by the user ends the automatic fit
+    app.zoomBy(1.5);
+    const k = zoomK();
+    main.style.gridTemplateColumns = '';
+    await tick(80);
+    const kept = Math.abs(zoomK() - k) < 1e-9;
+    check('first view: after a load the whole diagram is inside the canvas; it is fitted again when the canvas changes size, until the user zooms', first && refit && kept, `${first} ${refit} ${kept}`);
+  }
+
+  // ---- GEN-2: the keys card is folded, remembered; Edit is the default tab; legend rows do not collide (GEN-13)
+  {
+    app.loadExampleNamed('enterprise-wan.yaml');
+    await tick(20);
+    const keys = q('#keys') as HTMLDetailsElement;
+    const folded = !keys.open;
+    (keys.querySelector('summary') as HTMLElement).click();
+    await tick();
+    const remembered = view.localStorage.getItem('netatlas.keysCard') === 'open';
+    (keys.querySelector('summary') as HTMLElement).click();
+    await tick();
+    const forgot = view.localStorage.getItem('netatlas.keysCard') === 'closed';
+    check('the Mouse & keyboard card starts folded, and what the user chooses is remembered', folded && remembered && forgot, `${folded} ${remembered} ${forgot}`);
+    check('after a load the Edit tab is the one in front', app.currentTab() === 'edit', app.currentTab());
+    click('[data-tab="legend"]');
+    await tick(20);
+    const words = Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row-word')) as HTMLElement[];
+    const apart = words.every((w) => {
+      const sw = w.querySelector('.swatch') as Element;
+      const t = w.querySelector('span') as Element;
+      return rect(sw).bottom <= rect(t).top + 1;
+    });
+    const capital = (Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row > span')) as HTMLElement[]).every((s) => !/^[a-z]/.test(s.textContent || ''));
+    check('legend: a sample that is a word sits above its sentence, and every sentence starts with a capital letter', words.length > 0 && apart && capital, `${words.length} ${apart} ${capital}`);
+    click('[data-tab="edit"]');
+  }
+
+  // ---- FORM-11: the marks are inline icons, not font glyphs
+  {
+    app.openAnalyzeOverview();
+    await tick(40);
+    const mark = q('#ws-icon svg.icon-svg') && q('#sim-badge-mark svg.icon-svg');
+    await app.exitWorkspace();
+    check('the Analyze banner and badge draw their mark as inline icons', !!mark);
+    const note = app.mdoc ? doc.querySelector('.support-note .sup-i svg') : null;
+    check('the support note’s info mark is an inline icon (when the form shows one)', note !== null || !doc.querySelector('.support-note'));
+  }
+
+  // ---- GEN-3, GEN-6, GEN-7: an empty model says what to do; undo names the step; a new object comes into view
+  {
+    app.mdoc && app.mdoc.markSaved();
+    app.closeModel();
+    app.newModel();
+    await tick(40);
+    const card = q('#empty-card') as HTMLElement;
+    const shown = !card.hidden && rect(card).width > 0;
+    const an = app.command('analyze.overview')!.state(app);
+    const sim = app.command('sim.start')!.state(app);
+    check('a model with no device shows the card in the diagram; Analyze and Simulate give the reason', shown && !an.enabled && an.reason === 'Add at least one device first' && !sim.enabled && sim.reason === 'Add at least one device first', `${shown} ${an.reason} ${sim.reason}`);
+    click('#ec-add');
+    await tick(40);
+    const added = !!app.session && app.session.model.devices.length === 1;
+    check('the card’s + Add device adds a device and the card goes', added && (q('#empty-card') as HTMLElement).hidden, `${added}`);
+    const ref = app.session!.state.selected;
+    const el = ref ? (q(`#viewport [data-ref="${ref}"]`) as Element | null) : null;
+    const c = rect(q('#canvas') as Element);
+    const r = el ? rect(el) : null;
+    check('a new object is in view in the diagram', !!r && r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom, r ? `${r.left} ${r.right} ${r.top} ${r.bottom} / ${c.left} ${c.right}` : 'no element');
+    app.undo();
+    await tick(20);
+    const toast = (q('#toast') as HTMLElement).textContent || '';
+    check('Undo names the step it took back, in the toast', /^Undone: Add device/.test(toast), toast);
+    const t = q('#toast') as HTMLElement;
+    check('the toast sits at the bottom of the diagram, not over its top', rect(t).top > c.top + c.height / 2, `${rect(t).top} ${c.top}`);
+    app.redo();
+    await tick(20);
+    check('Redo names its step too', /^Redone: Add device/.test((q('#toast') as HTMLElement).textContent || ''));
+  }
+
+  // ---- GEN-14: the Problems tab says how many errors and warnings, and takes you to the line
+  {
+    app.mdoc && app.mdoc.markSaved();
+    app.loadText('netatlas: 1\ntitle: t\ndevices:\n  - id: a\n  - id: a\n    bogus_key: 1\n', 'bad.yaml', 'file');
+    await tick(40);
+    click('[data-tab="problems"]');
+    await tick(20);
+    const sum = q('[data-problems-summary]');
+    const text = sum ? sum.textContent || '' : '';
+    check('Problems: a summary line counts the errors and warnings of the file (1 error, not 1 error(s))', /^\d+ errors?/.test(text) && !/\(s\)/.test(text), text);
+    const go = q('#side-body [data-yaml-line]') as HTMLElement | null;
+    if (go) {
+      go.click();
+      await tick(20);
+      const ta = q('#yaml-src') as HTMLTextAreaElement | null;
+      const line = Number(go.getAttribute('data-yaml-line'));
+      const picked = !!ta && ta.value.slice(ta.selectionStart, ta.selectionEnd) === ta.value.split('\n')[line - 1];
+      check('“Go to line” opens the YAML text with that line selected', !!ta && picked && app.currentTab() === 'yaml', `${line}`);
+    } else check('“Go to line” is offered for a problem with a line', false, 'no button');
+    app.mdoc && app.mdoc.markSaved();
+  }
+}
