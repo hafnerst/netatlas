@@ -487,6 +487,33 @@ failure analysis use only the protocols a device enables: a routing
 adjacency forms only between devices that both enable its protocol. The
 diagram writes the router ID and the AS number only where they apply.
 
+### Ports and port ranges
+
+One grammar everywhere a file writes a port. A **port** is a number from
+**1 to 65535** (leading zeros are allowed). A **range** is `low-high`, low
+not above high, with or without spaces around the dash (`8000-8080`,
+`8000 - 8080`). Port `0` and numbers above 65535 are not ports.
+
+| Where | Written as | What else |
+|---|---|---|
+| a network policy's `sport` and `dport` | a comma-separated list: `"443"`, `"80, 443"`, `"8000-8080"` | with `proto: tcp` or `udp` |
+| a domain-separation rule's `ports` | the same list, or `any` | with `protocol: tcp` or `udp` |
+| the simulation attributes `listening` and a firewall's `allow` | entries with a transport, comma- or space-separated: `tcp/443`, `udp/5000-5010`, `icmp`, `any`, or `none` | the transport is written before a slash; no spaces inside an entry |
+
+**A bad part** is a part that is no port or range (`web`), a number outside
+1–65535 (`70000`, `0`) or a reversed range (`90-80`). A bad part matches
+nothing, in the static analysis (Analyze, Trace path, Communication) and in
+the simulation alike; the other parts of its list still match. A range with
+one bad end (`100-70000`) is bad as a whole: it does not match the ports
+below the bad end. What validation says about it:
+
+* a policy rule's `sport` / `dport`: an **error** that names the part (as
+  before);
+* a separation rule's `ports`: a part that is no port or range is an
+  **error** (as before); a number outside 1–65535 or a reversed range is a
+  **warning** that names the rule and the part, and the file still loads;
+* `listening` and `allow`: an **error** that names the entry (as before).
+
 ### Network policy (`policy`)
 
 A router, a Layer 3 switch or a firewall may carry an ordered Layer 3/4
@@ -518,7 +545,7 @@ own policy (a `policy:` there is an error).
 | `action` | required: `permit` or `deny` |
 | `source`, `destination` | one or a list of: a prefix or address, `any`, a device (its addresses), a network (its prefix), `device:interface`; none: any |
 | `proto` | `tcp`, `udp`, `icmp` or `any` (the default) |
-| `sport`, `dport` | with tcp or udp: ports and ranges, `"443"`, `"8000-8080"`, `"80,443"` |
+| `sport`, `dport` | with tcp or udp: ports and ranges, `"443"`, `"8000-8080"`, `"80,443"` (the grammar of [Ports and port ranges](#ports-and-port-ranges)) |
 | `in`, `out` | the device's interfaces it comes in at, leaves by (one or a list) |
 | `from_zone`, `to_zone` | zones of the policy (their interfaces) |
 | `name` | a label |
@@ -818,7 +845,7 @@ management: [mgmt0]
 A rule has a stable `id`, an optional `description`, its domains (`from`,
 `to`), its `source` and `destination` (an address, a prefix, or `any`),
 its `protocol` (`tcp`, `udp`, `icmp` or `any`), its destination `ports`
-(tcp and udp: `"443"`, `"80, 443"`, `"8000-8080"` or `any`) and, in a
+(tcp and udp: `"443"`, `"80, 443"`, `"8000-8080"` or `any`, as in [Ports and port ranges](#ports-and-port-ranges)) and, in a
 protocol break, its `profile`. **Every match is written**: an empty field is
 an error, never "any"; a broad match is written `any`.
 
