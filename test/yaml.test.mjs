@@ -195,3 +195,43 @@ test('every shipped example conforms to the supported subset', () => {
     assert.equal(node.kind, 'map', f);
   }
 });
+
+// ------------------------------------------------------------ keep indicator (|+ and >+) at the end of the document
+
+const W = load('yaml/write.js');
+const roundTrip = (text) => {
+  const once = W.stringifyYaml(yaml.parseYaml(text));
+  return { once, before: P(text), after: P(once), twice: W.stringifyYaml(yaml.parseYaml(once)) };
+};
+
+test('a |+ or >+ block scalar keeps its trailing line feeds through save and reload, also as the last node of the document', () => {
+  for (const ind of ['|+', '>+']) {
+    for (let blanks = 0; blanks <= 3; blanks++) {
+      const tail = '\n'.repeat(blanks);
+      const docs = {
+        'a top-level key': `a: ${ind}\n  x\n  y\n${tail}`,
+        'a nested map': `a:\n  b:\n    c: ${ind}\n      x\n${tail}`,
+        'a sequence item': `a:\n  - ${ind}\n    x\n${tail}`,
+        'a key of a sequence item': `list:\n  - id: r1\n    note: ${ind}\n      x\n${tail}`,
+        'a document that is the scalar': `${ind}\n  x\n${tail}`,
+      };
+      for (const [what, text] of Object.entries(docs)) {
+        const r = roundTrip(text);
+        assert.deepEqual(r.after, r.before, `${ind}, ${blanks} blank line(s), ${what}: ${JSON.stringify(r.once)}`);
+        assert.equal(r.twice, r.once, `${ind}, ${blanks} blank line(s), ${what}: the writer is stable`);
+      }
+    }
+  }
+});
+
+test('a |+ block scalar followed by a comment or another key keeps its line feeds too', () => {
+  for (const text of ['a: |+\n  x\n\n\n# end\n', 'a: |+\n  x\n\n\nb: 1\n', 'a: |+\n  x\n\n\n\n# one\n# two\n', 'a:\n  - |+\n    x\n\n\n# end\n']) {
+    const r = roundTrip(text);
+    assert.deepEqual(r.after, r.before, JSON.stringify([text, r.once]));
+  }
+  // the value itself, as built and written (not parsed from a block)
+  const node = yaml.mapNode([['a', yaml.strNode('x\n\n\n')]]);
+  node.entries.get('a').value.style = 'literal';
+  const out = W.stringifyYaml(node);
+  assert.equal(P(out).a, 'x\n\n\n', JSON.stringify(out));
+});

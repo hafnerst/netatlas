@@ -19,17 +19,19 @@ const MAX_FLOW_LINE = 140;
 
 export function stringifyYaml(root: YNode | null): string {
   const out: string[] = [];
+  keepEnd = 0;
   if (root) {
     if (root.kind === 'map') emitMapBody(root, '', out, null);
     else if (root.kind === 'seq') emitSeqBody(root, '', out);
     else {
       lead(root, '', out);
       const t = scalarInline(root, false);
-      if (t === null) emitBlockScalarLines('', root, '', out, true);
+      if (t === null) emitBlockScalarLines('', root, '  ', out, true);
       else out.push(t + trailing(root));
     }
     if (root.endComments) for (const c of root.endComments) out.push(c);
-    while (out.length && out[out.length - 1] === '') out.pop();
+    // (the blank lines a |+ block scalar keeps are part of its value, wherever it ends: they stay, also at the end of the document)
+    while (out.length > keepEnd && out[out.length - 1] === '') out.pop();
   }
   // drop a leading blank line
   while (out.length && out[0] === '') out.shift();
@@ -134,7 +136,11 @@ function emitBlockScalarLines(head: string, n: YScalar, childIndent: string, out
   const body = v.slice(0, v.length - trail);
   for (const l of body.split('\n')) out.push(l === '' ? '' : childIndent + l);
   for (let i = 1; i < trail; i++) out.push('');
+  if (chomp === '+') keepEnd = out.length;
 }
+
+/** The number of lines of the output up to the last kept blank line of a |+ block scalar (none: 0). */
+let keepEnd = 0;
 
 // ------------------------------------------------------------------ helpers
 
