@@ -16,6 +16,8 @@ import { el, materialize, mount, setPaint } from './dom';
 import { AnalyzeController, AnalyzeHost, AnalyzeParts } from './analyze-controller';
 import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
 import { ArrangeController, ArrangeHost } from './arrange-controller';
+import { TaskHost } from './analyze-task';
+import { AddressingTask } from './addressing-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { docTipLines, linkDocIcons } from './doc-links';
 import { docOf } from '../diagram/doc-badges';
@@ -42,7 +44,6 @@ import { DEVICE_TYPES, deviceTypeInText, typeKey, typeKeyLabel, typeKeySubLabel,
 import { isLayer2Switch, capabilities, ROUTING_PROTOCOL_TYPES } from '../model/capabilities';
 import { Issue } from '../validation/validate';
 import { CHECKS, Finding, SEVERITIES, Severity, checkById } from '../analysis/checks';
-import { AddressingOverview, addressingOverview } from '../analysis/addressing';
 import { FocusContext, contextFocus, focusContexts, focusSeeds, navigationIndex } from '../analysis/focus';
 import { Trace, TraceRequest, pathRefs, traceRefs } from '../analysis/trace';
 import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commQuestion, commRequest, commResults, formRequest, newTraceForm, sameRequest, traceExportText, traceSummary, traceVerdict } from './trace';
@@ -95,7 +96,6 @@ import { TabOverflow } from './tab-overflow';
 import { generateMac } from '../analysis/helpers';
 import { Command, buildCommands, isMac, keyLabel, matchesKey } from './commands';
 import { PaletteItem, commandItems, objectItems, paletteList, rankItems, resultsText } from './palette';
-import { AddrSort, AddrViewState, addressingCsv, addressingRequest, addressingResults, allocText, issueDetail, networkDetail, newAddrViewState } from './addressing';
 
 /** How a severity is named in the Problems tab's filter. */
 const SEV_NAME: { [s in Severity]: string } = { error: 'Errors', warning: 'Warnings', info: 'Info' };
@@ -136,6 +136,8 @@ export class App {
   private readonly ex: ExperimentsController;
   /** Auto-arrange in the toolbar (ui/arrange-controller.ts) */
   private readonly arr: ArrangeController;
+  /** the Analyze tasks (ui/*-task.ts) */
+  private readonly addr: AddressingTask;
   private $: <T extends Element = HTMLElement>(id: string) => T;
   private svg: SVGSVGElement;
   private viewport: SVGGElement;
@@ -172,6 +174,8 @@ export class App {
     this.an = new AnalyzeController(this.analyzeHost());
     this.ex = new ExperimentsController(this.experimentsHost());
     this.arr = new ArrangeController(this.arrangeHost());
+    const tasks = this.taskHost();
+    this.addr = new AddressingTask(tasks);
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
       if (!e) throw new Error('missing element #' + id);
@@ -2751,8 +2755,7 @@ export class App {
     this.an.explore = null;
     this.an.backStack = [];
     this.an.savedView = null;
-    this.addrRun = null;
-    this.addrState.open.clear();
+    this.addr.forNewModel();
     // the trace's ends named the old model's objects (its options, as the VRF choice, are kept)
     this.traceForm = { ...this.traceForm, from: '', to: '', service: '' };
     this.an.sels.clear();
@@ -4988,161 +4991,24 @@ export class App {
 
   // ------------------------------------------------------------ Addressing
 
-  /** what Addressing shows (filter, sort, issue filter, open member lists): kept while the page is open, never saved */
-  private addrState: AddrViewState = newAddrViewState();
-
   /** Is Addressing in front? */
   get addressingOpen(): boolean {
-    return this.analyzeTask() === 'addressing';
+    return this.addr.isOpen;
   }
 
-  /**
-   * Analyze → Addressing (I): the networks of every VRF with their members,
-   * gateways, use and unallocated space, and the conflicts, reuse, overlaps
-   * and addresses outside the declared networks. Computed the first time it
-   * is opened for a model (an edit marks it outdated; Refresh computes it
-   * again). Filter, sort and the open member lists are kept. It never
-   * changes the model.
-   */
+  /** Analyze → Addressing (I): see AddressingTask.open. */
   openAddressing(): void {
-    if (!this.session) return;
-    if (!this.addrRun) this.computeAddressing();
-    this.showAnalyze('addressing');
-    const f = this.doc.getElementById('addr-filter');
-    if (f) f.focus();
-  }
-
-  /** the overview on screen, and the model and snapshot it was computed on (computed again by Refresh) */
-  private addrRun: { model: Model; snap: AnalysisSnapshot | null; ov: AddressingOverview; context: AnalysisContext; at: number } | null = null;
-
-  private computeAddressing(): void {
-    const s = this.session as Session;
-    const snap = this.analysisSnapshot();
-    this.addrRun = { model: s.model, snap, ov: addressingOverview(s.model, snap), context: snap ? { kind: 'snapshot', at: snap.at, scope: 'Entire architecture' } : { kind: 'model', scope: 'Entire architecture' }, at: Date.now() };
-    this.an.remember('addressing', '', 'The networks of every VRF and their issues', this.addrRun.context, [], s.model, this.addrRun, this.addrRun.at);
+    this.addr.open();
   }
 
   /** Refresh: the overview computed again (on a snapshot taken now, when one is chosen). */
   refreshAddressing(): void {
-    if (!this.session) return;
-    this.computeAddressing();
-    this.renderAddressingWindow();
-    const f = this.doc.getElementById('addr-filter');
-    if (f && this.doc.activeElement && this.doc.activeElement.hasAttribute('data-an-refresh')) f.focus();
-  }
-
-  private renderAddressingWindow(): void {
-    if (this.analyzeTask() === 'addressing' && this.session) this.an.render();
-  }
-
-  private addressingParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const doc = this.doc;
-    if (!this.addrRun) this.computeAddressing();
-    const run = this.addrRun as NonNullable<App['addrRun']>;
-    const ov = run.ov;
-    const st = this.addrState;
-    const bar = this.barState('addr', run.context, run.model);
-    bar.computedAt = run.at;
-    const src = this.analysisSnapshot() ? 'snapshot' : 'model';
-    if (src !== run.context.kind) bar.draft = `The next computation reads the ${src === 'snapshot' ? 'simulation snapshot' : 'configured model'}: Refresh answers on it; the result shown was computed on the ${run.context.kind === 'snapshot' ? 'snapshot' : 'configured model'}.`;
-    const ctxAct = { refresh: () => this.refreshAddressing(), source: (s2: 'model' | 'snapshot') => this.setAnalysisSource(s2) };
-    const req = addressingRequest(doc, ov, st, {
-      issue: (k) => {
-        st.issue = k;
-        this.an.render();
-        const b = this.doc.querySelector(`[data-addr-issue="${k}"]`) as HTMLElement | null;
-        if (b) b.focus();
-      },
-    });
-    req.addEventListener('input', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (!t.hasAttribute('data-addr-filter')) return;
-      st.filter = t.value;
-      this.an.render('results');
-    });
-    const left = el(doc, 'div', { class: 'addr-window' }, [contextBar(doc, bar, ctxAct), req]);
-    const bottom = addressingResults(doc, ov, st, this.an.sel);
-    bottom.addEventListener('click', (e) => {
-      const t = e.target as Element;
-      const go = t.closest('[data-addr-goto]');
-      if (go) {
-        this.select(go.getAttribute('data-addr-goto'), true);
-        return;
-      }
-      const sort = t.closest('[data-addr-sort]');
-      if (sort) {
-        const k = sort.getAttribute('data-addr-sort') as AddrSort;
-        st.desc = st.sort === k ? !st.desc : false;
-        st.sort = k;
-        this.an.render('results');
-        const again = this.doc.querySelector(`[data-addr-sort="${k}"]`) as HTMLElement | null;
-        if (again) again.focus();
-        return;
-      }
-      const tog = t.closest('[data-addr-toggle]');
-      if (tog) {
-        const key = tog.getAttribute('data-addr-toggle') as string;
-        const open = !st.open.has(key);
-        if (open) st.open.add(key);
-        else st.open.delete(key);
-        tog.setAttribute('aria-expanded', open ? 'true' : 'false');
-        tog.setAttribute('title', open ? 'Hide the members' : 'Show the members');
-        tog.textContent = tog.textContent!.replace(/^[▸▾]/, open ? '▾' : '▸');
-        const row = this.doc.getElementById(tog.getAttribute('aria-controls') as string);
-        if (row) row.hidden = !open;
-        const all = this.doc.querySelector('[data-addr-all]') as HTMLElement;
-        all.setAttribute('data-addr-all', st.open.size ? 'close' : 'open');
-        all.textContent = st.open.size ? 'Collapse all members' : 'Expand all members';
-        return;
-      }
-      const all = t.closest('[data-addr-all]');
-      if (all) {
-        if (all.getAttribute('data-addr-all') === 'open') for (const g of ov.vrfs) for (const n of g.networks) st.open.add(g.vrf + '|' + n.id);
-        else st.open.clear();
-        this.an.render('results');
-        (this.doc.querySelector('[data-addr-all]') as HTMLElement).focus();
-        return;
-      }
-      const csvBtn = t.closest('[data-addr-csv]');
-      if (csvBtn) {
-        if (csvBtn.getAttribute('data-addr-csv') === 'save') this.saveAddressingCsv();
-        else void this.copyText(addressingCsv(ov, this.addrContextText()), 'The network table was copied as CSV.');
-      }
-    });
-    // the selected network's or issue's details: on the right
-    const sel = this.an.sel;
-    const ctx = this.an.contextText(run.context, run.at);
-    let v: EvidenceView | null = null;
-    if (sel.indexOf('net:') === 0) {
-      const i = sel.indexOf('|');
-      const vrf = sel.slice(4, i);
-      const g = ov.vrfs.find((x) => x.vrf === vrf);
-      const n = g ? g.networks.find((x) => x.id === sel.slice(i + 1)) : undefined;
-      if (n) v = { kind: 'Network', title: `${n.label} — ${n.text}`, context: `${ctx} · ${vrf === '' ? 'default table' : 'VRF ' + vrf}`, explanation: [el(doc, 'p', { class: 'small' }, [`${n.members.length + n.dhcp.length + n.auto.length} member${n.members.length + n.dhcp.length + n.auto.length === 1 ? '' : 's'}; ${allocText(n)}. Unallocated in the model is not a claim that an address is free in the real network.`])], evidence: [networkDetail(doc, n)], objects: [{ ref: 'network:' + n.id, label: n.label }].concat(n.members.map((m) => ({ ref: 'device:' + m.device, label: m.device }))), next: [] };
-    } else if (sel.indexOf('issue:') === 0) {
-      const d = issueDetail(doc, ov, sel);
-      if (d) v = { kind: d.kind, title: d.title, context: ctx, explanation: d.explanation, evidence: d.evidence, objects: d.refs.map((r) => ({ ref: r, label: r.replace(/^[a-z]+:/, '') })), next: [] };
-    }
-    const e = this.an.evidence(v, 'Select a network (its row) or an issue to see its members, pools and reservations, allocation, unallocated ranges or its evidence.');
-    return { left, bottom, ...e };
+    this.addr.refresh();
   }
 
   /** Save the network table as "<model>-addressing.csv", downloaded like an exported picture (Addressing's Save CSV). */
   saveAddressingCsv(): boolean {
-    const s = this.session;
-    if (!s || !this.mdoc) return false;
-    const name = `${pictureBaseName(this.mdoc.fileName)}-addressing.csv`;
-    if (!this.addrRun) this.computeAddressing();
-    downloadText(this.doc, addressingCsv((this.addrRun as NonNullable<App['addrRun']>).ov, this.addrContextText()), name, 'text/csv');
-    this.toast(`Exported “${name}”.`);
-    return true;
-  }
-
-  /** The context of the overview on screen in words, for its CSV (and that it is outdated). */
-  private addrContextText(): string {
-    const r = this.addrRun;
-    if (!r) return 'Configured model · Entire architecture';
-    return contextText(r.context) + (this.outdatedSince(r.model) ? ' (outdated)' : '') + (this.appVersion() ? ' · NetAtlas ' + this.appVersion() : '');
+    return this.addr.saveCsv();
   }
 
   /** An export of a result (kind: csv- or text-, then copy or save): on the clipboard, or downloaded as "<base>.csv" / ".txt". */
@@ -5768,6 +5634,27 @@ export class App {
   /** the findings' filters (kept while the page is open) */
   private findFilter: FindingFilter = newFindingFilter();
 
+  /** What every Analyze task needs of the app (ui/analyze-task.ts). */
+  private taskHost(): TaskHost {
+    const self = this;
+    return {
+      doc: this.doc,
+      an: () => self.an,
+      session: () => self.session,
+      mdoc: () => self.mdoc,
+      show: (task, mode) => self.showAnalyze(task, mode),
+      activeTask: () => self.analyzeTask(),
+      snapshot: () => self.analysisSnapshot(),
+      barState: (id, context, model, noSnapshot) => self.barState(id, context, model, noSnapshot),
+      setSource: (src) => self.setAnalysisSource(src),
+      outdatedSince: (m) => self.outdatedSince(m),
+      appVersion: () => self.appVersion(),
+      select: (ref, reveal) => self.select(ref, reveal),
+      toast: (t) => self.toast(t),
+      copyText: (text, done, orSave) => self.copyText(text, done, orSave),
+    };
+  }
+
   /** What the Analyze workspace needs of the app: its tasks, the diagram, the panels. */
   private analyzeHost(): AnalyzeHost {
     const self = this;
@@ -5797,7 +5684,7 @@ export class App {
       },
       addressingAt: (id) => {
         self.openAddressing();
-        const run = self.addrRun;
+        const run = self.addr.run;
         const g = run ? run.ov.vrfs.find((x) => x.networks.some((n) => n.id === id)) : undefined;
         if (g) self.an.selectItem(`net:${g.vrf}|${id}`);
       },
@@ -5981,7 +5868,7 @@ export class App {
       case 'review':
         return this.an.modes.review === 'requirements' ? this.requirementsParts() : this.findingsParts();
       case 'addressing':
-        return this.addressingParts();
+        return this.addr.parts();
       default:
         return null;
     }
@@ -5992,7 +5879,7 @@ export class App {
     if (this.an.task === 'communication') return this.traceRun;
     if (this.an.task === 'resilience') return this.an.modes.resilience === 'outage' ? this.oiRun : this.an.modes.resilience === 'capacity' ? this.capRun : null;
     if (this.an.task === 'review') return this.an.modes.review === 'requirements' ? this.dcRun : null;
-    if (this.an.task === 'addressing') return this.addrRun;
+    if (this.an.task === 'addressing') return this.addr.result();
     return null;
   }
 
@@ -6076,7 +5963,7 @@ export class App {
     }
     else if (h.task === 'resilience' && h.mode === 'capacity') this.capRun = h.data as NonNullable<App['capRun']>;
     else if (h.task === 'review') this.dcRun = h.data as NonNullable<App['dcRun']>;
-    else if (h.task === 'addressing') this.addrRun = h.data as NonNullable<App['addrRun']>;
+    else if (h.task === 'addressing') this.addr.reopen(h);
   }
 
   /** A history entry's answer for its offline record (AnalyzeController.historyRecord writes the head). */
@@ -6086,7 +5973,7 @@ export class App {
     if (h.task === 'communication') body = traceExportText({ title: s.model.title, version: this.appVersion(), outdated, fingerprint: h.fingerprint }, h.data as TraceRun);
     else if (h.task === 'resilience' && h.mode === 'outage') body = outageText({ title: s.model.title, version: this.appVersion(), outdated }, h.data as OutageRun);
     else if (h.task === 'review') body = designText({ title: s.model.title, version: this.appVersion(), outdated }, h.model, (h.data as NonNullable<App['dcRun']>).run);
-    else if (h.task === 'addressing') body = addressingCsv((h.data as NonNullable<App['addrRun']>).ov, contextText(h.context));
+    else if (h.task === 'addressing') body = this.addr.recordBody(h);
     else if (h.task === 'resilience' && h.mode === 'single') {
       const j = h.data as NonNullable<App['spofJob']>;
       body = spofText(h.model, shownSpofRows(spofRows(j.model, j.spofs, j.service, j.cands, j.reqs), this.spofState), { info: this.spofView().info, version: this.appVersion(), outdated });
