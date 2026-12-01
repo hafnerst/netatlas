@@ -23,7 +23,8 @@
  */
 import { IpAddr, parseAddress, parsePrefix } from './ip';
 import { simProfile } from './sim-profiles';
-import type { Device, Interface, Model, RouterIdValue, ServiceConfig } from './types';
+import { relationDevices } from './types';
+import type { Device, Interface, Model, Relation, RouterIdValue, ServiceConfig } from './types';
 
 export type ParamType = 'int' | 'text' | 'ipv4' | 'address' | 'enum' | 'area' | 'net';
 export const PARAM_TYPES: readonly ParamType[] = ['int', 'text', 'ipv4', 'address', 'enum', 'area', 'net'];
@@ -51,6 +52,15 @@ export interface ParamDef {
    */
   dflt?: string;
   help?: string;
+  /**
+   * endpoint: whether it applies to a relation (the session) at all; a
+   * parameter that can't (route reflection on an eBGP session) is not
+   * offered. Absent: it always applies. The consistency checks read the
+   * same rule (bgpExternal), so the editor and the checks agree.
+   */
+  applies?: (model: Model, r: Relation) => boolean;
+  /** endpoint: one of the protocol's essential parameters, always shown; the others fold under More parameters (none marked: all shown) */
+  basic?: boolean;
 }
 
 /** Does a service use a router ID: it must have one, it may have one, or it has none. */
@@ -71,7 +81,7 @@ export interface ServiceDef {
 const int = (key: string, label: string, scope: ParamScope, min: number, max: number, extra: Partial<ParamDef> = {}): ParamDef => ({ key, label, type: 'int', scope, min, max, ...extra });
 
 /** Routing-protocol endpoint parameters the path tracer reads (per adjacency). */
-const COST = (max: number, help: string): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help });
+const COST = (max: number, help: string): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help, basic: true });
 const DISTANCE: ParamDef = int('distance', 'Administrative distance', 'endpoint', 1, 255, { help: 'Of the routes learned over it (without it: the default).' });
 
 /** The groups of first-hop redundancy protocols: written at the interface. */
@@ -98,11 +108,11 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     builtin: true,
     params: [
       int('asn', 'Local AS number', 'device', 1, 4294967295, { required: true, help: 'The device’s own AS (1–4294967295); iBGP or eBGP follows from both ends.' }),
-      int('peer-as', 'Peer AS expected', 'endpoint', 1, 4294967295, { help: 'The AS this device expects the other end to be in.' }),
-      int('hold', 'Hold time (s)', 'endpoint', 0, 65535, { help: 'The hold time this device proposes in its OPEN; the session uses the smaller of both. 0: no keepalives and no hold timer; 1 and 2 are refused by the peer.' }),
-      int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { help: 'At most a third of the negotiated hold time is used.' }),
-      { key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).' },
-      { key: 'cluster-id', label: 'Cluster ID', type: 'text', scope: 'endpoint', help: 'On the reflector: its cluster, a dotted quad or a number (default: its router ID).' },
+      int('peer-as', 'Peer AS expected', 'endpoint', 1, 4294967295, { basic: true, help: 'The AS this device expects the other end to be in.' }),
+      int('hold', 'Hold time (s)', 'endpoint', 0, 65535, { basic: true, help: 'The hold time this device proposes in its OPEN; the session uses the smaller of both. 0: no keepalives and no hold timer; 1 and 2 are refused by the peer.' }),
+      int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { basic: true, help: 'At most a third of the negotiated hold time is used.' }),
+      { key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).', applies: (m, r) => !bgpExternal(m, r) },
+      { key: 'cluster-id', label: 'Cluster ID', type: 'text', scope: 'endpoint', help: 'On the reflector: its cluster, a dotted quad or a number (default: its router ID).', applies: (m, r) => !bgpExternal(m, r) },
       DISTANCE,
     ],
   },
@@ -114,8 +124,8 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     builtin: true,
     params: [
       int('process', 'Process ID', 'device', 1, 65535, { suggest: ['1'], help: 'Only where the platform numbers its OSPF processes.' }),
-      { key: 'area', label: 'Area', type: 'area', scope: 'endpoint', dflt: '0', help: 'A number or a dotted area id (0 and 0.0.0.0 are the backbone).' },
-      { key: 'network-type', label: 'Network type', type: 'enum', scope: 'endpoint', values: ['broadcast', 'point-to-point', 'non-broadcast', 'point-to-multipoint'], help: 'Broadcast unless written (a tunnel: point-to-point); broadcast and non-broadcast elect a DR and BDR.' },
+      { key: 'area', label: 'Area', type: 'area', scope: 'endpoint', dflt: '0', basic: true, help: 'A number or a dotted area id (0 and 0.0.0.0 are the backbone).' },
+      { key: 'network-type', label: 'Network type', type: 'enum', scope: 'endpoint', basic: true, values: ['broadcast', 'point-to-point', 'non-broadcast', 'point-to-multipoint'], help: 'Broadcast unless written (a tunnel: point-to-point); broadcast and non-broadcast elect a DR and BDR.' },
       int('priority', 'Router priority', 'endpoint', 0, 255, { dflt: '1', help: 'DR / BDR election on broadcast and non-broadcast networks (default 1); 0: never DR or BDR.' }),
       int('hello', 'Hello interval (s)', 'endpoint', 1, 65535),
       int('dead', 'Dead interval (s)', 'endpoint', 1, 65535),
@@ -311,4 +321,18 @@ export function paramDefault(service: string, p: ParamDef): string | undefined {
   const t = prof ? prof.timers.find((x) => x.param === p.key) : undefined;
   if (!t) return undefined;
   return p.type === 'int' ? String(t.seconds) : `${t.seconds}s`;
+}
+
+/**
+ * Is a BGP relation an eBGP session: written as "ebgp", or its two devices
+ * in different ASes (RFC 4456 §2: route reflection is within one AS).
+ */
+export function bgpExternal(model: Model, r: Relation): boolean {
+  const asns = relationDevices(r).map((d) => bgpAsn(model.index.devices.get(d)));
+  return r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
+}
+
+/** Does an endpoint parameter apply to a relation (see ParamDef.applies)? */
+export function paramApplies(p: ParamDef, model: Model, r: Relation): boolean {
+  return !p.applies || p.applies(model, r);
 }
