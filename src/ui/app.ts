@@ -18,6 +18,7 @@ import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-c
 import { ArrangeController, ArrangeHost } from './arrange-controller';
 import { TaskHost } from './analyze-task';
 import { AddressingTask } from './addressing-task';
+import { ReviewTask } from './review-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { docTipLines, linkDocIcons } from './doc-links';
 import { docOf } from '../diagram/doc-badges';
@@ -43,7 +44,7 @@ import { hostOf, isGuest, machineOf } from '../model/virtual';
 import { DEVICE_TYPES, deviceTypeInText, typeKey, typeKeyLabel, typeKeySubLabel, typeKeysOf } from '../model/device-types';
 import { isLayer2Switch, capabilities, ROUTING_PROTOCOL_TYPES } from '../model/capabilities';
 import { Issue } from '../validation/validate';
-import { CHECKS, Finding, SEVERITIES, Severity, checkById } from '../analysis/checks';
+import { SEVERITIES, Severity, checkById } from '../analysis/checks';
 import { FocusContext, contextFocus, focusContexts, focusSeeds, navigationIndex } from '../analysis/focus';
 import { Trace, TraceRequest, pathRefs, traceRefs } from '../analysis/trace';
 import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commQuestion, commRequest, commResults, formRequest, newTraceForm, sameRequest, traceExportText, traceSummary, traceVerdict } from './trace';
@@ -73,9 +74,8 @@ import { fingerprintId, modelFingerprint } from '../model/fingerprint';
 import { ContextBarState, contextBar } from './analysis-ui';
 import { EvidenceView, editorPanel, evidenceHint } from './evidence';
 import { HistoryEntry, taskLabel } from './overview';
-import { DesignActions, DesignView, ExpectForm, FindingFilter, ShownFinding, designCsv, designText, findingEvidence, findingsRequest, findingsResults, formOf, newExpectForm, newFindingFilter, requirementEditorBody, requirementEvidence, requirementsRequest, requirementsResults } from './design-checks';
-import { ExpectationResult, ExpectationRun, evaluateExpectation, evaluateExpectations } from '../analysis/expectations';
-import { classCounts, groupFindings } from '../analysis/findings';
+import { newExpectForm } from './design-checks';
+import { ExpectationResult, ExpectationRun, evaluateExpectation } from '../analysis/expectations';
 import { FailureResult, ReachScope, Spof, SpofCandidate, failableRef, failureCondition, failureRefs, lostPairs, scopePairs, simulate, singlePointsOfFailure, spofCandidates } from '../analysis/failure';
 import { CapacityChange, CapacityResult, capacityAnalysis, compareCapacity } from '../analysis/capacity';
 import { DepChange, DepState, ServiceDependency, compareDependencies, dependencyBaseline, serviceDependencies } from '../analysis/dependencies';
@@ -138,6 +138,7 @@ export class App {
   private readonly arr: ArrangeController;
   /** the Analyze tasks (ui/*-task.ts) */
   private readonly addr: AddressingTask;
+  private readonly review: ReviewTask;
   private $: <T extends Element = HTMLElement>(id: string) => T;
   private svg: SVGSVGElement;
   private viewport: SVGGElement;
@@ -176,6 +177,17 @@ export class App {
     this.arr = new ArrangeController(this.arrangeHost());
     const tasks = this.taskHost();
     this.addr = new AddressingTask(tasks);
+    this.review = new ReviewTask({
+      ...tasks,
+      editLock: () => this.editLock(),
+      refusedEdit: (e) => this.refusedEdit(e),
+      afterEdit: (note) => this.afterEdit(note),
+      dialog: (opts) => this.dialog(opts),
+      cancelEditor: () => this.cancelEditor(),
+      gotoIssue: (n) => this.gotoIssue(n),
+      exportOut: (kind, base, what, text, csv) => this.exportOut(kind, base, what, text, csv),
+      traceExpectation: (id) => this.traceExpectation(id),
+    });
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
       if (!e) throw new Error('missing element #' + id);
@@ -2748,8 +2760,7 @@ export class App {
     this.capRun = null;
     this.capForm = newWhatIfForm();
     // the evaluations and what was selected in them
-    this.dcRun = null;
-    this.dcForm = null;
+    this.review.forNewModel();
     this.an.editor = null;
     this.an.history = [];
     this.an.explore = null;
@@ -4149,7 +4160,7 @@ export class App {
     }
     const was = this.an.editor;
     this.an.editor = null;
-    if (was === 'requirement') this.dcForm = null;
+    if (was === 'requirement') this.review.form = null;
     this.an.render('results');
     const b = this.doc.getElementById(was === 'domains' ? 'dom-config' : 'dc-add');
     if (b) b.focus();
@@ -4799,7 +4810,7 @@ export class App {
     if (!r || !r.identity || this.editLock()) return false;
     const f = expectationFields(r.identity);
     this.an.go('Communication', () => {
-      this.dcForm = { ...newExpectForm(), expect: f.expect, from: f.from, to: f.to || '', service: f.service || '', vrf: f.vrf !== undefined ? f.vrf : '', family: f.family ? String(f.family) : '' };
+      this.review.form = { ...newExpectForm(), expect: f.expect, from: f.from, to: f.to || '', service: f.service || '', vrf: f.vrf !== undefined ? f.vrf : '', family: f.family ? String(f.family) : '' };
       this.an.editor = 'requirement';
       this.showAnalyze('review', 'requirements');
       this.an.revealEvidence();
@@ -5038,138 +5049,19 @@ export class App {
 
   // ------------------------------------------------------------ Design review
 
-  /** the evaluation on screen (computed by Evaluate, never on its own), the model and snapshot it was computed on */
-  private dcRun: { model: Model; snap: AnalysisSnapshot | null; run: ExpectationRun; at: number } | null = null;
-  private dcForm: ExpectForm | null = null;
-
-  /**
-   * Analyze → Design review: requirements: the saved requirements (evaluated
-   * on demand, statically: nothing is sent), with an explicit editor.
-   */
+  /** Analyze → Design review: requirements (ReviewTask.open). */
   openDesignChecks(): void {
-    if (!this.session) return;
-    this.showAnalyze('review', 'requirements');
-    const f = this.doc.getElementById('dc-evaluate') as HTMLButtonElement | null;
-    if (f && !f.disabled) f.focus();
-    else {
-      const a = this.doc.getElementById('dc-add');
-      if (a) a.focus();
-    }
-  }
-
-  private renderDesignChecks(): void {
-    if (this.analyzeTask() === 'review' && this.session) this.an.render();
+    this.review.open();
   }
 
   /** Evaluate the saved requirements now (on a snapshot of a running simulation, when one is chosen). */
   refreshDesignChecks(): ExpectationRun | null {
-    const s = this.session;
-    if (!s) return null;
-    const snap = this.analysisSnapshot();
-    this.dcRun = { model: s.model, snap, run: evaluateExpectations(s.model, snap), at: Date.now() };
-    this.an.remember('review', 'requirements', `${s.model.expectations.length} saved requirement${s.model.expectations.length === 1 ? '' : 's'}`, this.dcRun.run.info.context, [], s.model, this.dcRun, this.dcRun.at);
-    this.renderDesignChecks();
-    this.an.revealResults();
-    return this.dcRun.run;
-  }
-
-  /** The findings of the consistency checks as Design review shows them (with their index in the issue list, for Go to), and the model's input problems. */
-  private designFindings(): DesignView['findings'] {
-    const d = this.mdoc as ModelDoc;
-    const base = d.errors.length + d.warnings.length;
-    const asFinding = (is: Issue): Finding => ({ check: is.check || '', severity: is.severity, message: is.message, refs: is.refs || [], at: { ref: (is.refs && is.refs[0]) || is.path, field: is.path } });
-    const fs = d.findings.map(asFinding);
-    const { groups, singles } = groupFindings(fs);
-    const index = (f: Finding): number => base + fs.indexOf(f);
-    return {
-      groups: groups.map((g) => ({ g, n: g.findings.map((p) => index(p.finding)) })),
-      singles: singles.map((p) => ({ p, n: index(p.finding) })),
-      counts: classCounts(fs),
-      input: d.errors.concat(d.warnings).map((is, n) => ({ severity: is.severity, message: is.message, path: is.path, n })),
-    };
-  }
-
-  private designView(): DesignView {
-    const s = this.session as Session;
-    const r = this.dcRun;
-    const findings = this.designFindings();
-    // the findings at the place a requirement stops (its stop device and the cables and ports of that hop)
-    const related = new Map<string, ShownFinding[]>();
-    if (r) {
-      const all = findings.singles.concat(...findings.groups.map((g) => g.g.findings.map((p, k) => ({ p, n: g.n[k] }))));
-      for (const res of r.run.results) {
-        if (res.verdict === 'satisfied' || !res.check || !res.check.trace) continue;
-        const stopped = res.check.trace.paths.find((p) => p.end.kind === 'stopped');
-        if (!stopped) continue;
-        const last = stopped.hops[stopped.hops.length - 1];
-        const at = new Set<string>(['device:' + last.device].concat(last.links.map((l) => 'link:' + l), last.l2.map((x) => 'device:' + x), last.egress ? [`iface:${last.device}:${last.egress}`] : [], last.ingress ? [`iface:${last.device}:${last.ingress}`] : []));
-        const hit = all.filter((f) => f.p.finding.refs.some((x) => at.has(x)));
-        if (hit.length) related.set(res.id, hit.slice(0, 6));
-      }
-    }
-    const findingsMode = this.an.modes.review === 'findings';
-    const bar = findingsMode ? this.barState('dcf', { kind: 'model', scope: 'Entire architecture' }, null, 'The consistency checks read the configured model (they run with every edit).') : this.barState('dc', r ? r.run.info.context : null, r ? r.model : null);
-    if (!findingsMode && r) {
-      bar.computedAt = r.at;
-      const added = s.model.expectations.filter((e) => !r.run.results.some((x) => x.id === e.id)).length;
-      if (added) bar.draft = `${added} requirement${added === 1 ? ' was' : 's were'} added after this evaluation: Evaluate again includes ${added === 1 ? 'it' : 'them'}.`;
-    }
-    const off = Array.from(s.model.checks.entries()).filter((x) => x[1] === 'off').map((x) => x[0]).sort();
-    return { bar, run: r ? r.run : null, locked: this.editLock(), findings, coverage: { total: CHECKS.length, off }, filter: this.findFilter, related, sel: this.an.sel };
-  }
-
-  private designActions(): DesignActions {
-    const s = this.session as Session;
-    return {
-      refresh: () => void this.refreshDesignChecks(),
-      source: (src) => this.setAnalysisSource(src),
-      evaluate: () => {
-        this.refreshDesignChecks();
-        const st = this.doc.getElementById('dc-status');
-        if (st) st.setAttribute('tabindex', '-1');
-        const b = this.doc.getElementById('dc-evaluate');
-        if (b && !this.an.narrow()) b.focus();
-      },
-      add: () => {
-        this.dcForm = newExpectForm();
-        this.an.editor = 'requirement';
-        this.an.render('results');
-        this.an.revealEvidence();
-        const f = this.doc.getElementById('dc-f-name');
-        if (f) f.focus();
-      },
-      edit: (id) => this.editRequirement(id),
-      remove: (id) => void this.removeExpectation(id),
-      trace: (id) => this.an.go(`Design review: ${id}`, () => this.traceExpectation(id)),
-      goto: (n) => this.gotoIssue(n),
-      show: (ref) => this.select(ref, true),
-      filter: (k, v) => {
-        this.findFilter = { ...this.findFilter, [k]: v };
-        this.an.render('results');
-      },
-      out: (kind) => {
-        const run = this.dcRun;
-        if (!run || !this.mdoc) return;
-        const outdated = this.outdatedSince(run.model);
-        this.exportOut(kind, pictureBaseName(this.mdoc.fileName) + '-design-checks', 'The requirements', () => designText({ title: s.model.title, version: this.appVersion(), outdated }, s.model, run.run), () => designCsv(s.model, run.run, outdated));
-      },
-    };
+    return this.review.refresh();
   }
 
   /** Edit a saved requirement: its editor in the right panel (nothing is saved until Save changes). */
   editRequirement(id: string): void {
-    const s = this.session;
-    if (!s) return;
-    const k = s.model.expectations.findIndex((e) => e.id === id);
-    const entry = (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.id === id);
-    if (k < 0 || !entry) return;
-    this.dcForm = formOf(s.model.expectations[k], entry.index);
-    this.an.editor = 'requirement';
-    if (!(this.analyzeTask() === 'review' && this.an.modes.review === 'requirements')) this.showAnalyze('review', 'requirements');
-    else this.an.render('results');
-    this.an.revealEvidence();
-    const f = this.doc.getElementById('dc-f-name');
-    if (f) f.focus();
+    this.review.edit(id);
   }
 
   /** A requirement's communication, checked in Communication (Back returns to it). */
@@ -5181,105 +5073,6 @@ export class App {
     this.traceChoice = null;
     this.showAnalyze('communication');
     this.runTrace();
-  }
-
-  private requirementsParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const s = this.session as Session;
-    const v = this.designView();
-    const act = this.designActions();
-    const left = requirementsRequest(this.doc, s.model, v, act);
-    const bottom = requirementsResults(this.doc, s.model, v, act);
-    if (this.an.editor === 'requirement' && this.dcForm) {
-      const f = this.dcForm;
-      const lock = this.editLock();
-      const entry = f.index < 0 ? undefined : (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.index === f.index);
-      const orig = entry ? s.model.expectations.find((x) => x.id === entry.id) : undefined;
-      const right = editorPanel(
-        this.doc,
-        {
-          title: f.index < 0 ? 'New requirement' : `Edit requirement “${orig ? orig.name : f.name}”`,
-          note: 'Saved with the model as one undo step (Ctrl+Z undoes it). Results computed before are marked outdated; nothing is evaluated or started.',
-          body: requirementEditorBody(this.doc, s.model, f, {
-            input: (k, val) => {
-              (f as unknown as { [key: string]: string | number })[k] = val;
-              if (k === 'expect' || k === 'enforce' || k === 'method') {
-                this.an.render('results');
-                const back = this.doc.getElementById(k === 'enforce' ? 'dc-f-enforce-' + (val || 'unreachable') : 'dc-f-' + k);
-                if (back) back.focus();
-              }
-            },
-          }),
-          locked: lock ? `${lock}. Editing is paused; nothing is ended to make it possible.` : '',
-          error: f.error,
-          saveLabel: f.index < 0 ? 'Add requirement' : 'Save changes',
-        },
-        { save: () => void this.saveExpectationForm(), cancel: () => this.cancelEditor() },
-      );
-      return { left, bottom, right, empty: false };
-    }
-    const sel = this.an.sel;
-    let ev: EvidenceView | null = null;
-    if (sel.indexOf('exp:') === 0) {
-      const e = s.model.expectations.find((x) => x.id === sel.slice(4));
-      if (e) {
-        const r = this.dcRun ? this.dcRun.run.results.find((x) => x.id === e.id) : undefined;
-        ev = requirementEvidence(this.doc, s.model, e, r, v.related.get(e.id) || [], this.dcRun ? this.an.contextText(this.dcRun.run.info.context, this.dcRun.at) : 'Not evaluated', this.editLock());
-        if (this.dcRun && this.outdatedSince(this.dcRun.model)) ev.flags = ['Outdated: the model changed after this evaluation'];
-      }
-    }
-    const e = this.an.evidence(ev, 'Select a requirement to see its evidence: its layers, the failure applied, how it is enforced, the findings where it stops.');
-    return { left, bottom, ...e };
-  }
-
-  private findingsParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const v = this.designView();
-    const act = this.designActions();
-    const left = findingsRequest(this.doc, v, act);
-    const bottom = findingsResults(this.doc, v);
-    const sel = this.an.sel;
-    const ev = sel.indexOf('finding:') === 0 ? findingEvidence(this.doc, v, Number(sel.slice(8)), 'Configured model · checked with the model as it is now') : null;
-    const e = this.an.evidence(ev, 'Select a finding to see its possible consequence, its evidence and the next step.');
-    return { left, bottom, ...e };
-  }
-
-  /** Save the requirement editor: a new requirement, or the changed one (one undo step); it says what is missing. Nothing is evaluated. */
-  private saveExpectationForm(): boolean {
-    const f = this.dcForm;
-    const d = this.mdoc;
-    const s = this.session;
-    if (!f || !d || !s) return false;
-    const need = !f.name.trim() ? 'Give the requirement a name.' : !f.from.trim() ? 'Give its source: a device, an interface, an address or an application.' : (f.expect === 'available' || f.expect === 'blocked') && !f.to.trim() && f.from.indexOf('/') < 0 ? 'Give its destination: a device, an address, an application or a service.' : f.expect === 'blocked' && f.enforce === 'boundary' && !f.boundary.trim() ? 'Give the boundary: the device that must deny it.' : f.expect === 'timing' && !f.method ? 'Choose the timing method it accepts: PTP, NTP, or either.' : '';
-    if (need) {
-      f.error = need;
-      this.an.render('results');
-      const bad = this.doc.getElementById(!f.name.trim() ? 'dc-f-name' : !f.from.trim() ? 'dc-f-from' : /boundary/.test(need) ? 'dc-f-boundary' : /timing method/.test(need) ? 'dc-f-method' : 'dc-f-to');
-      if (bad) bad.focus();
-      return false;
-    }
-    // (an enforcement goes with a blocked requirement only, a boundary with enforce: boundary)
-    const blocked = f.expect === 'blocked';
-    const fields = { name: f.name, expect: f.expect, from: f.from, to: f.to, service: f.service, vrf: f.vrf, family: f.family, enforce: blocked ? f.enforce : '', boundary: blocked && f.enforce === 'boundary' ? f.boundary : '', method: f.expect === 'timing' ? f.method : '', failure: f.failure.split(/[\s,]+/).filter((x) => x), description: f.description };
-    let k: number;
-    try {
-      if (f.index < 0) k = d.addExpectation(fields);
-      else {
-        d.updateExpectation(f.index, fields);
-        k = f.index;
-      }
-    } catch (e) {
-      this.refusedEdit(e);
-      return false;
-    }
-    this.dcForm = null;
-    this.an.editor = null;
-    this.afterEdit(f.index < 0 ? 'The requirement was added: Evaluate checks it.' : 'The requirement was changed: Evaluate checks it again.');
-    // (nothing is evaluated: an evaluation on screen is now outdated; the requirement saved is selected)
-    const entry = (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.index === k);
-    if (entry) this.an.sels.set('review:requirements', 'exp:' + entry.id);
-    this.renderDesignChecks();
-    const b = this.doc.getElementById('dc-evaluate') || this.doc.getElementById('dc-add');
-    if (b) b.focus();
-    return true;
   }
 
   // ------------------------------------------------------------ bulk port edits
@@ -5631,9 +5424,6 @@ export class App {
 
   // ------------------------------------------------------------ the Analyze workspace (ui/analyze-controller.ts; the tasks below and above)
 
-  /** the findings' filters (kept while the page is open) */
-  private findFilter: FindingFilter = newFindingFilter();
-
   /** What every Analyze task needs of the app (ui/analyze-task.ts). */
   private taskHost(): TaskHost {
     const self = this;
@@ -5674,7 +5464,7 @@ export class App {
       taskNext: (id, ref) => self.analyzeNext(id, ref),
       reopen: (h) => self.reopenResult(h),
       recordBody: (h, outdated) => self.recordBody(h, outdated),
-      evaluatedRequirements: () => (self.dcRun ? { counts: self.dcRun.run.results.reduce((c: { [v: string]: number }, r) => ((c[r.verdict] = (c[r.verdict] || 0) + 1), c), {}), outdated: self.outdatedSince(self.dcRun.model), context: contextText(self.dcRun.run.info.context) } : null),
+      evaluatedRequirements: () => self.review.evaluated(),
       communicationFrom: (id) => {
         self.traceForm = { ...self.traceForm, from: id, to: '', service: '', vrf: 'auto', family: '' };
         self.traceChoice = null;
@@ -5866,7 +5656,7 @@ export class App {
       case 'resilience':
         return this.an.modes.resilience === 'single' ? this.spofParts() : this.an.modes.resilience === 'outage' ? this.outageParts() : this.capacityParts();
       case 'review':
-        return this.an.modes.review === 'requirements' ? this.requirementsParts() : this.findingsParts();
+        return this.review.parts();
       case 'addressing':
         return this.addr.parts();
       default:
@@ -5878,7 +5668,7 @@ export class App {
   private analyzeResult(): unknown {
     if (this.an.task === 'communication') return this.traceRun;
     if (this.an.task === 'resilience') return this.an.modes.resilience === 'outage' ? this.oiRun : this.an.modes.resilience === 'capacity' ? this.capRun : null;
-    if (this.an.task === 'review') return this.an.modes.review === 'requirements' ? this.dcRun : null;
+    if (this.an.task === 'review') return this.review.result();
     if (this.an.task === 'addressing') return this.addr.result();
     return null;
   }
@@ -5962,7 +5752,7 @@ export class App {
       this.oiForm = { ...this.oiForm, picks: this.oiRun.picks.map((p) => ({ ref: p.ref, via: p.via.slice() })), offer: null };
     }
     else if (h.task === 'resilience' && h.mode === 'capacity') this.capRun = h.data as NonNullable<App['capRun']>;
-    else if (h.task === 'review') this.dcRun = h.data as NonNullable<App['dcRun']>;
+    else if (h.task === 'review') this.review.reopen(h);
     else if (h.task === 'addressing') this.addr.reopen(h);
   }
 
@@ -5972,7 +5762,7 @@ export class App {
     let body = '';
     if (h.task === 'communication') body = traceExportText({ title: s.model.title, version: this.appVersion(), outdated, fingerprint: h.fingerprint }, h.data as TraceRun);
     else if (h.task === 'resilience' && h.mode === 'outage') body = outageText({ title: s.model.title, version: this.appVersion(), outdated }, h.data as OutageRun);
-    else if (h.task === 'review') body = designText({ title: s.model.title, version: this.appVersion(), outdated }, h.model, (h.data as NonNullable<App['dcRun']>).run);
+    else if (h.task === 'review') body = this.review.recordBody(h, outdated);
     else if (h.task === 'addressing') body = this.addr.recordBody(h);
     else if (h.task === 'resilience' && h.mode === 'single') {
       const j = h.data as NonNullable<App['spofJob']>;
@@ -6196,27 +5986,6 @@ export class App {
       const t = findFocusKey(box, key);
       if (t) t.focus({ preventScroll: true });
     }
-  }
-
-  /** Delete an expectation after a confirmation. */
-  private async removeExpectation(id: string): Promise<void> {
-    const d = this.mdoc;
-    if (!d) return;
-    const entry = d.analysisEntries('expectations').find((x) => x.id === id);
-    if (!entry) return;
-    const a = await this.dialog({ title: `Delete the requirement “${id}”?`, body: ['The requirement is removed from the model. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
-    if (a !== 'go') return;
-    try {
-      d.removeExpectation(entry.index);
-    } catch (e) {
-      this.refusedEdit(e);
-      return;
-    }
-    this.an.sels.delete('review:requirements');
-    this.afterEdit('The requirement was deleted.');
-    this.renderDesignChecks();
-    const b = this.doc.getElementById('dc-add');
-    if (b) b.focus();
   }
 
   // ------------------------------------------------------------ Help menu
