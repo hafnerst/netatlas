@@ -7,6 +7,7 @@
  * every aggregate's members, STP, LLDP and CDP, gratuitous ARP at boot,
  * PIM with IGMP, and the model's traffic demands.
  */
+import { passivePair } from '../lacp';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { simProfile } from '../../model/sim-profiles';
 import { bpsText, representativeText } from '../../model/speed';
@@ -1370,7 +1371,7 @@ const pim: Behaviour = {
  * collecting and distributing goes back to Attached when its partner says it is not in sync (the mux machine).
  */
 export function installLacp(P: ProtocolSim): void {
-  type Mem = { dev: string; agg: string; port: string; peer: string; peerPort: string; state: string; heard: number; gen: number; rel?: Relation; partner?: string; partnerShort?: boolean; txGen: number };
+  type Mem = { dev: string; agg: string; port: string; peer: string; peerPort: string; state: string; heard: number; gen: number; rel?: Relation; partner?: string; partnerShort?: boolean; txGen: number; talking?: boolean; waiting?: boolean };
   const mems: Mem[] = [];
   const LACP_MAC = '01:80:c2:00:00:02';
   for (const d of P.m.devices.slice().sort((a, b) => cmp(a.id, b.id))) {
@@ -1391,6 +1392,15 @@ export function installLacp(P: ProtocolSim): void {
     const r = P.param('lacp-rate', m.dev, ifaceRef(m.dev, m.agg));
     const fast = r.value === 'fast';
     return { every: fast ? 1000 : 30000, timeout: fast ? 3000 : 90000, text: P.paramText(r) };
+  };
+  /** the LACP mode of a member's aggregate: a passive one sends LACPDUs only after it has heard one (IEEE 802.1AX Actor_Activity) */
+  const passive = (m: Mem): boolean => P.param('lacp-mode', m.dev, ifaceRef(m.dev, m.agg)).value === 'passive';
+  /** the member at the other end, when its device is in the model too */
+  const partnerMem = (m: Mem): Mem | undefined => mems.find((x) => x.dev === m.peer && x.port === m.peerPort);
+  /** why a member has no partner: both ends passive, nobody sends the first LACPDU */
+  const bothPassive = (m: Mem): boolean => {
+    const agg = P.m.devices.find((d) => d.id === m.dev)!.logical.find((i) => i.id === m.agg)!;
+    return !!passivePair(P.m, agg, m.port);
   };
   /** how often a member sends: fast while its partner's LACP_Timeout (in its last LACPDU) is short, else slow (802.1AX periodic machine) */
   const txEvery = (m: Mem): number => (m.partnerShort ? 1000 : 30000);
@@ -1427,7 +1437,13 @@ export function installLacp(P: ProtocolSim): void {
     for (const m of mems) {
       P.whenPortUp(m.dev, m.port, () => {
         started.add(m);
-        startTx(m, undefined, 'periodic', true);
+        if (!passive(m)) {
+          m.talking = true;
+          startTx(m, undefined, 'periodic', true);
+        } else if (bothPassive(m) && !P.shared.has('lacp-passive|' + m.dev + '|' + m.port)) {
+          P.shared.set('lacp-passive|' + m.dev + '|' + m.port, true);
+          P.e.note('state', 'lacp', m.dev, m.peer, 'not bundled', 'Detached', `LACP ${m.dev}:${m.agg} member ${m.port}: both ends are passive (${m.dev}:${m.agg} and ${m.peer}:${partnerMem(m)!.agg}), so neither sends the first LACPDU: it is not bundled`);
+        }
       });
     }
   });
@@ -1437,6 +1453,11 @@ export function installLacp(P: ProtocolSim): void {
     const m = mems.find((x) => x.dev === dev && frame && P.e.net.ends.get(portKey(dev, x.port)) && x.peer === ((msg.data || {}) as { from?: string }).from && x.peerPort === ((msg.data || {}) as { port?: string }).port);
     if (!m) return;
     m.heard = P.e.now;
+    // a passive member starts to send once it has heard its partner
+    if (passive(m) && !m.talking && started.has(m)) {
+      m.talking = true;
+      startTx(m, 200, 'periodic', true);
+    }
     // the partner's LACP_Timeout: short — this member transmits fast from now on (the periodic machine's FAST_PERIODIC: the next
     // LACPDU within a fast period), long — slow again
     const short = ((msg.data || {}) as { timeout?: string }).timeout === 'short';
@@ -1450,6 +1471,10 @@ export function installLacp(P: ProtocolSim): void {
     P.e.after(timeout, () => {
       if (m.gen === g && P.e.now - m.heard >= timeout - 1 && m.state !== 'Detached') {
         set(m, 'Detached', `no LACPDU for ${fmtSec(timeout)} (LACP rate ${rate(m).text})`);
+        if (passive(m)) {
+          m.talking = false;
+          m.txGen++;
+        }
         // (its state changed: it tells its partner at once — need to transmit, 802.1AX — not at its next periodic LACPDU)
         if (P.e.portUp(m.dev, m.port)) send(m, 'its partner timed out');
       }
@@ -1469,8 +1494,19 @@ export function installLacp(P: ProtocolSim): void {
       return;
     }
     if (m.state === 'Detached') {
-      set(m, 'Attached', `partner ${m.peer}:${m.peerPort}`);
-      send(m, 'answers the partner');
+      // wait_while_timer (IEEE 802.1AX Aggregate_Wait_Time, 2 s): the member is selected only after it, so that other members of
+      // the aggregate can join first; meanwhile it answers, not yet in sync
+      if (!m.waiting) {
+        m.waiting = true;
+        const gw = m.gen;
+        send(m, 'wait_while 2 s before it is selected');
+        P.e.after(2000, () => {
+          m.waiting = false;
+          if (m.gen !== gw || m.state !== 'Detached' || !P.e.portUp(m.dev, m.port)) return;
+          set(m, 'Attached', `partner ${m.peer}:${m.peerPort}`);
+          send(m, 'answers the partner');
+        });
+      }
     } else if (m.state === 'Attached' && theirs !== 'Detached') {
       set(m, 'Collecting / Distributing', 'partner in sync');
       send(m, 'in sync');
@@ -1487,14 +1523,18 @@ export function installLacp(P: ProtocolSim): void {
       if (!up) {
         m.gen++;
         set(m, 'Detached', 'its link went down');
-      } else if (started.has(m)) {
+        if (passive(m)) {
+          m.talking = false;
+          m.txGen++;
+        }
+      } else if (started.has(m) && (!passive(m) || m.talking)) {
         m.gen++;
         m.partnerShort = undefined;
         startTx(m, 200, 'link up again', false);
       }
     }
   });
-  P.extraStatus.push((): SessionStatus[] => mems.map((m) => ({ protocol: 'lacp', name: `${m.dev}:${m.agg} member ${m.port} → ${m.peer}:${m.peerPort}`, device: m.dev, peer: m.peer, state: m.state, detail: `LACPDU every ${fmtSec(txEvery(m))} (${txText(m)}), timeout ${fmtSec(rate(m).timeout)} (LACP rate ${rate(m).text})`, up: m.state === 'Collecting / Distributing', relation: m.rel ? m.rel.id : undefined })));
+  P.extraStatus.push((): SessionStatus[] => mems.map((m) => ({ protocol: 'lacp', name: `${m.dev}:${m.agg} member ${m.port} → ${m.peer}:${m.peerPort}`, device: m.dev, peer: m.peer, state: m.state, detail: m.state === 'Detached' && bothPassive(m) ? `no LACPDU: both ends are passive (${m.dev}:${m.agg} and ${m.peer}:${partnerMem(m)!.agg}), neither sends the first one` : `${passive(m) ? 'passive, ' : ''}LACPDU every ${fmtSec(txEvery(m))} (${txText(m)}), timeout ${fmtSec(rate(m).timeout)} (LACP rate ${rate(m).text})`, up: m.state === 'Collecting / Distributing', relation: m.rel ? m.rel.id : undefined })));
 }
 
 // ------------------------------------------------------------------ STP, LLDP, CDP (where the model has their relations)

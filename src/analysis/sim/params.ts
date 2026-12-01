@@ -216,6 +216,21 @@ export const PARAMS: readonly ParamDef[] = [
     help: 'How often LACPDUs go out on the members of its aggregates.',
     device: ['aggregate'],
   }),
+  P({
+    key: 'lacp-mode', level: 'interface', ifaces: ['lag'],
+    yaml: 'lacp_mode',
+    label: 'LACP mode',
+    layer: 0,
+    kind: 'enum',
+    dflt: 'active',
+    options: [
+      { value: 'active', label: 'Active (sends LACPDUs at once)' },
+      { value: 'passive', label: 'Passive (answers only after it heard one)' },
+    ],
+    source: 'IEEE 802.1AX-2020 (Actor_Activity: active or passive), Cisco channel-group mode, Junos lacp passive',
+    help: 'Two passive ends never bundle: neither sends the first LACPDU.',
+    device: ['aggregate'],
+  }),
   P({ key: 'ha-failover', yaml: 'ha_failover', label: 'HA failover detection', layer: 0, kind: 'duration', base: 's', dflt: 3 * S, min: 100, max: 300 * S, source: 'a common setting (3 missed heartbeats of 1 s)', help: 'Its HA sync relation is down after this long without a heartbeat.', device: ['firewall'], configured: 'an HA sync relation’s dead' }),
   P({
     key: 'ips-fail',

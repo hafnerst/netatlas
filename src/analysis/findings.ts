@@ -61,6 +61,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'lag-member-speed': M('risk', 'Use members of one speed.', 'Load is shared unevenly; some switches reject such a bundle.'),
   'lag-peer-devices': M('contradiction', 'Cable every member to the same peer (or configure MLAG on the peers).', 'The bundle can’t form as written.'),
   'lag-min-links': M('contradiction', 'Lower min_links to the number of members, or add members.', 'The aggregate can never be up.'),
+  'lag-lacp-passive': M('contradiction', 'Set LACP active on at least one end.', 'Neither end sends the first LACPDU: the aggregate never forms, and its members carry nothing.'),
   'link-subnet-mismatch': M('contradiction', 'Put both ends of the cable in one subnet.', 'The two interfaces can’t reach each other directly; routing over the cable fails.'),
   'address-reserved': M('contradiction', 'Use a host address of the subnet (not its network or broadcast address).'),
   'duplicate-mac': M('contradiction', 'Give each interface its own MAC address.', 'Switches learn the address in two places: frames go to the wrong port.'),

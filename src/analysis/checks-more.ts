@@ -14,6 +14,7 @@ import { protocolBase } from '../model/protocols';
 import { bgpAsn } from '../model/services';
 import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
+import { lacpNeverForms, passivePair } from './lacp';
 import { areaKey, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
 import { encapStack, layerEnds, tunnelRelation } from './trace';
@@ -352,6 +353,32 @@ export const MORE_CHECKS: MoreCheck[] = [
             message: `aggregate ${d.id}:${agg.id} needs ${agg.minLinks} links up but has ${cabled} cabled member port${cabled === 1 ? '' : 's'}${cabled < agg.members.length ? ` (of ${agg.members.length})` : ''}: it can never be up`,
             refs: [iref(agg)],
             at: { ref: iref(agg), field: 'min_links' },
+          });
+        }
+      }
+    },
+  },
+  {
+    id: 'lag-lacp-passive',
+    severity: 'error',
+    title: 'Aggregate with LACP passive on both ends',
+    reads: 'virtual interfaces: members, simulation lacp_mode; links (cabling)',
+    run(model, emit) {
+      for (const d of model.devices) {
+        for (const agg of d.logical) {
+          if (!lacpNeverForms(model, agg)) continue;
+          const far = new Map<string, Interface>();
+          for (const m of agg.members) {
+            const f = passivePair(model, agg, m);
+            if (f) far.set(f.device + ':' + f.id, f);
+          }
+          // said once per pair: from the end that sorts first
+          const others = Array.from(far.values()).filter((f) => f.device + ':' + f.id > d.id + ':' + agg.id);
+          if (!others.length) continue;
+          emit({
+            message: `aggregate ${d.id}:${agg.id} and ${others.map((f) => f.device + ':' + f.id).join(', ')}: LACP passive on both ends: the aggregate never forms`,
+            refs: [iref(agg)].concat(others.map((f) => iref(f))),
+            at: { ref: iref(agg), field: 'simulation' },
           });
         }
       }
