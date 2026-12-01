@@ -15,6 +15,8 @@ import { ArrangeStrategy, STRATEGIES, STRATEGY_LABEL, STRATEGY_ROUTING } from '.
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
 import { el, materialize, mount, setPaint } from './dom';
+import { AnalyzeController, AnalyzeHost, AnalyzeParts } from './analyze-controller';
+import { findFocusKey, focusKey } from './focus-key';
 import { docTipLines, linkDocIcons } from './doc-links';
 import { docOf } from '../diagram/doc-badges';
 import { docOpenUrl } from '../model/doc-link';
@@ -66,13 +68,13 @@ import { ExpRunResult, ExperimentRunner, RunCompare, compareRuns, experimentScop
 import { ExpSelection, ExpWsActions, ExpWsView, experimentRefs, experimentText, experimentsDock, experimentsLeft, experimentsRight, targetRefs } from './experiments';
 import { ExpAction, ExpObservation, actionDef, durText, durationYaml, observeDef } from '../model/experiments';
 import { resetDurationDrafts } from './duration-input';
-import { ANALYZE_TASKS, AnalyzeTask, REVIEW_MODES, RESILIENCE_MODES, ResilienceMode, ReviewMode, WORKSPACES, Workspace, applyPanels, inWorkspacePanel } from './workspace';
+import { AnalyzeTask, ResilienceMode, ReviewMode, WORKSPACES, Workspace, applyPanels, inWorkspacePanel } from './workspace';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
 import { AnalysisContext, contextText, coverageText, resultInfo, simTimeText, verdictText } from '../analysis/result';
 import { fingerprintId, modelFingerprint } from '../model/fingerprint';
-import { ContextBarState, clockText, contextBar, contextKindText } from './analysis-ui';
-import { EvidenceView, editorPanel, evidenceHint, evidencePanel, radioNav } from './evidence';
-import { Explorer, HistoryEntry, OverviewFacts, boundHistory, overviewEvidence, overviewRequest, overviewResults, runtimeAddressed, taskLabel } from './overview';
+import { ContextBarState, contextBar } from './analysis-ui';
+import { EvidenceView, editorPanel, evidenceHint } from './evidence';
+import { HistoryEntry, taskLabel } from './overview';
 import { DesignActions, DesignView, ExpectForm, FindingFilter, ShownFinding, designCsv, designText, findingEvidence, findingsRequest, findingsResults, formOf, newExpectForm, newFindingFilter, requirementEditorBody, requirementEvidence, requirementsRequest, requirementsResults } from './design-checks';
 import { ExpectationResult, ExpectationRun, evaluateExpectation, evaluateExpectations } from '../analysis/expectations';
 import { classCounts, groupFindings } from '../analysis/findings';
@@ -139,6 +141,8 @@ export class App {
   mdoc: ModelDoc | null = null;
   readonly editor: Editor;
   private doc: Document;
+  /** the Analyze workspace: its task, selections, history, layout and evidence (ui/analyze-controller.ts) */
+  private readonly an: AnalyzeController;
   private $: <T extends Element = HTMLElement>(id: string) => T;
   private svg: SVGSVGElement;
   private viewport: SVGGElement;
@@ -172,6 +176,7 @@ export class App {
 
   constructor(doc: Document) {
     this.doc = doc;
+    this.an = new AnalyzeController(this.analyzeHost());
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
       if (!e) throw new Error('missing element #' + id);
@@ -318,7 +323,7 @@ export class App {
       if (!this.session) this.showWorkspace('edit');
       else {
         this.renderWorkspace();
-        if (this.ws === 'analyze' && this.anTask === 'resilience' && this.anModes.resilience === 'single') {
+        if (this.ws === 'analyze' && this.an.task === 'resilience' && this.an.modes.resilience === 'single') {
           const j = this.spofJobNow();
           if (!j.running && j.next < j.cands.length && !j.cancelled) this.stepSpofJob();
         }
@@ -1008,7 +1013,7 @@ export class App {
     // a device's lifecycle (powered off, booting): the simulation's own state, apart from what is down for other reasons
     const power = this.simulation && this.simulation.powerMarks ? this.simulation.powerMarks() : null;
     // a workspace's marks: an experiment's targets and verdicts, an analysis's subjects
-    const wsm = this.ws === 'experiments' ? this.expMarks() : this.ws === 'analyze' ? this.anMarks() : null;
+    const wsm = this.ws === 'experiments' ? this.expMarks() : this.ws === 'analyze' ? this.an.marks() : null;
     this.svg.classList.toggle('has-ws-marks', !!wsm && wsm.size > 0);
     this.svg.classList.toggle('has-selection', !!keep);
     this.svg.classList.toggle('has-trace', !!tr);
@@ -2527,7 +2532,7 @@ export class App {
     const was = s.state.focus;
     if (!was) this.zoomBeforeFocus = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty };
     if (!s.setFocus(ref, hops || (was ? was.hops : this.focusHops))) return false;
-    if (this.ws === 'analyze') this.anFocus = true;
+    if (this.ws === 'analyze') this.an.focusEntered = true;
     this.focusHops = (s.state.focus as { hops: number }).hops;
     this.render();
     this.updateChrome();
@@ -2552,7 +2557,7 @@ export class App {
     const was = s.state.focus;
     if (!was) this.zoomBeforeFocus = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty };
     if (!s.setFocus(ref, this.focusHops, c)) return false;
-    if (this.ws === 'analyze') this.anFocus = true;
+    if (this.ws === 'analyze') this.an.focusEntered = true;
     this.render();
     this.updateChrome();
     this.fit();
@@ -2712,7 +2717,7 @@ export class App {
     this.$('mb-ws').hidden = !w;
     if (w) {
       this.$('ws-icon').textContent = w.icon;
-      this.$('ws-text').textContent = this.ws === 'experiments' ? this.expNoteLine() : this.anNoteLine();
+      this.$('ws-text').textContent = this.ws === 'experiments' ? this.expNoteLine() : this.an.noteLine();
       this.$('ws-short').textContent = w.name;
       this.$('ws-exit-banner').textContent = `Exit ${w.name}`;
     }
@@ -2862,19 +2867,19 @@ export class App {
     // the evaluations and what was selected in them
     this.dcRun = null;
     this.dcForm = null;
-    this.anEditor = null;
-    this.anHistory = [];
-    this.anExplore = null;
-    this.anBack = [];
-    this.anView = null;
+    this.an.editor = null;
+    this.an.history = [];
+    this.an.explore = null;
+    this.an.backStack = [];
+    this.an.savedView = null;
     this.addrRun = null;
     this.addrState.open.clear();
     // the trace's ends named the old model's objects (its options, as the VRF choice, are kept)
     this.traceForm = { ...this.traceForm, from: '', to: '', service: '' };
-    this.anSels.clear();
-    this.anSelRefs = [];
-    this.anOrigin = null;
-    this.anFocus = false;
+    this.an.sels.clear();
+    this.an.selRefs = [];
+    this.an.origin = null;
+    this.an.focusEntered = false;
     // the experiments: a run in progress is the old model's (its slot is let go: nothing of it is kept)
     if (this.expRunner) {
       // its playback goes with it (the old model's simulation)
@@ -3214,7 +3219,7 @@ export class App {
     // Experiments and Analyze: their results take a fair share (no simulation tables to measure)
     if (this.ws === 'experiments' || this.ws === 'analyze') {
       const min = Math.min(120, Math.round(h * 0.3));
-      const share = this.ws === 'analyze' ? (this.anLayout === 'diagram' ? 0.28 : this.anLayout === 'results' ? 0.62 : 0.42) : 0.38;
+      const share = this.ws === 'analyze' ? (this.an.layout === 'diagram' ? 0.28 : this.an.layout === 'results' ? 0.62 : 0.42) : 0.38;
       return { dflt: Math.max(min, Math.round(h * share)), min, max: Math.max(min, Math.round(h * 0.7)) };
     }
     const head = this.doc.querySelector('#sim-dock .sd-head') as HTMLElement | null;
@@ -3713,22 +3718,22 @@ export class App {
     const j = this.spofJobNow();
     this.showAnalyze('resilience', 'single');
     if (!j.running && j.next < j.cands.length && !j.cancelled) this.stepSpofJob();
-    if (!this.historyOf(j)) this.remember('resilience', 'single', 'Every cable, device and LAG failing alone', { kind: 'model', scope: 'Every cable, device and LAG, each failing alone' }, ['Hypothetical failure condition'], j.model, j, j.at);
+    if (!this.an.historyOf(j)) this.an.remember('resilience', 'single', 'Every cable, device and LAG failing alone', { kind: 'model', scope: 'Every cable, device and LAG, each failing alone' }, ['Hypothetical failure condition'], j.model, j, j.at);
     const f = this.doc.getElementById('spof-filter');
     if (f) f.focus();
   }
 
   private renderSpofWindow(): void {
     if (this.analyzeTask() !== 'resilience' || !this.session) return;
-    this.renderAnalyzeWs();
-    if (this.anModes.resilience !== 'single') return;
+    this.an.render();
+    if (this.an.modes.resilience !== 'single') return;
     const j = this.spofJobNow();
     if (!j.running && j.next < j.cands.length && !j.cancelled) this.stepSpofJob();
   }
 
   /** Only the progress line, the table and the selected row's evidence again (the check's steps): the question and the focus stay. */
   private renderSpofTable(): void {
-    if (this.analyzeTask() !== 'resilience' || this.anModes.resilience !== 'single' || !this.session) return;
+    if (this.analyzeTask() !== 'resilience' || this.an.modes.resilience !== 'single' || !this.session) return;
     const body = this.doc.getElementById('ws-an-dock');
     const old = body ? (body.querySelector('.spof-tables') as HTMLElement | null) : null;
     const prog = body ? (body.querySelector('#spof-progress') as HTMLElement | null) : null;
@@ -3743,9 +3748,9 @@ export class App {
       if (t) t.focus({ preventScroll: true });
     }
     // the selected row's evidence follows its check (the row stays selected by its object)
-    if (this.anSel && this.anSel !== '-') {
-      const right = this.anEvidence(this.spofEvidenceNow(), '');
-      const w = el(this.doc, 'div', { class: 'an-right', 'data-an-root': this.anTask }, [right.right]);
+    if (this.an.sel && this.an.sel !== '-') {
+      const right = this.an.evidence(this.spofEvidenceNow(), '');
+      const w = el(this.doc, 'div', { class: 'an-right', 'data-an-root': this.an.task }, [right.right]);
       this.replacePanel('ws-an-right', w);
       this.applyHighlight();
     }
@@ -3763,7 +3768,7 @@ export class App {
       bar,
       progress,
       cands: j.cands,
-      sel: this.anSel.indexOf('spof:') === 0 ? this.anSel.slice(5) : '',
+      sel: this.an.sel.indexOf('spof:') === 0 ? this.an.sel.slice(5) : '',
       info: resultInfo(
         { kind: 'model', scope: 'Every cable, device and LAG, each failing alone' },
         ['A failure propagates as the failure analysis models it (interfaces, aggregates, redundancy groups, relations over their underlay, static routes).', 'Service impact: the configured dependencies (application peers, MQTT brokers, DNS, DHCP, timing sources, syslog, AAA), each checked as the communication check does.', 'Requirements: every saved requirement under the failure as well, against its state with nothing failed.'],
@@ -3775,12 +3780,12 @@ export class App {
 
   /** The evidence of the selected single-component failure. */
   private spofEvidenceNow(): EvidenceView | null {
-    const sel = this.anSel;
+    const sel = this.an.sel;
     if (sel.indexOf('spof:') !== 0) return null;
     const j = this.spofJobNow();
     const r = this.spofRowsNow().find((x) => x.ref === sel.slice(5));
     if (!r) return null;
-    return spofEvidence(this.doc, r, j.service.get(r.ref) || null, j.reqs.get(r.ref) || null, this.anContextText({ kind: 'model', scope: 'This component failing alone' }, j.at, ['Hypothetical failure condition']), j.running);
+    return spofEvidence(this.doc, r, j.service.get(r.ref) || null, j.reqs.get(r.ref) || null, this.an.contextText({ kind: 'model', scope: 'This component failing alone' }, j.at, ['Hypothetical failure condition']), j.running);
   }
 
   private spofParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
@@ -3790,7 +3795,7 @@ export class App {
     const left = spofRequest(this.doc, st, view, {
       refresh: () => {
         this.spofJob = null;
-        this.anSel = '';
+        this.an.sel = '';
         this.openSpof();
       },
       source: (src) => this.setAnalysisSource(src),
@@ -3799,7 +3804,7 @@ export class App {
       const t = e.target as HTMLInputElement;
       if (!t.hasAttribute('data-spof-filter')) return;
       st.filter = t.value;
-      this.renderAnalyzeWs('results');
+      this.an.render('results');
     });
     const bottom = spofResults(this.doc, this.spofRowsNow(), st, view, { stop: () => void this.stopSpofJob() });
     bottom.addEventListener('click', (e) => {
@@ -3809,7 +3814,7 @@ export class App {
         const k = sort.getAttribute('data-spof-sort') as SpofSort;
         st.desc = st.sort === k ? !st.desc : k === 'reqs' || k === 'cuts' || k === 'relations' || k === 'service';
         st.sort = k;
-        this.renderAnalyzeWs('results');
+        this.an.render('results');
         const again = this.doc.querySelector(`[data-spof-sort="${k}"]`) as HTMLElement | null;
         if (again) again.focus();
         return;
@@ -3822,7 +3827,7 @@ export class App {
       const wi = t.closest('[data-spof-whatif]');
       if (wi) {
         const refs = (wi.getAttribute('data-spof-whatif') || '').split(' ').filter((x) => x);
-        this.anGo('Resilience: single-component failures', () => void this.prepareOutage(refs));
+        this.an.go('Resilience: single-component failures', () => void this.prepareOutage(refs));
         return;
       }
       const out = t.closest('[data-spof-out]');
@@ -3835,7 +3840,7 @@ export class App {
       const ctx = contextText(info.context) + (info.coverage ? ' · ' + coverageText(info.coverage) : '');
       this.exportOut(kind, base, 'The single-component failures', () => spofText(s.model, shown, { info, version: this.appVersion(), outdated: this.outdatedSince(this.spofJobNow().model) }), () => spofCsv(shown, ctx));
     });
-    const e = this.anEvidence(this.spofEvidenceNow(), 'Select a row to see what its failure affects: the requirements, the configured dependencies, the devices and relations.');
+    const e = this.an.evidence(this.spofEvidenceNow(), 'Select a row to see what its failure affects: the requirements, the configured dependencies, the devices and relations.');
     return { left, bottom, ...e };
   }
 
@@ -3847,7 +3852,7 @@ export class App {
       wiInput: (k, v) => {
         (this.capForm as unknown as { [key: string]: string })[k] = v;
         if (k === 'mode') {
-          this.renderAnalyzeWs();
+          this.an.render();
           const b = this.doc.querySelector(`#ws-an-left [data-wi-mode="${v}"]`) as HTMLElement | null;
           if (b) b.focus();
         } else this.syncCapacityContext();
@@ -3859,7 +3864,7 @@ export class App {
   /** Capacity's context line again in place (a draft condition shown as typed). */
   private syncCapacityContext(): void {
     const box = this.doc.querySelector('#ws-an-left .an-context');
-    if (!box || this.analyzeTask() !== 'resilience' || this.anModes.resilience !== 'capacity') return;
+    if (!box || this.analyzeTask() !== 'resilience' || this.an.modes.resilience !== 'capacity') return;
     box.replaceWith(contextBar(this.doc, this.capacityBar(), this.capActions()));
   }
 
@@ -3906,7 +3911,7 @@ export class App {
 
   /** Redraw the outage question with the keyboard on `focus` (a selector). */
   private outageRedraw(focus: string): void {
-    this.renderAnalyzeWs();
+    this.an.render();
     const x = this.doc.querySelector(focus) as HTMLElement | null;
     if (x) x.focus();
   }
@@ -3927,7 +3932,7 @@ export class App {
       oiRemove: (ref) => {
         const i = this.oiForm.picks.findIndex((p) => p.ref === ref);
         this.oiForm = { ...this.oiForm, picks: this.oiForm.picks.filter((p) => p.ref !== ref) };
-        this.renderAnalyzeWs();
+        this.an.render();
         const left = Array.from(this.doc.querySelectorAll('#ws-an-left [data-oi-remove]')) as HTMLElement[];
         const b = left[Math.min(i, left.length - 1)] || this.doc.getElementById('oi-search');
         if (b) b.focus();
@@ -3998,8 +4003,8 @@ export class App {
       this.oiForm = { ...this.oiForm, offer: null };
       this.addToOutage(refs, '');
     } else this.oiForm = { ...this.oiForm, offer: { refs: refs.slice(), via: '', label: refs.map((r) => pickLabel(s.model, r).id).join(', ') } };
-    if (!(this.analyzeTask() === 'resilience' && this.anModes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
-    else this.renderAnalyzeWs();
+    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
+    else this.an.render();
     const f = this.doc.querySelector(this.oiForm.offer ? '#oi-offer [data-oi-offer="add"]' : '#oi-go') as HTMLElement | null;
     if (f) f.focus();
     return true;
@@ -4021,7 +4026,7 @@ export class App {
       this.toast('Outage impact takes devices, cables, interfaces, relations and groups: select one of them.');
       return false;
     }
-    if (this.ws === 'analyze') this.anGo(taskLabel(this.anTask, this.analyzeMode()), () => void this.prepareOutage([sel]));
+    if (this.ws === 'analyze') this.an.go(taskLabel(this.an.task, this.analyzeMode()), () => void this.prepareOutage([sel]));
     else this.prepareOutage([sel]);
     return true;
   }
@@ -4031,16 +4036,16 @@ export class App {
     const run = this.oiRun;
     const scope = this.outageScope();
     const sp = scope ? scopePairs(s.model, scope) : null;
-    const view: OutageView = { model: s.model, form: this.oiForm, run, bar: this.outageBar(), sel: this.anSel, locked: this.editLock(), selection: this.outageSelection(), depsTotal: this.outageDeps(false).deps.length, pairs: sp ? { checked: sp.pairs.length, eligible: sp.eligible } : null };
+    const view: OutageView = { model: s.model, form: this.oiForm, run, bar: this.outageBar(), sel: this.an.sel, locked: this.editLock(), selection: this.outageSelection(), depsTotal: this.outageDeps(false).deps.length, pairs: sp ? { checked: sp.pairs.length, eligible: sp.eligible } : null };
     const act = this.outageActions();
     const left = outageRequest(this.doc, view, act);
     const bottom = outageResults(this.doc, view, act);
-    if (this.anEditor === 'domains') return { left, bottom, right: this.domainsEditor(), empty: false };
-    const v = run && this.anSel ? outageEvidence(this.doc, run, this.anSel, this.anContextText(run.result.info.context, run.at, view.bar.layers || [])) : null;
-    if (v) this.anSelRefs = v.objects.map((o) => o.ref);
-    const e = this.anEvidence(v, run ? 'Select a changed item — a component, requirement, dependency, demand or device pair — to see its state without and under the outage, and why.' : 'The evidence of a changed item appears here, under the outage it was computed for.');
+    if (this.an.editor === 'domains') return { left, bottom, right: this.domainsEditor(), empty: false };
+    const v = run && this.an.sel ? outageEvidence(this.doc, run, this.an.sel, this.an.contextText(run.result.info.context, run.at, view.bar.layers || [])) : null;
+    if (v) this.an.selRefs = v.objects.map((o) => o.ref);
+    const e = this.an.evidence(v, run ? 'Select a changed item — a component, requirement, dependency, demand or device pair — to see its state without and under the outage, and why.' : 'The evidence of a changed item appears here, under the outage it was computed for.');
     // (with nothing selected, the diagram marks what is assumed unavailable)
-    if (!v && run) this.anSelRefs = run.result.refs.slice();
+    if (!v && run) this.an.selRefs = run.result.refs.slice();
     return { left, bottom, ...e };
   }
 
@@ -4072,11 +4077,11 @@ export class App {
     const scope = this.outageScope();
     if (scope && result.result) this.startOutageReach(run, scope, d.deps);
     const names = run.picks.map((p) => p.ref.slice(p.ref.indexOf(':') + 1)).join(', ');
-    this.remember('resilience', 'outage', `Outage of ${names}`, result.info.context, [`Hypothetical outage: ${names}`], s.model, run, run.at);
-    this.anSels.delete('resilience:outage');
-    if (!(this.analyzeTask() === 'resilience' && this.anModes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
-    else this.renderAnalyzeWs();
-    this.revealResults();
+    this.an.remember('resilience', 'outage', `Outage of ${names}`, result.info.context, [`Hypothetical outage: ${names}`], s.model, run, run.at);
+    this.an.sels.delete('resilience:outage');
+    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
+    else this.an.render();
+    this.an.revealResults();
     const r = this.doc.getElementById('oi-summary');
     if (r) {
       r.focus();
@@ -4108,7 +4113,7 @@ export class App {
     }
     if (j.next >= j.pairs.length) this.stopOutageReach(false);
     else if (this.doc.defaultView) j.timer = this.doc.defaultView.setTimeout(() => this.stepOutageReach(), 0);
-    if (this.oiRun === j.run && this.analyzeTask() === 'resilience' && this.anModes.resilience === 'outage') this.renderAnalyzeWs('results');
+    if (this.oiRun === j.run && this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage') this.an.render('results');
   }
 
   /** End the device-pair check (Stop: cancelled, the coverage says how far it got). */
@@ -4124,7 +4129,7 @@ export class App {
       w.info = { ...w.info, coverage: w.reach.coverage };
     }
     if (cancel && this.oiRun === j.run) {
-      this.renderAnalyzeWs();
+      this.an.render();
       const b = this.doc.getElementById('oi-summary');
       if (b) b.focus();
     }
@@ -4173,11 +4178,11 @@ export class App {
   private capacityParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
     const s = this.session as Session;
     const c = this.capRun;
-    const view: CapacityView = { model: s.model, form: this.capForm, result: c ? { before: c.before, after: c.after, changes: c.changes, condition: c.condition } : null, bar: this.capacityBar(), sel: this.anSel };
+    const view: CapacityView = { model: s.model, form: this.capForm, result: c ? { before: c.before, after: c.after, changes: c.changes, condition: c.condition } : null, bar: this.capacityBar(), sel: this.an.sel };
     const left = capacityRequest(this.doc, view, this.capActions());
     const bottom = capacityResults(this.doc, view);
-    const v = c && this.anSel ? capacityEvidence(this.doc, view, this.anSel, this.anContextText({ kind: 'model', scope: 'The stated demands' }, c.at, view.bar.layers || [])) : null;
-    const e = this.anEvidence(v, c ? 'Select a demand to see the resources and directions it crosses.' : 'The evidence of a demand appears here.');
+    const v = c && this.an.sel ? capacityEvidence(this.doc, view, this.an.sel, this.an.contextText({ kind: 'model', scope: 'The stated demands' }, c.at, view.bar.layers || [])) : null;
+    const e = this.an.evidence(v, c ? 'Select a demand to see the resources and directions it crosses.' : 'The evidence of a demand appears here.');
     return { left, bottom, ...e };
   }
 
@@ -4197,11 +4202,11 @@ export class App {
       after = capacityAnalysis(s.model, simulate(s.model, fc.refs).ctx);
     }
     this.capRun = { model: s.model, at: Date.now(), before, after, changes: after && before.evaluated ? compareCapacity(before, after) : [], condition: entries };
-    this.remember('resilience', 'capacity', entries.length ? `Capacity under the failure of ${entries.join(', ')}` : 'Capacity of the stated demands', { kind: 'model', scope: 'The stated demands' }, entries.length ? [`Hypothetical failure condition: ${entries.join(', ')}`] : [], s.model, this.capRun, this.capRun.at);
-    this.anSels.delete('resilience:capacity');
-    if (!(this.analyzeTask() === 'resilience' && this.anModes.resilience === 'capacity')) this.showAnalyze('resilience', 'capacity');
-    else this.renderAnalyzeWs();
-    this.revealResults();
+    this.an.remember('resilience', 'capacity', entries.length ? `Capacity under the failure of ${entries.join(', ')}` : 'Capacity of the stated demands', { kind: 'model', scope: 'The stated demands' }, entries.length ? [`Hypothetical failure condition: ${entries.join(', ')}`] : [], s.model, this.capRun, this.capRun.at);
+    this.an.sels.delete('resilience:capacity');
+    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'capacity')) this.showAnalyze('resilience', 'capacity');
+    else this.an.render();
+    this.an.revealResults();
     const sum = this.doc.getElementById('cap-summary');
     if (sum) sum.focus();
     return true;
@@ -4211,10 +4216,10 @@ export class App {
 
   /** Configure failure domains…: the editor in the right panel (nothing is evaluated by it). */
   openDomainsEditor(): void {
-    this.anEditor = 'domains';
-    if (!(this.analyzeTask() === 'resilience' && this.anModes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
-    else this.renderAnalyzeWs('results');
-    this.revealEvidence();
+    this.an.editor = 'domains';
+    if (!(this.analyzeTask() === 'resilience' && this.an.modes.resilience === 'outage')) this.showAnalyze('resilience', 'outage');
+    else this.an.render('results');
+    this.an.revealEvidence();
   }
 
   private domainsEditor(): HTMLElement {
@@ -4227,14 +4232,14 @@ export class App {
         const entry = (this.mdoc as ModelDoc).analysisEntries('failure_domains').find((x) => x.id === id);
         if (!d || !entry) return;
         this.domForm = { index: entry.index, label: d.label, kind: d.kind, members: d.members.join(', '), error: '' };
-        this.renderAnalyzeWs('results');
+        this.an.render('results');
         const x = this.doc.getElementById('dom-f-label');
         if (x) x.focus();
       },
       remove: (id) => void this.removeFailureDomain(id),
       add: () => {
         this.domForm = { index: -1, label: '', kind: 'rack', members: '', error: '' };
-        this.renderAnalyzeWs('results');
+        this.an.render('results');
         const x = this.doc.getElementById('dom-f-label');
         if (x) x.focus();
       },
@@ -4264,17 +4269,17 @@ export class App {
 
   /** Cancel the editor shown: a form being filled in goes (the model is unchanged); the editor closes. */
   private cancelEditor(): void {
-    if (this.anEditor === 'domains' && this.domForm) {
+    if (this.an.editor === 'domains' && this.domForm) {
       this.domForm = null;
-      this.renderAnalyzeWs('results');
+      this.an.render('results');
       const b = this.doc.getElementById('dom-add');
       if (b) b.focus();
       return;
     }
-    const was = this.anEditor;
-    this.anEditor = null;
+    const was = this.an.editor;
+    this.an.editor = null;
     if (was === 'requirement') this.dcForm = null;
-    this.renderAnalyzeWs('results');
+    this.an.render('results');
     const b = this.doc.getElementById(was === 'domains' ? 'dom-config' : 'dc-add');
     if (b) b.focus();
   }
@@ -4287,7 +4292,7 @@ export class App {
     const members = f.members.split(/[\s,]+/).filter((x) => x);
     if (!f.label.trim() || !members.length) {
       f.error = !f.label.trim() ? 'Give the failure domain a name.' : 'Name its members: devices, cables, relations or groups.';
-      this.renderAnalyzeWs('results');
+      this.an.render('results');
       const bad = this.doc.getElementById(!f.label.trim() ? 'dom-f-label' : 'dom-f-members');
       if (bad) bad.focus();
       return false;
@@ -4663,7 +4668,7 @@ export class App {
   }
 
   private renderTraceWindow(): void {
-    if (this.analyzeTask() === 'communication' && this.session) this.renderAnalyzeWs();
+    if (this.analyzeTask() === 'communication' && this.session) this.an.render();
   }
 
   /** The task-wide state of Communication: the context (with a draft question, outdated), what can be prepared, the selection. */
@@ -4745,8 +4750,8 @@ export class App {
     const left = commRequest(doc, s.model, this.traceForm, r, view, act);
     if (!r) return { left, bottom: el(doc, 'p', { class: 'muted', id: 'an-empty' }, ['Ask a question on the left — From, To and, if it matters, the service — and Check communication: the answer, what is established, what blocks it and its paths appear here. Diagnose selected communication (Shift+D) asks about the selection.']), right: evidenceHint(doc, 'The evidence of a layer, a blocker, a path or a hop appears here: select it in the results.'), empty: true };
     const bottom = commResults(doc, s.model, r, view, act);
-    const ctx = this.anContextText(r.check.info.context, r.at, view.bar.layers || []);
-    const e = this.anEvidence(view.sel ? commEvidence(doc, r, view.sel, view, ctx) : null, 'Select a layer, a blocker, a path or a hop to see its evidence.');
+    const ctx = this.an.contextText(r.check.info.context, r.at, view.bar.layers || []);
+    const e = this.an.evidence(view.sel ? commEvidence(doc, r, view.sel, view, ctx) : null, 'Select a layer, a blocker, a path or a hop to see its evidence.');
     return { left, bottom, ...e };
   }
   /**
@@ -4776,13 +4781,13 @@ export class App {
     this.traceKept = null;
     this.traceRun = { ...run, model: s.model, snap, request: req, at: Date.now() };
     // a new result: its default evidence (an established blocker first), and a record of it in the session's history
-    this.anSels.delete('communication');
-    this.anOrigin = null;
-    this.remember('communication', '', commQuestion(req), run.check.info.context, [], s.model, this.traceRun, this.traceRun.at);
+    this.an.sels.delete('communication');
+    this.an.origin = null;
+    this.an.remember('communication', '', commQuestion(req), run.check.info.context, [], s.model, this.traceRun, this.traceRun.at);
     this.applyHighlight();
     this.renderTraceWindow();
     this.updateChrome();
-    this.revealResults();
+    this.an.revealResults();
     return true;
   }
 
@@ -4922,11 +4927,11 @@ export class App {
     const r = this.traceRun;
     if (!r || !r.identity || this.editLock()) return false;
     const f = expectationFields(r.identity);
-    this.anGo('Communication', () => {
+    this.an.go('Communication', () => {
       this.dcForm = { ...newExpectForm(), expect: f.expect, from: f.from, to: f.to || '', service: f.service || '', vrf: f.vrf !== undefined ? f.vrf : '', family: f.family ? String(f.family) : '' };
-      this.anEditor = 'requirement';
+      this.an.editor = 'requirement';
       this.showAnalyze('review', 'requirements');
-      this.revealEvidence();
+      this.an.revealEvidence();
     });
     const n = this.doc.getElementById('dc-f-name');
     if (n) n.focus();
@@ -5146,7 +5151,7 @@ export class App {
     const s = this.session as Session;
     const snap = this.analysisSnapshot();
     this.addrRun = { model: s.model, snap, ov: addressingOverview(s.model, snap), context: snap ? { kind: 'snapshot', at: snap.at, scope: 'Entire architecture' } : { kind: 'model', scope: 'Entire architecture' }, at: Date.now() };
-    this.remember('addressing', '', 'The networks of every VRF and their issues', this.addrRun.context, [], s.model, this.addrRun, this.addrRun.at);
+    this.an.remember('addressing', '', 'The networks of every VRF and their issues', this.addrRun.context, [], s.model, this.addrRun, this.addrRun.at);
   }
 
   /** Refresh: the overview computed again (on a snapshot taken now, when one is chosen). */
@@ -5159,7 +5164,7 @@ export class App {
   }
 
   private renderAddressingWindow(): void {
-    if (this.analyzeTask() === 'addressing' && this.session) this.renderAnalyzeWs();
+    if (this.analyzeTask() === 'addressing' && this.session) this.an.render();
   }
 
   private addressingParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
@@ -5176,7 +5181,7 @@ export class App {
     const req = addressingRequest(doc, ov, st, {
       issue: (k) => {
         st.issue = k;
-        this.renderAnalyzeWs();
+        this.an.render();
         const b = this.doc.querySelector(`[data-addr-issue="${k}"]`) as HTMLElement | null;
         if (b) b.focus();
       },
@@ -5185,10 +5190,10 @@ export class App {
       const t = e.target as HTMLInputElement;
       if (!t.hasAttribute('data-addr-filter')) return;
       st.filter = t.value;
-      this.renderAnalyzeWs('results');
+      this.an.render('results');
     });
     const left = el(doc, 'div', { class: 'addr-window' }, [contextBar(doc, bar, ctxAct), req]);
-    const bottom = addressingResults(doc, ov, st, this.anSel);
+    const bottom = addressingResults(doc, ov, st, this.an.sel);
     bottom.addEventListener('click', (e) => {
       const t = e.target as Element;
       const go = t.closest('[data-addr-goto]');
@@ -5201,7 +5206,7 @@ export class App {
         const k = sort.getAttribute('data-addr-sort') as AddrSort;
         st.desc = st.sort === k ? !st.desc : false;
         st.sort = k;
-        this.renderAnalyzeWs('results');
+        this.an.render('results');
         const again = this.doc.querySelector(`[data-addr-sort="${k}"]`) as HTMLElement | null;
         if (again) again.focus();
         return;
@@ -5226,7 +5231,7 @@ export class App {
       if (all) {
         if (all.getAttribute('data-addr-all') === 'open') for (const g of ov.vrfs) for (const n of g.networks) st.open.add(g.vrf + '|' + n.id);
         else st.open.clear();
-        this.renderAnalyzeWs('results');
+        this.an.render('results');
         (this.doc.querySelector('[data-addr-all]') as HTMLElement).focus();
         return;
       }
@@ -5237,8 +5242,8 @@ export class App {
       }
     });
     // the selected network's or issue's details: on the right
-    const sel = this.anSel;
-    const ctx = this.anContextText(run.context, run.at);
+    const sel = this.an.sel;
+    const ctx = this.an.contextText(run.context, run.at);
     let v: EvidenceView | null = null;
     if (sel.indexOf('net:') === 0) {
       const i = sel.indexOf('|');
@@ -5250,7 +5255,7 @@ export class App {
       const d = issueDetail(doc, ov, sel);
       if (d) v = { kind: d.kind, title: d.title, context: ctx, explanation: d.explanation, evidence: d.evidence, objects: d.refs.map((r) => ({ ref: r, label: r.replace(/^[a-z]+:/, '') })), next: [] };
     }
-    const e = this.anEvidence(v, 'Select a network (its row) or an issue to see its members, pools and reservations, allocation, unallocated ranges or its evidence.');
+    const e = this.an.evidence(v, 'Select a network (its row) or an issue to see its members, pools and reservations, allocation, unallocated ranges or its evidence.');
     return { left, bottom, ...e };
   }
 
@@ -5319,7 +5324,7 @@ export class App {
   }
 
   private renderDesignChecks(): void {
-    if (this.analyzeTask() === 'review' && this.session) this.renderAnalyzeWs();
+    if (this.analyzeTask() === 'review' && this.session) this.an.render();
   }
 
   /** Evaluate the saved requirements now (on a snapshot of a running simulation, when one is chosen). */
@@ -5328,9 +5333,9 @@ export class App {
     if (!s) return null;
     const snap = this.analysisSnapshot();
     this.dcRun = { model: s.model, snap, run: evaluateExpectations(s.model, snap), at: Date.now() };
-    this.remember('review', 'requirements', `${s.model.expectations.length} saved requirement${s.model.expectations.length === 1 ? '' : 's'}`, this.dcRun.run.info.context, [], s.model, this.dcRun, this.dcRun.at);
+    this.an.remember('review', 'requirements', `${s.model.expectations.length} saved requirement${s.model.expectations.length === 1 ? '' : 's'}`, this.dcRun.run.info.context, [], s.model, this.dcRun, this.dcRun.at);
     this.renderDesignChecks();
-    this.revealResults();
+    this.an.revealResults();
     return this.dcRun.run;
   }
 
@@ -5368,7 +5373,7 @@ export class App {
         if (hit.length) related.set(res.id, hit.slice(0, 6));
       }
     }
-    const findingsMode = this.anModes.review === 'findings';
+    const findingsMode = this.an.modes.review === 'findings';
     const bar = findingsMode ? this.barState('dcf', { kind: 'model', scope: 'Entire architecture' }, null, 'The consistency checks read the configured model (they run with every edit).') : this.barState('dc', r ? r.run.info.context : null, r ? r.model : null);
     if (!findingsMode && r) {
       bar.computedAt = r.at;
@@ -5376,7 +5381,7 @@ export class App {
       if (added) bar.draft = `${added} requirement${added === 1 ? ' was' : 's were'} added after this evaluation: Evaluate again includes ${added === 1 ? 'it' : 'them'}.`;
     }
     const off = Array.from(s.model.checks.entries()).filter((x) => x[1] === 'off').map((x) => x[0]).sort();
-    return { bar, run: r ? r.run : null, locked: this.editLock(), findings, coverage: { total: CHECKS.length, off }, filter: this.findFilter, related, sel: this.anSel };
+    return { bar, run: r ? r.run : null, locked: this.editLock(), findings, coverage: { total: CHECKS.length, off }, filter: this.findFilter, related, sel: this.an.sel };
   }
 
   private designActions(): DesignActions {
@@ -5389,24 +5394,24 @@ export class App {
         const st = this.doc.getElementById('dc-status');
         if (st) st.setAttribute('tabindex', '-1');
         const b = this.doc.getElementById('dc-evaluate');
-        if (b && !this.anNarrow()) b.focus();
+        if (b && !this.an.narrow()) b.focus();
       },
       add: () => {
         this.dcForm = newExpectForm();
-        this.anEditor = 'requirement';
-        this.renderAnalyzeWs('results');
-        this.revealEvidence();
+        this.an.editor = 'requirement';
+        this.an.render('results');
+        this.an.revealEvidence();
         const f = this.doc.getElementById('dc-f-name');
         if (f) f.focus();
       },
       edit: (id) => this.editRequirement(id),
       remove: (id) => void this.removeExpectation(id),
-      trace: (id) => this.anGo(`Design review: ${id}`, () => this.traceExpectation(id)),
+      trace: (id) => this.an.go(`Design review: ${id}`, () => this.traceExpectation(id)),
       goto: (n) => this.gotoIssue(n),
       show: (ref) => this.select(ref, true),
       filter: (k, v) => {
         this.findFilter = { ...this.findFilter, [k]: v };
-        this.renderAnalyzeWs('results');
+        this.an.render('results');
       },
       out: (kind) => {
         const run = this.dcRun;
@@ -5425,10 +5430,10 @@ export class App {
     const entry = (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.id === id);
     if (k < 0 || !entry) return;
     this.dcForm = formOf(s.model.expectations[k], entry.index);
-    this.anEditor = 'requirement';
-    if (!(this.analyzeTask() === 'review' && this.anModes.review === 'requirements')) this.showAnalyze('review', 'requirements');
-    else this.renderAnalyzeWs('results');
-    this.revealEvidence();
+    this.an.editor = 'requirement';
+    if (!(this.analyzeTask() === 'review' && this.an.modes.review === 'requirements')) this.showAnalyze('review', 'requirements');
+    else this.an.render('results');
+    this.an.revealEvidence();
     const f = this.doc.getElementById('dc-f-name');
     if (f) f.focus();
   }
@@ -5450,7 +5455,7 @@ export class App {
     const act = this.designActions();
     const left = requirementsRequest(this.doc, s.model, v, act);
     const bottom = requirementsResults(this.doc, s.model, v, act);
-    if (this.anEditor === 'requirement' && this.dcForm) {
+    if (this.an.editor === 'requirement' && this.dcForm) {
       const f = this.dcForm;
       const lock = this.editLock();
       const entry = f.index < 0 ? undefined : (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.index === f.index);
@@ -5464,7 +5469,7 @@ export class App {
             input: (k, val) => {
               (f as unknown as { [key: string]: string | number })[k] = val;
               if (k === 'expect' || k === 'enforce' || k === 'method') {
-                this.renderAnalyzeWs('results');
+                this.an.render('results');
                 const back = this.doc.getElementById(k === 'enforce' ? 'dc-f-enforce-' + (val || 'unreachable') : 'dc-f-' + k);
                 if (back) back.focus();
               }
@@ -5478,17 +5483,17 @@ export class App {
       );
       return { left, bottom, right, empty: false };
     }
-    const sel = this.anSel;
+    const sel = this.an.sel;
     let ev: EvidenceView | null = null;
     if (sel.indexOf('exp:') === 0) {
       const e = s.model.expectations.find((x) => x.id === sel.slice(4));
       if (e) {
         const r = this.dcRun ? this.dcRun.run.results.find((x) => x.id === e.id) : undefined;
-        ev = requirementEvidence(this.doc, s.model, e, r, v.related.get(e.id) || [], this.dcRun ? this.anContextText(this.dcRun.run.info.context, this.dcRun.at) : 'Not evaluated', this.editLock());
+        ev = requirementEvidence(this.doc, s.model, e, r, v.related.get(e.id) || [], this.dcRun ? this.an.contextText(this.dcRun.run.info.context, this.dcRun.at) : 'Not evaluated', this.editLock());
         if (this.dcRun && this.outdatedSince(this.dcRun.model)) ev.flags = ['Outdated: the model changed after this evaluation'];
       }
     }
-    const e = this.anEvidence(ev, 'Select a requirement to see its evidence: its layers, the failure applied, how it is enforced, the findings where it stops.');
+    const e = this.an.evidence(ev, 'Select a requirement to see its evidence: its layers, the failure applied, how it is enforced, the findings where it stops.');
     return { left, bottom, ...e };
   }
 
@@ -5497,9 +5502,9 @@ export class App {
     const act = this.designActions();
     const left = findingsRequest(this.doc, v, act);
     const bottom = findingsResults(this.doc, v);
-    const sel = this.anSel;
+    const sel = this.an.sel;
     const ev = sel.indexOf('finding:') === 0 ? findingEvidence(this.doc, v, Number(sel.slice(8)), 'Configured model · checked with the model as it is now') : null;
-    const e = this.anEvidence(ev, 'Select a finding to see its possible consequence, its evidence and the next step.');
+    const e = this.an.evidence(ev, 'Select a finding to see its possible consequence, its evidence and the next step.');
     return { left, bottom, ...e };
   }
 
@@ -5512,7 +5517,7 @@ export class App {
     const need = !f.name.trim() ? 'Give the requirement a name.' : !f.from.trim() ? 'Give its source: a device, an interface, an address or an application.' : (f.expect === 'available' || f.expect === 'blocked') && !f.to.trim() && f.from.indexOf('/') < 0 ? 'Give its destination: a device, an address, an application or a service.' : f.expect === 'blocked' && f.enforce === 'boundary' && !f.boundary.trim() ? 'Give the boundary: the device that must deny it.' : f.expect === 'timing' && !f.method ? 'Choose the timing method it accepts: PTP, NTP, or either.' : '';
     if (need) {
       f.error = need;
-      this.renderAnalyzeWs('results');
+      this.an.render('results');
       const bad = this.doc.getElementById(!f.name.trim() ? 'dc-f-name' : !f.from.trim() ? 'dc-f-from' : /boundary/.test(need) ? 'dc-f-boundary' : /timing method/.test(need) ? 'dc-f-method' : 'dc-f-to');
       if (bad) bad.focus();
       return false;
@@ -5532,11 +5537,11 @@ export class App {
       return false;
     }
     this.dcForm = null;
-    this.anEditor = null;
+    this.an.editor = null;
     this.afterEdit(f.index < 0 ? 'The requirement was added: Evaluate checks it.' : 'The requirement was changed: Evaluate checks it again.');
     // (nothing is evaluated: an evaluation on screen is now outdated; the requirement saved is selected)
     const entry = (this.mdoc as ModelDoc).analysisEntries('expectations').find((x) => x.index === k);
-    if (entry) this.anSels.set('review:requirements', 'exp:' + entry.id);
+    if (entry) this.an.sels.set('review:requirements', 'exp:' + entry.id);
     this.renderDesignChecks();
     const b = this.doc.getElementById('dc-evaluate') || this.doc.getElementById('dc-add');
     if (b) b.focus();
@@ -5838,7 +5843,7 @@ export class App {
   /** The panels of the workspace in front, drawn again from the model (after an edit, a selection, a run's progress). */
   private renderWorkspace(): void {
     if (this.ws === 'experiments') this.renderExperimentsWs();
-    else if (this.ws === 'analyze') this.renderAnalyzeWs();
+    else if (this.ws === 'analyze') this.an.render();
   }
 
   /** Ask before work in progress is ended by a transition (never silently); true: go on. */
@@ -5860,7 +5865,7 @@ export class App {
       if (!(await this.confirmEnd('End simulation and open', 'Open Experiments?', 'The running simulation ends and its state is discarded. Experiments run their own simulation, from the start each experiment defines, only when you press Run.'))) return false;
       this.exitSimulation();
     }
-    if (this.ws === 'analyze') this.leaveAnalyze();
+    if (this.ws === 'analyze') this.an.leave();
     if (!this.expSel.exp || !this.session.model.experiments.some((x) => x.id === this.expSel.exp)) this.expSel = { exp: this.session.model.experiments.length ? this.session.model.experiments[0].id : null, list: null, index: -1 };
     this.showWorkspace('experiments');
     this.updateModeBanner();
@@ -5890,75 +5895,132 @@ export class App {
     return false;
   }
 
-  // ------------------------------------------------------------ the Analyze workspace
+  // ------------------------------------------------------------ the Analyze workspace (ui/analyze-controller.ts; the tasks below and above)
 
-  /** the task in front in Analyze, and the mode inside Resilience and Design review */
-  private anTask: AnalyzeTask = 'overview';
-  private anModes: { resilience: ResilienceMode; review: ReviewMode } = { resilience: 'single', review: 'requirements' };
-  /** the selected result item of each task and mode (kept while another is in front; '-': none chosen, not even the default) */
-  private anSels = new Map<string, string>();
-  /** an editor in the right panel (it says it is one; Save or Cancel leaves it) */
-  private anEditor: 'requirement' | 'domains' | null = null;
-  /** where Back returns: the tasks and items an investigation came from (newest last; at most 12) */
-  private anBack: Array<{ task: AnalyzeTask; mode: string; sel: string; label: string; scroll: number }> = [];
-  /** the control an evidence selection was opened from: the focus returns to it when the evidence is let go */
-  private anOrigin: { attr: string; value: string } | null = null;
-  /** a focus entered from Analyze (cleared when Analyze is left; a focus from elsewhere is not Analyze's) */
-  private anFocus = false;
-  /** the view before Fit relevant objects or Show only relevant objects (Restore previous view) */
-  private anView: { k: number; tx: number; ty: number; focus: boolean } | null = null;
-  /** the panels' layout (a view setting of this page, never saved) */
-  private anLayout: 'balanced' | 'diagram' | 'results' = 'balanced';
-  /** the component explored in the overview: chosen on purpose (selecting another object does not replace it) */
-  private anExplore: Explorer | null = null;
-  /** this session's recent and pinned results (bounded: overview.ts; never saved) */
-  private anHistory: HistoryEntry[] = [];
-  private anHistId = 0;
   /** the findings' filters (kept while the page is open) */
   private findFilter: FindingFilter = newFindingFilter();
 
+  /** What the Analyze workspace needs of the app: its tasks, the diagram, the panels. */
+  private analyzeHost(): AnalyzeHost {
+    const self = this;
+    return {
+      doc: this.doc,
+      session: () => self.session,
+      mdoc: () => self.mdoc,
+      inAnalyze: () => self.ws === 'analyze',
+      show: (task, mode) => self.showAnalyze(task, mode),
+      leaveTasks: () => {
+        self.leaveTask('communication');
+        self.leaveTask('resilience');
+      },
+      taskParts: () => self.analyzeTaskParts(),
+      taskResult: () => self.analyzeResult(),
+      defaultItem: () => (self.an.task === 'communication' && self.traceRun ? commDefaultItem(self.traceRun) : ''),
+      taskNext: (id, ref) => self.analyzeNext(id, ref),
+      reopen: (h) => self.reopenResult(h),
+      recordBody: (h, outdated) => self.recordBody(h, outdated),
+      evaluatedRequirements: () => (self.dcRun ? { counts: self.dcRun.run.results.reduce((c: { [v: string]: number }, r) => ((c[r.verdict] = (c[r.verdict] || 0) + 1), c), {}), outdated: self.outdatedSince(self.dcRun.model), context: contextText(self.dcRun.run.info.context) } : null),
+      communicationFrom: (id) => {
+        self.traceForm = { ...self.traceForm, from: id, to: '', service: '', vrf: 'auto', family: '' };
+        self.traceChoice = null;
+        self.showAnalyze('communication');
+        const f = self.doc.getElementById('trace-to');
+        if (f) f.focus();
+      },
+      addressingAt: (id) => {
+        self.openAddressing();
+        const run = self.addrRun;
+        const g = run ? run.ov.vrfs.find((x) => x.networks.some((n) => n.id === id)) : undefined;
+        if (g) self.an.selectItem(`net:${g.vrf}|${id}`);
+      },
+      diagnoseSelection: () => self.diagnoseSelection(),
+      prepareOutage: (refs) => void self.prepareOutage(refs),
+      openResilience: (mode) => self.openResilience(mode),
+      openReview: (mode) => self.openReview(mode),
+      runCommand: (id) => self.runCommand(id),
+      readsSnapshot: () => !!self.simulation && self.anSource === 'snapshot',
+      simulating: () => !!self.simulation,
+      outdatedSince: (m) => self.outdatedSince(m),
+      appVersion: () => self.appVersion(),
+      refName: (ref) => self.refName(ref),
+      select: (ref, reveal) => self.select(ref, reveal),
+      toast: (t) => self.toast(t),
+      replacePanel: (id, content) => self.replacePanel(id, content),
+      simPanelTab: (tab, focus) => self.simPanelTab(tab, focus),
+      cancelEditor: () => self.cancelEditor(),
+      applyHighlight: () => self.applyHighlight(),
+      updateModeBanner: () => self.updateModeBanner(),
+      updateChrome: () => self.updateChrome(),
+      render: () => self.render(),
+      fit: () => self.fit(),
+      fitRefs: (refs) => self.fitRefs(refs),
+      zoom: () => self.zoom,
+      setZoom: (z) => {
+        self.zoom = z;
+        self.applyZoom();
+      },
+      exitFocus: () => self.exitFocus(),
+      enterContextFocus: (c) => self.enterContextFocus(c),
+      resetDockHeight: () => {
+        self.dockH = null;
+      },
+      applyDockHeight: () => self.applyDockHeight(),
+    };
+  }
+
   /** The task in front in Analyze ('' when Analyze is not). */
   analyzeTask(): AnalyzeTask | '' {
-    return this.ws === 'analyze' ? this.anTask : '';
+    return this.an.activeTask();
   }
 
   /** The mode of the task in front ('' for a task without modes). */
   analyzeMode(): string {
-    return this.anTask === 'resilience' ? this.anModes.resilience : this.anTask === 'review' ? this.anModes.review : '';
-  }
-
-  private anKey(task: AnalyzeTask = this.anTask): string {
-    const m = task === 'resilience' ? this.anModes.resilience : task === 'review' ? this.anModes.review : '';
-    return m ? `${task}:${m}` : task;
-  }
-
-  /** The item selected in the task in front, as chosen ('' none chosen yet; '-' let go). */
-  private get anSel(): string {
-    return this.anSels.get(this.anKey()) || '';
-  }
-
-  private set anSel(v: string) {
-    if (v) this.anSels.set(this.anKey(), v);
-    else this.anSels.delete(this.anKey());
+    return this.an.mode();
   }
 
   /** The item the task in front shows the evidence of: the one chosen, else the task's default (Communication: see commDefaultItem). */
   analyzeSelection(): string {
-    const v = this.anSel;
-    if (v === '-') return '';
-    if (v) return v;
-    if (this.anTask === 'communication' && this.traceRun) return commDefaultItem(this.traceRun);
-    return '';
+    return this.an.selection();
   }
 
   /** The session's recent and pinned results (tests). */
   analysisHistory(): ReadonlyArray<HistoryEntry> {
-    return this.anHistory;
+    return this.an.history;
   }
 
   /** The panels' layout. */
   analyzeLayout(): string {
-    return this.anLayout;
+    return this.an.layout;
+  }
+
+  /** Select a result item of the task in front (see AnalyzeController.selectItem). */
+  selectAnalysisItem(key: string, reveal = true): void {
+    this.an.selectItem(key, reveal);
+  }
+
+  /** Let the selected evidence go: the results stay; the focus returns to where it was chosen from. */
+  closeEvidence(): void {
+    this.an.closeEvidence();
+  }
+
+  /** Back: the task, the item and the place in the results an investigation came from (nothing is computed again). */
+  analyzeBack(): boolean {
+    return this.an.back();
+  }
+
+  /** Choose the panels' layout: balanced, diagram-focused or results-focused. */
+  setAnalyzeLayout(l: 'balanced' | 'diagram' | 'results'): void {
+    this.an.setLayout(l);
+  }
+
+  /** A history action: reopen, pin, unpin, save its record. */
+  historyAction(kind: 'open' | 'pin' | 'unpin' | 'export' | 'forget', id: number): boolean {
+    return this.an.historyAction(kind, id);
+  }
+
+  /** Explore a component's dependencies (null: stop exploring). Nothing is evaluated until Evaluate its failure. */
+  exploreComponent(ref: string | null): void {
+    this.an.exploreComponent(ref);
   }
 
   /** Analyze → Overview: where an investigation starts (nothing is computed on opening). */
@@ -5995,8 +6057,8 @@ export class App {
    */
   private showAnalyze(task: AnalyzeTask, mode?: ResilienceMode | ReviewMode): void {
     if (!this.session) return;
-    const before = this.ws === 'analyze' ? this.anKey() : '';
-    if (this.ws === 'analyze' && this.anTask !== task) this.leaveTask(this.anTask);
+    const before = this.ws === 'analyze' ? this.an.key() : '';
+    if (this.ws === 'analyze' && this.an.task !== task) this.leaveTask(this.an.task);
     if (this.ws !== 'analyze') {
       this.analyzeFrom = this.ws;
       if ((this.ws === 'simulate' || this.ws === 'experiments') && this.simCtl && this.simCtl.playState() === 'Playing') this.simCtl.setPlaying(false, 'analyze');
@@ -6004,18 +6066,18 @@ export class App {
       if (this.toolWindow() && this.toolWindow() !== 'focus') this.closeToolWindow();
     }
     if (mode && task === 'resilience') {
-      if (this.anModes.resilience === 'single' && mode !== 'single') this.pauseSpofJob();
-      this.anModes.resilience = mode as ResilienceMode;
+      if (this.an.modes.resilience === 'single' && mode !== 'single') this.pauseSpofJob();
+      this.an.modes.resilience = mode as ResilienceMode;
     }
-    if (mode && task === 'review') this.anModes.review = mode as ReviewMode;
-    this.anTask = task;
+    if (mode && task === 'review') this.an.modes.review = mode as ReviewMode;
+    this.an.task = task;
     // back to Communication: the result left there, as it was (marked outdated when the model changed since; never recomputed)
     if (task === 'communication' && !this.traceRun && this.traceKept) this.traceRun = this.traceKept;
     if (task === 'communication') this.traceKept = null;
-    const switched = before !== this.anKey();
+    const switched = before !== this.an.key();
     if (this.ws !== 'analyze') this.showWorkspace('analyze');
-    else this.renderAnalyzeWs();
-    if (switched) this.anOrigin = null;
+    else this.an.render();
+    if (switched) this.an.origin = null;
     this.updateModeBanner();
   }
 
@@ -6028,21 +6090,10 @@ export class App {
     if (task === 'resilience') this.pauseSpofJob();
   }
 
-  /** Analyze's overlays and work are cleared (the path, a focus entered here, the background check); results and selections stay. */
-  private leaveAnalyze(): void {
-    this.leaveTask('communication');
-    this.leaveTask('resilience');
-    if (this.anFocus && this.session && this.session.state.focus) this.exitFocus();
-    this.anFocus = false;
-    this.anView = null;
-    this.anBack = [];
-    this.anOrigin = null;
-  }
-
   /** Exit Analyze: its overlays cleared; back to where it was entered from (a paused simulation resumes). */
   async exitAnalyze(): Promise<boolean> {
     if (this.ws !== 'analyze') return false;
-    this.leaveAnalyze();
+    this.an.leave();
     const back: Workspace = this.analyzeFrom === 'simulate' && this.simCtl && !this.simCtl.experiment ? 'simulate' : this.analyzeFrom === 'experiments' ? 'experiments' : 'edit';
     this.analyzeFrom = 'edit';
     this.showWorkspace(back);
@@ -6052,209 +6103,117 @@ export class App {
     return true;
   }
 
-  /** Escape in Analyze, layered: an editor is cancelled, then the selected evidence is let go (true: one of them was). */
-  private anEscape(): boolean {
-    if (this.anEditor && this.anEditorOpen()) {
-      this.cancelEditor();
-      return true;
-    }
-    // (a default selection — Communication's first item — is no choice to let go: Esc goes on to the path)
-    if (this.anSel && this.anSel !== '-') {
-      this.closeEvidence();
-      return true;
-    }
-    return false;
-  }
-
-  /** Is the editor of the task in front shown? */
-  private anEditorOpen(): boolean {
-    return (this.anEditor === 'requirement' && this.anTask === 'review' && this.anModes.review === 'requirements') || (this.anEditor === 'domains' && this.anTask === 'resilience' && this.anModes.resilience === 'outage');
-  }
-
-  /** The Analyze banner's line: the task, what the next computation reads, that nothing is changed. */
-  private anNoteLine(): string {
-    const t = ANALYZE_TASKS.find((x) => x.id === this.anTask) as { label: string };
-    const m = this.analyzeMode();
-    const snap = this.simulation && this.anSource === 'snapshot' ? 'a snapshot of the simulation (paused while Analyze is in front)' : 'the configured model';
-    return `Analyze: ${t.label}${m ? ' (' + (RESILIENCE_MODES.concat(REVIEW_MODES as never) as Array<{ id: string; label: string }>).find((x) => x.id === m)!.label.toLowerCase() + ')' : ''} — reads ${snap}. The model is unchanged; nothing is sent.`;
-  }
-
-  /** The diagram's marks of Analyze: the selected item's objects. */
-  private anMarks(): Map<string, string> | null {
-    if (this.ws !== 'analyze' || !this.anSelRefs.length) return null;
-    const out = new Map<string, string>();
-    for (const r of this.anSelRefs) out.set(r, 'ws-target ws-sel');
-    return out;
-  }
-
-  /** the selected item's objects (set when the panels are drawn) */
-  private anSelRefs: string[] = [];
-
-  /** Is Analyze laid out one surface at a time (a narrow window)? */
-  private anNarrow(): boolean {
-    const t = this.doc.getElementById('spt-setup');
-    return !!t && t.getClientRects().length > 0;
-  }
-
-  /**
-   * Select a result item of the task in front: its evidence on the right,
-   * its objects marked. Nothing is computed again and no clock moves. With
-   * `reveal`, the evidence comes into view (a narrow window: its tab) and
-   * its heading takes the keyboard; the control it was chosen from is where
-   * the focus returns when it is let go.
-   */
-  selectAnalysisItem(key: string, reveal = true): void {
-    const a = this.doc.activeElement as HTMLElement | null;
-    const dock = this.doc.getElementById('ws-an-dock');
-    if (key && a && dock && dock.contains(a)) this.anOrigin = focusKey(a);
-    this.anSel = key || '-';
-    this.renderAnalyzeWs('results');
-    if (reveal && key) this.revealEvidence();
-  }
-
-  /** The evidence in view: a narrow window shows its tab; its heading (or the decision shown) takes the keyboard. */
-  private revealEvidence(): void {
-    if (this.anNarrow()) this.simPanelTab('actions', false);
-    const right = this.doc.getElementById('ws-an-right');
-    const t = right ? ((right.querySelector('#diag-rule') || right.querySelector('#an-ed-h, #an-detail')) as HTMLElement | null) : null;
-    if (t) {
-      if (!t.hasAttribute('tabindex')) t.setAttribute('tabindex', '-1');
-      t.focus({ preventScroll: true });
-      // (the panel from its top: what the evidence describes, then the part that took the focus)
-      const panel = right ? (right.closest('.sim-panel') as HTMLElement | null) : null;
-      if (panel) panel.scrollTop = 0;
-      if (t.id === 'diag-rule' && typeof t.scrollIntoView === 'function') t.scrollIntoView({ block: 'nearest' });
+  /** The panels of the task in front (null: the overview, which the controller draws). */
+  private analyzeTaskParts(): AnalyzeParts | null {
+    switch (this.an.task) {
+      case 'communication':
+        return this.commParts();
+      case 'resilience':
+        return this.an.modes.resilience === 'single' ? this.spofParts() : this.an.modes.resilience === 'outage' ? this.outageParts() : this.capacityParts();
+      case 'review':
+        return this.an.modes.review === 'requirements' ? this.requirementsParts() : this.findingsParts();
+      case 'addressing':
+        return this.addressingParts();
+      default:
+        return null;
     }
   }
 
-  /** The results in view (a narrow window: their tab) after a computation. */
-  private revealResults(): void {
-    if (this.ws === 'analyze' && this.anNarrow()) this.simPanelTab('results', false);
+  /** The result the task in front shows (its history entry follows it). */
+  private analyzeResult(): unknown {
+    if (this.an.task === 'communication') return this.traceRun;
+    if (this.an.task === 'resilience') return this.an.modes.resilience === 'outage' ? this.oiRun : this.an.modes.resilience === 'capacity' ? this.capRun : null;
+    if (this.an.task === 'review') return this.an.modes.review === 'requirements' ? this.dcRun : null;
+    if (this.an.task === 'addressing') return this.addrRun;
+    return null;
   }
 
-  /** Let the selected evidence go: the results stay; the focus returns to where it was chosen from. */
-  closeEvidence(): void {
-    const back = this.anOrigin;
-    this.anSel = '-';
-    this.anOrigin = null;
-    this.renderAnalyzeWs('results');
-    const dock = this.doc.getElementById('ws-an-dock');
-    const t = back && dock ? findFocusKey(dock, back) : null;
-    if (t) {
-      if (this.anNarrow()) this.simPanelTab('results', false);
-      t.focus();
-    }
-  }
-
-  /** Open another task from evidence, remembering where Back returns. */
-  private anGo(label: string, go: () => void): void {
-    const dock = this.doc.getElementById('ws-an-dock');
-    this.anBack.push({ task: this.anTask, mode: this.analyzeMode(), sel: this.anSel, label, scroll: dock ? dock.scrollTop : 0 });
-    if (this.anBack.length > 12) this.anBack.shift();
-    go();
-  }
-
-  /** Back: the task, the item and the place in the results an investigation came from (nothing is computed again). */
-  analyzeBack(): boolean {
-    const b = this.anBack.pop();
-    if (!b) return false;
-    this.showAnalyze(b.task, (b.mode || undefined) as ResilienceMode | ReviewMode | undefined);
-    this.anSel = b.sel;
-    this.renderAnalyzeWs();
-    const dock = this.doc.getElementById('ws-an-dock');
-    if (dock) dock.scrollTop = b.scroll;
-    const it = b.sel && dock ? (Array.prototype.find.call(dock.querySelectorAll('[data-an-item]'), (x: Element) => x.getAttribute('data-an-item') === b.sel) as HTMLElement | undefined) : undefined;
-    if (it) it.focus({ preventScroll: true });
-    else {
-      const nav = this.doc.querySelector(`#ws-an-left [data-an-task="${b.task}"]`) as HTMLElement | null;
-      if (nav) nav.focus();
+  /** A task's action of the evidence panel's Inspect next (the controller's own are select, focus, requirement, finding and the history's). */
+  private analyzeNext(id: string, r: string): boolean {
+    switch (id) {
+      case 'goto':
+        void this.gotoEvidence(r);
+        break;
+      case 'refresh':
+        void this.runTrace(true);
+        break;
+      case 'handoff':
+        void this.traceHandoff();
+        break;
+      case 'compare':
+        void this.compareTrace();
+        break;
+      case 'mtu-test':
+        void this.traceMtuTest();
+        break;
+      case 'save-exp':
+        void this.traceToExpectation();
+        break;
+      case 'experiment':
+        void this.traceToExperiment();
+        break;
+      case 'scenario':
+        this.an.go(this.an.backLabel(), () => void this.prepareOutage(r.split(' ').filter((x) => x)));
+        break;
+      case 'whatif-provider':
+        this.an.go(this.an.backLabel(), () => void this.prepareOutage(['device:' + r]));
+        break;
+      case 'outage-add':
+        // (the same Outage impact: the provider joins the condition, not analyzed until asked)
+        this.addToOutage([r], '');
+        this.outageRedraw('#oi-go');
+        break;
+      case 'communication':
+        this.an.go(this.an.backLabel(), () => {
+          const q = JSON.parse(r) as CommRequest;
+          this.traceForm = { ...newTraceForm(), from: q.from, to: q.to || '', service: q.service || '', vrf: q.vrf !== undefined ? q.vrf : 'auto', family: q.family ? String(q.family) : '' };
+          this.traceChoice = null;
+          this.showAnalyze('communication');
+          this.runTrace();
+        });
+        break;
+      case 'trace':
+        this.an.go(this.an.backLabel(), () => this.traceExpectation(r));
+        break;
+      case 'edit':
+        this.editRequirement(r);
+        break;
+      case 'goto-field':
+        this.gotoIssue(Number(r));
+        break;
+      default:
+        return false;
     }
     return true;
   }
 
-  /** Choose the panels' layout: balanced, diagram-focused or results-focused. */
-  setAnalyzeLayout(l: 'balanced' | 'diagram' | 'results'): void {
-    this.anLayout = l;
-    this.dockH = null;
-    this.doc.body.setAttribute('data-an-layout', l);
-    this.applyDockHeight();
-    this.renderAnalyzeWs('results');
-  }
 
-  /** Keep a result in the session's history (the newest first; bounded). */
-  private remember(task: AnalyzeTask, mode: string, question: string, context: AnalysisContext, layers: string[], model: Model, data: unknown, at: number, limited = false): void {
-    const prev = this.anHistory.find((h) => h.data === data);
-    if (prev) return;
-    this.anHistory.unshift({ id: ++this.anHistId, task, mode, question, context, layers, fingerprint: fingerprintId(model), model, at, sel: '', evidenceLimited: limited, pinned: false, data });
-    this.anHistory = boundHistory(this.anHistory);
-  }
-
-  /** The history entry of a result on screen (its selection follows it). */
-  private historyOf(data: unknown): HistoryEntry | undefined {
-    return this.anHistory.find((h) => h.data === data);
-  }
-
-  /** A history action: reopen, pin, unpin, save its record. */
-  historyAction(kind: 'open' | 'pin' | 'unpin' | 'export' | 'forget', id: number): boolean {
-    const h = this.anHistory.find((x) => x.id === id);
-    if (!h || !this.session) return false;
-    if (kind === 'pin' || kind === 'unpin') {
-      h.pinned = kind === 'pin';
-      this.anHistory = boundHistory(this.anHistory);
-      this.renderAnalyzeWs('results');
-      return true;
+  /** A history entry's result back in its task: the report it was, as computed (outdated when the model changed since). */
+  private reopenResult(h: HistoryEntry): void {
+    if (h.task === 'communication') {
+      if (this.traceRun && this.traceRun !== h.data) this.exitTrace();
+      this.traceRun = h.data as NonNullable<App['traceRun']>;
+      this.traceKept = null;
+      this.diagRule = null;
+      this.traceForm = { ...newTraceForm(), from: this.traceRun.request.from, to: this.traceRun.request.to || '', vrf: this.traceRun.request.vrf !== undefined ? this.traceRun.request.vrf : 'auto', service: this.traceRun.request.service || '', family: this.traceRun.request.family ? String(this.traceRun.request.family) : '', back: !!this.traceRun.request.back };
+    } else if (h.task === 'resilience' && h.mode === 'single') {
+      // (the report it was: its check stays where it got, outdated when the model changed since)
+      if (this.spofJob && this.spofJob !== h.data) this.pauseSpofJob();
+      this.spofJob = h.data as NonNullable<App['spofJob']>;
+    } else if (h.task === 'resilience' && h.mode === 'outage') {
+      // (the result as computed; the question shows its condition again, so the two agree)
+      this.stopOutageReach(false);
+      this.oiRun = h.data as OutageRun;
+      this.oiForm = { ...this.oiForm, picks: this.oiRun.picks.map((p) => ({ ref: p.ref, via: p.via.slice() })), offer: null };
     }
-    if (kind === 'forget') {
-      this.anHistory = this.anHistory.filter((x) => x !== h);
-      this.renderAnalyzeWs('results');
-      return true;
-    }
-    if (kind === 'export') {
-      if (!this.mdoc) return false;
-      const name = `${pictureBaseName(this.mdoc.fileName)}-analysis-record-${h.id}.txt`;
-      downloadText(this.doc, this.historyRecord(h), name, 'text/plain');
-      this.toast(`Saved the record as “${name}”.`);
-      return true;
-    }
-    // reopen: the result as it was computed, in its task, with its selection (outdated when the model changed since)
-    const back = this.ws === 'analyze' ? `${taskLabel(this.anTask, this.analyzeMode())}` : '';
-    const open = (): void => {
-      if (h.task === 'communication') {
-        if (this.traceRun && this.traceRun !== h.data) this.exitTrace();
-        this.traceRun = h.data as NonNullable<App['traceRun']>;
-        this.traceKept = null;
-        this.diagRule = null;
-        this.traceForm = { ...newTraceForm(), from: this.traceRun.request.from, to: this.traceRun.request.to || '', vrf: this.traceRun.request.vrf !== undefined ? this.traceRun.request.vrf : 'auto', service: this.traceRun.request.service || '', family: this.traceRun.request.family ? String(this.traceRun.request.family) : '', back: !!this.traceRun.request.back };
-      } else if (h.task === 'resilience' && h.mode === 'single') {
-        // (the report it was: its check stays where it got, outdated when the model changed since)
-        if (this.spofJob && this.spofJob !== h.data) this.pauseSpofJob();
-        this.spofJob = h.data as NonNullable<App['spofJob']>;
-      } else if (h.task === 'resilience' && h.mode === 'outage') {
-        // (the result as computed; the question shows its condition again, so the two agree)
-        this.stopOutageReach(false);
-        this.oiRun = h.data as OutageRun;
-        this.oiForm = { ...this.oiForm, picks: this.oiRun.picks.map((p) => ({ ref: p.ref, via: p.via.slice() })), offer: null };
-      }
-      else if (h.task === 'resilience' && h.mode === 'capacity') this.capRun = h.data as NonNullable<App['capRun']>;
-      else if (h.task === 'review') this.dcRun = h.data as NonNullable<App['dcRun']>;
-      else if (h.task === 'addressing') this.addrRun = h.data as NonNullable<App['addrRun']>;
-      this.showAnalyze(h.task, (h.mode || undefined) as ResilienceMode | ReviewMode | undefined);
-      if (h.sel) this.anSel = h.sel;
-      this.applyHighlight();
-      this.updateChrome();
-      this.renderAnalyzeWs();
-      this.revealResults();
-    };
-    if (back) this.anGo(back, open);
-    else open();
-    return true;
+    else if (h.task === 'resilience' && h.mode === 'capacity') this.capRun = h.data as NonNullable<App['capRun']>;
+    else if (h.task === 'review') this.dcRun = h.data as NonNullable<App['dcRun']>;
+    else if (h.task === 'addressing') this.addrRun = h.data as NonNullable<App['addrRun']>;
   }
 
-  /** A history entry as an offline record: the question, its context and scope, the fingerprint, when, its status, the answer. */
-  private historyRecord(h: HistoryEntry): string {
+  /** A history entry's answer for its offline record (AnalyzeController.historyRecord writes the head). */
+  private recordBody(h: HistoryEntry, outdated: boolean): string {
     const s = this.session as Session;
-    const outdated = this.outdatedSince(h.model);
-    const head = [`NetAtlas analysis record — ${s.model.title}`, `Task: ${taskLabel(h.task, h.mode)}`, `Question: ${h.question}`, `Context: ${contextText(h.context)}${h.layers.length ? ' · ' + h.layers.join(' · ') : ''}`, `Computed: ${new Date(h.at).toISOString()}`, `Model fingerprint: ${h.fingerprint}`, `Status: ${[outdated ? 'outdated (the model changed since)' : 'current', h.evidenceLimited ? 'evidence-limited' : ''].filter((x) => !!x).join(', ')}`, h.sel ? `Selected: ${h.sel}` : '', this.appVersion() ? `NetAtlas ${this.appVersion()}` : '', ''].filter((x, i, a) => x !== '' || i === a.length - 1);
     let body = '';
     if (h.task === 'communication') body = traceExportText({ title: s.model.title, version: this.appVersion(), outdated, fingerprint: h.fingerprint }, h.data as TraceRun);
     else if (h.task === 'resilience' && h.mode === 'outage') body = outageText({ title: s.model.title, version: this.appVersion(), outdated }, h.data as OutageRun);
@@ -6268,258 +6227,7 @@ export class App {
       const res = c.after || c.before;
       body = [res.text].concat(res.demands.map((d) => `${d.demand.label}: ${d.text}`), res.assumptions).join('\n') + '\n';
     }
-    return head.join('\n') + '\n' + body + '\nA model-based result: it does not prove the behaviour of a production network.\n';
-  }
-
-  /** Draw the Analyze panels again (after an edit, a result, a selection). `results`: the question's controls stay as they are (the caret, the focus). */
-  private renderAnalyzeWs(only?: 'results'): void {
-    if (this.ws !== 'analyze' || !this.session || !this.mdoc) return;
-    const doc = this.doc;
-    this.anSelRefs = [];
-    const p = this.anParts();
-    const wrap = (kids: Node[], cls: string): HTMLElement => {
-      const w = el(doc, 'div', { class: cls, 'data-an-root': this.anTask });
-      for (const k of kids) w.appendChild(k);
-      return w;
-    };
-    if (only !== 'results') this.replacePanel('ws-an-left', wrap(this.anHead().concat([p.left]), 'an-left'));
-    this.replacePanel('ws-an-dock', wrap([this.anDockHead(), p.bottom], 'an-dock'));
-    this.replacePanel('ws-an-right', wrap([p.right], 'an-right'));
-    doc.body.setAttribute('data-an-evidence', p.empty ? 'empty' : 'on');
-    doc.body.setAttribute('data-an-layout', this.anLayout);
-    // (the history follows the selection of the result it holds)
-    const h = this.anHistoryData();
-    if (h) {
-      const e = this.historyOf(h);
-      if (e) e.sel = this.anSel === '-' ? '' : this.anSel;
-    }
-    this.applyHighlight();
-    if (only !== 'results') this.updateModeBanner();
-  }
-
-  /** The result the task in front shows (its history entry follows it). */
-  private anHistoryData(): unknown {
-    if (this.anTask === 'communication') return this.traceRun;
-    if (this.anTask === 'resilience') return this.anModes.resilience === 'outage' ? this.oiRun : this.anModes.resilience === 'capacity' ? this.capRun : null;
-    if (this.anTask === 'review') return this.anModes.review === 'requirements' ? this.dcRun : null;
-    if (this.anTask === 'addressing') return this.addrRun;
-    return null;
-  }
-
-  /** The Question panel's head: Back, the task areas, the task's modes. */
-  private anHead(): Node[] {
-    const doc = this.doc;
-    const out: Node[] = [];
-    if (this.anBack.length) {
-      const b = el(doc, 'button', { type: 'button', class: 'mini an-back', id: 'an-back', title: 'Return to the result this investigation came from' }, ['← Back to ' + this.anBack[this.anBack.length - 1].label]);
-      b.addEventListener('click', () => void this.analyzeBack());
-      out.push(b);
-    }
-    out.push(radioNav(doc, 'Analysis task', ANALYZE_TASKS.map((t) => ({ id: t.id, label: t.label, help: t.answers })), this.anTask, 'data-an-task', (id) => this.runCommand((ANALYZE_TASKS.find((t) => t.id === id) as { command: string }).command)));
-    if (this.anTask === 'resilience') out.push(radioNav(doc, 'Resilience', RESILIENCE_MODES, this.anModes.resilience, 'data-an-mode', (id) => this.openResilience(id)));
-    if (this.anTask === 'review') out.push(radioNav(doc, 'Design review', REVIEW_MODES, this.anModes.review, 'data-an-mode', (id) => this.openReview(id)));
-    return out;
-  }
-
-  /** The results panel's head: what it answers, and the layout of the panels. */
-  private anDockHead(): HTMLElement {
-    const doc = this.doc;
-    const t = ANALYZE_TASKS.find((x) => x.id === this.anTask) as { label: string };
-    const m = this.analyzeMode();
-    const seg = el(doc, 'div', { class: 'seg an-layout', role: 'radiogroup', 'aria-label': 'Layout' });
-    const opts: Array<['balanced' | 'diagram' | 'results', string, string]> = [
-      ['balanced', 'Balanced', 'The diagram, the question, the results and the evidence in balance'],
-      ['diagram', 'Diagram-focused', 'More room for the diagram'],
-      ['results', 'Results-focused', 'More room for the results'],
-    ];
-    for (const [k, label, why] of opts) {
-      const on = this.anLayout === k;
-      const b = el(doc, 'button', { type: 'button', role: 'radio', class: 'mini' + (on ? ' active' : ''), 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1', 'data-an-layout': k, title: why }, [label]);
-      b.addEventListener('click', () => {
-        this.setAnalyzeLayout(k);
-        const again = this.doc.querySelector(`[data-an-layout="${k}"]`) as HTMLElement | null;
-        if (again) again.focus();
-      });
-      seg.appendChild(b);
-    }
-    seg.addEventListener('keydown', (e) => {
-      const k = (e as KeyboardEvent).key;
-      if (k !== 'ArrowLeft' && k !== 'ArrowRight') return;
-      e.preventDefault();
-      const i = opts.findIndex((o) => o[0] === this.anLayout);
-      const n = opts[(i + (k === 'ArrowRight' ? 1 : opts.length - 1)) % opts.length][0];
-      this.setAnalyzeLayout(n);
-      const again = this.doc.querySelector(`[data-an-layout="${n}"]`) as HTMLElement | null;
-      if (again) again.focus();
-    });
-    const label = m ? `${t.label}: ${(RESILIENCE_MODES as ReadonlyArray<{ id: string; label: string }>).concat(REVIEW_MODES).find((x) => x.id === m)!.label}` : t.label;
-    return el(doc, 'div', { class: 'an-dock-head' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'an-dock-h' }, [label]), seg]);
-  }
-
-  /** The evidence panel of an item (or the hint when nothing is selected). */
-  private anEvidence(v: EvidenceView | null, hint: string): { right: Node; empty: boolean } {
-    if (!v) return { right: evidenceHint(this.doc, hint), empty: true };
-    this.anSelRefs = v.objects.map((o) => o.ref);
-    const back = this.anBack.length ? 'Back to ' + this.anBack[this.anBack.length - 1].label : '';
-    return {
-      right: evidencePanel(this.doc, v, { restorable: !!this.anView, back }, { next: (id, ref) => this.anNext(id, ref), goto: (r) => this.select(r, true), view: (k) => this.anViewAction(k), back: () => void this.analyzeBack(), close: () => this.closeEvidence() }),
-      empty: false,
-    };
-  }
-
-  /** A context's words for the evidence panel: the result's source, scope and time. */
-  private anContextText(c: AnalysisContext | null, at: number, layers: string[] = []): string {
-    if (!c) return 'No result';
-    return `${contextKindText(c)}${layers.length ? ' · ' + layers.join(' · ') : ''} · ${c.scope}${at ? ' · computed ' + clockText(at) : ''}`;
-  }
-
-  /** The three panels of the task in front: its question, its answer and results, the evidence of the selected item. */
-  private anParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    switch (this.anTask) {
-      case 'communication':
-        return this.commParts();
-      case 'resilience':
-        return this.anModes.resilience === 'single' ? this.spofParts() : this.anModes.resilience === 'outage' ? this.outageParts() : this.capacityParts();
-      case 'review':
-        return this.anModes.review === 'requirements' ? this.requirementsParts() : this.findingsParts();
-      case 'addressing':
-        return this.addressingParts();
-      default:
-        return this.overviewParts();
-    }
-  }
-
-  /** An action of the evidence panel's Inspect next (see the module comments of trace.ts, spof.ts, design-checks.ts and overview.ts). */
-  private anNext(id: string, ref?: string): void {
-    const s = this.session;
-    if (!s) return;
-    const r = ref || '';
-    switch (id) {
-      case 'select':
-        return this.selectAnalysisItem(r);
-      case 'goto':
-        return void this.gotoEvidence(r);
-      case 'refresh':
-        return void this.runTrace(true);
-      case 'handoff':
-        return void this.traceHandoff();
-      case 'compare':
-        return void this.compareTrace();
-      case 'mtu-test':
-        return void this.traceMtuTest();
-      case 'save-exp':
-        return void this.traceToExpectation();
-      case 'experiment':
-        return void this.traceToExperiment();
-      case 'scenario':
-        return this.anGo(this.anBackLabel(), () => void this.prepareOutage(r.split(' ').filter((x) => x)));
-      case 'whatif-provider':
-        return this.anGo(this.anBackLabel(), () => void this.prepareOutage(['device:' + r]));
-      case 'outage-add':
-        // (the same Outage impact: the provider joins the condition, not analyzed until asked)
-        this.addToOutage([r], '');
-        return this.outageRedraw('#oi-go');
-      case 'communication':
-        return this.anGo(this.anBackLabel(), () => {
-          const q = JSON.parse(r) as CommRequest;
-          this.traceForm = { ...newTraceForm(), from: q.from, to: q.to || '', service: q.service || '', vrf: q.vrf !== undefined ? q.vrf : 'auto', family: q.family ? String(q.family) : '' };
-          this.traceChoice = null;
-          this.showAnalyze('communication');
-          this.runTrace();
-        });
-      case 'focus-timing':
-      case 'focus-app':
-        this.select('device:' + r, true);
-        if (s.state.focus) this.exitFocus();
-        if (this.enterContextFocus(id === 'focus-timing' ? { kind: 'timing', device: r } : { kind: 'app', device: r })) this.anFocus = true;
-        return;
-      case 'requirement':
-        return this.anGo(this.anBackLabel(), () => {
-          this.showAnalyze('review', 'requirements');
-          this.selectAnalysisItem('exp:' + r);
-        });
-      case 'trace':
-        return this.anGo(this.anBackLabel(), () => this.traceExpectation(r));
-      case 'finding':
-        return this.anGo(this.anBackLabel(), () => {
-          this.showAnalyze('review', 'findings');
-          this.selectAnalysisItem('finding:' + r);
-        });
-      case 'edit':
-        return this.editRequirement(r);
-      case 'goto-field':
-        return this.gotoIssue(Number(r));
-      case 'hist-open':
-      case 'hist-pin':
-      case 'hist-unpin':
-      case 'hist-export':
-        return void this.historyAction(id.slice(5) as 'open' | 'pin' | 'unpin' | 'export', Number(r));
-    }
-  }
-
-  /** What Back says it returns to: the task and the item in front. */
-  private anBackLabel(): string {
-    const t = taskLabel(this.anTask, this.analyzeMode());
-    const sel = this.analyzeSelection();
-    const h = this.doc.getElementById('an-ev-h');
-    return sel && h ? `${t}: ${h.textContent}` : t;
-  }
-
-  /**
-   * The diagram actions of the evidence: Locate (the first object selected
-   * and in view), Fit (the view zoomed to the objects), Show only (a Focus on
-   * the devices they name: a display filter, the analysis keeps its scope),
-   * Restore (the zoom and the display as they were before Fit or Show only).
-   */
-  private anViewAction(kind: 'locate' | 'fit' | 'only' | 'restore'): void {
-    const s = this.session;
-    if (!s) return;
-    const refs = this.anSelRefs;
-    if (kind === 'locate') {
-      if (refs.length) this.select(refs[0], true);
-      return;
-    }
-    if (kind === 'restore') {
-      const v = this.anView;
-      if (!v) return;
-      this.anView = null;
-      if (!v.focus && s.state.focus) this.exitFocus();
-      this.zoom = { k: v.k, tx: v.tx, ty: v.ty };
-      this.applyZoom();
-      this.renderAnalyzeWs('results');
-      return;
-    }
-    if (!this.anView) this.anView = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty, focus: !!s.state.focus };
-    if (kind === 'fit') {
-      if (!this.fitRefs(refs)) this.toast('None of these objects is drawn in this view.');
-    } else {
-      const devs = Array.from(new Set(refs.map((r) => this.deviceOf(r)).filter((d): d is string => !!d)));
-      if (!devs.length) this.toast('These objects name no device to show.');
-      else {
-        const h = this.doc.getElementById('an-ev-h');
-        if (s.state.focus) s.endFocus();
-        if (s.setFocus('device:' + devs[0], 1, { kind: 'set', devices: devs, label: h ? h.textContent || 'The result' : 'The result' })) {
-          this.anFocus = true;
-          this.render();
-          this.updateChrome();
-          this.fit();
-        }
-      }
-    }
-    this.renderAnalyzeWs('results');
-  }
-
-  /** The device an object reference stands for (a device, an interface's device). */
-  private deviceOf(ref: string): string | null {
-    const [kind, id] = splitRef(ref);
-    const m = (this.session as Session).model;
-    if (kind === 'device') return m.index.devices.has(id) ? id : null;
-    if (kind === 'iface') return id.slice(0, id.indexOf(':'));
-    if (kind === 'link') {
-      const l = m.index.links.get(id);
-      return l ? l.a.device : null;
-    }
-    return null;
+    return body;
   }
 
   /** Zoom the diagram to the objects drawn for these references (false: none is drawn in this view). */
@@ -6553,115 +6261,6 @@ export class App {
     this.zoom = { k, tx: W / 2 - (x0 + (x1 - x0) / 2) * k, ty: top + H / 2 - (y0 + (y1 - y0) / 2) * k };
     this.applyZoom();
     return true;
-  }
-
-  // ---- the overview
-
-  private overviewParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const doc = this.doc;
-    const s = this.session as Session;
-    const d = this.mdoc as ModelDoc;
-    const sel = s.state.selected;
-    const [kind] = sel ? splitRef(sel) : [''];
-    const kinds: { [k: string]: string } = { device: 'device', iface: 'interface', relation: 'relation', link: 'cable', network: 'network' };
-    const ex = this.anExplore && s.model.index.devices.has(this.anExplore.ref.slice(7)) ? this.anExplore : null;
-    const act = {
-      task: (t: AnalyzeTask) => this.runCommand((ANALYZE_TASKS.find((x) => x.id === t) as { command: string }).command),
-      start: (k: string, ref: string) => this.overviewStart(k, ref),
-      explore: (ref: string | null) => this.exploreComponent(ref),
-      impact: () => this.exploreImpact(),
-      history: (k: 'open' | 'pin' | 'unpin' | 'export' | 'forget', id: number) => void this.historyAction(k, id),
-    };
-    const left = overviewRequest(doc, s.model, sel && kinds[kind] ? { ref: sel, name: this.refName(sel), kind: kinds[kind] } : null, ex ? { ref: ex.ref, name: ex.name } : null, act);
-    const key = fingerprintId(s.model);
-    const facts: OverviewFacts = {
-      requirements: s.model.expectations.length,
-      evaluated: this.dcRun ? { counts: this.dcRun.run.results.reduce((c: { [v: string]: number }, r) => ((c[r.verdict] = (c[r.verdict] || 0) + 1), c), {}), outdated: this.outdatedSince(this.dcRun.model), context: contextText(this.dcRun.run.info.context) } : null,
-      findings: d.findings.length,
-      input: d.errors.length + d.warnings.length,
-      checksOff: Array.from(s.model.checks.values()).filter((v) => v === 'off').length,
-      outdated: this.anHistory.filter((h) => h.model !== s.model && h.fingerprint !== key).map((h) => ({ id: h.id, question: h.question, task: taskLabel(h.task, h.mode) })),
-      runtimeAddressed: runtimeAddressed(s.model),
-      simulation: !!this.simulation,
-    };
-    const bottom = overviewResults(doc, facts, ex, this.anHistory, { model: s.model, key }, this.analyzeSelection(), act);
-    const v = overviewEvidence(doc, ex, this.anHistory, this.analyzeSelection(), { model: s.model, key });
-    const e = this.anEvidence(v, 'Select a dependency or a recent result to see its evidence here.');
-    return { left, bottom, ...e };
-  }
-
-  /** A starting point of the overview for the selection. */
-  private overviewStart(kind: string, ref: string): void {
-    const [k, id] = splitRef(ref);
-    if (kind === 'diagnose') {
-      this.select(ref, false);
-      return this.anGo('Overview', () => this.diagnoseSelection());
-    }
-    if (kind === 'from') {
-      return this.anGo('Overview', () => {
-        this.traceForm = { ...this.traceForm, from: k === 'device' || k === 'iface' ? id : '', to: '', service: '', vrf: 'auto', family: '' };
-        this.traceChoice = null;
-        this.showAnalyze('communication');
-        const f = this.doc.getElementById('trace-to');
-        if (f) f.focus();
-      });
-    }
-    if (kind === 'explore') return this.exploreComponent(ref);
-    if (kind === 'whatif') return this.anGo('Overview', () => void this.prepareOutage([ref]));
-    if (kind === 'addressing') {
-      return this.anGo('Overview', () => {
-        this.openAddressing();
-        const run = this.addrRun;
-        const g = run ? run.ov.vrfs.find((x) => x.networks.some((n) => n.id === id)) : undefined;
-        if (g) this.selectAnalysisItem(`net:${g.vrf}|${id}`);
-      });
-    }
-  }
-
-  /** Explore a component's dependencies (null: stop exploring). Nothing is evaluated until Evaluate its failure. */
-  exploreComponent(ref: string | null): void {
-    const s = this.session;
-    if (!s) return;
-    if (!ref) this.anExplore = null;
-    else {
-      const dev = this.deviceOf(ref);
-      const d = dev ? s.model.index.devices.get(dev) : undefined;
-      if (!dev || !d) {
-        this.toast('Only a device (or an interface of one) has dependencies to explore.');
-        return;
-      }
-      const deps = serviceDependencies(s.model);
-      this.anExplore = {
-        ref: 'device:' + dev,
-        name: dev,
-        dependsOn: deps.filter((x) => x.consumer === dev),
-        usedBy: deps.filter((x) => x.consumer !== dev && x.options.some((o) => o.provider === dev)),
-        guests: s.model.devices.filter((g) => g.host === dev).map((g) => g.id),
-        host: d.host || '',
-        impact: null,
-      };
-    }
-    if (this.analyzeTask() !== 'overview') this.showAnalyze('overview');
-    else this.renderAnalyzeWs();
-    const h = this.doc.getElementById(ref ? 'an-ex-h' : 'an-ov-sel-h');
-    if (h) {
-      h.setAttribute('tabindex', '-1');
-      h.focus();
-    }
-  }
-
-  /** The explored component's failure, evaluated now (the failure analysis, against the same baseline). */
-  private exploreImpact(): void {
-    const s = this.session;
-    const ex = this.anExplore;
-    if (!s || !ex) return;
-    ex.impact = { model: s.model, result: whatIf(s.model, [ex.name]) };
-    this.renderAnalyzeWs('results');
-    const sum = this.doc.getElementById('an-ex-impact-sum');
-    if (sum) {
-      sum.setAttribute('tabindex', '-1');
-      sum.focus();
-    }
   }
   // ------------------------------------------------------------ experiments
 
@@ -7206,7 +6805,7 @@ export class App {
       this.refusedEdit(e);
       return;
     }
-    this.anSels.delete('review:requirements');
+    this.an.sels.delete('review:requirements');
     this.afterEdit('The requirement was deleted.');
     this.renderDesignChecks();
     const b = this.doc.getElementById('dc-add');
@@ -7651,7 +7250,7 @@ export class App {
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') {
         if (this.conn) this.cancelConnection(true);
-        else if (this.ws === 'analyze' && this.anEscape()) return;
+        else if (this.ws === 'analyze' && this.an.escape()) return;
         else if (this.traceRun) this.exitTrace();
         // (layered: a focus in Analyze ends before Analyze does)
         else if (this.ws === 'analyze' && this.session && this.session.state.focus && !inWorkspacePanel(e.target)) this.exitFocus();
@@ -8496,20 +8095,4 @@ function restoreFocus(doc: Document, f: FocusState | null): void {
       return;
     }
   }
-}
-
-/** What finds a control of a tool window again after its body is redrawn: its id, else its first data-* attribute and value. */
-function focusKey(e: HTMLElement): { attr: string; value: string } | null {
-  if (e.id) return { attr: 'id', value: e.id };
-  for (let i = 0; i < e.attributes.length; i++) {
-    const a = e.attributes[i];
-    if (a.name.indexOf('data-') === 0) return { attr: a.name, value: a.value };
-  }
-  return null;
-}
-
-function findFocusKey(root: HTMLElement, k: { attr: string; value: string }): HTMLElement | null {
-  const all = root.querySelectorAll(k.attr === 'id' ? '[id]' : `[${k.attr}]`);
-  for (let i = 0; i < all.length; i++) if (all[i].getAttribute(k.attr) === k.value) return all[i] as HTMLElement;
-  return null;
 }
