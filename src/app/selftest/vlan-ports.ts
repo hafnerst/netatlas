@@ -9,6 +9,8 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
   const { app, doc, check, click, q, answerDialog, count, drawnProblems } = ctx;
   // ------------------------------------------------ VLANs on ports (the VLAN example)
   {
+    // setup: every section of the Objects list open (in a full run the toolbar section leaves it so)
+    app.setOutlineFolded([]);
     app.loadExampleNamed('vlan-ports.yaml');
     await tick();
     const md = app.mdoc as ModelDoc;

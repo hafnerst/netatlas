@@ -81,10 +81,10 @@ interface Section {
 }
 
 /**
- * The sections, in the order of a full run. Each one opens the model it works
- * on itself, but some still depend on what the one before left behind (the
- * view, the theme, stored simulation settings): a full run runs them one
- * after the other exactly as the single function did.
+ * The sections, in the order of a full run. Each one starts from a reset
+ * (resetFor) and sets up the state its checks need itself: its model, its view,
+ * its theme, its Objects list. So a section run alone ("#selftest=<name>")
+ * behaves as it does in a full run.
  */
 export const SECTIONS: Section[] = [
   { name: 'toolbar', model: null, run: toolbar },
@@ -138,10 +138,16 @@ export const SECTIONS: Section[] = [
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },
 ];
 
+/** What the simulation remembers for this browser session (src/ui/app.ts): its parameters, senders and hidden protocols. */
+const SIM_SESSION_KEYS = ['netatlas.sim.params', 'netatlas.sim.senders', 'netatlas.sim.hidden'];
+
 /**
- * A known state before a section whose predecessor threw (or before the
- * section of a focused run): no open dialog, the model closed without asking,
- * then the section's starting example loaded.
+ * The known state before every section, in a full run as in a focused one:
+ * no open dialog, the model closed without asking (with it its view, workspace,
+ * Objects list folding and filter, open cards; a model closed earlier left them
+ * so already), the Dark theme, no simulation settings remembered, no file
+ * access (a browser without a save picker); then the section's starting
+ * example loaded.
  */
 async function resetFor(app: App, doc: Document, s: Section): Promise<void> {
   const modal = doc.querySelector('dialog[open]') as HTMLDialogElement | null;
@@ -150,6 +156,13 @@ async function resetFor(app: App, doc: Document, s: Section): Promise<void> {
     app.mdoc.markSaved();
     app.closeModel();
   }
+  if (app.theme.theme !== 'dark') app.theme.set('dark');
+  try {
+    for (const k of SIM_SESSION_KEYS) doc.defaultView!.sessionStorage.removeItem(k);
+  } catch (e) {
+    // no session storage (some file:// setups): nothing is remembered either
+  }
+  app.fileAccess = { saveFile: null, openFile: null };
   if (s.model) app.loadExampleNamed(s.model);
   await tick();
 }
@@ -164,34 +177,28 @@ interface SectionResult {
 }
 
 /**
- * Run every section (or only the one named `only`). An exception fails the
- * section it was thrown in, with its name and the last check reached; the
- * sections after it still run, each from a reset.
+ * Run every section (or only the one named `only`), each from a reset. An
+ * exception fails the section it was thrown in, with its name and the last
+ * check reached; the sections after it still run.
  */
 export async function runSelfTest(app: App, doc: Document, only?: string): Promise<Check[]> {
   const { ctx, restore } = createContext(app, doc, { ALL_EXAMPLES, FIXTURES, exampleNamed });
   const { checks, check } = ctx;
 
-  // Most of the run is a browser without a save picker (like Firefox or Safari): Save model as… downloads a
-  // copy, which the run captures. The picker path (a file the page may write) is checked with a stand-in below.
-  app.fileAccess = { saveFile: null, openFile: null };
-
+  // The run is a browser without a save picker (like Firefox or Safari; resetFor sets it before each section): Save
+  // model as… downloads a copy, which the run captures. The section save-to-file checks the picker path with a stand-in.
   const run = only === undefined ? SECTIONS : SECTIONS.filter((s) => s.name === only);
   if (!run.length) check(`#selftest=${only}: a section of that name exists`, false, SECTIONS.map((s) => s.name).join(', '));
   const sections: SectionResult[] = [];
-  // a focused run starts from a known state; a full run resets only after a section that threw
-  let reset = only !== undefined;
   try {
     for (const s of run) {
-      if (reset) await resetFor(app, doc, s);
-      reset = false;
+      await resetFor(app, doc, s);
       const first = checks.length;
       try {
         await s.run(ctx);
       } catch (e) {
         const last = checks.length > first ? `after check ${checks.length}, "${checks[checks.length - 1].name}"` : 'before its first check';
         check(`self-test crashed in section "${s.name}", ${last}`, false, String((e as Error).stack || e));
-        reset = true;
       }
       sections.push({ name: s.name, checks: checks.length - first, pass: checks.slice(first).every((c) => c.ok) });
     }
