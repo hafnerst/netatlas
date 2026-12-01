@@ -1,0 +1,118 @@
+// Self-test section "help-manual" (src/app/selftest.ts runs it; "#selftest=help-manual" runs it alone).
+import { type SelfTestContext, tick } from './context';
+
+export async function helpManual(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, q, click, textsOf, check } = ctx;
+  // ------------------------------------------------ Help: User Manual and License
+  {
+    app.mdoc && app.mdoc.markSaved();
+    app.loadExample(0);
+    app.setView('physical');
+    await tick();
+    const helpBtn = q('#help-btn') as HTMLButtonElement;
+    const dlg = q('#modal') as HTMLDialogElement;
+    const key = (target: Element, k: string): void => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    };
+    // the menu: Analyze, then Simulate, then Help, reached with the arrow keys like every menu
+    click('#analyze-btn');
+    key(q('#analyze-menu') as HTMLElement, 'ArrowRight');
+    await tick();
+    const simNext = !(q('#simulate-menu') as HTMLElement).hidden && (q('#simulate-btn') as HTMLElement).getAttribute('aria-expanded') === 'true';
+    key(q('#simulate-menu') as HTMLElement, 'ArrowRight');
+    await tick();
+    const viaArrow = simNext && !(q('#help-menu') as HTMLElement).hidden && helpBtn.getAttribute('aria-expanded') === 'true' && doc.activeElement === q('#btn-manual');
+    const entries = textsOf('#help-menu button');
+    key(q('#help-menu') as HTMLElement, 'Escape');
+    await tick();
+    check(
+      'the Simulate menu right after Analyze, then Help: User Manual and License, reached with the arrow keys; Esc closes it and returns to its button',
+      viaArrow && entries.join('|') === 'User Manual|License' && (q('#help-menu') as HTMLElement).hidden && doc.activeElement === helpBtn,
+      `${viaArrow} ${entries.join('|')}`,
+    );
+
+    // User Manual: a large dialog, its text focused and scrolling inside itself, the screenshots embedded and decodable
+    click('#help-btn');
+    click('#btn-manual');
+    await tick(20);
+    const man = q('#modal .manual') as HTMLElement;
+    const imgs = Array.prototype.slice.call(doc.querySelectorAll('#modal .manual img')) as HTMLImageElement[];
+    const decoded = await Promise.all(
+      imgs.map(
+        (i) =>
+          new Promise<boolean>((done) => {
+            // loaded from its data: URL, with the size the manual gives it (a broken image fails; nothing waits forever)
+            const im = new Image();
+            im.onload = () => done(im.naturalWidth === Number(i.getAttribute('width')) && im.naturalHeight === Number(i.getAttribute('height')));
+            im.onerror = () => done(false);
+            setTimeout(() => done(false), 5000);
+            im.src = i.src;
+          }),
+      ),
+    );
+    const secs = textsOf('#modal .man-sec > h3').join(' | ');
+    const topics = [/Open or create a model/, /Save or export/, /Physical and Logical/, /light or dark theme/, /Find and filter/, /Select and edit/, /Create connections/, /Auto-arrange/];
+    const r = dlg.getBoundingClientRect();
+    const root = doc.documentElement;
+    const fits = r.left >= 0 && r.top >= 0 && r.right <= root.clientWidth + 0.5 && r.bottom <= root.clientHeight + 0.5 && root.scrollHeight <= root.clientHeight && root.scrollWidth <= root.clientWidth;
+    const scrolls = man.scrollHeight > man.clientHeight && getComputedStyle(man).overflowY === 'auto';
+    check(
+      'Help → User Manual: a large dialog titled "NetAtlas User Manual" with ×, Close and Esc; its text has the focus and scrolls inside the dialog; every basic task has a section; the screenshots are embedded data: images that decode, each with a caption and alt text',
+      dlg.open && app.helpOpen === 'manual' && dlg.getAttribute('aria-labelledby') === 'modal-title' && (q('#modal-title') as HTMLElement).textContent === 'NetAtlas User Manual' &&
+        !!q('#modal .modal-x[aria-label="Close"]') && !!q('#modal [data-value="close"]') && doc.activeElement === man &&
+        topics.every((t) => t.test(secs)) && imgs.length >= 8 && decoded.every(Boolean) &&
+        imgs.every((i) => /^data:image\/webp;base64,/.test(i.src) && !!i.alt && !!(i.closest('figure') as HTMLElement).querySelector('figcaption')) &&
+        fits && scrolls && r.width > root.clientWidth * 0.6,
+      `${secs} // ${imgs.length} images, decoded ${decoded.filter(Boolean).length}, fits ${fits}, scrolls ${scrolls}, focus ${doc.activeElement && doc.activeElement.className}`,
+    );
+    // the contents list scrolls to a section and puts the focus on its heading; the page's address does not change
+    const hash = location.hash;
+    man.scrollTop = 0;
+    click('#modal [data-man-goto="man-arrange"]');
+    await tick();
+    const toArrange = doc.activeElement === q('#man-h-arrange') && man.scrollTop > 0 && location.hash === hash;
+    // keys typed in the dialog never act on the page behind it (L would switch to the logical view)
+    key(man, 'l');
+    key(man, 'a');
+    await tick();
+    const behind = app.session!.state.view === 'physical' && !app.mdoc!.dirty;
+    dlg.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await tick();
+    check(
+      'User Manual: the contents list moves to a section; the page’s shortcuts are off while it is open; Esc closes it and the focus returns to the Help button',
+      toArrange && behind && !dlg.open && app.helpOpen === null && doc.activeElement === helpBtn,
+      `${toArrange} ${behind} ${dlg.open} ${doc.activeElement && doc.activeElement.id}`,
+    );
+
+    // License: Apache License, Version 2.0, and the full LICENSE text embedded (no link to load anything)
+    click('#help-btn');
+    click('#btn-license');
+    await tick(20);
+    const lic = q('#modal .license') as HTMLElement;
+    const full = q('#modal .license-text') as HTMLElement;
+    const licText = full ? full.textContent || '' : '';
+    const smallDlg = dlg.getBoundingClientRect().width <= 562;
+    const named = /licensed under the Apache License, Version 2\.0 \(SPDX: Apache-2\.0\)/.test(lic.textContent || '');
+    const focusClose = doc.activeElement === q('#modal [data-value="close"]');
+    (q('#modal .license-full') as HTMLDetailsElement).open = true;
+    await tick();
+    const fullShown = full.getBoundingClientRect().height > 50 && full.scrollHeight > full.clientHeight;
+    click('#modal .modal-x');
+    await tick();
+    check(
+      'Help → License: a small dialog that names the Apache License, Version 2.0, with the full LICENSE text embedded (scrolling in place, no links); × closes it and the focus returns to the Help button',
+      named && smallDlg && focusClose && /^\s*Apache License\n\s*Version 2\.0, January 2004/.test(licText) && /END OF TERMS AND CONDITIONS/.test(licText) && licText.length > 10000 &&
+        !lic.querySelector('a') && fullShown && !dlg.open && doc.activeElement === helpBtn,
+      `${named} ${smallDlg} ${focusClose} ${licText.length} ${fullShown} ${dlg.open}`,
+    );
+    // without a model both entries work as well
+    app.closeModel();
+    click('#help-btn');
+    click('#btn-license');
+    await tick(20);
+    const noModel = dlg.open && app.helpOpen === 'license';
+    click('#modal [data-value="close"]');
+    await tick();
+    check('Help works without a model too (its entries are never disabled)', noModel && !dlg.open && !(q('#btn-manual') as HTMLButtonElement).disabled && !(q('#btn-license') as HTMLButtonElement).disabled);
+  }
+}
