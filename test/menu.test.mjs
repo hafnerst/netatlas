@@ -331,7 +331,8 @@ test('PNG export: scale and file names', () => {
 });
 
 test('Auto-arrange: three direct options (Default, Compact, Structured) in one labelled group; the matching one is selected and disabled; no Spacious anywhere', () => {
-  const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
+  // (the application: App and its Auto-arrange controller)
+  const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8') + '\n' + readFileSync(join(root, 'src', 'ui', 'arrange-controller.ts'), 'utf8');
   const group = /<div id="arrange-group"[^>]*>([\s\S]*?)\n  <\/div>/.exec(header);
   assert.ok(group, 'the group is in the toolbar');
   assert.match(header, /<div id="arrange-group" class="tool-group arrange-group" role="group" aria-labelledby="arrange-title" aria-describedby="arrange-status">/);
@@ -342,7 +343,7 @@ test('Auto-arrange: three direct options (Default, Compact, Structured) in one l
   // Spacious is gone from the page, the application, the commands, the manual and the strategies
   const help = readFileSync(join(root, 'src', 'ui', 'help.ts'), 'utf8');
   const strategies = readFileSync(join(root, 'src', 'layout', 'strategies.ts'), 'utf8');
-  for (const [name, text] of [['index.html', html], ['app.ts', app], ['help.ts', help], ['strategies.ts', strategies], ['commands.ts', readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8')]]) assert.doesNotMatch(text, /spacious/i, name);
+  for (const [name, text] of [['index.html', html], ['app.ts and arrange-controller.ts', app], ['help.ts', help], ['strategies.ts', strategies], ['commands.ts', readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8')]]) assert.doesNotMatch(text, /spacious/i, name);
   // no check mark or edit icon any more
   assert.doesNotMatch(html + app + css, /arrange-icon|LAYOUT_STATUS_ICON|\\u270E/);
   // the state comes from the positions (document or filtered session), never from the last button pressed
