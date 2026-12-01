@@ -450,7 +450,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       check(
         'closing clears the selection and the view state: the next model opens in the physical view with nothing selected, no filter, default folding, all protocols and networks shown',
         gone && app.session!.state.view === 'physical' && app.session!.state.selected === null && app.session!.state.showNetworks && app.session!.state.hiddenProtocols.size === 0 && !(q('#outline .ol-ctx-hint') || { textContent: '' }).textContent &&
-          !q('#outline [data-t="outline-filter"]') && !app.findOpen && foldedNow === 'device=false,link=true,network=false,relation=false,interconnect=false,group=false,protocol=true' && !q('[data-tab="yaml"].active') && !q('[data-tab="edit"].active') && !app.mdoc!.dirty,
+          !q('#outline [data-t="outline-filter"]') && !app.findOpen && foldedNow === 'device=false,link=true,network=false,relation=false,interconnect=false,group=false,protocol=true' && !q('[data-tab="yaml"].active') && !!q('[data-tab="edit"].active') && !app.mdoc!.dirty,
         `${gone} ${app.session!.state.view} ${app.session!.state.selected} ${foldedNow}`,
       );
       app.closeModel();
