@@ -7,7 +7,6 @@
  */
 import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
 import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, ifaceSchemaKind } from '../editor/document';
-import type { Path } from '../editor/document';
 import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
 import { LayoutStatusTimer, ViewStatus, viewLayoutStatus } from './layout-status';
@@ -16,6 +15,7 @@ import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpo
 import { Device, Endpoint, Model } from '../model/types';
 import { el, materialize, mount, setPaint } from './dom';
 import { AnalyzeController, AnalyzeHost, AnalyzeParts } from './analyze-controller';
+import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
 import { findFocusKey, focusKey } from './focus-key';
 import { docTipLines, linkDocIcons } from './doc-links';
 import { docOf } from '../diagram/doc-badges';
@@ -62,9 +62,8 @@ import { collapsedGroup } from '../model/collapse';
 import { viewsBody } from './views-ui';
 import { SavedView, viewSummary } from '../model/views';
 import { focusRef } from '../validation/views';
-import { ExpRunResult, ExperimentRunner, RunCompare, compareRuns, experimentScope } from '../analysis/sim/experiment';
-import { ExpSelection, ExpWsActions, ExpWsView, experimentRefs, experimentText, experimentsDock, experimentsLeft, experimentsRight, targetRefs } from './experiments';
-import { ExpAction, ExpObservation, actionDef, durText, durationYaml, observeDef } from '../model/experiments';
+import { ExpRunResult, ExperimentRunner } from '../analysis/sim/experiment';
+import { ExpSelection } from './experiments';
 import { resetDurationDrafts } from './duration-input';
 import { AnalyzeTask, ResilienceMode, ReviewMode, WORKSPACES, Workspace, applyPanels, inWorkspacePanel } from './workspace';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
@@ -85,7 +84,7 @@ import { OutageActions, OutagePick, OutageRun, OutageView, addPicks, expandSet, 
 import { focusWindowBody } from './focus-window';
 import { ToolWindowOpts, ToolWindows } from './toolwindow';
 import { SimulationMode } from './simulation-mode';
-import { SPEEDS, SimController, SimStartOptions } from './sim-controller';
+import { SimController, SimStartOptions } from './sim-controller';
 import { protocolPicker } from './sim-protocols-ui';
 import { sendersPicker } from './sim-senders-ui';
 import { paramEditor } from './sim-params-ui';
@@ -126,14 +125,6 @@ export interface LoadOutcome {
   warnings: Issue[];
 }
 
-/** A run in progress: its runner, the experiment, the document it belongs to, and its playback in the diagram (null: none). */
-interface ExpSlot {
-  runner: ExperimentRunner;
-  id: string;
-  doc: ModelDoc | null;
-  ctl: SimController | null;
-}
-
 export class App {
   session: Session | null = null;
   mdoc: ModelDoc | null = null;
@@ -141,6 +132,8 @@ export class App {
   private doc: Document;
   /** the Analyze workspace: its task, selections, history, layout and evidence (ui/analyze-controller.ts) */
   private readonly an: AnalyzeController;
+  /** the Experiments workspace (ui/experiments-controller.ts) */
+  private readonly ex: ExperimentsController;
   private $: <T extends Element = HTMLElement>(id: string) => T;
   private svg: SVGSVGElement;
   private viewport: SVGGElement;
@@ -175,6 +168,7 @@ export class App {
   constructor(doc: Document) {
     this.doc = doc;
     this.an = new AnalyzeController(this.analyzeHost());
+    this.ex = new ExperimentsController(this.experimentsHost());
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
       if (!e) throw new Error('missing element #' + id);
@@ -316,7 +310,7 @@ export class App {
     this.fit();
     this.renderOutline();
     // a workspace in front binds to the new model (Experiments: its first experiment; Analyze: the tool, nothing computed)
-    if (this.ws === 'experiments' && model && model.experiments.length) this.expSel = { exp: model.experiments[0].id, list: null, index: -1 };
+    if (this.ws === 'experiments' && model && model.experiments.length) this.ex.sel = { exp: model.experiments[0].id, list: null, index: -1 };
     if (this.ws === 'experiments' || this.ws === 'analyze') {
       if (!this.session) this.showWorkspace('edit');
       else {
@@ -1011,7 +1005,7 @@ export class App {
     // a device's lifecycle (powered off, booting): the simulation's own state, apart from what is down for other reasons
     const power = this.simulation && this.simulation.powerMarks ? this.simulation.powerMarks() : null;
     // a workspace's marks: an experiment's targets and verdicts, an analysis's subjects
-    const wsm = this.ws === 'experiments' ? this.expMarks() : this.ws === 'analyze' ? this.an.marks() : null;
+    const wsm = this.ws === 'experiments' ? this.ex.marks() : this.ws === 'analyze' ? this.an.marks() : null;
     this.svg.classList.toggle('has-ws-marks', !!wsm && wsm.size > 0);
     this.svg.classList.toggle('has-selection', !!keep);
     this.svg.classList.toggle('has-trace', !!tr);
@@ -2715,7 +2709,7 @@ export class App {
     this.$('mb-ws').hidden = !w;
     if (w) {
       this.$('ws-icon').textContent = w.icon;
-      this.$('ws-text').textContent = this.ws === 'experiments' ? this.expNoteLine() : this.an.noteLine();
+      this.$('ws-text').textContent = this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine();
       this.$('ws-short').textContent = w.name;
       this.$('ws-exit-banner').textContent = `Exit ${w.name}`;
     }
@@ -2879,18 +2873,7 @@ export class App {
     this.an.origin = null;
     this.an.focusEntered = false;
     // the experiments: a run in progress is the old model's (its slot is let go: nothing of it is kept)
-    if (this.expRunner) {
-      // its playback goes with it (the old model's simulation)
-      this.expRunner.runner.cancel();
-      this.endPlayback(this.expRunner);
-    }
-    this.expRunner = null;
-    this.expRuns.clear();
-    this.expCompare.clear();
-    this.expSel = { exp: null, list: null, index: -1 };
-    this.expFocusRefs.clear();
-    this.expDraft.clear();
-    this.expNote = '';
+    this.ex.forNewModel();
     this.modelGen++;
   }
 
@@ -4158,7 +4141,7 @@ export class App {
     }
     this.afterEdit('The experiment was added (Ctrl+Z undoes it): it fails these components 10 s after the start. Add the observations you need, then Run.');
     const e = (this.session as Session).model.experiments[k];
-    if (e) this.expSel = { exp: e.id, list: null, index: -1 };
+    if (e) this.ex.sel = { exp: e.id, list: null, index: -1 };
     return this.enterExperiments();
   }
 
@@ -5840,7 +5823,7 @@ export class App {
 
   /** The panels of the workspace in front, drawn again from the model (after an edit, a selection, a run's progress). */
   private renderWorkspace(): void {
-    if (this.ws === 'experiments') this.renderExperimentsWs();
+    if (this.ws === 'experiments') this.ex.render();
     else if (this.ws === 'analyze') this.an.render();
   }
 
@@ -5864,7 +5847,7 @@ export class App {
       this.exitSimulation();
     }
     if (this.ws === 'analyze') this.an.leave();
-    if (!this.expSel.exp || !this.session.model.experiments.some((x) => x.id === this.expSel.exp)) this.expSel = { exp: this.session.model.experiments.length ? this.session.model.experiments[0].id : null, list: null, index: -1 };
+    if (!this.ex.sel.exp || !this.session.model.experiments.some((x) => x.id === this.ex.sel.exp)) this.ex.sel = { exp: this.session.model.experiments.length ? this.session.model.experiments[0].id : null, list: null, index: -1 };
     this.showWorkspace('experiments');
     this.updateModeBanner();
     const first = this.doc.querySelector('#ws-exp-left .ex-item[aria-pressed="true"], #ex-new') as HTMLElement | null;
@@ -5875,7 +5858,7 @@ export class App {
   /** Leave Experiments (Exit, Esc): a running experiment is stopped after a confirmation; its results stay for this model. */
   async exitExperiments(): Promise<boolean> {
     if (this.ws !== 'experiments') return false;
-    if (this.expRunner) {
+    if (this.ex.busy()) {
       if (!(await this.confirmEnd('Stop and exit', 'Stop the running experiment?', 'The run stops where it is; what it observed so far is kept with this model.'))) return false;
       this.stopExperiment();
     }
@@ -6260,109 +6243,57 @@ export class App {
     this.applyZoom();
     return true;
   }
-  // ------------------------------------------------------------ experiments
+  // ------------------------------------------------------------ experiments (ui/experiments-controller.ts)
 
-  /** the entry selected in the Experiments workspace: the only selection state of its panels */
-  private expSel: ExpSelection = { exp: null, list: null, index: -1 };
-  /** a step's device chosen before its interface or application (a draft: not in the model) */
-  private expDraft = new Map<string, string>();
-  private expNote = '';
-  /** the runs and comparisons of this model's experiments (this session; never saved): cleared when another model is loaded */
-  private expRuns = new Map<string, ExpRunResult[]>();
-  private expCompare = new Map<string, RunCompare>();
-  private expRunner: ExpSlot | null = null;
-  /** the panels' last drawing of a run's progress (progress is drawn at most every 250 ms) */
-  private expDrawn = 0;
+  /** What the Experiments workspace needs of the app: the model, the edit cycle, the panels, the simulation that plays a run. */
+  private experimentsHost(): ExperimentsHost {
+    const self = this;
+    return {
+      doc: this.doc,
+      session: () => self.session,
+      mdoc: () => self.mdoc,
+      inExperiments: () => self.ws === 'experiments',
+      simulating: () => !!self.simulation,
+      isSimulation: (ctl) => self.simulation === ctl,
+      exitSimulation: () => void self.exitSimulation(),
+      play: (slot, tick) => self.playExperiment(slot, tick),
+      editLock: () => self.editLock(),
+      refusedEdit: (e) => self.refusedEdit(e),
+      afterEdit: (note) => self.afterEdit(note),
+      dialog: (opts) => self.dialog(opts),
+      toast: (t) => self.toast(t),
+      copyText: (text, done) => self.copyText(text, done),
+      appVersion: () => self.appVersion(),
+      select: (ref, reveal) => self.select(ref, reveal),
+      replacePanel: (id, content) => self.replacePanel(id, content),
+      applyHighlight: () => self.applyHighlight(),
+      updateModeBanner: () => self.updateModeBanner(),
+    };
+  }
 
   /** The runs of an experiment so far (the newest last). */
   experimentRuns(id: string): ExpRunResult[] {
-    return this.expRuns.get(id) || [];
+    return this.ex.runsOf(id);
   }
 
   /** Is an experiment running? Its id, or null. */
   experimentRunning(): string | null {
-    return this.expRunner ? this.expRunner.id : null;
+    return this.ex.running();
   }
 
   /** The Experiments workspace's selection (tests). */
   experimentSelection(): ExpSelection {
-    return { ...this.expSel };
+    return this.ex.selection();
   }
 
   /** Select an experiment and, optionally, one of its steps (the panels and the diagram follow). */
   selectExperimentStep(sel: ExpSelection): void {
-    this.expSel = sel;
-    this.expNote = '';
-    // the step's target in the diagram
-    const s = this.session;
-    const e = s && sel.exp ? s.model.experiments.find((x) => x.id === sel.exp) : undefined;
-    const step = e && sel.list ? (sel.list === 'actions' ? e.actions[sel.index] : e.observations[sel.index]) : undefined;
-    const def = step ? (sel.list === 'actions' ? actionDef((step as ExpAction).do) : observeDef((step as ExpObservation).of)) : undefined;
-    const refs = s && step && def ? targetRefs(s.model, def.target, step.target, e) : [];
-    this.expFocusRefs = new Set(refs);
-    this.renderExperimentsWs();
-    this.applyHighlight();
+    this.ex.selectStep(sel);
   }
 
-  /** the selected step's targets (marked in the diagram) */
-  private expFocusRefs = new Set<string>();
-
-  /**
-   * Run the selected (or the given) experiment: a new runner from its
-   * defined start, played through the diagram (the simulation's own pacing,
-   * dots and inspector, only the experiment's traffic shown), or, without a
-   * page to draw on or when asked (`headless`), advanced in slices of the
-   * page's time. Both reach the same result: every step is an event of the
-   * simulation's clock. Stop cancels it. A runner replaced, stopped or
-   * belonging to a model that is no longer loaded is never advanced again
-   * and its result is never kept (its slot, compared on every tick).
-   */
-  runExperiment(id: string | null = this.expSel.exp, opts: { headless?: boolean } = {}): boolean {
-    const s = this.session;
-    if (!s || !id) return false;
-    const e = s.model.experiments.find((x) => x.id === id);
-    if (!e || e.problems.length) return false;
-    if (this.expRunner) this.stopExperiment();
-    // a simulation of the user's ends first (the transitions ask before; one simulation at a time)
-    if (this.simulation) this.exitSimulation();
-    const runner = new ExperimentRunner(s.model, e, modelFingerprint(s.model));
-    const slot: ExpSlot = { runner, id, doc: this.mdoc, ctl: null };
-    this.expRunner = slot;
-    this.expCompare.delete(id);
-    runner.prepare();
-    const win = this.doc.defaultView;
-    if (!win || runner.over) {
-      runner.runAll();
-      this.finishExperiment(slot);
-      return true;
-    }
-    if (!opts.headless) {
-      this.playExperiment(slot);
-      this.renderExperimentsWs();
-      return true;
-    }
-    const tick = (): void => {
-      if (this.expRunner !== slot) return;
-      if (this.mdoc !== slot.doc) {
-        // another model: this run is not its (nothing of it is kept)
-        slot.runner.cancel();
-        this.expRunner = null;
-        return;
-      }
-      const done = runner.step(30);
-      if (done) this.finishExperiment(slot);
-      else {
-        const now = Date.now();
-        if (now - this.expDrawn > 250) {
-          this.expDrawn = now;
-          this.renderExperimentsDock();
-        }
-        win.setTimeout(tick, 0);
-      }
-    };
-    this.renderExperimentsWs();
-    win.setTimeout(tick, 0);
-    return true;
+  /** Run the selected (or the given) experiment (ExperimentsController.run). */
+  runExperiment(id: string | null = this.ex.sel.exp, opts: { headless?: boolean } = {}): boolean {
+    return this.ex.run(id, opts);
   }
 
   /**
@@ -6372,7 +6303,7 @@ export class App {
    * the run). Its ticks advance nothing themselves: they draw the progress
    * and end the run when its last event has happened.
    */
-  private playExperiment(slot: ExpSlot): void {
+  private playExperiment(slot: ExpSlot, tick: () => void): void {
     const self = this;
     const r = slot.runner;
     const ctl = new SimController(
@@ -6390,7 +6321,7 @@ export class App {
           return { x: b.left, y: b.top, w: b.width, h: b.height };
         },
         toast: (t) => self.toast(t),
-        tick: () => self.experimentTick(slot),
+        tick,
         selected: () => (self.session ? self.session.state.selected : null),
         select: (ref) => self.select(ref, !!ref),
       },
@@ -6409,134 +6340,44 @@ export class App {
     this.startSimulation(ctl);
   }
 
-  /** A playing run's tick (about four a second): its end, or its progress drawn. */
-  private experimentTick(slot: ExpSlot): void {
-    if (this.expRunner !== slot) return;
-    if (this.mdoc !== slot.doc) {
-      this.stopExperiment();
-      return;
-    }
-    if (slot.runner.over) {
-      this.finishExperiment(slot);
-      return;
-    }
-    // the panel again when something it lists changed (a step, a verdict, what it waits for, play / pause); else the progress only
-    const r = slot.runner.result();
-    const c = slot.ctl;
-    const key = `${r.actions.map((x) => x.state).join()}|${r.observations.length}|${slot.runner.status().join('|')}|${c ? c.playing : ''}|${c ? c.speed : ''}`;
-    if (key !== this.expTickKey) {
-      this.expTickKey = key;
-      this.renderExperimentsDock();
-      this.applyHighlight();
-    } else {
-      const p = this.doc.getElementById('ex-progress');
-      const t = `${c ? (c.playing ? 'Playing' : 'Paused') : 'Running'} on scenario time: t = ${(Math.max(0, r.reached) / 1000).toFixed(1)} s of ${durText(r.duration)}`;
-      if (p && p.textContent !== t) p.textContent = t;
-      const bar = this.doc.getElementById('ex-progress-bar') as HTMLProgressElement | null;
-      if (bar) bar.value = Math.max(0, Math.min(r.duration, r.reached));
-      // (the action in progress is marked for a few seconds of scenario time)
-      if (this.expActKey !== this.expActNow(r)) this.applyHighlight();
-    }
-    this.updateModeBanner();
-  }
-
-  /** what the panels last showed of a playing run (redrawn when it changes) */
-  private expTickKey = '';
-  private expActKey = '';
-
-  /** The actions submitted in the last 3 s of scenario time (marked in the diagram as the action in progress). */
-  private expActNow(r: ExpRunResult): string {
-    return r.actions.filter((x) => (x.state === 'submitted' || x.state === 'undone' || x.state === 'waiting') && r.reached - x.at <= 3000 && r.reached >= x.at).map((x) => x.index).join(',');
-  }
-
   /** Run an experiment to its end at once (the self-test, small models). */
-  runExperimentNow(id: string | null = this.expSel.exp): ExpRunResult | null {
-    if (!this.runExperiment(id, { headless: true }) || !this.expRunner) return null;
-    const slot = this.expRunner;
-    slot.runner.runAll();
-    this.finishExperiment(slot);
-    return slot.runner.result();
+  runExperimentNow(id: string | null = this.ex.sel.exp): ExpRunResult | null {
+    return this.ex.runNow(id);
   }
 
   /** Skip to the result: the rest of a playing run at once (the same events, not shown). */
   skipExperiment(): boolean {
-    const slot = this.expRunner;
-    if (!slot) return false;
-    slot.runner.runAll();
-    this.finishExperiment(slot);
-    return true;
+    return this.ex.skip();
   }
 
   /** Play or pause a playing run (its clock); false when none plays. */
   pauseExperiment(on: boolean): boolean {
-    const slot = this.expRunner;
-    if (!slot || !slot.ctl) return false;
-    slot.ctl.setPlaying(!on, 'user');
-    this.renderExperimentsDock();
-    return true;
+    return this.ex.pause(on);
   }
 
   /** The runner of the run in progress (tests: its relevance and status). */
   experimentRunner(): ExperimentRunner | null {
-    return this.expRunner ? this.expRunner.runner : null;
+    return this.ex.runner();
   }
 
   /** The playback's controller while a run plays (tests, the dock's speed). */
   experimentPlayback(): SimController | null {
-    return this.expRunner ? this.expRunner.ctl : null;
-  }
-
-  /** The end of a playing run's display: its dots and states go, the model's state is shown again. */
-  private endPlayback(slot: ExpSlot): void {
-    if (slot.ctl && this.simulation === slot.ctl) this.exitSimulation();
-    else if (slot.ctl) slot.ctl.stop();
-    slot.ctl = null;
-  }
-
-  private finishExperiment(slot: ExpSlot): void {
-    if (this.expRunner !== slot || this.mdoc !== slot.doc) return;
-    this.expRunner = null;
-    this.endPlayback(slot);
-    const list = (this.expRuns.get(slot.id) || []).concat([slot.runner.result()]).slice(-5);
-    this.expRuns.set(slot.id, list);
-    this.renderExperimentsWs();
-    this.applyHighlight();
-    this.toast(`Experiment ${slot.id}: ${slot.runner.result().summary}.`);
+    return this.ex.playback();
   }
 
   /** Stop the running experiment: it keeps what it observed and says what was not reached; nothing of it runs on. */
   stopExperiment(): boolean {
-    const slot = this.expRunner;
-    if (!slot) return false;
-    slot.runner.cancel();
-    this.expRunner = null;
-    this.endPlayback(slot);
-    if (this.mdoc === slot.doc) {
-      const list = (this.expRuns.get(slot.id) || []).concat([slot.runner.result()]).slice(-5);
-      this.expRuns.set(slot.id, list);
-    }
-    this.renderExperimentsWs();
-    this.applyHighlight();
-    return true;
+    return this.ex.stop();
   }
 
   /** Reset an experiment's results (the runs of this session): the next Run starts the history again. */
-  resetExperiment(id: string | null = this.expSel.exp): boolean {
-    if (!id || (this.expRunner && this.expRunner.id === id)) return false;
-    this.expRuns.delete(id);
-    this.expCompare.delete(id);
-    this.renderExperimentsWs();
-    this.applyHighlight();
-    return true;
+  resetExperiment(id: string | null = this.ex.sel.exp): boolean {
+    return this.ex.reset(id);
   }
 
   /** Compare an experiment's last two runs. */
-  compareExperiment(id: string | null = this.expSel.exp): boolean {
-    const runs = id ? this.expRuns.get(id) || [] : [];
-    if (!id || runs.length < 2) return false;
-    this.expCompare.set(id, compareRuns(runs[runs.length - 2], runs[runs.length - 1]));
-    this.renderExperimentsWs();
-    return true;
+  compareExperiment(id: string | null = this.ex.sel.exp): boolean {
+    return this.ex.compareLast(id);
   }
 
   /** Keep the traced communication as an experiment: a send and the observation of its delivery (one undo step; nothing runs). */
@@ -6560,151 +6401,8 @@ export class App {
     }
     this.afterEdit('The experiment was added: press Run to run it.');
     const e = (this.session as Session).model.experiments[k];
-    if (e) this.expSel = { exp: e.id, list: null, index: -1 };
+    if (e) this.ex.sel = { exp: e.id, list: null, index: -1 };
     return this.enterExperiments();
-  }
-
-  private expView(): ExpWsView {
-    const s = this.session as Session;
-    const d = this.mdoc as ModelDoc;
-    const run = this.expRunner;
-    return {
-      model: s.model,
-      sel: this.expSel,
-      index: new Map<string, number>(d.analysisEntries('experiments').map((x) => [x.id, x.index] as [string, number])),
-      runs: this.expRuns,
-      running: run ? { id: run.id, reached: run.runner.result().reached, duration: run.runner.result().duration, settle: run.runner.result().settle, playback: !!run.ctl, playing: !!run.ctl && run.ctl.playing, speed: run.ctl ? run.ctl.speed : 1, status: run.runner.status(), live: run.runner.result() } : null,
-      speeds: SPEEDS,
-      compare: this.expCompare,
-      outdated: (r) => r.fingerprint !== modelFingerprint(s.model),
-      locked: this.editLock(),
-      scope: (e) => {
-        const sc = experimentScope(s.model, e);
-        return { run: sc.devices.size, total: s.model.devices.length, added: sc.included.map((x) => `${x.device}: ${x.why}`), boundary: sc.boundary.length, cannot: sc.cannot, caveats: sc.caveats };
-      },
-      draft: this.expDraft,
-      note: this.expNote,
-      selected: s.state.selected,
-    };
-  }
-
-  private expActions(): ExpWsActions {
-    const edit = (f: () => void, note?: string): boolean => {
-      try {
-        f();
-      } catch (e) {
-        this.refusedEdit(e);
-        return false;
-      }
-      this.afterEdit(note);
-      return true;
-    };
-    const d = (): ModelDoc => this.mdoc as ModelDoc;
-    const k = (): number => {
-      const e = this.expSel.exp ? d().analysisEntries('experiments').find((x) => x.id === this.expSel.exp) : undefined;
-      return e ? e.index : -1;
-    };
-    return {
-      newExperiment: () => {
-        const n = (this.session as Session).model.experiments.length + 1;
-        let idx = -1;
-        if (!edit(() => (idx = d().addExperiment(`Experiment ${n}`, '60s')), 'An experiment was added: add its actions and observations.')) return;
-        const e = (this.session as Session).model.experiments[idx];
-        if (e) this.selectExperimentStep({ exp: e.id, list: null, index: -1 });
-        const name = this.doc.getElementById('ex-name') as HTMLInputElement | null;
-        if (name) name.focus();
-      },
-      select: (sel) => this.selectExperimentStep(sel),
-      set: (path, kind, value) => {
-        const p = JSON.parse(path) as Path;
-        this.expNote = '';
-        edit(() => (kind === 'int' ? d().setInteger(p, value) : d().setText(p, value)));
-      },
-      setDuration: (path, ms) => {
-        // the model keeps one canonical value; the unit shown is the control's
-        const p = JSON.parse(path) as Path;
-        this.expNote = '';
-        edit(() => d().setText(p, ms === null ? '' : durationYaml(ms)));
-      },
-      setStart: (start) => void edit(() => d().setExperimentStart(k(), start)),
-      setKind: (list, n, kind) => {
-        let cleared: string[] = [];
-        if (!edit(() => (cleared = d().setStepKind(k(), list, n, kind)))) return;
-        const def = list === 'actions' ? actionDef(kind) : observeDef(kind);
-        this.expNote = cleared.length ? `Cleared: ${cleared.join(', ')} — ${def ? def.label : kind} takes ${cleared.length === 1 ? 'it' : 'them'} differently or not at all.` : '';
-        this.renderExperimentsWs();
-      },
-      addStep: (list, kind, target) => {
-        let n = -1;
-        if (!edit(() => (n = d().addStep(k(), list, kind, target)))) return;
-        this.selectExperimentStep({ exp: this.expSel.exp, list, index: n });
-        const kindSel = this.doc.getElementById('ex-target') || this.doc.getElementById('ex-target-dev') || this.doc.getElementById('ex-kind');
-        if (kindSel) (kindSel as HTMLElement).focus();
-      },
-      moveStep: (list, n, delta) => {
-        if (edit(() => d().moveStep(k(), list, n, delta))) this.selectExperimentStep({ exp: this.expSel.exp, list, index: n + delta });
-      },
-      deleteStep: (list, n) => {
-        if (!edit(() => d().remove(['experiments', k(), list, n], 'Delete step'))) return;
-        const e = (this.session as Session).model.experiments.find((x) => x.id === this.expSel.exp);
-        const left = e ? (list === 'actions' ? e.actions.length : e.observations.length) : 0;
-        this.selectExperimentStep({ exp: this.expSel.exp, list: left ? list : null, index: left ? Math.min(n, left - 1) : -1 });
-      },
-      setAfter: (list, n, a) => void edit(() => d().setStepAfter(k(), list, n, a)),
-      setScope: (kind, value) => void edit(() => d().setExperimentScope(k(), kind, value)),
-      setDraft: (key, dev) => {
-        // a device alone is a draft: the interface or application completes the target
-        this.expDraft.set(key, dev);
-        const [, list, n] = key.split('|');
-        const p = ['experiments', k(), list, Number(n), 'target'];
-        const cur = d().text(p) || '';
-        if (cur && !cur.startsWith(dev + ':') && !cur.startsWith(dev + '/')) edit(() => d().setText(p, ''));
-        else this.renderExperimentsWs();
-        const own = this.doc.getElementById('ex-target-own') as HTMLElement | null;
-        if (own) own.focus();
-      },
-      deleteExperiment: (id) => void this.removeExperiment(id),
-      run: () => void this.runExperiment(),
-      pause: (on) => void this.pauseExperiment(on),
-      speed: (x) => {
-        const c = this.experimentPlayback();
-        if (c) c.setSpeed(x);
-        this.renderExperimentsDock();
-      },
-      skip: () => void this.skipExperiment(),
-      stop: () => void this.stopExperiment(),
-      reset: () => void this.resetExperiment(),
-      compare: () => void this.compareExperiment(),
-      copy: () => {
-        const s = this.session as Session;
-        const id = this.expSel.exp;
-        const e = s.model.experiments.find((x) => x.id === id);
-        const runs = id ? this.expRuns.get(id) || [] : [];
-        if (!e || !runs.length) return;
-        void this.copyText(experimentText({ title: s.model.title, version: this.appVersion() }, e, runs[runs.length - 1], this.expCompare.get(e.id)), 'The experiment’s result was copied as text.');
-      },
-      showRef: (ref) => {
-        this.select(ref, true);
-        this.renderExperimentsWs();
-      },
-    };
-  }
-
-  /** Draw the Experiments panels again, keeping the keyboard focus on the same control and each panel's scroll. */
-  private renderExperimentsWs(): void {
-    if (this.ws !== 'experiments' || !this.session || !this.mdoc) return;
-    const v = this.expView();
-    const act = this.expActions();
-    this.replacePanel('ws-exp-left', experimentsLeft(this.doc, v, act));
-    this.replacePanel('ws-exp-right', experimentsRight(this.doc, v, act));
-    this.replacePanel('ws-exp-dock', experimentsDock(this.doc, v, act));
-    this.updateModeBanner();
-  }
-
-  private renderExperimentsDock(): void {
-    if (this.ws !== 'experiments' || !this.session || !this.mdoc) return;
-    this.replacePanel('ws-exp-dock', experimentsDock(this.doc, this.expView(), this.expActions()));
-    this.updateModeBanner();
   }
 
   /** Replace a panel body's content, keeping the focus on the same control (by id or data attribute) and the scroll. */
@@ -6724,69 +6422,6 @@ export class App {
       const t = findFocusKey(box, key);
       if (t) t.focus({ preventScroll: true });
     }
-  }
-
-  /** The diagram's marks of the Experiments workspace: the selected experiment's targets, the selected step's, and after a run each observation's verdict. */
-  private expMarks(): Map<string, string> | null {
-    const s = this.session;
-    if (this.ws !== 'experiments' || !s || !this.expSel.exp) return null;
-    const e = s.model.experiments.find((x) => x.id === this.expSel.exp);
-    if (!e) return null;
-    const out = new Map<string, string>();
-    for (const r of experimentRefs(s.model, e)) out.set(r, 'ws-target');
-    const runs = this.expRuns.get(e.id) || [];
-    const playing = this.expRunner && this.expRunner.id === e.id ? this.expRunner.runner.result() : null;
-    const last = playing || runs[runs.length - 1];
-    if (playing) {
-      // the action in progress (submitted or waiting in the last 3 s of scenario time)
-      const now = this.expActNow(playing);
-      this.expActKey = now;
-      for (const k of now ? now.split(',').map(Number) : []) {
-        const a = e.actions[k];
-        const def = a ? actionDef(a.do) : undefined;
-        for (const r of def ? targetRefs(s.model, def.target, a.target, e) : []) out.set(r, 'ws-act');
-      }
-    }
-    if (last)
-      for (const o of last.observations) {
-        const def = observeDef(o.obs.of);
-        for (const r of def ? targetRefs(s.model, def.target, o.obs.target, e) : []) out.set(r, o.outcome === 'satisfied' ? 'ws-ok' : o.outcome === 'violated' ? 'ws-bad' : out.get(r) || 'ws-target');
-      }
-    for (const r of this.expFocusRefs) out.set(r, (out.get(r) || 'ws-target') + ' ws-sel');
-    return out;
-  }
-
-  /** The Experiments banner's line: the selected experiment and its state, said in words. */
-  private expNoteLine(): string {
-    const s = this.session;
-    const e = s && this.expSel.exp ? s.model.experiments.find((x) => x.id === this.expSel.exp) : undefined;
-    if (!e) return 'Experiments: nothing runs until Run; the model is edited as usual.';
-    const runs = this.expRuns.get(e.id) || [];
-    const run = this.expRunner && this.expRunner.id === e.id ? this.expRunner : null;
-    const st = run ? `${run.ctl ? (run.ctl.playing ? 'playing' : 'paused') : 'running'} at t = ${(Math.max(0, run.runner.result().reached) / 1000).toFixed(1)} s, only its traffic shown` : e.problems.length ? 'not runnable yet' : runs.length ? 'run' : 'ready, not run';
-    return `Experiments: ${e.name} — ${st}.${run ? "" : " Nothing runs until Run."}`;
-  }
-
-  /** Delete an experiment after a confirmation. */
-  private async removeExperiment(id: string): Promise<void> {
-    const d = this.mdoc;
-    if (!d) return;
-    const entry = d.analysisEntries('experiments').find((x) => x.id === id);
-    if (!entry) return;
-    const a = await this.dialog({ title: `Delete the experiment “${id}”?`, body: ['It is removed from the model with its actions and observations. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
-    if (a !== 'go') return;
-    if (this.expRunner && this.expRunner.id === id) this.stopExperiment();
-    try {
-      d.removeExperiment(entry.index);
-    } catch (e) {
-      this.refusedEdit(e);
-      return;
-    }
-    this.expRuns.delete(id);
-    this.expCompare.delete(id);
-    const left = (this.session as Session).model.experiments;
-    this.expSel = { exp: left.length ? left[Math.min(entry.index, left.length - 1)].id : null, list: null, index: -1 };
-    this.afterEdit('The experiment was deleted.');
   }
 
   /** Delete an expectation after a confirmation. */
