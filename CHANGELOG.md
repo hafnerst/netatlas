@@ -173,6 +173,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   the value short. A text block as the whole document is written with its
   indent too.
 
+* **Port numbers and ranges follow one grammar** (policy `sport` / `dport`,
+  separation rules' `ports`, and `tcp/…` entries; [the grammar](docs/FORMAT.md#ports-and-port-ranges)):
+  ports 1–65535, a range low to high. Valid specs match exactly as before.
+  A separation rule whose `ports` has a number out of range or a reversed
+  range now gets a warning naming the rule (it was accepted silently), and
+  that part matches nothing; a range with one bad end, such as
+  `100-70000`, used to match 100–65535. Policy and listening specs keep the
+  errors they already had.
+
 ### Security
 
 * Opening or pasting a model with a very long line no longer makes the

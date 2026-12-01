@@ -35,6 +35,7 @@
 import { Device, SeparationDomain, SeparationRule, SeparationService, TRANSFER_PROFILES, TransferProfile } from '../model/types';
 import { IpAddr, parseAddress, parsePrefix } from '../model/ip';
 import { inPrefix } from './ipmath';
+import { portInList } from '../model/port-spec';
 
 /** What a transfer is, as far as the policy sees it. */
 export interface TransferFacts {
@@ -77,17 +78,11 @@ export function addressMatches(spec: string, a: IpAddr): boolean {
   return !!p && p.version === a.version && inPrefix(p, a);
 }
 
-/** Does a port match a rule's ports ("any", "443", "80, 443", "8000-8080")? */
+/** Does a port match a rule's ports ("any", "443", "80, 443", "8000-8080")? The grammar is model/port-spec.ts (FORMAT.md, "Ports and port ranges"); a bad part matches nothing. */
 export function portMatches(spec: string | undefined, port: number | undefined): boolean {
   if (spec === undefined || port === undefined) return false;
   if (spec.trim() === 'any') return true;
-  return spec.split(',').some((part) => {
-    const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(part);
-    if (!m) return false;
-    const lo = Number(m[1]);
-    const hi = m[2] !== undefined ? Number(m[2]) : lo;
-    return port >= lo && port <= hi;
-  });
+  return portInList(spec, port);
 }
 
 /** Does a rule match a transfer between two domains? */

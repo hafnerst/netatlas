@@ -16040,6 +16040,7 @@ exports.parsePorts = parsePorts;
 exports.portRule = portRule;
 exports.portsText = portsText;
 exports.portsMatch = portsMatch;
+const port_spec_1 = __req("model/port-spec");
 function parsePorts(text) {
 const out = [];
 const t = text.trim();
@@ -16059,14 +16060,11 @@ function portRule(raw) {
 const x = raw.trim().toLowerCase();
 if (x === 'icmp' || x === 'any')
 return { proto: x, from: 0, to: 0 };
-const m = /^(tcp|udp)\/([0-9]{1,5})(?:-([0-9]{1,5}))?$/.exec(x);
-if (!m)
+const m = /^(tcp|udp)\/(.*)$/.exec(x);
+if (!m || /\s/.test(m[2]))
 return null;
-const from = Number(m[2]);
-const to = m[3] !== undefined ? Number(m[3]) : from;
-if (from < 1 || to > 65535 || to < from)
-return null;
-return { proto: m[1], from, to };
+const r = (0, port_spec_1.parsePortRange)(m[2]);
+return r ? { proto: m[1], from: r.from, to: r.to } : null;
 }
 function portsText(list) {
 if (!list.length)
@@ -16075,6 +16073,51 @@ return list.map((r) => (r.proto === 'icmp' || r.proto === 'any' ? r.proto : `${r
 }
 function portsMatch(list, proto, port) {
 return list.some((r) => r.proto === 'any' || (r.proto === proto && (proto === 'icmp' || (port >= r.from && port <= r.to))));
+}
+
+};
+__defs["model/port-spec"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PORT_MAX = exports.PORT_MIN = void 0;
+exports.parsePortRange = parsePortRange;
+exports.parsePortList = parsePortList;
+exports.portInList = portInList;
+exports.portListProblem = portListProblem;
+exports.PORT_MIN = 1;
+exports.PORT_MAX = 65535;
+function parsePortRange(text) {
+const r = scanPortRange(text);
+return r && !r.problem ? r.range : null;
+}
+function scanPortRange(text) {
+const m = /^([0-9]{1,5})(?:\s*-\s*([0-9]{1,5}))?$/.exec(text.trim());
+if (!m)
+return { problem: 'syntax' };
+const from = Number(m[1]);
+const to = m[2] !== undefined ? Number(m[2]) : from;
+if (from < exports.PORT_MIN || to > exports.PORT_MAX || from > to)
+return { problem: 'range' };
+return { range: { from, to } };
+}
+function parsePortList(spec) {
+return spec.split(',').map((raw) => {
+const text = raw.trim();
+const r = scanPortRange(text);
+return r.range ? { text, range: r.range } : { text, problem: r.problem };
+});
+}
+function portInList(spec, port) {
+return parsePortList(spec).some((p) => p.range !== undefined && port >= p.range.from && port <= p.range.to);
+}
+function portListProblem(spec) {
+for (const p of parsePortList(spec)) {
+if (p.problem === 'syntax')
+return `"${p.text}" is no port or range (443, 8000-8080)`;
+if (p.problem === 'range')
+return `"${p.text}" is out of 1–65535 or reversed`;
+}
+return null;
 }
 
 };
@@ -18876,34 +18919,16 @@ exports.POLICY_PROTOS = exports.POLICY_ZONE_KEYS = exports.POLICY_RULE_KEYS = ex
 exports.portInSpec = portInSpec;
 exports.portSpecProblem = portSpecProblem;
 exports.policyRuleText = policyRuleText;
+const port_spec_1 = __req("model/port-spec");
 exports.POLICY_KEYS = ['default', 'stateful', 'zones', 'rules'];
 exports.POLICY_RULE_KEYS = ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'];
 exports.POLICY_ZONE_KEYS = ['name', 'interfaces'];
 exports.POLICY_PROTOS = ['any', 'tcp', 'udp', 'icmp'];
 function portInSpec(spec, port) {
-for (const part of spec.split(',')) {
-const t = part.trim();
-const m = /^([0-9]{1,5})(?:\s*-\s*([0-9]{1,5}))?$/.exec(t);
-if (!m)
-continue;
-const lo = Number(m[1]);
-const hi = m[2] !== undefined ? Number(m[2]) : lo;
-if (port >= lo && port <= hi)
-return true;
-}
-return false;
+return (0, port_spec_1.portInList)(spec, port);
 }
 function portSpecProblem(spec) {
-for (const part of spec.split(',')) {
-const m = /^\s*([0-9]{1,5})(?:\s*-\s*([0-9]{1,5}))?\s*$/.exec(part);
-if (!m)
-return `"${part.trim()}" is no port or range (443, 8000-8080)`;
-const lo = Number(m[1]);
-const hi = m[2] !== undefined ? Number(m[2]) : lo;
-if (lo < 1 || hi > 65535 || lo > hi)
-return `"${part.trim()}" is out of 1–65535 or reversed`;
-}
-return null;
+return (0, port_spec_1.portListProblem)(spec);
 }
 function policyRuleText(r) {
 const ends = `${r.source.length ? r.source.join(', ') : 'any'} → ${r.destination.length ? r.destination.join(', ') : 'any'}`;
@@ -22094,6 +22119,7 @@ exports.separationSummary = separationSummary;
 const types_1 = __req("model/types");
 const ip_1 = __req("model/ip");
 const ipmath_1 = __req("analysis/ipmath");
+const port_spec_1 = __req("model/port-spec");
 function domainOf(sep, iface) {
 return sep.domains.find((d) => d.interfaces.indexOf(iface) >= 0);
 }
@@ -22114,14 +22140,7 @@ if (spec === undefined || port === undefined)
 return false;
 if (spec.trim() === 'any')
 return true;
-return spec.split(',').some((part) => {
-const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(part);
-if (!m)
-return false;
-const lo = Number(m[1]);
-const hi = m[2] !== undefined ? Number(m[2]) : lo;
-return port >= lo && port <= hi;
-});
+return (0, port_spec_1.portInList)(spec, port);
 }
 function ruleMatches(rule, from, to, t) {
 if (rule.from !== from || rule.to !== to)
@@ -31824,7 +31843,6 @@ exports.normalizeRole = normalizeRole;
 exports.readDeviceModel = readDeviceModel;
 exports.readApplianceFunctions = readApplianceFunctions;
 exports.checkDeviceModel = checkDeviceModel;
-exports.portIn = portIn;
 const capabilities_1 = __req("model/capabilities");
 const device_types_1 = __req("model/device-types");
 const ip_1 = __req("model/ip");
@@ -31832,6 +31850,7 @@ const types_1 = __req("model/types");
 const schema_1 = __req("yaml/schema");
 const reader_1 = __req("validation/reader");
 const virtual_1 = __req("validation/virtual");
+const port_spec_1 = __req("model/port-spec");
 const service_registry_1 = __req("model/service-registry");
 function aType(type) {
 const t = (0, device_types_1.typeDef)(type);
@@ -32207,8 +32226,15 @@ if ((proto === 'tcp' || proto === 'udp') && ports === undefined)
 c.error(rm, rp + '.ports', `rule "${id}" (${proto}) needs its destination ports: ports or ranges ("443", "8000-8080") or "any"`, { key: 'ports' });
 if (ports !== undefined && proto !== 'tcp' && proto !== 'udp')
 c.error((0, reader_1.get)(rm, 'ports'), rp + '.ports', `ports are for tcp and udp; rule "${id}" is ${proto || 'without a protocol'} — delete them`);
-if (ports !== undefined && ports !== 'any' && !/^\s*\d{1,5}(\s*-\s*\d{1,5})?(\s*,\s*\d{1,5}(\s*-\s*\d{1,5})?)*\s*$/.test(ports))
+if (ports !== undefined && ports !== 'any') {
+const parts = (0, port_spec_1.parsePortList)(ports);
+if (parts.some((x) => x.problem === 'syntax'))
 c.error((0, reader_1.get)(rm, 'ports'), rp + '.ports', `"${ports}" is not a list of ports ("443", "80, 443", "8000-8080") or "any"`);
+else
+for (const x of parts)
+if (x.problem === 'range')
+c.warn((0, reader_1.get)(rm, 'ports'), rp + '.ports', `rule "${id}": "${x.text}" is out of 1–65535 or reversed; this part matches nothing`);
+}
 const profile = r.field(rm, 'profile', rp, 200);
 if (s.implementation === 'protocol_break') {
 if (profile === undefined)
@@ -32349,23 +32375,11 @@ const d = s.domains.find((x) => x.interfaces.indexOf(pr.listenInterface) >= 0);
 if (d && d.name !== ru.from)
 c.error(nodes.separationNode, `${sp}.rules[${j}].profile`, `rule "${ru.id}" starts in "${ru.from}", but its profile "${pr.id}" listens in "${d.name}"`);
 const tp = types_1.TRANSFER_PROFILES.find((x) => x.id === pr.type);
-if (tp && (ru.protocol !== tp.transport || (ru.ports !== undefined && ru.ports !== 'any' && pr.listenPort !== undefined && !portIn(ru.ports, pr.listenPort)))) {
+if (tp && (ru.protocol !== tp.transport || (ru.ports !== undefined && ru.ports !== 'any' && pr.listenPort !== undefined && !(0, port_spec_1.portInList)(ru.ports, pr.listenPort)))) {
 c.error(nodes.separationNode, `${sp}.rules[${j}]`, `rule "${ru.id}" must match what its profile "${pr.id}" listens for: ${tp.transport} port ${pr.listenPort !== undefined ? pr.listenPort : tp.port}`);
 }
 });
 }
-}
-function portIn(list, port) {
-if (list.trim() === 'any')
-return true;
-return list.split(',').some((x) => {
-const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(x);
-if (!m)
-return false;
-const a = Number(m[1]);
-const b = m[2] !== undefined ? Number(m[2]) : a;
-return port >= a && port <= b;
-});
 }
 
 };
