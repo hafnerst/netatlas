@@ -41,10 +41,12 @@ export async function virtualization(ctx: SelfTestContext): Promise<void> {
     app.select('device:hv1');
     click('[data-tab="edit"]');
     await tick();
-    const svcBox = (id: string): HTMLInputElement | null => q(`#side-body input[data-act="netsvc"][data-svc="${id}"]`) as HTMLInputElement | null;
+    // (a service it runs: its card, with Remove; one it may run: an entry of Add service…)
+    const running = (id: string): boolean => !!q(`#side-body details[data-svc-card="${id}"] > summary [data-act="netsvc-off"][data-svc="${id}"]`);
+    const offers = (id: string): boolean => Array.prototype.some.call((q('#side-body select[data-t="add-service"]') as HTMLSelectElement | null)?.options || [], (o: HTMLOptionElement) => o.value === id && !o.disabled);
     check(
-      'a server’s Services card: Hypervisor ticked with its collapsible configuration, Container engine offered; its guests listed with + VM',
-      !!svcBox('hypervisor') && svcBox('hypervisor')!.checked && !!svcBox('container_engine') && !svcBox('container_engine')!.checked && !!q('#side-body details[data-svc-card="hypervisor"]') &&
+      'a server’s Services card: the Hypervisor card (collapsible configuration, Remove), the Container engine offered in Add service…; its guests listed with + VM',
+      running('hypervisor') && !running('container_engine') && offers('container_engine') && !offers('hypervisor') && !q('#side-body input[data-act="netsvc"]') &&
         !!q('#side-body button[data-act="add-guest"][data-type="vm"][aria-label="Add a VM that runs on hv1"]') && /web1/.test((q('#side-body [data-derived="guests-vm"]') || { textContent: '' }).textContent || ''),
     );
     // + VM: a new VM on hv1, one undo step
@@ -72,15 +74,14 @@ export async function virtualization(ctx: SelfTestContext): Promise<void> {
     // disabling the Hypervisor asks first and names the guests
     app.select('device:hv2');
     await tick();
-    const hvBox = svcBox('hypervisor') as HTMLInputElement;
-    hvBox.click();
+    (q('#side-body [data-act="netsvc-off"][data-svc="hypervisor"]') as HTMLElement).click();
     await tick(10);
     const dlg = q('#modal[open]');
     const dtext = dlg ? (dlg.textContent || '').replace(/\s+/g, ' ') : '';
-    check('unticking Hypervisor on a host with guests asks first and lists them', !!dlg && /Disable the Hypervisor of “hv2”\?/.test(dtext) && /app1 \(VM\)/.test(dtext) && /vr1 \(VM\)/.test(dtext) && /lab1 \(VM\)/.test(dtext), dtext.slice(0, 200));
+    check('removing the Hypervisor of a host with guests asks first and lists them', !!dlg && /Disable the Hypervisor of “hv2”\?/.test(dtext) && /app1 \(VM\)/.test(dtext) && /vr1 \(VM\)/.test(dtext) && /lab1 \(VM\)/.test(dtext), dtext.slice(0, 200));
     await answerDialog('cancel');
     await tick();
-    check('… Cancel keeps it', app.exportText() === yamlBefore && !!svcBox('hypervisor') && svcBox('hypervisor')!.checked);
+    check('… Cancel keeps it', app.exportText() === yamlBefore && running('hypervisor'));
     // the logical view: a guest names its host; the NAT bridge is a network behind its host
     click('[data-view-btn="logical"]');
     await tick();

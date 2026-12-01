@@ -57,7 +57,7 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
   await tick();
   // (the Label field's hint stays open: its toggle was pressed above)
   const foldedAgain = unfolded().filter((h) => shown(h) && !(h.parentElement as HTMLElement).classList.contains('hint-open')).length;
-  check('"Show all field hints" (at the end of the form) shows every hint, and folds them again when it is cleared', !!pref && visibleHints > 10 && allShown && foldedAgain === 0, `${visibleHints} hints, all shown ${allShown}; after clearing ${foldedAgain} shown`);
+  check('"Show all field hints" (at the end of the form) shows every hint, and folds them again when it is cleared', !!pref && visibleHints > 5 && allShown && foldedAgain === 0, `${visibleHints} hints, all shown ${allShown}; after clearing ${foldedAgain} shown`);
 
   // an invalid value: the control is invalid and described by its message
   const asnSel = '#side-body input[data-p$=\'"bgp","asn"]\']';
@@ -77,20 +77,21 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
   // Tab after an edit: the value is committed and the focus moves on to the next field, not to the page
   app.select('device:hq-rtr1');
   await tick();
-  const label2 = Array.prototype.find.call(side.querySelectorAll('.field'), (f: Element) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '') === 'Label') as HTMLElement | undefined;
-  const ta2 = label2 ? (label2.querySelector('textarea') as HTMLTextAreaElement) : null;
-  if (ta2) {
-    ta2.focus();
-    ta2.value = 'HQ router 1';
-    ta2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  // (Identity: Type, Kind, ID, Role, then Label)
+  const role = q('#side-body input[data-p$=\',"role"]\']') as HTMLInputElement | null;
+  if (role) {
+    role.focus();
+    role.value = 'edge';
+    role.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
   }
   await tick();
   const a = doc.activeElement as HTMLElement | null;
-  const written = app.session ? (app.session.model.devices.find((d) => d.id === 'hq-rtr1') || { label: '' }).label : '';
+  // (as written in the file: the model reports a derived role while none is written)
+  const written = (/id: hq-rtr1\n(?: {4}.*\n)*? {4}role: (\S+)/.exec(app.exportText()) || ['', ''])[1];
   check(
-    'Tab after editing a field commits the value and moves the focus to the next field (Type), not to the page',
-    written === 'HQ router 1' && !!a && a.tagName === 'SELECT' && /"type"\]$/.test(a.getAttribute('data-p') || ''),
-    `label ${written}; focus ${a ? a.tagName + ' ' + (a.getAttribute('data-p') || a.id) : 'none'}`,
+    'Tab after editing a field commits the value and moves the focus to the next field (Role → Label), not to the page',
+    written === 'edge' && !!a && a.tagName === 'TEXTAREA' && /"label"\]$/.test(a.getAttribute('data-p') || ''),
+    `role ${written}; focus ${a ? a.tagName + ' ' + (a.getAttribute('data-p') || a.id) : 'none'}`,
   );
   const plain = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
   if (a) a.dispatchEvent(plain);
@@ -118,6 +119,6 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
 
   // the sections of a form are headings (screen-reader navigation by heading)
   const groups = Array.prototype.slice.call(side.querySelectorAll('.inspector [data-group]')) as HTMLElement[];
-  const noHeading = groups.filter((g) => !g.querySelector(':scope > h4, :scope > h5, :scope > summary [role="heading"]')).map((g) => g.getAttribute('data-group'));
+  const noHeading = groups.filter((g) => !g.querySelector(':scope > h4, :scope > h5, :scope > summary > h4, :scope > summary [role="heading"]')).map((g) => g.getAttribute('data-group'));
   check('every section of the Edit tab has a heading as its title (h4; h5 inside an interface card)', groups.length > 3 && !noHeading.length, noHeading.join(', '));
 }

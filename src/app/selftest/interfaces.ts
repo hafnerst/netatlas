@@ -159,7 +159,7 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
         i.value = v;
         i.dispatchEvent(new Event('input', { bubbles: true }));
       };
-      const emptyProtocol = (q('#draft-create') as HTMLButtonElement).disabled && /Required: choose or type the protocol/.test(q('#draft-err-protocol')!.textContent || '');
+      const emptyProtocol = (q('#draft-create') as HTMLButtonElement).disabled && /^Choose a protocol \(or type its name\)\.$/.test(q('#draft-err-protocol')!.textContent || '');
       set('id', id);
       set('protocol', protocol);
       set('label', label);

@@ -31,7 +31,7 @@ import { DEVICE_TYPES, isDeviceType, deviceTypeInText, kindsOf, modesOf, purpose
 import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
 import { Endpoint, endpointText } from '../model/types';
-import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramDefault, paramsAt } from '../model/services';
+import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
 import { docHref } from '../model/doc-link';
 import { suggestedServices } from '../analysis/identity';
@@ -48,6 +48,7 @@ import { purposeIcons } from '../diagram/icons';
 import { SERVICES, SvcDef, SvcParam, serviceDef, serviceEligibility, isBuiltIn, builtInServices } from '../model/service-registry';
 import { APP_PARAMS, APP_PROFILES, appProfile, appSummary } from '../model/applications';
 import { CUSTOM_SUPPORT, simProfile } from '../model/sim-profiles';
+import { SUPPORT_LEVELS } from '../model/support';
 import { supportNote } from './support-note';
 import { IPV6_METHODS } from '../model/ipv6';
 import { formatAddr, networkOf } from '../analysis/ipmath';
@@ -103,6 +104,8 @@ export interface ConnectionDraft {
   ends: Endpoint[];
   /** the values typed so far, by field: id, protocol, label, direction, medium, speed */
   values: { [k: string]: string };
+  /** opened with + Add: its ends are chosen in the form (device, port), not in the diagram */
+  pick?: boolean;
 }
 
 const J = (p: Path): string => JSON.stringify(p);
@@ -285,7 +288,8 @@ export class Editor {
    * the control that created it (a typed value committed on Tab), so the
    * focus stays where they put it.
    */
-  private created: { path: Path; focus: boolean } | null = null;
+  /** (first: the key of the field the cursor goes to, e.g. the copy's ID; else the first field of the entry) */
+  private created: { path: Path; focus: boolean; first?: string } | null = null;
   /** per create (by the serial of its edit): where the focus goes when it is undone */
   private undoBack = new Map<number, FocusBack>();
   /** the field focusCreated put the cursor in, with its value then: while it is unchanged, Ctrl+Z undoes the create */
@@ -304,14 +308,14 @@ export class Editor {
    * where an undo puts the focus, and announce it (the note is the toast, a
    * polite live region).
    */
-  private didCreate(path: Path, note: string, from: Element | null, opts: { sel?: EditorSel; focus?: boolean } = {}): void {
+  private didCreate(path: Path, note: string, from: Element | null, opts: { sel?: EditorSel; focus?: boolean; first?: string } = {}): void {
     const doc = this.doc;
     const before = this.sel ? { ...this.sel } : null;
     if (opts.sel !== undefined) this.sel = opts.sel;
     else if (this.sel && this.sel.kind !== 'document') this.sel = { kind: this.sel.kind, index: this.sel.index, iface: this.sel.iface, route: this.sel.route, entry: path };
     this.detail = null;
     for (let k = 2; k <= path.length; k++) this.open.add(J(path.slice(0, k)));
-    this.created = { path, focus: opts.focus !== false };
+    this.created = { path, focus: opts.focus !== false, first: opts.first };
     const card = from ? from.closest('[data-card]') : null;
     this.undoBack.set(doc.undoTop(), { attrs: from ? BACK_ATTRS.filter((a) => from.hasAttribute(a)).map((a) => [a, from.getAttribute(a) as string] as [string, string]) : [], card: card ? card.getAttribute('data-card') : null, sel: before });
     this.host.selected(this.sel);
@@ -364,9 +368,12 @@ export class Editor {
         }
       }
     };
+    const firstKey = c.first ? J(c.path.concat(c.first)) : null;
+    // (a field of that key that is not there, a guest's type: the first field, as without one)
+    const hasKey = (b: HTMLElement, k: string): boolean => Array.prototype.some.call(b.querySelectorAll('input, select, textarea'), (x: Element) => x.getAttribute('data-p') === k);
     for (let i = 0; i < all.length && !field; i++) {
       const f = all[i] as HTMLInputElement;
-      if (!inside(f.getAttribute('data-p'))) continue;
+      if (!inside(f.getAttribute('data-p')) || (firstKey && box.querySelector('[data-p]') && hasKey(box, firstKey) && f.getAttribute('data-p') !== firstKey)) continue;
       // a folded section around it (the attributes) opens first, so the field can be seen
       unfold(f);
       if (editable(f)) field = f;
@@ -683,11 +690,12 @@ export class Editor {
     if (s.kind === 'document') this.renderDocument(wrap);
     else {
       this.renderEntity(wrap, s.kind, s.index);
-      this.markSelection(wrap);
     }
+    // (names and hint toggles first: folding the hints changes the heights the selection is scrolled by)
     nameControls(wrap);
     this.hintToggles(wrap);
     wrap.appendChild(this.hintsPref());
+    if (s.kind !== 'document') this.markSelection(wrap);
   }
 
   // ------------------------------------------------------------ field hints
@@ -924,12 +932,49 @@ export class Editor {
     return true;
   }
 
-  /** Put the cursor in the draft's first required field (its ID), with the suggestion selected. */
+  /**
+   * A new link or relation from "+ Add" (FORM-4): the same draft as from the
+   * diagram, with both ends still to choose in the form; nothing is in the
+   * model before it is complete and created.
+   */
+  openPickDraft(kind: 'link' | 'relation'): void {
+    const taken = this.doc.allIds();
+    this.draft = { kind, ends: [{ device: '' }, { device: '' }], pick: true, values: { id: this.doc.uniqueId(kind === 'link' ? 'link1' : 'rel1', taken), label: '', protocol: '', direction: 'bidirectional', medium: '', speed: '' } };
+  }
+
+  /**
+   * Put the cursor in the draft's first field to fill in: the device of its
+   * first end when the ends are still to choose, else its ID with the
+   * suggestion selected.
+   */
   focusDraft(): void {
+    const dr = this.draft;
+    const end = dr && dr.pick ? dr.ends.findIndex((e) => !e.device) : -1;
+    if (end >= 0) {
+      const s = this.d.getElementById(`draft-end-${end}`) as HTMLElement | null;
+      if (s) {
+        s.focus();
+        return;
+      }
+    }
     const i = this.d.getElementById('draft-id') as HTMLInputElement | null;
     if (!i) return;
     i.focus();
     i.select();
+  }
+
+  /** An end of a draft chosen in its form: its device (the port is reset) or its port. */
+  draftEnd(t: HTMLElement): void {
+    const dr = this.draft;
+    const k = Number(t.getAttribute('data-end-index'));
+    if (!dr || !dr.ends[k]) return;
+    const v = (t as HTMLSelectElement).value;
+    if (t.getAttribute('data-part') === 'device') dr.ends[k] = { device: v };
+    else dr.ends[k] = v ? { device: dr.ends[k].device, iface: v } : { device: dr.ends[k].device };
+    const id = t.id;
+    this.host.changed('filter');
+    const again = this.d.getElementById(id);
+    if (again) again.focus();
   }
 
   /** Discard the draft (nothing was added to the model). */
@@ -955,16 +1000,18 @@ export class Editor {
     const model = this.doc.result.model;
     if (dr.kind === 'relation') {
       const p = v.protocol.trim();
-      if (!p) out.protocol = 'Required: choose or type the protocol.';
+      if (!p) out.protocol = 'Choose a protocol (or type its name).';
       else if (!PROTO_RE.test(normalizeProtocol(p))) out.protocol = `“${p}” is not a protocol name: use letters, digits and _ . + -`;
-      else if (model && dr.ends.some((e) => this.isL2Switch(e.device)) && relationNeedsLayer3(protocolBase(model.protocols, normalizeProtocol(p)), lookupProtocol(model.protocols, p).category)) {
+      else if (model && dr.ends.some((e) => !!e.device && this.isL2Switch(e.device)) && relationNeedsLayer3(protocolBase(model.protocols, normalizeProtocol(p)), lookupProtocol(model.protocols, p).category)) {
         const l2 = dr.ends.filter((e) => this.isL2Switch(e.device)).map((e) => e.device);
         out.protocol = `${p} requires Layer 3: ${l2.join(' and ')} ${l2.length === 1 ? 'is a Layer 2 switch' : 'are Layer 2 switches'} (tick Supports Layer 3 in ${l2.length === 1 ? 'its' : 'their'} Edit tab first).`;
-      } else if (model) {
+      } else if (model && dr.ends.every((e) => !!e.device)) {
         const dup = duplicateRelation(model, dr.ends, { protocol: p, label: v.label, direction: v.direction === 'unidirectional' ? 'unidirectional' : 'bidirectional' });
         if (dup) out.ends = `The same relation already exists (“${dup.id}”: same endpoints, protocol, label and direction). Give this one another label or direction, or cancel.`;
       }
     }
+    const open = dr.ends.findIndex((e) => !e.device);
+    if (open >= 0) out.ends = dr.kind === 'link' ? `Choose the device of End ${open === 0 ? 'A' : 'B'}.` : `Choose the device of endpoint ${open + 1}.`;
     if (!out.ends && model) {
       const why = pairProblem(model, dr.kind === 'link' ? 'physical' : 'logical', dr.ends[0], dr.ends[1]);
       if (why) out.ends = `These endpoints can no longer be connected: ${why}.`;
@@ -995,14 +1042,33 @@ export class Editor {
       i.value = dr.values[k] || '';
       return this.e('div', { class: 'field' }, [this.e('label', { for: 'draft-' + k }, [label + (required ? ' *' : '')]), dl ? this.e('span', { class: 'ctl' }, [i, dl.node]) : i, this.e('div', { class: 'field-err', id: 'draft-err-' + k, role: 'status' })]);
     };
-    w.appendChild(this.group('Identity', [input('id', 'ID', true), input('label', 'Label', false)], 'identity'));
+    const identity = this.group('Identity', [input('id', 'ID', true), input('label', 'Label', false)], 'identity');
+    // (from + Add the ends come first: they are what to choose; the ID is proposed)
+    if (!dr.pick) w.appendChild(identity);
+    // from + Add: a device and a port picker per end (the port: whole device, or one of its ports)
+    const pickRow = (e: Endpoint, k: number): HTMLElement => {
+      const side = link ? `End ${k === 0 ? 'A' : 'B'}` : `Endpoint ${k + 1}`;
+      const dev = this.e('select', { id: `draft-end-${k}`, 'data-t': 'draft-end', 'data-part': 'device', 'data-end-index': String(k), 'aria-required': 'true', 'aria-describedby': 'draft-err-ends' }) as HTMLSelectElement;
+      dev.appendChild(this.e('option', { value: '' }, ['Choose a device']));
+      for (const d of this.deviceIds()) dev.appendChild(this.e('option', { value: d }, [d]));
+      dev.value = e.device;
+      if (!e.device) dev.classList.add('unset');
+      const port = this.e('select', { id: `draft-port-${k}`, 'data-t': 'draft-end', 'data-part': 'port', 'data-end-index': String(k), 'aria-label': `Port of ${side}` }) as HTMLSelectElement;
+      port.appendChild(this.e('option', { value: '', title: link ? 'No port named: the cable ends at the device itself (a hollow end in the diagram).' : 'No interface named: drawn from the device-level port, beside its name.' }, ['(whole device)']));
+      if (e.device) for (const o of this.ifaceOptions(e.device, link)) port.appendChild(this.e('option', { value: o.id }, [o.label]));
+      else port.disabled = true;
+      port.value = e.iface || '';
+      return this.e('div', { class: 'field', 'data-end': k === 0 ? 'A' : 'B' }, [this.e('label', { for: dev.id }, [side + ' *']), this.e('span', { class: 'ctl row' }, [dev, port])]);
+    };
     const endRow = (e: Endpoint, side: string): HTMLElement =>
       this.e('div', { class: 'field draft-end', 'data-end': side }, [
         this.e('span', { class: 'draft-end-side' }, [link ? `End ${side}` : `Endpoint ${side === 'A' ? 1 : 2}`]),
         this.e('span', { class: 'ro' }, [model ? endpointName(model, e) : endpointText(e)]),
         this.e('code', { class: 'ih-id' }, [endpointText(e)]),
       ]);
-    w.appendChild(this.group(link ? 'Ends' : 'Endpoints', [endRow(dr.ends[0], 'A'), endRow(dr.ends[1], 'B'), this.e('div', { class: 'field-err', id: 'draft-err-ends', role: 'status' })], 'ends'));
+    const ends = dr.pick ? [pickRow(dr.ends[0], 0), pickRow(dr.ends[1], 1)] : [endRow(dr.ends[0], 'A'), endRow(dr.ends[1], 'B')];
+    w.appendChild(this.group(link ? 'Ends' : 'Endpoints', [...ends, this.e('div', { class: 'field-err', id: 'draft-err-ends', role: 'status' })], 'ends'));
+    if (dr.pick) w.appendChild(identity);
     if (link) {
       w.appendChild(this.group('Cable', [input('medium', 'Medium', false, MEDIA), input('speed', 'Speed', false, ['100M', '1G', '10G', '25G', '40G', '100G', '400G'])], 'cable'));
     } else {
@@ -1206,42 +1272,62 @@ export class Editor {
     const g = (title: string, kids: Array<HTMLElement | null>, key: string): void => {
       w.appendChild(this.group(title, kids, key));
     };
-    const notes = (): void => g('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea'), kind === 'protocol' ? null : this.docField(base, o)], 'notes');
+    // Notes: folded, with what they say (or "empty") in their summary
+    const notes = (): void => {
+      const d = (doc.text(base.concat('description')) || '').split('\n')[0];
+      const link = kind !== 'protocol' && !!doc.text(base.concat('doc'));
+      const sum = d ? (d.length > 40 ? d.slice(0, 39) + '…' : d) + (link ? ' · link' : '') : link ? 'a link' : 'empty';
+      w.appendChild(this.group('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea'), kind === 'protocol' ? null : this.docField(base, o)], 'notes', sum));
+    };
     if (kind === 'device') {
       // a guest (a VM, a container): its host is its first field, its location is the host's
       const dtype = doc.text(base.concat('type')) || '';
+      const guest = isGuest({ type: dtype });
+      // essentials first (FORM-5): Identity, Interfaces, Routing, Services, Policy; then folded sections with a summary
+      w.appendChild(this.identityGroup(base, index, guest));
       // several ports at once on a device that bridges (the command keeps it in step: the model not locked)
       if (capabilities({ type: dtype, mode: doc.text(base.concat('mode')) }).l2Forward) w.appendChild(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
-      const guest = isGuest({ type: dtype });
-      g('Identity', [guest ? this.hostField(base, index) : null, this.idField(base, kind), this.textField(base.concat('label'), 'Label', o, 'textarea', undefined, 'Line breaks are kept.'), this.typeField(base.concat('type'), o), ...this.modelFields(base, index), this.layer3Field(base, index)], 'identity');
-      g('Placement', [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.')], 'placement');
-      if (guest) g(isVm({ type: dtype }) ? 'Virtual machine' : 'Container', isVm({ type: dtype }) ? [this.textField(base.concat('guest_os'), 'Guest OS', o, 'text', undefined, 'Informational.', 'Ubuntu 24.04'), this.intField(base.concat('vcpu'), 'vCPUs', o, 'Informational (compared with its host’s CPU cores when both are given).'), this.textField(base.concat('ram'), 'Memory', o, 'text', undefined, 'A size, e.g. 16G (compared with its host’s memory when both are given).', '16G')] : [this.textField(base.concat('image'), 'Image', o, 'text', undefined, 'Informational.', 'nginx:1.27')], 'guest');
-      // the built-in functions (a VPN gateway's VPN, a Security gateway's Domain separation), its pairs and management interfaces
-      for (const x of this.applianceGroups(base, index)) w.appendChild(x);
+      this.renderInterfaces(w, index);
       const protos = this.protocolsGroup(base, index);
       if (protos) w.appendChild(protos);
+      this.renderRoutes(w, index);
+      // the built-in functions (a VPN gateway's VPN, a Security gateway's Domain separation), its pairs and management interfaces
+      for (const x of this.applianceGroups(base, index)) w.appendChild(x);
+      const svcs = this.netServicesGroup(base, index);
+      if (svcs) w.appendChild(svcs);
       const devNow = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(base.concat('id')))) : undefined;
       const npol = devNow ? this.netPolicyGroup(index, devNow) : null;
       if (npol) w.appendChild(npol);
       const snoop = this.snoopingGroup(base, index);
       if (snoop) w.appendChild(snoop);
-      const svcs = this.netServicesGroup(base, index);
-      if (svcs) w.appendChild(svcs);
+      const grp = doc.text(base.concat('group'));
+      const tier = doc.text(base.concat('tier'));
+      w.appendChild(
+        this.group(
+          'Placement',
+          [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.')],
+          'placement',
+          `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'}`,
+        ),
+      );
+      if (guest) {
+        const vm = isVm({ type: dtype });
+        const said = (vm ? [doc.text(base.concat('guest_os')), doc.text(base.concat('vcpu')) ? doc.text(base.concat('vcpu')) + ' vCPU' : '', doc.text(base.concat('ram'))] : [doc.text(base.concat('image'))]).filter((x) => !!x).join(' · ');
+        w.appendChild(this.group(vm ? 'Virtual machine' : 'Container', vm ? [this.textField(base.concat('guest_os'), 'Guest OS', o, 'text', undefined, 'Informational.', 'Ubuntu 24.04'), this.intField(base.concat('vcpu'), 'vCPUs', o, 'Informational (compared with its host’s CPU cores when both are given).'), this.textField(base.concat('ram'), 'Memory', o, 'text', undefined, 'A size, e.g. 16G (compared with its host’s memory when both are given).', '16G')] : [this.textField(base.concat('image'), 'Image', o, 'text', undefined, 'Informational.', 'nginx:1.27')], 'guest', said || 'not described'));
+      }
       const dnsc = this.dnsClientGroup(base);
-      if (dnsc) w.appendChild(dnsc);
+      if (dnsc) w.appendChild(this.folded(dnsc, this.listTexts(base.concat('dns_servers')).join(', ') || 'from DHCP or none'));
       if (!this.simOutside) {
         const sim = this.simulationSection(index);
         if (sim) w.appendChild(sim);
       }
       notes();
-      this.renderInterfaces(w, index);
-      this.renderRoutes(w, index);
     } else if (kind === 'link') {
       g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o)], 'identity');
       g('Ends', [this.endpointField(base.concat('a'), 'End A', o, false), this.endPortField(base.concat('a'), 'A'), this.endpointField(base.concat('b'), 'End B', o, false), this.endPortField(base.concat('b'), 'B'), this.tagMismatchNote(index)], 'ends');
       g('Cable', [
-        this.textField(base.concat('medium'), 'Medium', o, 'text', MEDIA, 'Set on the link only, not on ports.'),
-        this.textField(base.concat('speed'), 'Speed', o, 'text', ['100M', '1G', '10G', '25G', '40G', '100G', '400G'], 'Set on the link only, not on ports.'),
+        this.comboField(base.concat('speed'), 'Speed', o, ['100M', '1G', '10G', '25G', '40G', '100G', '400G'].map((v) => ({ value: v })), 'speeds', 'The link’s speed; a port’s own speed is under its Port details.'),
+        this.comboField(base.concat('medium'), 'Medium', o, MEDIA.map((v) => ({ value: v })), 'media', 'Set on the link only, not on ports.'),
         this.textField(base.concat('cable'), 'Cable / circuit id', o),
         this.directionField(base.concat('direction'), true),
         this.wifiNetworkField(base),
@@ -1270,7 +1356,7 @@ export class Editor {
       const pname = doc.text(base.concat('protocol'));
       const pprof = pname && rm ? simProfile(protocolBase(rm.protocols, pname)) : undefined;
       g('Protocol', [
-        this.textField(base.concat('protocol'), 'Protocol', o, 'text', protos, 'Required. Built-in names get a default style; define others under Protocols.', 'Select or type a protocol'),
+        this.comboField(base.concat('protocol'), 'Protocol', o, this.protocolChoices(protos), 'protocols', 'Required. Built-in names get a default style; define others under Protocols.', 'Select or type a protocol'),
         pname ? supportNote(this.d, pprof && pprof.support ? pprof.support : CUSTOM_SUPPORT, pprof ? pprof.label : pname) : null,
         this.enumField(base.concat('category'), 'Category', o, CATEGORIES as unknown as string[], '(from protocol)'),
         this.directionField(base.concat('direction')),
@@ -1311,7 +1397,7 @@ export class Editor {
       // a public cloud's group (a region, a VPC, a VNet) names its provider
       const cloudKind = CLOUD_GROUP_KINDS.some((k) => k.id === (doc.text(base.concat('kind')) || '').toLowerCase());
       const provider = cloudKind || doc.get(base.concat('provider')) ? this.textField(base.concat('provider'), 'Provider', o, 'text', CLOUD_PROVIDERS.map((x) => x.id), cloudKind ? 'The cloud this region or virtual network is in (aws, azure, gcp, oci, or any other).' : 'Only a cloud group (cloud_region, vpc, vnet) has a provider.', 'aws') : null;
-      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.textField(base.concat('kind'), 'Kind', o, 'text', GROUP_KINDS, undefined, 'Select or type a group kind'), provider], 'identity');
+      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.comboField(base.concat('kind'), 'Kind', o, GROUP_KINDS.map((v) => ({ value: v })), 'group kinds', undefined, 'Select or type a group kind'), provider], 'identity');
       g('Placement', [this.refField(base.concat('parent'), 'Parent group', o, this.ids('group').filter((x) => x !== self))], 'placement');
       // the diagram: the group as one box, or its devices again (display state, like a filter; the commands keep these in step)
       w.appendChild(this.e('div', { class: 'helpers grp-collapse', role: 'group', 'aria-label': `Diagram of group ${self || ''}` }, [
@@ -1338,7 +1424,48 @@ export class Editor {
     if (kind !== 'protocol') extra.push(this.attrsField(base.concat('attrs'), kind === 'relation' ? 'Protocol-specific attributes (attrs)' : 'Attributes (attrs)', o));
     const other = this.otherProps(base, kind);
     if (other.firstChild) extra.push(other);
-    if (extra.length) g('More', extra, 'more');
+    if (extra.length) {
+      const set = extra.reduce((n, x) => n + x.querySelectorAll('.g-row').length, 0);
+      w.appendChild(this.group('More', extra, 'more', set ? `${set} set` : 'nothing set'));
+    }
+    if (kind === 'device') {
+      const n = (sel: string): number => w.querySelectorAll(sel).length;
+      this.sectionIndex(w, doc.text(base.concat('id')) || 'this device', [
+        { label: 'Interfaces', sel: '[data-list="interfaces"]', count: n('[data-list="interfaces"] > details.card, [data-list="logical"] > details.card') },
+        { label: 'Routing', sel: '[data-group="protocols"], [data-list="routes"]', count: n('[data-group="protocols"] .svc-card[data-svc]') + n('[data-list="routes"] > details.card') },
+        { label: 'Services', sel: '[data-group="netservices"]', count: n('[data-group="netservices"] [data-svc-card], [data-group="netservices"] input[data-act="netsvc"]:checked') },
+        { label: 'Policy', sel: '[data-group="policy"], [data-group="snooping"], [data-group="separation"]' },
+        { label: 'More', sel: '[data-group="placement"]' },
+      ]);
+    }
+  }
+
+  /**
+   * A device's Identity, compact (FORM-6): Type and Kind, then ID and Role,
+   * side by side where the panel is wide enough (one column else), then the
+   * label (one line until it has more) and what depends on the type.
+   */
+  private identityGroup(base: Path, index: number, guest: boolean): HTMLElement {
+    const o = 'device';
+    const model = this.modelFields(base, index).filter((x): x is HTMLElement => !!x);
+    const isAt = (f: HTMLElement, key: string): boolean => !!f.querySelector(`[data-p$='"${key}"]']`);
+    const kindF = model.find((f) => isAt(f, 'kind')) || null;
+    const roleF = model.find((f) => isAt(f, 'role')) || null;
+    const rest = model.filter((f) => f !== kindF && f !== roleF);
+    const label = this.textField(base.concat('label'), 'Label', o, 'textarea', undefined, 'Line breaks are kept.');
+    const ta = label.querySelector('textarea');
+    if (ta) ta.rows = Math.min(8, Math.max(1, ta.value.split('\n').length));
+    const cols = this.e('div', { class: 'id-cols' }, [this.typeField(base.concat('type'), o), kindF, this.idField(base, 'device'), roleF]);
+    const wide = [label, ...rest, this.layer3Field(base, index)].filter((x): x is HTMLElement => !!x);
+    return this.group('Identity', [guest ? this.hostField(base, index) : null, cols, ...wide], 'identity');
+  }
+
+  /** A section turned into a folded one (its title stays its heading), with a summary. */
+  private folded(sec: HTMLElement, sum: string): HTMLElement {
+    const key = sec.getAttribute('data-group') || '';
+    const h = sec.querySelector(':scope > h4') as HTMLElement | null;
+    const kids = Array.prototype.slice.call(sec.childNodes).filter((x: Node) => x !== h) as HTMLElement[];
+    return this.group(h ? h.textContent || key : key, kids, key, sum);
   }
 
   // ------------------------------------------------------ input helpers
@@ -1400,6 +1527,110 @@ export class Editor {
    * Arrow keys move through the list, Enter picks, Esc closes it. A name
    * that differs from one in use only in case is flagged as a probable typo.
    */
+  /**
+   * A text field with its known values in a list (FORM-13): an ARIA
+   * combobox, as the VRF field (role=combobox, a listbox, ↑ ↓ Enter Esc),
+   * whose ▾ shows every choice, grouped (protocols by category) and with a
+   * note (a protocol's support level). Any other value may still be typed.
+   */
+  private comboField(path: Path, label: string, order: string, choices: Array<{ value: string; group?: string; note?: string }>, what: string, help?: string, placeholder?: string): HTMLElement {
+    const n = this.doc.get(path);
+    if (n && n.kind !== 'scalar') return this.textField(path, label, order, 'text', choices.map((c) => c.value), help, placeholder);
+    const val = this.doc.text(path) || '';
+    const uid = 'cb-' + nextUid();
+    const extra: { [k: string]: string } = { 'data-o': order, role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': uid + '-list' };
+    if (placeholder) extra.placeholder = placeholder;
+    const input = this.input(path, 'text', val, extra);
+    const list = this.e('ul', { id: uid + '-list', role: 'listbox', class: 'combo-list', 'aria-label': what }) as HTMLUListElement;
+    list.hidden = true;
+    let active = -1;
+    let all = false;
+    const options = (): HTMLElement[] => Array.from(list.querySelectorAll('[role="option"]')) as HTMLElement[];
+    const render = (): void => {
+      while (list.firstChild) list.removeChild(list.firstChild);
+      const q = all ? '' : input.value.trim().toLowerCase();
+      const shown = choices.filter((c) => !q || c.value.toLowerCase().indexOf(q) >= 0);
+      let group = '';
+      shown.forEach((c, k) => {
+        if (c.group && c.group !== group) {
+          group = c.group;
+          list.appendChild(this.e('li', { class: 'combo-group', role: 'presentation' }, [group]));
+        }
+        const li = this.e('li', { role: 'option', id: `${uid}-o${k}`, 'data-value': c.value, 'aria-selected': 'false', class: 'combo-opt' }, [this.e('span', {}, [c.value]), c.note ? this.e('span', { class: 'combo-count' }, [` ${c.note}`]) : null]);
+        li.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          pick(c.value);
+        });
+        list.appendChild(li);
+      });
+      if (!shown.length) list.appendChild(this.e('li', { class: 'combo-empty', role: 'presentation' }, [`Not a known one: press Enter to use “${input.value.trim()}”`]));
+      active = -1;
+      input.removeAttribute('aria-activedescendant');
+    };
+    const open = (on: boolean): void => {
+      list.hidden = !on;
+      input.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) render();
+    };
+    const move = (d: number): void => {
+      const os = options();
+      if (!os.length) return;
+      active = (active + d + os.length) % os.length;
+      os.forEach((o, k) => o.setAttribute('aria-selected', k === active ? 'true' : 'false'));
+      input.setAttribute('aria-activedescendant', os[active].id);
+      if (typeof os[active].scrollIntoView === 'function') os[active].scrollIntoView({ block: 'nearest' });
+    };
+    const pick = (v: string): void => {
+      input.value = v;
+      open(false);
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    input.addEventListener('input', () => {
+      all = false;
+      open(true);
+    });
+    input.addEventListener('blur', () => open(false));
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (list.hidden) {
+          all = true;
+          open(true);
+        }
+        move(ev.key === 'ArrowDown' ? 1 : -1);
+      } else if (ev.key === 'Enter' && !list.hidden && active >= 0) {
+        ev.preventDefault();
+        pick(options()[active].getAttribute('data-value') as string);
+      } else if (ev.key === 'Escape' && !list.hidden) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        open(false);
+      }
+    });
+    // ▾: every choice, whatever is typed (for the pointer; the keyboard has ↓)
+    const btn = this.e('button', { type: 'button', class: 'combo-btn', tabindex: '-1', 'aria-hidden': 'true', title: `Show the ${what}` }, ['▾']);
+    btn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      input.focus();
+      all = true;
+      open(list.hidden);
+    });
+    return this.field(label, this.e('span', { class: 'ctl combo combo-any' }, [input, btn, list]), path, help);
+  }
+
+  /** The protocols a relation may have, grouped by category, each with what NetAtlas does with it (its support level). */
+  private protocolChoices(names: string[]): Array<{ value: string; group?: string; note?: string }> {
+    const model = this.doc.result.model;
+    const b = builtinProtocols();
+    const level = (x: string): string => {
+      const prof = simProfile(model ? protocolBase(model.protocols, x) : x);
+      const lv = prof && prof.support ? SUPPORT_LEVELS.find((l) => l.id === (prof.support as { level: string }).level) : undefined;
+      return lv ? lv.label.toLowerCase() : '';
+    };
+    const rows = names.map((x) => ({ value: x, group: b.has(x) ? (b.get(x) as { category: string }).category : 'Defined in this model', note: level(x) }));
+    return rows.sort((a, c) => (a.group === c.group ? 0 : a.group < c.group ? -1 : 1));
+  }
+
   private vrfField(path: Path, owner: string, help: string): HTMLElement {
     const model = this.doc.result.model;
     const choices = model ? vrfChoices(model) : [];
@@ -1908,38 +2139,96 @@ export class Editor {
     return out;
   }
 
-  /** A relation of a protocol with parameters per endpoint (OSPF area, cost …): a field per endpoint device, or one for both ends when one value is written. */
+  /**
+   * A relation of a protocol with parameters per endpoint (OSPF area, cost …),
+   * as one grid (FORM-2): a row per parameter, a column per endpoint device
+   * (more than three ends: a row per device, a column per parameter), so the
+   * ends can be compared at a glance. Each cell is the parameter's field for
+   * that end (its default as placeholder, its chips: the peer's AS); a value
+   * written once for both ends spans the row. The parameter's hint is on its
+   * row header, once. A parameter that can't apply to this session (route
+   * reflection on eBGP: ParamDef.applies) is left out unless it is written;
+   * past the protocol's essential ones, the rest fold under More parameters.
+   */
   private endpointParamsGroup(base: Path): HTMLElement | null {
     const doc = this.doc;
     const model = doc.result.model;
     const proto = doc.text(base.concat('protocol'));
     if (!model || !proto) return null;
     const def = model.services.get(protocolBase(model.protocols, proto));
-    const params = def ? paramsAt(def, 'endpoint') : [];
-    if (!def || !params.length) return null;
     const id = doc.text(base.concat('id')) || '';
     const r = model.index.relations.get(id);
+    const all = def ? paramsAt(def, 'endpoint') : [];
+    const written = (p: ParamDef): boolean => !!doc.get(base.concat('attrs', p.key));
+    const params = all.filter((p) => written(p) || !r || paramApplies(p, model, r));
+    if (!def || !params.length) return null;
     const devs = r ? relationDevices(r) : [];
-    const kids: HTMLElement[] = [];
-    for (const p of params) {
-      const ap = base.concat('attrs', p.key);
-      const n = doc.get(ap);
-      if (n && n.kind === 'scalar') {
-        kids.push(this.paramField(ap, p, def.id, '', `relation ${id}`));
-        continue;
-      }
-      const row = this.e('div', { class: 'ep-params', role: 'group', 'aria-label': p.label });
-      row.appendChild(this.e('div', { class: 'ep-params-label' }, [p.label]));
-      for (const dv of devs) {
-        // a BGP end expects the other device's AS
-        const other = devs.length === 2 ? devs[devs[0] === dv ? 1 : 0] : '';
-        const extra = p.key === 'peer-as' && other ? peerAsSuggestions(model, other, doc.text(ap.concat(dv))) : undefined;
-        row.appendChild(this.paramField(ap.concat(dv), p, def.id, `${dv}: `, `${dv} in ${id}`, extra));
-      }
-      kids.push(row);
+    const anyBasic = params.some((p) => p.basic);
+    const main = params.filter((p) => !anyBasic || p.basic || written(p));
+    const rest = params.filter((p) => main.indexOf(p) < 0);
+    const kids: HTMLElement[] = [this.paramGrid(base, def, main, devs, id)];
+    if (rest.length) {
+      const mk = J(base.concat('#ep-more'));
+      const more = this.e('details', { class: 'adv-section ep-more', 'data-card': mk }, [this.e('summary', {}, [`More parameters (${rest.map((p) => p.label).join(', ')})`]), this.paramGrid(base, def, rest, devs, id)]);
+      if (this.open.has(mk)) more.setAttribute('open', '');
+      kids.push(more);
     }
-    kids.push(this.e('p', { class: 'muted small' }, ['Per endpoint device, in the relation’s attrs; the checks compare the ends.']));
+    const skipped = all.filter((p) => params.indexOf(p) < 0);
+    kids.push(this.e('p', { class: 'muted small' }, [`Per endpoint device, in the relation’s attrs; the checks compare the ends.${skipped.length ? ` Not for this session: ${skipped.map((p) => p.label).join(', ')}.` : ''}`]));
     return this.group(`${def.label} parameters`, kids, 'endpoint-params');
+  }
+
+  /** The grid of endpoint parameters × endpoint devices (see endpointParamsGroup). */
+  private paramGrid(base: Path, def: ServiceDef, params: ParamDef[], devs: string[], id: string): HTMLElement {
+    const doc = this.doc;
+    const model = doc.result.model;
+    const byParam = devs.length <= 3;
+    const head = (p: ParamDef): HTMLElement => {
+      const range = p.type === 'int' && p.min !== undefined && (p.help || '').indexOf(`${p.min}–${p.max}`) < 0 ? ` ${p.min}–${p.max}.` : '';
+      const help = ((p.help || '') + range).trim();
+      return this.e('th', { scope: byParam ? 'row' : 'col' }, [this.e('div', { class: 'field ep-head' }, [this.e('label', {}, [p.label]), help ? this.e('div', { class: 'help' }, [help]) : null])]);
+    };
+    /** a cell: the field of one parameter at one end, its label for assistive technology only, its hint on the header */
+    const cell = (p: ParamDef, dv: string): HTMLElement => {
+      const ap = base.concat('attrs', p.key);
+      const other = devs.length === 2 ? devs[devs[0] === dv ? 1 : 0] : '';
+      const extra = model && p.key === 'peer-as' && other ? peerAsSuggestions(model, other, doc.text(ap.concat(dv))) : undefined;
+      const f = this.paramField(ap.concat(dv), { ...p, help: undefined }, def.id, `${dv}: `, `${dv} in ${id}`, extra);
+      f.classList.add('ep-cell');
+      return this.e('td', { 'data-end': dv }, [f]);
+    };
+    /** one value for all ends: a single cell across the row */
+    const both = (p: ParamDef): HTMLElement => {
+      const f = this.paramField(base.concat('attrs', p.key), { ...p, help: undefined }, def.id, 'All ends: ', `relation ${id}`);
+      f.classList.add('ep-cell');
+      return this.e('td', { colspan: String(Math.max(1, devs.length)), 'data-end': '*' }, [f]);
+    };
+    const scalar = (p: ParamDef): boolean => {
+      const n = doc.get(base.concat('attrs', p.key));
+      return !!n && n.kind === 'scalar';
+    };
+    const t = this.e('table', { class: 'ep-grid' + (byParam ? '' : ' by-device'), 'aria-label': `${def.label} parameters of ${id} per endpoint` });
+    if (byParam) {
+      t.appendChild(this.e('tr', {}, [this.e('td', {}), ...devs.map((dv) => this.e('th', { scope: 'col' }, [dv]))]));
+      for (const p of params) t.appendChild(this.e('tr', { 'data-param': p.key }, [head(p), ...(scalar(p) ? [both(p)] : devs.map((dv) => cell(p, dv)))]));
+    } else {
+      t.appendChild(this.e('tr', {}, [this.e('td', {}), ...params.map(head)]));
+      // (a value for all ends: one cell down the column)
+      devs.forEach((dv, k) => {
+        const cells: HTMLElement[] = [];
+        for (const p of params) {
+          if (!scalar(p)) cells.push(cell(p, dv));
+          else if (k === 0) {
+            const c = both(p);
+            c.removeAttribute('colspan');
+            c.setAttribute('rowspan', String(devs.length));
+            cells.push(c);
+          }
+        }
+        t.appendChild(this.e('tr', { 'data-end': dv }, [this.e('th', { scope: 'row' }, [dv]), ...cells]));
+      });
+    }
+    return this.e('div', { class: 'ep-grid-wrap' }, [t]);
   }
 
   /**
@@ -1947,9 +2236,48 @@ export class Editor {
    * sections of the Details tab, so both tabs read alike; every field keeps
    * its own label, help and messages.
    */
-  private group(title: string, kids: Array<HTMLElement | null>, key: string): HTMLElement {
+  private group(title: string, kids: Array<HTMLElement | null>, key: string, fold?: string): HTMLElement {
     const id = 'fg-' + key;
-    return this.e('section', { class: 'fgroup', 'data-group': key, 'aria-labelledby': id }, [this.e('h4', { class: 'fgroup-title', id }, [title]), ...kids]);
+    if (fold === undefined) return this.e('section', { class: 'fgroup', 'data-group': key, 'aria-labelledby': id }, [this.e('h4', { class: 'fgroup-title', id }, [title]), ...kids]);
+    // a folded section: its title and a one-line summary; it opens when opened before (remembered like a card),
+    // when something in it has a problem, or when the selection is inside (markSelection)
+    const ck = 'grp|' + key;
+    const det = this.e('details', { class: 'fgroup fold', 'data-group': key, 'data-card': ck }, [
+      this.e('summary', { class: 'fold-head' }, [this.e('h4', { class: 'fgroup-title', id }, [title]), fold ? this.e('span', { class: 'fold-sum' }, [fold]) : null]),
+      ...kids,
+    ]);
+    if (this.open.has(ck) || det.querySelector('.field.invalid, .field-err, .field-warn, .hint-needed')) det.setAttribute('open', '');
+    return det;
+  }
+
+  /**
+   * The section index under a long form's header: a chip per section with
+   * its count, which scrolls to it (and opens it when it is folded).
+   */
+  private sectionIndex(w: HTMLElement, owner: string, parts: Array<{ label: string; sel: string; count?: number }>): void {
+    const chips: HTMLElement[] = [];
+    for (const x of parts) {
+      if (!w.querySelector(x.sel)) continue;
+      chips.push(this.e('button', { type: 'button', class: 'sec-chip', 'data-jump': x.sel }, [x.label, x.count !== undefined ? this.e('span', { class: 'sec-count' }, [` ${x.count}`]) : null]));
+    }
+    if (chips.length < 3) return;
+    const nav = this.e('nav', { class: 'sec-index', 'aria-label': `Sections of ${owner}` }, chips);
+    const head = w.querySelector('.insp-head');
+    const after = head && head.nextElementSibling && head.nextElementSibling.classList.contains('issue-list') ? head.nextElementSibling : head;
+    w.insertBefore(nav, after ? after.nextSibling : w.firstChild);
+  }
+
+  /** A section index chip: scroll its section into view, opened. */
+  private jump(chip: HTMLElement): void {
+    const wrap = chip.closest('.inspector') as HTMLElement | null;
+    const to = wrap ? (wrap.querySelector(chip.getAttribute('data-jump') as string) as HTMLElement | null) : null;
+    if (!to) return;
+    if (to.tagName === 'DETAILS' && !to.hasAttribute('open')) {
+      to.setAttribute('open', '');
+      const key = to.getAttribute('data-card');
+      if (key) this.open.add(key);
+    }
+    if (typeof to.scrollIntoView === 'function') to.scrollIntoView({ block: 'start' });
   }
 
   private ids(kind: EntityKind): string[] {
@@ -2350,9 +2678,9 @@ export class Editor {
       ]),
     );
     card.appendChild(this.ifIdField(p, loop ? 'lo0' : kind === 'tunnel' ? 'tun0' : kind === 'virtual' ? 'Vlan10, bond0' : 'ge-0/0/1'));
-    if (o === 'interface' && !isGuest({ type: doc.text(['devices', devIndex, 'type']) || '' }))
-      card.appendChild(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
+    // an opaque port: its stack (to make it a network port again), label, interconnect and description only
     if (o === 'interface' && doc.text(p.concat('stack')) === 'opaque') {
+      card.appendChild(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
       card.appendChild(this.textField(p.concat('label'), 'Label', o));
       const model = doc.result.model;
       const devName = doc.text(['devices', devIndex, 'id']) || '';
@@ -2365,19 +2693,16 @@ export class Editor {
     // a guest's virtual NIC and a container's network attachment: what they are attached to, right after what they are
     if (kind === 'vnic') for (const f of this.vnicFields(devIndex, p, id || '')) card.appendChild(f);
     if (kind === 'veth') for (const f of this.vethFields(devIndex, p, id || '')) card.appendChild(f);
-    // a port's (or an aggregate's) VLANs, right after what it is
-    const isLagCard = o === 'logical' && !!doc.get(p.concat('members'));
-    if (o === 'interface' || isLagCard || doc.get(p.concat('vlans')) || doc.get(p.concat('native')) || doc.get(p.concat('routed'))) card.appendChild(this.portVlanField(devIndex, p, entry));
-    card.appendChild(this.textField(p.concat('label'), loop ? 'Name' : 'Label', o, 'text', undefined, loop ? 'Descriptive name, e.g. “Router ID” or “BGP source”.' : undefined));
+    // the essentials first (FORM-9): its addresses (and the next free one), its VLANs, its label, what they make of it
     card.appendChild(this.addressField(p, loop, o));
-    // how it gets its IPv6 addresses, and a router's advertisements on it
-    if (!loop && kind !== 'tunnel') card.appendChild(this.ipv6Field(p, o));
-    const raCard = this.raCard(devIndex, p, o, id || '');
-    if (raCard) card.appendChild(raCard);
     if (!loop && !dhcp && id) {
       const nf = this.nextFreeField(devIndex, p, id);
       if (nf) card.appendChild(nf);
     }
+    // a port's (or an aggregate's) VLANs
+    const isLagCard = o === 'logical' && !!doc.get(p.concat('members'));
+    if (o === 'interface' || isLagCard || doc.get(p.concat('vlans')) || doc.get(p.concat('native')) || doc.get(p.concat('routed'))) card.appendChild(this.portVlanField(devIndex, p, entry));
+    card.appendChild(this.textField(p.concat('label'), loop ? 'Name' : 'Label', o, 'text', undefined, loop ? 'Descriptive name, e.g. “Router ID” or “BGP source”.' : undefined));
     card.appendChild(this.ifaceDerivedField(devIndex, p));
     if (o === 'logical') {
       // Each association belongs to one type. A field of another type is only shown while the file still has it, so it can be removed.
@@ -2401,23 +2726,41 @@ export class Editor {
         card.appendChild(this.textField(p.concat('destination'), 'Tunnel destination', o, 'text', this.deviceIds().filter((x) => x !== doc.text(['devices', devIndex, 'id'])), 'An IP address, a device, or device:interface.', 'Address, device or device:interface'));
       }
     }
+    // its groups of the device's services (a VRRP group …)
+    for (const sc of this.ifaceServiceCards(devIndex, p, id || '')) card.appendChild(sc);
+    // the rest folded under More, which says how many of them are written; it opens with a problem inside or the selection
     const devName = doc.text(['devices', devIndex, 'id']) || '';
     const owner = `${devName} ${id || ''}`.trim();
-    card.appendChild(this.vrfField(p.concat('vrf'), owner, 'The VRF this interface is assigned to, if any.'));
+    const mk = J(p.concat('#more'));
+    const more = this.e('details', { class: 'adv-section iface-more', 'data-card': mk });
+    const moreKids: HTMLElement[] = [];
+    if (o === 'interface' && !isGuest({ type: doc.text(['devices', devIndex, 'type']) || '' }))
+      moreKids.push(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
+    // how it gets its IPv6 addresses, and a router's advertisements on it
+    if (!loop && kind !== 'tunnel') moreKids.push(this.ipv6Field(p, o));
+    const raCard = this.raCard(devIndex, p, o, id || '');
+    if (raCard) moreKids.push(raCard);
+    moreKids.push(this.vrfField(p.concat('vrf'), owner, 'The VRF this interface is assigned to, if any.'));
     const model = doc.result.model;
     const live = model && devName && id ? model.index.interfaces.get(devName + ':' + id) : undefined;
     if (!loop || doc.get(p.concat('mtu'))) {
-      card.appendChild(this.withHelpers(this.intField(p.concat('mtu'), 'MTU (bytes)', o, 'Empty: not modelled (no MTU is assumed).'), p.concat('mtu'), 'int', model && live ? mtuSuggestions(model, live) : [], 'MTU', owner));
+      moreKids.push(this.withHelpers(this.intField(p.concat('mtu'), 'MTU (bytes)', o, 'Empty: not modelled (no MTU is assumed).'), p.concat('mtu'), 'int', model && live ? mtuSuggestions(model, live) : [], 'MTU', owner));
     }
-    if (!loop || doc.get(p.concat('mac'))) card.appendChild(this.macField(p, owner, o, this.platformOuiOf(devIndex, kind)));
-    for (const sc of this.ifaceServiceCards(devIndex, p, id || '')) card.appendChild(sc);
+    if (!loop || doc.get(p.concat('mac'))) moreKids.push(this.macField(p, owner, o, this.platformOuiOf(devIndex, kind)));
     // a routed interface with an address: its DHCP relay (helper addresses)
     const routes = this.capsAt(devIndex).l3Forward;
     if ((routes && addrs.length) || doc.get(p.concat('dhcp_relay'))) {
       const rf = this.listField(p.concat('dhcp_relay'), 'DHCP relay (helper addresses)', o, '10.0.0.10', 'Forwards its subnet’s DHCP broadcasts to these servers (unicast, its address as giaddr).');
       const srvs = this.serviceAddrs('dhcp');
-      card.appendChild(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', `${doc.text(['devices', devIndex, 'id']) || ''} ${id || ''}`.trim()));
+      moreKids.push(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', owner));
     }
+    const MORE_KEYS = ['stack', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
+    const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
+    const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
+    more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));
+    for (const f of moreKids) more.appendChild(f);
+    if (this.open.has(mk) || more.querySelector('.field.invalid, .field-err, .field-warn')) more.setAttribute('open', '');
+    card.appendChild(more);
     // its simulation attributes (drawn in the Actions panel while a simulation runs)
     if (id && !this.simOutside) {
       const sim = this.ifaceSimSection(devIndex, p, id);
@@ -2852,7 +3195,6 @@ export class Editor {
     const sp = base.concat('services');
     const node = doc.get(sp);
     const like = { ...this.likeAt(base), wireless: doc.get(sp.concat('wireless')) ? true : undefined };
-    const may = (id: string): boolean => serviceEligibility(serviceDef(id) as SvcDef, like) === null;
     if (!SERVICES.some((x) => x.id !== 'separation' && serviceEligibility(x, like) === null) && !node) return null;
     const dev = doc.text(base.concat('id')) || '';
     const model = doc.result.model;
@@ -2861,49 +3203,64 @@ export class Editor {
       for (const is of doc.issuesAt(path, true)) kids.push(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
     };
     note(sp);
-    const box = (id: 'dhcp' | 'dns' | 'hypervisor' | 'container_engine', label: string, title: string): HTMLElement => {
-      const on = !!doc.get(sp.concat(id));
-      const cb = this.e('input', { type: 'checkbox', id: `svc-${id}-${devIndex}`, 'data-act': 'netsvc', 'data-svc': id, 'data-index': String(devIndex), title }) as HTMLInputElement;
-      cb.checked = on;
-      return this.e('div', { class: 'field' }, [this.e('label', { class: 'check', for: `svc-${id}-${devIndex}`, title }, [cb, ' ' + label]), on ? supportNote(this.d, (serviceDef(id) as SvcDef).support, label) : null]);
+    // a built-in kind of service it runs (FORM-8): a card like every other service, folded to a summary line, with
+    // its Remove (×); one it doesn't run is an entry of Add service… (no standing checkbox)
+    type Own = 'dhcp' | 'dns' | 'hypervisor' | 'container_engine';
+    const card = (id: Own, label: string, sum: string, body: Array<HTMLElement | null>): HTMLElement => {
+      const ck = J(sp.concat(id));
+      const c = this.e('details', { class: 'card svc-fold', 'data-svc-card': id, 'data-card': ck }, [
+        this.e('summary', {}, [
+          this.e('span', { class: 'card-title' }, [[label, sum].filter((x) => !!x).join(' · ')]),
+          this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'netsvc-off', 'data-svc': id, 'data-index': String(devIndex), title: `Remove the ${label}`, 'aria-label': `Remove the ${label} from ${dev}` }, ['×']),
+        ]),
+        supportNote(this.d, (serviceDef(id) as SvcDef).support, label),
+        ...body,
+      ]);
+      if (this.open.has(ck) || c.querySelector('.field-err, .field-warn, .field.invalid')) c.setAttribute('open', '');
+      return c;
     };
-    if (may('dhcp') || doc.get(sp.concat('dhcp'))) kids.push(box('dhcp', 'DHCP server', 'Leases addresses to the DHCP clients of its scopes’ networks'));
+    const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
     const dhcp = doc.get(sp.concat('dhcp'));
     if (dhcp) {
+      const body: Array<HTMLElement | null> = [];
       const lp = sp.concat('dhcp', 'scopes');
+      const n = doc.get(lp);
+      const scopes = n && n.kind === 'seq' ? n.items : [];
+      const at = kids.length;
       note(sp.concat('dhcp'));
       note(lp);
-      const n = doc.get(lp);
-      const items = n && n.kind === 'seq' ? n.items : [];
-      items.forEach((_it, k) => kids.push(this.scopeCard(lp.concat(k), dev, k, model)));
-      kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': 'scope' }, ['+ Add scope'])]));
+      body.push(...kids.splice(at));
+      scopes.forEach((_it, k) => body.push(this.scopeCard(lp.concat(k), dev, k, model)));
+      body.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': 'scope' }, ['+ Add scope'])]));
+      kids.push(card('dhcp', 'DHCP server', count(scopes.length, 'scope', 'scopes'), body));
     }
-    if (may('dns') || doc.get(sp.concat('dns'))) kids.push(box('dns', 'DNS server', 'Answers DNS queries for its zones (the model’s DNS names in them, and its own records)'));
     const dns = doc.get(sp.concat('dns'));
     if (dns) {
       const dp = sp.concat('dns');
+      const body: Array<HTMLElement | null> = [];
+      const at = kids.length;
       note(dp);
       note(dp.concat('zones'));
+      body.push(...kids.splice(at));
       const own = this.serviceAddrs(null, dev).map((x) => x.a);
-      kids.push(this.withHelpers(this.textField(dp.concat('listen'), 'Listening address', 'dnsService', 'text', undefined, 'One of its addresses; empty: all of them.', 'all its addresses'), dp.concat('listen'), 'text', own.map((a) => ({ value: a, label: a, title: `Listen on ${a} only` })), 'listening address', dev));
+      body.push(this.withHelpers(this.textField(dp.concat('listen'), 'Listening address', 'dnsService', 'text', undefined, 'One of its addresses; empty: all of them.', 'all its addresses'), dp.concat('listen'), 'text', own.map((a) => ({ value: a, label: a, title: `Listen on ${a} only` })), 'listening address', dev));
       const zp = dp.concat('zones');
       const zn = doc.get(zp);
       const zitems = zn && zn.kind === 'seq' ? zn.items : [];
-      zitems.forEach((_it, k) => kids.push(this.zoneCard(zp.concat(k), dev, model)));
-      kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(zp), 'data-what': 'zone' }, ['+ Add zone'])]));
-      kids.push(this.listField(dp.concat('forwarders'), 'Forwarders', 'dnsService', '9.9.9.9', 'Asked for names outside its zones (a DNS server of the model; else SERVFAIL).'));
-      kids.push(this.listField(dp.concat('reverse_zones'), 'Reverse zones (PTR)', 'dnsService', '10.10.0.0/16', 'Networks it answers PTR queries for.'));
+      zitems.forEach((_it, k) => body.push(this.zoneCard(zp.concat(k), dev, model)));
+      body.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(zp), 'data-what': 'zone' }, ['+ Add zone'])]));
+      body.push(this.listField(dp.concat('forwarders'), 'Forwarders', 'dnsService', '9.9.9.9', 'Asked for names outside its zones (a DNS server of the model; else SERVFAIL).'));
+      body.push(this.listField(dp.concat('reverse_zones'), 'Reverse zones (PTR)', 'dnsService', '10.10.0.0/16', 'Networks it answers PTR queries for.'));
+      kids.push(card('dns', 'DNS server', count(zitems.length, 'zone', 'zones') + (doc.text(dp.concat('listen')) ? ` · on ${doc.text(dp.concat('listen'))}` : ''), body));
     }
-    // the Hypervisor (a server) and the Container engine (a server or a VM), each with its configuration
-    if (mayHostVms({ type: type }) || doc.get(sp.concat('hypervisor'))) {
-      kids.push(box('hypervisor', 'Hypervisor', 'Runs VMs: its virtual switches, port groups and host interfaces'));
-      // its configuration collapsible; its guests (with + VM) always in view
-      if (doc.get(sp.concat('hypervisor'))) kids.push(this.hypervisorCard(sp.concat('hypervisor'), dev, devIndex), this.guestsField(dev, devIndex, 'vm'));
-    }
-    if (mayHostContainers({ type: type }) || doc.get(sp.concat('container_engine'))) {
-      kids.push(box('container_engine', 'Container engine', 'Runs containers: its container networks'));
-      if (doc.get(sp.concat('container_engine'))) kids.push(this.engineCard(sp.concat('container_engine'), dev, devIndex), this.guestsField(dev, devIndex, 'container'));
-    }
+    // the Hypervisor (a server) and the Container engine (a server or a VM): their own folded card (with its Remove),
+    // and their guests (with + VM) always in view
+    const remove = (c: HTMLElement, id: Own, label: string): HTMLElement => {
+      (c.querySelector(':scope > summary') as HTMLElement).appendChild(this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'netsvc-off', 'data-svc': id, 'data-index': String(devIndex), title: `Remove the ${label}`, 'aria-label': `Remove the ${label} from ${dev}` }, ['×']));
+      return c;
+    };
+    if (doc.get(sp.concat('hypervisor'))) kids.push(remove(this.hypervisorCard(sp.concat('hypervisor'), dev, devIndex), 'hypervisor', 'Hypervisor'), this.guestsField(dev, devIndex, 'vm'));
+    if (doc.get(sp.concat('container_engine'))) kids.push(remove(this.engineCard(sp.concat('container_engine'), dev, devIndex), 'container_engine', 'Container engine'), this.guestsField(dev, devIndex, 'container'));
     // its applications: each a collapsed entry, with Add application
     if (doc.get(sp.concat('applications'))) kids.push(this.applicationsCard(devIndex));
     // the other services of the registry it runs (a router's Wireless access among them), then Add service…
@@ -3042,11 +3399,21 @@ export class Editor {
   private serviceCardGeneric(p: Path, def: SvcDef, devIndex: number, builtIn: boolean): HTMLElement {
     const doc = this.doc;
     const order = def.id;
-    const head = this.e('div', { class: 'svc-head' }, [
-      this.e('span', { class: 'svc-name' }, [def.label + (builtIn ? ' (built in)' : '')]),
+    // one pattern for every service (FORM-8): a card folded to a summary line (what is set, how many list items), with its ×
+    const shown = def.params.filter((x) => !x.advanced && doc.text(p.concat(x.key))).slice(0, 2).map((x) => doc.text(p.concat(x.key)) as string);
+    const lists = (def.lists || []).map((l) => {
+      const ln = doc.get(p.concat(l.key));
+      const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
+      return n ? `${n} ${l.item}${n === 1 ? '' : 's'}` : '';
+    });
+    const sum = [def.label + (builtIn ? ' (built in)' : '')].concat(shown, lists.filter((x) => !!x)).join(' · ');
+    const head = this.e('summary', { class: 'svc-head' }, [
+      this.e('span', { class: 'svc-name card-title' }, [sum]),
       builtIn ? null : this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': def.id, 'data-index': String(devIndex), title: `Remove ${def.label}`, 'aria-label': `Remove ${def.label}` }, ['×']),
     ]);
-    const card = this.e('div', { class: 'svc-card', 'data-svc-card': def.id, role: 'group', 'aria-label': def.label }, [head, this.e('p', { class: 'help' }, [def.help]), supportNote(this.d, def.support, def.label)]);
+    const ck = J(p);
+    const card = this.e('details', { class: 'card svc-card svc-fold', 'data-svc-card': def.id, 'data-card': ck }, [head, this.e('p', { class: 'help' }, [def.help]), supportNote(this.d, def.support, def.label)]);
+    if (this.open.has(ck) || !doc.get(p) || doc.issuesAt(p, true).length) card.setAttribute('open', '');
     if (!doc.get(p)) {
       card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-block', 'data-p': J(p), 'data-what': def.label + ' configuration' }, [`+ Configure ${def.label}`])]));
       return card;
@@ -3069,10 +3436,14 @@ export class Editor {
       const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
       for (let j = 0; j < n; j++) {
         const ip = lp.concat(j);
-        const sub = this.e('div', { class: 'svc-card', role: 'group', 'aria-label': `${l.item} ${j + 1}` }, [
-          this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [`${l.item.charAt(0).toUpperCase() + l.item.slice(1)} ${j + 1}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: `Delete this ${l.item}`, 'aria-label': `Delete ${l.item} ${j + 1}` }, ['×'])]),
+        // a list item (a NAT rule …): folded to a summary row of its values, like a scope or an interface
+        const vals = l.params.map((x) => doc.text(ip.concat(x.key))).filter((x): x is string => !!x).slice(0, 4);
+        const sk = J(ip);
+        const sub = this.e('details', { class: 'card svc-item', 'data-card': sk }, [
+          this.e('summary', {}, [this.e('span', { class: 'card-title' }, [[`${l.item.charAt(0).toUpperCase() + l.item.slice(1)} ${j + 1}`].concat(vals).join(' · ')]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: `Delete this ${l.item}`, 'aria-label': `Delete ${l.item} ${j + 1}` }, ['×'])]),
         ]);
         for (const prm of l.params) sub.appendChild(this.svcParamField(ip, prm, l.key === 'rules' ? 'natRule' : order, devIndex));
+        if (this.open.has(sk) || doc.issuesAt(ip, true).length) sub.setAttribute('open', '');
         card.appendChild(sub);
       }
       card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(lp), 'data-what': l.item }, [`+ Add ${l.item}`])]));
@@ -3792,7 +4163,7 @@ export class Editor {
     if (!open) body.hidden = true;
     for (const def of defs) body.appendChild(this.simAttrRow(o, def, params, doc.text(o.path.concat('simulation', def.yaml))));
     return this.e('section', { class: 'fgroup sim-section' + (o.top ? '' : ' sim-sub'), 'data-group': o.top ? 'simulation' : 'simulation-' + o.idBase, 'aria-labelledby': btnId }, [
-      this.e(o.top ? 'h4' : 'h5', { class: 'fgroup-title fgroup-disclosure' }, [btn, set ? this.e('span', { class: 'small muted' }, [` ${set} set on ${o.what}`]) : null]),
+      this.e(o.top ? 'h4' : 'h5', { class: 'fgroup-title fgroup-disclosure' }, [btn, this.e('span', { class: 'small muted' }, [set ? ` ${set} set on ${o.what}` : ' none set']) ]),
       body,
     ]);
   }
@@ -4788,15 +5159,22 @@ export class Editor {
       box.appendChild(this.e('span', { class: 'muted small' }, ['Choose the device of this end first.']));
       return this.field(`End ${side}: port`, box, endPath.concat('speed'));
     }
-    const speed = this.input(endPath.concat('speed'), 'end-text', doc.text(endPath.concat('speed')) || '', { 'data-k': 'speed', placeholder: 'e.g. 1G (the cable’s speed: on the link)', 'aria-label': `Port speed at end ${side}` });
-    box.appendChild(this.field('Port speed', speed, endPath.concat('speed')));
+    // the port's own speed and duplex (FORM-10): folded under Port details unless written, since the cable has the speed
+    const speed = this.input(endPath.concat('speed'), 'end-text', doc.text(endPath.concat('speed')) || '', { 'data-k': 'speed', placeholder: 'e.g. 1G', 'aria-label': `Port speed at end ${side}` });
+    const pk = J(endPath.concat('#port'));
+    const port = this.e('details', { class: 'adv-section port-details', 'data-card': pk });
+    const written = ['speed', 'duplex'].filter((k) => doc.get(endPath.concat(k)) !== undefined).length;
+    port.appendChild(this.e('summary', {}, [`Port details${written ? ` (${written} set)` : ''}`]));
+    port.appendChild(this.field('Port speed (if it differs from the cable)', speed, endPath.concat('speed')));
     const dpx = this.e('select', { 'data-p': J(endPath), 'data-t': 'end-duplex', 'aria-label': `Duplex at end ${side}` }) as HTMLSelectElement;
     const curDpx = doc.text(endPath.concat('duplex')) || '';
     dpx.appendChild(this.e('option', { value: '' }, ['Not modelled']));
     if (curDpx && (DUPLEXES as readonly string[]).indexOf(curDpx) < 0) dpx.appendChild(this.e('option', { value: curDpx }, [curDpx + ' (not a duplex)']));
     for (const x of DUPLEXES) dpx.appendChild(this.e('option', { value: x }, [x === 'auto' ? 'Auto' : x === 'full' ? 'Full' : 'Half']));
     dpx.value = curDpx;
-    box.appendChild(this.field('Duplex', dpx, endPath.concat('duplex')));
+    port.appendChild(this.field('Duplex', dpx, endPath.concat('duplex')));
+    if (written || this.open.has(pk) || port.querySelector('.field-err, .field-warn')) port.setAttribute('open', '');
+    box.appendChild(port);
     const model = doc.result.model;
     const l = model ? model.index.links.get(doc.text([endPath[0], endPath[1], 'id']) || '') : undefined;
     const end = l ? (endPath[2] === 'a' ? l.a : l.b) : undefined;
@@ -5021,7 +5399,7 @@ export class Editor {
     const cable = order === 'link';
     const devSel = this.selectEl(p, 'ep-dev', order, this.endpointDevices(p, device), device, '(device)');
     const ifSel = this.e('select', { 'data-p': J(p), 'data-t': 'ep-if', 'data-o': order }) as HTMLSelectElement;
-    ifSel.appendChild(this.e('option', { value: '', title: cable ? 'No port named: the cable ends at the device itself (a hollow end in the diagram).' : 'No interface named: drawn from the device-level port, beside its name.' }, [cable ? '(whole device: hollow end)' : '(whole device: drawn at the device)']));
+    ifSel.appendChild(this.e('option', { value: '', title: cable ? 'No port named: the cable ends at the device itself (a hollow end in the diagram).' : 'No interface named: drawn from the device-level port, beside its name.' }, ['(whole device)']));
     const opts = this.ifaceOptions(device, order === 'link');
     if (iface && !opts.some((o) => o.id === iface)) ifSel.appendChild(this.e('option', { value: iface }, [iface + ' (missing!)']));
     for (const o of opts) ifSel.appendChild(this.e('option', { value: o.id }, [o.label]));
@@ -5243,6 +5621,10 @@ export class Editor {
   onChange(target: HTMLElement): boolean {
     const t = target.getAttribute('data-t');
     if (!t) return false;
+    if (t === 'draft-end') {
+      this.draftEnd(target);
+      return true;
+    }
     if (t === 'outline-filter') {
       this.filter = (target as HTMLInputElement).value;
       this.host.changed('filter');
@@ -5278,6 +5660,8 @@ export class Editor {
         if (val === 'dhcp' || val === 'dns' || val === 'hypervisor' || val === 'container_engine') doc.setNetService(di, val, true);
         else doc.addBlock(p.concat(val), def.label);
         made = p.concat(val);
+        // its card opens: there is something to fill in
+        this.open.add(J(made));
         note = `${def.label} added: fill in what it needs (nothing is chosen for you).`;
         break;
       }
@@ -5491,6 +5875,11 @@ export class Editor {
   /** Delegated click handling. Returns true if handled. */
   async onClick(target: HTMLElement): Promise<boolean> {
     // a field's hint toggle: shows or folds the hint (no edit; not a [data-act], so it never commits a field first)
+    const chip = target.closest('[data-jump]') as HTMLElement | null;
+    if (chip) {
+      this.jump(chip);
+      return true;
+    }
     const hint = target.closest('.hint-tog') as HTMLElement | null;
     if (hint) {
       const f = hint.parentElement as HTMLElement;
@@ -5511,8 +5900,10 @@ export class Editor {
       case 'hints-all':
         this.setAllHints((btn as HTMLInputElement).checked);
         return true;
-      case 'netsvc': {
-        const box = btn as unknown as HTMLInputElement;
+      case 'netsvc':
+      case 'netsvc-off': {
+        // (netsvc-off: a built-in service card's Remove; a checkbox (netsvc) says on or off itself)
+        const box = (act === 'netsvc-off' ? { checked: false } : btn) as unknown as HTMLInputElement;
         const id = btn.getAttribute('data-svc') as 'dhcp' | 'dns' | 'hypervisor' | 'container_engine';
         const name = id === 'hypervisor' ? 'Hypervisor' : id === 'container_engine' ? 'Container engine' : id === 'dhcp' ? 'DHCP server' : 'DNS server';
         // disabling the service its guests run on: asks first, and lists them (their host references then break and are reported)
@@ -5686,9 +6077,20 @@ export class Editor {
         return true;
       case 'add-entity': {
         this.collapsed.delete(kind);
+        // a link or a relation is complete only with its ends: the draft form, as Connect has; nothing is written yet
+        if (kind === 'link' || kind === 'relation') {
+          this.leaveDraft(kind);
+          this.openPickDraft(kind);
+          // ('select': shown in the Edit tab, nothing written)
+          this.host.changed('select');
+          this.focusDraft();
+          return true;
+        }
         const i = doc.addEntity(kind);
         this.leaveDraft(kind);
-        this.didCreate([SECTION[kind], i], `Added ${kind} “${doc.entities(kind)[i].id}”. Fill in the highlighted fields.`, btn, { sel: { kind, index: i } });
+        // the cursor goes to the first essential field (FORM-4): a device's Type, a network's prefix, a group's kind; the ID is proposed
+        const first = kind === 'device' ? 'type' : kind === 'network' ? 'cidr' : kind === 'group' ? 'kind' : undefined;
+        this.didCreate([SECTION[kind], i], `Added ${kind} “${doc.entities(kind)[i].id}”. Fill in the highlighted fields.`, btn, { sel: { kind, index: i }, first });
         return true;
       }
       case 'dup-entity': {
@@ -5698,7 +6100,8 @@ export class Editor {
           return true;
         }
         this.leaveDraft(kind);
-        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.`, btn, { sel: { kind, index: i } });
+        // (a copy: its proposed id is what to change first)
+        this.didCreate([SECTION[kind], i], `Duplicated as ${kind} “${doc.entities(kind)[i].id}”.`, btn, { sel: { kind, index: i }, first: 'id' });
         return true;
       }
       case 'del-entity': {

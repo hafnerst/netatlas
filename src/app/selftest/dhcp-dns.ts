@@ -28,12 +28,14 @@ export async function dhcpDns(ctx: SelfTestContext): Promise<void> {
     await tick();
     click('[data-tab="edit"]');
     await tick();
-    const dhcpBox = q('#side-body input[data-act="netsvc"][data-svc="dhcp"]') as HTMLInputElement | null;
-    const dnsBox = q('#side-body input[data-act="netsvc"][data-svc="dns"]') as HTMLInputElement | null;
-    const card = (dhcpBox && dhcpBox.closest('[data-group="netservices"]')) as HTMLElement | null;
+    // (each service it runs is a card with its Remove: no standing checkboxes)
+    const dhcpCard = q('#side-body details[data-svc-card="dhcp"]');
+    const dnsCard = q('#side-body details[data-svc-card="dns"]');
+    const card = (dhcpCard && dhcpCard.closest('[data-group="netservices"]')) as HTMLElement | null;
     check(
-      `${theme}: srv’s Edit tab has the Services card: DHCP server and DNS server ticked; two scopes and the zone campus.example, whose records from the model’s DNS names are listed read-only`,
-      !!dhcpBox && dhcpBox.checked && !!dnsBox && dnsBox.checked && !!card && card.querySelectorAll('[data-card*="scopes"]').length === 2 && /Zone campus\.example/.test(card.textContent || '') && /web\.campus\.example/.test(card.textContent || ''),
+      `${theme}: srv’s Edit tab has the Services card: a DHCP server card (“2 scopes”) and a DNS server card, each with its Remove; two scopes and the zone campus.example, whose records from the model’s DNS names are listed read-only`,
+      !!dhcpCard && /^DHCP server · 2 scopes/.test((dhcpCard.querySelector('summary') || { textContent: '' }).textContent || '') && !!dhcpCard.querySelector('summary [data-act="netsvc-off"]') && !!dnsCard && !!dnsCard.querySelector('summary [data-act="netsvc-off"]') && !q('#side-body input[data-act="netsvc"]') &&
+        !!card && card.querySelectorAll('[data-card*="scopes"]').length === 2 && /Zone campus\.example/.test(card.textContent || '') && /web\.campus\.example/.test(card.textContent || ''),
     );
     // the simulation (every protocol and sender, the default parameters: earlier choices are not carried over here): leases in the reserved lines, marked; the tables; the indicator
     app.startProtocolSimulation({ protocols: protocolEntriesOf(app.session!.model).map((e) => e.id), params: {}, senders: app.session!.model.devices.map((d) => d.id) });
