@@ -2059,3 +2059,4 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .inspector .field.has-hint:has(input:focus, select:focus, textarea:focus) > .help, .inspector .field.has-hint.invalid > .help, .inspector .field.has-hint.hint-needed > .help,
 .inspector .field.has-hint.hint-open > .help, .inspector.all-hints .field.has-hint > .help { display: block; }
 .inspector .hint-pref { display: flex; align-items: center; gap: 6px; margin: 2px 2px 0; font-size: 11.5px; color: var(--muted); }
+.inspector .ctl.ep-bind { margin-top: 0; }

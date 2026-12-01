@@ -31,7 +31,7 @@ import { DEVICE_TYPES, isDeviceType, deviceTypeInText, kindsOf, modesOf, purpose
 import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
 import { Endpoint, endpointText } from '../model/types';
-import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramsAt } from '../model/services';
+import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
 import { docHref } from '../model/doc-link';
 import { suggestedServices } from '../analysis/identity';
@@ -1643,7 +1643,7 @@ export class Editor {
     const m = this.doc.result.model;
     for (const p of paramsAt(def, 'device')) {
       const extra = !m ? undefined : p.key === 'asn' && id === 'bgp' ? asnSuggestions(m, devId) : p.type === 'net' ? netSuggestions(m, devId, this.doc.text(sp.concat(p.key))) : undefined;
-      card.appendChild(this.paramField(sp.concat(p.key), p, '', `${name} on ${devId}`, extra));
+      card.appendChild(this.paramField(sp.concat(p.key), p, id, '', `${name} on ${devId}`, extra));
     }
     if (def.routerId !== 'none') {
       // an own router ID is rare: behind a disclosure, open while one is written
@@ -1840,24 +1840,33 @@ export class Editor {
   }
 
   /** A protocol parameter's field, by its type: a choice for an enum, a number field for an int, else text; suggestions offered. */
-  private paramField(path: Path, p: ParamDef, labelPrefix = '', owner = '', extra?: Suggestion[]): HTMLElement {
+  /**
+   * A protocol parameter's field. Its default (`svc`'s, see paramDefault) is
+   * the placeholder, "10 (default)": an empty field reads as the value in
+   * effect, and nothing redundant is offered to be written. The chips offer
+   * values that carry knowledge (the peer's AS, a common non-default).
+   */
+  private paramField(path: Path, p: ParamDef, svc: string, labelPrefix = '', owner = '', extra?: Suggestion[]): HTMLElement {
     const cur = this.doc.text(path);
-    const sugg = (extra || []).concat((p.suggest || []).filter((v) => v !== cur && !(extra || []).some((x) => x.value === v)).map((v) => ({ value: v, label: v, title: `A common value for ${p.label}` })));
-    return this.withHelpers(this.paramControl(path, p, labelPrefix), path, p.type === 'int' ? 'int' : 'text', sugg, p.label, owner || labelPrefix.replace(/: $/, ''));
+    const dflt = paramDefault(svc, p);
+    const sugg = (extra || []).concat((p.suggest || []).filter((v) => v !== cur && v !== dflt && !(extra || []).some((x) => x.value === v)).map((v) => ({ value: v, label: v, title: `A common value for ${p.label}` })));
+    return this.withHelpers(this.paramControl(path, p, labelPrefix, dflt), path, p.type === 'int' ? 'int' : 'text', sugg, p.label, owner || labelPrefix.replace(/: $/, ''));
   }
 
-  private paramControl(path: Path, p: ParamDef, labelPrefix = ''): HTMLElement {
+  private paramControl(path: Path, p: ParamDef, labelPrefix = '', dflt?: string): HTMLElement {
     const label = `${labelPrefix}${p.label}${p.required ? ' (required)' : ''}`;
     const range = p.type === 'int' && p.min !== undefined && (p.help || '').indexOf(`${p.min}–${p.max}`) < 0 ? ` ${p.min}–${p.max}.` : '';
     const help = ((p.help || '') + range).trim() || undefined;
-    if (p.type === 'enum') return this.field(label, this.selectEl(path, 'text', '', p.values || [], this.doc.text(path) || '', '(not set)'), path, help);
+    const ph = dflt !== undefined ? `${dflt} (default)` : undefined;
+    if (p.type === 'enum') return this.field(label, this.selectEl(path, 'text', '', p.values || [], this.doc.text(path) || '', ph ? `(not set: ${ph})` : '(not set)'), path, help);
     if (p.type === 'int') {
       const val = this.doc.text(path) || '';
       const extra: { [k: string]: string } = { inputmode: 'numeric' };
       if (p.required) extra['aria-required'] = 'true';
+      if (ph) extra.placeholder = ph;
       return this.field(label, this.input(path, 'int', val, extra), path, help);
     }
-    return this.textField(path, label, '', 'text', undefined, help);
+    return this.textField(path, label, '', 'text', undefined, help, ph);
   }
 
   /** The settings of the device's services on one interface (a VRRP group …): offered for the services the device enables. */
@@ -1891,7 +1900,7 @@ export class Editor {
       const li = gm ? gm.index.interfaces.get(dn + ':' + ifId) : undefined;
       for (const prm of atIf) {
         const extra = gm && li && def ? (prm.key === 'group' ? groupSuggestions(gm, li, def) : prm.key === 'virtual_ip' ? virtualIpSuggestions(gm, li, def) : undefined) : undefined;
-        card.appendChild(this.paramField(sp.concat(prm.key), prm, '', `${name} on ${dn} ${ifId}`, extra));
+        card.appendChild(this.paramField(sp.concat(prm.key), prm, id, '', `${name} on ${dn} ${ifId}`, extra));
       }
       for (const is of this.fieldIssues(sp)) if (is.path && !atIf.some((x) => (is.message || '').indexOf(x.label) >= 0)) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
       out.push(card);
@@ -1916,7 +1925,7 @@ export class Editor {
       const ap = base.concat('attrs', p.key);
       const n = doc.get(ap);
       if (n && n.kind === 'scalar') {
-        kids.push(this.paramField(ap, p, '', `relation ${id}`));
+        kids.push(this.paramField(ap, p, def.id, '', `relation ${id}`));
         continue;
       }
       const row = this.e('div', { class: 'ep-params', role: 'group', 'aria-label': p.label });
@@ -1925,7 +1934,7 @@ export class Editor {
         // a BGP end expects the other device's AS
         const other = devs.length === 2 ? devs[devs[0] === dv ? 1 : 0] : '';
         const extra = p.key === 'peer-as' && other ? peerAsSuggestions(model, other, doc.text(ap.concat(dv))) : undefined;
-        row.appendChild(this.paramField(ap.concat(dv), p, `${dv}: `, `${dv} in ${id}`, extra));
+        row.appendChild(this.paramField(ap.concat(dv), p, def.id, `${dv}: `, `${dv} in ${id}`, extra));
       }
       kids.push(row);
     }
@@ -5001,32 +5010,36 @@ export class Editor {
     return { device: c < 0 ? t : t.slice(0, c), iface: c < 0 ? '' : t.slice(c + 1) };
   }
 
+  /**
+   * An endpoint's device and port. The pair is where the diagram attaches
+   * the end (data-end: pointing at it marks that in the diagram); what an
+   * unnamed port means is said in the empty option ("whole device"), and in
+   * full in the pair's tooltip, instead of a note repeated under every end.
+   */
   private epControls(p: Path, order: string): HTMLElement {
     const { device, iface } = this.epParts(p);
+    const cable = order === 'link';
     const devSel = this.selectEl(p, 'ep-dev', order, this.endpointDevices(p, device), device, '(device)');
     const ifSel = this.e('select', { 'data-p': J(p), 'data-t': 'ep-if', 'data-o': order }) as HTMLSelectElement;
-    ifSel.appendChild(this.e('option', { value: '' }, ['(whole device)']));
+    ifSel.appendChild(this.e('option', { value: '', title: cable ? 'No port named: the cable ends at the device itself (a hollow end in the diagram).' : 'No interface named: drawn from the device-level port, beside its name.' }, [cable ? '(whole device: hollow end)' : '(whole device: drawn at the device)']));
     const opts = this.ifaceOptions(device, order === 'link');
     if (iface && !opts.some((o) => o.id === iface)) ifSel.appendChild(this.e('option', { value: iface }, [iface + ' (missing!)']));
     for (const o of opts) ifSel.appendChild(this.e('option', { value: o.id }, [o.label]));
     ifSel.value = iface;
-    return this.e('span', { class: 'ctl row' }, [devSel, ifSel]);
+    return this.e('span', { class: 'ctl row ep-bind', 'data-end': device ? (iface ? `iface:${device}:${iface}` : 'device:' + device) : '', title: this.bindingText(device, iface, cable) }, [devSel, ifSel]);
   }
 
   private endpointField(p: Path, label: string, order: string, _ext: boolean): HTMLElement {
-    const f = this.field(label, this.epControls(p, order), p, undefined);
-    f.appendChild(this.bindingNote(p, order === 'link'));
-    return f;
+    return this.field(label, this.epControls(p, order), p, undefined);
   }
 
   /**
    * Where the diagram attaches an endpoint: the port of the interface it
    * names, or the device-level port (a relation) / the device itself (a
-   * cable). Marked as an end of the selection in the Edit tab (markSelection).
+   * cable). (The pair of selects is marked as an end of the selection: markSelection.)
    */
-  private bindingNote(p: Path, cable: boolean): HTMLElement {
-    const { device, iface } = this.epParts(p);
-    const text = !device
+  private bindingText(device: string, iface: string, cable: boolean): string {
+    return !device
       ? ''
       : iface
         ? cable
@@ -5035,7 +5048,6 @@ export class Editor {
         : cable
           ? `Plugged into ${device} as a whole (no port named): a hollow end in the diagram.`
           : `Bound to ${device} as a whole: drawn from its device-level port, beside its name.`;
-    return this.e('div', { class: 'ep-bind small muted', 'data-end': iface ? `iface:${device}:${iface}` : 'device:' + device }, [this.e('span', { 'aria-hidden': 'true' }, ['↔ ']), text]);
   }
 
   private endpointList(p: Path, label: string, order: string): HTMLElement {
@@ -5049,10 +5061,9 @@ export class Editor {
       const rowEl = this.e('div', { class: 'ep-row' + (iss.some((i) => i.severity === 'error') ? ' invalid' : '') }, [
         this.e('div', { class: 'ep-main' }, [
           this.epControls(ip, 'endpoint'),
-          this.e('button', { type: 'button', class: 'mini', 'data-act': 'move-up', 'data-p': J(ip), title: 'Move up' }, ['↑']),
-          this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove endpoint' }, ['×']),
+          this.e('button', { type: 'button', class: 'mini', 'data-act': 'move-up', 'data-p': J(ip), title: 'Move up', 'aria-label': `Move endpoint ${k + 1} up` }, ['↑']),
+          this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove endpoint', 'aria-label': `Remove endpoint ${k + 1}` }, ['×']),
         ]),
-        this.bindingNote(ip, false),
       ]);
       // an endpoint is a device and, optionally, one of its interfaces; keys a file adds beyond that are shown so they can be removed
       if (it.kind === 'map') rowEl.appendChild(this.otherProps(ip, 'endpoint'));
