@@ -26,6 +26,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   never opened. Model format stays `netatlas: 1`; files without the keys
   are unchanged.
 
+* **BGP route reflection** (RFC 4456): the new relation key
+  `rr-client: {<reflector>: true}` marks a session's peer as a client of
+  the reflector. A reflector passes a client's routes to all its peers and a
+  non-client's routes to its clients, with ORIGINATOR_ID and CLUSTER_LIST
+  for loop prevention and the best-path tie-breaks. Trace path's Why names
+  the reflection. The editor has the field "Route-reflector client", and
+  the Design-review error `bgp-rr-client` reports it on an eBGP session.
+* **LACP mode:** the new simulation setting `lacp_mode` (`active` or
+  `passive`, default `active`) on an aggregate (IEEE 802.1AX-2020). A
+  passive end sends LACPDUs only after it has received one. Two passive
+  ends never bundle: the simulation, the failure analysis and the new
+  Design-review error `lag-lacp-passive` say so.
+  Model format stays `netatlas: 1`; files without the keys are unchanged.
+
 ### Changed
 
 * **Smaller file:** `netatlas.html` ships without the source comments and
@@ -81,6 +95,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   length). An unacknowledged QoS 1 PUBLISH is no longer sent again while
   connected (MQTT 5.0 §4.4): the `retry_interval` settings stay valid in a
   model but have no effect. Model format stays `netatlas: 1`.
+
+* **iBGP split horizon** (RFC 4271 §9.2): a route learned from an internal
+  peer is no longer passed to another internal peer. **A model whose iBGP
+  speakers of one AS are not fully meshed and have no reflector now loses
+  those routes** in Analyze, Trace path, Communication and the simulation,
+  as a real network does. Fix it with a full mesh or `rr-client`. The
+  example `port-bindings.yaml` gets its reflector.
+* **LACP members bundle about 2 s later,** after the wait-while timer of
+  IEEE 802.1AX.
 
 ### Fixed
 
