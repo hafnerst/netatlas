@@ -8,6 +8,8 @@ export async function importExport(ctx: SelfTestContext): Promise<void> {
   // ------------------------ editor: import → edit → export → reload
   const wanText = exampleNamed('enterprise-wan.yaml')!.text.replace('    label: hq-rtr1\n    type: router\n    group: hq-edge\n', '    label: hq-rtr1\n    type: router\n    group: hq-edge\n    attrs:\n      serial: JN11AB22CD\n      contract: {id: C-77, expires: 2027-01-31}\n');
   const imp = await app.loadFile(new File([wanText], 'acme-wan.yaml'));
+  // setup: the view this section's checks were written in (in a full run the section before leaves it)
+  app.setView('logical');
   check('imported file opens in the editor', imp.ok && (app.mdoc as ModelDoc).origin === 'file' && (app.mdoc as ModelDoc).valid);
   app.select('device:hq-rtr1');
   await setField('#side-body [data-t="id"]', 'hq-edge-a');

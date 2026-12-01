@@ -12,6 +12,8 @@ export async function editHeader(ctx: SelfTestContext): Promise<void> {
     const LONG = 'a-very-long-device-identifier-that-keeps-going-' + 'x'.repeat(17);
     const LABEL = 'Long label '.repeat(12).trim();
     app.loadText(`netatlas: 1\ntitle: Header test\ndevices:\n  - id: ${LONG}\n    label: ${LABEL}\n    group: no-such-group\n    type: server\n  - id: b\n`, 'header.yaml', 'file');
+    // setup: the view this section's checks were written in (in a full run the section before leaves it)
+    app.setView('logical');
     app.select('device:' + LONG);
     await tick();
     const head = (): HTMLElement => q('#side-body .insp-head') as HTMLElement;

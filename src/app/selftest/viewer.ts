@@ -7,6 +7,8 @@ import { type SelfTestContext, tick } from './context';
 export async function viewer(ctx: SelfTestContext): Promise<void> {
   const { app, doc, click, q, check, status, STRATS, arrangeBtn, shows, shown, arrangeLook, count, FIXTURES } = ctx;
   // ------------------------------------------------ viewer interactions
+  // setup: every section of the Objects list open (in a full run the toolbar section leaves it so)
+  app.setOutlineFolded([]);
   app.loadExampleNamed('enterprise-wan.yaml');
   click('[data-view-btn="physical"]');
   const svg = doc.getElementById('canvas') as unknown as SVGSVGElement;
