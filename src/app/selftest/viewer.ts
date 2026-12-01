@@ -258,6 +258,8 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     const md = (): ModelDoc => app.mdoc as ModelDoc;
     const hint = q('#filter-hint') as HTMLElement;
     const btn = q('#devices-btn') as HTMLButtonElement;
+    // (these controls are in the header's row at level 0; at a narrower window they are in the Filters popover)
+    app.pinToolbarLevel(0);
     const right = (Array.prototype.map.call(doc.querySelectorAll('#view-filters > .devices-wrap, #view-filters > .types-wrap, #view-filters > label.opt:not([hidden])'), (e: Element) => (e.textContent || '').replace(/\s+/g, ' ').trim()) as string[]);
     const vis = (sel: string): boolean => !!q(sel) && (q(sel) as HTMLElement).offsetParent !== null;
     check(
@@ -267,6 +269,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
         !q('#opt-type-endpoint') && !q('#opt-type-server') && vis('#types-btn') && !(q('#types-btn') as HTMLButtonElement).disabled,
       right.join(' | '),
     );
+    app.pinToolbarLevel(null);
     const fullPhys = JSON.stringify(Array.from(s().positionsFor('physical')));
     const yaml = app.exportText();
     const undo = md().canUndo();
