@@ -19,6 +19,7 @@ import { ArrangeController, ArrangeHost } from './arrange-controller';
 import { TaskHost } from './analyze-task';
 import { AddressingTask } from './addressing-task';
 import { ReviewTask } from './review-task';
+import { CommTask } from './comm-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { docTipLines, linkDocIcons } from './doc-links';
 import { docOf } from '../diagram/doc-badges';
@@ -37,7 +38,6 @@ import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } f
 import { exportBoxes } from '../diagram/networks-box';
 import { Session, View } from '../diagram/session';
 import { SelectionContext, attachedRefs, search, selectionContext, splitRef } from '../model/queries';
-import { appProfile } from '../model/applications';
 import { sortedByName } from '../model/order';
 import { lookupProtocol, normalizeProtocol } from '../model/protocols';
 import { hostOf, isGuest, machineOf } from '../model/virtual';
@@ -46,14 +46,8 @@ import { isLayer2Switch, capabilities, ROUTING_PROTOCOL_TYPES } from '../model/c
 import { Issue } from '../validation/validate';
 import { SEVERITIES, Severity, checkById } from '../analysis/checks';
 import { FocusContext, contextFocus, focusContexts, focusSeeds, navigationIndex } from '../analysis/focus';
-import { Trace, TraceRequest, pathRefs, traceRefs } from '../analysis/trace';
-import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commQuestion, commRequest, commResults, formRequest, newTraceForm, sameRequest, traceExportText, traceSummary, traceVerdict } from './trace';
-import { policyRuleText } from '../model/net-policy';
-import { allowList } from '../analysis/policy';
-import { CommRequest, checkCommunication } from '../analysis/communication';
-import { appRunProblem, commIdentity, compareRun, expectationFields, handoffOf, runMatches, staleProblem } from '../analysis/comm-identity';
-import { mtuTestSizes, pathMtu } from '../analysis/mtu';
-import { diagnose, diagnosisRefs } from '../analysis/diagnosis';
+import { pathRefs, traceRefs } from '../analysis/trace';
+import { TraceForm, TraceRun, traceSummary, traceVerdict } from './trace';
 import { portL2 } from '../model/derive';
 import { ExecScope, communicationScope, dependencyScope, domainScope, entireScope, groupScope, vlanScope } from '../analysis/exec-scope';
 import { scopeChooser } from './scope-ui';
@@ -70,11 +64,10 @@ import { resetDurationDrafts } from './duration-input';
 import { AnalyzeTask, ResilienceMode, ReviewMode, WORKSPACES, Workspace, applyPanels, inWorkspacePanel } from './workspace';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
 import { AnalysisContext, contextText, coverageText, resultInfo, simTimeText, verdictText } from '../analysis/result';
-import { fingerprintId, modelFingerprint } from '../model/fingerprint';
+import { modelFingerprint } from '../model/fingerprint';
 import { ContextBarState, contextBar } from './analysis-ui';
-import { EvidenceView, editorPanel, evidenceHint } from './evidence';
+import { EvidenceView, editorPanel } from './evidence';
 import { HistoryEntry, taskLabel } from './overview';
-import { newExpectForm } from './design-checks';
 import { ExpectationResult, ExpectationRun, evaluateExpectation } from '../analysis/expectations';
 import { FailureResult, ReachScope, Spof, SpofCandidate, failableRef, failureCondition, failureRefs, lostPairs, scopePairs, simulate, singlePointsOfFailure, spofCandidates } from '../analysis/failure';
 import { CapacityChange, CapacityResult, capacityAnalysis, compareCapacity } from '../analysis/capacity';
@@ -90,7 +83,7 @@ import { protocolPicker } from './sim-protocols-ui';
 import { sendersPicker } from './sim-senders-ui';
 import { paramEditor } from './sim-params-ui';
 import { ParamValue, readStoredParams } from '../analysis/sim/params';
-import { Test, appRunRecord, protocolEntriesOf } from '../analysis/sim/simulation';
+import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
 import { generateMac } from '../analysis/helpers';
@@ -139,6 +132,7 @@ export class App {
   /** the Analyze tasks (ui/*-task.ts) */
   private readonly addr: AddressingTask;
   private readonly review: ReviewTask;
+  private readonly comm: CommTask;
   private $: <T extends Element = HTMLElement>(id: string) => T;
   private svg: SVGSVGElement;
   private viewport: SVGGElement;
@@ -187,6 +181,20 @@ export class App {
       gotoIssue: (n) => this.gotoIssue(n),
       exportOut: (kind, base, what, text, csv) => this.exportOut(kind, base, what, text, csv),
       traceExpectation: (id) => this.traceExpectation(id),
+    });
+    this.comm = new CommTask({
+      ...tasks,
+      editLock: () => this.editLock(),
+      simCtl: () => this.simCtl,
+      workspace: () => this.workspace(),
+      revealPolicy: (dev, rule) => this.editor.revealPolicy(dev, rule),
+      renderSide: () => this.renderSide(),
+      applyHighlight: () => this.applyHighlight(),
+      updateChrome: () => this.updateChrome(),
+      setRequirementForm: (f) => {
+        this.review.form = f;
+      },
+      toExperiment: () => this.traceToExperiment(),
     });
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
@@ -319,9 +327,7 @@ export class App {
     const model = doc.result.model;
     this.session = model ? new Session(model) : null;
     if (this.session) this.session.setView(prevView);
-    this.traceRun = null;
-    this.traceKept = null;
-    this.traceError = '';
+    this.comm.forNewModel();
     this.endForNewModel();
     this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'legend';
     this.computeErrorRefs();
@@ -918,9 +924,7 @@ export class App {
     this.errorRefs.clear();
     this.editor.reset();
     this.tab = 'legend';
-    this.traceRun = null;
-    this.traceKept = null;
-    this.traceError = '';
+    this.comm.forNewModel();
     this.endForNewModel();
     if (this.ws !== 'edit') this.showWorkspace('edit');
     this.zoom = { k: 1, tx: 0, ty: 0 };
@@ -2575,7 +2579,7 @@ export class App {
   private traceNote(): string {
     const r = this.currentTrace();
     if (!r) return '';
-    const run = this.traceRun;
+    const run = this.comm.run;
     const where = run && run.snap ? ` on the simulation snapshot at ${simTimeText(run.snap.at)}` : '';
     // (the banner says the path; where the check's verdict differs (a policy, a listener), it says that too)
     const overall = run && run.check.verdict !== traceVerdict(r.trace) ? ` · overall: ${verdictText(run.check.verdict, 'reach')}` : '';
@@ -2768,7 +2772,7 @@ export class App {
     this.an.savedView = null;
     this.addr.forNewModel();
     // the trace's ends named the old model's objects (its options, as the VRF choice, are kept)
-    this.traceForm = { ...this.traceForm, from: '', to: '', service: '' };
+    this.comm.form = { ...this.comm.form, from: '', to: '', service: '' };
     this.an.sels.clear();
     this.an.selRefs = [];
     this.an.origin = null;
@@ -2960,7 +2964,7 @@ export class App {
     if (!s) return [];
     const m = s.model;
     const out: ExecScope[] = [entireScope(m)];
-    const r = this.traceRun;
+    const r = this.comm.run;
     if (r && !r.check.error && !this.traceOutdated()) out.push(communicationScope(m, r.check));
     const sel = s.state.selected;
     const [kind, id] = sel ? splitRef(sel) : ['', ''];
@@ -4290,556 +4294,89 @@ export class App {
 
   // ------------------------------------------------------------ path trace
 
-  /** the Trace path form (kept while the page is open; never saved) */
-  private traceForm: TraceForm = newTraceForm();
-  /** why the form could not be traced ('' = it could) */
-  private traceError = '';
-  /** the check on screen, the model and snapshot it was computed on (computed again only by Trace or Refresh) */
-  private traceRun: (TraceRun & { model: Model; snap: AnalysisSnapshot | null; request: CommRequest; at: number }) | null = null;
   /** what the last handoff's prefill could not fill in (tests read it) */
-  lastPrefillMissed: string[] = [];
+  get lastPrefillMissed(): string[] {
+    return this.comm.lastPrefillMissed;
+  }
 
   /** The check on screen (it stays as computed: an edit marks it outdated, it is not computed again behind the user's back), or null. */
   currentTrace(): TraceRun | null {
-    return this.session ? this.traceRun : null;
+    return this.comm.current();
   }
 
   /** Is the check on screen outdated (the model changed since)? */
   traceOutdated(): boolean {
-    return !!this.traceRun && this.outdatedSince(this.traceRun.model);
+    return this.comm.outdated();
   }
 
-  /** A check of the model, on a snapshot of the simulation when one is chosen. */
-  private computeTrace(req: CommRequest, snap: AnalysisSnapshot | null): TraceRun {
-    const model = (this.session as Session).model;
-    const check = checkCommunication(model, req, snap);
-    const treq: TraceRequest = { from: req.from, to: req.to || '' };
-    if (req.vrf !== undefined) treq.vrf = req.vrf;
-    if (req.service !== undefined) treq.service = req.service;
-    const trace: Trace = check.trace || { request: treq, paths: [], truncated: false, error: check.error || check.headline };
-    let back: Trace | null = null;
-    if (req.back) back = check.reverse ? check.reverse.trace : { request: { from: treq.to, to: treq.from }, paths: [], truncated: false, error: check.error ? 'Not traced' : 'The destination is not a device of the model: there is no way back to trace' };
-    // the communication's identity: the handoff, the comparison and a saved expectation carry it on (nothing chosen again)
-    const identity = commIdentity(model, check);
-    const mtu = pathMtu(model, check);
-    // the diagnosis of the static answer (a recorded send joins it on Compare with simulation)
-    const diagnosis = diagnose({ check, context: check.info.context, mtu, canPrepare: !!this.simCtl });
-    return { req: trace.request, check, trace, back, identity, handoff: identity ? handoffOf(model, identity) : null, compare: null, mtu, diagnosis };
-  }
-
-  /**
-   * Go to a piece of a diagnosis' evidence: an object of the diagram (selected), a policy rule or default action (its
-   * device's Network policy, that row marked), a layer of the check (its evidence), a recorded packet, message or event
-   * (the packet inspector, that packet). A runtime record names its execution: one of an earlier simulation — whose
-   * numbers a later one reuses — is not available, and neither is one no longer kept; nothing else is opened instead.
-   * It selects or opens: the simulated clock does not move, nothing is sent, the model and its lock do not change.
-   */
+  /** Go to a piece of a diagnosis' evidence (CommTask.gotoEvidence). */
   gotoEvidence(ref: string): boolean {
-    const i = ref.indexOf(':');
-    const kind = ref.slice(0, i);
-    const rest = ref.slice(i + 1);
-    if (kind === 'layer') {
-      if (this.workspace() === 'analyze') this.selectAnalysisItem('layer:' + rest.replace(/^layer:/, ''));
-      else {
-        const d = this.doc.querySelector(`li[data-layer="${rest}"] details`) as HTMLDetailsElement | null;
-        if (d) d.open = true;
-      }
-      return true;
-    }
-    if (kind === 'policy') {
-      const c = rest.lastIndexOf(':');
-      const dev = rest.slice(0, c);
-      const which = rest.slice(c + 1);
-      if (!this.session) return false;
-      // in place, in every workspace (read-only: nothing is unlocked): the decision as it was when diagnosed; the current
-      // configuration (the Inspector) only when it is still the same
-      const view = this.ruleView(ref, dev, which);
-      this.diagRule = view;
-      if (this.session.model.index.devices.has(dev)) this.select('device:' + dev, true);
-      if (which !== 'implicit' && this.workspace() === 'edit' && !view.current && !view.missing) {
-        this.editor.revealPolicy(dev, which === 'default' ? 'default' : Number(which));
-        this.renderSide();
-      }
-      // (Analyze: the decision is the evidence on the right — a policy decision, the deciding rule marked)
-      if (this.analyzeTask() === 'communication') this.selectAnalysisItem('rule:' + ref);
-      else this.renderTraceWindow();
-      const box = this.doc.getElementById('diag-rule');
-      if (box) box.focus();
-      return !view.missing;
-    }
-    if (kind === 'test' || kind === 'packet' || kind === 'event') {
-      const ctl = this.simCtl;
-      if (!ctl) {
-        this.toast('That evidence belongs to a simulation that is no longer running: it is not available.');
-        return false;
-      }
-      const [execText, idText] = rest.split(':');
-      const n = Number(idText);
-      if (Number(execText) !== ctl.sim.exec || !Number.isFinite(n)) {
-        this.toast('That evidence belongs to an earlier simulation (a later one numbers its records anew): it is not available.');
-        return false;
-      }
-      let ok: boolean;
-      if (kind === 'packet') {
-        ok = ctl.inspectPacket(n);
-        if (!ok) this.toast('That packet’s record is no longer kept (the latest packets are): it is not available.');
-      } else if (kind === 'event') {
-        const kept = ctl.sim.eventKept(n);
-        ok = kept === 'kept' && ctl.inspectEvent(n);
-        if (!ok) {
-          const ev = kept === 'kept' ? ctl.sim.events().find((e) => e.seq === n) : null;
-          this.toast(ev ? `Recorded at t = ${(ev.t / 1000).toFixed(1)} s at ${ev.device || 'the network'}: ${ev.detail}` : 'That event is no longer kept (the event log keeps the latest events): it is not available.');
-        }
-      } else {
-        ok = ctl.inspectTest(n);
-        if (!ok) this.toast('That message’s packets are no longer kept, or it sent none: it is not available.');
-      }
-      return ok;
-    }
-    this.select(ref, true);
-    return true;
+    return this.comm.gotoEvidence(ref);
   }
 
-  /** the trace result left when Analyze or Trace path was left (its path off the diagram), restored on coming back */
-  private traceKept: NonNullable<App['traceRun']> | null = null;
-
-  /** a policy decision a diagnosis' link opened, shown in place (null: none) */
-  private diagRule: DiagRuleView | null = null;
-
-  /**
-   * A device's policy as a link shows it: its rules in order, the one that decided (a rule number, default, implicit)
-   * marked — from the model the diagnosis was made of (frozen with its result), never the model as it is now: a rule
-   * edited, removed or reordered since is not shown as the decision. A runtime decision's recorded rule text must be the
-   * rule shown, else the decision is said unavailable. A current policy that differs is said, as current configuration.
-   */
-  private ruleView(ref: string, dev: string, which: string): DiagRuleView {
-    const cur = (this.session as Session).model;
-    const r = this.traceRun;
-    const frozen = r ? r.model : cur;
-    const d = frozen.index.devices.get(dev);
-    const pt = (x: Device | undefined): string => (x && x.policy ? JSON.stringify([x.policy.default, x.policy.stateful, x.policy.rules.map((y) => policyRuleText(y))]) : '');
-    const now = cur.index.devices.get(dev);
-    const current = frozen === cur ? undefined : !now ? `${dev} is no longer in the model: shown as it was when diagnosed.` : pt(now) !== pt(d) ? 'The model changed after this diagnosis: these are the rules as they were when it was made (numbered as then). The current policy differs — its current configuration is in the Inspector (Edit), not this decision.' : undefined;
-    if (!d) return { ref, device: dev, summary: 'not in the model the diagnosis was made of', rows: [], missing: `${dev}’s policy at the time of the diagnosis is not available`, current };
-    const pol = d.policy;
-    if (which === 'implicit' || !pol) return { ref, device: dev, summary: pol ? `default ${pol.default}` : `no written network policy: its relations and its allow list decide${allowList(d).raw ? ' (also permits: ' + allowList(d).raw + ')' : ''}`, rows: [], missing: which !== 'implicit' && !pol ? `${dev} had no network policy when diagnosed: the decision is not available` : undefined, current };
-    const n = Number(which);
-    // (a decision the simulation recorded names its rule's text: the rule shown must be that one)
-    const recorded = r && r.diagnosis ? diagnosisRefs(r.diagnosis).find((x) => x.ref === ref && x.decided !== undefined) : undefined;
-    const rule = which !== 'default' && n >= 1 && n <= pol.rules.length ? pol.rules[n - 1] : undefined;
-    const mismatch = !!recorded && !!rule && policyRuleText(rule) !== recorded.decided;
-    const missing = which !== 'default' && !rule ? `${dev} had no rule ${which} in the model diagnosed: the decision is not available` : mismatch ? `The recorded decision was rule ${which} (${recorded ? recorded.decided : ''}), which is not the rule ${which} of the model diagnosed: the decision is not shown` : undefined;
-    const rows = pol.rules.map((x, k) => ({ n: k + 1, text: policyRuleText(x), on: !missing && which !== 'default' && k + 1 === n }));
-    return { ref, device: dev, summary: `${current ? 'As diagnosed: ' : ''}default ${pol.default}${pol.stateful === false ? ', stateless' : pol.stateful ? ', stateful' : ''} · ${pol.rules.length} rule${pol.rules.length === 1 ? '' : 's'}, first match wins`, rows, def: { text: `Default action: ${pol.default} (what no rule matches)`, on: which === 'default' }, missing, current };
-  }
-
-  /** The text a reference gives in the Trace form: a device or an interface; other objects give nothing. */
-  private traceEndOf(ref: string): string | null {
-    const [kind, id] = splitRef(ref);
-    return kind === 'device' || kind === 'iface' ? id : null;
-  }
-
-  /**
-   * Analyze → Trace path… (T): the Trace path window with its form; a
-   * selected device or interface fills an empty From (else an empty To), and
-   * the keyboard goes to the first empty field. The path stays marked in the
-   * diagram while the window is open; closing it removes the path.
-   */
+  /** Analyze → Trace path… (T): see CommTask.open. */
   openTrace(): void {
-    if (!this.session) return;
-    const sel = this.session.state.selected;
-    const end = sel ? this.traceEndOf(sel) : null;
-    if (end && !this.traceForm.from) this.traceForm.from = end;
-    else if (end && !this.traceForm.to && this.traceForm.from !== end) this.traceForm.to = end;
-    const id = !this.traceForm.from ? 'trace-from' : !this.traceForm.to ? 'trace-to' : 'trace-go';
-    if (this.analyzeTask() === 'communication') this.renderTraceWindow();
-    else this.showAnalyze('communication');
-    const f = this.doc.getElementById(id) as HTMLElement | null;
-    if (f) f.focus();
+    this.comm.open();
   }
 
-  /**
-   * Analyze → Diagnose communication… (Shift+D): the question taken from the
-   * selection — a device's one client application (to its configured peer or
-   * broker), else the device or interface as the source; a relation between
-   * its first two ends — into the Trace form, checked at once when it is
-   * complete, the keyboard on the diagnosis. Nothing else is chosen: an open
-   * field stays open (the form says so), nothing is sent.
-   */
+  /** Analyze → Diagnose communication… (Shift+D): see CommTask.diagnoseSelection. */
   diagnoseSelection(): void {
-    const s = this.session;
-    if (!s) return;
-    const sel = s.state.selected;
-    const [kind, id] = sel ? splitRef(sel) : ['', ''];
-    const m = s.model;
-    let from = '';
-    let to = '';
-    this.traceChoice = null;
-    if (kind === 'device' || kind === 'iface') {
-      const dev = kind === 'device' ? id : id.slice(0, id.indexOf(':'));
-      const d = m.index.devices.get(dev);
-      const clients = d && kind === 'device' ? (d.applications || []).filter((a) => (a.profile === 'mqtt_client' ? !!a.broker : !!a.peer) && appProfile(a.profile) && (appProfile(a.profile) as { client?: boolean }).client) : [];
-      if (clients.length === 1) from = `${dev}/${clients[0].id}`;
-      else if (clients.length > 1) {
-        // (several: which one is the user's to say — each, or the device itself to a destination still to give)
-        this.traceChoice = {
-          title: `${dev} runs ${clients.length} client applications: which communication?`,
-          options: clients
-            .map((a) => ({ label: `${dev}/${a.id} → ${a.profile === 'mqtt_client' ? 'broker ' + a.broker : a.peer}`, from: `${dev}/${a.id}`, to: '', why: `${a.name}: its configured ${a.profile === 'mqtt_client' ? 'broker' : 'peer'}` }))
-            .concat([{ label: `${dev} itself, to a destination you give`, from: dev, to: '', why: 'The device as the source: enter the destination' }]),
-        };
-      } else from = id;
-    } else if (kind === 'relation') {
-      const r = m.index.relations.get(id);
-      const ends = r ? r.endpoints : [];
-      if (ends.length >= 2) {
-        from = ends[0].iface ? `${ends[0].device}:${ends[0].iface}` : ends[0].device;
-        to = ends[1].iface ? `${ends[1].device}:${ends[1].iface}` : ends[1].device;
-      }
-    }
-    // (the task first: opening it takes the selection into an empty field, which this question has chosen already)
-    if (this.analyzeTask() !== 'communication') this.showAnalyze('communication');
-    // a new question: nothing of the one before it is carried over (its destination, service, VRF, family)
-    if (from || this.traceChoice) this.traceForm = { ...this.traceForm, from, to, service: '', vrf: 'auto', family: '' };
-    if (this.traceChoice) {
-      this.renderTraceWindow();
-      const b = this.doc.querySelector('#trace-choice button') as HTMLElement | null;
-      if (b) b.focus();
-      return;
-    }
-    const ready = !!this.traceForm.from && (!!this.traceForm.to || this.traceForm.from.indexOf('/') >= 0);
-    if (!ready || !this.runTrace()) {
-      this.openTrace();
-      return;
-    }
-    const sum = this.doc.getElementById('diag-summary');
-    if (sum) {
-      sum.setAttribute('tabindex', '-1');
-      sum.focus();
-    }
+    this.comm.diagnoseSelection();
   }
-
-  /** The choice Diagnose communication… asks for (several client applications), until one is taken; null: none. */
-  private traceChoice: { title: string; options: Array<{ label: string; from: string; to: string; why: string }> } | null = null;
 
   /** One of the choice's communications: into the form, checked when complete (else the keyboard on the field still open). */
   chooseTraceQuestion(from: string, to: string): void {
-    this.traceChoice = null;
-    this.traceForm = { ...this.traceForm, from, to, service: '', vrf: 'auto', family: '' };
-    const ready = !!from && (!!to || from.indexOf('/') >= 0);
-    if (!ready || !this.runTrace()) {
-      this.openTrace();
-      return;
-    }
-    const sum = this.doc.getElementById('diag-summary');
-    if (sum) {
-      sum.setAttribute('tabindex', '-1');
-      sum.focus();
-    }
+    this.comm.chooseQuestion(from, to);
   }
 
   /** Fill the Trace form (from the page or a test) without tracing. */
   setTraceForm(f: Partial<TraceForm>): void {
-    this.traceForm = { ...this.traceForm, ...f };
-    this.renderTraceWindow();
+    this.comm.setForm(f);
   }
 
   /** Draw the Trace window again (the check stays as computed). */
   redrawTrace(): void {
-    this.renderTraceWindow();
+    this.comm.redraw();
   }
 
-  private renderTraceWindow(): void {
-    if (this.analyzeTask() === 'communication' && this.session) this.an.render();
-  }
-
-  /** The task-wide state of Communication: the context (with a draft question, outdated), what can be prepared, the selection. */
-  private traceView(): TraceViewState {
-    const r = this.traceRun;
-    const bar = this.barState('trace', r ? r.check.info.context : null, r ? r.model : null);
-    if (r) {
-      bar.computedAt = r.at;
-      if (r.diagnosis && r.diagnosis.question.run) bar.layers = ['Recorded runtime exchange: ' + r.diagnosis.question.run];
-      const asked = formRequest(this.traceForm);
-      const src = this.analysisSnapshot() ? 'snapshot' : 'model';
-      bar.draft = !sameRequest(asked, r.request) ? 'The question was changed after this result: the answer below is to the question before. Check communication answers the new one.' : src !== r.check.info.context.kind ? `The next computation reads the ${src === 'snapshot' ? 'simulation snapshot' : 'configured model'}; the result shown was computed on the ${r.check.info.context.kind === 'snapshot' ? 'snapshot' : 'configured model'}.` : '';
-      if (r.diagnosis && r.diagnosis.evidenceLimited) bar.limited = 'Evidence-limited: some recorded evidence of this result is no longer kept.';
-    }
-    return { formError: this.traceError, bar, handoffBlocked: this.traceHandoffBlocked(), compareBlocked: this.traceCompareBlocked(), locked: this.editLock(), choice: this.traceChoice, rule: r ? this.diagRule : null, sel: this.analyzeSelection() };
-  }
-
-  /** The context line of Communication drawn again in place (a draft question shown as typed; the inputs stay as they are). */
-  private syncTraceContext(): void {
-    const box = this.doc.querySelector('#ws-an-left .trace-panel > .an-context');
-    if (!box || this.analyzeTask() !== 'communication') return;
-    box.replaceWith(contextBar(this.doc, this.traceView().bar, { refresh: () => void this.runTrace(true), source: (src) => this.setAnalysisSource(src) }));
-  }
-
-  private traceActions(): TracePanelActions {
-    return {
-      input: (field: 'from' | 'to' | 'vrf' | 'service' | 'family' | 'back', value: string | boolean) => {
-        if (field === 'back') this.traceForm.back = !!value;
-        else this.traceForm[field] = String(value);
-        if (this.traceError && (field === 'from' || field === 'to')) {
-          this.traceError = '';
-          const err = this.doc.getElementById('trace-error');
-          if (err) err.remove();
-          const inp = this.doc.getElementById('trace-' + field);
-          if (inp) inp.removeAttribute('aria-invalid');
-        }
-        this.syncTraceContext();
-      },
-      submit: () => void this.runTrace(),
-      swap: () => {
-        this.traceForm = { ...this.traceForm, from: this.traceForm.to, to: this.traceForm.from };
-        this.renderTraceWindow();
-        const b = this.doc.getElementById('trace-swap');
-        if (b) b.focus();
-      },
-      exit: () => {
-        this.exitTrace();
-        const go = this.doc.getElementById('trace-go');
-        if (go) go.focus();
-      },
-      copy: () => void this.copyTrace(),
-      save: () => void this.saveTraceText(),
-      refresh: () => void this.runTrace(true),
-      source: (src) => this.setAnalysisSource(src),
-      handoff: () => this.traceHandoff(),
-      compare: () => void this.compareTrace(),
-      saveExpectation: () => this.traceToExpectation(),
-      mtuTest: () => void this.traceMtuTest(),
-      experiment: () => void this.traceToExperiment(),
-      pick: (field, value) => {
-        this.traceForm[field] = value;
-        this.runTrace();
-        const f = this.doc.getElementById('trace-pick-' + field) || this.doc.getElementById('trace-go');
-        if (f) f.focus();
-      },
-      goto: (ref) => void this.gotoEvidence(ref),
-      choose: (from, to) => this.chooseTraceQuestion(from, to),
-      select: (key) => this.selectAnalysisItem(key),
-    };
-  }
-
-  /** Communication's three panels: the question, the answer and its results, the evidence of the selected item. */
-  private commParts(): { left: Node; bottom: Node; right: Node; empty: boolean } {
-    const doc = this.doc;
-    const s = this.session as Session;
-    const r = this.traceRun;
-    const view = this.traceView();
-    const act = this.traceActions();
-    const left = commRequest(doc, s.model, this.traceForm, r, view, act);
-    if (!r) return { left, bottom: el(doc, 'p', { class: 'muted', id: 'an-empty' }, ['Ask a question on the left — From, To and, if it matters, the service — and Check communication: the answer, what is established, what blocks it and its paths appear here. Diagnose selected communication (Shift+D) asks about the selection.']), right: evidenceHint(doc, 'The evidence of a layer, a blocker, a path or a hop appears here: select it in the results.'), empty: true };
-    const bottom = commResults(doc, s.model, r, view, act);
-    const ctx = this.an.contextText(r.check.info.context, r.at, view.bar.layers || []);
-    const e = this.an.evidence(view.sel ? commEvidence(doc, r, view.sel, view, ctx) : null, 'Select a layer, a blocker, a path or a hop to see its evidence.');
-    return { left, bottom, ...e };
-  }
-  /**
-   * Trace the form's request: the communication check with its paths, marked
-   * in both views, the result in the window, and a banner that says what is
-   * traced. A request that can't be traced (an unknown end, no address) only
-   * says why. Nothing in the model changes; no undo step; nothing is sent in
-   * a running simulation (a snapshot is read). Opens the window when it isn't.
-   * `again`: Refresh, the request on screen computed again.
-   */
+  /** Trace the form's request (CommTask.check); `again`: Refresh, the request on screen computed again. */
   runTrace(again = false): boolean {
-    const s = this.session;
-    if (!s) return false;
-    if (this.analyzeTask() !== 'communication') this.openTrace();
-    const req = again && this.traceRun ? this.traceRun.request : formRequest(this.traceForm);
-    const snap = this.analysisSnapshot();
-    const run = this.computeTrace(req, snap);
-    if (run.check.error && /^(Source|Destination|Service): /.test(run.check.error)) {
-      this.traceError = run.check.error;
-      this.renderTraceWindow();
-      const bad = this.doc.getElementById(/^Destination/.test(run.check.error) ? 'trace-to' : /^Service/.test(run.check.error) ? 'trace-service' : 'trace-from');
-      if (bad) bad.focus();
-      return false;
-    }
-    this.traceError = '';
-    this.diagRule = null;
-    this.traceKept = null;
-    this.traceRun = { ...run, model: s.model, snap, request: req, at: Date.now() };
-    // a new result: its default evidence (an established blocker first), and a record of it in the session's history
-    this.an.sels.delete('communication');
-    this.an.origin = null;
-    this.an.remember('communication', '', commQuestion(req), run.check.info.context, [], s.model, this.traceRun, this.traceRun.at);
-    this.applyHighlight();
-    this.renderTraceWindow();
-    this.updateChrome();
-    this.an.revealResults();
-    return true;
+    return this.comm.check(again);
   }
 
   /** Remove the path trace from the diagram (the form keeps what was typed; the window stays open). */
   exitTrace(): boolean {
-    if (!this.traceRun) return false;
-    this.traceRun = null;
-    this.applyHighlight();
-    this.renderTraceWindow();
-    this.updateChrome();
-    const back = this.doc.activeElement;
-    if (!back || back === this.doc.body) (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
-    return true;
-  }
-
-  /** Why the check on screen can't be prepared in the simulation now ('' it can). */
-  private traceHandoffBlocked(): string {
-    const r = this.traceRun;
-    if (!r || !r.handoff || !r.identity) return 'Nothing to prepare: the check names no source and destination it could resolve';
-    if (!this.simCtl) return 'Start a simulation first (Simulate → Start simulation…)';
-    if (this.traceOutdated()) return 'The model changed since this check: press Refresh first';
-    return staleProblem(this.simCtl.sim.model, r.identity) || '';
-  }
-
-  /** Why there is nothing to compare the check with ('' there is). */
-  private traceCompareBlocked(): string {
-    const r = this.traceRun;
-    if (!r || !r.identity || !r.handoff) return 'Only a send of the simulation, or a client application’s own run, can be compared';
-    return this.simCtl ? '' : 'No simulation runs';
+    return this.comm.exit();
   }
 
   /** Prepare the same exchange in the running simulation: its Network events form, prefilled with the check's own choices; nothing is sent. */
   traceHandoff(): boolean {
-    const r = this.traceRun;
-    const h = r ? r.handoff : undefined;
-    const blocked = this.traceHandoffBlocked();
-    if (!this.simCtl || !h || blocked) {
-      if (blocked) this.toast(blocked + '.');
-      return false;
-    }
-    let missed: string[] = [];
-    if (h.kind === 'app' && h.app) this.simCtl.appFrom(h.device);
-    else if (h.prefill) missed = this.simCtl.prefillSend(h.prefill);
-    this.lastPrefillMissed = missed;
-    this.toast(`${h.text}: prefilled in Network events, not sent.${missed.length ? ' Not filled in: ' + missed.join('; ') + '.' : ''}`);
-    return true;
+    return this.comm.handoff();
   }
 
-  /**
-   * Prepare a path MTU test in the simulation: the same send, one byte over
-   * the payload the static path MTU allows, with Don't fragment. Nothing is
-   * sent; what to expect is said.
-   */
+  /** Prepare a path MTU test in the simulation (CommTask.mtuTest). Nothing is sent. */
   traceMtuTest(): boolean {
-    const r = this.traceRun;
-    const h = r ? r.handoff : undefined;
-    const sizes = r && r.mtu ? mtuTestSizes(r.mtu) : null;
-    if (!this.simCtl || !r || !h || !h.prefill || !sizes || this.traceHandoffBlocked()) return false;
-    // (a TCP connection segments by the path MTU: the test is an ICMP echo of that payload, as large as a segment's data)
-    const icmp = h.prefill.kind === 'tcp';
-    const pre = { ...h.prefill, kind: icmp ? ('icmp' as const) : h.prefill.kind, port: icmp ? undefined : h.prefill.port, size: icmp && r.mtu ? r.mtu.mtu! - (r.mtu.family === 4 ? 28 : 48) + 1 : sizes.tooBig, df: true };
-    this.simCtl.prefillSend(pre);
-    this.toast(`A send of ${pre.size} bytes with Don’t fragment is prefilled, not sent: one byte over what the static path MTU (${r.mtu ? r.mtu.mtu : '?'}) lets through.`);
-    return true;
+    return this.comm.mtuTest();
   }
 
-  /**
-   * The check beside what the simulation recorded of the same communication, with what explains a difference: for a
-   * client application, its own newest run (an MQTT client's: its run's own publications and each subscriber's receipt
-   * of them) — never a send prepared like it, never an earlier run; for any other question, the newest send that
-   * carries it (runMatches). Which run it is is said; nothing else is substituted when there is none.
-   */
+  /** The check beside what the simulation recorded of the same communication (CommTask.compare). */
   compareTrace(): boolean {
-    const r = this.traceRun;
-    if (!r || !r.identity || !this.simCtl || this.traceCompareBlocked()) return false;
-    const id = r.identity;
-    const sim = this.simCtl.sim;
-    const h = r.handoff;
-    if (h && h.kind === 'app' && id.source.device && h.app) {
-      const name = `${id.source.device}/${h.app}`;
-      // (its run answers only the communication it made: a question that overrides its destination, service, family or
-      // VRF is another communication — never compared with it, whatever the handoff warned)
-      const differs = (run: { tests: readonly Test[] }): boolean => {
-        const why = appRunProblem(r.model, id, run);
-        if (why) this.toast(`Not compared: ${name}’s run is not this question’s communication — ${why}. Ask about ${name} as configured, or send this communication itself (Prepare modeled test).`);
-        return !!why;
-      };
-      if (id.profile === 'mqtt_client') {
-        // (each subscriber leg is a check from that subscriber's application: "dev/app")
-        const subs = r.check.legs.map((g) => g.check.request.from.split('/')).filter((x) => x.length === 2).map((x) => ({ dev: x[0], app: x[1] }));
-        const mq = sim.mqttEvidence(id.source.device, h.app, subs);
-        if (!mq) {
-          this.toast(`Nothing to compare yet: ${name} has not run in this simulation — start it (Prepare modeled test), then compare.`);
-          return false;
-        }
-        if (differs({ tests: [] })) return false;
-        r.compare = null;
-        r.diagnosis = diagnose({ check: r.check, context: r.check.info.context, mtu: r.mtu, canPrepare: true, mqtt: mq });
-      } else {
-        const run = sim.appRunsOf(id.source.device, h.app)[0];
-        if (!run) {
-          this.toast(`Nothing to compare yet: ${name} has not run in this simulation — start it (Prepare modeled test), then compare. A send prepared like it is not its run.`);
-          return false;
-        }
-        if (differs(run)) return false;
-        r.compare = compareRun(r.model, r.check, appRunRecord(run), this.simCtl.snapshot());
-        r.diagnosis = diagnose({ check: r.check, context: r.check.info.context, mtu: r.mtu, canPrepare: true, runtime: { ...sim.appEvidence(run), comparison: r.compare } });
-      }
-      this.renderTraceWindow();
-      const sum = this.doc.getElementById('diag-summary');
-      if (sum) {
-        sum.setAttribute('tabindex', '-1');
-        sum.focus();
-      }
-      return true;
-    }
-    // (the newest send that carries it: testRuns lists the newest first)
-    const run = sim.testRuns().find((x) => runMatches(id, x, r.model));
-    if (!run) {
-      this.toast('Nothing to compare yet: no send carries this check (the same source interface — and the source address, for a check from an exact address —, destination address, family, port and routing context) — prepare it in the simulation and send it first.');
-      return false;
-    }
-    r.compare = compareRun(r.model, r.check, run, this.simCtl.snapshot());
-    // the diagnosis with the recorded send: its records as they are now, frozen with the result (never recomputed later)
-    r.diagnosis = diagnose({ check: r.check, context: r.check.info.context, mtu: r.mtu, canPrepare: true, runtime: { ...sim.runEvidence(run), comparison: r.compare } });
-    this.renderTraceWindow();
-    const sec = this.doc.getElementById('trace-compare-res');
-    if (sec) {
-      sec.setAttribute('tabindex', '-1');
-      sec.focus();
-    }
-    return true;
+    return this.comm.compare();
   }
 
   /** Keep the check on screen as a saved requirement: Design review's editor with its fields prefilled (nothing entered again, nothing saved yet). */
   traceToExpectation(): boolean {
-    const r = this.traceRun;
-    if (!r || !r.identity || this.editLock()) return false;
-    const f = expectationFields(r.identity);
-    this.an.go('Communication', () => {
-      this.review.form = { ...newExpectForm(), expect: f.expect, from: f.from, to: f.to || '', service: f.service || '', vrf: f.vrf !== undefined ? f.vrf : '', family: f.family ? String(f.family) : '' };
-      this.an.editor = 'requirement';
-      this.showAnalyze('review', 'requirements');
-      this.an.revealEvidence();
-    });
-    const n = this.doc.getElementById('dc-f-name');
-    if (n) n.focus();
-    return true;
-  }
-
-  /** The check as text: its context, verdict and layers, the hops, the assumptions. */
-  private traceExport(): string {
-    const r = this.traceRun as NonNullable<App['traceRun']>;
-    return traceExportText({ title: (this.session as Session).model.title, version: this.appVersion(), outdated: this.traceOutdated(), fingerprint: fingerprintId(r.model) }, r);
+    return this.comm.toExpectation();
   }
 
   /** The check as text, on the clipboard (where the browser refuses: as a text file). */
   copyTrace(): boolean {
-    if (!this.traceRun) return false;
-    void this.copyText(this.traceExport(), 'The path trace was copied as text.', () => this.saveTraceText());
-    return true;
+    return this.comm.copy();
   }
 
   /** The check as a text file. */
   saveTraceText(): boolean {
-    if (!this.traceRun || !this.mdoc) return false;
-    const name = `${pictureBaseName(this.mdoc.fileName)}-path-trace.txt`;
-    downloadText(this.doc, this.traceExport(), name, 'text/plain');
-    this.toast(`Saved the path trace as “${name}”.`);
-    return true;
+    return this.comm.saveText();
   }
 
   // ------------------------------------------------------------ the palette
@@ -5066,13 +4603,7 @@ export class App {
 
   /** A requirement's communication, checked in Communication (Back returns to it). */
   private traceExpectation(id: string): void {
-    const s = this.session as Session;
-    const e = s.model.expectations.find((x) => x.id === id);
-    if (!e) return;
-    this.traceForm = { from: e.from, to: e.to || '', vrf: e.vrf !== undefined ? e.vrf : 'auto', service: e.service || '', family: e.family ? String(e.family) : '', back: false };
-    this.traceChoice = null;
-    this.showAnalyze('communication');
-    this.runTrace();
+    this.comm.checkRequirement(id);
   }
 
   // ------------------------------------------------------------ bulk port edits
@@ -5460,18 +4991,12 @@ export class App {
       },
       taskParts: () => self.analyzeTaskParts(),
       taskResult: () => self.analyzeResult(),
-      defaultItem: () => (self.an.task === 'communication' && self.traceRun ? commDefaultItem(self.traceRun) : ''),
+      defaultItem: () => (self.an.task === 'communication' ? self.comm.defaultItem() : ''),
       taskNext: (id, ref) => self.analyzeNext(id, ref),
       reopen: (h) => self.reopenResult(h),
       recordBody: (h, outdated) => self.recordBody(h, outdated),
       evaluatedRequirements: () => self.review.evaluated(),
-      communicationFrom: (id) => {
-        self.traceForm = { ...self.traceForm, from: id, to: '', service: '', vrf: 'auto', family: '' };
-        self.traceChoice = null;
-        self.showAnalyze('communication');
-        const f = self.doc.getElementById('trace-to');
-        if (f) f.focus();
-      },
+      communicationFrom: (id) => self.comm.from(id),
       addressingAt: (id) => {
         self.openAddressing();
         const run = self.addr.run;
@@ -5617,8 +5142,7 @@ export class App {
     if (mode && task === 'review') this.an.modes.review = mode as ReviewMode;
     this.an.task = task;
     // back to Communication: the result left there, as it was (marked outdated when the model changed since; never recomputed)
-    if (task === 'communication' && !this.traceRun && this.traceKept) this.traceRun = this.traceKept;
-    if (task === 'communication') this.traceKept = null;
+    if (task === 'communication') this.comm.enter();
     const switched = before !== this.an.key();
     if (this.ws !== 'analyze') this.showWorkspace('analyze');
     else this.an.render();
@@ -5628,10 +5152,7 @@ export class App {
 
   /** What a task leaves when another takes its place: the path in the diagram (the result is kept), the background check (paused). */
   private leaveTask(task: AnalyzeTask): void {
-    if (task === 'communication' && this.traceRun) {
-      this.traceKept = this.traceRun;
-      this.exitTrace();
-    }
+    if (task === 'communication') this.comm.leave();
     if (task === 'resilience') this.pauseSpofJob();
   }
 
@@ -5652,7 +5173,7 @@ export class App {
   private analyzeTaskParts(): AnalyzeParts | null {
     switch (this.an.task) {
       case 'communication':
-        return this.commParts();
+        return this.comm.parts();
       case 'resilience':
         return this.an.modes.resilience === 'single' ? this.spofParts() : this.an.modes.resilience === 'outage' ? this.outageParts() : this.capacityParts();
       case 'review':
@@ -5666,7 +5187,7 @@ export class App {
 
   /** The result the task in front shows (its history entry follows it). */
   private analyzeResult(): unknown {
-    if (this.an.task === 'communication') return this.traceRun;
+    if (this.an.task === 'communication') return this.comm.result();
     if (this.an.task === 'resilience') return this.an.modes.resilience === 'outage' ? this.oiRun : this.an.modes.resilience === 'capacity' ? this.capRun : null;
     if (this.an.task === 'review') return this.review.result();
     if (this.an.task === 'addressing') return this.addr.result();
@@ -5675,28 +5196,8 @@ export class App {
 
   /** A task's action of the evidence panel's Inspect next (the controller's own are select, focus, requirement, finding and the history's). */
   private analyzeNext(id: string, r: string): boolean {
+    if (this.comm.next(id, r)) return true;
     switch (id) {
-      case 'goto':
-        void this.gotoEvidence(r);
-        break;
-      case 'refresh':
-        void this.runTrace(true);
-        break;
-      case 'handoff':
-        void this.traceHandoff();
-        break;
-      case 'compare':
-        void this.compareTrace();
-        break;
-      case 'mtu-test':
-        void this.traceMtuTest();
-        break;
-      case 'save-exp':
-        void this.traceToExpectation();
-        break;
-      case 'experiment':
-        void this.traceToExperiment();
-        break;
       case 'scenario':
         this.an.go(this.an.backLabel(), () => void this.prepareOutage(r.split(' ').filter((x) => x)));
         break;
@@ -5707,18 +5208,6 @@ export class App {
         // (the same Outage impact: the provider joins the condition, not analyzed until asked)
         this.addToOutage([r], '');
         this.outageRedraw('#oi-go');
-        break;
-      case 'communication':
-        this.an.go(this.an.backLabel(), () => {
-          const q = JSON.parse(r) as CommRequest;
-          this.traceForm = { ...newTraceForm(), from: q.from, to: q.to || '', service: q.service || '', vrf: q.vrf !== undefined ? q.vrf : 'auto', family: q.family ? String(q.family) : '' };
-          this.traceChoice = null;
-          this.showAnalyze('communication');
-          this.runTrace();
-        });
-        break;
-      case 'trace':
-        this.an.go(this.an.backLabel(), () => this.traceExpectation(r));
         break;
       case 'edit':
         this.editRequirement(r);
@@ -5735,13 +5224,8 @@ export class App {
 
   /** A history entry's result back in its task: the report it was, as computed (outdated when the model changed since). */
   private reopenResult(h: HistoryEntry): void {
-    if (h.task === 'communication') {
-      if (this.traceRun && this.traceRun !== h.data) this.exitTrace();
-      this.traceRun = h.data as NonNullable<App['traceRun']>;
-      this.traceKept = null;
-      this.diagRule = null;
-      this.traceForm = { ...newTraceForm(), from: this.traceRun.request.from, to: this.traceRun.request.to || '', vrf: this.traceRun.request.vrf !== undefined ? this.traceRun.request.vrf : 'auto', service: this.traceRun.request.service || '', family: this.traceRun.request.family ? String(this.traceRun.request.family) : '', back: !!this.traceRun.request.back };
-    } else if (h.task === 'resilience' && h.mode === 'single') {
+    if (h.task === 'communication') this.comm.reopen(h);
+    else if (h.task === 'resilience' && h.mode === 'single') {
       // (the report it was: its check stays where it got, outdated when the model changed since)
       if (this.spofJob && this.spofJob !== h.data) this.pauseSpofJob();
       this.spofJob = h.data as NonNullable<App['spofJob']>;
@@ -5760,7 +5244,7 @@ export class App {
   private recordBody(h: HistoryEntry, outdated: boolean): string {
     const s = this.session as Session;
     let body = '';
-    if (h.task === 'communication') body = traceExportText({ title: s.model.title, version: this.appVersion(), outdated, fingerprint: h.fingerprint }, h.data as TraceRun);
+    if (h.task === 'communication') body = this.comm.recordBody(h, outdated);
     else if (h.task === 'resilience' && h.mode === 'outage') body = outageText({ title: s.model.title, version: this.appVersion(), outdated }, h.data as OutageRun);
     else if (h.task === 'review') body = this.review.recordBody(h, outdated);
     else if (h.task === 'addressing') body = this.addr.recordBody(h);
@@ -5946,7 +5430,7 @@ export class App {
 
   /** Keep the traced communication as an experiment: a send and the observation of its delivery (one undo step; nothing runs). */
   async traceToExperiment(): Promise<boolean> {
-    const r = this.traceRun;
+    const r = this.comm.run;
     const d = this.mdoc;
     if (!r || !r.identity || !d || this.editLock() || !r.handoff || r.handoff.kind !== 'send') return false;
     const req = r.identity.request;
@@ -6427,7 +5911,7 @@ export class App {
       if (e.key === 'Escape') {
         if (this.conn) this.cancelConnection(true);
         else if (this.ws === 'analyze' && this.an.escape()) return;
-        else if (this.traceRun) this.exitTrace();
+        else if (this.comm.run) this.exitTrace();
         // (layered: a focus in Analyze ends before Analyze does)
         else if (this.ws === 'analyze' && this.session && this.session.state.focus && !inWorkspacePanel(e.target)) this.exitFocus();
         else if ((this.ws === 'experiments' || this.ws === 'analyze') && !inWorkspacePanel(e.target)) void this.exitWorkspace();
