@@ -276,12 +276,13 @@ relations:
       area: {r1: 0.0.0.0, r2: 0.0.0.1}
       network-type: {r1: point-to-point, r2: broadcast}
       hello: {r1: 10, r2: 5}
-  # bgp-peer-as: r1 expects AS 65099, r2 is in AS 65002
+  # bgp-peer-as: r1 expects AS 65099, r2 is in AS 65002; bgp-rr-client: a route-reflector client on an eBGP session
   - id: ebgp-12
     protocol: ebgp
     endpoints: ["r1:e0", "r2:e0"]
     attrs:
       peer-as: {r1: 65099, r2: 65001}
+      rr-client: {r1: true}
   # bgp-session-type: iBGP between AS 65001 and AS 65003
   - {id: ibgp-13, protocol: ibgp, endpoints: ["r1:lo0", r3]}
   # the VRRP group of r1:e0 and r2:e0 (its virtual address and groups are set at the interfaces)

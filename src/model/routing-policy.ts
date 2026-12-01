@@ -36,7 +36,8 @@
  * lowest BGP Identifier of the peer, the lowest peer address; a route
  * whose AS path holds the receiver's AS is refused (loop prevention). Not
  * modeled: route maps beyond these matches and sets, communities, MED,
- * route reflection, iBGP split horizon, summarisation, areas. Pure.
+ * summarisation, areas (iBGP split horizon and route reflection:
+ * analysis/routing.ts). Pure.
  */
 import { IpPrefix, parsePrefix } from './ip';
 

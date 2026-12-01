@@ -195,9 +195,9 @@ relations:
     label: backup
     endpoints: ["hub-rtr:Tunnel30", "spoke2:Tunnel30"]
     over: [wan-hub, wan-s2]
-  # iBGP between loopbacks
-  - {id: ibgp-s1, protocol: ibgp, endpoints: ["hub-rtr:Lo0", "spoke1:Lo0"]}
-  - {id: ibgp-s2, protocol: ibgp, endpoints: ["hub-rtr:Lo0", "spoke2:Lo0"]}
+  # iBGP between loopbacks: the hub reflects the spokes' routes to each other (RFC 4456; without it, iBGP split horizon)
+  - {id: ibgp-s1, protocol: ibgp, endpoints: ["hub-rtr:Lo0", "spoke1:Lo0"], attrs: {rr-client: {hub-rtr: true}}}
+  - {id: ibgp-s2, protocol: ibgp, endpoints: ["hub-rtr:Lo0", "spoke2:Lo0"], attrs: {rr-client: {hub-rtr: true}}}
   # routing on the subinterfaces
   - {id: ospf-v100, protocol: ospf, label: area 0, endpoints: ["hub-rtr:Gi0/1.100", "core-a:Vlan100"], over: vlan100}
   - {id: ospf-v200, protocol: ospf, label: area 0, endpoints: ["hub-rtr:Gi0/1.200", "core-a:Vlan200"], over: vlan200}

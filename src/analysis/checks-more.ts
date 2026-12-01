@@ -500,6 +500,33 @@ export const MORE_CHECKS: MoreCheck[] = [
     },
   },
   {
+    id: 'bgp-rr-client',
+    severity: 'error',
+    title: 'Route-reflector client that can’t be one',
+    reads: 'BGP relations: rr-client, rr-client.<device>; devices: protocols.bgp.asn',
+    run(model, emit) {
+      for (const r of model.relations) {
+        if (baseProtocol(model, r) !== 'bgp') continue;
+        const keys = r.attrs.filter(([k]) => k === 'rr-client' || k.indexOf('rr-client.') === 0);
+        if (!keys.length) continue;
+        const at = { ref: 'relation:' + r.id, field: 'attrs' };
+        const refs = ['relation:' + r.id].concat(relationDevices(r).map((d) => 'device:' + d));
+        // (written once for both ends, each would be the other's client: say which end reflects)
+        if (keys.some(([k]) => k === 'rr-client')) emit({ message: `BGP ${r.id}: rr-client is written for both ends; write it for the reflector only (rr-client: {<reflector>: true})`, refs, at });
+        for (const [k, v] of keys) {
+          if (['true', 'false'].indexOf(v.trim().toLowerCase()) < 0) emit({ message: `BGP ${r.id}: ${k} is "${v}"; it is true or false`, refs, at });
+        }
+        const on = keys.filter(([, v]) => v.trim().toLowerCase() === 'true');
+        if (!on.length) continue;
+        // a client is an internal peer (RFC 4456 §2): on an eBGP session, nothing is reflected
+        const devs = relationDevices(r);
+        const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
+        const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
+        if (ebgp) emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+      }
+    },
+  },
+  {
     id: 'tunnel-endpoint-mismatch',
     severity: 'error',
     title: 'Tunnel destination that is not the peer’s source',
