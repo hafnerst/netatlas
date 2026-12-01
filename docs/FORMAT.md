@@ -372,7 +372,7 @@ can declare its own). A parameter is written in one of three places, its
 
 | Protocol | Device parameters | Interface parameters | Endpoint parameters (relation `attrs`) | Router ID |
 |---|---|---|---|---|
-| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `rr-client` (`true` on the reflector's side), `distance` | optional |
+| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `rr-client` (`true` on the reflector's side), `cluster-id` (the reflector's cluster), `distance` | optional |
 | `ospf` | `process` (1–65535) | | `area`, `network-type`, `priority` (0–255), `hello`, `dead`, `cost`, `distance` | **required** |
 | `isis` | **`net`** (a NET: `49.0001.1921.6800.1001.00`), `level` (`level-1`, `level-2`, `level-1-2`) | | `cost`, `distance` | |
 | `eigrp` | **`asn`** (1–65535) | | `cost`, `distance` | optional |
@@ -465,16 +465,22 @@ address, reached through the routing table), and carries its ORIGINATOR_ID
 and CLUSTER_LIST: a router refuses its own route back, a reflector a route
 that already crossed its cluster, and between equal routes the originator's
 BGP Identifier and then the shorter CLUSTER_LIST decide (RFC 4456 §9). A
-reflector's cluster is its own BGP Identifier (no `cluster-id`). Trace
+reflector's cluster ID is its own BGP Identifier, unless the reflector
+names one, `cluster-id: {<reflector>: 10.0.0.100}` (an IPv4-style dotted quad
+or a number from 0 to 4294967295, as `router_id` is an IPv4 address): redundant
+reflectors with one cluster ID drop each other's reflections of a client's
+route, because the CLUSTER_LIST already holds it (RFC 4456 §7 and §8). Write it
+on the reflector's side of any of its sessions, once per reflector. Trace
 path's Why names the reflection. The check `bgp-rr-client` reports an
 `rr-client` on an eBGP session, one written for both ends, or a value other
-than true or false.
+than true or false; `bgp-cluster-id` does the same for `cluster-id`, and for
+a reflector with two different values.
 
 ```yaml
 - {id: ibgp-hub-s1, protocol: ibgp, endpoints: ["hub:lo0", "s1:lo0"], attrs: {rr-client: {hub: true}}}   # s1 is a client of hub
 ```
 
-Not modeled: communities, MED, a shared cluster ID of redundant reflectors,
+Not modeled: communities, MED,
 summarisation of learned routes, areas, route maps beyond these matches and
 sets.
 
@@ -2564,7 +2570,7 @@ so it can't disagree:
 |---|---|---|
 | `ospf` (and its aliases) | `area`, `network-type`, `hello`, `dead`, per device | the same key of the other endpoint |
 | `bgp`, `ebgp`, `ibgp` | `peer-as` per device; `type: ibgp`/`ebgp` on a plain `bgp` relation | the other device's BGP `asn` |
-| `bgp`, `ibgp` | `rr-client` per device (the reflector's) | an iBGP session: both ends in one AS |
+| `bgp`, `ibgp` | `rr-client`, `cluster-id` per device (the reflector's) | an iBGP session: both ends in one AS |
 
 These keys are the protocols' [endpoint parameters](#routing-services-protocols):
 the Edit tab shows them as fields of the relation, one per endpoint device.
@@ -4049,6 +4055,7 @@ VLANs is routed, not "access in VLAN 1").
 | `ospf-network-type-mismatch` | warning | different OSPF network types at the two ends | OSPF relations: `network-type.<device>` |
 | `ospf-timer-mismatch` | error | different hello or dead intervals at the two ends | OSPF relations: `hello.<device>`, `dead.<device>` |
 | `bgp-peer-as` | error | a peer AS that is not the other device's AS | BGP relations: `peer-as.<device>`; devices: `protocols.bgp.asn` |
+| `bgp-cluster-id` | error | a `cluster-id` on an eBGP session, written for both ends, not a dotted quad or number, or two different ones on one reflector | BGP relations: `cluster-id.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-rr-client` | error | an `rr-client` on an eBGP session, written for both ends, or not `true` / `false` | BGP relations: `rr-client.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-session-type` | error | iBGP between devices in different AS numbers, or eBGP within one | `ibgp`/`ebgp` relations (or `bgp` with `type`); devices: `protocols.bgp.asn` |
 | `tunnel-endpoint-mismatch` | error | a tunnel whose destination is not what its peer is sourced from | tunnel relations between two tunnel interfaces; tunnel interfaces: `source`, `destination`; interfaces: `ip` |
