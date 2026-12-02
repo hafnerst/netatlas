@@ -20,7 +20,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   `file:` URL), and the new top-level `doc_base` is where relative links
   point. The diagram draws a small link icon on each such object: the
   pointer over it shows the URL, and a click opens it in a new tab. The Edit
-  tab has the field (Notes) with an **Open ↗** button, the command palette
+  tab has the field at the top of every such object's form (Identity), never
+  folded, with an **Open ↗** button, and the form's header has **Open
+  documentation** when a link is set; the command palette
   has **Open documentation link of selection**, and an exported SVG makes
   each icon a hyperlink. Any other scheme is a validation error and is
   never opened. Model format stays `netatlas: 1`; files without the keys
@@ -113,8 +115,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   * **Help in dialogs:** each dialog has a **Help** button that opens its
     chapter of the manual on top. Closing the manual returns to the dialog
     with everything typed in it.
-  * **Analyze** shows a result **Results-focused** until you choose a layout
-    yourself; your choice is remembered.
+  * **Analyze has one layout with a larger diagram.** The Balanced,
+    Diagram-focused and Results-focused choices are gone. The Question and
+    Evidence columns have fixed widths and the results a fixed share of the
+    height, so the diagram is the largest region at every width where the
+    panels are side by side (about twice as large as before) and keeps its
+    size while you ask, select and go back. The splitters still resize the
+    panels; Home and End on the results splitter now go to its smallest and
+    largest size.
   * **Form problems are shown once:** at their field, as a count on the
     folded section that holds them (a click opens it), or in the list under
     the header when no field shows them. The header still counts them all.

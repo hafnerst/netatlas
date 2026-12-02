@@ -194,6 +194,10 @@ Never pick one side of the bundle.
 * The headless viewport check's page is smaller than `--window-size` (the
   browser's own chrome). Classify a size by the measured page
   (`res.window`), not by the requested window.
+* A test that asserts what the simulation's pacer got done in a frame
+  gives it a fixed `Pacer.workClock` (its per-frame work budget is wall
+  time). Browser tests wait for the state they assert, never for a fixed
+  delay before an assertion.
 * Some unit tests have time budgets (e.g. `layout.test.mjs`,
   `arrange-crossings.test.mjs`) and fail on an overloaded machine. Re-run
   them alone on a quiet machine, and report the first failure honestly.
