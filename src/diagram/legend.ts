@@ -417,7 +417,7 @@ function netServiceItems(model: Model): LegendItem[] {
   // the badges the model's devices carry, each named once ("DHCP DHCP server", "WIFI Wireless access", "SEP Domain separation")
   const used = SERVICES.filter((s) => model.devices.some((d) => deviceServices(d).indexOf(s) >= 0));
   if (!used.length) return [];
-  const out: LegendItem[] = [{ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, 'A · B +n')], swatchH: 22, label: `a device's services under its type (at most ${MAX_BADGES}, then how many more; all in its tooltip)` }];
+  const out: LegendItem[] = [{ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, 'A · B +n')], swatchH: 22, label: `A device's services under its type (at most ${MAX_BADGES}, then how many more; all in its tooltip)` }];
   for (const s of used) out.push({ swatch: [h('text', { class: 'legend-badge', x: 2, y: 15 }, s.badge)], swatchH: 22, label: s.label });
   return out;
 }

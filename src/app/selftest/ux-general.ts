@@ -20,6 +20,8 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
       return r.left >= canvas.left - 1 && r.right <= canvas.right + 1 && r.top >= canvas.top - 1 && r.bottom <= canvas.bottom + 1;
     };
     const first = inCanvas();
+    const fb = rect(q('#viewport') as Element);
+    const firstBox = [fb.left, fb.top, fb.right, fb.bottom].map(Math.round).join(',');
     const main = q('main') as HTMLElement;
     main.style.gridTemplateColumns = '150px minmax(0, 1fr) 240px';
     await tick(80);
@@ -32,7 +34,7 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
     main.style.gridTemplateColumns = '';
     await tick(80);
     const kept = Math.abs(zoomK() - k) < 1e-9;
-    check('first view: after a load the whole diagram is inside the canvas; it is fitted again when the canvas changes size, until the user zooms', first && refit && kept, `${first} ${refit} ${kept}`);
+    check('first view: after a load the whole diagram is inside the canvas; it is fitted again when the canvas changes size, until the user zooms', first && refit && kept, `${first} ${refit} ${kept} · canvas ${[canvas.left, canvas.top, canvas.right, canvas.bottom].map(Math.round).join(',')} · diagram ${firstBox}`);
   }
 
   // ---- GEN-2: the keys card is folded, remembered; Edit is the default tab; legend rows do not collide (GEN-13)
@@ -57,8 +59,11 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
       const t = w.querySelector('span') as Element;
       return rect(sw).bottom <= rect(t).top + 1;
     });
-    const capital = (Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row > span')) as HTMLElement[]).every((s) => !/^[a-z]/.test(s.textContent || ''));
-    check('legend: a sample that is a word sits above its sentence, and every sentence starts with a capital letter', words.length > 0 && apart && capital, `${words.length} ${apart} ${capital}`);
+    // a sentence starts with a capital letter; a single term (a group kind such as "rack", "iBGP", "dsl") keeps its spelling, as in the exported legend
+    const rows = (Array.prototype.slice.call(doc.querySelectorAll('#side-body .legend-row > span')) as HTMLElement[]).map((s) => (s.textContent || '').trim());
+    const sentences = rows.filter((t) => /\s/.test(t));
+    const capital = sentences.length > 0 && sentences.every((t) => !/^[a-z]/.test(t));
+    check('legend: a sample that is a word sits above its sentence, and every sentence starts with a capital letter', words.length > 0 && apart && capital, `${words.length} ${apart} ${capital} ${sentences.filter((t) => /^[a-z]/.test(t)).slice(0, 2).join(' | ')}`);
     click('[data-tab="edit"]');
   }
 

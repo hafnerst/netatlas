@@ -51,7 +51,7 @@ test('the registry: every built-in protocol declares its parameters with a type,
   assert.deepEqual([p('bgp', 'asn').scope, p('bgp', 'asn').required], ['device', true]);
   assert.deepEqual([p('isis', 'net').scope, p('isis', 'level').values], ['device', ['level-1', 'level-2', 'level-1-2']]);
   assert.deepEqual([p('vrrp', 'group').scope, p('vrrp', 'virtual_ip').required], ['interface', true]);
-  assert.deepEqual([p('ospf', 'area').scope, p('ospf', 'area').suggest], ['endpoint', ['0.0.0.0']]);
+  assert.deepEqual([p('ospf', 'area').scope, p('ospf', 'area').dflt], ['endpoint', '0']); // the backbone as the default (shown as the placeholder; FORM-12)
   // validation rules
   assert.equal(S.paramProblem(p('bgp', 'asn'), '0'), 'Local AS number must be from 1 to 4294967295');
   assert.equal(S.paramProblem(p('isis', 'net'), '49.0001.1921.6800.1001.00'), '');

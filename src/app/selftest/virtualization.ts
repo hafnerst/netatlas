@@ -123,6 +123,9 @@ export async function virtualization(ctx: SelfTestContext): Promise<void> {
       return [255, 255, 255, 1];
     };
     const over = (layers: number[][]): number[] => layers.reduce((acc, l) => acc.map((v, i) => l[i] * l[3] + v * (1 - l[3])), canvasBg().slice(0, 3));
+    // setup: nothing selected, so the bars are measured as drawn (a selection elsewhere draws them dimmed, at 3:1 by design)
+    app.select(null);
+    await tick();
     for (const theme of ['light', 'dark']) {
       app.theme.set(theme as 'light' | 'dark');
       await tick();
