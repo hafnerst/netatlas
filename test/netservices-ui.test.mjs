@@ -141,15 +141,20 @@ test('the diagram: DHCP and DNS badges on the server, a reserved lease line on e
       assert.ok(b.r.left >= geo.box.left && b.r.right <= geo.box.right && b.r.top >= geo.box.top && b.r.bottom <= geo.box.bottom, `${b.t} inside the box: ${JSON.stringify([b.r, geo.box])}`);
     }
 
-    // the reserved line, as wide as a lease: filled in the simulation, the same layout
-    const lines = `Array.from(document.querySelectorAll('#canvas [data-field="lease"]')).map((t) => ({ t: t.textContent, w: t.closest('[data-ref]').querySelector('rect').getBoundingClientRect().width, on: t.classList.contains('lease-on') }))`;
+    // the reserved line, as wide as a lease: filled in the simulation, the same layout. Measured in the
+    // diagram's own units: the simulation's narrower side panel widens the canvas, and the view is fitted
+    // again (GEN-1), which changes every size on the screen but not the layout.
+    const lines = `Array.from(document.querySelectorAll('#canvas [data-field="lease"]')).map((t) => { const box = t.closest('[data-ref]').querySelector('rect').getBBox(); const tb = t.getBBox();
+      return { t: t.textContent, w: box.width, fits: tb.x >= box.x && tb.x + tb.width <= box.x + box.width, on: t.classList.contains('lease-on') }; })`;
     const a = await page.eval(lines);
     assert.equal(a.length, 3);
+    assert.ok(a.every((x) => x.fits), `the placeholder fits its line: ${JSON.stringify(a)}`);
     await page.eval(`netatlas.startProtocolSimulation({ params: {}, senders: netatlas.session.model.devices.map((d) => d.id) }), netatlas.simController().setPlaying(false), netatlas.simController().runTo(8000), true`);
     await page.settle(300);
     const b = await page.eval(lines);
     assert.deepEqual(b.map((x) => x.t).sort(), ['10.10.10.100/24 (DHCP lease)', '10.10.10.21/24 (DHCP lease)', '10.10.20.100/24 (DHCP lease)']);
     assert.ok(b.every((x) => x.on));
+    assert.ok(b.every((x) => x.fits), `the lease fits its line: ${JSON.stringify(b)}`);
     assert.deepEqual(b.map((x) => x.w), a.map((x) => x.w), 'the entries keep their size: the lease fits the reserved line');
   } finally {
     await page.close();
