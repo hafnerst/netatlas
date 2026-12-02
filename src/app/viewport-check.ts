@@ -266,7 +266,9 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       const tws: string[] = [];
       const view = { w: doc.documentElement.clientWidth, h: doc.documentElement.clientHeight };
       const checkPanels = (name: string): void => {
-        const exit = q('#ws-exit-banner') as HTMLElement | null;
+        // (a short window: Exit is in the header's pill, and the banner's own is not shown)
+        const pill = q('#ws-pill') as HTMLElement | null;
+        const exit = (pill && !pill.hidden ? q('#ws-pill-exit') : q('#ws-exit-banner')) as HTMLElement | null;
         const xr = exit ? exit.getBoundingClientRect() : null;
         if (!xr || xr.width < 1 || xr.right > view.w + 0.5) tws.push(`${name}: Exit is not shown whole`);
         for (const id of ['ws-an-left', 'ws-an-right', 'ws-an-dock', 'ws-exp-left', 'ws-exp-right', 'ws-exp-dock']) {
@@ -326,6 +328,26 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       app.runExperimentNow('cabinet-outage');
       await tick();
       checkPanels('Experiments');
+      {
+        // under 700 px high the workspace banner folds into the header as a pill (name and Exit): one header row, nothing clipped
+        const pill = q('#ws-pill') as HTMLElement | null;
+        const bar = q('header.topbar') as HTMLElement;
+        const why: string[] = [];
+        const shown = !!pill && !pill.hidden && pill.getBoundingClientRect().width > 0;
+        if (shown !== vh() < 700) why.push(`${vh()}px high: the pill is ${shown ? 'shown' : 'not shown'}`);
+        if (shown && pill) {
+          const pr = pill.getBoundingClientRect();
+          if (bar.getBoundingClientRect().height >= 60) why.push(`the header is ${Math.round(bar.getBoundingClientRect().height)}px high with the pill`);
+          if (bar.scrollWidth > bar.clientWidth + 1) why.push('the header content is wider than the header with the pill');
+          if (pr.left < -0.5 || pr.right > root.clientWidth + 0.5) why.push('the pill leaves the window');
+          const ex = q('#ws-pill-exit') as HTMLElement;
+          if (!pill.title || !/Experiments/.test(pill.getAttribute('aria-label') || '') || (ex.getAttribute('data-command') || '') !== 'ws.exit' || (ex as HTMLButtonElement).disabled) why.push('the pill lacks its title, accessible name or Exit command');
+          if (!/\S/.test((q('#ws-text') as HTMLElement).textContent || '') || (q('#ws-exit-banner') as HTMLElement).getBoundingClientRect().width > 0) why.push('the banner row keeps its text for screen readers but no second Exit');
+          const banner = q('#mode-banner') as HTMLElement;
+          if (banner.getBoundingClientRect().height > 2) why.push(`the banner still takes ${Math.round(banner.getBoundingClientRect().height)}px beside the pill`);
+        }
+        checks.push({ name: 'a short window folds the workspace banner into the header’s pill; a tall one keeps the banner', ok: !why.length, detail: why.join('; ') });
+      }
       // a run playing: its controls (Pause, the speed, Skip to result), its progress and what it waits for; a step with durations
       app.selectExperimentStep({ exp: 'dashboard', list: 'actions', index: 1 });
       app.runExperiment('dashboard');

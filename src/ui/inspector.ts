@@ -2488,7 +2488,7 @@ export class Editor {
       if (create) create.disabled = !!err;
     };
     const answer = await this.host.dialog({
-      title: 'Add a DNS name',
+      help: 'services', title: 'Add a DNS name',
       body: [
         this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['Name ', nameIn])]),
         this.e('div', { class: 'dl-label' }, ['Interfaces']),
@@ -2553,7 +2553,7 @@ export class Editor {
         }
         body.push(this.e('p', { class: 'muted small' }, ['Turning DHCP off later does not bring them back. You can undo this with Ctrl+Z.']));
         const a = await this.host.dialog({
-          title: `Turn DHCP on for “${ifid}”?`,
+          help: 'services', title: `Turn DHCP on for “${ifid}”?`,
           body,
           buttons: [
             { label: 'Cancel', value: 'cancel' },
@@ -2599,7 +2599,7 @@ export class Editor {
       }
     };
     const answer = await this.host.dialog({
-      title: 'Add a range of physical interfaces',
+      help: 'edit', title: 'Add a range of physical interfaces',
       body: [
         this.e('div', { class: 'range-form' }, [
           this.e('label', { class: 'dl-label' }, ['From ', from]),
@@ -5117,7 +5117,7 @@ export class Editor {
       if (apply) apply.disabled = !pl.ok;
     };
     const answer = await this.host.dialog({
-      title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
+      help: 'routes', title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
       body: [
         this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['From ', from]), this.e('label', { class: 'dl-label' }, ['To ', to])]),
         this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['VLANs ', vl]), this.e('label', { class: 'dl-label' }, ['Native VLAN ', nat])]),
@@ -5923,7 +5923,7 @@ export class Editor {
           const guests = doc.guestsOfHost(hostId).filter((x) => (id === 'hypervisor' ? isVm(x) : isContainer(x)));
           if (guests.length) {
             const answer = await this.host.dialog({
-              title: `Disable the ${name} of “${hostId}”?`,
+              help: 'services-wifi', title: `Disable the ${name} of “${hostId}”?`,
               body: [
                 `${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it; ${guests.length === 1 ? 'its host reference' : 'their host references'} will become invalid and will be listed as errors so you can move or delete ${guests.length === 1 ? 'it' : 'them'}:`,
                 this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`]))),
@@ -5981,7 +5981,7 @@ export class Editor {
         const clients = net ? doc.networkClients(dev, net) : [];
         if (clients.length) {
           const a = await this.host.dialog({
-            title: `Delete the Wi-Fi network ${net}?`,
+            help: 'services-wifi', title: `Delete the Wi-Fi network ${net}?`,
             body: ['These wireless connections name it; they stay and are reported until you move or delete them:', this.e('ul', { class: 'removal-list' }, clients.map((x) => this.e('li', {}, [x]))) as unknown as string, 'You can undo this with Ctrl+Z.'],
             buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }],
           });
@@ -6021,7 +6021,7 @@ export class Editor {
         const refs = doc.applicationRefTexts(dev, id);
         if (refs.length) {
           const a = await this.host.dialog({
-            title: `Remove the application ${dev}/${id}?`,
+            help: 'applications', title: `Remove the application ${dev}/${id}?`,
             body: [`${refs.length === 1 ? 'This application names it as its peer' : `These ${refs.length} applications name it as their peer`}; ${refs.length === 1 ? 'its peer is' : 'their peers are'} removed with it and reported as missing until you choose another:`, this.e('ul', { class: 'removal-list' }, refs.map((x) => this.e('li', {}, [x]))) as unknown as string, 'You can undo this with Ctrl+Z.'],
             buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'go', kind: 'danger' }],
           });
@@ -6125,7 +6125,7 @@ export class Editor {
         // the saved expectations and failure domains that name it are listed before anything is deleted
         const users = doc.analysisUsers(refs);
         const answer = await this.host.dialog({
-          title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
+          help: 'edit', title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
           body: [
             refs.length
               ? `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid and will be listed as errors so you can fix or remove them.`
@@ -6206,7 +6206,7 @@ export class Editor {
           }
           body.push('You can undo this with Ctrl+Z.');
           const a = await this.host.dialog({
-            title: `Delete interface “${ifid}”?`,
+            help: 'edit', title: `Delete interface “${ifid}”?`,
             body,
             buttons: [
               { label: 'Cancel', value: 'cancel' },
@@ -6303,7 +6303,7 @@ export class Editor {
           if (plan.relations.length) body.push(`These relations need routing at ${dev}; they stay and are reported until you change them:`, rels as unknown as string);
           body.push('You can undo this with Ctrl+Z.');
           const a = await this.host.dialog({
-            title: `Make ${dev} a Layer 2 switch?`,
+            help: 'switches', title: `Make ${dev} a Layer 2 switch?`,
             body,
             buttons: [
               { label: 'Cancel', value: 'cancel' },
@@ -6329,7 +6329,7 @@ export class Editor {
           const list = this.e('ul', { class: 'removal-list' });
           for (const l of lost) list.appendChild(this.e('li', {}, [l]));
           const a = await this.host.dialog({
-            title: `Disable ${name} on ${dev}?`,
+            help: 'services', title: `Disable ${name} on ${dev}?`,
             body: [`These values are removed with it (nothing is kept hidden in the model):`, list as unknown as string, 'You can undo this with Ctrl+Z.'],
             buttons: [
               { label: 'Cancel', value: 'cancel' },

@@ -130,4 +130,22 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
     } else check('“Go to line” is offered for a problem with a line', false, 'no button');
     app.mdoc && app.mdoc.markSaved();
   }
+
+  // ---- GEN-5: a result gives the room to the results, but only while no layout was chosen on purpose
+  {
+    app.loadExampleNamed('enterprise-wan.yaml');
+    await tick(20);
+    app.forgetAnalyzeLayout();
+    check('Analyze without a result is Balanced', app.analyzeLayout() === 'balanced');
+    await app.openAddressing();
+    await tick(40);
+    check('GEN-5: the first result switches a never-chosen layout to Results-focused (the control says so)', app.analyzeLayout() === 'results' && q('button[data-an-layout="results"]')!.getAttribute('aria-checked') === 'true' && doc.body.getAttribute('data-an-layout') === 'results', `${app.analyzeLayout()} ${q('button[data-an-layout="results"]')!.getAttribute('aria-checked')} ${doc.body.getAttribute('data-an-layout')}`);
+    app.setAnalyzeLayout('balanced');
+    app.setTraceForm({ from: 'muc-rtr:lan0', to: 'hq-log', service: '', vrf: 'auto', back: false });
+    app.runTrace();
+    await tick(40);
+    check('GEN-5: a layout chosen on purpose (even Balanced) always wins: the next result leaves it', app.analyzeLayout() === 'balanced', app.analyzeLayout());
+    await app.exitWorkspace();
+    app.forgetAnalyzeLayout();
+  }
 }

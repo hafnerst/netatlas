@@ -124,6 +124,8 @@ export class AnalyzeController {
   savedView: { k: number; tx: number; ty: number; focus: boolean } | null = null;
   /** the panels' layout (a view setting of this page, never saved) */
   layout: AnalyzeLayout = 'balanced';
+  /** has the person chosen a layout themselves (then a result never changes it)? */
+  layoutChosen = false;
   /** the component explored in the overview: chosen on purpose (selecting another object does not replace it) */
   explore: Explorer | null = null;
   /** this session's recent and pinned results (bounded: overview.ts; never saved) */
@@ -300,7 +302,8 @@ export class AnalyzeController {
   }
 
   /** Choose the panels' layout: balanced, diagram-focused or results-focused. */
-  setLayout(l: AnalyzeLayout): void {
+  setLayout(l: AnalyzeLayout, byPerson = true): void {
+    if (byPerson) this.layoutChosen = true;
     this.layout = l;
     this.host.resetDockHeight();
     this.host.doc.body.setAttribute('data-an-layout', l);
@@ -314,6 +317,13 @@ export class AnalyzeController {
     if (prev) return;
     this.history.unshift({ id: ++this.histId, task, mode, question, context, layers, fingerprint: fingerprintId(model), model, at, sel: '', evidenceLimited: limited, pinned: false, data });
     this.history = boundHistory(this.history);
+    // the first result: the results get the room, but only while no layout was chosen on purpose (its caller renders next)
+    if (!this.layoutChosen && this.layout === 'balanced') {
+      this.layout = 'results';
+      this.host.doc.body.setAttribute('data-an-layout', 'results');
+      this.host.resetDockHeight();
+      this.host.applyDockHeight();
+    }
   }
 
   /** The history entry of a result on screen (its selection follows it). */
