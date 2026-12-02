@@ -2323,3 +2323,7 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 @media (pointer: coarse) {
   .region-tabs [role="tab"], .region-edit { min-height: 36px; }
 }
+/* ux2-regions: forced colours: the tab in front is Highlight, as every selected tab (A11Y-8); this block's own background would win otherwise */
+@media (forced-colors: active) {
+  .region-bar .region-tabs [role="tab"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+}
