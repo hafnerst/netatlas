@@ -39,6 +39,9 @@ const GEO = `(() => {
   return {
     side: Math.round(side.width),
     canvas: Math.round(canvas.width),
+    main: Math.round(document.querySelector('main').getBoundingClientRect().width),
+    // the one-region layout of a small window (Diagram | Objects | Inspector): the region in front, else null
+    region: netatlas.region(),
     pageScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     splitter: getComputedStyle(sp).display !== 'none' && sp.getBoundingClientRect().width > 0,
     now: Number(sp.getAttribute('aria-valuenow')),
@@ -131,10 +134,15 @@ test('tabs never cut off or squeezed, the active one always shown, and no sidewa
     for (const chosen of [null, 2000]) {
       await page.eval(chosen ? `netatlas.splitter.set(${chosen}), true` : `netatlas.splitter.set(null), true`);
       for (const [W, H] of [[1440, 900], [1100, 800], [1000, 700], [861, 700], [800, 760], [600, 700]]) {
+        // (each size from the large layout, as a person resizing the window would)
+        await page.eval(`netatlas.showRegion('diagram'), true`);
         for (const z of [1, 1.5, 2]) {
           for (const tab of ['edit', 'details', 'legend', 'relations', 'problems', 'yaml']) {
+            // (the size first: in a small window a tab of the Inspector brings it to the front)
+            await at(page, W, H, z);
             await page.eval(`netatlas.showTab('${tab}'), true`);
-            const g = await at(page, W, H, z);
+            await page.settle();
+            const g = await page.eval(GEO);
             const where = `${W}px ${z * 100}% ${chosen ? 'widest' : 'default'} ${tab}`;
             if (g.pageScroll > 0) problems.push(`${where}: the page scrolls sideways by ${g.pageScroll}px`);
             const cut = g.tabs.filter((t) => !t.whole).map((t) => t.name);
@@ -142,6 +150,10 @@ test('tabs never cut off or squeezed, the active one always shown, and no sidewa
             if (!g.tabs.some((t) => t.active && t.whole)) problems.push(`${where}: the active tab is not shown whole`);
             const narrow = W / z <= 860;
             if (narrow === g.splitter) problems.push(`${where}: the splitter is ${g.splitter ? 'shown' : 'hidden'}`);
+            // under 720 px of width or 560 of height one region at a time: a tab of the Inspector brings it to the front, whole
+            const one = W / z <= 720 || H / z <= 560;
+            if (one !== (g.region === 'inspector')) problems.push(`${where}: ${one ? 'the Inspector is not in front' : 'one region at a time'} (${g.region})`);
+            if (one && Math.abs(g.side - g.main) > 1) problems.push(`${where}: the Inspector has ${g.side} of ${g.main}px`);
             if (!narrow && g.canvas < 330) problems.push(`${where}: the diagram has only ${g.canvas}px`);
           }
         }
@@ -163,7 +175,13 @@ test('a very short window: the tabs stay on one row; those that don\'t fit are i
   try {
     await page.eval(`netatlas.loadExample(0), true`);
     await page.settle(150);
-    const state = `(() => { const tabs = [...document.querySelectorAll('#side .tabs button[data-tab]')]; const nav = document.querySelector('#side .tabs'); return { shown: tabs.filter((b) => !b.hidden).map((b) => b.getAttribute('data-tab')), hidden: tabs.filter((b) => b.hidden).map((b) => b.getAttribute('data-tab')), more: !document.querySelector('.tabs-more').hidden, rows: new Set(tabs.filter((b) => !b.hidden).map((b) => Math.round(b.getBoundingClientRect().top))).size, fits: tabs.filter((b) => !b.hidden).every((b) => { const r = b.getBoundingClientRect(), n = nav.getBoundingClientRect(); return r.right <= n.right + 0.5 && b.scrollWidth <= b.clientWidth + 1; }), active: netatlas.currentTab(), label: document.getElementById('tabs-more-btn').getAttribute('aria-label') }; })()`;
+    const state = `(() => { const tabs = [...document.querySelectorAll('#side .tabs button[data-tab]')]; const nav = document.querySelector('#side .tabs'); return { shown: tabs.filter((b) => !b.hidden).map((b) => b.getAttribute('data-tab')), hidden: tabs.filter((b) => b.hidden).map((b) => b.getAttribute('data-tab')), hiddenText: tabs.filter((b) => b.hidden).map((b) => b.textContent), more: !document.querySelector('.tabs-more').hidden, rows: new Set(tabs.filter((b) => !b.hidden).map((b) => Math.round(b.getBoundingClientRect().top))).size, fits: tabs.filter((b) => !b.hidden).every((b) => { const r = b.getBoundingClientRect(), n = nav.getBoundingClientRect(); return r.right <= n.right + 0.5 && b.scrollWidth <= b.clientWidth + 1; }), active: netatlas.currentTab(), label: document.getElementById('tabs-more-btn').getAttribute('aria-label'), region: netatlas.region(), side: Math.round(document.getElementById('side').getBoundingClientRect().width) }; })()`;
+    // one region at a time (D16): the Inspector has the whole width, where its six tabs fit on the one row
+    await page.eval(`netatlas.showTab('edit'), true`);
+    const s0 = await page.eval(state);
+    assert.deepEqual([s0.region, s0.side, s0.more, s0.hidden.length, s0.rows, s0.fits], ['inspector', 400, false, 0, 1, true]);
+    // a label that grows (many problems) leaves too little room on the row: the rest goes into More ▾
+    await page.eval(`document.querySelector('#side .tabs [data-tab="problems"]').textContent = 'Problems (1234 errors and warnings)', true`);
     for (const tab of ['edit', 'details', 'legend', 'relations', 'problems', 'yaml']) {
       await page.eval(`netatlas.showTab('${tab}'), true`);
       const s = await page.eval(state);
@@ -172,7 +190,7 @@ test('a very short window: the tabs stay on one row; those that don\'t fit are i
       assert.equal(s.fits, true, `${tab}: no tab on the row is cut off`);
       assert.ok(s.shown.includes(tab), `${tab}: the active tab is on the row (${s.shown})`);
       assert.ok(s.hidden.length > 0 && !s.hidden.includes(tab), tab);
-      assert.equal(s.label, 'More tabs: ' + s.hidden.map((t) => t[0].toUpperCase() + t.slice(1)).join(', ').replace('Yaml', 'YAML'));
+      assert.equal(s.label, 'More tabs: ' + s.hiddenText.join(', '));
     }
     // the keyboard: ↓ opens it on its first entry, Enter picks, the picked tab has the focus; Esc closes and returns to More
     await page.eval(`netatlas.showTab('edit'), document.getElementById('tabs-more-btn').focus(), true`);

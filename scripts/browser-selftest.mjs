@@ -150,8 +150,8 @@ export function runPublicSelfTest(size = '1600,1000') {
 
 /**
  * Window sizes at which the page must fit its viewport: a maximized desktop
- * window, windows that are not maximized, the two narrow layouts, and zoomed
- * pages. Browser zoom shrinks the viewport measured in CSS pixels (a
+ * window, windows that are not maximized, the two narrow layouts, the
+ * one-region layout (under 560 px high or 720 px wide), and zoomed pages. Browser zoom shrinks the viewport measured in CSS pixels (a
  * 1600x900 window at 200% has the viewport of an 800x450 window), so a
  * zoomed page is checked as that smaller window.
  */
@@ -160,12 +160,17 @@ export const VIEWPORTS = [
   { name: 'desktop', size: '1600,1000' },
   { name: 'not maximized', size: '1280,620' },
   { name: 'short and wide', size: '1400,480' },
-  { name: 'narrow (under 1100px)', size: '1000,700' },
-  { name: 'narrow (under 860px)', size: '800,640' },
+  // (tall enough to keep the panels side by side: a headless window's page is about 140px shorter than the window,
+  // and under 560px of height the one-region layout takes over, which the sizes below cover)
+  { name: 'narrow (under 1100px)', size: '1000,760' },
+  { name: 'narrow (under 860px)', size: '800,760' },
   { name: '1920x1080 zoomed to 150%', size: '1280,720' },
   { name: '1600x900 zoomed to 200%', size: '800,450' },
   { name: '1920x1080 zoomed to 300%', size: '640,360' },
   { name: 'small window', size: '600,520' },
+  // one region at a time (Diagram | Objects | Inspector): a short laptop window, and a 1400px screen zoomed to 200%
+  { name: 'short laptop window (one region at a time)', size: '1280,540' },
+  { name: '1400x1600 zoomed to 200% (one region at a time)', size: '700,800' },
 ];
 
 /** Run the in-page viewport check (#viewportcheck) at one window size. */
