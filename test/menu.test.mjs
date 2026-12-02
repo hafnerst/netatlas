@@ -337,7 +337,7 @@ test('PNG export: scale and file names', () => {
   assert.equal(files.pictureBaseName('a/b:c.yaml'), 'a_b_c');
 });
 
-test('Auto-arrange: three direct options (Default, Compact, Structured) in one labelled group; the matching one is selected and disabled; no Spacious anywhere', () => {
+test('Auto-arrange: three direct options (Default, Compact, Structured) in one labelled group; the matching one is selected and aria-disabled (still focusable); no Spacious anywhere', () => {
   // (the application: App and its Auto-arrange controller)
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8') + '\n' + readFileSync(join(root, 'src', 'ui', 'arrange-controller.ts'), 'utf8');
   const group = /<div id="arrange-group"[^>]*>([\s\S]*?)\n  <\/div>/.exec(header);
@@ -361,7 +361,7 @@ test('Auto-arrange: three direct options (Default, Compact, Structured) in one l
   assert.match(app, /const matches = known\.matches;/);
   assert.match(ls, /const k = s\.filteredArrangedWithKnown\(v\);\s+if \(!exact \|\| !k\.unknown\.length\) return \{ status: s\.filteredStatusKnown\(v\), matches: k\.matches, pending: k\.unknown\.length > 0 \};/);
   assert.match(ls, /const k = d\.arrangedWithKnown\(v\);\s+const status = d\.layoutStatusKnown\(v\);\s+if \(!exact \|\| !k\.unknown\.length\) return \{ status, matches: k\.matches, pending: k\.unknown\.length > 0 \};/);
-  assert.match(app, /const isCurrent = st === current;\s+const same = !isCurrent && matches\.indexOf\(st\) >= 0;\s+b\.disabled = isCurrent \|\| same;\s+b\.setAttribute\('aria-pressed', isCurrent \? 'true' : 'false'\);/);
+  assert.match(app, /const isCurrent = st === current;\s+const same = !isCurrent && matches\.indexOf\(st\) >= 0;\s+(?:\/\/[^\n]*\n\s+)?b\.disabled = same;\s+if \(isCurrent\) b\.setAttribute\('aria-disabled', 'true'\);\s+else b\.removeAttribute\('aria-disabled'\);\s+b\.setAttribute\('aria-pressed', isCurrent \? 'true' : 'false'\);/);
   // the A key and any other caller go through the same check, so a disabled option cannot be bypassed
   assert.match(app, /if \(\(s\.isFiltered\(\) \? s\.filteredArrangedWith\(view\) : d\.arrangedWith\(view\)\)\.indexOf\(strategy\) >= 0\) return;/);
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
