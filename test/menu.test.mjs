@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { root, load } from './helpers.mjs';
 
 const html = readFileSync(join(root, 'src', 'index.html'), 'utf8');
-const header = /<header class="topbar">([\s\S]*?)<\/header>/.exec(html)[1];
+const header = /<header class="topbar"[^>]*>([\s\S]*?)<\/header>/.exec(html)[1];
 const menu = /<div id="main-menu"[^>]*>([\s\S]*?)\n    <\/div>/.exec(header)[1];
 const css = readFileSync(join(root, 'src', 'styles.css'), 'utf8');
 
@@ -53,7 +53,7 @@ test('File menu: New model, Open model…, Save model, Save model as…, Close m
   assert.match(cmds, /const name = app\.linkedFileName;/);
   assert.match(app, /return this\.linked && this\.handle \? this\.handle\.name : null;/);
   assert.match(cmds, /`Save the model to “\$\{name\}” \(Ctrl\+S\)/);
-  assert.match(cmds, /'Not available: the model is not linked to a file this page may write\. Use Save model as… to choose one\.'/);
+  assert.match(cmds, /'Not available: this model is not linked to a file\. Use Save model as… to write it\.'/);
   assert.match(cmds, /'Download a copy of the model as a YAML file: this browser can’t save to a file you choose \(Ctrl\+Shift\+S\)'/);
   // the start screen and the error page use the same words
   assert.match(html, /<button id="open-empty"[^>]*>\s*<span class="start-title">Open model…<\/span>\s*<span class="start-sub">Choose a YAML file, or drop one here<\/span>/);
@@ -216,7 +216,7 @@ test('Find menu: next to Export, with Find in diagram… (/) and Filter object l
 });
 
 test('diagram filters: one group at the right of the toolbar, with a Filters drop-down for what does not fit', () => {
-  const group = /<div id="filters-slot" class="filters-slot">\s*<div id="filters-group" class="tool-group filters-group" role="group" aria-label="Diagram filters">\s*<span id="filters-title" class="tool-group-title">Filters<\/span>\s*<div id="view-filters" class="view-filters">([\s\S]*?)\n  <\/div>\n  <\/div>\n  <\/div>\n  <div class="theme-wrap">[\s\S]*?<\/div>\n<\/header>/.exec(html);
+  const group = /<div id="filters-slot" class="filters-slot">\s*<div id="filters-group" class="tool-group filters-group" role="group" aria-label="Diagram filters">\s*<span id="filters-title" class="tool-group-title">Filters<\/span>\s*<div id="view-filters" class="view-filters">([\s\S]*?)\n  <\/div>\n  <\/div>\n  <\/div>\n  <div id="filters-pop-wrap"[\s\S]*?<\/div>\n  <div class="theme-wrap">[\s\S]*?<\/div>\n<\/header>/.exec(html);
   assert.ok(group, 'the filters are one labelled group, the last thing in the toolbar before the theme switch');
   const opts = [...group[1].matchAll(/<label class="opt[^"]*" data-priority="(\d)"[^>]*><input id="([^"]+)"/g)].map((m) => [m[2], Number(m[1])]);
   // (IP and Non-IP: the physical view's connections, shown when the model has non-IP interconnects)
@@ -224,7 +224,7 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   // the Device types filter stays next to Devices; the old Endpoints and Servers switches are gone
   assert.ok(group[1].indexOf('class="devices-wrap"') < group[1].indexOf('class="types-wrap"') && group[1].indexOf('class="types-wrap"') < group[1].indexOf('id="opt-labels"'));
   assert.doesNotMatch(group[1], /opt-type-|data-device-type/);
-  assert.match(group[1], /<button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters/);
+  assert.match(group[1], /<button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters/);
   // on the start screen every filter is disabled; the app enables them once a model is drawn
   const inputs = [...group[1].matchAll(/<input id="(opt-[^"]+)"[^>]*>/g)];
   assert.equal(inputs.length, 6);
@@ -367,10 +367,12 @@ test('Auto-arrange: three direct options (Default, Compact, Structured) in one l
   assert.doesNotMatch(css, /\.arrange-btn\[data-status/);
   // presentation: the label above one row of the three buttons, the whole group in a dashed frame
   assert.match(group[1], /<span id="arrange-title"[^>]*>Auto-arrange<\/span>\s*<div class="arrange-btns">\s*<button id="btn-arrange-default"[\s\S]*?<button id="btn-arrange-structured"[^>]*>Structured<\/button>\s*<\/div>/);
-  assert.match(css, /\.tool-group \{[^}]*flex-direction: column;[^}]*border: 1px dashed var\(--frame\);/);
+  // (a thin divider, not a dashed frame: the dashes looked like the start screen's drop zone)
+  assert.match(css, /\.tool-group \{[^}]*flex-direction: column;/);
+  assert.match(css, /\.tool-group \{ border: 0; border-left: 1px solid var\(--frame\);/);
   assert.match(css, /\.arrange-btns \{ display: flex; \}/);
-  // the label takes no width above the buttons, so no narrow toolbar hides it
-  for (const block of css.match(/@container[^{]*\{(?:[^{}]*\{[^}]*\})*[^{}]*\}/g) || []) assert.doesNotMatch(block, /\.(arrange-title|tool-group-title)/);
+  // the labels are for wide windows: below 1600 px the container rule hides them visually and keeps them as the groups' names (clip, never display: none)
+  for (const block of css.match(/@container[^{]*\{(?:[^{}]*\{[^}]*\})*[^{}]*\}/g) || []) if (/tool-group-title/.test(block)) { assert.match(block, /max-width: 1600px/); assert.match(block, /clip: rect\(0 0 0 0\)/); assert.doesNotMatch(block, /display: none/); }
 });
 
 test('toolbar groups: View, Auto-arrange and Filters each have a label above their controls, in the same dashed frame', () => {
@@ -400,7 +402,7 @@ test('toolbar groups: View, Auto-arrange and Filters each have a label above the
     assert.ok(ratio(v('frame'), v('panel')) >= 3, `${name}: frame ${v('frame')} on ${v('panel')} = ${ratio(v('frame'), v('panel')).toFixed(2)}:1`);
     assert.ok(ratio(v('frame'), v('panel')) > ratio(v('border'), v('panel')) + 1, `${name}: clearly stronger than the old border colour`);
   }
-  assert.match(css, /\.tool-group \{[^}]*padding: 2px 6px 4px; border: 1px dashed var\(--frame\); border-radius: 8px;/);
+  assert.match(css, /\.tool-group \{[^}]*padding: 2px 6px 4px;/);
   // the filter row keeps its collapsing (App.layoutFilters); it now measures the slot that holds the group
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
   assert.match(app, /const avail = slot\.clientWidth - chrome;/);
@@ -448,16 +450,18 @@ test('Help → License names the license of LICENSE and package.json, and embeds
 });
 
 test('Analyze menu: between Find and Simulate, built like the others: the task areas in order (Overview, Communication, Resilience, Design review, Addressing), then Focus — a view aid in a window; entries that open the workspace do not announce a dialog', () => {
-  const header = /<header class="topbar">([\s\S]*?)<\/header>/.exec(html)[1];
+  const header = /<header class="topbar"[^>]*>([\s\S]*?)<\/header>/.exec(html)[1];
   const order = [...header.matchAll(/<button id="([a-z-]+-btn)" type="button" class="menu-btn"/g)].map((m) => m[1]);
   assert.deepEqual(order.slice(0, 6), ['menu-btn', 'export-btn', 'find-btn', 'analyze-btn', 'simulate-btn', 'help-btn']);
   const whole = /<div id="analyze-menu" class="dropdown menu" role="menu" aria-label="Analyze" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   assert.deepEqual([...whole.matchAll(/data-command="([^"]+)"/g)].map((m) => m[1]), ['analyze.overview', 'trace.open', 'analyze.diagnose', 'trace.exit', 'analyze.spof', 'analyze.outage', 'analyze.capacity', 'analyze.checks', 'analyze.findings', 'analyze.addressing', 'focus.window', 'focus.exit']);
   assert.match(whole, /<button id="btn-addressing" type="button" role="menuitem" data-command="analyze\.addressing" title="Open or create a model first" disabled><span class="mi-label">Addressing<\/span><span class="mi-hint">I<\/span><\/button>/);
   assert.match(whole, /<button id="btn-trace" type="button" role="menuitem" data-command="trace\.open"[^>]*><span class="mi-label">Communication<\/span><span class="mi-hint">T<\/span>/);
-  assert.match(whole, /<button id="btn-diagnose" type="button" role="menuitem" data-command="analyze\.diagnose"[^>]*><span class="mi-label">Diagnose selected communication<\/span><span class="mi-hint">Shift\+D<\/span>/);
+  assert.match(whole, /<button id="btn-diagnose" type="button" role="menuitem" data-command="analyze\.diagnose"[^>]*><span class="mi-label">Diagnose communication<\/span><span class="mi-hint">Shift\+D<\/span>/);
   assert.match(whole, /<button id="btn-trace-exit" type="button" role="menuitem" data-command="trace\.exit"[^>]*><span class="mi-label">Clear path trace<\/span>/);
-  assert.match(whole, /<button id="btn-spof" type="button" role="menuitem" data-command="analyze\.spof" title="Open or create a model first" disabled><span class="mi-label">Resilience: single-component failures<\/span><\/button>/);
+  assert.match(whole, /<button id="btn-spof" type="button" role="menuitem" data-command="analyze\.spof" title="Open or create a model first" disabled><span class="mi-label">Single-component failures<\/span><\/button>/);
+  // the groups carry their headings (Question, Resilience, Design review), so the entries drop the repeated prefixes; the palette keeps the full wording
+  assert.deepEqual([...whole.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), ['Question', 'Resilience', 'Design review']);
   // focus mode: a tool window of every workspace (a dialog), and its exit
   assert.match(header, /<button id="btn-focus" type="button" role="menuitem" data-command="focus\.window" aria-haspopup="dialog"[^>]*><span class="mi-label">Focus…<\/span><span class="mi-hint">Shift\+F<\/span>/);
   assert.match(header, /<button id="btn-focus-exit" type="button" role="menuitem" data-command="focus\.exit"[^>]*><span class="mi-label">Exit focus<\/span>/);
@@ -475,7 +479,7 @@ test('Analyze menu: between Find and Simulate, built like the others: the task a
   assert.match(sim, /<button id="btn-sim-start" type="button" role="menuitem" data-command="sim\.start" aria-haspopup="dialog"[^>]*><span class="mi-label">Start simulation…<\/span>/);
   assert.match(sim, /<button id="btn-sim-exit" type="button" role="menuitem" data-command="sim\.exit"[^>]*><span class="mi-label">Exit simulation<\/span>/);
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
-  assert.match(cmds, /id: 'analyze\.spof',\s+label: 'Resilience: single-component failures',\s+group: 'Analyze',/);
+  assert.match(cmds, /id: 'analyze\.spof',\s+label: 'Resilience: single-component failures',\s+menuLabel: 'Single-component failures',\s+group: 'Analyze',/);
   assert.doesNotMatch(cmds, /id: 'sim\.spof'/);
   assert.match(cmds, /id: 'analyze\.addressing',[\s\S]{0,120}keys: \{ combos: \[\{ key: 'i' \}\] \},[\s\S]{0,400}state: \(app\) => needDiagram\(app,/);
 });

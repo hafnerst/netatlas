@@ -83,6 +83,8 @@ import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
 import { applyRoving, outlineKey, rovingFocus } from './outline-keys';
+import { ToolbarFit } from './toolbar-fit';
+import { plural } from './plural';
 import { generateMac } from '../analysis/helpers';
 import { Command, buildCommands, isMac, keyLabel, matchesKey } from './commands';
 import { PaletteItem, commandItems, objectItems, paletteList, rankItems, resultsText } from './palette';
@@ -420,7 +422,10 @@ export class App {
    * all; at most one is open. Opening with `focus` moves the focus to its
    * first available entry (keyboard use).
    */
-  openMenu(menuId: string | null, focus = false): void {
+  openMenu(menuId: string | null, focus = false, keepOverflow = false): void {
+    // opening a menu closes the header's popovers; a menu that lives in the overflow menu keeps that one open
+    if (this.tbFit) this.tbFit.closePopovers();
+    if (!keepOverflow && !(menuId && this.$(menuId).closest('#overflow-menu'))) this.setOverflow(false);
     for (const [btnId, id] of App.MENUS) {
       const menu = this.$(id);
       const btn = this.$(btnId);
@@ -438,6 +443,35 @@ export class App {
         (first || btn).focus();
       }
     }
+  }
+
+  /** The overflow menu ("⋯" or "☰": the menus that don't fit the header). `focus` moves the focus to its first entry. */
+  setOverflow(open: boolean, focus = false): void {
+    const panel = this.$('overflow-menu');
+    const btn = this.$('overflow-btn') as HTMLButtonElement;
+    const show = open && !(btn.parentElement as HTMLElement).hidden;
+    if (show) {
+      this.openMenu(null, false, true);
+      this.openMoreFilters(false);
+      this.openDevices(false);
+      this.openTypes(false);
+    }
+    panel.hidden = !show;
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    btn.classList.toggle('active', show);
+    if (show) {
+      this.keepInWindow(panel);
+      if (focus) {
+        const first = panel.querySelector('button:not(:disabled)') as HTMLElement | null;
+        if (first) first.focus();
+      }
+    }
+  }
+
+  /** The entries of the overflow menu that can be reached now (its menu buttons, and the entries of the one expanded). */
+  private overflowItems(): HTMLElement[] {
+    const panel = this.$('overflow-menu');
+    return (Array.prototype.slice.call(panel.querySelectorAll('button:not(:disabled)')) as HTMLElement[]).filter((b) => !b.closest('[hidden]'));
   }
 
   /**
@@ -479,6 +513,9 @@ export class App {
       const btn = this.$(btnId);
       const menu = this.$(menuId);
       const isOpen = (): boolean => !menu.hidden;
+      // a menu that sits in the overflow menu is an accordion group there: the arrows move through the whole list,
+      // → opens it, ← or Esc closes it again (the overflow menu stays), and Esc on its button closes the overflow menu
+      const inOverflow = (): boolean => !!menu.closest('#overflow-menu');
       // the entries that can be reached now: enabled, and not inside a closed submenu
       const items = (): HTMLElement[] => (Array.prototype.slice.call(menu.querySelectorAll('button:not(:disabled)')) as HTMLElement[]).filter((b) => !b.closest('[hidden]'));
       const parentEntry = (el: Element | null): HTMLElement | null => {
@@ -486,8 +523,37 @@ export class App {
         return sub ? (menu.querySelector(`[aria-controls="${sub.id}"]`) as HTMLElement | null) : null;
       };
       const neighbour = (step: number): void => this.openMenu(App.MENUS[(at + step + App.MENUS.length) % App.MENUS.length][1], true);
-      btn.addEventListener('click', () => this.openMenu(isOpen() ? null : menuId));
+      btn.addEventListener('click', (e) => {
+        if (inOverflow()) {
+          // a click made with the keyboard has no pointer position: the focus then follows into the group
+          const opening = !isOpen();
+          this.openMenu(opening ? menuId : null, opening && (e as MouseEvent).detail === 0, true);
+        } else this.openMenu(isOpen() ? null : menuId);
+      });
       btn.addEventListener('keydown', (e) => {
+        if (inOverflow()) {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.openMenu(menuId, true, true);
+          } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (isOpen()) this.openMenu(null, false, true);
+            else {
+              this.setOverflow(false);
+              this.$('overflow-btn').focus();
+            }
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            e.stopPropagation();
+            const list = this.overflowItems();
+            const pos = list.indexOf(btn);
+            const to = e.key === 'Home' ? list[0] : e.key === 'End' ? list[list.length - 1] : list[(pos + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length];
+            if (to) to.focus();
+          } else if (e.key === 'Tab') this.setOverflow(false);
+          return;
+        }
         if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           this.openMenu(menuId, true);
@@ -512,6 +578,35 @@ export class App {
         } else this.openMenu(null);
       });
       menu.addEventListener('keydown', (e) => {
+        if (inOverflow()) {
+          const active = this.doc.activeElement as HTMLElement | null;
+          const owner = parentEntry(active);
+          if (owner && (e.key === 'Escape' || e.key === 'ArrowLeft')) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.setSubmenu(owner, false);
+            owner.focus();
+          } else if (active && active.getAttribute('aria-haspopup') === 'menu' && e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.setSubmenu(active, true, true);
+          } else if (e.key === 'Escape' || e.key === 'ArrowLeft') {
+            // back to this group's button; the overflow menu stays open
+            e.preventDefault();
+            e.stopPropagation();
+            this.openMenu(null, false, true);
+            btn.focus();
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            e.stopPropagation();
+            const all = this.overflowItems();
+            const at2 = all.indexOf(active as HTMLElement);
+            const to = e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : all[(at2 + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
+            if (to) to.focus();
+          } else if (e.key === 'ArrowRight') e.stopPropagation();
+          else if (e.key === 'Tab') this.setOverflow(false);
+          return;
+        }
         const list = items();
         const pos = list.indexOf(this.doc.activeElement as HTMLElement);
         const active = this.doc.activeElement as HTMLElement | null;
@@ -724,7 +819,7 @@ export class App {
     if (this.copyName) return { kind: 'copy', text: `copy downloaded as “${this.copyName}”, not linked to a file` };
     if (this.example !== null) return { kind: 'example', text: 'built-in example, not saved as a file of yours' };
     if (d.origin === 'new') return { kind: 'new', text: 'new model, not saved yet' };
-    return { kind: 'unlinked', text: 'opened read-only: Save model as… to save it' };
+    return { kind: 'unlinked', text: 'not linked to a file: Save model as… to write it' };
   }
 
   /**
@@ -1678,7 +1773,9 @@ export class App {
     const s = this.session;
     const d = this.mdoc;
     const body = this.doc.body;
-    body.setAttribute('data-state', d ? 'loaded' : this.loadErrors.length ? 'error' : 'empty');
+    const stateNow = d ? 'loaded' : this.loadErrors.length ? 'error' : 'empty';
+    const stateChanged = body.getAttribute('data-state') !== stateNow;
+    body.setAttribute('data-state', stateNow);
     body.setAttribute('data-view', s ? s.state.view : 'none');
     body.setAttribute('data-dirty', d && d.dirty ? 'true' : 'false');
     const views = this.doc.querySelectorAll('[data-view-btn]');
@@ -1697,8 +1794,21 @@ export class App {
       pb.textContent = e + w + f ? `Problems (${e + w + f})` : 'Problems';
       pb.classList.toggle('has-errors', e > 0 || (!!d && d.findings.some((x) => x.severity === 'error')));
     }
-    (this.$('btn-undo') as HTMLButtonElement).disabled = !d || !d.canUndo() || d.undoLocked();
-    (this.$('btn-redo') as HTMLButtonElement).disabled = !d || !d.canRedo() || d.undoLocked(true);
+    const undoBtn = this.$('btn-undo') as HTMLButtonElement;
+    const redoBtn = this.$('btn-redo') as HTMLButtonElement;
+    undoBtn.disabled = !d || !d.canUndo() || d.undoLocked();
+    redoBtn.disabled = !d || !d.canRedo() || d.undoLocked(true);
+    // each one names its step ("Undo: Add device"; the tooltip adds the key), or says why there is nothing to do
+    const stepName = (verb: 'Undo' | 'Redo', keys: string, label: string | null, locked: boolean): [string, string] => {
+      const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? `${verb}: paused during the simulation` : `${verb}: ${label}`;
+      return [name, `${name} (${keys})`];
+    };
+    const [undoName, undoTip] = stepName('Undo', 'Ctrl+Z', d ? d.canUndo() : null, !!d && d.undoLocked());
+    const [redoName, redoTip] = stepName('Redo', 'Ctrl+Y', d ? d.canRedo() : null, !!d && d.undoLocked(true));
+    undoBtn.setAttribute('aria-label', undoName);
+    undoBtn.title = undoTip;
+    redoBtn.setAttribute('aria-label', redoName);
+    redoBtn.title = redoTip;
     this.updateFileMenu();
     // exporting needs a diagram: a model that could be drawn
     const ex = this.$('btn-export-as') as HTMLButtonElement;
@@ -1708,8 +1818,6 @@ export class App {
     this.syncCommands();
     this.updateModeBanner();
     if (!s && this.findOpen) this.closeFind();
-    this.$('btn-undo').title = d && d.canUndo() ? (d.undoLocked() ? 'Undo: paused during the simulation' : `Undo: ${d.canUndo()} (Ctrl+Z)`) : 'Undo (Ctrl+Z)';
-    this.$('btn-redo').title = d && d.canRedo() ? (d.undoLocked(true) ? 'Redo: paused during the simulation' : `Redo: ${d.canRedo()} (Ctrl+Y)`) : 'Redo (Ctrl+Y)';
     const st = this.$('status');
     while (st.firstChild) st.removeChild(st.firstChild);
     if (d) {
@@ -1728,15 +1836,17 @@ export class App {
       if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
       const rest = el(this.doc, 'span', { class: 'status-rest' });
       st.appendChild(rest);
+      // in the order of their value: the file, whether the model is valid, the counts, then the model's own title (the rest of a narrow bar is cut)
       const parts: Array<HTMLElement | string> = [
         el(this.doc, 'span', { class: 'file-state', 'data-file': fs.kind }, [fs.text]),
         d.dirty ? el(this.doc, 'span', { class: 'dirty' }, ['unsaved changes']) : '',
-        m ? `${m.title} · ${m.devices.length} devices · ${m.index.interfaces.size} interfaces · ${m.links.length} cables · ${m.networks.length} networks · ${m.relations.length} logical relations${m.interconnects.length ? ` · ${m.interconnects.length} non-IP interconnect${m.interconnects.length === 1 ? '' : 's'}` : ''}` : '',
-        d.errors.length ? el(this.doc, 'span', { class: 'errcount' }, [`${d.errors.length} error${d.errors.length > 1 ? 's' : ''}`]) : '',
-        d.warnings.length ? `${d.warnings.length} warning${d.warnings.length > 1 ? 's' : ''}` : '',
-        d.findings.length ? `${d.findings.length} check finding${d.findings.length > 1 ? 's' : ''}` : '',
+        d.errors.length ? el(this.doc, 'span', { class: 'errcount' }, [plural(d.errors.length, 'error')]) : '',
+        d.warnings.length ? plural(d.warnings.length, 'warning') : '',
+        d.findings.length ? plural(d.findings.length, 'check finding') : '',
+        m ? el(this.doc, 'span', { class: 'st-counts' }, [`${plural(m.devices.length, 'device')} · ${plural(m.index.interfaces.size, 'interface')} · ${plural(m.links.length, 'cable')} · ${plural(m.networks.length, 'network')} · ${plural(m.relations.length, 'logical relation')}${m.interconnects.length ? ` · ${plural(m.interconnects.length, 'non-IP interconnect')}` : ''}`]) : '',
         s && s.isFiltered() ? el(this.doc, 'span', { class: 'filtered-note' }, [`showing ${s.shownDevices().size} of ${s.model.devices.length} devices`]) : '',
         s && !this.typesSummary().all ? el(this.doc, 'span', { class: 'filtered-note types-note' }, [`device types: ${this.typesSummary().text} (off: ${this.typesSummary().off.join(', ')})`]) : '',
+        m ? el(this.doc, 'span', { class: 'st-note' }, [m.title]) : '',
       ].filter((p) => p !== '');
       parts.forEach((p, i) => {
         if (i) rest.appendChild(this.doc.createTextNode(' · '));
@@ -1745,7 +1855,7 @@ export class App {
       rest.title = rest.textContent || '';
       this.doc.title = `${d.dirty ? '● ' : ''}${m ? m.title : d.fileName} — netatlas`;
     } else {
-      st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${this.loadErrors.length} error(s)` : 'No model open · everything runs locally in this page';
+      st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${plural(this.loadErrors.length, 'error')}` : 'No model open · everything runs locally in this page';
       this.doc.title = 'netatlas';
     }
     this.announceStatus();
@@ -1773,6 +1883,11 @@ export class App {
     this.updateDevicesControl();
     this.updateLayoutStatus();
     this.layoutFilters();
+    // the groups that need a model appear or go: the header's parts change their widths
+    if (stateChanged && this.tbFit) {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    }
   }
 
   /** what announceStatus last said: the model it was about, and its error count */
@@ -1866,6 +1981,8 @@ export class App {
   /** the width of the Filters button with its longest label (measured once): the room the filter group keeps for it */
   private moreBtnFull = 0;
   private relayingFilters = false;
+  /** The one-line header's level controller (created by wireToolbarFit). */
+  private tbFit!: ToolbarFit;
 
   /** The filter switches of the toolbar, in page order (Labels … Servers). */
   private filterOpts(): HTMLElement[] {
@@ -1903,6 +2020,19 @@ export class App {
       }
     }
     const logical = this.doc.body.getAttribute('data-view') === 'logical';
+    if (this.tbFit && this.tbFit.level >= 4) {
+      // the Filters popover: every switch sits in it, one under the other; nothing to fit
+      opts.forEach((o, i) => {
+        if (o.parentElement === box) return;
+        const next = opts.slice(i + 1).find((x) => x.parentElement === box);
+        box.insertBefore(o, next || wrap);
+      });
+      btn.hidden = true;
+      this.openMoreFilters(false);
+      this.$('filters-slot').style.minWidth = '0px';
+      this.updateFiltersPopover(opts, logical);
+      return;
+    }
     const shown = (o: HTMLElement): boolean => (logical || !o.classList.contains('logical-only')) && !(logical && o.classList.contains('physical-only')) && !o.hidden;
     const width = (o: HTMLElement): number => this.optWidth.get(o) || 110;
     const btnW = this.moreBtnWidth || 96;
@@ -1969,6 +2099,25 @@ export class App {
     }
   }
 
+  /** The Filters popover's button: how many filters are switched off ("Filters · 2 off"). */
+  private updateFiltersPopover(opts: HTMLElement[], logical: boolean): void {
+    const btn = this.$('filters-pop-btn') as HTMLButtonElement;
+    const shown = (o: HTMLElement): boolean => (logical || !o.classList.contains('logical-only')) && !(logical && o.classList.contains('physical-only')) && !o.hidden;
+    const off: string[] = [];
+    for (const o of opts) {
+      if (!shown(o)) continue;
+      const cb = o.querySelector('input') as HTMLInputElement | null;
+      if (cb && !cb.checked) off.push((o.textContent || '').trim());
+    }
+    if (this.$('devices-btn').getAttribute('data-filtered') === 'true') off.push('Devices');
+    if (this.$('types-btn').classList.contains('filtered')) off.push('Device types');
+    this.$('filters-pop-count').textContent = off.length ? ` · ${off.length} off` : '';
+    btn.classList.toggle('filtered', off.length > 0);
+    btn.disabled = !this.session;
+    btn.setAttribute('aria-label', off.length ? `Diagram filters: ${off.join(', ')} switched off` : 'Diagram filters');
+    btn.title = off.length ? `Switched off or limited: ${off.join(', ')}` : 'Choose what the diagram shows: devices, device types, labels, groups, routes …';
+  }
+
   /** Open or close the Filters drop-down; `focus` moves the focus to its first switch (keyboard use). */
   openMoreFilters(open: boolean, focus = false): void {
     const panel = this.$('more-filters');
@@ -1986,6 +2135,61 @@ export class App {
       const first = panel.querySelector('input:not(:disabled)') as HTMLElement | null;
       if (first) first.focus();
     }
+  }
+
+  /** Self-test: hold the header at a collapse level (0 = nothing collapsed), or null to let the width choose. */
+  pinToolbarLevel(level: number | null): void {
+    this.tbFit.pin(level);
+  }
+
+  /** The header's level controller and the overflow button (ToolbarFit). */
+  private wireToolbarFit(): void {
+    this.tbFit = new ToolbarFit(
+      this.doc,
+      {
+        closeMenus: () => this.openMenu(null),
+        layoutFilters: () => this.layoutFilters(),
+        closeFilterPanels: () => {
+          this.openMoreFilters(false);
+          this.openDevices(false);
+          this.openTypes(false);
+        },
+      },
+      (p) => this.keepInWindow(p),
+    );
+    const btn = this.$('overflow-btn');
+    const panel = this.$('overflow-menu');
+    const isOpen = (): boolean => !panel.hidden;
+    btn.addEventListener('click', (e) => this.setOverflow(!isOpen(), (e as MouseEvent).detail === 0));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.setOverflow(true, true);
+      } else if (e.key === 'Escape' && isOpen()) {
+        e.stopPropagation();
+        this.setOverflow(false);
+      }
+    });
+    // Esc from anywhere inside the open overflow menu returns the focus to its button; focus leaving it closes it
+    panel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.setOverflow(false);
+        btn.focus();
+      }
+    });
+    (btn.parentElement as HTMLElement).addEventListener('focusout', (e) => {
+      const to = (e as FocusEvent).relatedTarget as Node | null;
+      if (isOpen() && to && !(btn.parentElement as HTMLElement).contains(to)) this.openMenu(null);
+    });
+    const win = this.doc.defaultView;
+    const fonts = (this.doc as Document & { fonts?: { ready: Promise<unknown> } }).fonts;
+    if (fonts && fonts.ready) void fonts.ready.then(() => {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    });
+    if (win) win.addEventListener('resize', () => this.tbFit.layout());
   }
 
   private wireMoreFilters(): void {
@@ -2011,6 +2215,11 @@ export class App {
         e.preventDefault();
         boxes[(at + (e.key === 'ArrowDown' ? 1 : boxes.length - 1)) % boxes.length].focus();
       }
+    });
+    // the focus leaving the drop-down (Tab, or a press that takes it elsewhere) closes it: a popover nobody is in must not cover the diagram
+    (btn.parentElement as HTMLElement).addEventListener('focusout', (e) => {
+      const to = (e as FocusEvent).relatedTarget as Node | null;
+      if (!panel.hidden && to && !(btn.parentElement as HTMLElement).contains(to)) this.openMoreFilters(false);
     });
     this.doc.addEventListener('pointerdown', (e) => {
       if (!panel.hidden && !(e.target as Element).closest('.more-filters-wrap')) this.openMoreFilters(false);
@@ -3291,12 +3500,13 @@ export class App {
   /** the element last focused in each region, so that F6 returns there */
   private regionFocus = new Map<string, HTMLElement>();
 
-  /** The regions F6 moves between, in order: the left panel, the diagram, the right panel, the simulation panel, a tool window. */
+  /** The regions F6 moves between, in order: the header, the left panel, the diagram, the right panel, the simulation panel, a tool window. */
   private regions(): HTMLElement[] {
     const d = this.doc;
     const out: HTMLElement[] = [];
     const vis = (e: HTMLElement | null): e is HTMLElement => !!e && !e.hidden && e.getClientRects().length > 0;
-    for (const id of ['outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
+    // (the header is the first region: the menus are one F6 away from anywhere)
+    for (const id of ['topbar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
       const e = d.getElementById(id) as HTMLElement | null;
       // (the narrow simulation layout shows some of them, as its tabs say: the others are not there)
       if (vis(e) && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden') out.push(e);
@@ -3331,7 +3541,7 @@ export class App {
   private wireRegions(): void {
     this.doc.addEventListener('focusin', (e) => {
       const t = e.target as HTMLElement;
-      for (const id of ['outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
+      for (const id of ['topbar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
         const r = this.doc.getElementById(id);
         if (r && r.contains(t)) this.regionFocus.set(id, t);
       }
@@ -4886,6 +5096,7 @@ export class App {
     this.wireDock();
     this.wireRegions();
     this.wireMoreFilters();
+    this.wireToolbarFit();
 
     // side panel: tabs, reference links, protocol filters, editor
     const side = this.$('side');
@@ -5179,7 +5390,7 @@ export class App {
       win.addEventListener('resize', () => {
         this.applyZoom();
         this.placeYamlMark();
-        this.layoutFilters();
+        if (!this.tbFit) this.layoutFilters();
       });
       // a short window starts with the mouse and keyboard help folded (it stays one click away)
       const keys = doc.getElementById('keys') as HTMLDetailsElement | null;

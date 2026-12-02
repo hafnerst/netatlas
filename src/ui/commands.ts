@@ -107,7 +107,7 @@ export function buildCommands(): Command[] {
         const d = app.mdoc;
         if (!d) return off(NO_MODEL);
         const name = app.linkedFileName;
-        return name ? on(`Save the model to “${name}” (Ctrl+S)${d.dirty ? '; it has unsaved changes' : ''}`) : off('Not available: the model is not linked to a file this page may write. Use Save model as… to choose one.');
+        return name ? on(`Save the model to “${name}” (Ctrl+S)${d.dirty ? '; it has unsaved changes' : ''}`) : off('Not available: this model is not linked to a file. Use Save model as… to write it.');
       },
       run: (app) => void app.save(),
       // Ctrl+S on a model that isn't linked to a file: Save model as…
@@ -187,6 +187,7 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.diagnose',
       label: 'Diagnose selected communication',
+      menuLabel: 'Diagnose communication',
       group: 'Analyze',
       mode: true,
       keys: { combos: [{ key: 'D', shift: true }] },
@@ -215,6 +216,7 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.spof',
       label: 'Resilience: single-component failures',
+      menuLabel: 'Single-component failures',
       group: 'Analyze',
       mode: true,
       keywords: 'spof single points of failure redundancy partition resilience n-1 csv',
@@ -224,6 +226,7 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.outage',
       label: 'Resilience: outage impact',
+      menuLabel: 'Outage impact',
       group: 'Analyze',
       mode: true,
       keywords: 'outage impact what if unavailable maintenance failure scenario failure domain rack room power several components n-2 combined',
@@ -241,6 +244,7 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.capacity',
       label: 'Resilience: capacity',
+      menuLabel: 'Capacity',
       group: 'Analyze',
       mode: true,
       keywords: 'capacity demand bandwidth load overload link speed traffic bounds',
@@ -250,6 +254,7 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.checks',
       label: 'Design review: requirements',
+      menuLabel: 'Requirements',
       group: 'Analyze',
       mode: true,
       keywords: 'design checks expectations requirements policy blocked available isolation evaluate',
@@ -259,6 +264,7 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.findings',
       label: 'Design review: findings',
+      menuLabel: 'Findings',
       group: 'Analyze',
       mode: true,
       keywords: 'consistency findings problems validation warnings design review checks risks contradictions missing',
