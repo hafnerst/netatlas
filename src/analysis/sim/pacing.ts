@@ -390,6 +390,8 @@ export class Pacer {
   hiddenHoldsNothing = false;
   /** the simulation can't keep up with its rate (simulated ms behind, lately; 0: in step) */
   behind = 0;
+  /** The clock a frame's work budget (JUMP_BUDGET) is measured on: wall time in the page. A test sets a fixed one, so that what a frame gets done never depends on how busy the machine is. */
+  workClock: () => number = () => Date.now();
   /** the display clock and simulated time the rate counts from, and where it left the simulation (moved since by other means: a Step, a jump: counted from there) */
   private rt: { clock: number; now: number; left: number; rate: number } | null = null;
   /** the hops counted as cable activity, with when (display clock) */
@@ -791,8 +793,8 @@ export class Pacer {
     // at that time is not done yet)
     const due = e.nextTime();
     if (target > e.now + EPS || (due !== null && due <= target + EPS)) {
-      const until = Date.now() + JUMP_BUDGET;
-      const over = (): boolean => Date.now() > until;
+      const until = this.workClock() + JUMP_BUDGET;
+      const over = (): boolean => this.workClock() > until;
       const held = e.runUntil(
         target,
         () => {
@@ -870,15 +872,15 @@ export class Pacer {
     // what was on its way before is not news; only the hops sent now can stop the jump
     let found = false;
     // a jump is work: at most JUMP_BUDGET ms of it per frame (a model whose messages are mostly hidden has many events between two shown ones); the next frame goes on
-    const until = Date.now() + JUMP_BUDGET;
+    const until = this.workClock() + JUMP_BUDGET;
     e.runUntil(
       t,
       () => {
         // (a dot, or traffic shown as cable activity: something to see either way)
         for (const it of this.register()) if (it.drawn ? this.drawnShown(it) && this.onItsWay(it) : this.host.shown(it.f) && !it.f.hidden) found = true;
-        return found || Date.now() > until;
+        return found || this.workClock() > until;
       },
-      () => Date.now() > until,
+      () => this.workClock() > until,
     );
     this.register();
   }

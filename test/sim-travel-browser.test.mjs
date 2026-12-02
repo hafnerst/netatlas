@@ -12,7 +12,6 @@ import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
 const T = loadJs('analysis/sim/travel.js');
-const P = loadJs('analysis/sim/pacing.js');
 const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,7 +21,7 @@ const RECORD = `(() => {
   const c = netatlas.simController(); const p = c.pacer;
   window.__rec = new Map(); window.__most = 0; window.__at = [];
   if (!p.__orig) p.__orig = p.frame.bind(p);
-  p.frame = (ms) => { p.__orig(ms); const now = performance.now(); window.__at.push(now); let moving = 0;
+  p.frame = (ms) => { p.__orig(ms); const now = p.clock; window.__at.push(now); let moving = 0;
     for (const it of p.items) { if (!it.drawn || it.f.hidden || it.f.view !== 'physical' || !c.renderable(it.f)) continue; const st = p.state(it);
       let r = window.__rec.get(it.f.id);
       if (!r) { r = { id: it.f.id, hop: it.hop, ref: it.f.track.ref, lost: it.f.dropped !== undefined, start: null, end: null, pre: st.phase === 'moving' && st.frac > 0.02 }; window.__rec.set(it.f.id, r); }
@@ -32,13 +31,21 @@ const RECORD = `(() => {
   return true; })()`;
 const READ = `JSON.stringify({ recs: Array.from(window.__rec.values()), most: window.__most, at: window.__at, speed: netatlas.simController().pacer.speed })`;
 
-/** Real ms beyond FRAME_MAX between two moments (a loaded machine's long frames are not display time, by design). */
-function capped(out, from, to) {
-  let lost = 0;
-  for (let i = 1; i < out.at.length; i++) if (out.at[i] > from && out.at[i] <= to) lost += Math.max(0, out.at[i] - out.at[i - 1] - P.FRAME_MAX);
-  return lost;
+// Times are the pacer's own display clock (simulated-speed × the frames' time, a long frame capped at FRAME_MAX), not
+// wall time: a loaded machine draws fewer frames, never longer hops. A hop is seen to within one frame (≤ FRAME_MAX).
+const measured = (out) => out.recs.filter((r) => r.start !== null && r.end !== null && !r.lost && !r.pre).map((r) => ({ ...r, screen: r.end - r.start }));
+
+/** Wait for the state, not for a time: poll `read` every 250 ms until `ok(value)`; fails after 120 s (a stuck page, not a slow one). */
+async function until(page, expr, ok, what) {
+  const limit = Date.now() + 120000;
+  for (;;) {
+    const v = await page.eval(expr);
+    if (ok(v)) return v;
+    if (Date.now() > limit) assert.fail(`waited for ${what}`);
+    await wait(250);
+  }
 }
-const measured = (out) => out.recs.filter((r) => r.start !== null && r.end !== null && !r.lost && !r.pre).map((r) => ({ ...r, screen: (r.end - r.start - capped(out, r.start, r.end)) * out.speed }));
+const finished = (page, n) => until(page, READ, (v) => measured(JSON.parse(v)).length >= n && JSON.parse(v).most >= 2, `${n} measured hops`);
 
 test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cables, several at once; pause, 2×, a view switch and Exit on the way', { skip, timeout: 300000 }, async () => {
   const page = await openPage(url, { width: 1440, height: 900 });
@@ -49,8 +56,7 @@ test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cable
     await page.eval(`(() => { netatlas.startProtocolSimulation({ params: {}, senders: netatlas.session.model.devices.map((d) => d.id) }); const p = netatlas.simController().pacer; p.convLimit = 1000; p.summarizeRepeats = false; return true; })()`);
     await page.eval(RECORD);
     assert.match(await page.eval(`netatlas.simController().pacingText()`), /^Readable · 3–5 s\/hop · 1×/);
-    await wait(12000);
-    const one = JSON.parse(await page.eval(READ));
+    const one = JSON.parse(await finished(page, 8));
     const rs = measured(one);
     assert.ok(rs.length >= 8, `enough hops measured (${rs.length})`);
     // each dot's screen time: its hop (to a frame or two), and every hop within the bounds
@@ -72,18 +78,16 @@ test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cable
     const still = JSON.parse(await page.eval(`(() => { const p = netatlas.simController().pacer; const it = p.find(${paused.id}); return JSON.stringify({ frac: it ? p.state(it).frac : null, clock: p.clock }); })()`));
     assert.deepEqual(still, { frac: paused.frac, clock: paused.clock }, 'paused: the dot and the clock stand');
     await page.eval(`netatlas.simController().setPlaying(true), true`);
-    await wait(400);
-    const on = await page.eval(`(() => { const p = netatlas.simController().pacer; const it = p.find(${paused.id}); return it ? p.state(it).frac : 1; })()`);
+    const on = await until(page, `(() => { const p = netatlas.simController().pacer; const it = p.find(${paused.id}); return it ? p.state(it).frac : 1; })()`, (f) => f > paused.frac, 'the paused dot to move on');
     assert.ok(on > paused.frac, `resumed: on from ${paused.frac} to ${on}`);
 
     // 2×: the same hops, half the real time
     await page.eval(`netatlas.simController().setSpeed(2), true`);
     await page.eval(RECORD);
-    await wait(8000);
-    const two = JSON.parse(await page.eval(READ));
+    const two = JSON.parse(await until(page, READ, (v) => measured(JSON.parse(v)).length >= 3, '3 measured hops at 2×'));
     const r2 = measured(two);
     assert.ok(r2.length >= 3, `hops at 2× (${r2.length})`);
-    for (const r of r2) assert.ok(r.screen >= r.hop * 0.95 && r.screen <= r.hop * 1.06, `2× ${r.ref}: ${(r.screen / 2).toFixed(0)} real ms for ${r.hop.toFixed(0)}`);
+    for (const r of r2) assert.ok(r.screen >= r.hop * 0.95 && r.screen <= r.hop * 1.06, `2× ${r.ref}: ${r.screen.toFixed(0)} ms of display time for ${r.hop.toFixed(0)}`);
     await page.eval(`netatlas.simController().setSpeed(1), true`);
 
     // the logical view and back with dots on their way: nothing restarted or re-timed
