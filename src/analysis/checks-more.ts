@@ -11,7 +11,7 @@
  */
 import { IpAddr, parseAddress, parsePrefix } from '../model/ip';
 import { protocolBase } from '../model/protocols';
-import { bgpAsn } from '../model/services';
+import { bgpAsn, bgpExternal } from '../model/services';
 import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
 import { lacpNeverForms, passivePair } from './lacp';
@@ -548,8 +548,8 @@ export const MORE_CHECKS: MoreCheck[] = [
         // a client is an internal peer (RFC 4456 §2): on an eBGP session, nothing is reflected
         const devs = relationDevices(r);
         const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
-        const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
-        if (ebgp) emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+        // (the same rule hides the field in the editor: ParamDef.applies, model/services.ts)
+        if (bgpExternal(model, r)) emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
       }
     },
   },
@@ -582,8 +582,8 @@ export const MORE_CHECKS: MoreCheck[] = [
         if (bad) continue;
         // a cluster ID belongs to a reflector, inside one AS (RFC 4456 §7)
         const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
-        const ebgp = r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
-        if (ebgp) emit({ message: `BGP ${r.id}: cluster-id on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+        // (the same rule hides the field in the editor: ParamDef.applies, model/services.ts)
+        if (bgpExternal(model, r)) emit({ message: `BGP ${r.id}: cluster-id on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
       }
       for (const [dev, ids] of seen) {
         if (ids.size > 1) emit({ message: `${dev} has more than one cluster-id (${Array.from(ids).sort().join(', ')}); a reflector has one`, refs: ['device:' + dev], at: { ref: 'device:' + dev, field: 'protocols' } });

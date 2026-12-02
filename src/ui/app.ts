@@ -1424,8 +1424,14 @@ export class App {
       while (body.firstChild) body.removeChild(body.firstChild);
       return;
     }
-    const tabs = this.doc.querySelectorAll('#side .tabs button');
-    for (let i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === this.tab);
+    const tabs = this.doc.querySelectorAll('#side .tabs button[data-tab]');
+    for (let i = 0; i < tabs.length; i++) {
+      const on = tabs[i].getAttribute('data-tab') === this.tab;
+      tabs[i].classList.toggle('active', on);
+      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+      (tabs[i] as HTMLElement).tabIndex = on ? 0 : -1;
+      if (on) body.setAttribute('aria-labelledby', tabs[i].id);
+    }
     if (this.tabOverflow) this.tabOverflow.layout(this.tab);
     const focus = captureFocus(this.doc);
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
@@ -5321,7 +5327,12 @@ export class App {
     // the form of a new link or relation: Enter creates it (when complete), Esc discards it
     side.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
-      if (t.getAttribute('data-t') !== 'draft') return;
+      // Tab out of an edited field: on to the next field, although committing redraws the form
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && this.editor.tabAfterEdit(t, e.shiftKey, () => this.commitActiveField())) {
+        e.preventDefault();
+        return;
+      }
+      if (t.getAttribute('data-t') !== 'draft' && t.getAttribute('data-t') !== 'draft-end') return;
       if (e.key === 'Enter' && t.tagName === 'INPUT') {
         e.preventDefault();
         this.editor.createDraft();
@@ -5493,6 +5504,22 @@ export class App {
       if (b) b.focus();
     });
     if (doc.defaultView) doc.defaultView.addEventListener('resize', () => this.tabOverflow && this.tabOverflow.layout(this.tab));
+    // the Inspector's tabs: one Tab stop, ← → Home End move to (and show) another tab
+    (doc.querySelector('#side .tabs') as HTMLElement).addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      // (More ▾, in a very short window, is the last stop: it is focused, not opened)
+      const all = (Array.prototype.slice.call(doc.querySelectorAll('#side .tabs [role="tab"]')) as HTMLElement[]).filter((b) => b.getClientRects().length > 0);
+      const cur = all.indexOf(doc.activeElement as HTMLElement);
+      if (!all.length || cur < 0) return;
+      e.preventDefault();
+      const i = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (cur + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length;
+      const to = all[i].getAttribute('data-tab') as Tab | null;
+      if (to) {
+        this.tab = to;
+        this.renderSide();
+      }
+      all[i].focus();
+    });
 
     doc.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;

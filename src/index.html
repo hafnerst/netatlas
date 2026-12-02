@@ -300,15 +300,15 @@
   </section>
   <aside id="side" aria-label="Inspector">
     <div id="side-splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Width of the side panel" aria-controls="side" tabindex="0" title="Drag to change the width of the side panel; double-click to reset it. With the keyboard: ← wider, → narrower (Shift: faster), Enter resets"></div>
-    <nav class="tabs" role="tablist">
-      <button type="button" data-tab="edit" title="Edit the selected object (E)">Edit</button>
-      <button type="button" data-tab="details">Details</button>
-      <button type="button" data-tab="legend">Legend</button>
-      <button type="button" data-tab="relations">Relations</button>
-      <button type="button" data-tab="problems">Problems</button>
-      <button type="button" data-tab="yaml">YAML</button>
+    <nav class="tabs" role="tablist" aria-label="Inspector">
+      <button type="button" role="tab" id="tab-edit" aria-controls="side-body" aria-selected="false" tabindex="-1" data-tab="edit" title="Edit the selected object (E)">Edit</button>
+      <button type="button" role="tab" id="tab-details" aria-controls="side-body" aria-selected="false" tabindex="-1" data-tab="details">Details</button>
+      <button type="button" role="tab" id="tab-legend" aria-controls="side-body" aria-selected="true" tabindex="0" data-tab="legend">Legend</button>
+      <button type="button" role="tab" id="tab-relations" aria-controls="side-body" aria-selected="false" tabindex="-1" data-tab="relations">Relations</button>
+      <button type="button" role="tab" id="tab-problems" aria-controls="side-body" aria-selected="false" tabindex="-1" data-tab="problems">Problems</button>
+      <button type="button" role="tab" id="tab-yaml" aria-controls="side-body" aria-selected="false" tabindex="-1" data-tab="yaml">YAML</button>
     </nav>
-    <div id="side-body"></div>
+    <div id="side-body" role="tabpanel" aria-labelledby="tab-legend"></div>
     <div id="sim-actions" class="sim-panel" hidden>
       <div class="ol-header"><h2 id="sim-actions-title" class="ol-heading">Actions</h2></div>
       <div id="sim-actions-body" class="sp-body"></div>

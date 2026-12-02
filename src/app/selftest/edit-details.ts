@@ -9,7 +9,9 @@ export async function editDetails(ctx: SelfTestContext): Promise<void> {
     app.select('device:hq-rtr1');
     click('[data-tab="edit"]');
     await tick();
-    const editGroups = textsOf('#side-body .fgroup > .fgroup-title').join('|');
+    // (a folded section's title is in its summary row)
+    // (the form's own sections, not those nested in an interface card)
+    const editGroups = textsOf('#side-body .inspector > .fgroup > .fgroup-title, #side-body .inspector > .fgroup > summary > .fgroup-title').join('|');
     const editHead = !!q('#side-body .insp-head .badge') && !!q('#side-body .insp-head .ih-status');
     const buttons = textsOf('#side-body .insp-actions .ib-label').join('|');
     click('[data-tab="details"]');
@@ -23,8 +25,8 @@ export async function editDetails(ctx: SelfTestContext): Promise<void> {
       return `${cs.borderTopStyle} ${cs.borderTopLeftRadius}`;
     };
     check(
-      'Edit and Details share the object header and present their content in the same titled cards (Edit: Identity, Placement, Protocols, Services, Simulation with its count, Notes; Details: Overview and its sections); Duplicate and Delete keep their names',
-      editHead && detHead && /^Identity\|Placement\|Protocols \(routing services\)\|Network policy\|Services\|Simulation \(\d+\)\|Notes/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
+      'Edit and Details share the object header and present their content in the same titled cards (Edit, essentials first: Identity, Protocols, Services, Network policy, then Placement, Simulation with its count, Notes; Details: Overview and its sections); Duplicate and Delete keep their names',
+      editHead && detHead && /^Identity\|Protocols \(routing services\)\|Services\|Network policy\|Placement\|Simulation \(\d+\)[^|]*\|Notes/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
       editGroups + ' // ' + detGroups,
     );
     click('[data-tab="legend"]');

@@ -2202,3 +2202,72 @@ body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: 
 /* ux-general: the Problems tab's summary line and "Go to line" */
 .pr-summary { margin: 0 0 6px; font-weight: 600; }
 .issue .pr-line { margin-top: 4px; }
+
+/* ux-forms: field hints (FORM-1). A hint shows while its field is in use, has an
+   error or needs a value, or when its toggle (after the label) is pressed; the
+   preference "Show all field hints" shows them all. Hidden hints stay the
+   controls' descriptions (aria-describedby). */
+.inspector .field.has-hint { position: relative; }
+.inspector .field.has-hint > label { padding-right: 22px; }
+.inspector .field > .hint-tog { position: absolute; top: 0; right: 0; width: 16px; height: 16px; min-height: 0; padding: 0; border: 1px solid var(--control-border); border-radius: 50%; background: var(--canvas); color: var(--muted); font: italic 700 10.5px/14px Georgia, 'Times New Roman', serif; text-align: center; cursor: pointer; }
+.inspector .field > .hint-tog:hover, .inspector .field > .hint-tog[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
+.inspector .field.has-hint > .help { display: none; }
+/* (no :has() here: in a form of hundreds of fields it made every change of an attribute costly) */
+.inspector .field.has-hint:focus-within > .help, .inspector .field.has-hint.invalid > .help, .inspector .field.has-hint.hint-needed > .help,
+.inspector .field.has-hint.hint-open > .help, .inspector.all-hints .field.has-hint > .help { display: block; }
+.inspector .hint-pref { display: flex; align-items: center; gap: 6px; margin: 2px 2px 0; font-size: 11.5px; color: var(--muted); }
+.inspector .ctl.ep-bind { margin-top: 0; }
+
+/* ux-forms: the device form (FORM-5, FORM-6). Folded sections: a summary row
+   with the title and what it holds; the section index under the header;
+   Identity in two columns where the panel is wide enough. */
+.inspector details.fgroup.fold { gap: 7px; }
+.inspector details.fgroup.fold:not([open]) { padding-bottom: 8px; }
+.inspector .fold-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; cursor: pointer; list-style: none; }
+.inspector .fold-head::-webkit-details-marker { display: none; }
+.inspector .fold-head::before { content: '\25B8'; color: var(--muted); font-size: 11px; }
+.inspector details.fold[open] > .fold-head::before { content: '\25BE'; }
+.inspector .fold-head > h4.fgroup-title { margin: 0; font-size: 10.5px; color: var(--muted); }
+.inspector .fold-sum { min-width: 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; }
+.inspector details.fold[open] > .fold-head > .fold-sum { display: none; }
+.inspector .sec-index { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; background: var(--panel); }
+.inspector .sec-chip { padding: 1px 8px; font-size: 11.5px; border-radius: 99px; border: 1px solid var(--control-border); background: var(--canvas); color: var(--text); }
+.inspector .sec-chip:hover { border-color: var(--accent); }
+.inspector .sec-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.inspector [data-group="identity"] { container-type: inline-size; }
+.inspector .id-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px 10px; }
+@container (min-width: 400px) {
+  .inspector .id-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+/* ux-forms: the interface card (FORM-9): its VLAN block and Simulation section line up with its fields; More folds the rest */
+details.card > .port-l2, details.card > .sim-section { margin: 4px 10px; }
+details.card > .adv-section.iface-more > summary .muted { font-size: 11.5px; }
+/* ux-forms: Details tables (FORM-17): a type or an address is never broken inside a word; the association column takes the slack,
+   and a table wider than its card scrolls inside it */
+.details section[data-list="logical"], .details section[data-list="interfaces"] { overflow-x: auto; }
+.details section[data-list="logical"] table.ports td:nth-child(2), .details section[data-list="logical"] table.ports td:nth-child(3),
+.details section[data-list="interfaces"] table.ports td:nth-child(3) { white-space: pre; overflow-wrap: normal; word-break: normal; }
+/* ux-forms: a folded Simulation section is one row, without its card (FORM-16) */
+.inspector .sim-section.folded { padding: 2px 10px; border-color: transparent; background: none; }
+details.card > .sim-section.sim-sub.folded { padding: 0; }
+/* ux-forms: every service a folded card (FORM-8); a service's list items (NAT rules …) fold to a summary row */
+details.card.svc-card { padding: 0 0 6px; margin: 6px 0; }
+details.card.svc-fold > summary.svc-head { justify-content: flex-start; margin-bottom: 0; }
+details.card.svc-fold > :not(summary), details.card.svc-item > :not(summary) { margin: 4px 10px; }
+details.card.svc-item { margin: 4px 0; }
+/* ux-forms: endpoint parameters as a grid (FORM-2): a row per parameter, a column per end; the hint once, on the row header */
+.ep-grid-wrap { overflow-x: auto; }
+table.ep-grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
+table.ep-grid th, table.ep-grid td { padding: 2px 3px; vertical-align: top; text-align: left; border-bottom: 1px solid var(--grid); }
+table.ep-grid tr:first-child th { font-size: 11.5px; font-weight: 600; overflow-wrap: anywhere; }
+table.ep-grid th[scope="row"] { width: 34%; font-weight: 500; }
+table.ep-grid.by-device th[scope="row"] { width: auto; font-weight: 600; font-size: 11.5px; }
+table.ep-grid .ep-head > label { font-size: 11.5px; color: var(--text); }
+table.ep-grid .ep-cell > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+table.ep-grid .ep-cell input:not(:placeholder-shown) { font-weight: 650; }
+table.ep-grid .ep-cell .helpers { margin: 2px 0 0; }
+/* ux-forms: a text field with its known values (FORM-13): ▾ shows them all; groups have a heading row */
+.ctl.combo.combo-any > input { padding-right: 24px; }
+.ctl.combo.combo-any > .combo-btn { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 22px; min-height: 0; padding: 0; border: 0; border-radius: 0 5px 5px 0; background: transparent; color: var(--muted); cursor: pointer; }
+.ctl.combo.combo-any > .combo-btn:hover { color: var(--text); }
+ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

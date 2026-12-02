@@ -170,7 +170,12 @@ export async function ports(ctx: SelfTestContext): Promise<void> {
     app.select('relation:ospf-br');
     click('[data-tab="edit"]');
     await tick(20);
-    const ends = Array.prototype.map.call(doc.querySelectorAll('#side-body .end-mark .ep-bind'), (e: Element) => e.textContent || '') as string[];
+    // (each end's device and port pair: "<port> on <device>", as the pair's choices say it)
+    const ends = Array.prototype.map.call(doc.querySelectorAll('#side-body .end-mark .ep-bind'), (e: Element) => {
+      const dv = e.querySelector('select[data-t="ep-dev"]') as HTMLSelectElement | null;
+      const pt = e.querySelector('select[data-t="ep-if"]') as HTMLSelectElement | null;
+      return dv && pt && pt.value ? `${pt.value} on ${dv.value}` : '';
+    }) as string[];
     const selHl = (q('#viewport rect.lport[data-ref="iface:br-rtr:Tunnel10"]') as unknown as Element).classList.contains('hl') && (q('#viewport g.if-entry[data-ref="iface:fw:tunnel.10"]') as unknown as Element).classList.contains('hl');
     check(
       'ports: a selected relation highlights the interfaces at both ends in the diagram, and the Edit tab marks its two endpoints with the port each is drawn from',
