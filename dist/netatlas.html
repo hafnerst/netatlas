@@ -93324,6 +93324,7 @@ async function outlineStability(app, doc) {
 var _a, _b;
 const why = [];
 app.loadText(exports.OUTLINE_MODEL, 'outline-check.yaml', 'example');
+app.showRegion('objects');
 app.select(null);
 await tick(20);
 const kinds = Array.prototype.map.call(doc.querySelectorAll('#outline [data-section]'), (s) => s.getAttribute('data-section') || '');
