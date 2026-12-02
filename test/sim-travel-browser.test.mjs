@@ -12,7 +12,6 @@ import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
 const T = loadJs('analysis/sim/travel.js');
-const { FRAME_MAX } = loadJs('analysis/sim/pacing.js');
 const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,21 +19,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Record each drawn physical hop: its hop, its wall time from moving to arrived, the most dots moving at once. */
 const RECORD = `(() => {
   const c = netatlas.simController(); const p = c.pacer;
-  window.__rec = new Map(); window.__most = 0; window.__at = [];
+  window.__rec = new Map(); window.__most = 0; window.__at = []; window.__last = p.clock;
   if (!p.__orig) p.__orig = p.frame.bind(p);
-  p.frame = (ms) => { p.__orig(ms); const now = p.clock; window.__at.push(now); let moving = 0;
+  p.frame = (ms) => { p.__orig(ms); const now = p.clock; const gap = now - window.__last; window.__last = now; window.__at.push(now); let moving = 0;
     for (const it of p.items) { if (!it.drawn || it.f.hidden || it.f.view !== 'physical' || !c.renderable(it.f)) continue; const st = p.state(it);
       let r = window.__rec.get(it.f.id);
       if (!r) { r = { id: it.f.id, hop: it.hop, ref: it.f.track.ref, lost: it.f.dropped !== undefined, start: null, end: null, pre: st.phase === 'moving' && st.frac > 0.02 }; window.__rec.set(it.f.id, r); }
-      if (st.phase === 'moving') { moving++; if (r.start === null) r.start = now; }
-      if (st.phase !== 'moving' && st.phase !== 'waiting' && st.phase !== 'transit' && r.start !== null && r.end === null) r.end = now; }
+      if (st.phase === 'moving') { moving++; if (r.start === null) { r.start = now; r.sg = gap; } }
+      if (st.phase !== 'moving' && st.phase !== 'waiting' && st.phase !== 'transit' && r.start !== null && r.end === null) { r.end = now; r.eg = gap; } }
     window.__most = Math.max(window.__most, moving); };
   return true; })()`;
 const READ = `JSON.stringify({ recs: Array.from(window.__rec.values()), most: window.__most, at: window.__at, speed: netatlas.simController().pacer.speed })`;
 
 // Times are the pacer's own display clock (simulated-speed × the frames' time, a long frame capped at FRAME_MAX), not
-// wall time: a loaded machine draws fewer frames, never longer hops. Start and end are each seen at a frame, so a hop is measured to within one frame's display step (`step`: FRAME_MAX × speed, a long frame counts at most that).
-const measured = (out) => out.recs.filter((r) => r.start !== null && r.end !== null && !r.lost && !r.pre).map((r) => ({ ...r, screen: r.end - r.start, step: FRAME_MAX * out.speed }));
+// wall time: a loaded machine draws fewer frames, never longer hops. Start and end are each seen at a frame, so a hop is measured to within the display-clock gaps of those two frames (`step` = gap at its start + gap at its end, each at most FRAME_MAX × speed as the pacer caps it): ~30 ms on a quiet machine, more only as far as the frames really were longer.
+const measured = (out) => out.recs.filter((r) => r.start !== null && r.end !== null && !r.lost && !r.pre).map((r) => ({ ...r, screen: r.end - r.start, step: r.sg + r.eg }));
 
 /** Wait for the state, not for a time: poll `read` every 250 ms until `ok(value)`; fails after 120 s (a stuck page, not a slow one). */
 async function until(page, expr, ok, what) {
@@ -46,6 +45,8 @@ async function until(page, expr, ok, what) {
     await wait(250);
   }
 }
+/** The measured resolution is real: every measured hop has the gaps of the frames it was seen at. */
+const gapsKnown = (rs) => rs.every((r) => r.sg > 0 && r.eg > 0);
 const finished = (page, n) => until(page, READ, (v) => measured(JSON.parse(v)).length >= n && JSON.parse(v).most >= 2, `${n} measured hops`);
 
 test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cables, several at once; pause, 2×, a view switch and Exit on the way', { skip, timeout: 300000 }, async () => {
@@ -60,6 +61,8 @@ test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cable
     const one = JSON.parse(await finished(page, 8));
     const rs = measured(one);
     assert.ok(rs.length >= 8, `enough hops measured (${rs.length})`);
+    assert.ok(gapsKnown(rs), 'the frames each hop was seen at have a display gap');
+    console.log(`travel 1×: ${rs.length} hops, resolution max ${Math.max(...rs.map((r) => r.step)).toFixed(0)} ms`);
     // each dot's screen time: its hop (to a frame or two), and every hop within the bounds
     for (const r of rs) {
       assert.ok(r.hop >= T.TRAVEL_MIN - 1e-6 && r.hop <= T.TRAVEL_MAX + 1e-6, `${r.ref}: ${r.hop}`);
@@ -89,25 +92,25 @@ test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cable
     const two = JSON.parse(await until(page, READ, (v) => measured(JSON.parse(v)).length >= 3, '3 measured hops at 2×'));
     const r2 = measured(two);
     assert.ok(r2.length >= 3, `hops at 2× (${r2.length})`);
+    assert.ok(gapsKnown(r2), 'the frames each hop was seen at have a display gap (2×)');
+    console.log(`travel 2×: ${r2.length} hops, resolution max ${Math.max(...r2.map((r) => r.step)).toFixed(0)} ms`);
     for (const r of r2) assert.ok(r.screen >= r.hop * 0.95 - r.step && r.screen <= r.hop * 1.06 + r.step, `2× ${r.ref}: ${r.screen.toFixed(0)} ms of display time for ${r.hop.toFixed(0)}`);
     await page.eval(`netatlas.simController().setSpeed(1), true`);
 
-    // the logical view and back with dots on their way: nothing restarted or re-timed
-    // (with dots well short of their end, so that some are still there after the switch)
-    await until(page, `(() => { const p = netatlas.simController().pacer; return p.items.some((x) => x.drawn && p.state(x).phase === 'moving' && p.state(x).frac < 0.3); })()`, (b) => b, 'dots just started on their way');
-    const before = JSON.parse(await page.eval(`JSON.stringify(netatlas.simController().pacer.items.map((it) => [it.f.id, it.d0, it.hop, it.transit]))`));
+    // the logical view and back with dots on their way: nothing restarted or re-timed. Paused on dots well short of their end,
+    // so that nothing arrives, is pruned or skipped over meanwhile (whether the clock runs on in the other view is the pacer's
+    // business, tested in test/sim-pacing.test.mjs): every flight is there after, with the same timing
+    await until(page, `(() => { const c = netatlas.simController(); const p = c.pacer; if (!p.items.some((x) => x.drawn && x.f.view === 'physical' && p.state(x).phase === 'moving' && p.state(x).frac < 0.3)) return false; c.setPlaying(false); return true; })()`, (b) => b, 'dots just started on their way');
+    const snap = `JSON.stringify(netatlas.simController().pacer.items.filter((it) => it.f.view === 'physical').map((it) => [it.f.id, it.d0, it.hop, it.transit]))`;
+    const before = JSON.parse(await page.eval(snap));
     await page.eval(`netatlas.setView('logical'), true`);
-    await wait(700);
+    await wait(300);
     await page.eval(`netatlas.setView('physical'), true`);
     await wait(300);
-    const after = new Map(JSON.parse(await page.eval(`JSON.stringify(netatlas.simController().pacer.items.map((it) => [it.f.id, [it.d0, it.hop, it.transit]]))`)));
-    let kept = 0;
-    for (const [id, d0, hop, transit] of before)
-      if (after.has(id)) {
-        assert.deepEqual(after.get(id), [d0, hop, transit], `flight ${id}`);
-        kept++;
-      }
-    assert.ok(kept > 0, 'dots still kept after the switch');
+    const after = JSON.parse(await page.eval(snap));
+    assert.ok(before.length > 0, 'dots on their way at the switch');
+    assert.deepEqual(after, before, 'the view switch restarted or re-timed nothing');
+    await page.eval(`netatlas.simController().setPlaying(true), true`);
 
     // Exit with dots on their way: at once (no wait for a dot)
     const exit = JSON.parse(await page.eval(`(() => { const p = netatlas.simController().pacer; const moving = p.items.filter((x) => x.drawn && p.state(x).phase === 'moving').length; const t = performance.now(); netatlas.exitSimulation(); return JSON.stringify({ moving, ms: performance.now() - t, on: netatlas.simulationOn() }); })()`));
