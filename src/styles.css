@@ -2330,3 +2330,30 @@ dialog#help-over .modal-inner { height: 100%; max-height: none; padding: 14px 16
 dialog#help-over .modal-body { max-height: none; display: flex; flex-direction: column; }
 dialog#help-over .modal-btns { margin-top: 10px; }
 .modal-head .modal-help { flex: none; align-self: center; }
+/* ux2-regions: one region at a time in a small window (D16, A11Y-6a; src/ui/region-tabs.ts). Under 560 px of height or
+   720 px of width, the Edit workspace shows the diagram, the Objects list or the Inspector, whole, under a tab strip.
+   Analyze, Simulate and Experiments keep their own narrow layouts ([data-panels]). The diagram behind another region
+   keeps its size (visibility, not display), so its fit stays right; its announcements and toasts stay visible. */
+.region-bar { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) .region-bar:not([hidden]) { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; min-width: 0; padding: 4px 10px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+.region-tabs { display: flex; gap: 4px; min-width: 0; }
+.region-tabs [role="tab"] { min-height: 30px; padding: 3px 14px; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
+.region-tabs [aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); border-bottom-color: transparent; font-weight: 650; }
+.region-edit { margin: 0 0 4px auto; min-height: 26px; padding: 2px 10px; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-edit[hidden] { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #outline,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #canvas-wrap,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #side { grid-column: 1; grid-row: 2; border: 0; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #side-splitter { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="objects"]) #outline,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="inspector"]) #side { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="diagram"]) #canvas-wrap { visibility: hidden; z-index: 1; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="diagram"]) :is(#toast, #status-live, #sim-ended-live, #drop-hint) { visibility: visible; }
+@media (pointer: coarse) {
+  .region-tabs [role="tab"], .region-edit { min-height: 36px; }
+}
+/* ux2-regions: forced colours: the tab in front is Highlight, as every selected tab (A11Y-8); this block's own background would win otherwise */
+@media (forced-colors: active) {
+  .region-bar .region-tabs [role="tab"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+}

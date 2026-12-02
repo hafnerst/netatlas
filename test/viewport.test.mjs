@@ -48,6 +48,8 @@ test('the viewport check is part of the built page and covers the documented win
   assert.ok(sizes.some(([w, h]) => w >= 1900 && h >= 1000), 'a maximized window');
   assert.ok(sizes.some(([w]) => w < 860) && sizes.some(([w]) => w >= 860 && w < 1100), 'both narrow layouts');
   assert.ok(sizes.some(([, h]) => h <= 450), 'a short window (the viewport of a zoomed page)');
+  // one region at a time (D16): short but wide, and narrow but tall
+  assert.ok(sizes.some(([w, h]) => h <= 560 && w > 1100) && sizes.some(([w, h]) => w <= 720 && h > 700), 'the one-region layout, by height and by width');
 });
 
 for (const v of VIEWPORTS) {
@@ -60,5 +62,10 @@ for (const v of VIEWPORTS) {
     for (const want of ['long device form (all cards open)', 'focusing the last field of the form', 'logical view with the form open', 'side panel tab "yaml"', 'a dialog is open']) {
       assert.ok(res.checks.some((c) => c.name === want && c.ok), want);
     }
+    // a small window shows one region at a time, each filling the space under its tabs; a larger one all three
+    // (measured in the page: a headless window's viewport is shorter than the window)
+    const [w, h] = String(res.window).split('x').map(Number);
+    const layout = h <= 560 || w <= 720 ? /^one region at a time: / : /^a large window: Objects, diagram and Inspector side by side/;
+    assert.ok(res.checks.some((c) => layout.test(c.name) && c.ok), String(layout));
   });
 }
