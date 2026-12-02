@@ -182,6 +182,10 @@ Never pick one side of the bundle.
   `scripts/` and `src/app/` before moving or renaming a member.
 * A test of a list at the end of a run can pass on an empty list. Collect
   the items while they exist, and assert that the collection is not empty.
+* A browser test puts a value into page code with `jsLiteral`
+  (`test/helpers.mjs`), never with a bare `JSON.stringify`: that leaves
+  `</script>`, U+2028 and U+2029 unescaped (CodeQL
+  `js/bad-code-sanitization`).
 * `netatlas.loadExampleNamed()` takes a file name; anything else loads
   nothing, silently. Assert in a browser test that the model opened.
 * The Edit form's folded sections (`<details>`) keep their fields in the
