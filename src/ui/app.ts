@@ -3551,8 +3551,9 @@ export class App {
     // Experiments and Analyze: their results take a fair share (no simulation tables to measure)
     if (this.ws === 'experiments' || this.ws === 'analyze') {
       const min = Math.min(120, Math.round(h * 0.3));
-      const share = this.ws === 'analyze' ? (this.an.layout === 'diagram' ? 0.28 : this.an.layout === 'results' ? 0.62 : 0.42) : 0.38;
-      return { dflt: Math.max(min, Math.round(h * share)), min, max: Math.max(min, Math.round(h * 0.7)) };
+      // Analyze: one fixed share (the diagram is the largest region); Experiments: a fair share
+      const dflt = this.ws === 'analyze' ? Math.min(300, Math.max(160, Math.round(h * 0.3))) : Math.round(h * 0.38);
+      return { dflt: Math.max(min, dflt), min, max: Math.max(min, Math.round(h * 0.7)) };
     }
     const head = this.doc.querySelector('#sim-dock .sd-head') as HTMLElement | null;
     const need = this.dockNeed();
@@ -4783,9 +4784,6 @@ export class App {
       },
       exitFocus: () => self.exitFocus(),
       enterContextFocus: (c) => self.enterContextFocus(c),
-      resetDockHeight: () => {
-        self.dockH = null;
-      },
       applyDockHeight: () => self.applyDockHeight(),
     };
   }
@@ -4810,11 +4808,6 @@ export class App {
     return this.an.history;
   }
 
-  /** The panels' layout. */
-  analyzeLayout(): string {
-    return this.an.layout;
-  }
-
   /** Select a result item of the task in front (see AnalyzeController.selectItem). */
   selectAnalysisItem(key: string, reveal = true): void {
     this.an.selectItem(key, reveal);
@@ -4828,17 +4821,6 @@ export class App {
   /** Back: the task, the item and the place in the results an investigation came from (nothing is computed again). */
   analyzeBack(): boolean {
     return this.an.back();
-  }
-
-  /** Choose the panels' layout: balanced, diagram-focused or results-focused. */
-  setAnalyzeLayout(l: 'balanced' | 'diagram' | 'results'): void {
-    this.an.setLayout(l);
-  }
-
-  /** Forget a layout chosen on purpose, and go back to Balanced (tests). */
-  forgetAnalyzeLayout(): void {
-    this.an.layoutChosen = false;
-    this.an.setLayout('balanced', false);
   }
 
   /** A history action: reopen, pin, unpin, save its record. */
