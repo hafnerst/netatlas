@@ -382,6 +382,10 @@ export class App {
       }
     }
     this.updateChrome();
+    // the fit above ran before the chrome took its final size (the panels, the toolbar's level): fit again if the canvas
+    // changed meanwhile (a ResizeObserver may never see it, when the size is back to what it last reported by the next frame)
+    const f = this.fitted;
+    if (this.session && f && (this.svg.clientWidth !== f.w || this.svg.clientHeight !== f.h)) this.fit();
   }
 
   newModel(): void {
@@ -1318,12 +1322,12 @@ export class App {
     }
     const k = Math.max(0.05, Math.min(1.5, Math.min(W / Math.max(1, b.w), H / Math.max(1, b.h)) * 0.96));
     this.zoom = { k, tx: W / 2 - (b.x + b.w / 2) * k, ty: top + H / 2 - (b.y + b.h / 2) * k };
-    this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty };
+    this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty, w: this.svg.clientWidth, h: this.svg.clientHeight };
     this.applyZoom();
   }
 
   /** The view `fit()` last set. While the view still equals it, the user has not panned or zoomed. */
-  private fitted: { k: number; tx: number; ty: number } | null = null;
+  private fitted: { k: number; tx: number; ty: number; w: number; h: number } | null = null;
 
   /**
    * Re-fit when the canvas changes size (panels get their width, a workspace opens, the window or a splitter
@@ -1332,18 +1336,15 @@ export class App {
   private watchCanvasSize(): void {
     const win = this.doc.defaultView as (Window & typeof globalThis) | null;
     if (!win || typeof win.ResizeObserver !== 'function') return;
-    let last = '';
     new win.ResizeObserver(() => {
-      const key = this.svg.clientWidth + 'x' + this.svg.clientHeight;
-      // hidden (no model open): forget the size, so the same size after the next load still re-fits
-      if (!this.svg.clientWidth) {
-        last = '';
-        return;
-      }
-      if (key === last) return;
-      last = key;
+      // compare with the size the last fit used, not with the last size seen: a load can fit while the canvas is
+      // briefly wider (before the panels take their width) and shrink back within one frame, which an observer
+      // reports only as its final size
+      const w = this.svg.clientWidth;
+      const h = this.svg.clientHeight;
       const f = this.fitted;
-      if (f && this.session && this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty) this.fit();
+      if (!w || !f || !this.session || (w === f.w && h === f.h)) return;
+      if (this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty) this.fit();
     }).observe(this.svg);
   }
 
