@@ -2707,6 +2707,9 @@ this.applyHighlight();
 }
 }
 this.updateChrome();
+const f = this.fitted;
+if (this.session && f && (this.svg.clientWidth !== f.w || this.svg.clientHeight !== f.h))
+this.fit();
 }
 newModel() {
 this.openDoc(document_1.ModelDoc.create());
@@ -3559,25 +3562,20 @@ catch (err) {
 }
 const k = Math.max(0.05, Math.min(1.5, Math.min(W / Math.max(1, b.w), H / Math.max(1, b.h)) * 0.96));
 this.zoom = { k, tx: W / 2 - (b.x + b.w / 2) * k, ty: top + H / 2 - (b.y + b.h / 2) * k };
-this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty };
+this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty, w: this.svg.clientWidth, h: this.svg.clientHeight };
 this.applyZoom();
 }
 watchCanvasSize() {
 const win = this.doc.defaultView;
 if (!win || typeof win.ResizeObserver !== 'function')
 return;
-let last = '';
 new win.ResizeObserver(() => {
-const key = this.svg.clientWidth + 'x' + this.svg.clientHeight;
-if (!this.svg.clientWidth) {
-last = '';
-return;
-}
-if (key === last)
-return;
-last = key;
+const w = this.svg.clientWidth;
+const h = this.svg.clientHeight;
 const f = this.fitted;
-if (f && this.session && this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty)
+if (!w || !f || !this.session || (w === f.w && h === f.h))
+return;
+if (this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty)
 this.fit();
 }).observe(this.svg);
 }
