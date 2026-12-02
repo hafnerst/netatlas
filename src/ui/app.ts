@@ -83,6 +83,7 @@ import { ParamValue, readStoredParams } from '../analysis/sim/params';
 import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
+import { Region, RegionTabs } from './region-tabs';
 import { applyRoving, outlineKey, rovingFocus } from './outline-keys';
 import { ToolbarFit } from './toolbar-fit';
 import { plural } from './plural';
@@ -737,7 +738,10 @@ export class App {
     this.renderSide();
     this.updateChrome();
     // the entry just created gets the focus, once the panel is drawn for the last time
-    if (made && this.tab === 'edit' && !(this.mdoc && this.mdoc.lock)) this.editor.focusCreated(this.$('side-body'));
+    if (made && this.tab === 'edit' && !(this.mdoc && this.mdoc.lock)) {
+      if (this.regionTabs) this.regionTabs.reveal('inspector');
+      this.editor.focusCreated(this.$('side-body'));
+    }
     if (note && note !== 'filter' && note !== 'select') this.toast(note);
   }
 
@@ -1377,14 +1381,27 @@ export class App {
   splitter: Splitter | null = null;
   /** the side panel's tabs that don't fit one row in a very short window (More ▾) */
   private tabOverflow: TabOverflow | null = null;
+  /** one region at a time in a small window: Diagram | Objects | Inspector (region-tabs.ts) */
+  private regionTabs: RegionTabs | null = null;
 
   /** The side panel's tab shown. */
   currentTab(): Tab {
     return this.tab;
   }
 
+  /** The region in front in a small window (Diagram | Objects | Inspector); null while all three are shown. */
+  region(): Region | null {
+    return this.regionTabs && this.regionTabs.on() ? this.regionTabs.current() : null;
+  }
+
+  /** Bring a region to the front in a small window (it is remembered for one in a large window). */
+  showRegion(r: Region): void {
+    if (this.regionTabs) this.regionTabs.show(r);
+  }
+
   showTab(t: Tab): void {
     this.tab = t;
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
     this.renderSide();
   }
 
@@ -1802,6 +1819,7 @@ export class App {
     }
     this.editorSelected(this.editor.sel);
     this.tab = 'edit';
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
     this.renderOutline();
     this.renderSide();
     const ref = this.editor.selectedRef();
@@ -1992,6 +2010,8 @@ export class App {
       this.tbFit.invalidate();
       this.tbFit.layout();
     }
+    // the one-region layout's Edit button names the selection
+    if (this.regionTabs) this.regionTabs.sync();
   }
 
   /** what announceStatus last said: the model it was about, and its error count */
@@ -2040,6 +2060,7 @@ export class App {
   openFind(): boolean {
     if (!this.session) return false;
     this.openMenu(null);
+    if (this.regionTabs) this.regionTabs.reveal('diagram');
     this.$('find-bar').hidden = false;
     const q = this.$<HTMLInputElement>('search');
     q.focus();
@@ -2067,6 +2088,7 @@ export class App {
   openOutlineFilter(): boolean {
     if (!this.mdoc) return false;
     this.openMenu(null);
+    if (this.regionTabs) this.regionTabs.reveal('objects');
     this.editor.filterOpen = true;
     this.renderOutline();
     const f = this.$('outline-body').querySelector('[data-t="outline-filter"]') as HTMLInputElement | null;
@@ -3624,7 +3646,7 @@ export class App {
     const out: HTMLElement[] = [];
     const vis = (e: HTMLElement | null): e is HTMLElement => !!e && !e.hidden && e.getClientRects().length > 0;
     // (the header is the first region: the menus are one F6 away from anywhere)
-    for (const id of ['topbar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
+    for (const id of ['topbar', 'region-bar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
       const e = d.getElementById(id) as HTMLElement | null;
       // (the narrow simulation layout shows some of them, as its tabs say: the others are not there)
       if (vis(e) && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden') out.push(e);
@@ -3646,7 +3668,8 @@ export class App {
     else if (next.id === 'canvas-wrap') (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
     else {
       // (its first control: not a splitter on its edge)
-      const f = Array.from(next.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]')).find((e) => !e.matches('.splitter, .dock-splitter') && e.getClientRects().length > 0) as HTMLElement | undefined;
+      // (of a tab strip: the tab selected)
+      const f = Array.from(next.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]')).find((e) => !e.matches('.splitter, .dock-splitter, [role="tab"][aria-selected="false"]') && e.getClientRects().length > 0) as HTMLElement | undefined;
       if (f) f.focus();
       else {
         next.tabIndex = -1;
@@ -3659,7 +3682,7 @@ export class App {
   private wireRegions(): void {
     this.doc.addEventListener('focusin', (e) => {
       const t = e.target as HTMLElement;
-      for (const id of ['topbar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
+      for (const id of ['topbar', 'region-bar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
         const r = this.doc.getElementById(id);
         if (r && r.contains(t)) this.regionFocus.set(id, t);
       }
@@ -5522,6 +5545,19 @@ export class App {
       if (b) b.focus();
     });
     if (doc.defaultView) doc.defaultView.addEventListener('resize', () => this.tabOverflow && this.tabOverflow.layout(this.tab));
+    this.regionTabs = new RegionTabs(doc, {
+      selectedName: () => {
+        const r = this.editor.selectedRef();
+        return r ? splitRef(r)[1] : null;
+      },
+      shown: (r) => {
+        if (r === 'inspector' && this.tabOverflow) this.tabOverflow.layout(this.tab);
+      },
+      edit: () => {
+        this.showTab('edit');
+        (doc.getElementById('tab-edit') as HTMLElement).focus();
+      },
+    });
     // the Inspector's tabs: one Tab stop, ← → Home End move to (and show) another tab
     (doc.querySelector('#side .tabs') as HTMLElement).addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
@@ -5652,6 +5688,7 @@ export class App {
       return false;
     }
     this.cancelConnection();
+    if (this.regionTabs) this.regionTabs.reveal('diagram');
     this.conn = { view, first: e, ref, at: null };
     this.applyConnection();
     this.fillConnectBar(focusBar);
@@ -5684,6 +5721,7 @@ export class App {
     this.cancelConnection();
     this.editor.openDraft(connectionKind(c.view), [first, e]);
     this.tab = 'edit';
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
     this.renderOutline();
     this.renderSide();
     this.updateChrome();
