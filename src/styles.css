@@ -2279,3 +2279,10 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
 .filters-pop { width: min(320px, calc(100vw - 16px)); }
 /* the Devices and Device types buttons in the Filters popover: targets as tall as the switches under them */
 .filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { min-height: 26px; }
+/* forced colours: the current strategy is disabled, and a group of the overflow menu has no background of its own;
+   both rules out-weighed A11Y-8's Highlight rule (the text stayed HighlightText on Canvas, or kept the theme's tokens) */
+@media (forced-colors: active) {
+  .arrange-btn.current:disabled, .overflow-panel .menu-wrap > .menu-btn.active, .overflow-panel .menu-wrap > .menu-btn.active:hover:not(:disabled), .overflow-panel .menu-wrap > .menu-btn.active:focus-visible {
+    forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
+  }
+}
