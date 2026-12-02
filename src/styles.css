@@ -1243,7 +1243,7 @@ details.card.app-card > .adv-section, details.card.app-card > .app-actions, deta
 .support-note > summary::-webkit-details-marker { display: none; }
 .support-note > summary:hover { color: var(--text); }
 .support-note[data-support="drawn"] > summary, .support-note[data-support="configured"] > summary { font-style: italic; }
-.support-note .sup-i { font-style: normal; }
+.support-note .sup-i { font-style: normal; margin-right: 2px; }
 .support-note > p { margin: 3px 0 0 4px; overflow-wrap: anywhere; }
 .support-note .sup-key { font-weight: 600; }
 .legend-badge { font-size: 11px; font-weight: 600; fill: var(--text); letter-spacing: 0.02em; }
