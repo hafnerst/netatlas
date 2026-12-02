@@ -369,8 +369,31 @@ test('layouts in both themes (desktop, laptop, narrow, 200 %): the answer and it
         seen.push(await page.eval(box));
       }
       assert.equal(new Set(seen).size, 1, `${theme}: the panels keep their boxes through a session ${JSON.stringify(seen)}`);
-      const share = await page.eval(`(() => { const m = document.querySelector('main').getBoundingClientRect(); const c = document.getElementById('canvas-wrap').getBoundingClientRect(); return c.width * c.height / (m.width * m.height); })()`);
-      assert.ok(share >= 0.3, `${theme}: the diagram is at least 30 % of the working area (${share})`);
+      // the diagram is the largest region, and at least 30 % of the working area, at every size where the panels sit side by side
+      const REGIONS = `(() => { const a = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return b.width * b.height; }; const m = document.querySelector('main').getBoundingClientRect(); const c = a('canvas-wrap'); return { share: c / (m.width * m.height), largest: ['sim-dock', 'outline', 'side'].every((id) => c > a(id)), boxes: ['canvas-wrap', 'outline', 'side', 'sim-dock'].map((id) => { const b = document.getElementById(id).getBoundingClientRect(); return Math.round(b.width) + 'x' + Math.round(b.height); }).join(' ') }; })()`;
+      for (const [W, H] of [[880, 700], [960, 540], [1024, 768], [1440, 900], [1920, 1080]]) {
+        await page.cmd('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+        await page.settle(120);
+        const r0 = await page.eval(REGIONS);
+        for (const run of [`netatlas.runCommand('trace.open'), netatlas.setTraceForm({ from: 'hq-fw', to: 'hq-log', service: 'udp/514' }), netatlas.runTrace()`, `netatlas.selectAnalysisItem(document.querySelector('#ws-an-dock [data-an-item]').getAttribute('data-an-item'))`]) {
+          await page.eval(`(${run}, true)`);
+          await page.settle(120);
+          const r = await page.eval(REGIONS);
+          assert.equal(r.boxes, r0.boxes, `${theme} ${W}×${H}: the boxes keep their size`);
+        }
+        const r = await page.eval(REGIONS);
+        assert.ok(r.largest && r.share >= 0.3, `${theme} ${W}×${H}: the diagram is the largest region and at least 30 % of the area ${JSON.stringify(r)}`);
+      }
+      // the dock's splitter (window-splitter keys): Home the results' smallest, End their largest
+      await page.cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await page.settle(120);
+      await page.eval(`document.getElementById('dock-splitter').focus(), true`);
+      const dockH = `Math.round(document.getElementById('sim-dock').getBoundingClientRect().height)`;
+      await page.key('Home', 'Home', 36);
+      assert.equal(await page.eval(dockH), await page.eval(`netatlas.dockBounds().min`), 'Home: the results at their smallest');
+      await page.key('End', 'End', 35);
+      assert.equal(await page.eval(dockH), await page.eval(`netatlas.dockBounds().max`), 'End: the results at their largest');
+      await page.key('Enter', 'Enter', 13);
     }
   } finally {
     await page.close();
