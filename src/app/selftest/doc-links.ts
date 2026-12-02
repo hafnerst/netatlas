@@ -119,14 +119,15 @@ export async function docLinks(ctx: SelfTestContext): Promise<void> {
       const x = await look('device:a');
       // scrolled to the end of the form: the header's action still opens the link resolved from the model
       body.scrollTop = body.scrollHeight;
-      if (x.head) x.head.click();
+      // the path a person takes: a [data-act] button acts on pointerdown (app.ts)
+      if (x.head) x.head.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
       await tick();
       check('… the header\'s "Open documentation" opens the link, resolved against doc_base, in a new tab without opener', opened.length === 1 && /^file:\/\/\/srv\/netdocs\/runbooks\/a\.pdf _blank .*noopener/.test(opened[0]), opened.join(' | '));
       // the button carries the key, never the URL: a changed attribute cannot redirect it
       const y = await look('link:l1');
       if (y.head) {
         y.head.setAttribute('data-doc-p', JSON.stringify(['devices', 1, 'doc']));
-        y.head.click();
+        y.head.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
         await tick();
       }
       check('… a tampered button opens nothing that is not an allowed link of the model', opened.length === 1, opened.join(' | '));
