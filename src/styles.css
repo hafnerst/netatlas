@@ -754,6 +754,11 @@ button.mini { padding: 1px 7px; font-size: 11.5px; border-radius: 5px; }
 .ol-badge { font-size: 10.5px; font-weight: 700; border-radius: 99px; padding: 0 6px; color: var(--on-accent); }
 .ol-badge.err { background: var(--error); }
 .ol-badge.warn { background: var(--warn); }
+/* ux2-issues: a folded section's (or card's) issue count leads to the issue; it counts only while the section is folded */
+.ol-badge[data-act="issue-jump"] { cursor: pointer; }
+details[open] > summary > .fold-issues { display: none; }
+.fold-head .fold-issues { align-self: center; }
+/* /ux2-issues */
 .inspector { display: flex; flex-direction: column; gap: 8px; }
 /* field groups (Edit) and sections (Details): titled cards, one look for both tabs */
 .fgroup { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }

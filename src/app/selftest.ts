@@ -65,6 +65,7 @@ import { routingPolicy } from './selftest/routing-policy';
 import { docLinks } from './selftest/doc-links';
 import { offline } from './selftest/offline';
 import { formAccess } from './selftest/form-access';
+import { formIssues } from './selftest/form-issues';
 
 /** Every example the test build has: the public catalog, then the internal test examples. */
 const ALL_EXAMPLES = EXAMPLES.concat(INTERNAL_EXAMPLES);
@@ -121,6 +122,7 @@ export const SECTIONS: Section[] = [
   { name: 'quick-actions', model: 'enterprise-wan.yaml', run: quickActions },
   { name: 'edit-details', model: 'enterprise-wan.yaml', run: editDetails },
   { name: 'form-access', model: 'enterprise-wan.yaml', run: formAccess },
+  { name: 'form-issues', model: null, run: formIssues },
   { name: 'ports', model: 'long-labels.yaml', run: ports },
   { name: 'device-model', model: 'cross-domain.yaml', run: deviceModel },
   { name: 'services-wifi', model: 'enterprise-campus.yaml', run: servicesWifi },
