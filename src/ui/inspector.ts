@@ -1361,7 +1361,13 @@ export class Editor {
     const node = doc.get(base);
     const issues = doc.issuesAt(base);
     const head = this.entityHead(kind, index);
-    w.appendChild(this.header(head.kind, head.title, this.entityActions(kind, index), issues, head.id));
+    const actions = this.entityActions(kind, index);
+    // a documentation link is one click away from the header (the field itself is in Identity)
+    if (kind !== 'protocol') {
+      const open = this.docOpenAction(base.concat('doc'), `${kind} ${doc.entities(kind)[index]?.id || '(no id)'}`);
+      if (open) actions.insertBefore(open, actions.firstChild);
+    }
+    w.appendChild(this.header(head.kind, head.title, actions, issues, head.id));
     this.headIssues = issues;
     if (!node || node.kind !== 'map') {
       w.appendChild(this.e('p', { class: 'muted' }, ['This entry is not a mapping; edit it in the YAML tab or delete it.']));
@@ -1372,12 +1378,11 @@ export class Editor {
     const g = (title: string, kids: Array<HTMLElement | null>, key: string): void => {
       w.appendChild(this.group(title, kids, key));
     };
-    // Notes: folded, with what they say (or "empty") in their summary
+    // Notes: folded, with what they say (or "empty") in their summary; the documentation link is in Identity, never folded
     const notes = (): void => {
       const d = (doc.text(base.concat('description')) || '').split('\n')[0];
-      const link = kind !== 'protocol' && !!doc.text(base.concat('doc'));
-      const sum = d ? (d.length > 40 ? d.slice(0, 39) + '…' : d) + (link ? ' · link' : '') : link ? 'a link' : 'empty';
-      w.appendChild(this.group('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea'), kind === 'protocol' ? null : this.docField(base, o)], 'notes', sum));
+      const sum = d ? (d.length > 40 ? d.slice(0, 39) + '…' : d) : 'empty';
+      w.appendChild(this.group('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea')], 'notes', sum));
     };
     if (kind === 'device') {
       // a guest (a VM, a container): its host is its first field, its location is the host's
@@ -1423,7 +1428,7 @@ export class Editor {
       }
       notes();
     } else if (kind === 'link') {
-      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o)], 'identity');
+      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
       g('Ends', [this.endpointField(base.concat('a'), 'End A', o, false), this.endPortField(base.concat('a'), 'A'), this.endpointField(base.concat('b'), 'End B', o, false), this.endPortField(base.concat('b'), 'B'), this.tagMismatchNote(index)], 'ends');
       g('Cable', [
         this.comboField(base.concat('speed'), 'Speed', o, ['100M', '1G', '10G', '25G', '40G', '100G', '400G'].map((v) => ({ value: v })), 'speeds', 'The link’s speed; a port’s own speed is under its Port details.'),
@@ -1434,7 +1439,7 @@ export class Editor {
       ], 'cable');
       notes();
     } else if (kind === 'network') {
-      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o)], 'identity');
+      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
       const nm = doc.result.model;
       const nv = Number(doc.text(base.concat('vlan')));
       g('Addressing', [this.cidrField(base.concat('cidr'), o), this.withHelpers(this.intField(base.concat('vlan'), `VLAN ID (${VLAN_MIN}–${VLAN_MAX})`, o, 'Interfaces addressed in this network show it as their VLAN.'), base.concat('vlan'), 'int', nm ? vlanSuggestions(nm, nv).filter((s) => / \(next free\)$/.test(s.label)) : [], 'VLAN ID', 'network ' + (doc.text(base.concat('id')) || ''))], 'addressing');
@@ -1452,7 +1457,7 @@ export class Editor {
       const protos = Array.from(builtinProtocols().keys())
         .concat(this.ids('protocol'))
         .filter((x) => !l2 || !relationNeedsLayer3(rm ? protocolBase(rm.protocols, x) : x, (builtinProtocols().get(x) || { category: '' }).category));
-      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o)], 'identity');
+      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
       const pname = doc.text(base.concat('protocol'));
       const pprof = pname && rm ? simProfile(protocolBase(rm.protocols, pname)) : undefined;
       g('Protocol', [
@@ -1471,7 +1476,7 @@ export class Editor {
       }
       notes();
     } else if (kind === 'interconnect') {
-      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o, 'text', undefined, 'Empty: its technology names it in the diagram.')], 'identity');
+      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o, 'text', undefined, 'Empty: its technology names it in the diagram.'), this.docField(base, o)], 'identity');
       const tname = (doc.text(base.concat('technology', 'name')) || '').toLowerCase();
       const known = TECHNOLOGY_SUGGESTIONS.find((t) => t.name.toLowerCase() === tname);
       g('Technology', [
@@ -1497,7 +1502,7 @@ export class Editor {
       // a public cloud's group (a region, a VPC, a VNet) names its provider
       const cloudKind = CLOUD_GROUP_KINDS.some((k) => k.id === (doc.text(base.concat('kind')) || '').toLowerCase());
       const provider = cloudKind || doc.get(base.concat('provider')) ? this.textField(base.concat('provider'), 'Provider', o, 'text', CLOUD_PROVIDERS.map((x) => x.id), cloudKind ? 'The cloud this region or virtual network is in (aws, azure, gcp, oci, or any other).' : 'Only a cloud group (cloud_region, vpc, vnet) has a provider.', 'aws') : null;
-      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.comboField(base.concat('kind'), 'Kind', o, GROUP_KINDS.map((v) => ({ value: v })), 'group kinds', undefined, 'Select or type a group kind'), provider], 'identity');
+      g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.comboField(base.concat('kind'), 'Kind', o, GROUP_KINDS.map((v) => ({ value: v })), 'group kinds', undefined, 'Select or type a group kind'), provider, this.docField(base, o)], 'identity');
       g('Placement', [this.refField(base.concat('parent'), 'Parent group', o, this.ids('group').filter((x) => x !== self))], 'placement');
       // the diagram: the group as one box, or its devices again (display state, like a filter; the commands keep these in step)
       w.appendChild(this.e('div', { class: 'helpers grp-collapse', role: 'group', 'aria-label': `Diagram of group ${self || ''}` }, [
@@ -1556,7 +1561,7 @@ export class Editor {
     const ta = label.querySelector('textarea');
     if (ta) ta.rows = Math.min(8, Math.max(1, ta.value.split('\n').length));
     const cols = this.e('div', { class: 'id-cols' }, [this.typeField(base.concat('type'), o), kindF, this.idField(base, 'device'), roleF]);
-    const wide = [label, ...rest, this.layer3Field(base, index)].filter((x): x is HTMLElement => !!x);
+    const wide = [label, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x): x is HTMLElement => !!x);
     return this.group('Identity', [guest ? this.hostField(base, index) : null, cols, ...wide], 'identity');
   }
 
@@ -3177,6 +3182,20 @@ export class Editor {
       else f.appendChild(open);
     }
     return f;
+  }
+
+  /**
+   * "Open documentation" for the form's header: shown only when the object's
+   * link is valid. Like the field's button it names the key only, and a click
+   * resolves the link from the model again (onClick "open-doc").
+   */
+  private docOpenAction(p: Path, owner: string): HTMLElement | null {
+    const href = this.docLinkAt(p);
+    if (!href || !this.host.openDoc) return null;
+    return this.e('button', { type: 'button', class: 'icon-btn doc-head', 'data-act': 'open-doc', 'data-doc-p': J(p), 'aria-label': `Open the documentation of ${owner} in a new tab`, title: 'Open ' + href + ' in a new tab' }, [
+      icon(this.d, 'external') as unknown as Node,
+      this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, ['Open documentation']),
+    ]);
   }
 
   /** The documentation link at `p` (a `doc:` key) as the diagram uses it: validated and resolved against the model's `doc_base` (null: none, or not allowed). */
