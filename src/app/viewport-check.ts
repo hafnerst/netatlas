@@ -202,6 +202,25 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         await tick();
         if (app.region() !== 'inspector' || !(q('#side-body .inspector') as HTMLElement | null)) why.push(`Edit shows ${app.region()}, not the selection's form`);
         if (!edit.hidden) why.push('Edit stays shown in the Inspector');
+        // + Add in the Objects list: the new device's form, or the draft of a link (nothing written yet), comes to the
+        // front with the cursor in its first field
+        for (const kind of ['link', 'device']) {
+          app.showRegion('objects');
+          await tick();
+          const add = q(`#outline-body [data-act="add-entity"][data-kind="${kind}"]`);
+          if (!add) {
+            why.push(`no + Add for the ${kind}s`);
+            continue;
+          }
+          add.click();
+          await tick();
+          const a = doc.activeElement as HTMLElement | null;
+          const field = !!a && (q('#side-body') as HTMLElement).contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.getClientRects().length > 0;
+          if (app.region() !== 'inspector' || !field) why.push(`+ Add (${kind}) from the Objects list: ${app.region()} in front, the focus on ${a ? a.id || a.tagName : 'nothing'}`);
+          app.mdoc && app.mdoc.markSaved();
+          app.loadExampleNamed('enterprise-wan.yaml');
+          await tick();
+        }
         app.select(null);
         app.showRegion('diagram');
         await tick();

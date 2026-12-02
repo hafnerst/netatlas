@@ -735,6 +735,10 @@ export class App {
     }
     // selecting opens the object's form, except where the panel already follows the selection (its details, its place in the YAML)
     if (note === 'select' && this.tab !== 'edit' && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
+    // a draft just opened (+ Add on Links or Relations): its form, where the cursor goes, is in the Inspector
+    const draft = this.editor.draft;
+    if (draft && draft !== this.shownDraft && this.regionTabs) this.regionTabs.reveal('inspector');
+    this.shownDraft = draft;
     this.renderSide();
     this.updateChrome();
     // the entry just created gets the focus, once the panel is drawn for the last time
@@ -1383,6 +1387,8 @@ export class App {
   private tabOverflow: TabOverflow | null = null;
   /** one region at a time in a small window: Diagram | Objects | Inspector (region-tabs.ts) */
   private regionTabs: RegionTabs | null = null;
+  /** the editor's draft (a link or relation not yet created) last drawn: a new one brings the Inspector to the front */
+  private shownDraft: unknown = null;
 
   /** The side panel's tab shown. */
   currentTab(): Tab {
