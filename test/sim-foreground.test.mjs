@@ -29,6 +29,8 @@ function paced(set = {}, fg = true) {
     host.foreground = () => sim.foregroundActive();
   }
   const p = new P.Pacer(host, 48);
+  // a frame's work budget on a frozen clock: what a frame does never depends on how busy the machine is (the slow-machine test sets its own)
+  p.workClock = () => 0;
   Object.assign(p, set);
   const frame = (ms) => {
     p.frame(ms);
@@ -170,9 +172,8 @@ test('real time: the simulated clock runs with the display (× the speed); a 1 s
   assert.equal(a.stream.sent, due(t0));
   // a slow machine: every frame's work cut short; it falls behind and says so, then goes on from there (no catching up in a burst)
   p.speed = 1;
-  const real = Date.now;
-  let clock = real();
-  Date.now = () => (clock += 30);
+  let clock = 0;
+  p.workClock = () => (clock += 30);
   try {
     // (where the clock stands before depends on the machine; over ten frames with every frame's work cut short it falls behind, and says so then)
     let fell = false;
@@ -188,7 +189,7 @@ test('real time: the simulated clock runs with the display (× the speed); a 1 s
     p.frame(50);
     assert.ok(sim.now - before <= 100 + 1e-6, 'never more than its frames’ worth at once');
   } finally {
-    Date.now = real;
+    p.workClock = () => 0;
   }
 });
 
