@@ -2012,6 +2012,9 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 /* the panels' layout: one, with a large diagram. The columns have fixed widths, whatever the results or the evidence hold (their content scrolls inside them);
    the results' height is --dock-h (a share of the area; only the person's splitter changes it) */
 @media (min-width: 861px) {
+  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
+}
+@media (min-width: 1100px) {
   body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
 }
 @media (min-width: 1500px) {

@@ -3552,7 +3552,7 @@ export class App {
     if (this.ws === 'experiments' || this.ws === 'analyze') {
       const min = Math.min(120, Math.round(h * 0.3));
       // Analyze: one fixed share (the diagram is the largest region); Experiments: a fair share
-      const dflt = this.ws === 'analyze' ? Math.min(300, Math.max(160, Math.round(h * 0.3))) : Math.round(h * 0.38);
+      const dflt = this.ws === 'analyze' ? Math.min(300, Math.max(120, Math.round(h * 0.28))) : Math.round(h * 0.38);
       return { dflt: Math.max(min, dflt), min, max: Math.max(min, Math.round(h * 0.7)) };
     }
     const head = this.doc.querySelector('#sim-dock .sd-head') as HTMLElement | null;
@@ -3658,8 +3658,9 @@ export class App {
       const step = e.shiftKey ? 80 : 20;
       if (e.key === 'ArrowUp') this.setDockHeight(now() + step);
       else if (e.key === 'ArrowDown') this.setDockHeight(now() - step);
-      else if (e.key === 'Home') this.setDockHeight(this.dockBounds().max);
-      else if (e.key === 'End') this.setDockHeight(this.dockBounds().min);
+      // (the window-splitter pattern: Home gives the primary pane, the panel's results, its smallest size, End its largest)
+      else if (e.key === 'Home') this.setDockHeight(this.dockBounds().min);
+      else if (e.key === 'End') this.setDockHeight(this.dockBounds().max);
       else if (e.key === 'Enter') this.setDockHeight(null);
       else return;
       // (the arrow keys would pan the diagram too)

@@ -159,8 +159,11 @@ test('the panel’s three rows are its minimum; remembered under its new key (no
     for (let i = 0; i < 10; i++) await page.key('ArrowDown', 'ArrowDown', 40);
     assert.ok(Math.abs((await page.eval(H)) - b.min) < 1.5);
     assert.equal(await page.eval(`(${ROWS}).log`), 3);
+    await page.key('Home', 'Home', 36);
+    assert.ok(Math.abs((await page.eval(H)) - b.min) < 1.5, 'Home: the smallest');
     await page.key('End', 'End', 35);
-    assert.ok(Math.abs((await page.eval(H)) - b.min) < 1.5);
+    assert.ok(Math.abs((await page.eval(H)) - b.max) < 1.5, 'End: the largest');
+    await page.key('Home', 'Home', 36);
     // taller, then a double-click: the default, the key removed
     await page.key('ArrowUp', 'ArrowUp', 38, 8);
     assert.ok((await page.eval(H)) > b.min + 60);
