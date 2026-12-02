@@ -96,6 +96,8 @@ function diff(a: Geo, b: Geo, moveY: boolean): string[] {
 export async function outlineStability(app: App, doc: Document): Promise<string[]> {
   const why: string[] = [];
   app.loadText(OUTLINE_MODEL, 'outline-check.yaml', 'example');
+  // in a small window (one region at a time, D16) the list is measured in front: a hidden list takes no focus
+  app.showRegion('objects');
   app.select(null);
   await tick(20);
   const kinds = Array.prototype.map.call(doc.querySelectorAll('#outline [data-section]'), (s: Element) => s.getAttribute('data-section') || '') as string[];
