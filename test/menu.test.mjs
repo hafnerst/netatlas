@@ -375,7 +375,7 @@ test('Auto-arrange: three direct options (Default, Compact, Structured) in one l
   for (const block of css.match(/@container[^{]*\{(?:[^{}]*\{[^}]*\})*[^{}]*\}/g) || []) if (/tool-group-title/.test(block)) { assert.match(block, /max-width: 1600px/); assert.match(block, /clip: rect\(0 0 0 0\)/); assert.doesNotMatch(block, /display: none/); }
 });
 
-test('toolbar groups: View, Auto-arrange and Filters each have a label above their controls, in the same dashed frame', () => {
+test('toolbar groups: View, Auto-arrange and Filters each have a label above their controls, in the same frame (one definition for all three)', () => {
   // the same classes, so one CSS definition gives all three the same frame, spacing and label
   assert.match(header, /<div id="view-group" class="tool-group view-group" role="group" aria-labelledby="view-title">\s*<span id="view-title" class="tool-group-title">View<\/span>\s*<div class="seg">\s*<button type="button" data-view-btn="physical" title="Physical view \(P\)">Physical<\/button>\s*<button type="button" data-view-btn="logical" title="Logical view \(L\)">Logical<\/button>\s*<\/div>\s*<\/div>/);
   assert.match(header, /<div id="arrange-group" class="tool-group arrange-group"[^>]*>\s*<span id="arrange-title" class="tool-group-title arrange-title">Auto-arrange<\/span>/);
