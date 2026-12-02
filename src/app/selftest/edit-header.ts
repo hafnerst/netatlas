@@ -68,6 +68,9 @@ export async function editHeader(ctx: SelfTestContext): Promise<void> {
 
     // interaction help: grouped, every documented action, readable, adapting to the room
     const keys = q('#keys') as HTMLDetailsElement;
+    // ux-general: the card is folded by default (it took 190 px of every tab); the checks below read it open
+    const foldedByDefault = !keys.open;
+    keys.open = true;
     const groups = Array.prototype.slice.call(keys.querySelectorAll('.keys-group')) as HTMLElement[];
     const pairs = (Array.prototype.map.call(keys.querySelectorAll('dl > div'), (d: Element) => `${((d.querySelector('dt') as HTMLElement).textContent || '').replace(/\s+/g, ' ').trim()}: ${(d.querySelector('dd') as HTMLElement).textContent}`) as string[]).join(' | ');
     const keyMisfits = (): string[] => {
@@ -82,8 +85,8 @@ export async function editHeader(ctx: SelfTestContext): Promise<void> {
       return bad;
     };
     check(
-      'interaction help: open, in two labelled groups (Pointer, Keyboard) listing every documented action',
-      keys.open && keys.tagName === 'DETAILS' && /Mouse & keyboard/.test((keys.querySelector('summary') as HTMLElement).textContent || '') && groups.length === 2 &&
+      'interaction help: folded by default; when opened, in two labelled groups (Pointer, Keyboard) listing every documented action',
+      foldedByDefault && keys.open && keys.tagName === 'DETAILS' && /Mouse & keyboard/.test((keys.querySelector('summary') as HTMLElement).textContent || '') && groups.length === 2 &&
         groups.map((g) => (g.querySelector('h4') as HTMLElement).textContent).join() === 'Pointer,Keyboard' &&
         pairs === 'Drag background: pan | Wheel: zoom | Drag node: move | Click: select | Right-click: connect | Esc: clear | /: find | Ctrl+K: command palette | F6: next panel | P / L: view | Ctrl+Z / Y: undo / redo | C: connect | Ctrl+S: save',
       pairs,
@@ -124,6 +127,7 @@ export async function editHeader(ctx: SelfTestContext): Promise<void> {
     const folded = !keys.open && rect(keys).height < openHeight - 30;
     (keys.querySelector('summary') as HTMLElement).click();
     check('… it folds to its heading and opens again', folded && keys.open);
+    keys.open = false;
 
     // the YAML mark: the entry of the selected object, found by structure, never by searching for its id
     const TRAP =

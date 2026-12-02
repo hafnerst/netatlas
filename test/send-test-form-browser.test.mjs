@@ -50,8 +50,13 @@ for (const theme of ['light', 'dark']) {
       await page.settle(150);
       await page.eval(`(() => { netatlas.startProtocolSimulation({ params: {} }); const c = netatlas.simController(); c.setPlaying(false); c.refresh(true); return true; })()`);
       await page.settle(150);
-      // nothing chosen: the delivery type first; From and To disabled (and greyed), Send too
+      // ux-general: the form starts as a unicast send, so From and To are usable at once
       let s = await st();
+      assert.equal(s.type, 'unicast');
+      assert.deepEqual([s.help, s.fromOff, s.toOff], [false, false, false]);
+      // nothing chosen (the user went back to "Select…"): the delivery type first; From and To disabled (and greyed), Send too
+      await set('sim-t-type', '');
+      s = await st();
       assert.equal(s.type, '');
       assert.equal(s.help, true);
       assert.deepEqual([s.fromOff, s.toOff, s.send], [true, true, false]);

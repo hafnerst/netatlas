@@ -12,7 +12,8 @@ import { Pt } from '../layout/geometry';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
-import { el, materialize, mount, setPaint } from './dom';
+import { el, icon, materialize, mount, setPaint } from './dom';
+import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
 import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
 import { ArrangeController, ArrangeHost } from './arrange-controller';
@@ -29,7 +30,7 @@ import { ThemeController, themeButtonText } from './theme';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
-import { licenseBody, manualBody } from './help';
+import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
@@ -99,6 +100,14 @@ type Tab = 'edit' | 'details' | 'legend' | 'relations' | 'problems' | 'yaml';
 const SIM_PARAMS_KEY = 'netatlas.sim.params';
 /** the simulation panel's height, chosen with its splitter (local storage) */
 // (a new key: heights remembered with the earlier, taller default don't override the three-row default)
+/** "Undone: Add device “d1”": the step a history entry names, kept to one short line. */
+function stepNote(what: string, step: string | null): string {
+  if (!step) return what + '.';
+  return `${what}: ${step.length > 48 ? step.slice(0, 47) + '…' : step}`;
+}
+
+const KEYS_KEY = 'netatlas.keysCard';
+
 export const DOCK_KEY = 'netatlas.simPanelHeight3';
 /** the senders chosen in Start simulation… or the Simulation setup, for the next start in this browser session (null: every device) */
 const SIM_SENDERS_KEY = 'netatlas.sim.senders';
@@ -138,7 +147,7 @@ export class App {
   private viewport: SVGGElement;
   private zoom = { k: 1, tx: 0, ty: 0 };
   private bounds: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  private tab: Tab = 'legend';
+  private tab: Tab = 'edit';
   private sourceLines: string[] = [];
   /** errors of a file that could not be opened at all (YAML syntax etc.) */
   private loadErrors: Issue[] = [];
@@ -321,6 +330,7 @@ export class App {
   private fail(name: string, errors: Issue[], lines: string[]): LoadOutcome {
     this.loadErrors = errors;
     this.loadErrorName = name;
+    if (!this.mdoc) this.tab = 'problems';
     if (this.mdoc) {
       const body: Array<Node | string> = [
         `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
@@ -353,7 +363,7 @@ export class App {
     if (this.session) this.session.setView(prevView);
     this.comm.forNewModel();
     this.endForNewModel();
-    this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'legend';
+    this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'edit';
     this.computeErrorRefs();
     this.render();
     this.fit();
@@ -716,6 +726,7 @@ export class App {
       this.tab = 'edit';
       const row = this.$('outline-body').querySelector('.ol-item.active') as HTMLElement | null;
       if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+      this.revealSelected();
     }
     // selecting opens the object's form, except where the panel already follows the selection (its details, its place in the YAML)
     if (note === 'select' && this.tab !== 'edit' && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
@@ -734,16 +745,18 @@ export class App {
 
   undo(): void {
     const serial = this.mdoc ? this.mdoc.undoTop() : 0;
+    const step = this.mdoc ? this.mdoc.canUndo() : null;
     if (this.mdoc && this.mdoc.undo()) {
       this.editor.beforeUndo(serial);
-      this.afterEdit('Undone.');
+      this.afterEdit(stepNote('Undone', step));
       // a create taken back: the focus goes to what created it (its fields are gone)
       this.editor.focusAfterUndo(serial, this.$('side-body'), this.$('outline-body'));
     }
     this.syncLock();
   }
   redo(): void {
-    if (this.mdoc && this.mdoc.redo()) this.afterEdit('Redone.');
+    const step = this.mdoc ? this.mdoc.canRedo() : null;
+    if (this.mdoc && this.mdoc.redo()) this.afterEdit(stepNote('Redone', step));
     this.syncLock();
   }
 
@@ -1040,7 +1053,7 @@ export class App {
     this.sourceLines = [];
     this.errorRefs.clear();
     this.editor.reset();
-    this.tab = 'legend';
+    this.tab = 'edit';
     this.comm.forNewModel();
     this.endForNewModel();
     if (this.ws !== 'edit') this.showWorkspace('edit');
@@ -1255,6 +1268,26 @@ export class App {
 
   // --------------------------------------------------------------- zooming
 
+  /**
+   * A new object may be placed outside what the canvas shows: pan (never zoom) so that the selected one is
+   * in view, centred when it was not. The canvas is the diagram area only (the panels are beside it).
+   */
+  private revealSelected(): void {
+    const ref = this.session ? this.session.state.selected : null;
+    if (!ref) return;
+    const el = this.viewport.querySelector(`[data-ref="${ref.replace(/["\\]/g, '')}"]`);
+    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    const r = el.getBoundingClientRect();
+    const c = this.svg.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const m = 24;
+    const inside = r.left >= c.left + m && r.right <= c.right - m && r.top >= c.top + m && r.bottom <= c.bottom - m;
+    if (inside) return;
+    this.zoom.tx += c.left + c.width / 2 - (r.left + r.width / 2);
+    this.zoom.ty += c.top + c.height / 2 - (r.top + r.height / 2);
+    this.applyZoom();
+  }
+
   private applyZoom(): void {
     const z = this.zoom;
     this.viewport.setAttribute('transform', `translate(${round(z.tx)} ${round(z.ty)}) scale(${Math.round(z.k * 10000) / 10000})`);
@@ -1285,7 +1318,28 @@ export class App {
     }
     const k = Math.max(0.05, Math.min(1.5, Math.min(W / Math.max(1, b.w), H / Math.max(1, b.h)) * 0.96));
     this.zoom = { k, tx: W / 2 - (b.x + b.w / 2) * k, ty: top + H / 2 - (b.y + b.h / 2) * k };
+    this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty };
     this.applyZoom();
+  }
+
+  /** The view `fit()` last set. While the view still equals it, the user has not panned or zoomed. */
+  private fitted: { k: number; tx: number; ty: number } | null = null;
+
+  /**
+   * Re-fit when the canvas changes size (panels get their width, a workspace opens, the window or a splitter
+   * moves), until the user pans or zooms. It fires on a size change only, so nothing re-arms itself.
+   */
+  private watchCanvasSize(): void {
+    const win = this.doc.defaultView as (Window & typeof globalThis) | null;
+    if (!win || typeof win.ResizeObserver !== 'function') return;
+    let last = '';
+    new win.ResizeObserver(() => {
+      const key = this.svg.clientWidth + 'x' + this.svg.clientHeight;
+      if (key === last || !this.svg.clientWidth) return;
+      last = key;
+      const f = this.fitted;
+      if (f && this.session && this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty) this.fit();
+    }).observe(this.svg);
   }
 
   /** Move the diagram by screen pixels (as the arrow keys do). */
@@ -1405,7 +1459,7 @@ export class App {
     const exit = el(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'sim.exit' }, ['Exit simulation']);
     exit.addEventListener('click', () => void this.exitSimulation());
     return el(this.doc, 'div', { class: 'lock-note', role: 'note' }, [
-      el(this.doc, 'p', {}, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'strong', {}, ['Editing is paused during the simulation.']), ` ${what}`]),
+      el(this.doc, 'p', {}, [el(this.doc, 'span', { 'aria-hidden': 'true' }, [icon(this.doc, 'simulation'), ' ']), el(this.doc, 'strong', {}, ['Editing is paused during the simulation.']), ` ${what}`]),
       exit,
     ]);
   }
@@ -1562,6 +1616,8 @@ export class App {
 
   /** which severities of check findings the Problems tab lists (a view setting; all by default) */
   private problemsShown: { [s in Severity]: boolean } = { error: true, warning: true, info: true };
+  /** which severities of the file's own problems (format errors and warnings) the Problems tab lists */
+  private formatShown: { [s in Severity]?: boolean } = { error: true, warning: true };
 
   /**
    * The Problems tab: first what breaks the file's format (errors and
@@ -1590,7 +1646,21 @@ export class App {
     const fsec = el(this.doc, 'section', { class: 'problems-sec', 'data-problems': 'format', 'aria-labelledby': 'pr-format' }, [
       el(this.doc, 'h4', { id: 'pr-format', class: 'fgroup-title' }, [`The file (${format.length ? format.length : 'no problems'})`]),
     ]);
-    fsec.appendChild(format.length ? this.issueList(format, d.edited ? [] : this.sourceLines, true) : el(this.doc, 'p', { class: 'muted small' }, ['✓ The file follows the format.']));
+    if (format.length) {
+      // what to fix first: the counts, and the way to narrow the list to errors or to warnings
+      const errs = format.filter((f) => f.severity === 'error').length;
+      const warns = format.length - errs;
+      fsec.appendChild(el(this.doc, 'p', { class: 'pr-summary small', 'data-problems-summary': '' }, [[errs ? `${errs} ${errs === 1 ? 'error' : 'errors'}` : '', warns ? `${warns} ${warns === 1 ? 'warning' : 'warnings'}` : ''].filter((x) => x).join(', ')]));
+      if (errs && warns) {
+        const bar = el(this.doc, 'div', { class: 'pr-filter', role: 'group', 'aria-label': 'Show problems of the file of these severities' });
+        for (const sv of ['error', 'warning'] as Severity[]) {
+          const on = this.formatShown[sv];
+          bar.appendChild(el(this.doc, 'button', { type: 'button', class: 'mini pr-sev sev-' + sv + (on ? ' active' : ''), 'aria-pressed': on ? 'true' : 'false', 'data-format-filter': sv, title: `${on ? 'Hide' : 'Show'} the ${sv === 'error' ? 'errors' : 'warnings'} of the file` }, [sv === 'error' ? `Errors (${errs})` : `Warnings (${warns})`]));
+        }
+        fsec.appendChild(bar);
+      }
+    }
+    fsec.appendChild(format.length ? this.issueList(format, d.edited ? [] : this.sourceLines, true, (is) => this.formatShown[is.severity] !== false || !(format.some((f) => f.severity === 'error') && format.some((f) => f.severity === 'warning'))) : el(this.doc, 'p', { class: 'muted small' }, ['✓ The file follows the format.']));
     body.appendChild(fsec);
     // the consistency checks
     const count = (s: Severity): number => findings.filter((f) => f.severity === s).length;
@@ -1656,9 +1726,10 @@ export class App {
     return Array.from(m.checks.entries()).map(([id, value]) => ({ id, value })).sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
-  private issueList(issues: Issue[], lines: string[], clickable = false): HTMLElement {
+  private issueList(issues: Issue[], lines: string[], clickable = false, only?: (is: Issue) => boolean): HTMLElement {
     const ul = el(this.doc, 'ul', { class: 'issues' });
     issues.forEach((is, n) => {
+      if (only && !only(is)) return;
       const loc = is.line > 0 ? `line ${is.line}` : '';
       const li = el(this.doc, 'li', { class: 'issue ' + is.severity + (clickable ? ' clickable' : ''), 'data-issue': String(n) }, [
         el(this.doc, 'div', { class: 'issue-head' }, [
@@ -1672,10 +1743,29 @@ export class App {
       if (is.line > 0 && is.line <= lines.length) {
         const src = lines[is.line - 1];
         li.appendChild(el(this.doc, 'pre', { class: 'src' }, [`${is.line} | ${src.length > 160 ? src.slice(0, 160) + '…' : src}`]));
+        // in the Problems tab (clickable: a click goes to the object) the line itself is one click away in the YAML text
+        if (clickable) li.appendChild(el(this.doc, 'button', { type: 'button', class: 'mini pr-line', 'data-yaml-line': String(is.line), title: `Show line ${is.line} in the YAML text` }, [`Go to line ${is.line}`]));
       }
       ul.appendChild(li);
     });
     return ul;
+  }
+
+  /** Open the YAML tab with a line of the text marked and in view (the line numbers of the file as it was opened). */
+  private showYamlLine(line: number): void {
+    this.tab = 'yaml';
+    this.renderSide();
+    const ta = this.doc.getElementById('yaml-src') as HTMLTextAreaElement | null;
+    if (!ta || !(line >= 1)) return;
+    const lines = ta.value.split('\n');
+    if (line > lines.length) return;
+    let start = 0;
+    for (let i = 0; i < line - 1; i++) start += lines[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(start, start + lines[line - 1].length);
+    const lh = parseFloat((this.doc.defaultView as Window).getComputedStyle(ta).lineHeight) || 16;
+    ta.scrollTop = Math.max(0, (line - 3) * lh);
+    this.placeYamlMark();
   }
 
   private gotoIssue(n: number): void {
@@ -1777,6 +1867,8 @@ export class App {
     const stateChanged = body.getAttribute('data-state') !== stateNow;
     body.setAttribute('data-state', stateNow);
     body.setAttribute('data-view', s ? s.state.view : 'none');
+    // a model with no device says what to do next, in the diagram (only in plain editing)
+    this.$('empty-card').hidden = !(s && !s.model.devices.length && this.ws === 'edit' && !this.simulation);
     body.setAttribute('data-dirty', d && d.dirty ? 'true' : 'false');
     const views = this.doc.querySelectorAll('[data-view-btn]');
     for (let i = 0; i < views.length; i++) {
@@ -1833,7 +1925,7 @@ export class App {
         ]),
       );
       const sim = this.simulation;
-      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
+      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, [icon(this.doc, 'simulation'), ' ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
       const rest = el(this.doc, 'span', { class: 'status-rest' });
       st.appendChild(rest);
       // in the order of their value: the file, whether the model is valid, the counts, then the model's own title (the rest of a narrow bar is cut)
@@ -2544,12 +2636,14 @@ export class App {
       menu.appendChild(el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [el(this.doc, 'span', { class: 'mi-label' }, [ex.name]), el(this.doc, 'span', { class: 'mi-hint mi-state' })])),
     );
     // the start screen's picker names each example by its title
-    const pick = this.$('start-example');
-    EXAMPLES.forEach((ex, i) => {
-      const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
-      const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
-      pick.appendChild(el(this.doc, 'option', { value: String(i) }, [title || ex.name]));
-    });
+    // (and the empty-model card's)
+    for (const pick of [this.$('start-example'), this.$('ec-example')]) {
+      EXAMPLES.forEach((ex, i) => {
+        const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
+        const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
+        pick.appendChild(el(this.doc, 'option', { value: String(i) }, [title || ex.name]));
+      });
+    }
   }
 
   // ------------------------------------------------------ dialogs / toasts
@@ -2872,7 +2966,7 @@ export class App {
     banner.hidden = !f && !t && !v && !w;
     this.$('mb-ws').hidden = !w;
     if (w) {
-      this.$('ws-icon').textContent = w.icon;
+      this.setMark(this.$('ws-icon'), w.icon);
       this.$('ws-text').textContent = this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine();
       this.$('ws-short').textContent = w.name;
       this.$('ws-exit-banner').textContent = `Exit ${w.name}`;
@@ -2883,7 +2977,7 @@ export class App {
     this.doc.body.setAttribute('data-mode', [v ? 'simulation' : '', w ? 'workspace' : '', f ? 'focus' : '', t ? 'trace' : ''].filter((x) => x).join(' ') || 'none');
     // the diagram says whose state it shows: the model's, a simulated one, or a workspace's marks
     this.$('sim-badge').hidden = !v && !w;
-    this.$('sim-badge-mark').textContent = w ? w.icon : '◈';
+    this.setMark(this.$('sim-badge-mark'), w ? w.icon : 'simulation');
     this.$('sim-badge-text').textContent = w ? w.name : 'Simulation running';
     this.svg.setAttribute('aria-label', v && s ? `Network diagram — simulated state: ${this.simNote().replace(/^Simulation: /, '')}` : 'Network diagram');
     if (!s || (!f && !t && !v && !w)) return;
@@ -4939,23 +5033,44 @@ export class App {
    * keyboard scrolls it. Closing returns the focus to the Help menu button.
    * Neither needs a model, and neither changes one.
    */
-  async openHelp(which: 'manual' | 'license'): Promise<void> {
+  async openHelp(which: 'manual' | 'license' | 'about', topic?: string): Promise<void> {
     this.openMenu(null);
     const manual = which === 'manual';
     const done = this.dialog({
-      title: manual ? 'NetAtlas User Manual' : 'License',
-      body: [manual ? manualBody(this.doc) : licenseBody(this.doc)],
+      title: manual ? 'NetAtlas User Manual' : which === 'about' ? 'About NetAtlas' : 'License',
+      body: [manual ? manualBody(this.doc) : which === 'about' ? aboutBody(this.doc, this.appVersion()) : licenseBody(this.doc)],
       buttons: [{ label: 'Close', value: 'close', kind: 'primary' }],
-      className: 'help-dialog ' + (manual ? 'help-manual' : 'help-license'),
+      className: 'help-dialog ' + (manual ? 'help-manual' : which === 'about' ? 'help-about' : 'help-license'),
       closeButton: true,
       focus: manual ? '.manual' : undefined,
     });
     (this.doc.getElementById('modal') as HTMLElement).setAttribute('data-help', which);
+    // a chapter asked for: scroll to it and put the focus on its heading
+    const target = topic ? this.doc.getElementById('man-' + topic) : null;
+    const h = target ? (target.querySelector('h3') as HTMLElement | null) : null;
+    if (target && h) {
+      target.scrollIntoView({ block: 'start' });
+      h.focus({ preventScroll: true });
+    }
     await done;
     const dlg = this.doc.getElementById('modal') as HTMLElement;
     dlg.removeAttribute('data-help');
     dlg.className = '';
     this.$('help-btn').focus();
+  }
+
+  /** Draw a mark (an inline icon of ui/dom.ts) in a banner or badge span, once per name. */
+  private setMark(host: HTMLElement, name: IconName): void {
+    if (host.getAttribute('data-icon') === name) return;
+    host.setAttribute('data-icon', name);
+    while (host.firstChild) host.removeChild(host.firstChild);
+    host.appendChild(icon(this.doc, name));
+  }
+
+  /** The manual chapter of the workspace in front (Analyze, Experiments, a simulation), or null in plain editing. */
+  workspaceHelpTopic(): string | null {
+    if (this.simulation) return WORKSPACE_TOPIC.simulate;
+    return WORKSPACE_TOPIC[this.ws] || null;
   }
 
   // ---------------------------------------------------------------- events
@@ -5015,6 +5130,25 @@ export class App {
         e.preventDefault();
         void loadPicked();
       }
+    });
+
+    // the card on an empty model: the same three ways on, in the diagram itself
+    const cardPick = this.$<HTMLSelectElement>('ec-example');
+    const cardLoad = this.$<HTMLButtonElement>('ec-load');
+    cardPick.addEventListener('change', () => {
+      cardLoad.disabled = cardPick.value === '';
+    });
+    cardLoad.addEventListener('click', async () => {
+      if (cardPick.value === '' || !(await this.confirmDiscard('Loading an example'))) return;
+      const i = Number(cardPick.value);
+      cardPick.value = '';
+      cardLoad.disabled = true;
+      this.loadExample(i);
+    });
+    this.$('ec-open').addEventListener('click', () => void open());
+    this.$('ec-add').addEventListener('click', () => {
+      const add = this.$('outline-body').querySelector('[data-act="add-entity"][data-kind="device"]') as HTMLElement | null;
+      if (add) add.click();
     });
 
     // drag & drop a file anywhere
@@ -5123,6 +5257,22 @@ export class App {
       const go = t.closest('[data-goto]');
       if (go) {
         this.select(go.getAttribute('data-goto'), true);
+        return;
+      }
+      const fform = t.closest('[data-format-filter]');
+      if (fform) {
+        const sv = fform.getAttribute('data-format-filter') as Severity;
+        this.formatShown[sv] = !this.formatShown[sv];
+        // (never both off: nothing would be left to read)
+        if (!this.formatShown.error && !this.formatShown.warning) this.formatShown[sv === 'error' ? 'warning' : 'error'] = true;
+        this.renderSide();
+        const again = this.doc.querySelector(`[data-format-filter="${sv}"]`) as HTMLElement | null;
+        if (again) again.focus();
+        return;
+      }
+      const toLine = t.closest('[data-yaml-line]');
+      if (toLine) {
+        this.showYamlLine(Number(toLine.getAttribute('data-yaml-line')));
         return;
       }
       const filter = t.closest('[data-problems-filter]');
@@ -5386,15 +5536,29 @@ export class App {
         this.applyZoom();
       }
     });
+    this.watchCanvasSize();
     if (win) {
       win.addEventListener('resize', () => {
         this.applyZoom();
         this.placeYamlMark();
         if (!this.tbFit) this.layoutFilters();
       });
-      // a short window starts with the mouse and keyboard help folded (it stays one click away)
+      // the mouse and keyboard card starts folded; what the user chooses is remembered
       const keys = doc.getElementById('keys') as HTMLDetailsElement | null;
-      if (keys && win.innerHeight <= 560) keys.open = false;
+      if (keys) {
+        try {
+          keys.open = win.localStorage.getItem(KEYS_KEY) === 'open';
+        } catch (err) {
+          /* no storage: it stays folded */
+        }
+        keys.addEventListener('toggle', () => {
+          try {
+            win.localStorage.setItem(KEYS_KEY, keys.open ? 'open' : 'closed');
+          } catch (err) {
+            /* not remembered */
+          }
+        });
+      }
     }
   }
 

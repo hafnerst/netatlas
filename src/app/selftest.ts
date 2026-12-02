@@ -43,6 +43,7 @@ import { saveToFile } from './selftest/save-to-file';
 import { arrangeOptions } from './selftest/arrange-options';
 import { interfaces } from './selftest/interfaces';
 import { helpManual } from './selftest/help-manual';
+import { uxGeneral } from './selftest/ux-general';
 import { quickActions } from './selftest/quick-actions';
 import { editDetails } from './selftest/edit-details';
 import { ports } from './selftest/ports';
@@ -135,6 +136,7 @@ export const SECTIONS: Section[] = [
   { name: 'execution-scopes', model: null, run: executionScopes },
   { name: 'routing-policy', model: 'enterprise-wan.yaml', run: routingPolicy },
   { name: 'doc-links', model: null, run: docLinks },
+  { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },
 ];
 

@@ -13,12 +13,15 @@
  * while another is in front, and nothing is mounted twice.
  */
 
+import type { IconName } from './dom';
+
 export type Workspace = 'edit' | 'simulate' | 'experiments' | 'analyze';
 
 export interface WorkspaceText {
   /** the banner's and the badge's name */
   name: string;
-  icon: string;
+  /** the banner's and the badge's mark: a name of the inline icons (ui/dom.ts) */
+  icon: IconName;
   left: string;
   right: string;
   bottom: string;
@@ -29,9 +32,9 @@ export interface WorkspaceText {
 }
 
 export const WORKSPACES: { [k in Exclude<Workspace, 'edit'>]: WorkspaceText } = {
-  simulate: { name: 'Simulation', icon: '◈', left: 'Simulation setup', right: 'Actions', bottom: 'Simulation panel', tabs: { setup: 'Setup', actions: 'Actions' }, menu: 'simulate-btn' },
-  experiments: { name: 'Experiments', icon: '⧗', left: 'Experiments', right: 'Step', bottom: 'Experiment run', tabs: { setup: 'Experiment', actions: 'Step' }, menu: 'simulate-btn' },
-  analyze: { name: 'Analyze', icon: '⌕', left: 'Question', right: 'Evidence', bottom: 'Answer and results', tabs: { setup: 'Question', actions: 'Evidence', results: 'Results' }, menu: 'analyze-btn' },
+  simulate: { name: 'Simulation', icon: 'simulation', left: 'Simulation setup', right: 'Actions', bottom: 'Simulation panel', tabs: { setup: 'Setup', actions: 'Actions' }, menu: 'simulate-btn' },
+  experiments: { name: 'Experiments', icon: 'experiments', left: 'Experiments', right: 'Step', bottom: 'Experiment run', tabs: { setup: 'Experiment', actions: 'Step' }, menu: 'simulate-btn' },
+  analyze: { name: 'Analyze', icon: 'analyze', left: 'Question', right: 'Evidence', bottom: 'Answer and results', tabs: { setup: 'Question', actions: 'Evidence', results: 'Results' }, menu: 'analyze-btn' },
 };
 
 /** The bodies of each panel, by workspace. */

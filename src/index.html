@@ -91,9 +91,12 @@
     </div>
   </div>
   <div class="menu-wrap">
-    <button id="help-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="help-menu" title="Help: user manual and license">Help <span class="caret" aria-hidden="true">▾</span></button>
+    <button id="help-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="help-menu" title="Help: manual, shortcuts, about and license">Help <span class="caret" aria-hidden="true">▾</span></button>
     <div id="help-menu" class="dropdown menu" role="menu" aria-label="Help" hidden>
+      <button id="btn-help-start" type="button" role="menuitem" data-command="help.start" aria-haspopup="dialog" title="The first chapters of the manual: open or create a model, save, views, themes"><span class="mi-label">Getting started</span></button>
       <button id="btn-manual" type="button" role="menuitem" data-command="help.manual" aria-haspopup="dialog" title="A short guide to NetAtlas's basic tasks, with pictures"><span class="mi-label">User Manual</span></button>
+      <button id="btn-help-keys" type="button" role="menuitem" data-command="help.keys" aria-haspopup="dialog" title="Every key and mouse action, in the manual"><span class="mi-label">Keyboard shortcuts</span></button>
+      <button id="btn-about" type="button" role="menuitem" data-command="help.about" aria-haspopup="dialog" title="The version, the model format and what stays on this computer"><span class="mi-label">About NetAtlas</span></button>
       <button id="btn-license" type="button" role="menuitem" data-command="help.license" aria-haspopup="dialog" title="The license NetAtlas is distributed under (Apache License, Version 2.0)"><span class="mi-label">License</span></button>
     </div>
   </div>
@@ -219,26 +222,28 @@
         <button id="focus-exit" type="button" class="mini" data-command="focus.exit">Exit focus</button>
       </div>
       <div id="mb-sim" class="mb-row" hidden>
-        <span class="mb-icon" aria-hidden="true">◈</span>
+        <span class="mb-icon" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M12 3l9 9-9 9-9-9z M12 8l4 4-4 4-4-4z"/></svg></span>
         <span id="sim-text" class="mb-text"></span>
         <span id="sim-short" class="mb-text mb-short" aria-hidden="true"></span>
 
+        <button id="sim-help-banner" type="button" class="mini" data-command="help.workspace" aria-haspopup="dialog" title="Open the manual at the simulation's chapter">Help</button>
         <button id="sim-exit-banner" type="button" class="mini" data-command="sim.exit">Exit simulation</button>
       </div>
       <div id="mb-ws" class="mb-row" hidden>
         <span id="ws-icon" class="mb-icon" aria-hidden="true"></span>
         <span id="ws-text" class="mb-text" role="status"></span>
         <span id="ws-short" class="mb-text mb-short" aria-hidden="true"></span>
+        <button id="ws-help-banner" type="button" class="mini" data-command="help.workspace" aria-haspopup="dialog" title="Open the manual at this workspace's chapter">Help</button>
         <button id="ws-exit-banner" type="button" class="mini" data-command="ws.exit">Exit</button>
       </div>
       <div id="mb-trace" class="mb-row" hidden>
-        <span class="mb-icon" aria-hidden="true">⇢</span>
+        <span class="mb-icon" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 12h13 M13 7l5 5-5 5"/></svg></span>
         <span id="trace-text" class="mb-text" role="status"></span>
         <button id="trace-hops" type="button" class="mini" data-command="trace.open">Hop table</button>
         <button id="trace-exit-banner" type="button" class="mini" data-command="trace.exit">Exit trace</button>
       </div>
     </div>
-    <div id="filter-hint" class="filter-hint" role="status" hidden><span class="fh-icon" aria-hidden="true">⧉</span> <span id="filter-hint-text">Filtered-view positions are temporary and are not saved in YAML.</span></div>
+    <div id="filter-hint" class="filter-hint" role="status" hidden><span class="fh-icon" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 5h17l-6.5 8v6l-4-2v-4z"/></svg></span> <span id="filter-hint-text">Filtered-view positions are temporary and are not saved in YAML.</span></div>
     <div id="overlap-hint" class="overlap-hint" role="status" hidden><span aria-hidden="true">⚠</span> <span id="overlap-hint-text"></span></div>
     <div class="zoombar" role="toolbar" aria-label="Zoom">
       <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
@@ -246,6 +251,17 @@
       <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button>
       <button id="zoom-fit" type="button" title="Fit to screen (0)">Fit</button>
       <button id="zoom-focus" type="button" data-command="focus.enter" title="Open or create a model first" disabled><span aria-hidden="true">◎ </span>Focus</button>
+    </div>
+    <div id="empty-card" class="empty-card" role="group" aria-label="This model is empty" hidden>
+      <p class="ec-title">This model is empty.</p>
+      <div class="ec-actions">
+        <button id="ec-add" type="button" class="primary">+ Add device</button>
+        <button id="ec-open" type="button">Open a file…</button>
+        <span class="ec-row">
+          <select id="ec-example" aria-label="Example to load"><option value="">Load an example…</option></select>
+          <button id="ec-load" type="button" disabled>Load</button>
+        </span>
+      </div>
     </div>
     <div id="empty" class="overlay">
       <div class="start">
@@ -275,7 +291,7 @@
       </div>
     </div>
     <div id="errors" class="overlay error-overlay"></div>
-    <div id="sim-badge" class="sim-badge" aria-hidden="true" hidden><span id="sim-badge-mark" class="sim-badge-mark">◈</span> <span id="sim-badge-text">Simulation running</span></div>
+    <div id="sim-badge" class="sim-badge" aria-hidden="true" hidden><span id="sim-badge-mark" class="sim-badge-mark" data-icon="simulation"><svg class="icon-svg" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M12 3l9 9-9 9-9-9z M12 8l4 4-4 4-4-4z"/></svg></span> <span id="sim-badge-text">Simulation running</span></div>
     <div id="tooltip" role="tooltip" hidden></div>
     <div id="drop-hint" aria-hidden="true">Drop the YAML file to open it</div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
@@ -299,7 +315,7 @@
       <div id="ws-exp-right" class="sp-body ws-body" hidden></div>
       <div id="ws-an-right" class="sp-body ws-body" hidden></div>
     </div>
-    <details id="keys" class="keys" open>
+    <details id="keys" class="keys">
       <summary>Mouse &amp; keyboard</summary>
       <div class="keys-groups">
         <section class="keys-group" aria-labelledby="keys-pointer">

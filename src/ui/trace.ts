@@ -328,7 +328,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
       list: 'trace-ends',
       autocomplete: 'off',
       spellcheck: 'false',
-      placeholder: id === 'to' ? 'device, interface, address, application, service, host name' : 'device, interface, address or application',
+      placeholder: id === 'to' ? 'device, address, app or host name' : 'device, address or app',
       'aria-describedby': 'trace-' + id + '-bind',
       'data-t': 'trace',
       'data-p': id,
@@ -353,7 +353,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
   grid.appendChild(field('from', 'From'));
   grid.appendChild(field('to', 'To'));
   // what is sent: from the applications, or given (a firewall's or a Security gateway's policy decides by it)
-  const svc = el(doc, 'input', { id: 'trace-service', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'from the application, or tcp/443, udp/53, icmp', 'aria-describedby': 'trace-service-help', 'data-t': 'trace', 'data-p': 'service', 'data-k': '' }) as HTMLInputElement;
+  const svc = el(doc, 'input', { id: 'trace-service', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'app or tcp/443', 'aria-describedby': 'trace-service-help', 'data-t': 'trace', 'data-p': 'service', 'data-k': '' }) as HTMLInputElement;
   svc.value = form.service;
   if (formError && formError.indexOf('Service') === 0) {
     svc.setAttribute('aria-invalid', 'true');
