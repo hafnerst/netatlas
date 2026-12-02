@@ -1335,7 +1335,12 @@ export class App {
     let last = '';
     new win.ResizeObserver(() => {
       const key = this.svg.clientWidth + 'x' + this.svg.clientHeight;
-      if (key === last || !this.svg.clientWidth) return;
+      // hidden (no model open): forget the size, so the same size after the next load still re-fits
+      if (!this.svg.clientWidth) {
+        last = '';
+        return;
+      }
+      if (key === last) return;
       last = key;
       const f = this.fitted;
       if (f && this.session && this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty) this.fit();
