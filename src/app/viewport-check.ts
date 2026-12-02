@@ -9,6 +9,7 @@
  */
 import { EXAMPLES } from '../generated/examples';
 import { App } from '../ui/app';
+import { Region } from '../ui/region-tabs';
 import { outlineStability } from './outline-check';
 
 interface Check {
@@ -18,6 +19,9 @@ interface Check {
 }
 
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** The parts of each region of the one-region layout that must be whole when it is in front (the first: the region). */
+const REGION_PARTS: { [r in Region]: string[] } = { diagram: ['#canvas-wrap'], objects: ['#outline'], inspector: ['#side', '#side .tabs', '#side-body'] };
 
 export async function runViewportCheck(app: App, doc: Document): Promise<Check[]> {
   const win = doc.defaultView as Window;
@@ -41,6 +45,28 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
   };
   const level = (): number => Number((q('header.topbar') as HTMLElement).getAttribute('data-tb') || '0');
 
+  /**
+   * The one-region layout (a small window, region-tabs.ts): the region in front fills the space under the
+   * tab strip, edge to edge; the other two are not shown (the diagram keeps its size behind, invisible).
+   */
+  const regionFills = (r: Region): string[] => {
+    const why: string[] = [];
+    const main = (q('main') as HTMLElement).getBoundingClientRect();
+    const bar = (q('#region-bar') as HTMLElement).getBoundingClientRect();
+    const box = (q(REGION_PARTS[r][0]) as HTMLElement).getBoundingClientRect();
+    if (bar.height < 1 || Math.abs(bar.top - main.top) > 1) why.push(`the region tabs are not at the top of the space (${Math.round(bar.top)}, ${Math.round(bar.height)}px high)`);
+    if (Math.abs(box.left - main.left) > 1 || Math.abs(box.right - main.right) > 1 || Math.abs(box.top - bar.bottom) > 1 || Math.abs(box.bottom - main.bottom) > 1) why.push(`the ${r} does not fill the space under the tabs (${Math.round(box.left)},${Math.round(box.top)} – ${Math.round(box.right)},${Math.round(box.bottom)}; space ${Math.round(main.left)},${Math.round(bar.bottom)} – ${Math.round(main.right)},${Math.round(main.bottom)})`);
+    for (const o of ['diagram', 'objects', 'inspector'] as Region[]) {
+      if (o === r) continue;
+      const e = q(REGION_PARTS[o][0]) as HTMLElement;
+      const cs = win.getComputedStyle(e);
+      if (cs.display !== 'none' && cs.visibility !== 'hidden') why.push(`the ${o} is shown behind the ${r}`);
+    }
+    const tab = q('#rt-' + r) as HTMLElement;
+    if (tab.getAttribute('aria-selected') !== 'true' || tab.tabIndex !== 0) why.push(`the ${r} tab is not the selected one`);
+    return why;
+  };
+
   /** Everything that must hold in every state of the page. Returns the problems found. */
   const problems = (): string[] => {
     const why: string[] = [];
@@ -62,7 +88,10 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     // every part of the shell lies inside the window
     // (the start screen has no panels: they appear with the first model)
     const started = doc.body.getAttribute('data-state') !== 'empty';
-    const panels = started ? ['#outline', '#side', '#side .tabs', '#side-body'] : [];
+    // (a small window shows one region at a time: its tabs and the region in front, which fills the space under them)
+    const one = app.region();
+    const panels = !started ? [] : one ? ['#region-bar'].concat(REGION_PARTS[one]) : ['#outline', '#side', '#side .tabs', '#side-body'];
+    if (one) why.push(...regionFills(one));
     for (const sel of ['header.topbar', 'main', '#canvas-wrap', '#status'].concat(panels)) {
       const e = q(sel);
       if (!e) {
@@ -75,7 +104,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     }
     // the panels end where the status bar begins: nothing extends below the application's bottom edge
     const status = (q('#status') as HTMLElement).getBoundingClientRect();
-    for (const sel of started ? ['#side', '#outline', '#canvas-wrap'] : ['#canvas-wrap']) {
+    for (const sel of !started ? ['#canvas-wrap'] : one ? [REGION_PARTS[one][0]] : ['#side', '#outline', '#canvas-wrap']) {
       const r = (q(sel) as HTMLElement).getBoundingClientRect();
       if (r.bottom > status.top + 0.5) why.push(`${sel} extends below the status bar (${Math.round(r.bottom)} > ${Math.round(status.top)})`);
     }
@@ -146,6 +175,63 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
 
     // a long device form: every interface card open
     app.loadExampleNamed('enterprise-wan.yaml');
+    await tick();
+    {
+      // a small window: one region at a time, each filling the space under the tabs, which the arrow keys move along;
+      // selecting keeps the region, and Edit (naming the selection) goes to the Inspector. A larger window: all three side by side
+      const why: string[] = [];
+      const bar = q('#region-bar') as HTMLElement;
+      if (win.matchMedia('(max-height: 560px), (max-width: 720px)').matches) {
+        if (!app.region()) why.push('a small window does not show one region at a time');
+        for (const r of ['diagram', 'objects', 'inspector'] as Region[]) {
+          app.showRegion(r);
+          await tick();
+          why.push(...regionFills(r).map((w) => `${r}: ${w}`));
+        }
+        app.showRegion('diagram');
+        (q('#rt-diagram') as HTMLElement).focus();
+        (q('#region-tabs') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+        await tick();
+        if (app.region() !== 'objects' || doc.activeElement !== q('#rt-objects')) why.push(`→ on the Diagram tab: ${app.region()} in front, the focus on ${(doc.activeElement as HTMLElement).id}`);
+        app.select('device:hq-core1');
+        await tick();
+        const edit = q('#region-edit') as HTMLButtonElement;
+        if (app.region() !== 'objects') why.push(`selecting moved the region to ${app.region()}`);
+        if (edit.hidden || edit.getBoundingClientRect().width < 1 || (edit.textContent || '').indexOf('hq-core1') < 0) why.push(`no Edit button for the selection ("${edit.textContent}")`);
+        edit.click();
+        await tick();
+        if (app.region() !== 'inspector' || !(q('#side-body .inspector') as HTMLElement | null)) why.push(`Edit shows ${app.region()}, not the selection's form`);
+        if (!edit.hidden) why.push('Edit stays shown in the Inspector');
+        // + Add in the Objects list: the new device's form, or the draft of a link (nothing written yet), comes to the
+        // front with the cursor in its first field
+        for (const kind of ['link', 'device']) {
+          app.showRegion('objects');
+          await tick();
+          const add = q(`#outline-body [data-act="add-entity"][data-kind="${kind}"]`);
+          if (!add) {
+            why.push(`no + Add for the ${kind}s`);
+            continue;
+          }
+          add.click();
+          await tick();
+          const a = doc.activeElement as HTMLElement | null;
+          const field = !!a && (q('#side-body') as HTMLElement).contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.getClientRects().length > 0;
+          if (app.region() !== 'inspector' || !field) why.push(`+ Add (${kind}) from the Objects list: ${app.region()} in front, the focus on ${a ? a.id || a.tagName : 'nothing'}`);
+          app.mdoc && app.mdoc.markSaved();
+          app.loadExampleNamed('enterprise-wan.yaml');
+          await tick();
+        }
+        app.select(null);
+        app.showRegion('diagram');
+        await tick();
+        state('one region at a time: Diagram, Objects and Inspector each fill the space under their tabs; → moves; selecting keeps the region; Edit goes to the Inspector', why.concat(problems()));
+      } else {
+        if (app.region() || bar.getBoundingClientRect().height > 0) why.push('the region tabs are shown in a large window');
+        for (const id of ['outline', 'canvas-wrap', 'side']) if ((q('#' + id) as HTMLElement).getBoundingClientRect().width < 1) why.push(`#${id} is not shown`);
+        state('a large window: Objects, diagram and Inspector side by side, no region tabs', why);
+      }
+    }
+    app.showRegion('inspector');
     app.select('device:hq-core1');
     await tick();
     const cards = doc.querySelectorAll('#side-body details');
@@ -161,7 +247,10 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     await tick();
     const r = lastInput.getBoundingClientRect();
     state('focusing the last field of the form', r.bottom > vh() || r.top < 0 ? ['the focused field is outside the window'] : []);
+    app.showRegion('objects');
+    await tick();
     state('the model outline is longer than its panel', scrollsInside('#outline', true));
+    app.showRegion('inspector');
     {
       // the routing services of a device (its Protocols section) and the suggestions to enable one: inside the panel, nothing cut off sideways
       app.loadExampleNamed('consistency-checks.yaml');
@@ -266,7 +355,9 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       const tws: string[] = [];
       const view = { w: doc.documentElement.clientWidth, h: doc.documentElement.clientHeight };
       const checkPanels = (name: string): void => {
-        const exit = q('#ws-exit-banner') as HTMLElement | null;
+        // (a short window: Exit is in the header's pill, and the banner's own is not shown)
+        const pill = q('#ws-pill') as HTMLElement | null;
+        const exit = (pill && !pill.hidden ? q('#ws-pill-exit') : q('#ws-exit-banner')) as HTMLElement | null;
         const xr = exit ? exit.getBoundingClientRect() : null;
         if (!xr || xr.width < 1 || xr.right > view.w + 0.5) tws.push(`${name}: Exit is not shown whole`);
         for (const id of ['ws-an-left', 'ws-an-right', 'ws-an-dock', 'ws-exp-left', 'ws-exp-right', 'ws-exp-dock']) {
@@ -326,6 +417,26 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       app.runExperimentNow('cabinet-outage');
       await tick();
       checkPanels('Experiments');
+      {
+        // under 700 px high the workspace banner folds into the header as a pill (name and Exit): one header row, nothing clipped
+        const pill = q('#ws-pill') as HTMLElement | null;
+        const bar = q('header.topbar') as HTMLElement;
+        const why: string[] = [];
+        const shown = !!pill && !pill.hidden && pill.getBoundingClientRect().width > 0;
+        if (shown !== vh() < 700) why.push(`${vh()}px high: the pill is ${shown ? 'shown' : 'not shown'}`);
+        if (shown && pill) {
+          const pr = pill.getBoundingClientRect();
+          if (bar.getBoundingClientRect().height >= 60) why.push(`the header is ${Math.round(bar.getBoundingClientRect().height)}px high with the pill`);
+          if (bar.scrollWidth > bar.clientWidth + 1) why.push('the header content is wider than the header with the pill');
+          if (pr.left < -0.5 || pr.right > root.clientWidth + 0.5) why.push('the pill leaves the window');
+          const ex = q('#ws-pill-exit') as HTMLElement;
+          if (!pill.title || !/Experiments/.test(pill.getAttribute('aria-label') || '') || (ex.getAttribute('data-command') || '') !== 'ws.exit' || (ex as HTMLButtonElement).disabled) why.push('the pill lacks its title, accessible name or Exit command');
+          if (!/\S/.test((q('#ws-text') as HTMLElement).textContent || '') || (q('#ws-exit-banner') as HTMLElement).getBoundingClientRect().width > 0) why.push('the banner row keeps its text for screen readers but no second Exit');
+          const banner = q('#mode-banner') as HTMLElement;
+          if (banner.getBoundingClientRect().height > 2) why.push(`the banner still takes ${Math.round(banner.getBoundingClientRect().height)}px beside the pill`);
+        }
+        checks.push({ name: 'a short window folds the workspace banner into the header’s pill; a tall one keeps the banner', ok: !why.length, detail: why.join('; ') });
+      }
       // a run playing: its controls (Pause, the speed, Skip to result), its progress and what it waits for; a step with durations
       app.selectExperimentStep({ exp: 'dashboard', list: 'actions', index: 1 });
       app.runExperiment('dashboard');
@@ -464,12 +575,15 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         app.exitSimulation();
         await tick();
         if (doc.querySelector('.sim-table-panel')) why.push('the packet inspector stays open after Exit simulation');
-        if (!(q('#sim-dock') as HTMLElement).hidden || (q('#outline-body') as HTMLElement).getBoundingClientRect().width < 1) why.push('Exit simulation does not bring back the Objects list and close the panel');
+        // (a small window: the Objects list is back behind its tab)
+        if (!(q('#sim-dock') as HTMLElement).hidden || (app.region() ? (q('#rt-objects') as HTMLElement) : (q('#outline-body') as HTMLElement)).getBoundingClientRect().width < 1) why.push('Exit simulation does not bring back the Objects list and close the panel');
         state(`the simulation layout${shortSim ? ' (narrow and short: Diagram, Setup and Actions as tabs above the simulation panel)' : narrowSim ? ' (narrow: Setup and Actions as tabs above the simulation panel)' : ''} fits the browser window: setup, diagram, actions and the panel each whole, none over another; a table, the packet inspector, Senders, a parameter layer and Send test’s options open; the page does not scroll`, why.slice(0, 8).concat(problems()));
       }
       app.select(null);
       await tick();
     }
+    app.showRegion('diagram');
+    await tick();
     const zoom = (q('.zoombar') as HTMLElement).getBoundingClientRect();
     const canvas = (q('#canvas-wrap') as HTMLElement).getBoundingClientRect();
     state('diagram controls stay inside the diagram area', zoom.top < canvas.top || zoom.bottom > canvas.bottom || zoom.left < canvas.left || zoom.right > canvas.right || zoom.bottom > vh() ? ['the zoom bar leaves the diagram area'] : []);
@@ -700,6 +814,9 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     }
     await openTop('#menu-btn');
     await tick();
+    // the examples are a submenu of the File menu: open it, so that the last example is the last entry
+    click('#btn-examples');
+    await tick();
     const lastEntry = doc.querySelectorAll('#main-menu button');
     const menu = q('#main-menu') as HTMLElement;
     const scroller = (menu.closest('#overflow-menu') as HTMLElement | null) || menu;
@@ -714,13 +831,12 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     await openTop('#export-btn');
     await tick();
     state('Export menu open', popup('#export-menu'));
-    click('#btn-export-as');
-    await tick();
-    state('Export submenu open (PNG, SVG)', (q('#export-formats') as HTMLElement).hidden ? ['the submenu did not open'] : popup('#export-menu'));
+    state('Export menu entries (PNG, SVG) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`));
     app.openMenu(null);
     await tick();
 
     // switching views and tabs
+    app.showRegion('inspector');
     for (const view of ['logical', 'physical']) {
       click(`[data-view-btn="${view}"]`);
       await tick();
@@ -759,6 +875,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     if (cancel) cancel.click();
     await tick(10);
 
+    app.showRegion('diagram');
     // the ports of the stress example, at this window size (and so at this zoom of the browser): every lane ends at a
     // port mark, every port is drawn, and no end label covers other text, measured with the browser's fonts
     for (const view of ['logical', 'physical']) {
@@ -805,6 +922,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     {
       const html = doc.documentElement;
       const before = html.getAttribute('data-theme');
+      app.showRegion('objects');
       for (const theme of ['light', 'dark']) {
         html.setAttribute('data-theme', theme);
         state(`${theme}: Objects list: folding and unfolding moves no section heading`, (await outlineStability(app, doc)).slice(0, 6));

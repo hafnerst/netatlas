@@ -1,5 +1,6 @@
 /** Modal dialog and toast. Content is built from text nodes and elements only. */
 import { el } from './dom';
+import { openHelpOver } from './help-over';
 
 export interface DialogOpts {
   title: string;
@@ -13,6 +14,8 @@ export interface DialogOpts {
   closeButton?: boolean;
   /** the element (a selector inside the body) that gets the focus instead of the primary button */
   focus?: string;
+  /** the manual chapter (its id) of this dialog: a "Help" button in the title row opens it over the dialog */
+  help?: string;
 }
 
 /** The event an element of a dialog's body dispatches to close the dialog with a value (see closeDialogWith). */
@@ -51,7 +54,9 @@ export function showDialog(doc: Document, opts: DialogOpts): Promise<string> {
   const form = el(doc, 'div', { class: 'modal-inner' });
   const title = el(doc, 'h2', { id: 'modal-title', tabindex: '-1' }, [opts.title]);
   const closeX = opts.closeButton ? el(doc, 'button', { type: 'button', class: 'modal-x', 'aria-label': 'Close', title: 'Close (Esc)' }, ['×']) : null;
-  form.appendChild(closeX ? el(doc, 'div', { class: 'modal-head' }, [title, closeX]) : title);
+  const helpBtn = opts.help ? el(doc, 'button', { type: 'button', class: 'modal-help mini', 'aria-haspopup': 'dialog', title: 'Open the manual at this dialog’s chapter; the dialog stays as it is' }, ['Help']) : null;
+  if (helpBtn) helpBtn.addEventListener('click', () => void openHelpOver(doc, opts.help as string));
+  form.appendChild(closeX || helpBtn ? el(doc, 'div', { class: 'modal-head' }, [title].concat(helpBtn ? [helpBtn] : [], closeX ? [closeX] : [])) : title);
   const bodyEl = el(doc, 'div', { class: 'modal-body' });
   for (const b of opts.body) bodyEl.appendChild(typeof b === 'string' ? doc.createTextNode(b) : b);
   form.appendChild(bodyEl);

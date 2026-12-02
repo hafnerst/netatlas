@@ -691,10 +691,13 @@ export class Editor {
       wrap.appendChild(this.e('button', { type: 'button', 'data-act': 'select', 'data-kind': 'document', 'data-index': '0' }, ['Edit model settings']));
       return;
     }
+    this.shownIssues = new Map();
+    this.headIssues = [];
     if (s.kind === 'document') this.renderDocument(wrap);
     else {
       this.renderEntity(wrap, s.kind, s.index);
     }
+    this.placeIssues(wrap, this.headIssues);
     // (names and hint toggles first: folding the hints changes the heights the selection is scrolled by)
     nameControls(wrap);
     this.hintToggles(wrap);
@@ -1154,7 +1157,7 @@ export class Editor {
   private renderDocument(w: HTMLElement): void {
     const docIssues = this.doc.errors.concat(this.doc.warnings).filter((i) => !this.doc.issueEntity(i));
     w.appendChild(this.header('model', this.doc.text(['title']) || 'Untitled model', null, docIssues));
-    if (docIssues.length) w.appendChild(this.issueBox(docIssues));
+    this.headIssues = docIssues;
     if (ENTITY_KINDS.every((k) => this.doc.entities(k).length === 0)) {
       w.appendChild(this.e('p', { class: 'hint-empty' }, ['This model is empty. Add a device, link, network, relation, group or protocol with “+ Add” in the Objects list; nothing is filled in for you.']));
     }
@@ -1204,7 +1207,7 @@ export class Editor {
       );
     }
     box.appendChild(table);
-    for (const is of this.doc.issuesAt(['checks'])) box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of this.doc.issuesAt(['checks'])) box.appendChild(this.issueMsg(is));
     return box;
   }
 
@@ -1250,14 +1253,100 @@ export class Editor {
     ]);
   }
 
-  /** The issues of the object, listed under the header (which counts them). */
+  /** The issues of the object that the form shows, each under the id it is marked with (renderInspector starts it anew). */
+  private shownIssues = new Map<Issue, string>();
+  /** The issues the header counts (renderEntity, renderDocument); placeIssues puts each one where it is shown. */
+  private headIssues: Issue[] = [];
+
+  /** An issue's message at its field. The element is marked, so placeIssues knows where the issue is shown. */
+  private issueMsg(is: Issue, id?: string): HTMLElement {
+    let n = this.shownIssues.get(is);
+    if (!n) {
+      n = String(this.shownIssues.size + 1);
+      this.shownIssues.set(is, n);
+    }
+    const attrs: { [k: string]: string } = { class: is.severity === 'error' ? 'field-err' : 'field-warn', 'data-shown-issue': n };
+    if (id) attrs.id = id;
+    return this.e('div', attrs, [is.message]);
+  }
+
+  /**
+   * Each issue the header counts is shown once (FORM-4). An issue with a
+   * message at its field is shown there (a second message of the same issue
+   * is removed; the field's own one, which describes its control, is kept).
+   * Inside a folded section or card, the section's summary counts it with a
+   * badge, and a click on the badge opens the section and focuses the field.
+   * An issue that no field shows (model-level ones, the keys the form has no
+   * field for) is listed in the box under the header, so none can be hidden.
+   */
+  private placeIssues(wrap: HTMLElement, list: Issue[]): void {
+    if (!list.length) return;
+    const rest: Issue[] = [];
+    const folds = new Map<HTMLElement, Issue[]>();
+    for (const is of list) {
+      const n = this.shownIssues.get(is);
+      const els = n ? (Array.prototype.slice.call(wrap.querySelectorAll(`[data-shown-issue="${n}"]`)) as HTMLElement[]) : [];
+      if (!els.length) {
+        rest.push(is);
+        continue;
+      }
+      const keep = els.filter((x) => /^fm-/.test(x.id))[0] || els[0];
+      for (const x of els) if (x !== keep) x.remove();
+      for (let d = foldOf(keep); d; d = foldOf(d)) {
+        const at = folds.get(d) || [];
+        at.push(is);
+        folds.set(d, at);
+      }
+    }
+    folds.forEach((iss, det) => {
+      const sum = det.firstElementChild;
+      if (!sum || sum.tagName !== 'SUMMARY') return;
+      const errs = iss.filter((i) => i.severity === 'error').length;
+      const tip = `${plural(errs, 'error')}, ${plural(iss.length - errs, 'warning')} in here: click to show`;
+      // a card that already counts its problems keeps its badge (always shown); it now also leads to them
+      const own = Array.prototype.filter.call(sum.children, (c: Element) => c.classList.contains('ol-badge'))[0] as HTMLElement | undefined;
+      if (own) {
+        own.setAttribute('data-act', 'issue-jump');
+        own.title = tip;
+        return;
+      }
+      const b = this.e('span', { class: 'ol-badge fold-issues ' + (errs ? 'err' : 'warn'), 'data-act': 'issue-jump', title: tip }, [String(iss.length), this.e('span', { class: 'sr-only' }, [` (${plural(errs, 'error')}, ${plural(iss.length - errs, 'warning')})`])]);
+      const del = sum.querySelector(':scope > button');
+      sum.insertBefore(b, del);
+    });
+    if (rest.length) {
+      const head = wrap.querySelector('.insp-head');
+      wrap.insertBefore(this.issueBox(rest), head ? head.nextSibling : wrap.firstChild);
+    }
+  }
+
+  /** A folded section's issue badge: open the section (and the cards around the issue) and focus the field of its first issue. */
+  private revealIssue(badge: HTMLElement): void {
+    const det = badge.closest('details');
+    const m = det ? (det.querySelector('[data-shown-issue]') as HTMLElement | null) : null;
+    if (!m) return;
+    for (let d: HTMLElement | null = foldOf(m); d; d = foldOf(d)) {
+      if (d.hasAttribute('open')) continue;
+      d.setAttribute('open', '');
+      const key = d.getAttribute('data-card');
+      if (key) this.open.add(key);
+    }
+    const wrap = m.closest('.inspector') || this.d;
+    const described = m.id ? (wrap.querySelector(`[aria-describedby~="${m.id}"]`) as HTMLElement | null) : null;
+    const box = m.closest('.field, .card, .fgroup') || m.parentElement;
+    const ctl = described || (box ? (box.querySelector('input:not([type="hidden"]), select, textarea') as HTMLElement | null) : null);
+    if (typeof m.scrollIntoView === 'function') m.scrollIntoView({ block: 'nearest' });
+    if (ctl) ctl.focus({ preventScroll: true });
+  }
+
+  /** The issues listed under the header (which counts them): those that no field of the form shows. */
   private issueBox(list: Issue[]): HTMLElement {
     const ul = this.e('ul', { class: 'issue-list' });
     for (const is of list.slice(0, 30)) {
       ul.appendChild(
         this.e('li', { class: is.severity, 'data-check': is.check || '' }, [
           this.e('b', {}, [is.severity === 'error' ? 'Error: ' : is.severity === 'warning' ? 'Warning: ' : 'Info: ']),
-          is.message,
+          this.e('span', { class: 'msg' }, [is.message]),
           is.check ? this.e('code', { class: 'check-id', title: 'Consistency check' }, [' ' + is.check]) : null,
         ]),
       );
@@ -1273,7 +1362,7 @@ export class Editor {
     const issues = doc.issuesAt(base);
     const head = this.entityHead(kind, index);
     w.appendChild(this.header(head.kind, head.title, this.entityActions(kind, index), issues, head.id));
-    if (issues.length) w.appendChild(this.issueBox(issues));
+    this.headIssues = issues;
     if (!node || node.kind !== 'map') {
       w.appendChild(this.e('p', { class: 'muted' }, ['This entry is not a mapping; edit it in the YAML tab or delete it.']));
       if (node) w.appendChild(this.generic(base, node, 0));
@@ -1782,7 +1871,7 @@ export class Editor {
       if (!r.value) sel.classList.add('unset', 'invalid');
       const f = this.e('div', { class: 'field snoop-row', 'data-p': J(base.concat(SNOOPING_KEY, r.key)) }, [this.e('label', { for: `snoop-${devIndex}-${r.key}` }, [`VLAN ${shown}`]), sel]);
       if (!r.value) f.appendChild(this.e('div', { class: 'field-err' }, [`VLAN ${shown}: no IGMP / MLD snooping choice — choose Enabled or Disabled.`]));
-      for (const is of doc.issuesAt(base.concat(SNOOPING_KEY, r.key))) f.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of doc.issuesAt(base.concat(SNOOPING_KEY, r.key))) f.appendChild(this.issueMsg(is));
       kids.push(f);
     }
     return this.group('IGMP / MLD snooping', kids, 'snooping');
@@ -2144,7 +2233,7 @@ export class Editor {
         const extra = gm && li && def ? (prm.key === 'group' ? groupSuggestions(gm, li, def) : prm.key === 'virtual_ip' ? virtualIpSuggestions(gm, li, def) : undefined) : undefined;
         card.appendChild(this.paramField(sp.concat(prm.key), prm, id, '', `${name} on ${dn} ${ifId}`, extra));
       }
-      for (const is of this.fieldIssues(sp)) if (is.path && !atIf.some((x) => (is.message || '').indexOf(x.label) >= 0)) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of this.fieldIssues(sp)) if (is.path && !atIf.some((x) => (is.message || '').indexOf(x.label) >= 0)) card.appendChild(this.issueMsg(is));
       out.push(card);
     }
     return out;
@@ -2427,7 +2516,7 @@ export class Editor {
           this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-dns', 'data-index': String(devIndex), 'data-k': String(k), title: `Delete the DNS name ${e.name || ''}` }, ['×']),
         ]),
       );
-      for (const is of doc.issuesAt(e.path.concat('name'))) box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of doc.issuesAt(e.path.concat('name'))) box.appendChild(this.issueMsg(is));
       const ip = e.path.concat('interfaces');
       const ifn = doc.get(ip);
       const chips = this.e('div', { class: 'vlan-chips dns-ifaces' });
@@ -2449,7 +2538,7 @@ export class Editor {
       pick.appendChild(this.e('option', { value: '' }, [more.length ? '+ associate an interface…' : '(no other interface with manual addressing)']));
       for (const id of more) pick.appendChild(this.e('option', { value: id }, [this.ifaceName(devIndex, id)]));
       box.appendChild(pick);
-      for (const is of doc.issuesAt(ip)) box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of doc.issuesAt(ip)) box.appendChild(this.issueMsg(is));
       const note = this.multiAddrNote(devIndex, e.interfaces);
       if (note) box.appendChild(note);
       sec.appendChild(box);
@@ -2488,7 +2577,7 @@ export class Editor {
       if (create) create.disabled = !!err;
     };
     const answer = await this.host.dialog({
-      title: 'Add a DNS name',
+      help: 'services', title: 'Add a DNS name',
       body: [
         this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['Name ', nameIn])]),
         this.e('div', { class: 'dl-label' }, ['Interfaces']),
@@ -2553,7 +2642,7 @@ export class Editor {
         }
         body.push(this.e('p', { class: 'muted small' }, ['Turning DHCP off later does not bring them back. You can undo this with Ctrl+Z.']));
         const a = await this.host.dialog({
-          title: `Turn DHCP on for “${ifid}”?`,
+          help: 'services', title: `Turn DHCP on for “${ifid}”?`,
           body,
           buttons: [
             { label: 'Cancel', value: 'cancel' },
@@ -2599,7 +2688,7 @@ export class Editor {
       }
     };
     const answer = await this.host.dialog({
-      title: 'Add a range of physical interfaces',
+      help: 'edit', title: 'Add a range of physical interfaces',
       body: [
         this.e('div', { class: 'range-form' }, [
           this.e('label', { class: 'dl-label' }, ['From ', from]),
@@ -2898,7 +2987,7 @@ export class Editor {
     f.setAttribute('data-dhcp', on ? 'on' : 'off');
     // the switch sits beside the label (see .field[data-dhcp] in the styles)
     f.insertBefore(sw, f.firstChild ? f.firstChild.nextSibling : null);
-    for (const is of doc.issuesAt(p.concat('ipv4'))) f.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of doc.issuesAt(p.concat('ipv4'))) f.appendChild(this.issueMsg(is));
     return f;
   }
 
@@ -3026,7 +3115,7 @@ export class Editor {
     const f = this.e('div', { class: 'field' + (invalid ? ' invalid' : '') }, [lab, control, helpEl]);
     const described: string[] = helpEl ? [helpEl.id] : [];
     for (const is of iss) {
-      const m = this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn', id: 'fm-' + nextUid() }, [is.message]);
+      const m = this.issueMsg(is, 'fm-' + nextUid());
       described.push(m.id);
       f.appendChild(m);
     }
@@ -3186,7 +3275,7 @@ export class Editor {
       this.e('label', { class: 'check', for: `layer3-${devIndex}`, title: 'Routing, routing protocols, and gateways' }, [box, ' Supports Layer 3']),
       isVm({ type: type }) ? this.e('div', { class: 'help' }, ['A virtual router or firewall: the rules of a Layer 3 switch.']) : !capabilities({ type: type }).switchFeatures ? this.e('div', { class: 'help' }, ['Only switches and VMs have it; untick to remove it.']) : null,
     ]);
-    for (const is of doc.issuesAt(base.concat('layer3'))) f.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of doc.issuesAt(base.concat('layer3'))) f.appendChild(this.issueMsg(is));
     return f;
   }
 
@@ -3211,7 +3300,7 @@ export class Editor {
     const model = doc.result.model;
     const kids: Array<HTMLElement | null> = [];
     const note = (path: Path): void => {
-      for (const is of doc.issuesAt(path, true)) kids.push(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of doc.issuesAt(path, true)) kids.push(this.issueMsg(is));
     };
     note(sp);
     // a built-in kind of service it runs (FORM-8): a card like every other service, folded to a summary line, with
@@ -3300,7 +3389,7 @@ export class Editor {
       this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [`Applications (${items.length})`])]),
       this.e('p', { class: 'help' }, ['TCP, UDP and MQTT behaviour; a name such as “Modbus TCP” only labels it.']),
     ]);
-    for (const is of doc.issuesAt(lp, true)) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of doc.issuesAt(lp, true)) card.appendChild(this.issueMsg(is));
     items.forEach((_it, k) => card.appendChild(this.appEntry(devIndex, k)));
     card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-app', 'data-index': String(devIndex) }, ['+ Add application'])]));
     return card;
@@ -3336,7 +3425,7 @@ export class Editor {
       for (const prm of adv) box.appendChild(this.appParamField(p, prm, devIndex, o));
       card.appendChild(box);
     }
-    for (const is of iss.filter((x) => !x.key && doc.pathOf(x.node) !== null && J(doc.pathOf(x.node) as Path) === J(p))) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of iss.filter((x) => !x.key && doc.pathOf(x.node) !== null && J(doc.pathOf(x.node) as Path) === J(p))) card.appendChild(this.issueMsg(is));
     card.appendChild(
       this.e('div', { class: 'app-actions' }, [
         this.e('button', { type: 'button', class: 'mini', 'data-act': 'dup-app', 'data-index': String(devIndex), 'data-k': String(k), title: `Duplicate ${id}` }, ['Duplicate']),
@@ -3648,7 +3737,7 @@ export class Editor {
     const vsN = doc.get(hp.concat('vswitches'));
     const vsItems = vsN && vsN.kind === 'seq' ? vsN.items : [];
     card.appendChild(this.e('summary', {}, [this.e('span', { class: 'card-title' }, [['Hypervisor', plat ? plat.label : '(no platform)', doc.text(hp.concat('cluster')) ? `cluster ${doc.text(hp.concat('cluster'))}` : '', `${vsItems.length} virtual switch${vsItems.length === 1 ? '' : 'es'}`].filter((x) => x).join(' · ')]), iss.length ? this.badge(errs, iss.length - errs) : null]));
-    for (const is of doc.issuesAt(hp, false).filter((x) => !x.key)) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of doc.issuesAt(hp, false).filter((x) => !x.key)) card.appendChild(this.issueMsg(is));
     card.appendChild(this.field('Platform *', this.pairSelect(hp.concat('platform'), o, HV_PLATFORMS, 'Select the platform', `Hypervisor platform of ${dev}`), hp.concat('platform')));
     const clusters = model ? Array.from(new Set(model.devices.filter((d) => d.hypervisor && d.hypervisor.cluster).map((d) => (d.hypervisor as { cluster: string }).cluster))).sort() : [];
     card.appendChild(this.textField(hp.concat('cluster'), 'HA cluster', o, 'text', clusters, 'Hypervisors with the same cluster name restart each other’s VMs.', 'none'));
@@ -3745,7 +3834,7 @@ export class Editor {
       ]),
       on.length ? this.e('div', { class: 'muted small' }, [`On it: ${on.map((i) => `${i.device}:${i.id}`).join(', ')}`]) : null,
     ]);
-    for (const is of doc.issuesAt(pp)) row.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of doc.issuesAt(pp)) row.appendChild(this.issueMsg(is));
     return row;
   }
 
@@ -3761,7 +3850,7 @@ export class Editor {
     const nN = doc.get(ep.concat('networks'));
     const nItems = nN && nN.kind === 'seq' ? nN.items : [];
     card.appendChild(this.e('summary', {}, [this.e('span', { class: 'card-title' }, [['Container engine', eng ? eng.label : '(no engine)', `${nItems.length} network${nItems.length === 1 ? '' : 's'}`].join(' · ')]), iss.length ? this.badge(errs, iss.length - errs) : null]));
-    for (const is of doc.issuesAt(ep, false).filter((x) => !x.key)) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of doc.issuesAt(ep, false).filter((x) => !x.key)) card.appendChild(this.issueMsg(is));
     card.appendChild(this.field('Engine *', this.pairSelect(ep.concat('engine'), o, CONTAINER_ENGINES, 'Select the engine', `Container engine of ${dev}`), ep.concat('engine'), 'Kubernetes pods, services and CNI plugins are not modelled.'));
     const np = ep.concat('networks');
     nItems.forEach((_it, k) => card.appendChild(this.cnetCard(np.concat(k), dev, devIndex, k)));
@@ -3922,7 +4011,7 @@ export class Editor {
             this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this published port' }, ['×']),
           ]),
         );
-        for (const is of doc.issuesAt(ip)) box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+        for (const is of doc.issuesAt(ip)) box.appendChild(this.issueMsg(is));
       });
       box.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp), 'data-what': 'published port' }, ['+ Publish a port']));
       out.push(this.field('Published ports', box, pp, 'Accepted on the host’s address and forwarded to the container (DNAT); a bridge network’s.'));
@@ -3973,7 +4062,7 @@ export class Editor {
     card.appendChild(this.listField(p.concat('exclude'), 'Excluded addresses', o, v6 ? '2001:db8:10::150' : '10.1.1.150', 'Addresses of the range it never leases.'));
     if (v6) {
       if (doc.get(p.concat('domain'))) card.appendChild(this.textField(p.concat('domain'), 'Domain name', o, 'text', undefined, 'The domain its clients get.', 'hq.example'));
-      for (const is of iss.filter((x) => !x.key)) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of iss.filter((x) => !x.key)) card.appendChild(this.issueMsg(is));
       return card;
     }
     // reservations: a MAC address and its address
@@ -3996,7 +4085,7 @@ export class Editor {
     card.appendChild(this.textField(p.concat('domain'), 'Domain name', o, 'text', undefined, 'The domain its clients get (option 15).', 'hq.example'));
     const sim = this.simSection({ path: p, device: dev, at: scopeRef(dev, k), idBase: `scope-${dev}-${k}`, what: `scope ${k + 1}`, name: owner }, serviceParams('dhcp'));
     if (sim) card.appendChild(sim);
-    for (const is of iss.filter((x) => !x.key)) card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of iss.filter((x) => !x.key)) card.appendChild(this.issueMsg(is));
     return card;
   }
 
@@ -4038,7 +4127,7 @@ export class Editor {
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this record' }, ['×']),
         ]),
       );
-      for (const is of doc.issuesAt(ip)) rbox.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of doc.issuesAt(ip)) rbox.appendChild(this.issueMsg(is));
     });
     rbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(rp), 'data-what': 'record' }, ['+ Add record']));
     card.appendChild(this.field('Its own records (A, AAAA, CNAME)', rbox, rp));
@@ -5117,7 +5206,7 @@ export class Editor {
       if (apply) apply.disabled = !pl.ok;
     };
     const answer = await this.host.dialog({
-      title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
+      help: 'routes', title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
       body: [
         this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['From ', from]), this.e('label', { class: 'dl-label' }, ['To ', to])]),
         this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['VLANs ', vl]), this.e('label', { class: 'dl-label' }, ['Native VLAN ', nat])]),
@@ -5456,7 +5545,7 @@ export class Editor {
       ]);
       // an endpoint is a device and, optionally, one of its interfaces; keys a file adds beyond that are shown so they can be removed
       if (it.kind === 'map') rowEl.appendChild(this.otherProps(ip, 'endpoint'));
-      for (const is of iss) rowEl.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of iss) rowEl.appendChild(this.issueMsg(is));
       box.appendChild(rowEl);
     });
     if (n && n.kind !== 'seq' && !(n.kind === 'scalar' && n.value === null)) box.appendChild(this.e('div', { class: 'field-err' }, ['Not a list; fix it in the YAML tab.']));
@@ -5534,7 +5623,7 @@ export class Editor {
       det.appendChild(this.e('div', { class: 'field-err' }, ['"attrs" must be a mapping of key: value pairs.']));
       det.appendChild(this.generic(p, n, 0));
     } else det.appendChild(this.genericMap(p, n && n.kind === 'map' ? n : null, 0, order));
-    for (const is of this.doc.issuesAt(p, true)) det.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+    for (const is of this.doc.issuesAt(p, true)) det.appendChild(this.issueMsg(is));
     return det;
   }
 
@@ -5558,7 +5647,7 @@ export class Editor {
           this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(vp), title: 'Delete property' }, ['×']),
         ]),
       );
-      for (const is of this.doc.issuesAt(vp)) box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+      for (const is of this.doc.issuesAt(vp)) box.appendChild(this.issueMsg(is));
     }
     return box;
   }
@@ -5908,6 +5997,9 @@ export class Editor {
     const index = Number(btn.getAttribute('data-index'));
     const p = P(btn.getAttribute('data-p'));
     switch (act) {
+      case 'issue-jump':
+        this.revealIssue(btn);
+        return true;
       case 'hints-all':
         this.setAllHints((btn as HTMLInputElement).checked);
         return true;
@@ -5923,7 +6015,7 @@ export class Editor {
           const guests = doc.guestsOfHost(hostId).filter((x) => (id === 'hypervisor' ? isVm(x) : isContainer(x)));
           if (guests.length) {
             const answer = await this.host.dialog({
-              title: `Disable the ${name} of “${hostId}”?`,
+              help: 'services-wifi', title: `Disable the ${name} of “${hostId}”?`,
               body: [
                 `${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it; ${guests.length === 1 ? 'its host reference' : 'their host references'} will become invalid and will be listed as errors so you can move or delete ${guests.length === 1 ? 'it' : 'them'}:`,
                 this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${isVm(x) ? 'VM' : 'container'})`]))),
@@ -5981,7 +6073,7 @@ export class Editor {
         const clients = net ? doc.networkClients(dev, net) : [];
         if (clients.length) {
           const a = await this.host.dialog({
-            title: `Delete the Wi-Fi network ${net}?`,
+            help: 'services-wifi', title: `Delete the Wi-Fi network ${net}?`,
             body: ['These wireless connections name it; they stay and are reported until you move or delete them:', this.e('ul', { class: 'removal-list' }, clients.map((x) => this.e('li', {}, [x]))) as unknown as string, 'You can undo this with Ctrl+Z.'],
             buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }],
           });
@@ -6021,7 +6113,7 @@ export class Editor {
         const refs = doc.applicationRefTexts(dev, id);
         if (refs.length) {
           const a = await this.host.dialog({
-            title: `Remove the application ${dev}/${id}?`,
+            help: 'applications', title: `Remove the application ${dev}/${id}?`,
             body: [`${refs.length === 1 ? 'This application names it as its peer' : `These ${refs.length} applications name it as their peer`}; ${refs.length === 1 ? 'its peer is' : 'their peers are'} removed with it and reported as missing until you choose another:`, this.e('ul', { class: 'removal-list' }, refs.map((x) => this.e('li', {}, [x]))) as unknown as string, 'You can undo this with Ctrl+Z.'],
             buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'go', kind: 'danger' }],
           });
@@ -6125,7 +6217,7 @@ export class Editor {
         // the saved expectations and failure domains that name it are listed before anything is deleted
         const users = doc.analysisUsers(refs);
         const answer = await this.host.dialog({
-          title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
+          help: 'edit', title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
           body: [
             refs.length
               ? `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid and will be listed as errors so you can fix or remove them.`
@@ -6206,7 +6298,7 @@ export class Editor {
           }
           body.push('You can undo this with Ctrl+Z.');
           const a = await this.host.dialog({
-            title: `Delete interface “${ifid}”?`,
+            help: 'edit', title: `Delete interface “${ifid}”?`,
             body,
             buttons: [
               { label: 'Cancel', value: 'cancel' },
@@ -6303,7 +6395,7 @@ export class Editor {
           if (plan.relations.length) body.push(`These relations need routing at ${dev}; they stay and are reported until you change them:`, rels as unknown as string);
           body.push('You can undo this with Ctrl+Z.');
           const a = await this.host.dialog({
-            title: `Make ${dev} a Layer 2 switch?`,
+            help: 'switches', title: `Make ${dev} a Layer 2 switch?`,
             body,
             buttons: [
               { label: 'Cancel', value: 'cancel' },
@@ -6329,7 +6421,7 @@ export class Editor {
           const list = this.e('ul', { class: 'removal-list' });
           for (const l of lost) list.appendChild(this.e('li', {}, [l]));
           const a = await this.host.dialog({
-            title: `Disable ${name} on ${dev}?`,
+            help: 'services', title: `Disable ${name} on ${dev}?`,
             body: [`These values are removed with it (nothing is kept hidden in the model):`, list as unknown as string, 'You can undo this with Ctrl+Z.'],
             buttons: [
               { label: 'Cancel', value: 'cancel' },
@@ -6543,4 +6635,10 @@ function focusAttrs(e: HTMLElement): string {
 
 function sameFocusAttrs(e: HTMLElement, key: string): boolean {
   return /\|[a-z-]+=[^|]/.test(key) && focusAttrs(e) === key;
+}
+
+/** The folded section or card (a details element) that an element of the form is in, if any. */
+function foldOf(el: Element): HTMLElement | null {
+  const p = el.parentElement;
+  return p ? (p.closest('details') as HTMLElement | null) : null;
 }

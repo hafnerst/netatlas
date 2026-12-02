@@ -262,7 +262,7 @@ tools.
    **Logical** in the toolbar, select objects to edit them, and use the
    **Analyze** and **Simulate** menus.
 5. **Save or export**: **File → Save model as…** writes the model as YAML;
-   **Export → Export view as…** saves a picture.
+   **Export → Export view as PNG…** (or **SVG…**) saves a picture.
 
 Saving to a file you choose works in Chromium-based browsers; Firefox and
 Safari download a copy instead.

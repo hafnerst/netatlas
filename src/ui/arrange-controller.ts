@@ -93,6 +93,7 @@ export class ArrangeController {
       this.statusTimer.cancel();
       for (const b of buttons) {
         b.disabled = true;
+        b.removeAttribute('aria-disabled');
         b.setAttribute('aria-pressed', 'false');
         b.classList.remove('current', 'same');
         b.title = 'Open or create a model first';
@@ -114,6 +115,7 @@ export class ArrangeController {
       STRATEGIES.forEach((st, i) => {
         const b = buttons[i];
         b.disabled = false;
+        b.removeAttribute('aria-disabled');
         b.setAttribute('aria-pressed', 'false');
         b.classList.remove('current', 'same');
         b.title = `${STRATEGY_LABEL[st]}: ${STRATEGY_HELP[st]} (Checking whether the ${view} view already looks like this…)`;
@@ -131,7 +133,10 @@ export class ArrangeController {
       const b = buttons[i];
       const isCurrent = st === current;
       const same = !isCurrent && matches.indexOf(st) >= 0;
-      b.disabled = isCurrent || same;
+      // the option that is current is aria-disabled, not disabled: it stays reachable by keyboard, is announced as pressed, and does nothing
+      b.disabled = same;
+      if (isCurrent) b.setAttribute('aria-disabled', 'true');
+      else b.removeAttribute('aria-disabled');
       b.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
       b.classList.toggle('current', isCurrent);
       b.classList.toggle('same', same);
@@ -203,7 +208,7 @@ export class ArrangeController {
       const rest = impact.moved.length - impact.manual.length;
       const n = impact.manual.length;
       const a = await this.host.dialog({
-        title: `Replace manual positions in the ${view} view?`,
+        help: 'arrange', title: `Replace manual positions in the ${view} view?`,
         body: [
           el(this.host.doc, 'p', {}, [
             `${n} object${n > 1 ? 's were' : ' was'} positioned by hand in the ${view} view: ${shown.join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}. ` +

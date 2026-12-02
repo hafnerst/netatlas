@@ -34,7 +34,7 @@ import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
-import { findExample } from './examples';
+import { exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
@@ -83,6 +83,7 @@ import { ParamValue, readStoredParams } from '../analysis/sim/params';
 import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
+import { Region, RegionTabs } from './region-tabs';
 import { applyRoving, outlineKey, rovingFocus } from './outline-keys';
 import { ToolbarFit } from './toolbar-fit';
 import { plural } from './plural';
@@ -336,7 +337,7 @@ export class App {
         `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
         this.issueList(errors, lines),
       ];
-      void this.dialog({ title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
+      void this.dialog({ help: 'open', title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
     } else {
       this.sourceLines = lines;
       this.showLoadErrors();
@@ -687,7 +688,7 @@ export class App {
     const d = this.mdoc;
     if (!d || !d.dirty) return true;
     const a = await this.dialog({
-      title: 'Unsaved changes',
+      help: 'save', title: 'Unsaved changes',
       body: [`The current model “${d.fileName}” has changes that have not been saved. ${action} will replace it.`],
       buttons: [
         { label: 'Cancel', value: 'cancel' },
@@ -734,10 +735,17 @@ export class App {
     }
     // selecting opens the object's form, except where the panel already follows the selection (its details, its place in the YAML)
     if (note === 'select' && this.tab !== 'edit' && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
+    // a draft just opened (+ Add on Links or Relations): its form, where the cursor goes, is in the Inspector
+    const draft = this.editor.draft;
+    if (draft && draft !== this.shownDraft && this.regionTabs) this.regionTabs.reveal('inspector');
+    this.shownDraft = draft;
     this.renderSide();
     this.updateChrome();
     // the entry just created gets the focus, once the panel is drawn for the last time
-    if (made && this.tab === 'edit' && !(this.mdoc && this.mdoc.lock)) this.editor.focusCreated(this.$('side-body'));
+    if (made && this.tab === 'edit' && !(this.mdoc && this.mdoc.lock)) {
+      if (this.regionTabs) this.regionTabs.reveal('inspector');
+      this.editor.focusCreated(this.$('side-body'));
+    }
     if (note && note !== 'filter' && note !== 'select') this.toast(note);
   }
 
@@ -931,7 +939,7 @@ export class App {
   /** A save that did not happen: say why, and that nothing was lost. Offers Save model as… instead. */
   private async saveFailed(name: string, why: string, unlinked: boolean): Promise<void> {
     const a = await this.dialog({
-      title: 'The model was not saved',
+      help: 'save', title: 'The model was not saved',
       body: [
         el(this.doc, 'p', {}, [`“${name}” was not saved: ${why}.`]),
         el(this.doc, 'p', {}, ['Your changes are still here, and the model is still marked as modified.' + (unlinked ? ' Save model is no longer available for this file; use Save model as… to choose a file or to download a copy.' : '')]),
@@ -973,7 +981,7 @@ export class App {
       );
     }
     const a = await this.dialog({
-      title: invalid ? 'Download a copy of a model that has errors?' : 'Download a copy of the model',
+      help: 'save', title: invalid ? 'Download a copy of a model that has errors?' : 'Download a copy of the model',
       body,
       buttons: [
         { label: 'Cancel', value: 'cancel' },
@@ -1019,7 +1027,7 @@ export class App {
         body.push(el(this.doc, 'div', { class: 'dl-warn' }, [el(this.doc, 'b', {}, [`The model has ${d.errors.length} validation error${d.errors.length > 1 ? 's' : ''}.`]), ' It is saved exactly as it is; NetAtlas will report the errors when it is opened again.']));
       }
       const a = await this.dialog({
-        title: 'Close the model with unsaved changes?',
+        help: 'save', title: 'Close the model with unsaved changes?',
         body,
         buttons: [
           { label: 'Cancel', value: 'cancel' },
@@ -1377,14 +1385,29 @@ export class App {
   splitter: Splitter | null = null;
   /** the side panel's tabs that don't fit one row in a very short window (More ▾) */
   private tabOverflow: TabOverflow | null = null;
+  /** one region at a time in a small window: Diagram | Objects | Inspector (region-tabs.ts) */
+  private regionTabs: RegionTabs | null = null;
+  /** the editor's draft (a link or relation not yet created) last drawn: a new one brings the Inspector to the front */
+  private shownDraft: unknown = null;
 
   /** The side panel's tab shown. */
   currentTab(): Tab {
     return this.tab;
   }
 
+  /** The region in front in a small window (Diagram | Objects | Inspector); null while all three are shown. */
+  region(): Region | null {
+    return this.regionTabs && this.regionTabs.on() ? this.regionTabs.current() : null;
+  }
+
+  /** Bring a region to the front in a small window (it is remembered for one in a large window). */
+  showRegion(r: Region): void {
+    if (this.regionTabs) this.regionTabs.show(r);
+  }
+
   showTab(t: Tab): void {
     this.tab = t;
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
     this.renderSide();
   }
 
@@ -1802,6 +1825,7 @@ export class App {
     }
     this.editorSelected(this.editor.sel);
     this.tab = 'edit';
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
     this.renderOutline();
     this.renderSide();
     const ref = this.editor.selectedRef();
@@ -1915,10 +1939,6 @@ export class App {
     redoBtn.title = redoTip;
     this.updateFileMenu();
     // exporting needs a diagram: a model that could be drawn
-    const ex = this.$('btn-export-as') as HTMLButtonElement;
-    ex.disabled = !s;
-    ex.title = s ? `Save the ${s.state.view} view as a picture: the whole diagram with its legend and networks overview` : 'Open or create a model first';
-    if (!s) this.setSubmenu(ex, false);
     this.syncCommands();
     this.updateModeBanner();
     if (!s && this.findOpen) this.closeFind();
@@ -1992,6 +2012,8 @@ export class App {
       this.tbFit.invalidate();
       this.tbFit.layout();
     }
+    // the one-region layout's Edit button names the selection
+    if (this.regionTabs) this.regionTabs.sync();
   }
 
   /** what announceStatus last said: the model it was about, and its error count */
@@ -2040,6 +2062,7 @@ export class App {
   openFind(): boolean {
     if (!this.session) return false;
     this.openMenu(null);
+    if (this.regionTabs) this.regionTabs.reveal('diagram');
     this.$('find-bar').hidden = false;
     const q = this.$<HTMLInputElement>('search');
     q.focus();
@@ -2067,6 +2090,7 @@ export class App {
   openOutlineFilter(): boolean {
     if (!this.mdoc) return false;
     this.openMenu(null);
+    if (this.regionTabs) this.regionTabs.reveal('objects');
     this.editor.filterOpen = true;
     this.renderOutline();
     const f = this.$('outline-body').querySelector('[data-t="outline-filter"]') as HTMLInputElement | null;
@@ -2124,13 +2148,16 @@ export class App {
       }
     }
     const logical = this.doc.body.getAttribute('data-view') === 'logical';
+    (this.$('fp-show') as HTMLElement).hidden = true;
     if (this.tbFit && this.tbFit.level >= 4) {
-      // the Filters popover: every switch sits in it, one under the other; nothing to fit
+      // the Filters popover: every switch sits in its "Show" section, one under the other; nothing to fit
+      const body = this.$('fp-show-body');
       opts.forEach((o, i) => {
-        if (o.parentElement === box) return;
-        const next = opts.slice(i + 1).find((x) => x.parentElement === box);
-        box.insertBefore(o, next || wrap);
+        if (o.parentElement === body) return;
+        const next = opts.slice(i + 1).find((x) => x.parentElement === body);
+        body.insertBefore(o, next || null);
       });
+      (this.$('fp-show') as HTMLElement).hidden = false;
       btn.hidden = true;
       this.openMoreFilters(false);
       this.$('filters-slot').style.minWidth = '0px';
@@ -2215,6 +2242,10 @@ export class App {
     }
     if (this.$('devices-btn').getAttribute('data-filtered') === 'true') off.push('Devices');
     if (this.$('types-btn').classList.contains('filtered')) off.push('Device types');
+    // the sections' one-line summaries: Devices and Device types say theirs on their buttons; "Show" says how many of its switches are off
+    const shownOff = off.filter((n) => n !== 'Devices' && n !== 'Device types');
+    this.$('fp-show-sum').textContent = shownOff.length ? `${shownOff.length} off` : 'all on';
+    this.$('fp-show-btn').title = shownOff.length ? `Switched off: ${shownOff.join(', ')} (press to fold or open this section)` : 'What the diagram shows: labels, groups, routes … (press to fold or open this section)';
     this.$('filters-pop-count').textContent = off.length ? ` · ${off.length} off` : '';
     btn.classList.toggle('filtered', off.length > 0);
     btn.disabled = !this.session;
@@ -2302,9 +2333,18 @@ export class App {
       this.tbFit.layout();
     });
     if (win) win.addEventListener('resize', () => this.tbFit.layout());
+    // crossing the height at which the workspace banner folds into the header
+    if (win && typeof win.matchMedia === 'function') win.matchMedia('(max-height: 699px)').addEventListener('change', () => this.updateModeBanner());
   }
 
   private wireMoreFilters(): void {
+    // the Filters popover's "Show" section folds like Devices and Device types do (its button keeps the one-line summary)
+    this.$('fp-show-btn').addEventListener('click', () => {
+      const fold = this.$('fp-show-body');
+      fold.hidden = !fold.hidden;
+      this.$('fp-show-btn').setAttribute('aria-expanded', fold.hidden ? 'false' : 'true');
+      this.keepInWindow(this.$('filters-pop'));
+    });
     const btn = this.$('more-filters-btn');
     const panel = this.$('more-filters');
     // a click made with the keyboard (Enter, Space) has no pointer position: the focus then goes into the drop-down
@@ -2655,10 +2695,18 @@ export class App {
   }
 
   private fillExamples(): void {
+    // each example by its title, with a one-line subtitle under it (the file name is in the tooltip)
     const menu = this.$('menu-examples');
-    EXAMPLES.forEach((ex, i) =>
-      menu.appendChild(el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [el(this.doc, 'span', { class: 'mi-label' }, [ex.name]), el(this.doc, 'span', { class: 'mi-hint mi-state' })])),
-    );
+    EXAMPLES.forEach((ex, i) => {
+      const info = exampleInfo(ex);
+      menu.appendChild(
+        el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [
+          el(this.doc, 'span', { class: 'mi-label' }, [info.title]),
+          el(this.doc, 'span', { class: 'mi-hint mi-state' }),
+          info.subtitle ? el(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
+        ]),
+      );
+    });
     // the start screen's picker names each example by its title
     // (and the empty-model card's)
     for (const pick of [this.$('start-example'), this.$('ec-example')]) {
@@ -2979,6 +3027,38 @@ export class App {
     return this.modeNotes().join('  |  ');
   }
 
+  /** Is the window short (under 700 px high), so that the workspace banner folds into the header? */
+  private shortWindow(): boolean {
+    const win = this.doc.defaultView;
+    return !!win && typeof win.matchMedia === 'function' && win.matchMedia('(max-height: 699px)').matches;
+  }
+
+  /** The header's pill for the workspace: its name and Exit; the long sentence is its title and its accessible name. */
+  private updateWorkspacePill(on: boolean, name: string, icon: IconName, exit: string, sentence: string): void {
+    const pill = this.$('ws-pill');
+    const was = !pill.hidden;
+    pill.hidden = !on;
+    if (on) {
+      this.setMark(this.$('ws-pill-icon'), icon);
+      this.$('ws-pill-name').textContent = name;
+      const x = this.$<HTMLButtonElement>('ws-pill-exit');
+      x.setAttribute('data-command', exit);
+      x.setAttribute('aria-label', `Exit ${name}`);
+      // (the command it names changed with the workspace: its state is read again, as syncCommands does for every other)
+      const c = this.command(exit);
+      const st = c ? c.state(this) : null;
+      x.disabled = !!st && !st.enabled;
+      x.title = st && st.enabled ? st.title || `Exit ${name}` : `Exit ${name}`;
+      pill.setAttribute('aria-label', `${name}: ${sentence}`);
+      pill.title = sentence;
+    }
+    // the pill takes room in the header: choose its level again
+    if (was !== on) {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    }
+  }
+
   /** The banner over the diagram while an analysis mode is on: a row for focus mode, a row for the path trace. */
   private updateModeBanner(): void {
     const s = this.session;
@@ -2988,6 +3068,11 @@ export class App {
     const w = s && (this.ws === 'experiments' || this.ws === 'analyze') ? WORKSPACES[this.ws] : null;
     const banner = this.$('mode-banner');
     banner.hidden = !f && !t && !v && !w;
+    // a short window: the workspace's name and Exit sit in the header as a pill, and its banner row only speaks
+    const pill = !!(v || w) && this.shortWindow();
+    this.updateWorkspacePill(pill, w ? w.name : 'Simulation', w ? w.icon : 'simulation', v ? 'sim.exit' : 'ws.exit', v ? `${this.simNote()}. The model is unchanged; editing is paused.` : w ? (this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine()) : '');
+    banner.classList.toggle('mb-quiet', pill && !f && !t);
+    this.doc.body.toggleAttribute('data-pill', pill);
     this.$('mb-ws').hidden = !w;
     if (w) {
       this.setMark(this.$('ws-icon'), w.icon);
@@ -3279,7 +3364,7 @@ export class App {
     const scopes = this.scopeChoices();
     const scopeBox = scopeChooser(this.doc, scopes);
     const v = await this.dialog({
-      title: 'Start simulation',
+      help: 'simulate', title: 'Start simulation',
       className: 'sim-start-dialog',
       closeButton: true,
       body: [el(this.doc, 'p', { class: 'muted small sim-pd-intro' }, ['A freshly booted network: every table empty, every adjacency down. Every protocol runs; the ones checked are drawn and logged, for the senders chosen.']), scopeBox.el, picker.el, senders.el, editor.el],
@@ -3624,7 +3709,7 @@ export class App {
     const out: HTMLElement[] = [];
     const vis = (e: HTMLElement | null): e is HTMLElement => !!e && !e.hidden && e.getClientRects().length > 0;
     // (the header is the first region: the menus are one F6 away from anywhere)
-    for (const id of ['topbar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
+    for (const id of ['topbar', 'region-bar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
       const e = d.getElementById(id) as HTMLElement | null;
       // (the narrow simulation layout shows some of them, as its tabs say: the others are not there)
       if (vis(e) && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden') out.push(e);
@@ -3646,7 +3731,8 @@ export class App {
     else if (next.id === 'canvas-wrap') (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
     else {
       // (its first control: not a splitter on its edge)
-      const f = Array.from(next.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]')).find((e) => !e.matches('.splitter, .dock-splitter') && e.getClientRects().length > 0) as HTMLElement | undefined;
+      // (of a tab strip: the tab selected)
+      const f = Array.from(next.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]')).find((e) => !e.matches('.splitter, .dock-splitter, [role="tab"][aria-selected="false"]') && e.getClientRects().length > 0) as HTMLElement | undefined;
       if (f) f.focus();
       else {
         next.tabIndex = -1;
@@ -3659,7 +3745,7 @@ export class App {
   private wireRegions(): void {
     this.doc.addEventListener('focusin', (e) => {
       const t = e.target as HTMLElement;
-      for (const id of ['topbar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
+      for (const id of ['topbar', 'region-bar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
         const r = this.doc.getElementById(id);
         if (r && r.contains(t)) this.regionFocus.set(id, t);
       }
@@ -4749,6 +4835,12 @@ export class App {
     this.an.setLayout(l);
   }
 
+  /** Forget a layout chosen on purpose, and go back to Balanced (tests). */
+  forgetAnalyzeLayout(): void {
+    this.an.layoutChosen = false;
+    this.an.setLayout('balanced', false);
+  }
+
   /** A history action: reopen, pin, unpin, save its record. */
   historyAction(kind: 'open' | 'pin' | 'unpin' | 'export' | 'forget', id: number): boolean {
     return this.an.historyAction(kind, id);
@@ -5219,7 +5311,11 @@ export class App {
     this.$('zoom-in').addEventListener('click', () => this.zoomBy(1.25));
     this.$('zoom-out').addEventListener('click', () => this.zoomBy(0.8));
     this.$('zoom-fit').addEventListener('click', () => this.fit());
-    for (const st of STRATEGIES) this.$('btn-arrange-' + st).addEventListener('click', () => void this.arrangeCurrentView(st));
+    for (const st of STRATEGIES) this.$('btn-arrange-' + st).addEventListener('click', (e) => {
+      // the current option is aria-disabled (not disabled): pressing it does nothing
+      if ((e.currentTarget as Element).getAttribute('aria-disabled') === 'true') return;
+      void this.arrangeCurrentView(st);
+    });
 
     const opt = (id: string, fn: (v: boolean) => void): void => {
       this.$<HTMLInputElement>(id).addEventListener('change', (e) => {
@@ -5522,6 +5618,19 @@ export class App {
       if (b) b.focus();
     });
     if (doc.defaultView) doc.defaultView.addEventListener('resize', () => this.tabOverflow && this.tabOverflow.layout(this.tab));
+    this.regionTabs = new RegionTabs(doc, {
+      selectedName: () => {
+        const r = this.editor.selectedRef();
+        return r ? splitRef(r)[1] : null;
+      },
+      shown: (r) => {
+        if (r === 'inspector' && this.tabOverflow) this.tabOverflow.layout(this.tab);
+      },
+      edit: () => {
+        this.showTab('edit');
+        (doc.getElementById('tab-edit') as HTMLElement).focus();
+      },
+    });
     // the Inspector's tabs: one Tab stop, ← → Home End move to (and show) another tab
     (doc.querySelector('#side .tabs') as HTMLElement).addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
@@ -5652,6 +5761,7 @@ export class App {
       return false;
     }
     this.cancelConnection();
+    if (this.regionTabs) this.regionTabs.reveal('diagram');
     this.conn = { view, first: e, ref, at: null };
     this.applyConnection();
     this.fillConnectBar(focusBar);
@@ -5684,6 +5794,7 @@ export class App {
     this.cancelConnection();
     this.editor.openDraft(connectionKind(c.view), [first, e]);
     this.tab = 'edit';
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
     this.renderOutline();
     this.renderSide();
     this.updateChrome();
@@ -6295,7 +6406,7 @@ export class App {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       void this.dialog({
-        title: `Could not export the view as ${format.toUpperCase()}`,
+        help: 'save', title: `Could not export the view as ${format.toUpperCase()}`,
         body: [
           el(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]),
           el(this.doc, 'p', { class: 'muted' }, [format === 'png' ? 'Nothing was downloaded. Very large diagrams can exceed what a browser can draw as one image; the SVG export has no such limit.' : 'Nothing was downloaded.']),

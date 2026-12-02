@@ -99,6 +99,25 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
     view; the Problems tab has a summary and **Go to line**; Help has
     **Getting started**, **Keyboard shortcuts** and **About**, and the
     manual's topics are grouped, with a filter.
+  * **Small windows:** below about 560 px of height or 720 px of width (for
+    example at 200 % zoom), the Edit workspace shows one region at a time,
+    switched with the **Diagram · Objects · Inspector** tabs. **Edit <name>**
+    opens the selection's form. A command that needs another region (Find,
+    Connect, + Add) brings it to the front. In a window under about 700 px
+    high, the workspace banner is a small badge in the toolbar.
+  * **Menus:** File has an **Open example** submenu with each example's
+    title and what it shows. The Export menu lists **Export view as PNG**
+    and **as SVG** directly. Closed sections of the Filters popover say what
+    they hide. The current Arrange option can be reached with Tab and
+    is announced as pressed.
+  * **Help in dialogs:** each dialog has a **Help** button that opens its
+    chapter of the manual on top. Closing the manual returns to the dialog
+    with everything typed in it.
+  * **Analyze** shows a result **Results-focused** until you choose a layout
+    yourself; your choice is remembered.
+  * **Form problems are shown once:** at their field, as a count on the
+    folded section that holds them (a click opens it), or in the list under
+    the header when no field shows them. The header still counts them all.
 
 * **Smaller file:** `netatlas.html` ships without the source comments and
   indentation, which makes it a quarter smaller (4.9 MiB instead of

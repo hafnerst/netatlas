@@ -347,11 +347,13 @@ dialog#modal.palette-dialog .modal-btns { display: none; }
 .dropdown.menu .mi-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .dropdown.menu > .menu-sep { height: 1px; padding: 0; margin: 4px 2px; background: var(--border); }
 .dropdown.menu > .menu-title { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.dropdown.menu > #menu-examples { padding: 0; }
-/* one line per example: its file name (cut with an ellipsis when the menu is narrower), then "open · modified" when it is the open one */
+/* ux2-menus: an example is its title (cut with an ellipsis when the menu is narrower) and "open · modified" when it is the open one, with a one-line subtitle under them */
+#menu-examples button { flex-wrap: wrap; }
 #menu-examples button .mi-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 #menu-examples button .mi-state { flex: 0 0 auto; }
 #menu-examples button .mi-state:empty { display: none; }
+#menu-examples button .mi-sub { flex: 0 0 100%; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#menu-examples button:disabled .mi-sub { color: var(--disabled-text); }
 /* a submenu opens in place, under its entry (a press or a key opens it; it never depends on hovering) */
 .dropdown.menu .submenu { margin: 0 0 2px 10px; padding: 0 0 0 6px; border-left: 2px solid var(--border); }
 .dropdown.menu [aria-haspopup="menu"][aria-expanded="true"] { background: var(--accent-soft); }
@@ -763,6 +765,11 @@ button.mini { padding: 1px 7px; font-size: 11.5px; border-radius: 5px; }
 .ol-badge { font-size: 10.5px; font-weight: 700; border-radius: 99px; padding: 0 6px; color: var(--on-accent); }
 .ol-badge.err { background: var(--error); }
 .ol-badge.warn { background: var(--warn); }
+/* ux2-issues: a folded section's (or card's) issue count leads to the issue; it counts only while the section is folded */
+.ol-badge[data-act="issue-jump"] { cursor: pointer; }
+details[open] > summary > .fold-issues { display: none; }
+.fold-head .fold-issues { align-self: center; }
+/* /ux2-issues */
 .inspector { display: flex; flex-direction: column; gap: 8px; }
 /* field groups (Edit) and sections (Details): titled cards, one look for both tabs */
 .fgroup { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
@@ -2131,7 +2138,10 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .filters-pop .view-filters { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; }
 .filters-pop .devices-wrap, .filters-pop .types-wrap { position: static; }
 .filters-pop .devices-panel { position: static; width: auto; max-width: none; box-shadow: none; margin: 4px 0 0; }
-.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { width: 100%; justify-content: space-between; }
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button, .filters-pop .fp-show > button { width: 100%; justify-content: space-between; }
+/* ux2-menus: the "Show" section of the Filters popover (the switches under a one-line summary button; only in the popover) */
+.fp-show[hidden], .fp-show-body[hidden] { display: none; }
+.filters-pop .fp-show-body { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 0 8px; }
 .filters-pop .opt { color: var(--text); min-height: 26px; }
 #filters-pop-btn.filtered, #arrange-menu-btn.filtered { border-color: var(--accent); color: var(--accent); }
 #arrange-menu-btn { white-space: nowrap; }
@@ -2302,13 +2312,61 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
    panel's note made it 765 px wide, off the window's right edge with the count, Select all and Clear) */
 .filters-pop { width: min(320px, calc(100vw - 16px)); }
 /* the Devices and Device types buttons in the Filters popover: targets as tall as the switches under them */
-.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { min-height: 26px; }
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button, .filters-pop .fp-show > button { min-height: 26px; }
 /* forced colours: the current strategy is disabled, and a group of the overflow menu has no background of its own;
    both rules out-weighed A11Y-8's Highlight rule (the text stayed HighlightText on Canvas, or kept the theme's tokens) */
 @media (forced-colors: active) {
   .arrange-btn.current:disabled, .overflow-panel .menu-wrap > .menu-btn.active, .overflow-panel .menu-wrap > .menu-btn.active:hover:not(:disabled), .overflow-panel .menu-wrap > .menu-btn.active:focus-visible {
     forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
   }
+}
+
+/* ux2-menus: the current Auto-arrange option is aria-disabled (focusable), so it keeps its look when hovered and has no pointer */
+.arrange-btn[aria-disabled="true"] { cursor: default; }
+.arrange-btns .arrange-btn.current:hover, .arrange-pop .arrange-btn.current:hover, .overflow-panel > .arrange-group .arrange-btn.current:hover { background: var(--accent-soft); border-color: var(--accent); }
+/* ux2-chrome: a short window (under 700 px high) folds the workspace banner into the header as a pill (name and Exit);
+   the banner's row keeps its text for screen readers, and the pill's title and accessible name carry the long sentence */
+.ws-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; padding: 2px 4px 2px 8px; border: 2px dashed var(--ws, var(--sim)); border-radius: 999px; background: var(--ws-soft, var(--sim-soft)); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.ws-pill[hidden] { display: none; }
+.ws-pill .mb-icon { color: var(--ws, var(--sim)); }
+.ws-pill .wp-name { overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
+body[data-pill] .mode-banner #mb-sim, body[data-pill] .mode-banner #mb-ws { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+body[data-pill] .mode-banner #mb-sim button, body[data-pill] .mode-banner #mb-ws button { display: none; }
+body[data-pill] .mode-banner.mb-quiet { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+@container (max-width: 760px) { .ws-pill .wp-name { display: none; } }
+/* ux2-chrome: the manual opened over a dialog (#help-over, stacked above #modal), and the Help button in a dialog's title row */
+dialog#help-over { border: 1px solid var(--border); border-radius: 12px; padding: 0; max-width: 980px; width: calc(100% - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); overflow: hidden; background: var(--raised); color: var(--text); box-shadow: 0 16px 48px var(--shadow); }
+dialog#help-over::backdrop { background: var(--backdrop); }
+dialog#help-over .modal-inner { height: 100%; max-height: none; padding: 14px 16px 12px; }
+dialog#help-over .modal-body { max-height: none; display: flex; flex-direction: column; }
+dialog#help-over .modal-btns { margin-top: 10px; }
+.modal-head .modal-help { flex: none; align-self: center; }
+/* ux2-regions: one region at a time in a small window (D16, A11Y-6a; src/ui/region-tabs.ts). Under 560 px of height or
+   720 px of width, the Edit workspace shows the diagram, the Objects list or the Inspector, whole, under a tab strip.
+   Analyze, Simulate and Experiments keep their own narrow layouts ([data-panels]). The diagram behind another region
+   keeps its size (visibility, not display), so its fit stays right; its announcements and toasts stay visible. */
+.region-bar { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) .region-bar:not([hidden]) { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; min-width: 0; padding: 4px 10px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+.region-tabs { display: flex; gap: 4px; min-width: 0; }
+.region-tabs [role="tab"] { min-height: 30px; padding: 3px 14px; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
+.region-tabs [aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); border-bottom-color: transparent; font-weight: 650; }
+.region-edit { margin: 0 0 4px auto; min-height: 26px; padding: 2px 10px; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-edit[hidden] { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #outline,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #canvas-wrap,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #side { grid-column: 1; grid-row: 2; border: 0; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #side-splitter { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="objects"]) #outline,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="inspector"]) #side { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="diagram"]) #canvas-wrap { visibility: hidden; z-index: 1; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="diagram"]) :is(#toast, #status-live, #sim-ended-live, #drop-hint) { visibility: visible; }
+@media (pointer: coarse) {
+  .region-tabs [role="tab"], .region-edit { min-height: 36px; }
+}
+/* ux2-regions: forced colours: the tab in front is Highlight, as every selected tab (A11Y-8); this block's own background would win otherwise */
+@media (forced-colors: active) {
+  .region-bar .region-tabs [role="tab"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
 }
 
 </style>
@@ -2449,6 +2507,7 @@ const params_1 = __req("analysis/sim/params");
 const simulation_1 = __req("analysis/sim/simulation");
 const splitter_1 = __req("ui/splitter");
 const tab_overflow_1 = __req("ui/tab-overflow");
+const region_tabs_1 = __req("ui/region-tabs");
 const outline_keys_1 = __req("ui/outline-keys");
 const toolbar_fit_1 = __req("ui/toolbar-fit");
 const plural_1 = __req("ui/plural");
@@ -2489,6 +2548,8 @@ this.pointed = null;
 this.fitted = null;
 this.splitter = null;
 this.tabOverflow = null;
+this.regionTabs = null;
+this.shownDraft = null;
 this.outlineStops = new Map();
 this.yamlRange = null;
 this.yamlMarkKey = '';
@@ -2658,7 +2719,7 @@ const body = [
 `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
 this.issueList(errors, lines),
 ];
-void this.dialog({ title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
+void this.dialog({ help: 'open', title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
 }
 else {
 this.sourceLines = lines;
@@ -2984,7 +3045,7 @@ const d = this.mdoc;
 if (!d || !d.dirty)
 return true;
 const a = await this.dialog({
-title: 'Unsaved changes',
+help: 'save', title: 'Unsaved changes',
 body: [`The current model “${d.fileName}” has changes that have not been saved. ${action} will replace it.`],
 buttons: [
 { label: 'Cancel', value: 'cancel' },
@@ -3030,10 +3091,17 @@ this.revealSelected();
 }
 if (note === 'select' && this.tab !== 'edit' && this.tab !== 'details' && this.tab !== 'yaml')
 this.tab = 'edit';
+const draft = this.editor.draft;
+if (draft && draft !== this.shownDraft && this.regionTabs)
+this.regionTabs.reveal('inspector');
+this.shownDraft = draft;
 this.renderSide();
 this.updateChrome();
-if (made && this.tab === 'edit' && !(this.mdoc && this.mdoc.lock))
+if (made && this.tab === 'edit' && !(this.mdoc && this.mdoc.lock)) {
+if (this.regionTabs)
+this.regionTabs.reveal('inspector');
 this.editor.focusCreated(this.$('side-body'));
+}
 if (note && note !== 'filter' && note !== 'select')
 this.toast(note);
 }
@@ -3206,7 +3274,7 @@ return n ? ` It has ${n} validation error${n > 1 ? 's' : ''}, which NetAtlas rep
 }
 async saveFailed(name, why, unlinked) {
 const a = await this.dialog({
-title: 'The model was not saved',
+help: 'save', title: 'The model was not saved',
 body: [
 (0, dom_1.el)(this.doc, 'p', {}, [`“${name}” was not saved: ${why}.`]),
 (0, dom_1.el)(this.doc, 'p', {}, ['Your changes are still here, and the model is still marked as modified.' + (unlinked ? ' Save model is no longer available for this file; use Save model as… to choose a file or to download a copy.' : '')]),
@@ -3242,7 +3310,7 @@ this.issueList(d.errors.slice(0, 6), []),
 ]));
 }
 const a = await this.dialog({
-title: invalid ? 'Download a copy of a model that has errors?' : 'Download a copy of the model',
+help: 'save', title: invalid ? 'Download a copy of a model that has errors?' : 'Download a copy of the model',
 body,
 buttons: [
 { label: 'Cancel', value: 'cancel' },
@@ -3284,7 +3352,7 @@ if (d.errors.length) {
 body.push((0, dom_1.el)(this.doc, 'div', { class: 'dl-warn' }, [(0, dom_1.el)(this.doc, 'b', {}, [`The model has ${d.errors.length} validation error${d.errors.length > 1 ? 's' : ''}.`]), ' It is saved exactly as it is; NetAtlas will report the errors when it is opened again.']));
 }
 const a = await this.dialog({
-title: 'Close the model with unsaved changes?',
+help: 'save', title: 'Close the model with unsaved changes?',
 body,
 buttons: [
 { label: 'Cancel', value: 'cancel' },
@@ -3601,8 +3669,17 @@ return { x: (clientX - r.left - this.zoom.tx) / this.zoom.k, y: (clientY - r.top
 currentTab() {
 return this.tab;
 }
+region() {
+return this.regionTabs && this.regionTabs.on() ? this.regionTabs.current() : null;
+}
+showRegion(r) {
+if (this.regionTabs)
+this.regionTabs.show(r);
+}
 showTab(t) {
 this.tab = t;
+if (this.regionTabs)
+this.regionTabs.reveal('inspector');
 this.renderSide();
 }
 selectionContext() {
@@ -3982,6 +4059,8 @@ this.editor.openIface(p.slice(0, 4));
 }
 this.editorSelected(this.editor.sel);
 this.tab = 'edit';
+if (this.regionTabs)
+this.regionTabs.reveal('inspector');
 this.renderOutline();
 this.renderSide();
 const ref = this.editor.selectedRef();
@@ -4082,11 +4161,6 @@ undoBtn.title = undoTip;
 redoBtn.setAttribute('aria-label', redoName);
 redoBtn.title = redoTip;
 this.updateFileMenu();
-const ex = this.$('btn-export-as');
-ex.disabled = !s;
-ex.title = s ? `Save the ${s.state.view} view as a picture: the whole diagram with its legend and networks overview` : 'Open or create a model first';
-if (!s)
-this.setSubmenu(ex, false);
 this.syncCommands();
 this.updateModeBanner();
 if (!s && this.findOpen)
@@ -4157,6 +4231,8 @@ if (stateChanged && this.tbFit) {
 this.tbFit.invalidate();
 this.tbFit.layout();
 }
+if (this.regionTabs)
+this.regionTabs.sync();
 }
 announceStatus() {
 const live = this.doc.getElementById('status-live');
@@ -4187,6 +4263,8 @@ openFind() {
 if (!this.session)
 return false;
 this.openMenu(null);
+if (this.regionTabs)
+this.regionTabs.reveal('diagram');
 this.$('find-bar').hidden = false;
 const q = this.$('search');
 q.focus();
@@ -4209,6 +4287,8 @@ openOutlineFilter() {
 if (!this.mdoc)
 return false;
 this.openMenu(null);
+if (this.regionTabs)
+this.regionTabs.reveal('objects');
 this.editor.filterOpen = true;
 this.renderOutline();
 const f = this.$('outline-body').querySelector('[data-t="outline-filter"]');
@@ -4244,13 +4324,16 @@ count.textContent = keep;
 }
 }
 const logical = this.doc.body.getAttribute('data-view') === 'logical';
+this.$('fp-show').hidden = true;
 if (this.tbFit && this.tbFit.level >= 4) {
+const body = this.$('fp-show-body');
 opts.forEach((o, i) => {
-if (o.parentElement === box)
+if (o.parentElement === body)
 return;
-const next = opts.slice(i + 1).find((x) => x.parentElement === box);
-box.insertBefore(o, next || wrap);
+const next = opts.slice(i + 1).find((x) => x.parentElement === body);
+body.insertBefore(o, next || null);
 });
+this.$('fp-show').hidden = false;
 btn.hidden = true;
 this.openMoreFilters(false);
 this.$('filters-slot').style.minWidth = '0px';
@@ -4336,6 +4419,9 @@ if (this.$('devices-btn').getAttribute('data-filtered') === 'true')
 off.push('Devices');
 if (this.$('types-btn').classList.contains('filtered'))
 off.push('Device types');
+const shownOff = off.filter((n) => n !== 'Devices' && n !== 'Device types');
+this.$('fp-show-sum').textContent = shownOff.length ? `${shownOff.length} off` : 'all on';
+this.$('fp-show-btn').title = shownOff.length ? `Switched off: ${shownOff.join(', ')} (press to fold or open this section)` : 'What the diagram shows: labels, groups, routes … (press to fold or open this section)';
 this.$('filters-pop-count').textContent = off.length ? ` · ${off.length} off` : '';
 btn.classList.toggle('filtered', off.length > 0);
 btn.disabled = !this.session;
@@ -4420,8 +4506,16 @@ this.tbFit.layout();
 });
 if (win)
 win.addEventListener('resize', () => this.tbFit.layout());
+if (win && typeof win.matchMedia === 'function')
+win.matchMedia('(max-height: 699px)').addEventListener('change', () => this.updateModeBanner());
 }
 wireMoreFilters() {
+this.$('fp-show-btn').addEventListener('click', () => {
+const fold = this.$('fp-show-body');
+fold.hidden = !fold.hidden;
+this.$('fp-show-btn').setAttribute('aria-expanded', fold.hidden ? 'false' : 'true');
+this.keepInWindow(this.$('filters-pop'));
+});
 const btn = this.$('more-filters-btn');
 const panel = this.$('more-filters');
 btn.addEventListener('click', (e) => this.openMoreFilters(panel.hidden, e.detail === 0));
@@ -4747,7 +4841,14 @@ this.openDevices(false);
 }
 fillExamples() {
 const menu = this.$('menu-examples');
-examples_1.EXAMPLES.forEach((ex, i) => menu.appendChild((0, dom_1.el)(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [(0, dom_1.el)(this.doc, 'span', { class: 'mi-label' }, [ex.name]), (0, dom_1.el)(this.doc, 'span', { class: 'mi-hint mi-state' })])));
+examples_1.EXAMPLES.forEach((ex, i) => {
+const info = (0, examples_2.exampleInfo)(ex);
+menu.appendChild((0, dom_1.el)(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [
+(0, dom_1.el)(this.doc, 'span', { class: 'mi-label' }, [info.title]),
+(0, dom_1.el)(this.doc, 'span', { class: 'mi-hint mi-state' }),
+info.subtitle ? (0, dom_1.el)(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
+]));
+});
 for (const pick of [this.$('start-example'), this.$('ec-example')]) {
 examples_1.EXAMPLES.forEach((ex, i) => {
 const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
@@ -5015,6 +5116,32 @@ return [this.simNote(), this.focusNote(), this.traceNote()].filter((n) => n !== 
 modeNote() {
 return this.modeNotes().join('  |  ');
 }
+shortWindow() {
+const win = this.doc.defaultView;
+return !!win && typeof win.matchMedia === 'function' && win.matchMedia('(max-height: 699px)').matches;
+}
+updateWorkspacePill(on, name, icon, exit, sentence) {
+const pill = this.$('ws-pill');
+const was = !pill.hidden;
+pill.hidden = !on;
+if (on) {
+this.setMark(this.$('ws-pill-icon'), icon);
+this.$('ws-pill-name').textContent = name;
+const x = this.$('ws-pill-exit');
+x.setAttribute('data-command', exit);
+x.setAttribute('aria-label', `Exit ${name}`);
+const c = this.command(exit);
+const st = c ? c.state(this) : null;
+x.disabled = !!st && !st.enabled;
+x.title = st && st.enabled ? st.title || `Exit ${name}` : `Exit ${name}`;
+pill.setAttribute('aria-label', `${name}: ${sentence}`);
+pill.title = sentence;
+}
+if (was !== on) {
+this.tbFit.invalidate();
+this.tbFit.layout();
+}
+}
 updateModeBanner() {
 const s = this.session;
 const f = s ? s.state.focus : null;
@@ -5023,6 +5150,10 @@ const v = s && this.ws === 'simulate' ? this.simulation : null;
 const w = s && (this.ws === 'experiments' || this.ws === 'analyze') ? workspace_1.WORKSPACES[this.ws] : null;
 const banner = this.$('mode-banner');
 banner.hidden = !f && !t && !v && !w;
+const pill = !!(v || w) && this.shortWindow();
+this.updateWorkspacePill(pill, w ? w.name : 'Simulation', w ? w.icon : 'simulation', v ? 'sim.exit' : 'ws.exit', v ? `${this.simNote()}. The model is unchanged; editing is paused.` : w ? (this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine()) : '');
+banner.classList.toggle('mb-quiet', pill && !f && !t);
+this.doc.body.toggleAttribute('data-pill', pill);
 this.$('mb-ws').hidden = !w;
 if (w) {
 this.setMark(this.$('ws-icon'), w.icon);
@@ -5272,7 +5403,7 @@ const senders = (0, sim_senders_ui_1.sendersPicker)(this.doc, { id: 'sim-pd-send
 const scopes = this.scopeChoices();
 const scopeBox = (0, scope_ui_1.scopeChooser)(this.doc, scopes);
 const v = await this.dialog({
-title: 'Start simulation',
+help: 'simulate', title: 'Start simulation',
 className: 'sim-start-dialog',
 closeButton: true,
 body: [(0, dom_1.el)(this.doc, 'p', { class: 'muted small sim-pd-intro' }, ['A freshly booted network: every table empty, every adjacency down. Every protocol runs; the ones checked are drawn and logged, for the senders chosen.']), scopeBox.el, picker.el, senders.el, editor.el],
@@ -5590,7 +5721,7 @@ regions() {
 const d = this.doc;
 const out = [];
 const vis = (e) => !!e && !e.hidden && e.getClientRects().length > 0;
-for (const id of ['topbar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
+for (const id of ['topbar', 'region-bar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
 const e = d.getElementById(id);
 if (vis(e) && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden')
 out.push(e);
@@ -5614,7 +5745,7 @@ last.focus();
 else if (next.id === 'canvas-wrap')
 this.doc.getElementById('canvas').focus();
 else {
-const f = Array.from(next.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]')).find((e) => !e.matches('.splitter, .dock-splitter') && e.getClientRects().length > 0);
+const f = Array.from(next.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]')).find((e) => !e.matches('.splitter, .dock-splitter, [role="tab"][aria-selected="false"]') && e.getClientRects().length > 0);
 if (f)
 f.focus();
 else {
@@ -5627,7 +5758,7 @@ return true;
 wireRegions() {
 this.doc.addEventListener('focusin', (e) => {
 const t = e.target;
-for (const id of ['topbar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
+for (const id of ['topbar', 'region-bar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
 const r = this.doc.getElementById(id);
 if (r && r.contains(t))
 this.regionFocus.set(id, t);
@@ -6537,6 +6668,10 @@ return this.an.back();
 setAnalyzeLayout(l) {
 this.an.setLayout(l);
 }
+forgetAnalyzeLayout() {
+this.an.layoutChosen = false;
+this.an.setLayout('balanced', false);
+}
 historyAction(kind, id) {
 return this.an.historyAction(kind, id);
 }
@@ -6960,7 +7095,11 @@ this.$('zoom-in').addEventListener('click', () => this.zoomBy(1.25));
 this.$('zoom-out').addEventListener('click', () => this.zoomBy(0.8));
 this.$('zoom-fit').addEventListener('click', () => this.fit());
 for (const st of strategies_1.STRATEGIES)
-this.$('btn-arrange-' + st).addEventListener('click', () => void this.arrangeCurrentView(st));
+this.$('btn-arrange-' + st).addEventListener('click', (e) => {
+if (e.currentTarget.getAttribute('aria-disabled') === 'true')
+return;
+void this.arrangeCurrentView(st);
+});
 const opt = (id, fn) => {
 this.$(id).addEventListener('change', (e) => {
 if (!this.session)
@@ -7265,6 +7404,20 @@ b.focus();
 });
 if (doc.defaultView)
 doc.defaultView.addEventListener('resize', () => this.tabOverflow && this.tabOverflow.layout(this.tab));
+this.regionTabs = new region_tabs_1.RegionTabs(doc, {
+selectedName: () => {
+const r = this.editor.selectedRef();
+return r ? (0, queries_1.splitRef)(r)[1] : null;
+},
+shown: (r) => {
+if (r === 'inspector' && this.tabOverflow)
+this.tabOverflow.layout(this.tab);
+},
+edit: () => {
+this.showTab('edit');
+doc.getElementById('tab-edit').focus();
+},
+});
 doc.querySelector('#side .tabs').addEventListener('keydown', (e) => {
 if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End')
 return;
@@ -7389,6 +7542,8 @@ this.toast(`No connection started: ${why}.`);
 return false;
 }
 this.cancelConnection();
+if (this.regionTabs)
+this.regionTabs.reveal('diagram');
 this.conn = { view, first: e, ref, at: null };
 this.applyConnection();
 this.fillConnectBar(focusBar);
@@ -7415,6 +7570,8 @@ const first = c.first;
 this.cancelConnection();
 this.editor.openDraft((0, connect_1.connectionKind)(c.view), [first, e]);
 this.tab = 'edit';
+if (this.regionTabs)
+this.regionTabs.reveal('inspector');
 this.renderOutline();
 this.renderSide();
 this.updateChrome();
@@ -7970,7 +8127,7 @@ return true;
 catch (e) {
 const why = e instanceof Error ? e.message : String(e);
 void this.dialog({
-title: `Could not export the view as ${format.toUpperCase()}`,
+help: 'save', title: `Could not export the view as ${format.toUpperCase()}`,
 body: [
 (0, dom_1.el)(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]),
 (0, dom_1.el)(this.doc, 'p', { class: 'muted' }, [format === 'png' ? 'Nothing was downloaded. Very large diagrams can exceed what a browser can draw as one image; the SVG export has no such limit.' : 'Nothing was downloaded.']),
@@ -37076,6 +37233,7 @@ this.origin = null;
 this.focusEntered = false;
 this.savedView = null;
 this.layout = 'balanced';
+this.layoutChosen = false;
 this.explore = null;
 this.history = [];
 this.histId = 0;
@@ -37224,7 +37382,9 @@ nav.focus();
 }
 return true;
 }
-setLayout(l) {
+setLayout(l, byPerson = true) {
+if (byPerson)
+this.layoutChosen = true;
 this.layout = l;
 this.host.resetDockHeight();
 this.host.doc.body.setAttribute('data-an-layout', l);
@@ -37237,6 +37397,12 @@ if (prev)
 return;
 this.history.unshift({ id: ++this.histId, task, mode, question, context, layers, fingerprint: (0, fingerprint_1.fingerprintId)(model), model, at, sel: '', evidenceLimited: limited, pinned: false, data });
 this.history = (0, overview_1.boundHistory)(this.history);
+if (!this.layoutChosen && this.layout === 'balanced') {
+this.layout = 'results';
+this.host.doc.body.setAttribute('data-an-layout', 'results');
+this.host.resetDockHeight();
+this.host.applyDockHeight();
+}
 }
 historyOf(data) {
 return this.history.find((h) => h.data === data);
@@ -41546,7 +41712,7 @@ return;
 const entry = d.analysisEntries('experiments').find((x) => x.id === id);
 if (!entry)
 return;
-const a = await this.host.dialog({ title: `Delete the experiment “${id}”?`, body: ['It is removed from the model with its actions and observations. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
+const a = await this.host.dialog({ help: 'experiments', title: `Delete the experiment “${id}”?`, body: ['It is removed from the model with its actions and observations. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
 if (a !== 'go')
 return;
 if (this.slot && this.slot.id === id)
@@ -69750,6 +69916,7 @@ group.removeAttribute('aria-busy');
 this.statusTimer.cancel();
 for (const b of buttons) {
 b.disabled = true;
+b.removeAttribute('aria-disabled');
 b.setAttribute('aria-pressed', 'false');
 b.classList.remove('current', 'same');
 b.title = 'Open or create a model first';
@@ -69772,6 +69939,7 @@ group.setAttribute('aria-busy', 'true');
 strategies_1.STRATEGIES.forEach((st, i) => {
 const b = buttons[i];
 b.disabled = false;
+b.removeAttribute('aria-disabled');
 b.setAttribute('aria-pressed', 'false');
 b.classList.remove('current', 'same');
 b.title = `${strategies_1.STRATEGY_LABEL[st]}: ${STRATEGY_HELP[st]} (Checking whether the ${view} view already looks like this…)`;
@@ -69790,7 +69958,11 @@ strategies_1.STRATEGIES.forEach((st, i) => {
 const b = buttons[i];
 const isCurrent = st === current;
 const same = !isCurrent && matches.indexOf(st) >= 0;
-b.disabled = isCurrent || same;
+b.disabled = same;
+if (isCurrent)
+b.setAttribute('aria-disabled', 'true');
+else
+b.removeAttribute('aria-disabled');
 b.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
 b.classList.toggle('current', isCurrent);
 b.classList.toggle('same', same);
@@ -69852,7 +70024,7 @@ const shown = impact.manual.slice(0, 6).map(name);
 const rest = impact.moved.length - impact.manual.length;
 const n = impact.manual.length;
 const a = await this.host.dialog({
-title: `Replace manual positions in the ${view} view?`,
+help: 'arrange', title: `Replace manual positions in the ${view} view?`,
 body: [
 (0, dom_1.el)(this.host.doc, 'p', {}, [
 `${n} object${n > 1 ? 's were' : ' was'} positioned by hand in the ${view} view: ${shown.join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}. ` +
@@ -71466,7 +71638,7 @@ return;
 const entry = d.analysisEntries('expectations').find((x) => x.id === id);
 if (!entry)
 return;
-const a = await this.host.dialog({ title: `Delete the requirement “${id}”?`, body: ['The requirement is removed from the model. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
+const a = await this.host.dialog({ help: 'expectations', title: `Delete the requirement “${id}”?`, body: ['The requirement is removed from the model. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
 if (a !== 'go')
 return;
 try {
@@ -75409,7 +75581,7 @@ if (!entry)
 return;
 const users = d.failureDomainUsers(id);
 const a = await this.host.dialog({
-title: `Delete the failure domain “${id}”?`,
+help: 'spof', title: `Delete the failure domain “${id}”?`,
 body: users.length ? [`${users.length === 1 ? 'This requirement names it in its' : `These ${users.length} requirements name it in their`} failure condition; ${users.length === 1 ? 'it keeps' : 'they keep'} the name and can’t be evaluated until you change ${users.length === 1 ? 'it' : 'them'}:`, (0, dom_1.el)(this.host.doc, 'ul', { class: 'removal-list' }, users.map((u) => (0, dom_1.el)(this.host.doc, 'li', {}, [u]))), 'You can undo this with Ctrl+Z.'] : ['Nothing names it. You can undo this with Ctrl+Z.'],
 buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }],
 });
@@ -77149,6 +77321,7 @@ exports.showDialog = showDialog;
 exports.toastDuration = toastDuration;
 exports.showToast = showToast;
 const dom_1 = __req("ui/dom");
+const help_over_1 = __req("ui/help-over");
 const DONE_EVENT = 'netatlas-dialog-done';
 function closeDialogWith(from, value) {
 const Ev = from.ownerDocument.defaultView.CustomEvent;
@@ -77172,7 +77345,10 @@ dlg.setAttribute('aria-labelledby', 'modal-title');
 const form = (0, dom_1.el)(doc, 'div', { class: 'modal-inner' });
 const title = (0, dom_1.el)(doc, 'h2', { id: 'modal-title', tabindex: '-1' }, [opts.title]);
 const closeX = opts.closeButton ? (0, dom_1.el)(doc, 'button', { type: 'button', class: 'modal-x', 'aria-label': 'Close', title: 'Close (Esc)' }, ['×']) : null;
-form.appendChild(closeX ? (0, dom_1.el)(doc, 'div', { class: 'modal-head' }, [title, closeX]) : title);
+const helpBtn = opts.help ? (0, dom_1.el)(doc, 'button', { type: 'button', class: 'modal-help mini', 'aria-haspopup': 'dialog', title: 'Open the manual at this dialog’s chapter; the dialog stays as it is' }, ['Help']) : null;
+if (helpBtn)
+helpBtn.addEventListener('click', () => void (0, help_over_1.openHelpOver)(doc, opts.help));
+form.appendChild(closeX || helpBtn ? (0, dom_1.el)(doc, 'div', { class: 'modal-head' }, [title].concat(helpBtn ? [helpBtn] : [], closeX ? [closeX] : [])) : title);
 const bodyEl = (0, dom_1.el)(doc, 'div', { class: 'modal-body' });
 for (const b of opts.body)
 bodyEl.appendChild(typeof b === 'string' ? doc.createTextNode(b) : b);
@@ -77266,6 +77442,55 @@ start(toastDuration(msg));
 }
 
 };
+__defs["ui/help-over"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.openHelpOver = openHelpOver;
+const dom_1 = __req("ui/dom");
+const help_1 = __req("ui/help");
+function openHelpOver(doc, topic) {
+let dlg = doc.getElementById('help-over');
+if (!dlg) {
+dlg = (0, dom_1.el)(doc, 'dialog', { id: 'help-over', class: 'help-dialog help-manual', 'aria-labelledby': 'help-over-title' });
+doc.body.appendChild(dlg);
+}
+const d = dlg;
+while (d.firstChild)
+d.removeChild(d.firstChild);
+const from = doc.activeElement;
+const title = (0, dom_1.el)(doc, 'h2', { id: 'help-over-title', tabindex: '-1' }, ['NetAtlas User Manual']);
+const x = (0, dom_1.el)(doc, 'button', { type: 'button', class: 'modal-x', 'aria-label': 'Close the manual', title: 'Close the manual (Esc)' }, ['×']);
+const close = (0, dom_1.el)(doc, 'button', { type: 'button', class: 'primary', 'data-value': 'close' }, ['Close']);
+const body = (0, dom_1.el)(doc, 'div', { class: 'modal-body' }, [(0, help_1.manualBody)(doc)]);
+d.appendChild((0, dom_1.el)(doc, 'div', { class: 'modal-inner' }, [(0, dom_1.el)(doc, 'div', { class: 'modal-head' }, [title, x]), body, (0, dom_1.el)(doc, 'div', { class: 'modal-btns' }, [close])]));
+return new Promise((resolve) => {
+const finish = () => {
+d.removeEventListener('close', finish);
+while (d.firstChild)
+d.removeChild(d.firstChild);
+if (from && doc.contains(from))
+from.focus();
+resolve();
+};
+d.addEventListener('close', finish);
+x.addEventListener('click', () => d.close());
+close.addEventListener('click', () => d.close());
+if (typeof d.showModal === 'function')
+d.showModal();
+else
+d.setAttribute('open', '');
+const target = doc.getElementById('man-' + topic);
+const h = target ? target.querySelector('h3') : null;
+if (target && h) {
+target.scrollIntoView({ block: 'start' });
+h.focus({ preventScroll: true });
+}
+else
+body.querySelector('.manual').focus();
+});
+}
+
+};
 __defs["ui/help"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -77302,7 +77527,7 @@ title: 'Save or export a model',
 steps: [
 '**File → Save model as…** (`Ctrl+Shift+S`) saves the model under a name and in a place you choose, and links the model to that file.',
 '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
-'**Export → Export view as… → PNG** or **SVG** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
+'**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
 ],
 notes: [
 'A small dot on the file name in the status bar means that there are unsaved changes.',
@@ -77310,8 +77535,8 @@ notes: [
 'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
 ],
 figures: [
-['file-menu', 'The File menu: new, open, save and close a model, and the examples.'],
-['export-menu', 'Export → Export view as… with its two formats.'],
+['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
+['export-menu', 'The Export menu: Export view as PNG… and Export view as SVG….'],
 ],
 },
 {
@@ -78664,6 +78889,8 @@ this.created = null;
 this.undoBack = new Map();
 this.fresh = null;
 this.simOutside = false;
+this.shownIssues = new Map();
+this.headIssues = [];
 }
 get doc() {
 return this.getDoc();
@@ -79099,11 +79326,14 @@ wrap.appendChild(this.e('p', { class: 'muted' }, [
 wrap.appendChild(this.e('button', { type: 'button', 'data-act': 'select', 'data-kind': 'document', 'data-index': '0' }, ['Edit model settings']));
 return;
 }
+this.shownIssues = new Map();
+this.headIssues = [];
 if (s.kind === 'document')
 this.renderDocument(wrap);
 else {
 this.renderEntity(wrap, s.kind, s.index);
 }
+this.placeIssues(wrap, this.headIssues);
 nameControls(wrap);
 this.hintToggles(wrap);
 wrap.appendChild(this.hintsPref());
@@ -79543,8 +79773,7 @@ return true;
 renderDocument(w) {
 const docIssues = this.doc.errors.concat(this.doc.warnings).filter((i) => !this.doc.issueEntity(i));
 w.appendChild(this.header('model', this.doc.text(['title']) || 'Untitled model', null, docIssues));
-if (docIssues.length)
-w.appendChild(this.issueBox(docIssues));
+this.headIssues = docIssues;
 if (document_1.ENTITY_KINDS.every((k) => this.doc.entities(k).length === 0)) {
 w.appendChild(this.e('p', { class: 'hint-empty' }, ['This model is empty. Add a device, link, network, relation, group or protocol with “+ Add” in the Objects list; nothing is filled in for you.']));
 }
@@ -79583,7 +79812,7 @@ this.e('td', {}, [s]),
 }
 box.appendChild(table);
 for (const is of this.doc.issuesAt(['checks']))
-box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+box.appendChild(this.issueMsg(is));
 return box;
 }
 header(kind, title, actions, issues, id) {
@@ -79612,12 +79841,88 @@ btn('dup-entity', 'duplicate', 'Duplicate', `Duplicate this ${kind}: add a copy 
 btn('del-entity', 'delete', 'Delete', `Delete this ${kind} (asks first; can be undone)`, ' danger'),
 ]);
 }
+issueMsg(is, id) {
+let n = this.shownIssues.get(is);
+if (!n) {
+n = String(this.shownIssues.size + 1);
+this.shownIssues.set(is, n);
+}
+const attrs = { class: is.severity === 'error' ? 'field-err' : 'field-warn', 'data-shown-issue': n };
+if (id)
+attrs.id = id;
+return this.e('div', attrs, [is.message]);
+}
+placeIssues(wrap, list) {
+if (!list.length)
+return;
+const rest = [];
+const folds = new Map();
+for (const is of list) {
+const n = this.shownIssues.get(is);
+const els = n ? Array.prototype.slice.call(wrap.querySelectorAll(`[data-shown-issue="${n}"]`)) : [];
+if (!els.length) {
+rest.push(is);
+continue;
+}
+const keep = els.filter((x) => /^fm-/.test(x.id))[0] || els[0];
+for (const x of els)
+if (x !== keep)
+x.remove();
+for (let d = foldOf(keep); d; d = foldOf(d)) {
+const at = folds.get(d) || [];
+at.push(is);
+folds.set(d, at);
+}
+}
+folds.forEach((iss, det) => {
+const sum = det.firstElementChild;
+if (!sum || sum.tagName !== 'SUMMARY')
+return;
+const errs = iss.filter((i) => i.severity === 'error').length;
+const tip = `${(0, plural_1.plural)(errs, 'error')}, ${(0, plural_1.plural)(iss.length - errs, 'warning')} in here: click to show`;
+const own = Array.prototype.filter.call(sum.children, (c) => c.classList.contains('ol-badge'))[0];
+if (own) {
+own.setAttribute('data-act', 'issue-jump');
+own.title = tip;
+return;
+}
+const b = this.e('span', { class: 'ol-badge fold-issues ' + (errs ? 'err' : 'warn'), 'data-act': 'issue-jump', title: tip }, [String(iss.length), this.e('span', { class: 'sr-only' }, [` (${(0, plural_1.plural)(errs, 'error')}, ${(0, plural_1.plural)(iss.length - errs, 'warning')})`])]);
+const del = sum.querySelector(':scope > button');
+sum.insertBefore(b, del);
+});
+if (rest.length) {
+const head = wrap.querySelector('.insp-head');
+wrap.insertBefore(this.issueBox(rest), head ? head.nextSibling : wrap.firstChild);
+}
+}
+revealIssue(badge) {
+const det = badge.closest('details');
+const m = det ? det.querySelector('[data-shown-issue]') : null;
+if (!m)
+return;
+for (let d = foldOf(m); d; d = foldOf(d)) {
+if (d.hasAttribute('open'))
+continue;
+d.setAttribute('open', '');
+const key = d.getAttribute('data-card');
+if (key)
+this.open.add(key);
+}
+const wrap = m.closest('.inspector') || this.d;
+const described = m.id ? wrap.querySelector(`[aria-describedby~="${m.id}"]`) : null;
+const box = m.closest('.field, .card, .fgroup') || m.parentElement;
+const ctl = described || (box ? box.querySelector('input:not([type="hidden"]), select, textarea') : null);
+if (typeof m.scrollIntoView === 'function')
+m.scrollIntoView({ block: 'nearest' });
+if (ctl)
+ctl.focus({ preventScroll: true });
+}
 issueBox(list) {
 const ul = this.e('ul', { class: 'issue-list' });
 for (const is of list.slice(0, 30)) {
 ul.appendChild(this.e('li', { class: is.severity, 'data-check': is.check || '' }, [
 this.e('b', {}, [is.severity === 'error' ? 'Error: ' : is.severity === 'warning' ? 'Warning: ' : 'Info: ']),
-is.message,
+this.e('span', { class: 'msg' }, [is.message]),
 is.check ? this.e('code', { class: 'check-id', title: 'Consistency check' }, [' ' + is.check]) : null,
 ]));
 }
@@ -79632,8 +79937,7 @@ const node = doc.get(base);
 const issues = doc.issuesAt(base);
 const head = this.entityHead(kind, index);
 w.appendChild(this.header(head.kind, head.title, this.entityActions(kind, index), issues, head.id));
-if (issues.length)
-w.appendChild(this.issueBox(issues));
+this.headIssues = issues;
 if (!node || node.kind !== 'map') {
 w.appendChild(this.e('p', { class: 'muted' }, ['This entry is not a mapping; edit it in the YAML tab or delete it.']));
 if (node)
@@ -80118,7 +80422,7 @@ const f = this.e('div', { class: 'field snoop-row', 'data-p': J(base.concat(snoo
 if (!r.value)
 f.appendChild(this.e('div', { class: 'field-err' }, [`VLAN ${shown}: no IGMP / MLD snooping choice — choose Enabled or Disabled.`]));
 for (const is of doc.issuesAt(base.concat(snooping_1.SNOOPING_KEY, r.key)))
-f.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+f.appendChild(this.issueMsg(is));
 kids.push(f);
 }
 return this.group('IGMP / MLD snooping', kids, 'snooping');
@@ -80461,7 +80765,7 @@ card.appendChild(this.paramField(sp.concat(prm.key), prm, id, '', `${name} on ${
 }
 for (const is of this.fieldIssues(sp))
 if (is.path && !atIf.some((x) => (is.message || '').indexOf(x.label) >= 0))
-card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+card.appendChild(this.issueMsg(is));
 out.push(card);
 }
 return out;
@@ -80694,7 +80998,7 @@ nameInput,
 this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-dns', 'data-index': String(devIndex), 'data-k': String(k), title: `Delete the DNS name ${e.name || ''}` }, ['×']),
 ]));
 for (const is of doc.issuesAt(e.path.concat('name')))
-box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+box.appendChild(this.issueMsg(is));
 const ip = e.path.concat('interfaces');
 const ifn = doc.get(ip);
 const chips = this.e('div', { class: 'vlan-chips dns-ifaces' });
@@ -80716,7 +81020,7 @@ for (const id of more)
 pick.appendChild(this.e('option', { value: id }, [this.ifaceName(devIndex, id)]));
 box.appendChild(pick);
 for (const is of doc.issuesAt(ip))
-box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+box.appendChild(this.issueMsg(is));
 const note = this.multiAddrNote(devIndex, e.interfaces);
 if (note)
 box.appendChild(note);
@@ -80754,7 +81058,7 @@ if (create)
 create.disabled = !!err;
 };
 const answer = await this.host.dialog({
-title: 'Add a DNS name',
+help: 'services', title: 'Add a DNS name',
 body: [
 this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['Name ', nameIn])]),
 this.e('div', { class: 'dl-label' }, ['Interfaces']),
@@ -80809,7 +81113,7 @@ body.push(this.e('ul', { class: 'dhcp-loss', 'data-loss': 'dns' }, imp.dns.map((
 }
 body.push(this.e('p', { class: 'muted small' }, ['Turning DHCP off later does not bring them back. You can undo this with Ctrl+Z.']));
 const a = await this.host.dialog({
-title: `Turn DHCP on for “${ifid}”?`,
+help: 'services', title: `Turn DHCP on for “${ifid}”?`,
 body,
 buttons: [
 { label: 'Cancel', value: 'cancel' },
@@ -80852,7 +81156,7 @@ create.textContent = plan.ok ? `Create ${plan.ports.length} ports` : 'Create por
 }
 };
 const answer = await this.host.dialog({
-title: 'Add a range of physical interfaces',
+help: 'edit', title: 'Add a range of physical interfaces',
 body: [
 this.e('div', { class: 'range-form' }, [
 this.e('label', { class: 'dl-label' }, ['From ', from]),
@@ -81131,7 +81435,7 @@ const f = this.listField(p.concat('ip'), label, o, example, help, locked);
 f.setAttribute('data-dhcp', on ? 'on' : 'off');
 f.insertBefore(sw, f.firstChild ? f.firstChild.nextSibling : null);
 for (const is of doc.issuesAt(p.concat('ipv4')))
-f.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+f.appendChild(this.issueMsg(is));
 return f;
 }
 nextFreeField(devIndex, p, ifaceId) {
@@ -81238,7 +81542,7 @@ const helpEl = help ? this.e('div', { class: 'help', id: 'fh-' + nextUid() }, [h
 const f = this.e('div', { class: 'field' + (invalid ? ' invalid' : '') }, [lab, control, helpEl]);
 const described = helpEl ? [helpEl.id] : [];
 for (const is of iss) {
-const m = this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn', id: 'fm-' + nextUid() }, [is.message]);
+const m = this.issueMsg(is, 'fm-' + nextUid());
 described.push(m.id);
 f.appendChild(m);
 }
@@ -81381,7 +81685,7 @@ this.e('label', { class: 'check', for: `layer3-${devIndex}`, title: 'Routing, ro
 (0, virtual_1.isVm)({ type: type }) ? this.e('div', { class: 'help' }, ['A virtual router or firewall: the rules of a Layer 3 switch.']) : !(0, capabilities_1.capabilities)({ type: type }).switchFeatures ? this.e('div', { class: 'help' }, ['Only switches and VMs have it; untick to remove it.']) : null,
 ]);
 for (const is of doc.issuesAt(base.concat('layer3')))
-f.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+f.appendChild(this.issueMsg(is));
 return f;
 }
 netServicesGroup(base, devIndex) {
@@ -81397,7 +81701,7 @@ const model = doc.result.model;
 const kids = [];
 const note = (path) => {
 for (const is of doc.issuesAt(path, true))
-kids.push(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+kids.push(this.issueMsg(is));
 };
 note(sp);
 const card = (id, label, sum, body) => {
@@ -81477,7 +81781,7 @@ this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [`Ap
 this.e('p', { class: 'help' }, ['TCP, UDP and MQTT behaviour; a name such as “Modbus TCP” only labels it.']),
 ]);
 for (const is of doc.issuesAt(lp, true))
-card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+card.appendChild(this.issueMsg(is));
 items.forEach((_it, k) => card.appendChild(this.appEntry(devIndex, k)));
 card.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-app', 'data-index': String(devIndex) }, ['+ Add application'])]));
 return card;
@@ -81516,7 +81820,7 @@ box.appendChild(this.appParamField(p, prm, devIndex, o));
 card.appendChild(box);
 }
 for (const is of iss.filter((x) => !x.key && doc.pathOf(x.node) !== null && J(doc.pathOf(x.node)) === J(p)))
-card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+card.appendChild(this.issueMsg(is));
 card.appendChild(this.e('div', { class: 'app-actions' }, [
 this.e('button', { type: 'button', class: 'mini', 'data-act': 'dup-app', 'data-index': String(devIndex), 'data-k': String(k), title: `Duplicate ${id}` }, ['Duplicate']),
 this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-app', 'data-index': String(devIndex), 'data-k': String(k), title: `Remove ${id}`, 'aria-label': `Remove the application ${id}` }, ['Remove']),
@@ -81797,7 +82101,7 @@ const vsN = doc.get(hp.concat('vswitches'));
 const vsItems = vsN && vsN.kind === 'seq' ? vsN.items : [];
 card.appendChild(this.e('summary', {}, [this.e('span', { class: 'card-title' }, [['Hypervisor', plat ? plat.label : '(no platform)', doc.text(hp.concat('cluster')) ? `cluster ${doc.text(hp.concat('cluster'))}` : '', `${vsItems.length} virtual switch${vsItems.length === 1 ? '' : 'es'}`].filter((x) => x).join(' · ')]), iss.length ? this.badge(errs, iss.length - errs) : null]));
 for (const is of doc.issuesAt(hp, false).filter((x) => !x.key))
-card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+card.appendChild(this.issueMsg(is));
 card.appendChild(this.field('Platform *', this.pairSelect(hp.concat('platform'), o, types_4.HV_PLATFORMS, 'Select the platform', `Hypervisor platform of ${dev}`), hp.concat('platform')));
 const clusters = model ? Array.from(new Set(model.devices.filter((d) => d.hypervisor && d.hypervisor.cluster).map((d) => d.hypervisor.cluster))).sort() : [];
 card.appendChild(this.textField(hp.concat('cluster'), 'HA cluster', o, 'text', clusters, 'Hypervisors with the same cluster name restart each other’s VMs.', 'none'));
@@ -81893,7 +82197,7 @@ pg ? this.e('span', { class: 'mode-badge mode-' + (gt ? 'trunk' : vl.length > 1 
 on.length ? this.e('div', { class: 'muted small' }, [`On it: ${on.map((i) => `${i.device}:${i.id}`).join(', ')}`]) : null,
 ]);
 for (const is of doc.issuesAt(pp))
-row.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+row.appendChild(this.issueMsg(is));
 return row;
 }
 engineCard(ep, dev, devIndex) {
@@ -81909,7 +82213,7 @@ const nN = doc.get(ep.concat('networks'));
 const nItems = nN && nN.kind === 'seq' ? nN.items : [];
 card.appendChild(this.e('summary', {}, [this.e('span', { class: 'card-title' }, [['Container engine', eng ? eng.label : '(no engine)', `${nItems.length} network${nItems.length === 1 ? '' : 's'}`].join(' · ')]), iss.length ? this.badge(errs, iss.length - errs) : null]));
 for (const is of doc.issuesAt(ep, false).filter((x) => !x.key))
-card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+card.appendChild(this.issueMsg(is));
 card.appendChild(this.field('Engine *', this.pairSelect(ep.concat('engine'), o, types_4.CONTAINER_ENGINES, 'Select the engine', `Container engine of ${dev}`), ep.concat('engine'), 'Kubernetes pods, services and CNI plugins are not modelled.'));
 const np = ep.concat('networks');
 nItems.forEach((_it, k) => card.appendChild(this.cnetCard(np.concat(k), dev, devIndex, k)));
@@ -82082,7 +82386,7 @@ proto,
 this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this published port' }, ['×']),
 ]));
 for (const is of doc.issuesAt(ip))
-box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+box.appendChild(this.issueMsg(is));
 });
 box.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp), 'data-what': 'published port' }, ['+ Publish a port']));
 out.push(this.field('Published ports', box, pp, 'Accepted on the host’s address and forwarded to the container (DNAT); a bridge network’s.'));
@@ -82135,7 +82439,7 @@ if (v6) {
 if (doc.get(p.concat('domain')))
 card.appendChild(this.textField(p.concat('domain'), 'Domain name', o, 'text', undefined, 'The domain its clients get.', 'hq.example'));
 for (const is of iss.filter((x) => !x.key))
-card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+card.appendChild(this.issueMsg(is));
 return card;
 }
 const rp = p.concat('reservations');
@@ -82157,7 +82461,7 @@ const sim = this.simSection({ path: p, device: dev, at: (0, params_1.scopeRef)(d
 if (sim)
 card.appendChild(sim);
 for (const is of iss.filter((x) => !x.key))
-card.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+card.appendChild(this.issueMsg(is));
 return card;
 }
 zoneCard(p, dev, model) {
@@ -82198,7 +82502,7 @@ this.input(ip.concat('value'), 'text', doc.text(ip.concat('value')) || '', { pla
 this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this record' }, ['×']),
 ]));
 for (const is of doc.issuesAt(ip))
-rbox.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+rbox.appendChild(this.issueMsg(is));
 });
 rbox.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(rp), 'data-what': 'record' }, ['+ Add record']));
 card.appendChild(this.field('Its own records (A, AAAA, CNAME)', rbox, rp));
@@ -83233,7 +83537,7 @@ if (apply)
 apply.disabled = !pl.ok;
 };
 const answer = await this.host.dialog({
-title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
+help: 'routes', title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
 body: [
 this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['From ', from]), this.e('label', { class: 'dl-label' }, ['To ', to])]),
 this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['VLANs ', vl]), this.e('label', { class: 'dl-label' }, ['Native VLAN ', nat])]),
@@ -83498,7 +83802,7 @@ this.e('button', { type: 'button', class: 'mini', 'data-act': 'del-item', 'data-
 if (it.kind === 'map')
 rowEl.appendChild(this.otherProps(ip, 'endpoint'));
 for (const is of iss)
-rowEl.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+rowEl.appendChild(this.issueMsg(is));
 box.appendChild(rowEl);
 });
 if (n && n.kind !== 'seq' && !(n.kind === 'scalar' && n.value === null))
@@ -83576,7 +83880,7 @@ det.appendChild(this.generic(p, n, 0));
 else
 det.appendChild(this.genericMap(p, n && n.kind === 'map' ? n : null, 0, order));
 for (const is of this.doc.issuesAt(p, true))
-det.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+det.appendChild(this.issueMsg(is));
 return det;
 }
 otherProps(base, kind, shownElsewhere = []) {
@@ -83599,7 +83903,7 @@ kind !== 'document' && kind !== 'endpoint' && kind !== 'linkEnd' ? this.e('butto
 this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(vp), title: 'Delete property' }, ['×']),
 ]));
 for (const is of this.doc.issuesAt(vp))
-box.appendChild(this.e('div', { class: is.severity === 'error' ? 'field-err' : 'field-warn' }, [is.message]));
+box.appendChild(this.issueMsg(is));
 }
 return box;
 }
@@ -83947,6 +84251,9 @@ const kind = btn.getAttribute('data-kind');
 const index = Number(btn.getAttribute('data-index'));
 const p = P(btn.getAttribute('data-p'));
 switch (act) {
+case 'issue-jump':
+this.revealIssue(btn);
+return true;
 case 'hints-all':
 this.setAllHints(btn.checked);
 return true;
@@ -83960,7 +84267,7 @@ const hostId = doc.text(['devices', index, 'id']) || '';
 const guests = doc.guestsOfHost(hostId).filter((x) => (id === 'hypervisor' ? (0, virtual_1.isVm)(x) : (0, virtual_1.isContainer)(x)));
 if (guests.length) {
 const answer = await this.host.dialog({
-title: `Disable the ${name} of “${hostId}”?`,
+help: 'services-wifi', title: `Disable the ${name} of “${hostId}”?`,
 body: [
 `${guests.length === 1 ? 'This guest runs' : `These ${guests.length} guests run`} on it; ${guests.length === 1 ? 'its host reference' : 'their host references'} will become invalid and will be listed as errors so you can move or delete ${guests.length === 1 ? 'it' : 'them'}:`,
 this.e('ul', { class: 'removal-list' }, guests.map((x) => this.e('li', {}, [`${x.id} (${(0, virtual_1.isVm)(x) ? 'VM' : 'container'})`]))),
@@ -84023,7 +84330,7 @@ const net = doc.text(p.concat('id')) || '';
 const clients = net ? doc.networkClients(dev, net) : [];
 if (clients.length) {
 const a = await this.host.dialog({
-title: `Delete the Wi-Fi network ${net}?`,
+help: 'services-wifi', title: `Delete the Wi-Fi network ${net}?`,
 body: ['These wireless connections name it; they stay and are reported until you move or delete them:', this.e('ul', { class: 'removal-list' }, clients.map((x) => this.e('li', {}, [x]))), 'You can undo this with Ctrl+Z.'],
 buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }],
 });
@@ -84066,7 +84373,7 @@ const id = doc.text(doc.appsPath(index).concat(k, 'id')) || '';
 const refs = doc.applicationRefTexts(dev, id);
 if (refs.length) {
 const a = await this.host.dialog({
-title: `Remove the application ${dev}/${id}?`,
+help: 'applications', title: `Remove the application ${dev}/${id}?`,
 body: [`${refs.length === 1 ? 'This application names it as its peer' : `These ${refs.length} applications name it as their peer`}; ${refs.length === 1 ? 'its peer is' : 'their peers are'} removed with it and reported as missing until you choose another:`, this.e('ul', { class: 'removal-list' }, refs.map((x) => this.e('li', {}, [x]))), 'You can undo this with Ctrl+Z.'],
 buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'go', kind: 'danger' }],
 });
@@ -84170,7 +84477,7 @@ const refs = ent && ent.id ? doc.references(kind, ent.id) : [];
 const guests = kind === 'device' && ent && ent.id ? doc.guestsOfHost(ent.id) : [];
 const users = doc.analysisUsers(refs);
 const answer = await this.host.dialog({
-title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
+help: 'edit', title: `Delete ${kind} “${ent && ent.id ? ent.id : '(no id)'}”?`,
 body: [
 refs.length
 ? `${refs.length} reference${refs.length > 1 ? 's' : ''} to it will become invalid and will be listed as errors so you can fix or remove them.`
@@ -84250,7 +84557,7 @@ body.push(`Its association with the DNS name${dns.length > 1 ? 's' : ''} ${dns.m
 }
 body.push('You can undo this with Ctrl+Z.');
 const a = await this.host.dialog({
-title: `Delete interface “${ifid}”?`,
+help: 'edit', title: `Delete interface “${ifid}”?`,
 body,
 buttons: [
 { label: 'Cancel', value: 'cancel' },
@@ -84355,7 +84662,7 @@ if (plan.relations.length)
 body.push(`These relations need routing at ${dev}; they stay and are reported until you change them:`, rels);
 body.push('You can undo this with Ctrl+Z.');
 const a = await this.host.dialog({
-title: `Make ${dev} a Layer 2 switch?`,
+help: 'switches', title: `Make ${dev} a Layer 2 switch?`,
 body,
 buttons: [
 { label: 'Cancel', value: 'cancel' },
@@ -84382,7 +84689,7 @@ const list = this.e('ul', { class: 'removal-list' });
 for (const l of lost)
 list.appendChild(this.e('li', {}, [l]));
 const a = await this.host.dialog({
-title: `Disable ${name} on ${dev}?`,
+help: 'services', title: `Disable ${name} on ${dev}?`,
 body: [`These values are removed with it (nothing is kept hidden in the model):`, list, 'You can undo this with Ctrl+Z.'],
 buttons: [
 { label: 'Cancel', value: 'cancel' },
@@ -84571,6 +84878,10 @@ return e.tagName + '|' + own;
 }
 function sameFocusAttrs(e, key) {
 return /\|[a-z-]+=[^|]/.test(key) && focusAttrs(e) === key;
+}
+function foldOf(el) {
+const p = el.parentElement;
+return p ? p.closest('details') : null;
 }
 
 };
@@ -86327,6 +86638,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.registerInternalExamples = registerInternalExamples;
 exports.internalExamples = internalExamples;
 exports.findExample = findExample;
+exports.exampleInfo = exampleInfo;
 const examples_1 = __req("generated/examples");
 const internal = [];
 function registerInternalExamples(list) {
@@ -86343,6 +86655,28 @@ if (i >= 0)
 return { example: examples_1.EXAMPLES[i], index: i };
 const x = internal.find((e) => e.name === name);
 return x ? { example: x, index: -1 } : null;
+}
+function exampleInfo(ex) {
+const unquote = (v) => v.trim().replace(/^["']|["']$/g, '').trim();
+const t = /^title:[ \t]*(.*)$/m.exec(ex.text);
+const full = t ? unquote(t[1]) : '';
+if (!full)
+return { title: ex.name, subtitle: '' };
+const dash = full.indexOf(' — ');
+if (dash > 0)
+return { title: full.slice(0, dash).trim(), subtitle: capital(full.slice(dash + 3).trim()) };
+const par = /^(.*\S)\s*\(([^()]+)\)$/.exec(full);
+if (par)
+return { title: par[1], subtitle: capital(par[2]) };
+const d = /^description:[ \t]*(.*)$/m.exec(ex.text);
+let sub = d ? unquote(d[1]) : '';
+const stop = sub.search(/[.:;](\s|$)/);
+if (stop > 0)
+sub = sub.slice(0, stop);
+return { title: full, subtitle: sub.length > 90 ? sub.slice(0, 89).trimEnd() + '…' : sub };
+}
+function capital(s) {
+return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
 };
@@ -91388,6 +91722,124 @@ this.btn.setAttribute('aria-label', `More tabs: ${hidden.map((t) => t.textConten
 exports.TabOverflow = TabOverflow;
 
 };
+__defs["ui/region-tabs"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.RegionTabs = exports.ONE_REGION_QUERY = void 0;
+const dom_1 = __req("ui/dom");
+exports.ONE_REGION_QUERY = '(max-height: 560px), (max-width: 720px)';
+const ORDER = ['diagram', 'objects', 'inspector'];
+const PANEL = { diagram: 'canvas-wrap', objects: 'outline', inspector: 'side' };
+const LABEL = { diagram: 'Diagram', objects: 'Objects', inspector: 'Inspector' };
+class RegionTabs {
+constructor(doc, host) {
+this.doc = doc;
+this.host = host;
+this.cur = 'diagram';
+const tabs = ORDER.map((r) => (0, dom_1.el)(doc, 'button', { type: 'button', role: 'tab', id: 'rt-' + r, 'data-region': r, 'aria-controls': PANEL[r], 'aria-selected': 'false', tabindex: '-1' }, [LABEL[r]]));
+this.list = (0, dom_1.el)(doc, 'div', { id: 'region-tabs', class: 'region-tabs', role: 'tablist', 'aria-label': 'Regions' }, tabs);
+this.editBtn = (0, dom_1.el)(doc, 'button', { type: 'button', id: 'region-edit', class: 'region-edit', hidden: '' }, ['Edit']);
+this.bar = (0, dom_1.el)(doc, 'div', { id: 'region-bar', class: 'region-bar', hidden: '' }, [this.list, this.editBtn]);
+const main = doc.querySelector('main');
+main.insertBefore(this.bar, main.firstChild);
+const win = doc.defaultView;
+this.mq = win && typeof win.matchMedia === 'function' ? win.matchMedia(exports.ONE_REGION_QUERY) : null;
+this.wire();
+this.sync();
+}
+on() {
+const b = this.doc.body;
+return !!this.mq && this.mq.matches && b.getAttribute('data-state') === 'loaded' && !b.hasAttribute('data-panels');
+}
+current() {
+return this.cur;
+}
+show(r, focus = false) {
+const was = this.cur;
+this.cur = r;
+this.sync();
+if (focus)
+this.doc.getElementById('rt-' + r).focus();
+if (was !== r && this.on()) {
+if (r === 'objects') {
+const row = this.doc.querySelector('#outline-body .ol-item.active');
+if (row && typeof row.scrollIntoView === 'function')
+row.scrollIntoView({ block: 'nearest' });
+}
+this.host.shown(r);
+}
+}
+reveal(r) {
+if (this.on() && this.cur !== r)
+this.show(r);
+}
+sync() {
+const body = this.doc.body;
+const small = !!this.mq && this.mq.matches;
+if (small)
+body.setAttribute('data-regions', 'one');
+else
+body.removeAttribute('data-regions');
+if (body.getAttribute('data-region') !== this.cur)
+body.setAttribute('data-region', this.cur);
+const on = this.on();
+if (this.bar.hidden === on)
+this.bar.hidden = !on;
+for (const r of ORDER) {
+const b = this.doc.getElementById('rt-' + r);
+const sel = r === this.cur;
+if (b.getAttribute('aria-selected') !== String(sel))
+b.setAttribute('aria-selected', String(sel));
+b.tabIndex = sel ? 0 : -1;
+}
+const name = on && this.cur !== 'inspector' ? this.host.selectedName() : null;
+this.editBtn.hidden = !name;
+if (name) {
+const text = 'Edit ' + name;
+if (this.editBtn.textContent !== text)
+this.editBtn.textContent = text;
+this.editBtn.title = `Edit ${name} in the Inspector`;
+}
+}
+wire() {
+const doc = this.doc;
+this.list.addEventListener('click', (e) => {
+const b = e.target.closest('[role="tab"]');
+if (b)
+this.show(b.getAttribute('data-region'), true);
+});
+this.list.addEventListener('keydown', (e) => {
+if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End')
+return;
+e.preventDefault();
+e.stopPropagation();
+const i = ORDER.indexOf(this.cur);
+const n = ORDER.length;
+this.show(ORDER[e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n], true);
+});
+this.editBtn.addEventListener('click', () => {
+this.show('inspector');
+this.host.edit();
+});
+if (this.mq) {
+this.mq.addEventListener('change', () => {
+if (this.mq && this.mq.matches) {
+const a = doc.activeElement;
+const holder = ORDER.find((r) => !!a && doc.getElementById(PANEL[r]).contains(a));
+if (holder)
+this.cur = holder;
+}
+this.sync();
+});
+}
+const win = doc.defaultView;
+if (win && typeof win.MutationObserver === 'function')
+new win.MutationObserver(() => this.sync()).observe(doc.body, { attributes: true, attributeFilter: ['data-state', 'data-panels'] });
+}
+}
+exports.RegionTabs = RegionTabs;
+
+};
 __defs["ui/outline-keys"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -91903,8 +92355,8 @@ state: (app) => needModel(app, app.fileAccess.saveFile
 run: (app) => void app.saveModelAs(),
 },
 { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
-{ id: 'export.png', label: 'Export view as PNG', menuLabel: 'PNG', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
-{ id: 'export.svg', label: 'Export view as SVG', menuLabel: 'SVG', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
+{ id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
+{ id: 'export.svg', label: 'Export view as SVG', menuLabel: 'Export view as SVG…', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
 {
 id: 'find.diagram',
 label: 'Find in diagram…',
@@ -92666,7 +93118,7 @@ const html = doc.documentElement;
 const before = html.getAttribute('data-theme');
 try {
 const labels = Array.prototype.map.call(doc.querySelectorAll('#menu-examples .mi-label'), (e) => e.textContent || '');
-check('the File menu lists the public examples, in the catalog order', labels.join() === examples_1.EXAMPLES.map((e) => e.name).join(), labels.join(', '));
+check('the File menu (Open example) lists the public examples by title, in the catalog order', labels.join() === examples_1.EXAMPLES.map((e) => (0, examples_2.exampleInfo)(e).title).join(), labels.join(', '));
 check("the start screen's example picker offers the same examples", q('#start-example').querySelectorAll('option[value]:not([value=""])').length === examples_1.EXAMPLES.length);
 check('this build carries no internal examples (they are in the test build only)', (0, examples_2.internalExamples)().length === 0, String((0, examples_2.internalExamples)().length));
 for (const theme of ['light', 'dark']) {
@@ -92872,6 +93324,7 @@ async function outlineStability(app, doc) {
 var _a, _b;
 const why = [];
 app.loadText(exports.OUTLINE_MODEL, 'outline-check.yaml', 'example');
+app.showRegion('objects');
 app.select(null);
 await tick(20);
 const kinds = Array.prototype.map.call(doc.querySelectorAll('#outline [data-section]'), (s) => s.getAttribute('data-section') || '');
@@ -93004,19 +93457,16 @@ __req("app/main");
       <button id="btn-save-as" type="button" role="menuitem" data-command="file.saveAs" title="Open or create a model first" disabled><span class="mi-label">Save model as…</span><span class="mi-hint">Ctrl+Shift+S</span></button>
       <button id="btn-close" type="button" role="menuitem" data-command="file.close" title="Close the current model and return to the start screen" disabled><span class="mi-label">Close model</span></button>
       <div class="menu-sep" role="separator"></div>
-      <div class="menu-title" id="menu-examples-title">Examples</div>
-      <div id="menu-examples" role="group" aria-labelledby="menu-examples-title"></div>
+      <button id="btn-examples" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-examples" title="Open one of the built-in example models"><span class="mi-label">Open example</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
+      <div id="menu-examples" class="submenu" role="menu" aria-label="Open example" hidden></div>
     </div>
   </div>
   <div class="menu-wrap">
     <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture">Export <span class="caret" aria-hidden="true">▾</span></button>
     <div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>
       <div class="menu-reason" role="presentation">Open or create a model first.</div>
-      <button id="btn-export-as" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="export-formats" title="Open or create a model first" disabled><span class="mi-label">Export view as…</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
-      <div id="export-formats" class="submenu" role="menu" aria-label="Export view as" hidden>
-        <button id="btn-export-png" type="button" role="menuitem" data-command="export.png" data-format="png" title="Open or create a model first" disabled><span class="mi-label">PNG</span><span class="mi-hint">image</span></button>
-        <button id="btn-export-svg" type="button" role="menuitem" data-command="export.svg" data-format="svg" title="Open or create a model first" disabled><span class="mi-label">SVG</span><span class="mi-hint">vector drawing</span></button>
-      </div>
+      <button id="btn-export-png" type="button" role="menuitem" data-command="export.png" data-format="png" title="Open or create a model first" disabled><span class="mi-label">Export view as PNG…</span><span class="mi-hint">image</span></button>
+      <button id="btn-export-svg" type="button" role="menuitem" data-command="export.svg" data-format="svg" title="Open or create a model first" disabled><span class="mi-label">Export view as SVG…</span><span class="mi-hint">vector drawing</span></button>
     </div>
   </div>
   <div class="menu-wrap">
@@ -93082,6 +93532,11 @@ __req("app/main");
     <div id="overflow-menu" class="dropdown menu overflow-panel" role="menu" aria-label="More tools" hidden></div>
   </div>
   <input id="file" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
+  <div id="ws-pill" class="ws-pill" role="group" aria-label="Workspace" hidden>
+    <span id="ws-pill-icon" class="mb-icon" aria-hidden="true"></span>
+    <span id="ws-pill-name" class="wp-name"></span>
+    <button id="ws-pill-exit" type="button" class="mini" data-command="ws.exit">Exit</button>
+  </div>
   <div class="btn-group">
     <button id="btn-undo" type="button" title="Undo (Ctrl+Z)" disabled aria-label="Undo">↶</button>
     <button id="btn-redo" type="button" title="Redo (Ctrl+Y)" disabled aria-label="Redo">↷</button>
@@ -93110,7 +93565,7 @@ __req("app/main");
   <div id="filters-group" class="tool-group filters-group" role="group" aria-label="Diagram filters">
   <span id="filters-title" class="tool-group-title">Filters</span>
   <div id="view-filters" class="view-filters">
-  <div class="devices-wrap">
+  <div class="devices-wrap" role="group" aria-labelledby="devices-btn">
     <button id="devices-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="devices-panel" title="Choose the devices the diagram shows" disabled>Devices: <span id="devices-count">all</span> <span class="caret" aria-hidden="true">▾</span></button>
     <div id="devices-panel" class="dropdown devices-panel" role="dialog" aria-label="Devices shown in the diagram" hidden>
       <div class="dp-tools">
@@ -93122,7 +93577,7 @@ __req("app/main");
       <p class="dp-note muted">A filtered diagram is arranged for the selected devices only. Its positions are temporary; the saved layout of the complete diagram is not changed.</p>
     </div>
   </div>
-  <div class="types-wrap">
+  <div class="types-wrap" role="group" aria-labelledby="types-btn">
     <button id="types-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="types-panel" title="Choose the device types the diagram shows" disabled>Device types: <span id="types-count">All</span> <span class="caret" aria-hidden="true">▾</span></button>
     <div id="types-panel" class="dropdown devices-panel types-panel" role="dialog" aria-label="Device types shown in the diagram" hidden>
       <div class="dp-tools">
@@ -93140,6 +93595,10 @@ __req("app/main");
   <label class="opt logical-only" data-priority="2"><input id="opt-networks" type="checkbox" checked disabled> Networks</label>
   <label class="opt logical-only" data-priority="1" title="Show the static routes in the device boxes and the lines to their next hops (off: hidden; nothing moves, nothing is deleted)"><input id="opt-routes" type="checkbox" checked disabled> Routes</label>
 
+  <div id="fp-show" class="fp-show" role="group" aria-labelledby="fp-show-btn" hidden>
+    <button id="fp-show-btn" type="button" class="menu-btn" aria-expanded="true" aria-controls="fp-show-body" title="What the diagram shows: labels, groups, routes … (press to fold this section)">Show: <span id="fp-show-sum">all on</span> <span class="caret" aria-hidden="true">▾</span></button>
+    <div id="fp-show-body" class="fp-show-body"></div>
+  </div>
   <div class="more-filters-wrap">
     <button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters<span id="more-filters-count" class="mf-count"></span> <span class="caret" aria-hidden="true">▾</span></button>
     <div id="more-filters" class="dropdown more-filters" role="dialog" aria-label="More diagram filters" hidden></div>

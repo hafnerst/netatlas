@@ -111,7 +111,8 @@ test('the workspaces in narrow windows and at 200 % zoom: the panels as tabs und
           await page.eval(`document.getElementById('spt-results').click(), true`);
           await page.settle(80);
         }
-        const g = await page.eval(`(() => { const d = document.documentElement; const dock = document.getElementById('sim-dock').getBoundingClientRect(); const st = document.getElementById('status').getBoundingClientRect(); return { scroll: d.scrollWidth - d.clientWidth + d.scrollHeight - d.clientHeight, dockShown: dock.height > 0, dockAbove: dock.bottom <= st.top + 1, tabs: getComputedStyle(document.getElementById('sim-paneltabs')).display !== 'none', ws: netatlas.workspace(), exit: !!document.getElementById('ws-exit-banner') && document.getElementById('ws-exit-banner').getBoundingClientRect().width > 0 }; })()`);
+        // (Exit is visible: in the banner, or in a short window (under ~700 px high) in the header's workspace pill)
+        const g = await page.eval(`(() => { const d = document.documentElement; const dock = document.getElementById('sim-dock').getBoundingClientRect(); const st = document.getElementById('status').getBoundingClientRect(); return { scroll: d.scrollWidth - d.clientWidth + d.scrollHeight - d.clientHeight, dockShown: dock.height > 0, dockAbove: dock.bottom <= st.top + 1, tabs: getComputedStyle(document.getElementById('sim-paneltabs')).display !== 'none', ws: netatlas.workspace(), exit: [document.getElementById('ws-exit-banner'), document.getElementById('ws-pill-exit')].some((b) => !!b && b.getBoundingClientRect().width > 0) }; })()`);
         assert.ok(g.scroll === 0 && g.dockShown && g.dockAbove && g.exit, `${where}: ${JSON.stringify(g)}`);
         if (W / z <= 900) assert.ok(g.tabs, `${where}: the panels as tabs`);
         await page.eval(`netatlas.exitWorkspace().then(() => true)`);

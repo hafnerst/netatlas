@@ -7,7 +7,7 @@
  */
 import { EXAMPLES } from '../generated/examples';
 import { App } from '../ui/app';
-import { internalExamples } from '../ui/examples';
+import { exampleInfo, internalExamples } from '../ui/examples';
 import { drawnProblems } from './drawn-check';
 import { outlineStability } from './outline-check';
 
@@ -41,7 +41,7 @@ export async function runPublicSelfTest(app: App, doc: Document): Promise<Check[
   try {
     // the catalog: the File menu and the start screen offer the public examples, and this build has no others
     const labels = Array.prototype.map.call(doc.querySelectorAll('#menu-examples .mi-label'), (e: Element) => e.textContent || '') as string[];
-    check('the File menu lists the public examples, in the catalog order', labels.join() === EXAMPLES.map((e) => e.name).join(), labels.join(', '));
+    check('the File menu (Open example) lists the public examples by title, in the catalog order', labels.join() === EXAMPLES.map((e) => exampleInfo(e).title).join(), labels.join(', '));
     check("the start screen's example picker offers the same examples", (q('#start-example') as HTMLSelectElement).querySelectorAll('option[value]:not([value=""])').length === EXAMPLES.length);
     check('this build carries no internal examples (they are in the test build only)', internalExamples().length === 0, String(internalExamples().length));
     // every public example, both themes: valid, both views drawn without overlaps

@@ -802,7 +802,7 @@ export class ResilienceTask implements AnalyzeTaskModule {
     if (!entry) return;
     const users = d.failureDomainUsers(id);
     const a = await this.host.dialog({
-      title: `Delete the failure domain “${id}”?`,
+      help: 'spof', title: `Delete the failure domain “${id}”?`,
       body: users.length ? [`${users.length === 1 ? 'This requirement names it in its' : `These ${users.length} requirements name it in their`} failure condition; ${users.length === 1 ? 'it keeps' : 'they keep'} the name and can’t be evaluated until you change ${users.length === 1 ? 'it' : 'them'}:`, el(this.host.doc, 'ul', { class: 'removal-list' }, users.map((u) => el(this.host.doc, 'li', {}, [u]))) as unknown as string, 'You can undo this with Ctrl+Z.'] : ['Nothing names it. You can undo this with Ctrl+Z.'],
       buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }],
     });

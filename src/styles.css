@@ -336,11 +336,13 @@ dialog#modal.palette-dialog .modal-btns { display: none; }
 .dropdown.menu .mi-hint { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .dropdown.menu > .menu-sep { height: 1px; padding: 0; margin: 4px 2px; background: var(--border); }
 .dropdown.menu > .menu-title { padding: 4px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.dropdown.menu > #menu-examples { padding: 0; }
-/* one line per example: its file name (cut with an ellipsis when the menu is narrower), then "open · modified" when it is the open one */
+/* ux2-menus: an example is its title (cut with an ellipsis when the menu is narrower) and "open · modified" when it is the open one, with a one-line subtitle under them */
+#menu-examples button { flex-wrap: wrap; }
 #menu-examples button .mi-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 #menu-examples button .mi-state { flex: 0 0 auto; }
 #menu-examples button .mi-state:empty { display: none; }
+#menu-examples button .mi-sub { flex: 0 0 100%; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#menu-examples button:disabled .mi-sub { color: var(--disabled-text); }
 /* a submenu opens in place, under its entry (a press or a key opens it; it never depends on hovering) */
 .dropdown.menu .submenu { margin: 0 0 2px 10px; padding: 0 0 0 6px; border-left: 2px solid var(--border); }
 .dropdown.menu [aria-haspopup="menu"][aria-expanded="true"] { background: var(--accent-soft); }
@@ -752,6 +754,11 @@ button.mini { padding: 1px 7px; font-size: 11.5px; border-radius: 5px; }
 .ol-badge { font-size: 10.5px; font-weight: 700; border-radius: 99px; padding: 0 6px; color: var(--on-accent); }
 .ol-badge.err { background: var(--error); }
 .ol-badge.warn { background: var(--warn); }
+/* ux2-issues: a folded section's (or card's) issue count leads to the issue; it counts only while the section is folded */
+.ol-badge[data-act="issue-jump"] { cursor: pointer; }
+details[open] > summary > .fold-issues { display: none; }
+.fold-head .fold-issues { align-self: center; }
+/* /ux2-issues */
 .inspector { display: flex; flex-direction: column; gap: 8px; }
 /* field groups (Edit) and sections (Details): titled cards, one look for both tabs */
 .fgroup { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
@@ -2120,7 +2127,10 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .filters-pop .view-filters { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; }
 .filters-pop .devices-wrap, .filters-pop .types-wrap { position: static; }
 .filters-pop .devices-panel { position: static; width: auto; max-width: none; box-shadow: none; margin: 4px 0 0; }
-.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { width: 100%; justify-content: space-between; }
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button, .filters-pop .fp-show > button { width: 100%; justify-content: space-between; }
+/* ux2-menus: the "Show" section of the Filters popover (the switches under a one-line summary button; only in the popover) */
+.fp-show[hidden], .fp-show-body[hidden] { display: none; }
+.filters-pop .fp-show-body { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 0 8px; }
 .filters-pop .opt { color: var(--text); min-height: 26px; }
 #filters-pop-btn.filtered, #arrange-menu-btn.filtered { border-color: var(--accent); color: var(--accent); }
 #arrange-menu-btn { white-space: nowrap; }
@@ -2291,11 +2301,59 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
    panel's note made it 765 px wide, off the window's right edge with the count, Select all and Clear) */
 .filters-pop { width: min(320px, calc(100vw - 16px)); }
 /* the Devices and Device types buttons in the Filters popover: targets as tall as the switches under them */
-.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { min-height: 26px; }
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button, .filters-pop .fp-show > button { min-height: 26px; }
 /* forced colours: the current strategy is disabled, and a group of the overflow menu has no background of its own;
    both rules out-weighed A11Y-8's Highlight rule (the text stayed HighlightText on Canvas, or kept the theme's tokens) */
 @media (forced-colors: active) {
   .arrange-btn.current:disabled, .overflow-panel .menu-wrap > .menu-btn.active, .overflow-panel .menu-wrap > .menu-btn.active:hover:not(:disabled), .overflow-panel .menu-wrap > .menu-btn.active:focus-visible {
     forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
   }
+}
+
+/* ux2-menus: the current Auto-arrange option is aria-disabled (focusable), so it keeps its look when hovered and has no pointer */
+.arrange-btn[aria-disabled="true"] { cursor: default; }
+.arrange-btns .arrange-btn.current:hover, .arrange-pop .arrange-btn.current:hover, .overflow-panel > .arrange-group .arrange-btn.current:hover { background: var(--accent-soft); border-color: var(--accent); }
+/* ux2-chrome: a short window (under 700 px high) folds the workspace banner into the header as a pill (name and Exit);
+   the banner's row keeps its text for screen readers, and the pill's title and accessible name carry the long sentence */
+.ws-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; padding: 2px 4px 2px 8px; border: 2px dashed var(--ws, var(--sim)); border-radius: 999px; background: var(--ws-soft, var(--sim-soft)); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.ws-pill[hidden] { display: none; }
+.ws-pill .mb-icon { color: var(--ws, var(--sim)); }
+.ws-pill .wp-name { overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
+body[data-pill] .mode-banner #mb-sim, body[data-pill] .mode-banner #mb-ws { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+body[data-pill] .mode-banner #mb-sim button, body[data-pill] .mode-banner #mb-ws button { display: none; }
+body[data-pill] .mode-banner.mb-quiet { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+@container (max-width: 760px) { .ws-pill .wp-name { display: none; } }
+/* ux2-chrome: the manual opened over a dialog (#help-over, stacked above #modal), and the Help button in a dialog's title row */
+dialog#help-over { border: 1px solid var(--border); border-radius: 12px; padding: 0; max-width: 980px; width: calc(100% - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); overflow: hidden; background: var(--raised); color: var(--text); box-shadow: 0 16px 48px var(--shadow); }
+dialog#help-over::backdrop { background: var(--backdrop); }
+dialog#help-over .modal-inner { height: 100%; max-height: none; padding: 14px 16px 12px; }
+dialog#help-over .modal-body { max-height: none; display: flex; flex-direction: column; }
+dialog#help-over .modal-btns { margin-top: 10px; }
+.modal-head .modal-help { flex: none; align-self: center; }
+/* ux2-regions: one region at a time in a small window (D16, A11Y-6a; src/ui/region-tabs.ts). Under 560 px of height or
+   720 px of width, the Edit workspace shows the diagram, the Objects list or the Inspector, whole, under a tab strip.
+   Analyze, Simulate and Experiments keep their own narrow layouts ([data-panels]). The diagram behind another region
+   keeps its size (visibility, not display), so its fit stays right; its announcements and toasts stay visible. */
+.region-bar { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) .region-bar:not([hidden]) { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; min-width: 0; padding: 4px 10px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+.region-tabs { display: flex; gap: 4px; min-width: 0; }
+.region-tabs [role="tab"] { min-height: 30px; padding: 3px 14px; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
+.region-tabs [aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); border-bottom-color: transparent; font-weight: 650; }
+.region-edit { margin: 0 0 4px auto; min-height: 26px; padding: 2px 10px; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-edit[hidden] { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #outline,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #canvas-wrap,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #side { grid-column: 1; grid-row: 2; border: 0; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]) #side-splitter { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="objects"]) #outline,
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="inspector"]) #side { display: none; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="diagram"]) #canvas-wrap { visibility: hidden; z-index: 1; }
+body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-region="diagram"]) :is(#toast, #status-live, #sim-ended-live, #drop-hint) { visibility: visible; }
+@media (pointer: coarse) {
+  .region-tabs [role="tab"], .region-edit { min-height: 36px; }
+}
+/* ux2-regions: forced colours: the tab in front is Highlight, as every selected tab (A11Y-8); this block's own background would win otherwise */
+@media (forced-colors: active) {
+  .region-bar .region-tabs [role="tab"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
 }
