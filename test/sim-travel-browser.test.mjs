@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, load as loadJs } from './helpers.mjs';
+import { root, load as loadJs, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -62,7 +62,7 @@ test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cable
     // the model's 15 ms WAN link: its hops longer than any LAN cable's (from the same mapping, in the page)
     const wan = await page.eval(`(() => { const c = netatlas.simController(); const l = netatlas.session.model.links.find((x) => Number(c.sim.engine.latency(x.id).value) === 15); return l ? l.id : ''; })()`);
     assert.ok(wan, 'the example has its 15 ms cables (the Internet cloud’s)');
-    const hops = JSON.parse(await page.eval(`JSON.stringify((() => { const c = netatlas.simController(); const e = c.sim.engine; return { wan: c.pacer.hopTime(e.linkCost(${JSON.stringify(wan)})), lan: Math.min(...netatlas.session.model.links.map((l) => c.pacer.hopTime(e.linkCost(l.id)))) }; })())`));
+    const hops = JSON.parse(await page.eval(`JSON.stringify((() => { const c = netatlas.simController(); const e = c.sim.engine; return { wan: c.pacer.hopTime(e.linkCost(${jsLiteral(wan)})), lan: Math.min(...netatlas.session.model.links.map((l) => c.pacer.hopTime(e.linkCost(l.id)))) }; })())`));
     assert.ok(hops.wan > hops.lan + 500, `WAN ${hops.wan} vs LAN ${hops.lan}`);
 
     // pause with a dot on its way: it keeps its place for a second; resumed, it goes on from there
