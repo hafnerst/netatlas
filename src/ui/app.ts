@@ -2275,6 +2275,14 @@ export class App {
         e.stopPropagation();
         this.setOverflow(false);
         btn.focus();
+      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(e.key) >= 0 && !(e.target as Element).closest('.menu-wrap:not(.overflow-wrap)')) {
+        // the rows of level 7 (Undo/Redo, Auto-arrange) are not menu entries: the arrows move through the whole menu from them too
+        const all = this.overflowItems();
+        const at = all.indexOf(e.target as HTMLElement);
+        if (at < 0) return;
+        e.preventDefault();
+        const to = e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
+        if (to) to.focus();
       }
     });
     (btn.parentElement as HTMLElement).addEventListener('focusout', (e) => {

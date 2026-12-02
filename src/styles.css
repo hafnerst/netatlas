@@ -2134,6 +2134,11 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .overflow-panel > .btn-group, .overflow-panel > .arrange-group { display: flex; flex-wrap: wrap; gap: 4px; border: 0; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 10px 2px; }
 .overflow-panel > .arrange-group .tool-group-title { position: static; width: auto; height: auto; overflow: visible; clip: auto; flex: 0 0 100%; font-size: 11px; text-transform: uppercase; }
 .overflow-panel > .arrange-group .arrange-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+/* … their buttons keep their own look (`.dropdown button` has border: 0, width: 100% and a flex display) */
+.overflow-panel > .btn-group > button, .overflow-panel > .arrange-group .arrange-btn { display: inline-block; width: auto; border: 1px solid var(--control-border); text-align: center; }
+.overflow-panel > .btn-group > button:hover:not(:disabled), .overflow-panel > .arrange-group .arrange-btn:hover:not(:disabled) { background: var(--panel); border-color: var(--accent); }
+.overflow-panel > .arrange-group .arrange-btn.current, .overflow-panel > .arrange-group .arrange-btn.current:disabled { background: var(--accent-soft); border-color: var(--accent); }
+.overflow-panel > .btn-group > button:disabled, .overflow-panel > .arrange-group .arrange-btn:disabled:not(.current) { border-color: var(--border); }
 .overflow-panel { left: 0; right: auto; min-width: min(240px, calc(100vw - 16px)); }
 .overflow-panel .menu-wrap { position: static; display: block; }
 .overflow-panel .menu-wrap > .menu-btn { display: flex; width: 100%; justify-content: space-between; align-items: center; border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; }
@@ -2278,6 +2283,10 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
 /* ux-a11y-review (A11Y-9): the Auto-arrange popover's buttons are as wide as their names (`.dropdown button` sets
    width: 100%, which a narrow toolbar's flex: 0 0 auto lets through: three full-width buttons ran off the window) */
 .arrange-pop .arrange-btn { width: auto; }
+/* … and they stay a segmented strip with a full border in every state (`.dropdown button` has border: 0, which left them borderless in the popover) */
+.arrange-pop .arrange-btn { display: inline-block; border: 1px solid var(--control-border); text-align: center; }
+.arrange-pop .arrange-btn:hover:not(:disabled) { background: var(--panel); border-color: var(--accent); }
+.arrange-pop .arrange-btn.current, .arrange-pop .arrange-btn.current:disabled { background: var(--accent-soft); border-color: var(--accent); }
 /* the Filters popover keeps its width when Devices or Device types opens inside it (with width: max-content the
    panel's note made it 765 px wide, off the window's right edge with the count, Select all and Clear) */
 .filters-pop { width: min(320px, calc(100vw - 16px)); }
