@@ -11,14 +11,16 @@
  *   4  the Filters group moves into one "Filters ▾" popover
  *   5  Export, Find and Help move into the "⋯" menu
  *   6  File, Analyze and Simulate move into it too: one "☰ Menu" button
+ *   7  below 600 px: Undo/Redo and Auto-arrange move into it as well, so the
+ *      theme switch (always visible, at the right end) still fits at 390 px
  *
  * No timer: it runs on window resize and when the App says the content
  * changed (a model opened, a filter label changed).
  */
 
-export const MAX_LEVEL = 6;
+export const MAX_LEVEL = 7;
 /** The levels that are built, in order (1 and 2 are continuous, see above). */
-const LEVELS = [0, 3, 4, 5, 6];
+const LEVELS = [0, 3, 4, 5, 6, 7];
 
 export interface ToolbarFitHost {
   /** Close every toolbar menu (and with it the overflow menu). */
@@ -107,6 +109,8 @@ export class ToolbarFit {
   private readonly arrangeGroup: HTMLElement;
   private readonly arrangeStatus: HTMLElement;
   private readonly arrangeWrap: HTMLElement;
+  private readonly undoGroup: HTMLElement;
+  private readonly viewGroup: HTMLElement;
   private readonly filtersGroup: HTMLElement;
   private readonly filtersSlot: HTMLElement;
   private readonly filtersPopWrap: HTMLElement;
@@ -132,6 +136,8 @@ export class ToolbarFit {
     this.arrangeBtns = this.arrangeGroup.querySelector('.arrange-btns') as HTMLElement;
     this.arrangeStatus = q('arrange-status');
     this.arrangeWrap = q('arrange-menu-wrap');
+    this.undoGroup = q('btn-undo').parentElement as HTMLElement;
+    this.viewGroup = q('view-group');
     this.filtersGroup = q('filters-group');
     this.filtersSlot = q('filters-slot');
     this.filtersPopWrap = q('filters-pop-wrap');
@@ -169,7 +175,12 @@ export class ToolbarFit {
     const cur = this.arrangeBtns.querySelector('.arrange-btn.current') as HTMLElement | null;
     const text = cur ? (cur.textContent || '').trim() : 'not set';
     const label = this.doc.getElementById('arrange-menu-label') as HTMLElement;
-    if (label.textContent !== text) label.textContent = text;
+    if (label.textContent !== text) {
+      label.textContent = text;
+      // the button's width changed ("Default" -> "Structured"): choose the level again
+      this.invalidate();
+      this.layout();
+    }
     const btn = this.arrangePop.btn;
     btn.disabled = (this.arrangeBtns.querySelector('.arrange-btn:not(:disabled)') === null && !cur) || !this.arrangeGroup.hasAttribute('data-status');
     btn.setAttribute('aria-label', `Auto-arrange: ${text}`);
@@ -211,15 +222,15 @@ export class ToolbarFit {
     const prev = this.level;
     this.level = level;
     this.header.setAttribute('data-tb', String(level));
-    this.header.classList.remove('tb-lv0', 'tb-lv3', 'tb-lv4', 'tb-lv5', 'tb-lv6');
+    this.header.classList.remove('tb-lv0', 'tb-lv3', 'tb-lv4', 'tb-lv5', 'tb-lv6', 'tb-lv7');
     this.header.classList.add('tb-lv' + level);
     // Arrange: buttons inline, or in the popover
-    const arrangeIn = level >= 3 ? this.arrangePop.panel : this.arrangeGroup;
+    const arrangeIn = level >= 3 && level < 7 ? this.arrangePop.panel : this.arrangeGroup;
     if (this.arrangeBtns.parentElement !== arrangeIn) {
       if (level >= 3) arrangeIn.appendChild(this.arrangeBtns);
       else this.arrangeGroup.insertBefore(this.arrangeBtns, this.arrangeStatus);
     }
-    this.arrangeWrap.hidden = level < 3;
+    this.arrangeWrap.hidden = level < 3 || level >= 7;
     // Filters: the group in its slot, or in the popover
     const filtersIn = level >= 4 ? this.filtersPop.panel : this.filtersSlot;
     if (this.filtersGroup.parentElement !== filtersIn) filtersIn.appendChild(this.filtersGroup);
@@ -238,6 +249,13 @@ export class ToolbarFit {
       const b = w.querySelector(':scope > .menu-btn') as HTMLElement;
       if (inOverflow.has(w)) b.setAttribute('role', 'menuitem');
       else b.removeAttribute('role');
+    }
+    // level 7: Undo/Redo and the Auto-arrange group sit at the end of the overflow menu
+    if (level >= 7) {
+      for (const g of [this.undoGroup, this.arrangeGroup]) if (g.parentElement !== this.overflowPanel) this.overflowPanel.appendChild(g);
+    } else {
+      if (this.undoGroup.parentElement !== this.header) this.header.insertBefore(this.undoGroup, this.viewGroup);
+      if (this.arrangeGroup.parentElement !== this.header) this.header.insertBefore(this.arrangeGroup, this.filtersSlot);
     }
     this.overflowBtn.setAttribute('aria-label', level >= 6 ? 'Menu' : 'More tools');
     this.overflowBtn.title = level >= 6 ? 'Menu: File, Export, Find, Analyze, Simulate and Help' : 'More tools: Export, Find and Help';
