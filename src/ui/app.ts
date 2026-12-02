@@ -432,9 +432,9 @@ export class App {
    * all; at most one is open. Opening with `focus` moves the focus to its
    * first available entry (keyboard use).
    */
-  openMenu(menuId: string | null, focus = false, keepOverflow = false): void {
-    // opening a menu closes the header's popovers; a menu that lives in the overflow menu keeps that one open
-    if (this.tbFit) this.tbFit.closePopovers();
+  openMenu(menuId: string | null, focus = false, keepOverflow = false, keep: HTMLElement | null = null): void {
+    // opening a menu closes the header's popovers (but the one that holds `keep`); a menu that lives in the overflow menu keeps that one open
+    if (this.tbFit) this.tbFit.closePopovers(keep);
     if (!keepOverflow && !(menuId && this.$(menuId).closest('#overflow-menu'))) this.setOverflow(false);
     for (const [btnId, id] of App.MENUS) {
       const menu = this.$(id);
@@ -2408,7 +2408,8 @@ export class App {
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.classList.toggle('active', open);
     if (open) {
-      this.openMenu(null);
+      // (it may sit in the Filters popover, which stays open)
+      this.openMenu(null, false, false, panel);
       this.openMoreFilters(false);
       this.openTypes(false);
       this.renderDevicesList();
@@ -2543,7 +2544,8 @@ export class App {
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.classList.toggle('active', open);
     if (open) {
-      this.openMenu(null);
+      // (it may sit in the Filters popover, which stays open)
+      this.openMenu(null, false, false, panel);
       this.openMoreFilters(false);
       this.openDevices(false);
       this.renderTypesList();
@@ -2596,7 +2598,8 @@ export class App {
       }
     });
     this.doc.addEventListener('pointerdown', (e) => {
-      if (!panel.hidden && !(e.target as Element).closest('.types-wrap')) this.openTypes(false);
+      // (not on the Devices button: its click closes this panel, and closing it now would move that button away from under the pointer in the Filters popover)
+      if (!panel.hidden && !(e.target as Element).closest('.types-wrap, #devices-btn')) this.openTypes(false);
     });
   }
 
@@ -2632,7 +2635,8 @@ export class App {
       }
     });
     this.doc.addEventListener('pointerdown', (e) => {
-      if (!panel.hidden && !(e.target as Element).closest('.devices-wrap')) this.openDevices(false);
+      // (not on the Device types button: its click closes this panel, and closing it now would move that button away from under the pointer in the Filters popover)
+      if (!panel.hidden && !(e.target as Element).closest('.devices-wrap, #types-btn')) this.openDevices(false);
     });
   }
 

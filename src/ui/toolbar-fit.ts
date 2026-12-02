@@ -159,10 +159,9 @@ export class ToolbarFit {
     this.header.setAttribute('data-tb', '0');
   }
 
-  /** The popovers close when a toolbar menu opens. */
-  closePopovers(): void {
-    this.arrangePop.set(false);
-    this.filtersPop.set(false);
+  /** The popovers close when a toolbar menu opens; the one that holds `keep` (a panel opening inside it) stays. */
+  closePopovers(keep: Node | null = null): void {
+    for (const p of [this.arrangePop, this.filtersPop]) if (!(keep && p.panel.contains(keep))) p.set(false);
   }
 
   /** "Arrange: Compact" – the strategy the view is arranged with, or "auto" when it matches none. */

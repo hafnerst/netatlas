@@ -2271,3 +2271,18 @@ table.ep-grid .ep-cell .helpers { margin: 2px 0 0; }
 .ctl.combo.combo-any > .combo-btn { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 22px; min-height: 0; padding: 0; border: 0; border-radius: 0 5px 5px 0; background: transparent; color: var(--muted); cursor: pointer; }
 .ctl.combo.combo-any > .combo-btn:hover { color: var(--text); }
 ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* ux-a11y-review (A11Y-9): the Auto-arrange popover's buttons are as wide as their names (`.dropdown button` sets
+   width: 100%, which a narrow toolbar's flex: 0 0 auto lets through: three full-width buttons ran off the window) */
+.arrange-pop .arrange-btn { width: auto; }
+/* the Filters popover keeps its width when Devices or Device types opens inside it (with width: max-content the
+   panel's note made it 765 px wide, off the window's right edge with the count, Select all and Clear) */
+.filters-pop { width: min(320px, calc(100vw - 16px)); }
+/* the Devices and Device types buttons in the Filters popover: targets as tall as the switches under them */
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { min-height: 26px; }
+/* forced colours: the current strategy is disabled, and a group of the overflow menu has no background of its own;
+   both rules out-weighed A11Y-8's Highlight rule (the text stayed HighlightText on Canvas, or kept the theme's tokens) */
+@media (forced-colors: active) {
+  .arrange-btn.current:disabled, .overflow-panel .menu-wrap > .menu-btn.active, .overflow-panel .menu-wrap > .menu-btn.active:hover:not(:disabled), .overflow-panel .menu-wrap > .menu-btn.active:focus-visible {
+    forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
+  }
+}
