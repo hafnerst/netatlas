@@ -60,7 +60,8 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       assert.ok(cArea < defArea * 0.9, `compact ${Math.round(cArea)} < default ${Math.round(defArea)}`);
 
       // Structured, by the keyboard: focus the button, Enter
-      await page.eval(`document.getElementById('btn-arrange-structured').focus(), true`);
+      // (in a narrow window the buttons are in the "Arrange: …" popover: open it first, as a keyboard user does)
+      await page.eval(`(() => { const m = document.getElementById('arrange-menu-btn'); if (m.getClientRects().length) m.click(); document.getElementById('btn-arrange-structured').focus(); return true; })()`);
       await page.key('Enter', 'Enter', 13);
       await page.settle(250);
       assert.equal(await page.eval(`document.getElementById('btn-arrange-structured').getAttribute('aria-pressed')`), 'true');

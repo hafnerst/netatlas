@@ -85,7 +85,9 @@ test('every segment has a complete border in every state, both themes, normal an
           await page.mouse('mouseMoved', 5, Math.round(H / z) - 5);
           await page.settle(80);
           for (const p of await page.eval(`${BROKEN}(${JSON.stringify(SEGMENTS)})`)) problems.push(`${where} normal: ${p}`);
-          const segs = await page.eval(`[...document.querySelectorAll('#view-group .seg button, #arrange-group .arrange-btn')].map((b, i) => ({ i, sel: b.id ? '#' + b.id : '[data-view-btn="' + b.getAttribute('data-view-btn') + '"]', disabled: b.disabled }))`);
+          // (the Auto-arrange buttons are segments only while they sit in the header; in a narrow window they are in the Arrange popover, a row of separate buttons, not a strip: only what is on screen is tried)
+          const segs = await page.eval(`[...document.querySelectorAll('#view-group .seg button, #arrange-group .arrange-btn')].filter((b) => b.getClientRects().length).map((b, i) => ({ i, sel: b.id ? '#' + b.id : '[data-view-btn="' + b.getAttribute('data-view-btn') + '"]', disabled: b.disabled }))`);
+          assert.ok(segs.length >= 2, `${where}: the View buttons are tried (${segs.length})`);
           for (const sg of segs.filter((x) => !x.disabled)) {
             // hover
             await page.hover(sg.sel);

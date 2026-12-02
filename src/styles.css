@@ -2128,8 +2128,12 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .overflow-btn svg { vertical-align: -3px; fill: currentColor; }
 .overflow-btn .ov-bars { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .overflow-btn .ov-bars, .overflow-btn .ov-text { display: none; }
-.topbar[data-tb="6"] .overflow-btn .ov-dots { display: none; }
-.topbar[data-tb="6"] .overflow-btn .ov-bars, .topbar[data-tb="6"] .overflow-btn .ov-text { display: inline; }
+.topbar[data-tb="6"] .overflow-btn .ov-dots, .topbar[data-tb="7"] .overflow-btn .ov-dots { display: none; }
+.topbar[data-tb="6"] .overflow-btn .ov-bars, .topbar[data-tb="6"] .overflow-btn .ov-text, .topbar[data-tb="7"] .overflow-btn .ov-bars, .topbar[data-tb="7"] .overflow-btn .ov-text { display: inline; }
+/* level 7 (under 600 px): Undo/Redo and the Auto-arrange buttons are rows at the end of the overflow menu */
+.overflow-panel > .btn-group, .overflow-panel > .arrange-group { display: flex; flex-wrap: wrap; gap: 4px; border: 0; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 10px 2px; }
+.overflow-panel > .arrange-group .tool-group-title { position: static; width: auto; height: auto; overflow: visible; clip: auto; flex: 0 0 100%; font-size: 11px; text-transform: uppercase; }
+.overflow-panel > .arrange-group .arrange-btns { display: flex; gap: 4px; flex-wrap: wrap; }
 .overflow-panel { left: 0; right: auto; min-width: min(240px, calc(100vw - 16px)); }
 .overflow-panel .menu-wrap { position: static; display: block; }
 .overflow-panel .menu-wrap > .menu-btn { display: flex; width: 100%; justify-content: space-between; align-items: center; border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; }
@@ -2150,9 +2154,9 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .topbar > *, .topbar .menu-btn, .topbar .seg button { flex: none; white-space: nowrap; }
 .topbar > .filters-slot { flex: 1 1 0; }
 /* level 6 is built for 600 px: tighter gaps */
-.topbar[data-tb="6"] { gap: 5px; padding-left: 8px; padding-right: 8px; }
-.topbar[data-tb="6"] .brand { margin-right: 0; }
-.topbar[data-tb="6"] .seg button { padding-left: 9px; padding-right: 9px; }
+.topbar[data-tb="6"], .topbar[data-tb="7"] { gap: 5px; padding-left: 8px; padding-right: 8px; }
+.topbar[data-tb="6"] .brand, .topbar[data-tb="7"] .brand { margin-right: 0; }
+.topbar[data-tb="6"] .seg button, .topbar[data-tb="7"] .seg button { padding-left: 9px; padding-right: 9px; }
 /* one reason line at the top of a model-dependent menu while no model is open (instead of the same tooltip on every entry) */
 .dropdown.menu > .menu-reason { display: none; padding: 4px 8px 6px; font-size: 11.5px; font-style: italic; color: var(--muted); border-bottom: 1px solid var(--border); margin-bottom: 2px; }
 body:not([data-state="loaded"]) .dropdown.menu > .menu-reason { display: block; }
