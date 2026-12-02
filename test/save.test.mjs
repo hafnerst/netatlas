@@ -45,7 +45,7 @@ function handle({ perm = 'granted', request = perm, fail = null } = {}) {
 test('File menu wording: "model" in every entry, "…" exactly where input follows, both save entries always present', () => {
   const menu = /<div id="main-menu"[^>]*>([\s\S]*?)\n    <\/div>/.exec(html)[1];
   const labels = [...menu.matchAll(/<span class="mi-label">([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(labels, ['New model', 'Open model…', 'Save model', 'Save model as…', 'Close model']);
+  assert.deepEqual(labels, ['New model', 'Open model…', 'Save model', 'Save model as…', 'Close model', 'Open example']); // (ux2-menus: the examples are one submenu entry)
   assert.doesNotMatch(html + app, /Download model|Download first…|Download and close|btn-download/);
   // the error page, the start screen and the questions before replacing or closing use the same words
   assert.match(html, /<span class="start-title">Open model…<\/span>/);

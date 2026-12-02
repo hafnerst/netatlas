@@ -14,7 +14,7 @@ export async function arrangeOptions(ctx: SelfTestContext): Promise<void> {
     const logBefore = pos('logical');
     click('#btn-arrange-compact');
     await tick(10);
-    const compactShown = pos('physical') === want('physical', 'compact') && shown().current === 'compact' && arrangeBtn('compact').disabled && !arrangeBtn('default').disabled && !arrangeBtn('structured').disabled && /arranged with Compact/.test(shown().desc);
+    const compactShown = pos('physical') === want('physical', 'compact') && shown().current === 'compact' && arrangeBtn('compact').getAttribute('aria-disabled') === 'true' && !arrangeBtn('compact').disabled && !arrangeBtn('default').disabled && !arrangeBtn('structured').disabled && /arranged with Compact/.test(shown().desc);
     const undoLabel = md().canUndo();
     click('#btn-arrange-structured');
     await tick(10);
@@ -77,7 +77,7 @@ export async function arrangeOptions(ctx: SelfTestContext): Promise<void> {
     app.newModel();
     md().addEntity('device');
     (app as unknown as { afterEdit(n?: string): void }).afterEdit();
-    const same = STRATS.map((st) => `${st}:${arrangeBtn(st).getAttribute('aria-pressed')}/${arrangeBtn(st).disabled}/${arrangeBtn(st).classList.contains('same')}`).join(' ');
+    const same = STRATS.map((st) => `${st}:${arrangeBtn(st).getAttribute('aria-pressed')}/${arrangeBtn(st).disabled || arrangeBtn(st).getAttribute('aria-disabled') === 'true'}/${arrangeBtn(st).classList.contains('same')}`).join(' ');
     check(
       'when strategies give identical positions, Default is the selected one and the others are disabled and say they give the same positions (they never pretend to differ)',
       // (Structured routes at right angles and puts the device on its grid: it is a change)

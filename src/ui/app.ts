@@ -34,7 +34,7 @@ import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
-import { findExample } from './examples';
+import { exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
@@ -1915,10 +1915,6 @@ export class App {
     redoBtn.title = redoTip;
     this.updateFileMenu();
     // exporting needs a diagram: a model that could be drawn
-    const ex = this.$('btn-export-as') as HTMLButtonElement;
-    ex.disabled = !s;
-    ex.title = s ? `Save the ${s.state.view} view as a picture: the whole diagram with its legend and networks overview` : 'Open or create a model first';
-    if (!s) this.setSubmenu(ex, false);
     this.syncCommands();
     this.updateModeBanner();
     if (!s && this.findOpen) this.closeFind();
@@ -2124,13 +2120,16 @@ export class App {
       }
     }
     const logical = this.doc.body.getAttribute('data-view') === 'logical';
+    (this.$('fp-show') as HTMLElement).hidden = true;
     if (this.tbFit && this.tbFit.level >= 4) {
-      // the Filters popover: every switch sits in it, one under the other; nothing to fit
+      // the Filters popover: every switch sits in its "Show" section, one under the other; nothing to fit
+      const body = this.$('fp-show-body');
       opts.forEach((o, i) => {
-        if (o.parentElement === box) return;
-        const next = opts.slice(i + 1).find((x) => x.parentElement === box);
-        box.insertBefore(o, next || wrap);
+        if (o.parentElement === body) return;
+        const next = opts.slice(i + 1).find((x) => x.parentElement === body);
+        body.insertBefore(o, next || null);
       });
+      (this.$('fp-show') as HTMLElement).hidden = false;
       btn.hidden = true;
       this.openMoreFilters(false);
       this.$('filters-slot').style.minWidth = '0px';
@@ -2215,6 +2214,10 @@ export class App {
     }
     if (this.$('devices-btn').getAttribute('data-filtered') === 'true') off.push('Devices');
     if (this.$('types-btn').classList.contains('filtered')) off.push('Device types');
+    // the sections' one-line summaries: Devices and Device types say theirs on their buttons; "Show" says how many of its switches are off
+    const shownOff = off.filter((n) => n !== 'Devices' && n !== 'Device types');
+    this.$('fp-show-sum').textContent = shownOff.length ? `${shownOff.length} off` : 'all on';
+    this.$('fp-show-btn').title = shownOff.length ? `Switched off: ${shownOff.join(', ')} (press to fold or open this section)` : 'What the diagram shows: labels, groups, routes … (press to fold or open this section)';
     this.$('filters-pop-count').textContent = off.length ? ` · ${off.length} off` : '';
     btn.classList.toggle('filtered', off.length > 0);
     btn.disabled = !this.session;
@@ -2305,6 +2308,13 @@ export class App {
   }
 
   private wireMoreFilters(): void {
+    // the Filters popover's "Show" section folds like Devices and Device types do (its button keeps the one-line summary)
+    this.$('fp-show-btn').addEventListener('click', () => {
+      const fold = this.$('fp-show-body');
+      fold.hidden = !fold.hidden;
+      this.$('fp-show-btn').setAttribute('aria-expanded', fold.hidden ? 'false' : 'true');
+      this.keepInWindow(this.$('filters-pop'));
+    });
     const btn = this.$('more-filters-btn');
     const panel = this.$('more-filters');
     // a click made with the keyboard (Enter, Space) has no pointer position: the focus then goes into the drop-down
@@ -2655,10 +2665,18 @@ export class App {
   }
 
   private fillExamples(): void {
+    // each example by its title, with a one-line subtitle under it (the file name is in the tooltip)
     const menu = this.$('menu-examples');
-    EXAMPLES.forEach((ex, i) =>
-      menu.appendChild(el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [el(this.doc, 'span', { class: 'mi-label' }, [ex.name]), el(this.doc, 'span', { class: 'mi-hint mi-state' })])),
-    );
+    EXAMPLES.forEach((ex, i) => {
+      const info = exampleInfo(ex);
+      menu.appendChild(
+        el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [
+          el(this.doc, 'span', { class: 'mi-label' }, [info.title]),
+          el(this.doc, 'span', { class: 'mi-hint mi-state' }),
+          info.subtitle ? el(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
+        ]),
+      );
+    });
     // the start screen's picker names each example by its title
     // (and the empty-model card's)
     for (const pick of [this.$('start-example'), this.$('ec-example')]) {
@@ -5219,7 +5237,11 @@ export class App {
     this.$('zoom-in').addEventListener('click', () => this.zoomBy(1.25));
     this.$('zoom-out').addEventListener('click', () => this.zoomBy(0.8));
     this.$('zoom-fit').addEventListener('click', () => this.fit());
-    for (const st of STRATEGIES) this.$('btn-arrange-' + st).addEventListener('click', () => void this.arrangeCurrentView(st));
+    for (const st of STRATEGIES) this.$('btn-arrange-' + st).addEventListener('click', (e) => {
+      // the current option is aria-disabled (not disabled): pressing it does nothing
+      if ((e.currentTarget as Element).getAttribute('aria-disabled') === 'true') return;
+      void this.arrangeCurrentView(st);
+    });
 
     const opt = (id: string, fn: (v: boolean) => void): void => {
       this.$<HTMLInputElement>(id).addEventListener('change', (e) => {
