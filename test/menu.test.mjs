@@ -32,12 +32,14 @@ test('File menu: New model, Open model…, Save model, Save model as…, Close m
   assert.match(header, /<button id="menu-btn"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"[^>]*aria-controls="main-menu"[^>]*>File /);
   assert.match(header, /<div id="main-menu" class="dropdown menu" role="menu"[^>]*hidden>/);
   const entries = [...menu.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(entries, [['btn-new', 'New model'], ['open', 'Open model…'], ['btn-save', 'Save model'], ['btn-save-as', 'Save model as…'], ['btn-close', 'Close model']]);
+  // (ux2-menus: the examples are one entry, "Open example", that opens a submenu; it is tested below)
+  assert.deepEqual(entries, [['btn-new', 'New model'], ['open', 'Open model…'], ['btn-save', 'Save model'], ['btn-save-as', 'Save model as…'], ['btn-close', 'Close model'], ['btn-examples', 'Open example']]);
   // one wording rule for every entry: verb + "model", sentence case; "…" (the character, not three dots)
   // exactly where the command asks for something first (a file to open, a name and place to save to);
   // Save model and Close model act at once (Close asks only when there are unsaved changes)
-  for (const [, label] of entries) assert.match(label, /^(New|Open|Save|Close) model( as)?(…)?$/);
-  for (const [id, label] of entries) assert.equal(label.endsWith('…'), id === 'open' || id === 'btn-save-as', label);
+  const modelEntries = entries.filter(([id]) => id !== 'btn-examples');
+  for (const [, label] of modelEntries) assert.match(label, /^(New|Open|Save|Close) model( as)?(…)?$/);
+  for (const [id, label] of modelEntries) assert.equal(label.endsWith('…'), id === 'open' || id === 'btn-save-as', label);
   assert.doesNotMatch(menu + header, /\.\.\.|YAML file…|Download model/);
   // both save entries are always there; until a model is open, they (and Close) are unavailable
   for (const id of ['btn-save', 'btn-save-as', 'btn-close']) assert.match(menu, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="[^"]+" title="[^"]*" disabled>`), id);
@@ -58,13 +60,19 @@ test('File menu: New model, Open model…, Save model, Save model as…, Close m
   // the start screen and the error page use the same words
   assert.match(html, /<button id="open-empty"[^>]*>\s*<span class="start-title">Open model…<\/span>\s*<span class="start-sub">Choose a YAML file, or drop one here<\/span>/);
   assert.match(app, /\['Open another model…'\]/);
-  assert.match(menu, /<div class="menu-title" id="menu-examples-title">Examples<\/div>\s*<div id="menu-examples" role="group" aria-labelledby="menu-examples-title"><\/div>/);
+  // the examples: an entry "Open example ▸" that opens a submenu (the same keyboard model as the other submenus), closed at first, enabled without a model
+  assert.match(menu, /<button id="btn-examples" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-examples"[^>]*>\s*<span class="mi-label">Open example<\/span>/);
+  assert.doesNotMatch(menu, /<button id="btn-examples"[^>]*disabled/);
+  assert.match(menu, /<div id="menu-examples" class="submenu" role="menu" aria-label="Open example" hidden><\/div>/);
   // and nowhere else in the toolbar
   const outside = header.replace(menu, '');
   for (const gone of ['id="btn-new"', 'id="open"', 'id="btn-save"', 'id="btn-save-as"', 'id="btn-download"', 'id="examples"', '<select']) assert.ok(!outside.includes(gone), gone);
   // the examples are filled in from the embedded files, one entry each, with a place for the "open · modified" state
   assert.match(app, /const menu = this\.\$\('menu-examples'\);\s+EXAMPLES\.forEach/);
   assert.match(app, /el\(this\.doc, 'span', \{ class: 'mi-hint mi-state' \}\)/);
+  // each by its human title (exampleInfo) with a one-line subtitle
+  assert.match(app, /const info = exampleInfo\(ex\);/);
+  assert.match(css, /#menu-examples button \.mi-sub \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
   // one line per example: the name never wraps (cut with an ellipsis instead), the state takes no room while empty, and no
   // other panel's rule reaches the menu's state (the Experiments panel's .ex-state used to: it widened the empty state and
   // wrapped every name onto a second line)
@@ -234,20 +242,18 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   assert.match(css, /\.view-filters \{[^}]*flex-wrap: nowrap;/);
 });
 
-test('Export menu: next to File, one entry "Export view as…" with a PNG / SVG submenu; the zoom bar has no Save SVG', () => {
+test('Export menu: next to File, flat: "Export view as PNG…" and "Export view as SVG…" listed directly; the zoom bar has no Save SVG', () => {
   // order in the toolbar: File, Export, then the rest
   const at = ['id="menu-btn"', 'id="export-btn"', 'id="btn-undo"'].map((x) => header.indexOf(x));
   assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], JSON.stringify(at));
   assert.match(header, /<button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu"[^>]*>Export <span class="caret"/);
   const exp = /<div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = (s) => [...s.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  const sub = /<div id="export-formats" class="submenu" role="menu" aria-label="Export view as" hidden>([\s\S]*?)\n      <\/div>/.exec(exp);
-  assert.ok(sub, 'the submenu is part of the Export menu and closed at first');
-  // one entry in the menu itself; it opens the submenu and is disabled until there is a diagram
-  assert.deepEqual(entries(exp.replace(sub[0], '')), [['btn-export-as', 'Export view as…']]);
-  assert.match(exp, /<button id="btn-export-as" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="export-formats"[^>]*disabled>/);
-  // the formats: PNG and SVG, nothing else
-  assert.deepEqual(entries(sub[1]), [['btn-export-png', 'PNG'], ['btn-export-svg', 'SVG']]);
+  // two entries listed directly (no submenu), disabled until there is a diagram; PNG and SVG, nothing else
+  assert.deepEqual(entries(exp), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…']]);
+  assert.doesNotMatch(exp, /aria-haspopup|export-formats|btn-export-as/);
+  assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
+  assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);
   assert.doesNotMatch(exp, /pdf/i);
   // the same markup pattern as the File menu, and the same code drives both
   const fileBtn = /<button id="menu-btn"[^>]*>/.exec(header)[0];
@@ -259,7 +265,7 @@ test('Export menu: next to File, one entry "Export view as…" with a PNG / SVG 
   assert.match(cmds, /id: 'export\.png'[^\n]*run: \(app\) => void app\.exportView\('png'\)/);
   assert.match(html, /<button id="btn-export-png" type="button" role="menuitem" data-command="export\.png"/);
   assert.match(html, /<button id="btn-export-svg" type="button" role="menuitem" data-command="export\.svg"/);
-  // the submenu opens on a press or a key, never on hover
+  // the examples submenu opens on a press or a key, never on hover
   assert.doesNotMatch(app, /mouseenter|mouseover|pointerenter/);
   assert.doesNotMatch(css, /:hover[^{]*\.submenu|\.submenu[^{]*\{[^}]*display:\s*none/);
   // both formats are made from one picture, entirely in the page
@@ -269,7 +275,8 @@ test('Export menu: next to File, one entry "Export view as…" with a PNG / SVG 
   assert.match(files, /img\.src = 'data:image\/svg\+xml;charset=utf-8,' \+ encodeURIComponent\(svgText\);/);
   assert.doesNotMatch(files, /fetch\(|XMLHttpRequest|import\(/);
   // available only with a diagram
-  assert.match(app, /const ex = this\.\$\('btn-export-as'\) as HTMLButtonElement;\s*ex\.disabled = !s;/);
+  assert.match(cmds, /id: 'export\.png'[^\n]*state: \(app\) => needDiagram\(/);
+  assert.match(cmds, /id: 'export\.svg'[^\n]*state: \(app\) => needDiagram\(/);
   // the old button is gone everywhere
   assert.doesNotMatch(html + app, /save-svg|Save SVG/);
   const zoom = /<div class="zoombar"[^>]*>([\s\S]*?)<\/div>/.exec(html)[1];
@@ -485,4 +492,18 @@ test('Analyze menu: between Find and Simulate, built like the others: the task a
   assert.match(cmds, /id: 'analyze\.spof',\s+label: 'Resilience: single-component failures',\s+menuLabel: 'Single-component failures',\s+group: 'Analyze',/);
   assert.doesNotMatch(cmds, /id: 'sim\.spof'/);
   assert.match(cmds, /id: 'analyze\.addressing',[\s\S]{0,120}keys: \{ combos: \[\{ key: 'i' \}\] \},[\s\S]{0,400}state: \(app\) => needDevices\(app,/);
+});
+
+test('File → Open example: each example by its human title with a one-line subtitle (ux2-menus)', () => {
+  const { EXAMPLES } = load('generated/examples.js');
+  const { exampleInfo } = load('ui/examples.js');
+  const infos = EXAMPLES.map(exampleInfo);
+  assert.equal(infos.length, EXAMPLES.length);
+  infos.forEach((i, n) => {
+    assert.ok(i.title && i.title !== EXAMPLES[n].name, `${EXAMPLES[n].name}: a title, not the file name`);
+    assert.ok(i.subtitle.length > 0 && i.subtitle.length <= 90 && !/\n/.test(i.subtitle), `${EXAMPLES[n].name}: one-line subtitle "${i.subtitle}"`);
+  });
+  assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'netatlas: 1\ntitle: Enterprise campus — three tiers and Wi-Fi\n' }), { title: 'Enterprise campus', subtitle: 'Three tiers and Wi-Fi' });
+  assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'title: Cross-domain boundary (protocol break)\n' }), { title: 'Cross-domain boundary', subtitle: 'Protocol break' });
+  assert.deepEqual(exampleInfo({ name: 'x.yaml', text: 'netatlas: 1\n' }), { title: 'x.yaml', subtitle: '' });
 });

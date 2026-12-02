@@ -55,9 +55,8 @@ async function main() {
     await page.click('#menu-btn');
     await save('file-menu', around([await page.rect('#menu-btn'), await page.rect('#main-menu')], 10), { quality: 60 });
     await page.key('Escape', 'Escape', 27);
-    // the Export menu with its submenu
+    // the Export menu
     await page.click('#export-btn');
-    await page.click('#btn-export-as');
     await save('export-menu', around([await page.rect('#export-btn'), await page.rect('#export-menu')], 10));
     await page.key('Escape', 'Escape', 27);
     await page.key('Escape', 'Escape', 27);

@@ -98,15 +98,12 @@ for (const dark of [false, true]) {
         // clickable at its edge: the first item there gets the click (pointer-events reach it)
         const item = await page.call((menu) => { const m = document.getElementById(menu); const i = m.querySelector('button:not([disabled]), input, select'); if (!i) return null; const r = i.getBoundingClientRect(); const h = document.elementFromPoint(r.left + 3, r.top + r.height / 2); return !!h && i.contains(h); }, menu);
         if (item !== null) assert.equal(item, true, `${menu}: its first control takes the click`);
-        if (menu === 'export-menu') {
-          // the submenu: Export view as ▸ opens under its entry
-          const can = await page.eval(`!document.getElementById('btn-export-as').disabled`);
-          if (can) {
-            await page.click('#btn-export-as');
-            await page.settle(80);
-            const sub = await page.eval(EDGES('#export-formats'));
-            assert.ok(sub && sub.every((h) => h === 'inside'), `export submenu: ${sub}`);
-          }
+        if (menu === 'main-menu') {
+          // the submenu: Open example ▸ opens under its entry
+          await page.click('#btn-examples');
+          await page.settle(80);
+          const sub = await page.eval(EDGES('#menu-examples'));
+          assert.ok(sub && sub.every((h) => h === 'inside'), `examples submenu: ${sub}`);
         }
         await page.key('Escape', 'Escape', 27);
         await page.settle(60);

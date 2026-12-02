@@ -26,3 +26,29 @@ export function findExample(name: string): { example: Example; index: number } |
   const x = internal.find((e) => e.name === name);
   return x ? { example: x, index: -1 } : null;
 }
+
+/**
+ * How the File menu shows an example: its human title and a one-line subtitle, taken from the model's own
+ * `title:` ("Enterprise campus — three tiers and controller-managed Wi-Fi": the part before the dash is the
+ * title, the rest the subtitle; a "(…)" at the end is the subtitle too; without either, the first sentence
+ * of its `description:`). The file name when the text has no title.
+ */
+export function exampleInfo(ex: Example): { title: string; subtitle: string } {
+  const unquote = (v: string): string => v.trim().replace(/^["']|["']$/g, '').trim();
+  const t = /^title:[ \t]*(.*)$/m.exec(ex.text);
+  const full = t ? unquote(t[1]) : '';
+  if (!full) return { title: ex.name, subtitle: '' };
+  const dash = full.indexOf(' — ');
+  if (dash > 0) return { title: full.slice(0, dash).trim(), subtitle: capital(full.slice(dash + 3).trim()) };
+  const par = /^(.*\S)\s*\(([^()]+)\)$/.exec(full);
+  if (par) return { title: par[1], subtitle: capital(par[2]) };
+  const d = /^description:[ \t]*(.*)$/m.exec(ex.text);
+  let sub = d ? unquote(d[1]) : '';
+  const stop = sub.search(/[.:;](\s|$)/);
+  if (stop > 0) sub = sub.slice(0, stop);
+  return { title: full, subtitle: sub.length > 90 ? sub.slice(0, 89).trimEnd() + '…' : sub };
+}
+
+function capital(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}

@@ -700,6 +700,9 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     }
     await openTop('#menu-btn');
     await tick();
+    // the examples are a submenu of the File menu: open it, so that the last example is the last entry
+    click('#btn-examples');
+    await tick();
     const lastEntry = doc.querySelectorAll('#main-menu button');
     const menu = q('#main-menu') as HTMLElement;
     const scroller = (menu.closest('#overflow-menu') as HTMLElement | null) || menu;
@@ -714,9 +717,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     await openTop('#export-btn');
     await tick();
     state('Export menu open', popup('#export-menu'));
-    click('#btn-export-as');
-    await tick();
-    state('Export submenu open (PNG, SVG)', (q('#export-formats') as HTMLElement).hidden ? ['the submenu did not open'] : popup('#export-menu'));
+    state('Export menu entries (PNG, SVG) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`));
     app.openMenu(null);
     await tick();
 

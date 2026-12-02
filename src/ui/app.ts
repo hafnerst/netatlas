@@ -34,7 +34,7 @@ import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
-import { findExample } from './examples';
+import { exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
@@ -1915,10 +1915,6 @@ export class App {
     redoBtn.title = redoTip;
     this.updateFileMenu();
     // exporting needs a diagram: a model that could be drawn
-    const ex = this.$('btn-export-as') as HTMLButtonElement;
-    ex.disabled = !s;
-    ex.title = s ? `Save the ${s.state.view} view as a picture: the whole diagram with its legend and networks overview` : 'Open or create a model first';
-    if (!s) this.setSubmenu(ex, false);
     this.syncCommands();
     this.updateModeBanner();
     if (!s && this.findOpen) this.closeFind();
@@ -2655,10 +2651,18 @@ export class App {
   }
 
   private fillExamples(): void {
+    // each example by its title, with a one-line subtitle under it (the file name is in the tooltip)
     const menu = this.$('menu-examples');
-    EXAMPLES.forEach((ex, i) =>
-      menu.appendChild(el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [el(this.doc, 'span', { class: 'mi-label' }, [ex.name]), el(this.doc, 'span', { class: 'mi-hint mi-state' })])),
-    );
+    EXAMPLES.forEach((ex, i) => {
+      const info = exampleInfo(ex);
+      menu.appendChild(
+        el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [
+          el(this.doc, 'span', { class: 'mi-label' }, [info.title]),
+          el(this.doc, 'span', { class: 'mi-hint mi-state' }),
+          info.subtitle ? el(this.doc, 'span', { class: 'mi-sub' }, [info.subtitle]) : null,
+        ]),
+      );
+    });
     // the start screen's picker names each example by its title
     // (and the empty-model card's)
     for (const pick of [this.$('start-example'), this.$('ec-example')]) {

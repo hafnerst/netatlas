@@ -73,7 +73,6 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       const got: { [fmt: string]: string } = {};
       for (const fmt of ['svg', 'png']) {
         click('#export-btn');
-        click('#btn-export-as');
         const had = downloads.length;
         click('#btn-export-' + fmt);
         for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
@@ -228,7 +227,6 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       const origToBlob = proto.toBlob;
       proto.toBlob = (cb): void => cb(null);
       click('#export-btn');
-      click('#btn-export-as');
       click('#btn-export-png');
       for (let n = 0; n < 300 && !q('#modal[open]'); n++) await tick(10);
       proto.toBlob = origToBlob;
@@ -245,7 +243,6 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
         throw new Error('out of memory');
       };
       click('#export-btn');
-      click('#btn-export-as');
       click('#btn-export-svg');
       for (let n = 0; n < 300 && !q('#modal[open]'); n++) await tick(10);
       xs.serializeToString = origSer;
