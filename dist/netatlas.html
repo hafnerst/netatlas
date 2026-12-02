@@ -2142,7 +2142,7 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .topbar[data-tb="6"] .overflow-btn .ov-dots, .topbar[data-tb="7"] .overflow-btn .ov-dots { display: none; }
 .topbar[data-tb="6"] .overflow-btn .ov-bars, .topbar[data-tb="6"] .overflow-btn .ov-text, .topbar[data-tb="7"] .overflow-btn .ov-bars, .topbar[data-tb="7"] .overflow-btn .ov-text { display: inline; }
 /* level 7 (under 600 px): Undo/Redo and the Auto-arrange buttons are rows at the end of the overflow menu */
-.overflow-panel > .btn-group, .overflow-panel > .arrange-group { display: flex; flex-wrap: wrap; gap: 4px; border: 0; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 10px 2px; }
+.overflow-panel > .btn-group, .overflow-panel > .tool-group { display: flex; flex-wrap: wrap; gap: 4px; border: 0; border-top: 1px solid var(--border); margin-top: 4px; padding: 6px 10px 2px; }
 .overflow-panel > .arrange-group .tool-group-title { position: static; width: auto; height: auto; overflow: visible; clip: auto; flex: 0 0 100%; font-size: 11px; text-transform: uppercase; }
 .overflow-panel > .arrange-group .arrange-btns { display: flex; gap: 4px; flex-wrap: wrap; }
 /* … their buttons keep their own look (`.dropdown button` has border: 0, width: 100% and a flex display) */
@@ -3569,7 +3569,11 @@ return;
 let last = '';
 new win.ResizeObserver(() => {
 const key = this.svg.clientWidth + 'x' + this.svg.clientHeight;
-if (key === last || !this.svg.clientWidth)
+if (!this.svg.clientWidth) {
+last = '';
+return;
+}
+if (key === last)
 return;
 last = key;
 const f = this.fitted;
