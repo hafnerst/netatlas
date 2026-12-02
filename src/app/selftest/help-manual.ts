@@ -164,4 +164,35 @@ export async function helpManual(ctx: SelfTestContext): Promise<void> {
     await tick();
     check('Help works without a model too (its entries are never disabled)', noModel && !dlg.open && !(q('#btn-manual') as HTMLButtonElement).disabled && !(q('#btn-license') as HTMLButtonElement).disabled);
   }
+
+  // ------------------------------------------------ GEN-10: Help in a dialog's title row opens the manual over it
+  {
+    app.mdoc && app.mdoc.markSaved();
+    app.loadExampleNamed('enterprise-wan.yaml');
+    await tick(20);
+    void app.openStartDialog();
+    await tick(40);
+    const dlg = q('#modal') as HTMLDialogElement;
+    const help = q('#modal .modal-head .modal-help') as HTMLButtonElement | null;
+    const boxes = Array.from(doc.querySelectorAll('#modal input[type="checkbox"]')) as HTMLInputElement[];
+    check('GEN-10: the Start simulation dialog has a Help button in its title row (a text, not a bare icon)', dlg.open && !!help && help.textContent === 'Help' && boxes.length > 0, String(boxes.length));
+    if (help && boxes.length) {
+      // what was changed in the dialog before asking for help
+      const flipped = boxes[0];
+      flipped.checked = !flipped.checked;
+      const was = boxes.map((b) => b.checked).join();
+      help.focus();
+      help.click();
+      await tick(20);
+      const ov = q('#help-over') as HTMLDialogElement;
+      const head = q('#help-over .manual section#man-simulate h3') as HTMLElement | null;
+      check('GEN-10: the manual opens on top, at the simulation chapter (its heading has the focus); the dialog beneath stays open', !!ov && ov.open && dlg.open && !!head && doc.activeElement === head, `${!!ov} ${!!head}`);
+      click('#help-over [data-value="close"]');
+      await tick(20);
+      check('GEN-10: closing the manual returns to the dialog with what was typed and the focus on its Help button', !(q('#help-over') as HTMLDialogElement).open && dlg.open && boxes.map((b) => b.checked).join() === was && doc.activeElement === help, was);
+    }
+    (q('#modal [data-value="cancel"]') as HTMLElement | null)?.click();
+    await tick(20);
+    check('GEN-10: the dialog still answers (Cancel closes it) after the manual was opened over it', !dlg.open);
+  }
 }

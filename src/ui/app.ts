@@ -336,7 +336,7 @@ export class App {
         `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
         this.issueList(errors, lines),
       ];
-      void this.dialog({ title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
+      void this.dialog({ help: 'open', title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
     } else {
       this.sourceLines = lines;
       this.showLoadErrors();
@@ -687,7 +687,7 @@ export class App {
     const d = this.mdoc;
     if (!d || !d.dirty) return true;
     const a = await this.dialog({
-      title: 'Unsaved changes',
+      help: 'save', title: 'Unsaved changes',
       body: [`The current model “${d.fileName}” has changes that have not been saved. ${action} will replace it.`],
       buttons: [
         { label: 'Cancel', value: 'cancel' },
@@ -931,7 +931,7 @@ export class App {
   /** A save that did not happen: say why, and that nothing was lost. Offers Save model as… instead. */
   private async saveFailed(name: string, why: string, unlinked: boolean): Promise<void> {
     const a = await this.dialog({
-      title: 'The model was not saved',
+      help: 'save', title: 'The model was not saved',
       body: [
         el(this.doc, 'p', {}, [`“${name}” was not saved: ${why}.`]),
         el(this.doc, 'p', {}, ['Your changes are still here, and the model is still marked as modified.' + (unlinked ? ' Save model is no longer available for this file; use Save model as… to choose a file or to download a copy.' : '')]),
@@ -973,7 +973,7 @@ export class App {
       );
     }
     const a = await this.dialog({
-      title: invalid ? 'Download a copy of a model that has errors?' : 'Download a copy of the model',
+      help: 'save', title: invalid ? 'Download a copy of a model that has errors?' : 'Download a copy of the model',
       body,
       buttons: [
         { label: 'Cancel', value: 'cancel' },
@@ -1019,7 +1019,7 @@ export class App {
         body.push(el(this.doc, 'div', { class: 'dl-warn' }, [el(this.doc, 'b', {}, [`The model has ${d.errors.length} validation error${d.errors.length > 1 ? 's' : ''}.`]), ' It is saved exactly as it is; NetAtlas will report the errors when it is opened again.']));
       }
       const a = await this.dialog({
-        title: 'Close the model with unsaved changes?',
+        help: 'save', title: 'Close the model with unsaved changes?',
         body,
         buttons: [
           { label: 'Cancel', value: 'cancel' },
@@ -2305,6 +2305,8 @@ export class App {
       this.tbFit.layout();
     });
     if (win) win.addEventListener('resize', () => this.tbFit.layout());
+    // crossing the height at which the workspace banner folds into the header
+    if (win && typeof win.matchMedia === 'function') win.matchMedia('(max-height: 699px)').addEventListener('change', () => this.updateModeBanner());
   }
 
   private wireMoreFilters(): void {
@@ -2997,6 +2999,38 @@ export class App {
     return this.modeNotes().join('  |  ');
   }
 
+  /** Is the window short (under 700 px high), so that the workspace banner folds into the header? */
+  private shortWindow(): boolean {
+    const win = this.doc.defaultView;
+    return !!win && typeof win.matchMedia === 'function' && win.matchMedia('(max-height: 699px)').matches;
+  }
+
+  /** The header's pill for the workspace: its name and Exit; the long sentence is its title and its accessible name. */
+  private updateWorkspacePill(on: boolean, name: string, icon: IconName, exit: string, sentence: string): void {
+    const pill = this.$('ws-pill');
+    const was = !pill.hidden;
+    pill.hidden = !on;
+    if (on) {
+      this.setMark(this.$('ws-pill-icon'), icon);
+      this.$('ws-pill-name').textContent = name;
+      const x = this.$<HTMLButtonElement>('ws-pill-exit');
+      x.setAttribute('data-command', exit);
+      x.setAttribute('aria-label', `Exit ${name}`);
+      // (the command it names changed with the workspace: its state is read again, as syncCommands does for every other)
+      const c = this.command(exit);
+      const st = c ? c.state(this) : null;
+      x.disabled = !!st && !st.enabled;
+      x.title = st && st.enabled ? st.title || `Exit ${name}` : `Exit ${name}`;
+      pill.setAttribute('aria-label', `${name}: ${sentence}`);
+      pill.title = sentence;
+    }
+    // the pill takes room in the header: choose its level again
+    if (was !== on) {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    }
+  }
+
   /** The banner over the diagram while an analysis mode is on: a row for focus mode, a row for the path trace. */
   private updateModeBanner(): void {
     const s = this.session;
@@ -3006,6 +3040,11 @@ export class App {
     const w = s && (this.ws === 'experiments' || this.ws === 'analyze') ? WORKSPACES[this.ws] : null;
     const banner = this.$('mode-banner');
     banner.hidden = !f && !t && !v && !w;
+    // a short window: the workspace's name and Exit sit in the header as a pill, and its banner row only speaks
+    const pill = !!(v || w) && this.shortWindow();
+    this.updateWorkspacePill(pill, w ? w.name : 'Simulation', w ? w.icon : 'simulation', v ? 'sim.exit' : 'ws.exit', v ? `${this.simNote()}. The model is unchanged; editing is paused.` : w ? (this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine()) : '');
+    banner.classList.toggle('mb-quiet', pill && !f && !t);
+    this.doc.body.toggleAttribute('data-pill', pill);
     this.$('mb-ws').hidden = !w;
     if (w) {
       this.setMark(this.$('ws-icon'), w.icon);
@@ -3297,7 +3336,7 @@ export class App {
     const scopes = this.scopeChoices();
     const scopeBox = scopeChooser(this.doc, scopes);
     const v = await this.dialog({
-      title: 'Start simulation',
+      help: 'simulate', title: 'Start simulation',
       className: 'sim-start-dialog',
       closeButton: true,
       body: [el(this.doc, 'p', { class: 'muted small sim-pd-intro' }, ['A freshly booted network: every table empty, every adjacency down. Every protocol runs; the ones checked are drawn and logged, for the senders chosen.']), scopeBox.el, picker.el, senders.el, editor.el],
@@ -4765,6 +4804,12 @@ export class App {
   /** Choose the panels' layout: balanced, diagram-focused or results-focused. */
   setAnalyzeLayout(l: 'balanced' | 'diagram' | 'results'): void {
     this.an.setLayout(l);
+  }
+
+  /** Forget a layout chosen on purpose, and go back to Balanced (tests). */
+  forgetAnalyzeLayout(): void {
+    this.an.layoutChosen = false;
+    this.an.setLayout('balanced', false);
   }
 
   /** A history action: reopen, pin, unpin, save its record. */
@@ -6317,7 +6362,7 @@ export class App {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       void this.dialog({
-        title: `Could not export the view as ${format.toUpperCase()}`,
+        help: 'save', title: `Could not export the view as ${format.toUpperCase()}`,
         body: [
           el(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]),
           el(this.doc, 'p', { class: 'muted' }, [format === 'png' ? 'Nothing was downloaded. Very large diagrams can exceed what a browser can draw as one image; the SVG export has no such limit.' : 'Nothing was downloaded.']),

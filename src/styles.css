@@ -2308,3 +2308,20 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
 /* ux2-menus: the current Auto-arrange option is aria-disabled (focusable), so it keeps its look when hovered and has no pointer */
 .arrange-btn[aria-disabled="true"] { cursor: default; }
 .arrange-btns .arrange-btn.current:hover, .arrange-pop .arrange-btn.current:hover, .overflow-panel > .arrange-group .arrange-btn.current:hover { background: var(--accent-soft); border-color: var(--accent); }
+/* ux2-chrome: a short window (under 700 px high) folds the workspace banner into the header as a pill (name and Exit);
+   the banner's row keeps its text for screen readers, and the pill's title and accessible name carry the long sentence */
+.ws-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; padding: 2px 4px 2px 8px; border: 2px dashed var(--ws, var(--sim)); border-radius: 999px; background: var(--ws-soft, var(--sim-soft)); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.ws-pill[hidden] { display: none; }
+.ws-pill .mb-icon { color: var(--ws, var(--sim)); }
+.ws-pill .wp-name { overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
+body[data-pill] .mode-banner #mb-sim, body[data-pill] .mode-banner #mb-ws { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+body[data-pill] .mode-banner #mb-sim button, body[data-pill] .mode-banner #mb-ws button { display: none; }
+body[data-pill] .mode-banner.mb-quiet { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+@container (max-width: 760px) { .ws-pill .wp-name { display: none; } }
+/* ux2-chrome: the manual opened over a dialog (#help-over, stacked above #modal), and the Help button in a dialog's title row */
+dialog#help-over { border: 1px solid var(--border); border-radius: 12px; padding: 0; max-width: 980px; width: calc(100% - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); overflow: hidden; background: var(--raised); color: var(--text); box-shadow: 0 16px 48px var(--shadow); }
+dialog#help-over::backdrop { background: var(--backdrop); }
+dialog#help-over .modal-inner { height: 100%; max-height: none; padding: 14px 16px 12px; }
+dialog#help-over .modal-body { max-height: none; display: flex; flex-direction: column; }
+dialog#help-over .modal-btns { margin-top: 10px; }
+.modal-head .modal-help { flex: none; align-self: center; }

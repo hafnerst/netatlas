@@ -208,7 +208,7 @@ export class ArrangeController {
       const rest = impact.moved.length - impact.manual.length;
       const n = impact.manual.length;
       const a = await this.host.dialog({
-        title: `Replace manual positions in the ${view} view?`,
+        help: 'arrange', title: `Replace manual positions in the ${view} view?`,
         body: [
           el(this.host.doc, 'p', {}, [
             `${n} object${n > 1 ? 's were' : ' was'} positioned by hand in the ${view} view: ${shown.join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}. ` +

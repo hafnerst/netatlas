@@ -290,7 +290,7 @@ export class ReviewTask implements AnalyzeTaskModule {
     if (!d) return;
     const entry = d.analysisEntries('expectations').find((x) => x.id === id);
     if (!entry) return;
-    const a = await this.host.dialog({ title: `Delete the requirement “${id}”?`, body: ['The requirement is removed from the model. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
+    const a = await this.host.dialog({ help: 'expectations', title: `Delete the requirement “${id}”?`, body: ['The requirement is removed from the model. You can undo this with Ctrl+Z.'], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'go', kind: 'danger' }] });
     if (a !== 'go') return;
     try {
       d.removeExpectation(entry.index);
