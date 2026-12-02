@@ -52,6 +52,7 @@ import { SUPPORT_LEVELS } from '../model/support';
 import { supportNote } from './support-note';
 import { IPV6_METHODS } from '../model/ipv6';
 import { formatAddr, networkOf } from '../analysis/ipmath';
+import { plural } from './plural';
 
 /** `iface`: the document path of the selected physical or logical interface of a device; `route`: of the selected static route. */
 /**
@@ -607,7 +608,7 @@ export class Editor {
 
   private badge(e: number, w: number): HTMLElement | null {
     if (!e && !w) return null;
-    return this.e('span', { class: 'ol-badge ' + (e ? 'err' : 'warn'), title: `${e} error(s), ${w} warning(s)` }, [String(e || w)]);
+    return this.e('span', { class: 'ol-badge ' + (e ? 'err' : 'warn'), title: `${plural(e, 'error')}, ${plural(w, 'warning')}` }, [String(e || w)]);
   }
 
   private issueCounts(): Map<string, { e: number; w: number }> {
