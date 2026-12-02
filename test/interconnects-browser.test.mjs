@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root } from './helpers.mjs';
+import { root, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -28,7 +28,7 @@ for (const theme of ['light', 'dark']) {
       await page.settle(150);
       await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.theme.set('${theme}'), netatlas.loadExampleNamed('interconnects.yaml'), netatlas.setView('physical'), netatlas.fit(), true`);
       await page.settle(250);
-      const n = (sel) => page.eval(`(${COUNT})(${JSON.stringify(sel)})`);
+      const n = (sel) => page.eval(`(${COUNT})(${jsLiteral(sel)})`);
       // 6 point-to-point lines, 3 buses with 9 taps, 21 opaque ports as diamonds, 9 role badges
       assert.equal(await n('g.ic.p2p'), 6);
       assert.equal(await n('g.ic.bus'), 3);
@@ -40,7 +40,7 @@ for (const theme of ['light', 'dark']) {
       // never colour alone: dashed lines, diamonds; enough contrast against the diagram in this theme (3:1 for marks)
       const look = await page.eval(`(() => { const l = document.querySelector('#canvas path.ic-line'); const cs = getComputedStyle(l); const bg = getComputedStyle(document.getElementById('canvas')).backgroundColor; const lab = getComputedStyle(document.querySelector('#canvas .ic-label')); return { dash: cs.strokeDasharray, stroke: cs.stroke, bg, text: lab.fill }; })()`);
       assert.notEqual(look.dash, 'none');
-      const c1 = await page.eval(`(${CONTRAST})(${JSON.stringify(look.stroke)}, ${JSON.stringify(look.bg === 'rgba(0, 0, 0, 0)' ? (theme === 'dark' ? 'rgb(21, 24, 29)' : 'rgb(251, 252, 253)') : look.bg)})`);
+      const c1 = await page.eval(`(${CONTRAST})(${jsLiteral(look.stroke)}, ${jsLiteral(look.bg === 'rgba(0, 0, 0, 0)' ? (theme === 'dark' ? 'rgb(21, 24, 29)' : 'rgb(251, 252, 253)') : look.bg)})`);
       assert.ok(c1 >= 3, `line contrast ${c1}`);
       // the logical view: no interconnect
       await page.eval(`netatlas.setView('logical'), true`);
@@ -102,7 +102,7 @@ test('Send illustrative data in a simulation: the form says why it can’t, send
     await page.settle(200);
     await page.eval(`(() => { netatlas.startProtocolSimulation(); const c = netatlas.simController(); c.setPlaying(false); c.runTo(3000); c.refresh(true); return true; })()`);
     await page.settle(150);
-    const set = (id, v) => page.eval(`(() => { const e = document.getElementById('${id}'); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('change')); return e.value; })()`);
+    const set = (id, v) => page.eval(`(() => { const e = document.getElementById(${jsLiteral(id)}); e.value = ${jsLiteral(v)}; e.dispatchEvent(new Event('change')); return e.value; })()`);
     assert.equal(await set('sim-o-ic', 'meter-bus'), 'meter-bus');
     await set('sim-o-init', 'ctl:rs485');
     await set('sim-o-from', 'meter1:rs485');
