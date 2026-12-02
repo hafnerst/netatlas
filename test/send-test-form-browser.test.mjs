@@ -50,16 +50,22 @@ for (const theme of ['light', 'dark']) {
       await page.settle(150);
       await page.eval(`(() => { netatlas.startProtocolSimulation({ params: {} }); const c = netatlas.simController(); c.setPlaying(false); c.refresh(true); return true; })()`);
       await page.settle(150);
-      // nothing chosen: the delivery type first; From and To disabled (and greyed), Send too
+      // ux-general: the form starts as a unicast send, so From and To are usable at once
       let s = await st();
+      assert.equal(s.type, 'unicast');
+      assert.deepEqual([s.help, s.fromOff, s.toOff], [false, false, false]);
+      // nothing chosen (the user went back to "Select…"): the delivery type first; From and To disabled (and greyed), Send too
+      await set('sim-t-type', '');
+      s = await st();
       assert.equal(s.type, '');
       assert.equal(s.help, true);
       assert.deepEqual([s.fromOff, s.toOff, s.send], [true, true, false]);
       assert.equal(s.kinds, null, 'no protocol before the delivery type');
       assert.equal(s.need, '', 'the hint above says it once');
       assert.equal(s.longHelp, false, 'no summary line of interfaces');
-      const grey = await page.eval(`[getComputedStyle(document.getElementById('sim-t-from')).opacity, getComputedStyle(document.querySelector('label[for="sim-t-from"]')).opacity]`);
-      assert.ok(Number(grey[0]) < 1 && Number(grey[1]) < 1, grey.join(','));
+      // greyed: the field and its label in the inactive text colour (--disabled-text), not by an opacity that differs by theme
+      const grey = await page.eval(`(() => { const p = document.createElement('span'); p.style.color = 'var(--disabled-text)'; document.body.appendChild(p); const g = getComputedStyle(p).color; p.remove(); return [g, getComputedStyle(document.getElementById('sim-t-from')).color, getComputedStyle(document.querySelector('label[for="sim-t-from"]')).color]; })()`);
+      assert.ok(grey[1] === grey[0] && grey[2] === grey[0], grey.join(','));
       assert.equal(await page.eval(`document.getElementById('sim-t-from').getAttribute('aria-describedby')`), 'sim-t-type-help');
       // unicast: From and To enabled; every device in From, the ISP disabled with a short reason
       await set('sim-t-type', 'unicast');

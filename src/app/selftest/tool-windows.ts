@@ -14,7 +14,7 @@ export async function toolWindows(ctx: SelfTestContext): Promise<void> {
     const yamlBefore = app.exportText();
     const menuIds = (id: string): string[] => Array.from(doc.querySelectorAll(`#${id} [data-command]`)).map((e) => e.getAttribute('data-command') || '');
     check(
-      'Analyze holds Overview, Communication (with Diagnose selected communication and Clear path trace), Resilience (single-component failures, outage impact, capacity), Design review (requirements, findings), Addressing, then Focus… and Exit focus; Simulate holds Start simulation…, Experiments… and Exit simulation',
+      'Analyze holds Overview, Communication (with Diagnose communication and Clear path trace), Resilience (single-component failures, outage impact, capacity), Design review (requirements, findings), Addressing, then Focus… and Exit focus; Simulate holds Start simulation…, Experiments… and Exit simulation',
       menuIds('analyze-menu').join(' ') === 'analyze.overview trace.open analyze.diagnose trace.exit analyze.spof analyze.outage analyze.capacity analyze.checks analyze.findings analyze.addressing focus.window focus.exit' && menuIds('simulate-menu').join(' ') === 'sim.start sim.experiments sim.exit' && Array.from(doc.querySelectorAll('#analyze-menu [data-command]')).every((e) => (e.getAttribute('data-command') === 'focus.window') === e.hasAttribute('aria-haspopup')),
       menuIds('analyze-menu').join(' ') + ' | ' + menuIds('simulate-menu').join(' '),
     );
@@ -75,14 +75,19 @@ export async function toolWindows(ctx: SelfTestContext): Promise<void> {
     check('the table as CSV: a header and a line per structural single point', /^element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context\n/.test(csv) && csv.trim().split('\n').length === singlePointsOfFailure(app.session!.model).length + 1);
     // F6 / Shift+F6: the focus region by region: the right panel, the bottom panel, the left panel, the diagram
     (q('#canvas') as unknown as HTMLElement).focus();
-    const regionOf = (): string => (['outline', 'canvas-wrap', 'side', 'sim-dock', 'toolwin'].find((id) => (q('#' + id) as HTMLElement).contains(doc.activeElement)) || 'none');
+    const regionOf = (): string => (['topbar', 'outline', 'canvas-wrap', 'side', 'sim-dock', 'toolwin'].find((id) => (q('#' + id) as HTMLElement).contains(doc.activeElement)) || 'none');
     const f6 = (shift = false): string => {
       doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'F6', shiftKey: shift, bubbles: true, cancelable: true }));
       return regionOf();
     };
-    const seq = [f6(), f6(), f6(), f6()];
+    const seq = [f6(), f6(), f6(), f6(), f6()];
     const back = f6(true);
-    check('F6 moves the keyboard focus region by region in the workspace (the right panel, the results, the left panel, the diagram), Shift+F6 back', seq.join() === 'side,sim-dock,outline,canvas-wrap' && back === 'outline', seq.join() + ' / ' + back);
+    check('F6 moves the keyboard focus region by region in the workspace (the right panel, the results, the header with its menus, the left panel, the diagram), Shift+F6 back', seq.join() === 'side,sim-dock,topbar,outline,canvas-wrap' && back === 'outline', seq.join() + ' / ' + back);
+    // the header region lands on a control of the header, and F6 leaves it for the next region
+    (q('#canvas') as unknown as HTMLElement).focus();
+    f6(true);
+    f6(true);
+    check('F6 reaches the header: the focus is on one of its buttons (the File menu button or the overflow button), and Shift+F6 leaves it', regionOf() === 'topbar' && (doc.activeElement as HTMLElement).tagName === 'BUTTON' && !!(doc.activeElement as HTMLElement).closest('header.topbar') && f6(true) === 'sim-dock', regionOf());
     (q('#canvas') as unknown as HTMLElement).focus();
     // Esc in the diagram leaves Analyze: the editing panels again, the focus not lost
     doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));

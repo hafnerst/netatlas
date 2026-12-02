@@ -43,6 +43,7 @@ import { saveToFile } from './selftest/save-to-file';
 import { arrangeOptions } from './selftest/arrange-options';
 import { interfaces } from './selftest/interfaces';
 import { helpManual } from './selftest/help-manual';
+import { uxGeneral } from './selftest/ux-general';
 import { quickActions } from './selftest/quick-actions';
 import { editDetails } from './selftest/edit-details';
 import { ports } from './selftest/ports';
@@ -63,6 +64,7 @@ import { executionScopes } from './selftest/execution-scopes';
 import { routingPolicy } from './selftest/routing-policy';
 import { docLinks } from './selftest/doc-links';
 import { offline } from './selftest/offline';
+import { formAccess } from './selftest/form-access';
 
 /** Every example the test build has: the public catalog, then the internal test examples. */
 const ALL_EXAMPLES = EXAMPLES.concat(INTERNAL_EXAMPLES);
@@ -118,6 +120,7 @@ export const SECTIONS: Section[] = [
   { name: 'help-manual', model: 'enterprise-wan.yaml', run: helpManual },
   { name: 'quick-actions', model: 'enterprise-wan.yaml', run: quickActions },
   { name: 'edit-details', model: 'enterprise-wan.yaml', run: editDetails },
+  { name: 'form-access', model: 'enterprise-wan.yaml', run: formAccess },
   { name: 'ports', model: 'long-labels.yaml', run: ports },
   { name: 'device-model', model: 'cross-domain.yaml', run: deviceModel },
   { name: 'services-wifi', model: 'enterprise-campus.yaml', run: servicesWifi },
@@ -135,6 +138,7 @@ export const SECTIONS: Section[] = [
   { name: 'execution-scopes', model: null, run: executionScopes },
   { name: 'routing-policy', model: 'enterprise-wan.yaml', run: routingPolicy },
   { name: 'doc-links', model: null, run: docLinks },
+  { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },
 ];
 

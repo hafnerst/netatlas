@@ -76,9 +76,9 @@ test('the defaults and the Start dialog: Protocols, then Senders (open), then th
     assert.equal(await page.eval(`document.getElementById('sim-pd-senders-diagram').disabled`), false, 'Selected in diagram available');
     await page.click('#modal [data-value="start"]');
     await page.settle(150);
-    // the setup panel: Protocols, Senders (collapsed, its summary), the parameters
-    const s = await page.eval(`(() => { const b = document.getElementById('sim-setup-body'); const kids = Array.from(b.children).map((c) => c.className.split(' ')[0]); return { order: kids.filter((k) => ['pp', 'snd', 'psecs'].indexOf(k) >= 0), open: document.getElementById('sim-setup-senders-toggle').getAttribute('aria-expanded'), sum: ${SUM('sim-setup-senders')}, stored: sessionStorage.getItem('netatlas.sim.senders') }; })()`);
-    assert.deepEqual(s, { order: ['pp', 'snd', 'psecs'], open: 'false', sum: 'Senders (1 of 22): User PC', stored: '["pc1"]' });
+    // the setup panel: Protocols (a disclosure, 'sp-disc', one line until opened), Senders (collapsed, its summary), the parameters
+    const s = await page.eval(`(() => { const b = document.getElementById('sim-setup-body'); const kids = Array.from(b.children).map((c) => c.className.split(' ')[0]); return { order: kids.filter((k) => ['sp-disc', 'snd', 'psecs'].indexOf(k) >= 0), open: document.getElementById('sim-setup-senders-toggle').getAttribute('aria-expanded'), sum: ${SUM('sim-setup-senders')}, stored: sessionStorage.getItem('netatlas.sim.senders') }; })()`);
+    assert.deepEqual(s, { order: ['sp-disc', 'snd', 'psecs'], open: 'false', sum: 'Senders (1 of 22): User PC', stored: '["pc1"]' });
     // remembered for the next start (with nothing selected)
     await page.eval(`netatlas.exitSimulation(), netatlas.select(null), netatlas.openStartDialog(), true`);
     await page.settle(150);

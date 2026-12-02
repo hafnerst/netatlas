@@ -164,5 +164,34 @@ export async function quickActions(ctx: SelfTestContext): Promise<void> {
       );
       md().markSaved();
     }
+    {
+      // the Objects list from the keyboard (A11Y-4): each section's heading and rows share one Tab stop (a roving
+      // tabindex), the quick actions are out of the Tab order, and the arrows move within the section
+      await fresh();
+      const secs = Array.from(doc.querySelectorAll('#outline-body [data-section]'));
+      const shape = secs.map((sec) => {
+        const stops = Array.from(sec.querySelectorAll('.ol-toggle, .ol-item')).filter((e) => (e as HTMLElement).tabIndex === 0).length;
+        const quickOut = Array.from(sec.querySelectorAll('.ol-quick button')).every((e) => (e as HTMLElement).tabIndex === -1);
+        return `${sec.getAttribute('data-section')}:${stops}:${quickOut}`;
+      });
+      const head = q('#outline-body [data-section="device"] .ol-toggle') as HTMLElement;
+      head.focus();
+      const key = (k: string): boolean => (doc.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+      const handled = !key('ArrowDown');
+      const first = doc.activeElement as HTMLElement;
+      key('ArrowDown');
+      const second = doc.activeElement as HTMLElement;
+      const moved = handled && first.classList.contains('ol-item') && second.classList.contains('ol-item') && second !== first && second.tabIndex === 0 && first.tabIndex === -1 && head.tabIndex === -1;
+      key('Home');
+      const home = doc.activeElement === head && head.tabIndex === 0;
+      // (the status bar is no live region; a model opened is said once in #status-live: A11Y-11)
+      const live = q('#status-live') as HTMLElement;
+      check('a model opened is announced once in its own status element, not by re-reading the status bar', !!live && live.getAttribute('role') === 'status' && /^Opened enterprise-wan\.yaml: /.test(live.textContent || '') && !q('#status')!.hasAttribute('aria-live'), live ? live.textContent || '' : 'missing');
+      check(
+        'Objects list: one Tab stop per section (heading and rows), the quick actions out of the Tab order; Down and Home move within the section and carry the Tab stop',
+        secs.length >= 5 && shape.every((x) => /:1:true$/.test(x)) && moved && home,
+        `${shape.join(' ')} moved=${moved} home=${home}`,
+      );
+    }
   }
 }

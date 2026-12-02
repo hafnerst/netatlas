@@ -45,14 +45,15 @@ test('Analyze with real keys: T enters Trace path with the keyboard in its form;
     await page.settle(100);
     assert.deepEqual(await page.eval(WS), { ws: 'analyze', tool: 'communication', active: 'trace-from', trace: false });
     const seq = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await page.key('F6', 'F6', 117);
       seq.push(await page.eval(REGION));
     }
-    assert.deepEqual(seq, ['canvas-wrap', 'side', 'sim-dock', 'outline'], 'F6: the next region each time, round to the left panel');
+    // (the header is the first region, A11Y-7: its first control, the File menu button, takes the focus)
+    assert.deepEqual(seq, ['canvas-wrap', 'side', 'sim-dock', 'menu-btn', 'outline'], 'F6: the next region each time, round to the left panel');
     assert.equal((await page.eval(WS)).active, 'trace-from', 'F6: into the left panel, where the focus was');
     await page.key('F6', 'F6', 117, 8);
-    assert.equal(await page.eval(REGION), 'sim-dock', 'Shift+F6: back');
+    assert.equal(await page.eval(REGION), 'menu-btn', 'Shift+F6: back (to the header)');
     await page.key('F6', 'F6', 117);
     await page.key('Escape', 'Escape', 27);
     await page.settle(80);

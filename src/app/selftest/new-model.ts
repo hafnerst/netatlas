@@ -96,12 +96,23 @@ export async function newModel(ctx: SelfTestContext): Promise<void> {
   await tick();
   click('#side-body [data-act="add-iface"]');
   await tick();
+  // + Add on Links opens the draft (as Connect does): nothing is in the model until both ends are chosen and it is created
   click('#outline [data-act="add-entity"][data-kind="link"]');
   await tick();
-  await setField('#side-body select[data-t="ep-dev"][data-p=\'["links",0,"a"]\']', 'router1');
-  await setField('#side-body select[data-t="ep-if"][data-p=\'["links",0,"a"]\']', 'eth0');
-  await setField('#side-body select[data-t="ep-dev"][data-p=\'["links",0,"b"]\']', 'edge2');
-  await setField('#side-body select[data-t="ep-if"][data-p=\'["links",0,"b"]\']', 'eth0');
+  {
+    const create = q('#draft-create') as HTMLButtonElement | null;
+    check(
+      '+ Add on Links opens a draft with the ends to choose (End A’s device has the focus) and writes nothing: Create is disabled and says what to do',
+      !!create && create.disabled && !/\nlinks:/.test(app.exportText()) && (doc.activeElement as HTMLElement | null)?.id === 'draft-end-0' && /^Choose the device of End A\.$/.test((q('#draft-err-ends') || { textContent: '' }).textContent || '') && (app.mdoc as ModelDoc).errors.length === 0,
+      `${(q('#draft-err-ends') || { textContent: '' }).textContent} / focus ${(doc.activeElement as HTMLElement | null)?.id}`,
+    );
+  }
+  await setField('#draft-end-0', 'router1');
+  await setField('#draft-port-0', 'eth0');
+  await setField('#draft-end-1', 'edge2');
+  await setField('#draft-port-1', 'eth0');
+  click('#draft-create');
+  await tick();
   click('[data-view-btn="physical"]');
   check('link created in the editor is drawn as a cable', count('.cable') === 1 && (app.mdoc as ModelDoc).valid, JSON.stringify((app.mdoc as ModelDoc).errors.map((e) => e.message)));
 
@@ -214,30 +225,34 @@ export async function newModel(ctx: SelfTestContext): Promise<void> {
     check('selecting an aggregate highlights its member ports and their cables; selecting a tunnel its source port, that cable and the destination device', bond && tun, `${bond} ${tun}`);
     app.select(null);
   }
+  // + Add on Relations: the draft, with its endpoints and protocol to choose; nothing invalid is ever written
   click('#outline [data-act="add-entity"][data-kind="relation"]');
   await tick();
   {
-    const dr = app.mdoc as ModelDoc;
-    const inp = q('#side-body [data-p=\'["relations",0,"protocol"]\']') as HTMLInputElement | null;
-    const errs = dr.errors.map((e) => e.message).join(' | ');
-    const fieldErr = Array.prototype.map.call(doc.querySelectorAll('#side-body .field-err'), (e: Element) => e.textContent).join(' | ');
+    const inp = q('#draft-protocol') as HTMLInputElement | null;
+    const msg = (k: string): string => (q('#draft-err-' + k) || { textContent: '' }).textContent || '';
     check(
-      'a new relation has no protocol: empty field with a prompt; missing protocol and endpoints are reported',
-      !!inp && inp.value === '' && inp.placeholder === 'Select or type a protocol' && !/protocol:/.test(dr.exportText()) &&
-        /missing required key "protocol"/.test(errs) && /at least 2 endpoints/.test(errs) && /protocol/.test(fieldErr) && count('g.rel') === 0,
-      errs + ' // ' + fieldErr,
+      'a new relation (+ Add) has no protocol: an empty field with a prompt; what is missing (endpoints, protocol) is said as instructions, and nothing is in the model',
+      !!inp && inp.value === '' && inp.placeholder === 'Select or type a protocol' && !/\nrelations:/.test(app.exportText()) && count('g.rel') === 0 &&
+        msg('ends') === 'Choose the device of endpoint 1.' && msg('protocol') === 'Choose a protocol (or type its name).' && (q('#draft-create') as HTMLButtonElement).disabled,
+      msg('ends') + ' // ' + msg('protocol'),
     );
-    click('#btn-save-as');
-    await tick(10);
-    check('the incomplete relation makes export warn explicitly ("Download anyway")', /has errors/.test(q('#modal h2')!.textContent || '') && !!q('#modal [data-value="download"].danger'));
-    await answerDialog('cancel');
+    // (the export warning about an incomplete relation, checked here before, has nothing left to warn about)
+    check('… so the model has no error from it: the draft is not in the model', (app.mdoc as ModelDoc).errors.length === 0, (app.mdoc as ModelDoc).errors.map((e) => e.message).join(' | '));
   }
-  await setField('#side-body [data-p=\'["relations",0,"protocol"]\']', 'gre');
-  check('choosing a protocol saves exactly that value', /protocol: gre\n/.test((app.mdoc as ModelDoc).exportText()));
-  await setField('#side-body select[data-t="ep-append"]', 'router1');
-  await setField('#side-body select[data-t="ep-append"]', 'edge2');
-  await setField('#side-body select[data-t="ep-if"][data-p=\'["relations",0,"endpoints",0]\']', 'lo0');
-  await setField('#side-body select[data-t="ep-if"][data-p=\'["relations",0,"endpoints",1]\']', 'lo0');
+  await setField('#draft-end-0', 'router1');
+  await setField('#draft-port-0', 'lo0');
+  await setField('#draft-end-1', 'edge2');
+  await setField('#draft-port-1', 'lo0');
+  {
+    const p = q('#draft-protocol') as HTMLInputElement;
+    p.value = 'gre';
+    p.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+  }
+  click('#draft-create');
+  await tick();
+  check('choosing a protocol saves exactly that value', /protocol: gre\n/.test((app.mdoc as ModelDoc).exportText()) && /- id: rel1\n/.test((app.mdoc as ModelDoc).exportText()), (app.mdoc as ModelDoc).exportText().slice(-300));
   await setField('#side-body select[data-t="over-append"]', 'link1');
   {
     // direction: a two-way switch, bidirectional by default and not written

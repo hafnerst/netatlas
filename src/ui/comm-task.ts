@@ -355,7 +355,15 @@ export class CommTask implements AnalyzeTaskModule {
         }
         this.syncContext();
       },
-      submit: () => void this.check(),
+      submit: () => {
+        // the answer is read next: the focus goes to its summary (a screen reader says it)
+        if (!this.check()) return;
+        const sum = this.host.doc.getElementById('diag-summary');
+        if (sum) {
+          sum.setAttribute('tabindex', '-1');
+          sum.focus();
+        }
+      },
       swap: () => {
         this.form = { ...this.form, from: this.form.to, to: this.form.from };
         this.renderWindow();

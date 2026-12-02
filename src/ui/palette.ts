@@ -111,6 +111,11 @@ export function commandItems(commands: Command[], stateOf: (c: Command) => Comma
   return commands.map((c) => ({ key: 'cmd:' + c.id, kind: 'command', label: c.label, sub: c.group, keys: keyLabel(c.keys, mac), words: c.keywords || '', state: stateOf(c), mode: !!c.mode }));
 }
 
+/** The reason a command is not available, said once: a reason that already starts with "Not available" is not prefixed again. */
+export function reasonLine(reason: string): string {
+  return /^not available/i.test(reason) ? reason : 'Unavailable: ' + reason;
+}
+
 /** At most this many results are listed (the rest: keep typing). */
 export const PALETTE_LIMIT = 60;
 
@@ -126,7 +131,9 @@ export function rankItems(items: PaletteItem[], query: string, recent: string[])
   if (!q) {
     const byKey = new Map(items.map((x) => [x.key, x] as [string, PaletteItem]));
     const first = recent.map((k) => byKey.get(k)).filter((x): x is PaletteItem => !!x).map((x) => ({ ...x, recent: true }));
-    const cmds = items.filter((x) => x.kind === 'command' && !rec.has(x.key)).map((x) => ({ ...x, recent: false }));
+    // the commands that can be run come first (a stable partition: each group keeps its order)
+    const cmds0 = items.filter((x) => x.kind === 'command' && !rec.has(x.key));
+    const cmds = cmds0.filter((x) => x.state.enabled).concat(cmds0.filter((x) => !x.state.enabled)).map((x) => ({ ...x, recent: false }));
     const all = first.concat(cmds);
     return { items: all.slice(0, PALETTE_LIMIT), more: Math.max(0, all.length - PALETTE_LIMIT) };
   }
@@ -138,7 +145,8 @@ export function rankItems(items: PaletteItem[], query: string, recent: string[])
     if (s === null) continue;
     scored.push({ x, s: s + (rec.has(x.key) ? 15 - (rec.get(x.key) as number) : 0) });
   }
-  scored.sort((p, r) => r.s - p.s || (p.x.kind === r.x.kind ? 0 : p.x.kind === 'command' ? -1 : 1) || (p.x.label < r.x.label ? -1 : p.x.label > r.x.label ? 1 : 0));
+  // at the same score what can be run comes before what cannot (Enter should do something on the first row)
+  scored.sort((p, r) => r.s - p.s || Number(r.x.state.enabled) - Number(p.x.state.enabled) || (p.x.kind === r.x.kind ? 0 : p.x.kind === 'command' ? -1 : 1) || (p.x.label < r.x.label ? -1 : p.x.label > r.x.label ? 1 : 0));
   const all = scored.map((y) => ({ ...y.x, recent: rec.has(y.x.key) }));
   return { items: all.slice(0, PALETTE_LIMIT), more: Math.max(0, all.length - PALETTE_LIMIT) };
 }
@@ -180,7 +188,7 @@ export function paletteList(doc: Document, ranked: { items: Array<PaletteItem & 
             x.state.checked !== undefined ? el(doc, 'span', { class: 'pal-sub' }, [x.state.checked ? ' · on' : ' · off']) : null,
           ]),
           x.keys ? el(doc, 'kbd', { class: 'pal-keys' }, [x.keys]) : null,
-          disabled && x.state.reason ? el(doc, 'span', { class: 'pal-reason' }, ['Unavailable: ' + x.state.reason]) : null,
+          disabled && x.state.reason ? el(doc, 'span', { class: 'pal-reason' }, [reasonLine(x.state.reason)]) : null,
         ],
       ),
     );

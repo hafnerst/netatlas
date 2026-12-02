@@ -88,18 +88,32 @@ async function undoBack(page, what, back, gone) {
   assert.ok(ok, `${what}: after undo the focus is on ${back}, not ${await page.eval(`document.activeElement.outerHTML.slice(0, 120)`)}`);
 }
 
-test('+ Add in the outline: every kind of object, selected in the diagram, its row in view, the cursor in its ID; undo returns to + Add', { skip, timeout: 240000 }, async () => {
+// (FORM-4: the cursor goes to the first essential field — a device's type, a network's prefix, a group's kind, a protocol's ID;
+// a link or a relation opens the draft, its first end's device focused, nothing written; Escape discards it, back to + Add)
+test('+ Add in the outline: every kind of object, selected in the diagram, its row in view, the cursor in its first essential field; undo returns to + Add; a link or relation is a draft until created', { skip, timeout: 240000 }, async () => {
   const page = await start();
   try {
     await open(page, 'enterprise-wan.yaml', null);
+    const FIRST = { device: 'type', network: 'cidr', group: 'kind', protocol: 'id' };
     for (const kind of ['device', 'link', 'network', 'relation', 'group', 'protocol']) {
       const n = await count(page, `netatlas.mdoc.entities('${kind}').length`);
       await press(page, `#outline-body [data-act="add-entity"][data-kind="${kind}"]`);
       const s = await page.eval(STATE);
-      ready(s, kind, { field: 'id' });
+      if (kind === 'link' || kind === 'relation') {
+        assert.equal(await page.eval(`document.activeElement.id`), 'draft-end-0', `${kind}: the first end's device has the focus`);
+        assert.equal(s.tab, 'edit', kind);
+        assert.equal(await count(page, `netatlas.mdoc.entities('${kind}').length`), n, `${kind}: nothing is written before Create`);
+        await page.key('Escape', 'Escape', 27);
+        await page.settle(120);
+        assert.equal(await page.eval(`!!document.getElementById('draft-create')`), false, `${kind}: Escape discards the draft`);
+        assert.ok(await page.call((k) => document.activeElement.matches(`[data-act="add-entity"][data-kind="${k}"]`), kind), `${kind}: the focus is back on + Add`);
+        continue;
+      }
+      ready(s, kind);
+      assert.equal(JSON.parse(s.p).slice(-1)[0], FIRST[kind], `${kind}: the first essential field (${s.p})`);
       assert.match(s.toast, new RegExp(`^Added ${kind} “`), kind);
       assert.ok(s.row && s.row.inView, `${kind}: its outline row is in view`);
-      if (kind === 'device') assert.equal(s.diagram, 'device:' + s.value, 'a new device is selected in the diagram');
+      if (kind === 'device') assert.equal(s.diagram, 'device:' + (await page.eval(`netatlas.mdoc.entities('device').slice(-1)[0].id`)), 'a new device is selected in the diagram');
       // typing replaces the proposed id
       await undoBack(page, kind, `[data-act="add-entity"][data-kind="${kind}"]`, `netatlas.mdoc.entities('${kind}').length === ${n}`);
     }
@@ -221,7 +235,7 @@ test('addresses, protocols, interface groups, attributes, endpoints, members and
     // an attribute: the new key's value is focused
     await open(page, 'enterprise-wan.yaml', 'device:hq-fw');
     // the device's own attributes (not an interface's): its "+ new key" field
-    await page.eval(`(() => { const i = [...document.querySelectorAll('#side-body input[data-t="g-newkey"]')].find((x) => /^\\["devices",\\d+,"attrs"\\]$/.test(x.getAttribute('data-p'))); i.closest('details').open = true; i.scrollIntoView({ block: 'nearest' }); i.focus(); return document.activeElement === i; })()`);
+    await page.eval(`(() => { const i = [...document.querySelectorAll('#side-body input[data-t="g-newkey"]')].find((x) => /^\\["devices",\\d+,"attrs"\\]$/.test(x.getAttribute('data-p'))); for (let d = i.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; i.scrollIntoView({ block: 'nearest' }); i.focus(); return document.activeElement === i; })()`);
     await page.type('rack-unit');
     await page.key('Enter', 'Enter', 13);
     s = await page.eval(STATE);

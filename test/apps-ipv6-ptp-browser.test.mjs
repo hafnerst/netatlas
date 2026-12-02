@@ -64,7 +64,7 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       assert.deepEqual(sync.labels.slice(0, 4), ['Id *', 'Name *', 'Profile *', 'Peer *']);
       assert.equal(sync.adv, true, 'Advanced is closed');
       assert.ok(sync.advLabels.some((l) => /^Request size/.test(l)) && sync.advLabels.indexOf('Timeout') >= 0 && sync.advLabels.indexOf('Retries') >= 0, sync.advLabels.join(', '));
-      assert.equal(sync.note, 'ⓘ Modeled behavior');
+      assert.equal(sync.note, 'Modeled behavior'); // the ⓘ is an inline SVG now (FORM-11): no glyph, no space in the text
       assert.equal(sync.noteOpen, false);
       assert.match(sync.noteAria, /^TCP client \(request\/response\): Modeled behavior \(what NetAtlas simulates\)$/);
       // the support note by keyboard: focus, Enter opens it

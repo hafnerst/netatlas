@@ -248,3 +248,40 @@ test('editor: removing a service lists its values and what stays reported (the c
   d.addBlock(['devices', r, 'services', 'ntp'], 'NTP');
   assert.ok(d.result.errors.some((e) => /needs its stratum/.test(e.message)));
 });
+
+// ------------------------------------------------ the editor's parameter rules (FORM-2, FORM-12)
+
+test('an endpoint parameter applies only where it can: route reflection (rr-client, cluster-id) on iBGP, not on eBGP; the editor and the check use one rule', () => {
+  const Sv = load('model/services.js');
+  const m = validate.loadModel(`netatlas: 1
+devices:
+  - {id: a, type: router, protocols: {bgp: {asn: 65001}}, interfaces: [{id: x, ip: 10.0.0.1/30}]}
+  - {id: b, type: router, protocols: {bgp: {asn: 65002}}, interfaces: [{id: x, ip: 10.0.0.2/30}]}
+  - {id: c, type: router, protocols: {bgp: {asn: 65001}}, interfaces: [{id: x, ip: 10.0.1.1/30}, {id: y, ip: 10.0.0.5/30}]}
+relations:
+  - {id: e-ab, protocol: bgp, endpoints: ["a:x", "b:x"]}
+  - {id: i-ac, protocol: ibgp, endpoints: ["a:x", "c:x"]}
+  - {id: w-bc, protocol: ebgp, endpoints: ["b:x", "c:y"]}
+`).model;
+  const def = m.services.get('bgp');
+  const p = (k) => def.params.find((x) => x.key === k);
+  const rel = (id) => m.index.relations.get(id);
+  // different ASes, or written as ebgp: external
+  assert.deepEqual(['e-ab', 'i-ac', 'w-bc'].map((id) => Sv.bgpExternal(m, rel(id))), [true, false, true]);
+  for (const k of ['rr-client', 'cluster-id']) assert.deepEqual(['e-ab', 'i-ac', 'w-bc'].map((id) => Sv.paramApplies(p(k), m, rel(id))), [false, true, false], k);
+  // the others always apply
+  for (const k of ['peer-as', 'hold', 'keepalive']) assert.ok(['e-ab', 'i-ac', 'w-bc'].every((id) => Sv.paramApplies(p(k), m, rel(id))), k);
+});
+
+test('a parameter\'s default (the editor\'s placeholder): its own, else the simulation profile\'s timer it sets; a suggestion chip is never the default', () => {
+  const Sv = load('model/services.js');
+  const P = load('model/sim-profiles.js');
+  const svc = (id) => Sv.BUILTIN_SERVICES.find((s) => s.id === id);
+  const at = (id, k) => Sv.paramDefault(id, svc(id).params.find((x) => x.key === k));
+  assert.deepEqual([at('ospf', 'hello'), at('ospf', 'dead'), at('ospf', 'priority'), at('ospf', 'area')], ['10', '40', '1', '0']);
+  assert.deepEqual([at('bgp', 'hold'), at('bgp', 'keepalive'), at('bgp', 'peer-as')], ['90', '30', undefined]);
+  assert.deepEqual([at('bfd', 'interval'), at('bfd', 'multiplier')], ['1s', '3']);
+  // the timers' values are the profiles' (one source)
+  assert.equal(String(P.simProfile('ospf').timers.find((t) => t.param === 'hello').seconds), at('ospf', 'hello'));
+  for (const s of Sv.BUILTIN_SERVICES) for (const x of s.params) assert.ok(!(x.suggest || []).includes(Sv.paramDefault(s.id, x)), `${s.id}.${x.key}: its default is not a chip`);
+});

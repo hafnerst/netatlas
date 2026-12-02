@@ -78,7 +78,7 @@ for (const dark of [false, true]) {
       assert.match(ind.shadow, /inset/);
       assert.match(ind.shadow, /2px/);
       assert.equal(ind.pe, 'none');
-      assert.equal(ind.label, '◈ Simulation running');
+      assert.equal(ind.label, 'Simulation running'); // ux-general: the mark is an inline icon, no longer a font glyph in the text
       assert.equal(ind.labelVisible, true);
       // the border never catches a click: at the diagram's very edge the diagram (or what is drawn there) is hit
       // (at the bottom edge the simulation panel's splitter reaches over it: a panel, above the overlays)

@@ -564,6 +564,13 @@ export class SimController implements SimulationMode {
     this.shownChanged();
   }
 
+  /** the one line of the setup's protocol list: how many are shown */
+  private protoSummary: HTMLElement | null = null;
+
+  private syncProtoSummary(): void {
+    if (this.protoSummary) this.protoSummary.textContent = ` · ${this.shown.size} of ${this.entries.length} protocols`;
+  }
+
   /** the view the pacing last showed */
   private viewSeen: string | null = null;
 
@@ -571,6 +578,7 @@ export class SimController implements SimulationMode {
     this.pacer.reshow();
     this.logKey = '';
     if (this.picker) this.picker.set(this.shown);
+    this.syncProtoSummary();
     if (this.host.shownChanged) this.host.shownChanged(new Set(this.shown));
     this.refresh(true);
   }
@@ -1880,8 +1888,13 @@ export class SimController implements SimulationMode {
     // (a setup built again: the old senders list lets go of what it listened to)
     if (this.sendersUi) this.sendersUi.dispose();
     this.picker = protocolPicker(doc, { id: 'sim-setup-protos', entries: this.entries, shown: this.shown, color: (p) => this.color(p), onChange: (ids) => this.setShownSet(ids) });
-    box.appendChild(this.picker.el);
-    box.appendChild(el(doc, 'p', { class: 'muted small sp-note' }, ['Every protocol runs; unchecked ones are not drawn or logged.']));
+    // the protocols are one line until opened ("7 of 7 protocols"): the list repeated the Start dialog and pushed the rest down
+    const protoBody = el(doc, 'div', { class: 'sp-proto-body' }, [this.picker.el, el(doc, 'p', { class: 'muted small sp-note' }, ['Every protocol runs; unchecked ones are not drawn or logged.'])]);
+    const protoDisc = this.disclosure(doc, 'sim-setup-proto-body', 'Protocol traffic shown', protoBody);
+    this.protoSummary = el(doc, 'span', { class: 'sp-sum muted small' });
+    (protoDisc.querySelector('.sp-toggle') as HTMLElement).appendChild(this.protoSummary);
+    this.syncProtoSummary();
+    box.appendChild(protoDisc);
     this.sendersUi = sendersPicker(doc, { id: 'sim-setup-senders', model: this.host.model(), selected: this.senders, open: false, diagram: () => (this.host.diagramDevices ? this.host.diagramDevices() : new Set()), onChange: (s) => this.setSenders(s) });
     box.appendChild(this.sendersUi.el);
     this.editor = paramEditor(doc, { id: 'sim-pw', values: this.sim.params.simValues(), onChange: (k, v) => this.setParam(k, v) });

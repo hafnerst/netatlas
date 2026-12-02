@@ -141,14 +141,14 @@ test('the simulation layout: setup and actions in place of the Objects list and 
     assert.equal(await page.eval(`Math.round(document.getElementById('sim-dock').getBoundingClientRect().height)`), await page.eval(`netatlas.dockBounds().min`), 'never lower than its minimum');
     await page.key('Enter', 'Enter', 13);
     assert.ok(Math.abs((await page.eval(`document.getElementById('sim-dock').getBoundingClientRect().height`)) - h0) < 2, 'Enter: the default height');
-    // F6: left panel, diagram, right panel, the simulation panel, round again; Shift+F6 back
+    // F6: right panel, the simulation panel, the header (A11Y-7: its first control, the File menu button), the left panel, the diagram, round again; Shift+F6 back
     await page.eval(`document.getElementById('canvas').focus(), true`);
     const seq = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await page.key('F6', 'F6', 117);
       seq.push(await page.eval(REGION));
     }
-    assert.deepEqual(seq, ['side', 'sim-dock', 'outline', 'canvas-wrap']);
+    assert.deepEqual(seq, ['side', 'sim-dock', 'menu-btn', 'outline', 'canvas-wrap']);
     await page.key('F6', 'F6', 117, 8);
     assert.equal(await page.eval(REGION), 'outline');
     // Exit: the Objects list and the Inspector's Legend tab again, core1 still selected, the same zoom
@@ -221,6 +221,8 @@ test('the in-diagram menu with the mouse and the keyboard; the device tables in 
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#sim-status-table thead th')).map((h) => h.textContent)`), ['Protocol', 'Session', 'State', 'Details']);
     // the protocols shown: unticking OSPF in the setup changes nothing else
     const t0 = await page.eval(`netatlas.simController().sim.now`);
+    // (the protocols are one line until opened: "Protocol traffic shown")
+    await page.eval(`document.getElementById('sim-setup-proto-body-toggle').click(), true`);
     await page.eval(`document.querySelector('#sim-setup input[data-sim-proto="ospf"]').scrollIntoView({ block: 'center' }), true`);
     await page.click('#sim-setup input[data-sim-proto="ospf"]');
     await page.settle(80);

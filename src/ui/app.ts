@@ -12,7 +12,8 @@ import { Pt } from '../layout/geometry';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
-import { el, materialize, mount, setPaint } from './dom';
+import { el, icon, materialize, mount, setPaint } from './dom';
+import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
 import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
 import { ArrangeController, ArrangeHost } from './arrange-controller';
@@ -29,7 +30,7 @@ import { ThemeController, themeButtonText } from './theme';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
-import { licenseBody, manualBody } from './help';
+import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
 import { EXAMPLES } from '../generated/examples';
@@ -82,6 +83,9 @@ import { ParamValue, readStoredParams } from '../analysis/sim/params';
 import { protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
+import { applyRoving, outlineKey, rovingFocus } from './outline-keys';
+import { ToolbarFit } from './toolbar-fit';
+import { plural } from './plural';
 import { generateMac } from '../analysis/helpers';
 import { Command, buildCommands, isMac, keyLabel, matchesKey } from './commands';
 import { PaletteItem, commandItems, objectItems, paletteList, rankItems, resultsText } from './palette';
@@ -96,6 +100,14 @@ type Tab = 'edit' | 'details' | 'legend' | 'relations' | 'problems' | 'yaml';
 const SIM_PARAMS_KEY = 'netatlas.sim.params';
 /** the simulation panel's height, chosen with its splitter (local storage) */
 // (a new key: heights remembered with the earlier, taller default don't override the three-row default)
+/** "Undone: Add device “d1”": the step a history entry names, kept to one short line. */
+function stepNote(what: string, step: string | null): string {
+  if (!step) return what + '.';
+  return `${what}: ${step.length > 48 ? step.slice(0, 47) + '…' : step}`;
+}
+
+const KEYS_KEY = 'netatlas.keysCard';
+
 export const DOCK_KEY = 'netatlas.simPanelHeight3';
 /** the senders chosen in Start simulation… or the Simulation setup, for the next start in this browser session (null: every device) */
 const SIM_SENDERS_KEY = 'netatlas.sim.senders';
@@ -135,7 +147,7 @@ export class App {
   private viewport: SVGGElement;
   private zoom = { k: 1, tx: 0, ty: 0 };
   private bounds: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  private tab: Tab = 'legend';
+  private tab: Tab = 'edit';
   private sourceLines: string[] = [];
   /** errors of a file that could not be opened at all (YAML syntax etc.) */
   private loadErrors: Issue[] = [];
@@ -318,6 +330,7 @@ export class App {
   private fail(name: string, errors: Issue[], lines: string[]): LoadOutcome {
     this.loadErrors = errors;
     this.loadErrorName = name;
+    if (!this.mdoc) this.tab = 'problems';
     if (this.mdoc) {
       const body: Array<Node | string> = [
         `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
@@ -350,7 +363,7 @@ export class App {
     if (this.session) this.session.setView(prevView);
     this.comm.forNewModel();
     this.endForNewModel();
-    this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'legend';
+    this.tab = doc.errors.length || doc.warnings.length ? 'problems' : this.tab === 'yaml' ? 'yaml' : 'edit';
     this.computeErrorRefs();
     this.render();
     this.fit();
@@ -369,6 +382,10 @@ export class App {
       }
     }
     this.updateChrome();
+    // the fit above ran before the chrome took its final size (the panels, the toolbar's level): fit again if the canvas
+    // changed meanwhile (a ResizeObserver may never see it, when the size is back to what it last reported by the next frame)
+    const f = this.fitted;
+    if (this.session && f && (this.svg.clientWidth !== f.w || this.svg.clientHeight !== f.h)) this.fit();
   }
 
   newModel(): void {
@@ -419,7 +436,10 @@ export class App {
    * all; at most one is open. Opening with `focus` moves the focus to its
    * first available entry (keyboard use).
    */
-  openMenu(menuId: string | null, focus = false): void {
+  openMenu(menuId: string | null, focus = false, keepOverflow = false, keep: HTMLElement | null = null): void {
+    // opening a menu closes the header's popovers (but the one that holds `keep`); a menu that lives in the overflow menu keeps that one open
+    if (this.tbFit) this.tbFit.closePopovers(keep);
+    if (!keepOverflow && !(menuId && this.$(menuId).closest('#overflow-menu'))) this.setOverflow(false);
     for (const [btnId, id] of App.MENUS) {
       const menu = this.$(id);
       const btn = this.$(btnId);
@@ -437,6 +457,35 @@ export class App {
         (first || btn).focus();
       }
     }
+  }
+
+  /** The overflow menu ("⋯" or "☰": the menus that don't fit the header). `focus` moves the focus to its first entry. */
+  setOverflow(open: boolean, focus = false): void {
+    const panel = this.$('overflow-menu');
+    const btn = this.$('overflow-btn') as HTMLButtonElement;
+    const show = open && !(btn.parentElement as HTMLElement).hidden;
+    if (show) {
+      this.openMenu(null, false, true);
+      this.openMoreFilters(false);
+      this.openDevices(false);
+      this.openTypes(false);
+    }
+    panel.hidden = !show;
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    btn.classList.toggle('active', show);
+    if (show) {
+      this.keepInWindow(panel);
+      if (focus) {
+        const first = panel.querySelector('button:not(:disabled)') as HTMLElement | null;
+        if (first) first.focus();
+      }
+    }
+  }
+
+  /** The entries of the overflow menu that can be reached now (its menu buttons, and the entries of the one expanded). */
+  private overflowItems(): HTMLElement[] {
+    const panel = this.$('overflow-menu');
+    return (Array.prototype.slice.call(panel.querySelectorAll('button:not(:disabled)')) as HTMLElement[]).filter((b) => !b.closest('[hidden]'));
   }
 
   /**
@@ -478,6 +527,9 @@ export class App {
       const btn = this.$(btnId);
       const menu = this.$(menuId);
       const isOpen = (): boolean => !menu.hidden;
+      // a menu that sits in the overflow menu is an accordion group there: the arrows move through the whole list,
+      // → opens it, ← or Esc closes it again (the overflow menu stays), and Esc on its button closes the overflow menu
+      const inOverflow = (): boolean => !!menu.closest('#overflow-menu');
       // the entries that can be reached now: enabled, and not inside a closed submenu
       const items = (): HTMLElement[] => (Array.prototype.slice.call(menu.querySelectorAll('button:not(:disabled)')) as HTMLElement[]).filter((b) => !b.closest('[hidden]'));
       const parentEntry = (el: Element | null): HTMLElement | null => {
@@ -485,8 +537,37 @@ export class App {
         return sub ? (menu.querySelector(`[aria-controls="${sub.id}"]`) as HTMLElement | null) : null;
       };
       const neighbour = (step: number): void => this.openMenu(App.MENUS[(at + step + App.MENUS.length) % App.MENUS.length][1], true);
-      btn.addEventListener('click', () => this.openMenu(isOpen() ? null : menuId));
+      btn.addEventListener('click', (e) => {
+        if (inOverflow()) {
+          // a click made with the keyboard has no pointer position: the focus then follows into the group
+          const opening = !isOpen();
+          this.openMenu(opening ? menuId : null, opening && (e as MouseEvent).detail === 0, true);
+        } else this.openMenu(isOpen() ? null : menuId);
+      });
       btn.addEventListener('keydown', (e) => {
+        if (inOverflow()) {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.openMenu(menuId, true, true);
+          } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (isOpen()) this.openMenu(null, false, true);
+            else {
+              this.setOverflow(false);
+              this.$('overflow-btn').focus();
+            }
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            e.stopPropagation();
+            const list = this.overflowItems();
+            const pos = list.indexOf(btn);
+            const to = e.key === 'Home' ? list[0] : e.key === 'End' ? list[list.length - 1] : list[(pos + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length];
+            if (to) to.focus();
+          } else if (e.key === 'Tab') this.setOverflow(false);
+          return;
+        }
         if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           this.openMenu(menuId, true);
@@ -511,6 +592,35 @@ export class App {
         } else this.openMenu(null);
       });
       menu.addEventListener('keydown', (e) => {
+        if (inOverflow()) {
+          const active = this.doc.activeElement as HTMLElement | null;
+          const owner = parentEntry(active);
+          if (owner && (e.key === 'Escape' || e.key === 'ArrowLeft')) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.setSubmenu(owner, false);
+            owner.focus();
+          } else if (active && active.getAttribute('aria-haspopup') === 'menu' && e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.setSubmenu(active, true, true);
+          } else if (e.key === 'Escape' || e.key === 'ArrowLeft') {
+            // back to this group's button; the overflow menu stays open
+            e.preventDefault();
+            e.stopPropagation();
+            this.openMenu(null, false, true);
+            btn.focus();
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            e.stopPropagation();
+            const all = this.overflowItems();
+            const at2 = all.indexOf(active as HTMLElement);
+            const to = e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : all[(at2 + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
+            if (to) to.focus();
+          } else if (e.key === 'ArrowRight') e.stopPropagation();
+          else if (e.key === 'Tab') this.setOverflow(false);
+          return;
+        }
         const list = items();
         const pos = list.indexOf(this.doc.activeElement as HTMLElement);
         const active = this.doc.activeElement as HTMLElement | null;
@@ -620,6 +730,7 @@ export class App {
       this.tab = 'edit';
       const row = this.$('outline-body').querySelector('.ol-item.active') as HTMLElement | null;
       if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+      this.revealSelected();
     }
     // selecting opens the object's form, except where the panel already follows the selection (its details, its place in the YAML)
     if (note === 'select' && this.tab !== 'edit' && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
@@ -638,16 +749,18 @@ export class App {
 
   undo(): void {
     const serial = this.mdoc ? this.mdoc.undoTop() : 0;
+    const step = this.mdoc ? this.mdoc.canUndo() : null;
     if (this.mdoc && this.mdoc.undo()) {
       this.editor.beforeUndo(serial);
-      this.afterEdit('Undone.');
+      this.afterEdit(stepNote('Undone', step));
       // a create taken back: the focus goes to what created it (its fields are gone)
       this.editor.focusAfterUndo(serial, this.$('side-body'), this.$('outline-body'));
     }
     this.syncLock();
   }
   redo(): void {
-    if (this.mdoc && this.mdoc.redo()) this.afterEdit('Redone.');
+    const step = this.mdoc ? this.mdoc.canRedo() : null;
+    if (this.mdoc && this.mdoc.redo()) this.afterEdit(stepNote('Redone', step));
     this.syncLock();
   }
 
@@ -723,7 +836,7 @@ export class App {
     if (this.copyName) return { kind: 'copy', text: `copy downloaded as “${this.copyName}”, not linked to a file` };
     if (this.example !== null) return { kind: 'example', text: 'built-in example, not saved as a file of yours' };
     if (d.origin === 'new') return { kind: 'new', text: 'new model, not saved yet' };
-    return { kind: 'unlinked', text: 'opened read-only: Save model as… to save it' };
+    return { kind: 'unlinked', text: 'not linked to a file: Save model as… to write it' };
   }
 
   /**
@@ -944,7 +1057,7 @@ export class App {
     this.sourceLines = [];
     this.errorRefs.clear();
     this.editor.reset();
-    this.tab = 'legend';
+    this.tab = 'edit';
     this.comm.forNewModel();
     this.endForNewModel();
     if (this.ws !== 'edit') this.showWorkspace('edit');
@@ -1159,6 +1272,26 @@ export class App {
 
   // --------------------------------------------------------------- zooming
 
+  /**
+   * A new object may be placed outside what the canvas shows: pan (never zoom) so that the selected one is
+   * in view, centred when it was not. The canvas is the diagram area only (the panels are beside it).
+   */
+  private revealSelected(): void {
+    const ref = this.session ? this.session.state.selected : null;
+    if (!ref) return;
+    const el = this.viewport.querySelector(`[data-ref="${ref.replace(/["\\]/g, '')}"]`);
+    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    const r = el.getBoundingClientRect();
+    const c = this.svg.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const m = 24;
+    const inside = r.left >= c.left + m && r.right <= c.right - m && r.top >= c.top + m && r.bottom <= c.bottom - m;
+    if (inside) return;
+    this.zoom.tx += c.left + c.width / 2 - (r.left + r.width / 2);
+    this.zoom.ty += c.top + c.height / 2 - (r.top + r.height / 2);
+    this.applyZoom();
+  }
+
   private applyZoom(): void {
     const z = this.zoom;
     this.viewport.setAttribute('transform', `translate(${round(z.tx)} ${round(z.ty)}) scale(${Math.round(z.k * 10000) / 10000})`);
@@ -1189,7 +1322,30 @@ export class App {
     }
     const k = Math.max(0.05, Math.min(1.5, Math.min(W / Math.max(1, b.w), H / Math.max(1, b.h)) * 0.96));
     this.zoom = { k, tx: W / 2 - (b.x + b.w / 2) * k, ty: top + H / 2 - (b.y + b.h / 2) * k };
+    this.fitted = { k: this.zoom.k, tx: this.zoom.tx, ty: this.zoom.ty, w: this.svg.clientWidth, h: this.svg.clientHeight };
     this.applyZoom();
+  }
+
+  /** The view `fit()` last set. While the view still equals it, the user has not panned or zoomed. */
+  private fitted: { k: number; tx: number; ty: number; w: number; h: number } | null = null;
+
+  /**
+   * Re-fit when the canvas changes size (panels get their width, a workspace opens, the window or a splitter
+   * moves), until the user pans or zooms. It fires on a size change only, so nothing re-arms itself.
+   */
+  private watchCanvasSize(): void {
+    const win = this.doc.defaultView as (Window & typeof globalThis) | null;
+    if (!win || typeof win.ResizeObserver !== 'function') return;
+    new win.ResizeObserver(() => {
+      // compare with the size the last fit used, not with the last size seen: a load can fit while the canvas is
+      // briefly wider (before the panels take their width) and shrink back within one frame, which an observer
+      // reports only as its final size
+      const w = this.svg.clientWidth;
+      const h = this.svg.clientHeight;
+      const f = this.fitted;
+      if (!w || !f || !this.session || (w === f.w && h === f.h)) return;
+      if (this.zoom.k === f.k && this.zoom.tx === f.tx && this.zoom.ty === f.ty) this.fit();
+    }).observe(this.svg);
   }
 
   /** Move the diagram by screen pixels (as the arrow keys do). */
@@ -1243,6 +1399,9 @@ export class App {
    * entry or one of its quick actions had the focus, the focus goes back to
    * that entry (after Duplicate: to the copy, which is now selected).
    */
+  /** the Objects list's Tab stop in each section (outline-keys.ts): what last had the focus there */
+  private outlineStops = new Map<string, string>();
+
   private renderOutline(): void {
     const box = this.$('outline-body');
     const a = this.doc.activeElement as HTMLElement | null;
@@ -1250,6 +1409,7 @@ export class App {
     const kind = a ? a.getAttribute('data-kind') : null;
     const index = a ? a.getAttribute('data-index') : null;
     this.editor.renderOutline(box, this.selectionContext());
+    applyRoving(box, this.outlineStops);
     if (this.editLock() && this.simulation) {
       const edits = box.querySelectorAll('[data-act="add-entity"], [data-act="dup-entity"], [data-act="del-entity"]');
       for (let i = 0; i < edits.length; i++) {
@@ -1270,8 +1430,14 @@ export class App {
       while (body.firstChild) body.removeChild(body.firstChild);
       return;
     }
-    const tabs = this.doc.querySelectorAll('#side .tabs button');
-    for (let i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === this.tab);
+    const tabs = this.doc.querySelectorAll('#side .tabs button[data-tab]');
+    for (let i = 0; i < tabs.length; i++) {
+      const on = tabs[i].getAttribute('data-tab') === this.tab;
+      tabs[i].classList.toggle('active', on);
+      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+      (tabs[i] as HTMLElement).tabIndex = on ? 0 : -1;
+      if (on) body.setAttribute('aria-labelledby', tabs[i].id);
+    }
     if (this.tabOverflow) this.tabOverflow.layout(this.tab);
     const focus = captureFocus(this.doc);
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
@@ -1305,7 +1471,7 @@ export class App {
     const exit = el(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'sim.exit' }, ['Exit simulation']);
     exit.addEventListener('click', () => void this.exitSimulation());
     return el(this.doc, 'div', { class: 'lock-note', role: 'note' }, [
-      el(this.doc, 'p', {}, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'strong', {}, ['Editing is paused during the simulation.']), ` ${what}`]),
+      el(this.doc, 'p', {}, [el(this.doc, 'span', { 'aria-hidden': 'true' }, [icon(this.doc, 'simulation'), ' ']), el(this.doc, 'strong', {}, ['Editing is paused during the simulation.']), ` ${what}`]),
       exit,
     ]);
   }
@@ -1462,6 +1628,8 @@ export class App {
 
   /** which severities of check findings the Problems tab lists (a view setting; all by default) */
   private problemsShown: { [s in Severity]: boolean } = { error: true, warning: true, info: true };
+  /** which severities of the file's own problems (format errors and warnings) the Problems tab lists */
+  private formatShown: { [s in Severity]?: boolean } = { error: true, warning: true };
 
   /**
    * The Problems tab: first what breaks the file's format (errors and
@@ -1490,7 +1658,21 @@ export class App {
     const fsec = el(this.doc, 'section', { class: 'problems-sec', 'data-problems': 'format', 'aria-labelledby': 'pr-format' }, [
       el(this.doc, 'h4', { id: 'pr-format', class: 'fgroup-title' }, [`The file (${format.length ? format.length : 'no problems'})`]),
     ]);
-    fsec.appendChild(format.length ? this.issueList(format, d.edited ? [] : this.sourceLines, true) : el(this.doc, 'p', { class: 'muted small' }, ['✓ The file follows the format.']));
+    if (format.length) {
+      // what to fix first: the counts, and the way to narrow the list to errors or to warnings
+      const errs = format.filter((f) => f.severity === 'error').length;
+      const warns = format.length - errs;
+      fsec.appendChild(el(this.doc, 'p', { class: 'pr-summary small', 'data-problems-summary': '' }, [[errs ? `${errs} ${errs === 1 ? 'error' : 'errors'}` : '', warns ? `${warns} ${warns === 1 ? 'warning' : 'warnings'}` : ''].filter((x) => x).join(', ')]));
+      if (errs && warns) {
+        const bar = el(this.doc, 'div', { class: 'pr-filter', role: 'group', 'aria-label': 'Show problems of the file of these severities' });
+        for (const sv of ['error', 'warning'] as Severity[]) {
+          const on = this.formatShown[sv];
+          bar.appendChild(el(this.doc, 'button', { type: 'button', class: 'mini pr-sev sev-' + sv + (on ? ' active' : ''), 'aria-pressed': on ? 'true' : 'false', 'data-format-filter': sv, title: `${on ? 'Hide' : 'Show'} the ${sv === 'error' ? 'errors' : 'warnings'} of the file` }, [sv === 'error' ? `Errors (${errs})` : `Warnings (${warns})`]));
+        }
+        fsec.appendChild(bar);
+      }
+    }
+    fsec.appendChild(format.length ? this.issueList(format, d.edited ? [] : this.sourceLines, true, (is) => this.formatShown[is.severity] !== false || !(format.some((f) => f.severity === 'error') && format.some((f) => f.severity === 'warning'))) : el(this.doc, 'p', { class: 'muted small' }, ['✓ The file follows the format.']));
     body.appendChild(fsec);
     // the consistency checks
     const count = (s: Severity): number => findings.filter((f) => f.severity === s).length;
@@ -1556,9 +1738,10 @@ export class App {
     return Array.from(m.checks.entries()).map(([id, value]) => ({ id, value })).sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
-  private issueList(issues: Issue[], lines: string[], clickable = false): HTMLElement {
+  private issueList(issues: Issue[], lines: string[], clickable = false, only?: (is: Issue) => boolean): HTMLElement {
     const ul = el(this.doc, 'ul', { class: 'issues' });
     issues.forEach((is, n) => {
+      if (only && !only(is)) return;
       const loc = is.line > 0 ? `line ${is.line}` : '';
       const li = el(this.doc, 'li', { class: 'issue ' + is.severity + (clickable ? ' clickable' : ''), 'data-issue': String(n) }, [
         el(this.doc, 'div', { class: 'issue-head' }, [
@@ -1572,10 +1755,29 @@ export class App {
       if (is.line > 0 && is.line <= lines.length) {
         const src = lines[is.line - 1];
         li.appendChild(el(this.doc, 'pre', { class: 'src' }, [`${is.line} | ${src.length > 160 ? src.slice(0, 160) + '…' : src}`]));
+        // in the Problems tab (clickable: a click goes to the object) the line itself is one click away in the YAML text
+        if (clickable) li.appendChild(el(this.doc, 'button', { type: 'button', class: 'mini pr-line', 'data-yaml-line': String(is.line), title: `Show line ${is.line} in the YAML text` }, [`Go to line ${is.line}`]));
       }
       ul.appendChild(li);
     });
     return ul;
+  }
+
+  /** Open the YAML tab with a line of the text marked and in view (the line numbers of the file as it was opened). */
+  private showYamlLine(line: number): void {
+    this.tab = 'yaml';
+    this.renderSide();
+    const ta = this.doc.getElementById('yaml-src') as HTMLTextAreaElement | null;
+    if (!ta || !(line >= 1)) return;
+    const lines = ta.value.split('\n');
+    if (line > lines.length) return;
+    let start = 0;
+    for (let i = 0; i < line - 1; i++) start += lines[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(start, start + lines[line - 1].length);
+    const lh = parseFloat((this.doc.defaultView as Window).getComputedStyle(ta).lineHeight) || 16;
+    ta.scrollTop = Math.max(0, (line - 3) * lh);
+    this.placeYamlMark();
   }
 
   private gotoIssue(n: number): void {
@@ -1673,8 +1875,12 @@ export class App {
     const s = this.session;
     const d = this.mdoc;
     const body = this.doc.body;
-    body.setAttribute('data-state', d ? 'loaded' : this.loadErrors.length ? 'error' : 'empty');
+    const stateNow = d ? 'loaded' : this.loadErrors.length ? 'error' : 'empty';
+    const stateChanged = body.getAttribute('data-state') !== stateNow;
+    body.setAttribute('data-state', stateNow);
     body.setAttribute('data-view', s ? s.state.view : 'none');
+    // a model with no device says what to do next, in the diagram (only in plain editing)
+    this.$('empty-card').hidden = !(s && !s.model.devices.length && this.ws === 'edit' && !this.simulation);
     body.setAttribute('data-dirty', d && d.dirty ? 'true' : 'false');
     const views = this.doc.querySelectorAll('[data-view-btn]');
     for (let i = 0; i < views.length; i++) {
@@ -1692,8 +1898,21 @@ export class App {
       pb.textContent = e + w + f ? `Problems (${e + w + f})` : 'Problems';
       pb.classList.toggle('has-errors', e > 0 || (!!d && d.findings.some((x) => x.severity === 'error')));
     }
-    (this.$('btn-undo') as HTMLButtonElement).disabled = !d || !d.canUndo() || d.undoLocked();
-    (this.$('btn-redo') as HTMLButtonElement).disabled = !d || !d.canRedo() || d.undoLocked(true);
+    const undoBtn = this.$('btn-undo') as HTMLButtonElement;
+    const redoBtn = this.$('btn-redo') as HTMLButtonElement;
+    undoBtn.disabled = !d || !d.canUndo() || d.undoLocked();
+    redoBtn.disabled = !d || !d.canRedo() || d.undoLocked(true);
+    // each one names its step ("Undo: Add device"; the tooltip adds the key), or says why there is nothing to do
+    const stepName = (verb: 'Undo' | 'Redo', keys: string, label: string | null, locked: boolean): [string, string] => {
+      const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? `${verb}: paused during the simulation` : `${verb}: ${label}`;
+      return [name, `${name} (${keys})`];
+    };
+    const [undoName, undoTip] = stepName('Undo', 'Ctrl+Z', d ? d.canUndo() : null, !!d && d.undoLocked());
+    const [redoName, redoTip] = stepName('Redo', 'Ctrl+Y', d ? d.canRedo() : null, !!d && d.undoLocked(true));
+    undoBtn.setAttribute('aria-label', undoName);
+    undoBtn.title = undoTip;
+    redoBtn.setAttribute('aria-label', redoName);
+    redoBtn.title = redoTip;
     this.updateFileMenu();
     // exporting needs a diagram: a model that could be drawn
     const ex = this.$('btn-export-as') as HTMLButtonElement;
@@ -1703,8 +1922,6 @@ export class App {
     this.syncCommands();
     this.updateModeBanner();
     if (!s && this.findOpen) this.closeFind();
-    this.$('btn-undo').title = d && d.canUndo() ? (d.undoLocked() ? 'Undo: paused during the simulation' : `Undo: ${d.canUndo()} (Ctrl+Z)`) : 'Undo (Ctrl+Z)';
-    this.$('btn-redo').title = d && d.canRedo() ? (d.undoLocked(true) ? 'Redo: paused during the simulation' : `Redo: ${d.canRedo()} (Ctrl+Y)`) : 'Redo (Ctrl+Y)';
     const st = this.$('status');
     while (st.firstChild) st.removeChild(st.firstChild);
     if (d) {
@@ -1720,18 +1937,20 @@ export class App {
         ]),
       );
       const sim = this.simulation;
-      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, ['◈ ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
+      if (sim) st.appendChild(el(this.doc, 'span', { class: 'sim-marker', title: 'A simulation is on: the diagram shows a simulated state; the model is unchanged' }, [el(this.doc, 'span', { 'aria-hidden': 'true' }, [icon(this.doc, 'simulation'), ' ']), el(this.doc, 'span', { class: 'sim-marker-text', 'aria-hidden': 'true' }, [sim.marker()])]));
       const rest = el(this.doc, 'span', { class: 'status-rest' });
       st.appendChild(rest);
+      // in the order of their value: the file, whether the model is valid, the counts, then the model's own title (the rest of a narrow bar is cut)
       const parts: Array<HTMLElement | string> = [
         el(this.doc, 'span', { class: 'file-state', 'data-file': fs.kind }, [fs.text]),
         d.dirty ? el(this.doc, 'span', { class: 'dirty' }, ['unsaved changes']) : '',
-        m ? `${m.title} · ${m.devices.length} devices · ${m.index.interfaces.size} interfaces · ${m.links.length} cables · ${m.networks.length} networks · ${m.relations.length} logical relations${m.interconnects.length ? ` · ${m.interconnects.length} non-IP interconnect${m.interconnects.length === 1 ? '' : 's'}` : ''}` : '',
-        d.errors.length ? el(this.doc, 'span', { class: 'errcount' }, [`${d.errors.length} error${d.errors.length > 1 ? 's' : ''}`]) : '',
-        d.warnings.length ? `${d.warnings.length} warning${d.warnings.length > 1 ? 's' : ''}` : '',
-        d.findings.length ? `${d.findings.length} check finding${d.findings.length > 1 ? 's' : ''}` : '',
+        d.errors.length ? el(this.doc, 'span', { class: 'errcount' }, [plural(d.errors.length, 'error')]) : '',
+        d.warnings.length ? plural(d.warnings.length, 'warning') : '',
+        d.findings.length ? plural(d.findings.length, 'check finding') : '',
+        m ? el(this.doc, 'span', { class: 'st-counts' }, [`${plural(m.devices.length, 'device')} · ${plural(m.index.interfaces.size, 'interface')} · ${plural(m.links.length, 'cable')} · ${plural(m.networks.length, 'network')} · ${plural(m.relations.length, 'logical relation')}${m.interconnects.length ? ` · ${plural(m.interconnects.length, 'non-IP interconnect')}` : ''}`]) : '',
         s && s.isFiltered() ? el(this.doc, 'span', { class: 'filtered-note' }, [`showing ${s.shownDevices().size} of ${s.model.devices.length} devices`]) : '',
         s && !this.typesSummary().all ? el(this.doc, 'span', { class: 'filtered-note types-note' }, [`device types: ${this.typesSummary().text} (off: ${this.typesSummary().off.join(', ')})`]) : '',
+        m ? el(this.doc, 'span', { class: 'st-note' }, [m.title]) : '',
       ].filter((p) => p !== '');
       parts.forEach((p, i) => {
         if (i) rest.appendChild(this.doc.createTextNode(' · '));
@@ -1740,9 +1959,10 @@ export class App {
       rest.title = rest.textContent || '';
       this.doc.title = `${d.dirty ? '● ' : ''}${m ? m.title : d.fileName} — netatlas`;
     } else {
-      st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${this.loadErrors.length} error(s)` : 'No model open · everything runs locally in this page';
+      st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${plural(this.loadErrors.length, 'error')}` : 'No model open · everything runs locally in this page';
       this.doc.title = 'netatlas';
     }
+    this.announceStatus();
     // the diagram filters need a drawn model: on the start screen they are greyed out and show their defaults
     const opts: Array<[string, boolean]> = [
       ['opt-labels', s ? s.state.showLabels : true],
@@ -1767,6 +1987,32 @@ export class App {
     this.updateDevicesControl();
     this.updateLayoutStatus();
     this.layoutFilters();
+    // the groups that need a model appear or go: the header's parts change their widths
+    if (stateChanged && this.tbFit) {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    }
+  }
+
+  /** what announceStatus last said: the model it was about, and its error count */
+  private announced: { doc: ModelDoc | null; errors: number } | null = null;
+
+  /**
+   * The status line is not a live region: it is rebuilt on every change (in a simulation, every few seconds), and a
+   * screen reader would read the whole line again each time (A11Y-11). What really changes is said once, in
+   * #status-live: a model opened or closed, and a new error count. Saving, linking and edits have their own toast.
+   */
+  private announceStatus(): void {
+    const live = this.doc.getElementById('status-live');
+    const d = this.mdoc;
+    const errors = d ? d.errors.length : 0;
+    const was = this.announced;
+    this.announced = { doc: d, errors };
+    if (!live || !was) return;
+    let say = '';
+    if (was.doc !== d) say = d ? `Opened ${d.fileName}: ${this.fileState().text}${errors ? `, ${errors} error${errors > 1 ? 's' : ''}` : ''}.` : 'No model open.';
+    else if (d && was.errors !== errors) say = errors ? `${errors} error${errors > 1 ? 's' : ''} in the model.` : 'No errors in the model.';
+    if (say && live.textContent !== say) live.textContent = say;
   }
 
   /** The Auto-arrange buttons and the layout status of the shown view (ArrangeController.updateStatus). */
@@ -1839,6 +2085,8 @@ export class App {
   /** the width of the Filters button with its longest label (measured once): the room the filter group keeps for it */
   private moreBtnFull = 0;
   private relayingFilters = false;
+  /** The one-line header's level controller (created by wireToolbarFit). */
+  private tbFit!: ToolbarFit;
 
   /** The filter switches of the toolbar, in page order (Labels … Servers). */
   private filterOpts(): HTMLElement[] {
@@ -1876,6 +2124,19 @@ export class App {
       }
     }
     const logical = this.doc.body.getAttribute('data-view') === 'logical';
+    if (this.tbFit && this.tbFit.level >= 4) {
+      // the Filters popover: every switch sits in it, one under the other; nothing to fit
+      opts.forEach((o, i) => {
+        if (o.parentElement === box) return;
+        const next = opts.slice(i + 1).find((x) => x.parentElement === box);
+        box.insertBefore(o, next || wrap);
+      });
+      btn.hidden = true;
+      this.openMoreFilters(false);
+      this.$('filters-slot').style.minWidth = '0px';
+      this.updateFiltersPopover(opts, logical);
+      return;
+    }
     const shown = (o: HTMLElement): boolean => (logical || !o.classList.contains('logical-only')) && !(logical && o.classList.contains('physical-only')) && !o.hidden;
     const width = (o: HTMLElement): number => this.optWidth.get(o) || 110;
     const btnW = this.moreBtnWidth || 96;
@@ -1942,6 +2203,25 @@ export class App {
     }
   }
 
+  /** The Filters popover's button: how many filters are switched off ("Filters · 2 off"). */
+  private updateFiltersPopover(opts: HTMLElement[], logical: boolean): void {
+    const btn = this.$('filters-pop-btn') as HTMLButtonElement;
+    const shown = (o: HTMLElement): boolean => (logical || !o.classList.contains('logical-only')) && !(logical && o.classList.contains('physical-only')) && !o.hidden;
+    const off: string[] = [];
+    for (const o of opts) {
+      if (!shown(o)) continue;
+      const cb = o.querySelector('input') as HTMLInputElement | null;
+      if (cb && !cb.checked) off.push((o.textContent || '').trim());
+    }
+    if (this.$('devices-btn').getAttribute('data-filtered') === 'true') off.push('Devices');
+    if (this.$('types-btn').classList.contains('filtered')) off.push('Device types');
+    this.$('filters-pop-count').textContent = off.length ? ` · ${off.length} off` : '';
+    btn.classList.toggle('filtered', off.length > 0);
+    btn.disabled = !this.session;
+    btn.setAttribute('aria-label', off.length ? `Diagram filters: ${off.join(', ')} switched off` : 'Diagram filters');
+    btn.title = off.length ? `Switched off or limited: ${off.join(', ')}` : 'Choose what the diagram shows: devices, device types, labels, groups, routes …';
+  }
+
   /** Open or close the Filters drop-down; `focus` moves the focus to its first switch (keyboard use). */
   openMoreFilters(open: boolean, focus = false): void {
     const panel = this.$('more-filters');
@@ -1959,6 +2239,69 @@ export class App {
       const first = panel.querySelector('input:not(:disabled)') as HTMLElement | null;
       if (first) first.focus();
     }
+  }
+
+  /** Self-test: hold the header at a collapse level (0 = nothing collapsed), or null to let the width choose. */
+  pinToolbarLevel(level: number | null): void {
+    this.tbFit.pin(level);
+  }
+
+  /** The header's level controller and the overflow button (ToolbarFit). */
+  private wireToolbarFit(): void {
+    this.tbFit = new ToolbarFit(
+      this.doc,
+      {
+        closeMenus: () => this.openMenu(null),
+        layoutFilters: () => this.layoutFilters(),
+        closeFilterPanels: () => {
+          this.openMoreFilters(false);
+          this.openDevices(false);
+          this.openTypes(false);
+        },
+      },
+      (p) => this.keepInWindow(p),
+    );
+    const btn = this.$('overflow-btn');
+    const panel = this.$('overflow-menu');
+    const isOpen = (): boolean => !panel.hidden;
+    btn.addEventListener('click', (e) => this.setOverflow(!isOpen(), (e as MouseEvent).detail === 0));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.setOverflow(true, true);
+      } else if (e.key === 'Escape' && isOpen()) {
+        e.stopPropagation();
+        this.setOverflow(false);
+      }
+    });
+    // Esc from anywhere inside the open overflow menu returns the focus to its button; focus leaving it closes it
+    panel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.setOverflow(false);
+        btn.focus();
+      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(e.key) >= 0 && !(e.target as Element).closest('.menu-wrap:not(.overflow-wrap)')) {
+        // the rows of level 7 (Undo/Redo, Auto-arrange) are not menu entries: the arrows move through the whole menu from them too
+        const all = this.overflowItems();
+        const at = all.indexOf(e.target as HTMLElement);
+        if (at < 0) return;
+        e.preventDefault();
+        const to = e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
+        if (to) to.focus();
+      }
+    });
+    (btn.parentElement as HTMLElement).addEventListener('focusout', (e) => {
+      const to = (e as FocusEvent).relatedTarget as Node | null;
+      if (isOpen() && to && !(btn.parentElement as HTMLElement).contains(to)) this.openMenu(null);
+    });
+    const win = this.doc.defaultView;
+    const fonts = (this.doc as Document & { fonts?: { ready: Promise<unknown> } }).fonts;
+    if (fonts && fonts.ready) void fonts.ready.then(() => {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    });
+    if (win) win.addEventListener('resize', () => this.tbFit.layout());
   }
 
   private wireMoreFilters(): void {
@@ -1984,6 +2327,11 @@ export class App {
         e.preventDefault();
         boxes[(at + (e.key === 'ArrowDown' ? 1 : boxes.length - 1)) % boxes.length].focus();
       }
+    });
+    // the focus leaving the drop-down (Tab, or a press that takes it elsewhere) closes it: a popover nobody is in must not cover the diagram
+    (btn.parentElement as HTMLElement).addEventListener('focusout', (e) => {
+      const to = (e as FocusEvent).relatedTarget as Node | null;
+      if (!panel.hidden && to && !(btn.parentElement as HTMLElement).contains(to)) this.openMoreFilters(false);
     });
     this.doc.addEventListener('pointerdown', (e) => {
       if (!panel.hidden && !(e.target as Element).closest('.more-filters-wrap')) this.openMoreFilters(false);
@@ -2074,7 +2422,8 @@ export class App {
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.classList.toggle('active', open);
     if (open) {
-      this.openMenu(null);
+      // (it may sit in the Filters popover, which stays open)
+      this.openMenu(null, false, false, panel);
       this.openMoreFilters(false);
       this.openTypes(false);
       this.renderDevicesList();
@@ -2209,7 +2558,8 @@ export class App {
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.classList.toggle('active', open);
     if (open) {
-      this.openMenu(null);
+      // (it may sit in the Filters popover, which stays open)
+      this.openMenu(null, false, false, panel);
       this.openMoreFilters(false);
       this.openDevices(false);
       this.renderTypesList();
@@ -2262,7 +2612,8 @@ export class App {
       }
     });
     this.doc.addEventListener('pointerdown', (e) => {
-      if (!panel.hidden && !(e.target as Element).closest('.types-wrap')) this.openTypes(false);
+      // (not on the Devices button: its click closes this panel, and closing it now would move that button away from under the pointer in the Filters popover)
+      if (!panel.hidden && !(e.target as Element).closest('.types-wrap, #devices-btn')) this.openTypes(false);
     });
   }
 
@@ -2298,7 +2649,8 @@ export class App {
       }
     });
     this.doc.addEventListener('pointerdown', (e) => {
-      if (!panel.hidden && !(e.target as Element).closest('.devices-wrap')) this.openDevices(false);
+      // (not on the Device types button: its click closes this panel, and closing it now would move that button away from under the pointer in the Filters popover)
+      if (!panel.hidden && !(e.target as Element).closest('.devices-wrap, #types-btn')) this.openDevices(false);
     });
   }
 
@@ -2308,12 +2660,14 @@ export class App {
       menu.appendChild(el(this.doc, 'button', { type: 'button', role: 'menuitem', 'data-example': String(i), title: `Open the example ${ex.name}` }, [el(this.doc, 'span', { class: 'mi-label' }, [ex.name]), el(this.doc, 'span', { class: 'mi-hint mi-state' })])),
     );
     // the start screen's picker names each example by its title
-    const pick = this.$('start-example');
-    EXAMPLES.forEach((ex, i) => {
-      const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
-      const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
-      pick.appendChild(el(this.doc, 'option', { value: String(i) }, [title || ex.name]));
-    });
+    // (and the empty-model card's)
+    for (const pick of [this.$('start-example'), this.$('ec-example')]) {
+      EXAMPLES.forEach((ex, i) => {
+        const m = /^title:[ \t]*(.*)$/m.exec(ex.text);
+        const title = m ? m[1].replace(/^["']|["']$/g, '').trim() : '';
+        pick.appendChild(el(this.doc, 'option', { value: String(i) }, [title || ex.name]));
+      });
+    }
   }
 
   // ------------------------------------------------------ dialogs / toasts
@@ -2636,7 +2990,7 @@ export class App {
     banner.hidden = !f && !t && !v && !w;
     this.$('mb-ws').hidden = !w;
     if (w) {
-      this.$('ws-icon').textContent = w.icon;
+      this.setMark(this.$('ws-icon'), w.icon);
       this.$('ws-text').textContent = this.ws === 'experiments' ? this.ex.noteLine() : this.an.noteLine();
       this.$('ws-short').textContent = w.name;
       this.$('ws-exit-banner').textContent = `Exit ${w.name}`;
@@ -2647,7 +3001,7 @@ export class App {
     this.doc.body.setAttribute('data-mode', [v ? 'simulation' : '', w ? 'workspace' : '', f ? 'focus' : '', t ? 'trace' : ''].filter((x) => x).join(' ') || 'none');
     // the diagram says whose state it shows: the model's, a simulated one, or a workspace's marks
     this.$('sim-badge').hidden = !v && !w;
-    this.$('sim-badge-mark').textContent = w ? w.icon : '◈';
+    this.setMark(this.$('sim-badge-mark'), w ? w.icon : 'simulation');
     this.$('sim-badge-text').textContent = w ? w.name : 'Simulation running';
     this.svg.setAttribute('aria-label', v && s ? `Network diagram — simulated state: ${this.simNote().replace(/^Simulation: /, '')}` : 'Network diagram');
     if (!s || (!f && !t && !v && !w)) return;
@@ -3264,12 +3618,13 @@ export class App {
   /** the element last focused in each region, so that F6 returns there */
   private regionFocus = new Map<string, HTMLElement>();
 
-  /** The regions F6 moves between, in order: the left panel, the diagram, the right panel, the simulation panel, a tool window. */
+  /** The regions F6 moves between, in order: the header, the left panel, the diagram, the right panel, the simulation panel, a tool window. */
   private regions(): HTMLElement[] {
     const d = this.doc;
     const out: HTMLElement[] = [];
     const vis = (e: HTMLElement | null): e is HTMLElement => !!e && !e.hidden && e.getClientRects().length > 0;
-    for (const id of ['outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
+    // (the header is the first region: the menus are one F6 away from anywhere)
+    for (const id of ['topbar', 'outline', 'canvas-wrap', 'side', 'sim-paneltabs', 'sim-dock', 'toolwin']) {
       const e = d.getElementById(id) as HTMLElement | null;
       // (the narrow simulation layout shows some of them, as its tabs say: the others are not there)
       if (vis(e) && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden') out.push(e);
@@ -3304,7 +3659,7 @@ export class App {
   private wireRegions(): void {
     this.doc.addEventListener('focusin', (e) => {
       const t = e.target as HTMLElement;
-      for (const id of ['outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
+      for (const id of ['topbar', 'outline', 'side', 'sim-paneltabs', 'sim-dock', 'canvas-wrap']) {
         const r = this.doc.getElementById(id);
         if (r && r.contains(t)) this.regionFocus.set(id, t);
       }
@@ -4702,23 +5057,44 @@ export class App {
    * keyboard scrolls it. Closing returns the focus to the Help menu button.
    * Neither needs a model, and neither changes one.
    */
-  async openHelp(which: 'manual' | 'license'): Promise<void> {
+  async openHelp(which: 'manual' | 'license' | 'about', topic?: string): Promise<void> {
     this.openMenu(null);
     const manual = which === 'manual';
     const done = this.dialog({
-      title: manual ? 'NetAtlas User Manual' : 'License',
-      body: [manual ? manualBody(this.doc) : licenseBody(this.doc)],
+      title: manual ? 'NetAtlas User Manual' : which === 'about' ? 'About NetAtlas' : 'License',
+      body: [manual ? manualBody(this.doc) : which === 'about' ? aboutBody(this.doc, this.appVersion()) : licenseBody(this.doc)],
       buttons: [{ label: 'Close', value: 'close', kind: 'primary' }],
-      className: 'help-dialog ' + (manual ? 'help-manual' : 'help-license'),
+      className: 'help-dialog ' + (manual ? 'help-manual' : which === 'about' ? 'help-about' : 'help-license'),
       closeButton: true,
       focus: manual ? '.manual' : undefined,
     });
     (this.doc.getElementById('modal') as HTMLElement).setAttribute('data-help', which);
+    // a chapter asked for: scroll to it and put the focus on its heading
+    const target = topic ? this.doc.getElementById('man-' + topic) : null;
+    const h = target ? (target.querySelector('h3') as HTMLElement | null) : null;
+    if (target && h) {
+      target.scrollIntoView({ block: 'start' });
+      h.focus({ preventScroll: true });
+    }
     await done;
     const dlg = this.doc.getElementById('modal') as HTMLElement;
     dlg.removeAttribute('data-help');
     dlg.className = '';
     this.$('help-btn').focus();
+  }
+
+  /** Draw a mark (an inline icon of ui/dom.ts) in a banner or badge span, once per name. */
+  private setMark(host: HTMLElement, name: IconName): void {
+    if (host.getAttribute('data-icon') === name) return;
+    host.setAttribute('data-icon', name);
+    while (host.firstChild) host.removeChild(host.firstChild);
+    host.appendChild(icon(this.doc, name));
+  }
+
+  /** The manual chapter of the workspace in front (Analyze, Experiments, a simulation), or null in plain editing. */
+  workspaceHelpTopic(): string | null {
+    if (this.simulation) return WORKSPACE_TOPIC.simulate;
+    return WORKSPACE_TOPIC[this.ws] || null;
   }
 
   // ---------------------------------------------------------------- events
@@ -4778,6 +5154,25 @@ export class App {
         e.preventDefault();
         void loadPicked();
       }
+    });
+
+    // the card on an empty model: the same three ways on, in the diagram itself
+    const cardPick = this.$<HTMLSelectElement>('ec-example');
+    const cardLoad = this.$<HTMLButtonElement>('ec-load');
+    cardPick.addEventListener('change', () => {
+      cardLoad.disabled = cardPick.value === '';
+    });
+    cardLoad.addEventListener('click', async () => {
+      if (cardPick.value === '' || !(await this.confirmDiscard('Loading an example'))) return;
+      const i = Number(cardPick.value);
+      cardPick.value = '';
+      cardLoad.disabled = true;
+      this.loadExample(i);
+    });
+    this.$('ec-open').addEventListener('click', () => void open());
+    this.$('ec-add').addEventListener('click', () => {
+      const add = this.$('outline-body').querySelector('[data-act="add-entity"][data-kind="device"]') as HTMLElement | null;
+      if (add) add.click();
     });
 
     // drag & drop a file anywhere
@@ -4859,6 +5254,7 @@ export class App {
     this.wireDock();
     this.wireRegions();
     this.wireMoreFilters();
+    this.wireToolbarFit();
 
     // side panel: tabs, reference links, protocol filters, editor
     const side = this.$('side');
@@ -4885,6 +5281,22 @@ export class App {
       const go = t.closest('[data-goto]');
       if (go) {
         this.select(go.getAttribute('data-goto'), true);
+        return;
+      }
+      const fform = t.closest('[data-format-filter]');
+      if (fform) {
+        const sv = fform.getAttribute('data-format-filter') as Severity;
+        this.formatShown[sv] = !this.formatShown[sv];
+        // (never both off: nothing would be left to read)
+        if (!this.formatShown.error && !this.formatShown.warning) this.formatShown[sv === 'error' ? 'warning' : 'error'] = true;
+        this.renderSide();
+        const again = this.doc.querySelector(`[data-format-filter="${sv}"]`) as HTMLElement | null;
+        if (again) again.focus();
+        return;
+      }
+      const toLine = t.closest('[data-yaml-line]');
+      if (toLine) {
+        this.showYamlLine(Number(toLine.getAttribute('data-yaml-line')));
         return;
       }
       const filter = t.closest('[data-problems-filter]');
@@ -4933,7 +5345,12 @@ export class App {
     // the form of a new link or relation: Enter creates it (when complete), Esc discards it
     side.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
-      if (t.getAttribute('data-t') !== 'draft') return;
+      // Tab out of an edited field: on to the next field, although committing redraws the form
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey && this.editor.tabAfterEdit(t, e.shiftKey, () => this.commitActiveField())) {
+        e.preventDefault();
+        return;
+      }
+      if (t.getAttribute('data-t') !== 'draft' && t.getAttribute('data-t') !== 'draft-end') return;
       if (e.key === 'Enter' && t.tagName === 'INPUT') {
         e.preventDefault();
         this.editor.createDraft();
@@ -5052,8 +5469,12 @@ export class App {
         e.preventDefault();
         e.stopPropagation();
         void this.editor.onClick(this.$('outline-body').querySelector('[data-act="filter-close"]') as HTMLElement);
+      } else if (outlineKey(e, (b) => this.guarded(() => this.editor.onClick(b)))) {
+        e.preventDefault();
+        e.stopPropagation();
       }
     });
+    outline.addEventListener('focusin', (e) => rovingFocus(e.target as Element, this.outlineStops));
     results.addEventListener('click', (e) => {
       const go = (e.target as Element).closest('[data-goto]');
       if (go) this.select(go.getAttribute('data-goto'), true);
@@ -5101,6 +5522,22 @@ export class App {
       if (b) b.focus();
     });
     if (doc.defaultView) doc.defaultView.addEventListener('resize', () => this.tabOverflow && this.tabOverflow.layout(this.tab));
+    // the Inspector's tabs: one Tab stop, ← → Home End move to (and show) another tab
+    (doc.querySelector('#side .tabs') as HTMLElement).addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      // (More ▾, in a very short window, is the last stop: it is focused, not opened)
+      const all = (Array.prototype.slice.call(doc.querySelectorAll('#side .tabs [role="tab"]')) as HTMLElement[]).filter((b) => b.getClientRects().length > 0);
+      const cur = all.indexOf(doc.activeElement as HTMLElement);
+      if (!all.length || cur < 0) return;
+      e.preventDefault();
+      const i = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (cur + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length;
+      const to = all[i].getAttribute('data-tab') as Tab | null;
+      if (to) {
+        this.tab = to;
+        this.renderSide();
+      }
+      all[i].focus();
+    });
 
     doc.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
@@ -5144,15 +5581,29 @@ export class App {
         this.applyZoom();
       }
     });
+    this.watchCanvasSize();
     if (win) {
       win.addEventListener('resize', () => {
         this.applyZoom();
         this.placeYamlMark();
-        this.layoutFilters();
+        if (!this.tbFit) this.layoutFilters();
       });
-      // a short window starts with the mouse and keyboard help folded (it stays one click away)
+      // the mouse and keyboard card starts folded; what the user chooses is remembered
       const keys = doc.getElementById('keys') as HTMLDetailsElement | null;
-      if (keys && win.innerHeight <= 560) keys.open = false;
+      if (keys) {
+        try {
+          keys.open = win.localStorage.getItem(KEYS_KEY) === 'open';
+        } catch (err) {
+          /* no storage: it stays folded */
+        }
+        keys.addEventListener('toggle', () => {
+          try {
+            win.localStorage.setItem(KEYS_KEY, keys.open ? 'open' : 'closed');
+          } catch (err) {
+            /* not remembered */
+          }
+        });
+      }
     }
   }
 

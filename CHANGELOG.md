@@ -53,6 +53,53 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+* **User interface review** (one pass over the toolbar, the forms and the
+  general flow; the model format is unchanged and no capability is removed):
+  * **The toolbar is one line at every window width** from 600 px. As the
+    window narrows, Auto-arrange becomes one **Arrange** menu, the filters one
+    **Filters** popover, Help, Export and Find move into a **⋯** menu, and
+    below about 1,000 px the menus go into **☰ Menu**. A button that hides a
+    setting other than the default says so. F6 now reaches the toolbar, and
+    touch screens get larger targets.
+  * **Forms are compact:** a field's hint shows while the field is in use or
+    has an error, or with its ⓘ button. **Show all field hints** brings them
+    all back. A default is shown in the empty field ("10 (default)") instead
+    of as a button. A device's form starts with Identity and Interfaces, the
+    rarely used sections are folded with a one-line summary, and a section
+    index jumps to each part. Every service is a folded card added through
+    **Add service…**. A protocol's per-end parameters are one table with a
+    column per end, and parameters that don't apply (route reflection on
+    eBGP) are hidden. Protocol, medium, speed and group kind list their
+    known values.
+  * **+ Add** on Links and Relations opens a draft, as Connect does: nothing
+    is written until both ends (and a protocol) are chosen. A new device
+    starts at Type.
+  * **Keyboard and screen readers:** every form field has its name, its hint
+    and its error attached. Tab after an edit moves to the next field. The
+    Inspector tabs are real tabs, and the Objects list is one Tab stop per
+    section with the arrow keys inside.
+  * **The first view:** a loaded model is fitted once the panels have their
+    size, and again when the window or a panel changes size, until you pan
+    or zoom. The Edit tab is shown first; **Mouse & keyboard** is folded (your
+    choice is kept) and is also in **Help → Keyboard shortcuts**. An empty
+    model shows what to do next on the canvas, and Analyze and Simulate say
+    that a device is needed first.
+  * **Readability in both themes:** what a selection, a trace or a
+    simulation dims stays readable (3:1). Cable media have line patterns as
+    well as colours. Buttons have a visible border, disabled controls one
+    colour per theme, and forced colours (Windows High Contrast) show what
+    is pressed, current and selected. Symbols that some systems drew as
+    empty boxes are now icons.
+  * **Smaller changes:** Undo and Redo name the step ("Undone: Add
+    device"); the command palette lists available commands first; a file
+    that is not linked says "not linked to a file" instead of "read-only";
+    counts read "1 error"; the Analyze menu has group headings; long menus
+    show that they scroll; the status line puts the counts before the
+    description; the Communication form keeps **Check communication** in
+    view; the Problems tab has a summary and **Go to line**; Help has
+    **Getting started**, **Keyboard shortcuts** and **About**, and the
+    manual's topics are grouped, with a filter.
+
 * **Smaller file:** `netatlas.html` ships without the source comments and
   indentation, which makes it a quarter smaller (4.9 MiB instead of
   6.6 MiB). Nothing else changes: the same code, texts and behaviour.
