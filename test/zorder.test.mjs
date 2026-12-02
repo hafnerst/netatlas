@@ -102,7 +102,9 @@ for (const dark of [false, true]) {
           // the submenu: Open example ▸ opens under its entry
           await page.click('#btn-examples');
           await page.settle(80);
-          const sub = await page.eval(EDGES('#menu-examples'));
+          await page.eval(`document.querySelector('#menu-examples [data-example="0"]').scrollIntoView({ block: 'nearest' }), true`);
+          // (the submenu is as tall as eleven two-line entries and scrolls with its menu: its first entry is tried)
+          const sub = await page.eval(EDGES('#menu-examples [data-example="0"]'));
           assert.ok(sub && sub.every((h) => h === 'inside'), `examples submenu: ${sub}`);
         }
         await page.key('Escape', 'Escape', 27);

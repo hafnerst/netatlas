@@ -47,7 +47,7 @@ const MANUAL: Section[] = [
     steps: [
       '**File → Save model as…** (`Ctrl+Shift+S`) saves the model under a name and in a place you choose, and links the model to that file.',
       '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
-      '**Export → Export view as… → PNG** or **SVG** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
+      '**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
     ],
     notes: [
       'A small dot on the file name in the status bar means that there are unsaved changes.',
@@ -55,8 +55,8 @@ const MANUAL: Section[] = [
       'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
     ],
     figures: [
-      ['file-menu', 'The File menu: new, open, save and close a model, and the examples.'],
-      ['export-menu', 'Export → Export view as… with its two formats.'],
+      ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
+      ['export-menu', 'The Export menu: Export view as PNG… and Export view as SVG….'],
     ],
   },
   {

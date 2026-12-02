@@ -134,7 +134,7 @@
   <div id="filters-group" class="tool-group filters-group" role="group" aria-label="Diagram filters">
   <span id="filters-title" class="tool-group-title">Filters</span>
   <div id="view-filters" class="view-filters">
-  <div class="devices-wrap">
+  <div class="devices-wrap" role="group" aria-labelledby="devices-btn">
     <button id="devices-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="devices-panel" title="Choose the devices the diagram shows" disabled>Devices: <span id="devices-count">all</span> <span class="caret" aria-hidden="true">▾</span></button>
     <div id="devices-panel" class="dropdown devices-panel" role="dialog" aria-label="Devices shown in the diagram" hidden>
       <div class="dp-tools">
@@ -146,7 +146,7 @@
       <p class="dp-note muted">A filtered diagram is arranged for the selected devices only. Its positions are temporary; the saved layout of the complete diagram is not changed.</p>
     </div>
   </div>
-  <div class="types-wrap">
+  <div class="types-wrap" role="group" aria-labelledby="types-btn">
     <button id="types-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="types-panel" title="Choose the device types the diagram shows" disabled>Device types: <span id="types-count">All</span> <span class="caret" aria-hidden="true">▾</span></button>
     <div id="types-panel" class="dropdown devices-panel types-panel" role="dialog" aria-label="Device types shown in the diagram" hidden>
       <div class="dp-tools">
@@ -164,6 +164,10 @@
   <label class="opt logical-only" data-priority="2"><input id="opt-networks" type="checkbox" checked disabled> Networks</label>
   <label class="opt logical-only" data-priority="1" title="Show the static routes in the device boxes and the lines to their next hops (off: hidden; nothing moves, nothing is deleted)"><input id="opt-routes" type="checkbox" checked disabled> Routes</label>
 
+  <div id="fp-show" class="fp-show" role="group" aria-labelledby="fp-show-btn" hidden>
+    <button id="fp-show-btn" type="button" class="menu-btn" aria-expanded="true" aria-controls="fp-show-body" title="What the diagram shows: labels, groups, routes … (press to fold this section)">Show: <span id="fp-show-sum">all on</span> <span class="caret" aria-hidden="true">▾</span></button>
+    <div id="fp-show-body" class="fp-show-body"></div>
+  </div>
   <div class="more-filters-wrap">
     <button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters<span id="more-filters-count" class="mf-count"></span> <span class="caret" aria-hidden="true">▾</span></button>
     <div id="more-filters" class="dropdown more-filters" role="dialog" aria-label="More diagram filters" hidden></div>

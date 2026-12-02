@@ -2122,7 +2122,10 @@ body:not([data-state="loaded"]) #view-group, body:not([data-state="loaded"]) #ar
 .filters-pop .view-filters { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; }
 .filters-pop .devices-wrap, .filters-pop .types-wrap { position: static; }
 .filters-pop .devices-panel { position: static; width: auto; max-width: none; box-shadow: none; margin: 4px 0 0; }
-.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { width: 100%; justify-content: space-between; }
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button, .filters-pop .fp-show > button { width: 100%; justify-content: space-between; }
+/* ux2-menus: the "Show" section of the Filters popover (the switches under a one-line summary button; only in the popover) */
+.fp-show[hidden], .fp-show-body[hidden] { display: none; }
+.filters-pop .fp-show-body { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 0 8px; }
 .filters-pop .opt { color: var(--text); min-height: 26px; }
 #filters-pop-btn.filtered, #arrange-menu-btn.filtered { border-color: var(--accent); color: var(--accent); }
 #arrange-menu-btn { white-space: nowrap; }
@@ -2293,7 +2296,7 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
    panel's note made it 765 px wide, off the window's right edge with the count, Select all and Clear) */
 .filters-pop { width: min(320px, calc(100vw - 16px)); }
 /* the Devices and Device types buttons in the Filters popover: targets as tall as the switches under them */
-.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button { min-height: 26px; }
+.filters-pop .view-filters > .devices-wrap > button, .filters-pop .view-filters > .types-wrap > button, .filters-pop .fp-show > button { min-height: 26px; }
 /* forced colours: the current strategy is disabled, and a group of the overflow menu has no background of its own;
    both rules out-weighed A11Y-8's Highlight rule (the text stayed HighlightText on Canvas, or kept the theme's tokens) */
 @media (forced-colors: active) {
@@ -2301,3 +2304,7 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
     forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
   }
 }
+
+/* ux2-menus: the current Auto-arrange option is aria-disabled (focusable), so it keeps its look when hovered and has no pointer */
+.arrange-btn[aria-disabled="true"] { cursor: default; }
+.arrange-btns .arrange-btn.current:hover, .arrange-pop .arrange-btn.current:hover, .overflow-panel > .arrange-group .arrange-btn.current:hover { background: var(--accent-soft); border-color: var(--accent); }

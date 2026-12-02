@@ -87,7 +87,7 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
   const AUTO_RE = /^The (filtered )?(physical|logical) view is arranged with Default/;
   const MANUAL_MSG = 'This view has manually adjusted positions. Each Auto-arrange option replaces them after a confirmation.';
   /**
-   * The Auto-arrange options' look: 'done' = one option pressed (the matching one) and disabled, the others
+   * The Auto-arrange options' look: 'done' = one option pressed (the matching one), aria-disabled and still focusable, the others
    * available unless they give the same positions; 'todo' = nothing pressed, all three available;
    * 'pending' = the status is still being decided (a large view: App.updateLayoutStatus), never taken for 'todo'.
    */
@@ -95,9 +95,9 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
     if (!app.layoutStatusSettled()) return 'pending';
     const bs = STRATS.map(arrangeBtn);
     const pressed = bs.filter((b) => b.getAttribute('aria-pressed') === 'true');
-    if (pressed.length === 1 && pressed[0].disabled && pressed[0].classList.contains('current') && bs.every((b) => b === pressed[0] || b.disabled === b.classList.contains('same'))) return 'done';
-    if (!pressed.length && bs.every((b) => !b.disabled && !b.classList.contains('current'))) return 'todo';
-    return 'other: ' + bs.map((b) => `${b.getAttribute('data-strategy')} pressed=${b.getAttribute('aria-pressed')} disabled=${b.disabled}`).join(', ');
+    if (pressed.length === 1 && pressed[0].getAttribute('aria-disabled') === 'true' && !pressed[0].disabled && pressed[0].classList.contains('current') && bs.every((b) => b === pressed[0] || b.disabled === b.classList.contains('same'))) return 'done';
+    if (!pressed.length && bs.every((b) => !b.disabled && !b.hasAttribute('aria-disabled') && !b.classList.contains('current'))) return 'todo';
+    return 'other: ' + bs.map((b) => `${b.getAttribute('data-strategy')} pressed=${b.getAttribute('aria-pressed')} disabled=${b.disabled} aria-disabled=${b.getAttribute('aria-disabled')}`).join(', ');
   };
   /** the group shows `st` for `view`: pressed option, hover text, description and enabled states agree */
   const shows = (view: string, st: 'auto' | 'manual'): boolean => {

@@ -339,6 +339,38 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
           [png.disabled, svg.disabled, png.title, onPng, toSvg, wraps, back, escMenu].join(' '),
         );
       }
+      {
+        // the Filters popover (TB-10): three sections, each a group named by its button; a closed section is one line with its summary
+        app.pinToolbarLevel(4);
+        await tick();
+        const popBtn = q('#filters-pop-btn') as HTMLButtonElement;
+        const pop = q('#filters-pop') as HTMLElement;
+        popBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        const focusFirst = !pop.hidden && doc.activeElement === q('#devices-btn');
+        const groups = ['.devices-wrap', '.types-wrap', '#fp-show'].map((x) => q('#filters-pop ' + x) as HTMLElement | null);
+        const named = groups.every((g) => !!g && g.getAttribute('role') === 'group' && !!doc.getElementById(g.getAttribute('aria-labelledby') || '') && g.getBoundingClientRect().height > 0);
+        const sumOf = (id: string): string => (q(id) as HTMLElement).textContent!.replace(/\s+/g, ' ').trim();
+        const before = sumOf('#fp-show-btn');
+        const body = q('#fp-show-body') as HTMLElement;
+        const shownLabels = !!q('#fp-show-body #opt-labels') && !body.hidden;
+        const labels = q('#opt-labels') as HTMLInputElement;
+        labels.click();
+        const after = sumOf('#fp-show-btn');
+        labels.click();
+        const again = sumOf('#fp-show-btn');
+        click('#fp-show-btn');
+        const folded = body.hidden && (q('#fp-show-btn') as HTMLElement).getAttribute('aria-expanded') === 'false' && /^Show: all on/.test(sumOf('#fp-show-btn'));
+        click('#fp-show-btn');
+        const summaries = /^Devices: all/.test(sumOf('#devices-btn')) && /^Device types: All/.test(sumOf('#types-btn'));
+        check(
+          'the Filters popover has three sections (Devices, Device types, Show), each a named group whose button is its one-line summary ("Devices: all …", "Device types: All", "Show: all on" / "Show: 1 off"); Show folds; the focus goes to the first control',
+          focusFirst && named && /^Show: all on/.test(before) && shownLabels && /^Show: 1 off/.test(after) && /^Show: all on/.test(again) && folded && !body.hidden && summaries,
+          [focusFirst, named, before, shownLabels, after, again, folded, summaries].join(' | '),
+        );
+        popBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        app.pinToolbarLevel(null);
+        await tick();
+      }
       const names: string[] = [];
       const same: boolean[] = [];
       for (const view of ['logical', 'physical']) {

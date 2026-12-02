@@ -73,7 +73,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     JSON.stringify(shown()) + ' ' + arrangeLook(),
   );
   {
-    // a disabled Auto-arrange option can't be triggered: not by a click, a touch / pointer press, Enter / Space on it, or the A key
+    // the current (aria-disabled) Auto-arrange option can't be triggered: not by a click, a touch / pointer press, Enter / Space on it, or the A key
     const dm = app.mdoc as ModelDoc;
     const undoBefore = dm.canUndo();
     const yamlBefore = app.exportText();
@@ -88,7 +88,7 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     await tick(10);
     check(
       'a disabled Auto-arrange does nothing by mouse, touch, keyboard or the A shortcut (no dialog, no undo step, no stored layout, YAML unchanged)',
-      b.disabled && doc.activeElement !== b && !q('#modal[open]') && dm.canUndo() === undoBefore && !dm.hasStoredLayout('physical') && app.exportText() === yamlBefore,
+      b.getAttribute('aria-disabled') === 'true' && !b.disabled && !q('#modal[open]') && dm.canUndo() === undoBefore && !dm.hasStoredLayout('physical') && app.exportText() === yamlBefore,
       `${dm.canUndo()}`,
     );
   }
