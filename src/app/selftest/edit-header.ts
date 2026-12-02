@@ -43,11 +43,13 @@ export async function editHeader(ctx: SelfTestContext): Promise<void> {
     const labelShown = (b: HTMLElement): boolean => view.getComputedStyle(b.querySelector('.ib-label') as HTMLElement).display !== 'none';
     const st = part('.ih-status');
     check(
-      'edit header: type, validation state and actions in one row, the full name below it; actions with accessible names and tooltips; Delete looks destructive',
+      'edit header: type, validation state and actions in one row, the full name below it; actions with accessible names and tooltips; Delete looks destructive; the problem it counts is shown once, at its field',
       !!head() && part('.ih-row .badge').textContent === 'device' && st.getAttribute('data-state') === 'error' && /^1 error$/.test((st.textContent || '').trim()) && !!st.title &&
         dup().getAttribute('aria-label') === `Duplicate device ${LONG}` && /Duplicate/.test(dup().title) && del().getAttribute('aria-label') === `Delete device ${LONG}` && /Delete/.test(del().title) &&
         del().classList.contains('danger') && view.getComputedStyle(del()).color !== view.getComputedStyle(dup()).color && !!dup().querySelector('svg') && !!del().querySelector('svg') &&
-        Math.abs(rect(dup()).top - rect(part('.badge')).top) < 12 && rect(part('h3')).top >= rect(dup()).bottom - 1 && labelShown(dup()) && labelShown(del()) && !!q('#side-body .issue-list') && misfits().length === 0,
+        Math.abs(rect(dup()).top - rect(part('.badge')).top) < 12 && rect(part('h3')).top >= rect(dup()).bottom - 1 && labelShown(dup()) && labelShown(del()) && misfits().length === 0 &&
+        // its one problem (the unknown group) is shown once, at its field: no list under the header repeats it (FORM-4)
+        !q('#side-body .issue-list') && Array.prototype.filter.call(doc.querySelectorAll('#side-body [data-shown-issue]'), (m: Element) => /no-such-group/.test(m.textContent || '')).length === 1,
       misfits().join('; ') + ' ' + (st.textContent || ''),
     );
     for (const w of [300, 240]) {
