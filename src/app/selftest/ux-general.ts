@@ -131,21 +131,39 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
     app.mdoc && app.mdoc.markSaved();
   }
 
-  // ---- GEN-5: a result gives the room to the results, but only while no layout was chosen on purpose
+  // ---- UX3: one Analyze layout; the diagram's box is large and never changes size by itself
   {
     app.loadExampleNamed('enterprise-wan.yaml');
     await tick(20);
-    app.forgetAnalyzeLayout();
-    check('Analyze without a result is Balanced', app.analyzeLayout() === 'balanced');
+    const box = (id: string): string => {
+      const r = (doc.getElementById(id) as HTMLElement).getBoundingClientRect();
+      return `${Math.round(r.width)}x${Math.round(r.height)}`;
+    };
+    const seen: string[] = [];
+    const note = async (): Promise<void> => {
+      await tick(40);
+      seen.push(box('canvas-wrap'));
+    };
     await app.openAddressing();
-    await tick(40);
-    check('GEN-5: the first result switches a never-chosen layout to Results-focused (the control says so)', app.analyzeLayout() === 'results' && q('button[data-an-layout="results"]')!.getAttribute('aria-checked') === 'true' && doc.body.getAttribute('data-an-layout') === 'results', `${app.analyzeLayout()} ${q('button[data-an-layout="results"]')!.getAttribute('aria-checked')} ${doc.body.getAttribute('data-an-layout')}`);
-    app.setAnalyzeLayout('balanced');
+    await note();
+    check('UX3: Analyze has no layout choice (no Balanced / Diagram-focused / Results-focused control)', !q('[data-an-layout]') && !doc.body.hasAttribute('data-an-layout') && !/Results-focused|Diagram-focused|Balanced/.test((doc.getElementById('ws-an-dock') as HTMLElement).textContent || ''));
     app.setTraceForm({ from: 'muc-rtr:lan0', to: 'hq-log', service: '', vrf: 'auto', back: false });
     app.runTrace();
-    await tick(40);
-    check('GEN-5: a layout chosen on purpose (even Balanced) always wins: the next result leaves it', app.analyzeLayout() === 'balanced', app.analyzeLayout());
+    await note();
+    const item = q('#ws-an-dock [data-an-item]') as HTMLElement | null;
+    if (item) app.selectAnalysisItem(item.getAttribute('data-an-item') as string);
+    await note();
+    app.runCommand('analyze.findings');
+    await note();
+    app.analyzeBack();
+    await note();
+    check('UX3: the diagram keeps one box through a session (enter, result, evidence, another task, Back)', seen.length === 5 && new Set(seen).size === 1, seen.join(' | '));
+    const main = (doc.querySelector('main') as HTMLElement).getBoundingClientRect();
+    const cw = (doc.getElementById('canvas-wrap') as HTMLElement).getBoundingClientRect();
+    const share = (cw.width * cw.height) / (main.width * main.height);
+    if (doc.documentElement.clientWidth > 860) {
+      check('UX3: the diagram is at least 30 % of the working area, and larger than the results, the question and the evidence', share >= 0.3 && ['sim-dock', 'outline', 'side'].every((id) => { const r = (doc.getElementById(id) as HTMLElement).getBoundingClientRect(); return cw.width * cw.height > r.width * r.height; }), `${Math.round(share * 100)} %`);
+    }
     await app.exitWorkspace();
-    app.forgetAnalyzeLayout();
   }
 }

@@ -2009,12 +2009,13 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .an-known, .an-hist, .an-deps { margin: 4px 0; padding-left: 18px; display: grid; gap: 4px; }
 .an-hist li { display: block; }
 .an-hist li > button { margin: 2px 4px 0 0; }
-/* the panels' layout: balanced (the default), diagram-focused, results-focused */
+/* the panels' layout: one, with a large diagram. The columns have fixed widths, whatever the results or the evidence hold (their content scrolls inside them);
+   the results' height is --dock-h (a share of the area; only the person's splitter changes it) */
 @media (min-width: 861px) {
-  body[data-workspace="analyze"][data-an-layout="diagram"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
-  body[data-workspace="analyze"][data-an-layout="results"] main { grid-template-columns: 300px minmax(0, 1fr) 380px; }
-  /* nothing selected: the evidence column gives the diagram its room */
-  body[data-workspace="analyze"][data-an-evidence="empty"]:not([data-an-layout="results"]) main { grid-template-columns: 280px minmax(0, 1fr) 220px; }
+  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
+}
+@media (min-width: 1500px) {
+  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
 }
 /* a narrow window: Analyze shows one working surface at a time — Question, Results, Evidence or Diagram — under its tabs */
 #spt-results[hidden] { display: none !important; }
@@ -2033,7 +2034,6 @@ tr[data-an-item]:hover > * { background: var(--raised); }
   body[data-workspace="analyze"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
   body[data-workspace="analyze"][data-panels="on"] #sim-dock { height: auto; }
   body[data-workspace="analyze"] #dock-splitter { display: none; }
-  body[data-workspace="analyze"] .an-layout { display: none; }
   .an-dock-head { position: static; }
 }
 /* the diagram's marks of a workspace: an experiment's targets (dashed), its verdicts (solid, with a word in the panel), the selected step's */

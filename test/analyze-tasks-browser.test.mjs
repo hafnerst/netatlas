@@ -319,7 +319,7 @@ test('(11) evidence in a narrow window: one surface at a time; selecting an item
   }
 });
 
-test('layouts in both themes (desktop, laptop, narrow, 200 %): the answer and its actions usable without sideways page scroll; the evidence panel names what it describes; focus visible; Balanced, Diagram- and Results-focused', { skip, timeout: 300000 }, async () => {
+test('layouts in both themes (desktop, laptop, narrow, 200 %): the answer and its actions usable without sideways page scroll; the evidence panel names what it describes; focus visible; one layout with a large, steady diagram', { skip, timeout: 300000 }, async () => {
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
     await waitReady(page);
@@ -356,18 +356,21 @@ test('layouts in both themes (desktop, laptop, narrow, 200 %): the answer and it
           assert.equal(unnamed, 0, `${where}: unnamed buttons`);
         }
       }
-      // the layouts: the results take more room, or the diagram does
+      // one layout: the diagram is the largest region and its box does not move with the results, the evidence or a task
       await page.cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       await page.eval(`netatlas.runCommand('analyze.addressing'), true`);
       await page.settle(100);
-      const h = {};
-      for (const l of ['diagram', 'balanced', 'results']) {
-        await page.click(`[data-an-layout="${l}"]`);
-        h[l] = await page.eval(`Math.round(document.getElementById('sim-dock').getBoundingClientRect().height)`);
-        assert.equal(await page.eval(`netatlas.analyzeLayout()`), l);
+      assert.equal(await page.eval(`document.querySelectorAll('[data-an-layout]').length`), 0, 'no layout control');
+      const box = `(() => { const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return Math.round(b.width) + 'x' + Math.round(b.height); }; return r('canvas-wrap') + ' ' + r('outline') + ' ' + r('side') + ' ' + r('sim-dock'); })()`;
+      const seen = [await page.eval(box)];
+      for (const run of [`netatlas.runCommand('trace.open'), netatlas.setTraceForm({ from: 'hq-fw', to: 'hq-log', service: 'udp/514' }), netatlas.runTrace()`, `netatlas.selectAnalysisItem(document.querySelector('#ws-an-dock [data-an-item]').getAttribute('data-an-item'))`, `netatlas.runCommand('analyze.findings')`, `netatlas.analyzeBack()`]) {
+        await page.eval(`(${run}, true)`);
+        await page.settle(120);
+        seen.push(await page.eval(box));
       }
-      assert.ok(h.diagram < h.balanced && h.balanced < h.results, JSON.stringify(h));
-      await page.click('[data-an-layout="balanced"]');
+      assert.equal(new Set(seen).size, 1, `${theme}: the panels keep their boxes through a session ${JSON.stringify(seen)}`);
+      const share = await page.eval(`(() => { const m = document.querySelector('main').getBoundingClientRect(); const c = document.getElementById('canvas-wrap').getBoundingClientRect(); return c.width * c.height / (m.width * m.height); })()`);
+      assert.ok(share >= 0.3, `${theme}: the diagram is at least 30 % of the working area (${share})`);
     }
   } finally {
     await page.close();
