@@ -12,6 +12,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Changed
+
+* **Several documentation links per object** ([#115](https://github.com/hafnerst/netatlas/issues/115)):
+  `doc` on a device, cable, network, group, relation or interconnect may be
+  a list of links (at most 20; a single link still works and means a list of
+  one). Each link is checked on its own, and an error names it. The
+  diagram's icon of several links is two stacked boxes; a click on it, the
+  Edit tab's **Open documentation** and the command palette open a menu of
+  the links. The Edit tab has one row per link with **Open ↗**, **×** and
+  **+ Add link**, and an empty row suggests the links already used in the
+  model. Edited links are written as a list, also a single one, which
+  0.1.7 reports as an error. In an exported SVG the icon of several links
+  lists them in its tooltip.
+
 ## [0.1.7] - 2026-12-03
 
 NetAtlas 0.1.7 is still one self-contained, offline HTML file

@@ -594,7 +594,7 @@ button.ref:hover { text-decoration: underline; }
 .doc-link { cursor: pointer; }
 .doc-box { fill: var(--panel); stroke: var(--accent); stroke-width: 1.2; }
 .doc-glyph { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.doc-link:hover .doc-box, .doc-link.doc-hover .doc-box { fill: var(--accent); }
+.doc-link:hover .doc-box:not(.doc-back), .doc-link.doc-hover .doc-box:not(.doc-back) { fill: var(--accent); }
 .doc-link:hover .doc-glyph, .doc-link.doc-hover .doc-glyph { stroke: var(--panel); }
 .ic.selected .ic-line, .ic.selected .ic-bar { filter: drop-shadow(0 0 3px var(--sel)); }
 .pi-notice { margin: 8px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-left: 3px solid var(--opaque); border-radius: 4px; font-size: 12px; }
@@ -1804,6 +1804,24 @@ dialog#modal.sim-start-dialog .snd-list { flex: 1 1 60px; min-height: 60px; }
 .sim-menu-state[data-power="passive"]::before, .sim-menu-state[data-power="external"]::before, .sim-menu-state[data-power="unknown"]::before, .sim-menu-state[data-power="outside"]::before { content: "\25CB\00A0"; color: var(--muted); }
 .sim-menu-item { text-align: left; border: none; background: transparent; padding: 5px 10px; border-radius: 5px; color: var(--text); }
 .sim-menu-item:hover, .sim-menu-item:focus-visible { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+/* a documentation icon's menu of its links (ui/doc-links.ts DocMenu) */
+.doc-menu { position: fixed; z-index: var(--z-menu); display: flex; flex-direction: column; min-width: 180px; max-width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--frame); border-radius: 8px; box-shadow: 0 6px 20px var(--shadow); padding: 4px; }
+.doc-menu-title { font-size: 11.5px; color: var(--muted); padding: 2px 8px 4px; overflow-wrap: anywhere; }
+.doc-menu-item { display: flex; align-items: baseline; text-align: left; border: none; background: transparent; padding: 5px 10px; border-radius: 5px; color: var(--text); min-height: 28px; }
+.doc-menu-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-menu-ext { flex: none; color: var(--muted); }
+.doc-menu-item:hover, .doc-menu-item:focus-visible { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+/* an object's documentation links in the Edit tab, and the links an empty one suggests (attachDocSuggest) */
+.doc-rows { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.doc-row > input { flex: 1 1 auto; min-width: 0; }
+.doc-row > button { flex: none; white-space: nowrap; }
+.doc-rows > .doc-add { align-self: flex-start; width: auto; }
+.doc-suggest { list-style: none; margin: 0; padding: 3px; max-height: 220px; overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--frame); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
+.doc-sug { display: flex; align-items: baseline; padding: 4px 8px; border-radius: 4px; cursor: pointer; min-height: 24px; }
+.doc-sug-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-sug-uses { flex: none; color: var(--muted); }
+.doc-sug:hover, .doc-sug[aria-selected="true"] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (forced-colors: active) { .doc-menu { border-color: CanvasText; } .doc-menu-item:focus-visible { outline-color: Highlight; } .doc-suggest { border-color: CanvasText; } .doc-sug[aria-selected="true"] { outline-color: Highlight; } }
 /* the ARP and MAC tables */
 .sim-table-panel { position: fixed; z-index: var(--z-menu); display: flex; flex-direction: column; max-height: min(70vh, 520px, calc(100vh - 16px)); max-width: calc(100vw - 16px); background: var(--panel); color: var(--text); border: 1px solid var(--frame); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); }
 .st-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border-bottom: 1px solid var(--border); cursor: move; touch-action: none; }
@@ -2461,7 +2479,6 @@ const comm_task_1 = __req("ui/comm-task");
 const resilience_task_1 = __req("ui/resilience-task");
 const focus_key_1 = __req("ui/focus-key");
 const doc_links_1 = __req("ui/doc-links");
-const doc_badges_1 = __req("diagram/doc-badges");
 const doc_link_1 = __req("model/doc-link");
 const theme_1 = __req("ui/theme");
 const export_style_1 = __req("ui/export-style");
@@ -2641,6 +2658,7 @@ return e;
 };
 this.svg = this.$('canvas');
 this.viewport = this.$('viewport');
+this.docMenu = new doc_links_1.DocMenu(doc, (href) => this.openDocLink(href));
 this.theme = new theme_1.ThemeController(doc);
 (0, dom_1.setPaint)((c) => (0, palette_1.themedColor)(c, this.theme.theme));
 this.theme.onChange(() => this.themeChanged());
@@ -2651,6 +2669,7 @@ selected: (sel) => this.editorSelected(sel),
 dialog: (o) => this.dialog(o),
 toast: (m) => this.toast(m),
 openDoc: (href) => this.openDocLink(href),
+openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
 fileState: () => this.fileState().text,
 simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
 }, () => this.mdoc);
@@ -3377,6 +3396,7 @@ this.closeModel();
 return true;
 }
 closeModel() {
+this.docMenu.close();
 this.cancelConnection();
 this.mdoc = null;
 this.session = null;
@@ -7865,10 +7885,7 @@ drag = null;
 svg.classList.remove('dragging');
 if (!d.moved) {
 if (d.doc) {
-const s = this.session;
-const href = s ? (0, doc_badges_1.docOf)(s.model, d.doc.getAttribute('data-doc-of') || '') : null;
-if (href)
-this.openDocLink(href);
+this.openDocsOf(d.doc.getAttribute('data-doc-of') || '', d.doc.getBoundingClientRect());
 return;
 }
 const fl = d.flight;
@@ -7927,6 +7944,10 @@ const s = this.session;
 const docEl = e.target.closest('.doc-link[data-doc-of]');
 if (s && docEl) {
 this.markAttached(null);
+if (this.docMenu.isOpen()) {
+tip.hidden = true;
+return;
+}
 this.showTip(e, (0, doc_links_1.docTipLines)(s.model, docEl.getAttribute('data-doc-of') || '', this.doc.baseURI));
 return;
 }
@@ -7971,6 +7992,7 @@ exportSvg() {
 return this.buildExport().text;
 }
 openDocLink(href) {
+this.docMenu.close();
 const url = (0, doc_link_1.docOpenUrl)(href, this.doc.baseURI);
 const win = this.doc.defaultView;
 if (!url || !win) {
@@ -7979,6 +8001,22 @@ return false;
 }
 win.open(url, '_blank', 'noopener,noreferrer');
 return true;
+}
+openDocsOf(ref, at) {
+const s = this.session;
+const resolve = () => (this.session ? (0, doc_links_1.docEntriesOf)(this.session.model, ref) : []);
+const entries = s ? resolve() : [];
+if (!entries.length)
+return false;
+if (entries.length === 1)
+return this.openDocLink(entries[0].href);
+if (!at) {
+const icon = Array.prototype.find.call(this.doc.querySelectorAll('#viewport .doc-link[data-doc-of]'), (e) => e.getAttribute('data-doc-of') === ref);
+const r = icon ? icon.getBoundingClientRect() : this.svg.getBoundingClientRect();
+at = icon && r.width > 0 ? r : { left: r.left + r.width / 2 - 90, right: r.left + r.width / 2 + 90, top: r.top + r.height / 2 - 40, bottom: r.top + r.height / 2 - 40 };
+}
+this.$('tooltip').hidden = true;
+return !!this.docMenu.open(`Documentation of ${this.refName(ref)}`, resolve, at);
 }
 buildExport() {
 const clone = this.svg.cloneNode(true);
@@ -12734,6 +12772,44 @@ if (!items.length)
 this.removeAt(path);
 else
 this.setAt(path, items.length === 1 ? (0, parse_1.strNode)(items[0]) : (0, parse_1.seqNode)(items.map((x) => (0, parse_1.strNode)(x)), true), this.orderFor(path.slice(0, -1)));
+});
+}
+docLinks(docPath) {
+const n = this.get(docPath);
+if (!n)
+return [];
+if (n.kind === 'scalar')
+return [(0, validate_1.scalarText)(n) || ''];
+if (n.kind !== 'seq')
+return [];
+return n.items.map((x) => (x.kind === 'scalar' ? (0, validate_1.scalarText)(x) || '' : ''));
+}
+setDocLink(docPath, i, text) {
+const t = text.trim();
+const cur = this.get(docPath);
+const n = cur && cur.kind === 'scalar' ? 1 : cur && cur.kind === 'seq' ? cur.items.length : 0;
+const what = t === '' ? 'Remove documentation link' : i >= n ? 'Add documentation link' : 'Edit documentation link';
+this.change(what, () => {
+const items = cur && cur.kind === 'seq' ? cur.items.slice() : cur && cur.kind === 'scalar' && (0, validate_1.scalarText)(cur) !== undefined ? [(0, parse_1.cloneNode)(cur)] : [];
+if (items.length === 1 && cur && cur.kind === 'scalar') {
+delete items[0].before;
+delete items[0].blank;
+}
+if (t === '') {
+if (i < items.length)
+items.splice(i, 1);
+}
+else if (i < items.length)
+items[i] = (0, tree_1.keepTrivia)(items[i], (0, parse_1.strNode)(t));
+else
+items.push((0, parse_1.strNode)(t));
+if (!items.length) {
+this.removeAt(docPath);
+return;
+}
+const s = (0, parse_1.seqNode)(items, false);
+(0, tree_1.keepTrivia)(cur, s);
+this.setAt(docPath, s, this.orderFor(docPath.slice(0, -1)));
 });
 }
 addNetPolicy(devIndex, def) {
@@ -21277,15 +21353,42 @@ return node.value;
 }
 doc(m, path) {
 const n = get(m, 'doc');
-const s = this.str(n, path + '.doc', Number.MAX_SAFE_INTEGER);
-if (s === undefined)
+if (isNull(n))
 return undefined;
-const problem = (0, doc_link_1.docUrlProblem)(s);
-if (problem) {
-this.c.error(n, path + '.doc', `the documentation link ${problem}`);
+const node = n;
+if (node.kind !== 'scalar' && node.kind !== 'seq') {
+this.c.error(node, path + '.doc', `expected a link or a list of links but found ${kindOf(node)}`);
 return undefined;
 }
-return s.trim();
+const one = node.kind === 'scalar';
+const items = one ? [node] : node.items;
+const out = [];
+items.forEach((item, j) => {
+const ipath = one ? path + '.doc' : `${path}.doc[${j}]`;
+const what = one ? 'the documentation link' : `documentation link ${j + 1}`;
+if (j === doc_link_1.MAX_DOCS)
+this.c.error(item, ipath, `${what}: an object has at most ${doc_link_1.MAX_DOCS} documentation links; this one and the ones after it are left out`);
+if (j >= doc_link_1.MAX_DOCS)
+return;
+if (item.kind !== 'scalar' || isNull(item)) {
+this.c.error(item, ipath, `${what} is ${isNull(item) ? 'empty' : kindOf(item)}: write one URL per item`);
+return;
+}
+const s = scalarText(item);
+const problem = (0, doc_link_1.docUrlProblem)(s);
+if (problem) {
+this.c.error(item, ipath, `${what} ${problem}`);
+return;
+}
+const t = s.trim();
+const k = out.indexOf(t);
+if (k >= 0) {
+this.c.warn(item, ipath, `${what} repeats link ${items.findIndex((x) => x.kind === 'scalar' && (scalarText(x) || '').trim() === t) + 1}: it is shown once`);
+return;
+}
+out.push(t);
+});
+return out.length ? out : undefined;
 }
 attrs(n, path) {
 const out = [];
@@ -21327,15 +21430,19 @@ exports.Reader = Reader;
 __defs["model/doc-link"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_DOC_URL = exports.DOC_SCHEMES = void 0;
+exports.MAX_DOCS = exports.MAX_DOC_URL = exports.DOC_SCHEMES = void 0;
 exports.isAbsoluteDoc = isAbsoluteDoc;
 exports.docUrlProblem = docUrlProblem;
 exports.docBaseProblem = docBaseProblem;
 exports.normalizeDocBase = normalizeDocBase;
 exports.docHref = docHref;
 exports.docOpenUrl = docOpenUrl;
+exports.docLabel = docLabel;
+exports.docSuggestions = docSuggestions;
+exports.docListsOf = docListsOf;
 exports.DOC_SCHEMES = ['http:', 'https:', 'file:'];
 exports.MAX_DOC_URL = 2048;
+exports.MAX_DOCS = 20;
 const PROBE_BASE = 'file:///netatlas-doc-base/';
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -21405,6 +21512,74 @@ catch (e) {
 return null;
 }
 return exports.DOC_SCHEMES.indexOf(u.protocol) >= 0 ? u.href : null;
+}
+function docLabel(raw, max = 48) {
+const s = raw.trim();
+let host = '';
+let parts = [];
+try {
+const u = new URL(s, PROBE_BASE);
+host = u.host;
+parts = u.pathname.split('/').filter((x) => x);
+}
+catch (e) {
+parts = s.split('/').filter((x) => x);
+}
+const last = parts.length ? safeDecode(parts[parts.length - 1]) : '';
+if (!host)
+return cutEnd(last || s, max);
+const h = shortHost(host, Math.min(DOC_LABEL_HOST, max - 2), max - 5);
+return last ? h + ' › ' + cutEnd(last, Math.max(1, max - h.length - 3)) : h;
+}
+const DOC_LABEL_HOST = 28;
+function cutEnd(x, max) {
+return x.length > max ? x.slice(0, max - 1) + '…' : x;
+}
+function shortHost(host, max, hard) {
+if (host.length <= max)
+return host;
+const labels = host.split('.');
+let out = labels.length > 1 ? labels[labels.length - 2] + '.' + labels[labels.length - 1] : host;
+for (let i = labels.length - 3; i >= 0 && out.length + labels[i].length + 2 <= max; i--)
+out = labels[i] + '.' + out;
+if (out === host)
+return host.length <= hard ? host : '…' + host.slice(host.length - (hard - 1));
+return '…' + (out.length + 1 > hard ? out.slice(out.length - (hard - 1)) : out);
+}
+function safeDecode(x) {
+try {
+const d = decodeURIComponent(x);
+return CONTROL.test(d) ? x : d;
+}
+catch (e) {
+return x;
+}
+}
+function docSuggestions(lists, filter = '', limit = 12, skip = []) {
+const uses = new Map();
+for (const l of lists)
+for (const raw of l || [])
+if (!docUrlProblem(raw))
+uses.set(raw, (uses.get(raw) || 0) + 1);
+const f = filter.trim().toLowerCase();
+const out = [];
+uses.forEach((n, raw) => {
+if (skip.indexOf(raw) >= 0)
+return;
+const label = docLabel(raw);
+if (f && raw.toLowerCase().indexOf(f) < 0 && label.toLowerCase().indexOf(f) < 0)
+return;
+out.push({ raw, label, uses: n });
+});
+out.sort((a, b) => b.uses - a.uses || (a.raw < b.raw ? -1 : a.raw > b.raw ? 1 : 0));
+return out.slice(0, limit);
+}
+function docListsOf(model) {
+const out = [];
+for (const list of [model.devices, model.links, model.networks, model.groups, model.relations, model.interconnects])
+for (const o of list)
+out.push(o.doc);
+return out;
 }
 
 };
@@ -76828,15 +77003,42 @@ return lines.join('\n') + '\n';
 __defs["ui/doc-links"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.DocMenu = void 0;
+exports.docEntriesOf = docEntriesOf;
+exports.docEntries = docEntries;
 exports.docTipLines = docTipLines;
 exports.linkDocIcons = linkDocIcons;
+exports.attachDocSuggest = attachDocSuggest;
 const doc_badges_1 = __req("diagram/doc-badges");
 const doc_link_1 = __req("model/doc-link");
 const dom_1 = __req("ui/dom");
+function docEntriesOf(model, ref) {
+return docEntries((0, doc_badges_1.docRawOf)(model, ref), model.docBase);
+}
+function docEntries(raws, base) {
+const out = [];
+for (const raw of raws) {
+const href = (0, doc_link_1.docHref)(raw, base);
+if (href && !out.some((e) => e.href === href))
+out.push({ raw: raw.trim(), href });
+}
+return out;
+}
 function docTipLines(model, ref, pageBase) {
-const href = (0, doc_badges_1.docOf)(model, ref);
-const raw = (0, doc_badges_1.docRawOf)(model, ref) || href || '';
-const url = href ? (0, doc_link_1.docOpenUrl)(href, pageBase) : null;
+const entries = docEntriesOf(model, ref);
+if (!entries.length) {
+const raw = (0, doc_badges_1.docRawOf)(model, ref);
+return [raw[0] || '', 'Not an allowed link: only http:, https: and file: links open'];
+}
+if (entries.length > 1) {
+const lines = [`${entries.length} documentation links:`];
+for (const e of entries)
+lines.push('• ' + e.raw);
+lines.push('Click to choose one to open in a new tab');
+return lines;
+}
+const { raw, href } = entries[0];
+const url = (0, doc_link_1.docOpenUrl)(href, pageBase);
 if (!url)
 return [raw, 'Not an allowed link: only http:, https: and file: links open'];
 const lines = [raw];
@@ -76850,21 +77052,231 @@ const icons = svg.querySelectorAll('.doc-link[data-doc-of]');
 let n = 0;
 for (let i = 0; i < icons.length; i++) {
 const g = icons[i];
-const href = (0, doc_badges_1.docOf)(model, g.getAttribute('data-doc-of') || '');
-if (!href || !g.parentNode)
+const hrefs = (0, doc_badges_1.docsOf)(model, g.getAttribute('data-doc-of') || '');
+if (!hrefs.length || !g.parentNode)
 continue;
+const title = doc.createElementNS(dom_1.SVG_NS, 'title');
+if (hrefs.length > 1) {
+title.textContent = `${hrefs.length} documentation links:\n` + hrefs.join('\n');
+g.insertBefore(title, g.firstChild);
+n++;
+continue;
+}
 const a = doc.createElementNS(dom_1.SVG_NS, 'a');
-a.setAttribute('href', href);
+a.setAttribute('href', hrefs[0]);
 a.setAttribute('target', '_blank');
 a.setAttribute('rel', 'noopener noreferrer');
-const title = doc.createElementNS(dom_1.SVG_NS, 'title');
-title.textContent = href;
+title.textContent = hrefs[0];
 a.appendChild(title);
 g.parentNode.insertBefore(a, g);
 a.appendChild(g);
 n++;
 }
 return n;
+}
+class DocMenu {
+constructor(doc, openLink) {
+this.doc = doc;
+this.openLink = openLink;
+this.box = null;
+this.outside = null;
+}
+isOpen() {
+return !!this.box;
+}
+open(title, resolve, at, back) {
+this.close();
+const doc = this.doc;
+const shown = resolve();
+if (!shown.length)
+return null;
+const ret = back || doc.activeElement;
+const items = shown.map((e, i) => {
+const b = (0, dom_1.el)(doc, 'button', { type: 'button', role: 'menuitem', class: 'doc-menu-item', title: e.href, 'data-doc-i': String(i) }, [
+(0, dom_1.el)(doc, 'span', { class: 'doc-menu-name' }, [(0, doc_link_1.docLabel)(e.raw)]),
+(0, dom_1.el)(doc, 'span', { class: 'doc-menu-ext', 'aria-hidden': 'true' }, [' ↗']),
+]);
+b.addEventListener('click', () => {
+const now = resolve()[i];
+this.close();
+if (ret && ret.isConnected && typeof ret.focus === 'function')
+ret.focus();
+if (now && now.href === shown[i].href)
+this.openLink(now.href);
+});
+return b;
+});
+const head = (0, dom_1.el)(doc, 'div', { class: 'doc-menu-title', 'aria-hidden': 'true' }, [title]);
+const box = (0, dom_1.el)(doc, 'div', { class: 'doc-menu', role: 'menu', 'aria-label': `${title}: ${shown.length} links` }, [head, ...items]);
+doc.body.appendChild(box);
+const w = doc.defaultView;
+const vw = w ? w.innerWidth : 1000;
+const vh = w ? w.innerHeight : 800;
+const r = box.getBoundingClientRect();
+const below = at.bottom + 4 + r.height <= vh - 8;
+box.style.left = Math.max(8, Math.min(vw - r.width - 8, at.left)) + 'px';
+box.style.top = Math.max(8, below ? at.bottom + 4 : at.top - 4 - r.height) + 'px';
+box.addEventListener('keydown', (e) => {
+const i = items.indexOf(doc.activeElement);
+let to = -1;
+if (e.key === 'Escape') {
+e.preventDefault();
+e.stopPropagation();
+this.close();
+if (ret && ret.isConnected && typeof ret.focus === 'function')
+ret.focus();
+return;
+}
+if (e.key === 'ArrowDown')
+to = (i + 1) % items.length;
+else if (e.key === 'ArrowUp')
+to = (i + items.length - 1) % items.length;
+else if (e.key === 'Home')
+to = 0;
+else if (e.key === 'End')
+to = items.length - 1;
+else if (e.key === 'Tab')
+this.close();
+if (to >= 0) {
+e.preventDefault();
+e.stopPropagation();
+items[to].focus();
+}
+});
+const outside = (e) => {
+if (!box.contains(e.target))
+this.close();
+};
+if (w)
+w.setTimeout(() => this.box === box && doc.addEventListener('pointerdown', outside, true), 0);
+this.outside = outside;
+this.box = box;
+items[0].focus();
+return box;
+}
+close() {
+const b = this.box;
+if (!b)
+return;
+this.box = null;
+if (this.outside)
+this.doc.removeEventListener('pointerdown', this.outside, true);
+this.outside = null;
+if (b.parentNode)
+b.parentNode.removeChild(b);
+}
+}
+exports.DocMenu = DocMenu;
+let suggestUid = 0;
+function attachDocSuggest(input, offer, titleOf) {
+const doc = input.ownerDocument;
+const id = 'doc-sug-' + ++suggestUid;
+input.setAttribute('role', 'combobox');
+input.setAttribute('aria-autocomplete', 'list');
+input.setAttribute('aria-expanded', 'false');
+input.setAttribute('aria-controls', id);
+let list = null;
+let items = [];
+let options = [];
+let active = -1;
+let armed = false;
+const close = () => {
+if (list && list.parentNode)
+list.parentNode.removeChild(list);
+list = null;
+options = [];
+active = -1;
+input.setAttribute('aria-expanded', 'false');
+input.removeAttribute('aria-activedescendant');
+};
+const mark = (k) => {
+active = k;
+options.forEach((o, j) => o.setAttribute('aria-selected', j === k ? 'true' : 'false'));
+if (k >= 0) {
+input.setAttribute('aria-activedescendant', options[k].id);
+if (typeof options[k].scrollIntoView === 'function')
+options[k].scrollIntoView({ block: 'nearest' });
+}
+else
+input.removeAttribute('aria-activedescendant');
+};
+const choose = (k) => {
+const it = items[k];
+close();
+armed = false;
+if (!it)
+return;
+input.value = it.raw;
+input.dispatchEvent(new Event('change', { bubbles: true }));
+};
+const render = () => {
+items = offer(input.value);
+if (!items.length) {
+close();
+return;
+}
+const was = list;
+list = (0, dom_1.el)(doc, 'ul', { id, class: 'doc-suggest', role: 'listbox', 'aria-label': 'Links already in the model' });
+options = items.map((it, k) => {
+const o = (0, dom_1.el)(doc, 'li', { id: `${id}-${k}`, role: 'option', class: 'doc-sug', 'aria-selected': 'false', title: titleOf(it.raw) }, [(0, dom_1.el)(doc, 'span', { class: 'doc-sug-name' }, [it.label]), it.uses > 1 ? (0, dom_1.el)(doc, 'span', { class: 'doc-sug-uses' }, [` · ${it.uses}×`]) : null]);
+o.addEventListener('click', () => choose(k));
+return o;
+});
+for (const o of options)
+list.appendChild(o);
+list.addEventListener('pointerdown', (e) => e.preventDefault());
+list.addEventListener('mousedown', (e) => e.preventDefault());
+const row = input.parentElement && input.parentElement.classList.contains('doc-row') ? input.parentElement : input;
+if (was && was.parentNode)
+was.parentNode.replaceChild(list, was);
+else if (row.parentNode)
+row.parentNode.insertBefore(list, row.nextSibling);
+input.setAttribute('aria-expanded', 'true');
+active = -1;
+input.removeAttribute('aria-activedescendant');
+};
+const arm = () => {
+if (input.value.trim() !== '' || list)
+return;
+armed = true;
+render();
+};
+input.addEventListener('focus', arm);
+input.addEventListener('click', arm);
+input.addEventListener('input', () => {
+if (armed)
+render();
+});
+input.addEventListener('blur', () => {
+close();
+armed = false;
+});
+input.addEventListener('keydown', (e) => {
+if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+if (!list) {
+if (input.value.trim() !== '')
+return;
+armed = true;
+render();
+if (!list)
+return;
+}
+e.preventDefault();
+const n = options.length;
+mark(e.key === 'ArrowDown' ? (active + 1) % n : (active + n - 1) % n);
+}
+else if (e.key === 'Enter' && list && active >= 0) {
+e.preventDefault();
+e.stopPropagation();
+choose(active);
+}
+else if (e.key === 'Escape' && list) {
+e.preventDefault();
+e.stopPropagation();
+close();
+armed = false;
+}
+});
 }
 
 };
@@ -76873,7 +77285,7 @@ __defs["diagram/doc-badges"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DOC_BADGE = void 0;
 exports.docRawOf = docRawOf;
-exports.docOf = docOf;
+exports.docsOf = docsOf;
 exports.docBadge = docBadge;
 exports.docBadges = docBadges;
 exports.polylineMiddle = polylineMiddle;
@@ -76883,7 +77295,7 @@ exports.DOC_BADGE = 14;
 function docRawOf(model, ref) {
 const i = ref.indexOf(':');
 if (i < 0)
-return undefined;
+return [];
 const kind = ref.slice(0, i);
 const id = ref.slice(i + 1);
 const ix = model.index;
@@ -76900,22 +77312,31 @@ const o = kind === 'device'
 : kind === 'interconnect'
 ? ix.interconnects.get(id)
 : undefined;
-return o ? o.doc : undefined;
+return o && o.doc ? o.doc.slice() : [];
 }
-function docOf(model, ref) {
-const raw = docRawOf(model, ref);
-return raw === undefined ? null : (0, doc_link_1.docHref)(raw, model.docBase);
+function docsOf(model, ref) {
+const out = [];
+for (const raw of docRawOf(model, ref)) {
+const href = (0, doc_link_1.docHref)(raw, model.docBase);
+if (href && out.indexOf(href) < 0)
+out.push(href);
 }
-function docBadge(ref, href, cx, cy) {
+return out;
+}
+function docBadge(ref, hrefs, cx, cy) {
 const s = exports.DOC_BADGE;
-const x = cx - s / 2;
-const y = cy - s / 2;
+const many = hrefs.length > 1;
+const x = cx - s / 2 - (many ? 1.5 : 0);
+const y = cy - s / 2 + (many ? 1.5 : 0);
 const p = (dx, dy) => r1(x + dx) + ' ' + r1(y + dy);
 const glyph = `M${p(6.5, 3.5)}L${p(3.5, 3.5)}L${p(3.5, 10.5)}L${p(10.5, 10.5)}L${p(10.5, 7.5)}M${p(8, 3)}L${p(11, 3)}L${p(11, 6)}M${p(11, 3)}L${p(6.5, 7.5)}`;
-return (0, scene_1.h)('g', { class: 'doc-link', 'data-doc': href, 'data-doc-of': ref, 'aria-label': 'Documentation link: ' + href }, [
-(0, scene_1.h)('rect', { class: 'doc-box', x, y, width: s, height: s, rx: 3.5 }),
-(0, scene_1.h)('path', { class: 'doc-glyph', d: glyph }),
-]);
+const parts = [];
+if (many)
+parts.push((0, scene_1.h)('rect', { class: 'doc-box doc-back', x: x + 3, y: y - 3, width: s, height: s, rx: 3.5 }));
+parts.push((0, scene_1.h)('rect', { class: 'doc-box', x, y, width: s, height: s, rx: 3.5 }), (0, scene_1.h)('path', { class: 'doc-glyph', d: glyph }));
+const attrs = { class: 'doc-link' + (many ? ' doc-multi' : ''), 'data-doc': hrefs.join(' '), 'data-doc-of': ref, 'data-doc-count': String(hrefs.length) };
+attrs['aria-label'] = many ? `${hrefs.length} documentation links: ${hrefs.join(', ')}` : 'Documentation link: ' + hrefs[0];
+return (0, scene_1.h)('g', attrs, parts);
 }
 function docBadges(model, root) {
 const placed = new Set();
@@ -76961,9 +77382,9 @@ const out = [];
 anchors.forEach((a, ref) => {
 if (placed.has(ref))
 return;
-const href = docOf(model, ref);
-if (href)
-out.push(docBadge(ref, href, a.x, a.y));
+const hrefs = docsOf(model, ref);
+if (hrefs.length)
+out.push(docBadge(ref, hrefs, a.x, a.y));
 });
 return out;
 }
@@ -77548,7 +77969,7 @@ steps: [
 notes: [
 'The Edit tab marks what is selected with **▸ Selected** and a bar on the left: the object\'s header, the selected interface\'s card, or, when you clicked a line of the diagram such as an address, VLAN or VRF, that very field. It scrolls there if needed.',
 'The **Problems** tab lists every error and warning; click one to go to the object.',
-'A device, cable, network, group, relation or interconnect can have one **documentation link** (**Documentation link** at the top of its **Identity** section, never folded: an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). **Open ↗** beside the field, or **Open documentation** in the form\'s header, opens it in a new tab. The diagram shows a small link icon on the object: point at the icon to see the URL, click it to open the link. **Open documentation link of selection** in the command palette does the same.',
+'A device, cable, network, group, relation or interconnect can have **documentation links** (**Documentation link** at the top of its **Identity** section, never folded: each an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). **+ Add link** adds another row, **×** removes one; an empty row offers the links already used in the model (the most used first): type to filter, pick one with the arrow keys and `Enter`. **Open ↗** beside a link, or **Open documentation** in the form\'s header, opens it in a new tab. The diagram shows a small link icon on the object, drawn as two stacked boxes when it has several links: point at the icon to see the URLs, click it to open the link, or, with several, to choose one from a menu (arrow keys, `Enter`, `Esc`). **Open documentation link of selection** in the command palette does the same.',
 'Drag the grip on the side panel\'s left edge to make it wider or narrower (double-click resets it), or focus it with `Tab` and use `←` and `→`. The width is remembered in this browser.',
 ],
 figures: [
@@ -78779,6 +79200,7 @@ const types_2 = __req("model/types");
 const services_1 = __req("model/services");
 const ip_1 = __req("model/ip");
 const doc_link_1 = __req("model/doc-link");
+const doc_links_1 = __req("ui/doc-links");
 const identity_1 = __req("analysis/identity");
 const helpers_1 = __req("analysis/helpers");
 const types_3 = __req("model/types");
@@ -78798,6 +79220,7 @@ const support_note_1 = __req("ui/support-note");
 const ipv6_1 = __req("model/ipv6");
 const ipmath_1 = __req("analysis/ipmath");
 const plural_1 = __req("ui/plural");
+const DOC_SUGGESTIONS = 8;
 const BACK_ATTRS = ['data-act', 'data-t', 'data-kind', 'data-index', 'data-p', 'data-svc'];
 const J = (p) => JSON.stringify(p);
 let uidSeq = 0;
@@ -81549,31 +81972,62 @@ return this.field(label, ctl, p, help);
 }
 docField(base, order) {
 const p = base.concat('doc');
-const f = this.textField(p, 'Documentation link', order, 'text', undefined, 'An http:, https: or file: URL, or a path relative to the model’s link base URL.', 'https: or file: URL');
-const href = this.docLinkAt(p);
-if (href && this.host.openDoc) {
-const label = f.querySelector('label');
-const open = this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-doc-p': J(p), title: 'Open ' + href + ' in a new tab' }, ['Open ↗']);
-if (label && label.nextSibling)
-f.insertBefore(open, label.nextSibling.nextSibling);
-else
-f.appendChild(open);
+const n = this.doc.get(p);
+if (n && n.kind !== 'scalar' && !(n.kind === 'seq' && n.items.every((x) => x.kind === 'scalar')))
+return this.field('Documentation links', this.generic(p, n, 0), p, 'Not a link or a list of links — shown as a structure.');
+const raws = this.doc.docLinks(p);
+const box = this.e('div', { class: 'doc-rows', 'data-doc-list': J(p) });
+const rows = raws.length ? raws : [''];
+rows.forEach((raw, i) => box.appendChild(this.docRow(p, i, raw, order, rows.length > 1)));
+if (raws.length && raws.length < doc_link_1.MAX_DOCS)
+box.appendChild(this.e('button', { type: 'button', class: 'mini doc-add', 'data-act': 'doc-add', 'data-p': J(p), 'data-o': order, title: 'Add another documentation link' }, ['+ Add link']));
+return this.field(raws.length > 1 ? 'Documentation links' : 'Documentation link', box, p, 'An http:, https: or file: URL, or a path relative to the model’s link base URL.');
 }
-return f;
+docRow(p, i, raw, order, numbered) {
+const rp = p.concat(i);
+const name = numbered ? `Documentation link ${i + 1}` : 'Documentation link';
+const inp = this.input(rp, 'doc-link', raw, { 'data-o': order, placeholder: 'https: or file: URL', 'aria-label': name });
+const parts = [inp];
+const one = raw ? this.docEntriesAt(rp) : [];
+if (one.length && this.host.openDoc)
+parts.push(this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-doc-p': J(rp), title: 'Open ' + one[0].href + ' in a new tab', 'aria-label': `Open ${name.toLowerCase()} in a new tab` }, ['Open ↗']));
+if (raw)
+parts.push(this.e('button', { type: 'button', class: 'mini danger doc-remove', 'data-act': 'doc-remove', 'data-p': J(rp), title: 'Remove this link', 'aria-label': `Remove ${name.toLowerCase()}` }, ['×']));
+else
+this.docSuggest(inp);
+return this.e('div', { class: 'list-row doc-row' }, parts);
+}
+docSuggest(inp) {
+const listPath = P(inp.getAttribute('data-p')).slice(0, -1);
+(0, doc_links_1.attachDocSuggest)(inp, (filter) => {
+const model = this.doc.result.model;
+return model ? (0, doc_link_1.docSuggestions)((0, doc_link_1.docListsOf)(model), filter, DOC_SUGGESTIONS, this.doc.docLinks(listPath).map((x) => x.trim())) : [];
+}, (raw) => {
+const model = this.doc.result.model;
+return (0, doc_link_1.docHref)(raw, model ? model.docBase : undefined) || raw;
+});
 }
 docOpenAction(p, owner) {
-const href = this.docLinkAt(p);
-if (!href || !this.host.openDoc)
+const entries = this.docEntriesAt(p);
+if (!entries.length || !this.host.openDoc)
 return null;
-return this.e('button', { type: 'button', class: 'icon-btn doc-head', 'data-act': 'open-doc', 'data-doc-p': J(p), 'aria-label': `Open the documentation of ${owner} in a new tab`, title: 'Open ' + href + ' in a new tab' }, [
-(0, dom_1.icon)(this.d, 'external'),
-this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, ['Open documentation']),
-]);
+const many = entries.length > 1;
+const attrs = { type: 'button', class: 'icon-btn doc-head', 'data-act': 'open-doc', 'data-doc-p': J(p) };
+attrs['aria-label'] = many ? `Open the documentation of ${owner}: choose one of ${entries.length} links` : `Open the documentation of ${owner} in a new tab`;
+attrs.title = many ? `Choose one of ${entries.length} documentation links` : 'Open ' + entries[0].href + ' in a new tab';
+if (many)
+attrs['aria-haspopup'] = 'menu';
+return this.e('button', attrs, [(0, dom_1.icon)(this.d, 'external'), this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, [many ? `Open documentation (${entries.length})…` : 'Open documentation'])]);
 }
-docLinkAt(p) {
+docEntriesAt(p) {
+const last = p[p.length - 1];
+const item = typeof last === 'number' && p[p.length - 2] === 'doc';
+if (!item && last !== 'doc')
+return [];
+const all = this.doc.docLinks(item ? p.slice(0, -1) : p);
+const raws = item ? (all[last] !== undefined ? [all[last]] : []) : all;
 const model = this.doc.result.model;
-const raw = this.doc.text(p);
-return raw !== undefined ? (0, doc_link_1.docHref)(raw, model ? model.docBase : undefined) : null;
+return (0, doc_links_1.docEntries)(raws, model ? model.docBase : undefined);
 }
 idField(base, kind) {
 const val = this.doc.text(base.concat('id')) || '';
@@ -83996,6 +84450,10 @@ break;
 case 'text':
 doc.setText(p, target.tagName === 'TEXTAREA' ? val.replace(/\s+$/, '') : trimmed);
 break;
+case 'doc-link':
+if (typeof p[p.length - 1] === 'number')
+doc.setDocLink(p.slice(0, -1), p[p.length - 1], trimmed);
+break;
 case 'int':
 doc.setInteger(p, trimmed);
 break;
@@ -84732,9 +85190,37 @@ return true;
 }
 case 'open-doc': {
 const dp = P(btn.getAttribute('data-doc-p'));
-const href = dp[dp.length - 1] === 'doc' ? this.docLinkAt(dp) : null;
-if (href && this.host.openDoc)
-this.host.openDoc(href);
+const entries = this.docEntriesAt(dp);
+if (entries.length === 1 && this.host.openDoc)
+this.host.openDoc(entries[0].href);
+else if (entries.length > 1 && this.host.openDocMenu) {
+const own = dp.slice(0, -1);
+const id = own.length === 2 ? this.doc.text(own.concat('id')) : undefined;
+this.host.openDocMenu(btn, `Documentation of ${id || 'this object'}`, () => this.docEntriesAt(dp));
+}
+return true;
+}
+case 'doc-remove':
+if (typeof p[p.length - 1] === 'number') {
+doc.setDocLink(p.slice(0, -1), p[p.length - 1], '');
+this.host.changed('Documentation link removed.');
+}
+return true;
+case 'doc-add': {
+const key = J(p);
+const box = Array.prototype.find.call(this.d.querySelectorAll('#side-body [data-doc-list]'), (b) => b.getAttribute('data-doc-list') === key);
+if (!box)
+return true;
+const rows = box.querySelectorAll('input[data-t="doc-link"]');
+const last = rows[rows.length - 1];
+if (last && !last.value.trim()) {
+last.focus();
+return true;
+}
+const add = box.querySelector('.doc-add');
+const row = this.docRow(p, rows.length, '', btn.getAttribute('data-o') || '', true);
+box.insertBefore(row, add);
+row.querySelector('input').focus();
 return true;
 }
 case 'to-attrs': {
@@ -86559,7 +87045,7 @@ exports.EXAMPLES = [
 },
 {
 "name": "enterprise-campus.yaml",
-"text": "# netatlas example: a three-tier campus with controller-managed Wi-Fi and\n# the services that run it.\n#\n# Three tiers by role: the core (a Layer 3 switch that routes the VLANs),\n# the distribution and two access switches; Auto-arrange puts each in its\n# row. The two access points are controller-managed: their controller, wlc\n# (a System of purpose Host with the Wireless controller service), lists\n# them, and each names it — the simulation keeps a CAPWAP control channel\n# between them. Their Wi-Fi networks are bridged locally: Staff to VLAN 10\n# (802.1X against the RADIUS server), Guest to VLAN 20; their management\n# addresses are in VLAN 99.\n#\n# srv runs the campus's services: DHCP for the clients (through the core's\n# relays), DNS, NTP (stratum 3; the core takes its time from it), AAA (RADIUS for the access points'\n# 802.1X), a syslog collector for the network devices and monitoring\n# (it pings and polls them). Secrets are placeholders, never secrets.\n#\n# Simulate ▾ → Start simulation…: the clients' leases through the relays,\n# CAPWAP keepalives, RADIUS requests, syslog messages and SNMP polls.\n#\n# Policy and alternatives: the core's network policy keeps the guests out of\n# the staff, server and management VLANs (they may still ask srv for DNS);\n# Trace path from visitor to srv over tcp/22 names the rule. The Staff VLAN's\n# relay has two DHCP servers, srv and srv2 (each with its own part of the\n# range): Single points of failure says that losing srv leaves the staff an\n# alternative, and the guests none. The expectations are decided on a\n# simulation snapshot (the clients take their addresses by DHCP); with the\n# Trace path of visitor → srv on screen, Start simulation offers that\n# communication as the execution scope. The saved view \"Guest VLAN\" focuses\n# on VLAN 20.\nnetatlas: 1\ntitle: Enterprise campus — three tiers and controller-managed Wi-Fi\ndescription: |\n  Core, distribution and access switches by role; two controller-managed\n  access points with Staff and Guest networks on VLANs; a services server\n  with DHCP, DNS, NTP, AAA, syslog and monitoring.\n\ngroups:\n  - id: campus\n    label: Campus\n    kind: campus\n  - id: dc\n    label: Server room\n    kind: room\n    parent: campus\n  - id: bldg-a\n    label: Building A\n    kind: building\n    parent: campus\n\nnetworks:\n  - {id: staff, label: Staff, cidr: 10.20.10.0/24, vlan: 10}\n  - {id: guest, label: Guest, cidr: 10.20.20.0/24, vlan: 20}\n  - {id: servers, label: Servers, cidr: 10.20.30.0/24, vlan: 30}\n  - {id: mgmt, label: Management, cidr: 10.20.99.0/24, vlan: 99}\n\ndevices:\n  - id: core1\n    type: switch\n    layer3: true\n    role: core\n    group: dc\n    services:\n      ntp:\n        upstreams: [10.20.30.10]\n    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 99: enabled}\n    interfaces:\n      - {id: d1, vlans: [10, 20, 99]}\n      - {id: s1, vlans: 30}\n      - {id: s3, vlans: 30}\n      - {id: s2, vlans: 99}\n    logical_interfaces:\n      - {id: Vlan10, type: virtual, vlan: 10, ip: 10.20.10.1/24, dhcp_relay: [10.20.30.10, 10.20.30.11]}\n      - {id: Vlan20, type: virtual, vlan: 20, ip: 10.20.20.1/24, dhcp_relay: [10.20.30.10]}\n      - {id: Vlan30, type: virtual, vlan: 30, ip: 10.20.30.1/24}\n      - {id: Vlan99, type: virtual, vlan: 99, ip: 10.20.99.1/24}\n    policy:\n      default: permit\n      rules:\n        - {name: guest-dns, action: permit, in: Vlan20, destination: srv, proto: udp, dport: \"53\"}\n        - {name: guest-isolation, action: deny, in: Vlan20, destination: [staff, servers, mgmt]}\n  - id: dist1\n    type: switch\n    role: distribution\n    group: dc\n    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}\n    interfaces:\n      - {id: up, vlans: [10, 20, 99]}\n      - {id: a1, vlans: [10, 20, 99]}\n      - {id: a2, vlans: [10, 20, 99]}\n  - id: acc1\n    type: switch\n    role: access\n    group: bldg-a\n    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}\n    interfaces:\n      - {id: up, vlans: [10, 20, 99]}\n      - {id: ap, vlans: [10, 20, 99]}\n  - id: acc2\n    type: switch\n    role: access\n    group: bldg-a\n    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}\n    interfaces:\n      - {id: up, vlans: [10, 20, 99]}\n      - {id: ap, vlans: [10, 20, 99]}\n  - id: ap1\n    type: ap\n    mode: controller\n    group: bldg-a\n    services:\n      wireless:\n        controller: wlc\n        networks:\n          - {id: staff, ssid: Campus, vlan: 10, radio: radio0, security: wpa3_enterprise}\n          - {id: guest, ssid: Campus-Guest, vlan: 20, radio: radio0, security: wpa2_psk, passphrase: \"<guest-psk>\"}\n    interfaces:\n      - {id: eth0, vlans: [10, 20, 99]}\n      - {id: radio0}\n    logical_interfaces:\n      - {id: mgmt, type: virtual, vlan: 99, ip: 10.20.99.11/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.99.1, name: default gateway}\n  - id: ap2\n    type: ap\n    mode: controller\n    group: bldg-a\n    services:\n      wireless:\n        controller: wlc\n        networks:\n          - {id: staff, ssid: Campus, vlan: 10, radio: radio0, security: wpa3_enterprise}\n          - {id: guest, ssid: Campus-Guest, vlan: 20, radio: radio0, security: wpa2_psk, passphrase: \"<guest-psk>\"}\n    interfaces:\n      - {id: eth0, vlans: [10, 20, 99]}\n      - {id: radio0}\n    logical_interfaces:\n      - {id: mgmt, type: virtual, vlan: 99, ip: 10.20.99.12/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.99.1, name: default gateway}\n  - id: wlc\n    label: wlc (wireless controller)\n    type: system\n    kind: other\n    kind_label: Wireless LAN controller\n    role: management\n    purpose: host\n    icon: controller\n    group: dc\n    services:\n      wireless_controller:\n        aps: [ap1, ap2]\n    interfaces:\n      - {id: eth0, ip: 10.20.99.5/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.99.1, name: default gateway}\n  - id: srv\n    label: srv (campus services)\n    type: server\n    group: dc\n    services:\n      dhcp:\n        scopes:\n          - {network: staff, range: 10.20.10.100-10.20.10.199, gateway: 10.20.10.1, dns: [10.20.30.10]}\n          - {network: guest, range: 10.20.20.100-10.20.20.199, gateway: 10.20.20.1, dns: [10.20.30.10]}\n      dns:\n        zones:\n          - {name: campus.example}\n      ntp:\n        stratum: 3\n      aaa:\n        protocol: radius\n        secret: \"<radius-secret>\"\n        clients: [ap1, ap2, wlc]\n      syslog:\n        senders: [core1, wlc]\n      monitoring:\n        targets: [core1, ap1, ap2, wlc]\n    interfaces:\n      - {id: eth0, ip: 10.20.30.10/24}\n    dns_names:\n      - {name: srv.campus.example, interfaces: [eth0]}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.30.1, name: default gateway}\n  - id: srv2\n    label: srv2 (second DHCP server)\n    type: server\n    group: dc\n    services:\n      dhcp:\n        scopes:\n          - {network: staff, range: 10.20.10.200-10.20.10.249, gateway: 10.20.10.1, dns: [10.20.30.10]}\n    interfaces:\n      - {id: eth0, ip: 10.20.30.11/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.30.1, name: default gateway}\n  - id: laptop1\n    type: endpoint\n    kind: pc\n    group: bldg-a\n    simulation: {test_traffic: \"on\", test_targets: \"srv.campus.example icmp\", test_interval: 10}\n    interfaces:\n      - {id: wlan0, ipv4: dhcp}\n  - id: laptop2\n    type: endpoint\n    kind: pc\n    group: bldg-a\n    interfaces:\n      - {id: wlan0, ipv4: dhcp}\n  - id: visitor\n    type: endpoint\n    kind: mobile\n    group: bldg-a\n    interfaces:\n      - {id: wlan0, ipv4: dhcp}\n\nlinks:\n  - {id: l-core-dist, a: \"core1:d1\", b: \"dist1:up\", medium: fiber, speed: 10G}\n  - {id: l-core-srv, a: \"core1:s1\", b: \"srv:eth0\", speed: 10G}\n  - {id: l-core-srv2, a: \"core1:s3\", b: \"srv2:eth0\", speed: 10G}\n  - {id: l-core-wlc, a: \"core1:s2\", b: \"wlc:eth0\", speed: 1G}\n  - {id: l-dist-acc1, a: \"dist1:a1\", b: \"acc1:up\", medium: fiber, speed: 10G}\n  - {id: l-dist-acc2, a: \"dist1:a2\", b: \"acc2:up\", medium: fiber, speed: 10G}\n  - {id: l-acc1-ap1, a: \"acc1:ap\", b: \"ap1:eth0\", speed: 1G}\n  - {id: l-acc2-ap2, a: \"acc2:ap\", b: \"ap2:eth0\", speed: 1G}\n  - {id: w-laptop1, a: \"ap1:radio0\", b: \"laptop1:wlan0\", medium: wireless, wireless_network: staff}\n  - {id: w-visitor, a: \"ap1:radio0\", b: \"visitor:wlan0\", medium: wireless, wireless_network: guest}\n  - {id: w-laptop2, a: \"ap2:radio0\", b: \"laptop2:wlan0\", medium: wireless, wireless_network: staff}\n\nexpectations:\n  - id: guest-no-ssh\n    name: Guests can't open SSH on the servers\n    expect: blocked\n    from: visitor\n    to: srv\n    service: tcp/22\n    enforce: policy\n  - {id: guest-dns, name: Guests resolve names, expect: available, from: visitor, to: srv, service: udp/53}\n  - {id: staff-dns, name: Staff resolve names, expect: available, from: laptop1, to: srv, service: udp/53}\n\nviews:\n  - {id: guest-vlan, name: Guest VLAN, view: physical, focus: {target: core1, context: vlan, vlan: 20}}\n"
+"text": "# netatlas example: a three-tier campus with controller-managed Wi-Fi and\n# the services that run it.\n#\n# Three tiers by role: the core (a Layer 3 switch that routes the VLANs),\n# the distribution and two access switches; Auto-arrange puts each in its\n# row. The two access points are controller-managed: their controller, wlc\n# (a System of purpose Host with the Wireless controller service), lists\n# them, and each names it — the simulation keeps a CAPWAP control channel\n# between them. Their Wi-Fi networks are bridged locally: Staff to VLAN 10\n# (802.1X against the RADIUS server), Guest to VLAN 20; their management\n# addresses are in VLAN 99.\n#\n# srv runs the campus's services: DHCP for the clients (through the core's\n# relays), DNS, NTP (stratum 3; the core takes its time from it), AAA (RADIUS for the access points'\n# 802.1X), a syslog collector for the network devices and monitoring\n# (it pings and polls them). Secrets are placeholders, never secrets.\n#\n# Simulate ▾ → Start simulation…: the clients' leases through the relays,\n# CAPWAP keepalives, RADIUS requests, syslog messages and SNMP polls.\n#\n# Policy and alternatives: the core's network policy keeps the guests out of\n# the staff, server and management VLANs (they may still ask srv for DNS);\n# Trace path from visitor to srv over tcp/22 names the rule. The Staff VLAN's\n# relay has two DHCP servers, srv and srv2 (each with its own part of the\n# range): Single points of failure says that losing srv leaves the staff an\n# alternative, and the guests none. The expectations are decided on a\n# simulation snapshot (the clients take their addresses by DHCP); with the\n# Trace path of visitor → srv on screen, Start simulation offers that\n# communication as the execution scope. The saved view \"Guest VLAN\" focuses\n# on VLAN 20.\n#\n# Documentation links: core1 has three (a runbook, a rack plan and a\n# datasheet, relative to doc_base), so its link icon is drawn as two stacked\n# boxes and a click on it offers a menu of them; srv has one, opened at once.\nnetatlas: 1\ntitle: Enterprise campus — three tiers and controller-managed Wi-Fi\ndescription: |\n  Core, distribution and access switches by role; two controller-managed\n  access points with Staff and Guest networks on VLANs; a services server\n  with DHCP, DNS, NTP, AAA, syslog and monitoring.\ndoc_base: file:///srv/netdocs/campus/\n\ngroups:\n  - id: campus\n    label: Campus\n    kind: campus\n  - id: dc\n    label: Server room\n    kind: room\n    parent: campus\n  - id: bldg-a\n    label: Building A\n    kind: building\n    parent: campus\n\nnetworks:\n  - {id: staff, label: Staff, cidr: 10.20.10.0/24, vlan: 10}\n  - {id: guest, label: Guest, cidr: 10.20.20.0/24, vlan: 20}\n  - {id: servers, label: Servers, cidr: 10.20.30.0/24, vlan: 30}\n  - {id: mgmt, label: Management, cidr: 10.20.99.0/24, vlan: 99}\n\ndevices:\n  - id: core1\n    type: switch\n    layer3: true\n    role: core\n    group: dc\n    services:\n      ntp:\n        upstreams: [10.20.30.10]\n    igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 99: enabled}\n    doc:\n      - runbooks/core1.pdf\n      - racks/server-room.pdf\n      - vendor/core-switch-datasheet.pdf\n    interfaces:\n      - {id: d1, vlans: [10, 20, 99]}\n      - {id: s1, vlans: 30}\n      - {id: s3, vlans: 30}\n      - {id: s2, vlans: 99}\n    logical_interfaces:\n      - {id: Vlan10, type: virtual, vlan: 10, ip: 10.20.10.1/24, dhcp_relay: [10.20.30.10, 10.20.30.11]}\n      - {id: Vlan20, type: virtual, vlan: 20, ip: 10.20.20.1/24, dhcp_relay: [10.20.30.10]}\n      - {id: Vlan30, type: virtual, vlan: 30, ip: 10.20.30.1/24}\n      - {id: Vlan99, type: virtual, vlan: 99, ip: 10.20.99.1/24}\n    policy:\n      default: permit\n      rules:\n        - {name: guest-dns, action: permit, in: Vlan20, destination: srv, proto: udp, dport: \"53\"}\n        - {name: guest-isolation, action: deny, in: Vlan20, destination: [staff, servers, mgmt]}\n  - id: dist1\n    type: switch\n    role: distribution\n    group: dc\n    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}\n    interfaces:\n      - {id: up, vlans: [10, 20, 99]}\n      - {id: a1, vlans: [10, 20, 99]}\n      - {id: a2, vlans: [10, 20, 99]}\n  - id: acc1\n    type: switch\n    role: access\n    group: bldg-a\n    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}\n    interfaces:\n      - {id: up, vlans: [10, 20, 99]}\n      - {id: ap, vlans: [10, 20, 99]}\n  - id: acc2\n    type: switch\n    role: access\n    group: bldg-a\n    igmp_mld_snooping: {10: enabled, 20: enabled, 99: enabled}\n    interfaces:\n      - {id: up, vlans: [10, 20, 99]}\n      - {id: ap, vlans: [10, 20, 99]}\n  - id: ap1\n    type: ap\n    mode: controller\n    group: bldg-a\n    services:\n      wireless:\n        controller: wlc\n        networks:\n          - {id: staff, ssid: Campus, vlan: 10, radio: radio0, security: wpa3_enterprise}\n          - {id: guest, ssid: Campus-Guest, vlan: 20, radio: radio0, security: wpa2_psk, passphrase: \"<guest-psk>\"}\n    interfaces:\n      - {id: eth0, vlans: [10, 20, 99]}\n      - {id: radio0}\n    logical_interfaces:\n      - {id: mgmt, type: virtual, vlan: 99, ip: 10.20.99.11/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.99.1, name: default gateway}\n  - id: ap2\n    type: ap\n    mode: controller\n    group: bldg-a\n    services:\n      wireless:\n        controller: wlc\n        networks:\n          - {id: staff, ssid: Campus, vlan: 10, radio: radio0, security: wpa3_enterprise}\n          - {id: guest, ssid: Campus-Guest, vlan: 20, radio: radio0, security: wpa2_psk, passphrase: \"<guest-psk>\"}\n    interfaces:\n      - {id: eth0, vlans: [10, 20, 99]}\n      - {id: radio0}\n    logical_interfaces:\n      - {id: mgmt, type: virtual, vlan: 99, ip: 10.20.99.12/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.99.1, name: default gateway}\n  - id: wlc\n    label: wlc (wireless controller)\n    type: system\n    kind: other\n    kind_label: Wireless LAN controller\n    role: management\n    purpose: host\n    icon: controller\n    group: dc\n    services:\n      wireless_controller:\n        aps: [ap1, ap2]\n    interfaces:\n      - {id: eth0, ip: 10.20.99.5/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.99.1, name: default gateway}\n  - id: srv\n    label: srv (campus services)\n    type: server\n    group: dc\n    services:\n      dhcp:\n        scopes:\n          - {network: staff, range: 10.20.10.100-10.20.10.199, gateway: 10.20.10.1, dns: [10.20.30.10]}\n          - {network: guest, range: 10.20.20.100-10.20.20.199, gateway: 10.20.20.1, dns: [10.20.30.10]}\n      dns:\n        zones:\n          - {name: campus.example}\n      ntp:\n        stratum: 3\n      aaa:\n        protocol: radius\n        secret: \"<radius-secret>\"\n        clients: [ap1, ap2, wlc]\n      syslog:\n        senders: [core1, wlc]\n      monitoring:\n        targets: [core1, ap1, ap2, wlc]\n    doc: runbooks/srv.pdf\n    interfaces:\n      - {id: eth0, ip: 10.20.30.10/24}\n    dns_names:\n      - {name: srv.campus.example, interfaces: [eth0]}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.30.1, name: default gateway}\n  - id: srv2\n    label: srv2 (second DHCP server)\n    type: server\n    group: dc\n    services:\n      dhcp:\n        scopes:\n          - {network: staff, range: 10.20.10.200-10.20.10.249, gateway: 10.20.10.1, dns: [10.20.30.10]}\n    interfaces:\n      - {id: eth0, ip: 10.20.30.11/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.20.30.1, name: default gateway}\n  - id: laptop1\n    type: endpoint\n    kind: pc\n    group: bldg-a\n    simulation: {test_traffic: \"on\", test_targets: \"srv.campus.example icmp\", test_interval: 10}\n    interfaces:\n      - {id: wlan0, ipv4: dhcp}\n  - id: laptop2\n    type: endpoint\n    kind: pc\n    group: bldg-a\n    interfaces:\n      - {id: wlan0, ipv4: dhcp}\n  - id: visitor\n    type: endpoint\n    kind: mobile\n    group: bldg-a\n    interfaces:\n      - {id: wlan0, ipv4: dhcp}\n\nlinks:\n  - {id: l-core-dist, a: \"core1:d1\", b: \"dist1:up\", medium: fiber, speed: 10G}\n  - {id: l-core-srv, a: \"core1:s1\", b: \"srv:eth0\", speed: 10G}\n  - {id: l-core-srv2, a: \"core1:s3\", b: \"srv2:eth0\", speed: 10G}\n  - {id: l-core-wlc, a: \"core1:s2\", b: \"wlc:eth0\", speed: 1G}\n  - {id: l-dist-acc1, a: \"dist1:a1\", b: \"acc1:up\", medium: fiber, speed: 10G}\n  - {id: l-dist-acc2, a: \"dist1:a2\", b: \"acc2:up\", medium: fiber, speed: 10G}\n  - {id: l-acc1-ap1, a: \"acc1:ap\", b: \"ap1:eth0\", speed: 1G}\n  - {id: l-acc2-ap2, a: \"acc2:ap\", b: \"ap2:eth0\", speed: 1G}\n  - {id: w-laptop1, a: \"ap1:radio0\", b: \"laptop1:wlan0\", medium: wireless, wireless_network: staff}\n  - {id: w-visitor, a: \"ap1:radio0\", b: \"visitor:wlan0\", medium: wireless, wireless_network: guest}\n  - {id: w-laptop2, a: \"ap2:radio0\", b: \"laptop2:wlan0\", medium: wireless, wireless_network: staff}\n\nexpectations:\n  - id: guest-no-ssh\n    name: Guests can't open SSH on the servers\n    expect: blocked\n    from: visitor\n    to: srv\n    service: tcp/22\n    enforce: policy\n  - {id: guest-dns, name: Guests resolve names, expect: available, from: visitor, to: srv, service: udp/53}\n  - {id: staff-dns, name: Staff resolve names, expect: available, from: laptop1, to: srv, service: udp/53}\n\nviews:\n  - {id: guest-vlan, name: Guest VLAN, view: physical, focus: {target: core1, context: vlan, vlan: 20}}\n"
 },
 {
 "name": "datacenter-evpn.yaml",
@@ -90231,12 +90717,12 @@ if (text || lines.length) {
 const box = (0, sizes_1.linkLabelBox)(text, lines);
 const mark = mismatch ? WARN_MARK_H : 0;
 const step = Math.max(14, box.h + mark + 2);
-const doc = (0, doc_badges_1.docOf)(model, 'link:' + l.id);
-const docW = doc ? 2 * (doc_badges_1.DOC_BADGE + 4) : 0;
+const doc = (0, doc_badges_1.docsOf)(model, 'link:' + l.id);
+const docW = doc.length ? 2 * (doc_badges_1.DOC_BADGE + 4) : 0;
 center = placer.place((0, labels_1.alongSegment)(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80, -110, 110], [0, -step, step, -2 * step, 2 * step]), box.w + docW, box.h + mark);
 const r = (0, labels_1.centerRect)(center, box.w + docW, box.h + mark);
 extra.push(r);
-if (doc)
+if (doc.length)
 out.push((0, doc_badges_1.docBadge)('link:' + l.id, doc, center.x + box.w / 2 + 4 + doc_badges_1.DOC_BADGE / 2, r.y + mark + doc_badges_1.DOC_BADGE / 2 + 1));
 if (placer.leaderFrom)
 out.push((0, labels_1.leaderLine)(placer.leaderFrom, r, 'link:' + l.id));
@@ -90546,14 +91032,14 @@ if (showLabels) {
 const seg = longest(pts);
 const text = (0, interconnect_1.interconnectLabel)(ic);
 const tw = text.length * 6.4 + 8;
-const doc = (0, doc_badges_1.docOf)(model, ref);
-const w = tw + (doc ? 2 * (doc_badges_1.DOC_BADGE + 4) : 0);
+const doc = (0, doc_badges_1.docsOf)(model, ref);
+const w = tw + (doc.length ? 2 * (doc_badges_1.DOC_BADGE + 4) : 0);
 const c = placer.place((0, labels_1.alongSegment)(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80], [0, -14, 14, -28, 28, -42, 42]), w, 14);
 extra.push((0, labels_1.centerRect)(c, w, 14));
 if (placer.leaderFrom)
 out.labels.push((0, labels_1.leaderLine)(placer.leaderFrom, (0, labels_1.centerRect)(c, w, 14), ref));
 out.labels.push((0, scene_1.h)('text', { class: 'halo ic-label', 'data-ref': ref, x: n(c.x), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
-if (doc)
+if (doc.length)
 out.labels.push((0, doc_badges_1.docBadge)(ref, doc, c.x + tw / 2 + 2 + doc_badges_1.DOC_BADGE / 2, c.y));
 }
 continue;
@@ -92518,14 +93004,15 @@ return off(NO_MODEL);
 const sel = s.state.selected;
 if (!sel)
 return off('Select an object with a documentation link first');
-const href = (0, doc_badges_1.docOf)(s.model, sel);
-return href ? on(`Open ${href} in a new tab`) : off(`${app.refName(sel)} has no documentation link`);
+const hrefs = (0, doc_badges_1.docsOf)(s.model, sel);
+if (hrefs.length > 1)
+return on(`Choose one of the ${hrefs.length} documentation links of ${app.refName(sel)}`);
+return hrefs.length ? on(`Open ${hrefs[0]} in a new tab`) : off(`${app.refName(sel)} has no documentation link`);
 },
 run: (app) => {
 const s = app.session;
-const href = s && s.state.selected ? (0, doc_badges_1.docOf)(s.model, s.state.selected) : null;
-if (href)
-app.openDocLink(href);
+if (s && s.state.selected)
+app.openDocsOf(s.state.selected);
 },
 },
 {
