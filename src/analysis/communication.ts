@@ -38,14 +38,14 @@ import { capabilities } from '../model/capabilities';
 import { autoIpv6 } from '../model/ipv6';
 import { dnsNameProblem } from '../model/dns';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
-import { NamedService, appListeners, namedServices, serviceListeners } from './listeners';
+import { NamedService, appListeners, boundInterfaces, deviceListening, namedServices, serviceListeners, writtenListening } from './listeners';
 import { answerAt, addressOwner, resolversOf } from './names';
 import { AnalysisContext, ResultInfo, Verdict, allOf, configuredContext, resultInfo } from './result';
 import { RoutingCtx, connectedIn, lookup } from './routing';
 import { AnalysisSnapshot, ADDR_METHOD_TEXT, methodOf } from './snapshot';
 import { Trace, TraceEnd, TraceOutcome, TraceService, endpointChoices, isAsymmetric, outcomeLines, parseService, parseTraceEnd, returnRequest, traceOutcome, tracePath } from './trace';
-import { boundInterfaces, deviceListening, writtenListening } from './sim/transport';
-import { portsMatch } from './sim/params';
+import { portsMatch } from './ports';
+import { inspectionList } from './inspection';
 import { compareAddr, formatAddr } from './ipmath';
 
 // ------------------------------------------------------------ ends
@@ -534,13 +534,14 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
     }
     for (const h of p.hops) for (const l2 of h.l2) {
       const d = model.index.devices.get(l2);
-      if (d && capabilities(d).securityGateway) filters.add(l2);
+      if (d && (capabilities(d).securityGateway || (capabilities(d).inspection && inspectionList(model, l2).length))) filters.add(l2);
     }
   }
   if (!filters.size) return { id: 'policy', verdict: 'satisfied', text: 'No modeled policy on the path', detail: [], refs: [] };
   // undecided is never permitted: indeterminate, saying what it lacks
   if (unknown && lacks.indexOf('identity') >= 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by which device an address is (one taken at runtime, or one several devices have): not established here — analyze a simulation snapshot, or name the address`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   if (unknown && lacks.indexOf('source') >= 0 && lacks.indexOf('service') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the source address: give a source to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
+  if (unknown && lacks.indexOf('source-port') >= 0 && lacks.indexOf('service') < 0 && lacks.indexOf('source') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the client's source port, which it chooses at run time: not established by a static check — the simulation decides it per packet`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   if (unknown || (!svc && filters.size)) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} filter${filters.size === 1 ? 's' : ''} by service: give a service (or an application) to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   return { id: 'policy', verdict: 'satisfied', text: `Permitted by ${Array.from(filters).join(', ')}`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
 }

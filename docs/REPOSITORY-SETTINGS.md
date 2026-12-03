@@ -10,26 +10,27 @@ proof that a rule is active: what is active is what GitHub shows under
 *Settings → Rules → Rulesets*, or publicly at
 `https://api.github.com/repos/hafnerst/netatlas/rules/branches/dev`.
 
-## Applied and proposed (as read on 2026-10-19)
+## Applied and proposed (as read on 2026-11-29)
 
 Read through the API by @hafnerst-agent (write access; some settings need
-admin access to read and are marked so).
+admin access to read and are marked so). What only an admin can read was
+confirmed by @hafnerst that day and is marked so.
 
 | Setting | State | |
 |---|---|---|
 | Ruleset A "dev and main: pull requests only" | **applied**, active, empty bypass list | [below](#ruleset-a-pull-requests-approval-history-protection) |
-| Ruleset B "dev and main: required checks" | **proposed**, not applied | [below](#ruleset-b-required-checks) |
+| Ruleset B "dev and main: required checks" | **applied** on 2026-11-29 (ruleset 28339991), active, empty bypass list; matches the file | [below](#ruleset-b-required-checks) |
 | Environment `release` with a required reviewer | **applied** on 2026-10-22: reviewer @hafnerst, self-review allowed, branch `main` only, no secrets (read through the API that day) | [below](#the-release-environment) |
-| Ruleset C "release tags: maintainer only" (optional) | **proposed**, not applied | [below](#ruleset-c-release-tags-optional) |
+| Ruleset C "release tags: maintainer only" (optional) | **applied** on 2026-11-29 (ruleset 28340011), active; matches the file. Bypass: *Repository admin, always* (confirmed by @hafnerst; the API shows bypass lists to admins only) | [below](#ruleset-c-release-tags-optional) |
 | Automatically delete head branches | applied (on) | |
 | Allow auto-merge | applied (**off**); keep it off | |
 | Merge methods | merge, squash and rebase allowed | |
 | Actions: workflow permissions, allowed actions, fork approval | not readable without admin access | [below](#github-actions-settings) |
-| Dependabot alerts | **off** | [below](#security-features) |
-| Private vulnerability reporting | off; [SECURITY.md](../SECURITY.md) needs it on | [below](#security-features) |
+| Dependabot alerts | **off** as read on 2026-10-19; not re-read (needs admin access) | [below](#security-features) |
+| Private vulnerability reporting | **on** (API, 2026-11-29), as [SECURITY.md](../SECURITY.md) needs | [below](#security-features) |
 | Code scanning default setup, secret scanning, push protection | not readable without admin access | [below](#security-features) |
-| Immutable releases | off (the four releases so far are not immutable) | [below](#security-features) |
-| Releases | v0.1.0 to v0.1.3, published by @hafnerst, **no assets attached**; tags are lightweight | |
+| Immutable releases | **on** since 2026-11-29 (turned on by @hafnerst; not readable without admin access). It applies to releases published from then on: v0.1.0 to v0.1.6 are not immutable | [below](#security-features) |
+| Releases | v0.1.0 to v0.1.6, published by @hafnerst. v0.1.4 to v0.1.6 carry `netatlas.html`, `SHA256SUMS` and `provenance.json`; v0.1.0 to v0.1.3 have no assets. All seven tags are lightweight | |
 
 ## What is enforced here, and how
 
@@ -41,8 +42,10 @@ admin access to read and are marked so).
 | Any push after the approval needs a new approval | Ruleset A: *Dismiss stale approvals when new commits are pushed* | Yes (applied) |
 | Review conversations are resolved before the merge | Ruleset A: *Require conversation resolution* | Yes (applied) |
 | No force pushes, no deletion of `dev` / `main` | Ruleset A: *Block force pushes*, *Restrict deletions* | Yes (applied) |
-| CI must pass | Ruleset B: *Require status checks to pass* with CI's checks | Yes, **once Ruleset B is applied** |
-| Release PRs into `main` come only from `dev` | CI's *Release PR source* check, required by Ruleset B | Yes, **once Ruleset B is applied** |
+| CI must pass | Ruleset B: *Require status checks to pass* with CI's checks | Yes (applied) |
+| Release PRs into `main` come only from `dev` | CI's *Release PR source* check, required by Ruleset B | Yes (applied) |
+| Only @hafnerst creates, moves or deletes a `v*` tag | Ruleset C, with *Repository admin* as its only bypass | Yes (applied) |
+| A published release's assets and tag never change | Immutable releases | Yes (applied; from v0.1.7 on) |
 | A release is attached only after the maintainer approves | the `release` environment's required reviewer | Yes (applied); see its limits |
 | Only @hafnerst clicks *Merge* | — | **No** (policy), see below |
 | The author never approves their own PR | GitHub itself | Yes (authors cannot approve their own PRs) |
@@ -174,7 +177,8 @@ and why Ruleset B does not require branches to be up to date with `dev`.
 ## Ruleset B: required checks
 
 File: [`docs/rulesets/dev-main-required-checks.json`](rulesets/dev-main-required-checks.json).
-**Proposed, not applied.** It only adds to Ruleset A (rules of several
+**Applied** on 2026-11-29 (ruleset 28339991); the file matches what the API
+returns for it. It only adds to Ruleset A (rules of several
 rulesets apply together); it changes nothing in it.
 
 It requires these checks of the CI workflow (`.github/workflows/ci.yml`),
@@ -230,7 +234,13 @@ set it up again **before** the next release run:
    attestation) for that job only.
 
 The job also refuses to run when anyone but the repository owner started
-the run. Both are guards, not walls: see "Write access is broad" above.
+the run. After the approval, and before it attests or attaches anything, it
+reads the tag again through the API (peeling an annotated tag to its
+commit) and stops unless the tag still names the commit the verifying job
+checked out, tested and packaged; the draft is created with that commit as
+its target. So the tag must not move between verification and publishing,
+however long the approval waits. The approval and these checks are guards,
+not walls: see "Write access is broad" above.
 
 The workflow attaches the assets to a **draft**; publishing it is a manual
 step. It never replaces an attached asset with different content and never
@@ -239,13 +249,17 @@ creates, moves or deletes a tag.
 ## Ruleset C: release tags (optional)
 
 File: [`docs/rulesets/release-tags.json`](rulesets/release-tags.json).
-**Proposed, not applied.** It restricts creating, moving and deleting
+**Applied** on 2026-11-29 (ruleset 28340011); the file matches what the API
+returns for it, and @hafnerst confirmed its bypass (*Repository admin,
+always*), which only an admin can read. It restricts creating, moving and deleting
 `v*` tags to the *Repository admin* role (@hafnerst), so that no other
-account can create the tag the release workflow packages. Your own tag push
-then counts as a rule bypass, which GitHub records. Apply it like Ruleset B
-(*New ruleset → Import*) if you want that; the release workflow does not
-depend on it. It is optional because the workflow already checks that the
-tag names the version in `package.json` and a commit on `main`.
+account can create the tag the release workflow packages, or move it while
+a run waits for approval. Your own tag push then counts as a rule bypass,
+which GitHub records. If it is ever removed, apply it again like Ruleset B
+(*New ruleset → Import*). The release workflow does not depend on it, which
+is why it is optional: the workflow already checks that the tag names the
+version in `package.json` and a commit on `main`, and its publishing job
+checks that the tag still names the verified commit.
 
 ## GitHub Actions settings
 
@@ -276,8 +290,8 @@ Actions → General*):
 | Dependency graph | **off** for this repository: the review's API answers 403 and the first CI run said "Dependency review is not supported on this repository" | turn it on (*Settings → Advanced Security → Dependency graph*). Until then the Dependency review job skips the review with a notice saying so, and passes |
 | Code scanning | the CodeQL job in `.github/workflows/security.yml` (advanced setup); default setup not readable | keep **default setup off**: with default setup on, GitHub rejects the workflow's uploads and the CodeQL job fails. If you prefer default setup, delete the `codeql` job instead |
 | Secret scanning, push protection | free for public repositories; not readable | turn both on (*Settings → Advanced Security*). The workflows use no secrets |
-| Private vulnerability reporting | off (API, read on 2026-11-01) | **turn on** (*Settings → Advanced Security → Private vulnerability reporting*): [SECURITY.md](../SECURITY.md) sends reports there, and without it the *Report a vulnerability* button is missing |
-| Immutable releases | off | optional: turn on (*Settings → General → Releases*) so that a published release's assets and tag cannot change; drafts stay editable, so the workflow works either way |
+| Private vulnerability reporting | **on** (API, read on 2026-11-29) | keep it on: [SECURITY.md](../SECURITY.md) sends reports there, and without it the *Report a vulnerability* button is missing |
+| Immutable releases | **on** since 2026-11-29 (by @hafnerst; the setting needs admin access to read) | keep it on: a published release's assets and tag cannot change. Drafts stay editable, so the release workflow works unchanged. Where the checkbox is missing from *Settings*, the owner can set it with `gh api -X PUT repos/hafnerst/netatlas/immutable-releases` |
 
 None of these is a required check, so a feature that is off or unavailable
 shows up as a failed or skipped advisory job, never as a pull request that

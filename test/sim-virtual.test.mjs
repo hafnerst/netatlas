@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { load, model, example } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
-const N = load('analysis/sim/net.js');
+const N = load('analysis/net.js');
 
 const V = example('virtualization.yaml');
 const sim = (text = V) => new S.Simulation(model(text));

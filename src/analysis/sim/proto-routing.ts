@@ -7,13 +7,12 @@
  */
 import { IpAddr, parseAddress } from '../../model/ip';
 import { normalizeProtocol } from '../../model/protocols';
-import { bgpAsn, routerIdFor } from '../../model/services';
+import { bgpAsn, eigrpAsn, routerIdFor } from '../../model/services';
 import { compareAddr, formatAddr } from '../ipmath';
-import { areaKey } from '../checks-more';
-import { lookup, relParam } from '../routing';
+import { IsisIdentity, areaKey, isisNet, isisRefusal, lookup, ospfTypesAgree, relParam } from '../routing';
 import { fmtSec, hashIndex } from './engine';
 import { durationText } from './params';
-import { ADV_RXMT, Behaviour, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
+import { ADV_RXMT, Behaviour, bfdMultihop, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
 import { TcpBehaviour, tcpClose, tcpConnect, tcpListen, tcpSend } from './proto-tcp';
 import { RipEntry } from './rip';
 
@@ -85,6 +84,8 @@ interface OspfX {
   peerBdr?: string;
   /** the last incompatibility noted (said once until it changes) */
   mismatch?: string;
+  /** the network type the neighbour runs (what its Hellos show: a DR / BDR or none) */
+  peerType?: string;
   /** the database exchange (RFC 2328 §10.6, §10.8): this router's DD sequence number, whether it is master, the neighbour's initial DD sequence number (the master's for a slave: its answer's number), the last DBD problem noted */
   dd?: number;
   master?: boolean;
@@ -356,7 +357,8 @@ function ospfHellos(P: ProtocolSim, s: Sess): void {
       const dead = P.timer(s, s.profile, 'dead');
       const seen = Array.from(new Set(onIface(P, s.dev, s.local.l3.id).filter((o) => o.state !== 'Down').map((o) => (o.x as OspfX).peerRid).filter((x): x is string => !!x)));
       const area = ospfArea(s);
-      P.multicast(s, group, 'Hello', `router ID ${rid}, area ${relParam(s.rel, 'area', s.dev) || '0'}, priority ${prio}, hello ${hello.text}, dead ${dead.text}, ${f.type}, neighbours seen: ${seen.length ? seen.join(', ') : 'none'}${elects(f.type) ? `, DR ${f.dr || '0.0.0.0'}, BDR ${f.bdr || '0.0.0.0'}` : ''}`, { rid, prio, seen, hello: hello.ms, dead: dead.ms, area, type: f.type, dr: f.dr, bdr: f.bdr });
+      const mask = ospfMask(s);
+      P.multicast(s, group, 'Hello', `router ID ${rid}, area ${relParam(s.rel, 'area', s.dev) || '0'}${mask !== undefined ? `, network mask /${mask}` : ''}, priority ${prio}, hello ${hello.text}, dead ${dead.text}, ${f.type}, neighbours seen: ${seen.length ? seen.join(', ') : 'none'}${elects(f.type) ? `, DR ${f.dr || '0.0.0.0'}, BDR ${f.bdr || '0.0.0.0'}` : ''}`, { rid, prio, seen, hello: hello.ms, dead: dead.ms, area, type: f.type, dr: f.dr, bdr: f.bdr, mask });
     },
   );
 }
@@ -366,15 +368,28 @@ function ospfMtu(P: ProtocolSim, s: Sess): number {
   return Number(P.e.mtu(s.dev, s.local.l3).value);
 }
 
-/** Why a neighbour's Hello can't make an adjacency (RFC 2328 §10.5: the intervals and the area must match; the network types too, in the simulation); '' when it can. */
-function ospfMismatch(P: ProtocolSim, s: Sess, d: { hello?: number; dead?: number; area?: string; type?: string }): string {
+/** The prefix length of the session's IPv4 address: an OSPFv2 Hello's Network Mask (OSPFv3's Hello has none, RFC 5340 §4.2.4). */
+function ospfMask(s: Sess): number | undefined {
+  const me = s.local.addr;
+  if (!me || me.version !== 4) return undefined;
+  const a = s.local.l3.addrs.find((x) => compareAddr(x.addr, me) === 0);
+  return a ? a.net.prefix : undefined;
+}
+
+/**
+ * Why a neighbour's Hello can't make an adjacency (RFC 2328 §10.5): the
+ * area, the hello and dead intervals, and — except on a point-to-point
+ * network — the network mask must match; '' when it can. The network type
+ * is not in the Hello (see ospfTypesAgree).
+ */
+function ospfMismatch(P: ProtocolSim, s: Sess, d: { hello?: number; dead?: number; area?: string; mask?: number }): string {
   const hello = P.timer(s, s.profile, 'hello');
   const dead = P.timer(s, s.profile, 'dead');
   if (d.hello !== undefined && d.hello !== hello.ms) return `hello interval ${fmtSec(d.hello)} in its Hello, ${hello.text} here`;
   if (d.dead !== undefined && d.dead !== dead.ms) return `dead interval ${fmtSec(d.dead)} in its Hello, ${dead.text} here`;
   if (d.area !== undefined && d.area !== ospfArea(s)) return `area ${d.area} in its Hello, ${ospfArea(s)} here`;
-  const t = ospfIf(P, s).type;
-  if (d.type !== undefined && d.type !== t) return `network type ${d.type} there, ${t} here`;
+  const mask = ospfMask(s);
+  if (d.mask !== undefined && mask !== undefined && d.mask !== mask && ospfIf(P, s).type !== 'point-to-point') return `network mask /${d.mask} in its Hello, /${mask} here`;
   return '';
 }
 
@@ -406,7 +421,7 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
     ospfHellos(P, s);
   },
   rx(P, s, msg) {
-    const d = (msg.data || {}) as { rid?: string; prio?: number; seen?: string[]; reply?: boolean; phase?: string; hello?: number; dead?: number; area?: string; type?: string; dr?: string; bdr?: string };
+    const d = (msg.data || {}) as { rid?: string; prio?: number; seen?: string[]; reply?: boolean; phase?: string; hello?: number; dead?: number; area?: string; type?: string; dr?: string; bdr?: string; mask?: number };
     const x = s.x as OspfX;
     switch (msg.type) {
       case 'Hello': {
@@ -423,6 +438,10 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
         x.mismatch = undefined;
         const f = ospfIf(P, s);
         if (f.state === 'Down') ospfIfUp(P, s);
+        if (d.type !== undefined && x.peerType !== d.type) {
+          x.peerType = d.type;
+          if (!ospfTypesAgree(f.type, d.type)) P.e.note('drop', 'ospf', s.dev, s.peer, 'network types disagree', s.state, `OSPF ${s.rel.id}: ${s.dev} runs ${f.type}, ${s.peer} ${d.type}: the Hellos match (the network type is not in them) and the adjacency forms, but their router LSAs disagree (a transit network on one side, a point-to-point link on the other) — SPF's two-way check fails, no routes over it (RFC 2328 §16.1)`);
+        }
         const prioWas = x.peerPrio;
         const declWas = `${x.peerDr}|${x.peerBdr}`;
         x.peerRid = d.rid;
@@ -582,8 +601,11 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
   // RFC 2328 §13.3: a change is flooded to every neighbour in Exchange or beyond (and sent again until acknowledged), not only to the Full ones
   floodsDuring: ['Exchange', 'Loading'],
   adjUp(P, s) {
-    if (s.state === 'Full') return true;
     const f = ospfIf(P, s);
+    // a multi-access network type against a point-to-point one: Full, but the LSAs do not describe the same link
+    const peerType = (s.x as OspfX).peerType;
+    if (peerType !== undefined && !ospfTypesAgree(f.type, peerType)) return false;
+    if (s.state === 'Full') return true;
     if (s.state !== '2-Way' || !elects(f.type) || !f.drDev) return false;
     // two DROthers: they reach each other through the DR's network LSA — this router Full with the DR, and the DR's record (as
     // its LSUs brought it here) naming the other one as its neighbour; never the other router's own state, which it cannot see
@@ -598,29 +620,15 @@ const ospf: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
 
 // ------------------------------------------------------------------ IS-IS
 
-const ISIS_MAC = '01:80:c2:00:00:15';
-
-/** A device's IS-IS identity from its NET (area.system-id.selector: "49.0001.1921.6800.1001.00"), and its level. */
-export function isisIdentity(P: ProtocolSim, dev: string): { sys: string; area: string; level: 'level-1' | 'level-2' | 'level-1-2' } {
-  const d = P.m.index.devices.get(dev);
-  const svc = d ? d.services.find((x) => x.id === 'isis') : undefined;
-  const net = svc ? (svc.values.get('net') || '').trim().toLowerCase() : '';
-  const parts = net.split('.');
-  const lv = svc ? svc.values.get('level') : undefined;
-  const level = lv === 'level-1' || lv === 'level-1-2' ? lv : 'level-2';
-  // a NET: an area of one or more fields, a six-byte system ID (three fields), the selector
-  if (parts.length >= 5) return { sys: parts.slice(-4, -1).join('.'), area: parts.slice(0, -4).join('.'), level };
-  return { sys: routerId(P, dev, 'isis'), area: '', level };
+/** The IS-IS group a router's PDUs go to (ISO 10589 §8.4.1): AllL1ISs for a level-1-only router, else AllL2ISs. */
+function isisMac(P: ProtocolSim, dev: string): { mac: string; name: string } {
+  return isisIdentity(P, dev).level === 'level-1' ? { mac: '01:80:c2:00:00:14', name: 'AllL1ISs' } : { mac: '01:80:c2:00:00:15', name: 'AllL2ISs' };
 }
 
-/** Why two IS-IS routers' IIHs make no adjacency (ISO 10589 §8.4): no level in common, level 1 only across areas, the same system ID; '' when they can. */
-function isisMismatch(me: ReturnType<typeof isisIdentity>, d: { sys?: string; area?: string; level?: string }): string {
-  if (d.sys === me.sys) return `the same system ID ${me.sys} (a duplicate system ID)`;
-  const l1 = (x: string | undefined): boolean => x === 'level-1' || x === 'level-1-2';
-  const l2 = (x: string | undefined): boolean => x === 'level-2' || x === 'level-1-2';
-  if (l2(me.level) && l2(d.level)) return '';
-  if (l1(me.level) && l1(d.level)) return d.area === me.area ? '' : `level 1 only, and area ${d.area} there, ${me.area} here`;
-  return `no level in common (${d.level} there, ${me.level} here)`;
+/** A device's IS-IS identity from its NET and its level (routing.ts isisNet); without a NET, its router ID as the system ID. */
+export function isisIdentity(P: ProtocolSim, dev: string): IsisIdentity {
+  const id = isisNet(P.m.index.devices.get(dev));
+  return id.sys ? id : { ...id, sys: routerId(P, dev, 'isis') };
 }
 
 /** The summary of a session's database a CSNP carries: each LSP by its origin and sequence number. */
@@ -634,13 +642,14 @@ function isisCsnp(P: ProtocolSim, s: Sess, why: string): void {
   isisFrame(P, s, 'CSNP', `${why}: the database summary, ${sum.map((x) => x.k.slice(0, x.k.indexOf('|')) + '#' + x.seq).join(', ') || 'empty'}`, { summary: sum });
 }
 
-/** An IS-IS PDU on the session's link: a frame to AllL2ISs (IS-IS runs on the link layer, not over IP). */
+/** An IS-IS PDU on the session's link: a frame to AllL1ISs or AllL2ISs (IS-IS runs on the link layer, not over IP). */
 function isisFrame(P: ProtocolSim, s: Sess, type: string, detail: string, data: { [k: string]: unknown }): void {
   if (!P.e.isL3Up(s.dev, s.local.l3.id)) return;
-  const m = P.msg(s, type, `${s.dev} on ${s.local.l3.id} to ${ISIS_MAC} (AllL2ISs): ${detail}`, data);
+  const to = isisMac(P, s.dev);
+  const m = P.msg(s, type, `${s.dev} on ${s.local.l3.id} to ${to.mac} (${to.name}): ${detail}`, data);
   P.e.note('message', s.protocol, s.dev, s.peer, type, '', m.detail, P.e.now, m);
   P.lane(s.rel, s.dev, s.peer, m, 2 * P.e.hopTime());
-  P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: ISIS_MAC, msg: m, pdu: true });
+  P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: to.mac, msg: m, pdu: true });
 }
 
 /**
@@ -670,10 +679,11 @@ const isis: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
         const me = isisIdentity(P, s.dev);
         // the neighbours it hears on the link, by their system IDs
         const seen = (P.byRel.get(s.rel.id) || []).filter((o) => o.dev === s.dev && o.state !== 'Down' && typeof o.x.peerSys === 'string').map((o) => o.x.peerSys as string);
-        const m = P.msg(s, 'IIH', `${s.dev} on ${s.local.l3.id} to ${ISIS_MAC} (AllL2ISs): system ID ${me.sys}${me.area ? ', area ' + me.area : ''}, ${me.level}, hold ${P.timer(s, s.profile, 'dead').text}; neighbours seen: ${seen.join(', ') || 'none'}`, { seen, sys: me.sys, area: me.area, level: me.level });
+        const to = isisMac(P, s.dev);
+        const m = P.msg(s, 'IIH', `${s.dev} on ${s.local.l3.id} to ${to.mac} (${to.name}): system ID ${me.sys}${me.area ? ', area ' + me.area : ''}, ${me.level}, hold ${P.timer(s, s.profile, 'dead').text}; neighbours seen: ${seen.join(', ') || 'none'}`, { seen, sys: me.sys, area: me.area, level: me.level });
         P.e.note('message', s.protocol, s.dev, s.peer, 'IIH', '', m.detail, P.e.now, m);
         for (const o of (P.byRel.get(s.rel.id) || []).filter((q) => q.dev === s.dev)) P.lane(s.rel, s.dev, o.peer, m, 2 * P.e.hopTime());
-        P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: ISIS_MAC, msg: m, pdu: true });
+        P.e.emit(s.dev, s.local.l3, { src: s.local.l3.mac, dst: to.mac, msg: m, pdu: true });
       },
     );
   },
@@ -681,7 +691,7 @@ const isis: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
     const d = (msg.data || {}) as { seen?: string[]; sys?: string; area?: string; level?: string; acks?: number; summary?: Array<{ k: string; seq: number }>; req?: string[] };
     if (msg.type === 'IIH') {
       const me = isisIdentity(P, s.dev);
-      const bad = isisMismatch(me, d);
+      const bad = isisRefusal(me, d);
       if (bad) {
         if (s.x.mismatch !== bad) {
           s.x.mismatch = bad;
@@ -753,14 +763,26 @@ const eigrp: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void 
       () => true,
       () => P.timer(s, s.profile, 'hello').ms,
       () => {
-        if (P.e.isL3Up(s.dev, s.local.l3.id)) P.multicast(s, group, 'Hello', `hold ${P.timer(s, s.profile, 'dead').text}`);
+        const as = eigrpAsn(P.m.index.devices.get(s.dev));
+        if (P.e.isL3Up(s.dev, s.local.l3.id)) P.multicast(s, group, 'Hello', `AS ${as === undefined ? '?' : as}, hold ${P.timer(s, s.profile, 'dead').text}`, { as });
       },
     );
   },
   rx(P, s, msg) {
-    const d = (msg.data || {}) as { init?: boolean; seq?: number; ack?: number };
+    const d = (msg.data || {}) as { init?: boolean; seq?: number; ack?: number; as?: number };
     const hold = P.timer(s, s.profile, 'dead');
     if (msg.type === 'Hello') {
+      // RFC 7868 §5.3.1: a Hello of another AS (the autonomous system number of its header) is discarded — no neighbour
+      const own = eigrpAsn(P.m.index.devices.get(s.dev));
+      if (d.as !== own) {
+        const bad = `AS ${d.as === undefined ? '?' : d.as} in its Hello, AS ${own === undefined ? '?' : own} here`;
+        if (s.x.mismatch !== bad) {
+          s.x.mismatch = bad;
+          P.e.note('drop', 'eigrp', s.dev, s.peer, 'Hello ignored', s.state, `EIGRP ${s.rel.id}: ${s.dev} discards ${s.peer}'s Hello: ${bad} — no neighbour`);
+        }
+        return;
+      }
+      s.x.mismatch = undefined;
       deadCheck(P, s, hold.ms, () => eigrp.down(P, s, `hold time expired (${hold.text})`));
       if (s.state === 'Down') {
         P.setState(s, 'Pending', false, `Hello from ${s.peer}`);
@@ -1077,7 +1099,10 @@ function bgpOpenError(P: ProtocolSim, s: Sess, o: BgpOpen | undefined): string {
   const exp = bgpExpectedAs(P, s);
   if (o.as === null || exp.as === null || o.as !== exp.as) return `OPEN Message Error / Bad Peer AS: AS ${o.as === null ? '?' : o.as} in the OPEN, ${s.dev} expects ${exp.as === null ? 'an AS it does not know' : 'AS ' + exp.as} (${exp.how})`;
   if (o.hold === 1 || o.hold === 2) return `OPEN Message Error / Unacceptable Hold Time (${o.hold} s)`;
-  if (o.id === routerId(P, s.dev, 'bgp')) return `OPEN Message Error / Bad BGP Identifier (${o.id} is ${s.dev}'s own)`;
+  // RFC 6286 §2.2 (updating RFC 4271 §6.2): an identifier of 0, or the receiver's own from an internal peer; an external peer may
+  // have the same one (the AS number tells them apart)
+  if (o.id === '0.0.0.0') return 'OPEN Message Error / Bad BGP Identifier (0.0.0.0)';
+  if (o.id === routerId(P, s.dev, 'bgp') && o.as === bgpOwnAs(P, s.dev)) return `OPEN Message Error / Bad BGP Identifier (${o.id} is ${s.dev}'s own, from an internal peer)`;
   return '';
 }
 
@@ -1212,6 +1237,9 @@ const bgp: TcpBehaviour & { down: (P: ProtocolSim, s: Sess, why: string, notify?
 
 // ------------------------------------------------------------------ LDP (link and targeted)
 
+/** All Routers (RFC 7552 §6.1: LDP's IPv6 link Hellos). */
+const LDP6_GROUP = addr('ff02::2');
+
 const ldp: TcpBehaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void } = {
   start(P, s) {
     const targeted = s.protocol !== 'ldp';
@@ -1220,12 +1248,22 @@ const ldp: TcpBehaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void
     tcpListen(P, s);
     every(P, s, () => P.timer(s, s.profile, 'hello').ms, () => {
       const hello = P.timer(s, s.profile, 'hello');
-      if (targeted || ipOf(s.local).version === 6) P.unicast(s, name, `transport address ${formatAddr(ipOf(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`);
+      const text = `transport address ${formatAddr(ipOf(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`;
+      if (targeted) P.unicast(s, name, text);
       else {
         const key = `ldp-hello|${s.rel.id}|${s.dev}|${Math.floor(P.e.now / hello.ms)}`;
         if (!P.shared.has(key)) {
-          P.shared.set(key, true);
-          P.multicast(s, group, 'Hello', `transport address ${formatAddr(ipOf(s.local))}, hold ${P.timer(s, s.profile, 'dead').text}`);
+          // RFC 7552 §6.1: an IPv6 link Hello goes to ff02::2 from the interface's link-local address, hop limit 255 (§9);
+          // none while that address is not valid yet (the next Hello goes once it is)
+          if (ipOf(s.local).version === 6) {
+            const ll = s.local.l3.ll;
+            if (!ll) return;
+            P.shared.set(key, true);
+            P.multicast(s, LDP6_GROUP, 'Hello', text, {}, '', { src: ll.addr, hop: 255 });
+          } else {
+            P.shared.set(key, true);
+            P.multicast(s, group, 'Hello', text);
+          }
         }
       }
     });
@@ -1342,8 +1380,13 @@ const bfd: Behaviour = {
       if (P.e.isL3Up(s.dev, s.local.l3.id)) P.unicast(s, 'Control', `state ${s.state}, desired min TX ${fmtSec(tx)}${tx !== iv.ms ? ' (at least 1 s while not Up)' : ''}, required min RX ${fmtSec(iv.ms)}, detect multiplier ${n}`, { state: s.state, minTx: tx, minRx: iv.ms, mult: n });
     });
   },
-  rx(P, s, msg) {
+  rx(P, s, msg, pkt) {
     const d = (msg.data || {}) as { state?: string; minTx?: number; minRx?: number; mult?: number };
+    // RFC 5881 §5: a single-hop Control packet must arrive with TTL / hop limit 255 (it crossed no router); else discarded
+    if (pkt && !bfdMultihop(s) && pkt.ttl !== 255) {
+      P.e.note('drop', 'bfd', s.dev, s.peer, 'Control', s.state, `BFD ${s.rel.id}: ${s.dev} discards a Control packet from ${s.peer} with TTL ${pkt.ttl}: a single-hop session takes only 255 (RFC 5881 §5)`);
+      return;
+    }
     const peerState = d.state || 'Down';
     const iv = P.timer(s, s.profile, 'interval');
     // RFC 5880 §6.8.4: the detection time is the PEER's detect multiplier × the larger of this end's Required Min RX and the

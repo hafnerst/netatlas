@@ -32,8 +32,8 @@ test('stylesheet: the shell is sized by the viewport and the document cannot scr
   assert.match(rule('#outline'), /overflow: auto;[^}]*min-height: 0;/);
   assert.match(rule('#outline, #side-body'), /position: relative;/);
   assert.match(rule('#side'), /display: flex; flex-direction: column; min-height: 0;[^}]*overflow: hidden;/);
-  // the toolbar wraps; it does not scroll or clip, because its drop-downs open below it; dialogs stay inside the window
-  assert.match(css, /\.topbar \{[^}]*flex-wrap: wrap;/);
+  // the toolbar is one line (ToolbarFit collapses it by level instead of wrapping); it does not scroll or clip, because its drop-downs open below it; dialogs stay inside the window
+  assert.match(css, /\.topbar \{[^}]*flex-wrap: nowrap;/);
   assert.doesNotMatch(/\n\.topbar \{([^}]*)\}/.exec(css)[1], /overflow|max-height/);
   assert.match(rule('dialog#modal'), /max-height: calc\(100dvh - 24px\);/);
   // the narrow layout keeps both rows shrinkable
@@ -48,6 +48,8 @@ test('the viewport check is part of the built page and covers the documented win
   assert.ok(sizes.some(([w, h]) => w >= 1900 && h >= 1000), 'a maximized window');
   assert.ok(sizes.some(([w]) => w < 860) && sizes.some(([w]) => w >= 860 && w < 1100), 'both narrow layouts');
   assert.ok(sizes.some(([, h]) => h <= 450), 'a short window (the viewport of a zoomed page)');
+  // one region at a time (D16): short but wide, and narrow but tall
+  assert.ok(sizes.some(([w, h]) => h <= 560 && w > 1100) && sizes.some(([w, h]) => w <= 720 && h > 700), 'the one-region layout, by height and by width');
 });
 
 for (const v of VIEWPORTS) {
@@ -60,5 +62,10 @@ for (const v of VIEWPORTS) {
     for (const want of ['long device form (all cards open)', 'focusing the last field of the form', 'logical view with the form open', 'side panel tab "yaml"', 'a dialog is open']) {
       assert.ok(res.checks.some((c) => c.name === want && c.ok), want);
     }
+    // a small window shows one region at a time, each filling the space under its tabs; a larger one all three
+    // (measured in the page: a headless window's viewport is shorter than the window)
+    const [w, h] = String(res.window).split('x').map(Number);
+    const layout = h <= 560 || w <= 720 ? /^one region at a time: / : /^a large window: Objects, diagram and Inspector side by side/;
+    assert.ok(res.checks.some((c) => layout.test(c.name) && c.ok), String(layout));
   });
 }

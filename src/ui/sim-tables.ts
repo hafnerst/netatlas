@@ -13,7 +13,7 @@
  */
 import { ArpRow, ConnRow, GridTable, Headers, MacRow, McDecision, SessionRow, TableTimer } from '../analysis/sim/types';
 import { el } from './dom';
-import { tcpFlagsLong, tcpFlagsText, tcpHeaderLen } from '../analysis/sim/tcp';
+import { tcpFlagsLong, tcpFlagsText, tcpHeaderLen } from '../analysis/sim/simulation';
 
 export type TableKind = 'arp' | 'mac' | 'conn' | 'fw' | 'packet' | 'igmp' | 'querier' | 'snoop' | 'members' | 'mroute' | 'dhcp' | 'dnscache' | 'dnszone' | 'mqtt' | 'mqttc' | 'ipv6' | 'ptp' | 'ntp';
 

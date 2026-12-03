@@ -12,7 +12,7 @@
  *   udp_client    UDP client: sends a request datagram, waits for the answer;
  *   udp_receiver  UDP receiver: takes datagrams on its port, answers none;
  *   udp_sender    periodic one-way UDP messages to its peer;
- *   mqtt_client   an MQTT 3.1.1 client of a broker: publishes to its topics,
+ *   mqtt_client   an MQTT 5.0 client of a broker: publishes to its topics,
  *                 receives what matches its subscriptions.
  *
  * These are generic transport behaviours: a label such as "Modbus TCP"
@@ -69,8 +69,8 @@ const UDP_SUPPORT: Support = {
 };
 const MQTT_SUPPORT: Support = {
   level: 'modeled',
-  does: 'MQTT 3.1.1 over TCP: CONNECT / CONNACK, SUBSCRIBE / SUBACK with + and # filters, PUBLISH through the broker to the matching subscribers, QoS 0 and QoS 1 (PUBACK, DUP retries), UNSUBSCRIBE, DISCONNECT, keep alive with PINGREQ and reconnection (a periodic publisher goes on after it; a round that falls while not connected is skipped); packet identifiers 1–65535 per side, never one still in flight; topics and filters sized in UTF-8 bytes.',
-  not: 'QoS 2, persistent sessions (every session is clean), retained messages, wills, authentication, TLS and payload contents.',
+  does: 'MQTT 5.0 over TCP: CONNECT / CONNACK (Clean Start, reason codes), SUBSCRIBE / SUBACK with + and # filters, PUBLISH through the broker to the matching subscribers, QoS 0 and QoS 1 (PUBACK, with 0x10 when nobody is subscribed; no resend while connected), UNSUBSCRIBE, DISCONNECT (the broker sends one with its reason at a takeover and a keep alive timeout), keep alive with PINGREQ and reconnection (a periodic publisher goes on after it; a round that falls while not connected is skipped); packet identifiers 1–65535 per side, never one still in flight; topics and filters sized in UTF-8 bytes.',
+  not: 'QoS 2, persistent sessions (every session is clean), retained messages, wills, authentication, TLS and payload contents; the 5.0 properties (user properties, topic aliases, shared subscriptions, subscription options, flow control, request / response).',
 };
 
 export const APP_PROFILES: readonly AppProfile[] = [
@@ -80,7 +80,7 @@ export const APP_PROFILES: readonly AppProfile[] = [
   { id: 'udp_client', label: 'UDP client (request/response)', short: 'UDP request/response', help: 'Sends a request datagram to its peer and waits for the answer.', transport: 'udp', listener: false, client: true, answered: true, peerProfiles: ['udp_server'], support: UDP_SUPPORT },
   { id: 'udp_receiver', label: 'UDP receiver (one-way)', short: 'UDP receiver', help: 'Takes datagrams on its port and answers none.', transport: 'udp', listener: true, client: false, answered: false, peerProfiles: [], support: UDP_SUPPORT },
   { id: 'udp_sender', label: 'Periodic UDP messages (one-way)', short: 'UDP messages', help: 'Sends a datagram to its peer every interval; nothing comes back.', transport: 'udp', listener: false, client: true, answered: false, peerProfiles: ['udp_receiver', 'udp_server'], support: UDP_SUPPORT },
-  { id: 'mqtt_client', label: 'MQTT client (publish / subscribe)', short: 'MQTT', help: 'An MQTT 3.1.1 client: publishes to its topics, receives what matches its filters.', transport: 'tcp', listener: false, client: true, answered: false, peerProfiles: [], port: 1883, support: MQTT_SUPPORT },
+  { id: 'mqtt_client', label: 'MQTT client (publish / subscribe)', short: 'MQTT', help: 'An MQTT 5.0 client: publishes to its topics, receives what matches its filters.', transport: 'tcp', listener: false, client: true, answered: false, peerProfiles: [], port: 1883, support: MQTT_SUPPORT },
 ];
 
 export function appProfile(id: string | undefined): AppProfile | undefined {
@@ -131,7 +131,7 @@ export const APP_PARAMS: SvcParam[] = [
   { key: 'retries', label: 'Retries', type: 'int', min: 0, max: 10, advanced: true, when: is(...ASKING), help: 'How often a request that timed out is sent again before it counts as failed. Empty: 0.', placeholder: '0' },
   { key: 'ip_version', label: 'IP version', type: 'enum', advanced: true, when: is(...SENDING), options: [{ id: '4', label: 'IPv4' }, { id: '6', label: 'IPv6' }], help: 'Its address family to the peer. Empty: IPv4 (an address peer: its own); no fallback.' },
   { key: 'keepalive', label: 'Keep alive', type: 'duration', advanced: true, when: is('mqtt_client'), help: 'PINGREQ after this much silence; the broker drops it after 1.5 × (empty: 60 s, a default).', placeholder: '60s' },
-  { key: 'retry_interval', label: 'QoS 1 retry interval', type: 'duration', advanced: true, when: is('mqtt_client'), help: 'A QoS 1 PUBLISH without PUBACK goes again (DUP) after this (empty: 20 s, a default).', placeholder: '20s' },
+  { key: 'retry_interval', label: 'QoS 1 retry interval', type: 'duration', advanced: true, when: is('mqtt_client'), help: 'No effect: MQTT 5.0 never resends while connected. Kept so saved models load.', placeholder: '' },
   { key: 'bind', label: 'Bind interface', type: 'interface', advanced: true, when: is(...LISTENERS), help: 'Listen on this interface’s addresses only. Empty: on all of them.' },
   { key: 'description', label: 'Description', type: 'text', advanced: true, help: 'Free text.' },
 ];
@@ -232,7 +232,7 @@ export function appSummary(a: { name?: string; id: string; profile?: string; por
   return `${name} · ${p.short} · ${to}`;
 }
 
-/** Has the topic filter valid MQTT 3.1.1 wildcards (+ a whole level, # last and a whole level)? Null when it has; else why not. */
+/** Has the topic filter valid MQTT 5.0 wildcards (+ a whole level, # last and a whole level)? Null when it has; else why not. */
 export function topicFilterProblem(f: string): string | null {
   if (!f.length) return 'is empty';
   if (f.length > 200) return 'is longer than 200 characters';
@@ -254,7 +254,7 @@ export function topicNameProblem(t: string): string | null {
 }
 
 /**
- * Does a topic name match a topic filter (MQTT 3.1.1 §4.7)? "+" matches
+ * Does a topic name match a topic filter (MQTT 5.0 §4.7)? "+" matches
  * exactly one level, "#" any number of levels including the parent's
  * ("sport/#" matches "sport"); a filter starting with a wildcard never
  * matches a topic starting with "$".

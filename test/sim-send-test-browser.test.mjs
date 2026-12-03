@@ -14,6 +14,16 @@ import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
 const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
+/** Wait for the state, not for a time: poll `expr` every 250 ms until `ok(value)`; fails after 120 s (a stuck page, not a slow one). */
+async function until(page, expr, ok, what) {
+  const limit = Date.now() + 120000;
+  for (;;) {
+    const v = await page.eval(expr);
+    if (ok(v)) return v;
+    if (Date.now() > limit) assert.fail(`waited for ${what}`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 
 async function load(page) {
@@ -72,10 +82,10 @@ test('paused: Send sends at the current time and says it starts when the simulat
     assert.equal(p.n, 2);
     assert.match(p.msg, /^Test sent at t = /);
     // a few seconds: the tests' messages in the log, marked Test; their dots with a trail
-    await new Promise((r) => setTimeout(r, 4000));
-    const log = await page.eval(`(() => { const c = netatlas.simController(); c.refresh(true);
+    const LOG = `(() => { const c = netatlas.simController(); c.refresh(true);
       const rows = Array.from(document.querySelectorAll('#sd-log tbody tr')).filter((r) => r.querySelector('.sim-test-tag'));
-      return { rows: rows.length, what: rows.map((r) => r.textContent).slice(0, 4), trails: document.querySelectorAll('#canvas .layer-sim .sim-trail').length, followedDots: c.drawItems().filter((d) => d.test && d.followed).length, allTest: c.drawItems().every((d) => d.test) }; })()`);
+      return { rows: rows.length, what: rows.map((r) => r.textContent).slice(0, 4), trails: document.querySelectorAll('#canvas .layer-sim .sim-trail').length, followedDots: c.drawItems().filter((d) => d.test && d.followed).length, allTest: c.drawItems().every((d) => d.test) }; })()`;
+    const log = await until(page, LOG, (l) => l.rows > 0, 'the tests’ messages in the log');
     assert.ok(log.rows > 0, 'the log lists the tests’ messages, marked Test');
     assert.ok(log.what.every((w) => /^.*Test/.test(w)), log.what.join(' | '));
     assert.ok(log.allTest, 'nothing else is shown (no protocol ticked)');
@@ -89,12 +99,10 @@ test('during the startup burst (more than is drawn), a test is drawn at once, an
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
     await load(page);
-    await page.eval(`netatlas.startProtocolSimulation({ params: {}, senders: netatlas.session.model.devices.map((d) => d.id) }), true`);
+    // (a frame's work budget on a frozen clock: what a frame gets done does not depend on how busy the machine is)
+    await page.eval(`netatlas.startProtocolSimulation({ params: {}, senders: netatlas.session.model.devices.map((d) => d.id) }), netatlas.simController().pacer.workClock = () => 0, true`);
     // the burst after the links come up: more dots than the limit
-    for (let i = 0; i < 40; i++) {
-      await new Promise((r) => setTimeout(r, 250));
-      if (await page.eval(`netatlas.simController().pacer.notDrawn > 0`)) break;
-    }
+    await until(page, `netatlas.simController().pacer.notDrawn > 0`, (b) => b, 'the startup burst');
     const r = await page.eval(`(() => { const c = netatlas.simController(); const p = c.pacer;
       const drawnBefore = p.items.filter((it) => it.drawn && !it.f.hidden && c.drawItems().some((d) => d.f === it.f)).length;
       const now = c.t; const msg = c.sendTest({ from: 'pc1', to: 'core1', kind: 'icmp' }); const t = c.sim.tests()[0];

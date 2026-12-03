@@ -19,17 +19,19 @@ const MAX_FLOW_LINE = 140;
 
 export function stringifyYaml(root: YNode | null): string {
   const out: string[] = [];
+  keepEnd = 0;
   if (root) {
     if (root.kind === 'map') emitMapBody(root, '', out, null);
     else if (root.kind === 'seq') emitSeqBody(root, '', out);
     else {
       lead(root, '', out);
       const t = scalarInline(root, false);
-      if (t === null) emitBlockScalarLines('', root, '', out, true);
+      if (t === null) emitBlockScalarLines('', root, '  ', out, true);
       else out.push(t + trailing(root));
     }
     if (root.endComments) for (const c of root.endComments) out.push(c);
-    while (out.length && out[out.length - 1] === '') out.pop();
+    // (the blank lines a |+ block scalar keeps are part of its value, wherever it ends: they stay, also at the end of the document)
+    while (out.length > keepEnd && out[out.length - 1] === '') out.pop();
   }
   // drop a leading blank line
   while (out.length && out[0] === '') out.shift();
@@ -100,9 +102,16 @@ export function scalarInline(n: YScalar, inFlow: boolean): string | null {
   return typeof v === 'number' ? numberText(v) : v ? 'true' : 'false';
 }
 
+/** How many line feeds end `v` (linear; a regex such as /\n+$/ is quadratic on a long run of them that does not end the string). */
+function trailingNewlines(v: string): number {
+  let n = 0;
+  while (n < v.length && v.charCodeAt(v.length - 1 - n) === 0x0a) n++;
+  return n;
+}
+
 /** Can the string be written as a literal block scalar in this subset? */
 function blockRepresentable(v: string): boolean {
-  const body = v.replace(/\n+$/, '');
+  const body = v.slice(0, v.length - trailingNewlines(v));
   if (body === '') return false;
   const lines = body.split('\n');
   const firstContent = lines.find((l) => l !== '');
@@ -120,15 +129,18 @@ function blockRepresentable(v: string): boolean {
 
 function emitBlockScalarLines(head: string, n: YScalar, childIndent: string, out: string[], root = false): void {
   const v = n.value as string;
-  const m = /\n*$/.exec(v);
-  const trail = m ? m[0].length : 0;
+  const trail = trailingNewlines(v);
   const chomp = trail === 0 ? '-' : trail === 1 ? '' : '+';
   const h = (root ? '' : head + ' ') + '|' + chomp;
   out.push(h + trailing(n));
   const body = v.slice(0, v.length - trail);
   for (const l of body.split('\n')) out.push(l === '' ? '' : childIndent + l);
   for (let i = 1; i < trail; i++) out.push('');
+  if (chomp === '+') keepEnd = out.length;
 }
+
+/** The number of lines of the output up to the last kept blank line of a |+ block scalar (none: 0). */
+let keepEnd = 0;
 
 // ------------------------------------------------------------------ helpers
 

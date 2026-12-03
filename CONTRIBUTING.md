@@ -18,7 +18,8 @@ docs/z ────PR───┘
 ## Working on a task
 
 These rules apply to every contributor, including the automation account
-**@hafnerst-agent**.
+**@hafnerst-agent**. AI agents also read [AGENTS.md](AGENTS.md) (Claude Code
+loads it through `CLAUDE.md`): orientation and the lessons learned so far.
 
 1. **Start from the latest `dev`.** Fetch it first. Never assume an earlier PR
    was merged: check that it actually is on `dev`.
@@ -110,7 +111,7 @@ application-library dependencies.
 | Fast tests (no browser) | `npm run test:unit` (after `npm run build`) |
 | Browser tests, on the test build | `npm run test:browser` (after `npm run build`) |
 | The shipped page: its self-test, offline, package check | `npm run test:public` |
-| Viewport check at ten window sizes | `npm run test:viewport` (after `npm run build`) |
+| Viewport check at twelve window sizes | `npm run test:viewport` (after `npm run build`) |
 | Build and every test suite | `npm test` |
 | Everything CI checks, in CI's order | `npm run verify` |
 | Release package check of `dist/netatlas.html` | `npm run release:check` |
@@ -137,12 +138,15 @@ npm run build      # -> dist/netatlas.html (and the test build, build/netatlas-t
 2. `scripts/gen-help.mjs` embeds `LICENSE` and the manual's screenshots
    (`docs/img/manual/*.webp`) into `src/generated/help-assets.ts` for the
    **Help** menu, the images as `data:` URLs (the page may load nothing else).
-3. `tsc` compiles `src/**/*.ts` to CommonJS JavaScript in `build/js/`.
+3. `tsc` compiles `src/**/*.ts` to CommonJS JavaScript in `build/js/`,
+   without the source comments.
 4. `scripts/gen-support.mjs` writes `docs/SUPPORT.md` from the support
    catalog (`src/model/support-catalog.ts` and the protocols' own
    statements); edit those, never the generated file.
-5. `scripts/build.mjs` bundles those modules into one inline `<script>`. It's
-   a small wrapper that refuses any non-relative `require`. It then inlines
+5. `scripts/build.mjs` bundles those modules into one inline `<script>`,
+   without each line's indentation (outside string, template and
+   regular-expression literals; the build fails if a literal would change).
+   It's a small wrapper that refuses any non-relative `require`. It then inlines
    `src/styles.css` into `src/index.html` and writes two pages:
    * **`dist/netatlas.html`**, the released application, from
      `src/app/main.ts`: the public examples only. The build fails if it would
@@ -252,9 +256,13 @@ application version. Steps for a release `X.Y.Z`:
    * writes the assets: `netatlas.html`, `SHA256SUMS`, `provenance.json`
      (version, commit, model format, toolchain, checksum), and a build
      provenance attestation for `netatlas.html`;
-   * waits for the approval of the `release` environment, then attaches the
-     assets to a **draft** release with the `CHANGELOG.md` section as notes.
-   It never moves a tag, never replaces an attached asset that differs (the
+   * waits for the approval of the `release` environment, checks that the tag
+     still names the commit it verified (an annotated tag counts as its
+     commit), then attaches the assets to a **draft** release on that commit
+     with the `CHANGELOG.md` section as notes.
+   The tag must not move between the run's start and the approval: if it
+   does, the run stops before it attests or attaches anything; start a new
+   run for the tag as it is then. It never moves a tag, never replaces an attached asset that differs (the
    run fails instead), and on a re-run leaves identical assets alone.
 5. **Publish** the draft on GitHub after reading it (*Releases → Edit →
    Publish release*). That is the maintainer's step.
@@ -268,14 +276,14 @@ committed); `node scripts/release-check.mjs --tag vX.Y.Z` also checks a
 tag on the current commit.
 
 (GitHub itself can't require that the source branch of a PR into `main` is
-`dev`. CI's *Release PR source* check does, once it is a required check; see
+`dev`. CI's *Release PR source* check does, as a required check; see
 [docs/REPOSITORY-SETTINGS.md](docs/REPOSITORY-SETTINGS.md).)
 
 ## Repository settings
 
 The branch rules (pull requests required, approval by the code owner, no
-force pushes or deletion) are configured as a GitHub **ruleset**; that only
-the maintainer merges is policy. The exact settings, what is applied and
-what is only proposed (the required CI checks, the release-tag rules), and
-what they can and cannot enforce, are in
+force pushes or deletion, CI's checks passing) and the release-tag rule are
+configured as GitHub **rulesets**; that only the maintainer merges is
+policy. The exact settings, what is applied, and what they can and cannot
+enforce, are in
 [docs/REPOSITORY-SETTINGS.md](docs/REPOSITORY-SETTINGS.md).

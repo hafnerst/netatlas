@@ -19,7 +19,7 @@
  * querier asks with group-specific queries, robustness times one last
  * member query interval apart, and the membership goes when nobody
  * answers. A membership not reported for robustness × query interval +
- * response interval expires.
+ * 2 × response interval (IGMPv2 / MLDv1: one) expires.
  *
  * Snooping (RFC 4541) is a switch's own configuration, an explicit choice
  * per VLAN (`igmp_mld_snooping`, model/snooping.ts), for IGMP and MLD
@@ -67,8 +67,8 @@ import { compareAddr, formatAddr } from '../ipmath';
 import { lookup } from '../routing';
 import { tunnelRelation } from '../trace';
 import { Frame, fmtDur as dur, fmtSec } from './engine';
-import { isLinkLocalGroup, isMulticastIp, isSsmGroup, multicastMac } from './mac';
-import { L3Iface, SimDevice } from './net';
+import { isLinkLocalGroup, isMulticastIp, isSsmGroup, multicastMac } from '../mac';
+import { L3Iface, SimDevice } from '../net';
 import { durationText, formatValue, ifaceRef, relRef, resolvedText, sourceText, vlanRef } from './params';
 import { routerId } from './proto-routing';
 import { pimDomain, pimValue, RpChoice, RpEnv, rpFor, staticRp } from '../pim-rp';
@@ -110,11 +110,11 @@ interface RGroup {
   version: string;
   expires: number;
   sources: string[];
-  /** IGMPv3 / MLDv2 source timers (RFC 3376 §6.2.3, RFC 3810 §7.2.3): until when each source of `sources` is wanted */
+  /** IGMPv3 / MLDv2 source timers (RFC 9776 §6.2.3, RFC 9777 §7.2.3): until when each source of `sources` is wanted */
   srcUntil?: Map<string, number>;
   /**
    * until when a member wants every source (EXCLUDE {}: an IGMPv3 / MLDv2 report without sources, an IGMPv2 / MLDv1
-   * report) — the group timer of EXCLUDE mode (RFC 3376 §6.2.1, RFC 3810 §7.2.1); while it runs every source is
+   * report) — the group timer of EXCLUDE mode (RFC 9776 §6.2.1, RFC 9777 §7.2.1); while it runs every source is
    * forwarded, also beside members of named sources; when it runs out the group falls back to those (§6.5, §7.5)
    */
   anyUntil?: number;
@@ -194,7 +194,7 @@ interface Cand {
   /** when the querier it yields to was last heard (-1: none) */
   otherAt: number;
   otherAddr: string;
-  /** startup queries left (RFC 3376 §8.7) */
+  /** startup queries left (RFC 9776 §8.7) */
   startup: number;
   running: boolean;
   /** its schedules: a newer generation ends the older one */
@@ -338,6 +338,8 @@ export class Multicast {
   private sqs = new Map<string, SQ>();
   /** the last query each host interface heard, by "dev|iface|family" */
   private heard = new Map<string, { from: string; at: number }>();
+  /** the Robustness Variable a host last heard in a general query (QRV, RFC 9776 §4.1.6), by "device|interface|family" */
+  private qrv = new Map<string, number>();
   /** multicast routes by device, then "S|G" ("*|G") */
   private mroutes = new Map<string, Map<string, MRoute>>();
   readonly streams: Stream[] = [];
@@ -429,7 +431,7 @@ export class Multicast {
             send: () => this.generalQuery(ri),
           };
           this.rifs.set(key, ri);
-          // the election starts as soon as its interface is up (RFC 3376 §6.6), in parallel with everything else
+          // the election starts as soon as its interface is up (RFC 9776 §6.6), in parallel with everything else
           this.P.whenIfaceUp(dev, l3.id, () => {
             if (!ri.running) this.startElection(ri);
           });
@@ -572,7 +574,7 @@ export class Multicast {
 
   /**
    * Send an IGMP / MLD message out of an interface: TTL (hop limit) 1, the
-   * Router Alert option (RFC 3376 §4, RFC 3810 §5), its length by its
+   * Router Alert option (RFC 9776 §4, RFC 9777 §5), its length by its
    * version (IGMPv2 8 bytes; IGMPv3 Query 12 + 4 per source, Report 8 +
    * 8 per record + 4 per source; MLDv1 24; MLDv2 Query 28 + 16 per source,
    * Report 8 + 20 per record + 16 per source).
@@ -592,9 +594,9 @@ export class Multicast {
 
   /**
    * The source of a host's IGMP / MLD message on an interface: its IPv4
-   * address; for MLD its link-local address once that is valid (RFC 3810
+   * address; for MLD its link-local address once that is valid (RFC 9777
    * §5), else — an interface with IPv6 still detecting its link-local
-   * address — the unspecified address :: (RFC 3590, RFC 3810 §5.2.13), never
+   * address — the unspecified address :: (RFC 3590, RFC 9777 §5.2.13), never
    * a global one.
    */
   private hostAddr(dev: string, iface: string, v: 4 | 6): { l3: L3Iface; addr: IpAddr } | null {
@@ -632,7 +634,7 @@ export class Multicast {
   /**
    * A host reports its membership of a group (v3 / MLDv2: a record with its sources; v2: to the group). `answer`: a
    * current-state record answering a query (IS_EX {} / IS_IN {S}); otherwise a state change, its join (TO_EX {} /
-   * ALLOW {S}, RFC 3376 §5.1, RFC 3810 §6.1).
+   * ALLOW {S}, RFC 9776 §5.1, RFC 9777 §6.1).
    */
   private report(dev: string, iface: string, hg: HostGroup, why: string, leave = false, answer = false): void {
     const g = A(hg.group);
@@ -709,9 +711,14 @@ export class Multicast {
     // a join of Network events: they are its traffic (its answers to later queries are the membership's, not the join's)
     this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited)'));
     const gen = ++hg.gen;
-    this.e.after(this.unsolicited(dev, iface), () => {
-      if (hg.gen === gen && (this.hosts.get(key) || new Map()).get(hg.group) === hg) this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited, repeated)'));
-    });
+    // retransmitted [Robustness Variable] − 1 times (RFC 9776 §5.1, RFC 9777 §6.1; RFC 2236 §3 / RFC 2710 §4 too), the value
+    // of the last general query heard (its QRV), else 2
+    const rob = this.qrv.get(`${dev}|${iface}|${g.version}`) || 2;
+    for (let n = 1; n < rob; n++) {
+      this.e.after(n * this.unsolicited(dev, iface), () => {
+        if (hg.gen === gen && (this.hosts.get(key) || new Map()).get(hg.group) === hg) this.e.withTest(hg.tag, () => this.report(dev, iface, hg, 'joins (unsolicited, repeated)'));
+      });
+    }
     return null;
   }
 
@@ -855,7 +862,7 @@ export class Multicast {
 
   /**
    * A candidate starts (its interface, or the switch, came up): it takes
-   * itself for the querier (RFC 3376 §6.6, RFC 3810 §7.6) and sends its
+   * itself for the querier (RFC 9776 §6.6, RFC 9777 §7.6) and sends its
    * startup queries — robustness of them, a quarter of the query interval
    * apart (§8.6, §8.7) — then one General Query every query interval while
    * it stays the querier. One schedule per candidate: a newer start (its
@@ -1048,16 +1055,21 @@ export class Multicast {
     return ifaceRef(ri.dev, ri.l3.id);
   }
 
-  /** robustness × query interval + response interval ÷ 2 (RFC 3376 §8.5), of an interface (none: the device's; `at`: where its timers are). */
+  /** robustness × query interval + response interval ÷ 2 (RFC 9776 §8.5, RFC 9777 §9.5), of an interface (none: the device's; `at`: where its timers are). */
   private otherPresent(dev: string, iface?: string, where?: string | null): number {
     const at = where !== undefined ? where : iface ? ifaceRef(dev, iface) : null;
     return this.e.params.num('igmp-robustness', dev, null, at) * this.e.params.num('igmp-query', dev, null, at) + this.e.params.num('igmp-max-resp', dev, null, at) / 2;
   }
 
-  /** robustness × query interval + response interval (RFC 3376 §8.4), of an interface (none: the device's). */
+  /**
+   * The group membership interval: robustness × query interval + 2 × response interval for IGMPv3 and MLDv2 (RFC 9776 §8.4,
+   * RFC 9777 §9.4 — the previous RFC 3376 / RFC 3810 had one response interval); one response interval for IGMPv2 / MLDv1
+   * (RFC 2236 §8.4, RFC 2710 §7.4). Of an interface (none: the device's, version 3 unless set).
+   */
   private gmi(dev: string, iface?: string): number {
     const at = iface ? ifaceRef(dev, iface) : null;
-    return this.e.params.num('igmp-robustness', dev, null, at) * this.e.params.num('igmp-query', dev, null, at) + this.e.params.num('igmp-max-resp', dev, null, at);
+    const resp = this.e.params.num('igmp-max-resp', dev, null, at);
+    return this.e.params.num('igmp-robustness', dev, null, at) * this.e.params.num('igmp-query', dev, null, at) + (this.ver(dev, iface) === 'v2' ? 1 : 2) * resp;
   }
 
   private generalQuery(ri: RIface): void {
@@ -1068,7 +1080,7 @@ export class Multicast {
     const all = A(v === 4 ? '224.0.0.1' : 'ff02::1');
     const mrt = this.e.params.num('igmp-max-resp', ri.dev, null, this.at(ri));
     const vn = this.verName(v, this.ver(ri.dev, ri.l3.id));
-    this.igmpSend(ri.dev, ri.l3, src, all, 'Query', `${this.name(v)} Query (general)`, `${vn} General Query from ${ri.dev} (${formatAddr(src)}, the querier) to ${formatAddr(all)}: which groups have members? Answer within ${durationText(mrt)}`, { type: 'Membership Query (general)', version: vn, maxResp: mrt / 1000 }, { maxResp: mrt, querier: formatAddr(src) });
+    this.igmpSend(ri.dev, ri.l3, src, all, 'Query', `${this.name(v)} Query (general)`, `${vn} General Query from ${ri.dev} (${formatAddr(src)}, the querier) to ${formatAddr(all)}: which groups have members? Answer within ${durationText(mrt)}`, { type: 'Membership Query (general)', version: vn, maxResp: mrt / 1000 }, { maxResp: mrt, querier: formatAddr(src), qrv: this.ver(ri.dev, ri.l3.id) === 'v3' ? this.e.params.num('igmp-robustness', ri.dev, null, this.at(ri)) : undefined });
   }
 
   private groupQuery(ri: RIface, group: string): void {
@@ -1086,10 +1098,10 @@ export class Multicast {
 
   /** IGMP / MLD at a device: a router learns members and queriers; a host answers queries (or suppresses its answer). */
   private igmpIn(dev: string, l3: L3Iface, msg: Msg, pkt: Pkt): void {
-    const d = (msg.data || {}) as { group?: string; leave?: boolean; sources?: string[]; maxResp?: number; querier?: string; from?: string };
+    const d = (msg.data || {}) as { group?: string; leave?: boolean; sources?: string[]; maxResp?: number; qrv?: number; querier?: string; from?: string };
     if (d.from === dev) return;
     const v = pkt.src.version;
-    // what IGMPv3 / MLD take (RFC 3376 §9.1, RFC 3810 §5): the Router Alert option, a hop limit of 1 (MLD), an MLD source that
+    // what IGMPv3 / MLD take (RFC 9776 §9.1, RFC 9777 §5): the Router Alert option, a hop limit of 1 (MLD), an MLD source that
     // is link-local — or :: in a Report of a node still without one; else the message is ignored
     const unspec = v === 6 && pkt.src.bytes.every((b) => b === 0);
     const bad = !pkt.routerAlert ? 'no Router Alert option' : v === 6 && pkt.ttl !== 1 ? `hop limit ${pkt.ttl}, not 1` : v === 6 && !(pkt.src.bytes[0] === 0xfe && (pkt.src.bytes[1] & 0xc0) === 0x80) && !(unspec && msg.type !== 'Query') ? `source ${formatAddr(pkt.src)} is not link-local` : '';
@@ -1120,6 +1132,7 @@ export class Multicast {
     }
     // a host
     // (the last query it heard: who queries its LAN, for its memberships table)
+    if (msg.type === 'Query' && !d.group && typeof d.qrv === 'number') this.qrv.set(`${dev}|${l3.id}|${v}`, d.qrv);
     if (msg.type === 'Query') this.heard.set(`${dev}|${l3.id}|${v}`, { from: `${formatAddr(pkt.src)}${d.from ? ' (' + d.from + ')' : ''}`, at: this.e.now });
     const m = this.hosts.get(dev + '|' + l3.id);
     if (!m) return;
@@ -1156,7 +1169,7 @@ export class Multicast {
     g.version = (msg.data && (msg.data as { version?: string }).version) || this.verName(A(group).version, sources.length ? 'v3' : this.ver(this.e.ownerOf(A(reporter)) || ri.dev));
     g.expires = this.e.now + this.gmi(ri.dev, ri.l3.id);
     g.gsq = 0;
-    // (each source its own timer: a source a report names is wanted for the membership interval, RFC 3376 §6.4.1)
+    // (each source its own timer: a source a report names is wanted for the membership interval, RFC 9776 §6.4.1)
     const added = sources.filter((s) => g.sources.indexOf(s) < 0);
     for (const s of added) g.sources.push(s);
     if (sources.length) {
@@ -1202,10 +1215,10 @@ export class Multicast {
     const lmqi = this.e.params.num('igmp-lmqi', ri.dev, null, this.at(ri));
     const rob = this.e.params.num('igmp-robustness', ri.dev, null, this.at(ri));
     const lmqt = this.e.now + rob * lmqi;
-    // BLOCK of some of the group's sources (RFC 3376 §6.4.2): only those sources' timers are lowered to the last member
+    // BLOCK of some of the group's sources (RFC 9776 §6.4.2): only those sources' timers are lowered to the last member
     // query time — the group's other sources stay; a TO_IN {} (or a v2 Leave) lowers the group's
     const blocked = sources.filter((s) => g.srcUntil && g.srcUntil.has(s));
-    // a BLOCK of sources it does not have (RFC 3376 §6.4.2: INCLUDE(A) + BLOCK(B) queries A*B — none): nothing changes; only a
+    // a BLOCK of sources it does not have (RFC 9776 §6.4.2: INCLUDE(A) + BLOCK(B) queries A*B — none): nothing changes; only a
     // leave without sources (TO_IN {}, an IGMPv2 / MLDv1 Leave) is the whole group's
     if (sources.length && !blocked.length) {
       this.e.note('table', 'igmp', ri.dev, '', 'block ignored', '', `${ri.dev}:${ri.l3.id}: ${who} blocks ${sources.join(', ')} of ${group}, which it has no member for: nothing changes (${this.anySource(g) ? 'a member wants every source' : 'its sources ' + (g.sources.join(', ') || 'none') + ' stay'})`);
@@ -2185,7 +2198,7 @@ export class Multicast {
             this.e.note('table', 'igmp', ri.dev, '', 'source expired', '', `${ri.dev}:${ri.l3.id}: ${k} has no member for ${gone.join(', ')} any more (${g.leaving || g.gsq > 0 ? 'nobody answered the group-specific queries' : 'no report within the membership interval'}); ${this.anySource(g) ? 'a member still wants every source' : g.sources.length ? 'still for ' + g.sources.join(', ') : ''}`);
           }
         }
-        // the group timer of EXCLUDE mode ran out (RFC 3376 §6.5): no member wants every source any more — the named ones stay
+        // the group timer of EXCLUDE mode ran out (RFC 9776 §6.5): no member wants every source any more — the named ones stay
         if (g.anyUntil !== undefined && g.anyUntil <= now) {
           g.anyUntil = undefined;
           changed = true;
@@ -2588,7 +2601,7 @@ const ROLE_WORD: { [k in QuerierRole]: string } = { starting: 'Querier (startup)
 
 /** A remaining time as the tables write it. */
 
-/** An IGMP / MLD message's length after the IP header (RFC 2236, RFC 3376 §4, RFC 2710, RFC 3810 §5). */
+/** An IGMP / MLD message's length after the IP header (RFC 2236, RFC 9776 §4, RFC 2710, RFC 9777 §5). */
 export function igmpLength(v: 4 | 6, f: NonNullable<L4['igmp']>, kind: string): number {
   const sources = (f.sources || []).length;
   const records = Math.max(1, (f.records || []).length);

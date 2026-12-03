@@ -19,6 +19,8 @@
 import { DEVICE_TYPE_IDS } from '../../model/device-types';
 import { Capabilities, capabilities, layer3Option } from '../../model/capabilities';
 import { parseSpeed } from '../../model/speed';
+import { DEFAULT_MAX_PATHS } from '../../model/routing-policy';
+import { PortRule, parsePorts, portRule, portsText } from '../ports';
 
 export type ParamKind = 'duration' | 'count' | 'percent' | 'speed' | 'enum' | 'list';
 export type ParamValue = number | string;
@@ -155,8 +157,8 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'bgp-keepalive', yaml: 'bgp_keepalive', label: 'BGP keepalive', layer: 3, kind: 'duration', base: 's', dflt: 60 * S, min: S, max: 21845 * S, source: 'Cisco IOS: keepalive 60 s, hold 180 s; RFC 4271 §10 suggests 30 s and 90 s', help: 'The hold time is 3 × keepalive.', configured: 'a BGP relation’s keepalive and hold' }),
   P({ key: 'bfd-interval', yaml: 'bfd_interval', label: 'BFD interval', layer: 3, kind: 'duration', base: 'ms', dflt: 300, min: 3, max: 10 * S, source: 'a common configuration (RFC 5880 sets none)', help: 'Detection time: interval × multiplier.', configured: 'a BFD relation’s interval and multiplier' }),
   P({ key: 'bfd-multiplier', yaml: 'bfd_multiplier', label: 'BFD multiplier', layer: 3, kind: 'count', dflt: 3, min: 1, max: 255, source: 'a common configuration (RFC 5880 sets none)', help: 'Missed packets before the session goes down.', pairOf: 'bfd-interval', configured: 'a BFD relation’s multiplier' }),
-  P({ key: 'vrrp-advert', level: 'relation', rels: ['vrrp', 'hsrp', 'carp', 'glbp'], device: ['all'], yaml: 'vrrp_advert', label: 'VRRP advertisement interval', layer: 3, kind: 'duration', base: 's', dflt: S, min: 10, max: 40950, source: 'RFC 5798 §5.2.7 (100 centiseconds)', help: 'The master-down interval is 3 × interval + skew. CARP uses it as well.' }),
-  P({ key: 'igmp-query', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_query_interval', label: 'IGMP / MLD query interval', layer: 3, kind: 'duration', base: 's', dflt: 125 * S, min: S, max: 3175 * S, source: 'RFC 3376 §8.2 and RFC 3810 §9.2 (125 s)', help: 'How often the querier asks which groups have members.', device: ['router', 'switch'] }),
+  P({ key: 'vrrp-advert', level: 'relation', rels: ['vrrp', 'hsrp', 'carp', 'glbp'], device: ['all'], yaml: 'vrrp_advert', label: 'VRRP advertisement interval', layer: 3, kind: 'duration', base: 's', dflt: S, min: 10, max: 40950, source: 'RFC 9568 §5.2.7 (100 centiseconds)', help: 'The master-down interval is 3 × interval + skew. CARP uses it as well.' }),
+  P({ key: 'igmp-query', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_query_interval', label: 'IGMP / MLD query interval', layer: 3, kind: 'duration', base: 's', dflt: 125 * S, min: S, max: 3175 * S, source: 'RFC 9776 §8.2 and RFC 9777 §9.2 (125 s)', help: 'How often the querier asks which groups have members.', device: ['router', 'switch'] }),
   P({ key: 'spf-delay', yaml: 'spf_delay', label: 'Route recomputation delay', layer: 3, kind: 'duration', base: 'ms', dflt: 200, min: 0, max: 60 * S, source: 'Junos spf-options delay (200 ms)', help: 'SPF and FIB update after a change: the old routes are used meanwhile.', device: ['router'] }),
   // ------------------------------------------------------------ Layer 4 – Transport
   P({ key: 'tcp-syn-retries', yaml: 'tcp_syn_retries', label: 'TCP SYN retries', layer: 4, kind: 'count', dflt: 6, min: 0, max: 20, source: 'Linux net.ipv4.tcp_syn_retries (about 127 s in all)', help: 'Retransmitted SYNs before a connection attempt times out.', device: ['ip'] }),
@@ -169,7 +171,7 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'app-timeout', yaml: 'app_timeout', label: 'Application response timeout', layer: 4, kind: 'duration', base: 's', dflt: 5 * S, min: 100, max: 600 * S, source: 'dig’s default timeout (5 s); Windows ping waits 4 s', help: 'A test without an answer within it is reported as timed out.', device: ['endpoint'] }),
   // ------------------------------------------------------------ device attributes only
   P({ key: 'boot-time', yaml: 'boot_time', label: 'Boot time', layer: 0, kind: 'duration', base: 's', dflt: 30 * S, dfltByType: { container: 2 * S, vm: 20 * S, router: 60 * S, firewall: 60 * S, vpn_gateway: 60 * S, security_gateway: 60 * S, load_balancer: 60 * S }, min: 0, max: 3600 * S, source: 'a demonstration value (containers start in seconds, chassis routers in minutes)', help: 'Power on: the time until its interfaces come up.', device: ['all'] }),
-  P({ key: 'ecmp-max', yaml: 'max_paths', label: 'Maximum ECMP paths', layer: 0, kind: 'count', dflt: 4, min: 1, max: 64, source: 'Cisco IOS maximum-paths (4)', help: 'Equal-cost next hops it spreads flows over.', device: ['router'] }),
+  P({ key: 'ecmp-max', yaml: 'max_paths', label: 'Maximum ECMP paths', layer: 0, kind: 'count', dflt: DEFAULT_MAX_PATHS, min: 1, max: 64, source: 'Cisco IOS maximum-paths (4)', help: 'Equal-cost next hops it spreads flows over.', device: ['router'] }),
   P({ key: 'mac-table-size', yaml: 'mac_table_size', label: 'MAC table size', layer: 0, kind: 'count', dflt: 8192, min: 1, max: 1000000, source: 'a small access switch (data sheets: 8 K–16 K entries)', help: 'When it is full, new addresses are not learned and their frames are flooded.', device: ['switch'] }),
   P({ key: 'stp-hello', yaml: 'stp_hello', label: 'STP hello time', layer: 0, kind: 'duration', base: 's', dflt: 2 * S, min: S, max: 10 * S, source: 'IEEE 802.1D-2004 Table 17-1', help: 'RSTP: a switch further from a failure takes over after 3 hellos.', device: ['switch'] }),
   P({ key: 'stp-forward-delay', yaml: 'stp_forward_delay', label: 'STP forward delay', layer: 0, kind: 'duration', base: 's', dflt: 15 * S, min: 4 * S, max: 30 * S, source: 'IEEE 802.1D-2004 Table 17-1', help: 'STP: listening and learning each take this long.', device: ['switch'] }),
@@ -213,6 +215,21 @@ export const PARAMS: readonly ParamDef[] = [
     ],
     source: 'IEEE 802.1AX (slow periodic time)',
     help: 'How often LACPDUs go out on the members of its aggregates.',
+    device: ['aggregate'],
+  }),
+  P({
+    key: 'lacp-mode', level: 'interface', ifaces: ['lag'],
+    yaml: 'lacp_mode',
+    label: 'LACP mode',
+    layer: 0,
+    kind: 'enum',
+    dflt: 'active',
+    options: [
+      { value: 'active', label: 'Active (sends LACPDUs at once)' },
+      { value: 'passive', label: 'Passive (answers only after it heard one)' },
+    ],
+    source: 'IEEE 802.1AX-2020 (Actor_Activity: active or passive), Cisco channel-group mode, Junos lacp passive',
+    help: 'Two passive ends never bundle: neither sends the first LACPDU.',
     device: ['aggregate'],
   }),
   P({ key: 'ha-failover', yaml: 'ha_failover', label: 'HA failover detection', layer: 0, kind: 'duration', base: 's', dflt: 3 * S, min: 100, max: 300 * S, source: 'a common setting (3 missed heartbeats of 1 s)', help: 'Its HA sync relation is down after this long without a heartbeat.', device: ['firewall'], configured: 'an HA sync relation’s dead' }),
@@ -308,6 +325,7 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'dhcp-retries', yaml: 'dhcp_retries', label: 'DHCP retries', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'count', dflt: 4, min: 1, max: 20, source: 'RFC 2131 §4.1 (4, 8, 16, 32 s: about a minute)', help: 'DHCPDISCOVERs without an offer before the client pauses (5 min) and starts again.', device: ['ip'] }),
   P({ key: 'dhcp-backoff', yaml: 'dhcp_backoff', label: 'DHCP retransmission delay', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'duration', base: 's', dflt: 4 * S, min: 100, max: 64 * S, source: 'RFC 2131 §4.1 (4 s, doubled each time up to 64 s)', help: 'The wait for an offer after the first DHCPDISCOVER; it doubles each time.', device: ['ip'] }),
   P({ key: 'link-local', yaml: 'link_local_fallback', label: 'Link-local fallback', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless set (RFC 3927: Windows and macOS use it)', help: 'Without a DHCP server: a 169.254.0.0/16 address until a lease comes.', device: ['ip'] }),
+  P({ key: 'dhcp-arp-probe', yaml: 'arp_probe', label: 'ARP probe of the offered address', layer: 0, level: 'interface', ifaces: ['dhcp'], kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2131 §3.1 step 5 (SHOULD); off unless set: ISC dhclient does not probe, Windows and dhcpcd do', help: 'Probes the lease address with ARP (3 × 1 s) first; one in use is declined.', device: ['ip'] }),
   // multicast
   P({
     key: 'igmp-version', level: 'interface', devDefault: true, ifaces: ['ip'],
@@ -320,15 +338,15 @@ export const PARAMS: readonly ParamDef[] = [
       { value: 'v3', label: 'IGMPv3 / MLDv2 (source lists)' },
       { value: 'v2', label: 'IGMPv2 / MLDv1' },
     ],
-    source: 'Linux, Windows and current routers (RFC 3376, RFC 3810)',
+    source: 'Linux, Windows and current routers (RFC 9776, RFC 9777)',
     help: 'v3 reports name sources (needed for SSM); v2 reports are suppressed by others.',
     device: ['ip'],
   }),
-  P({ key: 'igmp-unsolicited', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'unsolicited_report_interval', label: 'Unsolicited report interval', layer: 0, kind: 'duration', base: 's', dflt: 0, min: 0, max: 60 * S, zero: 'by version: v2 10 s, v3 1 s', source: 'RFC 2236 §8.10 (10 s) and RFC 3376 §8.11 (1 s)', help: 'Between the repeated reports of a join or leave; 0: by the IGMP version.', device: ['ip'] }),
+  P({ key: 'igmp-unsolicited', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'unsolicited_report_interval', label: 'Unsolicited report interval', layer: 0, kind: 'duration', base: 's', dflt: 0, min: 0, max: 60 * S, zero: 'by version: v2 10 s, v3 1 s', source: 'RFC 2236 §8.10 (10 s) and RFC 9776 §8.11 (1 s)', help: 'Between the repeated reports of a join or leave; 0: by the IGMP version.', device: ['ip'] }),
   P({ key: 'igmp-querier', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_querier', label: 'IGMP / MLD querier', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'on where a router runs PIM or IGMP (Cisco IOS, Junos)', help: 'It takes part in the querier election of its subnets (the lowest address wins).', device: ['router'] }),
-  P({ key: 'igmp-max-resp', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_max_response', label: 'Query response interval', layer: 0, kind: 'duration', base: 's', dflt: 10 * S, min: 100, max: 25 * S, source: 'RFC 3376 §8.3 (10 s)', help: 'Members answer a query after a random delay up to this.', device: ['router', 'switch'] }),
-  P({ key: 'igmp-robustness', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_robustness', label: 'Robustness variable', layer: 0, kind: 'count', dflt: 2, min: 1, max: 7, source: 'RFC 3376 §8.1 (2)', help: 'Repeats of reports and group queries; membership lasts robustness × query + response.', device: ['router', 'switch'] }),
-  P({ key: 'igmp-lmqi', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'last_member_query_interval', label: 'Last member query interval', layer: 0, kind: 'duration', base: 's', dflt: S, min: 100, max: 25 * S, source: 'RFC 3376 §8.8 (1 s)', help: 'After a leave: group-specific queries this far apart, then the group goes.', device: ['router', 'switch'] }),
+  P({ key: 'igmp-max-resp', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_max_response', label: 'Query response interval', layer: 0, kind: 'duration', base: 's', dflt: 10 * S, min: 100, max: 25 * S, source: 'RFC 9776 §8.3 (10 s)', help: 'Members answer a query after a random delay up to this.', device: ['router', 'switch'] }),
+  P({ key: 'igmp-robustness', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'igmp_robustness', label: 'Robustness variable', layer: 0, kind: 'count', dflt: 2, min: 1, max: 7, source: 'RFC 9776 §8.1 (2)', help: 'Repeats of reports and group queries; membership lasts robustness × query + response.', device: ['router', 'switch'] }),
+  P({ key: 'igmp-lmqi', level: 'interface', devDefault: true, ifaces: ['routed'], yaml: 'last_member_query_interval', label: 'Last member query interval', layer: 0, kind: 'duration', base: 's', dflt: S, min: 100, max: 25 * S, source: 'RFC 9776 §8.8 (1 s)', help: 'After a leave: group-specific queries this far apart, then the group goes.', device: ['router', 'switch'] }),
   P({ key: 'pim-dr-priority', level: 'interface', ifaces: ['routed'], yaml: 'pim_dr_priority', label: 'PIM DR priority', layer: 0, kind: 'count', dflt: 1, min: 0, max: 4294967295, source: 'RFC 7761 §4.3.2 (1)', help: 'The designated router of a segment: the highest priority, then address.', device: ['router'] }),
   P({
     key: 'spt-switchover',
@@ -757,48 +775,11 @@ export function helpText(def: ParamDef, type?: string): string {
 
 // ------------------------------------------------------------ lists: ports and test targets
 
-/** A port rule of a list: a transport and a port range ("tcp/443", "udp/5000-5010"), ICMP, or anything. */
-export interface PortRule {
-  proto: 'tcp' | 'udp' | 'icmp' | 'any';
-  from: number;
-  to: number;
-}
-
 /** A test target: a device (optionally an interface of it) or an address, with the test to run against it (none: the test type in effect). */
 export interface Target {
   /** a device id ("web1", "web1:eth0") or an address */
   to: string;
   test?: PortRule;
-}
-
-/** "tcp/443, udp/53, icmp, any" (or "none") → the rules; an error text for a bad entry. */
-export function parsePorts(text: string): { list: PortRule[] } | { error: string } {
-  const out: PortRule[] = [];
-  const t = text.trim();
-  if (t.toLowerCase() === 'none') return { list: out };
-  for (const raw of t.split(/[,\s]+/).filter((x) => x)) {
-    const r = portRule(raw);
-    if (!r) return { error: `has "${raw}": write tcp/443, udp/53, tcp/8000-8080, icmp or any` };
-    out.push(r);
-  }
-  if (!out.length) return { error: 'is empty (write none for no entry)' };
-  return { list: out };
-}
-
-function portRule(raw: string): PortRule | null {
-  const x = raw.trim().toLowerCase();
-  if (x === 'icmp' || x === 'any') return { proto: x, from: 0, to: 0 };
-  const m = /^(tcp|udp)\/([0-9]{1,5})(?:-([0-9]{1,5}))?$/.exec(x);
-  if (!m) return null;
-  const from = Number(m[2]);
-  const to = m[3] !== undefined ? Number(m[3]) : from;
-  if (from < 1 || to > 65535 || to < from) return null;
-  return { proto: m[1] as 'tcp' | 'udp', from, to };
-}
-
-export function portsText(list: PortRule[]): string {
-  if (!list.length) return '';
-  return list.map((r) => (r.proto === 'icmp' || r.proto === 'any' ? r.proto : `${r.proto}/${r.from}${r.to !== r.from ? '-' + r.to : ''}`)).join(', ');
 }
 
 /** "web1 tcp/443, 10.0.0.9, db1:eth0 udp/53" (or "none") → the targets. */
@@ -823,11 +804,6 @@ export function parseTargets(text: string): { list: Target[] } | { error: string
 
 export function targetsText(list: Target[]): string {
   return list.map((x) => x.to + (x.test ? ' ' + portsText([x.test]) : '')).join(', ');
-}
-
-/** Does a port rule list match a packet (its transport and destination port; ICMP by its kind)? */
-export function portsMatch(list: PortRule[], proto: string, port: number): boolean {
-  return list.some((r) => r.proto === 'any' || (r.proto === proto && (proto === 'icmp' || (port >= r.from && port <= r.to))));
 }
 
 // ------------------------------------------------------------ resolution

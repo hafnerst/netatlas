@@ -38,7 +38,7 @@ async function choose(page, sel, value) {
 
 const options = (sel) => `Array.from(document.querySelector(${JSON.stringify(sel)}).options).map((o) => o.value).filter((v) => v)`;
 
-test('the Edit tab: a hypervisor’s card, + VM with its Host picker, + Virtual NIC with the host’s port groups, the port group of its VLAN suggested; unticking asks; + Container with the next free address', { skip, timeout: 240000 }, async () => {
+test('the Edit tab: a hypervisor’s card, + VM with its Host picker, + Virtual NIC with the host’s port groups, the port group of its VLAN suggested; removing it asks; + Container with the next free address', { skip, timeout: 240000 }, async () => {
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
     await page.settle(150);
@@ -46,9 +46,9 @@ test('the Edit tab: a hypervisor’s card, + VM with its Host picker, + Virtual 
     await page.eval(`localStorage.clear(), netatlas.loadExampleNamed(${JSON.stringify(ex)}), true`);
     await page.settle(200);
     const before = await page.eval(`netatlas.exportText()`);
-    // the hypervisor's card: ticked, its configuration collapsible
+    // the hypervisor's card: there (with its Remove), its configuration collapsible
     await edit(page, 'device:hv1');
-    assert.equal(await page.eval(`document.querySelector('#side-body input[data-act="netsvc"][data-svc="hypervisor"]').checked`), true);
+    assert.equal(await page.eval(`!!document.querySelector('#side-body details[data-svc-card="hypervisor"] > summary [data-act="netsvc-off"][data-svc="hypervisor"]')`), true);
     assert.ok(await page.eval(`!!document.querySelector('#side-body details[data-svc-card="hypervisor"] > summary')`));
     // + VM (a real click): a new VM on hv1, selected; its first field, Host, has the focus and offers the hypervisors only
     await press(page, '#side-body button[data-act="add-guest"][data-type="vm"]');
@@ -78,16 +78,16 @@ test('the Edit tab: a hypervisor’s card, + VM with its Host picker, + Virtual 
     assert.ok(await page.eval(`!!document.querySelector(${JSON.stringify(chip)})`), 'Servers suggested');
     await press(page, chip);
     assert.equal(await page.eval(`netatlas.exportText()`), before, 'the chip puts it back on Servers');
-    // unticking the Hypervisor of a host with guests asks first, naming them; Cancel keeps it
+    // removing the Hypervisor of a host with guests asks first, naming them; Cancel keeps it
     await edit(page, 'device:hv2');
-    await press(page, '#side-body input[data-act="netsvc"][data-svc="hypervisor"]');
+    await press(page, '#side-body [data-act="netsvc-off"][data-svc="hypervisor"]');
     const dlg = await page.eval(`(() => { const d = document.querySelector('#modal[open]'); return d ? d.textContent.replace(/\\s+/g, ' ') : ''; })()`);
     assert.match(dlg, /Disable the Hypervisor of “hv2”\?/);
     assert.match(dlg, /app1 \(VM\).*vr1 \(VM\).*lab1 \(VM\)/);
     await page.key('Escape', 'Escape', 27);
     await page.settle(150);
     assert.equal(await page.eval(`netatlas.exportText()`), before);
-    assert.equal(await page.eval(`document.querySelector('#side-body input[data-act="netsvc"][data-svc="hypervisor"]').checked`), true);
+    assert.equal(await page.eval(`!!document.querySelector('#side-body details[data-svc-card="hypervisor"] [data-act="netsvc-off"]')`), true);
     // + Container on the Docker host, a network attachment on the bridge, the next free address
     await edit(page, 'device:ctr1');
     await press(page, '#side-body button[data-act="add-guest"][data-type="container"]');

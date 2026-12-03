@@ -5,6 +5,8 @@
 //
 //   node scripts/browser-selftest.mjs            the full self-test on the test build (build/netatlas-test.html#selftest:
 //                                                public and internal examples)
+//   node scripts/browser-selftest.mjs --section=<name>  only that section of the full self-test
+//                                                (build/netatlas-test.html#selftest=<name>; the names: src/app/selftest.ts)
 //   node scripts/browser-selftest.mjs --public   the released application's own self-test (dist/netatlas.html#selftest:
 //                                                its public examples, both themes, the Objects list, offline)
 //   node scripts/browser-selftest.mjs --shot     also write screenshots to dist/screenshots/
@@ -60,33 +62,16 @@ export function findBrowser() {
 export function run(browser, url, extra) {
   const profile = mkdtempSync(join(tmpdir(), 'netatlas-'));
   try {
-    return execFileSync(
-      browser,
-      [
-        '--headless=new',
-        '--disable-gpu',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-extensions',
-        '--disable-background-networking',
-        '--disable-component-update',
-        '--disable-sync',
-        // any DNS lookup fails: proves nothing on the page needs the network
-        '--host-resolver-rules=MAP * ~NOTFOUND',
-        // a mouse, as on a desktop, also on a machine without a pointing device (CI's Linux runners)
-        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
-        `--user-data-dir=${profile}`,
-        // the self-test's waits run on virtual time, and a busy page uses it up faster than an idle one: the same run needs under
-        // 1 minute of it alone here, and more than 3 minutes on a loaded CI runner (it stopped part-way at 180000 there).
-        // A finished page ends the browser at once whatever is left, so the budget only bounds a page that never finishes;
-        // the real-time timeout below is the guard against a hang.
-        '--virtual-time-budget=900000',
-        ...extra,
-        url,
-      ],
-      // about 30 s alone, but several times that while npm test runs the other browser tests in parallel
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300000, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
+    return runChrome(browser, url, extra, profile);
+  } catch (e) {
+    // stopped (the real-time timeout) or failed: the page's console says how far the self-test got (it logs every check)
+    const err = /** @type {Error & {stderr?: string | Buffer}} */ (e);
+    const log = err.stderr ? String(err.stderr) : '';
+    const done = [...log.matchAll(/netatlas-selftest (\d+): (.*?)"?, source:/g)];
+    if (done.length) err.message += `; the last finished check was ${done[done.length - 1][1]}: ${done[done.length - 1][2]}`;
+    const sec = [...log.matchAll(/netatlas-selftest-section (\S+?)"?, source:/g)];
+    if (sec.length) err.message += `; the section running was "${sec[sec.length - 1][1]}"`;
+    throw err;
   } finally {
     try {
       rmSync(profile, { recursive: true, force: true });
@@ -94,6 +79,39 @@ export function run(browser, url, extra) {
       /* the browser may still hold files briefly */
     }
   }
+}
+
+function runChrome(browser, url, extra, profile) {
+  return execFileSync(
+    browser,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--disable-sync',
+      // any DNS lookup fails: proves nothing on the page needs the network
+      '--host-resolver-rules=MAP * ~NOTFOUND',
+      // a mouse, as on a desktop, also on a machine without a pointing device (CI's Linux runners)
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
+      `--user-data-dir=${profile}`,
+      // the self-test's waits run on virtual time, and a busy page uses it up faster than an idle one: the same run needs under
+      // 1 minute of it alone here, and more than 3 minutes on a loaded CI runner (it stopped part-way at 180000 there).
+      // A finished page ends the browser at once whatever is left, so the budget only bounds a page that never finishes;
+      // the real-time timeout below is the guard against a hang.
+      '--virtual-time-budget=900000',
+      // the page's console on stderr: the self-test logs every check, so a run that has to be stopped says where it was
+      '--enable-logging=stderr',
+      '--v=0',
+      ...extra,
+      url,
+    ],
+    // about 30 s alone, but several times that while npm test runs the other browser tests in parallel
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 300000, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
 }
 
 function decode(s) {
@@ -109,7 +127,8 @@ function runPage(hash, extra, page = testHtml) {
   let res;
   if (!m || !m[1].trim()) {
     const last = /data-selftest-last="([^"]*)"/.exec(dom);
-    res = { browser, pass: false, error: 'the page produced no result' + (last ? `; the last finished check was ${last[1]}` : ''), raw: dom.slice(0, 2000) };
+    const secName = /data-selftest-section="([^"]*)"/.exec(dom);
+    res = { browser, pass: false, error: 'the page produced no result' + (last ? `; the last finished check was ${last[1]}` : '') + (secName ? `; the section running was "${secName[1]}"` : ''), raw: dom.slice(0, 2000) };
   } else res = { browser, ...JSON.parse(decode(m[1])) };
   const diag = process.env.NETATLAS_DIAG_DIR;
   if (diag) {
@@ -121,9 +140,10 @@ function runPage(hash, extra, page = testHtml) {
   return res;
 }
 
-export function runSelfTest() {
+/** The full self-test on the test build, or only its section `section`. */
+export function runSelfTest(section) {
   // desktop size: model panel, diagram and side panel next to each other
-  return runPage('selftest', ['--window-size=1600,1000']);
+  return runPage(section ? 'selftest=' + section : 'selftest', ['--window-size=1600,1000']);
 }
 
 /** The released application's own self-test (its public examples), at a desktop size or the given one. */
@@ -133,8 +153,8 @@ export function runPublicSelfTest(size = '1600,1000') {
 
 /**
  * Window sizes at which the page must fit its viewport: a maximized desktop
- * window, windows that are not maximized, the two narrow layouts, and zoomed
- * pages. Browser zoom shrinks the viewport measured in CSS pixels (a
+ * window, windows that are not maximized, the two narrow layouts, the
+ * one-region layout (under 560 px high or 720 px wide), and zoomed pages. Browser zoom shrinks the viewport measured in CSS pixels (a
  * 1600x900 window at 200% has the viewport of an 800x450 window), so a
  * zoomed page is checked as that smaller window.
  */
@@ -143,12 +163,17 @@ export const VIEWPORTS = [
   { name: 'desktop', size: '1600,1000' },
   { name: 'not maximized', size: '1280,620' },
   { name: 'short and wide', size: '1400,480' },
-  { name: 'narrow (under 1100px)', size: '1000,700' },
-  { name: 'narrow (under 860px)', size: '800,640' },
+  // (tall enough to keep the panels side by side: a headless window's page is about 140px shorter than the window,
+  // and under 560px of height the one-region layout takes over, which the sizes below cover)
+  { name: 'narrow (under 1100px)', size: '1000,760' },
+  { name: 'narrow (under 860px)', size: '800,760' },
   { name: '1920x1080 zoomed to 150%', size: '1280,720' },
   { name: '1600x900 zoomed to 200%', size: '800,450' },
   { name: '1920x1080 zoomed to 300%', size: '640,360' },
   { name: 'small window', size: '600,520' },
+  // one region at a time (Diagram | Objects | Inspector): a short laptop window, and a 1400px screen zoomed to 200%
+  { name: 'short laptop window (one region at a time)', size: '1280,540' },
+  { name: '1400x1600 zoomed to 200% (one region at a time)', size: '700,800' },
 ];
 
 /** Run the in-page viewport check (#viewportcheck) at one window size. */
@@ -173,7 +198,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   console.log(`\n${failed ? 'FAIL' : 'PASS'}: viewport check at ${VIEWPORTS.length} window sizes`);
   process.exit(failed ? 1 : 0);
 } else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const res = process.argv.includes('--public') ? runPublicSelfTest() : runSelfTest();
+  const section = (process.argv.find((a) => a.startsWith('--section=')) || '').slice(10);
+  const res = process.argv.includes('--public') ? runPublicSelfTest() : runSelfTest(section || undefined);
   if (res.skipped) {
     console.log(`${strict ? 'FAIL' : 'SKIPPED'}: no Chrome/Edge/Chromium found (set NETATLAS_BROWSER=/path/to/browser)`);
     process.exit(strict ? 1 : 2);
@@ -191,7 +217,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const d of res.downloads.filter((x) => !/\.png$/.test(x.name))) writeFileSync(join(dir, d.name.replace(/[^A-Za-z0-9._-]/g, '_')), d.text);
     console.log(`\nsaved ${res.downloads.length} downloaded file(s) to dist/selftest-downloads/`);
   }
-  console.log(`\n${res.pass ? 'PASS' : 'FAIL'}: ${res.checks.filter((c) => c.ok).length}/${res.total} checks`);
+  // the test build's self-test reports its sections: how many checks each ran (a full run's total is their sum)
+  if (res.sections) console.log('\n' + res.sections.map((s) => `${s.pass ? 'ok  ' : 'FAIL'}  section ${s.name}: ${s.checks} checks`).join('\n'));
+  console.log(`\n${res.pass ? 'PASS' : 'FAIL'}: ${res.checks.filter((c) => c.ok).length}/${res.total} checks${res.sections ? ` in ${res.sections.length} section(s)` : ''}`);
   if (process.argv.includes('--shot')) {
     const outDir = join(root, 'dist', 'screenshots');
     mkdirSync(outDir, { recursive: true });

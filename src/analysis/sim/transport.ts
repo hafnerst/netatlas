@@ -51,26 +51,27 @@
  */
 import { IpAddr, parseAddress } from '../../model/ip';
 import { PolicyDecision, policyDecision, undecided, policyStateful } from '../policy';
-import { Relation, relationDevices, TRANSFER_PROFILES, ServiceInstance, Device, Model } from '../../model/types';
+import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
 import { lookup } from '../routing';
 import { IcmpKind, fmtSec, hashIndex } from './engine';
-import { isMulticastIp } from './mac';
+import { isMulticastIp } from '../mac';
 import { isLinkLocal6 } from './engine';
-import { L3Iface } from './net';
+import { L3Iface } from '../net';
 import { Seg, StreamMark, TcpStream, initialSeq, segSpace, segmentLabel, tcpFlagsText, tcpHeaderLen } from './tcp';
-import { ParamValue, PortRule, Resolved, Target, durationText, ifaceRef, parsePorts, parseTargets, portsMatch, relRef, resolvedText, paramDef } from './params';
+import { Resolved, Target, durationText, ifaceRef, parseTargets, relRef, resolvedText, paramDef } from './params';
+import { PortRule, parsePorts, portsMatch } from '../ports';
 import { Multicast } from './multicast';
 import { NetServicesSim } from './netsvc';
 import { dnsNameKey, dnsNameProblem } from '../../model/dns';
-import { ProtocolSim, relationProfile } from './protocols';
+import { ProtocolSim } from './protocols';
+import { profileTransport, relationProfile } from '../relation-profile';
 import { ConnRow, DropCause, L4, Msg, Pkt, SessionRow, SessionStatus, SimEvent, WaitRecord } from './types';
 import type { DnsAttempt } from './netsvc';
-import { isContainer } from '../../model/virtual';
 import { capabilities } from '../../model/capabilities';
 import { profileAt } from '../separation';
-import { appListeners, deviceListeners, serviceListeners } from '../listeners';
+import { Listening, appListeners, boundInterfaces, deviceListening, relationServerPorts } from '../listeners';
 import type { AppInstance } from '../../model/applications';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -396,18 +397,6 @@ interface Member {
   fails: number;
   oks: number;
   last: string;
-}
-
-/** The transport of a profile ("TCP 443", "UDP 2055 / 4739", "IP 89"): its protocol and its ports. */
-export function profileTransport(proto: string): { proto: 'tcp' | 'udp' | 'other'; ports: number[]; num: number } {
-  const m = /\b(TCP|UDP)\s+([0-9]{1,5})((?:\s*\/\s*[0-9]{1,5})*)/.exec(proto);
-  if (m) {
-    const ports = [Number(m[2])];
-    for (const x of (m[3] || '').split('/').map((y) => y.trim()).filter((y) => y)) ports.push(Number(x));
-    return { proto: m[1] === 'TCP' ? 'tcp' : 'udp', ports, num: m[1] === 'TCP' ? 6 : 17 };
-  }
-  const ip = /\bIP(?: protocol)?\s+([0-9]{1,3})/.exec(proto);
-  return { proto: 'other', ports: [], num: ip ? Number(ip[1]) : 0 };
 }
 
 /** A firewall session's protocol in its key: TCP, UDP, ICMP; an IP protocol without ports by its number ('other/47'; none known: 'other/ip'). */
@@ -2712,81 +2701,4 @@ export function rttText(ms: number): string {
 function svcOf(m: Model, dev: string, id: string): ServiceInstance | undefined {
   const d = m.index.devices.get(dev);
   return d && d.appServices ? d.appServices.get(id) : undefined;
-}
-
-/** What a device listens on: the port rules, whether its `listening` attribute wrote them, and the rule in words. */
-export interface Listening {
-  rules: PortRule[];
-  written: boolean;
-  text: string;
-}
-
-/** The ports of the relations a device serves (a load balancer: also those it passes requests on to). */
-export function relationServerPorts(m: Model, dev: string): PortRule[] {
-  const rules: PortRule[] = [];
-  const d = m.index.devices.get(dev);
-  const relay = !!d && capabilities(d).loadBalancing;
-  for (const r of m.relations) {
-    const devs = relationDevices(r);
-    if (devs.indexOf(dev) < 0) continue;
-    const prof = relationProfile(m, r);
-    const t = profileTransport(prof.proto);
-    if (t.proto === 'other') continue;
-    // a load balancer listens on the ports of the services it passes on
-    const server = prof.behaviour === 'service' || prof.behaviour === 'custom' ? relay || (prof.fromServer ? devs.slice(0, -1).indexOf(dev) >= 0 : devs[devs.length - 1] === dev) : true;
-    if (!server) continue;
-    for (const p of t.ports) if (!rules.some((x) => x.proto === t.proto && x.from === p)) rules.push({ proto: t.proto, from: p, to: p });
-  }
-  return rules;
-}
-
-/**
- * The ports a device listens on, for the simulation and the static analysis
- * alike: its `listening` attribute when it has one (`own`: the value in
- * effect), else a protocol break's transfer profiles, else the ports of the
- * relations it serves, of its services and applications, and of what a
- * container publishes.
- */
-export function deviceListening(m: Model, dev: string, own: ParamValue | undefined): Listening {
-  if (own !== undefined) {
-    const r = parsePorts(String(own) || 'none');
-    return { rules: 'list' in r ? r.list : [], written: true, text: `listening ${String(own) || 'on nothing'} (device)` };
-  }
-  const md = m.index.devices.get(dev);
-  const caps = md ? capabilities(md) : null;
-  if (md && caps && caps.sessionBreak && caps.securityGateway) {
-    const prof = (md.separation ? md.separation.profiles : []).filter((x) => x.listenPort !== undefined && TRANSFER_PROFILES.some((k) => k.id === x.type));
-    const pr: PortRule[] = prof.map((x) => ({ proto: (TRANSFER_PROFILES.find((k) => k.id === x.type) as (typeof TRANSFER_PROFILES)[number]).transport, from: x.listenPort as number, to: x.listenPort as number }));
-    return { rules: pr, written: false, text: pr.length ? `listening on its transfer profiles' ports: ${prof.map((x) => `${x.id} at ${x.listenInterface} port ${x.listenPort}`).join(', ')}` : 'a protocol break without transfer profiles: no port open' };
-  }
-  const rules = relationServerPorts(m, dev);
-  // the ports of the services it runs (NTP, AAA, syslog, a proxy's listener, storage, an application …)
-  for (const x of serviceListening(md)) if (!rules.some((y) => y.proto === x.proto && y.from === x.from)) rules.push(x);
-  // a container serves the ports it publishes
-  if (md && isContainer(md)) for (const i of md.logical) for (const p of i.publish || []) if (!rules.some((x) => x.proto === p.protocol && x.from === p.port)) rules.push({ proto: p.protocol, from: p.port, to: p.port });
-  rules.sort((a, b) => cmp(a.proto, b.proto) || a.from - b.from);
-  return { rules, written: false, text: rules.length ? `listening on the ports of the relations it serves${md && isContainer(md) ? ' and the ports it publishes' : ''}: ${rules.map((r) => r.proto + '/' + r.from).join(', ')}` : 'serving no relation: no port open' };
-}
-
-/** The interfaces a port is bound to, when only bound applications listen on it (else null: all addresses). */
-export function boundInterfaces(m: Model, dev: string, proto: 'tcp' | 'udp', port: number, relRules: PortRule[] = relationServerPorts(m, dev)): string[] | null {
-  const md = m.index.devices.get(dev);
-  const mine = appListeners(md).filter((x) => x.proto === proto && x.port === port);
-  if (!mine.length || mine.some((x) => x.bind === undefined)) return null;
-  if (serviceListeners(md).some((x) => x.proto === proto && x.port === port)) return null;
-  if (portsMatch(relRules, proto, port)) return null;
-  return mine.map((x) => x.bind as string);
-}
-
-/** The `listening` attribute a device's model writes (its `simulation:` block), undefined when it writes none. */
-export function writtenListening(d: Device | undefined): ParamValue | undefined {
-  const v = d && d.simulation ? d.simulation.get('listening') : undefined;
-  return v === undefined ? undefined : v;
-}
-
-/** The ports a device's services and applications listen on (analysis/listeners.ts). */
-export function serviceListening(d: Device | undefined): PortRule[] {
-  const out: PortRule[] = [];
-  for (const x of deviceListeners(d)) if (!out.some((y) => y.proto === x.proto && y.from === x.port)) out.push({ proto: x.proto, from: x.port, to: x.port });
-  return out;
 }

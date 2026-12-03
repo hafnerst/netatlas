@@ -92,7 +92,7 @@ test('MQTT, stop and start again: the new run is its own; the subscriber’s ear
   assert.match(L.sub.text, /the broker passed none of the \d+ publications on its topics \(s\/a\) to it: when they arrived it had no session with a matching subscription .*its run #\d+ is stopped/);
 });
 
-test('MQTT QoS 1: a PUBACK still on its way is waiting, never a failure; a DUP is a copy of the same publication, its PUBACK completes it', () => {
+test('MQTT QoS 1: a PUBACK still on its way is waiting, never a failure; nothing is sent again meanwhile (MQTT 5.0 §4.4), and its PUBACK completes it', () => {
   const m = model(MQ());
   const s = withClock(new S.Simulation(m));
   s.runTo(3000);
@@ -114,13 +114,11 @@ test('MQTT QoS 1: a PUBACK still on its way is waiting, never a failure; a DUP i
   s.play(3000);
   mq = s.mqttEvidence('pa', 'a', [{ dev: 'sub', app: 'v' }]);
   const first = mq.pubs[0];
-  assert.ok(first.dups >= 1, 'sent again with DUP');
-  assert.ok(first.brokerRxCount >= 2, 'the broker received the copy too');
+  assert.equal(first.dups, 0, 'never sent again with DUP while the connection lasts');
+  assert.equal(first.brokerRxCount, 1, 'the broker received it once (TCP retransmitted the segment, the publication is one)');
   assert.ok(first.acked !== undefined, 'acknowledged in the end');
   const dl = first.deliveries.find((x) => x.clientId === mq.subscribers[0].clientId);
-  assert.ok(dl && dl.copies >= 2 && dl.rxCount >= 2, 'passed on again, as QoS 1 allows — a legitimate duplicate');
-  L = legs(D.diagnose({ check: C.checkCommunication(m, { from: 'pa/a' }), context: configured, mqtt: mq }));
-  assert.match(L.sub.text, /more than once: a QoS 1 DUP, as MQTT 3\.1\.1 allows/);
+  assert.ok(dl && dl.copies === 1 && dl.rxCount === 1, 'passed on once');
 });
 
 test('MQTT: the publisher’s leg established, the subscriber’s not — its copies are lost on its cable', () => {

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, load } from './helpers.mjs';
+import { root, load, state, scene, model, example } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -20,6 +20,7 @@ const T = load('ui/theme.js');
 const E = load('ui/export-style.js');
 const { mediumStyle } = load('diagram/style.js');
 const { builtinProtocols } = load('model/protocols.js');
+const { legendOf } = load('diagram/legend.js');
 
 /** the token declarations of a theme block, name -> value */
 function tokens(selector) {
@@ -33,7 +34,7 @@ const DARK = tokens(':root, :root[data-theme="dark"]');
 
 test('one set of semantic tokens: both themes define the same names, and nothing else in the stylesheet has a colour of its own', () => {
   assert.deepEqual([...LIGHT.keys()].sort(), [...DARK.keys()].filter((k) => k !== 'font-mono').sort());
-  for (const k of ['bg', 'panel', 'canvas', 'raised', 'text', 'muted', 'border', 'control-border', 'accent', 'link', 'error', 'warn', 'ok', 'sel', 'on-accent', 'dev-stroke', 'group-stroke', 'member', 'halo', 'grid', 'shadow', 'backdrop', 'marked-bg', 'marked-bar']) assert.ok(DARK.has(k), k);
+  for (const k of ['bg', 'panel', 'canvas', 'raised', 'text', 'muted', 'dim-text', 'disabled-text', 'border', 'control-border', 'accent', 'link', 'error', 'warn', 'ok', 'sel', 'on-accent', 'dev-stroke', 'group-stroke', 'member', 'halo', 'grid', 'shadow', 'backdrop', 'marked-bg', 'marked-bar']) assert.ok(DARK.has(k), k);
   // Dark is the default: the tokens of :root without data-theme are the dark ones
   assert.match(css, /:root, :root\[data-theme="dark"\] \{[^}]*color-scheme: dark;/);
   assert.match(css, /:root\[data-theme="light"\] \{[^}]*color-scheme: light;/);
@@ -67,9 +68,34 @@ test('WCAG 2.2 AA in both themes: 4.5:1 for text, 3:1 for control boundaries, fo
     for (const bg of ['accent', 'error', 'warn']) assert.ok(P.contrast(v('on-accent'), v(bg)) >= 4.5, `${name}: on-accent on ${bg}`);
     // the selection in the Edit tab: text of every kind stays readable on its tint, and its bar is a 3:1 boundary
     for (const fg of ['text', 'muted', 'accent', 'link', 'error', 'warn', 'ok']) assert.ok(P.contrast(v(fg), v('marked-bg')) >= 4.5, `${name}: ${fg} on marked-bg ${P.contrast(v(fg), v('marked-bg')).toFixed(2)}`);
+    // the warning colour is text on every surface and soft background it is used on (menu hover, banners, tints)
+    for (const s2 of ['bg', 'panel', 'raised', 'canvas', 'accent-soft', 'marked-bg', 'sim-soft', 'exp-soft', 'an-soft']) assert.ok(P.contrast(v('warn'), v(s2)) >= 4.5, `${name}: warn on ${s2} ${P.contrast(v('warn'), v(s2)).toFixed(2)}`);
     for (const s2 of ['panel', 'canvas', 'marked-bg']) assert.ok(P.contrast(v('marked-bar'), v(s2)) >= 3, `${name}: marked-bar on ${s2}`);
     for (const fg of ['control-border', 'frame', 'accent', 'sel', 'dev-stroke', 'group-stroke', 'member']) for (const s of ['panel', 'canvas', 'bg']) assert.ok(P.contrast(v(fg), v(s)) >= 3, `${name}: ${fg} on ${s} ${P.contrast(v(fg), v(s)).toFixed(2)}`);
+    // de-emphasised diagram text (A11Y-5): still readable, 3:1 on the canvas and on what a label sits on (a device box,
+    // a pill: --dev-fill, --pill), and visibly fainter than --muted, which is not de-emphasis
+    for (const s of ['canvas', 'panel', 'bg', 'dev-fill', 'pill']) assert.ok(P.contrast(v('dim-text'), v(s)) >= 3, `${name}: dim-text on ${s} ${P.contrast(v('dim-text'), v(s)).toFixed(2)}`);
+    assert.ok(P.contrast(v('dim-text'), v('canvas')) < P.contrast(v('muted'), v('canvas')) - 0.5, `${name}: dim-text is fainter than muted`);
+    // an inactive control's text (A11Y-14): about 3:1 on the surfaces controls sit on, the same in both themes, fainter than enabled text
+    for (const s of ['panel', 'raised', 'bg']) {
+      const c = P.contrast(v('disabled-text'), v(s));
+      assert.ok(c >= 3 && c < 4.5, `${name}: disabled-text on ${s} ${c.toFixed(2)}`);
+    }
   }
+  // the parity the opacities lacked: dimmed and disabled text differ between the themes by less than 0.6:1
+  for (const [fg, s] of [['dim-text', 'canvas'], ['dim-text', 'panel'], ['disabled-text', 'panel'], ['disabled-text', 'raised']]) {
+    const d = Math.abs(P.contrast(LIGHT.get(fg), LIGHT.get(s)) - P.contrast(DARK.get(fg), DARK.get(s)));
+    assert.ok(d < 0.6, `${fg} on ${s}: light and dark differ by ${d.toFixed(2)}`);
+  }
+  // no state of the application is shown by fading a whole element with its text (A11Y-5, A11Y-14): the rules that
+  // de-emphasise or disable set a colour; an opacity is left only on shapes
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const sel of ['.has-selection .dim {', '.has-trace .trace-off {', '.has-bcdomain [data-ref].bc-off {', '.has-sim .sim-down {', 'button:disabled {', '.dropdown.menu button:disabled {', '.opt:has(input:disabled) {']) {
+    const at = rules.indexOf(sel);
+    assert.ok(at < 0 || !/opacity/.test(rules.slice(at, rules.indexOf('}', at))), `${sel} sets no opacity`);
+  }
+  // buttons have the 3:1 boundary the header comment promises (A11Y-12)
+  assert.match(rules, /\nbutton, select \{[^}]*border: 1px solid var\(--control-border\)/);
   // dark: dark grey, never pure black; off-white, never pure white; surfaces lighter as they rise
   const L = (k) => P.luminance(P.parseHex(DARK.get(k)));
   assert.ok(DARK.get('canvas') !== '#000000' && DARK.get('text') !== '#ffffff');
@@ -109,6 +135,30 @@ test('diagram colours per theme: every medium and protocol colour stands out (3:
   };
   for (const c of colours) if (sat(c) > 0.2) assert.equal(hue(P.themedColor(c, 'dark')), hue(c), c);
   assert.equal(P.themedColor('none', 'dark'), 'none');
+});
+
+test('cable media are not told apart by colour alone: every built-in medium has its own line pattern, in the diagram and the legend', () => {
+  const keys = ['fiber', 'copper', 'dac', 'aoc', 'wireless', 'serial', 'virtual', 'unspecified'];
+  const pattern = (k) => mediumStyle(k).dash || 'solid';
+  // the pairs a colour-vision deficiency merges (fiber / AOC for deuteranopes, copper / DAC for tritanopes) differ in pattern
+  for (const [a, b] of [['fiber', 'aoc'], ['copper', 'dac']]) assert.notEqual(pattern(a), pattern(b), `${a} / ${b}`);
+  // every medium differs from every other in pattern; copper, the most common, is the only solid one (an unspecified
+  // medium is as light as copper in Dark, so it cannot share the solid line: they would differ by hue alone)
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) assert.notEqual(pattern(keys[i]), pattern(keys[j]), `${keys[i]} / ${keys[j]}`);
+  assert.deepEqual(keys.filter((k) => pattern(k) === 'solid'), ['copper']);
+  // a pattern is a valid dash array, and each alias of a medium draws the same
+  for (const k of keys) if (mediumStyle(k).dash) assert.match(mediumStyle(k).dash, /^\d+(\.\d+)?( \d+(\.\d+)?)+$/, k);
+  for (const [alias, k] of [['smf', 'fiber'], ['twinax', 'dac'], ['AOC', 'aoc']]) assert.equal(mediumStyle(alias).dash, mediumStyle(k).dash, alias);
+  // the diagram and the legend draw the medium's pattern
+  const m = model(example('datacenter-evpn.yaml'));
+  const s = new state.Session(m);
+  s.setView('physical');
+  const found = new Map(scene.findAll(s.render().root, (n) => scene.hasClass(n, 'cable-line')).map((n) => [n.attrs.stroke, n.attrs['stroke-dasharray']]));
+  assert.ok(found.size >= 2, 'the example draws cables of two media');
+  for (const k of ['fiber', 'dac']) assert.equal(found.get(mediumStyle(k).color), mediumStyle(k).dash, `diagram: ${k}`);
+  const cables = legendOf(m, 'physical').sections.find((x) => /^Cables/.test(x.title));
+  const swatches = new Map(cables.items.map((it) => [it.label, it.swatch[0].attrs['stroke-dasharray']]));
+  for (const k of ['fiber', 'dac']) assert.equal(swatches.get(mediumStyle(k).label), mediumStyle(k).dash, `legend: ${k}`);
 });
 
 test('the theme choice: Dark by default; a stored Light or Dark is kept, anything else is Dark; the button says the theme and what a press does', () => {
@@ -401,21 +451,30 @@ const CONTRAST = `(() => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue;
     if (el.closest('[hidden], [aria-hidden="true"], script, style, #selftest, .sr-only, .tip')) continue;
-    // inactive controls are exempt (WCAG 1.4.3), and so is what is dimmed on purpose around a selection
-    if (el.closest('button:disabled, select:disabled, input:disabled, .opt:has(input:disabled), [aria-disabled="true"], .dim, .arrange-group:not([data-status])')) continue;
+    // inactive controls are exempt (WCAG 1.4.3), with the labels of inactive fields and of the toolbar groups that are
+    // inactive on the start screen (drawn in --disabled-text, about 3:1, which the token test checks)
+    if (el.closest('button:disabled, select:disabled, input:disabled, .opt:has(input:disabled), [aria-disabled="true"], .arrange-group:not([data-status]), label:has(+ select:disabled), label:has(+ span > input:disabled), body:not([data-state="loaded"]) :is(.view-group, .filters-group) .tool-group-title')) continue;
+    // (a simulation's message label while it fades in or out: a moment of an animation, not a state)
+    if (el.closest('.layer-sim-labels [opacity]')) continue;
+    // what is de-emphasised on purpose (around a selection, off a traced path, outside a highlighted broadcast domain,
+    // behind a followed message) is still read: 3:1, not exempt (A11Y-5). The nearest mark decides, as in styles.css.
+    const mark = el.closest('.dim, .hl, .trace-off, .trace-main, .trace-alt, .trace-ret, .bc-off, .bc-on, .faded');
+    const dimmed = !!mark && mark.matches('.dim, .trace-off, .bc-off, .faded');
+    // an opacity anywhere above the text fades it: it counts, it is not skipped
     let op = 1;
     for (let e = el; e; e = e.parentElement) op *= +getComputedStyle(e).opacity;
-    if (op < 0.99) continue;
     const cs = getComputedStyle(el);
     const svgText = el.namespaceURI === 'http://www.w3.org/2000/svg';
     const fg = parse(svgText ? cs.fill : cs.color);
     if (!fg) continue;
+    fg[3] *= op * (svgText ? +cs.fillOpacity : 1);
     const bg = behind(el);
     const size = parseFloat(cs.fontSize);
     const large = size >= 24 || (size >= 18.66 && +cs.fontWeight >= 700);
-    const need = large ? 3 : 4.5;
+    const need = dimmed || large ? 3 : 4.5;
     const got = ratio(over(fg, bg), bg);
-    if (got < need) bad.push(n.textContent.trim().slice(0, 30) + ' ' + got.toFixed(2) + ' (' + cs.color + ' / ' + cs.fill + ')');
+    if (got < need) bad.push((dimmed ? '[dimmed] ' : '') + n.textContent.trim().slice(0, 30) + ' ' + got.toFixed(2) + ' (' + cs.color + ' / ' + cs.fill + ' × ' + op.toFixed(2) + ')');
+    else if (dimmed) window.__dimmedSeen = (window.__dimmedSeen || 0) + 1;
   }
   return bad;
 })()`;
@@ -433,13 +492,16 @@ test('automated contrast check of the rendered application, both themes: panels,
       await page.eval(`netatlas.closeModel && netatlas.closeModel(), true`);
       await look('start screen');
       for (const ex of [0, 6]) {
-        await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(ex)}), netatlas.setView('physical'), true`);
+        // (by index: loadExampleNamed takes a file name, and a number loaded nothing, which left these states on the start screen)
+        await page.eval(`netatlas.loadExample(${ex}), netatlas.setView('physical'), true`);
+        assert.ok(await page.eval(`!!netatlas.session && netatlas.session.model.devices.length > 0`), `${theme}: example ${ex} is open`);
         await look(`example ${ex} physical, Legend`);
         await page.eval(`netatlas.setView('logical'), true`);
         await look(`example ${ex} logical`);
       }
-      await page.eval(`netatlas.select('device:core', true), true`);
+      await page.eval(`netatlas.select('device:' + netatlas.session.model.devices[1].id, true), true`);
       await look('a device in the Edit tab');
+      assert.ok(await page.eval(`document.querySelectorAll('#viewport .dim').length > 0`), `${theme}: the selection dims the rest`);
       await page.click('[data-tab="details"]');
       await look('Details');
       await page.click('[data-tab="yaml"]');
@@ -455,6 +517,27 @@ test('automated contrast check of the rendered application, both themes: panels,
       await page.click('#btn-license');
       await look('License');
       await page.key('Escape', 'Escape', 27);
+      // the other de-emphasised states (A11Y-5): a selection in the logical view, a path trace, a simulation with a
+      // device powered off (information, not background) and a highlighted broadcast domain
+      await page.eval(`window.__dimmedSeen = 0, netatlas.loadExampleNamed('enterprise-wan.yaml'), netatlas.setView('logical'), netatlas.fit(), netatlas.select('device:hq-rtr1'), true`);
+      await look('a selection in the logical view');
+      await page.eval(`netatlas.setView('physical'), netatlas.select('device:muc-rtr'), document.getElementById('canvas').focus(), document.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true })), true`);
+      await page.settle(150);
+      await page.eval(`netatlas.setTraceForm({ from: 'muc-rtr:lan0', to: 'hq-log', back: true }), document.getElementById('trace-go').click(), netatlas.fit(), true`);
+      assert.ok(await page.eval(`document.querySelectorAll('#viewport .trace-off').length > 0`), `${theme}: the trace dims what is off its path`);
+      await look('a path trace');
+      await page.eval(`netatlas.exitTrace(), netatlas.exitWorkspace().then(() => true)`);
+      await page.eval(`netatlas.loadExampleNamed('protocol-simulation.yaml'), netatlas.setView('physical'), netatlas.startProtocolSimulation(), netatlas.fit(), true`);
+      await page.settle(400);
+      await page.eval(`netatlas.simController().setPlaying(false), netatlas.simController().powerOff('br'), true`);
+      assert.ok(await page.eval(`!!document.querySelector('#canvas [data-ref="device:br"].sim-down')`), `${theme}: br is down`);
+      await look('a simulation, a device powered off');
+      await page.eval(`netatlas.simController().highlightDomain({ dev: 'lab-h', iface: 'eth0' }), true`);
+      assert.ok(await page.eval(`document.querySelectorAll('#canvas .bc-off').length > 0`), `${theme}: the domain dims the rest`);
+      await look('a highlighted broadcast domain');
+      await page.eval(`netatlas.exitSimulation(), true`);
+      // the dimmed states were measured, not skipped
+      assert.ok(await page.eval(`window.__dimmedSeen`) > 20, `${theme}: dimmed labels measured: ${await page.eval('window.__dimmedSeen')}`);
       assert.deepEqual(found, [], theme + ':\n' + found.join('\n'));
     }
   } finally {

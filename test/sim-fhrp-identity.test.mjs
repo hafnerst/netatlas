@@ -3,11 +3,11 @@
 //
 // A received advertisement or Hello is matched by what the protocol carries
 // — its group (VRID) in its address family, on the interface it arrived on
-// (RFC 5798 §7.1, RFC 2281 §5) — never by the receiver's VRF name: two
+// (RFC 9568 §7.1, RFC 2281 §5) — never by the receiver's VRF name: two
 // routers whose LAN interfaces are in differently named VRFs are one group,
 // and groups reusing a number and a virtual address on two LANs stay apart.
 //
-// VRRP preemption follows RFC 5798 §6.4.2 / §6.4.3: a Backup accepts an
+// VRRP preemption follows RFC 9568 §6.4.2 / §6.4.3: a Backup accepts an
 // advertisement of an equal or higher priority (an equal priority from a
 // lower address included — it does not preempt), discards a lower one when
 // it preempts and becomes Master when its master down timer (3 × the
@@ -92,7 +92,7 @@ test('VRRP in IPv6 across differently named VRFs: one Master, advertisements fro
     .filter((e) => e.kind === 'message' && e.protocol === 'vrrp')
     .pop();
   assert.equal(ad.device, 'r1');
-  assert.match(ad.hdr.l3[0].src, /^fe80::/, 'RFC 5798 §5.1.2.1: the link-local address');
+  assert.match(ad.hdr.l3[0].src, /^fe80::/, 'RFC 9568 §5.1.2.1: the link-local address');
   assert.deepEqual([ad.hdr.l3[0].dst, ad.hdr.l3[0].ttl, ad.hdr.l3[0].len, ad.hdr.l2.src], ['ff02::12', 255, 40 + 8 + 16, '00:00:5e:00:02:01']);
   assert.deepEqual(answers(s, '2001:db8::1'), ['r1']);
 });
@@ -150,7 +150,7 @@ relations:
   assert.deepEqual(answers(s, '10.0.0.1', 'h2'), ['r2']);
 });
 
-test('a different virtual address under the same group is logged (VRRP: RFC 5798 §7.1, not discarded) — one group, one Master', () => {
+test('a different virtual address under the same group is logged (VRRP: RFC 9568 §7.1, not discarded) — one group, one Master', () => {
   const t = LAN('vrrp', [{ p: 120 }, { p: 110 }]).replace(/virtual_ip: 10\.0\.0\.1, priority: 110/, 'virtual_ip: 10.0.0.9, priority: 110');
   const s = sim(t);
   s.runTo(20000);
@@ -158,7 +158,7 @@ test('a different virtual address under the same group is logged (VRRP: RFC 5798
   assert.ok(s.events().some((e) => e.device === 'r2' && /names virtual address 10\.0\.0\.1, here 10\.0\.0\.9 — a misconfiguration, logged/.test(e.detail)));
 });
 
-// ------------------------------------------------------------------ VRRP preemption (RFC 5798 §6.4.2, §6.4.3)
+// ------------------------------------------------------------------ VRRP preemption (RFC 9568 §6.4.2, §6.4.3)
 
 /** r1 Master alone; r2 (its priority, its address) returns; what happens after */
 function returning(r1, r2, attrs) {

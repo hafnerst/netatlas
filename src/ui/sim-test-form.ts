@@ -20,9 +20,8 @@
  * so the form never offers what the packet generator refuses. A field that
  * stops applying is cleared, never kept hidden.
  */
-import { TestKind } from '../analysis/sim/transport';
 import { DELIVERIES, DELIVERY_LABEL, Delivery, KIND_LABEL, MAX_INTERVAL, MAX_MESSAGES, MIN_INTERVAL, TestPlan, kindsFor, needsInterface, usesPorts } from '../analysis/sim/test-plan';
-import { Simulation, TestDestination, TestSource } from '../analysis/sim/simulation';
+import { Simulation, TestDestination, TestKind, TestSource } from '../analysis/sim/simulation';
 import { el } from './dom';
 import type { SendPrefill } from '../analysis/comm-identity';
 
@@ -175,6 +174,8 @@ export class TestForm {
       });
     this.sendBtn.addEventListener('click', () => this.submit(false));
     this.sendPlay.addEventListener('click', () => this.submit(true));
+    // unicast is what is sent most: From and To are usable at once (the type stays the user's to change)
+    this.type.value = 'unicast';
     this.sync();
   }
 

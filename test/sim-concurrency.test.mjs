@@ -206,10 +206,12 @@ test('attribution by the operation’s id: a send’s request, its ARP prerequis
   const a = sim.actSend({ delivery: 'unicast', from: 'pc1', target: '10.10.20.22', kind: 'icmp' });
   const id = a.run.tests[0].id;
   const seen = new Set();
+  const hellos = new Set();
   let bgSeen = false;
   for (let t = 0; t < 20000; t += 50) {
     frame(50);
     for (const it of p.items) {
+      if (['ospf', 'stp', 'mcast', 'demand'].includes(it.f.protocol)) hellos.add(it);
       if (it.f.test === id) {
         seen.add(it);
         assert.equal(p.background(it), false);
@@ -219,8 +221,10 @@ test('attribution by the operation’s id: a send’s request, its ARP prerequis
   assert.ok(Array.from(seen).some((it) => /^ICMP Echo →/.test(it.f.label)));
   assert.ok(sim.engine.flights.some((f) => f.test === id && f.protocol === 'arp'), 'its ARP prerequisite carries its id');
   assert.ok(bgSeen, 'the scenario went on, muted');
-  // the autonomous traffic is never the operation's: an OSPF Hello carries no id
-  assert.ok(p.items.filter((it) => it.f.protocol === 'ospf').every((it) => it.f.test === undefined));
+  // the autonomous traffic is never the operation's: a Hello, a BPDU, a query, a demand packet carries no id
+  // (collected while they are on screen: at the end of the run none is left, which left this check about nothing)
+  assert.ok(hellos.size > 0, 'the scenario carries autonomous traffic (here STP, multicast, demand packets: no OSPF Hello is on screen), so the next line is about something');
+  assert.ok(Array.from(hellos).every((it) => it.f.test === undefined));
   // done once its last hop arrived on screen (the simulation waits for its dots), and then nothing is muted any more
   until(frame, () => !sim.foregroundActive());
   run(frame, 10000);

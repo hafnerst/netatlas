@@ -26,7 +26,7 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (15 types, from routers and switches to PLCs and VMs) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, and locations from sites down to racks. |
+| **Model** | Build devices (15 types, from routers and switches to PLCs and VMs) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation. |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). |
 | **Analyze** | Ask a question and inspect its evidence: whether an application or service can communicate (Communication), what stops working when components are unavailable and whether the stated traffic still fits (Resilience), whether saved requirements hold and what the consistency checks find (Design review), and where addresses conflict or are allocated (Addressing). |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
@@ -60,7 +60,7 @@ can take part in it:
   spanning tree, LACP and MLAG), Wi-Fi networks on access points.
 - **Layer 3**: IPv4 and IPv6 addresses, networks, VRFs, static routes and
   the routing protocols of a bounded subset (OSPF, IS-IS, BGP, EIGRP, RIP),
-  first-hop redundancy (VRRP, HSRP).
+  first-hop redundancy (VRRP, HSRP, GLBP, CARP).
 - **Policies and boundaries**: routers' and Layer 3 switches' ACLs,
   firewalls' rule bases, NAT, VPN gateways, IDS/IPS inspection, and
   Security gateways between two domains.
@@ -68,7 +68,7 @@ can take part in it:
   each over the underlay it names.
 - **Services and applications**: DHCP, DNS, NTP, PTP, syslog, AAA,
   monitoring, and applications (TCP and UDP clients and listeners,
-  periodic messages, MQTT 3.1.1).
+  periodic messages, MQTT 5.0).
 - **Virtual networking**: hypervisors and container engines, their virtual
   switches, VMs and containers bound to their hosts.
 
@@ -143,7 +143,7 @@ cables, VLANs, routes and policy.
 
 | Device type (`type`) | Typical modeled role | What NetAtlas supports | Important limits |
 |---|---|---|---|
-| Router (`router`) | Routing between networks, WAN and internet edge | Routes with static routes and the modeled routing subset; ACLs, NAT, DHCP server or relay, tunnels | Routing databases abstracted (no LSA or BGP path details); bridges nothing |
+| Router (`router`) | Routing between networks, WAN and internet edge | Routes with static routes and the modeled routing subset; ACLs, NAT, DHCP server or relay, tunnels | Routing databases abstracted (no LSA fields, no BGP MED or communities); bridges nothing |
 | Switch (`switch`) | Access, distribution, core, leaf | Bridges by VLAN with spanning tree, MAC learning, LACP/MLAG and IGMP/MLD snooping; with **Supports Layer 3** also routes (VLAN interfaces, ACLs, DHCP) | A Layer 2 switch routes nothing; static path tracing does not apply spanning-tree blocking |
 | Firewall (`firewall`) | Perimeter and zone boundaries | **Routed**: routes and applies its rule base with sessions, also NAT and VPN tunnels; **Transparent**: bridges its data ports with its policy | No application identification, TLS inspection, user identities or vendor rule syntax |
 | Access point (`ap`) | Wi-Fi access | Bridges its Wi-Fi networks (on VLANs) to its wired side; standalone or controller-managed | No radio model (channels, coverage, roaming); WPA is a label; traffic tunneled to a controller is not simulated |
@@ -230,10 +230,10 @@ models and what it leaves out (its ⓘ note in the editor and in
 |---|---|---|
 | Switching and discovery | ARP, NDP, STP/RSTP, LLDP, CDP, LACP, MLAG, VLANs, IGMP/MLD snooping | Exchanges, tables and port states |
 | Addressing and network services | DHCP, DHCPv6, SLAAC, DNS, NAT, syslog, SNMP, RADIUS/TACACS+ | Requests, leases and answers; message contents simplified |
-| Routing and redundancy | Static routes, OSPF, IS-IS, BGP, EIGRP, RIP and RIPng, BFD, VRRP, HSRP | Sessions, timers and routes, a bounded routing policy; databases abstracted (no LSA or BGP path details) |
+| Routing and redundancy | Static routes, OSPF, IS-IS, BGP, EIGRP, RIP and RIPng, BFD, VRRP, HSRP, GLBP, CARP | Sessions, timers and routes with standard default metrics, a bounded routing policy, BGP's one best path and route reflection; databases abstracted (no LSA fields, no BGP MED or communities) |
 | Multicast | IGMP/MLD, PIM sparse, SSM and dense mode | Membership, queriers, joins and forwarding |
 | Tunnels and overlays | IPsec, GRE, WireGuard, VXLAN, EVPN, MPLS L3VPN, SD-WAN | From full exchanges (IPsec) to session or encapsulation only |
-| Applications, messaging and timing | TCP/UDP application profiles, MQTT 3.1.1, NTP, PTP (IEEE 1588 default profile) | Messages and state; no measured clock accuracy |
+| Applications, messaging and timing | TCP/UDP application profiles, MQTT 5.0, NTP, PTP (IEEE 1588 default profile) | Messages and state; no measured clock accuracy |
 | Non-IP interconnects | USB, serial lines, buses, backplanes, fabrics (technology as text) | Connectivity validated and drawn; illustrative data only, no technology protocol |
 
 Some services are checked for consistency without being simulated, and a
@@ -262,7 +262,7 @@ tools.
    **Logical** in the toolbar, select objects to edit them, and use the
    **Analyze** and **Simulate** menus.
 5. **Save or export**: **File → Save model as…** writes the model as YAML;
-   **Export → Export view as…** saves a picture.
+   **Export → Export view as PNG…** (or **SVG…**) saves a picture.
 
 Saving to a file you choose works in Chromium-based browsers; Firefox and
 Safari download a copy instead.
@@ -311,7 +311,7 @@ Important boundaries:
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.5) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.7) and the
   model format version are independent.
 
 ## Development
@@ -330,6 +330,165 @@ The browser tests need Chrome, Edge or Chromium. Branch rules, the release
 procedure and the build in detail are in [CONTRIBUTING.md](CONTRIBUTING.md);
 the code's structure is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the
 tests in [docs/TESTING.md](docs/TESTING.md).
+
+## Technical overview
+
+A compact summary for readers who want to know how NetAtlas is built. Each
+part links to the document with the details.
+
+### Architecture
+
+- **One offline file.** The TypeScript source in `src/` is compiled and
+  bundled into `dist/netatlas.html`: one inline script, its styles, the
+  examples and the manual. Nothing is loaded at runtime. The only
+  development dependency is the TypeScript compiler, and the build refuses
+  any third-party module.
+- **Layers with enforced boundaries.** `model` → `analysis` → `validation`
+  / `layout` → `diagram` / `editor` → `ui` → `app`, with `yaml` beside
+  them. Each layer imports only those below it, and
+  `test/architecture.test.mjs` fails on any other import. All network
+  logic (routing, path tracing, failure impact, checks, the simulation) is
+  in `src/analysis/` and never touches the page.
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#layers))
+- **The YAML tree is the document.** Edits change the parsed YAML in place,
+  so a saved file keeps its comments, key order, quoting and unknown keys.
+  The typed model is derived from the tree after every edit. One schema
+  (`src/yaml/schema.ts`) defines every key for validation, the editor and
+  the inspector. ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#design-decisions-and-trade-offs),
+  [docs/FORMAT.md](docs/FORMAT.md), [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md))
+- **Configured versus derived.** A fact is stored once. What follows from it,
+  such as network members or a port's networks, is computed and only
+  displayed, so it can't go stale.
+- **Deterministic.** Layouts, analyses and the simulation depend only on the
+  model and the user's actions, never on file order, time or machine. The
+  simulation is a discrete-event engine on its own clock with a seeded
+  random source, so a run is repeatable.
+- **Analysis and simulation agree.** Each rule (routing, policy, the
+  port grammar, listening ports) is written once in `analysis/`, and the
+  static analysis and the simulation both import it. The UI reaches the
+  simulation only through its facade (`analysis/sim/simulation.ts`).
+- **Capabilities, not type names.** What a device does (bridge, route,
+  filter, …) comes from one resolver, `model/capabilities.ts`. So a new
+  device type is a registry entry, not a change spread through the code.
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#extending))
+- **Model format and application version are independent.** Files say
+  `netatlas: 1`; the application has its own semantic version.
+
+### Security and privacy
+
+A model file is treated as untrusted input, and **the page sends no data
+anywhere**:
+
+- **No network access.** The page's Content Security Policy is
+  `default-src 'none'` with `connect-src 'none'`, and it allows no external
+  script, style, font, frame or image. The code uses no network API.
+- **Proven three ways:** a static check of the built file, the release's own
+  self-test from inside the page, and `test/offline.test.mjs`, which records
+  every request the page makes through the browser's DevTools protocol.
+  Only the page itself and `data:` / `blob:` URLs are allowed.
+  ([docs/TESTING.md](docs/TESTING.md#offline))
+- **Data leaves the page only when you ask.** Saving writes to a file you
+  choose or downloads a copy; exports and **Copy** work the same way. A
+  model's documentation links (`http:`, `https:` or `file:` only) open in a
+  new tab when you click one, with no referrer and no access back to the
+  page. The page reads no file you did not open.
+- **Input can't become code.** Model text reaches the page only as text or
+  validated attribute values. The bundle contains no `innerHTML`, `eval` or
+  `Function`, and the scene drops `on*`, `href`, `src` and `style`
+  attributes. CSV exports neutralize spreadsheet formulas.
+- **Bounded input.** File size, YAML depth and nodes, entity counts, layout
+  work and the undo history are all limited.
+  ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#security-model))
+- **Releases are verifiable:** a `SHA256SUMS` file, a provenance file and a
+  build provenance attestation. To report a vulnerability, see
+  [SECURITY.md](SECURITY.md).
+
+These guarantees cover the page itself. The browser, its extensions and the
+operating system are outside its control.
+
+### Tests
+
+`npm test` runs four suites (`scripts/run-tests.mjs`), each test file in
+exactly one of them ([docs/TESTING.md](docs/TESTING.md#suites)):
+
+| Suite | What it tests |
+|---|---|
+| `unit` | Everything without a page: YAML, validation, analysis, layout, the simulation on its own clock (no real sleeps), the layer rules, the static audit of the built file, the build and workflow rules |
+| `browser` | Real pointer and keyboard input in Chrome, both themes, and the full in-browser self-test of the test build. Its sections (`src/app/selftest/`) each start from a reset and can be run alone |
+| `public` | The committed `dist/netatlas.html` exactly as shipped: the release package check, its own self-test, and the offline contract observed from outside |
+| `viewport` | The layout at twelve window sizes, from narrow to wide, including the one-region layout of small windows |
+
+Test design rules: no retries (a failure is reported as it happened),
+browser suites in `--strict` mode in CI (a missing browser fails instead of
+skipping), static and simulated verdicts tested in pairs, and a size budget
+for the release. `npm run check:dist` proves the committed generated files
+match the source, and `check:repro` proves two builds are identical. A
+manual check covers Firefox, Safari, real zoom and the file dialogs
+([docs/TESTING.md](docs/TESTING.md#manual-check-any-browser-eg-firefox-or-safari)).
+
+## CI/CD and the Git workflow
+
+### Branches
+
+```
+feature/x ──PR──┐
+fix/y ─────PR───┼──► dev ──release PR──► main ──tag──► Release workflow ──► draft release
+docs/z ────PR───┘
+```
+
+- `main` is the release branch and `dev` the integration branch. Nobody
+  pushes to either: every change arrives as a pull request. A release PR into
+  `main` comes only from `dev`.
+- Each task gets a short-lived `feature/`, `fix/`, `docs/` or `chore/`
+  branch from the latest `dev`, deleted after its merge.
+- The maintainer (@hafnerst) reviews and merges every PR. The author never
+  approves their own, and nothing merges automatically (auto-merge is off).
+  ([CONTRIBUTING.md](CONTRIBUTING.md))
+- GitHub rulesets enforce this: pull requests only, code-owner approval,
+  a new approval after any push, resolved conversations, no force pushes or
+  deletion, required CI checks, and release tags created by the maintainer
+  only. ([docs/REPOSITORY-SETTINGS.md](docs/REPOSITORY-SETTINGS.md))
+
+### Checks on every pull request
+
+`.github/workflows/ci.yml` runs on every PR into `dev` or `main` and on every
+push to them. Its checks are **required** for a merge
+([docs/TESTING.md](docs/TESTING.md#ci)):
+
+| Check | What it verifies |
+|---|---|
+| Source and generated files | type check, the committed generated files match the source (`check:dist`), the build is reproducible (`check:repro`), the release package check and size budget |
+| Model and analysis tests | the `unit` suite |
+| Compatibility (Node 22 on Linux), (Node 24 on Windows) | the build and the `unit` suite on another Node version and operating system |
+| Browser regression tests | the `browser` suite with a pinned Chrome for Testing |
+| Public artifact | the `public` suite on the committed `dist/netatlas.html` |
+| Viewport checks | the `viewport` suite |
+| Workflow lint | actionlint, shellcheck and zizmor on the workflows |
+| Release PR source | a PR into `main` must come from `dev` |
+
+`.github/workflows/security.yml` adds **CodeQL** (on every PR, every push to
+`dev` or `main`, and weekly) and a **dependency review** of PRs. Both are
+advisory, but an open CodeQL review thread blocks the merge until it is
+resolved. **Dependabot** proposes grouped updates of the npm lockfile and
+the pinned GitHub Actions once a month, as PRs into `dev`
+(`.github/dependabot.yml`). Every action is pinned to a full commit SHA, and
+the workflows run with read-only permissions unless a job needs more.
+
+### Releases
+
+1. A release-preparation PR into `dev` sets the version and the CHANGELOG
+   section. A release PR then merges `dev` into `main`.
+2. The maintainer tags the merge commit (`vX.Y.Z`) and starts the **Release**
+   workflow (`.github/workflows/release.yml`) by hand.
+3. The workflow checks the tag, the versions and the CHANGELOG, verifies the
+   committed file and runs every suite. It then builds `netatlas.html`,
+   `SHA256SUMS`, `provenance.json` and an attestation.
+4. After the maintainer approves the `release` environment, it re-checks that
+   the tag still names the verified commit and attaches the files to a
+   **draft** release.
+5. The maintainer publishes the draft. Releases published from v0.1.7 on are immutable.
+
+Details: [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ## License
 

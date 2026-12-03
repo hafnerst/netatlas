@@ -318,21 +318,24 @@ export interface PaceState {
   pulse: number;
 }
 
+/** The simulation's clock and events, as the pacing drives them (Simulation.clock). */
+export interface PacerClock {
+  now: number;
+  nextTime(): number | null;
+  /** true when it stopped before a delivery the presentation holds; `yieldNow`: the frame budget, asked within a moment too */
+  runUntil(t: number, stop: () => boolean, yieldNow?: () => boolean): boolean;
+  run(t: number): void;
+  readonly flightSerial: number;
+  flightsSince(serial: number): Flight[];
+  /** the presentation's hold the engine asks before a delivery (the pacing installs it; null: none) */
+  hold: ((flight: number) => boolean) | null;
+  /** the flight of the delivery next due that is held, if any */
+  heldNext(): number | null;
+}
+
 export interface PacerHost {
   /** the simulation's clock and events */
-  engine: {
-    now: number;
-    nextTime(): number | null;
-    /** true when it stopped before a delivery the presentation holds; `yieldNow`: the frame budget, asked within a moment too */
-    runUntil(t: number, stop: () => boolean, yieldNow?: () => boolean): boolean;
-    run(t: number): void;
-    readonly flightSerial: number;
-    flightsSince(serial: number): Flight[];
-    /** the presentation's hold the engine asks before a delivery (the pacing installs it; null: none) */
-    hold: ((flight: number) => boolean) | null;
-    /** the flight of the delivery next due that is held, if any */
-    heldNext(): number | null;
-  };
+  engine: PacerClock;
   /** is a flight one whose dot is drawn (its view, a protocol shown) */
   shown(f: Flight): boolean;
   /** the model's range of traversal costs (travel.ts; null: none known, every hop takes the neutral time) */
@@ -387,6 +390,8 @@ export class Pacer {
   hiddenHoldsNothing = false;
   /** the simulation can't keep up with its rate (simulated ms behind, lately; 0: in step) */
   behind = 0;
+  /** The clock a frame's work budget (JUMP_BUDGET) is measured on: wall time in the page. A test sets a fixed one, so that what a frame gets done never depends on how busy the machine is. */
+  workClock: () => number = () => Date.now();
   /** the display clock and simulated time the rate counts from, and where it left the simulation (moved since by other means: a Step, a jump: counted from there) */
   private rt: { clock: number; now: number; left: number; rate: number } | null = null;
   /** the hops counted as cable activity, with when (display clock) */
@@ -788,8 +793,8 @@ export class Pacer {
     // at that time is not done yet)
     const due = e.nextTime();
     if (target > e.now + EPS || (due !== null && due <= target + EPS)) {
-      const until = Date.now() + JUMP_BUDGET;
-      const over = (): boolean => Date.now() > until;
+      const until = this.workClock() + JUMP_BUDGET;
+      const over = (): boolean => this.workClock() > until;
       const held = e.runUntil(
         target,
         () => {
@@ -867,15 +872,15 @@ export class Pacer {
     // what was on its way before is not news; only the hops sent now can stop the jump
     let found = false;
     // a jump is work: at most JUMP_BUDGET ms of it per frame (a model whose messages are mostly hidden has many events between two shown ones); the next frame goes on
-    const until = Date.now() + JUMP_BUDGET;
+    const until = this.workClock() + JUMP_BUDGET;
     e.runUntil(
       t,
       () => {
         // (a dot, or traffic shown as cable activity: something to see either way)
         for (const it of this.register()) if (it.drawn ? this.drawnShown(it) && this.onItsWay(it) : this.host.shown(it.f) && !it.f.hidden) found = true;
-        return found || Date.now() > until;
+        return found || this.workClock() > until;
       },
-      () => Date.now() > until,
+      () => this.workClock() > until,
     );
     this.register();
   }

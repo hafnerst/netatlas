@@ -12,6 +12,7 @@ import { LAYER_LABEL } from '../analysis/communication';
 import { Verdict, contextText, exportFooter, exportHeader, verdictMark, verdictText } from '../analysis/result';
 import { STOP_LABEL } from '../analysis/trace';
 import { ENFORCE_KINDS, EXPECT_KINDS, Expectation, Model, TIMING_METHODS } from '../model/types';
+import { csvText } from '../model/csv';
 import { el } from './dom';
 import { ContextBarActions, ContextBarState, contextBar, limitsDetails, verdictChip } from './analysis-ui';
 import { EvidenceAction, EvidenceView } from './evidence';
@@ -430,16 +431,14 @@ export function designText(o: { title: string; version?: string; outdated: boole
   return lines.join('\n') + '\n';
 }
 
-const csvCell = (v: string): string => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
-
-/** The evaluation as CSV: one line per requirement, the context in every line. */
+/** The evaluation as CSV: one line per requirement, the context in every line. Every cell is text (model/csv.ts: a formula-like one starts with an apostrophe). */
 export function designCsv(model: Model, run: ExpectationRun, outdated: boolean): string {
   const head = ['id', 'name', 'expect', 'from', 'to', 'service', 'failure', 'verdict', 'reason', 'context'];
   const ctx = contextText(run.info.context) + (outdated ? ' (outdated)' : '');
   const lines = [head.join(',')];
   for (const r of run.results) {
     const e = model.expectations.find((x) => x.id === r.id);
-    lines.push([r.id, r.name, r.expect, e ? e.from : '', e && e.to ? e.to : '', e && e.service ? e.service : '', e ? e.failure.join('; ') : '', r.verdict, r.reason, ctx].map(csvCell).join(','));
+    lines.push([r.id, r.name, r.expect, e ? e.from : '', e && e.to ? e.to : '', e && e.service ? e.service : '', e ? e.failure.join('; ') : '', r.verdict, r.reason, ctx].map(csvText).join(','));
   }
   return lines.join('\r\n') + '\r\n';
 }

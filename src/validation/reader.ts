@@ -5,6 +5,8 @@
  */
 import { Attrs, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
+import { docUrlProblem } from '../model/doc-link';
+import { formerNow } from '../yaml/schema';
 
 export interface Issue {
   /** error and warning: the format's rules (validate.ts); a consistency check (analysis/checks.ts) may also report info */
@@ -132,6 +134,56 @@ export function suggest(name: string, candidates: Iterable<string>, listIfFew = 
   return '';
 }
 
+/** Where an unknown key is: the kinds of mapping that have removed keys (FORMER) or common slips (ALIASES). */
+export type KeyScope = 'top' | 'device' | 'interface' | 'group' | 'link' | 'linkEnd' | 'network' | 'relation' | 'relEndpoint';
+
+/**
+ * Slips with a known meaning: a key that other formats or the other sections use for what NetAtlas
+ * calls something else. Said as "— did you mean …" (only keys that are no key of the place).
+ */
+const ALIASES: { [scope: string]: { [key: string]: string } } = {
+  top: { name: 'did you mean "title"? (the model\'s name)', version: 'the format version is written "netatlas: 1"' },
+  group: { name: 'did you mean "label"?' },
+  device: { name: 'did you mean "label"? (its "id" is the identifier)' },
+  interface: {
+    name: 'did you mean "label"?',
+    address: 'did you mean "ip"? (addresses are listed under "ip:")',
+    addresses: 'did you mean "ip"? (addresses are listed under "ip:")',
+    ip_address: 'did you mean "ip"? (addresses are listed under "ip:")',
+  },
+  link: {
+    name: 'did you mean "label"?',
+    ends: 'a cable\'s two ends are "a:" and "b:", each "device:interface"',
+    endpoints: 'a cable\'s two ends are "a:" and "b:", each "device:interface" (relations have "endpoints:")',
+  },
+  network: {
+    name: 'did you mean "label"?',
+    prefix: 'did you mean "cidr"? (one prefix per network)',
+    prefixes: 'did you mean "cidr"? (one prefix per network)',
+    subnet: 'did you mean "cidr"? (one prefix per network)',
+  },
+  relation: {
+    name: 'did you mean "label"?',
+    a: 'a relation lists its ends under "endpoints:" (two or more, each "device:interface")',
+    b: 'a relation lists its ends under "endpoints:" (two or more, each "device:interface")',
+    ends: 'did you mean "endpoints"? (two or more, each "device:interface")',
+  },
+};
+
+/**
+ * A "device:interface" written with "." (or a space or "/") instead of ":": when what comes before a separator
+ * is a device of the model, the hint says how to write it. '' when it is no such slip.
+ */
+export function endpointHint(text: string, devices: { has(id: string): boolean }): string {
+  for (let i = 1; i < text.length - 1; i++) {
+    const ch = text[i];
+    if ((ch === '.' || ch === ' ' || ch === '/') && devices.has(text.slice(0, i))) {
+      return ` — did you mean "${text.slice(0, i)}:${text.slice(i + 1)}"? (an interface is written device:interface)`;
+    }
+  }
+  return '';
+}
+
 export function kindOf(n: YNode): string {
   return n.kind === 'map' ? 'a mapping' : n.kind === 'seq' ? 'a list' : n.value === null ? 'empty (null)' : 'a scalar';
 }
@@ -173,12 +225,17 @@ export class Reader {
     return [];
   }
 
-  /** Unknown keys are errors, with the closest known key as a suggestion. */
-  /** Unknown keys are errors; `where` names, for a key, where it belongs instead (replacing the suggestion). */
-  keys(m: YMap, allowed: string[], path: string, hint = '', where: { [key: string]: string } = {}): void {
+  /**
+   * Unknown keys are errors. What it says instead: `where` (a place's own hints), else what replaced the key
+   * (FORMER, for `scope`), else the key of the same meaning (ALIASES), else the closest known key.
+   */
+  keys(m: YMap, allowed: string[], path: string, hint = '', where: { [key: string]: string } = {}, scope?: KeyScope): void {
     m.entries.forEach((e, k) => {
       if (allowed.indexOf(k) >= 0) return;
-      const instead = Object.prototype.hasOwnProperty.call(where, k) ? ` (${where[k]})` : suggest(k, allowed, 20) + hint;
+      const own = Object.prototype.hasOwnProperty;
+      const former = scope ? formerNow(scope, 'key', k) : undefined;
+      const alias = scope && own.call(ALIASES, scope) && own.call(ALIASES[scope], k) ? ALIASES[scope][k] : undefined;
+      const instead = own.call(where, k) ? ` (${where[k]})` : former !== undefined ? ` (${former})` : alias !== undefined ? ` — ${alias}` : suggest(k, allowed, 20) + hint;
       this.c.error(m, path ? path + '.' + k : k, `unknown key "${k}"${instead}`, { key: k, line: e.keyLine });
     });
   }
@@ -260,6 +317,20 @@ export class Reader {
       return undefined;
     }
     return node.value;
+  }
+
+  /** A documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL, absolute or relative; anything else is an error and left out. */
+  doc(m: YMap, path: string): string | undefined {
+    const n = get(m, 'doc');
+    // read whole: an overlong link is refused by docUrlProblem (with its length), never kept cut short
+    const s = this.str(n, path + '.doc', Number.MAX_SAFE_INTEGER);
+    if (s === undefined) return undefined;
+    const problem = docUrlProblem(s);
+    if (problem) {
+      this.c.error(n as YNode, path + '.doc', `the documentation link ${problem}`);
+      return undefined;
+    }
+    return s.trim();
   }
 
   /** Display-only flattening of attrs; the document keeps the full structure. */

@@ -26,6 +26,7 @@ import { Device, Model, ifaceKey, groupKindText } from '../model/types';
 import { BADGE_H, BADGE_W, deviceIcon, layerBadge, serviceBadge, glyphFor } from './icons';
 import { LabelPlacer, addressLineAttrs, alongSegment, centerRect, fieldAttrs, leaderLine, textLines } from './labels';
 import { VNode, h } from './scene';
+import { DOC_BADGE, docBadge, docBadges, docOf } from './doc-badges';
 import { hostInterior } from '../layout/virtual';
 import { Lanes, SepRoute, addLanes, newLanes, orthoRoute, separate, simplify } from '../layout/orthogonal';
 import { externalWires, interiorNodes } from './virtual';
@@ -529,9 +530,13 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
       // ends whose layer-2 tagging differs are marked above the label: the mark is part of the room it takes
       const mark = mismatch ? WARN_MARK_H : 0;
       const step = Math.max(14, box.h + mark + 2);
-      center = placer.place(alongSegment(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80, -110, 110], [0, -step, step, -2 * step, 2 * step]), box.w, box.h + mark);
-      const r = centerRect(center, box.w, box.h + mark);
+      // a documentation link: its icon beside the label's first line (room on both sides, so the text stays centred)
+      const doc = docOf(model, 'link:' + l.id);
+      const docW = doc ? 2 * (DOC_BADGE + 4) : 0;
+      center = placer.place(alongSegment(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80, -110, 110], [0, -step, step, -2 * step, 2 * step]), box.w + docW, box.h + mark);
+      const r = centerRect(center, box.w + docW, box.h + mark);
       extra.push(r);
+      if (doc) out.push(docBadge('link:' + l.id, doc, center.x + box.w / 2 + 4 + DOC_BADGE / 2, r.y + mark + DOC_BADGE / 2 + 1));
       if (placer.leaderFrom) out.push(leaderLine(placer.leaderFrom, r, 'link:' + l.id));
       out.push(textLines({ class: 'halo link-label' + (mismatch ? ' net-mismatch' : ''), 'data-ref': 'link:' + l.id, 'text-anchor': 'middle' }, box.block, center.x, r.y + mark + 1, addressLineAttrs(box.block, lineFields)));
       if (mismatch) out.push(h('text', { class: 'halo net-warn', 'data-ref': 'link:' + l.id, x: center.x, y: r.y + 14, 'text-anchor': 'middle' }, '⚠'));
@@ -619,17 +624,21 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
   for (const r of extra) rects.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
   const bounds = unionRect(rects);
 
+  const root = h('g', { class: 'scene scene-physical' + (opts.orthogonal ? ' orthogonal' : '') }, [
+    h('g', { class: 'layer-groups' }, groupNodes),
+    h('g', { class: 'layer-links' }, linkNodes.concat(ic.lines)),
+    h('g', { class: 'layer-nodes' }, deviceNodes.concat(ic.bars)),
+    h('g', { class: 'layer-vwires' }, wireNodes),
+    h('g', { class: 'layer-ports' }, portNodes.concat(lagNodes.marks, ic.ports)),
+    h('g', { class: 'layer-labels' }, groupTitles.concat(labelNodes, lagNodes.labels, ic.labels)),
+  ]);
+  // the documentation links: on top of everything, so a click always reaches them
+  const docs = docBadges(model, root);
+  if (docs.length) root.children.push(h('g', { class: 'layer-docs' }, docs));
   return {
     conflicts: placer.conflicts + nodeOverlaps(Array.from(boxes.values()).map((b) => boxRect(b))),
     routes,
-    root: h('g', { class: 'scene scene-physical' + (opts.orthogonal ? ' orthogonal' : '') }, [
-      h('g', { class: 'layer-groups' }, groupNodes),
-      h('g', { class: 'layer-links' }, linkNodes.concat(ic.lines)),
-      h('g', { class: 'layer-nodes' }, deviceNodes.concat(ic.bars)),
-      h('g', { class: 'layer-vwires' }, wireNodes),
-      h('g', { class: 'layer-ports' }, portNodes.concat(lagNodes.marks, ic.ports)),
-      h('g', { class: 'layer-labels' }, groupTitles.concat(labelNodes, lagNodes.labels, ic.labels)),
-    ]),
+    root,
     bounds,
   };
 }

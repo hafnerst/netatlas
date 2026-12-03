@@ -182,3 +182,31 @@ test('the committed artifact is checked before anything regenerates it', () => {
     }
   }
 });
+
+test('the release tag is pinned: publish attaches only if the tag still names the verified commit', () => {
+  const src = text('release.yml');
+  const j = jobs(src);
+  const verify = j.get('verify').join('\n');
+  const publish = j.get('publish').join('\n');
+  // the verify job exports the commit it checked out from the tag (and tested and packaged)
+  assert.match(verify, /\n {6}commit: \$\{\{ steps\.tagged\.outputs\.commit \}\}\n/);
+  assert.match(verify, /- name: The tagged commit is on main\n {8}id: tagged\n/);
+  assert.match(verify, /echo "commit=\$\(git rev-parse HEAD\)" >> "\$GITHUB_OUTPUT"/);
+  // publish re-reads the tag from GitHub after the approval, peels an annotated tag, and stops on a mismatch
+  const steps = publish.split(/\n {6}- /);
+  const at = (re) => steps.findIndex((s) => re.test(s));
+  const check = at(/^name: The tag still names the verified commit\n/);
+  assert.ok(check > 0, 'the publish job has the tag check');
+  const step = steps[check];
+  assert.match(step, /\n {10}VERIFIED: \$\{\{ needs\.verify\.outputs\.commit \}\}\n/);
+  assert.match(step, /\n {10}TAG: \$\{\{ inputs\.tag \}\}\n/);
+  assert.match(step, /gh api "repos\/\$GH_REPO\/git\/ref\/tags\/\$TAG"/);
+  assert.match(step, /gh api "repos\/\$GH_REPO\/git\/tags\//, 'an annotated tag is peeled');
+  assert.match(step, /if \[ "\$obj" != "commit \$VERIFIED" \]; then\n\s+echo "::error::[^\n]*\n\s+exit 1/);
+  // before anything is attested or attached
+  for (const later of [/^uses: actions\/attest-build-provenance@/, /^name: Draft release with the assets/]) assert.ok(at(later) > check, String(later));
+  // the draft is created on exactly that commit
+  const draft = steps[at(/^name: Draft release with the assets/)];
+  assert.match(draft, /\n {10}VERIFIED: \$\{\{ needs\.verify\.outputs\.commit \}\}\n/);
+  assert.match(draft, /flags=\(--draft --verify-tag --target "\$VERIFIED" /);
+});

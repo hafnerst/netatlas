@@ -24,6 +24,8 @@
  * syntax. Pure types.
  */
 
+import { portInList, portListProblem } from './port-spec';
+
 /** The keys of a policy, of a rule and of a zone, in the order they are written. */
 export const POLICY_KEYS: readonly string[] = ['default', 'stateful', 'zones', 'rules'];
 export const POLICY_RULE_KEYS: readonly string[] = ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'];
@@ -57,29 +59,14 @@ export interface NetPolicy {
   line: number;
 }
 
-/** Does a port spec ("443", "8000-8080", "80,443") hold a port? */
+/** Does a port spec ("443", "8000-8080", "80,443") hold a port? A bad part matches nothing. */
 export function portInSpec(spec: string, port: number): boolean {
-  for (const part of spec.split(',')) {
-    const t = part.trim();
-    const m = /^([0-9]{1,5})(?:\s*-\s*([0-9]{1,5}))?$/.exec(t);
-    if (!m) continue;
-    const lo = Number(m[1]);
-    const hi = m[2] !== undefined ? Number(m[2]) : lo;
-    if (port >= lo && port <= hi) return true;
-  }
-  return false;
+  return portInList(spec, port);
 }
 
 /** What is wrong with a port spec, or null. */
 export function portSpecProblem(spec: string): string | null {
-  for (const part of spec.split(',')) {
-    const m = /^\s*([0-9]{1,5})(?:\s*-\s*([0-9]{1,5}))?\s*$/.exec(part);
-    if (!m) return `"${part.trim()}" is no port or range (443, 8000-8080)`;
-    const lo = Number(m[1]);
-    const hi = m[2] !== undefined ? Number(m[2]) : lo;
-    if (lo < 1 || hi > 65535 || lo > hi) return `"${part.trim()}" is out of 1–65535 or reversed`;
-  }
-  return null;
+  return portListProblem(spec);
 }
 
 /** A rule in words: "permit tcp 10.1.0.0/16 → web dport 443 (in lan)". */

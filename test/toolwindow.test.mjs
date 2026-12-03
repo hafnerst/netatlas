@@ -45,14 +45,15 @@ test('Analyze with real keys: T enters Trace path with the keyboard in its form;
     await page.settle(100);
     assert.deepEqual(await page.eval(WS), { ws: 'analyze', tool: 'communication', active: 'trace-from', trace: false });
     const seq = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await page.key('F6', 'F6', 117);
       seq.push(await page.eval(REGION));
     }
-    assert.deepEqual(seq, ['canvas-wrap', 'side', 'sim-dock', 'outline'], 'F6: the next region each time, round to the left panel');
+    // (the header is the first region, A11Y-7: its first control, the File menu button, takes the focus)
+    assert.deepEqual(seq, ['canvas-wrap', 'side', 'sim-dock', 'menu-btn', 'outline'], 'F6: the next region each time, round to the left panel');
     assert.equal((await page.eval(WS)).active, 'trace-from', 'F6: into the left panel, where the focus was');
     await page.key('F6', 'F6', 117, 8);
-    assert.equal(await page.eval(REGION), 'sim-dock', 'Shift+F6: back');
+    assert.equal(await page.eval(REGION), 'menu-btn', 'Shift+F6: back (to the header)');
     await page.key('F6', 'F6', 117);
     await page.key('Escape', 'Escape', 27);
     await page.settle(80);
@@ -110,7 +111,8 @@ test('the workspaces in narrow windows and at 200 % zoom: the panels as tabs und
           await page.eval(`document.getElementById('spt-results').click(), true`);
           await page.settle(80);
         }
-        const g = await page.eval(`(() => { const d = document.documentElement; const dock = document.getElementById('sim-dock').getBoundingClientRect(); const st = document.getElementById('status').getBoundingClientRect(); return { scroll: d.scrollWidth - d.clientWidth + d.scrollHeight - d.clientHeight, dockShown: dock.height > 0, dockAbove: dock.bottom <= st.top + 1, tabs: getComputedStyle(document.getElementById('sim-paneltabs')).display !== 'none', ws: netatlas.workspace(), exit: !!document.getElementById('ws-exit-banner') && document.getElementById('ws-exit-banner').getBoundingClientRect().width > 0 }; })()`);
+        // (Exit is visible: in the banner, or in a short window (under ~700 px high) in the header's workspace pill)
+        const g = await page.eval(`(() => { const d = document.documentElement; const dock = document.getElementById('sim-dock').getBoundingClientRect(); const st = document.getElementById('status').getBoundingClientRect(); return { scroll: d.scrollWidth - d.clientWidth + d.scrollHeight - d.clientHeight, dockShown: dock.height > 0, dockAbove: dock.bottom <= st.top + 1, tabs: getComputedStyle(document.getElementById('sim-paneltabs')).display !== 'none', ws: netatlas.workspace(), exit: [document.getElementById('ws-exit-banner'), document.getElementById('ws-pill-exit')].some((b) => !!b && b.getBoundingClientRect().width > 0) }; })()`);
         assert.ok(g.scroll === 0 && g.dockShown && g.dockAbove && g.exit, `${where}: ${JSON.stringify(g)}`);
         if (W / z <= 900) assert.ok(g.tabs, `${where}: the panels as tabs`);
         await page.eval(`netatlas.exitWorkspace().then(() => true)`);

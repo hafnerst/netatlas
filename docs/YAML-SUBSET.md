@@ -1,6 +1,6 @@
 # Supported YAML subset
 
-netatlas contains its own small YAML parser (`src/yaml.ts`), because
+netatlas contains its own small YAML parser (`src/yaml/parse.ts`), because
 third-party libraries aren't allowed and full YAML is large and has features
 that are unsafe on untrusted input. The parser supports a **documented subset**
 and **rejects everything else with an explicit, line-numbered error**. It never
@@ -76,7 +76,8 @@ consume unbounded memory or time:
 | Scalar length | 10 000 characters |
 | Mapping key length | 256 characters |
 
-Parsing runs in linear time in the input size. Keys are kept in `Map`s, so
+Parsing runs in linear time in the input size, a single very long line
+included (a limit-sized line is read within a second; `test/yaml.test.mjs`). Keys are kept in `Map`s, so
 keys like `__proto__` are ordinary data. The model-level limits (number of
 devices, links and so on) are listed in [FORMAT.md](FORMAT.md#validation-and-limits).
 
@@ -84,7 +85,7 @@ devices, links and so on) are listed in [FORMAT.md](FORMAT.md#validation-and-lim
 
 The editor never rebuilds the file from an internal data model. The parsed
 YAML tree *is* the document being edited: every edit changes that tree in
-place, and **Download model…** serializes it with `src/yaml-write.ts`, which
+place, and **Save model** / **Save model as…** serialize it with `src/yaml/write.ts`, which
 writes the same subset back out.
 
 **Preserved**
@@ -140,5 +141,5 @@ Every file in `examples/` is parsed by the test suite
 (`test/yaml.test.mjs` → *every shipped example conforms to the supported
 subset*), then validated without errors or warnings
 (`test/validate.test.mjs` → *all examples validate without errors or warnings*).
-`examples/broken/errors-demo.yaml` is intentionally invalid and is used to
+`test/examples/broken/errors-demo.yaml` is intentionally invalid and is used to
 check the error messages.

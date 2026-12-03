@@ -80,6 +80,12 @@ test('marked as the test’s: its packets, their ARP, the replies, a RST, an ICM
   const a = sim.sendTest({ from: 'pc1', to: 'srv', kind: 'icmp' });
   const b = sim.sendTest({ from: 'pc1', to: 'srv', kind: 'tcp', port: 22 });
   const c = sim.sendTest({ from: 'pc1', to: '203.0.113.80', kind: 'icmp' });
+  // (the flights are looked at while they are on their way: a finished one leaves the list, so at the end there is none to see)
+  const flown = new Set();
+  for (let t = 30000; t < 60000; t += 5) {
+    sim.runTo(t);
+    for (const f of sim.engine.flights) if (f.test !== undefined) flown.add(f);
+  }
   sim.runTo(60000);
   const whats = (t) => ofTest(sim, t).filter((e) => e.kind === 'message').map((e) => e.what);
   assert.ok(whats(a).includes('Echo Request') && whats(a).includes('Echo Reply'), whats(a).join());
@@ -91,7 +97,8 @@ test('marked as the test’s: its packets, their ARP, the replies, a RST, an ICM
   const protos = new Set(sim.events().filter((e) => e.test !== undefined).map((e) => e.protocol));
   for (const p of protos) assert.ok(['icmp', 'tcp', 'udp', 'arp', 'ndp', 'dns'].includes(p), 'not the test’s: ' + p);
   // and the flights: the dots of the test only
-  assert.ok(sim.engine.flights.filter((f) => f.test !== undefined).every((f) => ['icmp', 'tcp', 'udp', 'arp', 'ndp', 'dns'].includes(f.protocol)));
+  assert.ok(flown.size > 0, 'the tests made flights (seen while on their way; none at the end: the list holds the ones on a cable)');
+  assert.ok(Array.from(flown).every((f) => ['icmp', 'tcp', 'udp', 'arp', 'ndp', 'dns'].includes(f.protocol)), 'only the test’s protocols carry its mark');
 });
 
 test('the pacing: a test’s hops are drawn beyond the dot limit; it is answered once its dots have arrived (the simulation waits for them); its hops show one after the other, never behind the traffic on screen', () => {

@@ -30,11 +30,14 @@
  *                   it has no export filter, and its `import:` filter only
  *                   decides what the device installs.
  *
- * BGP selection: the highest local preference (100 by default; eBGP
- * resets it), then the shortest AS path, then the lowest cost; a route
+ * BGP selection, one best path (RFC 4271 §9.1.2.2; no multipath): the
+ * highest local preference (100 by default; eBGP resets it), then the
+ * shortest AS path, an eBGP route over an iBGP one, the lowest cost, the
+ * lowest BGP Identifier of the peer, the lowest peer address; a route
  * whose AS path holds the receiver's AS is refused (loop prevention). Not
  * modeled: route maps beyond these matches and sets, communities, MED,
- * route reflection, iBGP split horizon, summarisation, areas. Pure.
+ * summarisation, areas (iBGP split horizon and route reflection:
+ * analysis/routing.ts). Pure.
  */
 import { IpPrefix, parsePrefix } from './ip';
 
@@ -50,6 +53,9 @@ export const LINK_STATE: readonly string[] = ['ospf', 'isis'];
 /** What a protocol may redistribute. */
 export const REDISTRIBUTE_SOURCES: readonly string[] = ['connected', 'static', 'bgp', 'eigrp', 'isis', 'ospf', 'rip'];
 /** The default local preference of a BGP route. */
+/** How many equal-cost next hops a router uses unless its `max_paths` says otherwise (Cisco IOS maximum-paths 4): the analysis and the simulation alike. */
+export const DEFAULT_MAX_PATHS = 4;
+
 export const DEFAULT_LOCAL_PREF = 100;
 
 export interface RouteFilterRule {

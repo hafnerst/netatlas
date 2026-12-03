@@ -26,7 +26,7 @@ import { Device, Model, deviceInterfaces, ifaceKey, relationDevices } from '../m
 import { compareAddr, inPrefix, networkOf } from './ipmath';
 import { autoIpv6 } from '../model/ipv6';
 import { RoutingCtx, connectedIn } from './routing';
-import { parsePorts, portsMatch } from './sim/params';
+import { parsePorts, portsMatch } from './ports';
 
 /** One direction of a flow as a policy sees it. */
 export interface PolicyFlow {
@@ -65,7 +65,8 @@ export interface PolicyDecision {
 }
 
 /** What an undecided policy decision lacks. */
-export type PolicyUnknown = 'source' | 'service' | 'identity';
+/** (source-port: the client's port, chosen at run time: a rule by it can't be decided for a trace; the simulation has the packet's) */
+export type PolicyUnknown = 'source' | 'service' | 'source-port' | 'identity';
 
 /** Does a device apply a policy, and which? */
 export function policyKind(model: Model, dev: Device): 'explicit' | 'implicit' | null {
@@ -218,11 +219,15 @@ function ruleMatches(model: Model, pol: NetPolicy, r: PolicyRule, f: PolicyFlow,
     else {
       if (r.proto !== 'any' && r.proto !== f.proto) return false;
       if (r.dport !== undefined && (f.dport === undefined || !portInSpec(r.dport, f.dport))) return false;
-      if (r.sport !== undefined && (f.sport === undefined || !portInSpec(r.sport, f.sport))) return false;
+      if (r.sport !== undefined) {
+        // (a TCP or UDP flow without a source port — a trace: the client picks it at run time — leaves the rule undecided; other protocols have none to match)
+        if (f.sport === undefined && (f.proto === 'tcp' || f.proto === 'udp')) unknown.push('source-port');
+        else if (f.sport === undefined || !portInSpec(r.sport, f.sport)) return false;
+      }
     }
   }
   // (what is missing first, in the order a user can supply it: a source, a service; then a runtime identity)
-  for (const k of ['source', 'service', 'identity'] as PolicyUnknown[]) if (unknown.indexOf(k) >= 0) return k;
+  for (const k of ['source', 'service', 'source-port', 'identity'] as PolicyUnknown[]) if (unknown.indexOf(k) >= 0) return k;
   return true;
 }
 
@@ -275,6 +280,7 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
       const r = pol.rules[k];
       const m = ruleMatches(model, pol, r, f, svcKnown);
       if (m === false) continue;
+      if (m === 'source-port') return { permit: true, text: `${dev.id}’s policy decides by the source port at rule ${k + 1} (${policyRuleText(r)}): the client chooses it at run time, so a static trace can't — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), undecidedBy: m };
       if (m === 'service' || m === 'source') return { permit: true, text: `${dev.id}’s policy decides by ${m === 'service' ? 'the service' : 'the source address'} at rule ${k + 1} (${policyRuleText(r)}): give ${m === 'service' ? 'a service' : 'a source'} to evaluate it`, kind, byDefault: false, rule: -(k + 1), undecidedBy: m };
       if (m === 'identity') return { permit: true, text: `${dev.id}’s policy decides at rule ${k + 1} (${policyRuleText(r)}) by which device an address is: one taken at runtime (DHCP, SLAAC) that the configured model does not know, or one several devices have — analyze a simulation snapshot, or name the address`, kind, byDefault: false, rule: -(k + 1), undecidedBy: m };
       return { permit: r.action === 'permit', text: `${dev.id} ${r.action === 'permit' ? 'permits' : 'denies'} ${what}${between}: rule ${k + 1} (${policyRuleText(r)})`, rule: k + 1, ruleText: policyRuleText(r), kind, byDefault: false };

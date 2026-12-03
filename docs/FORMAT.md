@@ -12,7 +12,7 @@ release reads and writes model format 1.
 > an earlier release can therefore fail to load even though it says
 > `netatlas: 1`: there is no backward compatibility and no conversion. Keys
 > that are gone are reported as errors that say what to write instead (see
-> [Changes since 0.1.3](#changes-since-013)).
+> [Keys and values that were removed](#keys-and-values-that-were-removed)).
 
 A netatlas file describes **one** network architecture. It separates two
 things that are often mixed up in diagrams:
@@ -37,6 +37,7 @@ netatlas: 1            # required format version
 title: My network      # optional
 description: |         # optional
   Free text.
+doc_base: file:///srv/netdocs/  # optional: where relative documentation links point
 protocols: [...]       # optional: define or restyle protocols
 groups: [...]
 devices: [...]
@@ -52,6 +53,46 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.6
+
+No key was removed or renamed: a file valid for 0.1.6 loads as it is, and
+still says `netatlas: 1`. Nothing needs converting.
+
+New, optional keys — a file without them means what it meant:
+
+* `doc` on a device, a link, a network, a group, a relation and an
+  interconnect, and the top-level `doc_base`
+  ([Documentation links](#documentation-links-doc-doc_base));
+* on an iBGP relation, `rr-client` and `cluster-id`, written for the route
+  reflector's end ([Routing policy](#routing-policy), the paragraph on
+  iBGP);
+* the simulation attributes `lacp_mode` of an aggregate and `arp_probe` of
+  an interface with `ipv4: dhcp`
+  ([The parameters](#the-parameters)).
+
+Keys whose meaning changed — the same file can give other results:
+
+* without a written `cost`, OSPF's cost is 100 Mbit/s ÷ the interface's
+  speed, IS-IS's 10, and EIGRP's metric the composite of bandwidth and
+  delay; it was 1 per adjacency. EIGRP's `cost` is now the interface's
+  delay ([Routing policy](#routing-policy));
+* `max_paths` (default 4) now limits the equal-cost next hops in Analyze,
+  Trace path and Communication too, not only in the simulation;
+* CARP's `preempt` is off unless written, as HSRP's and GLBP's (it was on);
+  VRRP's stays on;
+* MQTT's `retry_interval` (broker and client) is still accepted but has no
+  effect ([MQTT](#mqtt-broker-and-clients));
+* a port is 1–65535 and a range low to high everywhere
+  ([Ports and port ranges](#ports-and-port-ranges)): a separation rule's
+  `ports` with a number out of range or a reversed range now gets a
+  warning, and that part matches nothing.
+
+The error for a key that an earlier release had now names its replacement
+([Keys and values that were removed](#keys-and-values-that-were-removed)).
+New consistency checks can report findings on a file that had none:
+`lag-lacp-passive`, `bgp-rr-client` and `bgp-cluster-id`
+([Consistency checks](#consistency-checks)).
+
 ### Changes since 0.1.4
 
 None to the keys: a file valid for 0.1.4 is valid as it is, and still says
@@ -66,6 +107,29 @@ path MTU no longer counts it as unknown). A relation a tunnel is carried
 `over` gives its layer its own ends — its endpoint interfaces' addresses,
 family and VRF — where it names interfaces (see *Relations* under
 `over`).
+
+### Keys and values that were removed
+
+Each of these was accepted by an earlier release. The format is still
+`netatlas: 1` and nothing is converted: a file that uses one gets an error
+that names the replacement, and still opens as a draft so it can be fixed in
+the editor. The table is the `FORMER` list in `src/yaml/schema.ts`; a test
+loads one file per row.
+
+| Where | Removed | Since | Write instead |
+|---|---|---|---|
+| top level | `scenarios` | 0.1.3 | delete it: the protocol simulation replaced the scenarios |
+| top level | `risk_groups` | 0.1.3 | delete it; shared failures are [`failure_domains`](#failure_domains-shared-failure-domains) |
+| a device | `asn` | 0.1.3 | the AS number is BGP's parameter: `protocols: {bgp: {asn: …}}` |
+| a device's `type` | `separation_gateway` | 0.1.3 | `security_gateway` |
+| an interface | `dhcp` | 0.1.4 | `ipv4: dhcp` (`dhcp: false` is deleted) |
+| a link end (`a`, `b`) | `mode`, `untagged`, `tagged`, `networks`, `vlans` | 0.1.3 | the port's `vlans` and `native` on the device's interface |
+| a relation | `directed` | 0.1.2 | `direction: unidirectional` (or `bidirectional`, the default) |
+| a relation | `network` | 0.1.2 | the network goes into `over` |
+| a relation's endpoint | `role`, `address`, `attrs` | 0.1.2 | nothing: an endpoint is a device or `device:interface`; other data goes in the relation's `attrs` |
+
+An interface end is written `device:interface`; `device.interface` is an
+unknown device, and the error says to use the colon.
 
 ### Changes since 0.1.3
 
@@ -103,11 +167,12 @@ A file that loaded in 0.1.3 can also get new consistency findings from
 checks added since; findings never block loading, and each says what it
 is about.
 
-Unknown keys are errors (with "did you mean …?" suggestions), so typos never
-silently disappear. That includes `scenarios:` and `risk_groups:`, which
-earlier development versions had: the protocol simulation replaces the
-scenarios, and a file that still has them gets them reported; delete
-them. Put any custom data under `attrs:`; it is shown in the
+Unknown keys are errors (with "did you mean …?" suggestions, and for a few
+common slips such as `name:` or `addresses:` the key that is meant), so
+typos never silently disappear. That includes `scenarios:` and
+`risk_groups:`, which earlier development versions had: the protocol
+simulation replaces the scenarios, and a file that still has them gets them
+reported; delete them ([removed keys](#keys-and-values-that-were-removed)). Put any custom data under `attrs:`; it is shown in the
 details panel.
 
 ## Configure once, derive elsewhere
@@ -197,6 +262,60 @@ An endpoint that names an interface the device doesn't have is an error at
 that endpoint, and nothing is attached in its place. A relation with more
 than one endpoint on the same device is bound by the first of them.
 
+## Documentation links (`doc`, `doc_base`)
+
+A device, a link (cable), a network, a group, a relation and an interconnect
+can each have **one documentation link** in `doc`: a datasheet, a runbook, a
+wiki page, a cable plan, an IPAM or inventory entry.
+
+```yaml
+doc_base: file:///srv/netdocs/            # optional, top level
+devices:
+  - id: core1
+    doc: https://wiki.example.org/core1   # absolute
+  - id: core2
+    doc: runbooks/core2.pdf               # relative: file:///srv/netdocs/runbooks/core2.pdf
+links:
+  - {id: l1, a: core1:e1, b: core2:e1, doc: "file:///srv/netdocs/cables/l1.pdf"}
+```
+
+* **Allowed links:** `http:`, `https:` and `file:` URLs only. Any other
+  scheme (`mailto:`, `javascript:`, `data:`, `ftp:` …) is an error, and so
+  are control characters (a tab or a line break), invisible formatting
+  characters (zero-width, right-to-left marks and overrides) and text over
+  2048 characters. A link with an error is left out: nothing is drawn for it. A
+  Windows path is an error that says how to write it as a `file:` URL
+  (`C:\docs\a.pdf` → `file:///C:/docs/a.pdf`, `\\server\share\a.pdf` →
+  `file://server/share/a.pdf`). Spaces are allowed; the link opens with them
+  percent-encoded.
+* **One link per object:** `doc` is a single value; a list is an error. Put
+  more links on the page it points to.
+* **Relative links:** a link without a scheme (`runbooks/core2.pdf`,
+  `../plans/l1.pdf`) is resolved against `doc_base`. `doc_base` must be an
+  absolute `http:`, `https:` or `file:` URL without a query or fragment. It
+  is always taken as a folder: a missing `/` at the end is added, so
+  `file:///srv/netdocs` and `file:///srv/netdocs/` mean the same. Without a
+  `doc_base`, a relative link is resolved against where `netatlas.html`
+  itself is opened from (the browser does not tell the page where the
+  model file is).
+* **In the diagram:** an object with a link gets a small link icon: at the
+  top right corner of a device, a network, a group's frame, a bus's bar or
+  a relation's label, beside the label of a cable or a point-to-point
+  interconnect, and on the line where the label is hidden. The pointer over
+  it shows the URL as written (and where it leads when that differs). A
+  click opens it in a new tab; it does not select the object. With the
+  object selected, the command palette's **Open documentation link of
+  selection** does the same, and its Edit tab has the link with an
+  **Open ↗** button (Notes).
+* **In an exported SVG:** each icon is a hyperlink to its link, as the
+  diagram has it (a relative link without a `doc_base` stays relative). A
+  PNG has no links.
+* **Nothing is fetched:** NetAtlas never loads a link. It is opened only when
+  you click it, in a new tab with no access back to NetAtlas and no
+  referrer. Whether a browser opens a `file:` link from a page that was
+  itself opened from a file, or from a web server, is the browser's
+  decision (see [LIMITATIONS](LIMITATIONS.md)).
+
 ## `groups`
 
 | Key | Required | Description |
@@ -206,6 +325,7 @@ than one endpoint on the same device is bound by the first of them.
 | `kind` | | Free text, e.g. `site`, `building`, `floor`, `room`, `rack`, `provider`, `cloud`, `zone`. There is no default: a group without a kind is drawn as a plain box. `site`/`campus`/`building`/`datacenter`/`region` are emphasised; `provider`/`cloud`/`external` are drawn dashed. The kind is shown in the group's title bar and in the legend. A public cloud has three kinds of its own: `cloud_region`, `vpc` and `vnet` (see [Public cloud](#public-cloud-regions-vpcs-and-vnets)). |
 | `provider` | | A cloud group's (`cloud_region`, `vpc`, `vnet`) provider: `aws`, `azure`, `gcp`, `oci` or any other name. Drawn with the kind ("VPC · AWS"). An error on any other group. |
 | `parent` | | Id of the enclosing group (at most 8 levels) |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `description`, `attrs` | | |
 
 ## `devices`
@@ -213,7 +333,7 @@ than one endpoint on the same device is bound by the first of them.
 | Key | Required | Description |
 |---|---|---|
 | `id` | yes | |
-| `label` | | Display name. Drawn in full: long labels wrap, and line breaks in the label are kept (see [Sizes, labels and routes](#sizes-labels-and-routes)). |
+| `label` | | Display name. Drawn in full: long labels wrap, and line breaks in the label are kept. |
 | `type` | | One of the [device types](#device-types) below, written exactly as listed (lower case). Any other value is an error. Without a type the device gets a generic icon. |
 | `kind`, `kind_label` | | Optional: what kind of its type it is ([kinds](#kinds)), e.g. `kind: ngfw` on a firewall, `kind: plc` on an endpoint. Every type offers `other`, which needs its name in `kind_label` ("Fiber modem"). Some kinds have an icon of their own. |
 | `role` | | Optional: its role in the network, one of the [suggested roles](#roles) (`core`, `access`, `spine`, `leaf`, `border` …) or a name of your own. Auto-arrange puts a known role in its row; Find and the command palette find devices by role. |
@@ -230,6 +350,7 @@ than one endpoint on the same device is bound by the first of them.
 | `router_id` | | The router ID the device's protocols share: the id of one of its **loopbacks** (`lo0`: its IPv4 address is used) or an **IPv4 address** without a prefix length (`10.255.0.1`). Applies only while an enabled protocol uses a router ID (OSPF, BGP, EIGRP, LDP); otherwise it is reported as not applicable. See [Routing services](#routing-services-protocols). |
 | `simulation` | | The device's **simulation attributes** (the device-level ones, and defaults for its objects where an attribute allows it), for the [protocol simulation](#simulation-parameters-and-device-attributes): only what it overrides, e.g. `simulation: {arp_timeout: 300, spf_delay: 50ms, boot_time: 2min}`. Everything else it inherits from the simulation's values or the defaults. |
 | `protocols` | | The **routing services** the device runs, with their parameters: `protocols: {bgp: {asn: 65001}, ospf: {}}`. Layer 3+ devices only (a switch with `layer3: true`). See [Routing services](#routing-services-protocols). |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL, drawn as a link icon |
 | `description`, `attrs` | | |
 | `interfaces` | | List of the device's **physical interfaces** (its ports, below). The shorthand `interfaces: [eth0, eth1]` is allowed. |
 | `logical_interfaces` | | List of the device's **logical interfaces** (below): loopbacks, virtual interfaces and tunnel interfaces; a VM's virtual NICs (`vnic`) and a container's network attachments (`veth`). |
@@ -284,7 +405,7 @@ can declare its own). A parameter is written in one of three places, its
 
 | Protocol | Device parameters | Interface parameters | Endpoint parameters (relation `attrs`) | Router ID |
 |---|---|---|---|---|
-| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `distance` | optional |
+| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `rr-client` (`true` on the reflector's side), `cluster-id` (the reflector's cluster), `distance` | optional |
 | `ospf` | `process` (1–65535) | | `area`, `network-type`, `priority` (0–255), `hello`, `dead`, `cost`, `distance` | **required** |
 | `isis` | **`net`** (a NET: `49.0001.1921.6800.1001.00`), `level` (`level-1`, `level-2`, `level-1-2`) | | `cost`, `distance` | |
 | `eigrp` | **`asn`** (1–65535) | | `cost`, `distance` | optional |
@@ -346,15 +467,53 @@ simulation over the adjacencies that are up).
 | `redistribute` | other sources the device originates too: `connected`, `static` (routes whose next hop is on a connected network, an exit interface or a black hole), another routing protocol's routes it learned. A route keeps the routing domains it came through (a protocol's connected set of adjacencies) and never re-enters one of them: no redistribution loop |
 | `import`, `export` | ordered rules, the first that matches decides, an implicit deny at the end. `action` (`permit`, `deny`) is required; `prefix` (none: every route) matches a route inside it of exactly its length, or of a length from `ge` to `le`; `peer` limits a rule to one neighbour. BGP: `local_pref` on an import rule, `prepend` (1–10) on an export rule |
 
-Selection: the lowest cost over the adjacencies (`cost`, else a hop); for
-BGP first the highest local preference (100 unless an import rule sets it;
-eBGP resets it), then the shortest AS path; a route whose AS path holds the
-receiver's AS is refused. Export filters apply to BGP, EIGRP and RIP; OSPF
+Selection: the lowest metric over the adjacencies, each adding its `cost`,
+else the protocol's default: OSPF 100 Mbit/s ÷ the interface's speed (at
+least 1; a speed not written counts as 1 Gbit/s), IS-IS 10, RIP 1; a router's
+own networks count with their interface's cost (OSPF, IS-IS) or metric 1
+(RIP). EIGRP uses the classic composite metric (RFC 7868 §5.6, K1 = K3 = 1):
+256 × (10⁷ ÷ the lowest bandwidth in kbit/s on the way + the summed delays in
+tens of µs), a delay of 1 at 1 Gbit/s and faster, 10 at 100 Mbit/s, 100
+below; its `cost` is the interface's delay. OSPF gives what it
+redistributes an external type 2 metric of 20 (an intra-area route wins
+over it). A router uses at most 4 equal-cost next hops (its `max_paths`).
+For BGP first the highest local preference (100 unless an import rule sets it;
+eBGP resets it), then the shortest AS path, then eBGP over iBGP, the lowest
+cost, the lowest BGP Identifier of the peer and the lowest peer address — one
+best path, no BGP multipath; a route whose AS path holds the receiver's AS is
+refused. Export filters apply to BGP, EIGRP and RIP; OSPF
 and IS-IS flood what they learn, so they have no `export` (an error), and
 their `import` decides only what a router installs (the routers behind it
 still learn the route). The hop evidence of Trace path names a route's
-origin, its AS path and local preference, and the rules on its way. Not
-modeled: communities, MED, route reflection and iBGP split horizon,
+origin, its AS path and local preference, and the rules on its way.
+
+iBGP follows RFC 4271 §9.2: a route learned from an internal peer is not
+passed to another internal peer, so a partial iBGP mesh does not learn
+everything — unless a **route reflector** passes it on (RFC 4456). The
+reflector names its clients on its side of each iBGP relation,
+`rr-client: {<reflector>: true}`, as a reflector's configuration names its
+clients. It passes a client's route to every peer and a non-client's to its
+clients only. A reflected route keeps its next hop (the originator's
+address, reached through the routing table), and carries its ORIGINATOR_ID
+and CLUSTER_LIST: a router refuses its own route back, a reflector a route
+that already crossed its cluster, and between equal routes the originator's
+BGP Identifier and then the shorter CLUSTER_LIST decide (RFC 4456 §9). A
+reflector's cluster ID is its own BGP Identifier, unless the reflector
+names one, `cluster-id: {<reflector>: 10.0.0.100}` (an IPv4-style dotted quad
+or a number from 0 to 4294967295, as `router_id` is an IPv4 address): redundant
+reflectors with one cluster ID drop each other's reflections of a client's
+route, because the CLUSTER_LIST already holds it (RFC 4456 §7 and §8). Write it
+on the reflector's side of any of its sessions, once per reflector. Trace
+path's Why names the reflection. The check `bgp-rr-client` reports an
+`rr-client` on an eBGP session, one written for both ends, or a value other
+than true or false; `bgp-cluster-id` does the same for `cluster-id`, and for
+a reflector with two different values.
+
+```yaml
+- {id: ibgp-hub-s1, protocol: ibgp, endpoints: ["hub:lo0", "s1:lo0"], attrs: {rr-client: {hub: true}}}   # s1 is a client of hub
+```
+
+Not modeled: communities, MED,
 summarisation of learned routes, areas, route maps beyond these matches and
 sets.
 
@@ -366,6 +525,33 @@ enable, and one enabled but used by no relation. The path tracer and the
 failure analysis use only the protocols a device enables: a routing
 adjacency forms only between devices that both enable its protocol. The
 diagram writes the router ID and the AS number only where they apply.
+
+### Ports and port ranges
+
+One grammar everywhere a file writes a port. A **port** is a number from
+**1 to 65535** (leading zeros are allowed). A **range** is `low-high`, low
+not above high, with or without spaces around the dash (`8000-8080`,
+`8000 - 8080`). Port `0` and numbers above 65535 are not ports.
+
+| Where | Written as | What else |
+|---|---|---|
+| a network policy's `sport` and `dport` | a comma-separated list: `"443"`, `"80, 443"`, `"8000-8080"` | with `proto: tcp` or `udp` |
+| a domain-separation rule's `ports` | the same list, or `any` | with `protocol: tcp` or `udp` |
+| the simulation attributes `listening` and a firewall's `allow` | entries with a transport, comma- or space-separated: `tcp/443`, `udp/5000-5010`, `icmp`, `any`, or `none` | the transport is written before a slash; no spaces inside an entry |
+
+**A bad part** is a part that is no port or range (`web`), a number outside
+1–65535 (`70000`, `0`) or a reversed range (`90-80`). A bad part matches
+nothing, in the static analysis (Analyze, Trace path, Communication) and in
+the simulation alike; the other parts of its list still match. A range with
+one bad end (`100-70000`) is bad as a whole: it does not match the ports
+below the bad end. What validation says about it:
+
+* a policy rule's `sport` / `dport`: an **error** that names the part (as
+  before);
+* a separation rule's `ports`: a part that is no port or range is an
+  **error** (as before); a number outside 1–65535 or a reversed range is a
+  **warning** that names the rule and the part, and the file still loads;
+* `listening` and `allow`: an **error** that names the entry (as before).
 
 ### Network policy (`policy`)
 
@@ -398,7 +584,7 @@ own policy (a `policy:` there is an error).
 | `action` | required: `permit` or `deny` |
 | `source`, `destination` | one or a list of: a prefix or address, `any`, a device (its addresses), a network (its prefix), `device:interface`; none: any |
 | `proto` | `tcp`, `udp`, `icmp` or `any` (the default) |
-| `sport`, `dport` | with tcp or udp: ports and ranges, `"443"`, `"8000-8080"`, `"80,443"` |
+| `sport`, `dport` | with tcp or udp: ports and ranges, `"443"`, `"8000-8080"`, `"80,443"` (the grammar of [Ports and port ranges](#ports-and-port-ranges)) |
 | `in`, `out` | the device's interfaces it comes in at, leaves by (one or a list) |
 | `from_zone`, `to_zone` | zones of the policy (their interfaces) |
 | `name` | a label |
@@ -698,7 +884,7 @@ management: [mgmt0]
 A rule has a stable `id`, an optional `description`, its domains (`from`,
 `to`), its `source` and `destination` (an address, a prefix, or `any`),
 its `protocol` (`tcp`, `udp`, `icmp` or `any`), its destination `ports`
-(tcp and udp: `"443"`, `"80, 443"`, `"8000-8080"` or `any`) and, in a
+(tcp and udp: `"443"`, `"80, 443"`, `"8000-8080"` or `any`, as in [Ports and port ranges](#ports-and-port-ranges)) and, in a
 protocol break, its `profile`. **Every match is written**: an empty field is
 an error, never "any"; a broad match is written `any`.
 
@@ -1448,7 +1634,7 @@ The parameters of the services without a section of their own:
 | `nat` | **`inside`**, **`outside`** (interfaces), **`rules`**: each **`type`** `pat` / `snat` (**`source`**, `to`) or `dnat` (**`protocol`**, **`port`**, **`to`**, `to_port`) | translates on the way from inside to outside (PAT, source NAT) and forwards outside ports in (destination NAT), the replies translated back; the path tracer notes the translation |
 | `wireless_controller` | **`aps`** (devices: controller-managed access points) | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
 | `storage` | **`protocols`** (`nfs`, `smb`, `iscsi`) | listens on TCP 2049, 445, 3260 |
-| `mqtt_broker` | `port` (1883), `retry_interval` (advanced) | an MQTT 3.1.1 broker: [MQTT](#mqtt-broker-and-clients) |
+| `mqtt_broker` | `port` (1883), `retry_interval` (advanced) | an MQTT 5.0 broker: [MQTT](#mqtt-broker-and-clients) |
 | `applications` | a list: [Applications](#applications-servicesapplications) | each listener, client and periodic sender |
 | `ptp` | [PTP](#ptp-servicesptp) | a PTP clock |
 | `inspection` | `block` (`tcp/23`, `udp/69`, `icmp`) | an inline IDS/IPS drops what it blocks; a passive one raises an alert and lets it pass |
@@ -1540,8 +1726,8 @@ which fields it has:
 
 ### MQTT broker and clients
 
-A device with the `mqtt_broker` service is an MQTT broker (version 3.1.1,
-the one modelled), listening on TCP `port` (1883). An application with the
+A device with the `mqtt_broker` service is an MQTT broker (version 5.0,
+the only one modelled), listening on TCP `port` (1883). An application with the
 profile `mqtt_client` connects to its `broker` (a device of the model with
 the service); it publishes to its `publish` topics (no wildcards: each
 topic gets one message every `interval`) and subscribes to its `subscribe`
@@ -1551,17 +1737,24 @@ filter starting with a wildcard). Its `client_id` (empty:
 simulation a second CONNECT with an identifier in use takes the session
 over, as the standard says).
 
-In the simulation, over TCP: CONNECT and CONNACK (clean sessions only),
+In the simulation, over TCP: CONNECT (protocol level 5, Clean Start 1,
+session expiry 0) and CONNACK (clean sessions only),
 SUBSCRIBE and SUBACK, PUBLISH to the broker, which forwards a copy to every
 matching subscription at the lower QoS of the two; QoS 0, and QoS 1 with
-PUBACK and a retry with DUP (QoS 2 is not modelled); PINGREQ and PINGRESP
-after `keepalive` of silence (the broker drops a client after 1.5 ×);
+PUBACK (reason code 0x10 when nobody is subscribed); a PUBLISH is not sent
+again while the connection lasts (MQTT 5.0 §4.4 allows a resend only when a
+session that outlived its connection is resumed, and these sessions are
+clean), so `retry_interval`, of earlier versions, has no effect and is kept
+only so that saved models load (QoS 2 is not modelled); a client with an
+identifier in use is sent DISCONNECT 0x8E when another connects with it;
+PINGREQ and PINGRESP
+after `keepalive` of silence (the broker sends DISCONNECT 0x8D and drops a client after 1.5 ×);
 UNSUBSCRIBE and DISCONNECT when stopped; a reconnect 5 s after a lost
 connection. Every message goes through the broker: no IP multicast, no
 IGMP. *Show MQTT sessions* (the broker) lists its clients and their
 subscriptions, *Show MQTT clients* a client's state, its publications and
 what it received by topic. A message's inspection shows its fixed header,
-topic, QoS and packet id and the payload's size, never its contents or any
+topic, QoS, reason code and packet id and the payload's size, never its contents or any
 credentials (none are modelled: no authentication, no TLS, no retained
 messages, no will).
 
@@ -2075,6 +2268,7 @@ devices:
 | `direction` | | `unidirectional`: traffic only from end `a` to end `b` (simplex fibre, a data diode, a TAP or SPAN feed), drawn with an arrow at end `b`; the path tracer and the simulated traffic never use it the other way. `bidirectional` is the default and is not written. Anything else is an error. |
 | `simulation` | | The cable's settings for the [protocol simulation](#simulation-parameters-and-device-attributes): `latency` (its propagation delay; a bare number is in ms, or `250us`, `2ms`), `loss` (the share of frames lost, in percent). Flapping is not a cable's: a port flaps (its `simulation: {flapping: "on"}`, or Interface actions → Start flapping) and its cable follows; `flapping` here is an unknown key that says so. Configured here, they take precedence over everything else. |
 | `wireless_network` | wireless connections at a radio: yes | The Wi-Fi network (its `id`) of the end with Wireless access the connection is associated with: it takes that network's VLAN. An error on any other link. |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL (a cable plan, a circuit's contract) |
 | `label`, `cable` (cable/circuit id), `description`, `attrs` | | |
 
 Rules: a port can have at most one cable — except a radio of a Wireless
@@ -2201,6 +2395,7 @@ interconnects:
 | `access` | | `peer` (the default): every participant may send its own data. `controller_target`: controllers initiate every transfer with targets (Master / Slave). |
 | `endpoints` | yes | The attachments: `{port: device:port, role, data, system_controller}`. `port` names an opaque port; a port is attached to one interconnect only. |
 | `traffic` | | Illustrative data it carries while the simulation runs ([below](#illustrative-data-on-interconnects)): a list of `{initiator, from, to, interval, count, size}`. |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `label`, `description`, `attrs` | | |
 
 An endpoint's keys:
@@ -2317,6 +2512,7 @@ Their positions are kept in `layout.physical` under their ids.
 | `cidr` | required: **exactly one** IPv4 or IPv6 prefix **with a prefix length**, written as one value: `10.10.10.0/24` or `2001:db8::/64`. The prefix decides who is a member. A list is an error, even a one-element list; use one network per prefix (e.g. an IPv4 and an IPv6 network for one segment, both with the same `vlan`). |
 | `vlan` | the VLAN ID (1–4094) this IP network lives in, if any |
 | `simulation` | the VLAN's **simulation attributes** (the snooping querier, unregistered multicast, fast leave), for every switch carrying the VLAN (IGMP / MLD snooping itself is each switch's `igmp_mld_snooping`); only on a network with a `vlan`. See [Levels](#levels-where-an-attribute-is-written). |
+| `doc` | its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `description`, `attrs` | |
 
 A network is always an IP network: there is no `kind`. It has no `vrf` (a VRF
@@ -2388,6 +2584,7 @@ The exact rules:
 | `over` | | Id, or list of ids, of the **links, relations or networks this relation is carried over** (its underlay: what it depends on). This is how GRE-over-IPsec, OSPF-over-GRE, a tunnel over specific internet uplinks, LACP over member cables, or VRRP and OSPF on a LAN segment (`over: net-users`) is expressed. Nothing is assumed when it is left out. Cycles are rejected. |
 | `direction` | | `bidirectional` (the default when the key is left out) or `unidirectional`: the relation flows one way, **from the first endpoint to the last**, and is drawn with an arrow at the last endpoint's device (e.g. syslog, replication). The order of the endpoints then carries meaning. A multipoint relation (3+ devices, drawn as a hub) gets no arrow. Any other value is an error. |
 | `label`, `description` | | |
+| `doc` | | Its [documentation link](#documentation-links-doc-doc_base): one `http:`, `https:` or `file:` URL |
 | `attrs` | | **Protocol-specific attributes**, free-form (see below) |
 | `simulation` | | The relation's **simulation attributes** (a VRRP group's advertisement interval, an IPsec tunnel's lifetimes and DPD, a load balancer pool's health checks, a server's response time): only what it overrides. See [Levels](#levels-where-an-attribute-is-written). |
 
@@ -2433,6 +2630,7 @@ so it can't disagree:
 |---|---|---|
 | `ospf` (and its aliases) | `area`, `network-type`, `hello`, `dead`, per device | the same key of the other endpoint |
 | `bgp`, `ebgp`, `ibgp` | `peer-as` per device; `type: ibgp`/`ebgp` on a plain `bgp` relation | the other device's BGP `asn` |
+| `bgp`, `ibgp` | `rr-client`, `cluster-id` per device (the reflector's) | an iBGP session: both ends in one AS |
 
 These keys are the protocols' [endpoint parameters](#routing-services-protocols):
 the Edit tab shows them as fields of the relation, one per endpoint device.
@@ -2447,7 +2645,7 @@ single value or per device:
 
 | Relations | Key | Meaning (without it) |
 |---|---|---|
-| routing protocols | `cost` (1–16777215) | what an adjacency adds to a route's metric, from that device (1: a hop count) |
+| routing protocols | `cost` (1–16777215) | what an adjacency adds to a route's metric, from that device: OSPF's interface cost (default 100 Mbit/s ÷ the speed), IS-IS's metric (default 10), EIGRP's delay in tens of µs, RIP's hops (default 1) |
 | routing protocols | `distance` (1–255) | the administrative distance of the routes learned over it (eBGP 20, EIGRP 90, OSPF 110, IS-IS 115, RIP 120, iBGP 200) |
 
 ```yaml
@@ -2560,8 +2758,9 @@ the protocol's default, as the event log says): OSPF `hello`, `dead`,
 `area`, `network-type` and `priority`; BGP `hold`, `keepalive` and
 `peer-as`; BFD
 `interval` (`300ms`, `1s`) and `multiplier`; PIM `rp` (the RP: an address
-or a device); IGMP `group` (default 239.1.1.1); VRRP / HSRP `preempt`
-(`false` turns it off). A switch's spanning-tree bridge priority is its
+or a device); IGMP `group` (default 239.1.1.1); VRRP / HSRP / GLBP / CARP
+`preempt` (`true` or `false`; on by default for VRRP, off for HSRP, GLBP and
+CARP, as the vendors and carp(4) default). A switch's spanning-tree bridge priority is its
 simulation attribute `bridge_priority` (default 32768; per VLAN with
 `bridge_priority_vlans` for MSTP and PVST), a port's cost and priority are
 the port's `stp_cost` and `stp_port_priority`. A protocol the model defines
@@ -3027,8 +3226,8 @@ a list of `VLAN: value` pairs, ranges allowed.
 | BGP keepalive | 1 min | 1 s – 21845 s | Cisco IOS: keepalive 60 s, hold 180 s; RFC 4271 §10 suggests 30 s and 90 s | configured: a BGP relation’s keepalive and hold |
 | BFD interval | 300 ms | 3 ms – 10 s | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s interval and multiplier |
 | BFD multiplier | 3 | 1 – 255 | a common configuration (RFC 5880 sets none) | configured: a BFD relation’s multiplier |
-| VRRP advertisement interval | 1 s | 10 ms – 40.95 s | RFC 5798 §5.2.7 (100 centiseconds) | attribute `vrrp_advert` (relation) |
-| IGMP / MLD query interval | 125 s | 1 s – 3175 s | RFC 3376 §8.2 and RFC 3810 §9.2 (125 s) | attribute `igmp_query_interval` (interface) |
+| VRRP advertisement interval | 1 s | 10 ms – 40.95 s | RFC 9568 §5.2.7 (100 centiseconds) | attribute `vrrp_advert` (relation) |
+| IGMP / MLD query interval | 125 s | 1 s – 3175 s | RFC 9776 §8.2 and RFC 9777 §9.2 (125 s) | attribute `igmp_query_interval` (interface) |
 | Route recomputation delay | 200 ms | 0 s – 1 min | Junos spf-options delay (200 ms) | attribute `spf_delay` (device) |
 
 #### Layer 4 – Transport (8)
@@ -3105,7 +3304,7 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `arp_retries` | ARP retries | 3 | 1 – 10 | RFC 4861 MAX_MULTICAST_SOLICIT (used for ARP as well) | interfaces with an address | yes |
 | `ndp_reachable_time` | NDP reachable time (s) | 30 s | 1 s – 1 h | RFC 4861 REACHABLE_TIME | interfaces with an address | yes |
 | `icmp_errors` | Send ICMP errors | On | `on`, `off` | RFC 1812 §4.3 and RFC 4443 (routers and hosts send them) | interfaces with an address | yes |
-| `igmp_query_interval` | IGMP / MLD query interval (s) | 125 s | 1 s – 3175 s | RFC 3376 §8.2 and RFC 3810 §9.2 (125 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `igmp_query_interval` | IGMP / MLD query interval (s) | 125 s | 1 s – 3175 s | RFC 9776 §8.2 and RFC 9777 §9.2 (125 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
 | `stp` | Spanning tree on this port | On | `on`, `off` | every port takes part (Cisco, Junos) | switch ports and their aggregates of switches |  |
 | `stp_cost` | Port path cost | by speed (802.1D-2004: 20 000 at 1 Gbit/s) | 0 (by speed) – 200000000 | IEEE 802.1D-2004 Table 17-3 (20 Tbit/s ÷ speed) | switch ports and their aggregates of switches |  |
 | `stp_port_priority` | Port priority | 128 | 0 – 240 | IEEE 802.1D-2004 §17.13.10 (128) | switch ports and their aggregates of switches |  |
@@ -3114,6 +3313,7 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `stp_root_guard` | Root guard | Off | `on`, `off` | off unless configured (Cisco spanning-tree guard root) | switch ports and their aggregates of switches |  |
 | `stp_link_type` | Link type | Auto | `auto`, `point-to-point`, `shared` | IEEE 802.1w (auto: by duplex) | switch ports and their aggregates of switches |  |
 | `lacp_rate` | LACP rate | Slow | `slow`, `fast` | IEEE 802.1AX (slow periodic time) | aggregates (LAGs) of devices with an aggregate (LACP) |  |
+| `lacp_mode` | LACP mode | Active | `active`, `passive` | IEEE 802.1AX-2020 (Actor_Activity: active or passive), Cisco channel-group mode, Junos lacp passive | aggregates (LAGs) of devices with an aggregate (LACP) |  |
 | `beacon_interval` | Beacon interval (ms) | 102.4 ms | 10 ms – 10 s | IEEE 802.11 (100 TU = 102.4 ms) | access-point radios of access points |  |
 | `respond_to_ping` | Respond to ping | On | `on`, `off` | RFC 1122 §3.2.2.6 (every host answers echo requests) | interfaces with an address | yes |
 | `directed_broadcast` | Forward directed broadcasts | Off | `on`, `off` | RFC 2644 (off by default since 1999) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …) |  |
@@ -3122,12 +3322,13 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `dhcp_retries` | DHCP retries | 4 | 1 – 20 | RFC 2131 §4.1 (4, 8, 16, 32 s: about a minute) | DHCP clients (`ipv4: dhcp`) |  |
 | `dhcp_backoff` | DHCP retransmission delay (s) | 4 s | 100 ms – 64 s | RFC 2131 §4.1 (4 s, doubled each time up to 64 s) | DHCP clients (`ipv4: dhcp`) |  |
 | `link_local_fallback` | Link-local fallback | Off | `on`, `off` | off unless set (RFC 3927: Windows and macOS use it) | DHCP clients (`ipv4: dhcp`) |  |
-| `igmp_version` | IGMP / MLD version | IGMPv3 / MLDv2 | `v3`, `v2` | Linux, Windows and current routers (RFC 3376, RFC 3810) | interfaces with an address | yes |
-| `unsolicited_report_interval` | Unsolicited report interval (s) | by version: v2 10 s, v3 1 s | 0 (by version: v2 10 s, v3 1 s) – 1 min | RFC 2236 §8.10 (10 s) and RFC 3376 §8.11 (1 s) | interfaces with an address | yes |
+| `arp_probe` | ARP probe of the offered address | Off | `on`, `off` | RFC 2131 §3.1 step 5 (SHOULD); off unless set: ISC dhclient does not probe, Windows and dhcpcd do | DHCP clients (`ipv4: dhcp`) |  |
+| `igmp_version` | IGMP / MLD version | IGMPv3 / MLDv2 | `v3`, `v2` | Linux, Windows and current routers (RFC 9776, RFC 9777) | interfaces with an address | yes |
+| `unsolicited_report_interval` | Unsolicited report interval (s) | by version: v2 10 s, v3 1 s | 0 (by version: v2 10 s, v3 1 s) – 1 min | RFC 2236 §8.10 (10 s) and RFC 9776 §8.11 (1 s) | interfaces with an address | yes |
 | `igmp_querier` | IGMP / MLD querier | On | `on`, `off` | on where a router runs PIM or IGMP (Cisco IOS, Junos) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …) | yes |
-| `igmp_max_response` | Query response interval (s) | 10 s | 100 ms – 25 s | RFC 3376 §8.3 (10 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
-| `igmp_robustness` | Robustness variable | 2 | 1 – 7 | RFC 3376 §8.1 (2) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
-| `last_member_query_interval` | Last member query interval (s) | 1 s | 100 ms – 25 s | RFC 3376 §8.8 (1 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `igmp_max_response` | Query response interval (s) | 10 s | 100 ms – 25 s | RFC 9776 §8.3 (10 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `igmp_robustness` | Robustness variable | 2 | 1 – 7 | RFC 9776 §8.1 (2) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
+| `last_member_query_interval` | Last member query interval (s) | 1 s | 100 ms – 25 s | RFC 9776 §8.8 (1 s) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …); switches | yes |
 | `pim_dr_priority` | PIM DR priority | 1 | 0 – 4294967295 | RFC 7761 §4.3.2 (1) | routed interfaces (of a router or another Layer 3 device) of routers and Layer 3 devices (Layer 3 switches, firewalls, gateways …) |  |
 | `multicast_passthrough` | Multicast passthrough | Off | `on`, `off` | firewalls drop multicast unless configured (PAN-OS, Cisco ASA) | interfaces with an address of firewalls |  |
 | `multicast_to_unicast` | Multicast to unicast | Off | `on`, `off` | off unless configured (Cisco VideoStream, Aruba) | access-point radios of access points |  |
@@ -3155,7 +3356,7 @@ which the RFC allows.
 
 | Key | Attribute | Default | Range | Source of the default | Applies to | Also device-wide |
 |---|---|---|---|---|---|---|
-| `vrrp_advert` | VRRP advertisement interval (s) | 1 s | 10 ms – 40.95 s | RFC 5798 §5.2.7 (100 centiseconds) | `vrrp`, `hsrp`, `carp`, `glbp` relations |  |
+| `vrrp_advert` | VRRP advertisement interval (s) | 1 s | 10 ms – 40.95 s | RFC 9568 §5.2.7 (100 centiseconds) | `vrrp`, `hsrp`, `carp`, `glbp` relations |  |
 | `ike_lifetime` | IKE SA lifetime (s) | 24 h | 1 min – 8760 h | Cisco IKEv2 (86 400 s) | `ipsec` relations | yes |
 | `child_lifetime` | Child SA lifetime (s) | 1 h | 1 min – 8760 h | Cisco IOS and strongSwan (1 h) | `ipsec` relations | yes |
 | `rekey_margin` | Rekey margin (s) | 9 min | 0 s – 24 h | strongSwan margintime (9 min) | `ipsec` relations | yes |
@@ -3280,8 +3481,8 @@ highest router ID.
 
 What the simulation does with them:
 
-- **The querier election** (IGMPv2 / IGMPv3, MLDv1 / MLDv2; RFC 3376 §6.6,
-  RFC 3810 §7.6). The **candidates** are configured: every interface with
+- **The querier election** (IGMPv2 / IGMPv3, MLDv1 / MLDv2; RFC 9776 §6.6,
+  RFC 9777 §7.6). The **candidates** are configured: every interface with
   an address of a router that runs PIM (or is the router end of an IGMP
   relation) whose `igmp_querier` is on (the default there), and every VLAN
   of a switch with the VLAN's `snooping_querier: on`, its snooping enabled
@@ -3319,7 +3520,7 @@ What the simulation does with them:
   random delay (from the seed) up to the response interval, and (v2) sends
   none when it heard another member's report first. What the switches and
   routers learned of it lasts the membership interval (robustness × query
-  interval + response interval) and is refreshed by these answers; if they
+  interval + 2 × response interval; IGMPv2 / MLDv1: one response interval) and is refreshed by these answers; if they
   don't arrive (its cable down, a filter), the network forgets it while the
   host still wants the group, and learns it again from its next answer. A
   host that is off sends nothing; on again it reports its groups. A
@@ -3335,7 +3536,7 @@ What the simulation does with them:
   ([`igmp_mld_snooping`](#igmp--mld-snooping-per-vlan)). Enabled: router
   ports from queries and PIM Hellos (for the router-port aging time), member
   ports per VLAN and group from reports (for the membership interval:
-  robustness × query interval + response interval; refreshed by the
+  robustness × query interval + 2 × response interval (IGMPv2 / MLDv1: one); refreshed by the
   answers to queries; with fast leave a leave removes the port at once,
   else the port is *leave pending* for robustness × last member query
   interval — the querier's group-specific queries, 2 × 1 s by default —
@@ -3605,8 +3806,11 @@ Services):
   A server answers from its zones (following a CNAME within them),
   NXDOMAIN for a missing name in a zone it has, through its forwarders for
   other names (a DNS server of the model), else SERVFAIL. The resolver
-  caches each answer for the record's TTL (`record_ttl` of the zone), tries
-  each server twice with a 5 s timeout, and else reports a timeout. *Send
+  caches each answer for the record's TTL (`record_ttl` of the zone) and a
+  negative answer (NXDOMAIN, or the name without a record of the type) for
+  the same TTL (RFC 2308's SOA minimum; the model has no SOA), asks each
+  server in turn with a 5 s timeout, goes round twice and hands over to the
+  next server at a SERVFAIL, and else reports a timeout. *Send
   test* and test traffic accept a host name: the resolution is a dependency
   of the connection, which waits for it.
 * **Tables.** *Show DHCP leases* on a DHCP server (each lease with its
@@ -3617,8 +3821,8 @@ Services):
 
 Simplifications: one lease per interface; DHCPv6 on the server's own link
 only (no DHCPv6 relay or prefix delegation);
-no DHCPDECLINE, DHCPRELEASE or DHCPINFORM; no relay agent information
-(option 82); offers are broadcast; no negative caching, DNSSEC or TCP
+no DHCPRELEASE or DHCPINFORM (DHCPDECLINE only after the optional `arp_probe`); no relay agent information
+(option 82); offers are broadcast; a negative DNS answer is cached for the zone's TTL; no DNSSEC or TCP
 fallback, and no recursion beyond the model's DNS servers.
 
 ### What the parameters do
@@ -3893,6 +4097,7 @@ VLANs is routed, not "access in VLAN 1").
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |
 | `lag-peer-devices` | error | an aggregate whose member links end on several devices, which no `mlag` (or `vpc`) relation pairs | virtual interfaces: `members`; links; `mlag` relations |
 | `lag-min-links` | warning | an aggregate with fewer cabled member ports than `min_links` | virtual interfaces: `members`, `min_links`; links |
+| `lag-lacp-passive` | error | an aggregate whose members all have a passive LACP partner and are passive themselves (`lacp_mode: passive` on both ends): it never forms, and the failure analysis treats it as down | virtual interfaces: `members`, `simulation`; links |
 | `link-subnet-mismatch` | error | addresses at the two ends of a cable in different subnets (per IP version, where both ends have one with a prefix length) | interfaces: `ip`; links |
 | `address-reserved` | error | an IPv4 network or broadcast address used as an interface address (not for /31 and /32) | interfaces: `ip`; networks: `cidr` (for an address without a prefix length) |
 | `vip-outside-subnet` | error | a group's virtual address outside its interface's subnet | interfaces: `protocols` (`virtual_ip`, `virtual_ipv6` of VRRP, HSRP, GLBP, CARP), `ip` |
@@ -3910,6 +4115,8 @@ VLANs is routed, not "access in VLAN 1").
 | `ospf-network-type-mismatch` | warning | different OSPF network types at the two ends | OSPF relations: `network-type.<device>` |
 | `ospf-timer-mismatch` | error | different hello or dead intervals at the two ends | OSPF relations: `hello.<device>`, `dead.<device>` |
 | `bgp-peer-as` | error | a peer AS that is not the other device's AS | BGP relations: `peer-as.<device>`; devices: `protocols.bgp.asn` |
+| `bgp-cluster-id` | error | a `cluster-id` on an eBGP session, written for both ends, not a dotted quad or number, or two different ones on one reflector | BGP relations: `cluster-id.<device>`; devices: `protocols.bgp.asn` |
+| `bgp-rr-client` | error | an `rr-client` on an eBGP session, written for both ends, or not `true` / `false` | BGP relations: `rr-client.<device>`; devices: `protocols.bgp.asn` |
 | `bgp-session-type` | error | iBGP between devices in different AS numbers, or eBGP within one | `ibgp`/`ebgp` relations (or `bgp` with `type`); devices: `protocols.bgp.asn` |
 | `tunnel-endpoint-mismatch` | error | a tunnel whose destination is not what its peer is sourced from | tunnel relations between two tunnel interfaces; tunnel interfaces: `source`, `destination`; interfaces: `ip` |
 | `tunnel-underlay` | warning | a tunnel whose `over` does not connect its endpoints (links join their two devices, networks their members, relations their devices) | tunnel relations: endpoints, `over` |

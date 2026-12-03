@@ -15,18 +15,18 @@
  * which virtual addresses a device holds).
  */
 import { IpAddr, parseAddress } from '../../model/ip';
-import { lookupProtocol, protocolBase } from '../../model/protocols';
-import { SimProfile, customProfile, simProfile } from '../../model/sim-profiles';
+import { SimProfile } from '../../model/sim-profiles';
 import { Model, Relation, relationDevices } from '../../model/types';
 import { compareAddr, formatAddr, inPrefix } from '../ipmath';
-import { DvTables, isisCircuit, relParam, routingProtocol } from '../routing';
+import { DvTables, isisCircuit, parseDuration, relParam, routingProtocol } from '../routing';
 import { RipSim } from './rip';
 import { Engine, Frame, IcmpKind, Protocols, fmtSec, hashIndex } from './engine';
-import { L3Iface, SimDevice, SimAddr, portKey } from './net';
+import { L3Iface, SimDevice, SimAddr, portKey } from '../net';
 import { ParamChange, Resolved, formatValue, ifaceRef, relRef, sourceText } from './params';
 import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
 import { serviceRelations, upstreamOf } from './service-relations';
+import { relationProfile } from '../relation-profile';
 import type { Transport } from './transport';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -92,7 +92,14 @@ export function ipOf(x: Side): IpAddr {
 
 /** A session's transport as its family has it (RIPng UDP 521, RIPv2 UDP 520): the profile's `proto6` over IPv6. */
 export function protoOf(s: Sess): string {
+  if (s.profile.behaviour === 'bfd' && bfdMultihop(s)) return 'UDP 4784';
   return s.profile.proto6 && s.local.addr && s.local.addr.version === 6 ? s.profile.proto6 : s.profile.proto;
+}
+
+/** Is a BFD session multihop (RFC 5883): its peer's address on none of its interface's networks? */
+export function bfdMultihop(s: Sess): boolean {
+  const r = s.remote.addr;
+  return !!r && !s.local.l3.addrs.some((a) => inPrefix(a.net, r) && a.net.prefix < (a.net.version === 4 ? 32 : 128));
 }
 
 /** One device's view of a session with a peer. */
@@ -404,8 +411,9 @@ export class ProtocolSim implements Protocols {
       this.e.note('note', profile.id, a, b, 'not simulated', '', `${r.id}: ${a} and ${b} have no addresses to exchange ${profile.label} messages with`, 0);
       return [];
     }
-    // link-local protocols (hellos to a multicast group, single-hop BFD) only pair devices on a common network
-    if (!sides.shared && LINK_LOCAL.indexOf(profile.behaviour) >= 0 && !(profile.behaviour === 'ldp' && profile.id !== 'ldp')) {
+    // link-local protocols (hellos to a multicast group) only pair devices on a common network; BFD between other addresses is
+    // multihop (RFC 5883), targeted LDP unicast
+    if (!sides.shared && LINK_LOCAL.indexOf(profile.behaviour) >= 0 && !(profile.behaviour === 'ldp' && profile.id !== 'ldp') && profile.behaviour !== 'bfd') {
       this.e.note('note', profile.id, a, b, 'no adjacency', '', `${r.id}: ${a} and ${b} have no network in common, so no ${profile.label} adjacency forms between them`, 0);
       return [];
     }
@@ -1364,15 +1372,6 @@ export class ProtocolSim implements Protocols {
   }
 }
 
-/** The profile a relation's protocol simulates (a custom one for a protocol without a built-in profile). */
-export function relationProfile(m: Model, r: Relation): SimProfile {
-  const base = protocolBase(m.protocols, r.protocol);
-  const p = simProfile(base);
-  if (p) return p;
-  const def = lookupProtocol(m.protocols, r.protocol, r.category);
-  return customProfile('custom:' + base, def.label);
-}
-
 function sameNet(a: SimAddr, b: SimAddr): boolean {
   return a.net.prefix === b.net.prefix && compareAddr(a.net, b.net) === 0 && compareAddr(a.addr, b.addr) !== 0;
 }
@@ -1381,11 +1380,5 @@ function netText(a: SimAddr): string {
   return formatAddr(a.net) + '/' + a.net.prefix;
 }
 
-/** "300ms", "1s", "1.5", "40" → ms (a bare number in `unit`); null when it isn't one. */
-export function parseDuration(text: string, unit: 'ms' | 's'): number | null {
-  const m = /^\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s|sec|min|m|h)?\s*$/i.exec(text);
-  if (!m) return null;
-  const n = Number(m[1]);
-  const u = (m[2] || unit).toLowerCase();
-  return Math.round(u === 'ms' ? n : u === 'min' || u === 'm' ? n * 60000 : u === 'h' ? n * 3600000 : n * 1000);
-}
+/** A duration as written (one definition with the route computation's). */
+export { parseDuration };

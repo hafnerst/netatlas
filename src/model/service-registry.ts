@@ -110,7 +110,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'DHCP server',
     badge: 'DHCP',
     help: 'Leases addresses to the clients of its scopes.',
-    support: { level: 'modeled', does: 'IPv4 leases from its scopes (DISCOVER, OFFER, REQUEST and ACK, through relays too, renewal, rebinding and expiry); DHCPv6 from its IPv6 scopes on its own link, stateful (Solicit, Advertise, Request, Reply, renewal) and stateless (DNS servers only).', not: 'DHCPDECLINE, RELEASE, INFORM, option 82; DHCPv6 relays and prefix delegation.' },
+    support: { level: 'modeled', does: 'IPv4 leases from its scopes (DISCOVER, OFFER, REQUEST and ACK, through relays too, renewal, rebinding and expiry); DHCPv6 from its IPv6 scopes on its own link, stateful (Solicit, Advertise, Request, Reply, renewal) and stateless (DNS servers only).', not: 'RELEASE, INFORM, option 82; DHCPv6 relays, prefix delegation, Rapid Commit.' },
     types: ['router', 'switch', 'firewall', ...SERVERS],
     needs: l3Switch,
     params: [],
@@ -145,7 +145,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'AAA',
     badge: 'AAA',
     help: 'Authenticates its clients by RADIUS or TACACS+.',
-    support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply).', not: 'credentials and the shared secret are not checked; no accounting.' },
+    support: { level: 'modeled', does: 'Its clients send authentication requests at a demonstration interval and get an answer (reachability and policy apply): RADIUS over UDP 1812, TACACS+ over a TCP connection to port 49.', not: 'credentials and the shared secret are not checked; no accounting; no failover to another server; RADIUS requests are sent again after 2 s and 4 s, TACACS+ has no session or authentication exchange of its own.' },
     types: SERVERS,
     params: [
       { key: 'protocol', label: 'Protocol', type: 'enum', required: true, options: [{ id: 'radius', label: 'RADIUS' }, { id: 'tacacs', label: 'TACACS+' }], help: 'RADIUS (UDP 1812) or TACACS+ (TCP 49).' },
@@ -158,7 +158,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'Syslog collector',
     badge: 'LOG',
     help: 'Collects log messages from its senders.',
-    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply).', not: 'message contents, severities and facilities.' },
+    support: { level: 'modeled', does: 'Its senders send log messages at a demonstration interval (one way; reachability and policy apply), to the collector’s own port and transport (UDP 514 if empty).', not: 'message contents, severities and facilities.' },
     types: [...SERVERS, 'system'],
     needs: systemHost,
     params: [
@@ -320,7 +320,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     label: 'PTP',
     badge: 'PTP',
     help: 'Precision Time Protocol (IEEE 1588-2008): an ordinary, boundary or transparent clock.',
-    support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality.' },
+    support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality; IEEE 1588-2019 (PTP version 2.1, the edition that replaced 2008) is not modeled beyond what it shares with 2008: its High Accuracy profile, special ports and mixed unicast / multicast mode are missing, and the messages carry no minor version.' },
     types: ['endpoint', 'server', 'storage', 'system', 'switch', 'router', 'firewall'],
     needs: (c, d) => (d.type === 'system' && !c.host && !c.l2Forward && !c.l3Forward ? 'only a System that is a host or a forwarder keeps a PTP clock' : !c.ipStack ? 'PTP over UDP/IPv4 needs an IP stack' : null),
     params: [
@@ -347,13 +347,13 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     id: 'mqtt_broker',
     label: 'MQTT broker',
     badge: 'MQTT',
-    help: 'Takes its clients’ publications and passes each to the subscribers whose filters match (MQTT 3.1.1).',
-    support: { level: 'modeled', does: 'CONNECT / CONNACK (a second client with the same identifier takes over), SUBSCRIBE with + and # filters, the fan-out of each PUBLISH to the matching subscribers (QoS 0, QoS 1 with PUBACK and DUP retries), UNSUBSCRIBE, PINGREQ and the keep alive (1.5 ×), DISCONNECT; its sessions, subscriptions and counters.', not: 'QoS 2, persistent sessions (every session is clean), retained messages, wills, authentication, TLS and payload contents.' },
+    help: 'Takes its clients’ publications and passes each to the subscribers whose filters match (MQTT 5.0).',
+    support: { level: 'modeled', does: 'MQTT 5.0: CONNECT / CONNACK (a second client with the same identifier is sent DISCONNECT 0x8E and taken over), SUBSCRIBE with + and # filters, the fan-out of each PUBLISH to the matching subscribers (QoS 0, QoS 1 with PUBACK, 0x10 when nobody matches; never resent while connected), UNSUBSCRIBE, PINGREQ and the keep alive (1.5 ×, then DISCONNECT 0x8D), DISCONNECT; its sessions, subscriptions and counters.', not: 'QoS 2, persistent sessions (every session is clean), retained messages, wills, authentication, TLS and payload contents; the 5.0 properties (user properties, topic aliases, shared subscriptions, flow control).' },
     types: [...SERVERS, 'system'],
     needs: systemHost,
     params: [
       { key: 'port', label: 'Listener port', type: 'port', ...PORT, help: 'The TCP port its clients connect to (1883, the IANA port without TLS, if empty).', placeholder: '1883' },
-      { key: 'retry_interval', label: 'QoS 1 retry interval', type: 'duration', advanced: true, help: 'A QoS 1 delivery without PUBACK goes again (DUP) after this (empty: 20 s, a default).', placeholder: '20s' },
+      { key: 'retry_interval', label: 'QoS 1 retry interval', type: 'duration', advanced: true, help: 'No effect: MQTT 5.0 never resends while connected. Kept so saved models load.', placeholder: '' },
     ],
   },
   {

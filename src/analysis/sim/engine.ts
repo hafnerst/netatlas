@@ -89,11 +89,12 @@ import { virtualGateways } from '../identity';
 import type { AnalysisSnapshot, SnapAddr } from '../snapshot';
 import { declaredUnderlay, encapStack, layerEnds, tunnelRelation, tracePath } from '../trace';
 import { ASSUMED_ENCAP, EncapDef, encapDef, ipHeaderBytes, layerText, maxInnerStack, outerLength } from '../encap';
-import { BROADCAST, isGroupMac, isLinkLocalGroup, isMulticastIp, multicastMac, rng, solicitedNode, modelSeed, shortMac } from './mac';
-import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, linkPort } from './net';
-import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef, parsePorts, portsMatch } from './params';
+import { BROADCAST, isGroupMac, isLinkLocalGroup, isMulticastIp, multicastMac, rng, solicitedNode, modelSeed, shortMac } from '../mac';
+import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, linkPort } from '../net';
+import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef } from './params';
 import { ArpRow, ArpType, Cast, DropCause, Flight, Headers, L4, MacRow, McDecision, McPort, Msg, NdState, NetEvent, PacketRecord, Pkt, Quote, SimEvent, SnoopResult, TableTimer, Track, Transition, WaitRecord } from './types';
 import { parseSpeed } from '../../model/speed';
+import { inspectionBlock } from '../inspection';
 import { capabilities } from '../../model/capabilities';
 import { SeparationSim } from './separation';
 import { domainOf, otherDomain } from '../separation';
@@ -207,6 +208,19 @@ export interface Protocols {
   dvVersion?(): number;
   /** what a router has learned (its records of every origin), null when it runs no routing protocol */
   viewOf?(dev: string): Array<{ origin: string; inst: string; seq: number; at: number; adj: string[]; up: string[] }> | null;
+}
+
+/** A source translation of the NAT table: the inside end it stands for, when it was last used, a TCP one's state. */
+interface NatEntry {
+  inside: IpAddr;
+  port?: number;
+  vrf: string;
+  proto: string;
+  at: number;
+  /** TCP: opening (no completed handshake), established, closing (a FIN or RST passed) — RFC 5382 REQ-5 */
+  tcp?: 'opening' | 'established' | 'closing';
+  /** TCP: the outside end has answered */
+  replied?: boolean;
 }
 
 interface QItem {
@@ -1116,6 +1130,7 @@ export class Engine {
       leases: (device: string) => self.leaseConnected(device),
       extraRoutes: (device: string, vrf: string) => self.leaseRoutes(device, vrf),
       dv: (protocol: string) => (self.protocols && self.protocols.dvTables ? self.protocols.dvTables(protocol) : null),
+      maxPaths: (device: string) => self.params.num('ecmp-max', device),
     };
     return this.ctxObj;
   }
@@ -1164,6 +1179,7 @@ export class Engine {
       },
       leases: (device: string) => this.leaseConnected(device),
       extraRoutes: (device: string, vrf: string) => this.leaseRoutes(device, vrf),
+      maxPaths: (device: string) => this.params.num('ecmp-max', device),
     };
   }
 
@@ -1557,6 +1573,13 @@ export class Engine {
     };
   }
 
+  /** A bridge's identifier as BPDUs and the status show it: its priority in the VLAN (the configured one), then its MAC ("4096.02:…"). */
+  bridgeText(dev: string, vlan: number): string {
+    const sd = this.net.devices.get(dev);
+    if (!sd) return dev;
+    return `${this.stpConfig().priority(dev, vlan)}.${sd.bridgeId.split('.')[1] || '00:00:00:00:00:00'}`;
+  }
+
   /** A bridge port's speed (bit/s): its cable's, an aggregate's the sum of its members' that are up. */
   private portSpeed(dev: string, bp: string): number {
     const sd = this.net.devices.get(dev) as SimDevice;
@@ -1618,6 +1641,22 @@ export class Engine {
     }
     this.note('link', 'stp', dev, o.device, 'Listening', 'listening', `${dev}:${bp} (to ${o.device}) listens and learns for 2 × forward delay ${durationText(fd)} (STP; edge port ${resolvedText(edge)}): it forwards at t = ${fmtSec(until)}`);
     this.at(until, () => this.note('link', 'stp', dev, '', 'Port forwarding', 'forwarding', `${dev}:${bp} is forwarding (listening and learning are over)`));
+  }
+
+  /** Is a bridge port an edge port: configured so, or (rapid modes) facing no bridge (a host)? */
+  private edgePort(dev: string, bp: string): boolean {
+    const sd = this.net.devices.get(dev);
+    const b = sd ? sd.bridgePorts.get(bp) : undefined;
+    if (!sd || !b) return false;
+    if (this.params.str('stp-edge', dev, ifaceRef(dev, bp)) === 'on') return true;
+    if (this.params.str('stp-mode', dev) === 'stp') return false;
+    return b.members.every((m) => {
+      const e = this.net.ends.get(portKey(dev, m));
+      if (!e) return false;
+      const o = otherEnd(this.net, e);
+      const od = this.net.devices.get(o.device);
+      return !(od && od.bridge && od.caps.switchFeatures);
+    });
   }
 
   /** Does a switch run no spanning tree (its spanning tree mode is off)? */
@@ -1697,16 +1736,20 @@ export class Engine {
    * How long a port of a switch takes to forward after a change of the tree:
    * `direct` when the switch is at the cable that changed.
    */
-  private convergence(dev: string, bp: string, direct: boolean): { ms: number; why: string } {
+  private convergence(dev: string, bp: string, direct: boolean, restored = false): { ms: number; why: string } {
     const mode = this.params.str('stp-mode', dev);
     const hello = this.params.num('stp-hello', dev);
     const fd = this.params.num('stp-forward-delay', dev);
     const age = this.params.num('stp-max-age', dev);
     const rapid = mode === 'rstp' ? 'RSTP' : mode === 'mstp' ? 'MSTP' : 'Rapid PVST+';
     if (mode === 'off') return { ms: 0, why: 'no spanning tree' };
+    // a cable that came back: nothing old has to age out, the new information arrives with the next BPDU (STP: the port
+    // listens and learns, 2 × forward delay; RSTP: proposal and agreement)
+    if (mode === 'stp' && restored && !direct) return { ms: 2 * fd, why: `STP: a restored link, listening and learning, 2 × forward delay ${durationText(fd)} (no old information to age out)` };
     if (mode === 'stp') return direct ? { ms: 2 * fd, why: `STP: listening and learning, 2 × forward delay ${durationText(fd)}` } : { ms: age + 2 * fd, why: `STP: max age ${durationText(age)} + 2 × forward delay ${durationText(fd)}` };
     // a shared link (a hub) has no proposal and agreement: it waits like STP
     if (this.params.str('stp-link-type', dev, ifaceRef(dev, bp)) === 'shared') return { ms: 2 * fd, why: `${rapid} on a shared link: listening and learning, 2 × forward delay ${durationText(fd)}` };
+    if (restored) return { ms: 0, why: `${rapid}: a restored link, proposal and agreement` };
     return direct ? { ms: 0, why: `${rapid}: the alternate port takes over at once` } : { ms: 3 * hello, why: `${rapid}: 3 × hello ${durationText(hello)} before the old information ages out` };
   }
 
@@ -1723,6 +1766,7 @@ export class Engine {
       const l = this.net.links.get(id);
       if (l) at.add(l.a.device).add(l.b.device);
     }
+    const restored = changed.length > 0 && changed.every((id) => this.linkUp(id));
     for (const [vlan, t] of old) {
       const n = this.tree(vlan);
       const same = n.root === t.root && n.blocked.size === t.blocked.size && n.ports.size === t.ports.size && Array.from(n.blocked).every((k) => t.blocked.has(k)) && Array.from(n.ports).every((k) => t.ports.has(k));
@@ -1732,7 +1776,7 @@ export class Engine {
       const waits: string[] = [];
       for (const k of opened) {
         const [dev, bp] = k.split('|');
-        const c = this.convergence(dev, bp, at.has(dev));
+        const c = this.convergence(dev, bp, at.has(dev), restored);
         if (c.ms <= 0) continue;
         const key = dev + '|' + bp + '|' + vlan;
         this.fwdAt.set(key, this.now + c.ms);
@@ -1743,9 +1787,13 @@ export class Engine {
           this.note('link', 'stp', dev, '', 'Port forwarding', 'forwarding', `${dev}:${bp} is forwarding in ${vlan ? 'VLAN ' + vlan : 'the untagged frames'} (the spanning tree converged)`);
         });
       }
-      this.note('link', 'stp', n.root || '', '', 'Topology change', '', `The spanning tree of ${vlan ? 'VLAN ' + vlan : 'the untagged frames'} changed${opened.length ? ': ' + opened.map(portRefOf).join(', ') + ' forwarding' : ''}; the MAC tables of the VLAN are flushed${waits.length ? '. ' + waits.join('; ') : ''}`);
-      for (const tab of this.macs.values()) {
-        for (const [k, e] of Array.from(tab)) if (e.type === 'dynamic' && e.vlan === vlan) tab.delete(k);
+      this.note('link', 'stp', n.root || '', '', 'Topology change', '', `The spanning tree of ${vlan ? 'VLAN ' + vlan : 'the untagged frames'} changed${opened.length ? ': ' + opened.map(portRefOf).join(', ') + ' forwarding' : ''}${opened.length ? '; the MAC tables of the VLAN are flushed (not on edge ports)' : ''}${waits.length ? '. ' + waits.join('; ') : ''}`);
+      // a topology change is signalled when a port starts forwarding (802.1Q-2022 clause 13: an edge port never causes one) and flushes the
+      // VLAN's dynamic entries on the non-edge ports; entries on edge ports (hosts) stay
+      if (opened.length) {
+        for (const [dev, tab] of this.macs) {
+          for (const [k, e] of Array.from(tab)) if (e.type === 'dynamic' && e.vlan === vlan && !this.edgePort(dev, e.port)) tab.delete(k);
+        }
       }
     }
     this.endStorms();
@@ -2621,7 +2669,47 @@ export class Engine {
 
   /** translations of container hosts: "host|outside src|remote|proto|port" → the container's address */
   /** source translations: by "device|outside address|remote|protocol|outside port", the inside address, port and VRF they stand for */
-  private natTable = new Map<string, { inside: IpAddr; port?: number; vrf: string }>();
+  private natTable = new Map<string, NatEntry>();
+
+  /**
+   * A translation's idle timeout, by its protocol: TCP 2 h 4 min once its handshake completed (RFC 5382 REQ-5, the
+   * established minimum), 4 min before that and after a FIN or RST (REQ-5, the transitory minimum); UDP 5 min (RFC
+   * 4787 REQ-5c, the recommended default), an ICMP echo 60 s (RFC 5508 REQ-2), a protocol without ports (ESP, GRE)
+   * 10 min (Linux nf_conntrack_generic_timeout).
+   */
+  private natIdle(e: NatEntry): number {
+    if (e.proto === 'tcp') return e.tcp === 'established' ? 7440000 : 240000;
+    return e.proto === 'udp' ? 300000 : e.proto === 'icmp' ? 60000 : 600000;
+  }
+
+  /**
+   * A TCP translation's state after a segment through it (RFC 5382 §5: established once the handshake completed — the
+   * inside end's ACK after the outside end answered; transitory before that and once a FIN or RST passed; a new SYN
+   * from the inside starts over).
+   */
+  private natTcp(e: NatEntry, l4: L4 | undefined, inbound: boolean): void {
+    if (e.proto !== 'tcp' || !l4) return;
+    const f = l4.flags || [];
+    const has = (x: string): boolean => f.indexOf(x) >= 0;
+    if (has('RST') || has('FIN')) e.tcp = 'closing';
+    else if (!inbound && has('SYN') && !has('ACK')) {
+      e.tcp = 'opening';
+      e.replied = false;
+    } else if (inbound) e.replied = true;
+    else if (e.tcp === 'opening' && e.replied && has('ACK') && !has('SYN')) e.tcp = 'established';
+  }
+
+  /** A live translation by its key (an idle one past its timeout is removed: the next packet finds none); `use` refreshes it. */
+  private natGet(k: string, use = false): NatEntry | undefined {
+    const e = this.natTable.get(k);
+    if (!e) return undefined;
+    if (this.now - e.at > this.natIdle(e)) {
+      this.natTable.delete(k);
+      return undefined;
+    }
+    if (use) e.at = this.now;
+    return e;
+  }
   /** the next outside port a PAT tries on a collision, per device */
   private patNext = new Map<string, number>();
 
@@ -2642,23 +2730,32 @@ export class Engine {
     const proto = pkt.l4 ? pkt.l4.proto : '';
     const sport = natPort(pkt.l4, 'src');
     const base = `${dev}|${formatAddr(to)}|${formatAddr(pkt.dst)}|${proto}|`;
-    const mine = (e: { inside: IpAddr; port?: number; vrf: string } | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
+    const mine = (e: NatEntry | undefined): boolean => !!e && compareAddr(e.inside, pkt.src) === 0 && e.port === sport && e.vrf === vrf;
     let port = sport;
     if (pat && sport !== undefined) {
-      const cur = this.natTable.get(base + sport);
+      const cur = this.natGet(base + sport);
       if (cur && !mine(cur)) {
         // the same flow translated before keeps its port
-        const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e));
+        const again = Array.from(this.natTable).find(([k, e]) => k.indexOf(base) === 0 && mine(e) && !!this.natGet(k));
         if (again) port = Number(again[0].slice(base.length));
         else {
           let n = this.patNext.get(dev) || 1024;
-          while (this.natTable.has(base + n)) n = n >= 65535 ? 1024 : n + 1;
+          while (this.natGet(base + n)) n = n >= 65535 ? 1024 : n + 1;
           this.patNext.set(dev, n >= 65535 ? 1024 : n + 1);
           port = n;
         }
       }
     }
-    this.natTable.set(base + (port !== undefined ? port : ''), { inside: pkt.src, port: sport, vrf });
+    // (each packet out refreshes its translation: RFC 4787 REQ-6; a TCP one keeps its state)
+    const k = base + (port !== undefined ? port : '');
+    const was = this.natGet(k);
+    const e: NatEntry = { inside: pkt.src, port: sport, vrf, proto, at: this.now };
+    if (proto === 'tcp') {
+      e.tcp = was && mine(was) ? was.tcp : 'opening';
+      e.replied = was && mine(was) ? was.replied : false;
+    }
+    this.natTcp(e, pkt.l4, false);
+    this.natTable.set(k, e);
     return port;
   }
 
@@ -2721,7 +2818,7 @@ export class Engine {
     const q = pkt.l4 && pkt.l4.proto === 'icmp' ? pkt.l4.quote : undefined;
     if (q) {
       const qport = q.proto === 'icmp' ? q.echoId : q.sport;
-      const e = this.natTable.get(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
+      const e = this.natGet(`${dev}|${q.src}|${q.dst}|${q.proto}|${qport !== undefined ? qport : ''}`);
       if (e) {
         const inside = formatAddr(e.inside);
         const quote = { ...q, src: inside, sport: q.proto === 'icmp' ? q.sport : e.port, echoId: q.proto === 'icmp' ? e.port : q.echoId, flow: q.flow.replace(`${q.src}:${qport !== undefined ? qport : 0}>`, `${inside}:${e.port !== undefined ? e.port : 0}>`) };
@@ -2731,8 +2828,10 @@ export class Engine {
     }
     const dport = natPort(pkt.l4, 'dst');
     const k = `${dev}|${formatAddr(pkt.dst)}|${formatAddr(pkt.src)}|${proto}|${dport !== undefined ? dport : ''}`;
-    const back = this.natTable.get(k);
+    // (a reply refreshes it too, as Linux conntrack does; one after the idle timeout finds none: dropped as unsolicited)
+    const back = this.natGet(k, true);
     if (back) {
+      this.natTcp(back, pkt.l4, true);
       const moved = back.port !== undefined && back.port !== dport;
       this.note('route', pkt.msg.protocol, dev, '', 'NAT reply', '', `${dev} translates the reply back: destination ${formatAddr(pkt.dst)}${moved ? ':' + dport : ''} → ${formatAddr(back.inside)}${moved ? ':' + back.port : ''}${back.vrf ? ' in VRF ' + back.vrf : ''} (${pkt.msg.label})`, this.now, pkt.msg);
       return { ...pkt, dst: back.inside, vrf: back.vrf, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'dst', back.port as number) : pkt.l4 };
@@ -3660,13 +3759,42 @@ export class Engine {
     return undefined;
   }
 
+  /** ARP probes in progress (RFC 5227 §2.1): dev|iface → the address probed and what to tell when somebody claims it */
+  private probes = new Map<string, { target: IpAddr; conflict: (by: string) => void }>();
+
+  /**
+   * An ARP Probe (RFC 5227): a broadcast request for `target` from the unspecified address 0.0.0.0, sent from an interface that has no
+   * address yet (a DHCP client checking the address it was offered, RFC 2131 §3.1). Any ARP seen on the interface with the target as its
+   * sender address — the owner's reply — calls `conflict` with the MAC that answered.
+   */
+  arpProbe(dev: string, l3: L3Iface, target: IpAddr, conflict: (by: string) => void): void {
+    this.probes.set(dev + ':' + l3.id, { target, conflict });
+    const zero: IpAddr = { version: 4, bytes: [0, 0, 0, 0] };
+    const msg: Msg = { protocol: 'arp', type: 'ARP Probe', label: `ARP Probe who has ${formatAddr(target)}?`, detail: `ARP Probe (RFC 5227): ${dev}:${l3.id} (${l3.mac}) asks who has ${formatAddr(target)}, sender address 0.0.0.0 — it checks the address its DHCP server gave it before it uses it` };
+    this.note('message', msg.protocol, dev, '', msg.type, '', msg.detail, this.now, msg);
+    this.emit(dev, l3, { src: l3.mac, dst: BROADCAST, msg, arp: { op: 'request', sha: l3.mac, spa: zero, tha: '00:00:00:00:00:00', tpa: target } });
+  }
+
+  /** The probe of an interface ends (its time is over, or the address was claimed). */
+  endProbe(dev: string, iface: string): void {
+    this.probes.delete(dev + ':' + iface);
+  }
+
   private arpReceive(dev: string, l3: L3Iface, frame: Frame, a: ArpPdu): void {
+    const probing = this.probes.get(dev + ':' + l3.id);
+    if (probing && compareAddr(a.spa, probing.target) === 0) {
+      probing.conflict(a.sha);
+      return;
+    }
+    // (a probe's sender is 0.0.0.0: a host that has the address answers it, and learns nobody)
+    const probe = a.op === 'request' && a.spa.version === 4 && a.spa.bytes.every((b) => b === 0);
     const tab = this.arp.get(dev) as Map<string, ArpEntry>;
     const key = this.entryKey(l3.id, a.spa);
     const e = tab.get(key);
     const lent = this.borrowed(dev, l3);
     const ownTarget = l3.addrs.some((x) => compareAddr(x.addr, a.tpa) === 0) || (!!lent && compareAddr(lent.addr, a.tpa) === 0);
     const vip = this.protocols ? this.protocols.owns(dev, l3.id).find((o) => compareAddr(o.addr, a.tpa) === 0) : undefined;
+    this.addressConflict(dev, l3, a, ownTarget);
     if (a.gratuitous) {
       // a gratuitous ARP updates an entry the receiver has (RFC 826's merge; Linux's default): it creates none, so a
       // freshly booted network still resolves every next hop with a request and a reply
@@ -3676,7 +3804,7 @@ export class Engine {
     }
     // RFC 826: the target learns the sender; others only update an entry they have
     if ((ownTarget || vip) && a.op === 'request') {
-      this.learnEntry(dev, l3, a.spa, a.sha, 'dynamic', 'ARP Request for us');
+      if (!probe) this.learnEntry(dev, l3, a.spa, a.sha, 'dynamic', 'ARP Request for us');
       const mac = vip ? vip.mac : l3.mac;
       const label = `ARP Reply ${formatAddr(a.tpa)} is at ${shortMac(mac)}`;
       const sim = !vip && l3.macSimulated ? ' (simulated)' : vip ? ' (virtual MAC)' : '';
@@ -3690,6 +3818,27 @@ export class Engine {
       return;
     }
     if (e && e.mac && e.mac !== a.sha) this.learnEntry(dev, l3, a.spa, a.sha, isVirtual(a.sha) ? 'virtual' : 'dynamic', 'ARP from the owner');
+  }
+
+  /** Addresses a device already reported as in conflict, by "device|interface|address" (it defends once, RFC 5227 §2.4). */
+  private conflicts = new Set<string>();
+
+  /**
+   * IPv4 address conflict detection, the receiving side (RFC 5227 §2.1.1, §2.4): an ARP that names an address of this interface
+   * as its sender, from another hardware address, or an ARP Probe (sender 0.0.0.0) for it from another one, is a conflict. The
+   * device says so and defends its address once with an ARP announcement. (Not modeled: the probing before use — an address
+   * is in use at once here — and giving the address up.)
+   */
+  private addressConflict(dev: string, l3: L3Iface, a: ArpPdu, ownTarget: boolean): void {
+    if (a.sha === l3.mac || isVirtual(a.sha)) return;
+    const unspecified = a.spa.bytes.every((b) => b === 0);
+    const mine = unspecified ? (ownTarget ? a.tpa : null) : l3.addrs.find((x) => x.addr.version === 4 && compareAddr(x.addr, a.spa) === 0) ? a.spa : null;
+    if (!mine || mine.version !== 4) return;
+    const k = `${dev}|${l3.id}|${formatAddr(mine)}`;
+    if (this.conflicts.has(k)) return;
+    this.conflicts.add(k);
+    this.note('state', 'arp', dev, '', 'address conflict', 'conflict', `${dev}:${l3.id}: ${formatAddr(mine)} is also claimed by ${a.sha} (${unspecified ? 'an ARP Probe for it' : 'an ARP with it as the sender'}): a duplicate IPv4 address (RFC 5227); ${dev} defends its address with an ARP announcement`);
+    this.gratuitous(dev, l3, mine, l3.mac, `defending the address against ${a.sha} (RFC 5227 §2.4)`);
   }
 
   private ndReceive(dev: string, l3: L3Iface, frame: Frame, nd: NdPdu): void {
@@ -5126,20 +5275,11 @@ function inNetText(text: string, a: IpAddr): boolean {
   return !!p && p.version === a.version && inPrefix(p, a);
 }
 
-/** The Inspection rule of an IDS/IPS that a frame matches ("tcp/23"), else null. */
+/** The Inspection rule of an IDS/IPS that a frame matches ("tcp/23"), else null (analysis/inspection.ts: the static analysis's too). */
 function inspectionMatch(model: Model, dev: string, frame: Frame): string | null {
-  const d = model.index.devices.get(dev);
-  const ins = d && d.appServices ? d.appServices.get('inspection') : undefined;
-  const block = ins && Array.isArray(ins.values.block) ? (ins.values.block as string[]) : [];
   const pkt = frame.ip;
-  if (!block.length || !pkt || !pkt.l4) return null;
-  const proto = pkt.l4.proto;
-  if (proto !== 'tcp' && proto !== 'udp' && proto !== 'icmp') return null;
-  for (const b of block) {
-    const r = parsePorts(b);
-    if ('list' in r && portsMatch(r.list, proto, proto === 'icmp' ? 0 : (pkt.l4.dport as number))) return b;
-  }
-  return null;
+  if (!pkt || !pkt.l4) return null;
+  return inspectionBlock(model, dev, pkt.l4.proto, pkt.l4.dport as number);
 }
 
 /** A flow's identity at NAT, one side of it: TCP and UDP the port, an ICMP echo (request or reply) its identifier. */

@@ -8,8 +8,7 @@
  * Rebuilt only when what it shows changed; the focus and the open details
  * stay where they were, and nothing is announced on every update.
  */
-import { ActionView, STATUS_ICON, STATUS_LABEL } from '../analysis/sim/actions';
-import { fmtSec } from '../analysis/sim/engine';
+import { ActionView, STATUS_ICON, STATUS_LABEL, fmtSec } from '../analysis/sim/simulation';
 import { NetEvent } from '../analysis/sim/types';
 import { el } from './dom';
 

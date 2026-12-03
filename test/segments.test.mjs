@@ -49,6 +49,13 @@ const BROKEN = `((sel) => {
   for (const b of document.querySelectorAll(sel)) {
     const r = b.getBoundingClientRect();
     if (!r.width) continue;
+    // a segment that a scrolling menu holds out of sight (the overflow menu of a tiny window) is the reader's to scroll to: it is tried when it is the one under test (scrolled into view first)
+    let away = r.bottom > innerHeight || r.top < 0;
+    for (let a = b.parentElement; a && a !== document.body; a = a.parentElement) {
+      const o = getComputedStyle(a).overflowY;
+      if (o === 'auto' || o === 'scroll') { const ar = a.getBoundingClientRect(); if (r.top < ar.top - 0.5 || r.bottom > ar.bottom + 0.5) away = true; }
+    }
+    if (away) continue;
     const pts = { left: [r.left + 0.5, r.top + r.height / 2], right: [r.right - 0.5, r.top + r.height / 2], top: [r.left + r.width / 2, r.top + 0.5], bottom: [r.left + r.width / 2, r.bottom - 0.5] };
     for (const s of Object.keys(pts)) {
       const t = document.elementFromPoint(pts[s][0], pts[s][1]);
@@ -64,6 +71,14 @@ const BROKEN = `((sel) => {
 
 /** In the page: the colours of the device pixels x0 … x1 of row y of a PNG given as base64. */
 const PIXELS = `((b64, x0, x1, y) => new Promise((ok) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const out = []; for (let x = x0; x <= x1; x++) out.push(Array.from(g.getImageData(x, y, 1, 1).data).slice(0, 3)); ok(out); }; im.src = 'data:image/png;base64,' + b64; }))`;
+/** In the page: show the Auto-arrange buttons where a narrow window keeps them: the Arrange popover (levels 3-6) or the overflow menu (level 7). A no-op when they are in the header. */
+const OPEN_ARRANGE = `(() => {
+  const g = document.getElementById('arrange-group'); const ov = document.getElementById('overflow-menu');
+  if (ov.contains(g)) { if (ov.hidden) document.getElementById('overflow-btn').click(); }
+  else { const m = document.getElementById('arrange-menu-btn'); const p = document.getElementById('arrange-pop'); if (m.getClientRects().length && !m.disabled && p.hidden) m.click(); }
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  return true;
+})()`;
 const rgb = (v) => (/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(v) || []).slice(1, 4).map(Number);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
@@ -85,8 +100,14 @@ test('every segment has a complete border in every state, both themes, normal an
           await page.mouse('mouseMoved', 5, Math.round(H / z) - 5);
           await page.settle(80);
           for (const p of await page.eval(`${BROKEN}(${JSON.stringify(SEGMENTS)})`)) problems.push(`${where} normal: ${p}`);
-          const segs = await page.eval(`[...document.querySelectorAll('#view-group .seg button, #arrange-group .arrange-btn')].map((b, i) => ({ i, sel: b.id ? '#' + b.id : '[data-view-btn="' + b.getAttribute('data-view-btn') + '"]', disabled: b.disabled }))`);
+          // (in a narrow window the Auto-arrange buttons are in the Arrange popover or the overflow menu: they are opened, and every state is tried there)
+          await page.eval(OPEN_ARRANGE);
+          const segs = await page.eval(`[...document.querySelectorAll('#view-group .seg button, #arrange-group .arrange-btn')].filter((b) => b.getClientRects().length).map((b, i) => ({ i, sel: b.id ? '#' + b.id : '[data-view-btn="' + b.getAttribute('data-view-btn') + '"]', disabled: b.disabled }))`);
+          assert.ok(segs.length === 5, `${where}: the two View and the three Auto-arrange buttons are tried (${segs.length})`);
+          for (const p of await page.eval(`${BROKEN}(${JSON.stringify(SEGMENTS)})`)) problems.push(`${where} normal, arrange shown: ${p}`);
           for (const sg of segs.filter((x) => !x.disabled)) {
+            await page.eval(OPEN_ARRANGE); // (a press on a View button closed it)
+            await page.eval(`document.querySelector(${JSON.stringify(sg.sel)}).scrollIntoView({ block: 'center' }), true`);
             // hover
             await page.hover(sg.sel);
             for (const p of await page.eval(`${BROKEN}(${JSON.stringify(SEGMENTS)})`)) problems.push(`${where} hover ${sg.sel}: ${p}`);
@@ -110,14 +131,19 @@ test('every segment has a complete border in every state, both themes, normal an
             await page.mouse('mouseMoved', 5, Math.round(H / z) - 5);
             await page.mouse('mouseReleased', 5, Math.round(H / z) - 5, 'left');
             // keyboard focus (with its ring): Tab from the control before it
+            await page.eval(OPEN_ARRANGE); // (a press that ends outside may have closed it)
+            await page.eval(`document.querySelector(${JSON.stringify(sg.sel)}).scrollIntoView({ block: 'center' }), true`);
             await page.call((sel) => { const all = [...document.querySelectorAll('header.topbar button, header.topbar input')].filter((e) => !e.disabled && e.getClientRects().length && !e.closest('[hidden]')); const b = document.querySelector(sel); all[all.indexOf(b) - 1].focus(); return true; }, sg.sel);
-            await page.key('Tab', 'Tab', 9);
+            // (inside the overflow menu the arrow keys move between its entries: a Tab leaves the menu and closes it)
+            if (await page.eval(`!!document.querySelector(${JSON.stringify(sg.sel)}).closest('#overflow-menu')`)) await page.key('ArrowDown', 'ArrowDown', 40);
+            else await page.key('Tab', 'Tab', 9);
             const focused = await page.eval(`document.activeElement === document.querySelector(${JSON.stringify(sg.sel)}) && document.activeElement.matches(':focus-visible')`);
             if (!focused) problems.push(`${where} ${sg.sel}: not reached with Tab`);
             for (const p of await page.eval(`${BROKEN}(${JSON.stringify(SEGMENTS)})`)) problems.push(`${where} focus ${sg.sel}: ${p}`);
             await page.eval(`document.activeElement.blur(), true`);
           }
           // nothing moved or changed size between the states
+          await page.eval(OPEN_ARRANGE);
           const sizes = await page.eval(`[...document.querySelectorAll(${JSON.stringify(SEGMENTS)})].map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 100) / 100).join(); })`);
           await page.hover('#btn-arrange-compact');
           const hovered = await page.eval(`[...document.querySelectorAll(${JSON.stringify(SEGMENTS)})].map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 100) / 100).join(); })`);

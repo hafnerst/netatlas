@@ -11,10 +11,11 @@
  */
 import { IpAddr, parseAddress, parsePrefix } from '../model/ip';
 import { protocolBase } from '../model/protocols';
-import { bgpAsn } from '../model/services';
+import { bgpAsn, bgpExternal } from '../model/services';
 import { Interface, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, relationDevices } from '../model/types';
 import { addrBig, compareAddr, inPrefix, networkOf as networkOfPrefix, prefixRange, prefixText } from './ipmath';
-import { vrfKey, vrfName } from './routing';
+import { lacpNeverForms, passivePair } from './lacp';
+import { areaKey, parseClusterId, vrfKey, vrfName } from './routing';
 import { EncapDef, encapDef, layerText, maxInnerStack, outerLengthStack } from './encap';
 import { encapStack, layerEnds, tunnelRelation } from './trace';
 
@@ -59,12 +60,8 @@ export function baseProtocol(model: Model, r: Relation): string {
   return protocolBase(model.protocols, r.protocol);
 }
 
-/** An OSPF area as a number: "0", "0.0.0.0" and "10" / "0.0.0.10" compare equal. */
-export function areaKey(s: string): string {
-  const a = parsePrefix(s.trim(), false);
-  if (a && a.version === 4 && s.indexOf('/') < 0) return String(Number(addrBig(a)));
-  return /^[0-9]+$/.test(s.trim()) ? String(Number(s.trim())) : s.trim().toLowerCase();
-}
+/** An OSPF area as a number (one definition with the route computation). */
+export { areaKey };
 
 function macKey(s: string): string {
   return s.toLowerCase().replace(/[^0-9a-f]/g, '');
@@ -362,6 +359,32 @@ export const MORE_CHECKS: MoreCheck[] = [
     },
   },
   {
+    id: 'lag-lacp-passive',
+    severity: 'error',
+    title: 'Aggregate with LACP passive on both ends',
+    reads: 'virtual interfaces: members, simulation lacp_mode; links (cabling)',
+    run(model, emit) {
+      for (const d of model.devices) {
+        for (const agg of d.logical) {
+          if (!lacpNeverForms(model, agg)) continue;
+          const far = new Map<string, Interface>();
+          for (const m of agg.members) {
+            const f = passivePair(model, agg, m);
+            if (f) far.set(f.device + ':' + f.id, f);
+          }
+          // said once per pair: from the end that sorts first
+          const others = Array.from(far.values()).filter((f) => f.device + ':' + f.id > d.id + ':' + agg.id);
+          if (!others.length) continue;
+          emit({
+            message: `aggregate ${d.id}:${agg.id} and ${others.map((f) => f.device + ':' + f.id).join(', ')}: LACP passive on both ends: the aggregate never forms`,
+            refs: [iref(agg)].concat(others.map((f) => iref(f))),
+            at: { ref: iref(agg), field: 'simulation' },
+          });
+        }
+      }
+    },
+  },
+  {
     id: 'link-subnet-mismatch',
     severity: 'error',
     title: 'Addresses at the two ends of a cable in different subnets',
@@ -500,6 +523,70 @@ export const MORE_CHECKS: MoreCheck[] = [
         const asns = Array.from(new Set(devs.map((x) => x.asn as number)));
         if (t === 'ibgp' && asns.length > 1) emit({ message: `${r.id} is iBGP, but its devices are in different AS numbers (${devs.map((x) => `${x.id} AS ${x.asn}`).join(', ')})`, refs: ['relation:' + r.id].concat(devs.map((x) => 'device:' + x.id)), at: { ref: 'relation:' + r.id, field: 'protocol' } });
         if (t === 'ebgp' && asns.length === 1) emit({ message: `${r.id} is eBGP, but all its devices are in AS ${asns[0]}`, refs: ['relation:' + r.id].concat(devs.map((x) => 'device:' + x.id)), at: { ref: 'relation:' + r.id, field: 'protocol' } });
+      }
+    },
+  },
+  {
+    id: 'bgp-rr-client',
+    severity: 'error',
+    title: 'Route-reflector client that can’t be one',
+    reads: 'BGP relations: rr-client, rr-client.<device>; devices: protocols.bgp.asn',
+    run(model, emit) {
+      for (const r of model.relations) {
+        if (baseProtocol(model, r) !== 'bgp') continue;
+        const keys = r.attrs.filter(([k]) => k === 'rr-client' || k.indexOf('rr-client.') === 0);
+        if (!keys.length) continue;
+        const at = { ref: 'relation:' + r.id, field: 'attrs' };
+        const refs = ['relation:' + r.id].concat(relationDevices(r).map((d) => 'device:' + d));
+        // (written once for both ends, each would be the other's client: say which end reflects)
+        if (keys.some(([k]) => k === 'rr-client')) emit({ message: `BGP ${r.id}: rr-client is written for both ends; write it for the reflector only (rr-client: {<reflector>: true})`, refs, at });
+        for (const [k, v] of keys) {
+          if (['true', 'false'].indexOf(v.trim().toLowerCase()) < 0) emit({ message: `BGP ${r.id}: ${k} is "${v}"; it is true or false`, refs, at });
+        }
+        const on = keys.filter(([, v]) => v.trim().toLowerCase() === 'true');
+        if (!on.length) continue;
+        // a client is an internal peer (RFC 4456 §2): on an eBGP session, nothing is reflected
+        const devs = relationDevices(r);
+        const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
+        // (the same rule hides the field in the editor: ParamDef.applies, model/services.ts)
+        if (bgpExternal(model, r)) emit({ message: `BGP ${r.id}: rr-client on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+      }
+    },
+  },
+  {
+    id: 'bgp-cluster-id',
+    severity: 'error',
+    title: 'Cluster ID that can’t be one',
+    reads: 'BGP relations: cluster-id, cluster-id.<device>; devices: protocols.bgp.asn',
+    run(model, emit) {
+      const seen = new Map<string, Set<string>>();
+      for (const r of model.relations) {
+        if (baseProtocol(model, r) !== 'bgp') continue;
+        const keys = r.attrs.filter(([k]) => k === 'cluster-id' || k.indexOf('cluster-id.') === 0);
+        if (!keys.length) continue;
+        const at = { ref: 'relation:' + r.id, field: 'attrs' };
+        const devs = relationDevices(r);
+        const refs = ['relation:' + r.id].concat(devs.map((d) => 'device:' + d));
+        if (keys.some(([k]) => k === 'cluster-id')) emit({ message: `BGP ${r.id}: cluster-id is written for both ends; write it for the reflector only (cluster-id: {<reflector>: <id>})`, refs, at });
+        let bad = false;
+        for (const [k, v] of keys) {
+          if (parseClusterId(v) === null) {
+            bad = true;
+            emit({ message: `BGP ${r.id}: ${k} is "${v}"; it is a dotted quad (1.1.1.1) or a number from 0 to 4294967295`, refs, at });
+          } else if (k.indexOf('cluster-id.') === 0) {
+            const dev = k.slice('cluster-id.'.length);
+            if (!seen.has(dev)) seen.set(dev, new Set());
+            (seen.get(dev) as Set<string>).add(parseClusterId(v) as string);
+          }
+        }
+        if (bad) continue;
+        // a cluster ID belongs to a reflector, inside one AS (RFC 4456 §7)
+        const asns = devs.map((d) => bgpAsn(model.index.devices.get(d)));
+        // (the same rule hides the field in the editor: ParamDef.applies, model/services.ts)
+        if (bgpExternal(model, r)) emit({ message: `BGP ${r.id}: cluster-id on an eBGP session (${devs.map((d, i) => `${d} in AS ${asns[i] === undefined ? '?' : asns[i]}`).join(', ')}): route reflection is within one AS`, refs, at });
+      }
+      for (const [dev, ids] of seen) {
+        if (ids.size > 1) emit({ message: `${dev} has more than one cluster-id (${Array.from(ids).sort().join(', ')}); a reflector has one`, refs: ['device:' + dev], at: { ref: 'device:' + dev, field: 'protocols' } });
       }
     },
   },

@@ -11,12 +11,12 @@
 export const FORMAT_VERSION = 1;
 
 export const SCHEMA = {
-  top: ['netatlas', 'title', 'description', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'layout'],
+  top: ['netatlas', 'title', 'description', 'doc_base', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'layout'],
   protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
-  group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'attrs'],
-  device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'description', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy'],
+  group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
+  device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy'],
   /** a device's services (its `services:`): a DHCP server, a DNS server, the Hypervisor and the Container engine; a VPN gateway's VPN gateway, a Security gateway's Domain separation */
   netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
   wireless: ['controller', 'networks'],
@@ -102,13 +102,13 @@ export const SCHEMA = {
   netPolicy: ['default', 'stateful', 'zones', 'rules'],
   policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
   policyZone: ['name', 'interfaces'],
-  link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'description', 'attrs'],
+  link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'description', 'doc', 'attrs'],
   /** one end of a link written as a mapping */
   linkEnd: ['device', 'interface', 'speed', 'duplex'],
-  network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'attrs'],
-  relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'attrs'],
+  network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
+  relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'doc', 'attrs'],
   /** a non-IP physical interconnect (`interconnects:`, model/interconnect.ts) */
-  interconnect: ['id', 'label', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'attrs'],
+  interconnect: ['id', 'label', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'doc', 'attrs'],
   /** an interconnect's technology, or the protocol it carries */
   icTechnology: ['name', 'version'],
   /** an attachment of a port to an interconnect: an entry of its `endpoints` */
@@ -128,3 +128,48 @@ export const SCHEMA = {
 };
 
 export type SchemaKind = keyof typeof SCHEMA;
+
+/**
+ * Keys and values that earlier releases accepted and the format no longer has. One table, read by the
+ * validation (an unknown key or device type that is listed here says what replaced it, instead of a
+ * spelling suggestion) and by test/former.test.mjs, which loads a file per entry. Built from the
+ * "Upgrading" notes of CHANGELOG.md; the model format stays `netatlas: 1`, with no conversion of old files.
+ *
+ *   scope  where the key is: 'top', 'device', 'interface' (also logical interfaces), 'linkEnd', 'relation',
+ *          'relEndpoint', or the device's 'type' value ('deviceType')
+ *   since  the release whose CHANGELOG section describes the removal
+ *   now    what to write instead (shown in parentheses after the unknown key or type)
+ */
+export interface Former {
+  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType';
+  kind: 'key' | 'value';
+  old: string;
+  now: string;
+  since: string;
+}
+
+const PORT_VLANS = 'a port\'s VLANs are configured on the port: "vlans" on the device\'s interface';
+
+export const FORMER: Former[] = [
+  { scope: 'top', kind: 'key', old: 'scenarios', since: '0.1.3', now: 'the protocol simulation replaced the scenarios: delete this section' },
+  { scope: 'top', kind: 'key', old: 'risk_groups', since: '0.1.3', now: 'risk groups are gone, shared failures are modeled under "failure_domains:": delete this section' },
+  { scope: 'device', kind: 'key', old: 'asn', since: '0.1.3', now: 'the AS number belongs to BGP: enable it with protocols: {bgp: {asn: …}}' },
+  { scope: 'interface', kind: 'key', old: 'dhcp', since: '0.1.4', now: 'write "ipv4: dhcp" instead: the IPv4 method replaced the earlier DHCP flag' },
+  { scope: 'linkEnd', kind: 'key', old: 'mode', since: '0.1.3', now: PORT_VLANS + ' (one VLAN: access; several: trunk)' },
+  { scope: 'linkEnd', kind: 'key', old: 'untagged', since: '0.1.3', now: 'a port\'s VLANs are configured on the port: "vlans" (an access port\'s VLAN) and "native" (a trunk\'s untagged VLAN) on the device\'s interface' },
+  { scope: 'linkEnd', kind: 'key', old: 'tagged', since: '0.1.3', now: PORT_VLANS },
+  { scope: 'linkEnd', kind: 'key', old: 'networks', since: '0.1.3', now: PORT_VLANS + '; a cable\'s networks follow from its two ports' },
+  { scope: 'linkEnd', kind: 'key', old: 'vlans', since: '0.1.2', now: PORT_VLANS },
+  { scope: 'relation', kind: 'key', old: 'directed', since: '0.1.2', now: 'write "direction: unidirectional" (or bidirectional, the default) instead of directed: true / false' },
+  { scope: 'relation', kind: 'key', old: 'network', since: '0.1.2', now: 'a network the relation runs over goes into "over:"' },
+  { scope: 'relEndpoint', kind: 'key', old: 'role', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
+  { scope: 'relEndpoint', kind: 'key', old: 'address', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
+  { scope: 'relEndpoint', kind: 'key', old: 'attrs', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
+  { scope: 'deviceType', kind: 'value', old: 'separation_gateway', since: '0.1.3', now: 'renamed "security_gateway" in 0.1.3' },
+];
+
+/** What replaced a removed key or value (see FORMER), or undefined. */
+export function formerNow(scope: string, kind: Former['kind'], old: string): string | undefined {
+  const f = FORMER.find((x) => x.scope === scope && x.kind === kind && x.old === old);
+  return f ? f.now : undefined;
+}

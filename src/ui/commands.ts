@@ -11,6 +11,7 @@ import type { App } from './app';
 import { EXAMPLES } from '../generated/examples';
 import { STRATEGIES, STRATEGY_HINT, STRATEGY_KEYWORDS, STRATEGY_LABEL } from '../layout/strategies';
 import { FOCUS_MAX_HOPS, FOCUS_MIN_HOPS } from '../analysis/focus';
+import { docOf } from '../diagram/doc-badges';
 
 export type CommandGroup = 'File' | 'Example' | 'Export' | 'Find' | 'Analyze' | 'Simulate' | 'Window' | 'Help' | 'Edit' | 'View' | 'Auto-arrange' | 'Filters' | 'Zoom' | 'Panel' | 'Theme';
 
@@ -57,6 +58,7 @@ export interface Command {
 }
 
 const NO_MODEL = 'Open or create a model first';
+const NO_DEVICES = 'Add at least one device first';
 
 /** Is this a Mac (Cmd instead of Ctrl)? */
 export function isMac(win: Window | null): boolean {
@@ -91,7 +93,10 @@ const off = (reason: string): CommandState => ({ enabled: false, reason });
 /** The commands of the application (examples included), in menu order. */
 export function buildCommands(): Command[] {
   const needModel = (app: App, title?: string): CommandState => (app.mdoc ? on(title) : off(NO_MODEL));
+  const noDevices = (app: App): boolean => !!app.session && !!app.session.model && !app.session.model.devices.length;
   const needDiagram = (app: App, title?: string): CommandState => (app.session ? on(title) : off(NO_MODEL));
+  /** A workspace that works on devices: a model with none has nothing to analyze or simulate. */
+  const needDevices = (app: App, title?: string): CommandState => (noDevices(app) ? off(NO_DEVICES) : needDiagram(app, title));
   const list: Command[] = [
     // ---------------------------------------------------------------- File
     { id: 'file.new', label: 'New model', group: 'File', keywords: 'create empty', state: () => on('Start a new, empty model'), run: (app) => void app.requestNew() },
@@ -106,7 +111,7 @@ export function buildCommands(): Command[] {
         const d = app.mdoc;
         if (!d) return off(NO_MODEL);
         const name = app.linkedFileName;
-        return name ? on(`Save the model to “${name}” (Ctrl+S)${d.dirty ? '; it has unsaved changes' : ''}`) : off('Not available: the model is not linked to a file this page may write. Use Save model as… to choose one.');
+        return name ? on(`Save the model to “${name}” (Ctrl+S)${d.dirty ? '; it has unsaved changes' : ''}`) : off('Not available: this model is not linked to a file. Use Save model as… to write it.');
       },
       run: (app) => void app.save(),
       // Ctrl+S on a model that isn't linked to a file: Save model as…
@@ -133,8 +138,8 @@ export function buildCommands(): Command[] {
     },
     { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
     // -------------------------------------------------------------- Export
-    { id: 'export.png', label: 'Export view as PNG', menuLabel: 'PNG', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
-    { id: 'export.svg', label: 'Export view as SVG', menuLabel: 'SVG', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
+    { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
+    { id: 'export.svg', label: 'Export view as SVG', menuLabel: 'Export view as SVG…', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
     // ---------------------------------------------------------------- Find
     {
       id: 'find.diagram',
@@ -170,7 +175,7 @@ export function buildCommands(): Command[] {
       group: 'Analyze',
       mode: true,
       keywords: 'start questions landing summary requirements findings recent pinned results history dependencies impact component',
-      state: (app) => needDiagram(app, 'Where to start: the questions Analyze answers, what is known about this model (nothing is computed on opening), the selection’s dependencies, recent and pinned results'),
+      state: (app) => needDevices(app, 'Where to start: the questions Analyze answers, what is known about this model (nothing is computed on opening), the selection’s dependencies, recent and pinned results'),
       run: (app) => app.openAnalyzeOverview(),
     },
     {
@@ -186,11 +191,12 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.diagnose',
       label: 'Diagnose selected communication',
+      menuLabel: 'Diagnose communication',
       group: 'Analyze',
       mode: true,
       keys: { combos: [{ key: 'D', shift: true }] },
       keywords: 'diagnosis why blocked explain evidence troubleshoot reachability cause selection',
-      state: (app) => needDiagram(app, 'The communication of the selection, checked at once in Communication: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
+      state: (app) => needDevices(app, 'The communication of the selection, checked at once in Communication: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
       run: (app) => app.diagnoseSelection(),
     },
     {
@@ -214,19 +220,21 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.spof',
       label: 'Resilience: single-component failures',
+      menuLabel: 'Single-component failures',
       group: 'Analyze',
       mode: true,
       keywords: 'spof single points of failure redundancy partition resilience n-1 csv',
-      state: (app) => needDiagram(app, 'Each cable, device and LAG failing alone: the requirements no longer satisfied, the configured dependencies unavailable, the devices disconnected and the relations down'),
+      state: (app) => needDevices(app, 'Each cable, device and LAG failing alone: the requirements no longer satisfied, the configured dependencies unavailable, the devices disconnected and the relations down'),
       run: (app) => app.openSpof(),
     },
     {
       id: 'analyze.outage',
       label: 'Resilience: outage impact',
+      menuLabel: 'Outage impact',
       group: 'Analyze',
       mode: true,
       keywords: 'outage impact what if unavailable maintenance failure scenario failure domain rack room power several components n-2 combined',
-      state: (app) => needDiagram(app, 'Choose components to make unavailable and compare the modeled consequences with the architecture without this outage: what stops working, what survives through an alternative, what cannot be established. Nothing in the model is changed'),
+      state: (app) => needDevices(app, 'Choose components to make unavailable and compare the modeled consequences with the architecture without this outage: what stops working, what survives through an alternative, what cannot be established. Nothing in the model is changed'),
       run: (app) => app.openResilience('outage'),
     },
     {
@@ -240,28 +248,31 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.capacity',
       label: 'Resilience: capacity',
+      menuLabel: 'Capacity',
       group: 'Analyze',
       mode: true,
       keywords: 'capacity demand bandwidth load overload link speed traffic bounds',
-      state: (app) => needDiagram(app, 'The stated demands against the stated capacity of the cables, aggregates and radios on their way, with or without a failure condition (not measured throughput)'),
+      state: (app) => needDevices(app, 'The stated demands against the stated capacity of the cables, aggregates and radios on their way, with or without a failure condition (not measured throughput)'),
       run: (app) => app.openResilience('capacity'),
     },
     {
       id: 'analyze.checks',
       label: 'Design review: requirements',
+      menuLabel: 'Requirements',
       group: 'Analyze',
       mode: true,
       keywords: 'design checks expectations requirements policy blocked available isolation evaluate',
-      state: (app) => needDiagram(app, 'The requirements saved with the model, evaluated statically when you ask: available, blocked (and how it must be enforced), viable dependencies, timing sources'),
+      state: (app) => needDevices(app, 'The requirements saved with the model, evaluated statically when you ask: available, blocked (and how it must be enforced), viable dependencies, timing sources'),
       run: (app) => app.openDesignChecks(),
     },
     {
       id: 'analyze.findings',
       label: 'Design review: findings',
+      menuLabel: 'Findings',
       group: 'Analyze',
       mode: true,
       keywords: 'consistency findings problems validation warnings design review checks risks contradictions missing',
-      state: (app) => needDiagram(app, 'What the consistency checks find in the model, by category, severity and object, with each finding’s consequence and next step'),
+      state: (app) => needDevices(app, 'What the consistency checks find in the model, by category, severity and object, with each finding’s consequence and next step'),
       run: (app) => app.openReview('findings'),
     },
     {
@@ -271,7 +282,7 @@ export function buildCommands(): Command[] {
       mode: true,
       keys: { combos: [{ key: 'i' }] },
       keywords: 'ip addresses networks prefixes subnets ipam free vrf conflicts duplicates overlaps allocation overview',
-      state: (app) => needDiagram(app, 'The networks of each VRF and their allocation; conflicts, legitimate reuse, overlaps and addresses outside the declared networks (I)'),
+      state: (app) => needDevices(app, 'The networks of each VRF and their allocation; conflicts, legitimate reuse, overlaps and addresses outside the declared networks (I)'),
       run: (app) => void app.openAddressing(),
     },
     {
@@ -306,6 +317,25 @@ export function buildCommands(): Command[] {
         return on(`Show only ${app.refName(sel)} and what is within ${f ? f.hops : 1} hop${f && f.hops > 1 ? 's' : ''} of it`);
       },
       run: (app) => app.enterFocus(),
+    },
+    {
+      id: 'doc.open',
+      label: 'Open documentation link of selection',
+      group: 'View',
+      keywords: 'doc documentation hyperlink url link open datasheet runbook wiki manual',
+      state: (app) => {
+        const s = app.session;
+        if (!s) return off(NO_MODEL);
+        const sel = s.state.selected;
+        if (!sel) return off('Select an object with a documentation link first');
+        const href = docOf(s.model, sel);
+        return href ? on(`Open ${href} in a new tab`) : off(`${app.refName(sel)} has no documentation link`);
+      },
+      run: (app) => {
+        const s = app.session;
+        const href = s && s.state.selected ? docOf(s.model, s.state.selected) : null;
+        if (href) app.openDocLink(href);
+      },
     },
     {
       id: 'focus.more',
@@ -379,7 +409,7 @@ export function buildCommands(): Command[] {
       mode: true,
       keywords: 'start protocol simulation ospf bgp arp hello packets messages simulate window layer 2',
       // the same three states in the menu and the palette: no model; a model, nothing running; a simulation running
-      state: (app) => (!app.hasModel() ? off('Open or create a model first') : app.experimentRunning() ? off('An experiment is running: stop it first (Experiments → Stop)') : app.simulationOn() ? off('A simulation is already running') : on('Choose the protocols and start the protocol simulation: a freshly booted network, its messages as labelled dots')),
+      state: (app) => (!app.hasModel() ? off('Open or create a model first') : noDevices(app) ? off(NO_DEVICES) : app.experimentRunning() ? off('An experiment is running: stop it first (Experiments → Stop)') : app.simulationOn() ? off('A simulation is already running') : on('Choose the protocols and start the protocol simulation: a freshly booted network, its messages as labelled dots')),
       run: (app) => void app.openStartDialog(),
     },
     {
@@ -449,7 +479,7 @@ export function buildCommands(): Command[] {
       group: 'Simulate',
       mode: true,
       keywords: 'experiment repeatable scenario run actions observations compare baseline failure test sequence',
-      state: (app) => (app.workspace() === 'experiments' ? off('Experiments is open') : needDiagram(app, 'The Experiments workspace: build an experiment’s actions and observations, run it from its defined start, inspect and compare the results (nothing runs until Run)')),
+      state: (app) => (app.workspace() === 'experiments' ? off('Experiments is open') : needDevices(app, 'The Experiments workspace: build an experiment’s actions and observations, run it from its defined start, inspect and compare the results (nothing runs until Run)')),
       run: (app) => void app.enterExperiments(),
     },
     {
@@ -508,7 +538,21 @@ export function buildCommands(): Command[] {
       run: (app) => app.applyInterfaceHelper('mtu'),
     },
     // ---------------------------------------------------------------- Help
+    { id: 'help.start', label: 'Getting started', group: 'Help', keywords: 'first steps begin introduction tutorial', state: () => on('The first chapters of the manual: open or create a model, save, views, themes'), run: (app) => void app.openHelp('manual', 'open') },
+    { id: 'help.keys', label: 'Keyboard shortcuts', group: 'Help', keywords: 'keys hotkeys mouse pointer cheat sheet', state: () => on('Every key and mouse action, in the manual'), run: (app) => void app.openHelp('manual', 'keys') },
+    {
+      id: 'help.workspace',
+      label: 'Help for this workspace',
+      group: 'Help',
+      keywords: 'manual chapter analyze experiments simulation context',
+      state: (app) => (app.workspaceHelpTopic() ? on('Open the manual at the chapter of the workspace you are in') : off('Open Analyze, Experiments or a simulation first')),
+      run: (app) => {
+        const t = app.workspaceHelpTopic();
+        if (t) void app.openHelp('manual', t);
+      },
+    },
     { id: 'help.manual', label: 'User Manual', group: 'Help', keywords: 'guide documentation', state: () => on('A short guide to NetAtlas’s basic tasks, with pictures'), run: (app) => void app.openHelp('manual') },
+    { id: 'help.about', label: 'About NetAtlas', group: 'Help', keywords: 'version format offline privacy', state: () => on('The version, the model format and what stays on this computer'), run: (app) => void app.openHelp('about') },
     { id: 'help.license', label: 'License', group: 'Help', keywords: 'apache', state: () => on('The license NetAtlas is distributed under (Apache License, Version 2.0)'), run: (app) => void app.openHelp('license') },
     // ---------------------------------------------------------------- Edit
     {

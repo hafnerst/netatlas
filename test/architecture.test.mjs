@@ -68,6 +68,81 @@ test('rendering and UI code never see YAML syntax', () => {
   }
 });
 
+// The protocol simulation (analysis/sim/) is reached through its facade. Its engine modules are
+// internal: a refactor of the engine must not reach the UI, validation or the static analysis.
+// The definitions both sides share (the network as the simulation runs it, the port-rule grammar,
+// what a device listens on, a relation's profile) live in analysis/ core modules. See
+// docs/ARCHITECTURE.md, "The simulation facade". Shrink these lists; don't grow them.
+/** what ui/ and app/ may import from analysis/sim/, and why */
+export const SIM_FACADE = {
+  simulation: 'the facade: Simulation, and the names the presentation reads (re-exported there)',
+  types: 'the records the simulation reports: events, flights, table rows',
+  pacing: "the presentation's pacing of the dots",
+  experiment: "the Experiments workspace's runner, a facade over Simulation of its own",
+  'test-plan': 'the Send test the form edits: kinds, deliveries, limits',
+  params: "the registry of the model's simulation attributes, which the inspector edits",
+  attrs: 'which simulation attributes an object has, which the inspector shows',
+};
+/** what validation/ and editor/ may import from analysis/sim/: the registry of the format's simulation attributes */
+export const SIM_REGISTRY = ['params', 'attrs'];
+
+/** a module's imports with whether each is type-only (`import type`, `export type`) */
+function importKinds(id) {
+  const src = readFileSync(join(root, 'src', id + '.ts'), 'utf8');
+  const out = [];
+  for (const m of src.matchAll(/\b(?:import|export)\s+(type\s+)?(?:[^;'"]*?\sfrom\s+)?'([^']+)'/g)) out.push({ target: posix.normalize(posix.join(posix.dirname(id), m[2])), typeOnly: !!m[1] });
+  for (const m of src.matchAll(/\bimport\s*\(\s*'([^']+)'/g)) out.push({ target: posix.normalize(posix.join(posix.dirname(id), m[1])), typeOnly: false });
+  return out;
+}
+
+test('only the facade and the shared registry of analysis/sim/ are imported from outside it', () => {
+  const violations = [];
+  for (const id of modules()) {
+    if (id.startsWith('analysis/sim/')) continue;
+    const layer = id.split('/')[0];
+    for (const { target, typeOnly } of importKinds(id)) {
+      if (!target.startsWith('analysis/sim/')) continue;
+      const mod = target.slice('analysis/sim/'.length);
+      const ok =
+        layer === 'ui' || layer === 'app'
+          ? Object.prototype.hasOwnProperty.call(SIM_FACADE, mod)
+          : layer === 'validation' || layer === 'editor'
+            ? SIM_REGISTRY.includes(mod)
+            : // the static analysis names the simulation's result types (diagnosis, comm-identity), never its code
+              layer === 'analysis' && typeOnly;
+      if (!ok) violations.push(`${id} -> ${target}${typeOnly ? ' (type)' : ''}`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test('the simulation allowlists name modules that exist, and the import scan sees imports', () => {
+  const all = new Set(modules());
+  for (const m of [...Object.keys(SIM_FACADE), ...SIM_REGISTRY]) assert.ok(all.has('analysis/sim/' + m), `analysis/sim/${m} is listed but gone: drop it from the list`);
+  const ui = importKinds('ui/sim-controller').map((x) => x.target);
+  assert.ok(ui.includes('analysis/sim/simulation'), 'the scan finds the controller importing the facade');
+  assert.ok(importKinds('analysis/diagnosis').some((x) => x.target.startsWith('analysis/sim/') && x.typeOnly), 'the scan tells type-only imports');
+});
+
+/** Simulation's engine and sub-simulators: private, so the compiler keeps every reader on Simulation's methods */
+export const SIM_PRIVATE = ['engine', 'protocols', 'transport', 'multicast', 'netsvc', 'apps', 'mqtt', 'ipv6', 'ntp', 'opaque', 'ptp'];
+
+test("Simulation's engine and sub-simulators stay private, and nothing outside analysis/sim/ reaches them", () => {
+  const src = readFileSync(join(root, 'src', 'analysis', 'sim', 'simulation.ts'), 'utf8');
+  for (const f of SIM_PRIVATE) assert.match(src, new RegExp(`\\n  private readonly ${f}: \\w+;`), `Simulation.${f} is declared private`);
+  // (TypeScript lets a private member through bracket access, sim['engine'] or (sim as any)['engine']: forbid those ways around it too)
+  const around = new RegExp(`\\bsim(?:\\(\\))?(?:\\s+as\\s+\\w+\\s*\\))?\\s*\\[\\s*['"\`](?:${SIM_PRIVATE.join('|')})['"\`]\\s*\\]`, 'i');
+  const violations = [];
+  for (const id of modules()) {
+    if (id.startsWith('analysis/sim/')) continue;
+    const text = readFileSync(join(root, 'src', id + '.ts'), 'utf8');
+    if (around.test(text)) violations.push(id);
+  }
+  assert.deepEqual(violations, []);
+  // the engine accessor of the simulation's own modules is no facade
+  assert.ok(!Object.prototype.hasOwnProperty.call(SIM_FACADE, 'internals'), 'analysis/sim/internals stays out of SIM_FACADE');
+});
+
 // Behavior follows from capabilities (src/model/capabilities.ts), not from type names: outside the
 // registries (device types, services), the resolver, the icon lookup (presentation) and the self-test (which names example
 // devices), no module compares a device's type with a type id. See FORMAT.md, "Capabilities".
@@ -88,7 +163,7 @@ test('no semantic type checks outside the registry and the capability resolver',
   ];
   const violations = [];
   for (const id of modules()) {
-    if (TYPE_CHECK_EXEMPT.includes(id) || id.startsWith('generated/')) continue;
+    if (TYPE_CHECK_EXEMPT.includes(id) || id.startsWith('generated/') || id.startsWith('app/selftest/')) continue;
     readFileSync(join(root, 'src', id + '.ts'), 'utf8').split('\n').forEach((line, i) => {
       if (patterns.some((p) => p.test(line))) violations.push(`${id}.ts:${i + 1}: ${line.trim().slice(0, 120)}`);
     });

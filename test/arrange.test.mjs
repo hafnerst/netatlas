@@ -145,7 +145,8 @@ test('auto-arrange stays deterministic and idempotent, and the status follows', 
 });
 
 test('the application has no "both views" choice: the button arranges the view on screen and asks only about manual positions', () => {
-  const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
+  // (the application: App and its Auto-arrange controller)
+  const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8') + '\n' + readFileSync(join(root, 'src', 'ui', 'arrange-controller.ts'), 'utf8');
   const html = readFileSync(join(root, 'src', 'index.html'), 'utf8');
   assert.doesNotMatch(app + html, /Arrange both views|value: 'both'|arrangeDialog|current view or both/);
   // the only arrange call in the UI passes exactly the current view (and the chosen strategy)

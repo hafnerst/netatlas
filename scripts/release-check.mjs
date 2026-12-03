@@ -30,7 +30,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** The modules only the test build may contain: the internal examples and fixtures, the full self-test, the viewport check. */
 export const TEST_ONLY = ['generated/test-examples', 'app/selftest', 'app/viewport-check', 'app/main-test'];
 /** The largest dist/netatlas.html that passes (bytes). Measured history and reasons: test/build.test.mjs. */
-export const SIZE_BUDGET = 6.6 * 1024 * 1024;
+export const SIZE_BUDGET = 5.5 * 1024 * 1024;
 
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -54,6 +54,8 @@ export function internalNames(base = root) {
 export function inspectRelease(html, { version, internal = [], budget = SIZE_BUDGET } = {}) {
   const problems = [];
   for (const id of TEST_ONLY) if (html.includes(`__defs[${JSON.stringify(id)}]`)) problems.push(`contains the test-only module ${id}`);
+  // the self-test's sections and their shared context (src/app/selftest/*)
+  for (const m of html.matchAll(/__defs\["(app\/selftest\/[^"]*)"\]/g)) problems.push(`contains the test-only module ${m[1]}`);
   for (const name of internal) {
     const q = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (new RegExp(`["']?name["']?\\s*:\\s*["']${q}["']`).test(html)) problems.push(`contains the internal example or fixture ${name}`);

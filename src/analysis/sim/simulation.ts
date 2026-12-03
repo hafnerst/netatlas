@@ -7,7 +7,7 @@
  */
 import { CUSTOM_SUPPORT, SimGroup, simProfile } from '../../model/sim-profiles';
 import type { Support } from '../../model/support';
-import { IC_SUPPORT } from '../../model/interconnect';
+import { IC_SUPPORT, OpaqueHop } from '../../model/interconnect';
 import { serviceDef } from '../../model/service-registry';
 import { autoIpv6, ipConfigured } from '../../model/ipv6';
 import { Model } from '../../model/types';
@@ -18,12 +18,15 @@ import { failableRef } from '../failure';
 import { lookup } from '../routing';
 import { formatAddr } from '../ipmath';
 import type { AnalysisSnapshot, SnapTiming } from '../snapshot';
-import { DevicePower, Engine, EngineOptions, fmtSec, subnetBroadcast } from './engine';
+import { DevicePower, Engine, EngineOptions, Flap, fmtSec, subnetBroadcast } from './engine';
+import type { PacerClock } from './pacing';
+import type { SimDevice } from '../net';
 import { OTHER_BEHAVIOURS, installBootGarp, installCustomL2, installDemands, installFhrp, installL2Adverts, installLacp } from './proto-other';
 import { ROUTING_BEHAVIOURS } from './proto-routing';
-import { ProtocolSim, relationProfile } from './protocols';
+import { ProtocolSim } from './protocols';
+import { relationProfile } from '../relation-profile';
 import { ParamChange, ParamValue, Resolved, SimParams, durationText, formatValue } from './params';
-import { Multicast } from './multicast';
+import { Multicast, QuerierInfo, SnoopRole } from './multicast';
 import { DnsCacheRow, LeaseRow, NetServicesSim, ZoneRow } from './netsvc';
 import { Test, TestKind, Transport } from './transport';
 import { AppRun, AppSim } from './apps';
@@ -35,10 +38,26 @@ import { PtpSim } from './ptp';
 import { ACTION_TITLE, ActionRecord, ActionView, CANCELLED, MAX_ACTIONS, SendRun, actionView } from './actions';
 import { TestPlan, directedTarget, messageTime, needsInterface, planProblem, usesPorts } from './test-plan';
 import { IpAddr, parseAddress } from '../../model/ip';
-import { ArpRow, ConnRow, Flight, GridTable, MacRow, NetEvent, PacketRecord, SessionRow, SessionStatus, SimEvent, TableTimer } from './types';
+import { ArpRow, ConnRow, Flight, GridTable, MacRow, McDecision, NetEvent, PacketRecord, SessionRow, SessionStatus, SimEvent, TableTimer } from './types';
 import type { MqttEvidence, RuntimeEvidence } from '../diagnosis';
-import { mqttClientId } from '../../model/applications';
+import { AppInstance, mqttClientId } from '../../model/applications';
+import { registerEngine } from './internals';
 
+// What the presentation reads besides the Simulation: the facade names it, so ui/ imports no engine module (test/architecture.test.mjs).
+export { fmtSec } from './engine';
+export type { Test, TestKind } from './transport';
+export type { QuerierInfo, SnoopRole } from './multicast';
+export type { OpaqueSpec } from './opaque';
+export { travelScale } from './travel';
+export type { TravelScale } from './travel';
+export { STATUS_ICON, STATUS_LABEL } from './actions';
+export type { ActionView } from './actions';
+export { appRunRecord } from './apps';
+export { tcpFlagsLong, tcpFlagsText, tcpHeaderLen } from './tcp';
+
+
+/** The state tables a device can show besides ARP, MAC, connections and sessions (Simulation.stateTables). */
+export type StateTable = 'igmp' | 'querier' | 'mroute' | 'snoop' | 'members' | 'dhcp' | 'dnszone' | 'dnscache' | 'mqtt' | 'mqttc' | 'ipv6' | 'ptp' | 'ntp';
 
 /** The groups of the protocol checkboxes, in their order (Start simulation…, the Simulation setup panel). */
 export type SimEntryGroup = SimGroup | 'Multicast' | 'Traffic';
@@ -195,29 +214,30 @@ let execSeq = 0;
 export class Simulation {
   /** this execution's number: every runtime evidence reference names it, so a reference to an earlier execution's reused test or event id resolves to nothing */
   readonly exec = ++execSeq;
-  readonly engine: Engine;
-  readonly protocols: ProtocolSim;
-  readonly transport: Transport;
-  readonly multicast: Multicast;
+  private readonly engine: Engine;
+  private readonly protocols: ProtocolSim;
+  private readonly transport: Transport;
+  private readonly multicast: Multicast;
   /** DHCP and DNS: the servers' scopes and zones, the clients, the resolvers */
-  readonly netsvc: NetServicesSim;
+  private readonly netsvc: NetServicesSim;
   readonly model: Model;
   /** the real-time schedule of Network events (a stream's datagrams); its clock injected for the tests */
   /** the applications: listeners answer, clients run when started (apps.ts) */
-  readonly apps: AppSim;
+  private readonly apps: AppSim;
   /** MQTT: the brokers and their clients (mqtt.ts) */
-  readonly mqtt: MqttSim;
+  private readonly mqtt: MqttSim;
   /** IPv6 host configuration: link-local addresses, router discovery, SLAAC, DAD, DHCPv6 (ipv6.ts) */
-  readonly ipv6: Ipv6Sim;
+  private readonly ipv6: Ipv6Sim;
   /** NTP's synchronization state (ntp.ts) and PTP (ptp.ts): kept apart, neither disciplines the other */
-  readonly ntp: NtpSim;
+  private readonly ntp: NtpSim;
   /** illustrative data on the non-IP interconnects and their failures (opaque.ts): never part of the IP side */
-  readonly opaque: OpaqueSim;
-  readonly ptp: PtpSim;
+  private readonly opaque: OpaqueSim;
+  private readonly ptp: PtpSim;
 
   constructor(model: Model, opts: SimOptions = {}) {
     this.model = model;
     this.engine = new Engine(model, opts);
+    registerEngine(this, this.engine);
     this.protocols = new ProtocolSim(this.engine, { ...ROUTING_BEHAVIOURS, ...OTHER_BEHAVIOURS });
     installBootGarp(this.protocols);
     installFhrp(this.protocols);
@@ -766,6 +786,121 @@ export class Simulation {
     return this.multicast.mrouteTable(dev);
   }
 
+  /** The IGMP / MLD querier election as it stands (each candidate's role, its next query, its last). */
+  querierRoles(): QuerierInfo[] {
+    return this.multicast.querierRoles();
+  }
+
+  /** A device's querier election table (Show querier). */
+  querierTable(dev: string): GridTable {
+    return this.multicast.querierTable(dev);
+  }
+
+  /** A snooping switch's role in each VLAN where its snooping is enabled. */
+  snoopRoles(dev: string): SnoopRole[] {
+    return this.multicast.snoopRoles(dev);
+  }
+
+  /** The groups a host has joined, by interface. */
+  joinedGroups(dev: string): Array<{ iface: string; group: string; sources: string[]; origin: string }> {
+    return this.multicast.joined(dev);
+  }
+
+  /** A host's multicast streams, running or stopped. */
+  streamsOf(dev: string): Array<{ iface: string; group: string; port: number; running: boolean }> {
+    return this.multicast.streamsOf(dev);
+  }
+
+  /** Start a stopped stream again. */
+  restartStream(dev: string, iface: string, group: string): boolean {
+    return this.multicast.restartStream(dev, iface, group);
+  }
+
+  /** The applications a device can start (Start application…). */
+  startableApps(dev: string): AppInstance[] {
+    return this.apps.startable(dev);
+  }
+
+  /** The state tables a device has besides ARP, MAC, connections and sessions, in the order the menu lists them. */
+  stateTables(dev: string): StateTable[] {
+    const out: StateTable[] = [];
+    if (this.multicast.igmpDevice(dev)) out.push('igmp');
+    if (this.multicast.querierDevice(dev)) out.push('querier');
+    if (this.multicast.mcRouter(dev)) out.push('mroute');
+    if (this.multicast.snoopDevice(dev)) out.push('snoop');
+    if (this.multicast.memberDevice(dev)) out.push('members');
+    // DHCP and DNS: a server's leases and zones, a host's resolver cache
+    if (this.netsvc.hasLeases(dev)) out.push('dhcp');
+    if (this.netsvc.hasZones(dev)) out.push('dnszone');
+    if (this.netsvc.resolves(dev)) out.push('dnscache');
+    // MQTT: a broker's sessions, a device's clients
+    if (this.mqtt.brokers.has(dev)) out.push('mqtt');
+    if (this.mqtt.clients.some((c) => c.run.dev === dev)) out.push('mqttc');
+    if (this.ipv6.hasTable(dev)) out.push('ipv6');
+    if (this.ptp.clocks.has(dev)) out.push('ptp');
+    if (this.ntp.has(dev)) out.push('ntp');
+    return out;
+  }
+
+  /** A host's automatic IPv6 (Show IPv6), a PTP clock's state, a device's NTP associations. */
+  ipv6Table(dev: string): GridTable {
+    return this.ipv6.table(dev);
+  }
+
+  ptpTable(dev: string): GridTable {
+    return this.ptp.table(dev);
+  }
+
+  ntpTable(dev: string): GridTable {
+    return this.ntp.table(dev);
+  }
+
+  /** Automatic IPv6 as the diagram writes it into an interface's reserved line, per configured interface. */
+  ipv6Marks(): Array<{ dev: string; iface: string; mark: string }> {
+    const out: Array<{ dev: string; iface: string; mark: string }> = [];
+    for (const h of this.ipv6.hosts.values()) {
+      const mark = this.ipv6.mark(h.dev, h.iface);
+      if (mark) out.push({ dev: h.dev, iface: h.iface, mark });
+    }
+    return out;
+  }
+
+  /** Each PTP clock's role now (the clocks' own view, never the configuration's), by device in sorted order. */
+  ptpMarks(): Map<string, { text: string; state: string; detail: string }> {
+    const out = new Map<string, { text: string; state: string; detail: string }>();
+    for (const dev of Array.from(this.ptp.clocks.keys()).sort()) {
+      const m = this.ptp.mark(dev);
+      if (m) out.set(dev, m);
+    }
+    return out;
+  }
+
+  /** What a device listens on, in one line (the connections table's footer). */
+  listeningText(dev: string): string {
+    return this.transport.listening(dev).text;
+  }
+
+  /** A test by its id (Send test, an application's messages), finished or not. */
+  findTest(id: number): Test | undefined {
+    return this.transport.tests.find((x) => x.id === id);
+  }
+
+  /** Illustrative data's way over a non-IP interconnect, or why it has none. */
+  opaqueRoute(from: string, to: string, initiator: string): OpaqueHop[] | string {
+    return this.opaque.route(from, to, initiator);
+  }
+
+  /** The non-IP side's failures in effect: failed interconnects, detached attachments (`interconnect|device:port`), shut ports. */
+  opaqueDown(): { failed: ReadonlySet<string>; detached: ReadonlySet<string>; shut: ReadonlySet<string> } {
+    return { failed: this.opaque.failed, detached: this.opaque.detached, shut: this.opaque.shut };
+  }
+
+  /** An interface's MAC address as the simulation uses it. */
+  ifaceMac(dev: string, iface: string): string | undefined {
+    const m = this.engine.net.macs.get(dev + ':' + iface);
+    return m ? m.mac : undefined;
+  }
+
   /** What the diagram marks as down (cables, relations, interfaces, devices). */
   downRefs(): string[] {
     return this.engine.downRefs();
@@ -823,6 +958,104 @@ export class Simulation {
   /** The flights in the air at t (or any time since `since`: the reduced-motion steps). */
   flights(t: number, view: 'physical' | 'logical', since = t): Flight[] {
     return this.engine.flightsAt(t, view, since);
+  }
+
+  // ------------------------------------------------------------ the state, read (the presentation reads the engine only through these)
+
+  /** The clock and event queue the presentation's pacing drives (pacing.ts). */
+  get clock(): PacerClock {
+    return this.engine;
+  }
+
+  /** Bumped whenever what the diagram marks changes (an event, a cable going down or up). */
+  get stateVersion(): number {
+    return this.engine.stateVersion;
+  }
+
+  /** How many of the oldest events were dropped from the log. */
+  get logDropped(): number {
+    return this.engine.logDropped;
+  }
+
+  /** Every hop sent so far, in the order sent. */
+  get allFlights(): readonly Flight[] {
+    return this.engine.flights;
+  }
+
+  /** The multicast forwarding decisions, by the flight they were made for. */
+  get mcDecisions(): ReadonlyMap<number, McDecision[]> {
+    return this.engine.mcDecisions;
+  }
+
+  /** A VM restarted on another member of its HA cluster: where it runs now. */
+  get vmHost(): ReadonlyMap<string, string> {
+    return this.engine.vmHost;
+  }
+
+  /** Choose the senders (null: every device), at the current time; logged. They choose what is shown, never what runs or is generated. */
+  setSenders(s: Set<string> | null, text: string): void {
+    this.engine.setSenders(s, text);
+  }
+
+  /** The devices and bridges (virtual switches, container networks) the simulation runs, in no particular order. */
+  simDeviceIds(): string[] {
+    return Array.from(this.engine.net.devices.keys());
+  }
+
+  /** A device or bridge as the simulation runs it (analysis/net.ts). */
+  simDevice(id: string): SimDevice | undefined {
+    return this.engine.net.devices.get(id);
+  }
+
+  /** Is a device powered off, or still booting? */
+  isOff(dev: string): boolean {
+    return this.engine.off.has(dev);
+  }
+
+  /** Is a device still booting? */
+  isBooting(dev: string): boolean {
+    return this.engine.booting.has(dev);
+  }
+
+  /** Is a container host's engine stopped? */
+  isEngineStopped(dev: string): boolean {
+    return this.engine.enginesOff.has(dev);
+  }
+
+  /** Has an interface a cable in the simulation (a host's uplink: its cable ends at its virtual switch)? */
+  isCabled(dev: string, iface: string): boolean {
+    const p = this.engine.simPort(dev, iface);
+    return this.engine.net.ends.has(p.device + '|' + p.port);
+  }
+
+  /** Is an interface shut? */
+  isShut(dev: string, iface: string): boolean {
+    return this.engine.isShut(dev, iface);
+  }
+
+  /** The flapping going on now on a port's cable (from this port or its other end). */
+  flapOf(ref: string): Flap | undefined {
+    return this.engine.flapOf(ref);
+  }
+
+  /** An interface's state: administrative and in operation. */
+  portStatus(dev: string, iface: string): { admin: 'up' | 'down'; oper: 'up' | 'down' | 'negotiating' | 'no cable'; why: string } {
+    return this.engine.portStatus(dev, iface);
+  }
+
+  /** A device's interfaces a broadcast can start from (with an IPv4 or IPv6 address, not a loopback or tunnel). */
+  broadcastIfaces(dev: string): string[] {
+    return this.engine.broadcastIfaces(dev);
+  }
+
+  /** The VLANs a cable carries at its bridge ends (0: untagged; [0] when neither end is a bridge). */
+  linkVlans(link: string): number[] {
+    return this.engine.linkVlans(link);
+  }
+
+  /** Every simulated cable's traversal cost (the readable pacing's scale, travel.ts). */
+  cableCosts(): number[] {
+    return this.engine.cableCosts();
   }
 
   /** Run towards t, stopping at the first moment a message that `visible` accepts is sent; returns the time reached. */

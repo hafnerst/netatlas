@@ -8,7 +8,7 @@
    "red-sw 127 377",
    "red-ws 127 573"
   ],
-  "scene": "432ac8c104b3c0b7"
+  "scene": "7a9b8dc0a3c3e3bb"
  },
  "cross-domain.yaml logical": {
   "positions": [
@@ -32,7 +32,7 @@
    "spine2 682 229",
    "wan-pe 1266 114"
   ],
-  "scene": "d31de756e3ef4773"
+  "scene": "86fbb86cec45fde7"
  },
  "datacenter-evpn.yaml logical": {
   "positions": [
@@ -65,7 +65,7 @@
    "rproxy 127 1096",
    "shopper 655 267"
   ],
-  "scene": "b37272f4d616f71f"
+  "scene": "08ba5313c43c50d7"
  },
  "dmz-services.yaml logical": {
   "positions": [
@@ -96,7 +96,7 @@
    "visitor 693 1033",
    "wlc 993 545"
   ],
-  "scene": "8a8043cbb0d60f5e"
+  "scene": "a27ba632e5400ec2"
  },
  "enterprise-campus.yaml logical": {
   "positions": [
@@ -134,7 +134,7 @@
    "muc-rtr 101 282",
    "muc-sw 101 506"
   ],
-  "scene": "0a3cb036e653b57e"
+  "scene": "dad90044d9f4760d"
  },
  "enterprise-wan.yaml logical": {
   "positions": [
@@ -171,7 +171,7 @@
    "web-1 664 660",
    "web-2 862 621"
   ],
-  "scene": "3dc4e9ce9dea10da"
+  "scene": "ff1c62c51d56f1eb"
  },
  "hybrid-cloud.yaml logical": {
   "positions": [
@@ -197,7 +197,7 @@
    "plc 565 733",
    "tap 474 344"
   ],
-  "scene": "06b066f058e52ced"
+  "scene": "5892d3c6620c1019"
  },
  "ot-network.yaml logical": {
   "positions": [
@@ -226,7 +226,7 @@
    "tv 1215 1304",
    "web 849 1782"
   ],
-  "scene": "63fa52f8a52c54da"
+  "scene": "e419028a120c6c2e"
  },
  "private-house.yaml logical": {
   "positions": [
@@ -262,7 +262,7 @@
    "sw-a 253 327",
    "sw-b 253 863"
   ],
-  "scene": "4de5351671cbd687"
+  "scene": "633dd1e228fd6738"
  },
  "timing-ptp.yaml logical": {
   "positions": [
@@ -286,7 +286,7 @@
    "tor1 1569 313",
    "tor2 554 313"
   ],
-  "scene": "3d9bafb37d21ee1e"
+  "scene": "8eecbc8b50bca27e"
  },
  "virtualization.yaml logical": {
   "positions": [
@@ -340,7 +340,7 @@
    "vmebus 858 1380",
    "vsw 858 917"
   ],
-  "scene": "5667028eca6fcabc"
+  "scene": "0f5976213f044f80"
  },
  "vme-rack.yaml logical": {
   "positions": [
@@ -365,7 +365,7 @@
    "remote 173 1585",
    "srv 173 1267"
   ],
-  "scene": "62b0611af422460d"
+  "scene": "63cf475726ac33a3"
  },
  "addressing.yaml logical": {
   "positions": [
@@ -397,7 +397,7 @@
    "pc1 238 912",
    "phone1 464 912"
   ],
-  "scene": "4c9a49660d6e63f1"
+  "scene": "beee835c7d1b4347"
  },
  "branch-routing.yaml logical": {
   "positions": [
@@ -430,7 +430,7 @@
    "srv 1197 424",
    "web 960 424"
   ],
-  "scene": "96fd4a7d971c92d5"
+  "scene": "1433bf94574e8783"
  },
  "campus-services.yaml logical": {
   "positions": [
@@ -448,11 +448,11 @@
  },
  "consistency-checks.yaml physical": {
   "positions": [
-   "ct-host 1048 919",
+   "ct-host 1048 987",
    "dhcp-pc 144 306",
    "dhcp-r 257 71",
    "dhcp1 404 306",
-   "hv-a 726 1002",
+   "hv-a 726 1070",
    "hv-b 1415 525",
    "mc-r1 602 75",
    "mc-r2 828 75",
@@ -463,35 +463,36 @@
    "r1 1310 221",
    "r2 1056 221",
    "r3 1560 221",
-   "sw1 525 625",
-   "sw2 957 625",
-   "sw3 1183 625"
+   "sw1 525 659",
+   "sw2 957 659",
+   "sw3 1183 659"
   ],
-  "scene": "72cdd8fb6c6874cf"
+  "scene": "80e741a47d2ac521"
  },
  "consistency-checks.yaml logical": {
   "positions": [
    "core-12 335 136",
    "dhcp-lan 1808 353",
-   "dhcp-pc 1206 818",
+   "dhcp-pc 1722 818",
    "dhcp-r 1707 70",
    "dhcp1 1960 612",
-   "mc-r1 1476 829",
-   "mc-r2 1730 846",
+   "mc-r1 1992 829",
+   "mc-r2 94 1144",
    "mc-r3 70 811",
    "mc-r4 370 811",
-   "mc-rx 1984 811",
-   "mc-src 85 1113",
+   "mc-rx 348 1109",
+   "mc-src 593 1127",
    "r1 734 350",
    "r2 105 484",
    "r3 1239 408",
-   "sw1 591 1151",
-   "users 856 1071",
+   "sw1 1194 885",
+   "sw2 1426 868",
+   "users 1080 1085",
    "vm-a1 934 901",
-   "vm-a2 332 1095",
+   "vm-a2 840 1109",
    "voice 657 787"
   ],
-  "scene": "c760b3a58b9cfbfe"
+  "scene": "aba7d5bb0e7bf8be"
  },
  "device-types.yaml physical": {
   "positions": [
@@ -512,7 +513,7 @@
    "sep 837 1098",
    "vpn-gw 964 370"
   ],
-  "scene": "b166a9b1d66bdec6"
+  "scene": "4ae31c5cfb37909e"
  },
  "device-types.yaml logical": {
   "positions": [
@@ -543,7 +544,7 @@
    "thermostat 283 1025",
    "tv 578 1025"
   ],
-  "scene": "2e0177250d991464"
+  "scene": "4f41fad552358095"
  },
  "home-network.yaml logical": {
   "positions": [
@@ -582,7 +583,7 @@
    "sw 679 94",
    "vme 923 647"
   ],
-  "scene": "0a6187d51047048c"
+  "scene": "58fb5230b5167342"
  },
  "interconnects.yaml logical": {
   "positions": [
@@ -625,7 +626,7 @@
    "srv1 1775 1363",
    "srv2 2001 1363"
   ],
-  "scene": "508564223dc41eb9"
+  "scene": "1a273855fefaca06"
  },
  "layout-stress.yaml logical": {
   "positions": [
@@ -648,7 +649,7 @@
    "srv 145 966",
    "storage 427 966"
   ],
-  "scene": "322d05b42218f3da"
+  "scene": "24f712c470a29fd4"
  },
  "long-labels.yaml logical": {
   "positions": [
@@ -681,7 +682,7 @@
    "pe6 667 162",
    "spare-pe 1786 27"
   ],
-  "scene": "d130fb90a5cd1de0"
+  "scene": "673f7aa807b86c9c"
  },
  "metro-ring.yaml logical": {
   "positions": [
@@ -730,7 +731,7 @@
    "phone 431 989",
    "sensor 726 989"
   ],
-  "scene": "ef069ff105a5f0c7"
+  "scene": "eb8b015ac98c7106"
  },
  "multi-ssid-ap.yaml logical": {
   "positions": [
@@ -760,7 +761,7 @@
    "sw 438 312",
    "sw-b 1255 312"
   ],
-  "scene": "6f58d746a1391f42"
+  "scene": "af7fbb0af6b7d967"
  },
  "multicast-querier.yaml logical": {
   "positions": [
@@ -793,7 +794,7 @@
    "w1 101 114",
    "w2 327 114"
   ],
-  "scene": "20105213d9140612"
+  "scene": "6c5f521a51485b88"
  },
  "ospf-reroute.yaml logical": {
   "positions": [
@@ -824,7 +825,7 @@
    "spoke1 687 271",
    "spoke2 920 271"
   ],
-  "scene": "2e4d716460bc52a6"
+  "scene": "fed38af6ba9f539e"
  },
  "port-bindings.yaml logical": {
   "positions": [
@@ -865,7 +866,7 @@
    "srv 1733 1033",
    "web 1013 1106"
   ],
-  "scene": "a8a6725c3d3b534e"
+  "scene": "b515ffac4b0bff28"
  },
  "protocol-simulation.yaml logical": {
   "positions": [
@@ -913,7 +914,7 @@
    "mgmt-sw 899 397",
    "office-ws 631 315"
   ],
-  "scene": "c6188490c3aca200"
+  "scene": "77dacc05483713c0"
  },
  "separation-filtering.yaml logical": {
   "positions": [
@@ -942,7 +943,7 @@
    "sw-b 418 312",
    "swb2 1255 312"
   ],
-  "scene": "ad77f6878adc83e3"
+  "scene": "e15bbf25e74907ab"
  },
  "snooping-roles.yaml logical": {
   "positions": [
@@ -978,7 +979,7 @@
    "pc5 1083 936",
    "rtr1 631 103"
   ],
-  "scene": "7dd4eb499c77ed83"
+  "scene": "33d7382bbaa39b29"
  },
  "vlan-ports.yaml logical": {
   "positions": [
@@ -1013,7 +1014,7 @@
    "inet 355 83",
    "mpls 613 83"
   ],
-  "scene": "325b776c0702ed7f"
+  "scene": "2f20cedd3159229b"
  },
  "wan-vpn.yaml logical": {
   "positions": [

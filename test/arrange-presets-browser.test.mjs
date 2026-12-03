@@ -42,7 +42,7 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.theme.set('${theme}'), netatlas.loadExampleNamed('private-house.yaml'), netatlas.setView('physical'), true`);
       await page.settle(200);
       // the three options, each saying what it does
-      const btns = await page.eval(`Array.from(document.querySelectorAll('#arrange-group .arrange-btn')).map((b) => ({ s: b.getAttribute('data-strategy'), text: b.textContent, title: b.title, pressed: b.getAttribute('aria-pressed'), disabled: b.disabled }))`);
+      const btns = await page.eval(`Array.from(document.querySelectorAll('#arrange-group .arrange-btn')).map((b) => ({ s: b.getAttribute('data-strategy'), text: b.textContent, title: b.title, pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, ariaDisabled: b.getAttribute('aria-disabled') }))`);
       assert.deepEqual(btns.map((b) => b.text), ['Default', 'Compact', 'Structured']);
       assert.deepEqual(btns.map((b) => b.pressed), ['true', 'false', 'false'], 'a model without stored positions shows Default');
       assert.match(btns[1].title, /^Compact: packed tight/);
@@ -60,7 +60,8 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       assert.ok(cArea < defArea * 0.9, `compact ${Math.round(cArea)} < default ${Math.round(defArea)}`);
 
       // Structured, by the keyboard: focus the button, Enter
-      await page.eval(`document.getElementById('btn-arrange-structured').focus(), true`);
+      // (in a narrow window the buttons are in the "Arrange: …" popover: open it first, as a keyboard user does)
+      await page.eval(`(() => { const m = document.getElementById('arrange-menu-btn'); if (m.getClientRects().length) m.click(); document.getElementById('btn-arrange-structured').focus(); return true; })()`);
       await page.key('Enter', 'Enter', 13);
       await page.settle(250);
       assert.equal(await page.eval(`document.getElementById('btn-arrange-structured').getAttribute('aria-pressed')`), 'true');

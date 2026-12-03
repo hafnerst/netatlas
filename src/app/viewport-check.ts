@@ -9,6 +9,7 @@
  */
 import { EXAMPLES } from '../generated/examples';
 import { App } from '../ui/app';
+import { Region } from '../ui/region-tabs';
 import { outlineStability } from './outline-check';
 
 interface Check {
@@ -18,6 +19,9 @@ interface Check {
 }
 
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** The parts of each region of the one-region layout that must be whole when it is in front (the first: the region). */
+const REGION_PARTS: { [r in Region]: string[] } = { diagram: ['#canvas-wrap'], objects: ['#outline'], inspector: ['#side', '#side .tabs', '#side-body'] };
 
 export async function runViewportCheck(app: App, doc: Document): Promise<Check[]> {
   const win = doc.defaultView as Window;
@@ -30,6 +34,38 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
   };
   const vw = (): number => root.clientWidth;
   const vh = (): number => root.clientHeight;
+  /** Open a header menu by its button; one that the header collapsed is reached through the overflow menu ("⋯" / "☰"), as a person would. */
+  const openTop = async (btnSel: string): Promise<void> => {
+    const b = q(btnSel);
+    if (b && !b.offsetWidth) {
+      click('#overflow-btn');
+      await tick();
+    }
+    click(btnSel);
+  };
+  const level = (): number => Number((q('header.topbar') as HTMLElement).getAttribute('data-tb') || '0');
+
+  /**
+   * The one-region layout (a small window, region-tabs.ts): the region in front fills the space under the
+   * tab strip, edge to edge; the other two are not shown (the diagram keeps its size behind, invisible).
+   */
+  const regionFills = (r: Region): string[] => {
+    const why: string[] = [];
+    const main = (q('main') as HTMLElement).getBoundingClientRect();
+    const bar = (q('#region-bar') as HTMLElement).getBoundingClientRect();
+    const box = (q(REGION_PARTS[r][0]) as HTMLElement).getBoundingClientRect();
+    if (bar.height < 1 || Math.abs(bar.top - main.top) > 1) why.push(`the region tabs are not at the top of the space (${Math.round(bar.top)}, ${Math.round(bar.height)}px high)`);
+    if (Math.abs(box.left - main.left) > 1 || Math.abs(box.right - main.right) > 1 || Math.abs(box.top - bar.bottom) > 1 || Math.abs(box.bottom - main.bottom) > 1) why.push(`the ${r} does not fill the space under the tabs (${Math.round(box.left)},${Math.round(box.top)} – ${Math.round(box.right)},${Math.round(box.bottom)}; space ${Math.round(main.left)},${Math.round(bar.bottom)} – ${Math.round(main.right)},${Math.round(main.bottom)})`);
+    for (const o of ['diagram', 'objects', 'inspector'] as Region[]) {
+      if (o === r) continue;
+      const e = q(REGION_PARTS[o][0]) as HTMLElement;
+      const cs = win.getComputedStyle(e);
+      if (cs.display !== 'none' && cs.visibility !== 'hidden') why.push(`the ${o} is shown behind the ${r}`);
+    }
+    const tab = q('#rt-' + r) as HTMLElement;
+    if (tab.getAttribute('aria-selected') !== 'true' || tab.tabIndex !== 0) why.push(`the ${r} tab is not the selected one`);
+    return why;
+  };
 
   /** Everything that must hold in every state of the page. Returns the problems found. */
   const problems = (): string[] => {
@@ -52,7 +88,10 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     // every part of the shell lies inside the window
     // (the start screen has no panels: they appear with the first model)
     const started = doc.body.getAttribute('data-state') !== 'empty';
-    const panels = started ? ['#outline', '#side', '#side .tabs', '#side-body'] : [];
+    // (a small window shows one region at a time: its tabs and the region in front, which fills the space under them)
+    const one = app.region();
+    const panels = !started ? [] : one ? ['#region-bar'].concat(REGION_PARTS[one]) : ['#outline', '#side', '#side .tabs', '#side-body'];
+    if (one) why.push(...regionFills(one));
     for (const sel of ['header.topbar', 'main', '#canvas-wrap', '#status'].concat(panels)) {
       const e = q(sel);
       if (!e) {
@@ -65,7 +104,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     }
     // the panels end where the status bar begins: nothing extends below the application's bottom edge
     const status = (q('#status') as HTMLElement).getBoundingClientRect();
-    for (const sel of started ? ['#side', '#outline', '#canvas-wrap'] : ['#canvas-wrap']) {
+    for (const sel of !started ? ['#canvas-wrap'] : one ? [REGION_PARTS[one][0]] : ['#side', '#outline', '#canvas-wrap']) {
       const r = (q(sel) as HTMLElement).getBoundingClientRect();
       if (r.bottom > status.top + 0.5) why.push(`${sel} extends below the status bar (${Math.round(r.bottom)} > ${Math.round(status.top)})`);
     }
@@ -136,6 +175,63 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
 
     // a long device form: every interface card open
     app.loadExampleNamed('enterprise-wan.yaml');
+    await tick();
+    {
+      // a small window: one region at a time, each filling the space under the tabs, which the arrow keys move along;
+      // selecting keeps the region, and Edit (naming the selection) goes to the Inspector. A larger window: all three side by side
+      const why: string[] = [];
+      const bar = q('#region-bar') as HTMLElement;
+      if (win.matchMedia('(max-height: 560px), (max-width: 720px)').matches) {
+        if (!app.region()) why.push('a small window does not show one region at a time');
+        for (const r of ['diagram', 'objects', 'inspector'] as Region[]) {
+          app.showRegion(r);
+          await tick();
+          why.push(...regionFills(r).map((w) => `${r}: ${w}`));
+        }
+        app.showRegion('diagram');
+        (q('#rt-diagram') as HTMLElement).focus();
+        (q('#region-tabs') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+        await tick();
+        if (app.region() !== 'objects' || doc.activeElement !== q('#rt-objects')) why.push(`→ on the Diagram tab: ${app.region()} in front, the focus on ${(doc.activeElement as HTMLElement).id}`);
+        app.select('device:hq-core1');
+        await tick();
+        const edit = q('#region-edit') as HTMLButtonElement;
+        if (app.region() !== 'objects') why.push(`selecting moved the region to ${app.region()}`);
+        if (edit.hidden || edit.getBoundingClientRect().width < 1 || (edit.textContent || '').indexOf('hq-core1') < 0) why.push(`no Edit button for the selection ("${edit.textContent}")`);
+        edit.click();
+        await tick();
+        if (app.region() !== 'inspector' || !(q('#side-body .inspector') as HTMLElement | null)) why.push(`Edit shows ${app.region()}, not the selection's form`);
+        if (!edit.hidden) why.push('Edit stays shown in the Inspector');
+        // + Add in the Objects list: the new device's form, or the draft of a link (nothing written yet), comes to the
+        // front with the cursor in its first field
+        for (const kind of ['link', 'device']) {
+          app.showRegion('objects');
+          await tick();
+          const add = q(`#outline-body [data-act="add-entity"][data-kind="${kind}"]`);
+          if (!add) {
+            why.push(`no + Add for the ${kind}s`);
+            continue;
+          }
+          add.click();
+          await tick();
+          const a = doc.activeElement as HTMLElement | null;
+          const field = !!a && (q('#side-body') as HTMLElement).contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.getClientRects().length > 0;
+          if (app.region() !== 'inspector' || !field) why.push(`+ Add (${kind}) from the Objects list: ${app.region()} in front, the focus on ${a ? a.id || a.tagName : 'nothing'}`);
+          app.mdoc && app.mdoc.markSaved();
+          app.loadExampleNamed('enterprise-wan.yaml');
+          await tick();
+        }
+        app.select(null);
+        app.showRegion('diagram');
+        await tick();
+        state('one region at a time: Diagram, Objects and Inspector each fill the space under their tabs; → moves; selecting keeps the region; Edit goes to the Inspector', why.concat(problems()));
+      } else {
+        if (app.region() || bar.getBoundingClientRect().height > 0) why.push('the region tabs are shown in a large window');
+        for (const id of ['outline', 'canvas-wrap', 'side']) if ((q('#' + id) as HTMLElement).getBoundingClientRect().width < 1) why.push(`#${id} is not shown`);
+        state('a large window: Objects, diagram and Inspector side by side, no region tabs', why);
+      }
+    }
+    app.showRegion('inspector');
     app.select('device:hq-core1');
     await tick();
     const cards = doc.querySelectorAll('#side-body details');
@@ -151,7 +247,10 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     await tick();
     const r = lastInput.getBoundingClientRect();
     state('focusing the last field of the form', r.bottom > vh() || r.top < 0 ? ['the focused field is outside the window'] : []);
+    app.showRegion('objects');
+    await tick();
     state('the model outline is longer than its panel', scrollsInside('#outline', true));
+    app.showRegion('inspector');
     {
       // the routing services of a device (its Protocols section) and the suggestions to enable one: inside the panel, nothing cut off sideways
       app.loadExampleNamed('consistency-checks.yaml');
@@ -239,7 +338,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       else hw2.push('no virtual switch card');
       await tick();
       const side4 = (q('#side-body') as HTMLElement).getBoundingClientRect();
-      const hparts = doc.querySelectorAll('#side-body input[data-act="netsvc"], #side-body details[data-svc-card] summary, #side-body details[data-vswitch] input, #side-body details[data-vswitch] select, #side-body button[data-act="add-guest"], #side-body [data-derived^="guests-"] button');
+      const hparts = doc.querySelectorAll('#side-body select[data-t="add-service"], #side-body [data-act="netsvc-off"], #side-body details[data-svc-card] summary, #side-body details[data-vswitch] input, #side-body details[data-vswitch] select, #side-body button[data-act="add-guest"], #side-body [data-derived^="guests-"] button');
       if (hparts.length < 8) hw2.push(`the Hypervisor's configuration shows ${hparts.length} parts`);
       for (let i = 0; i < hparts.length; i++) {
         const r = hparts[i].getBoundingClientRect();
@@ -256,7 +355,9 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       const tws: string[] = [];
       const view = { w: doc.documentElement.clientWidth, h: doc.documentElement.clientHeight };
       const checkPanels = (name: string): void => {
-        const exit = q('#ws-exit-banner') as HTMLElement | null;
+        // (a short window: Exit is in the header's pill, and the banner's own is not shown)
+        const pill = q('#ws-pill') as HTMLElement | null;
+        const exit = (pill && !pill.hidden ? q('#ws-pill-exit') : q('#ws-exit-banner')) as HTMLElement | null;
         const xr = exit ? exit.getBoundingClientRect() : null;
         if (!xr || xr.width < 1 || xr.right > view.w + 0.5) tws.push(`${name}: Exit is not shown whole`);
         for (const id of ['ws-an-left', 'ws-an-right', 'ws-an-dock', 'ws-exp-left', 'ws-exp-right', 'ws-exp-dock']) {
@@ -316,6 +417,26 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       app.runExperimentNow('cabinet-outage');
       await tick();
       checkPanels('Experiments');
+      {
+        // under 700 px high the workspace banner folds into the header as a pill (name and Exit): one header row, nothing clipped
+        const pill = q('#ws-pill') as HTMLElement | null;
+        const bar = q('header.topbar') as HTMLElement;
+        const why: string[] = [];
+        const shown = !!pill && !pill.hidden && pill.getBoundingClientRect().width > 0;
+        if (shown !== vh() < 700) why.push(`${vh()}px high: the pill is ${shown ? 'shown' : 'not shown'}`);
+        if (shown && pill) {
+          const pr = pill.getBoundingClientRect();
+          if (bar.getBoundingClientRect().height >= 60) why.push(`the header is ${Math.round(bar.getBoundingClientRect().height)}px high with the pill`);
+          if (bar.scrollWidth > bar.clientWidth + 1) why.push('the header content is wider than the header with the pill');
+          if (pr.left < -0.5 || pr.right > root.clientWidth + 0.5) why.push('the pill leaves the window');
+          const ex = q('#ws-pill-exit') as HTMLElement;
+          if (!pill.title || !/Experiments/.test(pill.getAttribute('aria-label') || '') || (ex.getAttribute('data-command') || '') !== 'ws.exit' || (ex as HTMLButtonElement).disabled) why.push('the pill lacks its title, accessible name or Exit command');
+          if (!/\S/.test((q('#ws-text') as HTMLElement).textContent || '') || (q('#ws-exit-banner') as HTMLElement).getBoundingClientRect().width > 0) why.push('the banner row keeps its text for screen readers but no second Exit');
+          const banner = q('#mode-banner') as HTMLElement;
+          if (banner.getBoundingClientRect().height > 2) why.push(`the banner still takes ${Math.round(banner.getBoundingClientRect().height)}px beside the pill`);
+        }
+        checks.push({ name: 'a short window folds the workspace banner into the header’s pill; a tall one keeps the banner', ok: !why.length, detail: why.join('; ') });
+      }
       // a run playing: its controls (Pause, the speed, Skip to result), its progress and what it waits for; a step with durations
       app.selectExperimentStep({ exp: 'dashboard', list: 'actions', index: 1 });
       app.runExperiment('dashboard');
@@ -367,7 +488,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         app.select('device:hq-rtr1');
         ctl.showTable('arp', 'hq-rtr1');
         await tick();
-        const fl = ctl.sim.engine.flights.filter((f) => !!f.hdr).slice(-1)[0];
+        const fl = ctl.sim.allFlights.filter((f) => !!f.hdr).slice(-1)[0];
         if (fl) ctl.inspectFlight(fl.id);
         // a layer of parameters open, Send test's options open, an event in effect
         (q('#sim-pw-l1-btn') as HTMLElement).click();
@@ -420,7 +541,8 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         };
         const regions = (): string[] => (shortSim ? [tabRegion(), 'sim-paneltabs', 'sim-dock'] : narrowSim ? ['canvas-wrap', 'sim-paneltabs', tabRegion() === 'outline' ? 'outline' : 'side', 'sim-dock'] : ['outline', 'canvas-wrap', 'side', 'sim-dock']);
         // a window with almost no room under the toolbar (300 % zoom): the clock and Exit stay reachable, nothing more is asked
-        const tiny = (q('main') as HTMLElement).clientHeight < 120;
+        // (with the one-row header, 300 % zoom leaves the main area about 150 px: the same "tiny" case as the three-row header's 80 px)
+        const tiny = (q('main') as HTMLElement).clientHeight < 160;
         const layoutOk = (): void => {
           if (tiny) {
             for (const id of ['sim-play', 'sim-exit']) inside('#' + id, rect(id));
@@ -453,71 +575,35 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         app.exitSimulation();
         await tick();
         if (doc.querySelector('.sim-table-panel')) why.push('the packet inspector stays open after Exit simulation');
-        if (!(q('#sim-dock') as HTMLElement).hidden || (q('#outline-body') as HTMLElement).getBoundingClientRect().width < 1) why.push('Exit simulation does not bring back the Objects list and close the panel');
+        // (a small window: the Objects list is back behind its tab)
+        if (!(q('#sim-dock') as HTMLElement).hidden || (app.region() ? (q('#rt-objects') as HTMLElement) : (q('#outline-body') as HTMLElement)).getBoundingClientRect().width < 1) why.push('Exit simulation does not bring back the Objects list and close the panel');
         state(`the simulation layout${shortSim ? ' (narrow and short: Diagram, Setup and Actions as tabs above the simulation panel)' : narrowSim ? ' (narrow: Setup and Actions as tabs above the simulation panel)' : ''} fits the browser window: setup, diagram, actions and the panel each whole, none over another; a table, the packet inspector, Senders, a parameter layer and Send test’s options open; the page does not scroll`, why.slice(0, 8).concat(problems()));
       }
       app.select(null);
       await tick();
     }
+    app.showRegion('diagram');
+    await tick();
     const zoom = (q('.zoombar') as HTMLElement).getBoundingClientRect();
     const canvas = (q('#canvas-wrap') as HTMLElement).getBoundingClientRect();
     state('diagram controls stay inside the diagram area', zoom.top < canvas.top || zoom.bottom > canvas.bottom || zoom.left < canvas.left || zoom.right > canvas.right || zoom.bottom > vh() ? ['the zoom bar leaves the diagram area'] : []);
-    {
-      // the Auto-arrange group: its label above one row of three buttons, inside a dashed frame, within the window
-      const g = q('#arrange-group') as HTMLElement;
-      const gr = g.getBoundingClientRect();
-      const tr = (q('#arrange-title') as HTMLElement).getBoundingClientRect();
-      const bs = ['default', 'compact', 'structured'].map((s) => (q('#btn-arrange-' + s) as HTMLElement).getBoundingClientRect());
-      const why: string[] = [];
-      const cs = (doc.defaultView as Window).getComputedStyle(g);
-      if (cs.borderTopStyle !== 'dashed') why.push('the group has no dashed frame');
-      // in a very short window the label is hidden (it stays the group's accessible name)
-      const short = (doc.defaultView as Window).matchMedia('(max-height: 400px)').matches;
-      if (short) {
-        if (tr.width > 1 || (q('#arrange-title') as HTMLElement).textContent !== 'Auto-arrange') why.push('in a very short window the label should be hidden, not removed');
-      } else {
-        if (tr.width < 1 || tr.height < 1) why.push('the label is not shown');
-        if (bs.some((b) => b.top < tr.bottom - 0.5)) why.push('the label is not above the buttons');
-      }
-      if (bs.some((b) => Math.abs(b.top - bs[0].top) > 0.5 || Math.abs(b.height - bs[0].height) > 0.5)) why.push('the buttons are not on one row');
-      if (bs[1].left < bs[0].right - 1.5 || bs[2].left < bs[1].right - 1.5 || bs[1].left > bs[0].right + 0.5 || bs[2].left > bs[1].right + 0.5) why.push('the buttons are not side by side');
-      if ([tr].concat(bs).some((r) => r.left < gr.left - 0.5 || r.right > gr.right + 0.5 || r.top < gr.top - 0.5 || r.bottom > gr.bottom + 0.5)) why.push('the label or a button leaves the frame');
-      if (gr.left < -0.5 || gr.right > vw() + 0.5 || gr.top < -0.5) why.push('the group leaves the window');
-      state('the Auto-arrange group: label above the three buttons, in one dashed frame', why);
-    }
-    {
-      // View, Auto-arrange and Filters: each a label above its controls in a dashed frame, all three alike
-      const win = doc.defaultView as Window;
-      const why: string[] = [];
-      const look: string[] = [];
-      for (const [id, controls] of [['view-group', '.seg button'], ['arrange-group', '.arrange-btn'], ['filters-group', '#view-filters > *']] as Array<[string, string]>) {
-        const g = q('#' + id) as HTMLElement;
-        const gr = g.getBoundingClientRect();
-        const title = g.querySelector('.tool-group-title') as HTMLElement;
-        const tr = title.getBoundingClientRect();
-        const cs = win.getComputedStyle(g);
-        const ts = win.getComputedStyle(title);
-        look.push([cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, cs.borderTopLeftRadius, cs.paddingTop, cs.paddingLeft, cs.rowGap, ts.fontSize, ts.color].join(' '));
-        if (cs.borderTopStyle !== 'dashed') why.push(`${id} has no dashed frame`);
-        const short = win.matchMedia('(max-height: 400px)').matches;
-        if (short ? tr.width > 1 || !(title.textContent || '').trim() : tr.width < 1 || tr.height < 1) why.push(short ? `the ${id} label should be hidden but kept in a very short window` : `the ${id} label is not shown`);
-        const shown = (Array.prototype.slice.call(g.querySelectorAll(controls)) as HTMLElement[]).filter((e) => e.offsetWidth > 0);
-        if (!shown.length) why.push(`${id} shows no controls`);
-        for (const e of shown) {
-          const r = e.getBoundingClientRect();
-          if (!short && r.top < tr.bottom - 0.5) why.push(`the ${id} label is not above "${(e.textContent || '').trim().slice(0, 16)}"`);
-          if (r.left < gr.left - 0.5 || r.right > gr.right + 0.5 || r.bottom > gr.bottom + 0.5) why.push(`"${(e.textContent || '').trim().slice(0, 16)}" leaves the ${id} frame`);
-        }
-        if (gr.left < -0.5 || gr.right > vw() + 0.5 || gr.top < -0.5) why.push(`${id} leaves the window`);
-      }
-      if (look.some((l) => l !== look[0])) why.push('the groups differ: ' + look.join(' | '));
-      state('the View, Auto-arrange and Filters groups: labels above their controls, the same dashed frame', why);
-    }
-
     // drop-downs of the toolbar open over the page: fully visible, not clipped by the toolbar, inside the window
     const popup = (sel: string): string[] => {
       const e = q(sel);
       if (!e || e.hidden) return [`${sel} is not shown`];
+      // a menu inside the overflow menu is an accordion group of it: the overflow menu is what lies over the page (and scrolls),
+      // and the group's last entry must be reachable by scrolling it
+      const host = sel === '#overflow-menu' ? null : e.closest('#overflow-menu');
+      if (host) {
+        const why = popup('#overflow-menu');
+        const hostEl = host as HTMLElement;
+        const entries = e.querySelectorAll('button');
+        if (entries.length) entries[entries.length - 1].scrollIntoView({ block: 'nearest' });
+        const last = entries.length ? entries[entries.length - 1].getBoundingClientRect() : null;
+        if (last && (last.bottom > vh() + 0.5 || last.top < -0.5)) why.push(`${sel}: the last entry cannot be reached by scrolling the overflow menu`);
+        hostEl.scrollTop = 0;
+        return why;
+      }
       const r = e.getBoundingClientRect();
       const why: string[] = [];
       if (r.width < 40 || r.height < 20) why.push(`${sel} has no room (${Math.round(r.width)}x${Math.round(r.height)})`);
@@ -529,7 +615,86 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       }
       return why;
     };
-    click('#find-btn');
+    {
+      // the header is ONE row at every size (it never wraps), and every control it collapsed is still reachable
+      const bar = q('header.topbar') as HTMLElement;
+      const lv = level();
+      const why: string[] = [];
+      if (bar.getBoundingClientRect().height >= 60) why.push(`the header is ${Math.round(bar.getBoundingClientRect().height)}px high: more than one row at level ${lv}`);
+      if (bar.scrollWidth > bar.clientWidth + 1) why.push(`the header content (${bar.scrollWidth}px) is wider than the header (${bar.clientWidth}px) at level ${lv}`);
+      const wide = vw() >= 1500;
+      if (wide !== (lv === 0) && vw() >= 1700 && lv !== 0) why.push(`level ${lv} in a ${vw()}px window: nothing should be collapsed this wide`);
+      // reachability: each collapsed part is behind exactly one visible button that opens it inside the window
+      const collapsed: Array<[string, string]> = [];
+      if (lv >= 3) collapsed.push(['#arrange-menu-btn', '#arrange-pop']);
+      if (lv >= 4) collapsed.push(['#filters-pop-btn', '#filters-pop']);
+      if (lv >= 5) collapsed.push(['#overflow-btn', '#overflow-menu']);
+      for (const [btn, panel] of collapsed) {
+        const b = q(btn) as HTMLButtonElement;
+        const r = b.getBoundingClientRect();
+        if (r.width < 10 || r.left < -0.5 || r.right > vw() + 0.5) why.push(`${btn} is not inside the window`);
+        if (!b.getAttribute('aria-expanded') || !b.getAttribute('aria-controls') || !b.getAttribute('aria-haspopup')) why.push(`${btn} lacks aria-expanded, aria-controls or aria-haspopup`);
+        if (!(b.getAttribute('aria-label') || (b.textContent || '').trim())) why.push(`${btn} has no name`);
+        b.click();
+        await tick();
+        why.push(...popup(panel).map((x) => `(${btn}) ${x}`));
+        if (b.getAttribute('aria-expanded') !== 'true') why.push(`${btn} does not say that it is open`);
+        b.click();
+        await tick();
+        if (!(q(panel) as HTMLElement).hidden) why.push(`${panel} does not close with its button`);
+      }
+      if (lv >= 5) {
+        // the menus that moved are all in the overflow menu, each one opens inside the window
+        click('#overflow-btn');
+        await tick();
+        for (const id of lv >= 6 ? ['#menu-btn', '#export-btn', '#find-btn', '#analyze-btn', '#simulate-btn', '#help-btn'] : ['#export-btn', '#find-btn', '#help-btn']) {
+          const mb = q(id) as HTMLElement;
+          if (!mb || !(q('#overflow-menu') as HTMLElement).contains(mb) || mb.getBoundingClientRect().width < 10) why.push(`${id} is not reachable in the overflow menu`);
+        }
+        app.openMenu(null);
+        await tick();
+      }
+      state(`the header is one row at level ${lv} (${vw()}px): everything it collapsed is reachable`, why);
+    }
+    {
+      // the View, Auto-arrange and Filters groups are told apart by a thin divider, not a dashed frame; their labels are for wide windows
+      const win = doc.defaultView as Window;
+      const why: string[] = [];
+      const lv = level();
+      const bar = q('header.topbar') as HTMLElement;
+      const wide = bar.clientWidth > 1600;
+      for (const [id, controls] of [['view-group', '.seg button'], ['arrange-group', lv >= 3 ? '#arrange-menu-btn' : '.arrange-btn'], ['filters-group', '#view-filters > *']] as Array<[string, string]>) {
+        if (id === 'filters-group' && lv >= 4) continue; // inside its popover (checked above)
+        const g = q('#' + id) as HTMLElement;
+        const gr = g.getBoundingClientRect();
+        const title = g.querySelector('.tool-group-title') as HTMLElement;
+        const tr = title.getBoundingClientRect();
+        const cs = win.getComputedStyle(g);
+        if (cs.borderTopStyle === 'dashed' || cs.borderLeftStyle !== 'solid') why.push(`${id} should be told apart by a solid divider, not a dashed frame`);
+        if (!(title.textContent || '').trim()) why.push(`the ${id} label was removed (it is the group's name)`);
+        if (wide ? tr.width < 1 || tr.height < 1 : tr.width > 1) why.push(wide ? `the ${id} label is not shown in a wide window` : `the ${id} label should be hidden (kept for screen readers) below 1600px`);
+        const shown = (Array.prototype.slice.call(g.querySelectorAll(controls)) as HTMLElement[]).filter((e) => e.offsetWidth > 0);
+        if (!shown.length) why.push(`${id} shows no controls`);
+        for (const e of shown) {
+          const r = e.getBoundingClientRect();
+          if (wide && r.top < tr.bottom - 0.5) why.push(`the ${id} label is not above "${(e.textContent || '').trim().slice(0, 16)}"`);
+          if (r.left < gr.left - 0.5 || r.right > gr.right + 0.5 || r.bottom > gr.bottom + 0.5) why.push(`"${(e.textContent || '').trim().slice(0, 16)}" leaves the ${id}`);
+        }
+        if (gr.left < -0.5 || gr.right > vw() + 0.5 || gr.top < -0.5) why.push(`${id} leaves the window`);
+      }
+      if (lv < 3) {
+        // the three arrange options: one row, side by side
+        const bs = ['default', 'compact', 'structured'].map((x) => (q('#btn-arrange-' + x) as HTMLElement).getBoundingClientRect());
+        if (bs.some((b) => Math.abs(b.top - bs[0].top) > 0.5 || Math.abs(b.height - bs[0].height) > 0.5)) why.push('the arrange buttons are not on one row');
+        if (bs[1].left < bs[0].right - 1.5 || bs[2].left < bs[1].right - 1.5 || bs[1].left > bs[0].right + 0.5 || bs[2].left > bs[1].right + 0.5) why.push('the arrange buttons are not side by side');
+      } else {
+        const lab = (q('#arrange-menu-btn') as HTMLElement).textContent || '';
+        if (!/^Arrange: \S/.test(lab.trim())) why.push(`the Arrange button does not name the strategy ("${lab.trim()}")`);
+      }
+      state('the View, Auto-arrange and Filters groups: divider instead of frame; labels only in a wide window; Arrange names its strategy when collapsed', why);
+    }
+
+    await openTop('#find-btn');
     await tick();
     state('Find menu open', popup('#find-menu'));
     click('#btn-find');
@@ -542,7 +707,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     app.closeFind();
 
     // Help: the menu, and both dialogs inside the window with their close buttons reachable; their text scrolls inside them
-    click('#help-btn');
+    await openTop('#help-btn');
     await tick();
     state('Help menu open', popup('#help-menu'));
     const helpDialog = (scroller: string): string[] => {
@@ -571,7 +736,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     state('Help → User Manual open', helpDialog('.manual'));
     (q('#modal') as HTMLElement).dispatchEvent(new Event('cancel', { cancelable: true }));
     await tick();
-    click('#help-btn');
+    await openTop('#help-btn');
     click('#btn-license');
     await tick(20);
     (q('#modal .license-full') as HTMLDetailsElement).open = true;
@@ -593,7 +758,24 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       if (gr.right > vw() + 0.5 || gr.left < -0.5) why.push('the filters leave the window');
       for (const e of parts) if (e.getBoundingClientRect().right > gr.right + 0.5) why.push(`${(e.textContent || '').trim()} sticks out of the filter group`);
       const more = q('#more-filters-btn') as HTMLButtonElement;
-      if (!more.hidden) {
+      if (level() >= 4) {
+        // the Filters popover: its button says what is off
+        const pb = q('#filters-pop-btn') as HTMLButtonElement;
+        pb.click();
+        await tick();
+        why.push(...popup('#filters-pop'));
+        const box = (Array.prototype.slice.call(doc.querySelectorAll('#filters-pop input[type="checkbox"]:not(:disabled)')) as HTMLInputElement[]).find((x) => x.offsetParent !== null) || null;
+        if (!box) why.push('the Filters popover shows no switch');
+        else {
+          box.click();
+          await tick();
+          if (!/ off/.test(pb.textContent || '') || !pb.classList.contains('filtered')) why.push('the Filters button does not say that a filter inside it is off');
+          box.click();
+          await tick();
+        }
+        pb.click();
+        await tick();
+      } else if (!more.hidden) {
         click('#more-filters-btn');
         await tick();
         why.push(...popup('#more-filters'));
@@ -630,26 +812,31 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       app.loadExample(0);
       await tick();
     }
-    click('#menu-btn');
+    await openTop('#menu-btn');
+    await tick();
+    // the examples are a submenu of the File menu: open it, so that the last example is the last entry
+    click('#btn-examples');
     await tick();
     const lastEntry = doc.querySelectorAll('#main-menu button');
     const menu = q('#main-menu') as HTMLElement;
-    menu.scrollTop = menu.scrollHeight;
+    const scroller = (menu.closest('#overflow-menu') as HTMLElement | null) || menu;
+    if (scroller === menu) menu.scrollTop = menu.scrollHeight;
+    else lastEntry[lastEntry.length - 1].scrollIntoView({ block: 'nearest' });
     const le = lastEntry[lastEntry.length - 1].getBoundingClientRect();
     state('File menu open', popup('#main-menu').concat(le.bottom > vh() + 0.5 ? ['the last example of the menu cannot be reached'] : []));
-    click('#menu-btn');
+    scroller.scrollTop = 0;
+    app.openMenu(null);
     await tick();
     state('File menu closed again', q('#main-menu') && !(q('#main-menu') as HTMLElement).hidden ? ['the menu did not close'] : []);
-    click('#export-btn');
+    await openTop('#export-btn');
     await tick();
     state('Export menu open', popup('#export-menu'));
-    click('#btn-export-as');
-    await tick();
-    state('Export submenu open (PNG, SVG)', (q('#export-formats') as HTMLElement).hidden ? ['the submenu did not open'] : popup('#export-menu'));
-    click('#export-btn');
+    state('Export menu entries (PNG, SVG) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`));
+    app.openMenu(null);
     await tick();
 
     // switching views and tabs
+    app.showRegion('inspector');
     for (const view of ['logical', 'physical']) {
       click(`[data-view-btn="${view}"]`);
       await tick();
@@ -688,6 +875,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     if (cancel) cancel.click();
     await tick(10);
 
+    app.showRegion('diagram');
     // the ports of the stress example, at this window size (and so at this zoom of the browser): every lane ends at a
     // port mark, every port is drawn, and no end label covers other text, measured with the browser's fonts
     for (const view of ['logical', 'physical']) {
@@ -734,6 +922,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     {
       const html = doc.documentElement;
       const before = html.getAttribute('data-theme');
+      app.showRegion('objects');
       for (const theme of ['light', 'dark']) {
         html.setAttribute('data-theme', theme);
         state(`${theme}: Objects list: folding and unfolding moves no section heading`, (await outlineStability(app, doc)).slice(0, 6));

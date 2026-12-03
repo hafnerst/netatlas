@@ -22,7 +22,9 @@
  * way (see serviceFromDefinition).
  */
 import { IpAddr, parseAddress, parsePrefix } from './ip';
-import type { Device, Interface, Model, RouterIdValue, ServiceConfig } from './types';
+import { simProfile } from './sim-profiles';
+import { relationDevices } from './types';
+import type { Device, Interface, Model, Relation, RouterIdValue, ServiceConfig } from './types';
 
 export type ParamType = 'int' | 'text' | 'ipv4' | 'address' | 'enum' | 'area' | 'net';
 export const PARAM_TYPES: readonly ParamType[] = ['int', 'text', 'ipv4', 'address', 'enum', 'area', 'net'];
@@ -41,9 +43,24 @@ export interface ParamDef {
   max?: number;
   /** enum: the allowed values */
   values?: string[];
-  /** values offered with one click (never filled in by themselves) */
+  /** values offered with one click (never filled in by themselves): values that carry knowledge, never the default */
   suggest?: string[];
+  /**
+   * The value in effect while none is written (shown as the field's
+   * placeholder, not as a chip). A timer's default comes from the protocol's
+   * simulation profile (paramDefault), so it is not repeated here.
+   */
+  dflt?: string;
   help?: string;
+  /**
+   * endpoint: whether it applies to a relation (the session) at all; a
+   * parameter that can't (route reflection on an eBGP session) is not
+   * offered. Absent: it always applies. The consistency checks read the
+   * same rule (bgpExternal), so the editor and the checks agree.
+   */
+  applies?: (model: Model, r: Relation) => boolean;
+  /** endpoint: one of the protocol's essential parameters, always shown; the others fold under More parameters (none marked: all shown) */
+  basic?: boolean;
 }
 
 /** Does a service use a router ID: it must have one, it may have one, or it has none. */
@@ -64,7 +81,7 @@ export interface ServiceDef {
 const int = (key: string, label: string, scope: ParamScope, min: number, max: number, extra: Partial<ParamDef> = {}): ParamDef => ({ key, label, type: 'int', scope, min, max, ...extra });
 
 /** Routing-protocol endpoint parameters the path tracer reads (per adjacency). */
-const COST = (max: number): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help: 'Added to a route’s metric over this adjacency (without it: a hop).' });
+const COST = (max: number, help: string): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help, basic: true });
 const DISTANCE: ParamDef = int('distance', 'Administrative distance', 'endpoint', 1, 255, { help: 'Of the routes learned over it (without it: the default).' });
 
 /** The groups of first-hop redundancy protocols: written at the interface. */
@@ -78,7 +95,7 @@ const fhrp = (id: string, label: string, groupMax: number, groupMin: number, pri
     int('group', 'Group', 'interface', groupMin, groupMax, { required: true, help: `The ${label} group number on this segment (${groupMin}–${groupMax}).` }),
     { key: 'virtual_ip', label: 'Virtual IP', type: 'address', scope: 'interface', required: true, help: 'The gateway address the group shares, in the interface’s subnet.' },
     { key: 'virtual_ipv6', label: 'Virtual IPv6', type: 'address', scope: 'interface', help: 'A second virtual address, for a dual-stack group (VRRPv3).' },
-    int('priority', 'Priority', 'interface', 0, prioMax, { suggest: ['100'], help: 'The member with the highest priority is active.' }),
+    int('priority', 'Priority', 'interface', 0, prioMax, { dflt: '100', help: 'The member with the highest priority is active.' }),
   ],
 });
 
@@ -91,9 +108,11 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     builtin: true,
     params: [
       int('asn', 'Local AS number', 'device', 1, 4294967295, { required: true, help: 'The device’s own AS (1–4294967295); iBGP or eBGP follows from both ends.' }),
-      int('peer-as', 'Peer AS expected', 'endpoint', 1, 4294967295, { help: 'The AS this device expects the other end to be in.' }),
-      int('hold', 'Hold time (s)', 'endpoint', 0, 65535, { suggest: ['90'], help: 'The hold time this device proposes in its OPEN; the session uses the smaller of both. 0: no keepalives and no hold timer; 1 and 2 are refused by the peer.' }),
-      int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { suggest: ['30'], help: 'At most a third of the negotiated hold time is used.' }),
+      int('peer-as', 'Peer AS expected', 'endpoint', 1, 4294967295, { basic: true, help: 'The AS this device expects the other end to be in.' }),
+      int('hold', 'Hold time (s)', 'endpoint', 0, 65535, { basic: true, help: 'The hold time this device proposes in its OPEN; the session uses the smaller of both. 0: no keepalives and no hold timer; 1 and 2 are refused by the peer.' }),
+      int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { basic: true, help: 'At most a third of the negotiated hold time is used.' }),
+      { key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).', applies: (m, r) => !bgpExternal(m, r) },
+      { key: 'cluster-id', label: 'Cluster ID', type: 'text', scope: 'endpoint', help: 'On the reflector: its cluster, a dotted quad or a number (default: its router ID).', applies: (m, r) => !bgpExternal(m, r) },
       DISTANCE,
     ],
   },
@@ -105,12 +124,12 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     builtin: true,
     params: [
       int('process', 'Process ID', 'device', 1, 65535, { suggest: ['1'], help: 'Only where the platform numbers its OSPF processes.' }),
-      { key: 'area', label: 'Area', type: 'area', scope: 'endpoint', suggest: ['0.0.0.0'], help: 'A number or a dotted area id (0 and 0.0.0.0 are the backbone).' },
-      { key: 'network-type', label: 'Network type', type: 'enum', scope: 'endpoint', values: ['broadcast', 'point-to-point', 'non-broadcast', 'point-to-multipoint'], help: 'Broadcast unless written (a tunnel: point-to-point); broadcast and non-broadcast elect a DR and BDR.' },
-      int('priority', 'Router priority', 'endpoint', 0, 255, { suggest: ['1'], help: 'DR / BDR election on broadcast and non-broadcast networks (default 1); 0: never DR or BDR.' }),
-      int('hello', 'Hello interval (s)', 'endpoint', 1, 65535, { suggest: ['10'] }),
-      int('dead', 'Dead interval (s)', 'endpoint', 1, 65535, { suggest: ['40'] }),
-      COST(65535),
+      { key: 'area', label: 'Area', type: 'area', scope: 'endpoint', dflt: '0', basic: true, help: 'A number or a dotted area id (0 and 0.0.0.0 are the backbone).' },
+      { key: 'network-type', label: 'Network type', type: 'enum', scope: 'endpoint', basic: true, values: ['broadcast', 'point-to-point', 'non-broadcast', 'point-to-multipoint'], help: 'Broadcast unless written (a tunnel: point-to-point); broadcast and non-broadcast elect a DR and BDR.' },
+      int('priority', 'Router priority', 'endpoint', 0, 255, { dflt: '1', help: 'DR / BDR election on broadcast and non-broadcast networks (default 1); 0: never DR or BDR.' }),
+      int('hello', 'Hello interval (s)', 'endpoint', 1, 65535),
+      int('dead', 'Dead interval (s)', 'endpoint', 1, 65535),
+      COST(65535, 'The interface cost (without it: 100 Mbit/s ÷ the link speed, at least 1).'),
       DISTANCE,
     ],
   },
@@ -122,8 +141,8 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     builtin: true,
     params: [
       { key: 'net', label: 'NET (system ID)', type: 'net', scope: 'device', required: true, help: 'e.g. 49.0001.1921.6800.1001.00: area, system ID, selector 00.' },
-      { key: 'level', label: 'Level', type: 'enum', scope: 'device', values: ['level-1', 'level-2', 'level-1-2'], suggest: ['level-2'] },
-      COST(16777215),
+      { key: 'level', label: 'Level', type: 'enum', scope: 'device', values: ['level-1', 'level-2', 'level-1-2'], dflt: 'level-2' },
+      COST(16777215, 'The interface metric (without it: 10).'),
       DISTANCE,
     ],
   },
@@ -133,7 +152,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     routerId: 'optional',
     sessions: true,
     builtin: true,
-    params: [int('asn', 'EIGRP AS number', 'device', 1, 65535, { required: true, help: 'The autonomous system of the EIGRP process (1–65535).' }), COST(4294967295), DISTANCE],
+    params: [int('asn', 'EIGRP AS number', 'device', 1, 65535, { required: true, help: 'The autonomous system of the EIGRP process (1–65535).' }), COST(4294967295, 'The interface delay in tens of µs (without it: 1 at 1 Gbit/s, 10 at 100 Mbit/s).'), DISTANCE],
   },
   {
     id: 'rip',
@@ -151,7 +170,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     sessions: true,
     builtin: true,
     params: [
-      { key: 'mode', label: 'Mode', type: 'enum', scope: 'device', values: ['sparse', 'dense', 'ssm'], suggest: ['sparse'] },
+      { key: 'mode', label: 'Mode', type: 'enum', scope: 'device', values: ['sparse', 'dense', 'ssm'], dflt: 'sparse' },
       { key: 'rp', label: 'Rendezvous point', type: 'address', scope: 'device', help: 'The static RP of the sparse-mode groups (an address of a router of the model).' },
       { key: 'candidate_rp', label: 'Candidate RP', type: 'enum', scope: 'device', values: ['yes', 'no'], help: 'It offers itself as RP (bootstrap router mechanism, RFC 5059).' },
       { key: 'candidate_bsr', label: 'Candidate BSR', type: 'enum', scope: 'device', values: ['yes', 'no'], help: 'It may become the bootstrap router that announces the RP.' },
@@ -163,7 +182,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
     routerId: 'none',
     sessions: true,
     builtin: true,
-    params: [{ key: 'interval', label: 'Interval', type: 'text', scope: 'endpoint', suggest: ['300ms'] }, int('multiplier', 'Multiplier', 'endpoint', 1, 255, { suggest: ['3'] })],
+    params: [{ key: 'interval', label: 'Interval', type: 'text', scope: 'endpoint', suggest: ['300ms'] }, int('multiplier', 'Multiplier', 'endpoint', 1, 255)],
   },
   fhrp('vrrp', 'VRRP', 255, 1, 254),
   fhrp('hsrp', 'HSRP', 4095, 0, 255),
@@ -271,6 +290,13 @@ export function bgpAsn(d: Device | undefined): number | undefined {
   return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
 }
 
+/** A device's EIGRP AS number (only with EIGRP enabled). */
+export function eigrpAsn(d: Device | undefined): number | undefined {
+  const s = serviceOf(d, 'eigrp');
+  const v = s ? s.values.get('asn') : undefined;
+  return v !== undefined && /^[0-9]+$/.test(v) ? Number(v) : undefined;
+}
+
 /** The service a relation's protocol is (by its base protocol), when it is one. */
 export function serviceOfProtocol(model: Model, base: string): ServiceDef | undefined {
   return model.services.get(base);
@@ -282,4 +308,31 @@ export function routerIdServices(model: Model, d: Device): string[] {
     const def = model.services.get(s.id);
     return !!def && usesRouterId(def);
   }).map((s) => s.id);
+}
+
+/**
+ * The value a parameter has while none is written: its own default, else
+ * the timer of the protocol's simulation profile that it sets (OSPF hello
+ * 10, BGP hold 90 …), in the parameter's unit. Undefined: no default.
+ */
+export function paramDefault(service: string, p: ParamDef): string | undefined {
+  if (p.dflt !== undefined) return p.dflt;
+  const prof = simProfile(service);
+  const t = prof ? prof.timers.find((x) => x.param === p.key) : undefined;
+  if (!t) return undefined;
+  return p.type === 'int' ? String(t.seconds) : `${t.seconds}s`;
+}
+
+/**
+ * Is a BGP relation an eBGP session: written as "ebgp", or its two devices
+ * in different ASes (RFC 4456 §2: route reflection is within one AS).
+ */
+export function bgpExternal(model: Model, r: Relation): boolean {
+  const asns = relationDevices(r).map((d) => bgpAsn(model.index.devices.get(d)));
+  return r.protocol === 'ebgp' || (asns.length === 2 && asns[0] !== undefined && asns[1] !== undefined && asns[0] !== asns[1]);
+}
+
+/** Does an endpoint parameter apply to a relation (see ParamDef.applies)? */
+export function paramApplies(p: ParamDef, model: Model, r: Relation): boolean {
+  return !p.applies || p.applies(model, r);
 }

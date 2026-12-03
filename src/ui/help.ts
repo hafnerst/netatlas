@@ -34,9 +34,11 @@ const MANUAL: Section[] = [
       '**Load example**: choose a built-in example and press **Load**.',
     ],
     notes: [
-      'The same commands are in the **File** menu at any time. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
+      'The same commands are in the **File** menu at any time, the examples under **File → Open example**, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
+      'A dialog has a **Help** button in its title row: it opens this manual at the dialog’s chapter, over the dialog. Closing the manual returns to the dialog with everything you typed in it.',
       'NetAtlas is this one HTML file: open `netatlas.html` (the built file, not `src/index.html`) in Chrome, Edge, Firefox or Safari. It needs no server, no installation and no network connection, so it also works on a computer without one.',
       '**File → Close model** returns to the start screen; with unsaved changes it offers to save first, to discard them or to cancel.',
+      'A confirmation that deletes or replaces something opens with the keyboard on **Cancel**, so a stray `Enter` does nothing. Short messages (“Saved …”) appear at the top of the diagram for a few seconds, longer ones for longer; they wait while the pointer is over them.',
     ],
     figures: [['start', 'The start screen: New model, Open model… or Load example.']],
   },
@@ -46,7 +48,7 @@ const MANUAL: Section[] = [
     steps: [
       '**File → Save model as…** (`Ctrl+Shift+S`) saves the model under a name and in a place you choose, and links the model to that file.',
       '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
-      '**Export → Export view as… → PNG** or **SVG** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
+      '**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
     ],
     notes: [
       'A small dot on the file name in the status bar means that there are unsaved changes.',
@@ -54,8 +56,8 @@ const MANUAL: Section[] = [
       'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
     ],
     figures: [
-      ['file-menu', 'The File menu: new, open, save and close a model, and the examples.'],
-      ['export-menu', 'Export → Export view as… with its two formats.'],
+      ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
+      ['export-menu', 'The Export menu: Export view as PNG… and Export view as SVG….'],
     ],
   },
   {
@@ -71,7 +73,11 @@ const MANUAL: Section[] = [
       'Every relation starts at the **port** of the interface it names: a solid bar on the side of the device box, beside that interface\'s row, with the interface\'s name next to it (for a tunnel also its source, after `src:`). A relation that names only the device starts at the hollow port beside the device\'s name. In the physical view a cable ends at the port it is plugged into, and the member ports of a LAG sit in a bracket named by the LAG.',
       'Point at an interface, a relation or a cable to see what belongs together: the interface\'s row, its port and every relation and cable attached to it are outlined. Selecting a relation or cable highlights the interfaces at both of its ends.',
     ],
-    notes: ['If moving objects by hand makes labels or boxes overlap, a note over the diagram says so; **Auto-arrange** places everything without overlaps again.'],
+    notes: [
+      'If moving objects by hand makes labels or boxes overlap, a note over the diagram says so; **Auto-arrange** places everything without overlaps again.',
+      'The toolbar is always one line. In a narrower window, Auto-arrange becomes one **Arrange** menu and the filters one **Filters** popover; Help, Export and Find move into the **⋯** menu, and in a window under about 1,000 px wide the menus go into **☰ Menu**. A button that hides a setting other than the default says so.',
+      'In a small window (under about 560 px high or 720 px wide, as at 200 % zoom) the Edit workspace shows one region at a time: the **Diagram · Objects · Inspector** tabs switch between them, and **Edit** with the selection’s name opens its form. A command that needs another region (Find, Connect, **+ Add**) brings it to the front.',
+    ],
     figures: [
       ['physical', 'The physical view. Toolbar at the top, the object list (Objects) on the left, diagram in the middle, panels (Edit, Details, Legend …) on the right.'],
       ['logical', 'Part of the logical view of a metro ring: routers with their loopbacks, and the iBGP, LDP and RSVP-TE relations between them.'],
@@ -95,7 +101,7 @@ const MANUAL: Section[] = [
     steps: [
       '**Find → Find in diagram…** (`/`) opens a search bar over the diagram. Type an ID, label, address, prefix, protocol, a route\'s prefix or next hop, or a VLAN (`vlan 20` finds the cables carrying it); press `Enter` or click a match to select it. `Esc` closes the bar.',
       '**Find → Filter object list…** shows a filter box above the object list on the left. It narrows the list only; the diagram is not changed. `Esc` or **×** clears it.',
-      'The **Filters** group in the toolbar chooses what the diagram shows: **Devices ▾** for some devices only, **Device types ▾** for some types of device, and switches for labels, groups, networks and routes. Nothing is deleted, and positions in a filtered view are temporary.',
+      'The **Filters** group in the toolbar (in a narrower window, the **Filters** popover) chooses what the diagram shows: **Devices ▾** for some devices only, **Device types ▾** for some types of device, and switches for labels, groups, networks and routes. Nothing is deleted, and positions in a filtered view are temporary.',
       '**Device types ▾** lists the types the model uses, each with its number of devices (a type the model does not use is left out); a Switch with Layer 2 and Layer 3 switches has both under it. Untick a type to hide its devices and what only they connect; the other devices stay where they are. **Select all** and **Clear** tick or untick every type; the button and the status bar say what is shown (*Device types: 3 of 8*).',
       'The two filters combine: the diagram shows the selected devices whose type is ticked. A device hidden by its type stays ticked in **Devices ▾**, marked *hidden: type Server off*; ticking its type again brings back exactly the view before. With every device and type shown again, the complete diagram returns with its saved positions.',
     ],
@@ -111,16 +117,18 @@ const MANUAL: Section[] = [
     steps: [
       'Click an object in the diagram or in the object list (**Objects**, on the left). The **Edit** tab on the right opens it; **Details** gives a read-only summary.',
       'Type in a field. A change applies when you press `Enter` or leave the field. Undo and redo with `Ctrl+Z` / `Ctrl+Y` or the arrows in the toolbar.',
-      '**+ Add** next to a section of the object list adds a device, link, network, relation, group or protocol. Whatever you add (also an interface, a route, an address …) is selected, scrolled into view, and the cursor is in its first field with the proposed text selected: just type. `Ctrl+Z` right away takes it back.',
+      '**+ Add** next to a section of the object list adds a device, network, group or protocol (a new device starts at its **Type**). Whatever you add (also an interface, a route, an address …) is selected, scrolled into view, and the cursor is in its first field with the proposed text selected: just type. `Ctrl+Z` right away takes it back. On **Links** and **Relations**, **+ Add** opens a draft, as Connect does: nothing is written until both ends (and a relation’s protocol) are chosen and you press **Create physical link** or **Create relation**.',
+      'A form starts with what is used most: a device’s **Identity** and **Interfaces**. Rarely used sections are folded to a one-line summary (a click opens one), and the chips of the section index under the header jump to each part. A field’s hint shows while you use the field or when it has an error, or with its **ⓘ** button; **Show all field hints** shows them all. An empty field shows its default (*10 (default)*). A problem is shown once: at its field, or as a count on the folded section that holds it (a click opens it), or in the list under the header.',
       '**Duplicate** copies an object under a new ID; **Delete** asks first and can be undone. Both are at the top of the Edit tab, and on the row under the pointer in the object list (also on the focused row, and on the selected row of a touch screen).',
     ],
     notes: [
       'The Edit tab marks what is selected with **▸ Selected** and a bar on the left: the object\'s header, the selected interface\'s card, or, when you clicked a line of the diagram such as an address, VLAN or VRF, that very field. It scrolls there if needed.',
       'The **Problems** tab lists every error and warning; click one to go to the object.',
+      'A device, cable, network, group, relation or interconnect can have one **documentation link** (**Documentation link** at the top of its **Identity** section, never folded: an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). **Open ↗** beside the field, or **Open documentation** in the form\'s header, opens it in a new tab. The diagram shows a small link icon on the object: point at the icon to see the URL, click it to open the link. **Open documentation link of selection** in the command palette does the same.',
       'Drag the grip on the side panel\'s left edge to make it wider or narrower (double-click resets it), or focus it with `Tab` and use `←` and `→`. The width is remembered in this browser.',
     ],
     figures: [
-      ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, then the fields in titled cards.'],
+      ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, the section index (Interfaces, Routing, Services, Policy, More), Identity with the Documentation link, then the interfaces with their rows folded.'],
       ['quick-actions', 'Duplicate and Delete on the row under the pointer in the object list.'],
       ['edit-mark', 'An address clicked in the diagram: the Edit tab marks that address of the interface.'],
     ],
@@ -194,8 +202,10 @@ const MANUAL: Section[] = [
       'Select a router, Layer 3 switch, firewall, load balancer, proxy or gateway. Its **Protocols** card lists what it runs.',
       'If its relations use a protocol it doesn’t run, a suggestion such as **+ Enable OSPF · used by ospf-13** enables it with one click. Otherwise choose one under **Enable a protocol…**.',
       'Fill in what the protocol requires: BGP’s **Local AS number**, OSPF’s **Router ID** (a loopback such as `lo0`, or an IPv4 address), IS-IS’s NET. Until then they are errors, here and in Problems.',
-      'For VRRP or HSRP, open the interface and press **+ VRRP group**: its group number, virtual IP and priority.',
+      'For VRRP or HSRP, open the interface and press **+ VRRP group**: its group number, virtual IP and priority. Preemption is on for VRRP and off for HSRP, GLBP and CARP; the relation’s `preempt: true` or `false` changes it.',
       '**Disable** removes a protocol and its values, after listing them; Ctrl+Z brings them back.',
+      'BGP passes a route learned from an internal peer to no other internal peer (iBGP split horizon): the iBGP speakers of an AS need a full mesh of sessions, or a route reflector. On an iBGP relation, the reflector’s end has **Route-reflector client** (*true*: the other end is its client) and, for redundant reflectors of one cluster, **Cluster ID**. Each router installs one best BGP path per prefix.',
+      'Without a written `cost` on a relation, the IGPs cost a link as real devices do: OSPF 100 Mbit/s ÷ the port’s speed (at least 1), IS-IS 10, EIGRP its composite metric from bandwidth and delay; RIP counts hops. Up to 4 equal-cost paths are used (a device’s `max_paths` changes that). A written `cost` (or `distance`) wins.',
       '**Routing policy** (a collapsed line on BGP, OSPF, IS-IS, EIGRP and RIP) says what the device advertises: by default every connected network, else the prefixes under **Advertise**; a **Default route** (always, or only while it has one); what it **Redistributes**; and the ordered **Import** and **Export** rules (**+ permit rule**, **+ deny rule**; action, prefix, peer, the lengths and BGP’s local preference or prepend under **More**). The first matching rule decides; a route no rule matches is denied. OSPF and IS-IS flood what they learn: they have **Import** rules only, which decide what the router installs.',
     ],
     notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. Communication and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, Layer 3 switch or firewall has a **Network policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose; its **Rules** (first match wins: action, source, destination, protocol, port; the name, source port, interfaces and zones under **More**) filter what it forwards, statefully on a firewall unless **Stateful** says otherwise. IP protocols without ports (GRE, ESP …) are decided by rules with protocol *any* (else the default action) and tracked by their address pair and protocol number, so one protocol’s session never lets another through; an ICMP error about a session’s packet (Fragmentation Needed, Packet Too Big …) belongs to that session. Communication, Design review and the simulation decide by the same rules and name the rule that decided. Without a policy a firewall keeps its relations and allow list.'],
@@ -231,12 +241,13 @@ const MANUAL: Section[] = [
       'Every entry of **Analyze** opens the **Analyze** workspace, in place of the Objects list and the Inspector. It is organized by the question you ask: **Overview** (where to start), **Communication** (can this communicate, and why not), **Resilience** (what stops working when something fails; single-component failures, outage impact, capacity), **Design review** (the consistency findings, and the requirements saved with the model) and **Addressing** (conflicts, overlaps, allocation). The buttons at the top of the left panel switch between them (the arrow keys move); each keeps its question, its result and its selection.',
       'Every task uses the panels the same way: on the **left** the **Question** (what, from where to where, on what, with what options; one primary action), at the **bottom** the **Answer and results** (the answer first, what was evaluated, what limits it, then the tables), on the **right** the **Evidence** of what you select in the results: what it is, the result’s context, the explanation, the evidence and decisions, the objects it concerns and what to inspect next. An editor shown there says it is one: its own title, **Save changes** and **Cancel**.',
       'Selecting a result item (a row, a layer, a hop, an issue) shows its evidence; nothing is computed again and no simulated clock moves. **Close evidence** or `Esc` lets it go, and the keyboard returns to where it was chosen from. Following a result into another task (a dependency into Communication, a requirement’s communication) offers **← Back to …**, which returns to that result and item.',
-      'Under **Relevant objects**: **Locate in diagram**, **Fit relevant objects**, **Show only relevant objects** (a display filter: the analysis keeps its scope) and **Restore previous view**. The layout of the panels is your choice: **Balanced**, **Diagram-focused** or **Results-focused** (in the results’ head).',
+      'Under **Relevant objects**: **Locate in diagram**, **Fit relevant objects**, **Show only relevant objects** (a display filter: the analysis keeps its scope) and **Restore previous view**. The diagram keeps one large, steady area: the panels around it have fixed sizes, and only you change them (drag the splitter above the results, or use its arrow keys).',
       '`F6` / `Shift+F6` move the keyboard between the left panel, the diagram, the right panel and the results. `Esc` is layered: an editor is cancelled, then the evidence let go; in a panel’s field it never leaves the workspace; in the diagram it ends a path or a focus first, then leaves Analyze. Entering or leaving changes nothing in the model.',
     ],
     notes: [
       'From a running simulation, Analyze pauses it and keeps it: its analyses read a frozen snapshot of it (or the configured model, as you choose under **Next computation**), never the live state. **Exit Analyze** returns to the simulation and resumes it. From Experiments, a running experiment goes on.',
       'Loading another model clears what belonged to the old one: its results, selections, recent and pinned results and pending work; nothing of it is shown for the new model. An edit of the same model keeps a result, marked **Outdated** (Refresh computes it again).',
+      'In a window under about 700 px high, the workspace banner is a small badge in the toolbar with the workspace’s name and **Exit**.',
       'In a narrow window (or zoomed in strongly) Analyze shows one working surface at a time — **Question**, **Results**, **Evidence**, **Diagram** — under tabs; the page never scrolls sideways. Asking a question shows its results, selecting an item its evidence.',
     ],
   },
@@ -274,7 +285,7 @@ const MANUAL: Section[] = [
       'A **saved failure set** (a failure domain: a named set of components assumed to become unavailable together — a rack, a room, shared power, a conduit, a provider) is an optional shortcut: **Add saved failure set…** copies its components into the condition, each marked as coming from it; removing one there does not change the saved set. **Define failure domains…** opens their editor: **Add failure domain**, a name, its kind and its members — a model edit with undo. A group of the diagram is no failure domain unless one names it; deleting one names the requirements that use it.',
       '**Resilience: capacity**: the traffic the model states (demands, applications with an interval) against the speeds it states, with no failure or under a failure condition: per demand the resource and direction that decide, the bounds of an equal split over equal-cost paths and of all on one path, what is missing (a speed not written), and what changes under the condition (overloaded although still carried, no longer carried, now depending on the distribution).',
     ],
-    notes: ['An outage is a hypothetical condition on the configured model, not a probability or a production availability; no protocol convergence, recovery time or transient loss is claimed, and capacity is no measured throughput or hardware performance. Losing a DHCP server stops new assignments and renewals; leases already given last until they end. The failure follows the model: what runs `over` it, LAGs with their minimum links, VRRP groups failing over. Nothing in the model changes. The tables can be copied or saved as CSV or text, with the context and coverage.'],
+    notes: ['An outage is a hypothetical condition on the configured model, not a probability or a production availability; no protocol convergence, recovery time or transient loss is claimed, and capacity is no measured throughput or hardware performance. Losing a DHCP server stops new assignments and renewals; leases already given last until they end. The failure follows the model: what runs `over` it, LAGs with their minimum links, VRRP groups failing over. Nothing in the model changes. The tables can be copied or saved as CSV or text, with the context and coverage. In a CSV, a text cell that starts with `=`, `+`, `-`, `@` or a tab begins with an apostrophe (`\'`), so that a spreadsheet shows it as text and never runs it as a formula; counts stay numbers.'],
     figures: [['spof', 'Resilience for the enterprise WAN: single-component failures with their separate measures, and the evidence of the firewall failing alone.']],
   },
   {
@@ -344,9 +355,10 @@ const MANUAL: Section[] = [
     title: 'Work in the simulation layout',
     steps: [
       'While a simulation runs, the window has three parts around the diagram. On the left, **Simulation setup**: the **Protocol traffic shown** (as in the dialog; a change never restarts anything, the simulation keeps running every protocol), the **Senders** (collapsed; its heading sums them up), the **Layer 1–4 parameters** (a change applies at once and is written to the event log), and the **Table timers** scale.',
-      'On the right, **Actions**: **Network events**, six actions each with its own form: **Send network packets**, **Join multicast group**, **Leave multicast group**, **Start multicast stream**, **Interface actions** and **Start application** (each chooses its device and interface itself; nothing needs to be selected first). The two buttons beside the **Network events** heading, **Expand all** and **Collapse all**, open or close those six forms at once (not Active events, not a form’s **More options**); hiding a form keeps what you typed and stops nothing; a button that would change nothing is disabled. Below them **Active events**, everything they started with its state and result, and the other changes in effect (a failed cable, a device powered off); then the selected device’s **Simulation** settings. A click in the diagram opens a menu for that object: **Fail link**, **Power off**, its tables, its broadcast domain, and the four actions with that device filled in.',
+      'On the right, **Actions**: **Network events**, six actions each with its own form: **Send network packets**, **Join multicast group**, **Leave multicast group**, **Start multicast stream**, **Interface actions** and **Start application** (each chooses its device and interface itself; nothing needs to be selected first); a model with interconnects adds **Send illustrative data** and **Non-IP failures**. The two buttons beside the **Network events** heading, **Expand all** and **Collapse all**, open or close all of these forms at once (not Active events, not a form’s **More options**); hiding a form keeps what you typed and stops nothing; a button that would change nothing is disabled. Below them **Active events**, everything they started with its state and result, and the other changes in effect (a failed cable, a device powered off); then the selected device’s **Simulation** settings. A click in the diagram opens a menu for that object: **Fail link**, **Power off**, its tables, its broadcast domain, and the Network events it can take part in (**Send network packets…**, **Join multicast group…**, **Start multicast stream…**, **Start application…**) with that device filled in.',
       'Under them, the **simulation panel**, by default its header and exactly three rows of the status and three of the log (also its lowest; measured, so it fits the theme and zoom): **Play / Pause**, **Step**, the state (*Playing*, *Paused*, *Paused: inspecting packet*), the **Speed**, the **Pacing**, **Skip idle time**, the simulated time and **Exit simulation**; on the left the **Status** of the protocols’ sessions, or a table of the selected device; on the right the **Event log**, filtered by text, layer, cast and protocol, and **Show all senders**. While you point at the log or use it, new events wait, so that a row doesn’t move under your click. Drag the line above the panel to change its height (or focus it and use `↑` `↓`, `Enter` for the default; double-click it for the default); it is remembered.',
       '`F6` moves the keyboard between the setup, the diagram, the actions and the simulation panel (`Shift+F6` back).',
+      'A screen reader announces *Playing*, *Paused* and the end of the simulation, not the running clock; read the time in the simulation panel.',
       'After **Exit simulation** the Objects list and the Inspector are back, with the tab and the selection you had; the diagram keeps its zoom and position.',
     ],
     notes: ['In a window narrower than 1100 px the side panels are narrower. Below 860 px **Setup** and **Actions** are tabs above the simulation panel; in a window that is also not tall, **Diagram**, **Setup** and **Actions** take turns there. The page never scrolls.'],
@@ -436,14 +448,14 @@ const MANUAL: Section[] = [
     id: 'services',
     title: 'Run DHCP and DNS servers',
     steps: [
-      'Select a router, a Layer 3 switch, a routed firewall, a server, a VM or a container and open the **Edit** tab. Its **Services** card has the checkboxes **DHCP server** and **DNS server** (as far as it may run them), both off (a server’s also **Hypervisor** and **Container engine**: see *Model hypervisors, VMs and containers*).',
-      'Tick **DHCP server**: it needs a scope, reported as an error until there is one. Press **+ Add scope** and fill in the **Network**, the **Address range**, the **Default gateway** and the **DNS servers**; the buttons under them suggest a free range, the network’s gateway and the model’s DNS servers. **Lease time** (1 day if empty), **Excluded addresses**, **Reservations** (a MAC address and its address) and **Domain name** are optional.',
-      'Tick **DNS server** and press **+ Add zone**: name it (*campus.example*). The model’s DNS names in that zone are its A and AAAA records, listed read-only with the interface each comes from; add your own A, AAAA and CNAME records under them. **Listening address**, **Forwarders** and **Reverse zones** are optional.',
+      'Select a router, a Layer 3 switch, a routed firewall, a server, a VM or a container and open the **Edit** tab. In its **Services** section, **Add service…** offers **DHCP server** and **DNS server** as far as it may run them (a server’s also **Hypervisor** and **Container engine**: see *Model hypervisors, VMs and containers*). Each service it runs is a card, folded to a summary line (*DHCP server · 2 scopes*); a click opens it.',
+      'Choose **DHCP server**: it needs a scope, reported as an error until there is one. Press **+ Add scope** and fill in the **Network**, the **Address range**, the **Default gateway** and the **DNS servers**; the buttons under them suggest a free range, the network’s gateway and the model’s DNS servers. **Lease time** (1 day if empty), **Excluded addresses**, **Reservations** (a MAC address and its address) and **Domain name** are optional.',
+      'Choose **DNS server** and press **+ Add zone**: name it (*campus.example*). The model’s DNS names in that zone are its A and AAAA records, listed read-only with the interface each comes from; add your own A, AAAA and CNAME records under them. **Listening address**, **Forwarders** and **Reverse zones** are optional.',
       'A client is an interface with **DHCP** on. In another subnet, give its gateway interface a **DHCP relay** (the server’s address). A host’s **Name resolution** card lists its static DNS servers, used when no lease gives any.',
     ],
     notes: [
       'The diagram writes **DHCP** and **DNS** in the server’s badge line and marks each client interface with *DHCP client*; the legend explains them. The checks report a client that reaches no DHCP server and a relay to an address that is none.',
-      'Unticking a service removes it with its scopes or zones in one step you can undo.',
+      'The **×** on a service’s card removes it with its scopes or zones in one step you can undo.',
     ],
     figures: [['services', 'srv’s Services card in enterprise-campus.yaml: DHCP with its two scopes, DNS with the zone campus.example.']],
   },
@@ -452,7 +464,7 @@ const MANUAL: Section[] = [
     title: 'Add services and Wi-Fi networks',
     steps: [
       'Select a device and open the **Edit** tab. Its **Services** card lists the services it runs. **Add service…** offers the ones it may run; the others are listed disabled under *Not available here*, each with the reason (*a Layer 2 switch routes nothing: tick Supports Layer 3 first*).',
-      'Choose a service: its card appears with its fields, and what it still needs is an error until you fill it in (an NTP server’s **Stratum** or its **Upstream servers**, an AAA server’s **Protocol**, **Shared secret** and **Clients**). Nothing is chosen for you. Write a secret as a placeholder such as *<radius-secret>*. **Remove** lists what goes and is one step you can undo.',
+      'Choose a service: its card appears with its fields, and what it still needs is an error until you fill it in (an NTP server’s **Stratum** or its **Upstream servers**, an AAA server’s **Protocol**, **Shared secret** and **Clients**). Nothing is chosen for you. Write a secret as a placeholder such as *<radius-secret>*. Its **×** lists what goes, and removing is one step you can undo.',
       'An access point’s **Wireless access** is built in (a router may add it). Press **+ Add Wi-Fi network** and fill in its **Network id**, **SSID**, **VLAN** (or tick **Untagged**), **Radio** and **Security** (a **Passphrase** placeholder for a Personal one). Add one network per SSID: Staff, Guest and IoT on VLANs 10, 20 and 30 share one radio and one uplink.',
       'Give the uplink the VLANs: a trunk port with *10, 20, 30*. An error names a network’s VLAN that no wired port carries. Connect each client to the radio and choose its **Wi-Fi network** in the cable’s Edit card; the radio takes several connections.',
     ],
@@ -494,13 +506,13 @@ const MANUAL: Section[] = [
     id: 'virtualization',
     title: 'Model hypervisors, VMs and containers',
     steps: [
-      'A hypervisor is a server with the **Hypervisor** service: select a server, open the **Edit** tab and tick **Hypervisor** in its **Services** card. Choose its **Platform** (ESXi, KVM, Hyper-V …), optionally its **HA cluster**, and press **+ Add virtual switch**: its **Name**, **Type**, **Uplinks** (the host’s ports, in teaming order), **Teaming** and **+ Add port group** (a name and its VLANs, as on a port, or **Guest tagging**).',
+      'A hypervisor is a server with the **Hypervisor** service: select a server, open the **Edit** tab and choose **Hypervisor** under **Add service…** in its **Services** section. Choose its **Platform** (ESXi, KVM, Hyper-V …), optionally its **HA cluster**, and press **+ Add virtual switch**: its **Name**, **Type**, **Uplinks** (the host’s ports, in teaming order), **Teaming** and **+ Add port group** (a name and its VLANs, as on a port, or **Guest tagging**).',
       'Press **+ VM** under *VMs on this host*: a new VM that runs on it. A guest’s first field is **Host**, which offers only the servers that can run it. Give it **+ Virtual NIC**: its **Port group** (or a **Passthrough port**) and its address; **Generate** gives it a MAC address with the platform’s OUI. A hypervisor’s own interfaces are **+ Host interface**, each with its **Role**.',
-      'A container host is a server (or a VM) with the **Container engine**: tick it, choose the **Engine** and add container networks — **Bridge** (its interface, subnet, gateway, NAT and address range), **macvlan** / **ipvlan** (on a parent interface), **Overlay**, **Host** or **None**. **+ Container** adds a container on it; its **+ Network attachment** names the network, takes the **Next free** address and may publish ports (host port → container port).',
+      'A container host is a server (or a VM) with the **Container engine**: choose it under **Add service…**, then its **Engine** and add container networks — **Bridge** (its interface, subnet, gateway, NAT and address range), **macvlan** / **ipvlan** (on a parent interface), **Overlay**, **Host** or **None**. **+ Container** adds a container on it; its **+ Network attachment** names the network, takes the **Next free** address and may publish ports (host port → container port).',
       'The physical view draws each guest inside its host, wired to its port group or network, with the uplinks from the host’s ports; dragging a guest moves its host. The logical view shows guests as devices that say where they run (*runs on esx-01*), and a NAT bridge as a network behind its host.',
     ],
     notes: [
-      'A guest has no ports, no cables and no location of its own (its host’s). Unticking a service its guests run on, or deleting the host, asks first and names the guests; their host then shows as an error until you move or delete them.',
+      'A guest has no ports, no cables and no location of its own (its host’s). Removing a service its guests run on, or deleting the host, asks first and names the guests; their host then shows as an error until you move or delete them.',
       'The checks report a port group VLAN that an uplink’s switch port doesn’t carry, a guest address in the wrong VLAN, a macvlan network in another VLAN than its parent, a VM HA can’t restart elsewhere and an overcommitted host. Kubernetes is not modelled: a node is a container host.',
     ],
     figures: [
@@ -576,10 +588,10 @@ const MANUAL: Section[] = [
     steps: [
       'Open **enterprise-campus.yaml** and start a simulation. As the links come up, every DHCP client sends a **DHCPDISCOVER** at the same time; the server answers *DHCPOFFER 10.20.10.100 · lease 1 d*, the client requests it and gets a **DHCPACK**. The server *srv* is in another VLAN: each DISCOVER reaches it through the relay on *core1*.',
       'The lease is written into the client’s line in the diagram: *10.20.10.100/24 (DHCP lease)*. Everything else the client sends waits for it (the log says so). It renews at half the lease, rebinds at seven eighths, and loses the address when the lease ends; a full pool doesn’t answer, and the client tries again with longer and longer pauses.',
-      'Test traffic and **Send test** to a host name ask DNS first (*DNS A? srv.campus.example*, answered *DNS A srv.campus.example = 10.20.30.10*), then connect; a name missing from the server’s zone ends in NXDOMAIN, an unreachable server in a timeout.',
+      'Test traffic and **Send network packets** to a host name ask DNS first (*DNS A? srv.campus.example*, answered *DNS A srv.campus.example = 10.20.30.10*), then connect; a name missing from the server’s zone ends in NXDOMAIN, an unreachable server in a timeout.',
       'Click the server for **Show DHCP leases** and **Show DNS zone**, a client for **Show DNS cache**.',
     ],
-    notes: ['One lease per interface; IPv4 DHCP crosses relays, DHCPv6 is served on the server’s own link only (no DHCPv6 relay). DNS has no negative caching and asks only the model’s servers. The model is never changed: after the simulation the client’s line says the lease is assigned in a simulation.'],
+    notes: ['One lease per interface; IPv4 DHCP crosses relays, DHCPv6 is served on the server’s own link only (no DHCPv6 relay). A negative DNS answer is cached for the zone’s TTL; the resolver asks only the model’s servers. The model is never changed: after the simulation the client’s line says the lease is assigned in a simulation.'],
     figures: [['dhcp-sim', 'The simulation of enterprise-campus.yaml: the clients’ leases in the diagram, and srv’s DHCP leases in the simulation panel.']],
   },
   {
@@ -589,7 +601,7 @@ const MANUAL: Section[] = [
       'Open **virtualization.yaml** and start a simulation. A virtual switch learns its guests, never its uplinks, and sends what isn’t theirs by its teaming’s uplink: active / standby uses the first that is up.',
       'Click **esx-01**’s port **vmnic0** and **Shut interface**: after the teaming failover detection (1 s) the switch fails over to vmnic1 and sends a **RARP** for each guest, so the switches learn where they are now. **No shut** and it fails back.',
       'Click **esx-02** and **Power off**: its VMs go down with it, and after the HA cluster’s **VM restart time** they restart on esx-01, drawn inside it for the rest of the simulation. *db1*, bound to a host port by passthrough, can’t move.',
-      '**Send test** from *web* (a container behind docker-01’s NAT) to *pc1*: the log shows the **SNAT** to the host’s address and the reply translated back; a test from *pc1* to docker-01 on TCP 8080 reaches *web* by its **published port** (DNAT). **Stop container engine** on docker-01 stops its containers; started again, each comes back as its **restart policy** says.',
+      '**Send network packets** from *web* (a container behind docker-01’s NAT) to *pc1*: the log shows the **SNAT** to the host’s address and the reply translated back; a test from *pc1* to docker-01 on TCP 8080 reaches *web* by its **published port** (DNAT). **Stop container engine** on docker-01 stops its containers; started again, each comes back as its **restart policy** says.',
     ],
     notes: ['The VM restart time, the failover detection and the container start time are the services’ Simulation attributes (in their cards); the restart policy is the container’s. A VM drawn in its new host is the simulation’s picture only: the model is never changed.'],
     figures: [['sim-ha', 'The simulation of virtualization.yaml after esx-02 was powered off: app1, vr1 and lab1 restarted on esx-01, marked as moved.']],
@@ -611,7 +623,7 @@ const MANUAL: Section[] = [
       'Their packets are drawn like those of **Send network packets**, whatever protocols and senders are ticked (a model without multicast has none to tick): the join’s IGMP / MLD reports from the host’s interface (and what they cause at once: a multicast router’s PIM Join towards the source or RP, its group-specific query after a leave), the stream’s datagrams from its source and each copy the switches and routers make, as far as the simulation forwards them. Where they stop (a router that runs no PIM, a switch whose snooping knows no member and no router port, a VLAN’s end), the stream’s event says so. A dot opens the packet inspector; the event’s **Details** open its first message; the event log marks them **Test**.',
       'Both are listed under **Active events**. A join is *In progress* until a multicast router records the membership (*membership recorded by core1:Vlan10*), or until its reports are sent without any router recording it (*a member on its own segment only*); then it is *Completed*, and the membership stays, with **Leave group**. A stream is *In progress* (*Paused* while the simulation is) until **Stop stream**, which cancels its later datagrams; its line says its interval (*every 1 s of simulated time*), counts the datagrams its source sent (the copies multicast makes are not counted) and, apart from them, those each member received. Its source powered off, it sends nothing (*not sending: srv is off*) until it is up again. A host’s menu also leaves its groups and stops its streams, those of the model too. Fail a link on the tree: the routers’ RPF interfaces change, they join the new way and prune the old, and the members receive again.',
     ],
-    notes: ['The election follows RFC 3376 / RFC 3810 (IGMPv2 / v3, MLDv1 / v2): the lowest address wins, the startup queries and the other querier present interval as specified; IGMPv1 is not simulated. All IGMP / MLD timers run on the simulated clock (in Real time pacing it follows real time).', 'The consistency checks report a switch VLAN without a snooping choice (an error), receivers without a querier in their subnet, sparse-mode groups without a rendezvous point, and a router whose route towards a source has no PIM neighbour.', 'A router keeps a member of named sources (an IGMPv3 / MLDv2 join with `sources` in the model) and a member of every source apart on one LAN: while someone there wants every source, every source is forwarded; when that membership ends, only the named sources stay. No group-and-source query is sent. An IPv6 stream goes from its interface’s global address, its MLD messages from the link-local one.', 'Snooping forwards by group: an IGMPv3 / MLDv2 member’s sources are shown in the snooping table but not filtered at the switch. A switch’s snooping querier sends IGMP queries only; IPv6 members are learned from their own reports. Memberships age in simulated time (robustness × query interval + response interval).'],
+    notes: ['The election follows RFC 9776 / RFC 9777 (IGMPv2 / v3, MLDv1 / v2): the lowest address wins, the startup queries and the other querier present interval as specified; IGMPv1 is not simulated. All IGMP / MLD timers run on the simulated clock (in Real time pacing it follows real time).', 'The consistency checks report a switch VLAN without a snooping choice (an error), receivers without a querier in their subnet, sparse-mode groups without a rendezvous point, and a router whose route towards a source has no PIM neighbour.', 'A router keeps a member of named sources (an IGMPv3 / MLDv2 join with `sources` in the model) and a member of every source apart on one LAN: while someone there wants every source, every source is forwarded; when that membership ends, only the named sources stay. No group-and-source query is sent. An IPv6 stream goes from its interface’s global address, its MLD messages from the link-local one.', 'Snooping forwards by group: an IGMPv3 / MLDv2 member’s sources are shown in the snooping table but not filtered at the switch. A switch’s snooping querier sends IGMP queries only; IPv6 members are learned from their own reports. Memberships age in simulated time (robustness × query interval + response interval).'],
     figures: [
       ['querier', 'The querier election in the internal example multicast-querier.yaml: q1 (10.5.0.1) is the elected querier of VLAN 10 (its mark beside its status); q2, a candidate with a higher address, is on standby.'],
       ['mroutes', 'r1’s multicast routes in the simulation panel: the RP, the shared tree (*, 239.1.1.1) and the sources’ trees, each with its incoming and outgoing interfaces.'],
@@ -626,7 +638,7 @@ const MANUAL: Section[] = [
       'In ot-network.yaml start hmi-1’s *Temperatures* and plc-1’s *Telemetry*: the PLC connects to edge-1, the broker, and publishes its temperature and its pressure every 5 s; the broker forwards the temperature to the HMI (its filter *plant/cell1/+/temperature*) and the pressure to nobody. eng-ws’s *Alarm log* subscribes to a filter nothing matches and receives nothing.',
       'On the broker, **Show MQTT sessions** lists its clients and their subscriptions; on a client, **Show MQTT clients** its state, publications and what it received by topic. A message’s dot opens its inspection: its type, topic, QoS and packet id, and its payload’s size, never its contents.',
     ],
-    notes: ['MQTT 3.1.1 with clean sessions: QoS 0 and 1 (no QoS 2), keep-alives, a reconnect after a lost connection (every 5 s), UNSUBSCRIBE and DISCONNECT when stopped. A periodic publisher keeps its schedule across a lost connection: a publication that falls while it is not connected is not sent (nor counted toward its number of messages), the next one is once it is connected again. Packet identifiers run from 1 to 65535 and skip those still waiting for their acknowledgment; topics, filters and client identifiers count in UTF-8 bytes. Every message goes through the broker over TCP; nothing is IP multicast.'],
+    notes: ['MQTT 5.0 with clean sessions (Clean Start, session expiry 0): QoS 0 and 1 (no QoS 2; a PUBLISH is never sent again while connected, 5.0 §4.4), reason codes, keep-alives, a reconnect after a lost connection (every 5 s), UNSUBSCRIBE and DISCONNECT when stopped. A periodic publisher keeps its schedule across a lost connection: a publication that falls while it is not connected is not sent (nor counted toward its number of messages), the next one is once it is connected again. Packet identifiers run from 1 to 65535 and skip those still waiting for their acknowledgment; topics, filters and client identifiers count in UTF-8 bytes. Every message goes through the broker over TCP; nothing is IP multicast.'],
   },
   {
     id: 'sim-time',
@@ -684,7 +696,7 @@ const MANUAL: Section[] = [
     steps: [
       'Choose **Analyze → Addressing** (or press `I`). The results list the networks of each VRF, the default table first, each under the network that contains it: **prefix**, **VLAN**, **name**, **gateway or VIP**, **hosts** in use, how much is **allocated** (configured, reserved, acquired, DHCP pool, nested networks: each address counted once), the **next unallocated** address and the ranges **unallocated in model**. While a simulation runs it can read a snapshot: the addresses DHCP, SLAAC and DHCPv6 gave.',
       'Filter by words, and choose what to show: **All networks**, **Conflicts** (an address used twice in one scope — confirmed where the model puts the owners in one scope, possible where a scope is not known — and the reuse the model separates, which is legitimate), **Overlaps**, or **Outside declared networks**.',
-      'Select a network (its row) or an issue: its members, pools and reservations, allocation and unallocated ranges, or the conflict’s owners and why, are in the evidence panel. **▸ members** still opens a row’s members in place. **Copy CSV** and **Save CSV** give the table with its allocation and context.',
+      'Select a network (its row) or an issue: its members, pools and reservations, allocation and unallocated ranges, or the conflict’s owners and why, are in the evidence panel. **▸ members** still opens a row’s members in place. **Copy CSV** and **Save CSV** give the table with its allocation and context. In a CSV, a text cell that starts with `=`, `+`, `-`, `@` or a tab begins with an apostrophe (`\'`), so that a spreadsheet shows it as text and never runs it as a formula; counts stay numbers.',
     ],
     notes: [
       'Unallocated in the model is not free in the real network: an address outside NetAtlas may still be in use. When you add an address in the Edit tab, **Next free address** offers the lowest address unallocated in the model of a network of the interface’s VRF (never in a DHCP pool or reserved).',
@@ -697,7 +709,7 @@ const MANUAL: Section[] = [
     steps: [
       '**Right-click** a device or an interface in the diagram. The endpoints it can be connected to are marked green; the others fade.',
       '**Right-click** a second, marked endpoint. A new link (physical view) or relation (logical view) opens in the Edit tab with both ends filled in.',
-      'Fill in what is required, such as a relation\'s protocol, and press **Create link** / **Create relation**. **Cancel** or `Esc` discards it.',
+      'Fill in what is required, such as a relation\'s protocol, and press **Create physical link** / **Create relation**. **Cancel** or `Esc` discards it.',
     ],
     notes: ['From the keyboard: select a device or an interface, press `C`, pick the second endpoint in the bar over the diagram and press `Enter`.'],
     figures: [['connect', 'A connection being drawn in the physical view: compatible ports are marked green.']],
@@ -706,7 +718,7 @@ const MANUAL: Section[] = [
     id: 'arrange',
     title: 'Use Auto-arrange',
     steps: [
-      '**Auto-arrange** in the toolbar lays out the whole model in the view on screen, in one of three ways. The other view is not changed.',
+      '**Auto-arrange** in the toolbar (in a narrower window, the **Arrange** menu) lays out the whole model in the view on screen, in one of three ways. The other view is not changed.',
       '**Default** (`A`) is the balanced layout every model starts with: devices in rows by tier, groups placed by their cabling, each row ordered to keep cables short and uncrossed. A cable that has to go around a device takes the side that crosses no other cable when there is one.',
       '**Compact** packs the same rows tighter: less empty space inside and between groups, long rows of leaf devices (the clients under a switch) folded onto a second line, and unconnected groups side by side. Nothing is made smaller and nothing overlaps; where Default is already tight, Compact gives the same positions.',
       '**Structured** puts devices on a grid in rows and columns, each aligned with what it is connected to, and draws every cable and relation with horizontal and vertical lines and right-angle bends only. Lines that share a corridor run side by side, never on top of each other.',
@@ -732,7 +744,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Shift+F', 'Focus on the selection, in the Focus window (Esc in the diagram exits)'],
   ['T', 'Analyze → Communication (Esc in the diagram removes the path)'],
   ['Shift+D', 'Analyze → Diagnose selected communication: the question from the selection, checked at once'],
-  ['F6 / Shift+F6', 'The next / previous part: left panel, diagram, right panel, bottom panel, tool window'],
+  ['F6 / Shift+F6', 'The next / previous part: toolbar, left panel, diagram, right panel, bottom panel, tool window'],
   ['Ctrl+K → enable', 'Enable a protocol on the selected device'],
   ['A', 'Auto-arrange: Default'],
   ['+ / − / 0', 'Zoom in / out / fit (also F)'],
@@ -787,6 +799,23 @@ function supportSection(doc: Document): HTMLElement {
   return sec;
 }
 
+/** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
+export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
+  { title: 'Basics', ids: ['open', 'save', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'routes', 'protocols', 'switches', 'checks'] },
+  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
+  { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
+  { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
+];
+
+/** The ids of every topic of the manual (the sections of MANUAL), for tests. */
+export function manualTopicIds(): string[] {
+  return MANUAL.map((s) => s.id);
+}
+
+/** The chapter that explains a workspace: its Help link opens the manual there. */
+export const WORKSPACE_TOPIC: Record<string, string> = { analyze: 'windows', experiments: 'experiments', simulate: 'simulate' };
+
 /**
  * The body of Help → User Manual: a list of the sections (buttons that
  * scroll to them, so the page's address never changes) and the sections.
@@ -795,14 +824,47 @@ export function manualBody(doc: Document): HTMLElement {
   const wrap = el(doc, 'div', { class: 'manual', tabindex: '0', role: 'region', 'aria-label': 'User manual' });
   wrap.appendChild(el(doc, 'p', { class: 'man-lead' }, ['NetAtlas draws and edits network architecture diagrams from a YAML model, entirely in this browser window. These are the basic tasks.']));
   const toc = el(doc, 'nav', { class: 'man-toc', 'aria-label': 'Sections of the manual' });
-  const list = el(doc, 'ol');
-  toc.appendChild(list);
-  wrap.appendChild(toc);
-  for (const s of MANUAL.concat([{ id: 'support', title: SUPPORT_TITLE }, { id: 'keys', title: 'Keyboard shortcuts' }])) {
-    const b = el(doc, 'button', { type: 'button', class: 'man-link', 'data-man-goto': 'man-' + s.id }, [s.title]);
-    list.appendChild(el(doc, 'li', {}, [b]));
+  const filter = el(doc, 'input', { type: 'search', class: 'man-filter', 'aria-label': 'Filter topics', placeholder: 'Filter topics…', autocomplete: 'off' }) as HTMLInputElement;
+  const count = el(doc, 'span', { class: 'sr-only', role: 'status' });
+  toc.appendChild(el(doc, 'div', { class: 'man-filter-row' }, [filter, count]));
+  const byId = new Map<string, Section>(MANUAL.map((s) => [s.id, s] as [string, Section]));
+  const extra: Array<{ title: string; items: Array<{ id: string; title: string }> }> = [{ title: 'Reference', items: [{ id: 'support', title: SUPPORT_TITLE }, { id: 'keys', title: 'Keyboard shortcuts' }] }];
+  const groups = MANUAL_GROUPS.map((g) => ({ title: g.title, items: g.ids.map((id) => byId.get(id)).filter((x): x is Section => !!x) as Array<{ id: string; title: string }> })).concat(extra);
+  const groupEls: Array<{ box: HTMLElement; rows: Array<{ li: HTMLElement; text: string }> }> = [];
+  for (const g of groups) {
+    const heading = el(doc, 'h4', { class: 'man-group' }, [g.title]);
+    const list = el(doc, 'ul', { class: 'man-list', 'aria-label': g.title });
+    const rows: Array<{ li: HTMLElement; text: string }> = [];
+    for (const s of g.items) {
+      const b = el(doc, 'button', { type: 'button', class: 'man-link', 'data-man-goto': 'man-' + s.id }, [s.title]);
+      const li = el(doc, 'li', {}, [b]);
+      list.appendChild(li);
+      rows.push({ li, text: s.title.toLowerCase() });
+    }
+    const box = el(doc, 'div', { class: 'man-group-box' }, [heading, list]);
+    toc.appendChild(box);
+    groupEls.push({ box, rows });
   }
-  for (const s of MANUAL) {
+  filter.addEventListener('input', () => {
+    const q = filter.value.trim().toLowerCase();
+    let shown = 0;
+    for (const g of groupEls) {
+      let any = false;
+      for (const r of g.rows) {
+        const hit = !q || r.text.indexOf(q) >= 0;
+        r.li.hidden = !hit;
+        if (hit) {
+          any = true;
+          shown++;
+        }
+      }
+      g.box.hidden = !any;
+    }
+    count.textContent = q ? `${shown} ${shown === 1 ? 'topic' : 'topics'}` : '';
+  });
+  wrap.appendChild(toc);
+  const ordered = ([] as Section[]).concat(...MANUAL_GROUPS.map((g) => g.ids.map((id) => byId.get(id)).filter((x): x is Section => !!x)));
+  for (const s of ordered) {
     const sec = el(doc, 'section', { class: 'man-sec', id: 'man-' + s.id, 'aria-labelledby': 'man-h-' + s.id });
     sec.appendChild(el(doc, 'h3', { id: 'man-h-' + s.id, tabindex: '-1' }, [s.title]));
     if (s.intro) sec.appendChild(el(doc, 'p', {}, rich(doc, s.intro)));
@@ -816,6 +878,7 @@ export function manualBody(doc: Document): HTMLElement {
   const keys = el(doc, 'section', { class: 'man-sec', id: 'man-keys', 'aria-labelledby': 'man-h-keys' });
   keys.appendChild(el(doc, 'h3', { id: 'man-h-keys', tabindex: '-1' }, ['Keyboard shortcuts']));
   keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['They work while the focus is not in a text field.']));
+  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect. A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
   keys.appendChild(
     el(doc, 'table', { class: 'man-keys' }, [
       el(
@@ -853,6 +916,20 @@ export function licenseBody(doc: Document): HTMLElement {
       el(doc, 'summary', {}, ['Full license text']),
       el(doc, 'p', { class: 'muted small' }, ['Included in this file, so it is available offline. It is the LICENSE file of the NetAtlas source.']),
       text,
+    ]),
+  ]);
+}
+
+/** The body of Help → About NetAtlas: what the page is, its version and format, and where the model stays. */
+export function aboutBody(doc: Document, version: string): HTMLElement {
+  const row = (k: string, v: Array<Node | string>): HTMLElement => el(doc, 'div', {}, [el(doc, 'dt', {}, [k]), el(doc, 'dd', {}, v)]);
+  return el(doc, 'div', { class: 'about' }, [
+    el(doc, 'p', {}, ['NetAtlas is an offline network-architecture workbench: one HTML file that draws, checks and simulates the network a YAML model describes.']),
+    el(doc, 'dl', { class: 'about-list' }, [
+      row('Version', [version || 'not stated in this build']),
+      row('Model format', ['netatlas: 1 (independent of the version)']),
+      row('License', [LICENSE_NAME]),
+      row('Your data', ['Models are read and written on this computer. This page loads nothing and sends nothing.']),
     ]),
   ]);
 }

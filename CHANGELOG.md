@@ -5,12 +5,331 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.6) names
+Two version numbers are involved. The **application version** (0.1.7) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.7] - 2026-12-03
+
+NetAtlas 0.1.7 is still one self-contained, offline HTML file
+(`dist/netatlas.html`) with no third-party code. It reads and writes YAML
+model format 1 (`netatlas: 1`): a file valid for 0.1.6 is valid as it is,
+and the new keys are optional. Its largest changes:
+
+- **A reviewed user interface**: a one-line toolbar at every width from
+  600 px, compact
+  forms with folded sections, a usable layout in small windows and at 200 %
+  zoom, Help buttons in the dialogs, and an Analyze workspace with one layout whose
+  diagram is about twice as large and keeps its size.
+- **Documentation links** on devices, cables, networks, groups, relations
+  and interconnects, opened from the diagram, the form and the command
+  palette.
+- **Protocols closer to their standards and to real devices' defaults**:
+  BGP route reflection and cluster IDs, iBGP split horizon, one best BGP
+  path, standard routing metrics, MQTT 5.0, LACP modes, and standard
+  timers. Where Analyze decides them, it decides as Simulate does.
+- **A smaller, faster page**: the file is almost a quarter smaller, editing a large
+  model no longer freezes the page, and reading a model stays linear in its
+  size.
+- **Safer exports**: CSV cells can no longer act as spreadsheet formulas.
+
+The simulation remains a teaching and planning model within its declared
+subset, not an emulator or a compliance test (see *Known limitations*).
+
+### Upgrading from 0.1.6
+
+Nothing to convert in a model file
+([Changes since 0.1.6](docs/FORMAT.md#changes-since-016)). Some results
+change because the protocols now follow their standards (see *Changed*):
+
+- **iBGP without a full mesh or a route reflector loses routes**, as a real
+  network does. Add the missing sessions, or mark clients with
+  `rr-client`.
+- **Paths can move** where links of different speeds meet, or where only
+  some adjacencies have a `cost`: OSPF, IS-IS and EIGRP now compute their
+  default costs as real devices do (it was 1 per adjacency), and EIGRP's
+  `cost` is now the interface delay. Write `cost` on a relation to keep a
+  path.
+- **Fewer paths in Analyze and Trace path:** BGP installs one best path per
+  prefix instead of equal-cost paths, and Analyze uses at most 4
+  equal-cost paths (`max_paths`), as the simulation does.
+- **CARP no longer takes the master role back** by default: write
+  `preempt: true` for the old behaviour.
+- **MQTT `retry_interval`** stays valid but has no effect (MQTT 5.0).
+- **A separation rule with a port outside 1–65535 or a reversed range** now
+  gets a warning, and that part matches nothing.
+
+In the application, Analyze's Balanced / Diagram-focused / Results-focused
+choice is gone, and **File → Open
+example** is a submenu.
+
+### Added
+
+* **Documentation links** ([#115](https://github.com/hafnerst/netatlas/issues/115)):
+  a device, a cable, a network, a group, a relation and an interconnect can
+  each have one link in the new optional key `doc` (an `http:`, `https:` or
+  `file:` URL), and the new top-level `doc_base` is where relative links
+  point. The diagram draws a small link icon on each such object: the
+  pointer over it shows the URL, and a click opens it in a new tab. The Edit
+  tab has the field at the top of every such object's form (Identity), never
+  folded, with an **Open ↗** button, and the form's header has **Open
+  documentation** when a link is set; the command palette
+  has **Open documentation link of selection**, and an exported SVG makes
+  each icon a hyperlink. Any other scheme is a validation error and is
+  never opened. Model format stays `netatlas: 1`; files without the keys
+  are unchanged.
+
+* **BGP route reflection** (RFC 4456): the new relation key
+  `rr-client: {<reflector>: true}` marks a session's peer as a client of
+  the reflector. A reflector passes a client's routes to all its peers and a
+  non-client's routes to its clients, with ORIGINATOR_ID and CLUSTER_LIST
+  for loop prevention and the best-path tie-breaks. Trace path's Why names
+  the reflection. The editor has the field "Route-reflector client", and
+  the Design-review error `bgp-rr-client` reports it on an eBGP session.
+* **LACP mode:** the new simulation setting `lacp_mode` (`active` or
+  `passive`, default `active`) on an aggregate (IEEE 802.1AX-2020). A
+  passive end sends LACPDUs only after it has received one. Two passive
+  ends never bundle: the simulation, the failure analysis and the new
+  Design-review error `lag-lacp-passive` say so.
+  Model format stays `netatlas: 1`; files without the keys are unchanged.
+
+* **BGP cluster ID** (RFC 4456 §7): the new relation key
+  `cluster-id: {<reflector>: <id>}` (a dotted quad or a 32-bit number) lets
+  redundant route reflectors share one cluster. Without it a reflector's
+  cluster is its router ID, as before. Reflectors of one cluster drop a
+  route whose CLUSTER_LIST already holds it (§8), in Analyze and Simulate
+  alike, so a client that peers with only one of them no longer learns
+  routes through the other, as on real routers. The editor has the field
+  "Cluster ID", and the Design-review error `bgp-cluster-id` reports it on
+  an eBGP session, written for both ends, malformed, or different on one
+  reflector. Model format stays `netatlas: 1`.
+
+### Changed
+
+* **User interface review** (one pass over the toolbar, the forms and the
+  general flow; the model format is unchanged and no capability is removed):
+  * **The toolbar is one line at every window width** from 600 px. As the
+    window narrows, Auto-arrange becomes one **Arrange** menu, the filters one
+    **Filters** popover, Help, Export and Find move into a **⋯** menu, and
+    below about 1,000 px the menus go into **☰ Menu**. A button that hides a
+    setting other than the default says so. F6 now reaches the toolbar, and
+    touch screens get larger targets.
+  * **Forms are compact:** a field's hint shows while the field is in use or
+    has an error, or with its ⓘ button. **Show all field hints** brings them
+    all back. A default is shown in the empty field ("10 (default)") instead
+    of as a button. A device's form starts with Identity and Interfaces, the
+    rarely used sections are folded with a one-line summary, and a section
+    index jumps to each part. Every service is a folded card added through
+    **Add service…**. A protocol's per-end parameters are one table with a
+    column per end, and parameters that don't apply (route reflection on
+    eBGP) are hidden. Protocol, medium, speed and group kind list their
+    known values.
+  * **+ Add** on Links and Relations opens a draft, as Connect does: nothing
+    is written until both ends (and a protocol) are chosen. A new device
+    starts at Type.
+  * **Keyboard and screen readers:** every form field has its name, its hint
+    and its error attached. Tab after an edit moves to the next field. The
+    Inspector tabs are real tabs, and the Objects list is one Tab stop per
+    section with the arrow keys inside.
+  * **The first view:** a loaded model is fitted once the panels have their
+    size, and again when the window or a panel changes size, until you pan
+    or zoom. The Edit tab is shown first; **Mouse & keyboard** is folded (your
+    choice is kept) and is also in **Help → Keyboard shortcuts**. An empty
+    model shows what to do next on the canvas, and Analyze and Simulate say
+    that a device is needed first.
+  * **Readability in both themes:** what a selection, a trace or a
+    simulation dims stays readable (3:1). Cable media have line patterns as
+    well as colours. Buttons have a visible border, disabled controls one
+    colour per theme, and forced colours (Windows High Contrast) show what
+    is pressed, current and selected. Symbols that some systems drew as
+    empty boxes are now icons.
+  * **Smaller changes:** Undo and Redo name the step ("Undone: Add
+    device"); the command palette lists available commands first; a file
+    that is not linked says "not linked to a file" instead of "read-only";
+    counts read "1 error"; the Analyze menu has group headings; long menus
+    show that they scroll; the status line puts the counts before the
+    description; the Communication form keeps **Check communication** in
+    view; the Problems tab has a summary and **Go to line**; Help has
+    **Getting started**, **Keyboard shortcuts** and **About**, and the
+    manual's topics are grouped, with a filter.
+  * **Small windows:** below about 560 px of height or 720 px of width (for
+    example at 200 % zoom), the Edit workspace shows one region at a time,
+    switched with the **Diagram · Objects · Inspector** tabs. **Edit <name>**
+    opens the selection's form. A command that needs another region (Find,
+    Connect, + Add) brings it to the front. In a window under about 700 px
+    high, the workspace banner is a small badge in the toolbar.
+  * **Menus:** File has an **Open example** submenu with each example's
+    title and what it shows. The Export menu lists **Export view as PNG**
+    and **as SVG** directly. Closed sections of the Filters popover say what
+    they hide. The current Arrange option can be reached with Tab and
+    is announced as pressed.
+  * **Help in dialogs:** dialogs with a matching chapter have a **Help**
+    button that opens it on top of the dialog. Closing the manual returns
+    to the dialog with everything typed in it.
+  * **Analyze has one layout with a larger diagram.** The Balanced,
+    Diagram-focused and Results-focused choices are gone. The Question and
+    Evidence columns have fixed widths and the results a fixed share of the
+    height, so the diagram is the largest region at every width where the
+    panels are side by side (about twice as large as before) and keeps its
+    size while you ask, select and go back. The splitters still resize the
+    panels; Home and End on the results splitter now go to its smallest and
+    largest size.
+  * **Form problems are shown once:** at their field, as a count on the
+    folded section that holds them (a click opens it), or in the list under
+    the header when no field shows them. The header still counts them all.
+
+* **Smaller file:** `netatlas.html` ships without the source comments and
+  indentation, which saves about a quarter of its size: it is 5.0 MiB,
+  against 6.6 MiB for 0.1.6, despite the additions. Nothing else changes:
+  the same code, texts and behaviour.
+* **Error messages for model files say what to write.** A link or relation end
+  written `a.e0` (or with a space or `/`) says to write `a:e0`. A key that
+  an earlier release accepted and the format no longer has now names its
+  replacement: `scenarios`, `risk_groups`, a relation's `directed`, `network`
+  and endpoint `role`, `address`, `attrs`, a link end's `networks` and
+  `vlans`, and the device type `separation_gateway`
+  ([the list](docs/FORMAT.md#keys-and-values-that-were-removed)). Common
+  slips get the key that is meant (`name` → `title` or `label`,
+  `addresses` → `ip`, a link's `ends`, a network's `subnet`). An empty file
+  is reported as a file, not a document. What is valid does not change.
+* **Protocols follow their current standards and real devices' defaults**
+  (Analyze and Simulate alike). What you will see differ:
+  * **Routing metrics:** without a written `cost`, OSPF costs 100 Mbit/s
+    ÷ the link speed (at least 1), IS-IS 10 per link and EIGRP its
+    composite metric from bandwidth and delay, as Cisco and Junos do (it was
+    1 per hop). Paths can change where links of different speeds meet.
+    OSPF external (E2) routes cost 20, and redistributed EIGRP routes have
+    distance 170. A written `cost` or `distance` still wins.
+  * **BGP** installs one best path per prefix (RFC 4271 §9.1.2.2), each
+    with its own AS path, instead of equal-cost paths.
+  * **Analyze and Trace path** use at most 4 equal-cost paths, as the
+    simulation does, and say so.
+  * **CARP** no longer takes the master role back by default, as carp(4):
+    write `preempt: true` on the relation for the old behaviour.
+  * **IGMPv3 and MLDv2** memberships expire after 270 s by default
+    (RFC 9776 / 9777; Linux still uses 260 s).
+  * **Timings follow the standards:** IKEv2 retransmits on strongSwan's
+    schedule (4, 7.2, 13 … s, given up after 165 s); NAT translations
+    expire when idle (TCP 2 h 4 min, 4 min before the handshake completes
+    or after FIN, UDP 5 min, ICMP 60 s); DHCPv6 waits about 1 s for a
+    better server; SNMP polls retry 5 times (Not responding after 6 s);
+    RADIUS retransmits (RFC 5080); IPv6 Router Solicitations back off
+    (RFC 7559); a DHCP REQUEST is sent again when it is not answered.
+  * **Ports and addresses:** IPFIX uses UDP 4739, sFlow UDP 6343, TACACS+
+    TCP 49; level-1 IS-IS sends to AllL1ISs; LDP over IPv6 says Hello to
+    ff02::2; a BFD session between addresses on no common network is a
+    multihop session (UDP 4784); GLBP's virtual MAC is Cisco's
+    (00:07:b4:00:01:01 for group 1); LLDP's TTL is 121 s.
+* **New optional simulation setting** `arp_probe` (interfaces with
+  `ipv4: dhcp`): the client probes the offered address with ARP and declines
+  one that answers. Off unless set, as ISC dhclient. Model format stays
+  `netatlas: 1`.
+* **MQTT 5.0** replaces MQTT 3.1.1 in the simulation (OASIS MQTT 5.0):
+  CONNECT says protocol level 5 with Clean Start; CONNACK, SUBACK, UNSUBACK
+  and PUBACK carry reason codes (PUBACK 0x10 when no one subscribes); a
+  client whose identifier is taken over gets DISCONNECT 0x8E, a silent one
+  DISCONNECT 0x8D; most packets are one byte larger (the properties
+  length). An unacknowledged QoS 1 PUBLISH is no longer sent again while
+  connected (MQTT 5.0 §4.4): the `retry_interval` settings stay valid in a
+  model but have no effect. Model format stays `netatlas: 1`.
+
+* **iBGP split horizon** (RFC 4271 §9.2): a route learned from an internal
+  peer is no longer passed to another internal peer. **A model whose iBGP
+  speakers of one AS are not fully meshed and have no reflector now loses
+  those routes** in Analyze, Trace path, Communication and the simulation,
+  as a real network does. Fix it with a full mesh or `rr-client`. The
+  example `port-bindings.yaml` gets its reflector.
+* **LACP members bundle about 2 s later,** after the wait-while timer of
+  IEEE 802.1AX.
+
+### Fixed
+
+* **Static routes that resolve through each other** no longer slow the analysis down:
+  routes whose next hops lie only inside their own prefix used to take seconds
+  to resolve (about eight times longer with every extra route). They are now
+  resolved in milliseconds, and the explanation says "the next hop resolves
+  through itself" or "does not resolve within 8 steps" instead of "no route to
+  the next hop".
+* **Accessibility:** a screen reader no longer hears the running simulation
+  clock several times a second; it announces *Playing*, *Paused* and
+  *Simulation stopped* only. A confirmation that only offers a destructive
+  action (such as Delete) opens with the keyboard on **Cancel**, so a stray
+  `Enter` cannot confirm it. A message at the top of the diagram now stays
+  longer when it is longer, and waits while the pointer is over it. In the
+  light theme the warning colour is darker, so it reads at 4.5:1 on every
+  tinted background (menu highlight, banners). The *Mouse & keyboard* card
+  also lists `/`, `Ctrl+K` and `F6`.
+* **Communication and the path trace no longer contradict the simulation** in two cases:
+  a policy rule by source port is now "undecided" for a trace (the client picks
+  its port at run time) instead of being skipped, and an inline IDS/IPS's
+  block list is applied, so a service it blocks is reported as blocked by
+  policy, not as reachable. The simulation is unchanged.
+* **Static analysis and simulation agree on routing protocols:** Analyze,
+  Trace path and Communication no longer route over an OSPF, IS-IS, EIGRP
+  or BGP adjacency that the protocols refuse (different OSPF area, hello
+  or dead interval or network mask, IS-IS level or area, EIGRP AS, BGP
+  peer AS). Trace path names the reason. Two EIGRP routers of different AS
+  are no longer neighbours in the simulation, and RIP metrics in Analyze
+  match the simulation (16 is unreachable). An eBGP session between
+  routers with the same router ID now comes up (RFC 6286).
+* **First-hop redundancy:** a group's `virtual_ipv6` is now simulated (it
+  was never elected or answered), and Trace path names the same active
+  gateway as the simulation (default priority 100, the address owner
+  first). A VRRP master answers a lower-priority advertisement at once
+  (RFC 9568 §6.4.3).
+* **Services:** TACACS+ clients connect over TCP 49 (they were simulated as
+  RADIUS over UDP), and a syslog collector receives on its own port and
+  transport. The DNS resolver asks each server in turn and moves on at
+  SERVFAIL, and caches negative answers (RFC 2308).
+* **Layer 2:** STP shows the configured bridge priority and breaks port
+  ties by number (p2 before p10); a restored link converges without waiting
+  for max age, a topology change no longer flushes edge ports, and only
+  designated ports send BPDUs. ARP detects and defends address conflicts
+  (RFC 5227). IGMP / MLD hosts repeat an unsolicited report as the
+  querier's robustness variable says.
+* **Editing a large model no longer freezes the page for seconds** after
+  each change. The Auto-arrange buttons used to work out, on every edit,
+  which option the diagram matches by arranging the whole model with all
+  three options. Now a large view's buttons show "checking" for a moment
+  and settle shortly afterwards, results are reused (also after undo and
+  redo), and small models show the state at once as before.
+
+* **A text block that keeps its trailing blank lines** (`|+`) no longer loses
+  them when it is the last thing in the file: saving and reloading used to cut
+  the value short. A text block as the whole document is written with its
+  indent too.
+
+* **Port numbers and ranges follow one grammar** (policy `sport` / `dport`,
+  separation rules' `ports`, and `tcp/…` entries; [the grammar](docs/FORMAT.md#ports-and-port-ranges)):
+  ports 1–65535, a range low to high. Valid specs match exactly as before.
+  A separation rule whose `ports` has a number out of range or a reversed
+  range now gets a warning naming the rule (it was accepted silently), and
+  that part matches nothing; a range with one bad end, such as
+  `100-70000`, used to match 100–65535. Policy and listening specs keep the
+  errors they already had.
+
+### Security
+
+* Opening or pasting a model with a very long line no longer makes the
+  page unresponsive: reading a model now takes time in proportion to its
+  size, as [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md) states, also at the
+  2 MiB input limit.
+* CSV exports (Copy CSV and Save CSV in Addressing, Single points of
+  failure and the design checks) no longer let text from a model act as a
+  spreadsheet formula: a text cell that starts with `=`, `+`, `-`, `@`, a
+  tab or a carriage return now begins with an apostrophe (`'`). Numbers stay numbers, and every
+  other cell is written as before.
+* For maintainers: the Release workflow now checks, after the `release`
+  environment's approval, that the tag still names the commit it verified,
+  and attaches nothing if the tag moved; the draft release targets that
+  commit. Nothing changes in the app.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
 
 ## [0.1.6] - 2026-11-02
 
@@ -3370,7 +3689,7 @@ NetAtlas supports. Every file starts with `netatlas: 1`.
 
 * **Strict validation.** A missing `netatlas:` line, any other value, an
   unknown key and the keys listed under
-  [Rejected keys and values](docs/FORMAT.md#rejected-keys-and-values) are
+  [Rejected keys and values](docs/FORMAT.md#keys-and-values-that-were-removed) are
   errors, located at the key, each saying what to write instead. Nothing is
   converted, guessed or accepted as an alias. A file with errors opens as a
   draft, keeps everything it contains, and is downloaded only after an
@@ -3556,6 +3875,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.7]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.7
 [0.1.6]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.6
 [0.1.5]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.5
 [0.1.4]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.4

@@ -10,6 +10,7 @@ import { AddressingOverview, NetEntry, VrfGroup, countText } from '../analysis/a
 import { rangeText } from '../analysis/ipmath';
 import { ADDR_METHOD_TEXT } from '../analysis/snapshot';
 import { ipv6MethodLabel } from '../model/ipv6';
+import { csvNumber, csvText } from '../model/csv';
 import { el } from './dom';
 
 export type AddrSort = 'prefix' | 'vlan' | 'name' | 'used' | 'util';
@@ -460,17 +461,13 @@ export function issueDetail(doc: Document, ov: AddressingOverview, key: string):
   return { kind: 'Addressing issue', title: `Outside the declared networks: ${o.address}`, explanation: [el(doc, 'p', { class: 'small' }, [`${o.device}:${o.iface} has ${o.address} in ${scope(o.vrf)}, and no network of the model holds it${o.loopback ? ' (a loopback)' : ''}. Declare its network to see its allocation; nothing is assumed about it.`])], evidence: [], refs: [`iface:${o.device}:${o.iface}`, 'device:' + o.device] };
 }
 
-/** One CSV field (RFC 4180: quoted when it holds a comma, quote or line break). */
-function csvField(v: string): string {
-  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-}
-
 /**
  * The network table as CSV: one line per network and VRF, in tree order;
  * members, gateways and unallocated ranges joined with "; "; the
  * allocation by state; the context (configured model or snapshot) in every
  * line. Counts are exact decimals (also 2^64 and up). Lines end in CRLF
- * (RFC 4180).
+ * (RFC 4180). Counts, sizes and percentages are number cells, everything
+ * else text cells (model/csv.ts: a formula-like one starts with an apostrophe).
  */
 export function addressingCsv(ov: AddressingOverview, context = 'Configured model'): string {
   const head = ['vrf', 'prefix', 'vlan', 'name', 'network_id', 'nested_in', 'gateways', 'members', 'used', 'size', 'utilization', 'ipv6_64s', 'next_free', 'free_ranges', 'configured', 'reserved', 'acquired', 'dhcp_pool', 'in_subnets', 'unallocated', 'allocated', 'dhcp_pools', 'context'];
@@ -484,32 +481,30 @@ export function addressingCsv(ov: AddressingOverview, context = 'Configured mode
       const a = n.alloc;
       lines.push(
         [
-          g.vrf,
-          n.text,
-          n.vlan !== undefined ? String(n.vlan) : '',
-          n.label,
-          n.id,
-          parent,
-          n.gateways.map((x) => `${x.text} (${x.kind === 'vip' ? 'VIP' : 'gateway'}: ${x.source})`).join('; '),
-          members.join('; '),
-          n.used.toString(),
-          n.size.toString(),
-          n.percent !== null ? n.percent.toFixed(1) : '',
-          n.nets64 !== null ? n.nets64.toString() : '',
-          n.nextFree || '',
-          n.free.map((r) => rangeText(r, n.version).replace(' – ', '-')).join('; '),
-          a.configured.toString(),
-          a.reserved.toString(),
-          a.acquired.toString(),
-          a.pool.toString(),
-          a.subnets.toString(),
-          a.unallocated.toString(),
-          n.allocatedPercent !== null ? n.allocatedPercent.toFixed(1) : '',
-          n.pools.map((p) => `${p.range} on ${p.device}`).join('; '),
-          context,
-        ]
-          .map(csvField)
-          .join(','),
+          csvText(g.vrf),
+          csvText(n.text),
+          n.vlan !== undefined ? csvNumber(n.vlan) : '',
+          csvText(n.label),
+          csvText(n.id),
+          csvText(parent),
+          csvText(n.gateways.map((x) => `${x.text} (${x.kind === 'vip' ? 'VIP' : 'gateway'}: ${x.source})`).join('; ')),
+          csvText(members.join('; ')),
+          csvNumber(n.used),
+          csvNumber(n.size),
+          n.percent !== null ? csvNumber(n.percent, 1) : '',
+          n.nets64 !== null ? csvNumber(n.nets64) : '',
+          csvText(n.nextFree || ''),
+          csvText(n.free.map((r) => rangeText(r, n.version).replace(' – ', '-')).join('; ')),
+          csvNumber(a.configured),
+          csvNumber(a.reserved),
+          csvNumber(a.acquired),
+          csvNumber(a.pool),
+          csvNumber(a.subnets),
+          csvNumber(a.unallocated),
+          n.allocatedPercent !== null ? csvNumber(n.allocatedPercent, 1) : '',
+          csvText(n.pools.map((p) => `${p.range} on ${p.device}`).join('; ')),
+          csvText(context),
+        ].join(','),
       );
     }
   }

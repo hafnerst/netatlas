@@ -101,11 +101,11 @@ test('DNS fallback: the first server lost the query, the second answered — rec
   s.runTo(s.now + 40000);
   const t = run.tests[0];
   assert.equal(t.ok, true, t.result);
-  assert.deepEqual(t.dns.map((x) => [x.server, x.outcome]), [['10.0.0.9', 'lost'], ['10.0.0.9', 'lost'], ['10.0.0.10', 'answered']]);
+  assert.deepEqual(t.dns.map((x) => [x.server, x.outcome]), [['10.0.0.9', 'lost'], ['10.0.0.10', 'answered']]); // each server in turn (glibc), not the first one twice
   const c = C.checkCommunication(m, { from: 'pc', to: 'www.example.test' });
   const d = D.diagnose({ check: c, context: configured, runtime: s.runEvidence(run) });
   assert.equal(d.state, 'recovered', d.summary);
-  assert.match(d.summary, /1 answered after recovering\. Answered after DNS: the query to 10\.0\.0\.9 was lost, the query to 10\.0\.0\.9 was lost; 10\.0\.0\.10 answered/);
+  assert.match(d.summary, /1 answered after recovering\. Answered after DNS: the query to 10\.0\.0\.9 was lost; 10\.0\.0\.10 answered/);
   assert.deepEqual([d.runtime.completed, d.runtime.outcome, d.runtime.cause, d.provisional], [true, 'succeeded', 'n/a', false]);
   assert.ok(!d.blockers.some((b) => b.source === 'runtime'), 'no runtime blocker');
 });

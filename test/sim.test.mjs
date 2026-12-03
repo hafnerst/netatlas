@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { load, model, example } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
-const MAC = load('analysis/sim/mac.js');
+const MAC = load('analysis/mac.js');
 const ip = load('model/ip.js');
 const P = load('model/sim-profiles.js');
 const R = load('model/protocols.js');

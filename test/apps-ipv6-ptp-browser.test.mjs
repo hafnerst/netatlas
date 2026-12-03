@@ -20,7 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root } from './helpers.mjs';
+import { root, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -39,8 +39,8 @@ const TABLE = `Array.from(document.querySelectorAll('#sim-status-table tbody tr'
 for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900], ['light', 720, 450]].slice(0, process.env.ONE ? 1 : 3)) {
   test(`${theme}, ${width} × ${height}: applications, IPv6 and router advertisements in the editor; Start application and MQTT; the PTP clocks in the diagram`, { skip, timeout: 300000 }, async () => {
     const page = await openPage(url, { width, height });
-    const click = (sel) => page.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.click(); return true; })()`);
-    const clickModal = (value) => page.eval(`(() => { const b = document.querySelector('#modal [data-value="${value}"]'); if (!b) return false; b.click(); return true; })()`);
+    const click = (sel) => page.eval(`(() => { const e = document.querySelector(${jsLiteral(sel)}); if (!e) return false; e.click(); return true; })()`);
+    const clickModal = (value) => page.eval(`(() => { const b = document.querySelector(${jsLiteral(`#modal [data-value="${value}"]`)}); if (!b) return false; b.click(); return true; })()`);
     try {
       await page.settle(150);
       await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.theme.set('${theme}'), netatlas.loadExampleNamed('private-house.yaml'), netatlas.setView('physical'), true`);
@@ -64,7 +64,7 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       assert.deepEqual(sync.labels.slice(0, 4), ['Id *', 'Name *', 'Profile *', 'Peer *']);
       assert.equal(sync.adv, true, 'Advanced is closed');
       assert.ok(sync.advLabels.some((l) => /^Request size/.test(l)) && sync.advLabels.indexOf('Timeout') >= 0 && sync.advLabels.indexOf('Retries') >= 0, sync.advLabels.join(', '));
-      assert.equal(sync.note, 'ⓘ Modeled behavior');
+      assert.equal(sync.note, 'Modeled behavior'); // the ⓘ is an inline SVG now (FORM-11): no glyph, no space in the text
       assert.equal(sync.noteOpen, false);
       assert.match(sync.noteAria, /^TCP client \(request\/response\): Modeled behavior \(what NetAtlas simulates\)$/);
       // the support note by keyboard: focus, Enter opens it
