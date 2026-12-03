@@ -14,6 +14,15 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openPage } from './cdp.mjs';
 
+// the side panel's rectangle below its sticky section chips (a crop must not start under them)
+async function sideBody(page) {
+  const sb = await page.rect('#side-body');
+  const nav = await page.rect('#side-body .sec-index');
+  if (!nav || nav.y > sb.y + 40) return sb;
+  const d = nav.y + nav.h - sb.y;
+  return { x: sb.x, y: sb.y + d, w: sb.w, h: sb.h - d };
+}
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // the test build: the released application, which can also load the internal test models some pictures show (npm run build writes it)
 const html = resolve(root, 'build', 'netatlas-test.html');
@@ -126,6 +135,8 @@ async function main() {
       const c = await page.rect('#canvas-wrap');
       await page.mouse('mouseMoved', c.x + c.w * 0.27, c.y + c.h * 0.6);
     }
+    // (the banner says it: no toast repeating it)
+    await page.eval("document.getElementById('toast').hidden = true");
     await page.settle(100);
     await save('connect', around([await page.rect('#canvas-wrap')], 0), { scale: 0.85, quality: 65 });
     await page.key('Escape', 'Escape', 27);
@@ -243,6 +254,7 @@ async function main() {
       await page.eval("document.getElementById('toast').hidden = true");
       await page.eval(`document.getElementById('btn-addressing').click(), netatlas.selectAnalysisItem('net:|corp', false), true`);
       await page.mouse('mouseMoved', 700, 890);
+      await page.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), true`);
       await page.settle(300);
       // Analyze: the network table at the bottom, the selected network's members on the right
       await save('addressing', around([await page.rect('#sim-dock'), await page.rect('#side')], 0), { scale: 0.58, quality: 36 });
@@ -291,6 +303,8 @@ async function main() {
       // the impact is checked in steps: the picture shows it done
       for (let k = 0; k < 200 && !(await page.eval('netatlas.spofServiceDone()')); k++) await page.settle(100);
       await page.eval(`netatlas.selectAnalysisItem('spof:device:hq-fw', false), true`);
+      // (no focus ring on the filter box that opening the task focused)
+      await page.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), true`);
       await page.settle(250);
       await save('spof', around([await page.rect('#sim-dock'), await page.rect('#side')], 0), { scale: 0.55, quality: 30 });
       await page.eval(`netatlas.exitWorkspace().then(() => true)`);
@@ -401,7 +415,7 @@ relations:
         set('sim-t-type', 'unicast'); set('sim-t-from', 'core1');
         const via = Array.from(document.getElementById('sim-t-via').options).find((o) => o.value && o.value !== '*' && !o.disabled); if (via) set('sim-t-via', via.value);
         set('sim-t-to', 'srv'); set('sim-t-kind', 'udp'); set('sim-t-port', '53', 'input'); set('sim-t-count', '10', 'input'); set('sim-t-interval', '1', 'input');
-        document.getElementById('sim-act-net').scrollIntoView({ block: 'start' }); document.getElementById('toast').hidden = true; return true; })()`);
+        document.getElementById('sim-act-net').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; document.getElementById('toast').hidden = true; return true; })()`);
       await page.settle(200);
       const tf = await page.rect('#sim-act-net');
       await save('send-test', { x: tf.x + 2, y: tf.y, w: tf.w - 4, h: Math.min(tf.h, 420) }, { quality: 26 });
@@ -411,7 +425,7 @@ relations:
       // (the streams' interval is real time: play for it)
       await new Promise((r) => setTimeout(r, 4500));
       // (taken while playing: In progress)
-      await page.eval(`(() => { const c = netatlas.simController(); c.refresh(true); document.getElementById('sim-act-events').scrollIntoView({ block: 'start' }); document.getElementById('toast').hidden = true; return true; })()`);
+      await page.eval(`(() => { const c = netatlas.simController(); c.refresh(true); document.getElementById('sim-act-events').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; document.getElementById('toast').hidden = true; return true; })()`);
       await page.settle(200);
       const ae = await page.rect('#sim-act-events');
       await save('active-events', { x: ae.x + 2, y: ae.y, w: ae.w - 4, h: Math.min(ae.h, 225) }, { quality: 24 });
@@ -419,7 +433,7 @@ relations:
       // core1's Simulation section in the Actions panel, editable while the simulation runs
       await page.eval(`netatlas.select('device:core1'), true`);
       await page.settle(200);
-      await page.eval(`(() => { const b = document.getElementById('fg-simulation'); b.click(); b.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { const b = document.getElementById('fg-simulation'); b.click(); b.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.settle(200);
       const sa = await page.rect('#sim-actions');
       await save('sim-device', { x: sa.x + 2, y: sa.y, w: sa.w - 4, h: Math.min(sa.h, 460) }, { quality: 38 });
@@ -435,10 +449,11 @@ relations:
       await page.eval(`sessionStorage.clear(), netatlas.openStartDialog(), true`);
       await page.settle(200);
       await page.eval(`(() => { document.getElementById('sim-pd-l3-btn').click(); const i = document.getElementById('sim-pd-ttl'); i.value = '32'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); document.getElementById('sim-pd-l3-btn').click(); document.getElementById('sim-pd-protos-p-arp').focus(); return true; })()`);
+      await page.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), true`);
       await page.settle(200);
       await save('sim-start', around([await page.rect('#modal')], 4), { scale: 0.75, quality: 40 });
       // Senders in the dialog: the routers chosen with By type ▾
-      await page.eval(`(() => { document.getElementById('sim-pd-senders-bytype').click(); Array.from(document.querySelectorAll('#sim-pd-senders .snd-menuitem')).find((b) => /^Routers/.test(b.textContent)).click(); document.getElementById('sim-pd-senders').scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { document.getElementById('sim-pd-senders-bytype').click(); Array.from(document.querySelectorAll('#sim-pd-senders .snd-menuitem')).find((b) => /^Routers/.test(b.textContent)).click(); document.getElementById('sim-pd-senders').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.settle(200);
       await save('senders', around([await page.rect('#sim-pd-senders')], 6), { quality: 50 });
       await page.eval(`document.querySelector('#modal [data-value="cancel"]').click(), sessionStorage.clear(), true`);
@@ -464,11 +479,11 @@ relations:
       await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(cs)}), netatlas.setView("physical"), netatlas.select("device:srv"), netatlas.showTab("edit"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
-      await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="netservices"]'); g.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="netservices"]'); g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(150);
       const g = await page.rect('#side-body [data-group="netservices"]');
-      const sb = await page.rect('#side-body');
+      const sb = await sideBody(page);
       await save('services', { x: g.x - 4, y: Math.max(sb.y, g.y - 4), w: g.w + 8, h: Math.min(sb.y + sb.h - g.y, 520) }, { quality: 45 });
       await page.eval(`localStorage.removeItem('netatlas.dockHeight'), sessionStorage.clear(), netatlas.select(null), netatlas.startProtocolSimulation(), netatlas.simController().setPlaying(false), netatlas.simController().runTo(9000), netatlas.fit(), true`);
       // srv's leases (the panel high enough for its rows), then the whole diagram with the leases in the clients' lines
@@ -488,12 +503,12 @@ relations:
       const card = async (example, dev, group, name, h, from = `[data-group="${group}"]`) => {
         await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(await ex(example))}), netatlas.setView("physical"), netatlas.select("device:${dev}"), netatlas.showTab("edit"), true`);
         await page.eval("document.getElementById('toast').hidden = true");
-        await page.eval(`(() => { const g = document.querySelector('#side-body ${from}'); g.scrollIntoView({ block: 'start' }); return true; })()`);
+        await page.eval(`(() => { const g = document.querySelector('#side-body ${from}'); for (const c of document.querySelectorAll('#side-body [data-svc-card="ntp"], #side-body [data-svc-card="aaa"]')) c.open = true; g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
         await page.mouse('mouseMoved', 700, 890);
         await page.settle(250);
         const g = await page.rect(`#side-body [data-group="${group}"]`);
         const f = await page.rect(`#side-body ${from}`);
-        const sb = await page.rect('#side-body');
+        const sb = await sideBody(page);
         const top = Math.max(sb.y, f.y - 4);
         await save(name, { x: g.x - 4, y: top, w: g.w + 8, h: Math.min(sb.y + sb.h - top, g.y + g.h + 4 - top, h) }, { quality: 38 });
       };
@@ -502,12 +517,12 @@ relations:
       // the thermostat's applications (private-house.yaml): two collapsed entries, the second opened with its Advanced section closed
       await page.eval(`netatlas.loadExampleNamed('private-house.yaml'), netatlas.setView("physical"), netatlas.select("device:thermostat"), netatlas.showTab("edit"), true`);
       await page.settle(150);
-      await page.eval(`(() => { document.getElementById('toast').hidden = true; const d = document.querySelector('#side-body details.app-card[data-app="sync"]'); d.open = true; document.querySelector('#side-body [data-svc-card="applications"]').scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { document.getElementById('toast').hidden = true; const d = document.querySelector('#side-body details.app-card[data-app="sync"]'); d.open = true; document.querySelector('#side-body [data-svc-card="applications"]').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       {
         const a = await page.rect('#side-body [data-svc-card="applications"]');
-        const sb = await page.rect('#side-body');
+        const sb = await sideBody(page);
         const top = Math.max(sb.y, a.y - 4);
         await save('applications', { x: a.x - 4, y: top, w: a.w + 8, h: Math.min(sb.y + sb.h - top, a.y + a.h + 4 - top, 520) }, { quality: 38 });
       }
@@ -522,12 +537,12 @@ relations:
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       // from its type down to its icon: what the System is
-      await page.eval(`(() => { document.querySelector('#side-body select[data-key="type"]').closest('.field').scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { document.querySelector('#side-body select[data-key="type"]').closest('.field').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.settle(150);
       {
         const g = await page.rect('#side-body [data-group="identity"]');
         const t = await page.rect('#side-body select[data-key="type"]');
-        const sb = await page.rect('#side-body');
+        const sb = await sideBody(page);
         const top = Math.max(sb.y, t.y - 30);
         await save('device-model', { x: g.x - 4, y: top, w: g.w + 8, h: Math.min(sb.y + sb.h, g.y + g.h + 4) - top }, { quality: 50 });
       }
@@ -547,12 +562,12 @@ relations:
       await save('separation', await page.rect('#canvas-wrap'), { scale: 0.75, quality: 50 });
       await page.eval(`netatlas.select("device:cdg"), netatlas.showTab("edit"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
-      await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="separation"]'); g.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="separation"]'); g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       {
         const g = await page.rect('#side-body [data-group="separation"]');
-        const sb = await page.rect('#side-body');
+        const sb = await sideBody(page);
         const prof = await page.rect('#side-body .profile-card');
         const top = Math.max(sb.y, g.y - 4);
         await save('separation-edit', { x: g.x - 4, y: top, w: g.w + 8, h: Math.min(sb.y + sb.h, prof.y + prof.h + 8) - top }, { quality: 45 });
@@ -600,13 +615,13 @@ relations:
       await page.eval(`netatlas.select("device:hv1"), netatlas.showTab("edit"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
-      await page.eval(`(() => { for (const d of document.querySelectorAll('#side-body details[data-svc-card="hypervisor"]')) d.open = true; const f = document.querySelector('#side-body input[data-svc="hypervisor"]').closest('.field'); f.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { for (const d of document.querySelectorAll('#side-body details[data-svc-card="hypervisor"]')) d.open = true; const f = document.querySelector('#side-body details[data-svc-card="hypervisor"]'); f.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(200);
       {
         const g = await page.rect('#side-body [data-group="netservices"]');
-        const sb = await page.rect('#side-body');
-        const f = await page.rect('#side-body .field:has(> label > input[data-svc="hypervisor"])');
+        const sb = await sideBody(page);
+        const f = await page.rect('#side-body details[data-svc-card="hypervisor"]');
         const vms = await page.rect('#side-body [data-derived="guests-vm"]');
         const top = Math.max(sb.y, f.y - 6);
         await save('virtualization-edit', { x: g.x - 4, y: top, w: g.w + 8, h: Math.min(sb.y + sb.h, vms.y + vms.h + 8) - top }, { quality: 45 });
@@ -662,10 +677,10 @@ relations:
       await page.eval('netatlas.loadExample(0), netatlas.setView("physical"), netatlas.select("iface:hq-rtr1:st0.10"), netatlas.showTab("edit"), true');
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
-      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); f.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); f.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.settle(150);
       const f1 = await page.rect('#side-body details[open] .helpers');
-      const sb = await page.rect('#side-body');
+      const sb = await sideBody(page);
       await save('helpers', { x: sb.x + 4, y: Math.max(sb.y, f1.y - 52), w: sb.w - 8, h: 205 }, { quality: 45 });
     }
 
@@ -675,10 +690,10 @@ relations:
       await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(demo2)}), netatlas.setView("physical"), netatlas.select("device:r3"), netatlas.showTab("edit"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
-      await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="protocols"]'); g.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="protocols"]'); g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.settle(150);
       const g = await page.rect('#side-body [data-group="protocols"]');
-      const sb = await page.rect('#side-body');
+      const sb = await sideBody(page);
       await save('protocols', { x: g.x - 4, y: Math.max(sb.y, g.y - 4), w: g.w + 8, h: Math.min(g.h + 8, sb.y + sb.h - g.y, 330) }, { quality: 45 });
     }
 
