@@ -157,10 +157,13 @@ export async function analyze(ctx: SelfTestContext): Promise<void> {
     app.runTrace();
     await tick();
     check('configured model: a DHCP client has no address yet: Indeterminate, with the reason (not a guess)', (q('#trace-verdict') as HTMLElement).getAttribute('data-verdict') === 'indeterminate' && /takes its IPv4 address by DHCP at runtime/.test(q('#trace-verdict')!.textContent || ''));
+    // pause before the first await: under Chrome's virtual time Date.now stands still inside a frame, so the pacer's 25 ms work budget never ends
+    // and a frame that gets in before the pause runs the whole simulation to its 600 s cap (70–80 s of CPU here on a loaded machine; the CI timeout)
     app.startProtocolSimulation({ protocols: protocolEntriesOf(app.session!.model).map((e) => e.id), params: {}, senders: [] });
-    await tick();
     const ctl = app.simController()!;
     ctl.setPlaying(false);
+    check('a simulation started for a snapshot is paused before any frame runs (nothing simulated yet; virtual time has no work budget)', ctl.sim.now === 0, String(ctl.sim.now));
+    await tick();
     ctl.runTo(30000);
     ctl.refresh(true);
     await tick();
