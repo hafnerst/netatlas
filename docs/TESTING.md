@@ -100,7 +100,7 @@ only deliberately, with the reason in `test/build.test.mjs`; `npm run
 release:check` prints the current size and its share of the budget (95.7 %
 when 0.1.4 was prepared, 99.5 % for 0.1.5 and 0.1.6, 90.0 % once the
 comments and indentation were dropped: 5 188 236 bytes, from 6 911 437;
-91.3 % for 0.1.7: 5 267 053 bytes).
+91.3 % for 0.1.7: 5 267 053 bytes; 91.7 % for 0.1.8: 5 285 761 bytes).
 The bundle carries no comments (`removeComments` in `tsconfig.json`, so
 `build/js` has none either) and no indentation: `scripts/build.mjs`
 removes the spaces and tabs at the start of a line unless the line starts
