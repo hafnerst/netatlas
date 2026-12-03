@@ -239,6 +239,13 @@ export async function docLinks(ctx: SelfTestContext): Promise<void> {
       const opens = rows.map((r) => !!r.querySelector('[data-act="open-doc"]'));
       const field = rows.length ? (rows[0].closest('.field') as HTMLElement) : null;
       check('Edit (several): one row per link with Open ↗ (allowed ones only) and ×, then + Add link; the refused one is shown as text with its message', rows.length === 3 && vals[2] === 'javascript:alert(1)' && opens.join() === 'true,true,false' && rows.every((r) => !!r.querySelector('[data-act="doc-remove"]')) && !!field && !!field.querySelector('[data-act="doc-add"]') && /documentation link 3/.test(field.textContent || ''), `${vals.join(' | ')} ${opens.join()}`);
+      const oneLine = rows.filter((r) => !!r.querySelector('[data-act="open-doc"]')).map((r) => {
+        const b = r.querySelector('[data-act="open-doc"]') as HTMLElement;
+        const inp = r.querySelector('input') as HTMLInputElement;
+        const bh = b.getBoundingClientRect().height;
+        return bh > 0 && bh <= inp.getBoundingClientRect().height + 1;
+      });
+      check('… Open ↗ stays on one line (no taller than its field)', oneLine.length === 2 && oneLine.every((x) => x), oneLine.join());
       // the palette's command: one link opens, several offer the menu
       app.select('device:b');
       await tick();

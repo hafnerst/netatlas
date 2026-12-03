@@ -1803,6 +1803,7 @@ dialog#modal.sim-start-dialog .snd-list { flex: 1 1 60px; min-height: 60px; }
 /* an object's documentation links in the Edit tab, and the links an empty one suggests (attachDocSuggest) */
 .doc-rows { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 .doc-row > input { flex: 1 1 auto; min-width: 0; }
+.doc-row > button { flex: none; white-space: nowrap; }
 .doc-rows > .doc-add { align-self: flex-start; width: auto; }
 .doc-suggest { list-style: none; margin: 0; padding: 3px; max-height: 220px; overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--frame); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
 .doc-sug { display: flex; align-items: baseline; padding: 4px 8px; border-radius: 4px; cursor: pointer; min-height: 24px; }
