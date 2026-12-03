@@ -245,12 +245,37 @@ test('the editor: a single-value link becomes a list when it is edited, keeping 
 test('docLabel: a short name for a menu or a suggestion', () => {
   assert.equal(L.docLabel('runbooks/r1%20notes.pdf'), 'r1 notes.pdf');
   assert.equal(L.docLabel('file:///srv/racks/r2.txt'), 'r2.txt');
+  assert.equal(L.docLabel('../racks/'), 'racks');
   assert.equal(L.docLabel('https://wiki.example/net/bgp'), 'wiki.example › bgp');
   assert.equal(L.docLabel('https://wiki.example/'), 'wiki.example');
-  assert.equal(L.docLabel('https://wiki.example/a.pdf#page=3'), 'a.pdf');
+  assert.equal(L.docLabel('https://wiki.example/a.pdf#page=3'), 'wiki.example › a.pdf');
   assert.ok(L.docLabel('https://wiki.example/' + 'x'.repeat(200)).length <= 48);
   // a decoded name never brings back an invisible character
-  assert.equal(L.docLabel('https://a.example/%E2%80%AEfdp.exe'), '%E2%80%AEfdp.exe');
+  assert.equal(L.docLabel('https://a.example/%E2%80%AEfdp.exe'), 'a.example › %E2%80%AEfdp.exe');
+});
+
+test('docLabel: a link that names a host always shows it (the title is not seen from the keyboard)', () => {
+  // the same file name from four places reads four ways; only the relative one has no host
+  assert.equal(L.docLabel('runbooks/core1.pdf'), 'core1.pdf');
+  assert.equal(L.docLabel('https://attacker.example/core1.pdf'), 'attacker.example › core1.pdf');
+  assert.equal(L.docLabel('file://evil.host/share/core1.pdf'), 'evil.host › core1.pdf');
+  assert.equal(L.docLabel('//evil.example/core1.pdf'), 'evil.example › core1.pdf');
+  assert.equal(L.docLabel('file:///share/core1.pdf'), 'core1.pdf');
+  // the host as the browser reads it: user info, a backslash, a scheme without "//", a port, IDN
+  assert.equal(L.docLabel('https://wiki.example@attacker.example/core1.pdf'), 'attacker.example › core1.pdf');
+  assert.equal(L.docLabel('/\\evil.example/core1.pdf'), 'evil.example › core1.pdf');
+  assert.equal(L.docLabel('https:evil.example/core1.pdf'), 'evil.example › core1.pdf');
+  assert.equal(L.docLabel('http://10.0.0.5:8080/core1.pdf'), '10.0.0.5:8080 › core1.pdf');
+  assert.equal(L.docLabel('https://bücher.example/a.pdf'), 'xn--bcher-kva.example › a.pdf');
+  // a long host keeps its end, the registrable name, in whole labels
+  assert.equal(L.docLabel('https://eu-west-1.files.cdn.docs.vendor.example/net/a.pdf'), '…cdn.docs.vendor.example › a.pdf');
+  assert.equal(L.docLabel('https://wiki.example.attacker-controlled-host.example/a.pdf'), '…attacker-controlled-host.example › a.pdf');
+  const long = L.docLabel('https://' + 'a'.repeat(60) + '.example/' + 'n'.repeat(80) + '.pdf');
+  assert.ok(long.length <= 48 && /^…a+\.example › n+…$/.test(long), long);
+  const name = L.docLabel('https://wiki.example/' + 'n'.repeat(80) + '.pdf');
+  assert.ok(name.length <= 48 && name.indexOf('wiki.example › n') === 0, name);
+  // the suggestions use the same names
+  assert.deepEqual(L.docSuggestions([['https://attacker.example/core1.pdf', 'runbooks/core1.pdf']]).map((x) => x.label), ['attacker.example › core1.pdf', 'core1.pdf']);
 });
 
 test('docSuggestions: each link once, most used first, then alphabetical; filtered; bounded; only valid links', () => {

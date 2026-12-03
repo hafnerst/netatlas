@@ -110,8 +110,12 @@ export function docOpenUrl(href: string, pageBase: string): string | null {
 
 /**
  * A short name for a link, for a menu or a list of suggestions (the full
- * URL goes in its title): the file name, else the host and the last part of
- * the path ("wiki.example › bgp"), else the link as written. Decoded for
+ * URL goes in its title, which a keyboard user never sees). A link that
+ * names a host (http:, https:, file://host/…, //host/…) always shows it:
+ * "host › last part" ("wiki.example › bgp", "attacker.example › core1.pdf"),
+ * or the host alone; a long host keeps its end ("…cdn.vendor.example"), so
+ * the name of the site is never hidden. A relative link or a file:/// path
+ * shows its last part ("r2.txt"), else the link as written. Decoded for
  * reading ("r1%20notes.pdf" → "r1 notes.pdf"); never longer than `max`.
  */
 export function docLabel(raw: string, max = 48): string {
@@ -119,15 +123,40 @@ export function docLabel(raw: string, max = 48): string {
   let host = '';
   let parts: string[] = [];
   try {
+    // PROBE_BASE has no host, so u.host is non-empty only for a link that
+    // names one itself (as the browser parses it: also "//h", "/\\h", "https:h")
     const u = new URL(s, PROBE_BASE);
-    host = isAbsoluteDoc(s) || s.indexOf('//') === 0 ? u.host : '';
+    host = u.host;
     parts = u.pathname.split('/').filter((x) => x);
   } catch (e) {
     parts = s.split('/').filter((x) => x);
   }
   const last = parts.length ? safeDecode(parts[parts.length - 1]) : '';
-  const out = /\.[a-z0-9]{1,5}$/i.test(last) ? last : host && last ? host + ' › ' + last : host || last || s;
-  return out.length > max ? out.slice(0, max - 1) + '…' : out;
+  if (!host) return cutEnd(last || s, max);
+  const h = shortHost(host, Math.min(DOC_LABEL_HOST, max - 2), max - 5);
+  return last ? h + ' › ' + cutEnd(last, Math.max(1, max - h.length - 3)) : h;
+}
+
+/** the most characters of the host a label shows */
+const DOC_LABEL_HOST = 28;
+
+function cutEnd(x: string, max: number): string {
+  return x.length > max ? x.slice(0, max - 1) + '…' : x;
+}
+
+/**
+ * A host shortened from the left, where its end, the registrable name, stays:
+ * whole labels from the right while they fit in `max` characters
+ * ("…a.b.vendor.example"), at least the last two even when they alone are
+ * longer, and only those cut by characters, past `hard`.
+ */
+function shortHost(host: string, max: number, hard: number): string {
+  if (host.length <= max) return host;
+  const labels = host.split('.');
+  let out = labels.length > 1 ? labels[labels.length - 2] + '.' + labels[labels.length - 1] : host;
+  for (let i = labels.length - 3; i >= 0 && out.length + labels[i].length + 2 <= max; i--) out = labels[i] + '.' + out;
+  if (out === host) return host.length <= hard ? host : '…' + host.slice(host.length - (hard - 1));
+  return '…' + (out.length + 1 > hard ? out.slice(out.length - (hard - 1)) : out);
 }
 
 function safeDecode(x: string): string {

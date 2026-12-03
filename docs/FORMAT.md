@@ -334,8 +334,9 @@ links:
   The pointer over it shows the URL as written (and where it leads when
   that differs), or the list of URLs. A click opens the one link in a new
   tab, or, with several, a menu beside the icon with one entry per link
-  (its file name, or host and last part of the path; the full URL as its
-  tooltip); it does not select the object. With the object selected, the
+  (a link with a host shows it, "host › last part of the path", a long
+  host by its end; a relative or `file:///` link its file name; the full
+  URL as its tooltip); it does not select the object. With the object selected, the
   command palette's **Open documentation link of selection** and the Edit
   tab's **Open documentation** do the same, and the Edit tab has one row
   per link with an **Open ↗** button (Identity).
