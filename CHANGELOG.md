@@ -31,7 +31,7 @@ and the new keys are optional. Its largest changes:
   BGP route reflection and cluster IDs, iBGP split horizon, one best BGP
   path, standard routing metrics, MQTT 5.0, LACP modes, and standard
   timers. Where Analyze decides them, it decides as Simulate does.
-- **A smaller, faster page**: the file is a fifth smaller, editing a large
+- **A smaller, faster page**: the file is almost a quarter smaller, editing a large
   model no longer freezes the page, and reading a model stays linear in its
   size.
 - **Safer exports**: CSV cells can no longer act as spreadsheet formulas.
@@ -182,7 +182,7 @@ example** is a submenu.
     the header when no field shows them. The header still counts them all.
 
 * **Smaller file:** `netatlas.html` ships without the source comments and
-  indentation, which saves about a quarter of its size: it is 5.1 MiB,
+  indentation, which saves about a quarter of its size: it is 5.0 MiB,
   against 6.6 MiB for 0.1.6, despite the additions. Nothing else changes:
   the same code, texts and behaviour.
 * **Error messages for model files say what to write.** A link or relation end

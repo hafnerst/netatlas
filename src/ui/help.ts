@@ -128,7 +128,7 @@ const MANUAL: Section[] = [
       'Drag the grip on the side panel\'s left edge to make it wider or narrower (double-click resets it), or focus it with `Tab` and use `←` and `→`. The width is remembered in this browser.',
     ],
     figures: [
-      ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, then the fields in titled cards.'],
+      ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, the section index (Interfaces, Routing, Services, Policy, More), Identity with the Documentation link, then the interfaces with their rows folded.'],
       ['quick-actions', 'Duplicate and Delete on the row under the pointer in the object list.'],
       ['edit-mark', 'An address clicked in the diagram: the Edit tab marks that address of the interface.'],
     ],
