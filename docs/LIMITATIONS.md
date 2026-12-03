@@ -167,11 +167,14 @@ nested network, unallocated), and suggests only unallocated addresses.
   address or prefix, a MAC address) and drawn with their key; other
   identifiers there (a route target, a VNI) stay in the details.
 
-**Not supported.** DHCPRELEASE, INFORM and option 82; DHCPv6
+**Not supported.** DHCPRELEASE, INFORM and option 82 (DHCPDECLINE is sent
+only by a client whose `arp_probe` finds the offered address in use); DHCPv6
 relays and prefix delegation (DHCPv6 is served on the server's own link);
 privacy addresses (RFC 8981) and SEND; proxy ARP and proxy NDP; IPv4
 address conflict detection's probing (RFC 5227: three ARP Probes and two
-announcements before an address is used — it is used at once here; a
+announcements before an address is used — it is used at once here, except
+the address a DHCP client is offered, which it probes (3 × 1 s) when
+`arp_probe` is on, off unless set as in ISC dhclient; a
 conflict is detected and defended once, but never given up); the random factor of the NDP reachable
 time (RFC 4861 §6.3.2: exactly the configured time here, not 0.5 to 1.5 times).
 
@@ -259,7 +262,9 @@ what the advertisements it received told it (below).
   device's maximum paths (`max_paths`, 4). BGP keeps one best
   path (RFC 4271 §9.1.2.2, no multipath): the highest local preference,
   the shortest AS path, eBGP over iBGP, the lowest cost, the lowest BGP
-  Identifier of the peer, the lowest peer address. RIP counts as the
+  Identifier of the peer (a reflected route's ORIGINATOR_ID instead), the
+  shorter CLUSTER_LIST, the lowest peer address; origin and MED are not
+  modelled. RIP counts as the
   protocol does (own networks 1, 16 unreachable). A route redistributed
   into EIGRP has distance 170. In the simulation each router computes them from the
   records it has learned, one database per routing instance (a protocol in
@@ -372,7 +377,13 @@ what the advertisements it received told it (below).
   never appear. The receiver's own BGP
   Identifier is refused only from an internal peer (RFC 6286 §2.2).
   iBGP split horizon and route reflection (RFC 4271 §9.2, RFC 4456) decide
-  the routes; a reflector's cluster ID is its `cluster-id`, else its own BGP Identifier. A route
+  the routes: a route learned from an internal peer is not passed to
+  another internal peer, except by a reflector (a client's route to all
+  its peers, a non-client's to its clients; ORIGINATOR_ID and CLUSTER_LIST
+  prevent loops). A reflector's cluster ID is its `cluster-id`, else its own
+  BGP Identifier; reflectors of one cluster drop a route whose
+  CLUSTER_LIST holds it. Without a full mesh or a reflector the routes are
+  lost, as in a real network. A route
   passed on over iBGP without reflection has the advertising router as
   next hop (as with next-hop-self); a reflected one the originator's
   address. The records the UPDATEs carry (the speakers' sessions and
@@ -414,8 +425,9 @@ what the advertisements it received told it (below).
   no nonce comparison). NAT-T is not modelled.
 * **A cold start** learns nothing before an adjacency forms: a router's
   first tables hold its connected and static routes only.
-* **Equal-cost paths** are all listed (up to 16), without hashing; beyond
-  16 the others' outcome is not known (said so). The return path starts at
+* **Equal-cost paths** are all listed (up to 16 end to end; each router
+  uses at most its `max_paths`, 4 by default, as the simulation does),
+  without hashing; beyond 16 the others' outcome is not known (said so). The return path starts at
   the destination's own address. Asked for a device, a path that ends at
   another device with its address (behind another equal-cost next hop)
   does not reach it: the check is partial, and the destination reported
@@ -1077,8 +1089,11 @@ helpers and the command palette.
 * **Alphabetical means natural order** (`eth2` before `eth10`), not
   locale-aware.
 
-**Not supported.** Other import or export formats (only YAML in; YAML, PNG
-and SVG out), printing layouts, multi-user editing.
+**Not supported.** Other import or export formats (only YAML in; YAML, PNG,
+SVG and, for the tables of Addressing, Single points of failure and the
+design checks, CSV out), printing layouts, multi-user editing. A CSV text
+cell that starts with `=`, `+`, `-`, `@` or a tab is written with a leading
+apostrophe, so a spreadsheet does not read it as a formula.
 
 ## Diagram, layout and export
 
@@ -1127,8 +1142,13 @@ and SVG out), printing layouts, multi-user editing.
   the other filters.
 * **Small windows.** The page never scrolls; each panel scrolls on its own.
   Below 1100 px the panels get narrower, below 860 px they move under the
-  diagram; the simulation layout's side panels have fixed widths and become
-  tabs below 860 px. At 300 % zoom on a 1080p screen only the toolbar and
+  diagram; below 720 px of width or 560 px of height (for example at 200 %
+  zoom) the Edit workspace shows one region at a time (the **Diagram ·
+  Objects · Inspector** tabs). The toolbar stays on one line: as the window
+  narrows, its parts move into **Arrange**, **Filters**, **⋯** and
+  **☰ Menu**. Analyze shows one surface at a time below 861 px, and the
+  simulation layout's side panels have fixed widths and become tabs below
+  860 px. At 300 % zoom on a 1080p screen only the toolbar and
   the simulation panel's controls fit.
 * **Themes:** Dark and Light; the operating system's setting is not
   followed. A modal dialog blocks the page behind it.

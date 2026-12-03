@@ -5,12 +5,66 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.6) names
+Two version numbers are involved. The **application version** (0.1.7) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.7] - 2026-12-03
+
+NetAtlas 0.1.7 is still one self-contained, offline HTML file
+(`dist/netatlas.html`) with no third-party code. It reads and writes YAML
+model format 1 (`netatlas: 1`): a file valid for 0.1.6 is valid as it is,
+and the new keys are optional. Its largest changes:
+
+- **A reviewed user interface**: a one-line toolbar at every width from
+  600 px, compact
+  forms with folded sections, a usable layout in small windows and at 200 %
+  zoom, Help buttons in the dialogs, and an Analyze workspace with one layout whose
+  diagram is about twice as large and keeps its size.
+- **Documentation links** on devices, cables, networks, groups, relations
+  and interconnects, opened from the diagram, the form and the command
+  palette.
+- **Protocols closer to their standards and to real devices' defaults**:
+  BGP route reflection and cluster IDs, iBGP split horizon, one best BGP
+  path, standard routing metrics, MQTT 5.0, LACP modes, and standard
+  timers. Where Analyze decides them, it decides as Simulate does.
+- **A smaller, faster page**: the file is almost a quarter smaller, editing a large
+  model no longer freezes the page, and reading a model stays linear in its
+  size.
+- **Safer exports**: CSV cells can no longer act as spreadsheet formulas.
+
+The simulation remains a teaching and planning model within its declared
+subset, not an emulator or a compliance test (see *Known limitations*).
+
+### Upgrading from 0.1.6
+
+Nothing to convert in a model file
+([Changes since 0.1.6](docs/FORMAT.md#changes-since-016)). Some results
+change because the protocols now follow their standards (see *Changed*):
+
+- **iBGP without a full mesh or a route reflector loses routes**, as a real
+  network does. Add the missing sessions, or mark clients with
+  `rr-client`.
+- **Paths can move** where links of different speeds meet, or where only
+  some adjacencies have a `cost`: OSPF, IS-IS and EIGRP now compute their
+  default costs as real devices do (it was 1 per adjacency), and EIGRP's
+  `cost` is now the interface delay. Write `cost` on a relation to keep a
+  path.
+- **Fewer paths in Analyze and Trace path:** BGP installs one best path per
+  prefix instead of equal-cost paths, and Analyze uses at most 4
+  equal-cost paths (`max_paths`), as the simulation does.
+- **CARP no longer takes the master role back** by default: write
+  `preempt: true` for the old behaviour.
+- **MQTT `retry_interval`** stays valid but has no effect (MQTT 5.0).
+- **A separation rule with a port outside 1–65535 or a reversed range** now
+  gets a warning, and that part matches nothing.
+
+In the application, Analyze's Balanced / Diagram-focused / Results-focused
+choice is gone, and **File → Open
+example** is a submenu.
 
 ### Added
 
@@ -112,9 +166,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
     and **as SVG** directly. Closed sections of the Filters popover say what
     they hide. The current Arrange option can be reached with Tab and
     is announced as pressed.
-  * **Help in dialogs:** each dialog has a **Help** button that opens its
-    chapter of the manual on top. Closing the manual returns to the dialog
-    with everything typed in it.
+  * **Help in dialogs:** dialogs with a matching chapter have a **Help**
+    button that opens it on top of the dialog. Closing the manual returns
+    to the dialog with everything typed in it.
   * **Analyze has one layout with a larger diagram.** The Balanced,
     Diagram-focused and Results-focused choices are gone. The Question and
     Evidence columns have fixed widths and the results a fixed share of the
@@ -128,8 +182,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
     the header when no field shows them. The header still counts them all.
 
 * **Smaller file:** `netatlas.html` ships without the source comments and
-  indentation, which makes it a quarter smaller (4.9 MiB instead of
-  6.6 MiB). Nothing else changes: the same code, texts and behaviour.
+  indentation, which saves about a quarter of its size: it is 5.0 MiB,
+  against 6.6 MiB for 0.1.6, despite the additions. Nothing else changes:
+  the same code, texts and behaviour.
 * **Error messages for model files say what to write.** A link or relation end
   written `a.e0` (or with a space or `/`) says to write `a:e0`. A key that
   an earlier release accepted and the format no longer has now names its
@@ -264,13 +319,17 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   2 MiB input limit.
 * CSV exports (Copy CSV and Save CSV in Addressing, Single points of
   failure and the design checks) no longer let text from a model act as a
-  spreadsheet formula: a text cell that starts with `=`, `+`, `-`, `@` or a
-  tab now begins with an apostrophe (`'`). Numbers stay numbers, and every
+  spreadsheet formula: a text cell that starts with `=`, `+`, `-`, `@`, a
+  tab or a carriage return now begins with an apostrophe (`'`). Numbers stay numbers, and every
   other cell is written as before.
 * For maintainers: the Release workflow now checks, after the `release`
   environment's approval, that the tag still names the commit it verified,
   and attaches nothing if the tag moved; the draft release targets that
   commit. Nothing changes in the app.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
 
 ## [0.1.6] - 2026-11-02
 
@@ -3630,7 +3689,7 @@ NetAtlas supports. Every file starts with `netatlas: 1`.
 
 * **Strict validation.** A missing `netatlas:` line, any other value, an
   unknown key and the keys listed under
-  [Rejected keys and values](docs/FORMAT.md#rejected-keys-and-values) are
+  [Rejected keys and values](docs/FORMAT.md#keys-and-values-that-were-removed) are
   errors, located at the key, each saying what to write instead. Nothing is
   converted, guessed or accepted as an alias. A file with errors opens as a
   draft, keeps everything it contains, and is downloaded only after an
@@ -3816,6 +3875,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.7]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.7
 [0.1.6]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.6
 [0.1.5]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.5
 [0.1.4]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.4

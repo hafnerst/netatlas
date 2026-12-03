@@ -26,7 +26,7 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (15 types, from routers and switches to PLCs and VMs) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, and locations from sites down to racks. |
+| **Model** | Build devices (15 types, from routers and switches to PLCs and VMs) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation. |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). |
 | **Analyze** | Ask a question and inspect its evidence: whether an application or service can communicate (Communication), what stops working when components are unavailable and whether the stated traffic still fits (Resilience), whether saved requirements hold and what the consistency checks find (Design review), and where addresses conflict or are allocated (Addressing). |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
@@ -60,7 +60,7 @@ can take part in it:
   spanning tree, LACP and MLAG), Wi-Fi networks on access points.
 - **Layer 3**: IPv4 and IPv6 addresses, networks, VRFs, static routes and
   the routing protocols of a bounded subset (OSPF, IS-IS, BGP, EIGRP, RIP),
-  first-hop redundancy (VRRP, HSRP).
+  first-hop redundancy (VRRP, HSRP, GLBP, CARP).
 - **Policies and boundaries**: routers' and Layer 3 switches' ACLs,
   firewalls' rule bases, NAT, VPN gateways, IDS/IPS inspection, and
   Security gateways between two domains.
@@ -68,7 +68,7 @@ can take part in it:
   each over the underlay it names.
 - **Services and applications**: DHCP, DNS, NTP, PTP, syslog, AAA,
   monitoring, and applications (TCP and UDP clients and listeners,
-  periodic messages, MQTT 3.1.1).
+  periodic messages, MQTT 5.0).
 - **Virtual networking**: hypervisors and container engines, their virtual
   switches, VMs and containers bound to their hosts.
 
@@ -143,7 +143,7 @@ cables, VLANs, routes and policy.
 
 | Device type (`type`) | Typical modeled role | What NetAtlas supports | Important limits |
 |---|---|---|---|
-| Router (`router`) | Routing between networks, WAN and internet edge | Routes with static routes and the modeled routing subset; ACLs, NAT, DHCP server or relay, tunnels | Routing databases abstracted (no LSA or BGP path details); bridges nothing |
+| Router (`router`) | Routing between networks, WAN and internet edge | Routes with static routes and the modeled routing subset; ACLs, NAT, DHCP server or relay, tunnels | Routing databases abstracted (no LSA fields, no BGP MED or communities); bridges nothing |
 | Switch (`switch`) | Access, distribution, core, leaf | Bridges by VLAN with spanning tree, MAC learning, LACP/MLAG and IGMP/MLD snooping; with **Supports Layer 3** also routes (VLAN interfaces, ACLs, DHCP) | A Layer 2 switch routes nothing; static path tracing does not apply spanning-tree blocking |
 | Firewall (`firewall`) | Perimeter and zone boundaries | **Routed**: routes and applies its rule base with sessions, also NAT and VPN tunnels; **Transparent**: bridges its data ports with its policy | No application identification, TLS inspection, user identities or vendor rule syntax |
 | Access point (`ap`) | Wi-Fi access | Bridges its Wi-Fi networks (on VLANs) to its wired side; standalone or controller-managed | No radio model (channels, coverage, roaming); WPA is a label; traffic tunneled to a controller is not simulated |
@@ -230,10 +230,10 @@ models and what it leaves out (its ⓘ note in the editor and in
 |---|---|---|
 | Switching and discovery | ARP, NDP, STP/RSTP, LLDP, CDP, LACP, MLAG, VLANs, IGMP/MLD snooping | Exchanges, tables and port states |
 | Addressing and network services | DHCP, DHCPv6, SLAAC, DNS, NAT, syslog, SNMP, RADIUS/TACACS+ | Requests, leases and answers; message contents simplified |
-| Routing and redundancy | Static routes, OSPF, IS-IS, BGP, EIGRP, RIP and RIPng, BFD, VRRP, HSRP | Sessions, timers and routes, a bounded routing policy; databases abstracted (no LSA or BGP path details) |
+| Routing and redundancy | Static routes, OSPF, IS-IS, BGP, EIGRP, RIP and RIPng, BFD, VRRP, HSRP, GLBP, CARP | Sessions, timers and routes with standard default metrics, a bounded routing policy, BGP's one best path and route reflection; databases abstracted (no LSA fields, no BGP MED or communities) |
 | Multicast | IGMP/MLD, PIM sparse, SSM and dense mode | Membership, queriers, joins and forwarding |
 | Tunnels and overlays | IPsec, GRE, WireGuard, VXLAN, EVPN, MPLS L3VPN, SD-WAN | From full exchanges (IPsec) to session or encapsulation only |
-| Applications, messaging and timing | TCP/UDP application profiles, MQTT 3.1.1, NTP, PTP (IEEE 1588 default profile) | Messages and state; no measured clock accuracy |
+| Applications, messaging and timing | TCP/UDP application profiles, MQTT 5.0, NTP, PTP (IEEE 1588 default profile) | Messages and state; no measured clock accuracy |
 | Non-IP interconnects | USB, serial lines, buses, backplanes, fabrics (technology as text) | Connectivity validated and drawn; illustrative data only, no technology protocol |
 
 Some services are checked for consistency without being simulated, and a
@@ -311,7 +311,7 @@ Important boundaries:
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.5) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.7) and the
   model format version are independent.
 
 ## Development
@@ -416,7 +416,7 @@ exactly one of them ([docs/TESTING.md](docs/TESTING.md#suites)):
 | `unit` | Everything without a page: YAML, validation, analysis, layout, the simulation on its own clock (no real sleeps), the layer rules, the static audit of the built file, the build and workflow rules |
 | `browser` | Real pointer and keyboard input in Chrome, both themes, and the full in-browser self-test of the test build. Its sections (`src/app/selftest/`) each start from a reset and can be run alone |
 | `public` | The committed `dist/netatlas.html` exactly as shipped: the release package check, its own self-test, and the offline contract observed from outside |
-| `viewport` | The layout at ten window sizes, from narrow to wide |
+| `viewport` | The layout at twelve window sizes, from narrow to wide, including the one-region layout of small windows |
 
 Test design rules: no retries (a failure is reported as it happened),
 browser suites in `--strict` mode in CI (a missing browser fails instead of
