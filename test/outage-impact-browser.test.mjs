@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root } from './helpers.mjs';
+import { root, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -85,14 +85,14 @@ async function press(page, sel) {
   await page.click(sel);
 }
 
-const visible = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getClientRects().length > 0; })()`;
+const visible = (sel) => `(() => { const e = document.querySelector(${jsLiteral(sel)}); return !!e && e.getClientRects().length > 0; })()`;
 const STATE = `JSON.stringify({ yaml: netatlas.exportText(), sim: !!netatlas.simController() })`;
 
 test('Outage impact: a model without failure domains — select, review, analyze, inspect, return — by keyboard in a narrow window', { skip, timeout: 240000 }, async () => {
   const page = await openPage(url, { width: 600, height: 800 });
   try {
     await waitReady(page);
-    await page.eval(`localStorage.clear(), netatlas.loadText(${JSON.stringify(UPLINKS)}, 'uplinks.yaml'), true`);
+    await page.eval(`localStorage.clear(), netatlas.loadText(${jsLiteral(UPLINKS)}, 'uplinks.yaml'), true`);
     await page.settle(150);
     const s0 = await page.eval(STATE);
     await page.eval(`netatlas.runCommand('analyze.outage'), true`);
@@ -158,7 +158,7 @@ test('Outage impact: the selection prepared, never run or replacing; a changed r
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
     await waitReady(page);
-    await page.eval(`localStorage.clear(), netatlas.loadText(${JSON.stringify(UPLINKS)}, 'uplinks.yaml'), true`);
+    await page.eval(`localStorage.clear(), netatlas.loadText(${jsLiteral(UPLINKS)}, 'uplinks.yaml'), true`);
     await page.settle(150);
     const s0 = await page.eval(STATE);
     // the contextual action: prepared, not analyzed
@@ -203,7 +203,7 @@ test('Outage impact: the selection prepared, never run or replacing; a changed r
     await page.settle(100);
     assert.equal(JSON.parse(await page.eval(STATE)).yaml, JSON.parse(s0).yaml, 'undo removes the domain');
     // a device-pair check in slices: Stop ends it, the coverage says how far it got
-    await page.eval(`netatlas.loadText(${JSON.stringify(LANS)}, 'lans.yaml'), netatlas.prepareOutage(['link:wan']), true`);
+    await page.eval(`netatlas.loadText(${jsLiteral(LANS)}, 'lans.yaml'), netatlas.prepareOutage(['link:wan']), true`);
     await page.settle(120);
     await page.eval(`(() => { const r = document.getElementById('oi-reach'); r.value = 'entire'; r.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await page.settle(80);

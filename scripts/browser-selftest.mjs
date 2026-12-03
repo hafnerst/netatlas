@@ -69,6 +69,8 @@ export function run(browser, url, extra) {
     const log = err.stderr ? String(err.stderr) : '';
     const done = [...log.matchAll(/netatlas-selftest (\d+): (.*?)"?, source:/g)];
     if (done.length) err.message += `; the last finished check was ${done[done.length - 1][1]}: ${done[done.length - 1][2]}`;
+    const sec = [...log.matchAll(/netatlas-selftest-section (\S+?)"?, source:/g)];
+    if (sec.length) err.message += `; the section running was "${sec[sec.length - 1][1]}"`;
     throw err;
   } finally {
     try {
@@ -125,7 +127,8 @@ function runPage(hash, extra, page = testHtml) {
   let res;
   if (!m || !m[1].trim()) {
     const last = /data-selftest-last="([^"]*)"/.exec(dom);
-    res = { browser, pass: false, error: 'the page produced no result' + (last ? `; the last finished check was ${last[1]}` : ''), raw: dom.slice(0, 2000) };
+    const secName = /data-selftest-section="([^"]*)"/.exec(dom);
+    res = { browser, pass: false, error: 'the page produced no result' + (last ? `; the last finished check was ${last[1]}` : '') + (secName ? `; the section running was "${secName[1]}"` : ''), raw: dom.slice(0, 2000) };
   } else res = { browser, ...JSON.parse(decode(m[1])) };
   const diag = process.env.NETATLAS_DIAG_DIR;
   if (diag) {

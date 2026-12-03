@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root } from './helpers.mjs';
+import { root, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -41,8 +41,6 @@ links:
   - {id: l3, a: "sw:p3", b: "pc:eth0"}
 `;
 
-// JSON as a JavaScript literal for the page: also escapes the characters that could end a script or a line there
-const jsLiteral = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const TRACE = (f) => `(() => { netatlas.openTrace(); netatlas.setTraceForm(${jsLiteral(f)}); return netatlas.runTrace(); })()`;
 
 test('an IPv6 host-name check: prepared, sent from the form and compared — the AAAA send is its run; the IPv4 send of the same name is not', { skip, timeout: 180000 }, async () => {

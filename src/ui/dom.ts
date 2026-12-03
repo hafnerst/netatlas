@@ -71,6 +71,7 @@ const ICONS: { [name: string]: string } = {
   analyze: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z M15.5 15.5l5 5',
   trace: 'M4 12h13 M13 7l5 5-5 5',
   filter: 'M3.5 5h17l-6.5 8v6l-4-2v-4z',
+  external: 'M14 4h6v6 M20 4l-9 9 M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5',
 };
 
 /** A small decorative icon as a VNode; the control it sits in carries the accessible name. */
@@ -79,7 +80,7 @@ export function iconNode(name: string): VNode {
 }
 
 /** The icon names of ICONS, for callers that keep one in data (the workspaces). */
-export type IconName = 'duplicate' | 'delete' | 'ok' | 'warning' | 'error' | 'info' | 'simulation' | 'experiments' | 'analyze' | 'trace' | 'filter';
+export type IconName = 'duplicate' | 'delete' | 'ok' | 'warning' | 'error' | 'info' | 'simulation' | 'experiments' | 'analyze' | 'trace' | 'filter' | 'external';
 
 /** A small decorative icon; the control it sits in carries the accessible name. */
 export function icon(doc: Document, name: string): Element {

@@ -74,3 +74,10 @@ export function withClock(s) {
   };
   return s;
 }
+
+/**
+ * A value as a JavaScript literal for code sent to the page (`page.eval`):
+ * JSON, with `<`, `>`, `/`, U+2028 and U+2029 also escaped, so no value can
+ * end a script or a line there. Use it for every value put into page code.
+ */
+export const jsLiteral = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));

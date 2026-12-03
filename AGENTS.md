@@ -86,6 +86,29 @@ policy, results, the support catalog) instead of writing parallel ones.
   `ModelDoc.arrangedWithKnown` / `layoutStatusKnown`, never `arrangedWith`
   / `layoutStatus`: the exact ones compute auto-arrangements.
 
+## The interface
+
+* **Themes:** never show a state with `opacity` on an element that holds
+  text. Draw the text in a token (`--dim-text`, `--disabled-text`,
+  `--muted`) and put any opacity on shapes only. `test/theme.test.mjs`
+  measures faded text in both themes.
+* **The header is moved, not rebuilt.** `ui/toolbar-fit.ts` moves menus and
+  groups into the Arrange, Filters, "⋯" and "☰" overflows as the window
+  narrows, so ids and commands stay. A check that clicks a header menu must
+  open it through its overflow at small sizes (see `openTop` in
+  `src/app/viewport-check.ts`).
+* **Hidden regions refuse the focus silently.** In a small window the Edit
+  workspace shows one region at a time (`ui/region-tabs.ts`): a path that
+  focuses inside the Objects list, the diagram or the Inspector calls
+  `RegionTabs.reveal` first. Test such paths by asserting
+  `document.activeElement`, not only what is visible.
+* A button whose `data-command` changes at runtime must read the command's
+  state again; `syncCommands` doesn't run on that change.
+* **Form problems** are rendered only through `Editor.issueMsg`
+  (`src/ui/inspector.ts`); `placeIssues` shows each one once, at its field,
+  counted on a folded section, or in the box under the header. The
+  self-test section `form-issues` checks this.
+
 ## Static analysis and simulation agree
 
 Analyze, Trace path and Communication must decide a protocol fact exactly as
@@ -151,7 +174,7 @@ Never pick one side of the bundle.
   hits its real-time timeout even after the checks have finished. Never let a
   timer re-arm itself.
 * Some unit tests read source files and pin exact lines, e.g.
-  `test/menu.test.mjs` reads `src/ui/app.ts`. Before refactoring UI code,
+  `test/menu.test.mjs` reads `src/ui/app.ts` and `src/styles.css`. Before refactoring UI code,
   grep `test/` for `readFileSync(` on the files you change. When code moves
   to another module, point such a test at both files instead of loosening
   it. Browser tests and the self-test also reach App members at runtime
@@ -159,6 +182,22 @@ Never pick one side of the bundle.
   `scripts/` and `src/app/` before moving or renaming a member.
 * A test of a list at the end of a run can pass on an empty list. Collect
   the items while they exist, and assert that the collection is not empty.
+* A browser test puts a value into page code with `jsLiteral`
+  (`test/helpers.mjs`), never with a bare `JSON.stringify`: that leaves
+  `</script>`, U+2028 and U+2029 unescaped (CodeQL
+  `js/bad-code-sanitization`).
+* `netatlas.loadExampleNamed()` takes a file name; anything else loads
+  nothing, silently. Assert in a browser test that the model opened.
+* The Edit form's folded sections (`<details>`) keep their fields in the
+  DOM: a self-test may set them, but a geometry or visibility check must
+  open the section first.
+* The headless viewport check's page is smaller than `--window-size` (the
+  browser's own chrome). Classify a size by the measured page
+  (`res.window`), not by the requested window.
+* A test that asserts what the simulation's pacer got done in a frame
+  gives it a fixed `Pacer.workClock` (its per-frame work budget is wall
+  time). Browser tests wait for the state they assert, never for a fixed
+  delay before an assertion.
 * Some unit tests have time budgets (e.g. `layout.test.mjs`,
   `arrange-crossings.test.mjs`) and fail on an overloaded machine. Re-run
   them alone on a quiet machine, and report the first failure honestly.

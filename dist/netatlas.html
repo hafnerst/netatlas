@@ -2020,12 +2020,16 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .an-known, .an-hist, .an-deps { margin: 4px 0; padding-left: 18px; display: grid; gap: 4px; }
 .an-hist li { display: block; }
 .an-hist li > button { margin: 2px 4px 0 0; }
-/* the panels' layout: balanced (the default), diagram-focused, results-focused */
+/* the panels' layout: one, with a large diagram. The columns have fixed widths, whatever the results or the evidence hold (their content scrolls inside them);
+   the results' height is --dock-h (a share of the area; only the person's splitter changes it) */
 @media (min-width: 861px) {
-  body[data-workspace="analyze"][data-an-layout="diagram"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
-  body[data-workspace="analyze"][data-an-layout="results"] main { grid-template-columns: 300px minmax(0, 1fr) 380px; }
-  /* nothing selected: the evidence column gives the diagram its room */
-  body[data-workspace="analyze"][data-an-evidence="empty"]:not([data-an-layout="results"]) main { grid-template-columns: 280px minmax(0, 1fr) 220px; }
+  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
+}
+@media (min-width: 1100px) {
+  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
+}
+@media (min-width: 1500px) {
+  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
 }
 /* a narrow window: Analyze shows one working surface at a time — Question, Results, Evidence or Diagram — under its tabs */
 #spt-results[hidden] { display: none !important; }
@@ -2044,7 +2048,6 @@ tr[data-an-item]:hover > * { background: var(--raised); }
   body[data-workspace="analyze"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
   body[data-workspace="analyze"][data-panels="on"] #sim-dock { height: auto; }
   body[data-workspace="analyze"] #dock-splitter { display: none; }
-  body[data-workspace="analyze"] .an-layout { display: none; }
   .an-dock-head { position: static; }
 }
 /* the diagram's marks of a workspace: an experiment's targets (dashed), its verdicts (solid, with a word in the panel), the selected step's */
@@ -5565,8 +5568,8 @@ const main = this.doc.querySelector('main');
 const h = main.clientHeight || 600;
 if (this.ws === 'experiments' || this.ws === 'analyze') {
 const min = Math.min(120, Math.round(h * 0.3));
-const share = this.ws === 'analyze' ? (this.an.layout === 'diagram' ? 0.28 : this.an.layout === 'results' ? 0.62 : 0.42) : 0.38;
-return { dflt: Math.max(min, Math.round(h * share)), min, max: Math.max(min, Math.round(h * 0.7)) };
+const dflt = this.ws === 'analyze' ? Math.min(300, Math.max(120, Math.round(h * 0.28))) : Math.round(h * 0.38);
+return { dflt: Math.max(min, dflt), min, max: Math.max(min, Math.round(h * 0.7)) };
 }
 const head = this.doc.querySelector('#sim-dock .sd-head');
 const need = this.dockNeed();
@@ -5672,9 +5675,9 @@ this.setDockHeight(now() + step);
 else if (e.key === 'ArrowDown')
 this.setDockHeight(now() - step);
 else if (e.key === 'Home')
-this.setDockHeight(this.dockBounds().max);
-else if (e.key === 'End')
 this.setDockHeight(this.dockBounds().min);
+else if (e.key === 'End')
+this.setDockHeight(this.dockBounds().max);
 else if (e.key === 'Enter')
 this.setDockHeight(null);
 else
@@ -6635,9 +6638,6 @@ self.applyZoom();
 },
 exitFocus: () => self.exitFocus(),
 enterContextFocus: (c) => self.enterContextFocus(c),
-resetDockHeight: () => {
-self.dockH = null;
-},
 applyDockHeight: () => self.applyDockHeight(),
 };
 }
@@ -6653,9 +6653,6 @@ return this.an.selection();
 analysisHistory() {
 return this.an.history;
 }
-analyzeLayout() {
-return this.an.layout;
-}
 selectAnalysisItem(key, reveal = true) {
 this.an.selectItem(key, reveal);
 }
@@ -6664,13 +6661,6 @@ this.an.closeEvidence();
 }
 analyzeBack() {
 return this.an.back();
-}
-setAnalyzeLayout(l) {
-this.an.setLayout(l);
-}
-forgetAnalyzeLayout() {
-this.an.layoutChosen = false;
-this.an.setLayout('balanced', false);
 }
 historyAction(kind, id) {
 return this.an.historyAction(kind, id);
@@ -37131,6 +37121,7 @@ experiments: 'M9.5 3.5h5 M10.5 3.5v6l-5.5 9.5a1 1 0 0 0 .9 1.5h12.2a1 1 0 0 0 .9
 analyze: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z M15.5 15.5l5 5',
 trace: 'M4 12h13 M13 7l5 5-5 5',
 filter: 'M3.5 5h17l-6.5 8v6l-4-2v-4z',
+external: 'M14 4h6v6 M20 4l-9 9 M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5',
 };
 function iconNode(name) {
 return (0, scene_1.h)('svg', { class: 'icon-svg', viewBox: '0 0 24 24', width: 15, height: 15, 'aria-hidden': 'true', focusable: 'false' }, [(0, scene_1.h)('path', { d: ICONS[name] || '' })]);
@@ -37232,8 +37223,6 @@ this.backStack = [];
 this.origin = null;
 this.focusEntered = false;
 this.savedView = null;
-this.layout = 'balanced';
-this.layoutChosen = false;
 this.explore = null;
 this.history = [];
 this.histId = 0;
@@ -37382,27 +37371,12 @@ nav.focus();
 }
 return true;
 }
-setLayout(l, byPerson = true) {
-if (byPerson)
-this.layoutChosen = true;
-this.layout = l;
-this.host.resetDockHeight();
-this.host.doc.body.setAttribute('data-an-layout', l);
-this.host.applyDockHeight();
-this.render('results');
-}
 remember(task, mode, question, context, layers, model, data, at, limited = false) {
 const prev = this.history.find((h) => h.data === data);
 if (prev)
 return;
 this.history.unshift({ id: ++this.histId, task, mode, question, context, layers, fingerprint: (0, fingerprint_1.fingerprintId)(model), model, at, sel: '', evidenceLimited: limited, pinned: false, data });
 this.history = (0, overview_1.boundHistory)(this.history);
-if (!this.layoutChosen && this.layout === 'balanced') {
-this.layout = 'results';
-this.host.doc.body.setAttribute('data-an-layout', 'results');
-this.host.resetDockHeight();
-this.host.applyDockHeight();
-}
 }
 historyOf(data) {
 return this.history.find((h) => h.data === data);
@@ -37475,8 +37449,6 @@ if (only !== 'results')
 this.host.replacePanel('ws-an-left', wrap(this.head().concat([p.left]), 'an-left'));
 this.host.replacePanel('ws-an-dock', wrap([this.dockHead(), p.bottom], 'an-dock'));
 this.host.replacePanel('ws-an-right', wrap([p.right], 'an-right'));
-doc.body.setAttribute('data-an-evidence', p.empty ? 'empty' : 'on');
-doc.body.setAttribute('data-an-layout', this.layout);
 const t = this.front();
 const h = t ? t.result() : null;
 if (h) {
@@ -37507,37 +37479,8 @@ dockHead() {
 const doc = this.host.doc;
 const t = workspace_1.ANALYZE_TASKS.find((x) => x.id === this.task);
 const m = this.mode();
-const seg = (0, dom_1.el)(doc, 'div', { class: 'seg an-layout', role: 'radiogroup', 'aria-label': 'Layout' });
-const opts = [
-['balanced', 'Balanced', 'The diagram, the question, the results and the evidence in balance'],
-['diagram', 'Diagram-focused', 'More room for the diagram'],
-['results', 'Results-focused', 'More room for the results'],
-];
-for (const [k, label, why] of opts) {
-const on = this.layout === k;
-const b = (0, dom_1.el)(doc, 'button', { type: 'button', role: 'radio', class: 'mini' + (on ? ' active' : ''), 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1', 'data-an-layout': k, title: why }, [label]);
-b.addEventListener('click', () => {
-this.setLayout(k);
-const again = this.host.doc.querySelector(`[data-an-layout="${k}"]`);
-if (again)
-again.focus();
-});
-seg.appendChild(b);
-}
-seg.addEventListener('keydown', (e) => {
-const k = e.key;
-if (k !== 'ArrowLeft' && k !== 'ArrowRight')
-return;
-e.preventDefault();
-const i = opts.findIndex((o) => o[0] === this.layout);
-const n = opts[(i + (k === 'ArrowRight' ? 1 : opts.length - 1)) % opts.length][0];
-this.setLayout(n);
-const again = this.host.doc.querySelector(`[data-an-layout="${n}"]`);
-if (again)
-again.focus();
-});
 const label = m ? `${t.label}: ${workspace_1.RESILIENCE_MODES.concat(workspace_1.REVIEW_MODES).find((x) => x.id === m).label}` : t.label;
-return (0, dom_1.el)(doc, 'div', { class: 'an-dock-head' }, [(0, dom_1.el)(doc, 'h3', { class: 'an-dock-title', id: 'an-dock-h' }, [label]), seg]);
+return (0, dom_1.el)(doc, 'div', { class: 'an-dock-head' }, [(0, dom_1.el)(doc, 'h3', { class: 'an-dock-title', id: 'an-dock-h' }, [label])]);
 }
 evidence(v, hint) {
 if (!v)
@@ -66196,6 +66139,7 @@ this.fgNow = false;
 this.mute = true;
 this.hiddenHoldsNothing = false;
 this.behind = 0;
+this.workClock = () => Date.now();
 this.rt = null;
 this.act = [];
 this.byId = new Map();
@@ -66500,8 +66444,8 @@ const cap = this.cap();
 const target = Math.min(cap, this.rt.now + (this.clock - this.rt.clock) * rate);
 const due = e.nextTime();
 if (target > e.now + EPS || (due !== null && due <= target + EPS)) {
-const until = Date.now() + exports.JUMP_BUDGET;
-const over = () => Date.now() > until;
+const until = this.workClock() + exports.JUMP_BUDGET;
+const over = () => this.workClock() > until;
 const held = e.runUntil(target, () => {
 this.register();
 return over();
@@ -66568,13 +66512,13 @@ this.step();
 advance(t) {
 const e = this.host.engine;
 let found = false;
-const until = Date.now() + exports.JUMP_BUDGET;
+const until = this.workClock() + exports.JUMP_BUDGET;
 e.runUntil(t, () => {
 for (const it of this.register())
 if (it.drawn ? this.drawnShown(it) && this.onItsWay(it) : this.host.shown(it.f) && !it.f.hidden)
 found = true;
-return found || Date.now() > until;
-}, () => Date.now() > until);
+return found || this.workClock() > until;
+}, () => this.workClock() > until);
 this.register();
 }
 step() {
@@ -77713,7 +77657,7 @@ steps: [
 'Every entry of **Analyze** opens the **Analyze** workspace, in place of the Objects list and the Inspector. It is organized by the question you ask: **Overview** (where to start), **Communication** (can this communicate, and why not), **Resilience** (what stops working when something fails; single-component failures, outage impact, capacity), **Design review** (the consistency findings, and the requirements saved with the model) and **Addressing** (conflicts, overlaps, allocation). The buttons at the top of the left panel switch between them (the arrow keys move); each keeps its question, its result and its selection.',
 'Every task uses the panels the same way: on the **left** the **Question** (what, from where to where, on what, with what options; one primary action), at the **bottom** the **Answer and results** (the answer first, what was evaluated, what limits it, then the tables), on the **right** the **Evidence** of what you select in the results: what it is, the result’s context, the explanation, the evidence and decisions, the objects it concerns and what to inspect next. An editor shown there says it is one: its own title, **Save changes** and **Cancel**.',
 'Selecting a result item (a row, a layer, a hop, an issue) shows its evidence; nothing is computed again and no simulated clock moves. **Close evidence** or `Esc` lets it go, and the keyboard returns to where it was chosen from. Following a result into another task (a dependency into Communication, a requirement’s communication) offers **← Back to …**, which returns to that result and item.',
-'Under **Relevant objects**: **Locate in diagram**, **Fit relevant objects**, **Show only relevant objects** (a display filter: the analysis keeps its scope) and **Restore previous view**. The layout of the panels is your choice: **Balanced**, **Diagram-focused** or **Results-focused** (in the results’ head).',
+'Under **Relevant objects**: **Locate in diagram**, **Fit relevant objects**, **Show only relevant objects** (a display filter: the analysis keeps its scope) and **Restore previous view**. The diagram keeps one large, steady area: the panels around it have fixed sizes, and only you change them (drag the splitter above the results, or use its arrow keys).',
 '`F6` / `Shift+F6` move the keyboard between the left panel, the diagram, the right panel and the results. `Esc` is layered: an editor is cancelled, then the evidence let go; in a panel’s field it never leaves the workspace; in the diagram it ends a path or a focus first, then leaves Analyze. Entering or leaving changes nothing in the model.',
 ],
 notes: [
@@ -79931,12 +79875,19 @@ ul.appendChild(this.e('li', {}, [`… and ${list.length - 30} more`]));
 return ul;
 }
 renderEntity(w, kind, index) {
+var _a;
 const doc = this.doc;
 const base = [document_1.SECTION[kind], index];
 const node = doc.get(base);
 const issues = doc.issuesAt(base);
 const head = this.entityHead(kind, index);
-w.appendChild(this.header(head.kind, head.title, this.entityActions(kind, index), issues, head.id));
+const actions = this.entityActions(kind, index);
+if (kind !== 'protocol') {
+const open = this.docOpenAction(base.concat('doc'), `${kind} ${((_a = doc.entities(kind)[index]) === null || _a === void 0 ? void 0 : _a.id) || '(no id)'}`);
+if (open)
+actions.insertBefore(open, actions.firstChild);
+}
+w.appendChild(this.header(head.kind, head.title, actions, issues, head.id));
 this.headIssues = issues;
 if (!node || node.kind !== 'map') {
 w.appendChild(this.e('p', { class: 'muted' }, ['This entry is not a mapping; edit it in the YAML tab or delete it.']));
@@ -79950,9 +79901,8 @@ w.appendChild(this.group(title, kids, key));
 };
 const notes = () => {
 const d = (doc.text(base.concat('description')) || '').split('\n')[0];
-const link = kind !== 'protocol' && !!doc.text(base.concat('doc'));
-const sum = d ? (d.length > 40 ? d.slice(0, 39) + '…' : d) + (link ? ' · link' : '') : link ? 'a link' : 'empty';
-w.appendChild(this.group('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea'), kind === 'protocol' ? null : this.docField(base, o)], 'notes', sum));
+const sum = d ? (d.length > 40 ? d.slice(0, 39) + '…' : d) : 'empty';
+w.appendChild(this.group('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea')], 'notes', sum));
 };
 if (kind === 'device') {
 const dtype = doc.text(base.concat('type')) || '';
@@ -79996,7 +79946,7 @@ w.appendChild(sim);
 notes();
 }
 else if (kind === 'link') {
-g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o)], 'identity');
+g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
 g('Ends', [this.endpointField(base.concat('a'), 'End A', o, false), this.endPortField(base.concat('a'), 'A'), this.endpointField(base.concat('b'), 'End B', o, false), this.endPortField(base.concat('b'), 'B'), this.tagMismatchNote(index)], 'ends');
 g('Cable', [
 this.comboField(base.concat('speed'), 'Speed', o, ['100M', '1G', '10G', '25G', '40G', '100G', '400G'].map((v) => ({ value: v })), 'speeds', 'The link’s speed; a port’s own speed is under its Port details.'),
@@ -80008,7 +79958,7 @@ this.wifiNetworkField(base),
 notes();
 }
 else if (kind === 'network') {
-g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o)], 'identity');
+g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
 const nm = doc.result.model;
 const nv = Number(doc.text(base.concat('vlan')));
 g('Addressing', [this.cidrField(base.concat('cidr'), o), this.withHelpers(this.intField(base.concat('vlan'), `VLAN ID (${types_1.VLAN_MIN}–${types_1.VLAN_MAX})`, o, 'Interfaces addressed in this network show it as their VLAN.'), base.concat('vlan'), 'int', nm ? (0, helpers_1.vlanSuggestions)(nm, nv).filter((s) => / \(next free\)$/.test(s.label)) : [], 'VLAN ID', 'network ' + (doc.text(base.concat('id')) || ''))], 'addressing');
@@ -80027,7 +79977,7 @@ const l2 = epDevs.some((d) => this.isL2Switch(d));
 const protos = Array.from((0, protocols_1.builtinProtocols)().keys())
 .concat(this.ids('protocol'))
 .filter((x) => !l2 || !(0, capabilities_1.relationNeedsLayer3)(rm ? (0, protocols_1.protocolBase)(rm.protocols, x) : x, ((0, protocols_1.builtinProtocols)().get(x) || { category: '' }).category));
-g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o)], 'identity');
+g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
 const pname = doc.text(base.concat('protocol'));
 const pprof = pname && rm ? (0, sim_profiles_1.simProfile)((0, protocols_1.protocolBase)(rm.protocols, pname)) : undefined;
 g('Protocol', [
@@ -80049,7 +79999,7 @@ w.appendChild(sim);
 notes();
 }
 else if (kind === 'interconnect') {
-g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o, 'text', undefined, 'Empty: its technology names it in the diagram.')], 'identity');
+g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o, 'text', undefined, 'Empty: its technology names it in the diagram.'), this.docField(base, o)], 'identity');
 const tname = (doc.text(base.concat('technology', 'name')) || '').toLowerCase();
 const known = interconnect_1.TECHNOLOGY_SUGGESTIONS.find((t) => t.name.toLowerCase() === tname);
 g('Technology', [
@@ -80075,7 +80025,7 @@ else if (kind === 'group') {
 const self = doc.text(base.concat('id'));
 const cloudKind = types_1.CLOUD_GROUP_KINDS.some((k) => k.id === (doc.text(base.concat('kind')) || '').toLowerCase());
 const provider = cloudKind || doc.get(base.concat('provider')) ? this.textField(base.concat('provider'), 'Provider', o, 'text', types_1.CLOUD_PROVIDERS.map((x) => x.id), cloudKind ? 'The cloud this region or virtual network is in (aws, azure, gcp, oci, or any other).' : 'Only a cloud group (cloud_region, vpc, vnet) has a provider.', 'aws') : null;
-g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.comboField(base.concat('kind'), 'Kind', o, GROUP_KINDS.map((v) => ({ value: v })), 'group kinds', undefined, 'Select or type a group kind'), provider], 'identity');
+g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.comboField(base.concat('kind'), 'Kind', o, GROUP_KINDS.map((v) => ({ value: v })), 'group kinds', undefined, 'Select or type a group kind'), provider, this.docField(base, o)], 'identity');
 g('Placement', [this.refField(base.concat('parent'), 'Parent group', o, this.ids('group').filter((x) => x !== self))], 'placement');
 w.appendChild(this.e('div', { class: 'helpers grp-collapse', role: 'group', 'aria-label': `Diagram of group ${self || ''}` }, [
 this.e('button', { type: 'button', 'data-command': 'view.collapse' }, ['Collapse in diagram']),
@@ -80131,7 +80081,7 @@ const ta = label.querySelector('textarea');
 if (ta)
 ta.rows = Math.min(8, Math.max(1, ta.value.split('\n').length));
 const cols = this.e('div', { class: 'id-cols' }, [this.typeField(base.concat('type'), o), kindF, this.idField(base, 'device'), roleF]);
-const wide = [label, ...rest, this.layer3Field(base, index)].filter((x) => !!x);
+const wide = [label, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x) => !!x);
 return this.group('Identity', [guest ? this.hostField(base, index) : null, cols, ...wide], 'identity');
 }
 folded(sec, sum) {
@@ -81601,6 +81551,15 @@ else
 f.appendChild(open);
 }
 return f;
+}
+docOpenAction(p, owner) {
+const href = this.docLinkAt(p);
+if (!href || !this.host.openDoc)
+return null;
+return this.e('button', { type: 'button', class: 'icon-btn doc-head', 'data-act': 'open-doc', 'data-doc-p': J(p), 'aria-label': `Open the documentation of ${owner} in a new tab`, title: 'Open ' + href + ' in a new tab' }, [
+(0, dom_1.icon)(this.d, 'external'),
+this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, ['Open documentation']),
+]);
 }
 docLinkAt(p) {
 const model = this.doc.result.model;

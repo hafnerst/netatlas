@@ -35,7 +35,6 @@ export interface AnalyzeParts {
   empty: boolean;
 }
 
-export type AnalyzeLayout = 'balanced' | 'diagram' | 'results';
 
 /** What the controller needs of the app. */
 export interface AnalyzeHost {
@@ -83,7 +82,6 @@ export interface AnalyzeHost {
   exitFocus(): void;
   enterContextFocus(spec: { kind: 'timing' | 'app'; device: string }): boolean;
   /** the panels' height back to the layout's default */
-  resetDockHeight(): void;
   applyDockHeight(): void;
 }
 
@@ -122,10 +120,6 @@ export class AnalyzeController {
   focusEntered = false;
   /** the view before Fit relevant objects or Show only relevant objects (Restore previous view) */
   savedView: { k: number; tx: number; ty: number; focus: boolean } | null = null;
-  /** the panels' layout (a view setting of this page, never saved) */
-  layout: AnalyzeLayout = 'balanced';
-  /** has the person chosen a layout themselves (then a result never changes it)? */
-  layoutChosen = false;
   /** the component explored in the overview: chosen on purpose (selecting another object does not replace it) */
   explore: Explorer | null = null;
   /** this session's recent and pinned results (bounded: overview.ts; never saved) */
@@ -301,29 +295,12 @@ export class AnalyzeController {
     return true;
   }
 
-  /** Choose the panels' layout: balanced, diagram-focused or results-focused. */
-  setLayout(l: AnalyzeLayout, byPerson = true): void {
-    if (byPerson) this.layoutChosen = true;
-    this.layout = l;
-    this.host.resetDockHeight();
-    this.host.doc.body.setAttribute('data-an-layout', l);
-    this.host.applyDockHeight();
-    this.render('results');
-  }
-
   /** Keep a result in the session's history (the newest first; bounded). */
   remember(task: AnalyzeTask, mode: string, question: string, context: AnalysisContext, layers: string[], model: Model, data: unknown, at: number, limited = false): void {
     const prev = this.history.find((h) => h.data === data);
     if (prev) return;
     this.history.unshift({ id: ++this.histId, task, mode, question, context, layers, fingerprint: fingerprintId(model), model, at, sel: '', evidenceLimited: limited, pinned: false, data });
     this.history = boundHistory(this.history);
-    // the first result: the results get the room, but only while no layout was chosen on purpose (its caller renders next)
-    if (!this.layoutChosen && this.layout === 'balanced') {
-      this.layout = 'results';
-      this.host.doc.body.setAttribute('data-an-layout', 'results');
-      this.host.resetDockHeight();
-      this.host.applyDockHeight();
-    }
   }
 
   /** The history entry of a result on screen (its selection follows it). */
@@ -396,8 +373,6 @@ export class AnalyzeController {
     if (only !== 'results') this.host.replacePanel('ws-an-left', wrap(this.head().concat([p.left]), 'an-left'));
     this.host.replacePanel('ws-an-dock', wrap([this.dockHead(), p.bottom], 'an-dock'));
     this.host.replacePanel('ws-an-right', wrap([p.right], 'an-right'));
-    doc.body.setAttribute('data-an-evidence', p.empty ? 'empty' : 'on');
-    doc.body.setAttribute('data-an-layout', this.layout);
     // (the history follows the selection of the result it holds)
     const t = this.front();
     const h = t ? t.result() : null;
@@ -424,39 +399,13 @@ export class AnalyzeController {
     return out;
   }
 
-  /** The results panel's head: what it answers, and the layout of the panels. */
+  /** The results panel's head: what it answers. */
   private dockHead(): HTMLElement {
     const doc = this.host.doc;
     const t = ANALYZE_TASKS.find((x) => x.id === this.task) as { label: string };
     const m = this.mode();
-    const seg = el(doc, 'div', { class: 'seg an-layout', role: 'radiogroup', 'aria-label': 'Layout' });
-    const opts: Array<[AnalyzeLayout, string, string]> = [
-      ['balanced', 'Balanced', 'The diagram, the question, the results and the evidence in balance'],
-      ['diagram', 'Diagram-focused', 'More room for the diagram'],
-      ['results', 'Results-focused', 'More room for the results'],
-    ];
-    for (const [k, label, why] of opts) {
-      const on = this.layout === k;
-      const b = el(doc, 'button', { type: 'button', role: 'radio', class: 'mini' + (on ? ' active' : ''), 'aria-checked': on ? 'true' : 'false', tabindex: on ? '0' : '-1', 'data-an-layout': k, title: why }, [label]);
-      b.addEventListener('click', () => {
-        this.setLayout(k);
-        const again = this.host.doc.querySelector(`[data-an-layout="${k}"]`) as HTMLElement | null;
-        if (again) again.focus();
-      });
-      seg.appendChild(b);
-    }
-    seg.addEventListener('keydown', (e) => {
-      const k = (e as KeyboardEvent).key;
-      if (k !== 'ArrowLeft' && k !== 'ArrowRight') return;
-      e.preventDefault();
-      const i = opts.findIndex((o) => o[0] === this.layout);
-      const n = opts[(i + (k === 'ArrowRight' ? 1 : opts.length - 1)) % opts.length][0];
-      this.setLayout(n);
-      const again = this.host.doc.querySelector(`[data-an-layout="${n}"]`) as HTMLElement | null;
-      if (again) again.focus();
-    });
     const label = m ? `${t.label}: ${(RESILIENCE_MODES as ReadonlyArray<{ id: string; label: string }>).concat(REVIEW_MODES).find((x) => x.id === m)!.label}` : t.label;
-    return el(doc, 'div', { class: 'an-dock-head' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'an-dock-h' }, [label]), seg]);
+    return el(doc, 'div', { class: 'an-dock-head' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'an-dock-h' }, [label])]);
   }
 
   /** The evidence panel of an item (or the hint when nothing is selected). */

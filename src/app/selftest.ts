@@ -198,6 +198,9 @@ export async function runSelfTest(app: App, doc: Document, only?: string): Promi
   const sections: SectionResult[] = [];
   try {
     for (const s of run) {
+      // (a hang names the section it was in, also before its first check: scripts/browser-selftest.mjs reads these)
+      doc.body.setAttribute('data-selftest-section', s.name);
+      console.info(`netatlas-selftest-section ${s.name}`);
       await resetFor(app, doc, s);
       const first = checks.length;
       try {
