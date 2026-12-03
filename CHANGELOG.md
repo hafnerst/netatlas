@@ -5,12 +5,60 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.6) names
+Two version numbers are involved. The **application version** (0.1.7) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.7] - 2026-12-03
+
+NetAtlas 0.1.7 is still one self-contained, offline HTML file
+(`dist/netatlas.html`) with no third-party code. It reads and writes YAML
+model format 1 (`netatlas: 1`): a file valid for 0.1.6 is valid as it is,
+and the new keys are optional. Its largest changes:
+
+- **A reviewed user interface**: a one-line toolbar at every width, compact
+  forms with folded sections, a usable layout in small windows and at 200 %
+  zoom, Help in every dialog, and an Analyze workspace with one layout whose
+  diagram is about twice as large and keeps its size.
+- **Documentation links** on devices, cables, networks, groups, relations
+  and interconnects, opened from the diagram, the form and the command
+  palette.
+- **Protocols closer to their standards and to real devices' defaults**:
+  BGP route reflection and cluster IDs, iBGP split horizon, one best BGP
+  path, standard routing metrics, MQTT 5.0, LACP modes, and standard
+  timers. Analyze and Simulate decide these alike.
+- **A smaller, faster page**: the file is a quarter smaller, editing a large
+  model no longer freezes the page, and reading a model stays linear in its
+  size.
+- **Safer exports**: CSV cells can no longer act as spreadsheet formulas.
+
+The simulation remains a teaching and planning model within its declared
+subset, not an emulator or a compliance test (see *Known limitations*).
+
+### Upgrading from 0.1.6
+
+Nothing to convert in a model file
+([Changes since 0.1.6](docs/FORMAT.md#changes-since-016)). Some results
+change because the protocols now follow their standards (see *Changed*):
+
+- **iBGP without a full mesh or a route reflector loses routes**, as a real
+  network does. Add the missing sessions, or mark clients with
+  `rr-client`.
+- **Paths can move** where links of different speeds meet: OSPF, IS-IS and
+  EIGRP now compute their default costs as real devices do. Write `cost`
+  on a relation to keep a path.
+- **CARP no longer takes the master role back** by default: write
+  `preempt: true` for the old behaviour.
+- **MQTT `retry_interval`** stays valid but has no effect (MQTT 5.0).
+- **A separation rule with an invalid port** now gets a warning, and that
+  part matches nothing.
+
+In the application, Analyze's Balanced / Diagram-focused / Results-focused
+choice is gone (a remembered choice is ignored), and **File → Open
+example** is a submenu.
 
 ### Added
 
@@ -271,6 +319,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   environment's approval, that the tag still names the commit it verified,
   and attaches nothing if the tag moved; the draft release targets that
   commit. Nothing changes in the app.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
 
 ## [0.1.6] - 2026-11-02
 
@@ -3816,6 +3868,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.7]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.7
 [0.1.6]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.6
 [0.1.5]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.5
 [0.1.4]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.4
