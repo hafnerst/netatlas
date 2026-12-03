@@ -17,8 +17,8 @@ stay visible only to you and the maintainer until an advisory is published.
 
 Please include:
 
-* the version (next to the name at the top left of the page) and the
-  browser;
+* the version (next to the name at the top left of the page, or in
+  **Help → About NetAtlas**) and the browser;
 * the steps or a model file that shows the problem, as small as you can make
   it;
 * what an attacker gains.
@@ -36,7 +36,10 @@ input (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Report these:
   creates elements or attributes it should not, or gets past the page's
   Content Security Policy;
 * the page making a network request, or reading a file the user did not
-  choose;
+  choose (opening a documentation link that the user clicks is intended);
+* a documentation link (`doc`, `doc_base`) that opens anything other than an
+  `http:`, `https:` or `file:` URL, or a model value other than its link
+  that gets opened;
 * a model that makes the page hang or exhaust memory despite the documented
   input limits;
 * a release asset that does not match its source, its `SHA256SUMS` or its
