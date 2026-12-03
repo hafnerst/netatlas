@@ -30,7 +30,7 @@ confirmed by @hafnerst that day and is marked so.
 | Private vulnerability reporting | **on** (API, 2026-11-29), as [SECURITY.md](../SECURITY.md) needs | [below](#security-features) |
 | Code scanning default setup, secret scanning, push protection | not readable without admin access | [below](#security-features) |
 | Immutable releases | **on** since 2026-11-29 (turned on by @hafnerst; not readable without admin access). It applies to releases published from then on: v0.1.0 to v0.1.6 are not immutable | [below](#security-features) |
-| Releases | v0.1.0 to v0.1.6, published by @hafnerst. v0.1.4 to v0.1.6 carry `netatlas.html`, `SHA256SUMS` and `provenance.json`; v0.1.0 to v0.1.3 have no assets. All seven tags are lightweight | |
+| Releases | v0.1.0 to v0.1.7, published by @hafnerst. v0.1.4 to v0.1.6 carry `netatlas.html`, `SHA256SUMS` and `provenance.json`; v0.1.0 to v0.1.3 have no assets. v0.1.7 (read on 2026-12-03) is the first immutable release and has no assets: it was published on GitHub before the Release workflow ran, so the workflow could not attach them (CONTRIBUTING.md, *Releasing*, step 3). Its `netatlas.html` is the tag's `dist/netatlas.html`, attested by the Release run 47105606387. All eight tags are lightweight | |
 
 ## What is enforced here, and how
 
@@ -291,7 +291,7 @@ Actions → General*):
 | Code scanning | the CodeQL job in `.github/workflows/security.yml` (advanced setup); default setup not readable | keep **default setup off**: with default setup on, GitHub rejects the workflow's uploads and the CodeQL job fails. If you prefer default setup, delete the `codeql` job instead |
 | Secret scanning, push protection | free for public repositories; not readable | turn both on (*Settings → Advanced Security*). The workflows use no secrets |
 | Private vulnerability reporting | **on** (API, read on 2026-11-29) | keep it on: [SECURITY.md](../SECURITY.md) sends reports there, and without it the *Report a vulnerability* button is missing |
-| Immutable releases | **on** since 2026-11-29 (by @hafnerst; the setting needs admin access to read) | keep it on: a published release's assets and tag cannot change. Drafts stay editable, so the release workflow works unchanged. Where the checkbox is missing from *Settings*, the owner can set it with `gh api -X PUT repos/hafnerst/netatlas/immutable-releases` |
+| Immutable releases | **on** since 2026-11-29 (by @hafnerst; the setting needs admin access to read) | keep it on: a published release's assets and tag cannot change. Drafts stay editable, so the release workflow works unchanged, as long as nobody publishes a release for the tag before it runs. Where the checkbox is missing from *Settings*, the owner can set it with `gh api -X PUT repos/hafnerst/netatlas/immutable-releases` |
 
 None of these is a required check, so a feature that is off or unavailable
 shows up as a failed or skipped advisory job, never as a pull request that

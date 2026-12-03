@@ -245,6 +245,17 @@ application version. Steps for a release `X.Y.Z`:
    npm ci && npm run verify                   # optional locally: the release workflow runs it too
    git tag -a vX.Y.Z -m "NetAtlas vX.Y.Z" && git push origin vX.Y.Z
    ```
+   > **Warning: push only the tag. Don't create or publish a release on
+   > GitHub yourself** (*Releases → Draft a new release*, `gh release
+   > create`). The Release workflow creates the draft in step 4. Releases
+   > are immutable here (see
+   > [docs/REPOSITORY-SETTINGS.md](docs/REPOSITORY-SETTINGS.md)): once a
+   > release is published, no asset can be attached to it, its tag can't
+   > be moved or deleted, and even after the release is deleted its tag name
+   > can never be used for a release again. A release published before the
+   > workflow runs therefore stays without `netatlas.html`, `SHA256SUMS`
+   > and `provenance.json`: the workflow's last step fails with "Cannot
+   > upload assets to an immutable release". This happened to v0.1.7.
 4. **Package** with the **Release** workflow (*Actions → Release → Run
    workflow*, tag `vX.Y.Z`), started by @hafnerst. It:
    * checks that the tag is `vX.Y.Z` (or `vX.Y.Z-pre`, a prerelease), that
