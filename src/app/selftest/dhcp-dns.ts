@@ -38,10 +38,12 @@ export async function dhcpDns(ctx: SelfTestContext): Promise<void> {
         !!card && card.querySelectorAll('[data-card*="scopes"]').length === 2 && /Zone campus\.example/.test(card.textContent || '') && /web\.campus\.example/.test(card.textContent || ''),
     );
     // the simulation (every protocol and sender, the default parameters: earlier choices are not carried over here): leases in the reserved lines, marked; the tables; the indicator
+    // pause before the first await: under Chrome's virtual time Date.now stands still inside a frame, so the pacer's 25 ms work budget never ends
+    // and a frame that gets in before the pause runs the whole simulation to its 600 s cap (70–80 s of CPU here on a loaded machine; the CI timeout)
     app.startProtocolSimulation({ protocols: protocolEntriesOf(app.session!.model).map((e) => e.id), params: {}, senders: app.session!.model.devices.map((d) => d.id) });
-    await tick();
     const ctl = app.simController()!;
     ctl.setPlaying(false);
+    await tick();
     ctl.runTo(8000);
     ctl.refresh(true);
     await tick(80);
