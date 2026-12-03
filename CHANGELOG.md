@@ -167,8 +167,8 @@ example** is a submenu.
     they hide. The current Arrange option can be reached with Tab and
     is announced as pressed.
   * **Help in dialogs:** dialogs with a matching chapter have a **Help**
-    button that opens it Closing the manual returns to the dialog
-    with everything typed in it.
+    button that opens it on top of the dialog. Closing the manual returns
+    to the dialog with everything typed in it.
   * **Analyze has one layout with a larger diagram.** The Balanced,
     Diagram-focused and Results-focused choices are gone. The Question and
     Evidence columns have fixed widths and the results a fixed share of the
