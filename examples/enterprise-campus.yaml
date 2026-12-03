@@ -28,12 +28,17 @@
 # Trace path of visitor → srv on screen, Start simulation offers that
 # communication as the execution scope. The saved view "Guest VLAN" focuses
 # on VLAN 20.
+#
+# Documentation links: core1 has three (a runbook, a rack plan and a
+# datasheet, relative to doc_base), so its link icon is drawn as two stacked
+# boxes and a click on it offers a menu of them; srv has one, opened at once.
 netatlas: 1
 title: Enterprise campus — three tiers and controller-managed Wi-Fi
 description: |
   Core, distribution and access switches by role; two controller-managed
   access points with Staff and Guest networks on VLANs; a services server
   with DHCP, DNS, NTP, AAA, syslog and monitoring.
+doc_base: file:///srv/netdocs/campus/
 
 groups:
   - id: campus
@@ -64,6 +69,10 @@ devices:
       ntp:
         upstreams: [10.20.30.10]
     igmp_mld_snooping: {10: enabled, 20: enabled, 30: enabled, 99: enabled}
+    doc:
+      - runbooks/core1.pdf
+      - racks/server-room.pdf
+      - vendor/core-switch-datasheet.pdf
     interfaces:
       - {id: d1, vlans: [10, 20, 99]}
       - {id: s1, vlans: 30}
@@ -176,6 +185,7 @@ devices:
         senders: [core1, wlc]
       monitoring:
         targets: [core1, ap1, ap2, wlc]
+    doc: runbooks/srv.pdf
     interfaces:
       - {id: eth0, ip: 10.20.30.10/24}
     dns_names:

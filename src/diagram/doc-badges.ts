@@ -1,11 +1,14 @@
 /**
  * The documentation links in the diagram (`doc:`, model/doc-link.ts): a
- * small link icon on each drawn object that has one. A click on it opens
- * the link (ui/app.ts), the pointer over it shows the URL, and the SVG
- * export makes it a hyperlink. The icon names its object (`data-doc-of`)
- * and shows the link only as data (`data-doc`): the scene never has an
- * `href` (ui/dom.ts drops it), and what is opened or written out is always
- * the object's link taken from the model again (docOf), never this copy.
+ * small link icon on each drawn object that has one or more. A click on it
+ * opens the link, or a menu of the links when there are several (ui/app.ts);
+ * the pointer over it shows the URLs, and the SVG export makes it a
+ * hyperlink. The icon of several links is drawn as a stack of two boxes
+ * (`doc-multi`), so one and several differ by shape, not by colour. The
+ * icon names its object (`data-doc-of`) and shows the links only as data
+ * (`data-doc`, `data-doc-count`): the scene never has an `href` (ui/dom.ts
+ * drops it), and what is opened or written out is always the object's links
+ * taken from the model again (docsOf), never this copy.
  *
  * Where it sits: at the top right corner of the object's box (a device, a
  * network, a group's frame, a bus's bar, a relation's label), on a hub, or
@@ -20,10 +23,10 @@ import { VNode, h, hasClass, walk } from './scene';
 /** the icon's size (a square) */
 export const DOC_BADGE = 14;
 
-/** The documentation link of an object of the diagram, by its ref, as written in the model (undefined: none). */
-export function docRawOf(model: Model, ref: string): string | undefined {
+/** The documentation links of an object of the diagram, by its ref, as written in the model (empty: none). */
+export function docRawOf(model: Model, ref: string): string[] {
   const i = ref.indexOf(':');
-  if (i < 0) return undefined;
+  if (i < 0) return [];
   const kind = ref.slice(0, i);
   const id = ref.slice(i + 1);
   const ix = model.index;
@@ -41,27 +44,35 @@ export function docRawOf(model: Model, ref: string): string | undefined {
               : kind === 'interconnect'
                 ? ix.interconnects.get(id)
                 : undefined;
-  return o ? o.doc : undefined;
+  return o && o.doc ? o.doc.slice() : [];
 }
 
-/** The documentation link of an object of the diagram, by its ref, as the diagram uses it (null: none, or not allowed). */
-export function docOf(model: Model, ref: string): string | null {
-  const raw = docRawOf(model, ref);
-  return raw === undefined ? null : docHref(raw, model.docBase);
+/** The documentation links of an object of the diagram, by its ref, as the diagram uses them (resolved against `doc_base`; refused ones left out; empty: none). */
+export function docsOf(model: Model, ref: string): string[] {
+  const out: string[] = [];
+  for (const raw of docRawOf(model, ref)) {
+    const href = docHref(raw, model.docBase);
+    if (href && out.indexOf(href) < 0) out.push(href);
+  }
+  return out;
 }
 
-/** The link icon of `ref`'s documentation link `href`, centred at (cx, cy). */
-export function docBadge(ref: string, href: string, cx: number, cy: number): VNode {
+/** The link icon of `ref`'s documentation links `hrefs` (one or more), centred at (cx, cy). */
+export function docBadge(ref: string, hrefs: string[], cx: number, cy: number): VNode {
   const s = DOC_BADGE;
-  const x = cx - s / 2;
-  const y = cy - s / 2;
+  const many = hrefs.length > 1;
+  // several: the front box moves down left, a second box shows behind it at the top right
+  const x = cx - s / 2 - (many ? 1.5 : 0);
+  const y = cy - s / 2 + (many ? 1.5 : 0);
   const p = (dx: number, dy: number): string => r1(x + dx) + ' ' + r1(y + dy);
   // "opens elsewhere": a box open at its top right, an arrow leaving it
   const glyph = `M${p(6.5, 3.5)}L${p(3.5, 3.5)}L${p(3.5, 10.5)}L${p(10.5, 10.5)}L${p(10.5, 7.5)}M${p(8, 3)}L${p(11, 3)}L${p(11, 6)}M${p(11, 3)}L${p(6.5, 7.5)}`;
-  return h('g', { class: 'doc-link', 'data-doc': href, 'data-doc-of': ref, 'aria-label': 'Documentation link: ' + href }, [
-    h('rect', { class: 'doc-box', x, y, width: s, height: s, rx: 3.5 }),
-    h('path', { class: 'doc-glyph', d: glyph }),
-  ]);
+  const parts: VNode[] = [];
+  if (many) parts.push(h('rect', { class: 'doc-box doc-back', x: x + 3, y: y - 3, width: s, height: s, rx: 3.5 }));
+  parts.push(h('rect', { class: 'doc-box', x, y, width: s, height: s, rx: 3.5 }), h('path', { class: 'doc-glyph', d: glyph }));
+  const attrs: { [k: string]: string } = { class: 'doc-link' + (many ? ' doc-multi' : ''), 'data-doc': hrefs.join(' '), 'data-doc-of': ref, 'data-doc-count': String(hrefs.length) };
+  attrs['aria-label'] = many ? `${hrefs.length} documentation links: ${hrefs.join(', ')}` : 'Documentation link: ' + hrefs[0];
+  return h('g', attrs, parts);
 }
 
 interface Anchor {
@@ -116,8 +127,8 @@ export function docBadges(model: Model, root: VNode): VNode[] {
   const out: VNode[] = [];
   anchors.forEach((a, ref) => {
     if (placed.has(ref)) return;
-    const href = docOf(model, ref);
-    if (href) out.push(docBadge(ref, href, a.x, a.y));
+    const hrefs = docsOf(model, ref);
+    if (hrefs.length) out.push(docBadge(ref, hrefs, a.x, a.y));
   });
   return out;
 }

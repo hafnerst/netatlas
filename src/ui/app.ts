@@ -23,8 +23,7 @@ import { ReviewTask } from './review-task';
 import { CommTask } from './comm-task';
 import { ResilienceTask } from './resilience-task';
 import { findFocusKey, focusKey } from './focus-key';
-import { docTipLines, linkDocIcons } from './doc-links';
-import { docOf } from '../diagram/doc-badges';
+import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
 import { docOpenUrl } from '../model/doc-link';
 import { ThemeController, themeButtonText } from './theme';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
@@ -130,6 +129,8 @@ export interface LoadOutcome {
 export class App {
   session: Session | null = null;
   mdoc: ModelDoc | null = null;
+  /** the menu of a documentation icon with several links (one at a time) */
+  private readonly docMenu: DocMenu;
   readonly editor: Editor;
   private doc: Document;
   /** the Analyze workspace: its task, selections, history, layout and evidence (ui/analyze-controller.ts) */
@@ -237,6 +238,7 @@ export class App {
     };
     this.svg = this.$<SVGSVGElement>('canvas');
     this.viewport = this.$<SVGGElement>('viewport');
+    this.docMenu = new DocMenu(doc, (href) => this.openDocLink(href));
     this.theme = new ThemeController(doc);
     setPaint((c) => themedColor(c, this.theme.theme));
     this.theme.onChange(() => this.themeChanged());
@@ -247,6 +249,7 @@ export class App {
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
       openDoc: (href) => this.openDocLink(href),
+      openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
     }, () => this.mdoc);
@@ -1054,6 +1057,7 @@ export class App {
    * starts clean.
    */
   closeModel(): void {
+    this.docMenu.close();
     this.cancelConnection();
     this.mdoc = null;
     this.session = null;
@@ -6027,7 +6031,7 @@ export class App {
       // commit a field being edited before the diagram takes over
       const active = this.doc.activeElement as HTMLElement | null;
       if (active && active !== this.doc.body && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
-      // a documentation link's icon: a click opens it (read here: once the pointer is captured, the release is reported on the canvas)
+      // a documentation link's icon: a click opens it, or the menu of its links (read here: once the pointer is captured, the release is reported on the canvas)
       const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
       if (docEl) {
         drag = { mode: 'pan', ref: null, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, doc: docEl };
@@ -6102,10 +6106,8 @@ export class App {
       svg.classList.remove('dragging');
       if (!d.moved) {
         if (d.doc) {
-          // the link of the icon's object, from the model (never the page's copy of it)
-          const s = this.session;
-          const href = s ? docOf(s.model, d.doc.getAttribute('data-doc-of') || '') : null;
-          if (href) this.openDocLink(href);
+          // the links of the icon's object, from the model (never the page's copy of them): one opens, several offer a menu
+          this.openDocsOf(d.doc.getAttribute('data-doc-of') || '', d.doc.getBoundingClientRect());
           return;
         }
         // a dot of the protocol simulation: the packet inspector
@@ -6162,7 +6164,7 @@ export class App {
   private hover(e: PointerEvent): void {
     const tip = this.$('tooltip');
     const s = this.session;
-    // a documentation link's icon: the URL it opens
+    // a documentation link's icon: the URL it opens, or the URLs it offers
     const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
     if (s && docEl) {
       this.markAttached(null);
@@ -6219,6 +6221,7 @@ export class App {
    * access back to this page (noopener) or a referrer.
    */
   openDocLink(href: string): boolean {
+    this.docMenu.close();
     const url = docOpenUrl(href, this.doc.baseURI);
     const win = this.doc.defaultView;
     if (!url || !win) {
@@ -6228,6 +6231,26 @@ export class App {
     win.open(url, '_blank', 'noopener,noreferrer');
     return true;
   }
+  /**
+   * Open the documentation of the diagram object `ref` (taken from the model):
+   * its one link in a new tab, or, when it has several, the menu of them
+   * beside `at` (its icon; else the icon on screen, else the diagram's
+   * middle). False: it has no allowed link.
+   */
+  openDocsOf(ref: string, at?: { left: number; top: number; right: number; bottom: number }): boolean {
+    const s = this.session;
+    const resolve = (): DocEntry[] => (this.session ? docEntriesOf(this.session.model, ref) : []);
+    const entries = s ? resolve() : [];
+    if (!entries.length) return false;
+    if (entries.length === 1) return this.openDocLink(entries[0].href);
+    if (!at) {
+      const icon = Array.prototype.find.call(this.doc.querySelectorAll('#viewport .doc-link[data-doc-of]'), (e: Element) => e.getAttribute('data-doc-of') === ref) as Element | undefined;
+      const r = icon ? icon.getBoundingClientRect() : this.svg.getBoundingClientRect();
+      at = icon && r.width > 0 ? r : { left: r.left + r.width / 2 - 90, right: r.left + r.width / 2 + 90, top: r.top + r.height / 2 - 40, bottom: r.top + r.height / 2 - 40 };
+    }
+    return !!this.docMenu.open(`Documentation of ${this.refName(ref)}`, resolve, at);
+  }
+
 
   /**
    * The picture of the view on screen as a standalone SVG document, with
@@ -6321,7 +6344,7 @@ export class App {
       clone.appendChild(frame);
     }
     this.withProbe(clone, () => inlineComputedStyles(clone, this.doc.defaultView as Window));
-    // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon)
+    // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon; several: listed in its title)
     if (this.session) linkDocIcons(clone, this.doc, this.session.model);
     back.setAttribute('fill', bg);
     back.removeAttribute('stroke');

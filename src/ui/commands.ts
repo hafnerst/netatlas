@@ -11,7 +11,7 @@ import type { App } from './app';
 import { EXAMPLES } from '../generated/examples';
 import { STRATEGIES, STRATEGY_HINT, STRATEGY_KEYWORDS, STRATEGY_LABEL } from '../layout/strategies';
 import { FOCUS_MAX_HOPS, FOCUS_MIN_HOPS } from '../analysis/focus';
-import { docOf } from '../diagram/doc-badges';
+import { docsOf } from '../diagram/doc-badges';
 
 export type CommandGroup = 'File' | 'Example' | 'Export' | 'Find' | 'Analyze' | 'Simulate' | 'Window' | 'Help' | 'Edit' | 'View' | 'Auto-arrange' | 'Filters' | 'Zoom' | 'Panel' | 'Theme';
 
@@ -328,13 +328,13 @@ export function buildCommands(): Command[] {
         if (!s) return off(NO_MODEL);
         const sel = s.state.selected;
         if (!sel) return off('Select an object with a documentation link first');
-        const href = docOf(s.model, sel);
-        return href ? on(`Open ${href} in a new tab`) : off(`${app.refName(sel)} has no documentation link`);
+        const hrefs = docsOf(s.model, sel);
+        if (hrefs.length > 1) return on(`Choose one of the ${hrefs.length} documentation links of ${app.refName(sel)}`);
+        return hrefs.length ? on(`Open ${hrefs[0]} in a new tab`) : off(`${app.refName(sel)} has no documentation link`);
       },
       run: (app) => {
         const s = app.session;
-        const href = s && s.state.selected ? docOf(s.model, s.state.selected) : null;
-        if (href) app.openDocLink(href);
+        if (s && s.state.selected) app.openDocsOf(s.state.selected);
       },
     },
     {

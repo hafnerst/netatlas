@@ -82,7 +82,7 @@ export function buildNewNetwork() {
   return d;
 }
 
-/** minimal.yaml imported → loopbacks, BGP between loopbacks, attrs, rename. */
+/** minimal.yaml imported → loopbacks, BGP between loopbacks, documentation links, attrs, rename. */
 export function buildMinimalEdited() {
   const text = readFileSync(join(root, 'test', 'examples', 'minimal.yaml'), 'utf8');
   const d = ModelDoc.fromText(text, 'minimal.yaml', 'file').doc;
@@ -96,6 +96,9 @@ export function buildMinimalEdited() {
     d.enableService(i, 'bgp');
     d.setInteger(['devices', i, 'protocols', 'bgp', 'asn'], '65001');
   }
+  // documentation links: written as a block list, also the first one; a second one added to it
+  d.setDocLink(['devices', 1, 'doc'], 0, 'runbooks/r2.pdf');
+  d.setDocLink(['devices', 1, 'doc'], 1, 'file:///srv/netdocs/racks/r2.pdf');
   // rename r1 -> edge-1: every reference (link, relations) follows
   d.renameEntity('device', 0, 'edge-1');
   d.change('Add attrs', () => d.setAt(['links', 0, 'attrs'], Y.mapNode([['patch-panel', s('PP-3 port 14')], ['length', s('2m')]]), KEY_ORDER.link));

@@ -1,7 +1,8 @@
 /**
  * Documentation links (`doc:` on a device, cable, network, group, relation
- * or interconnect; `doc_base:` at the top of the model): one hyperlink per
- * object, drawn as a small link icon in the diagram that opens it.
+ * or interconnect; `doc_base:` at the top of the model): one hyperlink or a
+ * list of them per object, drawn as a small link icon in the diagram that
+ * opens the link, or a menu of them when there are several.
  *
  * A model file is untrusted input, so a link is only ever an http:, https:
  * or file: URL. This module is the single definition of what is allowed:
@@ -10,11 +11,16 @@
  * (javascript:, data:, blob:, mailto: …) can ever be opened or written out.
  */
 
+import type { Model } from './types';
+
 /** the schemes a documentation link may use */
 export const DOC_SCHEMES: ReadonlyArray<string> = ['http:', 'https:', 'file:'];
 
 /** the longest accepted link or base, in characters */
 export const MAX_DOC_URL = 2048;
+
+/** the most documentation links one object may have (the rest are an error and left out) */
+export const MAX_DOCS = 20;
 
 /** a base that only resolves relative links during validation (never shown or opened) */
 const PROBE_BASE = 'file:///netatlas-doc-base/';
@@ -100,4 +106,71 @@ export function docOpenUrl(href: string, pageBase: string): string | null {
     return null;
   }
   return DOC_SCHEMES.indexOf(u.protocol) >= 0 ? u.href : null;
+}
+
+/**
+ * A short name for a link, for a menu or a list of suggestions (the full
+ * URL goes in its title): the file name, else the host and the last part of
+ * the path ("wiki.example › bgp"), else the link as written. Decoded for
+ * reading ("r1%20notes.pdf" → "r1 notes.pdf"); never longer than `max`.
+ */
+export function docLabel(raw: string, max = 48): string {
+  const s = raw.trim();
+  let host = '';
+  let parts: string[] = [];
+  try {
+    const u = new URL(s, PROBE_BASE);
+    host = isAbsoluteDoc(s) || s.indexOf('//') === 0 ? u.host : '';
+    parts = u.pathname.split('/').filter((x) => x);
+  } catch (e) {
+    parts = s.split('/').filter((x) => x);
+  }
+  const last = parts.length ? safeDecode(parts[parts.length - 1]) : '';
+  const out = /\.[a-z0-9]{1,5}$/i.test(last) ? last : host && last ? host + ' › ' + last : host || last || s;
+  return out.length > max ? out.slice(0, max - 1) + '…' : out;
+}
+
+function safeDecode(x: string): string {
+  try {
+    const d = decodeURIComponent(x);
+    return CONTROL.test(d) ? x : d;
+  } catch (e) {
+    return x;
+  }
+}
+
+/** One suggestion for an empty link field: the link as written in the model, its short name and how many objects use it. */
+export interface DocSuggestion {
+  raw: string;
+  label: string;
+  uses: number;
+}
+
+/**
+ * The links already in the model, as suggestions for a new one: each once,
+ * the most used first, then alphabetically; only valid links (the model's
+ * lists hold only those); at most `limit`, after keeping those whose link or
+ * short name contains `filter` (case-insensitive). `skip`: links not to offer
+ * (those the object has already).
+ */
+export function docSuggestions(lists: ReadonlyArray<ReadonlyArray<string> | undefined>, filter = '', limit = 12, skip: ReadonlyArray<string> = []): DocSuggestion[] {
+  const uses = new Map<string, number>();
+  for (const l of lists) for (const raw of l || []) if (!docUrlProblem(raw)) uses.set(raw, (uses.get(raw) || 0) + 1);
+  const f = filter.trim().toLowerCase();
+  const out: DocSuggestion[] = [];
+  uses.forEach((n, raw) => {
+    if (skip.indexOf(raw) >= 0) return;
+    const label = docLabel(raw);
+    if (f && raw.toLowerCase().indexOf(f) < 0 && label.toLowerCase().indexOf(f) < 0) return;
+    out.push({ raw, label, uses: n });
+  });
+  out.sort((a, b) => b.uses - a.uses || (a.raw < b.raw ? -1 : a.raw > b.raw ? 1 : 0));
+  return out.slice(0, limit);
+}
+
+/** Every object's documentation links (as written), for docSuggestions. */
+export function docListsOf(model: Model): Array<ReadonlyArray<string> | undefined> {
+  const out: Array<ReadonlyArray<string> | undefined> = [];
+  for (const list of [model.devices, model.links, model.networks, model.groups, model.relations, model.interconnects] as Array<Array<{ doc?: string[] }>>) for (const o of list) out.push(o.doc);
+  return out;
 }

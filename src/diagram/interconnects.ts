@@ -22,7 +22,7 @@ import { ROLE_BADGE, ROLE_TEXT, interconnectLabel, receives, sends, technologyTe
 import { IcAttachment, Interconnect, Model } from '../model/types';
 import { LabelPlacer, alongSegment, centerRect, leaderLine } from './labels';
 import { VNode, h } from './scene';
-import { DOC_BADGE, docBadge, docOf } from './doc-badges';
+import { DOC_BADGE, docBadge, docsOf } from './doc-badges';
 
 const n = (v: number): string => String(Math.round(v * 10) / 10);
 const pathD = (pts: Pt[]): string => pts.map((p, i) => (i ? 'L' : 'M') + n(p.x) + ' ' + n(p.y)).join('');
@@ -114,13 +114,13 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
         const text = interconnectLabel(ic);
         const tw = text.length * 6.4 + 8;
         // a documentation link: its icon beside the label (room on both sides, so the text stays centred)
-        const doc = docOf(model, ref);
-        const w = tw + (doc ? 2 * (DOC_BADGE + 4) : 0);
+        const doc = docsOf(model, ref);
+        const w = tw + (doc.length ? 2 * (DOC_BADGE + 4) : 0);
         const c = placer.place(alongSegment(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80], [0, -14, 14, -28, 28, -42, 42]), w, 14);
         extra.push(centerRect(c, w, 14));
         if (placer.leaderFrom) out.labels.push(leaderLine(placer.leaderFrom, centerRect(c, w, 14), ref));
         out.labels.push(h('text', { class: 'halo ic-label', 'data-ref': ref, x: n(c.x), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
-        if (doc) out.labels.push(docBadge(ref, doc, c.x + tw / 2 + 2 + DOC_BADGE / 2, c.y));
+        if (doc.length) out.labels.push(docBadge(ref, doc, c.x + tw / 2 + 2 + DOC_BADGE / 2, c.y));
       }
       continue;
     }

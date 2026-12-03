@@ -1999,6 +1999,52 @@ export class ModelDoc {
     });
   }
 
+  /**
+   * An object's documentation links (`doc:`) as written: one per item of its
+   * list, or the one link of the single-value form (0.1.7). A value that is
+   * neither gives none.
+   */
+  docLinks(docPath: Path): string[] {
+    const n = this.get(docPath);
+    if (!n) return [];
+    if (n.kind === 'scalar') return [scalarText(n) || ''];
+    if (n.kind !== 'seq') return [];
+    return n.items.map((x) => (x.kind === 'scalar' ? scalarText(x) || '' : ''));
+  }
+
+  /**
+   * Set link `i` of an object's documentation links (`doc:`, at `docPath`):
+   * `i` at the end adds one, an empty `text` removes it. Written as a block
+   * list (also a single link; inside a one-line `{…}` object, a `[…]`
+   * list), and the last one removed takes the key with it. The other links
+   * keep their text and comments. One undo step.
+   */
+  setDocLink(docPath: Path, i: number, text: string): void {
+    const t = text.trim();
+    const cur = this.get(docPath);
+    const n = cur && cur.kind === 'scalar' ? 1 : cur && cur.kind === 'seq' ? cur.items.length : 0;
+    const what = t === '' ? 'Remove documentation link' : i >= n ? 'Add documentation link' : 'Edit documentation link';
+    this.change(what, () => {
+      const items: YNode[] = cur && cur.kind === 'seq' ? cur.items.slice() : cur && cur.kind === 'scalar' && scalarText(cur) !== undefined ? [cloneNode(cur)] : [];
+      if (items.length === 1 && cur && cur.kind === 'scalar') {
+        // the line's comment stays with the link; what sat above the key stays above it
+        delete items[0].before;
+        delete items[0].blank;
+      }
+      if (t === '') {
+        if (i < items.length) items.splice(i, 1);
+      } else if (i < items.length) items[i] = keepTrivia(items[i], strNode(t));
+      else items.push(strNode(t));
+      if (!items.length) {
+        this.removeAt(docPath);
+        return;
+      }
+      const s = seqNode(items, false);
+      keepTrivia(cur, s);
+      this.setAt(docPath, s, this.orderFor(docPath.slice(0, -1)));
+    });
+  }
+
   /** A device's network policy, started with the default action chosen (`policy: {default: …}`); one undo step. */
   addNetPolicy(devIndex: number, def: 'permit' | 'deny'): void {
     this.change('Add network policy', () => {

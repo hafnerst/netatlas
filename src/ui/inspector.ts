@@ -33,7 +33,8 @@ import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
 import { Endpoint, endpointText } from '../model/types';
 import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
-import { docHref } from '../model/doc-link';
+import { MAX_DOCS, docHref, docListsOf, docSuggestions } from '../model/doc-link';
+import { DocEntry, attachDocSuggest, docEntries } from './doc-links';
 import { suggestedServices } from '../analysis/identity';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
@@ -53,6 +54,8 @@ import { supportNote } from './support-note';
 import { IPV6_METHODS } from '../model/ipv6';
 import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
+/** how many of the model's links an empty link field offers at most */
+const DOC_SUGGESTIONS = 8;
 
 /** `iface`: the document path of the selected physical or logical interface of a device; `route`: of the selected static route. */
 /**
@@ -89,6 +92,8 @@ export interface EditorHost {
   toast(msg: string): void;
   /** open a documentation link (`doc:`) in a new tab, after checking it (false: not an allowed link) */
   openDoc?(href: string): boolean;
+  /** offer an object's several documentation links in a menu beside `anchor` (`resolve`: the links, from the model, again at each choice) */
+  openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
   /** how the model's file is saved, in words (for the model settings) */
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
@@ -3167,42 +3172,84 @@ export class Editor {
   }
 
   /**
-   * An object's documentation link (`doc:`, model/doc-link.ts): one URL,
-   * shown in the diagram as a link icon. With a valid link, a button opens it.
+   * An object's documentation links (`doc:`, model/doc-link.ts): one row per
+   * link, each with Open ↗ (when it is allowed) and × (remove), then
+   * "+ Add link". Without a link, one empty row; an empty row offers the
+   * links already in the model (attachDocSuggest). A row's text is the link
+   * as written in the file, a refused one too (shown, never opened).
    */
   private docField(base: Path, order: string): HTMLElement {
     const p = base.concat('doc');
-    const f = this.textField(p, 'Documentation link', order, 'text', undefined, 'An http:, https: or file: URL, or a path relative to the model’s link base URL.', 'https: or file: URL');
-    const href = this.docLinkAt(p);
-    if (href && this.host.openDoc) {
-      const label = f.querySelector('label');
-      // the button names the field only: a click resolves the link from the model again (docLinkAt), never from the page
-      const open = this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-doc-p': J(p), title: 'Open ' + href + ' in a new tab' }, ['Open ↗']);
-      if (label && label.nextSibling) f.insertBefore(open, label.nextSibling.nextSibling);
-      else f.appendChild(open);
-    }
-    return f;
+    const n = this.doc.get(p);
+    if (n && n.kind !== 'scalar' && !(n.kind === 'seq' && n.items.every((x) => x.kind === 'scalar'))) return this.field('Documentation links', this.generic(p, n, 0), p, 'Not a link or a list of links — shown as a structure.');
+    const raws = this.doc.docLinks(p);
+    const box = this.e('div', { class: 'doc-rows', 'data-doc-list': J(p) });
+    const rows = raws.length ? raws : [''];
+    rows.forEach((raw, i) => box.appendChild(this.docRow(p, i, raw, order, rows.length > 1)));
+    if (raws.length && raws.length < MAX_DOCS) box.appendChild(this.e('button', { type: 'button', class: 'mini doc-add', 'data-act': 'doc-add', 'data-p': J(p), 'data-o': order, title: 'Add another documentation link' }, ['+ Add link']));
+    return this.field(raws.length > 1 ? 'Documentation links' : 'Documentation link', box, p, 'An http:, https: or file: URL, or a path relative to the model’s link base URL.');
+  }
+
+  /** Row `i` of the documentation links at `p`: its text field, Open ↗ for an allowed link, × to remove it. */
+  private docRow(p: Path, i: number, raw: string, order: string, numbered: boolean): HTMLElement {
+    const rp = p.concat(i);
+    const name = numbered ? `Documentation link ${i + 1}` : 'Documentation link';
+    const inp = this.input(rp, 'doc-link', raw, { 'data-o': order, placeholder: 'https: or file: URL', 'aria-label': name });
+    const parts: HTMLElement[] = [inp];
+    const one = raw ? this.docEntriesAt(rp) : [];
+    // the button names the row only: a click resolves the link from the model again (docEntriesAt), never from the page
+    if (one.length && this.host.openDoc) parts.push(this.e('button', { type: 'button', class: 'mini doc-open', 'data-act': 'open-doc', 'data-doc-p': J(rp), title: 'Open ' + one[0].href + ' in a new tab', 'aria-label': `Open ${name.toLowerCase()} in a new tab` }, ['Open ↗']));
+    if (raw) parts.push(this.e('button', { type: 'button', class: 'mini danger doc-remove', 'data-act': 'doc-remove', 'data-p': J(rp), title: 'Remove this link', 'aria-label': `Remove ${name.toLowerCase()}` }, ['×']));
+    else this.docSuggest(inp as HTMLInputElement);
+    return this.e('div', { class: 'list-row doc-row' }, parts);
+  }
+
+  /** An empty link field offers the links already in the model (only allowed ones; not those of this object). */
+  private docSuggest(inp: HTMLInputElement): void {
+    const listPath = P(inp.getAttribute('data-p')).slice(0, -1);
+    attachDocSuggest(
+      inp,
+      (filter) => {
+        const model = this.doc.result.model;
+        return model ? docSuggestions(docListsOf(model), filter, DOC_SUGGESTIONS, this.doc.docLinks(listPath).map((x) => x.trim())) : [];
+      },
+      (raw) => {
+        const model = this.doc.result.model;
+        return docHref(raw, model ? model.docBase : undefined) || raw;
+      },
+    );
   }
 
   /**
-   * "Open documentation" for the form's header: shown only when the object's
-   * link is valid. Like the field's button it names the key only, and a click
-   * resolves the link from the model again (onClick "open-doc").
+   * "Open documentation" for the form's header: shown only when the object
+   * has an allowed link; with several, it opens the menu of them. Like the
+   * field's buttons it names the key only, and a click resolves the links
+   * from the model again (onClick "open-doc").
    */
   private docOpenAction(p: Path, owner: string): HTMLElement | null {
-    const href = this.docLinkAt(p);
-    if (!href || !this.host.openDoc) return null;
-    return this.e('button', { type: 'button', class: 'icon-btn doc-head', 'data-act': 'open-doc', 'data-doc-p': J(p), 'aria-label': `Open the documentation of ${owner} in a new tab`, title: 'Open ' + href + ' in a new tab' }, [
-      icon(this.d, 'external') as unknown as Node,
-      this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, ['Open documentation']),
-    ]);
+    const entries = this.docEntriesAt(p);
+    if (!entries.length || !this.host.openDoc) return null;
+    const many = entries.length > 1;
+    const attrs: { [k: string]: string } = { type: 'button', class: 'icon-btn doc-head', 'data-act': 'open-doc', 'data-doc-p': J(p) };
+    attrs['aria-label'] = many ? `Open the documentation of ${owner}: choose one of ${entries.length} links` : `Open the documentation of ${owner} in a new tab`;
+    attrs.title = many ? `Choose one of ${entries.length} documentation links` : 'Open ' + entries[0].href + ' in a new tab';
+    if (many) attrs['aria-haspopup'] = 'menu';
+    return this.e('button', attrs, [icon(this.d, 'external') as unknown as Node, this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, [many ? `Open documentation (${entries.length})…` : 'Open documentation'])]);
   }
 
-  /** The documentation link at `p` (a `doc:` key) as the diagram uses it: validated and resolved against the model's `doc_base` (null: none, or not allowed). */
-  private docLinkAt(p: Path): string | null {
+  /**
+   * The allowed documentation links at `p` as the diagram uses them
+   * (validated, resolved against the model's `doc_base`): every link of a
+   * `doc:` key, or the one at `[…, 'doc', i]`. Empty for anything else.
+   */
+  private docEntriesAt(p: Path): DocEntry[] {
+    const last = p[p.length - 1];
+    const item = typeof last === 'number' && p[p.length - 2] === 'doc';
+    if (!item && last !== 'doc') return [];
+    const all = this.doc.docLinks(item ? p.slice(0, -1) : p);
+    const raws = item ? (all[last as number] !== undefined ? [all[last as number]] : []) : all;
     const model = this.doc.result.model;
-    const raw = this.doc.text(p);
-    return raw !== undefined ? docHref(raw, model ? model.docBase : undefined) : null;
+    return docEntries(raws, model ? model.docBase : undefined);
   }
 
   private idField(base: Path, kind: EntityKind): HTMLElement {
@@ -5804,6 +5851,10 @@ export class Editor {
       case 'text':
         doc.setText(p, target.tagName === 'TEXTAREA' ? val.replace(/\s+$/, '') : trimmed);
         break;
+      case 'doc-link':
+        // one link of an object's documentation links (written as a list); emptied, it is removed
+        if (typeof p[p.length - 1] === 'number') doc.setDocLink(p.slice(0, -1), p[p.length - 1] as number, trimmed);
+        break;
       case 'int':
         doc.setInteger(p, trimmed);
         break;
@@ -6511,9 +6562,38 @@ export class Editor {
         return true;
       }
       case 'open-doc': {
+        // the links of the key the button names, from the model: one opens, several offer a menu
         const dp = P(btn.getAttribute('data-doc-p'));
-        const href = dp[dp.length - 1] === 'doc' ? this.docLinkAt(dp) : null;
-        if (href && this.host.openDoc) this.host.openDoc(href);
+        const entries = this.docEntriesAt(dp);
+        if (entries.length === 1 && this.host.openDoc) this.host.openDoc(entries[0].href);
+        else if (entries.length > 1 && this.host.openDocMenu) {
+          const own = dp.slice(0, -1);
+          const id = own.length === 2 ? this.doc.text(own.concat('id')) : undefined;
+          this.host.openDocMenu(btn, `Documentation of ${id || 'this object'}`, () => this.docEntriesAt(dp));
+        }
+        return true;
+      }
+      case 'doc-remove':
+        if (typeof p[p.length - 1] === 'number') {
+          doc.setDocLink(p.slice(0, -1), p[p.length - 1] as number, '');
+          this.host.changed('Documentation link removed.');
+        }
+        return true;
+      case 'doc-add': {
+        // a new empty row (nothing is written before it has a link); it offers the model's links
+        const key = J(p);
+        const box = Array.prototype.find.call(this.d.querySelectorAll('#side-body [data-doc-list]'), (b: Element) => b.getAttribute('data-doc-list') === key) as HTMLElement | undefined;
+        if (!box) return true;
+        const rows = box.querySelectorAll('input[data-t="doc-link"]');
+        const last = rows[rows.length - 1] as HTMLInputElement | undefined;
+        if (last && !last.value.trim()) {
+          last.focus();
+          return true;
+        }
+        const add = box.querySelector('.doc-add');
+        const row = this.docRow(p, rows.length, '', btn.getAttribute('data-o') || '', true);
+        box.insertBefore(row, add);
+        (row.querySelector('input') as HTMLInputElement).focus();
         return true;
       }
       case 'to-attrs': {

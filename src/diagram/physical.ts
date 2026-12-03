@@ -26,7 +26,7 @@ import { Device, Model, ifaceKey, groupKindText } from '../model/types';
 import { BADGE_H, BADGE_W, deviceIcon, layerBadge, serviceBadge, glyphFor } from './icons';
 import { LabelPlacer, addressLineAttrs, alongSegment, centerRect, fieldAttrs, leaderLine, textLines } from './labels';
 import { VNode, h } from './scene';
-import { DOC_BADGE, docBadge, docBadges, docOf } from './doc-badges';
+import { DOC_BADGE, docBadge, docBadges, docsOf } from './doc-badges';
 import { hostInterior } from '../layout/virtual';
 import { Lanes, SepRoute, addLanes, newLanes, orthoRoute, separate, simplify } from '../layout/orthogonal';
 import { externalWires, interiorNodes } from './virtual';
@@ -531,12 +531,12 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
       const mark = mismatch ? WARN_MARK_H : 0;
       const step = Math.max(14, box.h + mark + 2);
       // a documentation link: its icon beside the label's first line (room on both sides, so the text stays centred)
-      const doc = docOf(model, 'link:' + l.id);
-      const docW = doc ? 2 * (DOC_BADGE + 4) : 0;
+      const doc = docsOf(model, 'link:' + l.id);
+      const docW = doc.length ? 2 * (DOC_BADGE + 4) : 0;
       center = placer.place(alongSegment(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80, -110, 110], [0, -step, step, -2 * step, 2 * step]), box.w + docW, box.h + mark);
       const r = centerRect(center, box.w + docW, box.h + mark);
       extra.push(r);
-      if (doc) out.push(docBadge('link:' + l.id, doc, center.x + box.w / 2 + 4 + DOC_BADGE / 2, r.y + mark + DOC_BADGE / 2 + 1));
+      if (doc.length) out.push(docBadge('link:' + l.id, doc, center.x + box.w / 2 + 4 + DOC_BADGE / 2, r.y + mark + DOC_BADGE / 2 + 1));
       if (placer.leaderFrom) out.push(leaderLine(placer.leaderFrom, r, 'link:' + l.id));
       out.push(textLines({ class: 'halo link-label' + (mismatch ? ' net-mismatch' : ''), 'data-ref': 'link:' + l.id, 'text-anchor': 'middle' }, box.block, center.x, r.y + mark + 1, addressLineAttrs(box.block, lineFields)));
       if (mismatch) out.push(h('text', { class: 'halo net-warn', 'data-ref': 'link:' + l.id, x: center.x, y: r.y + 14, 'text-anchor': 'middle' }, '⚠'));
