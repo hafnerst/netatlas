@@ -144,7 +144,8 @@ async function main() {
     // the View, Auto-arrange and Filters groups of the toolbar
     await page.mouse('mouseMoved', 700, 890);
     await page.settle();
-    await save('toolbar-groups', around([await page.rect('#view-group'), await page.rect('#filters-group')], 8));
+    // one line since the UI review: drawn at 1.3× (as interconnects at 1.5×) so the strip keeps a readable height, without the panels below
+    await save('toolbar-groups', around([await page.rect('#view-group'), await page.rect('#filters-group')], 8), { scale: 1.3 });
 
     // the private house arranged with Structured (physical view): rows and columns, right-angle lines
     await page.eval('netatlas.loadExampleNamed("private-house.yaml"), netatlas.setView("physical"), netatlas.select(null), true');
