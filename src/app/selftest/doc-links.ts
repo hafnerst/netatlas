@@ -197,6 +197,12 @@ export async function docLinks(ctx: SelfTestContext): Promise<void> {
       const m = menu();
       const it = items();
       check('… a click on it opens a menu (role="menu") beside the icon, one entry per allowed link, a short name with the full URL as its title; nothing is opened yet', !!m && it.length === 2 && (it[0].textContent || '').indexOf('a.pdf') === 0 && it[0].title === 'file:///srv/netdocs/runbooks/a.pdf' && it[1].title === W + 'a' && opened.length === 0 && !app.session!.state.selected, `${it.map((x) => x.textContent + ' ' + x.title).join(' | ')} opened=${opened.length}`);
+      if (box) {
+        const r = box.getBoundingClientRect();
+        box.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 22, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+      }
+      const tipNow = q('#tooltip') as HTMLElement | null;
+      check('… while the menu is open, the icon\'s tooltip is hidden (also when the pointer moves on the icon)', !!m && !!tipNow && tipNow.hidden, tipNow ? tipNow.textContent || '' : 'no tooltip');
       const mr = m ? m.getBoundingClientRect() : null;
       const ir = ia ? ia.getBoundingClientRect() : null;
       check('… next to the icon, inside the window', !!mr && !!ir && Math.abs(mr.left - ir.left) < 40 && (Math.abs(mr.top - ir.bottom) < 12 || Math.abs(mr.bottom - ir.top) < 12) && mr.right <= win.innerWidth && mr.bottom <= win.innerHeight, JSON.stringify({ mr, ir }));

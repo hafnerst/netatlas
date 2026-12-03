@@ -6168,6 +6168,11 @@ export class App {
     const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
     if (s && docEl) {
       this.markAttached(null);
+      // its menu of links is open: the tooltip would show beside and under it
+      if (this.docMenu.isOpen()) {
+        tip.hidden = true;
+        return;
+      }
       this.showTip(e, docTipLines(s.model, docEl.getAttribute('data-doc-of') || '', this.doc.baseURI));
       return;
     }
@@ -6248,6 +6253,7 @@ export class App {
       const r = icon ? icon.getBoundingClientRect() : this.svg.getBoundingClientRect();
       at = icon && r.width > 0 ? r : { left: r.left + r.width / 2 - 90, right: r.left + r.width / 2 + 90, top: r.top + r.height / 2 - 40, bottom: r.top + r.height / 2 - 40 };
     }
+    this.$('tooltip').hidden = true;
     return !!this.docMenu.open(`Documentation of ${this.refName(ref)}`, resolve, at);
   }
 
