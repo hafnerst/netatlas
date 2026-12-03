@@ -111,7 +111,7 @@ application-library dependencies.
 | Fast tests (no browser) | `npm run test:unit` (after `npm run build`) |
 | Browser tests, on the test build | `npm run test:browser` (after `npm run build`) |
 | The shipped page: its self-test, offline, package check | `npm run test:public` |
-| Viewport check at ten window sizes | `npm run test:viewport` (after `npm run build`) |
+| Viewport check at twelve window sizes | `npm run test:viewport` (after `npm run build`) |
 | Build and every test suite | `npm test` |
 | Everything CI checks, in CI's order | `npm run verify` |
 | Release package check of `dist/netatlas.html` | `npm run release:check` |
@@ -138,12 +138,15 @@ npm run build      # -> dist/netatlas.html (and the test build, build/netatlas-t
 2. `scripts/gen-help.mjs` embeds `LICENSE` and the manual's screenshots
    (`docs/img/manual/*.webp`) into `src/generated/help-assets.ts` for the
    **Help** menu, the images as `data:` URLs (the page may load nothing else).
-3. `tsc` compiles `src/**/*.ts` to CommonJS JavaScript in `build/js/`.
+3. `tsc` compiles `src/**/*.ts` to CommonJS JavaScript in `build/js/`,
+   without the source comments.
 4. `scripts/gen-support.mjs` writes `docs/SUPPORT.md` from the support
    catalog (`src/model/support-catalog.ts` and the protocols' own
    statements); edit those, never the generated file.
-5. `scripts/build.mjs` bundles those modules into one inline `<script>`. It's
-   a small wrapper that refuses any non-relative `require`. It then inlines
+5. `scripts/build.mjs` bundles those modules into one inline `<script>`,
+   without each line's indentation (outside string, template and
+   regular-expression literals; the build fails if a literal would change).
+   It's a small wrapper that refuses any non-relative `require`. It then inlines
    `src/styles.css` into `src/index.html` and writes two pages:
    * **`dist/netatlas.html`**, the released application, from
      `src/app/main.ts`: the public examples only. The build fails if it would
