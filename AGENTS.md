@@ -198,6 +198,11 @@ Never pick one side of the bundle.
   gives it a fixed `Pacer.workClock` (its per-frame work budget is wall
   time). Browser tests wait for the state they assert, never for a fixed
   delay before an assertion.
+* Under the self-test's virtual time `Date.now` stands still inside a
+  task, so the pacer's work budget never ends: a frame that runs before
+  the pause can simulate to the 600 s cap (minutes of CPU on a loaded
+  runner). A self-test that starts a simulation pauses it before its
+  first `await`.
 * Some unit tests have time budgets (e.g. `layout.test.mjs`,
   `arrange-crossings.test.mjs`) and fail on an overloaded machine. Re-run
   them alone on a quiet machine, and report the first failure honestly.
