@@ -55,10 +55,43 @@ layout: {...}          # optional: diagram positions and routing (written by Net
 
 ### Changes since 0.1.6
 
-New, with nothing to convert: the optional key `doc` on a device, a link, a
-network, a group, a relation and an interconnect, and the optional top-level
-`doc_base` ([Documentation links](#documentation-links-doc-doc_base)). A
-file without them means what it meant, and still says `netatlas: 1`.
+No key was removed or renamed: a file valid for 0.1.6 loads as it is, and
+still says `netatlas: 1`. Nothing needs converting.
+
+New, optional keys — a file without them means what it meant:
+
+* `doc` on a device, a link, a network, a group, a relation and an
+  interconnect, and the top-level `doc_base`
+  ([Documentation links](#documentation-links-doc-doc_base));
+* on an iBGP relation, `rr-client` and `cluster-id`, written for the route
+  reflector's end ([Routing policy](#routing-policy), the paragraph on
+  iBGP);
+* the simulation attributes `lacp_mode` of an aggregate and `arp_probe` of
+  an interface with `ipv4: dhcp`
+  ([The parameters](#the-parameters)).
+
+Keys whose meaning changed — the same file can give other results:
+
+* without a written `cost`, OSPF's cost is 100 Mbit/s ÷ the interface's
+  speed, IS-IS's 10, and EIGRP's metric the composite of bandwidth and
+  delay; it was 1 per adjacency. EIGRP's `cost` is now the interface's
+  delay ([Routing policy](#routing-policy));
+* `max_paths` (default 4) now limits the equal-cost next hops in Analyze,
+  Trace path and Communication too, not only in the simulation;
+* CARP's `preempt` is off unless written, as HSRP's and GLBP's (it was on);
+  VRRP's stays on;
+* MQTT's `retry_interval` (broker and client) is still accepted but has no
+  effect ([MQTT](#mqtt-broker-and-clients));
+* a port is 1–65535 and a range low to high everywhere
+  ([Ports and port ranges](#ports-and-port-ranges)): a separation rule's
+  `ports` with a number out of range or a reversed range now gets a
+  warning, and that part matches nothing.
+
+The error for a key that an earlier release had now names its replacement
+([Keys and values that were removed](#keys-and-values-that-were-removed)).
+New consistency checks can report findings on a file that had none:
+`lag-lacp-passive`, `bgp-rr-client` and `bgp-cluster-id`
+([Consistency checks](#consistency-checks)).
 
 ### Changes since 0.1.4
 
@@ -300,7 +333,7 @@ links:
 | Key | Required | Description |
 |---|---|---|
 | `id` | yes | |
-| `label` | | Display name. Drawn in full: long labels wrap, and line breaks in the label are kept (see [Sizes, labels and routes](#sizes-labels-and-routes)). |
+| `label` | | Display name. Drawn in full: long labels wrap, and line breaks in the label are kept. |
 | `type` | | One of the [device types](#device-types) below, written exactly as listed (lower case). Any other value is an error. Without a type the device gets a generic icon. |
 | `kind`, `kind_label` | | Optional: what kind of its type it is ([kinds](#kinds)), e.g. `kind: ngfw` on a firewall, `kind: plc` on an endpoint. Every type offers `other`, which needs its name in `kind_label` ("Fiber modem"). Some kinds have an icon of their own. |
 | `role` | | Optional: its role in the network, one of the [suggested roles](#roles) (`core`, `access`, `spine`, `leaf`, `border` …) or a name of your own. Auto-arrange puts a known role in its row; Find and the command palette find devices by role. |
