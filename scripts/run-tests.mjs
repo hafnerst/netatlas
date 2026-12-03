@@ -9,7 +9,7 @@
 //             full in-browser self-test
 //   public    the shipped dist/netatlas.html: its own self-test, the offline
 //             contract observed from outside the page, the release package check
-//   viewport  the viewport check at ten window sizes (narrow windows and
+//   viewport  the viewport check at twelve window sizes (narrow windows and
 //             zoom approximated by smaller viewports)
 //   all       the four above, one after the other
 //

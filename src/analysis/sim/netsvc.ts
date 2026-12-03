@@ -51,7 +51,8 @@
  * for the answer.
  *
  * Simplifications: IPv4 only for DHCP (no DHCPv6); one lease per
- * interface; no DHCPDECLINE / DHCPRELEASE / DHCPINFORM; no option 82; the
+ * interface; DHCPDECLINE only after an ARP probe (arp_probe), no
+ * DHCPRELEASE / DHCPINFORM; no option 82; the
  * offer is broadcast (the client's broadcast flag); no
  * DNSSEC, no TCP fallback, no recursion beyond the model's servers.
  */
