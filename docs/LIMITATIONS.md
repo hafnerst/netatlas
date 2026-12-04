@@ -1149,6 +1149,18 @@ apostrophe, so a spreadsheet does not read it as a formula.
   PDF made by draw.io loses links, layers and tooltips. The file is for
   draw.io and the tools that embed it (Confluence, Jira, VS Code); Visio
   can't open it, and a Visio export from draw.io is not tested.
+* **A draw.io file carries more than a picture.** Besides what the diagrams
+  draw, each object holds the lines of its tooltip and its data for
+  draw.io's *Edit Data*: addresses, MAC addresses, VRFs, interface
+  descriptions, roles, kinds. Share it as you would share the model's
+  details. A relation's free attributes (`attrs:`, where a key or a
+  community might be written) are left out, as they are of every picture;
+  service secrets and Wi-Fi passphrases are never in it.
+* **Documentation links in a draw.io file** open only when they are
+  absolute `http:`, `https:` or `file:` URLs (a relative link resolved
+  against the model's `doc_base` counts). draw.io would resolve a relative
+  link against its own address, so a relative one (no `doc_base`) is named
+  in the object's tooltip as text and opens nothing.
 * **Focus mode counts hops between devices** (a cable in the physical view,
   a relation in the logical view) on the complete model, then narrowed by
   the other filters.

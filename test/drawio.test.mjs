@@ -191,8 +191,8 @@ test('every public example: well-formed, the mxGraph structure (cells 0 and 1, r
     const pages = checkStructure(res.text);
     assert.deepEqual(pages.map((p) => [p.id, p.name]), [['physical', 'Physical'], ['logical', 'Logical']], name);
     assert.deepEqual(res.lost, [], `${name}: nothing it draws is left out`);
-    assert.match(res.text, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<mxfile host="NetAtlas" agent="NetAtlas test" version="test" pages="2">/);
-    assert.doesNotMatch(res.text, /compressed="true"|modified=|<diagram[^>]*>[^<]/, 'uncompressed, no time stamp');
+    assert.match(res.text, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<mxfile host="NetAtlas" agent="NetAtlas test" pages="2">/);
+    assert.doesNotMatch(res.text, /compressed="true"|modified=|<diagram[^>]*>[^<]|<mxfile[^>]* version=/, 'uncompressed, no time stamp, no version of draw.io claimed');
   }
 });
 
@@ -297,7 +297,7 @@ links:
 networks:
   - {id: n1, cidr: 10.0.0.0/24}
 relations:
-  - {id: o1, protocol: ospf, endpoints: [r1, r2]}
+  - {id: o1, protocol: ospf, endpoints: [r1, r2], attrs: {auth_key: RELKEY333, area: 0.0.0.1}}
 `);
   m.devices[0].label = HOSTILE;
   m.groups[0].label = HOSTILE;
@@ -313,7 +313,14 @@ relations:
   assert.ok(dev.data.label.includes('\ufffd') && !/[\u0001\u000b]|\ud800(?![\udc00-\udfff])/.test(dev.data.label), dev.data.label);
   const grp = cells.find((c) => c.data && c.data.netatlas_ref === 'group:g1');
   assert.ok(grp.data.label.startsWith('a<b>&c"d\'e;f=g]]>h'), grp.data.label);
-  assert.match(dev.data.tooltip, /^a<b>&c"d'e;f=g\]\]>h/);
+  // draw.io renders a tooltip as HTML: its text is escaped for HTML, so it reads as written and makes no markup
+  assert.ok(dev.data.tooltip.startsWith('a&lt;b&gt;&amp;c"d\'e;f=g]]&gt;h'), dev.data.tooltip);
+  for (const c of cells) if (c.data && c.data.tooltip !== undefined) assert.ok(!/<|&(?!amp;|lt;|gt;)/.test(c.data.tooltip), `${c.id}: tooltip as HTML text: ${c.data.tooltip}`);
+  const rel = cells.find((c) => c.data && c.data.netatlas_ref === 'relation:o1');
+  assert.ok(rel && /^OSPF/.test(rel.data.tooltip), 'the relation keeps its tooltip');
+  // a relation's free attributes are not in the file (they are in no picture either)
+  // (an attribute the diagram itself draws, such as OSPF's area in the relation's label, stays as drawn)
+  assert.ok(!text.includes('RELKEY333') && !text.includes('auth_key') && !/area: /.test(rel.data.tooltip), 'no relation attribute in the file beyond what the diagram draws');
   // labels are plain text, and no style holds model text
   for (const c of cells) {
     const style = c.cell.attrs.style || '';
@@ -323,7 +330,8 @@ relations:
   }
   // in the raw file: no unescaped markup from the model
   assert.ok(!text.includes(']]>') && !text.includes('\u2028') && !text.includes('a<b'));
-  assert.ok(text.includes('a&lt;b&gt;&amp;c&quot;d&apos;e;f=g]]&gt;h&#x2028;i\ufffdj\ufffdk\ufffdl'));
+  // the tooltip: escaped for HTML, then for XML
+  assert.ok(text.includes('a&amp;lt;b&amp;gt;&amp;amp;c&quot;d&apos;e;f=g]]&amp;gt;h&#x2028;i\ufffdj\ufffdk\ufffdl'));
 });
 
 test('documentation links: only through doc-link.ts; one is the object’s link, several are one link cell each; a javascript: or data: link never', () => {
@@ -348,6 +356,25 @@ test('documentation links: only through doc-link.ts; one is the object’s link,
   assert.ok(links.includes('https://ok.example/a.pdf'));
   for (const l of links) assert.match(l, /^(https?:|file:)/i, l);
   assert.doesNotMatch(text, /javascript:|vbscript:|data:action|data:page/i);
+  // without doc_base a link stays relative: draw.io would resolve it against its own address ("#U…" opens a diagram there), so it is text only
+  const rel = model(`netatlas: 1
+devices:
+  - {id: a, type: router, doc: runbooks/a.pdf, interfaces: [{id: e0, ip: 10.0.0.1/24}]}
+  - {id: b, type: router, doc: ["#Uhttps://attacker.example/x.drawio", "runbooks/b <1>.pdf", "https://ok.example/b.pdf"], interfaces: [{id: e0, ip: 10.0.0.2/24}]}
+links:
+  - {id: l1, a: "a:e0", b: "b:e0"}
+`);
+  const rtext = fileOf(rel).text;
+  const rcells = pagesOf(rtext).flatMap((p) => p.cells);
+  const rlinks = rcells.filter((c) => c.data && c.data.link !== undefined).map((c) => c.data.link);
+  assert.ok(rlinks.length > 0 && rlinks.every((l) => l === 'https://ok.example/b.pdf'), rlinks.join());
+  assert.doesNotMatch(rtext, /link="(?!https:\/\/ok\.example)/);
+  const a = rcells.find((c) => c.id === 'p:device:a');
+  assert.equal(a.data.link, undefined);
+  assert.match(a.data.tooltip, /Documentation link: runbooks\/a\.pdf \(relative to the model’s file; not opened from draw\.io\)/);
+  const b = rcells.find((c) => c.id === 'p:device:b');
+  assert.match(b.data.tooltip, /3 documentation links:\n• #Uhttps:\/\/attacker\.example\/x\.drawio \(relative[^\n]*\n• runbooks\/b &lt;1&gt;\.pdf \(relative[^\n]*\n• https:\/\/ok\.example\/b\.pdf$/m);
+  assert.deepEqual(rcells.filter((c) => /^p:doc:device:b:/.test(c.id)).map((c) => c.data.link || ''), ['', '', 'https://ok.example/b.pdf']);
 });
 
 test('deterministic: the same model gives the same bytes, also with its lists in reverse order', () => {
@@ -379,6 +406,11 @@ test('escaping and base64 helpers', () => {
   assert.equal(xmlAttr('a\u0000b\ufffe\uffff'), 'a\ufffdb\ufffd\ufffd');
   assert.equal(xmlAttr('😀'), '😀', 'a surrogate pair is kept');
   assert.equal(xmlAttr('x\udc00'), 'x\ufffd');
+  // two lone low surrogates, and one after a forbidden control character: each replaced
+  assert.equal(xmlAttr('\udc00\udc00'), '\ufffd\ufffd');
+  assert.equal(xmlAttr('\u0001\udc00'), '\ufffd\ufffd');
+  assert.equal(xmlAttr('\ud800\ud800\udc00'), '\ufffd\ud800\udc00', 'a lone high surrogate before a pair');
+  assert.equal(D.htmlText('<a href="x">&</a>'), '&lt;a href="x"&gt;&amp;&lt;/a&gt;');
   for (const s of ['', 'a', 'ab', 'abc', 'abcd', '<svg xmlns="x"/>']) assert.equal(base64(s), Buffer.from(s, 'latin1').toString('base64'));
   assert.deepEqual(pathPoints('M1 2L3 4H5V6Z'), [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 4 }, { x: 5, y: 6 }]);
 });

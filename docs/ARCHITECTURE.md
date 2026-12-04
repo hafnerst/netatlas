@@ -169,7 +169,13 @@ out of `sim/`.
   is an edge fixed to the exact point where the scene ends it (`exitX`,
   `entryX`), with the drawn corners as waypoints. Colours are the light
   theme's, written out; model text goes only into XML-escaped attributes,
-  never into a `style`; links only through `model/doc-link.ts`. Ids come
+  never into a `style`. Labels are plain text (`html=0`), but draw.io
+  renders a `tooltip` as (sanitized) HTML, so tooltips are HTML-escaped
+  first (`htmlText`); layer names are plain text in draw.io's viewer and
+  editor. Links only through `model/doc-link.ts`, and only absolute ones
+  (draw.io resolves a relative `link` against its own address). A
+  relation's `attrs` stay out of the file, as they stay out of the
+  pictures. Ids come
   from the scene's references, and siblings are sorted, so the file does
   not depend on the order of the model's lists (`test/drawio.test.mjs`).
   *Trade-off:* the writer follows the scene's class names, so a new kind of

@@ -50,7 +50,7 @@ export interface DrawioPage {
 export interface DrawioInput {
   model: Model;
   pages: DrawioPage[];
-  /** the application's version, written as the file's `version` (no time stamp, nothing about the machine) */
+  /** the application's version, written in the file's `agent` (no time stamp, nothing about the machine; `version` is draw.io's own) */
   version: string;
   /** the lines of the diagram's tooltip of a reference ("device:r1"), as the app shows them (ui/panels.ts tooltipFor) */
   tooltip?: (ref: string) => string[];
@@ -120,13 +120,13 @@ function dash(v: string | undefined): string {
 
 // ------------------------------------------------------------------ escaping
 
-/** XML 1.0's forbidden characters (C0 controls but tab, line feed and carriage return; U+FFFE, U+FFFF; lone surrogates): replaced. */
-const FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?:[^\ud800-\udbff]|^)[\udc00-\udfff]/g;
+/** XML 1.0's forbidden characters (C0 controls but tab, line feed and carriage return; U+FFFE, U+FFFF; a high surrogate without its low one, a low one without its high one): each replaced by U+FFFD. */
+const FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
 /** A value for an XML attribute (or text): every markup character escaped; line breaks kept as character references. */
 export function xmlAttr(s: string): string {
   return s
-    .replace(FORBIDDEN, (m) => (m.length > 1 ? m.charAt(0) + '\ufffd' : '\ufffd'))
+    .replace(FORBIDDEN, '\ufffd')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -138,6 +138,11 @@ export function xmlAttr(s: string): string {
     .replace(/\u0085/g, '&#x85;')
     .replace(/\u2028/g, '&#x2028;')
     .replace(/\u2029/g, '&#x2029;');
+}
+
+/** Text for draw.io's tooltips, which it renders as HTML: `&`, `<` and `>` escaped (its line breaks are kept). */
+export function htmlText(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -454,7 +459,13 @@ class PageWriter {
         put('topology', ic.topology);
       }
     }
-    const tip = this.input.tooltip ? this.input.tooltip(ref === 'hub:' + id ? 'relation:' + id : ref) : [];
+    let tip = this.input.tooltip ? this.input.tooltip(ref === 'hub:' + id ? 'relation:' + id : ref) : [];
+    // a relation's free attributes (where a key or a community may be written) stay out of the file, as they stay out of the pictures
+    const rel = kind === 'relation' || kind === 'hub' ? ix.relations.get(id) : undefined;
+    if (rel) {
+      const attrLines = new Set(rel.attrs.map(([k, v]) => `${k}: ${v}`));
+      tip = tip.filter((l) => !attrLines.has(l));
+    }
     const lines = tip.concat(extra).filter((l) => !!l);
     if (lines.length) out.push(['tooltip', lines.join('\n')]);
     const tags: string[] = [];
@@ -951,23 +962,29 @@ class PageWriter {
    * link is the object's own `link`; with several, each is a small icon of
    * its own (draw.io has one link per cell), and the object's tooltip lists
    * them. The icons stand where the diagram draws its link icon.
+   * Only an absolute http:, https: or file: URL (a relative one resolved
+   * against the model's `doc_base`) becomes a `link`: draw.io would resolve
+   * a relative one against its own address ("#U…" opens a diagram there).
+   * A relative link is named in the tooltip as text, and opens nothing.
    */
   private docLinks(): void {
     for (const layer of this.page.root.children) {
       if (layer.attrs['class'] !== 'layer-docs') continue;
       for (const n of layer.children) {
         const ref = n.attrs['data-doc-of'] || '';
-        const hrefs = docsOf(this.input.model, ref).filter(safeLink);
+        const hrefs = docsOf(this.input.model, ref).filter((h) => safeLink(h) || relativeLink(h));
         const obj = this.main.get(ref);
         if (!hrefs.length || !obj) continue;
         if (!obj.data) obj.data = [['netatlas_ref', ref]];
-        if (hrefs.length === 1) obj.data.push(['link', hrefs[0]], ['linkTarget', '_blank']);
-        else {
-          const tip = obj.data.find((d) => d[0] === 'tooltip');
-          const list = `${hrefs.length} documentation links:\n` + hrefs.map((h) => '• ' + h).join('\n');
-          if (tip) tip[1] += '\n' + list;
-          else obj.data.push(['tooltip', list]);
-        }
+        const words = (h: string): string => (safeLink(h) ? h : `${h} (relative to the model’s file; not opened from draw.io)`);
+        const addTip = (text: string): void => {
+          const tip = (obj.data as Array<[string, string]>).find((d) => d[0] === 'tooltip');
+          if (tip) tip[1] += '\n' + text;
+          else (obj.data as Array<[string, string]>).push(['tooltip', text]);
+        };
+        if (hrefs.length === 1 && safeLink(hrefs[0])) obj.data.push(['link', hrefs[0]], ['linkTarget', '_blank']);
+        else if (hrefs.length === 1) addTip('Documentation link: ' + words(hrefs[0]));
+        else addTip(`${hrefs.length} documentation links:\n` + hrefs.map((h) => '• ' + words(h)).join('\n'));
         const boxes = n.children.filter((c) => hasClass(c, 'doc-box') && !hasClass(c, 'doc-back'));
         const r = boxes.length ? rectOf(boxes[0]) : null;
         const glyph = n.children.find((c) => hasClass(c, 'doc-glyph'));
@@ -977,7 +994,7 @@ class PageWriter {
         hrefs.forEach((href, i) => {
           const at = { x: r.x + i * (r.w + 3), y: r.y, w: r.w, h: r.h };
           const body = `<rect x="0.6" y="0.6" width="${fmt(r.w - 1.2)}" height="${fmt(r.h - 1.2)}" rx="3.5" fill="${C.pill}" stroke="${C.accent}" stroke-width="1.2"/>` + (g ? `<g transform="translate(${fmt(-r.x)} ${fmt(-r.y)})"><path d="${/^[-0-9.,\sMLHVZACQSTmlhvzacqst]*$/.test(g) ? g : ''}" fill="none" stroke="${C.accent}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></g>` : '');
-          this.vertex(`doc:${ref}:${i + 1}`, undefined, at, `shape=image;html=0;imageAspect=0;resizable=0;connectable=0;image=${svgImage(body, r.w, r.h, '')};`, '', RANK.doc, [['tooltip', `Documentation link${hrefs.length > 1 ? ` ${i + 1} of ${hrefs.length}` : ''}: ${href}`], ['link', href], ['linkTarget', '_blank']], owner ? owner.id : this.layerOf.get('main'));
+          this.vertex(`doc:${ref}:${i + 1}`, undefined, at, `shape=image;html=0;imageAspect=0;resizable=0;connectable=0;image=${svgImage(body, r.w, r.h, '')};`, '', RANK.doc, ([['tooltip', `Documentation link${hrefs.length > 1 ? ` ${i + 1} of ${hrefs.length}` : ''}: ${words(href)}`]] as Array<[string, string]>).concat(safeLink(href) ? [['link', href], ['linkTarget', '_blank']] : []), owner ? owner.id : this.layerOf.get('main'));
         });
       }
     }
@@ -1057,7 +1074,8 @@ class PageWriter {
       const ends = (c.source ? ` source="${xmlAttr(c.source)}"` : '') + (c.target ? ` target="${xmlAttr(c.target)}"` : '');
       if (c.data && c.data.length) {
         const attrs = [`label="${xmlAttr(c.value)}"`];
-        for (const [k, v] of c.data) attrs.push(`${k}="${xmlAttr(v)}"`);
+        // draw.io shows a tooltip as (sanitized) HTML: its text is escaped for HTML first, so it reads as written
+        for (const [k, v] of c.data) attrs.push(`${k}="${xmlAttr(k === 'tooltip' ? htmlText(v) : v)}"`);
         out.push(`<UserObject ${attrs.join(' ')} id="${xmlAttr(c.id)}"><mxCell style="${xmlAttr(c.style)}" ${kind} parent="${xmlAttr(c.parent)}"${ends}>${geo}</mxCell></UserObject>`);
       } else {
         out.push(`<mxCell id="${xmlAttr(c.id)}" value="${xmlAttr(c.value)}" style="${xmlAttr(c.style)}" ${kind} parent="${xmlAttr(c.parent)}"${ends}>${geo}</mxCell>`);
@@ -1086,13 +1104,18 @@ class PageWriter {
   }
 }
 
-/** A link draw.io may open: http:, https:, file: or a relative path, as doc-link.ts allows it; never data:, javascript: or another scheme. */
+/** A link draw.io may open: an absolute http:, https: or file: URL that doc-link.ts allows; never a relative one, data:, javascript: or another scheme. */
 function safeLink(href: string): boolean {
   if (docUrlProblem(href)) return false;
   const s = href.trim();
-  if (!isAbsoluteDoc(s)) return !/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^\s*data:/i.test(s);
+  if (!isAbsoluteDoc(s)) return false;
   const scheme = s.slice(0, s.indexOf(':') + 1).toLowerCase();
   return DOC_SCHEMES.indexOf(scheme) >= 0;
+}
+
+/** A relative link that doc-link.ts allows (no doc_base resolved it): shown as text only. */
+function relativeLink(href: string): boolean {
+  return !docUrlProblem(href) && !isAbsoluteDoc(href.trim());
 }
 
 /**
@@ -1110,7 +1133,7 @@ export function drawioFile(input: DrawioInput): DrawioResult {
     const id = page.view;
     return `<diagram id="${xmlAttr(id)}" name="${xmlAttr(page.name)}"><mxGraphModel dx="0" dy="0" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0" background="${C.canvas}"><root>${w.xml()}</root></mxGraphModel></diagram>`;
   });
-  const text = `<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="NetAtlas" agent="NetAtlas ${xmlAttr(input.version)}" version="${xmlAttr(input.version)}" pages="${pages.length}">${pages.join('')}</mxfile>\n`;
+  const text = `<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="NetAtlas" agent="NetAtlas ${xmlAttr(input.version)}" pages="${pages.length}">${pages.join('')}</mxfile>\n`;
   return { text, cells, lost: Array.from(lost).sort() };
 }
 
