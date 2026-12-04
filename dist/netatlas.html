@@ -2491,6 +2491,7 @@ const examples_1 = __req("generated/examples");
 const examples_2 = __req("ui/examples");
 const panels_1 = __req("ui/panels");
 const networks_box_1 = __req("diagram/networks-box");
+const drawio_1 = __req("diagram/drawio");
 const session_1 = __req("diagram/session");
 const queries_1 = __req("model/queries");
 const order_1 = __req("model/order");
@@ -8167,6 +8168,38 @@ return false;
 }
 downloadSvg() {
 void this.exportView('svg');
+}
+drawioFile() {
+if (!this.session)
+return null;
+const model = this.session.model;
+const pages = drawio_1.DRAWIO_PAGES.map((p) => {
+const s = new session_1.Session(model);
+s.setView(p.view);
+const r = s.render();
+return { name: p.name, view: p.view, root: r.root, routes: r.routes };
+});
+return (0, drawio_1.drawioFile)({ model, pages, version: this.appVersion(), tooltip: (ref) => (0, panels_1.tooltipFor)(model, ref) });
+}
+exportDrawio() {
+if (!this.session || !this.mdoc)
+return false;
+const name = `${(0, files_1.pictureBaseName)(this.mdoc.fileName)}.drawio`;
+try {
+const res = this.drawioFile();
+(0, files_1.downloadText)(this.doc, res.text, name, drawio_1.DRAWIO_MIME);
+this.toast(`Exported “${name}”: a Physical and a Logical page for draw.io.` + (res.lost.length ? ` Not in the file: ${res.lost.join('; ')}.` : ''));
+return true;
+}
+catch (e) {
+const why = e instanceof Error ? e.message : String(e);
+void this.dialog({
+help: 'save', title: 'Could not export the model as a draw.io file',
+body: [(0, dom_1.el)(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]), (0, dom_1.el)(this.doc, 'p', { class: 'muted' }, ['Nothing was downloaded.'])],
+buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
+});
+return false;
+}
 }
 }
 exports.App = App;
@@ -77894,15 +77927,17 @@ steps: [
 '**File → Save model as…** (`Ctrl+Shift+S`) saves the model under a name and in a place you choose, and links the model to that file.',
 '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
 '**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
+'**Export → Export as draw.io…** saves the whole model as a draw.io file (`<model>.drawio`) that draw.io (diagrams.net), its desktop app and its Confluence, Jira and VS Code integrations open and edit: a Physical and a Logical page, in light colours. Devices, groups and hosts are containers with their rows and ports, cables and relations are lines fixed to their ports, the Logical page has one layer per protocol, and each object carries its tooltip and data (*Edit Data*). A documentation link is the object’s link; several are one small link icon each.',
 ],
 notes: [
 'A small dot on the file name in the status bar means that there are unsaved changes.',
 'Only Chrome, Edge and other Chromium-based browsers can write to a file you choose. In Firefox and Safari the copy is downloaded into the downloads folder and is not linked: *Save model* stays unavailable and the status bar says so. A model with validation errors lists them first; the button then reads **Download anyway**.',
 'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
+'The draw.io export goes one way: changes made in draw.io don’t come back into the model. It holds what the diagrams draw, not analyses, simulations, demands, expectations or experiments, and not the model’s YAML. draw.io measures text with its own fonts, so a long label can wrap a little differently; a shape moved there is joined by straight lines. A PDF made by draw.io loses the links and tooltips; Visio can’t open the file. The file carries each object’s tooltip and data (addresses, MAC addresses, VRFs, descriptions), so it holds more than a picture; a relation’s attributes are left out. A documentation link opens from draw.io only when it is absolute (or `doc_base` makes it so); a relative one is named in the tooltip.',
 ],
 figures: [
 ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
-['export-menu', 'The Export menu: Export view as PNG… and Export view as SVG….'],
+['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG… and Export as draw.io….'],
 ],
 },
 {
@@ -78839,9 +78874,9 @@ exports.MANUAL_IMAGES = {
 "height": 457
 },
 "export-menu": {
-"src": "data:image/webp;base64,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",
+"src": "data:image/webp;base64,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",
 "width": 290,
-"height": 119
+"height": 147
 },
 "file-menu": {
 "src": "data:image/webp;base64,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",
@@ -87443,6 +87478,1067 @@ return out;
 }
 
 };
+__defs["diagram/drawio"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports._internal = exports.DRAWIO_PAGES = exports.DRAWIO_MIME = void 0;
+exports.xmlAttr = xmlAttr;
+exports.htmlText = htmlText;
+exports.pathPoints = pathPoints;
+exports.drawioFile = drawioFile;
+const text_1 = __req("layout/text");
+const doc_link_1 = __req("model/doc-link");
+const doc_badges_1 = __req("diagram/doc-badges");
+const legend_1 = __req("diagram/legend");
+const palette_1 = __req("diagram/palette");
+const scene_1 = __req("diagram/scene");
+exports.DRAWIO_MIME = 'application/vnd.jgraph.mxfile';
+const C = {
+canvas: '#fbfcfd',
+text: '#1f2328',
+muted: '#5f6879',
+devFill: '#ffffff',
+devStroke: '#848d97',
+icon: '#343a40',
+groupStroke: '#868e96',
+groupFill: '#f5f6f8',
+groupStrongFill: '#f1f5f9',
+member: '#868e96',
+pill: '#ffffff',
+accent: '#1864ab',
+opaque: '#7048b6',
+};
+const FONT = 'Helvetica';
+const MONO = 'Courier New';
+function color(v, fallback) {
+if (!v || !/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v))
+return fallback;
+const c = (0, palette_1.themedColor)(v, 'light');
+return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : fallback;
+}
+function blend(a, b, alpha) {
+const p = (s, i) => parseInt(s.slice(1 + 2 * i, 3 + 2 * i), 16);
+let out = '#';
+for (let i = 0; i < 3; i++)
+out += Math.round(p(b, i) + (p(a, i) - p(b, i)) * alpha).toString(16).padStart(2, '0');
+return out;
+}
+function num(v, fallback = 0) {
+const n = typeof v === 'number' ? v : parseFloat(v || '');
+return isFinite(n) ? n : fallback;
+}
+function dash(v) {
+if (!v)
+return '';
+const parts = v.trim().split(/[\s,]+/).map((x) => parseFloat(x)).filter((x) => isFinite(x) && x >= 0);
+return parts.length ? 'dashed=1;fixDash=1;dashPattern=' + parts.map((x) => (0, scene_1.fmt)(Math.max(x, 0.5))).join(' ') + ';' : '';
+}
+const FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+function xmlAttr(s) {
+return s
+.replace(FORBIDDEN, '\ufffd')
+.replace(/&/g, '&amp;')
+.replace(/</g, '&lt;')
+.replace(/>/g, '&gt;')
+.replace(/"/g, '&quot;')
+.replace(/'/g, '&apos;')
+.replace(/\n/g, '&#xa;')
+.replace(/\r/g, '&#xd;')
+.replace(/\t/g, '&#x9;')
+.replace(/\u0085/g, '&#x85;')
+.replace(/\u2028/g, '&#x2028;')
+.replace(/\u2029/g, '&#x2029;');
+}
+function htmlText(s) {
+return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function base64(s) {
+let out = '';
+for (let i = 0; i < s.length; i += 3) {
+const a = s.charCodeAt(i) & 0xff;
+const b = i + 1 < s.length ? s.charCodeAt(i + 1) & 0xff : -1;
+const c = i + 2 < s.length ? s.charCodeAt(i + 2) & 0xff : -1;
+out += B64[a >> 2] + B64[((a & 3) << 4) | (b < 0 ? 0 : b >> 4)] + (b < 0 ? '=' : B64[((b & 15) << 2) | (c < 0 ? 0 : c >> 6)]) + (c < 0 ? '=' : B64[c & 63]);
+}
+return out;
+}
+function svgImage(body, w, h, paint) {
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${(0, scene_1.fmt)(w)}" height="${(0, scene_1.fmt)(h)}" viewBox="0 0 ${(0, scene_1.fmt)(w)} ${(0, scene_1.fmt)(h)}" ${paint}>${body}</svg>`;
+return 'data:image/svg+xml,' + base64(svg);
+}
+function shapeSvg(n) {
+if (!/^(path|rect|circle|ellipse|line|polyline|polygon)$/.test(n.tag))
+return '';
+const keep = ['d', 'x', 'y', 'width', 'height', 'rx', 'ry', 'cx', 'cy', 'r', 'x1', 'y1', 'x2', 'y2', 'points'];
+const attrs = keep
+.filter((k) => n.attrs[k] !== undefined && /^[-0-9.,\sA-Za-z]*$/.test(n.attrs[k]) && (k === 'd' || k === 'points' || /^[-0-9.]+$/.test(n.attrs[k])))
+.map((k) => `${k}="${n.attrs[k]}"`);
+return `<${n.tag} ${attrs.join(' ')}/>`;
+}
+const TEXT = [
+['dev-label', { size: 13, bold: true }],
+['dev-sub', { size: 10.5, fill: C.muted }],
+['group-title', { size: 13, bold: true }],
+['group-kind', { size: 9.5, fill: C.muted }],
+['port-label', { size: 10, fill: C.muted }],
+['port-tag', { size: 10 }],
+['link-label', { size: 10.5, bold: true }],
+['member-label', { size: 10, fill: C.muted }],
+['end-label', { size: 9.5, bold: true, mono: true }],
+['lag-label', { size: 9.5, bold: true, mono: true }],
+['net-label', { size: 12, bold: true }],
+['net-sub', { size: 10, fill: C.muted }],
+['pill-text', { size: 10, bold: true }],
+['hub-glyph', { size: 11, bold: true }],
+['ic-label', { size: 10.5, bold: true, fill: C.opaque }],
+['ic-bar-label', { size: 11, bold: true }],
+['vbar-title', { size: 10, bold: true }],
+['vlane-title', { size: 10, italic: true }],
+['pg-name', { size: 9.5 }],
+['pg-sub', { size: 9.5, fill: C.muted }],
+['if-name', { size: 10, bold: true, mono: true }],
+['if-lines', { size: 10, mono: true }],
+];
+function textInfo(n, within = '') {
+const cls = (n.attrs['class'] || '') + ' ' + within;
+const has = (c) => (' ' + cls + ' ').indexOf(' ' + c + ' ') >= 0;
+const def = (TEXT.find(([c]) => has(c)) || ['', { size: has('dns-chip') ? 9.5 : has('dev-badge') ? 8.5 : has('ic-role') ? 9.5 : 12, bold: has('dev-badge') || has('ic-role'), mono: has('dns-chip') || has('if-entry') || has('if-chip'), fill: has('dns-chip') || has('if-chip') ? C.muted : undefined }])[1];
+const size = num(n.attrs['font-size'], def.size);
+const lines = [];
+const x0 = num(n.attrs.x);
+let y = num(n.attrs.y);
+if (n.text !== undefined && n.text !== '')
+lines.push({ y, text: n.text });
+for (const t of n.children) {
+if (t.tag !== 'tspan')
+continue;
+const s = t.text || '';
+if (t.attrs.y !== undefined)
+y = num(t.attrs.y);
+else if (t.attrs.dy !== undefined)
+y += num(t.attrs.dy);
+const last = lines[lines.length - 1];
+if (last && last.y === y)
+last.text += s;
+else
+lines.push({ y, text: s });
+}
+const shown = lines.filter((l) => l.text.trim() !== '');
+if (!shown.length)
+return null;
+const mono = !!def.mono;
+const width = (s) => (mono ? s.length * size * 0.6 : (0, text_1.textWidth)(s, size));
+const w = Math.max(...shown.map((l) => width(l.text))) + 4;
+const top = shown[0].y - size * 0.85;
+const h = shown[shown.length - 1].y - shown[0].y + size * 1.2;
+const a = n.attrs['text-anchor'];
+const anchor = a === 'middle' ? 'middle' : a === 'end' ? 'end' : 'start';
+const left = anchor === 'middle' ? x0 - w / 2 : anchor === 'end' ? x0 - w + 2 : x0 - 2;
+return { lines: shown.map((l) => l.text), rect: { x: left, y: top, w, h }, size, anchor, bold: !!def.bold, italic: !!def.italic, mono, fill: color(n.attrs.fill, def.fill || C.text), halo: has('halo') };
+}
+function fontStyle(t) {
+const align = t.anchor === 'middle' ? 'center' : t.anchor === 'end' ? 'right' : 'left';
+return `align=${align};fontSize=${(0, scene_1.fmt)(t.size)};fontColor=${t.fill};fontStyle=${(t.bold ? 1 : 0) + (t.italic ? 2 : 0)};fontFamily=${t.mono ? MONO : FONT};`;
+}
+function labelIn(t, box) {
+const align = t.anchor === 'middle' ? 'center' : t.anchor === 'end' ? 'right' : 'left';
+const left = align === 'left' ? `spacingLeft=${(0, scene_1.fmt)(Math.max(0, t.rect.x - box.x))};` : align === 'right' ? `spacingRight=${(0, scene_1.fmt)(Math.max(0, box.x + box.w - t.rect.x - t.rect.w))};` : '';
+return `verticalAlign=top;spacing=0;spacingTop=${(0, scene_1.fmt)(Math.max(0, t.rect.y - box.y))};${left}${fontStyle(t)}`;
+}
+function rectOf(n) {
+if (n.tag === 'rect')
+return { x: num(n.attrs.x), y: num(n.attrs.y), w: num(n.attrs.width), h: num(n.attrs.height) };
+if (n.tag === 'circle') {
+const r = num(n.attrs.r);
+return { x: num(n.attrs.cx) - r, y: num(n.attrs.cy) - r, w: 2 * r, h: 2 * r };
+}
+if (n.tag === 'path') {
+const p = pathPoints(n.attrs.d);
+if (!p.length)
+return null;
+const xs = p.map((q) => q.x);
+const ys = p.map((q) => q.y);
+return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+return null;
+}
+function pathPoints(d) {
+const out = [];
+if (!d)
+return out;
+const re = /([MLHVZmlhvz])([^MLHVZmlhvz]*)/g;
+let m;
+let cur = { x: 0, y: 0 };
+while ((m = re.exec(d))) {
+const v = m[2].trim().split(/[\s,]+/).filter((x) => x).map(Number);
+const c = m[1];
+if (c === 'M' || c === 'L')
+for (let i = 0; i + 1 < v.length; i += 2)
+out.push((cur = { x: v[i], y: v[i + 1] }));
+else if (c === 'H')
+for (const x of v)
+out.push((cur = { x, y: cur.y }));
+else if (c === 'V')
+for (const y of v)
+out.push((cur = { x: cur.x, y }));
+}
+return out.filter((p) => isFinite(p.x) && isFinite(p.y));
+}
+function contains(outer, inner, slack = 0.5) {
+return inner.x >= outer.x - slack && inner.y >= outer.y - slack && inner.x + inner.w <= outer.x + outer.w + slack && inner.y + inner.h <= outer.y + outer.h + slack;
+}
+function area(r) {
+return r.w * r.h;
+}
+function placeAlong(pts, c) {
+let total = 0;
+const lens = [];
+for (let i = 1; i < pts.length; i++) {
+const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+lens.push(l);
+total += l;
+}
+if (!(total > 0))
+return { x: 0, dx: c.x - (pts[0] ? pts[0].x : 0), dy: c.y - (pts[0] ? pts[0].y : 0) };
+let best = { d: Infinity, at: 0, px: 0, py: 0 };
+let run = 0;
+for (let i = 1; i < pts.length; i++) {
+const a = pts[i - 1];
+const b = pts[i];
+const l = lens[i - 1];
+const t = l > 0 ? Math.max(0, Math.min(1, ((c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)) / (l * l))) : 0;
+const px = a.x + (b.x - a.x) * t;
+const py = a.y + (b.y - a.y) * t;
+const d = Math.hypot(c.x - px, c.y - py);
+if (d < best.d - 1e-9)
+best = { d, at: run + l * t, px, py };
+run += l;
+}
+return { x: Math.round(((2 * best.at) / total - 1) * 1000) / 1000, dx: c.x - best.px, dy: c.y - best.py };
+}
+function distToPolyline(pts, c) {
+const p = placeAlong(pts, c);
+return Math.hypot(p.dx, p.dy);
+}
+function ownerDevice(ref) {
+const m = /^(?:device|iface|vswitch|cnet|portgroup|route):([^:]+)/.exec(ref);
+return m ? m[1] : null;
+}
+const RANK = { group: 0, node: 1, row: 2, port: 3, deco: 4, text: 5, edge: 6, label: 7, doc: 8 };
+class PageWriter {
+constructor(input, page) {
+this.input = input;
+this.page = page;
+this.cells = new Map();
+this.main = new Map();
+this.edges = new Map();
+this.terminals = [];
+this.layerOf = new Map();
+this.lost = new Set();
+this.p = page.view === 'physical' ? 'p' : 'l';
+}
+add(c) {
+let id = c.id;
+for (let i = 2; this.cells.has(id); i++)
+id = c.id + '#' + i;
+c.id = id;
+this.cells.set(id, c);
+return c;
+}
+layer(key, name, first = false) {
+const id = first ? '1' : `${this.p}:layer:${key}`;
+if (!this.cells.has(id))
+this.add({ id, parent: '0', kind: 'layer', value: name, style: '', data: null, rank: this.layerOf.size });
+this.layerOf.set(key, id);
+return id;
+}
+dataOf(ref, extra = []) {
+const m = this.input.model;
+const ix = m.index;
+const [kind, id] = [ref.slice(0, ref.indexOf(':')), ref.slice(ref.indexOf(':') + 1)];
+const out = [['netatlas_ref', ref]];
+const put = (k, v) => {
+if (v !== undefined && v !== '')
+out.push([k, String(v)]);
+};
+if (kind === 'device') {
+const d = ix.devices.get(id);
+if (d) {
+put('type', d.type + (d.layer3 ? ' (layer 3)' : ''));
+put('kind', d.kindLabel || d.kind);
+put('role', d.role);
+put('group', d.group);
+put('host', d.host);
+put('addresses', d.interfaces.concat(d.logical).flatMap((i) => i.addresses).join(', '));
+}
+}
+else if (kind === 'iface') {
+const i = ix.interfaces.get(id);
+if (i) {
+put('interface', i.id);
+put('kind', i.type);
+put('addresses', i.addresses.join(', '));
+put('vrf', i.vrf);
+put('mac', i.mac);
+}
+}
+else if (kind === 'link') {
+const l = ix.links.get(id);
+if (l) {
+put('a', l.a.device + (l.a.iface ? ':' + l.a.iface : ''));
+put('b', l.b.device + (l.b.iface ? ':' + l.b.iface : ''));
+put('medium', l.medium);
+put('speed', l.speed);
+put('cable', l.cable);
+}
+}
+else if (kind === 'network') {
+const n = ix.networks.get(id);
+if (n) {
+put('cidr', n.cidr);
+put('vlan', n.vlan);
+}
+}
+else if (kind === 'relation' || kind === 'hub') {
+const r = ix.relations.get(id);
+if (r) {
+put('protocol', r.protocol);
+put('category', r.category);
+put('over', r.over.join(', '));
+}
+}
+else if (kind === 'group') {
+const g = ix.groups.get(id);
+if (g) {
+put('kind', g.kind);
+put('parent', g.parent);
+}
+}
+else if (kind === 'interconnect') {
+const ic = ix.interconnects.get(id);
+if (ic) {
+put('technology', ic.technology.name + (ic.technology.version ? ' ' + ic.technology.version : ''));
+put('topology', ic.topology);
+}
+}
+let tip = this.input.tooltip ? this.input.tooltip(ref === 'hub:' + id ? 'relation:' + id : ref) : [];
+const rel = kind === 'relation' || kind === 'hub' ? ix.relations.get(id) : undefined;
+if (rel) {
+const attrLines = new Set(rel.attrs.map(([k, v]) => `${k}: ${v}`));
+tip = tip.filter((l) => !attrLines.has(l));
+}
+const lines = tip.concat(extra).filter((l) => !!l);
+if (lines.length)
+out.push(['tooltip', lines.join('\n')]);
+const tags = [];
+if (kind === 'network') {
+const n = ix.networks.get(id);
+if (n && n.vlan !== undefined)
+tags.push('vlan' + n.vlan);
+}
+if (kind === 'relation' || kind === 'hub') {
+const r = ix.relations.get(id);
+if (r)
+tags.push(r.category, ('proto-' + r.protocol).replace(/[^A-Za-z0-9_.-]/g, '_'));
+}
+if (tags.length)
+out.push(['tags', tags.join(' ')]);
+return out;
+}
+vertex(id, ref, abs, style, value, rank, data, parent = '') {
+return this.add({ id: `${this.p}:${id}`, parent, kind: 'vertex', value, style, data, abs, rank, ref });
+}
+textCell(owner, t, key, ref) {
+const style = `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;verticalAlign=top;spacing=0;${fontStyle(t)}${t.halo ? `labelBackgroundColor=${C.canvas};` : ''}`;
+return this.vertex(`text:${key}`, ref, t.rect, style, t.lines.join('\n'), RANK.text, null, owner ? owner.id : this.layerOf.get('main') || '1');
+}
+group(n) {
+const ref = n.attrs['data-ref'] || '';
+const box = n.children.find((c) => (0, scene_1.hasClass)(c, 'group-box'));
+const r = box ? rectOf(box) : null;
+if (!r)
+return;
+const strong = (0, scene_1.hasClass)(n, 'group-strong');
+const style = `rounded=1;absoluteArcSize=1;arcSize=24;whiteSpace=nowrap;html=0;container=1;collapsible=0;recursiveResize=0;fillColor=${strong ? C.groupStrongFill : C.groupFill};strokeColor=${C.groupStroke};strokeWidth=${strong ? 1.6 : 1.2};${dash(box && box.attrs['stroke-dasharray'])}`;
+const c = this.vertex(ref, ref, r, style, '', RANK.group, this.dataOf(ref));
+this.main.set(ref, c);
+}
+icon(owner, n, key) {
+const m = /translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)\s*scale\(([-0-9.]+)\)/.exec(n.attrs.transform || '');
+if (!m)
+return;
+const s = num(m[3], 1);
+const body = n.children.map(shapeSvg).join('');
+const img = svgImage(body, 24, 24, `fill="none" stroke="${C.icon}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"`);
+this.vertex(`icon:${key}`, undefined, { x: num(m[1]), y: num(m[2]), w: 24 * s, h: 24 * s }, `shape=image;html=0;imageAspect=0;aspect=fixed;resizable=0;connectable=0;image=${img};`, '', RANK.deco, null, owner.id);
+}
+badge(owner, n, key) {
+const r = rectOf(n.children.find((c) => c.tag === 'rect') || n);
+const t = n.children.find((c) => c.tag === 'text');
+if (!r || !t)
+return;
+const ti = textInfo(t, 'dev-badge');
+const title = n.children.find((c) => c.tag === 'title');
+this.vertex(`badge:${key}`, undefined, r, `rounded=1;absoluteArcSize=1;arcSize=6;html=0;resizable=0;connectable=0;fillColor=${C.pill};strokeColor=${C.text};strokeWidth=${(0, scene_1.hasClass)(n, 'l3') ? 1.6 : 1};align=center;verticalAlign=middle;spacing=0;fontSize=8.5;fontStyle=1;fontColor=${C.text};fontFamily=${FONT};`, ti ? ti.lines.join(' ') : '', RANK.deco, title && title.text ? [['tooltip', title.text]] : null, owner.id);
+}
+device(n) {
+const ref = n.attrs['data-ref'] || '';
+const box = n.children.find((c) => (0, scene_1.hasClass)(c, 'dev-box'));
+const r = box ? rectOf(box) : null;
+if (!r)
+return;
+const label = n.children.find((c) => (0, scene_1.hasClass)(c, 'dev-label'));
+const li = label ? textInfo(label) : null;
+const title = n.children.find((c) => c.tag === 'title');
+const style = `rounded=1;absoluteArcSize=1;arcSize=16;html=0;whiteSpace=nowrap;container=1;collapsible=0;recursiveResize=0;fillColor=${C.devFill};strokeColor=${C.devStroke};strokeWidth=1.3;${li ? labelIn(li, r) : ''}`;
+const c = this.vertex(ref, ref, r, style, li ? li.lines.join('\n') : '', RANK.node, this.dataOf(ref, title && title.text ? [title.text] : []));
+this.main.set(ref, c);
+this.terminals.push({ cell: c, prio: 3 });
+for (const ch of n.children) {
+if (ch === box || ch === label || ch.tag === 'title')
+continue;
+if ((0, scene_1.hasClass)(ch, 'icon'))
+this.icon(c, ch, ref);
+else if ((0, scene_1.hasClass)(ch, 'dev-badge'))
+this.badge(c, ch, ref + ':' + (ch.attrs['class'] || ''));
+else if (ch.tag === 'text') {
+const t = textInfo(ch);
+if (t)
+this.textCell(c, t, ref + ':' + (ch.attrs['class'] || ''));
+}
+else
+this.lost.add('a part of a device box (' + (ch.attrs['class'] || ch.tag) + ')');
+}
+}
+network(n) {
+const ref = n.attrs['data-ref'] || '';
+const box = n.children.find((c) => (0, scene_1.hasClass)(c, 'net-box'));
+const r = box ? rectOf(box) : null;
+if (!box || !r)
+return;
+const tint = n.children.find((c) => (0, scene_1.hasClass)(c, 'net-tint'));
+const stroke = color(box.attrs.stroke, '#1c7ed6');
+const fill = tint ? blend(color(tint.attrs.fill, stroke), C.devFill, 0.1) : C.devFill;
+const label = n.children.find((c) => (0, scene_1.hasClass)(c, 'net-label'));
+const li = label ? textInfo(label) : null;
+const style = `rounded=1;arcSize=50;html=0;whiteSpace=nowrap;container=1;collapsible=0;fillColor=${fill};strokeColor=${stroke};strokeWidth=2;${(0, scene_1.hasClass)(n, 'cnet-net') ? 'dashed=1;fixDash=1;dashPattern=7 4;' : ''}${li ? labelIn(li, r) : ''}`;
+const c = this.vertex(ref, ref, r, style, li ? li.lines.join('\n') : '', RANK.node, this.dataOf(ref));
+this.main.set(ref, c);
+this.terminals.push({ cell: c, prio: 3 });
+for (const ch of n.children) {
+if (ch === box || ch === tint || ch === label)
+continue;
+const t = ch.tag === 'text' ? textInfo(ch) : null;
+if (t)
+this.textCell(c, t, ref + ':' + (ch.attrs['class'] || ''));
+}
+}
+boxNode(n, ref, owner, style, rank, data) {
+const shape = n.children.find((c) => c.tag === 'rect');
+const r = shape ? rectOf(shape) : null;
+if (!r)
+return null;
+const texts = n.children.filter((c) => c.tag === 'text').map((t) => textInfo(t)).filter((t) => !!t);
+const first = texts[0];
+const title = n.children.find((c) => c.tag === 'title');
+const c = this.vertex(ref + ':box', ref, r, style + (first ? labelIn(first, r) : ''), texts.map((t) => t.lines.join('\n')).join('\n'), rank, data ? this.dataOf(ref, title && title.text ? [title.text] : []) : title && title.text ? [['tooltip', title.text]] : null, owner ? owner.id : '');
+this.terminals.push({ cell: c, prio: 2 });
+return c;
+}
+row(n) {
+const ref = n.attrs['data-ref'] || (n.children.find((c) => !!c.attrs['data-ref']) || n).attrs['data-ref'] || '';
+const dev = ownerDevice(ref);
+const owner = dev ? this.main.get('device:' + dev) : undefined;
+const shape = n.children.find((c) => c.tag === 'rect');
+const r = shape ? rectOf(shape) : null;
+if (!r || !owner) {
+this.lost.add('an interface entry without its device');
+return;
+}
+const texts = n.children.filter((c) => c.tag === 'text').map((t) => textInfo(t, n.attrs['class'] || '')).filter((t) => !!t);
+const lines = texts.flatMap((t) => t.lines);
+const framed = !(0, scene_1.hasClass)(n, 'dev-addr');
+const accent = (0, scene_1.hasClass)(n, 'kind-virtual') || (0, scene_1.hasClass)(n, 'kind-tunnel') || (0, scene_1.hasClass)(n, 'loop-chip');
+const stroke = (0, scene_1.hasClass)(n, 'dns-chip') ? C.muted : (0, scene_1.hasClass)(n, 'route-table') ? C.member : accent ? C.accent : C.devStroke;
+const dashed = (0, scene_1.hasClass)(n, 'dns-chip') ? '3 2' : (0, scene_1.hasClass)(n, 'route-table') ? '4 2' : (0, scene_1.hasClass)(n, 'kind-tunnel') ? '5 2' : (0, scene_1.hasClass)(n, 'phys-entry') ? '1.5 2' : (0, scene_1.hasClass)(n, 'port-chip') ? '2 2' : '';
+const first = texts[0];
+const fontPart = !first ? `fontSize=10;fontFamily=${MONO};` : lines.length === 1 && r.h < 2 * first.size ? `verticalAlign=middle;spacing=0;${fontStyle({ ...first, bold: false })}` : labelIn({ ...first, bold: false }, r);
+const style = `rounded=1;absoluteArcSize=1;arcSize=${(0, scene_1.fmt)(2 * num(shape && shape.attrs.rx, 4))};html=0;whiteSpace=nowrap;resizable=0;fillColor=${framed ? C.pill : 'none'};strokeColor=${framed ? stroke : 'none'};strokeWidth=${(0, scene_1.hasClass)(n, 'kind-virtual') ? 1.8 : 1};${dash(dashed)}${fontPart}`;
+const isIface = /^iface:/.test(ref);
+const c = this.vertex(`row:${ref}:${n.attrs['class'] || ''}`, isIface ? ref : undefined, r, style, lines.join('\n'), RANK.row, isIface ? this.dataOf(ref) : null, owner.id);
+this.terminals.push({ cell: c, prio: 1 });
+}
+port(n) {
+const ref = n.attrs['data-ref'] || '';
+const dev = ownerDevice(ref);
+const owner = dev ? this.main.get('device:' + dev) : undefined;
+const r = rectOf(n);
+if (!r || !owner) {
+this.lost.add('a port without its device');
+return;
+}
+let style;
+if ((0, scene_1.hasClass)(n, 'opaque-port'))
+style = `rhombus;html=0;resizable=0;fillColor=${C.opaque};strokeColor=${C.devFill};`;
+else if ((0, scene_1.hasClass)(n, 'lag-mark'))
+style = `rounded=1;arcSize=50;html=0;resizable=0;fillColor=none;strokeColor=${C.text};strokeWidth=1.4;`;
+else if ((0, scene_1.hasClass)(n, 'lport'))
+style = (0, scene_1.hasClass)(n, 'dev-port') ? `html=0;resizable=0;fillColor=${C.canvas};strokeColor=${C.text};strokeWidth=1.4;` : `html=0;resizable=0;fillColor=${C.text};strokeColor=${C.canvas};strokeWidth=1;`;
+else if ((0, scene_1.hasClass)(n, 'dev-end'))
+style = `html=0;resizable=0;fillColor=${C.canvas};strokeColor=${C.text};strokeWidth=1.4;`;
+else
+style = `rounded=1;absoluteArcSize=1;arcSize=3;html=0;resizable=0;fillColor=${color(n.attrs.fill, C.text)};strokeColor=${(0, scene_1.hasClass)(n, 'trunk') ? C.text : C.devFill};strokeWidth=${(0, scene_1.hasClass)(n, 'trunk') ? 2.2 : 1.2};`;
+const c = this.vertex(`port:${ref}:${n.attrs['class'] || ''}`, ref, r, style, '', RANK.port, this.dataOf(ref), owner.id);
+this.terminals.push({ cell: c, prio: 0 });
+}
+edge(key, ref, pts, style, layer, data, arrowAt) {
+if (pts.length < 2)
+return null;
+let s = `html=0;rounded=0;edgeStyle=none;endArrow=none;startArrow=none;${style}`;
+if (arrowAt) {
+const toEnd = Math.hypot(arrowAt.x - pts[pts.length - 1].x, arrowAt.y - pts[pts.length - 1].y) <= Math.hypot(arrowAt.x - pts[0].x, arrowAt.y - pts[0].y);
+s = s.replace(toEnd ? 'endArrow=none;' : 'startArrow=none;', toEnd ? 'endArrow=block;endFill=1;' : 'startArrow=block;startFill=1;');
+}
+const c = this.add({ id: `${this.p}:${key}`, parent: this.layerOf.get(layer) || '1', kind: 'edge', value: '', style: s, data: data && ref ? this.dataOf(ref) : null, points: pts, rank: RANK.edge, ref });
+if (ref) {
+const list = this.edges.get(ref) || [];
+list.push(c);
+this.edges.set(ref, list);
+if (!this.main.has(ref))
+this.main.set(ref, c);
+}
+return c;
+}
+terminalAt(p, not) {
+let best;
+for (const t of this.terminals) {
+const r = t.cell.abs;
+if (t.cell.id === not || !contains({ x: r.x - 1.5, y: r.y - 1.5, w: r.w + 3, h: r.h + 3 }, { x: p.x, y: p.y, w: 0, h: 0 }, 0))
+continue;
+if (!best || t.prio < best.prio || (t.prio === best.prio && (area(r) < area(best.cell.abs) || (area(r) === area(best.cell.abs) && t.cell.id < best.cell.id))))
+best = t;
+}
+return best ? best.cell : undefined;
+}
+connect(e, startFrom) {
+const pts = e.points;
+const a = pts[0];
+const b = pts[pts.length - 1];
+const s = startFrom || this.terminalAt(a);
+const t = this.terminalAt(b, s ? s.id : undefined);
+const fix = (cell, p, side) => {
+if (!cell)
+return '';
+const r = cell.abs;
+const fx = r.w > 0 ? Math.max(0, Math.min(1, (p.x - r.x) / r.w)) : 0.5;
+const fy = r.h > 0 ? Math.max(0, Math.min(1, (p.y - r.y) / r.h)) : 0.5;
+return `${side}X=${Math.round(fx * 1000) / 1000};${side}Y=${Math.round(fy * 1000) / 1000};${side}Dx=0;${side}Dy=0;${side}Perimeter=0;`;
+};
+if (s)
+e.source = s.id;
+if (t)
+e.target = t.id;
+e.style += fix(s, a, 'exit') + fix(t, b, 'entry');
+}
+lineOf(n, cls) {
+return n.children.find((c) => (0, scene_1.hasClass)(c, cls));
+}
+strokeStyle(line, fallback, width) {
+return `strokeColor=${color(line.attrs.stroke, fallback)};strokeWidth=${(0, scene_1.fmt)(num(line.attrs['stroke-width'], width))};${dash(line.attrs['stroke-dasharray'])}`;
+}
+cable(n) {
+const ref = n.attrs['data-ref'] || '';
+const line = this.lineOf(n, 'cable-line');
+if (!line)
+return;
+const id = ref.slice(5);
+const route = this.page.routes && this.page.routes.get(id);
+const pts = route && route.length >= 2 ? route.map((p) => ({ x: p.x, y: p.y })) : pathPoints(line.attrs.d);
+const arrow = this.lineOf(n, 'cable-arrow');
+const e = this.edge(ref, ref, pts, this.strokeStyle(line, C.text, 2) + 'endSize=10;', 'cables', true, arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
+if (e)
+this.connect(e);
+}
+relation(n, layer) {
+const ref = n.attrs['data-ref'] || '';
+const arrow = this.lineOf(n, 'arrow');
+const tip = arrow ? pathPoints(arrow.attrs.d)[0] : undefined;
+if ((0, scene_1.hasClass)(n, 'hub-rel')) {
+const hub = n.children.find((c) => (0, scene_1.hasClass)(c, 'hub'));
+const r = hub ? rectOf(hub) : null;
+let hc;
+if (hub && r) {
+const glyph = n.children.find((c) => (0, scene_1.hasClass)(c, 'hub-glyph'));
+const gt = glyph ? textInfo(glyph) : null;
+const href = 'hub:' + ref.slice(9);
+hc = this.vertex(href, ref, r, `ellipse;html=0;resizable=0;fillColor=${C.devFill};strokeColor=${color(hub.attrs.stroke, C.text)};strokeWidth=3;align=center;verticalAlign=middle;spacing=0;fontSize=11;fontStyle=1;fontColor=${C.text};fontFamily=${FONT};`, gt ? gt.lines.join('') : '', RANK.node, this.dataOf(href), this.layerOf.get(layer));
+this.terminals.push({ cell: hc, prio: 2 });
+this.main.set(ref, hc);
+}
+for (const sp of n.children.filter((c) => (0, scene_1.hasClass)(c, 'rel-line'))) {
+const pts = pathPoints(sp.attrs.d);
+if (hc && pts.length >= 2) {
+const c0 = { x: hc.abs.x + hc.abs.w / 2, y: hc.abs.y + hc.abs.h / 2 };
+if (Math.hypot(pts[0].x - c0.x, pts[0].y - c0.y) > Math.hypot(pts[pts.length - 1].x - c0.x, pts[pts.length - 1].y - c0.y))
+pts.reverse();
+}
+const e = this.edge(`${ref}:spoke:${sp.attrs['data-spoke'] || ''}`, ref, pts, this.strokeStyle(sp, C.text, 2.4), layer, false);
+if (e)
+this.connect(e, hc);
+}
+return;
+}
+const outer = this.lineOf(n, 'tube-outer');
+if (outer) {
+const inner = this.lineOf(n, 'tube-inner');
+const ow = num(outer.attrs['stroke-width'], 12);
+const iw = inner ? num(inner.attrs['stroke-width'], ow / 2) : ow / 2;
+const sw = Math.max(1, (ow - iw) / 2);
+const e = this.edge(ref, ref, pathPoints(outer.attrs.d), `shape=link;width=${(0, scene_1.fmt)(ow - sw)};strokeColor=${color(outer.attrs.stroke, C.text)};strokeWidth=${(0, scene_1.fmt)(sw)};`, layer, true, tip);
+if (e)
+this.connect(e);
+return;
+}
+const line = this.lineOf(n, 'rel-line');
+if (!line)
+return;
+const e = this.edge(ref, ref, pathPoints(line.attrs.d), this.strokeStyle(line, C.text, 2.4), layer, true, tip);
+if (e)
+this.connect(e);
+}
+build() {
+const view = this.page.view;
+const groups = [];
+const nodes = [];
+const later = [];
+if (view === 'physical') {
+this.layer('main', 'Devices and groups', true);
+this.layer('cables', 'Cables');
+this.layer('interconnects', 'Non-IP interconnects');
+}
+else {
+this.layer('main', 'Devices and networks', true);
+this.layer('members', 'Network memberships');
+this.layer('routes', 'Static routes (next hops)');
+const protos = [];
+for (const s of (0, legend_1.legendOf)(this.input.model, 'logical').sections)
+for (const i of s.items)
+if (i.protocol !== undefined)
+protos.push({ id: i.protocol, label: i.label });
+protos.sort((x, y) => (x.label.toLowerCase() < y.label.toLowerCase() ? -1 : x.label.toLowerCase() > y.label.toLowerCase() ? 1 : x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+for (const pr of protos)
+this.layer('proto:' + pr.id, pr.label);
+}
+const layerOfRelation = (ref) => {
+const r = this.input.model.index.relations.get(ref.slice(9));
+return r && this.layerOf.has('proto:' + r.protocol) ? 'proto:' + r.protocol : 'main';
+};
+for (const layer of this.page.root.children) {
+const name = (layer.attrs['class'] || '').replace(/^layer-/, '');
+for (const n of layer.children) {
+if (name === 'groups' && (0, scene_1.hasClass)(n, 'group'))
+groups.push(n);
+else if (name === 'nodes' || name === 'ports')
+nodes.push(n);
+else if (name === 'links')
+later.push(() => ((0, scene_1.hasClass)(n, 'cable') ? this.cable(n) : (0, scene_1.hasClass)(n, 'ic') ? this.interconnect(n) : this.lost.add('a line (' + (n.attrs['class'] || n.tag) + ')')));
+else if (name === 'relations')
+later.push(() => this.relation(n, layerOfRelation(n.attrs['data-ref'] || '')));
+else if (name === 'members')
+later.push(() => this.simpleLine(n, 'members', C.member, 1.3));
+else if (name === 'next-hops')
+later.push(() => this.nextHop(n));
+else if (name === 'vwires')
+later.push(() => this.simpleLine(n, 'main', C.member, (0, scene_1.hasClass)(n, 'vwire-uplink') || (0, scene_1.hasClass)(n, 'vwire-passthrough') || (0, scene_1.hasClass)(n, 'vwire-parent') ? 2 : 1.4));
+else if (name === 'labels' || name === 'docs') {
+}
+else
+this.lost.add('a drawing (' + (n.attrs['class'] || n.tag) + ')');
+}
+}
+for (const g of groups)
+this.group(g);
+for (const n of nodes) {
+if ((0, scene_1.hasClass)(n, 'device'))
+this.device(n);
+else if ((0, scene_1.hasClass)(n, 'network'))
+this.network(n);
+else if ((0, scene_1.hasClass)(n, 'ic') && (0, scene_1.hasClass)(n, 'bus')) {
+const ref = n.attrs['data-ref'] || '';
+const c = this.boxNode(n, ref, null, `rounded=1;absoluteArcSize=1;arcSize=8;html=0;whiteSpace=nowrap;fillColor=${C.devFill};strokeColor=${C.opaque};strokeWidth=2.2;dashed=1;fixDash=1;dashPattern=7 3;`, RANK.node, true);
+if (c)
+this.main.set(ref, c);
+}
+}
+this.nest();
+for (const n of nodes) {
+if ((0, scene_1.hasClass)(n, 'device') || (0, scene_1.hasClass)(n, 'network') || ((0, scene_1.hasClass)(n, 'ic') && (0, scene_1.hasClass)(n, 'bus')))
+continue;
+if ((0, scene_1.hasClass)(n, 'if-entry') || (0, scene_1.hasClass)(n, 'if-chip') || (0, scene_1.hasClass)(n, 'dns-chip'))
+this.row(n);
+else if ((0, scene_1.hasClass)(n, 'port') || (0, scene_1.hasClass)(n, 'lport') || (0, scene_1.hasClass)(n, 'lag-mark'))
+this.port(n);
+else if ((0, scene_1.hasClass)(n, 'vbar'))
+this.vbar(n);
+else if (n.tag === 'text') {
+const t = textInfo(n);
+if (t)
+this.textCell(this.containerOf(t.rect), t, (n.attrs['class'] || '') + ':' + (0, scene_1.fmt)(t.rect.x) + ',' + (0, scene_1.fmt)(t.rect.y));
+}
+else
+this.lost.add('a drawing (' + (n.attrs['class'] || n.tag) + ')');
+}
+for (const f of later)
+f();
+for (const layer of this.page.root.children) {
+if (layer.attrs['class'] === 'layer-labels')
+for (const n of layer.children)
+this.label(n);
+}
+this.docLinks();
+}
+nest() {
+const ix = this.input.model.index;
+const mainLayer = this.layerOf.get('main') || '1';
+for (const c of this.main.values()) {
+if (c.kind !== 'vertex' || c.parent)
+continue;
+const [kind, id] = [(c.ref || '').split(':')[0], (c.ref || '').slice((c.ref || '').indexOf(':') + 1)];
+let parent;
+if (kind === 'group') {
+const g = ix.groups.get(id);
+parent = g && g.parent ? this.main.get('group:' + g.parent) : undefined;
+}
+else if (kind === 'device') {
+const d = ix.devices.get(id);
+const host = d && d.host ? this.main.get('device:' + d.host) : undefined;
+parent = host && contains(host.abs, c.abs) ? host : d && d.group ? this.main.get('group:' + d.group) : undefined;
+}
+if (!parent || !contains(parent.abs, c.abs, 2))
+parent = this.containerOf(c.abs, c) || undefined;
+c.parent = parent ? parent.id : mainLayer;
+}
+}
+containerOf(r, not) {
+let best = null;
+for (const c of this.main.values()) {
+if (c === not || c.kind !== 'vertex' || !/^(group|device):/.test(c.ref || '') || !contains(c.abs, r))
+continue;
+if (not && not.abs && area(c.abs) <= area(not.abs))
+continue;
+if (!best || area(c.abs) < area(best.abs) || (area(c.abs) === area(best.abs) && c.id < best.id))
+best = c;
+}
+return best;
+}
+vbar(n) {
+const ref = n.attrs['data-ref'] || '';
+const dev = ownerDevice(ref);
+const owner = dev ? this.main.get('device:' + dev) || null : null;
+const shape = n.children.find((c) => (0, scene_1.hasClass)(c, 'vbar-box'));
+const r = shape ? rectOf(shape) : null;
+if (!r)
+return;
+const title = n.children.find((c) => (0, scene_1.hasClass)(c, 'vbar-title'));
+const ti = title ? textInfo(title) : null;
+const style = `rounded=1;absoluteArcSize=1;arcSize=8;html=0;whiteSpace=nowrap;container=1;collapsible=0;fillColor=${C.groupFill};strokeColor=${C.devStroke};strokeWidth=1.2;${(0, scene_1.hasClass)(n, 'cnet-bar') ? 'dashed=1;fixDash=1;dashPattern=5 3;' : ''}${ti ? labelIn(ti, r) : ''}`;
+const c = this.vertex(ref, ref, r, style, ti ? ti.lines.join('\n') : '', RANK.row, null, owner ? owner.id : this.layerOf.get('main'));
+this.terminals.push({ cell: c, prio: 2 });
+for (const pg of n.children.filter((x) => (0, scene_1.hasClass)(x, 'pg-pill'))) {
+const pref = pg.attrs['data-ref'] || '';
+const box = pg.children.find((x) => x.tag === 'rect');
+const pr = box ? rectOf(box) : null;
+if (!pr)
+continue;
+const texts = pg.children.filter((x) => x.tag === 'text').map((t) => textInfo(t)).filter((t) => !!t);
+const pc = this.vertex(pref, pref, pr, `rounded=1;absoluteArcSize=1;arcSize=6;html=0;whiteSpace=nowrap;resizable=0;fillColor=${C.pill};strokeColor=${C.devStroke};strokeWidth=1;${texts[0] ? labelIn(texts[0], pr) : ''}`, texts.map((t) => t.lines.join('\n')).join('\n'), RANK.row, null, c.id);
+this.terminals.push({ cell: pc, prio: 1 });
+}
+}
+interconnect(n) {
+const ref = n.attrs['data-ref'] || '';
+const line = this.lineOf(n, 'ic-line');
+if (!line)
+return;
+const arrow = this.lineOf(n, 'ic-arrow');
+const key = ref + ((0, scene_1.hasClass)(n, 'tap') ? ':tap:' + (n.attrs['data-port'] || '') : '');
+const title = n.children.find((c) => c.tag === 'title');
+const e = this.edge(key, ref, pathPoints(line.attrs.d), `strokeColor=${C.opaque};strokeWidth=2.2;dashed=1;fixDash=1;dashPattern=7 3;endSize=9;`, 'interconnects', !(0, scene_1.hasClass)(n, 'tap'), arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
+if (!e)
+return;
+if ((0, scene_1.hasClass)(n, 'tap') && title && title.text)
+e.data = [['netatlas_ref', ref], ['tooltip', title.text]];
+this.connect(e);
+}
+simpleLine(n, layer, stroke, width) {
+const ref = n.attrs['data-ref'] || '';
+const pts = pathPoints(n.attrs.d);
+const key = `${ref || 'line'}:${n.attrs['data-member'] || ''}:${n.attrs['class'] || ''}`;
+const e = this.edge(key, ref, pts, `strokeColor=${color(n.attrs.stroke, stroke)};strokeWidth=${(0, scene_1.fmt)(width)};${dash(n.attrs['stroke-dasharray'])}`, layer, false);
+if (e)
+this.connect(e);
+}
+nextHop(n) {
+const ref = n.attrs['data-ref'] || '';
+const line = this.lineOf(n, 'nh-line');
+if (!line)
+return;
+const arrow = this.lineOf(n, 'nh-arrow');
+const e = this.edge(ref, ref, pathPoints(line.attrs.d), `strokeColor=${C.member};strokeWidth=1.3;dashed=1;fixDash=1;dashPattern=1.5 3.5;endSize=6;`, 'routes', false, arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
+if (!e)
+return;
+const tip = this.input.tooltip ? this.input.tooltip(ref) : [];
+e.data = [['netatlas_ref', ref]].concat(tip.length ? [['tooltip', tip.join('\n')]] : []);
+this.connect(e);
+}
+label(n) {
+const ref = n.attrs['data-ref'] || '';
+if ((0, scene_1.hasClass)(n, 'group-label')) {
+const g = this.main.get(ref);
+for (const t of n.children) {
+const ti = textInfo(t);
+if (!ti)
+continue;
+if (g && (0, scene_1.hasClass)(t, 'group-title') && !g.value) {
+g.value = ti.lines.join('\n');
+g.style += labelIn(ti, g.abs);
+}
+else
+this.textCell(g || null, ti, ref + ':' + (t.attrs['class'] || ''));
+}
+return;
+}
+if (n.tag === 'path' && (0, scene_1.hasClass)(n, 'leader')) {
+const owner = this.edges.get(ref);
+const pts = pathPoints(n.attrs.d);
+if (pts.length)
+this.edge(`leader:${ref}:${(0, scene_1.fmt)(pts[0].x)},${(0, scene_1.fmt)(pts[0].y)}`, '', pts, `strokeColor=${C.member};strokeWidth=1;`, owner ? this.layerKey(owner[0].parent) : 'main', false);
+return;
+}
+let t = null;
+let boxed = '';
+if ((0, scene_1.hasClass)(n, 'pill')) {
+const box = n.children.find((c) => (0, scene_1.hasClass)(c, 'pill-box'));
+const text = n.children.find((c) => (0, scene_1.hasClass)(c, 'pill-text'));
+t = text ? textInfo(text) : null;
+if (box)
+boxed = `labelBorderColor=${color(box.attrs.stroke, C.text)};labelBackgroundColor=${C.pill};spacing=3;`;
+}
+else if ((0, scene_1.hasClass)(n, 'ic-role')) {
+const text = n.children.find((c) => c.tag === 'text');
+t = text ? textInfo(text, 'ic-role') : null;
+boxed = `labelBorderColor=${C.opaque};labelBackgroundColor=${C.pill};spacing=2;`;
+}
+else if (n.tag === 'text')
+t = textInfo(n);
+if (!t) {
+if (n.tag !== 'text')
+this.lost.add('a label (' + (n.attrs['class'] || n.tag) + ')');
+return;
+}
+const centre = { x: t.rect.x + t.rect.w / 2, y: t.rect.y + t.rect.h / 2 };
+let candidates = /^iface:/.test(ref) ? [] : (this.edges.get(ref) || []).filter((e) => e.points && e.points.length >= 2);
+if ((0, scene_1.hasClass)(n, 'port-label')) {
+const ends = new Set(Array.from(this.cells.values()).filter((c) => c.ref === ref && /:port:/.test(c.id)).map((c) => c.id));
+candidates = Array.from(this.cells.values()).filter((e) => e.kind === 'edge' && e.points && ((e.source && ends.has(e.source)) || (e.target && ends.has(e.target))));
+}
+if (candidates.length) {
+let best = candidates[0];
+for (const e of candidates)
+if (distToPolyline(e.points, centre) < distToPolyline(best.points, centre) - 1e-9)
+best = e;
+const along = placeAlong(best.points, centre);
+const k = `${best.id}:label:${(n.attrs['class'] || '').replace(/\s+/g, '.')}:${n.attrs['data-field'] || ''}`;
+this.add({ id: k, parent: best.id, kind: 'vertex', value: t.lines.join('\n'), style: `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;verticalAlign=middle;${fontStyle({ ...t, anchor: 'middle' })}${boxed || `spacing=0;labelBackgroundColor=${C.canvas};`}`, data: null, along, abs: t.rect, rank: RANK.label });
+return;
+}
+const dev = ownerDevice(ref);
+const owner = (dev && this.main.get('device:' + dev)) || this.main.get(ref);
+this.textCell(owner && owner.kind === 'vertex' ? owner : this.containerOf(t.rect), t, `${ref}:${n.attrs['class'] || ''}:${(0, scene_1.fmt)(t.rect.x)},${(0, scene_1.fmt)(t.rect.y)}`, undefined);
+}
+layerKey(id) {
+for (const [k, v] of this.layerOf)
+if (v === id)
+return k;
+return 'main';
+}
+docLinks() {
+for (const layer of this.page.root.children) {
+if (layer.attrs['class'] !== 'layer-docs')
+continue;
+for (const n of layer.children) {
+const ref = n.attrs['data-doc-of'] || '';
+const hrefs = (0, doc_badges_1.docsOf)(this.input.model, ref).filter((h) => safeLink(h) || relativeLink(h));
+const obj = this.main.get(ref);
+if (!hrefs.length || !obj)
+continue;
+if (!obj.data)
+obj.data = [['netatlas_ref', ref]];
+const words = (h) => (safeLink(h) ? h : `${h} (relative to the model’s file; not opened from draw.io)`);
+const addTip = (text) => {
+const tip = obj.data.find((d) => d[0] === 'tooltip');
+if (tip)
+tip[1] += '\n' + text;
+else
+obj.data.push(['tooltip', text]);
+};
+if (hrefs.length === 1 && safeLink(hrefs[0]))
+obj.data.push(['link', hrefs[0]], ['linkTarget', '_blank']);
+else if (hrefs.length === 1)
+addTip('Documentation link: ' + words(hrefs[0]));
+else
+addTip(`${hrefs.length} documentation links:\n` + hrefs.map((h) => '• ' + words(h)).join('\n'));
+const boxes = n.children.filter((c) => (0, scene_1.hasClass)(c, 'doc-box') && !(0, scene_1.hasClass)(c, 'doc-back'));
+const r = boxes.length ? rectOf(boxes[0]) : null;
+const glyph = n.children.find((c) => (0, scene_1.hasClass)(c, 'doc-glyph'));
+if (!r)
+continue;
+const g = glyph && glyph.attrs.d ? glyph.attrs.d : '';
+const owner = obj.kind === 'vertex' ? obj : null;
+hrefs.forEach((href, i) => {
+const at = { x: r.x + i * (r.w + 3), y: r.y, w: r.w, h: r.h };
+const body = `<rect x="0.6" y="0.6" width="${(0, scene_1.fmt)(r.w - 1.2)}" height="${(0, scene_1.fmt)(r.h - 1.2)}" rx="3.5" fill="${C.pill}" stroke="${C.accent}" stroke-width="1.2"/>` + (g ? `<g transform="translate(${(0, scene_1.fmt)(-r.x)} ${(0, scene_1.fmt)(-r.y)})"><path d="${/^[-0-9.,\sMLHVZACQSTmlhvzacqst]*$/.test(g) ? g : ''}" fill="none" stroke="${C.accent}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></g>` : '');
+this.vertex(`doc:${ref}:${i + 1}`, undefined, at, `shape=image;html=0;imageAspect=0;resizable=0;connectable=0;image=${svgImage(body, r.w, r.h, '')};`, '', RANK.doc, [['tooltip', `Documentation link${hrefs.length > 1 ? ` ${i + 1} of ${hrefs.length}` : ''}: ${words(href)}`]].concat(safeLink(href) ? [['link', href], ['linkTarget', '_blank']] : []), owner ? owner.id : this.layerOf.get('main'));
+});
+}
+}
+}
+renumber() {
+const groups = new Map();
+this.cells.forEach((c) => {
+const base = c.id.replace(/#\d+$/, '');
+const l = groups.get(base) || [];
+l.push(c);
+groups.set(base, l);
+});
+const rename = new Map();
+groups.forEach((l, base) => {
+if (l.length < 2)
+return;
+const key = (c) => {
+const r = c.abs || { x: 0, y: 0, w: 0, h: 0 };
+const p = c.points ? c.points.map((q) => (0, scene_1.fmt)(q.x) + ',' + (0, scene_1.fmt)(q.y)).join(' ') : '';
+return [(0, scene_1.fmt)(r.x), (0, scene_1.fmt)(r.y), (0, scene_1.fmt)(r.w), (0, scene_1.fmt)(r.h)].map((v) => v.padStart(12, ' ')).join('|') + p + c.value + c.style;
+};
+l.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+l.forEach((c, i) => rename.set(c.id, i ? base + '#' + (i + 1) : base));
+});
+if (!rename.size)
+return;
+const cells = Array.from(this.cells.values());
+this.cells.clear();
+for (const c of cells) {
+c.id = rename.get(c.id) || c.id;
+c.parent = rename.get(c.parent) || c.parent;
+if (c.source)
+c.source = rename.get(c.source) || c.source;
+if (c.target)
+c.target = rename.get(c.target) || c.target;
+this.cells.set(c.id, c);
+}
+}
+xml() {
+this.renumber();
+const all = Array.from(this.cells.values());
+const children = new Map();
+for (const c of all) {
+const l = children.get(c.parent) || [];
+l.push(c);
+children.set(c.parent, l);
+}
+children.forEach((l) => l.sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+const out = ['<mxCell id="0"/>'];
+const absOf = (id) => {
+const c = this.cells.get(id);
+return c && c.kind === 'vertex' && c.abs && !c.along ? { x: c.abs.x, y: c.abs.y } : { x: 0, y: 0 };
+};
+const one = (c) => {
+if (c.kind === 'layer') {
+out.push(`<mxCell id="${xmlAttr(c.id)}" value="${xmlAttr(c.value)}" parent="0"/>`);
+return;
+}
+let geo;
+if (c.kind === 'edge') {
+const pts = c.points;
+const inner = pts.slice(1, -1).map((p) => `<mxPoint x="${(0, scene_1.fmt)(p.x)}" y="${(0, scene_1.fmt)(p.y)}"/>`).join('');
+geo = `<mxGeometry relative="1" as="geometry"><mxPoint x="${(0, scene_1.fmt)(pts[0].x)}" y="${(0, scene_1.fmt)(pts[0].y)}" as="sourcePoint"/><mxPoint x="${(0, scene_1.fmt)(pts[pts.length - 1].x)}" y="${(0, scene_1.fmt)(pts[pts.length - 1].y)}" as="targetPoint"/>${inner ? `<Array as="points">${inner}</Array>` : ''}</mxGeometry>`;
+}
+else if (c.along) {
+geo = `<mxGeometry x="${c.along.x}" relative="1" as="geometry"><mxPoint x="${(0, scene_1.fmt)(c.along.dx)}" y="${(0, scene_1.fmt)(c.along.dy)}" as="offset"/></mxGeometry>`;
+}
+else {
+const r = c.abs;
+const o = absOf(c.parent);
+geo = `<mxGeometry x="${(0, scene_1.fmt)(r.x - o.x)}" y="${(0, scene_1.fmt)(r.y - o.y)}" width="${(0, scene_1.fmt)(Math.max(r.w, 0.5))}" height="${(0, scene_1.fmt)(Math.max(r.h, 0.5))}" as="geometry"/>`;
+}
+const kind = c.kind === 'edge' ? 'edge="1"' : c.along ? 'vertex="1" connectable="0"' : 'vertex="1"';
+const ends = (c.source ? ` source="${xmlAttr(c.source)}"` : '') + (c.target ? ` target="${xmlAttr(c.target)}"` : '');
+if (c.data && c.data.length) {
+const attrs = [`label="${xmlAttr(c.value)}"`];
+for (const [k, v] of c.data)
+attrs.push(`${k}="${xmlAttr(k === 'tooltip' ? htmlText(v) : v)}"`);
+out.push(`<UserObject ${attrs.join(' ')} id="${xmlAttr(c.id)}"><mxCell style="${xmlAttr(c.style)}" ${kind} parent="${xmlAttr(c.parent)}"${ends}>${geo}</mxCell></UserObject>`);
+}
+else {
+out.push(`<mxCell id="${xmlAttr(c.id)}" value="${xmlAttr(c.value)}" style="${xmlAttr(c.style)}" ${kind} parent="${xmlAttr(c.parent)}"${ends}>${geo}</mxCell>`);
+}
+};
+const layers = children.get('0') || [];
+const edges = [];
+const boxes = (c) => {
+for (const ch of children.get(c.id) || []) {
+if (ch.kind === 'edge')
+edges.push(ch);
+else {
+one(ch);
+boxes(ch);
+}
+}
+};
+layers.forEach(one);
+layers.forEach(boxes);
+for (const e of edges) {
+one(e);
+for (const l of children.get(e.id) || [])
+one(l);
+}
+return out.join('');
+}
+}
+function safeLink(href) {
+if ((0, doc_link_1.docUrlProblem)(href))
+return false;
+const s = href.trim();
+if (!(0, doc_link_1.isAbsoluteDoc)(s))
+return false;
+const scheme = s.slice(0, s.indexOf(':') + 1).toLowerCase();
+return doc_link_1.DOC_SCHEMES.indexOf(scheme) >= 0;
+}
+function relativeLink(href) {
+return !(0, doc_link_1.docUrlProblem)(href) && !(0, doc_link_1.isAbsoluteDoc)(href.trim());
+}
+function drawioFile(input) {
+const lost = new Set();
+const cells = [];
+const pages = input.pages.map((page) => {
+const w = new PageWriter(input, page);
+w.build();
+w.lost.forEach((x) => lost.add(x));
+cells.push(w.cells.size);
+const id = page.view;
+return `<diagram id="${xmlAttr(id)}" name="${xmlAttr(page.name)}"><mxGraphModel dx="0" dy="0" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0" background="${C.canvas}"><root>${w.xml()}</root></mxGraphModel></diagram>`;
+});
+const text = `<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="NetAtlas" agent="NetAtlas ${xmlAttr(input.version)}" pages="${pages.length}">${pages.join('')}</mxfile>\n`;
+return { text, cells, lost: Array.from(lost).sort() };
+}
+exports.DRAWIO_PAGES = [
+{ view: 'physical', name: 'Physical' },
+{ view: 'logical', name: 'Logical' },
+];
+exports._internal = { xmlAttr, base64, pathPoints };
+
+};
 __defs["diagram/session"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -92811,6 +93907,7 @@ run: (app) => void app.saveModelAs(),
 { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
 { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
 { id: 'export.svg', label: 'Export view as SVG', menuLabel: 'Export view as SVG…', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
+{ id: 'export.drawio', label: 'Export as draw.io', menuLabel: 'Export as draw.io…', group: 'Export', keywords: 'diagrams.net drawio mxgraph confluence jira editable drawing save', state: (app) => needDiagram(app, 'Save the whole model as a draw.io file (diagrams.net): a Physical and a Logical page you can edit there'), run: (app) => void app.exportDrawio() },
 {
 id: 'find.diagram',
 label: 'Find in diagram…',
@@ -93917,11 +95014,12 @@ __req("app/main");
     </div>
   </div>
   <div class="menu-wrap">
-    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture">Export <span class="caret" aria-hidden="true">▾</span></button>
+    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture, or the whole model as a draw.io file">Export <span class="caret" aria-hidden="true">▾</span></button>
     <div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>
       <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-export-png" type="button" role="menuitem" data-command="export.png" data-format="png" title="Open or create a model first" disabled><span class="mi-label">Export view as PNG…</span><span class="mi-hint">image</span></button>
       <button id="btn-export-svg" type="button" role="menuitem" data-command="export.svg" data-format="svg" title="Open or create a model first" disabled><span class="mi-label">Export view as SVG…</span><span class="mi-hint">vector drawing</span></button>
+      <button id="btn-export-drawio" type="button" role="menuitem" data-command="export.drawio" title="Open or create a model first" disabled><span class="mi-label">Export as draw.io…</span><span class="mi-hint">diagrams.net file</span></button>
     </div>
   </div>
   <div class="menu-wrap">
