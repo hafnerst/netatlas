@@ -1090,8 +1090,8 @@ helpers and the command palette.
   locale-aware.
 
 **Not supported.** Other import or export formats (only YAML in; YAML, PNG,
-SVG and, for the tables of Addressing, Single points of failure and the
-design checks, CSV out), printing layouts, multi-user editing. A CSV text
+SVG, draw.io and, for the tables of Addressing, Single points of failure and
+the design checks, CSV out), printing layouts, multi-user editing. A CSV text
 cell that starts with `=`, `+`, `-`, `@` or a tab is written with a leading
 apostrophe, so a spreadsheet does not read it as a formula.
 
@@ -1137,6 +1137,18 @@ apostrophe, so a spreadsheet does not read it as a formula.
   The PNG is drawn at twice the diagram's size, less for very large ones; a
   diagram too large for the browser to draw can't be exported as PNG (the
   SVG export has no such limit).
+* **The draw.io export goes one way.** Changes made in draw.io never come
+  back into the model, and the file holds no YAML. It holds what the two
+  diagrams draw of the complete model with its stored layout (not the
+  window's filters, focus or simulation, not saved views, analyses,
+  simulations, demands, expectations or experiments). draw.io has one link
+  per shape: an object with several documentation links gets one small
+  link icon per link. draw.io measures text with its own fonts, so a long
+  label can wrap or overflow a little differently; a shape moved in
+  draw.io is joined by straight lines, not routed around other shapes. A
+  PDF made by draw.io loses links, layers and tooltips. The file is for
+  draw.io and the tools that embed it (Confluence, Jira, VS Code); Visio
+  can't open it, and a Visio export from draw.io is not tested.
 * **Focus mode counts hops between devices** (a cable in the physical view,
   a relation in the logical view) on the complete model, then narrowed by
   the other filters.

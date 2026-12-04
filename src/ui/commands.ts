@@ -140,6 +140,7 @@ export function buildCommands(): Command[] {
     // -------------------------------------------------------------- Export
     { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
     { id: 'export.svg', label: 'Export view as SVG', menuLabel: 'Export view as SVG…', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
+    { id: 'export.drawio', label: 'Export as draw.io', menuLabel: 'Export as draw.io…', group: 'Export', keywords: 'diagrams.net drawio mxgraph confluence jira editable drawing save', state: (app) => needDiagram(app, 'Save the whole model as a draw.io file (diagrams.net): a Physical and a Logical page you can edit there'), run: (app) => void app.exportDrawio() },
     // ---------------------------------------------------------------- Find
     {
       id: 'find.diagram',

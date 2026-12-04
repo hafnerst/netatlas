@@ -36,11 +36,12 @@
     </div>
   </div>
   <div class="menu-wrap">
-    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture">Export <span class="caret" aria-hidden="true">▾</span></button>
+    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture, or the whole model as a draw.io file">Export <span class="caret" aria-hidden="true">▾</span></button>
     <div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>
       <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-export-png" type="button" role="menuitem" data-command="export.png" data-format="png" title="Open or create a model first" disabled><span class="mi-label">Export view as PNG…</span><span class="mi-hint">image</span></button>
       <button id="btn-export-svg" type="button" role="menuitem" data-command="export.svg" data-format="svg" title="Open or create a model first" disabled><span class="mi-label">Export view as SVG…</span><span class="mi-hint">vector drawing</span></button>
+      <button id="btn-export-drawio" type="button" role="menuitem" data-command="export.drawio" title="Open or create a model first" disabled><span class="mi-label">Export as draw.io…</span><span class="mi-hint">diagrams.net file</span></button>
     </div>
   </div>
   <div class="menu-wrap">

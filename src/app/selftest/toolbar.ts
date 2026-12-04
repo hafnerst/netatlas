@@ -72,14 +72,14 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     {
       const exBtn = q('#export-btn') as HTMLButtonElement;
       const exMenu = q('#export-menu') as HTMLElement;
-      const formats = ['#btn-export-png', '#btn-export-svg'].map((x) => q(x) as HTMLButtonElement);
+      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio'].map((x) => q(x) as HTMLButtonElement);
       click('#export-btn');
       const open = !exMenu.hidden && exBtn.getAttribute('aria-expanded') === 'true';
       const direct = (Array.prototype.filter.call(exMenu.children, (c: Element) => c.tagName === 'BUTTON') as HTMLElement[]).map((c) => (c.querySelector('.mi-label') as HTMLElement).textContent);
       check(
-        'an Export menu sits next to File, built like it, with the entries "Export view as PNG…" and "Export view as SVG…" listed directly (no submenu), disabled while there is no diagram',
+        'an Export menu sits next to File, built like it, with the entries "Export view as PNG…", "Export view as SVG…" and "Export as draw.io…" listed directly (no submenu), disabled while there is no diagram',
         !!exBtn && (q('#menu-btn') as HTMLElement).parentElement!.nextElementSibling === exBtn.parentElement && /^Export/.test((exBtn.textContent || '').trim()) && exBtn.className === (q('#menu-btn') as HTMLElement).className.replace(' active', '') + ' active' &&
-          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
+          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
           !exMenu.querySelector('[aria-haspopup], .submenu') && !q('#btn-export-as') && !q('#export-formats') &&
           !q('#save-svg') && !/Save SVG/.test((q('main') as HTMLElement).textContent || '') && !/Save SVG/.test((q('header.topbar') as HTMLElement).textContent || ''),
         `${open} ${direct.join('|')} disabled=${formats.map((b) => b.disabled).join()}`,
@@ -89,7 +89,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         exBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
         const nowhere = doc.activeElement === exBtn;
         check(
-          'without a model the Export menu offers PNG and SVG as disabled entries with the reason, and the keyboard cannot enter them',
+          'without a model the Export menu offers PNG, SVG and draw.io as disabled entries with the reason, and the keyboard cannot enter them',
           nowhere && !exMenu.hidden && !/PDF/i.test(exMenu.textContent || '') && /Open or create a model first/.test((exMenu.querySelector('.menu-reason') as HTMLElement).textContent || ''),
           `${nowhere} ${!exMenu.hidden}`,
         );
@@ -318,9 +318,10 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         );
       }
       {
-        // the Export menu is flat: with a diagram both entries are enabled, they name the view, and the arrow keys move between them
+        // the Export menu is flat: with a diagram its entries are enabled, the pictures name the view, and the arrow keys move between them
         const png = q('#btn-export-png') as HTMLButtonElement;
         const svg = q('#btn-export-svg') as HTMLButtonElement;
+        const drawio = q('#btn-export-drawio') as HTMLButtonElement;
         click('#export-btn');
         exBtn.focus();
         key(exBtn, 'ArrowDown');
@@ -328,15 +329,17 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         key(png, 'ArrowDown');
         const toSvg = doc.activeElement === svg;
         key(svg, 'ArrowDown');
+        const toDrawio = doc.activeElement === drawio;
+        key(drawio, 'ArrowDown');
         const wraps = doc.activeElement === png;
         key(png, 'ArrowUp');
-        const back = doc.activeElement === svg;
-        key(svg, 'Escape');
+        const back = doc.activeElement === drawio;
+        key(drawio, 'Escape');
         const escMenu = exMenu.hidden && doc.activeElement === exBtn;
         check(
-          'with a diagram, "Export view as PNG…" and "Export view as SVG…" are enabled and name the view; the arrow keys move between them (wrapping), Escape closes the menu',
-          !png.disabled && !svg.disabled && /logical|physical/.test(png.title) && onPng && toSvg && wraps && back && escMenu,
-          [png.disabled, svg.disabled, png.title, onPng, toSvg, wraps, back, escMenu].join(' '),
+          'with a diagram, "Export view as PNG…", "Export view as SVG…" and "Export as draw.io…" are enabled, the pictures name the view; the arrow keys move between them (wrapping), Escape closes the menu',
+          !png.disabled && !svg.disabled && !drawio.disabled && /logical|physical/.test(png.title) && /whole model/.test(drawio.title) && onPng && toSvg && toDrawio && wraps && back && escMenu,
+          [png.disabled, svg.disabled, drawio.disabled, png.title, onPng, toSvg, toDrawio, wraps, back, escMenu].join(' '),
         );
       }
       {
