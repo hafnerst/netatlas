@@ -921,9 +921,14 @@ class PageWriter {
       return;
     }
     const centre = { x: t.rect.x + t.rect.w / 2, y: t.rect.y + t.rect.h / 2 };
-    // on an edge of its object: the nearest one (a network's memberships share its reference)
-    const candidates = (this.edges.get(ref) || []).filter((e) => e.points && e.points.length >= 2);
-    if (candidates.length && !/^iface:/.test(ref)) {
+    // on an edge of its object: the nearest one (a network's memberships share its reference); a port's name on the cable
+    // that ends at the port, so it is drawn over the line with its halo, as on screen
+    let candidates = /^iface:/.test(ref) ? [] : (this.edges.get(ref) || []).filter((e) => e.points && e.points.length >= 2);
+    if (hasClass(n, 'port-label')) {
+      const ends = new Set(Array.from(this.cells.values()).filter((c) => c.ref === ref && /:port:/.test(c.id)).map((c) => c.id));
+      candidates = Array.from(this.cells.values()).filter((e) => e.kind === 'edge' && e.points && ((e.source && ends.has(e.source)) || (e.target && ends.has(e.target))));
+    }
+    if (candidates.length) {
       let best = candidates[0];
       for (const e of candidates) if (distToPolyline(e.points as Array<{ x: number; y: number }>, centre) < distToPolyline(best.points as Array<{ x: number; y: number }>, centre) - 1e-9) best = e;
       const along = placeAlong(best.points as Array<{ x: number; y: number }>, centre);
