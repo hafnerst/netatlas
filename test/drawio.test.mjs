@@ -30,8 +30,13 @@ const modelOf = (name) => sessionFromYaml(example(name)).session.model;
 
 // ------------------------------------------------------------ a strict XML reader
 
-/** XML 1.0's characters (no other control characters, no U+FFFE/U+FFFF, no lone surrogates). */
-const XML_CHAR = /^(?:[\t\n\r\u0020-\ud7ff\ue000-\ufffd]|[\ud800-\udbff][\udc00-\udfff])*$/;
+/**
+ * A character XML 1.0 forbids: another control character, U+FFFE/U+FFFF or a
+ * lone surrogate. Written as a search for one bad character (no repetition),
+ * so it stays linear on any input.
+ */
+const NOT_XML_CHAR = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+const XML_CHAR = { test: (s) => !NOT_XML_CHAR.test(s) };
 const NAME = /^[A-Za-z_][A-Za-z0-9_.:-]*/;
 
 function decode(s, where) {
