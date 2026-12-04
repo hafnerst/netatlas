@@ -5,7 +5,7 @@
  */
 import { Attrs, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
-import { docUrlProblem } from '../model/doc-link';
+import { MAX_DOCS, docUrlProblem } from '../model/doc-link';
 import { formerNow } from '../yaml/schema';
 
 export interface Issue {
@@ -319,18 +319,49 @@ export class Reader {
     return node.value;
   }
 
-  /** A documentation link (`doc:`, model/doc-link.ts): an http:, https: or file: URL, absolute or relative; anything else is an error and left out. */
-  doc(m: YMap, path: string): string | undefined {
+  /**
+   * Documentation links (`doc:`, model/doc-link.ts): one link, or a list of
+   * them, each an http:, https: or file: URL, absolute or relative. A refused
+   * item is an error at that item and left out; a repeated one is a warning
+   * and kept once; more than MAX_DOCS is an error (the rest are left out).
+   * An empty list is the same as no key. Undefined: no allowed link.
+   */
+  doc(m: YMap, path: string): string[] | undefined {
     const n = get(m, 'doc');
-    // read whole: an overlong link is refused by docUrlProblem (with its length), never kept cut short
-    const s = this.str(n, path + '.doc', Number.MAX_SAFE_INTEGER);
-    if (s === undefined) return undefined;
-    const problem = docUrlProblem(s);
-    if (problem) {
-      this.c.error(n as YNode, path + '.doc', `the documentation link ${problem}`);
+    if (isNull(n)) return undefined;
+    const node = n as YNode;
+    if (node.kind !== 'scalar' && node.kind !== 'seq') {
+      this.c.error(node, path + '.doc', `expected a link or a list of links but found ${kindOf(node)}`);
       return undefined;
     }
-    return s.trim();
+    const one = node.kind === 'scalar';
+    const items = one ? [node] : node.items;
+    const out: string[] = [];
+    items.forEach((item, j) => {
+      const ipath = one ? path + '.doc' : `${path}.doc[${j}]`;
+      const what = one ? 'the documentation link' : `documentation link ${j + 1}`;
+      if (j === MAX_DOCS) this.c.error(item, ipath, `${what}: an object has at most ${MAX_DOCS} documentation links; this one and the ones after it are left out`);
+      if (j >= MAX_DOCS) return;
+      if (item.kind !== 'scalar' || isNull(item)) {
+        this.c.error(item, ipath, `${what} is ${isNull(item) ? 'empty' : kindOf(item)}: write one URL per item`);
+        return;
+      }
+      // read whole: an overlong link is refused by docUrlProblem (with its length), never kept cut short
+      const s = scalarText(item) as string;
+      const problem = docUrlProblem(s);
+      if (problem) {
+        this.c.error(item, ipath, `${what} ${problem}`);
+        return;
+      }
+      const t = s.trim();
+      const k = out.indexOf(t);
+      if (k >= 0) {
+        this.c.warn(item, ipath, `${what} repeats link ${items.findIndex((x) => x.kind === 'scalar' && (scalarText(x) || '').trim() === t) + 1}: it is shown once`);
+        return;
+      }
+      out.push(t);
+    });
+    return out.length ? out : undefined;
   }
 
   /** Display-only flattening of attrs; the document keeps the full structure. */

@@ -1177,5 +1177,6 @@ apostrophe, so a spreadsheet does not read it as a formula.
   that server the user's sign-in (NTLM) while connecting: open `file://host/…`
   links only from models you trust. The page cannot tell
   where the model file is, so a relative link without a `doc_base` resolves
-  against where `netatlas.html` was opened from. Only one link per object,
-  and none on interfaces.
+  against where `netatlas.html` was opened from. At most 20 links per
+  object, and none on interfaces. In an exported SVG, an icon of several
+  links opens nothing: its tooltip lists them.

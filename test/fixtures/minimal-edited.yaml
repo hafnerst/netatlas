@@ -25,6 +25,9 @@ devices:
     protocols:
       bgp: {asn: 65001}
       ospf: {}
+    doc:
+      - runbooks/r2.pdf
+      - file:///srv/netdocs/racks/r2.pdf
     interfaces:
       - {id: eth0, ip: 192.0.2.2/30}
     logical_interfaces:
