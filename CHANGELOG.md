@@ -5,12 +5,29 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.7) names
+Two version numbers are involved. The **application version** (0.1.8) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.8] - 2026-12-03
+
+A feature release with one change: an object may link to **several
+documentation files** ([#115](https://github.com/hafnerst/netatlas/issues/115)).
+NetAtlas 0.1.8 is still one self-contained, offline HTML file
+(`dist/netatlas.html`) with no third-party code, and reads and writes YAML
+model format 1 (`netatlas: 1`): a file valid for 0.1.7 is valid as it is.
+
+### Upgrading from 0.1.7
+
+Nothing to convert in a model file
+([Changes since 0.1.7](docs/FORMAT.md#changes-since-017)). One thing to
+know: when you edit a documentation link, 0.1.8 writes `doc` as a list,
+also for a single link, and 0.1.7 reports such a list as an error (and
+leaves that object's link out). Open a model whose links you edited with
+0.1.8 or later.
 
 ### Changed
 
@@ -25,6 +42,21 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   model. Edited links are written as a list, also a single one, which
   0.1.7 reports as an error. In an exported SVG the icon of several links
   lists them in its tooltip.
+* **Releasing** (CONTRIBUTING.md): push only the tag and let the Release
+  workflow create the draft. A release published on GitHub before the
+  workflow runs is immutable and can never get its assets, as happened to
+  v0.1.7.
+
+### Security
+
+* The menu of links and the suggestions show a link's **host** next to its
+  file name (`files.example › core1.pdf`), so a link from an untrusted model
+  can't pass for a local file under the same name. Every link is still
+  checked before it is shown or opened, and a refused one is never opened.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
 
 ## [0.1.7] - 2026-12-03
 
@@ -3889,6 +3921,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.8]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.8
 [0.1.7]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.7
 [0.1.6]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.6
 [0.1.5]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.5
