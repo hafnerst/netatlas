@@ -251,7 +251,9 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       check('a failing SVG export is reported the same way', /Could not export the view as SVG/.test(saidSvg) && /“large-network-logical\.svg” was not created: out of memory\./.test(saidSvg) && downloads.length === had, saidSvg);
     }
     {
-      // Export as draw.io…: the whole model in one file, a Physical and a Logical page, that an XML parser reads
+      // Export as draw.io…: the whole model in one file, a Physical and a Logical page and a page per saved view, that an XML parser reads
+      const saved = app.saveCurrentView('Self-test view');
+      const view = app.session ? app.session.state.view : 'physical';
       const b = q('#btn-export-drawio') as HTMLButtonElement;
       click('#export-btn');
       const enabled = !!b && !b.disabled && /whole model/.test(b.title);
@@ -265,10 +267,16 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       const devices = new Set<string>();
       if (root) for (const o of Array.prototype.slice.call(root.querySelectorAll('UserObject[netatlas_ref^="device:"]')) as Element[]) devices.add(o.getAttribute('netatlas_ref') || '');
       const said = q('#toast')!.textContent || '';
+      const viewPage = (view === 'logical' ? 'Logical' : 'Physical') + ' · Self-test view';
+      // each page has its legend, on the top layer "Legend"
+      const legends = root ? (Array.prototype.map.call(root.querySelectorAll('diagram'), (d: Element) => {
+        const layers = Array.prototype.filter.call(d.querySelectorAll('mxCell[parent="0"]'), () => true) as Element[];
+        return layers.length ? layers[layers.length - 1].getAttribute('value') : '';
+      }) as string[]) : [];
       check(
-        'Export as draw.io… (enabled with a model) downloads "<model>.drawio": well-formed XML (no parsererror), an mxfile with a Physical and a Logical page, every device in it; a message names the file',
-        enabled && !!got && got.name === 'large-network.drawio' && !!root && !xml!.querySelector('parsererror') && root.tagName === 'mxfile' && root.getAttribute('host') === 'NetAtlas' && pages.join('|') === 'Physical|Logical' && devices.size === 96 && /Exported “large-network\.drawio”/.test(said),
-        `${enabled} ${got ? got.name : 'nothing'} ${root ? root.tagName : '-'} ${pages.join('|')} devices=${devices.size} ${said}`,
+        'Export as draw.io… (enabled with a model) downloads "<model>.drawio": well-formed XML (no parsererror), an mxfile with a Physical and a Logical page and a page for the saved view, each with its legend on the top layer, every device in it; a message names the file and the pages',
+        saved && enabled && !!got && got.name === 'large-network.drawio' && !!root && !xml!.querySelector('parsererror') && root.tagName === 'mxfile' && root.getAttribute('host') === 'NetAtlas' && pages.join('|') === 'Physical|Logical|' + viewPage && legends.join('|') === 'Legend|Legend|Legend' && devices.size === 96 && /Exported “large-network\.drawio”: Physical, Logical and 1 saved view for draw\.io\./.test(said),
+        `${saved} ${enabled} ${got ? got.name : 'nothing'} ${root ? root.tagName : '-'} ${pages.join('|')} legends=${legends.join('|')} devices=${devices.size} ${said}`,
       );
     }
   }

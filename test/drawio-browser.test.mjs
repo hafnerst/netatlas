@@ -2,8 +2,9 @@
 // the DevTools protocol; skipped without one), with real pointer input: the
 // Export menu's entry saves "<model>.drawio" as draw.io's type, the page's
 // own XML parser reads it without an error, it has the Physical and the
-// Logical page and every device, and a message names the file. The file is
-// the same in both themes (light colours, written out).
+// Logical page, the example's saved view as a page of its own, every device
+// and a legend on each page, and a message names the file and its pages. The
+// file is the same in both themes (light colours, written out).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -16,7 +17,7 @@ const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 const EXAMPLE = 'enterprise-campus.yaml';
 
-test('Export as draw.io… downloads "<model>.drawio" that parses, with both pages and every device; the same file in both themes', { skip, timeout: 240000 }, async () => {
+test('Export as draw.io… downloads "<model>.drawio" that parses, with both pages, a page for the saved view, every device and the legends; the same file in both themes', { skip, timeout: 240000 }, async () => {
   const page = await openPage(url, { width: 1280, height: 800 });
   try {
     await page.settle(150);
@@ -54,10 +55,13 @@ test('Export as draw.io… downloads "<model>.drawio" that parses, with both pag
         const r = x.documentElement;
         return { error: !!x.querySelector('parsererror'), root: r.tagName, pages: Array.from(r.querySelectorAll('diagram')).map((d) => d.getAttribute('name')),
           devices: new Set(Array.from(r.querySelectorAll('UserObject[netatlas_ref^="device:"]')).map((o) => o.getAttribute('netatlas_ref'))).size,
+          legends: Array.from(r.querySelectorAll('diagram')).map((d) => { const l = Array.from(d.querySelectorAll('mxCell[parent="0"]')); return l.length ? l[l.length - 1].getAttribute('value') : ''; }),
+          viewDevices: new Set(Array.from(r.querySelectorAll('diagram[id="view-guest-vlan"] UserObject[netatlas_ref^="device:"]')).map((o) => o.getAttribute('netatlas_ref'))).size,
           toast: document.querySelector('#toast').textContent };
       })()`);
-      assert.deepEqual({ error: read.error, root: read.root, pages: read.pages, devices: read.devices }, { error: false, root: 'mxfile', pages: ['Physical', 'Logical'], devices: 12 });
-      assert.match(read.toast, /Exported “enterprise-campus\.drawio”/);
+      assert.deepEqual({ error: read.error, root: read.root, pages: read.pages, devices: read.devices, legends: read.legends }, { error: false, root: 'mxfile', pages: ['Physical', 'Logical', 'Physical · Guest VLAN'], devices: 12, legends: ['Legend', 'Legend', 'Legend'] });
+      assert.ok(read.viewDevices > 0 && read.viewDevices < 12, `the saved view's page shows its part of the model (${read.viewDevices})`);
+      assert.match(read.toast, /Exported “enterprise-campus\.drawio”: Physical, Logical and 1 saved view for draw\.io\./);
       assert.equal(await page.eval(`document.querySelector('#export-menu').hidden`), true, 'the menu closed');
       files.push(f.text);
     }

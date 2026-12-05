@@ -33,18 +33,27 @@ import { textWidth } from '../layout/text';
 import { Model } from '../model/types';
 import { DOC_SCHEMES, docUrlProblem, isAbsoluteDoc } from '../model/doc-link';
 import { docsOf } from './doc-badges';
-import { legendOf } from './legend';
+import { SWATCH_H, SWATCH_W, legendOf } from './legend';
+import { exportBoxes } from './networks-box';
+import { applyViewState, viewFocus } from './saved-view';
+import { Session } from './session';
+import { SavedView } from '../model/views';
 import { themedColor } from './palette';
 import { VNode, fmt, hasClass } from './scene';
 
 /** One page of the file: a view's name and its scene (as Session.render draws it). */
 export interface DrawioPage {
-  /** "Physical" or "Logical" */
+  /** "Physical", "Logical", or a saved view's ("Logical · OSPF core") */
   name: string;
   view: 'physical' | 'logical';
   root: VNode;
   /** the physical view's cable routes, port to port (SceneResult.routes) */
   routes?: Map<string, Array<{ x: number; y: number }>>;
+  /** the page's id (default: its view) and the prefix of its cell ids (default: "p" or "l"); both unique in the file */
+  id?: string;
+  prefix?: string;
+  /** the boxes drawn beside the diagram, as the SVG export draws them (networks-box.ts exportBoxes): the legend and the networks overview */
+  boxes?: VNode[];
 }
 
 export interface DrawioInput {
@@ -62,6 +71,16 @@ export interface DrawioResult {
   cells: number[];
   /** what the scenes draw that the file doesn't hold (sorted, each once; empty when everything was written) */
   lost: string[];
+  /** the names of the pages, in the file's order */
+  pages: string[];
+}
+
+/** A model's file (drawioModelFile): the result, plus the saved views it holds as pages and those it can't. */
+export interface DrawioModelResult extends DrawioResult {
+  /** saved views written as pages */
+  views: number;
+  /** saved views with no page, each with why (in the model's order) */
+  skipped: string[];
 }
 
 /** The MIME type of a saved file: draw.io's own (it opens a .drawio file whatever the type; this one names it). */
@@ -85,6 +104,10 @@ const C = {
   pill: '#ffffff',
   accent: '#1864ab',
   opaque: '#7048b6',
+  warn: '#a85200',
+  /** --panel and --border: the legend's box */
+  panel: '#ffffff',
+  border: '#d0d7de',
 };
 
 const FONT = 'Helvetica';
@@ -147,8 +170,16 @@ export function htmlText(s: string): string {
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-/** Base64 of an ASCII string (the built-in icons are ASCII). */
-function base64(s: string): string {
+/** Base64 of a string's UTF-8 bytes. */
+function base64(text: string): string {
+  let s = '';
+  for (const ch of text) {
+    const c = ch.codePointAt(0) as number;
+    if (c < 0x80) s += String.fromCharCode(c);
+    else if (c < 0x800) s += String.fromCharCode(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) s += String.fromCharCode(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else s += String.fromCharCode(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
   let out = '';
   for (let i = 0; i < s.length; i += 3) {
     const a = s.charCodeAt(i) & 0xff;
@@ -173,6 +204,101 @@ function shapeSvg(n: VNode): string {
     .filter((k) => n.attrs[k] !== undefined && /^[-0-9.,\sA-Za-z]*$/.test(n.attrs[k]) && (k === 'd' || k === 'points' || /^[-0-9.]+$/.test(n.attrs[k])))
     .map((k) => `${k}="${n.attrs[k]}"`);
   return `<${n.tag} ${attrs.join(' ')}/>`;
+}
+
+// ------------------------------------------------------------ legend swatches
+
+interface Paint {
+  fill?: string;
+  stroke?: string;
+  sw?: number;
+  dash?: string;
+  cap?: string;
+  join?: string;
+  size?: number;
+  bold?: boolean;
+  mono?: boolean;
+}
+
+/**
+ * What the light stylesheet (styles.css) paints a legend swatch's shapes
+ * with, by class: `own` are classes of the element, `anc` of it or a group
+ * around it, `tag` its element. Applied in this order, a later rule over an
+ * earlier one; a property a rule sets wins over the element's attribute, as
+ * a stylesheet's does over a presentation attribute.
+ */
+const SWATCH_PAINT: Array<{ own?: string[]; anc?: string[]; tag?: string; p: Paint }> = [
+  { tag: 'text', p: { fill: C.text } },
+  { anc: ['icon'], p: { fill: 'none', stroke: C.icon, sw: 1.8, cap: 'round', join: 'round' } },
+  { own: ['dev-box'], p: { fill: C.devFill, stroke: C.devStroke, sw: 1.3 } },
+  { own: ['group-box'], p: { fill: C.groupFill, stroke: C.groupStroke, sw: 1.2 } },
+  { own: ['group-box', 'group-strong'], p: { fill: C.groupStrongFill, sw: 1.6 } },
+  { own: ['port'], p: { stroke: C.devFill, sw: 1.2 } },
+  { own: ['port', 'trunk'], p: { stroke: C.text, sw: 2.2 } },
+  { own: ['port', 'opaque-port'], p: { fill: C.opaque } },
+  { own: ['port', 'dev-end'], p: { fill: C.canvas, stroke: C.text, sw: 1.4 } },
+  { own: ['lport'], p: { fill: C.text, stroke: C.canvas, sw: 1 } },
+  { own: ['lport', 'dev-port'], p: { fill: C.canvas, stroke: C.text, sw: 1.4 } },
+  { own: ['tube-outer'], p: { fill: 'none', cap: 'butt' } },
+  { own: ['tube-inner'], p: { fill: 'none', stroke: C.canvas, cap: 'butt' } },
+  { own: ['rel-line'], p: { fill: 'none' } },
+  { own: ['hub'], p: { fill: C.devFill, sw: 3 } },
+  { own: ['net-box'], p: { fill: C.devFill, sw: 2 } },
+  { own: ['member'], p: { fill: 'none', stroke: C.member, sw: 1.3 } },
+  { own: ['nh-line'], p: { fill: 'none', stroke: C.member, sw: 1.3, dash: '1.5 3.5', cap: 'round' } },
+  { own: ['nh-arrow'], p: { fill: C.member } },
+  { own: ['lag-mark'], p: { fill: 'none', stroke: C.text, sw: 1.4 } },
+  { own: ['pg-box'], p: { fill: C.pill, stroke: C.member, sw: 1 } },
+  { own: ['vbar-box'], p: { fill: C.groupFill, stroke: C.devStroke, sw: 1.2 } },
+  { own: ['vbar-box'], anc: ['cnet-bar'], p: { dash: '5 3' } },
+  { own: ['vwire'], p: { fill: 'none', stroke: C.member, sw: 1.4, join: 'round' } },
+  { own: ['vwire-uplink'], p: { sw: 2 } },
+  { own: ['ic-line'], p: { fill: 'none', stroke: C.opaque, sw: 2.2, dash: '7 3' } },
+  { own: ['ic-arrow'], p: { fill: C.opaque, stroke: 'none' } },
+  { own: ['ic-bar'], p: { fill: C.devFill, stroke: C.opaque, sw: 2.2, dash: '7 3' } },
+  { anc: ['dev-badge'], tag: 'rect', p: { fill: C.pill, stroke: C.text, sw: 1 } },
+  { anc: ['dev-badge', 'l3'], tag: 'rect', p: { sw: 1.6 } },
+  { anc: ['dev-badge'], tag: 'text', p: { size: 8.5, bold: true, fill: C.text } },
+  { anc: ['dns-chip'], tag: 'rect', p: { fill: C.pill, stroke: C.muted, sw: 1, dash: '3 2' } },
+  { anc: ['dns-chip'], tag: 'text', p: { size: 9.5, mono: true, fill: C.muted } },
+  { anc: ['if-entry'], tag: 'rect', p: { fill: C.pill, stroke: C.devStroke, sw: 1 } },
+  { anc: ['if-entry', 'route-table'], tag: 'rect', p: { stroke: C.member, dash: '4 2' } },
+  { anc: ['if-entry'], tag: 'text', p: { mono: true, fill: C.text } },
+  { own: ['net-warn'], p: { fill: C.warn, size: 14, bold: true } },
+  { own: ['legend-badge'], p: { size: 11, bold: true, fill: C.text } },
+  { own: ['port-tag'], p: { size: 10, fill: C.text } },
+];
+
+/** Text inside an SVG image: markup characters escaped (the swatches' texts are built in, but nothing is trusted). */
+function svgText(s: string): string {
+  return s.replace(FORBIDDEN, '�').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** A legend swatch (legend.ts, SVG of built-in shapes) as SVG markup with its light paint written out: no class, no stylesheet. */
+function swatchSvg(n: VNode, within: string[] = []): string {
+  const own = (n.attrs['class'] || '').split(/\s+/).filter((c) => !!c);
+  const anc = within.concat(own);
+  if (n.tag === 'g') {
+    const m = /^\s*translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)(\s*scale\(([-0-9.]+)\))?\s*$/.exec(n.attrs.transform || '');
+    const t = m ? ` transform="translate(${fmt(num(m[1]))} ${fmt(num(m[2]))})${m[4] ? ` scale(${fmt(num(m[4]))})` : ''}"` : '';
+    return `<g${t}>${n.children.map((c) => swatchSvg(c, anc)).join('')}</g>`;
+  }
+  if (n.tag !== 'text' && !shapeSvg(n)) return '';
+  const p: Paint = {};
+  for (const r of SWATCH_PAINT) {
+    if ((r.own || []).every((c) => own.indexOf(c) >= 0) && (r.anc || []).every((c) => anc.indexOf(c) >= 0) && (!r.tag || r.tag === n.tag)) Object.assign(p, r.p);
+  }
+  const paint = (k: string, v: string | number | undefined): string => (v === undefined || v === '' ? '' : ` ${k}="${v}"`);
+  const fill = p.fill || (n.attrs.fill === 'none' ? 'none' : color(n.attrs.fill, n.tag === 'text' ? C.text : C.text));
+  const stroke = p.stroke || (n.attrs.stroke === 'none' || n.attrs.stroke === undefined ? 'none' : color(n.attrs.stroke, C.text));
+  const sw = p.sw !== undefined ? p.sw : n.attrs['stroke-width'] !== undefined ? num(n.attrs['stroke-width'], 1) : undefined;
+  const dashes = (p.dash || n.attrs['stroke-dasharray'] || '').split(/[\s,]+/).map((x) => parseFloat(x)).filter((x) => isFinite(x) && x >= 0);
+  const cap = p.cap || (/^(round|butt|square)$/.test(n.attrs['stroke-linecap'] || '') ? n.attrs['stroke-linecap'] : '');
+  const common = paint('fill', fill) + paint('stroke', stroke) + paint('stroke-width', sw === undefined ? undefined : fmt(sw)) + paint('stroke-dasharray', dashes.length ? dashes.map(fmt).join(' ') : '') + paint('stroke-linecap', cap) + paint('stroke-linejoin', p.join);
+  if (n.tag !== 'text') return shapeSvg(n).replace(/\/>$/, `${common}/>`);
+  const a = n.attrs['text-anchor'];
+  const size = p.size !== undefined ? p.size : num(n.attrs['font-size'], 12);
+  return `<text x="${fmt(num(n.attrs.x))}" y="${fmt(num(n.attrs.y))}"${paint('text-anchor', a === 'middle' || a === 'end' ? a : '')} font-size="${fmt(size)}"${p.bold || n.attrs['font-weight'] === '700' ? ' font-weight="700"' : ''} font-family="${p.mono ? 'Courier New, monospace' : 'Helvetica, Arial, sans-serif'}"${paint('fill', fill)}>${svgText(n.text || '')}</text>`;
 }
 
 // ------------------------------------------------------------------- cells
@@ -236,6 +362,12 @@ const TEXT: Array<[string, { size: number; bold?: boolean; italic?: boolean; mon
   ['pg-sub', { size: 9.5, fill: C.muted }],
   ['if-name', { size: 10, bold: true, mono: true }],
   ['if-lines', { size: 10, mono: true }],
+  // the legend and the networks overview beside the diagram (legend.ts, networks-box.ts)
+  ['lg-heading', { size: 13, bold: true }],
+  ['nw-name', { size: 12, bold: true }],
+  ['nw-sub', { size: 11, fill: C.muted }],
+  ['lg-title', { size: 11, fill: C.muted }],
+  ['lg-label', { size: 12 }],
 ];
 
 function textInfo(n: VNode, within = ''): TextInfo | null {
@@ -378,7 +510,7 @@ class PageWriter {
   private readonly p: string;
 
   constructor(private readonly input: DrawioInput, private readonly page: DrawioPage) {
-    this.p = page.view === 'physical' ? 'p' : 'l';
+    this.p = page.prefix || (page.view === 'physical' ? 'p' : 'l');
   }
 
   private add(c: Cell): Cell {
@@ -582,9 +714,10 @@ class PageWriter {
   private row(n: VNode): void {
     const ref = n.attrs['data-ref'] || (n.children.find((c) => !!c.attrs['data-ref']) || n).attrs['data-ref'] || '';
     const dev = ownerDevice(ref);
-    const owner = dev ? this.main.get('device:' + dev) : undefined;
     const shape = n.children.find((c) => c.tag === 'rect');
     const r = shape ? rectOf(shape) : null;
+    // (a collapsed group's box lists the interfaces of the devices it hides: the box is their owner)
+    const owner = (dev ? this.main.get('device:' + dev) : undefined) || (r ? this.containerOf(r) : null);
     if (!r || !owner) {
       this.lost.add('an interface entry without its device');
       return;
@@ -804,6 +937,52 @@ class PageWriter {
       if (layer.attrs['class'] === 'layer-labels') for (const n of layer.children) this.label(n);
     }
     this.docLinks();
+    this.boxes();
+  }
+
+  /**
+   * The legend and the networks overview beside the diagram, each a group
+   * (a container) of plain text cells and swatch images, on a layer of
+   * their own at the top ("Legend": it covers nothing, and draw.io's layer
+   * panel hides it). Light colours, like the rest of the page.
+   */
+  private boxes(): void {
+    const all = this.page.boxes || [];
+    if (!all.length) return;
+    const layer = this.layer('legend', 'Legend');
+    all.forEach((g, gi) => {
+      const m = /translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)/.exec(g.attrs.transform || '');
+      const frame = g.children.find((c) => hasClass(c, 'lg-box'));
+      const fr = frame ? rectOf(frame) : null;
+      if (!m || !fr) return;
+      const ox = num(m[1]);
+      const oy = num(m[2]);
+      const kind = hasClass(g, 'svg-networks') ? 'networks' : 'legend';
+      const box = this.vertex(`${kind}:${gi}`, undefined, { x: ox + fr.x, y: oy + fr.y, w: fr.w, h: fr.h }, `rounded=1;absoluteArcSize=1;arcSize=16;html=0;whiteSpace=nowrap;container=1;collapsible=0;recursiveResize=0;fillColor=${C.panel};strokeColor=${C.border};strokeWidth=1;`, '', RANK.group, null, layer);
+      let i = 0;
+      const key = (): string => `${kind}:${gi}:${String(i++).padStart(3, '0')}`;
+      const text = (t: VNode): void => {
+        const ti = textInfo(t);
+        if (!ti) return;
+        const at = { ...ti, rect: { x: ti.rect.x + ox, y: ti.rect.y + oy, w: ti.rect.w, h: ti.rect.h } };
+        this.vertex(`text:${key()}`, undefined, at.rect, `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;verticalAlign=top;spacing=0;${fontStyle(at)}`, at.lines.join('\n'), RANK.text, null, box.id);
+      };
+      for (const c of g.children) {
+        if (c === frame) continue;
+        if (c.tag === 'text') text(c);
+        else if (c.tag === 'g' && hasClass(c, 'nw-entry')) c.children.filter((t) => t.tag === 'text').forEach(text);
+        else if (c.tag === 'g' && hasClass(c, 'swatch')) {
+          const t = /translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)/.exec(c.attrs.transform || '');
+          if (!t) continue;
+          const body = c.children.map((x) => swatchSvg(x)).join('');
+          const label = g.children[g.children.indexOf(c) + 1];
+          const sh = label && label.tag === 'text' ? Math.max(SWATCH_H, Math.round(2 * (num(label.attrs.y) - 4 - num(t[2])))) : SWATCH_H;
+          const M = 3;
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SWATCH_W + 2 * M}" height="${sh + 2 * M}" viewBox="${-M} ${-M} ${SWATCH_W + 2 * M} ${sh + 2 * M}">${body}</svg>`;
+          this.vertex(`swatch:${key()}`, undefined, { x: ox + num(t[1]) - M, y: oy + num(t[2]) - M, w: SWATCH_W + 2 * M, h: sh + 2 * M }, `shape=image;html=0;imageAspect=0;resizable=0;connectable=0;image=data:image/svg+xml,${base64(svg)};`, '', RANK.deco, null, box.id);
+        } else this.lost.add('a drawing of the legend (' + (c.attrs['class'] || c.tag) + ')');
+      }
+    });
   }
 
   /** A device's parent: its host (a guest) or its group; another node's: the smallest group or box around it. */
@@ -1083,7 +1262,8 @@ class PageWriter {
     };
     // the layers (bottom first), then every box (each after its parent), then the edges, each followed by its labels:
     // an edge's ends and parent are always written before it
-    const layers = children.get('0') || [];
+    // (a protocol's layer only where the page draws one of its relations: a saved view may hide or leave out the others)
+    const layers = (children.get('0') || []).filter((l) => l.id.indexOf(':layer:proto:') < 0 || (children.get(l.id) || []).length > 0);
     const edges: Cell[] = [];
     const boxes = (c: Cell): void => {
       for (const ch of children.get(c.id) || []) {
@@ -1129,12 +1309,13 @@ export function drawioFile(input: DrawioInput): DrawioResult {
     const w = new PageWriter(input, page);
     w.build();
     w.lost.forEach((x) => lost.add(x));
+    const body = w.xml();
     cells.push(w.cells.size);
-    const id = page.view;
-    return `<diagram id="${xmlAttr(id)}" name="${xmlAttr(page.name)}"><mxGraphModel dx="0" dy="0" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0" background="${C.canvas}"><root>${w.xml()}</root></mxGraphModel></diagram>`;
+    const id = page.id || page.view;
+    return `<diagram id="${xmlAttr(id)}" name="${xmlAttr(page.name)}"><mxGraphModel dx="0" dy="0" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0" background="${C.canvas}"><root>${body}</root></mxGraphModel></diagram>`;
   });
   const text = `<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="NetAtlas" agent="NetAtlas ${xmlAttr(input.version)}" pages="${pages.length}">${pages.join('')}</mxfile>\n`;
-  return { text, cells, lost: Array.from(lost).sort() };
+  return { text, cells, lost: Array.from(lost).sort(), pages: input.pages.map((p) => p.name) };
 }
 
 /** The page names of the file (one per view). */
@@ -1142,6 +1323,59 @@ export const DRAWIO_PAGES: ReadonlyArray<{ view: 'physical' | 'logical'; name: s
   { view: 'physical', name: 'Physical' },
   { view: 'logical', name: 'Logical' },
 ];
+
+/** A page of a session as it is now: its scene, and the legend and networks overview the SVG export draws beside it. */
+function pageOf(s: Session, name: string, id?: string, prefix?: string): DrawioPage {
+  const view = s.state.view;
+  const r = s.render();
+  // the legend lists protocols, media and group kinds by name: the file must not depend on the order of the model's lists
+  const b = exportBoxes(s.viewModel(), view, { ...s.state, byName: true }, r);
+  return { name, view, root: r.root, routes: r.routes, id, prefix, boxes: [b.legend.root, b.networks.root] };
+}
+
+/** The page name of a saved view, as the app names it: its diagram and its name ("Logical · OSPF core"). */
+export function viewPageName(v: SavedView): string {
+  return `${v.view === 'logical' ? 'Logical' : 'Physical'} · ${v.name}`;
+}
+
+/**
+ * The model's draw.io file: a Physical and a Logical page drawn as the views
+ * draw the complete model with its stored layout, then one page per saved
+ * view in the model's order, each drawn as opening the view shows it (its
+ * diagram, options, filters, collapsed groups and focus; diagram/saved-view.ts)
+ * on a fresh session: never what a window shows now. A view that shows no
+ * device gets no page and is named in `skipped`; a view whose focus can't be
+ * shown is drawn without it, as the app does, and that is named in `lost`.
+ * Two views with the same page name get the view's id added to it. A view's
+ * zoom is not part of a page (draw.io shows the whole page).
+ */
+export function drawioModelFile(model: Model, version: string, tooltip?: (ref: string) => string[]): DrawioModelResult {
+  const pages = DRAWIO_PAGES.map((p) => {
+    const s = new Session(model);
+    s.setView(p.view);
+    return pageOf(s, p.name);
+  });
+  const skipped: string[] = [];
+  const notes: string[] = [];
+  const count = new Map<string, number>();
+  for (const v of model.views) count.set(viewPageName(v), (count.get(viewPageName(v)) || 0) + 1);
+  let views = 0;
+  for (const v of model.views) {
+    const s = new Session(model);
+    applyViewState(s, v);
+    const f = viewFocus(model, v);
+    if (f && !s.setFocus(f.ref, f.hops, f.context)) notes.push(`the focus of the view “${v.name}” on ${(v.focus as { target: string }).target} (drawn without it)`);
+    if (!s.shownDevices(v.view).size) {
+      skipped.push(`the view “${v.name}” (it shows no device)`);
+      continue;
+    }
+    const name = viewPageName(v);
+    pages.push(pageOf(s, (count.get(name) as number) > 1 ? `${name} (${v.id})` : name, 'view-' + v.id, 'v:' + v.id));
+    views++;
+  }
+  const res = drawioFile({ model, pages, version, tooltip });
+  return { ...res, lost: Array.from(new Set(res.lost.concat(notes))).sort(), views, skipped };
+}
 
 /** (for the unit tests) */
 export const _internal = { xmlAttr, base64, pathPoints };

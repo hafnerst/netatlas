@@ -164,7 +164,13 @@ out of `sim/`.
   render (the `VNode` trees, read by their `data-ref`s and classes, and the
   cables' routes) into draw.io's XML, without the DOM: one page per view,
   drawn from a fresh `Session` of the complete model (its stored layout;
-  never the window's filters, focus or simulation). A group and a device
+  never the window's filters, focus or simulation), then one page per
+  saved view, drawn on a fresh `Session` with the view applied by
+  `diagram/saved-view.ts`, the code that opens a view on screen
+  (`App.openSavedView`). Each page gets the legend and the networks
+  overview the SVG export draws (`exportBoxes`, with the legend's file-ordered
+  parts sorted by name), as containers of plain text and swatch images on
+  a top layer "Legend". A group and a device
   are containers; a device's rows and ports are its children; every line
   is an edge fixed to the exact point where the scene ends it (`exitX`,
   `entryX`), with the drawn corners as waypoints. Colours are the light
@@ -172,7 +178,7 @@ out of `sim/`.
   never into a `style`. Labels are plain text (`html=0`), but draw.io
   renders a `tooltip` as (sanitized) HTML, so tooltips are HTML-escaped
   first (`htmlText`); layer names are plain text in draw.io's viewer and
-  editor. Links only through `model/doc-link.ts`, and only absolute ones
+  editor, and so are page names (tabs, menus). Links only through `model/doc-link.ts`, and only absolute ones
   (draw.io resolves a relative `link` against its own address). A
   relation's `attrs` stay out of the file, as they stay out of the
   pictures. Ids come
