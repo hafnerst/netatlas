@@ -147,41 +147,189 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
     await tick();
     const routed = q(`#side-body input[data-act="port-routed"][data-p='["devices",0,"interfaces",3]']`) as HTMLInputElement | null;
     check('a routed port of a Layer 3 switch: “Routed”, a labelled checkbox, and no VLANs to enter', !!routed && routed.checked && !!combo('Te1/3') && combo('Te1/3')!.disabled && badgeOf('Te1/3') === 'Routed' && !!routed.closest('label'), badgeOf('Te1/3'));
-    // Assign VLANs to ports…: a range, one undo step
-    app.select('device:acc1');
+    // Assign VLANs to ports…: ports ticked in a list, access or trunk (or none), one undo step
+    app.select('iface:acc1:Gi1/0/5');
     await tick();
     click('#side-body button[data-act="assign-vlans"]');
     await tick(10);
     const dlg = q('#modal[open]');
-    const typeIn = (id: string, v: string): void => {
-      const i = q('#' + id) as HTMLInputElement | null;
+    const optOf = (id: string): HTMLElement | null => q(`#assign-ports-list [data-port="${id}"]`);
+    const on = (id: string): boolean => !!optOf(id) && optOf(id)!.getAttribute('aria-selected') === 'true';
+    const ticked = (): string[] => Array.from(doc.querySelectorAll('#assign-ports-list [aria-selected="true"]')).map((x) => x.getAttribute('data-port') || '');
+    const set = (id: string, v: string): void => {
+      const i = q('#' + id) as HTMLInputElement | HTMLSelectElement | null;
       if (!i) return;
       i.value = v;
-      i.dispatchEvent(new Event('input', { bubbles: true }));
+      i.dispatchEvent(new Event(i.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
     };
-    typeIn('assign-from', 'Gi1/0/5');
-    typeIn('assign-to', 'Gi1/0/14');
-    typeIn('assign-vlans', '30');
+    const keyOn = (sel: string, key: string, shift = false): void => {
+      (q(sel) as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: shift, bubbles: true, cancelable: true }));
+    };
+    const prevText = (): string => (q('#assign-preview') || { textContent: '' }).textContent || '';
+    const assignBtn = (): HTMLButtonElement | null => q('#modal[open] [data-value="assign"]') as HTMLButtonElement | null;
+    check(
+      'Assign VLANs to ports…: a dialog with a port drop-down (closed), the selected port already ticked, and no From / To fields',
+      !!dlg && /Assign VLANs to ports of acc1/.test(dlg.textContent || '') && !q('#assign-from') && !q('#assign-to') && ticked().join() === 'Gi1/0/5' && q('#assign-ports-btn')!.getAttribute('aria-expanded') === 'false' && (q('.assign-panel') as HTMLElement).hidden && /^1 port: Gi1\/0\/5/.test(q('#assign-ports-btn')!.textContent || ''),
+      q('#assign-ports-btn') ? q('#assign-ports-btn')!.textContent || '' : 'no button',
+    );
+    // the list: every port of the device with what it is now, a filter, Select all shown / Clear
+    (q('#assign-ports-btn') as HTMLElement).click();
     await tick();
-    const prev = (q('#assign-preview') || { textContent: '' }).textContent || '';
-    check('Assign VLANs to ports…: a dialog taking a port range; the preview says what changes', !!dlg && /Assign VLANs to ports of acc1/.test(dlg.textContent || '') && /10 ports become access ports in VLAN 30:\s*Gi1\/0\/5–14/.test(prev), prev);
-    typeIn('assign-to', 'Gi1/0/99');
+    const lb = q('#assign-ports-list') as HTMLElement;
+    check(
+      'the port list is a multi-select listbox of all the device’s ports, each with its mode now; it takes the focus on the filter',
+      lb.getAttribute('role') === 'listbox' && lb.getAttribute('aria-multiselectable') === 'true' && lb.querySelectorAll('[role="option"]').length === 22 && /Access · VLAN 10/.test((optOf('Gi1/0/5') || { textContent: '' }).textContent || '') && /Trunk · 10, 20, 99 \(native 99\)/.test((optOf('Gi1/0/48') || { textContent: '' }).textContent || '') && /core1:Gi1\/0\/1/.test((optOf('Gi1/0/48') || { textContent: '' }).textContent || '') && q('#assign-ports-btn')!.getAttribute('aria-expanded') === 'true' && doc.activeElement === q('#assign-ports-filter'),
+      lb.querySelectorAll('[role="option"]').length + ' options',
+    );
+    set('assign-ports-filter', 'trunk');
     await tick();
-    const bad = (q('#assign-preview') || { textContent: '' }).textContent || '';
-    const assignBtn = q('#modal[open] [data-value="assign"]') as HTMLButtonElement | null;
-    check('… a port the device doesn’t have: the dialog says so and Assign is unavailable', /Not a port of this device: Gi1\/0\/21/.test(bad) && !!assignBtn && assignBtn.disabled, bad);
-    typeIn('assign-to', 'Gi1/0/14');
+    const shownIds = (): string[] => Array.from(lb.querySelectorAll('[role="option"]')).filter((x) => !(x as HTMLElement).hidden).map((x) => x.getAttribute('data-port') || '');
+    check('the filter matches a mode: "trunk" shows the two trunks only', shownIds().join() === 'Gi1/0/47,Gi1/0/48', shownIds().join());
+    set('assign-ports-filter', 'Gi1/0/1');
+    await tick();
+    (q('#assign-ports-all') as HTMLElement).click();
+    await tick();
+    check('Select all shown ticks the shown ports (names and what they connect to match) and keeps the one already ticked; hidden ports stay as they were', ['Gi1/0/1', 'Gi1/0/5', 'Gi1/0/10', 'Gi1/0/19'].every(on) && !on('Gi1/0/2') && !on('Gi1/0/20'), ticked().join());
+    (q('#assign-ports-clear') as HTMLElement).click();
+    set('assign-ports-filter', '');
+    await tick();
+    check('Clear unticks every port; the button asks to choose ports and Assign is unavailable', ticked().length === 0 && /^Choose ports/.test(q('#assign-ports-btn')!.textContent || '') && !!assignBtn() && assignBtn()!.disabled && /Choose the ports first/.test(prevText()), prevText());
+    // a run: Shift+click replaces the old From / To
+    optOf('Gi1/0/5')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    optOf('Gi1/0/14')!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    await tick();
+    check('Shift+click ticks the run between two ports (Gi1/0/5–14); the button says so', ticked().length === 10 && on('Gi1/0/9') && !on('Gi1/0/4') && !on('Gi1/0/15') && /^10 ports: Gi1\/0\/5–14/.test(q('#assign-ports-btn')!.textContent || ''), q('#assign-ports-btn')!.textContent || '');
+    // access: one VLAN from the model's VLANs, with its name
+    const accessOpts = Array.from((q('#assign-access') as HTMLSelectElement).options).map((o) => o.textContent || '');
+    check('Access (the default) offers the model’s VLANs with their names and "Other…"; until one is chosen Assign is unavailable', (q('#assign-mode-access') as HTMLInputElement).checked && accessOpts.indexOf('30 · Lab') >= 0 && accessOpts.indexOf('Other…') >= 0 && !!assignBtn() && assignBtn()!.disabled && /Choose the VLAN of the access ports/.test(prevText()), accessOpts.join(' | '));
+    set('assign-access', '30');
+    await tick();
+    check('… the preview says what changes: 10 ports become Access · VLAN 30', /10 ports become Access · VLAN 30:\s*Gi1\/0\/5–14/.test(prevText()) && !assignBtn()!.disabled, prevText());
+    set('assign-access', 'other');
+    set('assign-access-other', '4095');
+    await tick();
+    check('… "Other…" takes a number not yet used; one that is not a VLAN ID is refused', !(q('#assign-access-other') as HTMLElement).hidden && assignBtn()!.disabled && /not a VLAN ID/.test(prevText()), prevText());
+    set('assign-access-other', '10');
+    await tick();
+    check('ports whose VLAN already is the chosen one are named unchanged, not rewritten (access VLAN 10: Gi1/0/5–10 are unchanged)', /4 ports become Access · VLAN 10:\s*Gi1\/0\/11–14/.test(prevText()) && /6 unchanged \(already Access · VLAN 10\): Gi1\/0\/5–10/.test(prevText()), prevText());
+    set('assign-access-other', '30');
+    await tick();
+    // keyboard: the list takes arrows, Space and Esc, and the focus returns to the button
+    (q('#assign-ports-btn') as HTMLElement).click();
+    await tick();
+    keyOn('#assign-ports-btn', 'ArrowDown');
+    await tick();
+    check('ArrowDown on the button opens the list, with the focus on the filter', q('#assign-ports-btn')!.getAttribute('aria-expanded') === 'true' && doc.activeElement === q('#assign-ports-filter'));
+    set('assign-ports-filter', 'Gi1/0/2');
+    await tick();
+    keyOn('#assign-ports-filter', 'ArrowDown');
+    await tick();
+    const activePort = (): string => (lb.getAttribute('aria-activedescendant') ? (doc.getElementById(lb.getAttribute('aria-activedescendant') as string) as HTMLElement).getAttribute('data-port') || '' : '');
+    check('ArrowDown in the filter moves to the list, whose active option is the first shown (aria-activedescendant)', doc.activeElement === lb && activePort() === 'Gi1/0/2', activePort());
+    keyOn('#assign-ports-list', 'ArrowDown');
+    keyOn('#assign-ports-list', ' ');
+    await tick();
+    check('ArrowDown moves the active option and Space ticks it (Gi1/0/20 is the next shown after Gi1/0/2)', activePort() === 'Gi1/0/20' && on('Gi1/0/20') && ticked().length === 11, activePort() + ' ' + ticked().join());
+    keyOn('#assign-ports-list', 'ArrowUp');
+    keyOn('#assign-ports-list', ' ', true);
+    await tick();
+    check('Shift+Space ticks the run from the last port touched to the active one (Gi1/0/2 and Gi1/0/20 are shown, only shown ports join)', on('Gi1/0/2') && ticked().length === 12, ticked().join());
+    keyOn('#assign-ports-list', 'Escape');
+    await tick();
+    check('Esc closes the list, not the dialog; the focus returns to the button', !!q('#modal[open]') && q('#assign-ports-btn')!.getAttribute('aria-expanded') === 'false' && doc.activeElement === q('#assign-ports-btn') && (q('.assign-panel') as HTMLElement).hidden);
+    optOf('Gi1/0/2')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    optOf('Gi1/0/20')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await tick();
+    check('(back to the 10 ports Gi1/0/5–14)', ticked().length === 10 && /^10 ports: Gi1\/0\/5–14/.test(q('#assign-ports-btn')!.textContent || ''), ticked().join());
+    // trunk: several VLANs, then a native VLAN of those only
+    (q('#assign-mode-trunk') as HTMLElement).click();
+    await tick();
+    check('Trunk shows the model’s VLANs as checkboxes, a field for more, and a native VLAN that offers only "None" until VLANs are chosen', !(q('#modal .assign-sect[data-mode="trunk"]') as HTMLElement).hidden && (q('#modal .assign-sect[data-mode="access"]') as HTMLElement).hidden && q('#assign-trunk-list')!.querySelectorAll('input[type="checkbox"]').length >= 4 && Array.from((q('#assign-native') as HTMLSelectElement).options).map((o) => o.value).join() === '' && assignBtn()!.disabled, Array.from((q('#assign-native') as HTMLSelectElement).options).map((o) => o.value).join());
+    const box = (v: string): HTMLInputElement => q(`#assign-trunk-list input[data-vlan="${v}"]`) as HTMLInputElement;
+    box('10').click();
+    await tick();
+    check('one VLAN is no trunk: the preview says to choose Access, Assign stays unavailable', /A trunk carries two or more VLANs/.test(prevText()) && assignBtn()!.disabled, prevText());
+    box('20').click();
+    set('assign-trunk-extra', '100-102');
+    await tick();
+    const nativeOpts = (): string => Array.from((q('#assign-native') as HTMLSelectElement).options).map((o) => o.value).join();
+    check('the native VLAN offers None and the trunk’s chosen VLANs only (10, 20, 100–102), so one that isn’t carried can’t be chosen', nativeOpts() === ',10,20,100,101,102', nativeOpts());
+    set('assign-native', '20');
+    await tick();
+    check('the preview names the trunk with its native VLAN', /10 ports become Trunk · 10, 20, 100[-–]102 \(native 20\):\s*Gi1\/0\/5–14/.test(prevText()) && !assignBtn()!.disabled, prevText());
+    box('20').click();
+    await tick();
+    check('unticking the native VLAN takes it out of the choices and back to None', nativeOpts() === ',10,100,101,102' && (q('#assign-native') as HTMLSelectElement).value === '' && /\(native/.test(prevText()) === false, prevText());
+    set('assign-trunk-extra', '100-102 x');
+    await tick();
+    check('a VLAN field that is not VLANs or ranges is refused, with the text', /“x” is not a VLAN ID/.test(prevText()) && assignBtn()!.disabled, prevText());
+    set('assign-trunk-extra', '100-102');
+    box('20').click();
+    set('assign-native', '10');
     await tick();
     await answerDialog('assign');
     const ex = app.exportText();
     check(
-      '… applied in one undo step: Gi1/0/5–14 are in VLAN 30',
-      ['5', '6', '9', '10', '11', '14'].every((n) => new RegExp(`\\{id: Gi1/0/${n}, vlans: 30\\}`).test(ex)) && /\{id: Gi1\/0\/4, vlans: 10\}/.test(ex) && /\{id: Gi1\/0\/15, vlans: 20\}/.test(ex) && md.canUndo() === 'Assign VLANs to 10 ports',
+      '… applied in one undo step: Gi1/0/5–14 are trunks of 10, 20, 100–102 with native 10; the others are as they were',
+      ['5', '6', '9', '10', '11', '14'].every((n) => new RegExp(`\\{id: Gi1/0/${n}, vlans: \\[10, 20, 100-102\\], native: 10\\}`).test(ex)) && /\{id: Gi1\/0\/4, vlans: 10\}/.test(ex) && /\{id: Gi1\/0\/15, vlans: 20\}/.test(ex) && md.canUndo() === 'Assign VLANs to 10 ports',
       md.canUndo() || '',
     );
     md.undo();
     await afterEdit();
     check('… one undo: the file as it was', app.exportText() === yamlBefore);
+    // access, written by the dialog; Remove VLANs
+    app.select('device:acc1');
+    await tick();
+    click('#side-body button[data-act="assign-vlans"]');
+    await tick(10);
+    check('opened from the device (no port selected), nothing is ticked', ticked().length === 0 && !on('Gi1/0/5'), ticked().join());
+    (q('#assign-ports-btn') as HTMLElement).click();
+    optOf('Gi1/0/5')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    optOf('Gi1/0/14')!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    set('assign-access', '30');
+    await tick();
+    await answerDialog('assign');
+    const ex2 = app.exportText();
+    check(
+      'Access VLAN 30 on Gi1/0/5–14 is written as vlans: 30 on each, in one undo step',
+      ['5', '6', '9', '10', '11', '14'].every((n) => new RegExp(`\\{id: Gi1/0/${n}, vlans: 30\\}`).test(ex2)) && /\{id: Gi1\/0\/4, vlans: 10\}/.test(ex2) && /\{id: Gi1\/0\/15, vlans: 20\}/.test(ex2) && md.canUndo() === 'Assign VLANs to 10 ports',
+      md.canUndo() || '',
+    );
+    md.undo();
+    await afterEdit();
+    click('#side-body button[data-act="assign-vlans"]');
+    await tick(10);
+    (q('#assign-ports-btn') as HTMLElement).click();
+    optOf('Gi1/0/47')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    optOf('Gi1/0/48')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    (q('#assign-mode-remove') as HTMLElement).click();
+    await tick();
+    check('Remove VLANs: the preview says the two trunks become "No VLANs"', /2 ports become No VLANs:\s*Gi1\/0\/47, Gi1\/0\/48/.test(prevText()) && !assignBtn()!.disabled, prevText());
+    await answerDialog('assign');
+    const ex3 = app.exportText();
+    check('… the ports lose their VLANs and native VLAN (the description stays)', /\{id: Gi1\/0\/47, description: to acc3\}/.test(ex3) && /\{id: Gi1\/0\/48, description: uplink to core1\}/.test(ex3), ex3.split('\n').filter((l) => /Gi1\/0\/4[78],/.test(l)).join(' | '));
+    md.undo();
+    await afterEdit();
+    check('… one undo: the file as it was', app.exportText() === yamlBefore);
+    // ports that can't be chosen: a routed port, an aggregate's members; the aggregate is listed
+    app.select('device:core1');
+    await tick();
+    click('#side-body button[data-act="assign-vlans"]');
+    await tick(10);
+    (q('#assign-ports-btn') as HTMLElement).click();
+    await tick();
+    const dis = (id: string): string => (optOf(id) && optOf(id)!.getAttribute('aria-disabled') === 'true' ? (optOf(id)!.textContent || '') : '');
+    check(
+      'a routed port and an aggregate’s members are listed but can’t be ticked, each saying why; the aggregate itself is listed',
+      /Routed: no VLANs/.test(dis('Te1/3')) && /Member of Po1/.test(dis('Te1/1')) && /Member of Po1/.test(dis('Te1/2')) && !!optOf('Po1') && !optOf('Po1')!.hasAttribute('aria-disabled') && /Trunk · 10, 20, 99 \(native 99\)/.test(optOf('Po1')!.textContent || '') && !optOf('Vlan10'),
+      Array.from(lb.querySelectorAll('[role="option"]')).map((x) => x.getAttribute('data-port') + (x.getAttribute('aria-disabled') ? '(off)' : '')).join(' '),
+    );
+    optOf('Te1/3')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    (q('#assign-ports-all') as HTMLElement).click();
+    await tick();
+    check('a click on a disabled port, and Select all shown, never tick one: only Gi1/0/1 and Po1 are ticked', ticked().sort().join() === 'Gi1/0/1,Po1', ticked().join());
+    await answerDialog('cancel');
+    check('Cancel changes nothing', app.exportText() === yamlBefore && !md.canUndo());
     // a VLAN interface: its bridge ports, read-only, grouped by mode, each a link
     app.select('iface:core1:Vlan10');
     await tick();

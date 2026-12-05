@@ -12,6 +12,17 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Assign VLANs to ports…** no longer asks for a range *From* / *To*: pick the
+  ports in a drop-down list of the device's ports and aggregates (each with
+  its current mode and what it connects to), filter it, use *Select all shown*
+  or Shift+click for a run. Then choose **Access** (one VLAN from the model's
+  VLANs, or another number), **Trunk** (tick VLANs and add ranges; the native
+  VLAN can only be one of them) or **Remove VLANs**. The preview names the
+  ports that change and those already unchanged. Routed ports and aggregate
+  members are listed but cannot be chosen. One undo step, as before.
+
 ### Added
 
 - **Export → Export as draw.io…** saves the whole model as a `.drawio` file

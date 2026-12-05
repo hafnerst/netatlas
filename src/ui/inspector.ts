@@ -11,7 +11,7 @@
  * an interface, the ports carrying a VLAN interface's networks) are computed from the current
  * model on every render, are read-only, and are never written to the file.
  */
-import { DocMap, DocNode, ENTITY_KINDS, EntityKind, IfaceEntry, KEY_ORDER, ModelDoc, Path, RouteEntry, SECTION, kindOfSection, portIdFor, portRange, DeviceModelKey } from '../editor/document';
+import { DocMap, DocNode, ENTITY_KINDS, EntityKind, IfaceEntry, KEY_ORDER, ModelDoc, Path, RouteEntry, SECTION, kindOfSection, DeviceModelKey } from '../editor/document';
 import { LINK_STATE, POLICY_PROTOCOLS, REDISTRIBUTE_SOURCES, ROUTE_POLICY_KEYS } from '../model/routing-policy';
 import { BlockTarget } from '../editor/yaml-block';
 import { DialogOpts } from './dialogs';
@@ -36,6 +36,7 @@ import { parsePrefix } from '../model/ip';
 import { MAX_DOCS, docHref, docListsOf, docSuggestions } from '../model/doc-link';
 import { DocEntry, attachDocSuggest, docEntries } from './doc-links';
 import { suggestedServices } from '../analysis/identity';
+import { askAssignVlans, AssignPort } from './assign-vlans';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
 import { ACCESS_TEXT, DATA_TEXT, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
@@ -2432,7 +2433,7 @@ export class Editor {
         this.e('span', { class: 'ctl row' }, [
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-iface', 'data-index': String(devIndex), title: 'Add one physical interface' }, ['+ Interface']),
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-range', 'data-index': String(devIndex), title: 'Add a numbered range of physical interfaces, e.g. ge 1/1 to ge 1/24' }, ['+ Port Range']),
-          phys.length ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'assign-vlans', 'data-index': String(devIndex), title: 'Give a range of ports the same VLANs, in one step' }, ['Assign VLANs to ports…']) : null,
+          phys.length ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'assign-vlans', 'data-index': String(devIndex), title: 'Choose ports from a list and give them the same VLANs (access, trunk, or none), in one step' }, ['Assign VLANs to ports…']) : null,
         ]),
       ]),
       phys.length ? null : this.e('p', { class: 'muted small' }, ['Ports: the only interfaces that can be cabled.']),
@@ -5228,88 +5229,62 @@ export class Editor {
   }
 
   /**
-   * Assign VLANs to ports…: a range of ports (written as for "+ Port
-   * Range": first and last name; one name for one port), the VLANs and the
-   * native VLAN; a preview says which ports change. Applied as one undo
-   * step; Cancel, or a range with a port the device doesn't have, changes
-   * nothing.
+   * Assign VLANs to ports…: the ports are ticked in a list (src/ui/assign-vlans.ts), then
+   * Access (one VLAN), Trunk (several, with an optional native VLAN) or Remove
+   * VLANs; a preview says which ports change. Applied as one undo step;
+   * Cancel changes nothing. The port selected when it opens is ticked.
    */
   private async assignVlans(devIndex: number): Promise<void> {
     const doc = this.doc;
-    const ports = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && !!e.id).map((e) => e.id as string);
-    const from = this.e('input', { type: 'text', id: 'assign-from', spellcheck: 'false', autocomplete: 'off', placeholder: ports[0] || 'Gi1/0/1' }) as HTMLInputElement;
-    const to = this.e('input', { type: 'text', id: 'assign-to', spellcheck: 'false', autocomplete: 'off', placeholder: '(one port: leave empty)' }) as HTMLInputElement;
-    const vl = this.e('input', { type: 'text', id: 'assign-vlans', spellcheck: 'false', autocomplete: 'off', placeholder: '10, or 10, 20, 30-39' }) as HTMLInputElement;
-    const nat = this.e('input', { type: 'text', id: 'assign-native', spellcheck: 'false', autocomplete: 'off', inputmode: 'numeric', placeholder: '(none: every VLAN tagged)' }) as HTMLInputElement;
-    const preview = this.e('div', { id: 'assign-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite' });
-    let apply: HTMLButtonElement | null = null;
-    const plan = (): { ok: true; ids: string[] } | { ok: false; error: string } => {
-      const a = from.value.trim();
-      const b = to.value.trim();
-      if (!a) return { ok: false, error: 'Enter the first port (and the last one for a range).' };
-      let ids: string[];
-      if (!b || b === a) ids = [portIdFor(a)];
-      else {
-        const r = portRange(a, b);
-        if (!r.ok) return r;
-        ids = r.ports.map((x) => x.id);
-      }
-      const missing = ids.filter((x) => ports.indexOf(x) < 0);
-      if (missing.length) return { ok: false, error: `Not a port of this device: ${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ` and ${missing.length - 4} more` : ''}. Nothing is changed.` };
-      if (!vl.value.trim()) return { ok: false, error: 'Enter the VLANs: one (access ports) or several (trunks).' };
-      return { ok: true, ids };
-    };
-    const refresh = (): void => {
-      while (preview.firstChild) preview.removeChild(preview.firstChild);
-      const pl = plan();
-      preview.setAttribute('data-state', pl.ok ? 'ok' : 'error');
-      if (pl.ok) {
-        const n = vl.value.split(/[,\s]+/).filter((x) => !!x);
-        const kind = n.length === 1 && !/-/.test(n[0]) ? `access ports in VLAN ${n[0]}` : `trunks of ${vl.value.trim()}${nat.value.trim() ? ` (native ${nat.value.trim()})` : ''}`;
-        preview.appendChild(this.e('div', { class: 'range-count' }, [`${pl.ids.length} port${pl.ids.length === 1 ? '' : 's'} become ${kind}:`]));
-        preview.appendChild(this.e('div', { class: 'range-list ro' }, [portRuns(pl.ids).map((r) => r.text).join(', ')]));
-      } else preview.appendChild(this.e('div', { class: 'field-err' }, [pl.error]));
-      if (apply) apply.disabled = !pl.ok;
-    };
-    const answer = await this.host.dialog({
-      help: 'routes', title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
-      body: [
-        this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['From ', from]), this.e('label', { class: 'dl-label' }, ['To ', to])]),
-        this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['VLANs ', vl]), this.e('label', { class: 'dl-label' }, ['Native VLAN ', nat])]),
-        preview,
-        this.e('p', { class: 'muted small' }, ['Their VLANs are replaced; one VLAN makes access ports, several make trunks. You can undo this with Ctrl+Z.']),
-      ],
-      buttons: [
-        { label: 'Cancel', value: 'cancel' },
-        { label: 'Assign', value: 'assign', kind: 'primary' },
-      ],
-      ready: (dialog) => {
-        apply = dialog.querySelector('[data-value="assign"]') as HTMLButtonElement | null;
-        for (const input of [from, to, vl, nat]) {
-          input.addEventListener('input', refresh);
-          input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && apply && !apply.disabled) {
-              e.preventDefault();
-              apply.click();
-            }
-          });
-        }
-        refresh();
-        from.focus();
-      },
+    const model = doc.result.model;
+    const devId = doc.text(['devices', devIndex, 'id']) || '';
+    const ports: AssignPort[] = [];
+    for (const en of doc.interfaceEntries(devIndex)) {
+      const id = en.id;
+      if (!id) continue;
+      const mem = en.kind === 'logical' ? doc.get(en.path.concat('members')) : undefined;
+      const members = mem && mem.kind === 'seq' ? mem.items.length : 0;
+      const aggregate = members > 0;
+      if (en.kind !== 'interface' && !aggregate) continue;
+      const l2 = model ? portL2(model, devId, id) : undefined;
+      const lag = model && en.kind === 'interface' ? lagOf(model, devId, id) : undefined;
+      const lid = model ? model.index.ifaceLink.get(ifaceKey(devId, id)) : undefined;
+      const link = lid !== undefined && model ? model.index.links.get(lid) : undefined;
+      const far = link ? (link.a.device === devId && link.a.iface === id ? link.b : link.a) : undefined;
+      const nat = doc.text(en.path.concat('native'));
+      const carries = !!l2 && (l2.kind === 'access' || l2.kind === 'trunk');
+      ports.push({
+        id,
+        now: portBadgeText(l2) || 'No VLANs',
+        vlans: carries && l2 ? l2.vlans : [],
+        native: nat !== undefined && /^[0-9]+$/.test(nat) ? Number(nat) : l2 ? l2.native : undefined,
+        peer: far ? (far.iface !== undefined ? `${far.device}:${far.iface}` : far.device) : aggregate ? `${members} member port${members === 1 ? '' : 's'}` : '',
+        disabled: doc.text(en.path.concat('routed')) === 'true' ? 'Routed: no VLANs' : lag !== undefined ? `Member of ${lag}: set the VLANs there` : undefined,
+      });
+    }
+    const vlans = model
+      ? vlanChoices(model).map((v) => {
+          const named = model.networks.filter((n) => n.vlan === v.id).map((n) => n.label || n.id);
+          return { id: v.id, name: named[0] || '' };
+        })
+      : [];
+    const sel = this.selectedRef();
+    const [selKind, selDev, selPort] = sel ? sel.split(':') : [];
+    const plan = await askAssignVlans(this.d, (o) => this.host.dialog(o), {
+      help: 'routes',
+      title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
+      ports,
+      vlans,
+      preselect: selKind === 'iface' && selDev === devId && selPort ? [sel ? sel.slice(`iface:${devId}:`.length) : ''] : [],
     });
-    if (answer !== 'assign') return;
-    const pl = plan();
-    if (!pl.ok) {
-      this.host.toast(pl.error);
-      return;
-    }
-    const r = doc.assignPortVlans(devIndex, pl.ids, vl.value, nat.value.trim());
+    if (!plan) return;
+    const r = doc.assignPortVlans(devIndex, plan.ids, plan.text, plan.native);
     if (!r.done) {
-      this.host.toast(`Not a port of this device: ${r.missing.join(', ')}. Nothing is changed.`);
+      this.host.toast(r.missing.length ? `Not a port of this device: ${r.missing.join(', ')}. Nothing is changed.` : 'Nothing to change.');
       return;
     }
-    this.host.changed(`VLANs ${vl.value.trim()} assigned to ${r.done} port${r.done === 1 ? '' : 's'} of ${this.devName(devIndex)}.`);
+    const n = `${r.done} port${r.done === 1 ? '' : 's'} of ${this.devName(devIndex)}`;
+    this.host.changed(plan.mode === 'remove' ? `VLANs removed from ${n}.` : `${plan.mode === 'access' ? 'Access VLAN' : 'Trunk VLANs'} ${plan.text}${plan.native ? ` (native ${plan.native})` : ''} assigned to ${n}.`);
   }
 
   /**

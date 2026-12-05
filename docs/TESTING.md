@@ -816,8 +816,12 @@ manual check below (other browsers, real zoom, the file dialogs) is not.
       VLAN 20 goes. Remove VLAN 10: the field shows the error *needs its
       VLANs* and Problems lists it; clicking it puts the cursor back in the
       field; **Same as Gi1/0/2** fills it in. Select *acc1* and press
-      **Assign VLANs to ports…**: from `Gi1/0/5` to `Gi1/0/14`, VLANs `30`:
-      the preview lists 10 ports; **Assign**, then one Ctrl+Z restores them.
+      **Assign VLANs to ports…**: open the port list, Shift+click
+      `Gi1/0/5` then `Gi1/0/14` (or use the filter and **Select all shown**),
+      keep **Access** and choose VLAN `30`: the preview lists 10 ports;
+      **Assign**, then one Ctrl+Z restores them. Repeat with **Trunk**
+      (tick 10 and 20, native VLAN 10: only the ticked VLANs are offered) and
+      **Remove VLANs**; use the arrow keys, Space and Esc in the list.
       Select *core1:Vlan10*: **Bridge ports** lists *Trunk: Gi1/0/1, Po1*,
       read-only, and the diagram highlights those ports and their cables,
       Po1's members included. Start the simulation and ping from *pc1* to
