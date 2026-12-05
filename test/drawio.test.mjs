@@ -17,13 +17,7 @@ const S = load('diagram/session.js');
 
 /** The file of a model, as App.drawioFile makes it. */
 function fileOf(m, version = 'test') {
-  const pages = D.DRAWIO_PAGES.map((p) => {
-    const s = new S.Session(m);
-    s.setView(p.view);
-    const r = s.render();
-    return { ...p, root: r.root, routes: r.routes };
-  });
-  return D.drawioFile({ model: m, pages, version, tooltip: (ref) => panels.tooltipFor(m, ref) });
+  return D.drawioModelFile(m, version, (ref) => panels.tooltipFor(m, ref));
 }
 
 const modelOf = (name) => sessionFromYaml(example(name)).session.model;
@@ -190,15 +184,25 @@ const refsIn = (pages) => new Set(pages.flatMap((p) => p.cells.filter((c) => c.d
 
 // --------------------------------------------------------------------- the tests
 
-test('every public example: well-formed, the mxGraph structure (cells 0 and 1, references resolve, ids unique per page), two pages', () => {
+test('every public example: well-formed, the mxGraph structure (cells 0 and 1, references resolve, ids unique per page), Physical, Logical and a page per saved view', () => {
+  let views = 0;
   for (const name of publicExampleNames) {
-    const res = fileOf(modelOf(name));
+    const m = modelOf(name);
+    const res = fileOf(m);
     const pages = checkStructure(res.text);
-    assert.deepEqual(pages.map((p) => [p.id, p.name]), [['physical', 'Physical'], ['logical', 'Logical']], name);
+    const want = [['physical', 'Physical'], ['logical', 'Logical']].concat(m.views.map((v) => ['view-' + v.id, D.viewPageName(v)]));
+    assert.deepEqual(pages.map((p) => [p.id, p.name]), want, name);
+    assert.deepEqual(res.pages, want.map((w) => w[1]), name);
+    assert.equal(res.views, m.views.length, name);
+    views += m.views.length;
+    assert.deepEqual(res.skipped, [], `${name}: every saved view has a page`);
     assert.deepEqual(res.lost, [], `${name}: nothing it draws is left out`);
-    assert.match(res.text, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<mxfile host="NetAtlas" agent="NetAtlas test" pages="2">/);
+    assert.match(res.text, new RegExp(`^<\\?xml version="1\\.0" encoding="UTF-8"\\?>\\n<mxfile host="NetAtlas" agent="NetAtlas test" pages="${want.length}">`));
     assert.doesNotMatch(res.text, /compressed="true"|modified=|<diagram[^>]*>[^<]|<mxfile[^>]* version=/, 'uncompressed, no time stamp, no version of draw.io claimed');
+    // a saved view's cells are its own: their ids carry the view's
+    for (const p of pages.slice(2)) for (const c of p.cells) assert.ok(c.id === '0' || c.id === '1' || c.id.startsWith('v:' + p.id.slice(5) + ':'), `${name} ${p.name}: ${c.id}`);
   }
+  assert.ok(views >= 4, 'the examples have saved views');
 });
 
 test('every device, cable, group, network, relation and interconnect of an example is in the file', () => {
@@ -389,6 +393,143 @@ test('deterministic: the same model gives the same bytes, also with its lists in
     const r = modelOf(name);
     for (const k of ['devices', 'links', 'networks', 'groups', 'relations', 'interconnects', 'protocols']) if (Array.isArray(r[k])) r[k].reverse();
     assert.equal(fileOf(r).text, a, `${name} reversed`);
+    // with the saved views reversed too, their pages come in the new order, each byte-identical
+    if (r.views.length > 1) {
+      r.views.reverse();
+      const b = fileOf(r).text;
+      const byId = (t) => new Map(Array.from(t.matchAll(/<diagram id="([^"]*)"[\s\S]*?<\/diagram>/g), (x) => [x[1], x[0]]));
+      const pa = byId(a);
+      const pb = byId(b);
+      assert.deepEqual(Array.from(pb.keys()), ['physical', 'logical'].concat(r.views.map((v) => 'view-' + v.id)), name);
+      for (const [id, page] of pa) assert.equal(pb.get(id), page, `${name}: page ${id} with the views reversed`);
+    }
+  }
+});
+
+const VIEWS = `netatlas: 1
+title: Views
+groups:
+  - {id: g1, label: G}
+devices:
+  - {id: r1, type: router, group: g1, interfaces: [{id: ge0, ip: 10.0.0.1/24}]}
+  - {id: r2, type: router, group: g1, interfaces: [{id: ge0, ip: 10.0.0.2/24}]}
+  - {id: s1, type: server, interfaces: [{id: eth0, ip: 10.0.0.9/24}]}
+links:
+  - {id: l1, a: r1:ge0, b: r2:ge0}
+networks:
+  - {id: n1, cidr: 10.0.0.0/24}
+relations:
+  - {id: o1, protocol: ospf, endpoints: [r1:ge0, r2:ge0]}
+  - {id: b1, protocol: bgp, endpoints: [r1:ge0, r2:ge0]}
+views:
+  - {id: va, name: Same, view: physical}
+  - {id: vb, name: Same, view: physical, devices: [r1, r2]}
+  - {id: vc, name: Same, view: logical, hide_protocols: [bgp]}
+  - {id: none, name: Nothing, view: physical, hide_types: [router, server]}
+  - {id: badfocus, name: Bad focus, view: logical, focus: {target: r1, context: vlan, vlan: 999}}
+  - {id: hostile, name: "<b>&x</b> \\"q\\" ]]> <img src=x onerror=alert(1)>", view: physical, devices: [s1]}
+`;
+
+test('saved views: a page each in the model’s order, duplicate names told apart by the view’s id, a view that shows nothing named not drawn, a refused focus drawn without it', () => {
+  const m = model(VIEWS);
+  const res = fileOf(m);
+  const pages = checkStructure(res.text);
+  const hostile = '<b>&x</b> "q" ]]> <img src=x onerror=alert(1)>';
+  assert.deepEqual(
+    pages.map((p) => [p.id, p.name]),
+    [
+      ['physical', 'Physical'],
+      ['logical', 'Logical'],
+      ['view-va', 'Physical · Same (va)'],
+      ['view-vb', 'Physical · Same (vb)'],
+      ['view-vc', 'Logical · Same'],
+      ['view-badfocus', 'Logical · Bad focus'],
+      ['view-hostile', 'Physical · ' + hostile],
+    ],
+  );
+  assert.equal(res.views, 5);
+  assert.deepEqual(res.skipped, ['the view “Nothing” (it shows no device)']);
+  assert.deepEqual(res.lost, ['the focus of the view “Bad focus” on r1 (drawn without it)']);
+  // the page name is plain text in draw.io (its tabs and menus write it as text): XML-escaped only, never as markup
+  assert.ok(res.text.includes('name="Physical · &lt;b&gt;&amp;x&lt;/b&gt; &quot;q&quot; ]]&gt; &lt;img src=x onerror=alert(1)&gt;"'));
+  assert.doesNotMatch(res.text, /<b>|<img|&amp;lt;/);
+  // each page shows what opening its view shows
+  const devs = (p) => Array.from(refsIn([p])).filter((r) => r.startsWith('device:')).sort();
+  const by = new Map(pages.map((p) => [p.id, p]));
+  assert.deepEqual(devs(by.get('view-va')), ['device:r1', 'device:r2', 'device:s1']);
+  assert.deepEqual(devs(by.get('view-vb')), ['device:r1', 'device:r2']);
+  assert.deepEqual(devs(by.get('view-hostile')), ['device:s1']);
+  // a hidden protocol: neither its relation nor its (empty) layer
+  const vc = by.get('view-vc');
+  assert.ok(refsIn([vc]).has('relation:o1'));
+  assert.ok(!refsIn([vc]).has('relation:b1'));
+  assert.ok(!vc.cells.some((c) => c.id === 'v:vc:layer:proto:bgp'));
+  assert.ok(vc.cells.some((c) => c.id === 'v:vc:layer:proto:ospf'));
+  // stable: the same bytes again
+  assert.equal(fileOf(model(VIEWS)).text, res.text);
+});
+
+test('a saved view’s page is drawn as App.openSavedView shows it (diagram/saved-view.ts on a fresh session): its devices and collapsed groups', () => {
+  const SV = load('diagram/saved-view.js');
+  const m = modelOf('private-house.yaml');
+  const pages = pagesOf(fileOf(m).text);
+  for (const v of m.views) {
+    const s = new S.Session(m);
+    SV.applyViewState(s, v);
+    const f = SV.viewFocus(m, v);
+    if (f) assert.ok(s.setFocus(f.ref, f.hops, f.context), v.id);
+    const want = Array.from(new Set(s.viewModel().devices.filter((d) => s.shownDevices(v.view).has(d.id) || d.id.startsWith('⊞')).map((d) => 'device:' + d.id))).sort();
+    const p = pages.find((x) => x.id === 'view-' + v.id);
+    const got = Array.from(refsIn([p])).filter((r) => r.startsWith('device:')).sort();
+    assert.ok(got.length > 0 && got.length < m.devices.length + 5, v.id);
+    for (const d of got) assert.ok(want.includes(d) || d.startsWith('device:⊞'), `${v.id}: ${d}`);
+  }
+  const iot = pages.find((x) => x.id === 'view-iot-vlan');
+  const phys = pages[0];
+  assert.ok(refsIn([iot]).size < refsIn([phys]).size, 'the VLAN focus shows less than the whole model');
+  const basement = pages.find((x) => x.id === 'view-basement');
+  assert.ok(Array.from(refsIn([basement])).some((r) => r.startsWith('device:⊞')), 'the collapsed floors are one box each');
+});
+
+test('a legend on each page: a group beside the diagram on the top layer "Legend", plain text, protocols in their colours; the networks overview with it', () => {
+  const L = load('diagram/legend.js');
+  const P = load('diagram/palette.js');
+  for (const name of ['enterprise-wan.yaml', 'private-house.yaml']) {
+    const m = modelOf(name);
+    for (const p of pagesOf(fileOf(m).text)) {
+      const layers = p.cells.filter((c) => c.cell.attrs.parent === '0');
+      const top = layers[layers.length - 1];
+      assert.equal(top.cell.attrs.value, 'Legend', `${name} ${p.name}: the top layer`);
+      const boxes = p.cells.filter((c) => c.cell.attrs.parent === top.id);
+      assert.equal(boxes.length, 2, `${name} ${p.name}: the legend and the networks overview`);
+      const inside = (b) => p.cells.filter((c) => c.cell.attrs.parent === b.id);
+      for (const b of boxes) {
+        assert.match(b.cell.attrs.style, /container=1;/);
+        for (const c of inside(b)) {
+          assert.equal(c.data, null, 'no data, no tooltip, no link');
+          assert.match(c.cell.attrs.style, /html=0;/);
+        }
+      }
+      const texts = boxes.flatMap(inside).map((c) => c.cell.attrs.value).filter((v) => v);
+      const view = p.id === 'logical' || (p.name.startsWith('Logical') && p.id !== 'physical') ? 'logical' : 'physical';
+      assert.ok(texts.includes(`Legend — ${view} view`), `${name} ${p.name}: ${texts[0]}`);
+      assert.ok(texts.includes(`Networks — ${view} view`), `${name} ${p.name}`);
+      // beside the diagram: right of every box of the main layer
+      const geo = (c) => kids(c.cell, 'mxGeometry')[0].attrs;
+      const right = Math.max(...p.cells.filter((c) => c.cell.attrs.parent === '1' && c.cell.attrs.vertex === '1').map((c) => Number(geo(c).x) + Number(geo(c).width)));
+      for (const b of boxes) assert.ok(Number(geo(b).x) >= right, `${name} ${p.name}: the legend covers nothing`);
+      if (p.id === 'logical' && name === 'enterprise-wan.yaml') {
+        const svgs = boxes.flatMap(inside).map((c) => /image=data:image\/svg\+xml,([A-Za-z0-9+/=]+);/.exec(c.cell.attrs.style)).filter((x) => x).map((x) => Buffer.from(x[1], 'base64').toString('utf8'));
+        const items = L.exportLegendSections(m, 'logical', { hiddenProtocols: new Set(), showNetworks: true, byName: true }).flatMap((s) => s.items).filter((i) => i.protocol);
+        assert.ok(items.length >= 8);
+        for (const i of items) {
+          assert.ok(texts.includes(i.label), i.label);
+          const c = P.themedColor(i.swatch[0].attrs.stroke, 'light').toLowerCase();
+          assert.ok(svgs.some((t) => t.includes(`stroke="${c}"`)), `${i.protocol} in its colour ${c}`);
+        }
+        for (const t of svgs) assert.doesNotMatch(t, /class=|style=|<script|href/, 'paint written out, nothing else');
+      }
+    }
   }
 });
 
@@ -416,6 +557,6 @@ test('escaping and base64 helpers', () => {
   assert.equal(xmlAttr('\u0001\udc00'), '\ufffd\ufffd');
   assert.equal(xmlAttr('\ud800\ud800\udc00'), '\ufffd\ud800\udc00', 'a lone high surrogate before a pair');
   assert.equal(D.htmlText('<a href="x">&</a>'), '&lt;a href="x"&gt;&amp;&lt;/a&gt;');
-  for (const s of ['', 'a', 'ab', 'abc', 'abcd', '<svg xmlns="x"/>']) assert.equal(base64(s), Buffer.from(s, 'latin1').toString('base64'));
+  for (const s of ['', 'a', 'ab', 'abc', 'abcd', '<svg xmlns="x"/>', '⚠ · —', '😀']) assert.equal(base64(s), Buffer.from(s, 'utf8').toString('base64'));
   assert.deepEqual(pathPoints('M1 2L3 4H5V6Z'), [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 4 }, { x: 5, y: 6 }]);
 });
