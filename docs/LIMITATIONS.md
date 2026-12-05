@@ -1139,9 +1139,13 @@ apostrophe, so a spreadsheet does not read it as a formula.
   SVG export has no such limit).
 * **The draw.io export goes one way.** Changes made in draw.io never come
   back into the model, and the file holds no YAML. It holds what the two
-  diagrams draw of the complete model with its stored layout (not the
-  window's filters, focus or simulation, not saved views, analyses,
-  simulations, demands, expectations or experiments). draw.io has one link
+  diagrams draw of the complete model with its stored layout, and a page
+  per saved view as opening it draws it (not the window's filters, focus
+  or simulation, not analyses, simulations, demands, expectations or
+  experiments). A saved view's zoom is not kept: draw.io shows the whole
+  page. A view that shows no device gets no page, and one whose focus can't
+  be shown is drawn without it; the export's message names both. The
+  legend's swatches are pictures, not shapes to edit. draw.io has one link
   per shape: an object with several documentation links gets one small
   link icon per link. draw.io measures text with its own fonts, so a long
   label can wrap or overflow a little differently; a shape moved in
