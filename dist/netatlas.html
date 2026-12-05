@@ -1048,6 +1048,45 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .modal-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .dl-label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .dl-label input { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; }
+/* Assign VLANs to ports…: the port list (an inline listbox under its button), the mode choice, the VLAN choices */
+dialog#modal.assign-vlans-dialog { max-width: 640px; }
+.assign-vlans-dialog .modal-body { display: flex; flex-direction: column; gap: 10px; }
+.assign-vlans-dialog .modal-body > * { flex: none; }
+.assign-vlans-dialog .dl-label select, .assign-vlans-dialog .dl-label input[type="text"] { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; font-weight: 400; max-width: 100%; }
+.assign-ports-btn { display: block; width: 100%; padding: 6px 9px; text-align: left; font-size: 13px; font-weight: 400; color: var(--text); background: var(--canvas); border: 1px solid var(--control-border); border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assign-panel { margin-top: 4px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); }
+.assign-panel[hidden], .assign-empty[hidden] { display: none; }
+.assign-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+.assign-tools .assign-filter { flex: 1 1 160px; min-width: 0; }
+.assign-count { display: block; margin-bottom: 4px; }
+ul.assign-list { margin: 0; padding: 0; list-style: none; max-height: min(220px, 32vh); overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); }
+ul.assign-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+li.assign-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; cursor: pointer; border-bottom: 1px solid var(--border); }
+li.assign-opt[hidden] { display: none; }
+li.assign-opt:last-child { border-bottom: 0; }
+li.assign-opt:hover { background: var(--accent-soft); }
+li.assign-opt.active { outline: 2px solid var(--accent); outline-offset: -2px; }
+li.assign-opt[aria-disabled="true"] { cursor: default; }
+li.assign-opt[aria-disabled="true"]:hover { background: none; }
+.assign-box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--control-border); border-radius: 3px; background: var(--panel); color: var(--text); font-size: 12px; line-height: 1; }
+li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.assign-name { font-weight: 600; overflow-wrap: anywhere; }
+.assign-now { align-self: center; }
+.assign-peer, .assign-why { font-size: 12px; overflow-wrap: anywhere; }
+.assign-why { color: var(--muted); font-style: italic; }
+.assign-modes { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--control-border); border-radius: 6px; overflow: hidden; align-self: flex-start; max-width: 100%; }
+.assign-seg { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; font-size: 13px; color: var(--text); background: var(--canvas); cursor: pointer; border-right: 1px solid var(--control-border); }
+.assign-seg:last-child { border-right: 0; }
+.assign-seg input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.assign-seg:has(input:checked) { background: var(--accent); color: var(--on-accent); }
+.assign-seg:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+.assign-seg:has(input:checked:focus-visible) { outline-color: var(--on-accent); }
+.assign-sect { display: flex; flex-direction: column; gap: 8px; }
+.assign-sect[hidden] { display: none; }
+.assign-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 120px; overflow: auto; padding: 4px 2px; }
+.assign-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text); }
+.range-same { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+@media (forced-colors: active) { li.assign-opt.on .assign-box, .assign-seg:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; } li.assign-opt.active { outline-color: Highlight; } }
 .dl-warn { margin-top: 10px; border-left: 4px solid var(--error); padding: 6px 10px; background: var(--canvas); border-radius: 4px; }
 #toast { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: var(--z-announce); background: var(--text); color: var(--panel); padding: 6px 14px; border-radius: 8px; font-size: 12.5px; box-shadow: 0 6px 18px var(--shadow); max-width: 80%; }
 /* errors marked on the diagram */
@@ -78021,7 +78060,7 @@ steps: [
 'In the **Logical** view each device shows its routes as a route table in its box, one line per route. A dotted line with an arrow leads from a route to the interface its next hop belongs to. The **Routes** switch in **Filters** hides them; nothing moves.',
 'Select a port: its **VLANs** say what it carries. One VLAN makes an **access port**, several a **trunk**. Type a VLAN or a range (`30-39`) and press `Enter` or a comma; while you type, the model\'s VLANs are offered with their names (`↑` `↓`, `Enter`). `Backspace` in the empty field removes the last one, **×** any one.',
 'A trunk has a **Native VLAN** (untagged; *None*: every VLAN tagged). A Layer 3 switch\'s port can be a **Routed port** instead. The mode is written beside the field: *Access · VLAN 10*, *Trunk · 10, 20 (native 10)*, *Routed*.',
-'A switch port needs its VLANs: without them it is an error at the field and in **Problems**. **Same as …** copies a neighbouring port\'s VLANs, **VLANs of the connected port** the far end\'s. **Assign VLANs to ports…** on a device gives a range of ports the same VLANs in one step.',
+'A switch port needs its VLANs: without them it is an error at the field and in **Problems**. **Same as …** copies a neighbouring port\'s VLANs, **VLANs of the connected port** the far end\'s. **Assign VLANs to ports…** on a device gives the ports you tick in its list (filter them, Select all shown, Shift+click for a run) the same VLANs in one step: **Access** (one VLAN), **Trunk** (several, with an optional native VLAN) or **Remove VLANs**.',
 'A **VLAN interface** (`Vlan10`) is bound to every port of its VLAN by itself: its **Bridge ports** are listed, read-only. On a router, a port without VLANs is routed; its subinterfaces (`ge-0/0/2.10`) tag their VLANs on it.',
 'The **Physical** view writes each port\'s VLANs under its name: `A 10` (access), `T 10,20 · N 99` (trunk, native 99); trunks have a thick frame.',
 ],
@@ -79237,6 +79276,7 @@ const ip_1 = __req("model/ip");
 const doc_link_1 = __req("model/doc-link");
 const doc_links_1 = __req("ui/doc-links");
 const identity_1 = __req("analysis/identity");
+const assign_vlans_1 = __req("ui/assign-vlans");
 const helpers_1 = __req("analysis/helpers");
 const types_3 = __req("model/types");
 const interconnect_1 = __req("model/interconnect");
@@ -81338,7 +81378,7 @@ this.e('h4', {}, [`Physical interfaces (${phys.length})`]),
 this.e('span', { class: 'ctl row' }, [
 this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-iface', 'data-index': String(devIndex), title: 'Add one physical interface' }, ['+ Interface']),
 this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-range', 'data-index': String(devIndex), title: 'Add a numbered range of physical interfaces, e.g. ge 1/1 to ge 1/24' }, ['+ Port Range']),
-phys.length ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'assign-vlans', 'data-index': String(devIndex), title: 'Give a range of ports the same VLANs, in one step' }, ['Assign VLANs to ports…']) : null,
+phys.length ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'assign-vlans', 'data-index': String(devIndex), title: 'Choose ports from a list and give them the same VLANs (access, trunk, or none), in one step' }, ['Assign VLANs to ports…']) : null,
 ]),
 ]),
 phys.length ? null : this.e('p', { class: 'muted small' }, ['Ports: the only interfaces that can be cabled.']),
@@ -83949,90 +83989,68 @@ return this.derivedField(`Bridge ports (VLAN ${vlans.join(', ')})`, 'bridge-port
 }
 async assignVlans(devIndex) {
 const doc = this.doc;
-const ports = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && !!e.id).map((e) => e.id);
-const from = this.e('input', { type: 'text', id: 'assign-from', spellcheck: 'false', autocomplete: 'off', placeholder: ports[0] || 'Gi1/0/1' });
-const to = this.e('input', { type: 'text', id: 'assign-to', spellcheck: 'false', autocomplete: 'off', placeholder: '(one port: leave empty)' });
-const vl = this.e('input', { type: 'text', id: 'assign-vlans', spellcheck: 'false', autocomplete: 'off', placeholder: '10, or 10, 20, 30-39' });
-const nat = this.e('input', { type: 'text', id: 'assign-native', spellcheck: 'false', autocomplete: 'off', inputmode: 'numeric', placeholder: '(none: every VLAN tagged)' });
-const preview = this.e('div', { id: 'assign-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite' });
-let apply = null;
-const plan = () => {
-const a = from.value.trim();
-const b = to.value.trim();
-if (!a)
-return { ok: false, error: 'Enter the first port (and the last one for a range).' };
-let ids;
-if (!b || b === a)
-ids = [(0, document_1.portIdFor)(a)];
-else {
-const r = (0, document_1.portRange)(a, b);
-if (!r.ok)
-return r;
-ids = r.ports.map((x) => x.id);
+const model = doc.result.model;
+const devId = doc.text(['devices', devIndex, 'id']) || '';
+const ports = [];
+const memberOf = new Map();
+for (const en of doc.interfaceEntries(devIndex)) {
+const ml = en.kind === 'logical' && en.id ? doc.get(en.path.concat('members')) : undefined;
+if (ml && ml.kind === 'seq')
+for (let k = 0; k < ml.items.length; k++) {
+const m = doc.text(en.path.concat('members', k));
+if (m && !memberOf.has(m))
+memberOf.set(m, en.id);
 }
-const missing = ids.filter((x) => ports.indexOf(x) < 0);
-if (missing.length)
-return { ok: false, error: `Not a port of this device: ${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ` and ${missing.length - 4} more` : ''}. Nothing is changed.` };
-if (!vl.value.trim())
-return { ok: false, error: 'Enter the VLANs: one (access ports) or several (trunks).' };
-return { ok: true, ids };
-};
-const refresh = () => {
-while (preview.firstChild)
-preview.removeChild(preview.firstChild);
-const pl = plan();
-preview.setAttribute('data-state', pl.ok ? 'ok' : 'error');
-if (pl.ok) {
-const n = vl.value.split(/[,\s]+/).filter((x) => !!x);
-const kind = n.length === 1 && !/-/.test(n[0]) ? `access ports in VLAN ${n[0]}` : `trunks of ${vl.value.trim()}${nat.value.trim() ? ` (native ${nat.value.trim()})` : ''}`;
-preview.appendChild(this.e('div', { class: 'range-count' }, [`${pl.ids.length} port${pl.ids.length === 1 ? '' : 's'} become ${kind}:`]));
-preview.appendChild(this.e('div', { class: 'range-list ro' }, [(0, derive_1.portRuns)(pl.ids).map((r) => r.text).join(', ')]));
 }
-else
-preview.appendChild(this.e('div', { class: 'field-err' }, [pl.error]));
-if (apply)
-apply.disabled = !pl.ok;
-};
-const answer = await this.host.dialog({
-help: 'routes', title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
-body: [
-this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['From ', from]), this.e('label', { class: 'dl-label' }, ['To ', to])]),
-this.e('div', { class: 'range-form' }, [this.e('label', { class: 'dl-label' }, ['VLANs ', vl]), this.e('label', { class: 'dl-label' }, ['Native VLAN ', nat])]),
-preview,
-this.e('p', { class: 'muted small' }, ['Their VLANs are replaced; one VLAN makes access ports, several make trunks. You can undo this with Ctrl+Z.']),
-],
-buttons: [
-{ label: 'Cancel', value: 'cancel' },
-{ label: 'Assign', value: 'assign', kind: 'primary' },
-],
-ready: (dialog) => {
-apply = dialog.querySelector('[data-value="assign"]');
-for (const input of [from, to, vl, nat]) {
-input.addEventListener('input', refresh);
-input.addEventListener('keydown', (e) => {
-if (e.key === 'Enter' && apply && !apply.disabled) {
-e.preventDefault();
-apply.click();
-}
+for (const en of doc.interfaceEntries(devIndex)) {
+const id = en.id;
+if (!id)
+continue;
+const mem = en.kind === 'logical' ? doc.get(en.path.concat('members')) : undefined;
+const members = mem && mem.kind === 'seq' ? mem.items.length : 0;
+const aggregate = members > 0;
+if (en.kind !== 'interface' && !aggregate)
+continue;
+const l2 = model ? (0, derive_1.portL2)(model, devId, id) : undefined;
+const lag = (model && en.kind === 'interface' ? (0, derive_1.lagOf)(model, devId, id) : undefined) || (en.kind === 'interface' ? memberOf.get(id) : undefined);
+const lid = model ? model.index.ifaceLink.get((0, types_1.ifaceKey)(devId, id)) : undefined;
+const link = lid !== undefined && model ? model.index.links.get(lid) : undefined;
+const far = link ? (link.a.device === devId && link.a.iface === id ? link.b : link.a) : undefined;
+const nat = doc.text(en.path.concat('native'));
+const carries = !!l2 && (l2.kind === 'access' || l2.kind === 'trunk');
+ports.push({
+id,
+now: (0, derive_1.portBadgeText)(l2) || 'No VLANs',
+vlans: carries && l2 ? l2.vlans : [],
+native: nat !== undefined && /^[0-9]+$/.test(nat) ? Number(nat) : l2 ? l2.native : undefined,
+peer: far ? (far.iface !== undefined ? `${far.device}:${far.iface}` : far.device) : aggregate ? `${members} member port${members === 1 ? '' : 's'}` : '',
+disabled: doc.text(en.path.concat('routed')) === 'true' ? 'Routed: no VLANs' : lag !== undefined ? `Member of ${lag}: set the VLANs there` : undefined,
 });
 }
-refresh();
-from.focus();
-},
+const vlans = model
+? (0, helpers_1.vlanChoices)(model).map((v) => {
+const named = model.networks.filter((n) => n.vlan === v.id).map((n) => n.label || n.id);
+return { id: v.id, name: named[0] || '' };
+})
+: [];
+const sel = this.selectedRef();
+const [selKind, selDev, selPort] = sel ? sel.split(':') : [];
+const plan = await (0, assign_vlans_1.askAssignVlans)(this.d, (o) => this.host.dialog(o), {
+help: 'routes',
+title: `Assign VLANs to ports of ${this.devName(devIndex)}`,
+ports,
+vlans,
+preselect: selKind === 'iface' && selDev === devId && selPort ? [sel ? sel.slice(`iface:${devId}:`.length) : ''] : [],
 });
-if (answer !== 'assign')
+if (!plan)
 return;
-const pl = plan();
-if (!pl.ok) {
-this.host.toast(pl.error);
-return;
-}
-const r = doc.assignPortVlans(devIndex, pl.ids, vl.value, nat.value.trim());
+const r = doc.assignPortVlans(devIndex, plan.ids, plan.text, plan.native);
 if (!r.done) {
-this.host.toast(`Not a port of this device: ${r.missing.join(', ')}. Nothing is changed.`);
+this.host.toast(r.missing.length ? `Not a port of this device: ${r.missing.join(', ')}. Nothing is changed.` : 'Nothing to change.');
 return;
 }
-this.host.changed(`VLANs ${vl.value.trim()} assigned to ${r.done} port${r.done === 1 ? '' : 's'} of ${this.devName(devIndex)}.`);
+const n = `${r.done} port${r.done === 1 ? '' : 's'} of ${this.devName(devIndex)}`;
+this.host.changed(plan.mode === 'remove' ? `VLANs removed from ${n}.` : `${plan.mode === 'access' ? 'Access VLAN' : 'Trunk VLANs'} ${plan.text}${plan.native ? ` (native ${plan.native})` : ''} assigned to ${n}.`);
 }
 endPortField(endPath, side) {
 const doc = this.doc;
@@ -86483,6 +86501,455 @@ return { strong: true };
 if (k === 'provider' || k === 'cloud' || k === 'external')
 return { dash: '6 4', strong: false };
 return { strong: false };
+}
+
+};
+__defs["ui/assign-vlans"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.parseVlanText = parseVlanText;
+exports.askAssignVlans = askAssignVlans;
+const dom_1 = __req("ui/dom");
+const derive_1 = __req("model/derive");
+function parseVlanText(text) {
+const out = new Set();
+for (const t of text.split(/[,\s]+/).filter((x) => !!x)) {
+const m = /^([0-9]{1,4})(?:[-–—]([0-9]{1,4}))?$/.exec(t);
+const a = m ? Number(m[1]) : NaN;
+const b = m ? Number(m[2] !== undefined ? m[2] : m[1]) : NaN;
+if (!m || a < 1 || b > 4094 || a > b)
+return { ok: false, error: `“${t.length > 20 ? t.slice(0, 20) + '…' : t}” is not a VLAN ID (1–4094) or a range such as 100-110.` };
+for (let v = a; v <= b; v++)
+out.add(v);
+}
+return { ok: true, vlans: Array.from(out).sort((x, y) => x - y) };
+}
+function targetText(mode, vlans, native) {
+if (mode === 'remove')
+return 'No VLANs';
+if (mode === 'access')
+return (0, derive_1.portBadgeText)({ kind: 'access', vlans, untagged: vlans[0], tagged: [] });
+return (0, derive_1.portBadgeText)({ kind: 'trunk', vlans, native, untagged: native, tagged: vlans.filter((v) => v !== native) });
+}
+function unchanged(p, mode, vlans, native) {
+if (mode === 'remove')
+return p.vlans.length === 0 && p.native === undefined;
+return p.vlans.length === vlans.length && p.vlans.every((v, i) => v === vlans[i]) && p.native === native;
+}
+let uidN = 0;
+async function askAssignVlans(doc, showDialog, input) {
+const e = (tag, attrs = {}, kids = []) => (0, dom_1.el)(doc, tag, attrs, kids);
+const uid = 'asg' + ++uidN;
+const ports = input.ports;
+const byId = new Map(ports.map((p) => [p.id, p]));
+const chosen = new Set(input.preselect.filter((id) => byId.has(id) && !byId.get(id).disabled));
+const vlanLabel = (v) => (v.name ? `${v.id} · ${v.name}` : String(v.id));
+const known = new Map(input.vlans.map((v) => [v.id, v]));
+const btn = e('button', { type: 'button', id: 'assign-ports-btn', class: 'assign-ports-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': uid + '-panel' });
+const filter = e('input', { type: 'text', id: 'assign-ports-filter', class: 'assign-filter', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Filter the ports (a name, a mode such as trunk, or what they connect to)', placeholder: 'Filter: Gi1/0/1, trunk, VLAN 10 …' });
+const allBtn = e('button', { type: 'button', id: 'assign-ports-all', class: 'mini' }, ['Select all shown']);
+const clearBtn = e('button', { type: 'button', id: 'assign-ports-clear', class: 'mini' }, ['Clear']);
+const count = e('span', { class: 'muted small assign-count', role: 'status', 'aria-live': 'polite' });
+const empty = e('p', { class: 'muted small assign-empty' }, ['No port matches the filter.']);
+empty.hidden = true;
+const list = e('ul', { id: 'assign-ports-list', class: 'assign-list', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Ports of this device', tabindex: '0' });
+const panel = e('div', { id: uid + '-panel', class: 'assign-panel' }, [
+e('div', { class: 'assign-tools' }, [filter, allBtn, clearBtn]),
+count,
+list,
+empty,
+e('p', { class: 'muted small' }, ['Arrow keys move, Space ticks, Shift+Space or Shift+click ticks a run, Esc closes the list.']),
+]);
+panel.hidden = true;
+const items = [];
+for (const p of ports) {
+const box = e('span', { class: 'assign-box', 'aria-hidden': 'true' });
+const li = e('li', { id: `${uid}-o${items.length}`, role: 'option', class: 'assign-opt', 'data-port': p.id, 'aria-selected': 'false', 'aria-disabled': p.disabled ? 'true' : null, title: p.disabled || null }, [
+box,
+e('span', { class: 'assign-name' }, [p.id]),
+e('span', { class: 'mode-badge assign-now' }, [p.now || 'No VLANs']),
+p.disabled ? e('span', { class: 'assign-why' }, [p.disabled]) : p.peer ? e('span', { class: 'assign-peer muted' }, ['→ ' + p.peer]) : null,
+]);
+items.push({ p, li, box });
+list.appendChild(li);
+}
+let active = -1;
+let anchor = -1;
+const visible = (i) => !items[i].li.hidden;
+const sortedChosen = () => ports.filter((p) => chosen.has(p.id)).map((p) => p.id);
+const paintItem = (i) => {
+const it = items[i];
+const on = chosen.has(it.p.id);
+it.li.setAttribute('aria-selected', on ? 'true' : 'false');
+it.box.textContent = it.p.disabled ? '–' : on ? '✓' : '';
+it.li.classList.toggle('on', on);
+it.li.classList.toggle('active', i === active);
+};
+const setActive = (i, focusList = false) => {
+const prev = active;
+active = i;
+if (prev >= 0 && prev < items.length)
+paintItem(prev);
+if (i >= 0) {
+paintItem(i);
+list.setAttribute('aria-activedescendant', items[i].li.id);
+if (typeof items[i].li.scrollIntoView === 'function')
+items[i].li.scrollIntoView({ block: 'nearest' });
+}
+else
+list.removeAttribute('aria-activedescendant');
+if (focusList)
+list.focus();
+};
+const label = () => {
+const ids = sortedChosen();
+const runs = (0, derive_1.portRuns)(ids).map((r) => r.text).join(', ');
+while (btn.firstChild)
+btn.removeChild(btn.firstChild);
+btn.appendChild(doc.createTextNode(ids.length ? `${ids.length} port${ids.length === 1 ? '' : 's'}: ${runs}` : 'Choose ports'));
+btn.appendChild(e('span', { 'aria-hidden': 'true' }, [' ▾']));
+btn.title = ids.length ? `${ids.length} port${ids.length === 1 ? '' : 's'}: ${runs}` : 'Choose the ports to assign VLANs to';
+const shown = items.filter((x) => !x.li.hidden).length;
+count.textContent = `${ids.length} of ${ports.filter((p) => !p.disabled).length} selectable port${ports.length === 1 ? '' : 's'} chosen${shown < items.length ? `; ${shown} shown` : ''}`;
+};
+let onChange = () => undefined;
+const changed = () => {
+items.forEach((_x, i) => paintItem(i));
+label();
+onChange();
+};
+const tick = (i, on) => {
+const p = items[i].p;
+if (p.disabled)
+return;
+if (on)
+chosen.add(p.id);
+else
+chosen.delete(p.id);
+};
+const toggle = (i, shift) => {
+if (items[i].p.disabled)
+return;
+const on = !chosen.has(items[i].p.id);
+if (shift && anchor >= 0 && anchor !== i) {
+const lo = Math.min(anchor, i);
+const hi = Math.max(anchor, i);
+const to = chosen.has(items[anchor].p.id);
+for (let k = lo; k <= hi; k++)
+if (visible(k))
+tick(k, to);
+}
+else
+tick(i, on);
+anchor = i;
+setActive(i);
+changed();
+};
+const applyFilter = () => {
+const q = filter.value.trim().toLowerCase();
+let any = false;
+items.forEach((it, i) => {
+const hit = !q || `${it.p.id} ${it.p.now} ${it.p.peer} ${it.p.disabled || ''}`.toLowerCase().indexOf(q) >= 0;
+it.li.hidden = !hit;
+if (hit)
+any = true;
+if (!hit && i === active)
+setActive(-1);
+});
+empty.hidden = any;
+if (active < 0) {
+const first = items.findIndex((_x, i) => visible(i));
+if (first >= 0)
+setActive(first);
+}
+label();
+};
+const step = (from, dir) => {
+for (let i = from + dir; i >= 0 && i < items.length; i += dir)
+if (visible(i))
+return i;
+return from;
+};
+const closePanel = () => {
+panel.hidden = true;
+btn.setAttribute('aria-expanded', 'false');
+btn.focus();
+};
+const openPanel = () => {
+panel.hidden = false;
+btn.setAttribute('aria-expanded', 'true');
+if (active < 0)
+setActive(Math.max(0, items.findIndex((_x, i) => visible(i))));
+filter.focus();
+filter.select();
+};
+const modeName = uid + '-mode';
+const radios = {};
+const radio = (m, text, hint) => {
+const r = e('input', { type: 'radio', name: modeName, id: 'assign-mode-' + m, value: m });
+radios[m] = r;
+return e('label', { class: 'assign-seg', title: hint }, [r, e('span', {}, [text])]);
+};
+const modeBox = e('div', { class: 'assign-modes', role: 'radiogroup', 'aria-label': 'What the ports become' }, [
+radio('access', 'Access', 'One VLAN, untagged'),
+radio('trunk', 'Trunk', 'Several VLANs, tagged (and one may be untagged: the native VLAN)'),
+radio('remove', 'Remove VLANs', 'The ports carry no VLANs (untagged), and lose their native VLAN'),
+]);
+radios.access.checked = true;
+const mode = () => (radios.trunk.checked ? 'trunk' : radios.remove.checked ? 'remove' : 'access');
+const accessSel = e('select', { id: 'assign-access', 'aria-label': 'The access VLAN' });
+accessSel.appendChild(e('option', { value: '' }, ['Choose a VLAN…']));
+for (const v of input.vlans)
+accessSel.appendChild(e('option', { value: String(v.id) }, [vlanLabel(v)]));
+accessSel.appendChild(e('option', { value: 'other' }, ['Other…']));
+const accessOther = e('input', { type: 'text', id: 'assign-access-other', inputmode: 'numeric', spellcheck: 'false', autocomplete: 'off', placeholder: 'VLAN ID (1–4094)', 'aria-label': 'The VLAN ID' });
+accessOther.hidden = true;
+const accessBox = e('div', { class: 'assign-sect', 'data-mode': 'access' }, [e('label', { class: 'dl-label' }, ['VLAN (untagged) ', accessSel]), e('label', { class: 'dl-label' }, [accessOther])]);
+const trunkChecks = [];
+const trunkList = e('div', { id: 'assign-trunk-list', class: 'assign-checks', role: 'group', 'aria-label': 'The VLANs of the trunk' });
+for (const v of input.vlans) {
+const c = e('input', { type: 'checkbox', 'data-vlan': String(v.id) });
+trunkChecks.push(c);
+trunkList.appendChild(e('label', { class: 'assign-check' }, [c, e('span', {}, [vlanLabel(v)])]));
+}
+if (!input.vlans.length)
+trunkList.appendChild(e('span', { class: 'muted small' }, ['The model has no VLANs yet: write them below.']));
+const trunkExtra = e('input', { type: 'text', id: 'assign-trunk-extra', spellcheck: 'false', autocomplete: 'off', placeholder: 'more: 40, 100-110' });
+const nativeSel = e('select', { id: 'assign-native', 'aria-label': 'The native VLAN (untagged on the trunk)' });
+const nativeHint = e('span', { class: 'muted small' });
+const trunkBox = e('div', { class: 'assign-sect', 'data-mode': 'trunk' }, [
+e('div', { class: 'dl-label' }, ['VLANs (tagged) ', trunkList]),
+e('label', { class: 'dl-label' }, ['More VLANs or ranges ', trunkExtra]),
+e('label', { class: 'dl-label' }, ['Native VLAN (untagged) ', nativeSel, nativeHint]),
+]);
+const removeBox = e('div', { class: 'assign-sect', 'data-mode': 'remove' }, [e('p', { class: 'muted small' }, ['The ports keep their other settings and carry no VLANs, and their native VLAN is removed.'])]);
+const preview = e('div', { id: 'assign-preview', class: 'range-preview', role: 'status', 'aria-live': 'polite' });
+let apply = null;
+const trunkVlans = () => {
+const extra = parseVlanText(trunkExtra.value);
+if (!extra.ok)
+return extra;
+const s = new Set(extra.vlans);
+for (const c of trunkChecks)
+if (c.checked)
+s.add(Number(c.getAttribute('data-vlan')));
+return { ok: true, vlans: Array.from(s).sort((a, b) => a - b) };
+};
+const plan = () => {
+const m = mode();
+if (!chosen.size)
+return { ok: false, error: 'Choose the ports first.', hint: true };
+if (m === 'remove')
+return { ok: true, mode: m, vlans: [], native: undefined };
+if (m === 'access') {
+if (!accessSel.value)
+return { ok: false, error: 'Choose the VLAN of the access ports.', hint: true };
+const other = accessSel.value === 'other';
+const v = other ? parseVlanText(accessOther.value.trim()) : { ok: true, vlans: [Number(accessSel.value)] };
+if (!v.ok)
+return v;
+if (v.vlans.length !== 1 || (other && /[-–—]/.test(accessOther.value)))
+return { ok: false, error: other ? 'Enter one VLAN ID (1–4094). Several VLANs make a trunk.' : 'Choose one VLAN.' };
+return { ok: true, mode: m, vlans: v.vlans, native: undefined };
+}
+const t = trunkVlans();
+if (!t.ok)
+return t;
+if (t.vlans.length < 2)
+return { ok: false, error: t.vlans.length ? 'A trunk carries two or more VLANs. For one VLAN, choose Access.' : 'Choose the VLANs of the trunk.', hint: !t.vlans.length };
+const n = nativeSel.value ? Number(nativeSel.value) : undefined;
+if (n !== undefined && t.vlans.indexOf(n) < 0)
+return { ok: false, error: `The native VLAN ${n} is not one of the trunk’s VLANs.` };
+return { ok: true, mode: m, vlans: t.vlans, native: n };
+};
+let nativeKey = null;
+const syncNative = () => {
+const t = trunkVlans();
+const vs = t.ok ? t.vlans : [];
+const key = vs.join(',');
+if (key === nativeKey)
+return;
+nativeKey = key;
+const cur = nativeSel.value;
+while (nativeSel.firstChild)
+nativeSel.removeChild(nativeSel.firstChild);
+nativeSel.appendChild(e('option', { value: '' }, ['None (all tagged)']));
+for (const v of vs)
+nativeSel.appendChild(e('option', { value: String(v) }, [known.has(v) ? vlanLabel(known.get(v)) : String(v)]));
+nativeSel.value = vs.indexOf(Number(cur)) >= 0 ? cur : '';
+nativeHint.textContent = t.ok && !vs.length ? 'Choose the trunk’s VLANs first.' : '';
+};
+const portsText = (ids) => (0, derive_1.portRuns)(ids).map((r) => r.text).join(', ');
+const refresh = () => {
+const m = mode();
+accessBox.hidden = m !== 'access';
+trunkBox.hidden = m !== 'trunk';
+removeBox.hidden = m !== 'remove';
+accessOther.hidden = accessSel.value !== 'other';
+syncNative();
+while (preview.firstChild)
+preview.removeChild(preview.firstChild);
+const pl = plan();
+preview.setAttribute('data-state', pl.ok ? 'ok' : pl.hint ? 'incomplete' : 'error');
+let go = false;
+if (pl.ok) {
+const ids = sortedChosen();
+const same = ids.filter((id) => unchanged(byId.get(id), pl.mode, pl.vlans, pl.native));
+const change = ids.filter((id) => same.indexOf(id) < 0);
+const what = targetText(pl.mode, pl.vlans, pl.native);
+if (change.length) {
+preview.appendChild(e('div', { class: 'range-count' }, [`${change.length} port${change.length === 1 ? '' : 's'} become${change.length === 1 ? 's' : ''} ${what}:`]));
+preview.appendChild(e('div', { class: 'range-list ro' }, [portsText(change)]));
+}
+else
+preview.appendChild(e('div', { class: 'range-count' }, [`Nothing changes: ${ids.length === 1 ? 'the port is' : 'every chosen port is'} already ${what}.`]));
+if (same.length && change.length)
+preview.appendChild(e('div', { class: 'range-same muted' }, [`${same.length} unchanged (already ${what}): ${portsText(same)}`]));
+go = change.length > 0;
+}
+else
+preview.appendChild(e('div', { class: pl.hint ? 'range-hint muted' : 'field-err' }, [pl.error]));
+if (apply)
+apply.disabled = !go;
+};
+onChange = refresh;
+btn.addEventListener('click', () => (panel.hidden ? openPanel() : closePanel()));
+btn.addEventListener('keydown', (ev) => {
+if (ev.key === 'ArrowDown' && panel.hidden) {
+ev.preventDefault();
+openPanel();
+}
+else if (ev.key === 'Escape' && !panel.hidden) {
+ev.preventDefault();
+ev.stopPropagation();
+closePanel();
+}
+});
+filter.addEventListener('input', applyFilter);
+allBtn.addEventListener('click', () => {
+items.forEach((it, i) => {
+if (visible(i))
+tick(i, true);
+});
+changed();
+});
+clearBtn.addEventListener('click', () => {
+chosen.clear();
+changed();
+});
+items.forEach((it, i) => {
+it.li.addEventListener('click', (ev) => {
+toggle(i, ev.shiftKey);
+list.focus();
+});
+it.li.addEventListener('mousedown', (ev) => {
+if (ev.shiftKey)
+ev.preventDefault();
+});
+});
+panel.addEventListener('keydown', (ev) => {
+if (ev.key === 'Escape') {
+ev.preventDefault();
+ev.stopPropagation();
+closePanel();
+}
+});
+filter.addEventListener('keydown', (ev) => {
+if (ev.key === 'ArrowDown') {
+ev.preventDefault();
+if (active < 0 || !visible(active))
+setActive(items.findIndex((_x, i) => visible(i)));
+list.focus();
+}
+else if (ev.key === 'Enter') {
+ev.preventDefault();
+ev.stopPropagation();
+}
+});
+list.addEventListener('keydown', (ev) => {
+const k = ev.key;
+if (k === 'ArrowDown' || k === 'ArrowUp') {
+ev.preventDefault();
+const next = step(active < 0 ? (k === 'ArrowDown' ? -1 : items.length) : active, k === 'ArrowDown' ? 1 : -1);
+if (k === 'ArrowUp' && next === active)
+filter.focus();
+else
+setActive(next);
+}
+else if (k === 'Home' || k === 'End') {
+ev.preventDefault();
+const idxs = items.map((_x, i) => i).filter(visible);
+if (idxs.length)
+setActive(k === 'Home' ? idxs[0] : idxs[idxs.length - 1]);
+}
+else if (k === ' ' || k === 'Spacebar') {
+ev.preventDefault();
+if (active >= 0)
+toggle(active, ev.shiftKey);
+}
+else if (k === 'Enter') {
+ev.preventDefault();
+ev.stopPropagation();
+closePanel();
+}
+else if (k.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+filter.focus();
+}
+});
+for (const m of Object.keys(radios))
+radios[m].addEventListener('change', refresh);
+accessSel.addEventListener('change', () => {
+refresh();
+if (accessSel.value === 'other')
+accessOther.focus();
+});
+accessOther.addEventListener('input', refresh);
+trunkExtra.addEventListener('input', refresh);
+nativeSel.addEventListener('change', refresh);
+for (const c of trunkChecks)
+c.addEventListener('change', refresh);
+applyFilter();
+items.forEach((_x, i) => paintItem(i));
+label();
+const portsField = e('div', { class: 'assign-ports' }, [e('div', { class: 'dl-label' }, ['Ports', btn]), panel]);
+const answer = await showDialog({
+help: input.help,
+title: input.title,
+className: 'assign-vlans-dialog',
+focus: '#assign-ports-btn',
+body: [
+portsField,
+e('div', { class: 'dl-label assign-modes-label' }, ['They become', modeBox]),
+accessBox,
+trunkBox,
+removeBox,
+preview,
+e('p', { class: 'muted small' }, ['Their VLANs are replaced. You can undo this with Ctrl+Z.']),
+],
+buttons: [
+{ label: 'Cancel', value: 'cancel' },
+{ label: 'Assign', value: 'assign', kind: 'primary' },
+],
+ready: (dialog) => {
+apply = dialog.querySelector('[data-value="assign"]');
+for (const inp of [accessOther, trunkExtra]) {
+inp.addEventListener('keydown', (ev) => {
+if (ev.key === 'Enter' && apply && !apply.disabled) {
+ev.preventDefault();
+apply.click();
+}
+});
+}
+refresh();
+},
+});
+if (answer !== 'assign')
+return null;
+const pl = plan();
+if (!pl.ok)
+return null;
+const ids = sortedChosen().filter((id) => !unchanged(byId.get(id), pl.mode, pl.vlans, pl.native));
+return { ids, text: pl.vlans.length ? (0, derive_1.vlanRangesText)(pl.vlans) : '', native: pl.native !== undefined ? String(pl.native) : '', mode: pl.mode };
 }
 
 };

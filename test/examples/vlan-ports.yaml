@@ -18,8 +18,8 @@
 #   The checks report both; the simulation shows their effect in the log.
 #
 # Edit a port: its VLANs are a list (one VLAN: access; several: trunk, with
-# an optional native VLAN). "Assign VLANs to ports…" gives a range of ports
-# the same VLANs in one step.
+# an optional native VLAN). "Assign VLANs to ports…" gives the ports ticked in a
+# list the same VLANs (access, trunk or none) in one step.
 netatlas: 1
 title: VLANs on ports
 description: |
