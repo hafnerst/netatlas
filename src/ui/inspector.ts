@@ -5239,6 +5239,15 @@ export class Editor {
     const model = doc.result.model;
     const devId = doc.text(['devices', devIndex, 'id']) || '';
     const ports: AssignPort[] = [];
+    // an aggregate's members as the file writes them (also when the aggregate is refused and the model has none): they take its VLANs
+    const memberOf = new Map<string, string>();
+    for (const en of doc.interfaceEntries(devIndex)) {
+      const ml = en.kind === 'logical' && en.id ? doc.get(en.path.concat('members')) : undefined;
+      if (ml && ml.kind === 'seq') for (let k = 0; k < ml.items.length; k++) {
+        const m = doc.text(en.path.concat('members', k));
+        if (m && !memberOf.has(m)) memberOf.set(m, en.id as string);
+      }
+    }
     for (const en of doc.interfaceEntries(devIndex)) {
       const id = en.id;
       if (!id) continue;
@@ -5247,7 +5256,7 @@ export class Editor {
       const aggregate = members > 0;
       if (en.kind !== 'interface' && !aggregate) continue;
       const l2 = model ? portL2(model, devId, id) : undefined;
-      const lag = model && en.kind === 'interface' ? lagOf(model, devId, id) : undefined;
+      const lag = (model && en.kind === 'interface' ? lagOf(model, devId, id) : undefined) || (en.kind === 'interface' ? memberOf.get(id) : undefined);
       const lid = model ? model.index.ifaceLink.get(ifaceKey(devId, id)) : undefined;
       const link = lid !== undefined && model ? model.index.links.get(lid) : undefined;
       const far = link ? (link.a.device === devId && link.a.iface === id ? link.b : link.a) : undefined;

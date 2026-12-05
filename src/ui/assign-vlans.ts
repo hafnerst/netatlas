@@ -51,7 +51,8 @@ export interface AssignPlan {
 }
 
 type Mode = AssignPlan['mode'];
-type Planned = { ok: true; mode: Mode; vlans: number[]; native: number | undefined } | { ok: false; error: string };
+/** `hint`: not an error, a choice still to make (shown neutrally) */
+type Planned = { ok: true; mode: Mode; vlans: number[]; native: number | undefined } | { ok: false; error: string; hint?: boolean };
 
 /** "10, 20 30-39" -> the VLAN IDs; or what is wrong with it. */
 export function parseVlanText(text: string): { ok: true; vlans: number[] } | { ok: false; error: string } {
@@ -153,7 +154,10 @@ export async function askAssignVlans(doc: Document, showDialog: (o: DialogOpts) 
   const label = (): void => {
     const ids = sortedChosen();
     const runs = portRuns(ids).map((r) => r.text).join(', ');
-    btn.textContent = ids.length ? `${ids.length} port${ids.length === 1 ? '' : 's'}: ${runs} ▾` : 'Choose ports ▾';
+    // (the arrow is decoration: a screen reader reads the words only)
+    while (btn.firstChild) btn.removeChild(btn.firstChild);
+    btn.appendChild(doc.createTextNode(ids.length ? `${ids.length} port${ids.length === 1 ? '' : 's'}: ${runs}` : 'Choose ports'));
+    btn.appendChild(e('span', { 'aria-hidden': 'true' }, [' ▾']));
     btn.title = ids.length ? `${ids.length} port${ids.length === 1 ? '' : 's'}: ${runs}` : 'Choose the ports to assign VLANs to';
     const shown = items.filter((x) => !x.li.hidden).length;
     count.textContent = `${ids.length} of ${ports.filter((p) => !p.disabled).length} selectable port${ports.length === 1 ? '' : 's'} chosen${shown < items.length ? `; ${shown} shown` : ''}`;
@@ -271,10 +275,10 @@ export async function askAssignVlans(doc: Document, showDialog: (o: DialogOpts) 
   };
   const plan = (): Planned => {
     const m = mode();
-    if (!chosen.size) return { ok: false, error: 'Choose the ports first.' };
+    if (!chosen.size) return { ok: false, error: 'Choose the ports first.', hint: true };
     if (m === 'remove') return { ok: true, mode: m, vlans: [], native: undefined };
     if (m === 'access') {
-      if (!accessSel.value) return { ok: false, error: 'Choose the VLAN of the access ports.' };
+      if (!accessSel.value) return { ok: false, error: 'Choose the VLAN of the access ports.', hint: true };
       const other = accessSel.value === 'other';
       const v = other ? parseVlanText(accessOther.value.trim()) : { ok: true as const, vlans: [Number(accessSel.value)] };
       if (!v.ok) return v;
@@ -283,13 +287,13 @@ export async function askAssignVlans(doc: Document, showDialog: (o: DialogOpts) 
     }
     const t = trunkVlans();
     if (!t.ok) return t;
-    if (t.vlans.length < 2) return { ok: false, error: t.vlans.length ? 'A trunk carries two or more VLANs. For one VLAN, choose Access.' : 'Choose the VLANs of the trunk.' };
+    if (t.vlans.length < 2) return { ok: false, error: t.vlans.length ? 'A trunk carries two or more VLANs. For one VLAN, choose Access.' : 'Choose the VLANs of the trunk.', hint: !t.vlans.length };
     const n = nativeSel.value ? Number(nativeSel.value) : undefined;
     if (n !== undefined && t.vlans.indexOf(n) < 0) return { ok: false, error: `The native VLAN ${n} is not one of the trunk’s VLANs.` };
     return { ok: true, mode: m, vlans: t.vlans, native: n };
   };
   /** the native VLAN's choices follow the trunk's VLANs: only a carried one can be chosen */
-  let nativeKey = '';
+  let nativeKey: string | null = null;
   const syncNative = (): void => {
     const t = trunkVlans();
     const vs = t.ok ? t.vlans : [];
@@ -313,7 +317,7 @@ export async function askAssignVlans(doc: Document, showDialog: (o: DialogOpts) 
     syncNative();
     while (preview.firstChild) preview.removeChild(preview.firstChild);
     const pl = plan();
-    preview.setAttribute('data-state', pl.ok ? 'ok' : 'error');
+    preview.setAttribute('data-state', pl.ok ? 'ok' : pl.hint ? 'incomplete' : 'error');
     let go = false;
     if (pl.ok) {
       const ids = sortedChosen();
@@ -326,7 +330,7 @@ export async function askAssignVlans(doc: Document, showDialog: (o: DialogOpts) 
       } else preview.appendChild(e('div', { class: 'range-count' }, [`Nothing changes: ${ids.length === 1 ? 'the port is' : 'every chosen port is'} already ${what}.`]));
       if (same.length && change.length) preview.appendChild(e('div', { class: 'range-same muted' }, [`${same.length} unchanged (already ${what}): ${portsText(same)}`]));
       go = change.length > 0;
-    } else preview.appendChild(e('div', { class: 'field-err' }, [pl.error]));
+    } else preview.appendChild(e('div', { class: pl.hint ? 'range-hint muted' : 'field-err' }, [pl.error]));
     if (apply) apply.disabled = !go;
   };
   onChange = refresh;

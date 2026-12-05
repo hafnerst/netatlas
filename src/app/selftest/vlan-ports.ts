@@ -172,6 +172,8 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
       !!dlg && /Assign VLANs to ports of acc1/.test(dlg.textContent || '') && !q('#assign-from') && !q('#assign-to') && ticked().join() === 'Gi1/0/5' && q('#assign-ports-btn')!.getAttribute('aria-expanded') === 'false' && (q('.assign-panel') as HTMLElement).hidden && /^1 port: Gi1\/0\/5/.test(q('#assign-ports-btn')!.textContent || ''),
       q('#assign-ports-btn') ? q('#assign-ports-btn')!.textContent || '' : 'no button',
     );
+    check('… what is still to choose is a neutral hint, not a red error: "Choose the VLAN…" (data-state incomplete), Assign unavailable', q('#assign-preview')!.getAttribute('data-state') === 'incomplete' && !q('#assign-preview .field-err') && /Choose the VLAN of the access ports/.test(prevText()) && assignBtn()!.disabled, prevText());
+    check('the button’s arrow is decoration (aria-hidden), so the accessible name is the words only', !!q('#assign-ports-btn [aria-hidden="true"]') && !/▾/.test(Array.from(q('#assign-ports-btn')!.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')));
     // the list: every port of the device with what it is now, a filter, Select all shown / Clear
     (q('#assign-ports-btn') as HTMLElement).click();
     await tick();
@@ -193,7 +195,7 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
     (q('#assign-ports-clear') as HTMLElement).click();
     set('assign-ports-filter', '');
     await tick();
-    check('Clear unticks every port; the button asks to choose ports and Assign is unavailable', ticked().length === 0 && /^Choose ports/.test(q('#assign-ports-btn')!.textContent || '') && !!assignBtn() && assignBtn()!.disabled && /Choose the ports first/.test(prevText()), prevText());
+    check('Clear unticks every port; the button asks to choose ports and Assign is unavailable', ticked().length === 0 && /^Choose ports/.test(q('#assign-ports-btn')!.textContent || '') && !!assignBtn() && assignBtn()!.disabled && /Choose the ports first/.test(prevText()) && q('#assign-preview')!.getAttribute('data-state') === 'incomplete' && !q('#assign-preview .field-err'), prevText());
     // a run: Shift+click replaces the old From / To
     optOf('Gi1/0/5')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     optOf('Gi1/0/14')!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
@@ -244,7 +246,7 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
     // trunk: several VLANs, then a native VLAN of those only
     (q('#assign-mode-trunk') as HTMLElement).click();
     await tick();
-    check('Trunk shows the model’s VLANs as checkboxes, a field for more, and a native VLAN that offers only "None" until VLANs are chosen', !(q('#modal .assign-sect[data-mode="trunk"]') as HTMLElement).hidden && (q('#modal .assign-sect[data-mode="access"]') as HTMLElement).hidden && q('#assign-trunk-list')!.querySelectorAll('input[type="checkbox"]').length >= 4 && Array.from((q('#assign-native') as HTMLSelectElement).options).map((o) => o.value).join() === '' && assignBtn()!.disabled, Array.from((q('#assign-native') as HTMLSelectElement).options).map((o) => o.value).join());
+    check('Trunk shows the model’s VLANs as checkboxes, a field for more, and a native VLAN that offers only "None" until VLANs are chosen', !(q('#modal .assign-sect[data-mode="trunk"]') as HTMLElement).hidden && (q('#modal .assign-sect[data-mode="access"]') as HTMLElement).hidden && q('#assign-trunk-list')!.querySelectorAll('input[type="checkbox"]').length >= 4 && Array.from((q('#assign-native') as HTMLSelectElement).options).map((o) => o.textContent).join('|') === 'None (all tagged)' && (q('#assign-native') as HTMLSelectElement).value === '' && assignBtn()!.disabled && !q('#assign-preview .field-err') && /Choose the VLANs of the trunk/.test(prevText()), Array.from((q('#assign-native') as HTMLSelectElement).options).map((o) => o.textContent).join('|'));
     const box = (v: string): HTMLInputElement => q(`#assign-trunk-list input[data-vlan="${v}"]`) as HTMLInputElement;
     box('10').click();
     await tick();
@@ -412,5 +414,15 @@ export async function vlanPorts(ctx: SelfTestContext): Promise<void> {
     check('Find by VLAN: “vlan 30” finds the ports and cables of VLAN 30', hits.indexOf('iface:acc3:Gi0/3') >= 0 && hits.indexOf('iface:rtr1:ge-0/0/1') >= 0 && hits.indexOf('link:l-lab1') >= 0, hits.join(' | '));
     app.select(null);
     md.markSaved();
+    // a refused aggregate: its members are still the aggregate's (decided from the file's members lists), so they can't be ticked
+    app.loadText('netatlas: 1\ndevices:\n  - id: sw\n    type: switch\n    interfaces: [{id: g1, vlans: 10}, {id: g2, vlans: 10}, {id: g3, vlans: 10}]\n    logical_interfaces:\n      - {id: "Po 1!", type: virtual, members: [g1, g2], vlans: [10, 20]}\n', 'refused-lag.yaml');
+    await tick();
+    app.select('device:sw');
+    await tick();
+    click('#side-body button[data-act="assign-vlans"]');
+    await tick(10);
+    const refused = Array.from(doc.querySelectorAll('#assign-ports-list [role="option"]')).map((x) => `${x.getAttribute('data-port')}${x.getAttribute('aria-disabled') === 'true' ? '(off)' : ''}`).join(' ');
+    check('the members of an aggregate the model refuses are not tickable either (g1, g2 off, g3 free)', refused !== '' && /g1\(off\) g2\(off\)/.test(refused) && /g3(?!\()/.test(refused), refused);
+    await answerDialog('cancel');
   }
 }
