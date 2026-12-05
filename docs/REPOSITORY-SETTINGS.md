@@ -30,7 +30,7 @@ confirmed by @hafnerst that day and is marked so.
 | Private vulnerability reporting | **on** (API, 2026-11-29), as [SECURITY.md](../SECURITY.md) needs | [below](#security-features) |
 | Code scanning default setup, secret scanning, push protection | not readable without admin access | [below](#security-features) |
 | Immutable releases | **on** since 2026-11-29 (turned on by @hafnerst; not readable without admin access). It applies to releases published from then on: v0.1.0 to v0.1.6 are not immutable | [below](#security-features) |
-| Releases | v0.1.0 to v0.1.7, published by @hafnerst. v0.1.4 to v0.1.6 carry `netatlas.html`, `SHA256SUMS` and `provenance.json`; v0.1.0 to v0.1.3 have no assets. v0.1.7 (read on 2026-12-03) is the first immutable release and has no assets: it was published on GitHub before the Release workflow ran, so the workflow could not attach them (CONTRIBUTING.md, *Releasing*, step 3). Its `netatlas.html` is the tag's `dist/netatlas.html`, attested by the Release run 47105606387. All eight tags are lightweight | |
+| Releases | v0.1.0 to v0.1.8, published by @hafnerst. v0.1.4 to v0.1.6 and v0.1.8 carry `netatlas.html`, `SHA256SUMS` and `provenance.json`; v0.1.0 to v0.1.3 have no assets. v0.1.7 is the first immutable release and has no assets: it was published on GitHub before the Release workflow ran, so the workflow could not attach them (CONTRIBUTING.md, *Releasing*, step 3). Its `netatlas.html` is the tag's `dist/netatlas.html`, attested by the Release run 47105606387. v0.1.8 (read on 2026-12-04) is immutable, with its assets attached by the Release run 47274160681. v0.1.0 to v0.1.7 have lightweight tags; v0.1.8's tag is annotated | |
 
 ## What is enforced here, and how
 
