@@ -250,5 +250,26 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       await answerDialog('ok');
       check('a failing SVG export is reported the same way', /Could not export the view as SVG/.test(saidSvg) && /“large-network-logical\.svg” was not created: out of memory\./.test(saidSvg) && downloads.length === had, saidSvg);
     }
+    {
+      // Export as draw.io…: the whole model in one file, a Physical and a Logical page, that an XML parser reads
+      const b = q('#btn-export-drawio') as HTMLButtonElement;
+      click('#export-btn');
+      const enabled = !!b && !b.disabled && /whole model/.test(b.title);
+      const had = downloads.length;
+      b.click();
+      for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
+      const got = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+      const xml = got ? new DOMParser().parseFromString(got.text, 'application/xml') : null;
+      const root = xml ? xml.documentElement : null;
+      const pages = root ? (Array.prototype.map.call(root.querySelectorAll('diagram'), (d: Element) => d.getAttribute('name')) as string[]) : [];
+      const devices = new Set<string>();
+      if (root) for (const o of Array.prototype.slice.call(root.querySelectorAll('UserObject[netatlas_ref^="device:"]')) as Element[]) devices.add(o.getAttribute('netatlas_ref') || '');
+      const said = q('#toast')!.textContent || '';
+      check(
+        'Export as draw.io… (enabled with a model) downloads "<model>.drawio": well-formed XML (no parsererror), an mxfile with a Physical and a Logical page, every device in it; a message names the file',
+        enabled && !!got && got.name === 'large-network.drawio' && !!root && !xml!.querySelector('parsererror') && root.tagName === 'mxfile' && root.getAttribute('host') === 'NetAtlas' && pages.join('|') === 'Physical|Logical' && devices.size === 96 && /Exported “large-network\.drawio”/.test(said),
+        `${enabled} ${got ? got.name : 'nothing'} ${root ? root.tagName : '-'} ${pages.join('|')} devices=${devices.size} ${said}`,
+      );
+    }
   }
 }

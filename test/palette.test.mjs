@@ -26,7 +26,7 @@ test('the registry: unique ids, every command with a label, a group, a state and
     }
   }
   // what the palette must offer
-  for (const id of ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'export.png', 'export.svg', 'find.diagram', 'find.outline', 'palette.open', 'analyze.addressing', 'focus.enter', 'focus.exit', 'focus.more', 'focus.fewer', 'trace.open', 'trace.copy', 'trace.exit', 'analyze.spof', 'sim.exit', 'help.manual', 'help.license', 'edit.undo', 'edit.redo', 'view.physical', 'view.logical', 'arrange.default', 'arrange.compact', 'arrange.structured', 'zoom.fit', 'theme.toggle', 'filter.labels', 'filter.types', 'filter.devices', 'panel.problems', 'example.0', 'focus.window', 'window.focus', 'window.focusBack', 'window.close', 'sim.start']) {
+  for (const id of ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'export.png', 'export.svg', 'export.drawio', 'find.diagram', 'find.outline', 'palette.open', 'analyze.addressing', 'focus.enter', 'focus.exit', 'focus.more', 'focus.fewer', 'trace.open', 'trace.copy', 'trace.exit', 'analyze.spof', 'sim.exit', 'help.manual', 'help.license', 'edit.undo', 'edit.redo', 'view.physical', 'view.logical', 'arrange.default', 'arrange.compact', 'arrange.structured', 'zoom.fit', 'theme.toggle', 'filter.labels', 'filter.types', 'filter.devices', 'panel.problems', 'example.0', 'focus.window', 'window.focus', 'window.focusBack', 'window.close', 'sim.start']) {
     assert.ok(byId.has(id), id);
   }
   assert.equal(commands.filter((c) => c.group === 'Example').length, load('generated/examples.js').EXAMPLES.length);
@@ -47,7 +47,7 @@ test('the menus are the registry: every entry names its command, with the same l
   const plain = [...html.matchAll(/<button id="([^"]+)" type="button" role="menuitem"(?![^>]*aria-haspopup="menu")(?![^>]*data-command)[^>]*>/g)].map((m) => m[1]);
   assert.deepEqual(plain, []);
   // no menu entry is wired by hand any more: one delegated listener runs the commands
-  for (const id of ['btn-new', 'btn-save', 'btn-save-as', 'btn-close', 'btn-export-png', 'btn-export-svg', 'btn-find', 'btn-outline-filter', 'btn-addressing', 'btn-manual', 'btn-license']) {
+  for (const id of ['btn-new', 'btn-save', 'btn-save-as', 'btn-close', 'btn-export-png', 'btn-export-svg', 'btn-export-drawio', 'btn-find', 'btn-outline-filter', 'btn-addressing', 'btn-manual', 'btn-license']) {
     assert.doesNotMatch(app, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\('click'`), id);
   }
   assert.match(app, /closest\('\[data-command\]'\)[\s\S]{0,200}this\.runCommand\(/);

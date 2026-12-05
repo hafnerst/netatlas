@@ -37,6 +37,7 @@ import { exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
+import { DRAWIO_MIME, DRAWIO_PAGES, DrawioResult, drawioFile } from '../diagram/drawio';
 import { Session, View } from '../diagram/session';
 import { SelectionContext, attachedRefs, search, selectionContext, splitRef } from '../model/queries';
 import { sortedByName } from '../model/order';
@@ -6431,6 +6432,49 @@ export class App {
 
   downloadSvg(): void {
     void this.exportView('svg');
+  }
+
+  /**
+   * The whole model as a draw.io file (diagram/drawio.ts): a Physical and a
+   * Logical page drawn as the views draw the complete model with its stored
+   * layout, whatever this window shows now (its view, filters, focus or a
+   * simulation). Light colours; the same model always gives the same file.
+   */
+  drawioFile(): DrawioResult | null {
+    if (!this.session) return null;
+    const model = this.session.model;
+    const pages = DRAWIO_PAGES.map((p) => {
+      const s = new Session(model);
+      s.setView(p.view);
+      const r = s.render();
+      return { name: p.name, view: p.view, root: r.root, routes: r.routes };
+    });
+    return drawioFile({ model, pages, version: this.appVersion(), tooltip: (ref) => tooltipFor(model, ref) });
+  }
+
+  /**
+   * Export → Export as draw.io…: save the whole model as "<model>.drawio".
+   * Saved as draw.io's own type (application/vnd.jgraph.mxfile), which names
+   * the format; the file opens by its extension either way. What the pages
+   * can't hold is named in the message, never dropped silently.
+   */
+  exportDrawio(): boolean {
+    if (!this.session || !this.mdoc) return false;
+    const name = `${pictureBaseName(this.mdoc.fileName)}.drawio`;
+    try {
+      const res = this.drawioFile() as DrawioResult;
+      downloadText(this.doc, res.text, name, DRAWIO_MIME);
+      this.toast(`Exported “${name}”: a Physical and a Logical page for draw.io.` + (res.lost.length ? ` Not in the file: ${res.lost.join('; ')}.` : ''));
+      return true;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      void this.dialog({
+        help: 'save', title: 'Could not export the model as a draw.io file',
+        body: [el(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]), el(this.doc, 'p', { class: 'muted' }, ['Nothing was downloaded.'])],
+        buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
+      });
+      return false;
+    }
   }
 }
 

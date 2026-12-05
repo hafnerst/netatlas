@@ -242,18 +242,19 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   assert.match(css, /\.view-filters \{[^}]*flex-wrap: nowrap;/);
 });
 
-test('Export menu: next to File, flat: "Export view as PNG…" and "Export view as SVG…" listed directly; the zoom bar has no Save SVG', () => {
+test('Export menu: next to File, flat: "Export view as PNG…", "Export view as SVG…" and "Export as draw.io…" listed directly; the zoom bar has no Save SVG', () => {
   // order in the toolbar: File, Export, then the rest
   const at = ['id="menu-btn"', 'id="export-btn"', 'id="btn-undo"'].map((x) => header.indexOf(x));
   assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], JSON.stringify(at));
   assert.match(header, /<button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu"[^>]*>Export <span class="caret"/);
   const exp = /<div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = (s) => [...s.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  // two entries listed directly (no submenu), disabled until there is a diagram; PNG and SVG, nothing else
-  assert.deepEqual(entries(exp), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…']]);
+  // three entries listed directly (no submenu), disabled until there is a diagram; PNG, SVG and draw.io, nothing else
+  assert.deepEqual(entries(exp), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…']]);
   assert.doesNotMatch(exp, /aria-haspopup|export-formats|btn-export-as/);
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);
+  assert.match(exp, /<button id="btn-export-drawio"[^>]*disabled>/);
   assert.doesNotMatch(exp, /pdf/i);
   // the same markup pattern as the File menu, and the same code drives both
   const fileBtn = /<button id="menu-btn"[^>]*>/.exec(header)[0];
@@ -263,8 +264,10 @@ test('Export menu: next to File, flat: "Export view as PNG…" and "Export view 
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
   assert.match(cmds, /id: 'export\.svg'[^\n]*run: \(app\) => void app\.exportView\('svg'\)/);
   assert.match(cmds, /id: 'export\.png'[^\n]*run: \(app\) => void app\.exportView\('png'\)/);
+  assert.match(cmds, /id: 'export\.drawio'[^\n]*needDiagram\([^\n]*run: \(app\) => void app\.exportDrawio\(\)/);
   assert.match(html, /<button id="btn-export-png" type="button" role="menuitem" data-command="export\.png"/);
   assert.match(html, /<button id="btn-export-svg" type="button" role="menuitem" data-command="export\.svg"/);
+  assert.match(html, /<button id="btn-export-drawio" type="button" role="menuitem" data-command="export\.drawio"/);
   // the examples submenu opens on a press or a key, never on hover
   assert.doesNotMatch(app, /mouseenter|mouseover|pointerenter/);
   assert.doesNotMatch(css, /:hover[^{]*\.submenu|\.submenu[^{]*\{[^}]*display:\s*none/);

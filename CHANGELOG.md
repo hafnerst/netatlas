@@ -12,6 +12,15 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Export → Export as draw.io…** saves the whole model as a `.drawio` file
+  for draw.io (diagrams.net) and the tools that embed it: a Physical and a
+  Logical page with NetAtlas's icons and light colours, devices and groups
+  as containers, cables fixed to their ports, one layer per protocol, the
+  tooltips and data of each object, and its documentation links. One way
+  only: changes made in draw.io don't come back into the model.
+
 ## [0.1.8] - 2026-12-03
 
 A feature release with one change: an object may link to **several
