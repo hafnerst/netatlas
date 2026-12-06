@@ -5,16 +5,39 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.8) names
+Two version numbers are involved. The **application version** (0.1.9) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-06
+
+A feature release with two changes: an **export to draw.io**
+(diagrams.net) and a reworked **Assign VLANs to ports…** dialog. NetAtlas
+0.1.9 is still one self-contained, offline HTML file (`dist/netatlas.html`)
+with no third-party code, and reads and writes YAML model format 1
+(`netatlas: 1`): the format has not changed, so a file valid for 0.1.8 is
+valid as it is, and 0.1.8 reads a file written by 0.1.9.
+
+### Upgrading from 0.1.8
+
+Nothing to convert in a model file.
+
+### Added
+
+* **Export → Export as draw.io…** saves the whole model as a `.drawio` file
+  for draw.io (diagrams.net) and the tools that embed it: a Physical and a
+  Logical page with NetAtlas's icons and light colours, then a page for
+  each saved view as opening it shows it, each page with its legend and
+  networks overview on a layer of its own; devices and groups as
+  containers, cables fixed to their ports, one layer per protocol, the
+  tooltips and data of each object, and its documentation links.
+
 ### Changed
 
-- **Assign VLANs to ports…** no longer asks for a range *From* / *To*: pick the
+* **Assign VLANs to ports…** no longer asks for a range *From* / *To*: pick the
   ports in a drop-down list of the device's ports and aggregates (each with
   its current mode and what it connects to), filter it, use *Select all shown*
   or Shift+click for a run. Then choose **Access** (one VLAN from the model's
@@ -23,16 +46,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   ports that change and those already unchanged. Routed ports and aggregate
   members are listed but cannot be chosen. One undo step, as before.
 
-### Added
+### Security
 
-- **Export → Export as draw.io…** saves the whole model as a `.drawio` file
-  for draw.io (diagrams.net) and the tools that embed it: a Physical and a
-  Logical page with NetAtlas's icons and light colours, then a page for
-  each saved view as opening it shows it, each page with its legend and
-  networks overview on a layer of its own; devices and groups as
-  containers, cables fixed to their ports, one layer per protocol, the
-  tooltips and data of each object, and its documentation links. One way
-  only: changes made in draw.io don't come back into the model.
+* A model is untrusted input, and so is what it puts in a draw.io file:
+  names and labels are written as plain text, tooltips (which draw.io shows
+  as HTML) are escaped, and only absolute `http:`, `https:` and `file:`
+  documentation links are written, since draw.io resolves a relative one
+  against its own address. A saved view's page shows only what opening the
+  view shows.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
+What a draw.io file keeps and leaves out is listed in
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md#diagram-layout-and-export).
 
 ## [0.1.8] - 2026-12-03
 
@@ -3943,6 +3970,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.9]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.9
 [0.1.8]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.8
 [0.1.7]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.7
 [0.1.6]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.6

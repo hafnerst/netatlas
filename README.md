@@ -313,7 +313,7 @@ Important boundaries:
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.8) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.9) and the
   model format version are independent.
 
 ## Development
