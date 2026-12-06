@@ -10,6 +10,7 @@ import { endTagText, tagMismatch } from '../model/derive';
 import { relationStyle } from '../model/protocols';
 import { CATEGORIES, Category, Model, ProtocolDef } from '../model/types';
 import { isGuest } from '../model/virtual';
+import { compareNames } from '../model/order';
 import { deviceIcon, iconName, layerBadge, glyphFor } from './icons';
 import { VNode, h } from './scene';
 import { View } from './session';
@@ -68,8 +69,14 @@ export function relationSwatchParts(def: ProtocolDef): VNode[] {
   ];
 }
 
-/** Legend of a view for the current model: only symbols that the model uses, plus the fixed ones. */
-export function legendOf(model: Model, view: View): Legend {
+/**
+ * Legend of a view for the current model: only symbols that the model uses,
+ * plus the fixed ones. Protocols, cable media and group kinds come in the
+ * file's order, or by name with `byName` (an exported file whose bytes must
+ * not depend on the order of the model's lists).
+ */
+export function legendOf(model: Model, view: View, byName = false): Legend {
+  const named = <T>(list: T[], name: (x: T) => string): T[] => (byName ? list.slice().sort((a, b) => compareNames(name(a), name(b))) : list);
   const sections: LegendSection[] = [];
   if (view === 'physical') {
     // in the format's order; devices without a type last; each glyph the model draws once: a kind's or a System's
@@ -109,7 +116,7 @@ export function legendOf(model: Model, view: View): Legend {
       const width = (speed: string): LegendItem => ({ swatch: [h('path', { d: LINE, stroke: '#868e96', 'stroke-width': speedWidth(speed), fill: 'none' })], label: speed });
       sections.push({
         title: 'Cables (physical links)',
-        items: Array.from(media.values()).map((m) => ({ swatch: [h('path', { d: LINE, stroke: m.color, 'stroke-width': 2.6, 'stroke-dasharray': m.dash, fill: 'none' })], label: m.label })),
+        items: named(Array.from(media.entries()), ([k, m]) => m.label + ' ' + k).map(([, m]) => m).map((m) => ({ swatch: [h('path', { d: LINE, stroke: m.color, 'stroke-width': 2.6, 'stroke-dasharray': m.dash, fill: 'none' })], label: m.label })),
         more: [
           { ...width('1G'), label: '1G (width grows with speed)' },
           width('100G'),
@@ -136,7 +143,7 @@ export function legendOf(model: Model, view: View): Legend {
       items.push({ swatch: [h('text', { x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700 }, 'C T M')], label: 'Role on it: Controller, Target, C/T both, Peer, Monitor (* system controller)' });
       sections.push({ title: 'Non-IP interconnects', items, note: 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along them.' });
     }
-    const groups = groupSection(model);
+    const groups = groupSection(model, byName);
     if (groups) sections.push(groups);
     return {
       sections,
@@ -151,7 +158,7 @@ export function legendOf(model: Model, view: View): Legend {
     else used.set(r.protocol, { def, count: 1 });
   }
   for (const cat of CATEGORIES) {
-    const protos = Array.from(used.entries()).filter(([, u]) => u.def.category === cat);
+    const protos = named(Array.from(used.entries()).filter(([, u]) => u.def.category === cat), ([p, u]) => u.def.label + ' ' + p);
     if (!protos.length) continue;
     sections.push({
       title: CATEGORY_TEXT[cat],
@@ -188,14 +195,15 @@ export function legendOf(model: Model, view: View): Legend {
     ],
     note: Array.from(used.values()).some((u) => u.def.custom) ? '* defined in this file’s "protocols" section' : undefined,
   });
-  const groups = groupSection(model);
+  const groups = groupSection(model, byName);
   if (groups) sections.push(groups);
   return { sections };
 }
 
 /** The kinds of groups / locations: their frames are drawn in both views. */
-function groupSection(model: Model): LegendSection | null {
+function groupSection(model: Model, byName: boolean): LegendSection | null {
   const kinds = Array.from(new Set(model.groups.map((g) => g.kind)));
+  if (byName) kinds.sort((a, b) => compareNames(a || '', b || ''));
   if (!kinds.length) return null;
   return {
     title: GROUPS_TITLE,
@@ -282,6 +290,8 @@ export interface ExportOptions {
   dnsShown?: boolean;
   /** route tables and next-hop lines are drawn (logical view; default true) */
   showRoutes?: boolean;
+  /** protocols, media and group kinds by name instead of in the file's order (legendOf) */
+  byName?: boolean;
 }
 
 const PAD = 14;
@@ -298,7 +308,7 @@ export const LEGEND_GAP = 28;
  */
 export function exportLegendSections(model: Model, view: View, opts: ExportOptions): LegendSection[] {
   const out: LegendSection[] = [];
-  for (const s of legendOf(model, view).sections) {
+  for (const s of legendOf(model, view, !!opts.byName).sections) {
     let items = s.items.concat(s.more || []);
     if (view === 'logical') {
       items = items.filter((i) => {

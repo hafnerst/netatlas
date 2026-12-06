@@ -4,27 +4,10 @@
  * warning: opening the view leaves it out).
  */
 import { DEVICE_TYPES, typeKeysOf } from '../model/device-types';
-import { MAX_VIEWS, SavedFocus, SavedView, VIEW_CONTEXTS, VIEW_FOCUS_KEYS, VIEW_KEYS, VIEW_OPTION_KEYS, VIEW_VIEWPORT_KEYS } from '../model/views';
-import { Model, ifaceKey } from '../model/types';
+import { MAX_VIEWS, SavedFocus, focusRef, SavedView, VIEW_CONTEXTS, VIEW_FOCUS_KEYS, VIEW_KEYS, VIEW_OPTION_KEYS, VIEW_VIEWPORT_KEYS } from '../model/views';
+import { Model } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
 import { Ctx, ID_RE, Reader, get, scalarText } from './reader';
-
-/** The ref a focus target names ("device:sw", "iface:sw:p1", "network:lan" …), or null. */
-export function focusRef(model: Model, t: string): string | null {
-  const k = t.indexOf(':');
-  if (k > 0 && ['network', 'group', 'link', 'relation', 'device'].indexOf(t.slice(0, k)) >= 0) {
-    const kind = t.slice(0, k);
-    const id = t.slice(k + 1);
-    const idx = kind === 'network' ? model.index.networks : kind === 'group' ? model.index.groups : kind === 'link' ? model.index.links : kind === 'relation' ? model.index.relations : model.index.devices;
-    return idx.has(id) ? kind + ':' + id : null;
-  }
-  if (model.index.devices.has(t)) return 'device:' + t;
-  if (k > 0 && model.index.interfaces.has(ifaceKey(t.slice(0, k), t.slice(k + 1)))) return 'iface:' + t;
-  if (model.index.networks.has(t)) return 'network:' + t;
-  if (model.index.groups.has(t)) return 'group:' + t;
-  if (model.index.links.has(t)) return 'link:' + t;
-  return null;
-}
 
 export function readViews(r: Reader, c: Ctx, top: YMap, model: Model): SavedView[] {
   const out: SavedView[] = [];

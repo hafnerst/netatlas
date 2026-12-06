@@ -1,3 +1,5 @@
+import { Model, ifaceKey } from './types';
+
 /**
  * Saved views (`views:`): a named way of looking at the model — the
  * diagram (physical or logical), a focus, the filters, the display options
@@ -55,4 +57,21 @@ export function viewSummary(v: SavedView): string {
   if (v.hideProtocols.length) out.push(`${v.hideProtocols.length} protocol${v.hideProtocols.length === 1 ? '' : 's'} hidden`);
   if (v.viewport) out.push(`zoom ${Math.round(v.viewport.zoom * 100)} %`);
   return out.join(' · ');
+}
+
+/** The ref a focus target names ("device:sw", "iface:sw:p1", "network:lan" …), or null. */
+export function focusRef(model: Model, t: string): string | null {
+  const k = t.indexOf(':');
+  if (k > 0 && ['network', 'group', 'link', 'relation', 'device'].indexOf(t.slice(0, k)) >= 0) {
+    const kind = t.slice(0, k);
+    const id = t.slice(k + 1);
+    const idx = kind === 'network' ? model.index.networks : kind === 'group' ? model.index.groups : kind === 'link' ? model.index.links : kind === 'relation' ? model.index.relations : model.index.devices;
+    return idx.has(id) ? kind + ':' + id : null;
+  }
+  if (model.index.devices.has(t)) return 'device:' + t;
+  if (k > 0 && model.index.interfaces.has(ifaceKey(t.slice(0, k), t.slice(k + 1)))) return 'iface:' + t;
+  if (model.index.networks.has(t)) return 'network:' + t;
+  if (model.index.groups.has(t)) return 'group:' + t;
+  if (model.index.links.has(t)) return 'link:' + t;
+  return null;
 }

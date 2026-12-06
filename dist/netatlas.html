@@ -2551,7 +2551,7 @@ const browse_ui_1 = __req("ui/browse-ui");
 const collapse_1 = __req("model/collapse");
 const views_ui_1 = __req("ui/views-ui");
 const views_1 = __req("model/views");
-const views_2 = __req("validation/views");
+const saved_view_1 = __req("diagram/saved-view");
 const duration_input_1 = __req("ui/duration-input");
 const workspace_1 = __req("ui/workspace");
 const result_1 = __req("analysis/result");
@@ -6485,36 +6485,18 @@ if (!v)
 return false;
 if (s.state.focus)
 this.exitFocus();
-s.setView(v.view);
-s.state.showLabels = v.options.labels !== false;
-s.state.showGroups = v.options.groups !== false;
-s.state.showNetworks = v.options.networks !== false;
-s.state.showRoutes = v.options.routes !== false;
-if (s.state.hiddenTypes.size)
-s.setTypesVisible(Array.from(s.state.hiddenTypes), true);
-if (v.hideTypes.length)
-s.setTypesVisible(v.hideTypes, false);
-for (const p of Array.from(s.state.hiddenProtocols))
-s.toggleProtocol(p, true);
-for (const p of v.hideProtocols)
-s.toggleProtocol(p, false);
-s.setDevices(v.devices || s.model.devices.map((d) => d.id));
-for (const g of Array.from(s.state.collapsed))
-s.setCollapsed(g, false);
-for (const g of v.collapse || [])
-s.setCollapsed(g, true);
+(0, saved_view_1.applyViewState)(s, v);
 this.cancelConnection();
 this.render();
 this.renderOutline();
 this.layoutFilters();
 this.updateChrome();
-const ref = v.focus ? (0, views_2.focusRef)(s.model, v.focus.target) : null;
-if (v.focus && ref) {
-this.select(ref, true);
-const f = v.focus;
-const ok = f.context ? this.enterContextFocus(f.context === 'vlan' ? { kind: 'vlan', vlan: f.vlan } : f.context === 'multicast' ? { kind: 'multicast', group: f.group } : f.context === 'vrf' ? { kind: 'vrf', vrf: f.vrf } : f.context === 'dependencies' ? { kind: 'app', device: (0, queries_1.splitRef)(ref)[1] } : { kind: 'timing', device: (0, queries_1.splitRef)(ref)[1] }) : this.enterFocus(ref, f.hops || 1);
+const f = (0, saved_view_1.viewFocus)(s.model, v);
+if (v.focus && f) {
+this.select(f.ref, true);
+const ok = f.context ? this.enterContextFocus(f.context) : this.enterFocus(f.ref, f.hops);
 if (!ok)
-this.toast(`The view’s focus on ${f.target} can’t be shown now; the rest of the view is.`);
+this.toast(`The view’s focus on ${v.focus.target} can’t be shown now; the rest of the view is.`);
 }
 if (v.viewport) {
 const W = this.svg.clientWidth || 1000;
@@ -8212,13 +8194,7 @@ drawioFile() {
 if (!this.session)
 return null;
 const model = this.session.model;
-const pages = drawio_1.DRAWIO_PAGES.map((p) => {
-const s = new session_1.Session(model);
-s.setView(p.view);
-const r = s.render();
-return { name: p.name, view: p.view, root: r.root, routes: r.routes };
-});
-return (0, drawio_1.drawioFile)({ model, pages, version: this.appVersion(), tooltip: (ref) => (0, panels_1.tooltipFor)(model, ref) });
+return (0, drawio_1.drawioModelFile)(model, this.appVersion(), (ref) => (0, panels_1.tooltipFor)(model, ref));
 }
 exportDrawio() {
 if (!this.session || !this.mdoc)
@@ -8227,7 +8203,9 @@ const name = `${(0, files_1.pictureBaseName)(this.mdoc.fileName)}.drawio`;
 try {
 const res = this.drawioFile();
 (0, files_1.downloadText)(this.doc, res.text, name, drawio_1.DRAWIO_MIME);
-this.toast(`Exported “${name}”: a Physical and a Logical page for draw.io.` + (res.lost.length ? ` Not in the file: ${res.lost.join('; ')}.` : ''));
+const pages = res.views ? `Physical, Logical and ${res.views} saved view${res.views === 1 ? '' : 's'}` : 'a Physical and a Logical page';
+const lost = res.skipped.concat(res.lost);
+this.toast(`Exported “${name}”: ${pages} for draw.io.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : ''));
 return true;
 }
 catch (e) {
@@ -36382,32 +36360,10 @@ c.error(node, rp, `rule ${k + 1}: "${t}" is no prefix, address, device, network 
 __defs["validation/views"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.focusRef = focusRef;
 exports.readViews = readViews;
 const device_types_1 = __req("model/device-types");
 const views_1 = __req("model/views");
-const types_1 = __req("model/types");
 const reader_1 = __req("validation/reader");
-function focusRef(model, t) {
-const k = t.indexOf(':');
-if (k > 0 && ['network', 'group', 'link', 'relation', 'device'].indexOf(t.slice(0, k)) >= 0) {
-const kind = t.slice(0, k);
-const id = t.slice(k + 1);
-const idx = kind === 'network' ? model.index.networks : kind === 'group' ? model.index.groups : kind === 'link' ? model.index.links : kind === 'relation' ? model.index.relations : model.index.devices;
-return idx.has(id) ? kind + ':' + id : null;
-}
-if (model.index.devices.has(t))
-return 'device:' + t;
-if (k > 0 && model.index.interfaces.has((0, types_1.ifaceKey)(t.slice(0, k), t.slice(k + 1))))
-return 'iface:' + t;
-if (model.index.networks.has(t))
-return 'network:' + t;
-if (model.index.groups.has(t))
-return 'group:' + t;
-if (model.index.links.has(t))
-return 'link:' + t;
-return null;
-}
 function readViews(r, c, top, model) {
 const out = [];
 const seen = new Map();
@@ -36453,7 +36409,7 @@ if (!target)
 c.error((0, reader_1.get)(fm, 'target') || fm, vp + '.focus.target', 'a focus needs its target (a device, device:interface, network:…, group:…)', (0, reader_1.get)(fm, 'target') ? {} : { key: 'target' });
 else {
 const f = { target };
-if (!focusRef(model, target))
+if (!(0, views_1.focusRef)(model, target))
 c.warn((0, reader_1.get)(fm, 'target'), vp + '.focus.target', `"${target}" is nothing of the model: the view opens without its focus`);
 const hops = r.int((0, reader_1.get)(fm, 'hops'), vp + '.focus.hops', 1, 3, 'hops');
 if (hops !== undefined)
@@ -36578,6 +36534,8 @@ __defs["model/views"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_VIEWS = exports.VIEW_CONTEXTS = exports.VIEW_VIEWPORT_KEYS = exports.VIEW_OPTION_KEYS = exports.VIEW_FOCUS_KEYS = exports.VIEW_KEYS = void 0;
 exports.viewSummary = viewSummary;
+exports.focusRef = focusRef;
+const types_1 = __req("model/types");
 exports.VIEW_KEYS = ['id', 'name', 'view', 'focus', 'devices', 'collapse', 'hide_types', 'hide_protocols', 'options', 'viewport', 'description'];
 exports.VIEW_FOCUS_KEYS = ['target', 'hops', 'context', 'vlan', 'vrf', 'group'];
 exports.VIEW_OPTION_KEYS = ['labels', 'groups', 'networks', 'routes'];
@@ -36599,6 +36557,26 @@ out.push(`${v.hideProtocols.length} protocol${v.hideProtocols.length === 1 ? '' 
 if (v.viewport)
 out.push(`zoom ${Math.round(v.viewport.zoom * 100)} %`);
 return out.join(' · ');
+}
+function focusRef(model, t) {
+const k = t.indexOf(':');
+if (k > 0 && ['network', 'group', 'link', 'relation', 'device'].indexOf(t.slice(0, k)) >= 0) {
+const kind = t.slice(0, k);
+const id = t.slice(k + 1);
+const idx = kind === 'network' ? model.index.networks : kind === 'group' ? model.index.groups : kind === 'link' ? model.index.links : kind === 'relation' ? model.index.relations : model.index.devices;
+return idx.has(id) ? kind + ':' + id : null;
+}
+if (model.index.devices.has(t))
+return 'device:' + t;
+if (k > 0 && model.index.interfaces.has((0, types_1.ifaceKey)(t.slice(0, k), t.slice(k + 1))))
+return 'iface:' + t;
+if (model.index.networks.has(t))
+return 'network:' + t;
+if (model.index.groups.has(t))
+return 'group:' + t;
+if (model.index.links.has(t))
+return 'link:' + t;
+return null;
 }
 
 };
@@ -77966,13 +77944,13 @@ steps: [
 '**File → Save model as…** (`Ctrl+Shift+S`) saves the model under a name and in a place you choose, and links the model to that file.',
 '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
 '**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
-'**Export → Export as draw.io…** saves the whole model as a draw.io file (`<model>.drawio`) that draw.io (diagrams.net), its desktop app and its Confluence, Jira and VS Code integrations open and edit: a Physical and a Logical page, in light colours. Devices, groups and hosts are containers with their rows and ports, cables and relations are lines fixed to their ports, the Logical page has one layer per protocol, and each object carries its tooltip and data (*Edit Data*). A documentation link is the object’s link; several are one small link icon each.',
+'**Export → Export as draw.io…** saves the whole model as a draw.io file (`<model>.drawio`) that draw.io (diagrams.net), its desktop app and its Confluence, Jira and VS Code integrations open and edit: a Physical and a Logical page, then a page per saved view (drawn as opening the view shows it), in light colours, each with its legend and networks overview on a layer of its own. Devices, groups and hosts are containers with their rows and ports, cables and relations are lines fixed to their ports, the Logical page has one layer per protocol, and each object carries its tooltip and data (*Edit Data*). A documentation link is the object’s link; several are one small link icon each.',
 ],
 notes: [
 'A small dot on the file name in the status bar means that there are unsaved changes.',
 'Only Chrome, Edge and other Chromium-based browsers can write to a file you choose. In Firefox and Safari the copy is downloaded into the downloads folder and is not linked: *Save model* stays unavailable and the status bar says so. A model with validation errors lists them first; the button then reads **Download anyway**.',
 'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
-'The draw.io export goes one way: changes made in draw.io don’t come back into the model. It holds what the diagrams draw, not analyses, simulations, demands, expectations or experiments, and not the model’s YAML. draw.io measures text with its own fonts, so a long label can wrap a little differently; a shape moved there is joined by straight lines. A PDF made by draw.io loses the links and tooltips; Visio can’t open the file. The file carries each object’s tooltip and data (addresses, MAC addresses, VRFs, descriptions), so it holds more than a picture; a relation’s attributes are left out. A documentation link opens from draw.io only when it is absolute (or `doc_base` makes it so); a relative one is named in the tooltip.',
+'The draw.io export goes one way: changes made in draw.io don’t come back into the model. It holds what the diagrams and the saved views draw (a view’s zoom aside; a view that shows no device gets no page, and the message names it), not analyses, simulations, demands, expectations or experiments, and not the model’s YAML. draw.io measures text with its own fonts, so a long label can wrap a little differently; a shape moved there is joined by straight lines. A PDF made by draw.io loses the links and tooltips; Visio can’t open the file. The file carries each object’s tooltip and data (addresses, MAC addresses, VRFs, descriptions), so it holds more than a picture; a relation’s attributes are left out. A documentation link opens from draw.io only when it is absolute (or `doc_base` makes it so); a relative one is named in the tooltip.',
 ],
 figures: [
 ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
@@ -86122,6 +86100,7 @@ const derive_1 = __req("model/derive");
 const protocols_1 = __req("model/protocols");
 const types_1 = __req("model/types");
 const virtual_1 = __req("model/virtual");
+const order_1 = __req("model/order");
 const icons_1 = __req("diagram/icons");
 const scene_1 = __req("diagram/scene");
 const style_1 = __req("diagram/style");
@@ -86147,7 +86126,8 @@ return [
 (0, scene_1.h)('path', { class: 'rel-line', d: LINE, stroke: def.color, 'stroke-width': def.style === 'dotted' ? 3.2 : 2.4, 'stroke-dasharray': dash, 'stroke-linecap': def.style === 'dotted' ? 'round' : undefined }),
 ];
 }
-function legendOf(model, view) {
+function legendOf(model, view, byName = false) {
+const named = (list, name) => (byName ? list.slice().sort((a, b) => (0, order_1.compareNames)(name(a), name(b))) : list);
 const sections = [];
 if (view === 'physical') {
 const rank = (t) => (device_types_1.DEVICE_TYPE_IDS.indexOf(t) + device_types_1.DEVICE_TYPE_IDS.length + 1) % (device_types_1.DEVICE_TYPE_IDS.length + 1);
@@ -86187,7 +86167,7 @@ if (media.size) {
 const width = (speed) => ({ swatch: [(0, scene_1.h)('path', { d: LINE, stroke: '#868e96', 'stroke-width': (0, style_1.speedWidth)(speed), fill: 'none' })], label: speed });
 sections.push({
 title: 'Cables (physical links)',
-items: Array.from(media.values()).map((m) => ({ swatch: [(0, scene_1.h)('path', { d: LINE, stroke: m.color, 'stroke-width': 2.6, 'stroke-dasharray': m.dash, fill: 'none' })], label: m.label })),
+items: named(Array.from(media.entries()), ([k, m]) => m.label + ' ' + k).map(([, m]) => m).map((m) => ({ swatch: [(0, scene_1.h)('path', { d: LINE, stroke: m.color, 'stroke-width': 2.6, 'stroke-dasharray': m.dash, fill: 'none' })], label: m.label })),
 more: [
 { ...width('1G'), label: '1G (width grows with speed)' },
 width('100G'),
@@ -86214,7 +86194,7 @@ items.push({ swatch: [(0, scene_1.h)('path', { class: 'port opaque-port', d: 'M2
 items.push({ swatch: [(0, scene_1.h)('text', { x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700 }, 'C T M')], label: 'Role on it: Controller, Target, C/T both, Peer, Monitor (* system controller)' });
 sections.push({ title: 'Non-IP interconnects', items, note: 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along them.' });
 }
-const groups = groupSection(model);
+const groups = groupSection(model, byName);
 if (groups)
 sections.push(groups);
 return {
@@ -86232,7 +86212,7 @@ else
 used.set(r.protocol, { def, count: 1 });
 }
 for (const cat of types_1.CATEGORIES) {
-const protos = Array.from(used.entries()).filter(([, u]) => u.def.category === cat);
+const protos = named(Array.from(used.entries()).filter(([, u]) => u.def.category === cat), ([p, u]) => u.def.label + ' ' + p);
 if (!protos.length)
 continue;
 sections.push({
@@ -86270,13 +86250,15 @@ IFACE_PORT_ITEM,
 ],
 note: Array.from(used.values()).some((u) => u.def.custom) ? '* defined in this file’s "protocols" section' : undefined,
 });
-const groups = groupSection(model);
+const groups = groupSection(model, byName);
 if (groups)
 sections.push(groups);
 return { sections };
 }
-function groupSection(model) {
+function groupSection(model, byName) {
 const kinds = Array.from(new Set(model.groups.map((g) => g.kind)));
+if (byName)
+kinds.sort((a, b) => (0, order_1.compareNames)(a || '', b || ''));
 if (!kinds.length)
 return null;
 return {
@@ -86345,7 +86327,7 @@ const LABEL_SIZE = 12;
 exports.LEGEND_GAP = 28;
 function exportLegendSections(model, view, opts) {
 const out = [];
-for (const s of legendOf(model, view).sections) {
+for (const s of legendOf(model, view, !!opts.byName).sections) {
 let items = s.items.concat(s.more || []);
 if (view === 'logical') {
 items = items.filter((i) => {
@@ -87953,10 +87935,15 @@ exports.xmlAttr = xmlAttr;
 exports.htmlText = htmlText;
 exports.pathPoints = pathPoints;
 exports.drawioFile = drawioFile;
+exports.viewPageName = viewPageName;
+exports.drawioModelFile = drawioModelFile;
 const text_1 = __req("layout/text");
 const doc_link_1 = __req("model/doc-link");
 const doc_badges_1 = __req("diagram/doc-badges");
 const legend_1 = __req("diagram/legend");
+const networks_box_1 = __req("diagram/networks-box");
+const saved_view_1 = __req("diagram/saved-view");
+const session_1 = __req("diagram/session");
 const palette_1 = __req("diagram/palette");
 const scene_1 = __req("diagram/scene");
 exports.DRAWIO_MIME = 'application/vnd.jgraph.mxfile';
@@ -87974,6 +87961,9 @@ member: '#868e96',
 pill: '#ffffff',
 accent: '#1864ab',
 opaque: '#7048b6',
+warn: '#a85200',
+panel: '#ffffff',
+border: '#d0d7de',
 };
 const FONT = 'Helvetica';
 const MONO = 'Courier New';
@@ -88020,7 +88010,19 @@ function htmlText(s) {
 return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-function base64(s) {
+function base64(text) {
+let s = '';
+for (const ch of text) {
+const c = ch.codePointAt(0);
+if (c < 0x80)
+s += String.fromCharCode(c);
+else if (c < 0x800)
+s += String.fromCharCode(0xc0 | (c >> 6), 0x80 | (c & 63));
+else if (c < 0x10000)
+s += String.fromCharCode(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+else
+s += String.fromCharCode(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+}
 let out = '';
 for (let i = 0; i < s.length; i += 3) {
 const a = s.charCodeAt(i) & 0xff;
@@ -88042,6 +88044,78 @@ const attrs = keep
 .filter((k) => n.attrs[k] !== undefined && /^[-0-9.,\sA-Za-z]*$/.test(n.attrs[k]) && (k === 'd' || k === 'points' || /^[-0-9.]+$/.test(n.attrs[k])))
 .map((k) => `${k}="${n.attrs[k]}"`);
 return `<${n.tag} ${attrs.join(' ')}/>`;
+}
+const SWATCH_PAINT = [
+{ tag: 'text', p: { fill: C.text } },
+{ anc: ['icon'], p: { fill: 'none', stroke: C.icon, sw: 1.8, cap: 'round', join: 'round' } },
+{ own: ['dev-box'], p: { fill: C.devFill, stroke: C.devStroke, sw: 1.3 } },
+{ own: ['group-box'], p: { fill: C.groupFill, stroke: C.groupStroke, sw: 1.2 } },
+{ own: ['group-box', 'group-strong'], p: { fill: C.groupStrongFill, sw: 1.6 } },
+{ own: ['port'], p: { stroke: C.devFill, sw: 1.2 } },
+{ own: ['port', 'trunk'], p: { stroke: C.text, sw: 2.2 } },
+{ own: ['port', 'opaque-port'], p: { fill: C.opaque } },
+{ own: ['port', 'dev-end'], p: { fill: C.canvas, stroke: C.text, sw: 1.4 } },
+{ own: ['lport'], p: { fill: C.text, stroke: C.canvas, sw: 1 } },
+{ own: ['lport', 'dev-port'], p: { fill: C.canvas, stroke: C.text, sw: 1.4 } },
+{ own: ['tube-outer'], p: { fill: 'none', cap: 'butt' } },
+{ own: ['tube-inner'], p: { fill: 'none', stroke: C.canvas, cap: 'butt' } },
+{ own: ['rel-line'], p: { fill: 'none' } },
+{ own: ['hub'], p: { fill: C.devFill, sw: 3 } },
+{ own: ['net-box'], p: { fill: C.devFill, sw: 2 } },
+{ own: ['member'], p: { fill: 'none', stroke: C.member, sw: 1.3 } },
+{ own: ['nh-line'], p: { fill: 'none', stroke: C.member, sw: 1.3, dash: '1.5 3.5', cap: 'round' } },
+{ own: ['nh-arrow'], p: { fill: C.member } },
+{ own: ['lag-mark'], p: { fill: 'none', stroke: C.text, sw: 1.4 } },
+{ own: ['pg-box'], p: { fill: C.pill, stroke: C.member, sw: 1 } },
+{ own: ['vbar-box'], p: { fill: C.groupFill, stroke: C.devStroke, sw: 1.2 } },
+{ own: ['vbar-box'], anc: ['cnet-bar'], p: { dash: '5 3' } },
+{ own: ['vwire'], p: { fill: 'none', stroke: C.member, sw: 1.4, join: 'round' } },
+{ own: ['vwire-uplink'], p: { sw: 2 } },
+{ own: ['ic-line'], p: { fill: 'none', stroke: C.opaque, sw: 2.2, dash: '7 3' } },
+{ own: ['ic-arrow'], p: { fill: C.opaque, stroke: 'none' } },
+{ own: ['ic-bar'], p: { fill: C.devFill, stroke: C.opaque, sw: 2.2, dash: '7 3' } },
+{ anc: ['dev-badge'], tag: 'rect', p: { fill: C.pill, stroke: C.text, sw: 1 } },
+{ anc: ['dev-badge', 'l3'], tag: 'rect', p: { sw: 1.6 } },
+{ anc: ['dev-badge'], tag: 'text', p: { size: 8.5, bold: true, fill: C.text } },
+{ anc: ['dns-chip'], tag: 'rect', p: { fill: C.pill, stroke: C.muted, sw: 1, dash: '3 2' } },
+{ anc: ['dns-chip'], tag: 'text', p: { size: 9.5, mono: true, fill: C.muted } },
+{ anc: ['if-entry'], tag: 'rect', p: { fill: C.pill, stroke: C.devStroke, sw: 1 } },
+{ anc: ['if-entry', 'route-table'], tag: 'rect', p: { stroke: C.member, dash: '4 2' } },
+{ anc: ['if-entry'], tag: 'text', p: { mono: true, fill: C.text } },
+{ own: ['net-warn'], p: { fill: C.warn, size: 14, bold: true } },
+{ own: ['legend-badge'], p: { size: 11, bold: true, fill: C.text } },
+{ own: ['port-tag'], p: { size: 10, fill: C.text } },
+];
+function svgText(s) {
+return s.replace(FORBIDDEN, '�').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function swatchSvg(n, within = []) {
+const own = (n.attrs['class'] || '').split(/\s+/).filter((c) => !!c);
+const anc = within.concat(own);
+if (n.tag === 'g') {
+const m = /^\s*translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)(\s*scale\(([-0-9.]+)\))?\s*$/.exec(n.attrs.transform || '');
+const t = m ? ` transform="translate(${(0, scene_1.fmt)(num(m[1]))} ${(0, scene_1.fmt)(num(m[2]))})${m[4] ? ` scale(${(0, scene_1.fmt)(num(m[4]))})` : ''}"` : '';
+return `<g${t}>${n.children.map((c) => swatchSvg(c, anc)).join('')}</g>`;
+}
+if (n.tag !== 'text' && !shapeSvg(n))
+return '';
+const p = {};
+for (const r of SWATCH_PAINT) {
+if ((r.own || []).every((c) => own.indexOf(c) >= 0) && (r.anc || []).every((c) => anc.indexOf(c) >= 0) && (!r.tag || r.tag === n.tag))
+Object.assign(p, r.p);
+}
+const paint = (k, v) => (v === undefined || v === '' ? '' : ` ${k}="${v}"`);
+const fill = p.fill || (n.attrs.fill === 'none' ? 'none' : color(n.attrs.fill, n.tag === 'text' ? C.text : C.text));
+const stroke = p.stroke || (n.attrs.stroke === 'none' || n.attrs.stroke === undefined ? 'none' : color(n.attrs.stroke, C.text));
+const sw = p.sw !== undefined ? p.sw : n.attrs['stroke-width'] !== undefined ? num(n.attrs['stroke-width'], 1) : undefined;
+const dashes = (p.dash || n.attrs['stroke-dasharray'] || '').split(/[\s,]+/).map((x) => parseFloat(x)).filter((x) => isFinite(x) && x >= 0);
+const cap = p.cap || (/^(round|butt|square)$/.test(n.attrs['stroke-linecap'] || '') ? n.attrs['stroke-linecap'] : '');
+const common = paint('fill', fill) + paint('stroke', stroke) + paint('stroke-width', sw === undefined ? undefined : (0, scene_1.fmt)(sw)) + paint('stroke-dasharray', dashes.length ? dashes.map(scene_1.fmt).join(' ') : '') + paint('stroke-linecap', cap) + paint('stroke-linejoin', p.join);
+if (n.tag !== 'text')
+return shapeSvg(n).replace(/\/>$/, `${common}/>`);
+const a = n.attrs['text-anchor'];
+const size = p.size !== undefined ? p.size : num(n.attrs['font-size'], 12);
+return `<text x="${(0, scene_1.fmt)(num(n.attrs.x))}" y="${(0, scene_1.fmt)(num(n.attrs.y))}"${paint('text-anchor', a === 'middle' || a === 'end' ? a : '')} font-size="${(0, scene_1.fmt)(size)}"${p.bold || n.attrs['font-weight'] === '700' ? ' font-weight="700"' : ''} font-family="${p.mono ? 'Courier New, monospace' : 'Helvetica, Arial, sans-serif'}"${paint('fill', fill)}>${svgText(n.text || '')}</text>`;
 }
 const TEXT = [
 ['dev-label', { size: 13, bold: true }],
@@ -88066,6 +88140,11 @@ const TEXT = [
 ['pg-sub', { size: 9.5, fill: C.muted }],
 ['if-name', { size: 10, bold: true, mono: true }],
 ['if-lines', { size: 10, mono: true }],
+['lg-heading', { size: 13, bold: true }],
+['nw-name', { size: 12, bold: true }],
+['nw-sub', { size: 11, fill: C.muted }],
+['lg-title', { size: 11, fill: C.muted }],
+['lg-label', { size: 12 }],
 ];
 function textInfo(n, within = '') {
 const cls = (n.attrs['class'] || '') + ' ' + within;
@@ -88203,7 +88282,7 @@ this.edges = new Map();
 this.terminals = [];
 this.layerOf = new Map();
 this.lost = new Set();
-this.p = page.view === 'physical' ? 'p' : 'l';
+this.p = page.prefix || (page.view === 'physical' ? 'p' : 'l');
 }
 add(c) {
 let id = c.id;
@@ -88416,9 +88495,9 @@ return c;
 row(n) {
 const ref = n.attrs['data-ref'] || (n.children.find((c) => !!c.attrs['data-ref']) || n).attrs['data-ref'] || '';
 const dev = ownerDevice(ref);
-const owner = dev ? this.main.get('device:' + dev) : undefined;
 const shape = n.children.find((c) => c.tag === 'rect');
 const r = shape ? rectOf(shape) : null;
+const owner = (dev ? this.main.get('device:' + dev) : undefined) || (r ? this.containerOf(r) : null);
 if (!r || !owner) {
 this.lost.add('an interface entry without its device');
 return;
@@ -88664,6 +88743,54 @@ for (const n of layer.children)
 this.label(n);
 }
 this.docLinks();
+this.boxes();
+}
+boxes() {
+const all = this.page.boxes || [];
+if (!all.length)
+return;
+const layer = this.layer('legend', 'Legend');
+all.forEach((g, gi) => {
+const m = /translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)/.exec(g.attrs.transform || '');
+const frame = g.children.find((c) => (0, scene_1.hasClass)(c, 'lg-box'));
+const fr = frame ? rectOf(frame) : null;
+if (!m || !fr)
+return;
+const ox = num(m[1]);
+const oy = num(m[2]);
+const kind = (0, scene_1.hasClass)(g, 'svg-networks') ? 'networks' : 'legend';
+const box = this.vertex(`${kind}:${gi}`, undefined, { x: ox + fr.x, y: oy + fr.y, w: fr.w, h: fr.h }, `rounded=1;absoluteArcSize=1;arcSize=16;html=0;whiteSpace=nowrap;container=1;collapsible=0;recursiveResize=0;fillColor=${C.panel};strokeColor=${C.border};strokeWidth=1;`, '', RANK.group, null, layer);
+let i = 0;
+const key = () => `${kind}:${gi}:${String(i++).padStart(3, '0')}`;
+const text = (t) => {
+const ti = textInfo(t);
+if (!ti)
+return;
+const at = { ...ti, rect: { x: ti.rect.x + ox, y: ti.rect.y + oy, w: ti.rect.w, h: ti.rect.h } };
+this.vertex(`text:${key()}`, undefined, at.rect, `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;verticalAlign=top;spacing=0;${fontStyle(at)}`, at.lines.join('\n'), RANK.text, null, box.id);
+};
+for (const c of g.children) {
+if (c === frame)
+continue;
+if (c.tag === 'text')
+text(c);
+else if (c.tag === 'g' && (0, scene_1.hasClass)(c, 'nw-entry'))
+c.children.filter((t) => t.tag === 'text').forEach(text);
+else if (c.tag === 'g' && (0, scene_1.hasClass)(c, 'swatch')) {
+const t = /translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)/.exec(c.attrs.transform || '');
+if (!t)
+continue;
+const body = c.children.map((x) => swatchSvg(x)).join('');
+const label = g.children[g.children.indexOf(c) + 1];
+const sh = label && label.tag === 'text' ? Math.max(legend_1.SWATCH_H, Math.round(2 * (num(label.attrs.y) - 4 - num(t[2])))) : legend_1.SWATCH_H;
+const M = 3;
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${legend_1.SWATCH_W + 2 * M}" height="${sh + 2 * M}" viewBox="${-M} ${-M} ${legend_1.SWATCH_W + 2 * M} ${sh + 2 * M}">${body}</svg>`;
+this.vertex(`swatch:${key()}`, undefined, { x: ox + num(t[1]) - M, y: oy + num(t[2]) - M, w: legend_1.SWATCH_W + 2 * M, h: sh + 2 * M }, `shape=image;html=0;imageAspect=0;resizable=0;connectable=0;image=data:image/svg+xml,${base64(svg)};`, '', RANK.deco, null, box.id);
+}
+else
+this.lost.add('a drawing of the legend (' + (c.attrs['class'] || c.tag) + ')');
+}
+});
 }
 nest() {
 const ix = this.input.model.index;
@@ -88951,7 +89078,7 @@ else {
 out.push(`<mxCell id="${xmlAttr(c.id)}" value="${xmlAttr(c.value)}" style="${xmlAttr(c.style)}" ${kind} parent="${xmlAttr(c.parent)}"${ends}>${geo}</mxCell>`);
 }
 };
-const layers = children.get('0') || [];
+const layers = (children.get('0') || []).filter((l) => l.id.indexOf(':layer:proto:') < 0 || (children.get(l.id) || []).length > 0);
 const edges = [];
 const boxes = (c) => {
 for (const ch of children.get(c.id) || []) {
@@ -88992,18 +89119,97 @@ const pages = input.pages.map((page) => {
 const w = new PageWriter(input, page);
 w.build();
 w.lost.forEach((x) => lost.add(x));
+const body = w.xml();
 cells.push(w.cells.size);
-const id = page.view;
-return `<diagram id="${xmlAttr(id)}" name="${xmlAttr(page.name)}"><mxGraphModel dx="0" dy="0" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0" background="${C.canvas}"><root>${w.xml()}</root></mxGraphModel></diagram>`;
+const id = page.id || page.view;
+return `<diagram id="${xmlAttr(id)}" name="${xmlAttr(page.name)}"><mxGraphModel dx="0" dy="0" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0" background="${C.canvas}"><root>${body}</root></mxGraphModel></diagram>`;
 });
 const text = `<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="NetAtlas" agent="NetAtlas ${xmlAttr(input.version)}" pages="${pages.length}">${pages.join('')}</mxfile>\n`;
-return { text, cells, lost: Array.from(lost).sort() };
+return { text, cells, lost: Array.from(lost).sort(), pages: input.pages.map((p) => p.name) };
 }
 exports.DRAWIO_PAGES = [
 { view: 'physical', name: 'Physical' },
 { view: 'logical', name: 'Logical' },
 ];
+function pageOf(s, name, id, prefix) {
+const view = s.state.view;
+const r = s.render();
+const b = (0, networks_box_1.exportBoxes)(s.viewModel(), view, { ...s.state, byName: true }, r);
+return { name, view, root: r.root, routes: r.routes, id, prefix, boxes: [b.legend.root, b.networks.root] };
+}
+function viewPageName(v) {
+return `${v.view === 'logical' ? 'Logical' : 'Physical'} · ${v.name}`;
+}
+function drawioModelFile(model, version, tooltip) {
+const pages = exports.DRAWIO_PAGES.map((p) => {
+const s = new session_1.Session(model);
+s.setView(p.view);
+return pageOf(s, p.name);
+});
+const skipped = [];
+const notes = [];
+const count = new Map();
+for (const v of model.views)
+count.set(viewPageName(v), (count.get(viewPageName(v)) || 0) + 1);
+let views = 0;
+for (const v of model.views) {
+const s = new session_1.Session(model);
+(0, saved_view_1.applyViewState)(s, v);
+const f = (0, saved_view_1.viewFocus)(model, v);
+if (f && !s.setFocus(f.ref, f.hops, f.context))
+notes.push(`the focus of the view “${v.name}” on ${v.focus.target} (drawn without it)`);
+if (!s.shownDevices(v.view).size) {
+skipped.push(`the view “${v.name}” (it shows no device)`);
+continue;
+}
+const name = viewPageName(v);
+pages.push(pageOf(s, count.get(name) > 1 ? `${name} (${v.id})` : name, 'view-' + v.id, 'v:' + v.id));
+views++;
+}
+const res = drawioFile({ model, pages, version, tooltip });
+return { ...res, lost: Array.from(new Set(res.lost.concat(notes))).sort(), views, skipped };
+}
 exports._internal = { xmlAttr, base64, pathPoints };
+
+};
+__defs["diagram/saved-view"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.applyViewState = applyViewState;
+exports.viewFocus = viewFocus;
+const queries_1 = __req("model/queries");
+const views_1 = __req("model/views");
+function applyViewState(s, v) {
+s.setView(v.view);
+s.state.showLabels = v.options.labels !== false;
+s.state.showGroups = v.options.groups !== false;
+s.state.showNetworks = v.options.networks !== false;
+s.state.showRoutes = v.options.routes !== false;
+if (s.state.hiddenTypes.size)
+s.setTypesVisible(Array.from(s.state.hiddenTypes), true);
+if (v.hideTypes.length)
+s.setTypesVisible(v.hideTypes, false);
+for (const p of Array.from(s.state.hiddenProtocols))
+s.toggleProtocol(p, true);
+for (const p of v.hideProtocols)
+s.toggleProtocol(p, false);
+s.setDevices(v.devices || s.model.devices.map((d) => d.id));
+for (const g of Array.from(s.state.collapsed))
+s.setCollapsed(g, false);
+for (const g of v.collapse || [])
+s.setCollapsed(g, true);
+}
+function viewFocus(model, v) {
+const f = v.focus;
+const ref = f ? (0, views_1.focusRef)(model, f.target) : null;
+if (!f || !ref)
+return null;
+if (!f.context)
+return { ref, hops: f.hops || 1 };
+const device = (0, queries_1.splitRef)(ref)[1];
+const context = f.context === 'vlan' ? { kind: 'vlan', vlan: f.vlan } : f.context === 'multicast' ? { kind: 'multicast', group: f.group } : f.context === 'vrf' ? { kind: 'vrf', vrf: f.vrf } : f.context === 'dependencies' ? { kind: 'app', device } : { kind: 'timing', device };
+return { ref, hops: 1, context };
+}
 
 };
 __defs["diagram/session"] = function (module, exports) {

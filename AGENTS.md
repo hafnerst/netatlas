@@ -85,6 +85,11 @@ policy, results, the support catalog) instead of writing parallel ones.
 * **Render paths stay cheap.** On a render or edit path, call
   `ModelDoc.arrangedWithKnown` / `layoutStatusKnown`, never `arrangedWith`
   / `layoutStatus`: the exact ones compute auto-arrangements.
+* **Screen and export share display rules.** A rule that both the screen
+  and an export need lives in `diagram/`, not in `App`: e.g.
+  `diagram/saved-view.ts` serves `openSavedView` and the draw.io pages. A
+  helper it needs from `validation/` moves down to `model/` (as `focusRef`
+  did): `diagram` may not import `validation`.
 
 ## The interface
 
@@ -203,6 +208,13 @@ Never pick one side of the bundle.
   the pause can simulate to the 600 s cap (minutes of CPU on a loaded
   runner). A self-test that starts a simulation pauses it before its
   first `await`.
+* **draw.io output:** containers (group frames) go on the bottom layer, or
+  their fill hides the lines of the layers below. An image in a style is
+  `image=data:image/svg+xml,<base64>` without `;base64` (whose `;` would
+  end the style value). To look at a file without uploading it, open a
+  local page holding `<div class="mxgraph" data-mxgraph='{"xml": …}'>` and
+  draw.io's `viewer-static.min.js` in headless Chrome and take a
+  screenshot; use public examples only.
 * Some unit tests have time budgets (e.g. `layout.test.mjs`,
   `arrange-crossings.test.mjs`) and fail on an overloaded machine. Re-run
   them alone on a quiet machine, and report the first failure honestly.
@@ -228,6 +240,11 @@ fix the code, reply in the thread, then resolve it.
 * **CSV exports** use `csvText` / `csvNumber` from `src/model/csv.ts`,
   which neutralize formula cells. Never join model text into a CSV by hand,
   and choose number or text by the value's type, not by how it looks.
+* **draw.io files** (`diagram/drawio.ts`): a `label` with `html=0` is
+  plain text, and so are layer and page names, but draw.io renders the
+  `tooltip` attribute as (sanitized) HTML: escape tooltips for HTML before
+  XML. A relative `link` resolves against draw.io's own address: write
+  only absolute `http:`/`https:`/`file:` links.
 * **A job that runs after an approval re-checks** what an earlier job
   verified, such as the release tag's commit, instead of trusting the name.
 
