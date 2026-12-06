@@ -1037,6 +1037,45 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .modal-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .dl-label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .dl-label input { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; }
+/* Assign VLANs to ports…: the port list (an inline listbox under its button), the mode choice, the VLAN choices */
+dialog#modal.assign-vlans-dialog { max-width: 640px; }
+.assign-vlans-dialog .modal-body { display: flex; flex-direction: column; gap: 10px; }
+.assign-vlans-dialog .modal-body > * { flex: none; }
+.assign-vlans-dialog .dl-label select, .assign-vlans-dialog .dl-label input[type="text"] { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; font-weight: 400; max-width: 100%; }
+.assign-ports-btn { display: block; width: 100%; padding: 6px 9px; text-align: left; font-size: 13px; font-weight: 400; color: var(--text); background: var(--canvas); border: 1px solid var(--control-border); border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assign-panel { margin-top: 4px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); }
+.assign-panel[hidden], .assign-empty[hidden] { display: none; }
+.assign-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+.assign-tools .assign-filter { flex: 1 1 160px; min-width: 0; }
+.assign-count { display: block; margin-bottom: 4px; }
+ul.assign-list { margin: 0; padding: 0; list-style: none; max-height: min(220px, 32vh); overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); }
+ul.assign-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+li.assign-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; cursor: pointer; border-bottom: 1px solid var(--border); }
+li.assign-opt[hidden] { display: none; }
+li.assign-opt:last-child { border-bottom: 0; }
+li.assign-opt:hover { background: var(--accent-soft); }
+li.assign-opt.active { outline: 2px solid var(--accent); outline-offset: -2px; }
+li.assign-opt[aria-disabled="true"] { cursor: default; }
+li.assign-opt[aria-disabled="true"]:hover { background: none; }
+.assign-box { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--control-border); border-radius: 3px; background: var(--panel); color: var(--text); font-size: 12px; line-height: 1; }
+li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.assign-name { font-weight: 600; overflow-wrap: anywhere; }
+.assign-now { align-self: center; }
+.assign-peer, .assign-why { font-size: 12px; overflow-wrap: anywhere; }
+.assign-why { color: var(--muted); font-style: italic; }
+.assign-modes { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--control-border); border-radius: 6px; overflow: hidden; align-self: flex-start; max-width: 100%; }
+.assign-seg { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; font-size: 13px; color: var(--text); background: var(--canvas); cursor: pointer; border-right: 1px solid var(--control-border); }
+.assign-seg:last-child { border-right: 0; }
+.assign-seg input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.assign-seg:has(input:checked) { background: var(--accent); color: var(--on-accent); }
+.assign-seg:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+.assign-seg:has(input:checked:focus-visible) { outline-color: var(--on-accent); }
+.assign-sect { display: flex; flex-direction: column; gap: 8px; }
+.assign-sect[hidden] { display: none; }
+.assign-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 120px; overflow: auto; padding: 4px 2px; }
+.assign-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text); }
+.range-same { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+@media (forced-colors: active) { li.assign-opt.on .assign-box, .assign-seg:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; } li.assign-opt.active { outline-color: Highlight; } }
 .dl-warn { margin-top: 10px; border-left: 4px solid var(--error); padding: 6px 10px; background: var(--canvas); border-radius: 4px; }
 #toast { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: var(--z-announce); background: var(--text); color: var(--panel); padding: 6px 14px; border-radius: 8px; font-size: 12.5px; box-shadow: 0 6px 18px var(--shadow); max-width: 80%; }
 /* errors marked on the diagram */

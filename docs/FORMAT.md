@@ -1266,9 +1266,9 @@ interfaces:
   VLAN** picker; a Layer 3 switch's port a **Routed port** checkbox.
   Suggestions copy the VLANs of a neighbouring port (*Same as Gi1/0/1*) or
   of the port at the other end of the cable (*VLANs of the connected
-  port*). **Assign VLANs to ports…** on a device gives a range of ports
-  (written as for *+ Port Range*) the same VLANs and native VLAN, in one
-  undo step. Each change is one undo step.
+  port*). **Assign VLANs to ports…** on a device gives the ports ticked in a
+  list (all its physical ports and aggregates) the same access VLAN, the
+  same trunk VLANs and native VLAN, or none, in one undo step. Each change is one undo step.
 
 #### Aggregates: member ports
 

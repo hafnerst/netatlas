@@ -831,7 +831,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     await openTop('#export-btn');
     await tick();
     state('Export menu open', popup('#export-menu'));
-    state('Export menu entries (PNG, SVG) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`));
+    state('Export menu entries (PNG, SVG, draw.io) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`));
     app.openMenu(null);
     await tick();
 

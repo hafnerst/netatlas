@@ -1090,8 +1090,8 @@ helpers and the command palette.
   locale-aware.
 
 **Not supported.** Other import or export formats (only YAML in; YAML, PNG,
-SVG and, for the tables of Addressing, Single points of failure and the
-design checks, CSV out), printing layouts, multi-user editing. A CSV text
+SVG, draw.io and, for the tables of Addressing, Single points of failure and
+the design checks, CSV out), printing layouts, multi-user editing. A CSV text
 cell that starts with `=`, `+`, `-`, `@` or a tab is written with a leading
 apostrophe, so a spreadsheet does not read it as a formula.
 
@@ -1137,6 +1137,34 @@ apostrophe, so a spreadsheet does not read it as a formula.
   The PNG is drawn at twice the diagram's size, less for very large ones; a
   diagram too large for the browser to draw can't be exported as PNG (the
   SVG export has no such limit).
+* **The draw.io export goes one way.** Changes made in draw.io never come
+  back into the model, and the file holds no YAML. It holds what the two
+  diagrams draw of the complete model with its stored layout, and a page
+  per saved view as opening it draws it (not the window's filters, focus
+  or simulation, not analyses, simulations, demands, expectations or
+  experiments). A saved view's zoom is not kept: draw.io shows the whole
+  page. A view that shows no device gets no page, and one whose focus can't
+  be shown is drawn without it; the export's message names both. The
+  legend's swatches are pictures, not shapes to edit. draw.io has one link
+  per shape: an object with several documentation links gets one small
+  link icon per link. draw.io measures text with its own fonts, so a long
+  label can wrap or overflow a little differently; a shape moved in
+  draw.io is joined by straight lines, not routed around other shapes. A
+  PDF made by draw.io loses links, layers and tooltips. The file is for
+  draw.io and the tools that embed it (Confluence, Jira, VS Code); Visio
+  can't open it, and a Visio export from draw.io is not tested.
+* **A draw.io file carries more than a picture.** Besides what the diagrams
+  draw, each object holds the lines of its tooltip and its data for
+  draw.io's *Edit Data*: addresses, MAC addresses, VRFs, interface
+  descriptions, roles, kinds. Share it as you would share the model's
+  details. A relation's free attributes (`attrs:`, where a key or a
+  community might be written) are left out, as they are of every picture;
+  service secrets and Wi-Fi passphrases are never in it.
+* **Documentation links in a draw.io file** open only when they are
+  absolute `http:`, `https:` or `file:` URLs (a relative link resolved
+  against the model's `doc_base` counts). draw.io would resolve a relative
+  link against its own address, so a relative one (no `doc_base`) is named
+  in the object's tooltip as text and opens nothing.
 * **Focus mode counts hops between devices** (a cable in the physical view,
   a relation in the logical view) on the complete model, then narrowed by
   the other filters.

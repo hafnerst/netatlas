@@ -49,15 +49,17 @@ const MANUAL: Section[] = [
       '**File → Save model as…** (`Ctrl+Shift+S`) saves the model under a name and in a place you choose, and links the model to that file.',
       '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
       '**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
+      '**Export → Export as draw.io…** saves the whole model as a draw.io file (`<model>.drawio`) that draw.io (diagrams.net), its desktop app and its Confluence, Jira and VS Code integrations open and edit: a Physical and a Logical page, then a page per saved view (drawn as opening the view shows it), in light colours, each with its legend and networks overview on a layer of its own. Devices, groups and hosts are containers with their rows and ports, cables and relations are lines fixed to their ports, the Logical page has one layer per protocol, and each object carries its tooltip and data (*Edit Data*). A documentation link is the object’s link; several are one small link icon each.',
     ],
     notes: [
       'A small dot on the file name in the status bar means that there are unsaved changes.',
       'Only Chrome, Edge and other Chromium-based browsers can write to a file you choose. In Firefox and Safari the copy is downloaded into the downloads folder and is not linked: *Save model* stays unavailable and the status bar says so. A model with validation errors lists them first; the button then reads **Download anyway**.',
       'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
+      'The draw.io export goes one way: changes made in draw.io don’t come back into the model. It holds what the diagrams and the saved views draw (a view’s zoom aside; a view that shows no device gets no page, and the message names it), not analyses, simulations, demands, expectations or experiments, and not the model’s YAML. draw.io measures text with its own fonts, so a long label can wrap a little differently; a shape moved there is joined by straight lines. A PDF made by draw.io loses the links and tooltips; Visio can’t open the file. The file carries each object’s tooltip and data (addresses, MAC addresses, VRFs, descriptions), so it holds more than a picture; a relation’s attributes are left out. A documentation link opens from draw.io only when it is absolute (or `doc_base` makes it so); a relative one is named in the tooltip.',
     ],
     figures: [
       ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
-      ['export-menu', 'The Export menu: Export view as PNG… and Export view as SVG….'],
+      ['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG… and Export as draw.io….'],
     ],
   },
   {
@@ -141,7 +143,7 @@ const MANUAL: Section[] = [
       'In the **Logical** view each device shows its routes as a route table in its box, one line per route. A dotted line with an arrow leads from a route to the interface its next hop belongs to. The **Routes** switch in **Filters** hides them; nothing moves.',
       'Select a port: its **VLANs** say what it carries. One VLAN makes an **access port**, several a **trunk**. Type a VLAN or a range (`30-39`) and press `Enter` or a comma; while you type, the model\'s VLANs are offered with their names (`↑` `↓`, `Enter`). `Backspace` in the empty field removes the last one, **×** any one.',
       'A trunk has a **Native VLAN** (untagged; *None*: every VLAN tagged). A Layer 3 switch\'s port can be a **Routed port** instead. The mode is written beside the field: *Access · VLAN 10*, *Trunk · 10, 20 (native 10)*, *Routed*.',
-      'A switch port needs its VLANs: without them it is an error at the field and in **Problems**. **Same as …** copies a neighbouring port\'s VLANs, **VLANs of the connected port** the far end\'s. **Assign VLANs to ports…** on a device gives a range of ports the same VLANs in one step.',
+      'A switch port needs its VLANs: without them it is an error at the field and in **Problems**. **Same as …** copies a neighbouring port\'s VLANs, **VLANs of the connected port** the far end\'s. **Assign VLANs to ports…** on a device gives the ports you tick in its list (filter them, Select all shown, Shift+click for a run) the same VLANs in one step: **Access** (one VLAN), **Trunk** (several, with an optional native VLAN) or **Remove VLANs**.',
       'A **VLAN interface** (`Vlan10`) is bound to every port of its VLAN by itself: its **Bridge ports** are listed, read-only. On a router, a port without VLANs is routed; its subinterfaces (`ge-0/0/2.10`) tag their VLANs on it.',
       'The **Physical** view writes each port\'s VLANs under its name: `A 10` (access), `T 10,20 · N 99` (trunk, native 99); trunks have a thick frame.',
     ],

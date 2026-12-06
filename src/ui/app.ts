@@ -37,6 +37,7 @@ import { exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
+import { DRAWIO_MIME, DrawioModelResult, drawioModelFile } from '../diagram/drawio';
 import { Session, View } from '../diagram/session';
 import { SelectionContext, attachedRefs, search, selectionContext, splitRef } from '../model/queries';
 import { sortedByName } from '../model/order';
@@ -58,7 +59,7 @@ import { browseBody } from './browse-ui';
 import { collapsedGroup } from '../model/collapse';
 import { viewsBody } from './views-ui';
 import { SavedView, viewSummary } from '../model/views';
-import { focusRef } from '../validation/views';
+import { applyViewState, viewFocus } from '../diagram/saved-view';
 import { ExpRunResult, ExperimentRunner } from '../analysis/sim/experiment';
 import { ExpSelection } from './experiments';
 import { resetDurationDrafts } from './duration-input';
@@ -4567,29 +4568,17 @@ export class App {
     const v = s.model.views.find((x) => x.id === id);
     if (!v) return false;
     if (s.state.focus) this.exitFocus();
-    s.setView(v.view);
-    s.state.showLabels = v.options.labels !== false;
-    s.state.showGroups = v.options.groups !== false;
-    s.state.showNetworks = v.options.networks !== false;
-    s.state.showRoutes = v.options.routes !== false;
-    if (s.state.hiddenTypes.size) s.setTypesVisible(Array.from(s.state.hiddenTypes), true);
-    if (v.hideTypes.length) s.setTypesVisible(v.hideTypes, false);
-    for (const p of Array.from(s.state.hiddenProtocols)) s.toggleProtocol(p, true);
-    for (const p of v.hideProtocols) s.toggleProtocol(p, false);
-    s.setDevices(v.devices || s.model.devices.map((d) => d.id));
-    for (const g of Array.from(s.state.collapsed)) s.setCollapsed(g, false);
-    for (const g of v.collapse || []) s.setCollapsed(g, true);
+    applyViewState(s, v);
     this.cancelConnection();
     this.render();
     this.renderOutline();
     this.layoutFilters();
     this.updateChrome();
-    const ref = v.focus ? focusRef(s.model, v.focus.target) : null;
-    if (v.focus && ref) {
-      this.select(ref, true);
-      const f = v.focus;
-      const ok = f.context ? this.enterContextFocus(f.context === 'vlan' ? { kind: 'vlan', vlan: f.vlan as number } : f.context === 'multicast' ? { kind: 'multicast', group: f.group as string } : f.context === 'vrf' ? { kind: 'vrf', vrf: f.vrf as string } : f.context === 'dependencies' ? { kind: 'app', device: splitRef(ref)[1] } : { kind: 'timing', device: splitRef(ref)[1] }) : this.enterFocus(ref, f.hops || 1);
-      if (!ok) this.toast(`The view’s focus on ${f.target} can’t be shown now; the rest of the view is.`);
+    const f = viewFocus(s.model, v);
+    if (v.focus && f) {
+      this.select(f.ref, true);
+      const ok = f.context ? this.enterContextFocus(f.context) : this.enterFocus(f.ref, f.hops);
+      if (!ok) this.toast(`The view’s focus on ${v.focus.target} can’t be shown now; the rest of the view is.`);
     }
     if (v.viewport) {
       const W = this.svg.clientWidth || 1000;
@@ -6431,6 +6420,47 @@ export class App {
 
   downloadSvg(): void {
     void this.exportView('svg');
+  }
+
+  /**
+   * The whole model as a draw.io file (diagram/drawio.ts drawioModelFile): a
+   * Physical and a Logical page drawn as the views draw the complete model
+   * with its stored layout, then a page per saved view as opening it shows
+   * it, each with its legend; whatever this window shows now (its view,
+   * filters, focus or a simulation). Light colours; the same model always
+   * gives the same file.
+   */
+  drawioFile(): DrawioModelResult | null {
+    if (!this.session) return null;
+    const model = this.session.model;
+    return drawioModelFile(model, this.appVersion(), (ref) => tooltipFor(model, ref));
+  }
+
+  /**
+   * Export → Export as draw.io…: save the whole model as "<model>.drawio".
+   * Saved as draw.io's own type (application/vnd.jgraph.mxfile), which names
+   * the format; the file opens by its extension either way. What the pages
+   * can't hold is named in the message, never dropped silently.
+   */
+  exportDrawio(): boolean {
+    if (!this.session || !this.mdoc) return false;
+    const name = `${pictureBaseName(this.mdoc.fileName)}.drawio`;
+    try {
+      const res = this.drawioFile() as DrawioModelResult;
+      downloadText(this.doc, res.text, name, DRAWIO_MIME);
+      const pages = res.views ? `Physical, Logical and ${res.views} saved view${res.views === 1 ? '' : 's'}` : 'a Physical and a Logical page';
+      const lost = res.skipped.concat(res.lost);
+      this.toast(`Exported “${name}”: ${pages} for draw.io.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : ''));
+      return true;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      void this.dialog({
+        help: 'save', title: 'Could not export the model as a draw.io file',
+        body: [el(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]), el(this.doc, 'p', { class: 'muted' }, ['Nothing was downloaded.'])],
+        buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
+      });
+      return false;
+    }
   }
 }
 

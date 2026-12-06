@@ -323,6 +323,14 @@ test('Assign VLANs to ports…: the same VLANs on several ports of a device, one
   assert.equal(d.canUndo(), 'Assign VLANs to 3 ports');
   d.undo();
   assert.equal(d.exportText(), before);
+  // the dialog's "Remove VLANs": no VLANs and no native VLAN on the ports, one step; its "Access": one VLAN, a native VLAN removed
+  d.assignPortVlans(1, ['e0', 'e1'], '10, 20', '20');
+  assert.deepEqual(d.assignPortVlans(1, ['e0'], '', ''), { missing: [], done: 1 });
+  const devB = d.exportText().slice(d.exportText().indexOf('- id: b'));
+  assert.match(devB, /- (?:\{id: e0\}|e0)\n/);
+  assert.equal(d.canUndo(), 'Assign VLANs to 1 port');
+  assert.deepEqual(d.assignPortVlans(1, ['e1'], '30', ''), { missing: [], done: 1 });
+  assert.match(d.exportText().slice(d.exportText().indexOf('- id: b')), /\{id: e1, vlans: 30\}/);
 });
 
 test('making a Layer 3 switch Layer 2 lists its routed ports; they need their VLANs then', () => {
