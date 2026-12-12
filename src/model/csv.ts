@@ -22,9 +22,9 @@
 
 /** The characters that make a spreadsheet read a cell as a formula when they start it. */
 const FORMULA_START = /^[=+\-@\t\r]/;
-/** The characters that make a cell need quotes (RFC 4180). */
 /** The same characters right after a semicolon (a ";"-separated spreadsheet starts a new cell there). */
 const FORMULA_AFTER_SEMICOLON = /;(?=[=+\-@\t\r])/g;
+/** The characters that make a cell need quotes (RFC 4180). */
 const NEEDS_QUOTES = /[",\r\n]/;
 
 /** Does a spreadsheet read this text as a formula? */
