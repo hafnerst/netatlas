@@ -443,7 +443,8 @@ function compute(model: Model, snap: AnalysisSnapshot | null): AddressingOvervie
       const nested = own.uses.filter(inChild);
       const gw = new Map<string, Gateway>();
       const nestedVip = new Set<string>();
-      for (const g of gws) {
+      // in a fixed order (by source), so the merged sources and refs never follow the file's order
+      for (const g of gws.slice().sort((a, b) => cmpStr(a.kind, b.kind) || cmpStr(a.source, b.source))) {
         if ((g.vrf !== null && spaceVrfs.indexOf(g.vrf) < 0) || g.addr.version !== r.prefix.version || !inPrefix(r.prefix, g.addr)) continue;
         // a gateway in a nested network is that network's (it still counts as used here)
         const isOwn = !children.some((c) => inPrefix(c.prefix, g.addr));

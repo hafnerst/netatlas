@@ -33,7 +33,8 @@ import { verdictText } from '../analysis/result';
 import { formatValue, paramDef } from '../analysis/sim/params';
 import { appSummary } from '../model/applications';
 import { portL2, vlanIds, vlanRangesText } from '../model/derive';
-import { deviceTypeLabel, deviceTypeLine, roleLabel } from '../model/device-types';
+import { capabilities } from '../model/capabilities';
+import { NO_DEVICE_TYPE, deviceTypeLabel, deviceTypeLine, roleLabel } from '../model/device-types';
 import { docHref } from '../model/doc-link';
 import { fingerprintId } from '../model/fingerprint';
 import * as H from '../model/html-doc';
@@ -458,7 +459,7 @@ function layer2Section(model: Model): H.DocSection {
       empty: 'The model uses no VLANs.',
     }),
   });
-  const switches = devicesSorted(model).filter((d) => d.type === 'switch');
+  const switches = devicesSorted(model).filter((d) => capabilities(d).switchFeatures);
   const prio = (d: Device): number => {
     const v = d.simulation ? d.simulation.get('bridge-priority') : undefined;
     return typeof v === 'number' ? v : 32768;
@@ -663,7 +664,7 @@ function securitySection(model: Model): H.DocSection {
   }
   parts.push({ id: 'sec-zones', title: 'Zones', body: H.table({ columns: ['Device', 'Zone', 'Interfaces'], rows: zones, empty: 'No policy defines zones.' }) });
   parts.push({ id: 'sec-policy', title: 'Firewalls and policies', body: fw.length ? fw : [nothing('No device has a network policy.')] });
-  const ids = devs.filter((d) => d.type === 'ids_ips' || d.portPairs.length);
+  const ids = devs.filter((d) => capabilities(d).inspection || d.portPairs.length);
   parts.push({
     id: 'sec-inline',
     title: 'IDS/IPS and inline devices',
@@ -696,7 +697,7 @@ function securitySection(model: Model): H.DocSection {
       .sort(cmp)
       .map((t) => {
         const i = model.index.interfaces.get(ifName(d.id, t));
-        return `${t}${i && i.source ? ' from ' + i.source.text : ''}${i && i.destination ? ' to ' + i.destination.text : ''}`;
+        return `${t}${i && i.source ? ' (source ' + i.source.text + ')' : ''}${i && i.destination ? ' to ' + i.destination.text : ''}`;
       });
     vpn.push([d.id, op ? op.label : v.operation || '', tech ? tech.label : v.technology || '', H.join(tunnels, H.br()), [v.listener ? 'listens on ' + v.listener : '', v.pool ? ' pool ' + v.pool : ''], v.protected.slice().sort(cmp).join(', ')]);
   }
@@ -712,7 +713,7 @@ function multicastSection(model: Model): H.DocSection {
     for (const i of byKey(d.interfaces.concat(d.logical), (x) => x.id)) {
       const m = i.multicast;
       if (!m || (!m.joins.length && !m.streams.length)) continue;
-      rows.push([ifName(d.id, i.id), H.join(byKey(m.joins, (j) => j.group).map((j) => `${j.group}${j.sources.length ? ' from ' + j.sources.join(', ') : ''}`), H.br()), H.join(byKey(m.streams, (s) => s.group + ':' + s.port).map((s) => `${s.group}:${s.port}, ${s.size} B every ${s.interval} ms`), H.br())]);
+      rows.push([ifName(d.id, i.id), H.join(byKey(m.joins, (j) => j.group).map((j) => `${j.group}${j.sources.length ? ' (sources: ' + j.sources.join(', ') + ')' : ''}`), H.br()), H.join(byKey(m.streams, (s) => s.group + ':' + s.port).map((s) => `${s.group}:${s.port}, ${s.size} B every ${s.interval} ms`), H.br())]);
     }
   const pim = devicesSorted(model).filter((d) => d.services.some((s) => s.id === 'pim'));
   const ics = byKey(model.interconnects, (x) => x.id);
@@ -822,7 +823,7 @@ function requirementsSection(model: Model, run: ReturnType<typeof evaluateExpect
 function assumptionsSection(model: Model): H.DocSection {
   const ends = model.links.flatMap((l) => [l.a, l.b]);
   const counts: Array<[string, number]> = [
-    ['Devices without a type (generic)', model.devices.filter((d) => d.type === 'generic').length],
+    ['Devices without a type (generic)', model.devices.filter((d) => d.type === NO_DEVICE_TYPE).length],
     ['Devices in no location (group), guests aside', model.devices.filter((d) => !d.group && !d.host).length],
     ['Cables without a speed', model.links.filter((l) => !l.speed).length],
     ['Cables without a cable id or label', model.links.filter((l) => !l.cable && !l.label).length],

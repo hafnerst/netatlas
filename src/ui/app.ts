@@ -25,7 +25,10 @@ import { ResilienceTask } from './resilience-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
 import { docOpenUrl } from '../model/doc-link';
-import { ThemeController, themeButtonText } from './theme';
+import { ThemeController, applyTheme, themeButtonText } from './theme';
+import { ReportDiagram, designReportHtml, reportViews, viewCaption } from './design-report';
+import { cablePlanHtml } from '../analysis/cable-plan-html';
+import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
@@ -6456,6 +6459,122 @@ export class App {
       const why = e instanceof Error ? e.message : String(e);
       void this.dialog({
         help: 'save', title: 'Could not export the model as a draw.io file',
+        body: [el(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]), el(this.doc, 'p', { class: 'muted' }, ['Nothing was downloaded.'])],
+        buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
+      });
+      return false;
+    }
+  }
+
+  /**
+   * A page drawn for a document (the design report): a fresh Session's
+   * diagram with its legend and networks overview, as the SVG export writes
+   * it, in the Light theme whatever the window shows (a printed page is
+   * light). Drawn off screen; the window's own diagram is untouched.
+   */
+  private documentPicture(s: Session): { text: string; width: number; height: number } {
+    const scene = s.render();
+    const st = s.state;
+    const svg = this.doc.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement;
+    svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svg.setAttribute('class', 'export');
+    const vp = this.doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    svg.appendChild(vp);
+    const root = this.doc.documentElement;
+    const theme = root.getAttribute('data-theme');
+    // the light theme's tokens and colours while the picture is made: set and restored in this one task, so nothing is painted in between
+    applyTheme(this.doc, 'light');
+    setPaint((c) => themedColor(c, 'light'));
+    try {
+      vp.appendChild(materialize(scene.root, this.doc, true));
+      const boxes = exportBoxes(s.viewModel(), st.view, st, { root: scene.root, bounds: scene.bounds, conflicts: scene.conflicts });
+      svg.appendChild(materialize(boxes.legend.root, this.doc, true));
+      svg.appendChild(materialize(boxes.networks.root, this.doc, true));
+      const b = boxes.viewBox;
+      const r = (v: number): string => String(Math.round(v * 100) / 100);
+      svg.setAttribute('viewBox', `${r(b.x)} ${r(b.y)} ${r(b.w)} ${r(b.h)}`);
+      svg.setAttribute('width', String(Math.round(b.w)));
+      svg.setAttribute('height', String(Math.round(b.h)));
+      const back = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      back.setAttribute('x', r(b.x));
+      back.setAttribute('y', r(b.y));
+      back.setAttribute('width', r(b.w));
+      back.setAttribute('height', r(b.h));
+      back.setAttribute('fill', SURFACES.light[0]);
+      svg.insertBefore(back, svg.firstChild);
+      this.withProbe(svg, () => inlineComputedStyles(svg, this.doc.defaultView as Window));
+      return { text: new XMLSerializer().serializeToString(svg), width: Math.round(b.w), height: Math.round(b.h) };
+    } finally {
+      if (theme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', theme);
+      setPaint((c) => themedColor(c, this.theme.theme));
+    }
+  }
+
+  /** The design report's diagrams: Physical, Logical, then each saved view (by name) as opening it shows it. */
+  reportDiagrams(): ReportDiagram[] {
+    if (!this.session) return [];
+    const model = this.session.model;
+    const out: ReportDiagram[] = [];
+    const draw = (title: string, s: Session, caption?: string, note?: string): void => {
+      try {
+        const p = this.documentPicture(s);
+        out.push({ title, caption, note, svg: p.text, width: p.width, height: p.height });
+      } catch (e) {
+        out.push({ title, caption, svg: null, width: 0, height: 0, note: e instanceof Error ? e.message : String(e) });
+      }
+    };
+    for (const v of ['physical', 'logical'] as View[]) {
+      const s = new Session(model);
+      s.setView(v);
+      draw(v === 'physical' ? 'Physical' : 'Logical', s, v === 'physical' ? 'Devices, cables and locations.' : 'Networks, routing and the relations between devices.');
+    }
+    for (const v of reportViews(model)) {
+      const s = new Session(model);
+      applyViewState(s, v);
+      const f = viewFocus(model, v);
+      const note = f && !s.setFocus(f.ref, f.hops, f.context) ? `its focus on ${(v.focus as { target: string }).target} can’t be shown: drawn without it` : undefined;
+      const title = `${v.view === 'logical' ? 'Logical' : 'Physical'} · ${v.name}`;
+      if (!s.shownDevices(v.view).size) out.push({ title, caption: viewCaption(v), svg: null, width: 0, height: 0, note: 'it shows no device' });
+      else draw(title, s, viewCaption(v), note);
+    }
+    return out;
+  }
+
+  /** The design report of the model on screen (ui/design-report.ts). */
+  designReport(): { html: string; lost: string[] } | null {
+    if (!this.session || !this.mdoc) return null;
+    const d = this.mdoc;
+    return designReportHtml({ model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() });
+  }
+
+  /**
+   * Export → Design report… and the cable and port plan's exports: one
+   * standalone file each (HTML without script, or CSV), named after the
+   * model ("<model>-design-report.html"). What a document leaves out is
+   * named in the message.
+   */
+  exportDocument(kind: 'report' | 'cableplan' | 'cables' | 'ports'): boolean {
+    if (!this.session || !this.mdoc) return false;
+    const base = pictureBaseName(this.mdoc.fileName);
+    const what = { report: ['design-report.html', 'the design report'], cableplan: ['cable-plan.html', 'the cable and port plan'], cables: ['cables.csv', 'the cable list'], ports: ['ports.csv', 'the port list'] }[kind];
+    const name = `${base}-${what[0]}`;
+    try {
+      const model = this.session.model;
+      let lost: string[] = [];
+      if (kind === 'report') {
+        const r = this.designReport() as { html: string; lost: string[] };
+        lost = r.lost;
+        downloadText(this.doc, r.html, name, 'text/html');
+      } else if (kind === 'cableplan') downloadText(this.doc, cablePlanHtml(model, { version: this.appVersion() }), name, 'text/html');
+      else downloadText(this.doc, kind === 'cables' ? cableListCsv(model) : portListCsv(model), name, 'text/csv');
+      const errs = this.mdoc.errors.length;
+      this.toast(`Exported “${name}”: ${what[1]}${kind === 'report' || kind === 'cableplan' ? ', one HTML file to open in any browser or print' : ''}.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : '') + (errs ? ` The model has ${errs} error${errs === 1 ? '' : 's'}: what they concern may be missing.` : ''));
+      return true;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      void this.dialog({
+        help: 'save', title: `Could not export ${what[1]}`,
         body: [el(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]), el(this.doc, 'p', { class: 'muted' }, ['Nothing was downloaded.'])],
         buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
       });
