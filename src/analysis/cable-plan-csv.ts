@@ -5,19 +5,21 @@
  * columns, sorted by key ("attr:<key>"). Every cell goes through
  * model/csv.ts: text cells neutralise a formula, numbers stay numbers.
  * An empty cell means the model holds no value, never a success.
- * Several values in one cell are joined with "; ".
+ * Several values in one cell are joined with ", " (never ";": a spreadsheet in a locale that separates with ";" would split the cell).
  */
 import { Model } from '../model/types';
 import { csvNumber, csvText } from '../model/csv';
+import { markInvisible } from '../model/html-doc';
 import { CablePlan, CableRow, PlanEnd, PortRow, buildCablePlan, locationText } from './cable-plan';
 
-const T = (s: string): string => csvText(s);
+/** A text cell: invisible and reordering characters are shown as ⟨U+XXXX⟩ (as in the HTML plan), then neutralised and quoted. */
+const T = (s: string): string => csvText(markInvisible(s));
 const N = (s: string): string => (s === '' ? '' : csvNumber(Number(s)));
-const attrCell = (attrs: Array<[string, string]>, key: string): string => T(attrs.filter((a) => a[0] === key).map((a) => a[1]).join('; '));
+const attrCell = (attrs: Array<[string, string]>, key: string): string => T(attrs.filter((a) => a[0] === key).map((a) => a[1]).join(', '));
 const loc = (p: string[]): string => T(p.length ? locationText(p) : '');
 
 function endCells(e: PlanEnd): string[] {
-  return [loc(e.location), T(e.device), T(e.deviceLabel), T(e.deviceType), T(e.port), T(e.speed), T(e.duplex), T(e.aggregate), T(e.mode), T(e.vlans), N(e.native), T(e.addresses.join('; '))];
+  return [loc(e.location), T(e.device), T(e.deviceLabel), T(e.deviceType), T(e.port), T(e.speed), T(e.duplex), T(e.aggregate), T(e.mode), T(e.vlans), N(e.native), T(e.addresses.join(', '))];
 }
 const END_HEAD = ['location', 'device', 'device_label', 'device_type', 'port', 'port_speed', 'port_duplex', 'aggregate', 'mode', 'vlans', 'native_vlan', 'addresses'];
 
@@ -34,7 +36,7 @@ export function cableListCsvOf(plan: CablePlan): string {
   for (const c of plan.cables as CableRow[]) {
     const cells = [T(c.cableId), T(c.cableIdSource), T(c.id), T(c.kind), T(c.label), T(c.medium), T(c.speed), T(c.direction), T(c.wirelessNetwork), T(c.technology)]
       .concat(endCells(c.a), endCells(c.b))
-      .concat([T(c.more.join('; ')), T(c.labelA), T(c.labelB), T(c.findings.join('; ')), T(c.description), T(c.doc.join('; '))])
+      .concat([T(c.more.join(', ')), T(c.labelA), T(c.labelB), T(c.findings.join(', ')), T(c.description), T(c.doc.join(', '))])
       .concat(plan.cableAttrKeys.map((k) => attrCell(c.attrs, k)));
     lines.push(cells.join(','));
   }
@@ -46,7 +48,7 @@ export function portListCsvOf(plan: CablePlan): string {
   const head = PORT_COLUMNS.map(T).concat(plan.portAttrKeys.map((k) => T('attr:' + k)));
   const lines = [head.join(',')];
   for (const p of plan.ports as PortRow[]) {
-    const cells = [loc(p.location), T(p.device), T(p.deviceLabel), T(p.deviceType), T(p.port), T(p.portLabel), T(p.opaque ? 'yes' : 'no'), T(p.free ? 'free' : 'used'), T(p.cables.join('; ')), T(p.farEnds.join('; ')), T(p.speed), T(p.duplex), T(p.cableSpeed), T(p.mode), T(p.vlans), N(p.native), T(p.aggregate), T(p.addresses.join('; ')), N(p.mtu), T(p.management ? 'yes' : 'no'), T(p.settings.join('; ')), T(p.description)].concat(
+    const cells = [loc(p.location), T(p.device), T(p.deviceLabel), T(p.deviceType), T(p.port), T(p.portLabel), T(p.opaque ? 'yes' : 'no'), T(p.free ? 'free' : 'used'), T(p.cables.join(', ')), T(p.farEnds.join(', ')), T(p.speed), T(p.duplex), T(p.cableSpeed), T(p.mode), T(p.vlans), N(p.native), T(p.aggregate), T(p.addresses.join(', ')), N(p.mtu), T(p.management ? 'yes' : 'no'), T(p.settings.join(', ')), T(p.description)].concat(
       plan.portAttrKeys.map((k) => attrCell(p.attrs, k)),
     );
     lines.push(cells.join(','));

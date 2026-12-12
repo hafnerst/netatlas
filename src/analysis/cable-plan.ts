@@ -190,16 +190,19 @@ export interface CablePlan {
   deviceAttrKeys: string[];
 }
 
-const locationOf = (model: Model, d: Device): string[] => {
-  const out: string[] = [];
+/** A device's location: the labels of its group path and the group ids (the identity), outermost first. */
+const locationOf = (model: Model, d: Device): { labels: string[]; ids: string[] } => {
+  const labels: string[] = [];
+  const ids: string[] = [];
   const seen = new Set<string>();
   let g = d.group !== undefined ? model.index.groups.get(d.group) : undefined;
   while (g && !seen.has(g.id)) {
     seen.add(g.id);
-    out.unshift(g.label || g.id);
+    labels.unshift(g.label || g.id);
+    ids.unshift(g.id);
     g = g.parent !== undefined ? model.index.groups.get(g.parent) : undefined;
   }
-  return out;
+  return { labels, ids };
 };
 
 /** A location path as text. */
@@ -217,6 +220,9 @@ function cmpLocation(a: string[], b: string[]): number {
   return a.length - b.length;
 }
 
+/** Characters that draw nothing (zero-width, bidi controls, tag characters, variation selectors …). */
+const INVISIBLE_ID = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]|\uDB40[\uDC00-\uDFFF]/g;
+const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sortKeys = (keys: Iterable<string>): string[] => Array.from(new Set(keys)).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
 
 const mtuText = (i: Interface | undefined): string => (i && i.mtu !== undefined ? String(i.mtu) : '');
@@ -265,9 +271,26 @@ export function buildCablePlan(model: Model): CablePlan {
   }
 
   const devices = model.devices;
+  // A location is its group path by id; the labels are for reading. Two different paths whose labels read
+  // the same ("Rack 1" in two rooms of one name) get their group id added, so they are never merged or confused.
+  const rawLocs = new Map<string, { labels: string[]; ids: string[] }>();
+  for (const d of devices) rawLocs.set(d.id, locationOf(model, d));
+  const idPaths = new Map<string, Set<string>>();
+  for (const l of rawLocs.values()) {
+    const t = l.labels.join('\u0000');
+    const set = idPaths.get(t) || new Set<string>();
+    set.add(l.ids.join('\u0000'));
+    idPaths.set(t, set);
+  }
   const locs = new Map<string, string[]>();
-  for (const d of devices) locs.set(d.id, locationOf(model, d));
+  const locKeys = new Map<string, string>();
+  for (const [id, l] of rawLocs) {
+    const clash = (idPaths.get(l.labels.join('\u0000')) as Set<string>).size > 1;
+    locs.set(id, clash ? l.labels.slice(0, -1).concat([`${l.labels[l.labels.length - 1]} (${l.ids[l.ids.length - 1]})`]) : l.labels);
+    locKeys.set(id, l.ids.join('\u0000'));
+  }
   const locOf = (id: string): string[] => locs.get(id) || [];
+  const keyOf = (id: string): string => locKeys.get(id) || '';
 
   const addressesOf = (d: string, p: string | undefined): string[] => {
     const i = p !== undefined ? model.index.interfaces.get(ifaceKey(d, p)) : undefined;
@@ -457,12 +480,14 @@ export function buildCablePlan(model: Model): CablePlan {
 
   // ---- build sheets
   const sheets: BuildSheet[] = [];
-  for (const d of devices.slice().sort((x, y) => cmpLocation(locOf(x.id), locOf(y.id)) || compareNames(x.id, y.id))) {
+  let sheetKey: string | null = null;
+  for (const d of devices.slice().sort((x, y) => cmpLocation(locOf(x.id), locOf(y.id)) || cmpStr(keyOf(x.id), keyOf(y.id)) || compareNames(x.id, y.id))) {
     const loc = locOf(d.id);
     let sheet = sheets[sheets.length - 1];
-    if (!sheet || cmpLocation(sheet.location, loc) !== 0) {
+    if (!sheet || sheetKey !== keyOf(d.id)) {
       sheet = { location: loc, devices: [] };
       sheets.push(sheet);
+      sheetKey = keyOf(d.id);
     }
     const mine = ports.filter((p) => p.device === d.id);
     sheet.devices.push({
@@ -492,7 +517,7 @@ export function buildCablePlan(model: Model): CablePlan {
   for (const d of devices) {
     typeCount.set(d.type, (typeCount.get(d.type) || 0) + 1);
     const loc = locOf(d.id);
-    const k = loc.join('\u0000');
+    const k = keyOf(d.id);
     const e = locCount.get(k) || { location: loc, count: 0 };
     e.count++;
     locCount.set(k, e);
@@ -503,7 +528,9 @@ export function buildCablePlan(model: Model): CablePlan {
     devicesByType: Array.from(typeCount.entries())
       .map(([type, count]) => ({ type, count }))
       .sort((x, y) => compareNames(x.type, y.type)),
-    devicesByLocation: Array.from(locCount.values()).sort((x, y) => cmpLocation(x.location, y.location)),
+    devicesByLocation: Array.from(locCount.entries())
+      .sort((x, y) => cmpLocation(x[1].location, y[1].location) || cmpStr(x[0], y[0]))
+      .map((e) => e[1]),
   };
 
   // ---- test plan
@@ -563,6 +590,25 @@ export function buildCablePlan(model: Model): CablePlan {
   };
   const links = cables.filter((c) => c.kind === 'link');
   miss('no-cable-id', 'Cables without a cable id (the entry id is used on labels instead)', links.filter((c) => c.cableIdSource === 'id').map((c) => c.id));
+  const byId = new Map<string, string[]>();
+  for (const c of links) byId.set(c.cableId, (byId.get(c.cableId) || []).concat([c.id]));
+  miss(
+    'duplicate-cable-id',
+    'Cable ids used more than once (two cables would carry the same label)',
+    Array.from(byId.entries())
+      .filter((e) => e[1].length > 1)
+      .map((e) => `${e[0]}: links ${e[1].sort(compareNames).join(', ')}`),
+  );
+  const fold = (x: string): string => x.normalize('NFKC').replace(INVISIBLE_ID, '').toLowerCase();
+  const byLook = new Map<string, Set<string>>();
+  for (const c of links) byLook.set(fold(c.cableId), (byLook.get(fold(c.cableId)) || new Set<string>()).add(c.cableId));
+  miss(
+    'lookalike-cable-id',
+    'Cable ids that look alike but differ (invisible characters, case or compatibility forms)',
+    Array.from(byLook.values())
+      .filter((v) => v.size > 1)
+      .map((v) => Array.from(v).sort(cmpStr).map((x) => JSON.stringify(x)).join(' and ')),
+  );
   miss('no-medium', 'Cables without a medium', links.filter((c) => c.medium === 'unspecified' || c.medium === '').map((c) => c.cableId));
   miss('no-speed', 'Cables without a speed', links.filter((c) => !c.speed && c.medium !== 'wireless').map((c) => c.cableId));
   const noPort: string[] = [];
