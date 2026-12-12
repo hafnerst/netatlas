@@ -46,7 +46,7 @@ function moreCell(attrs: Array<[string, string]>, description: string, doc: stri
   ];
 }
 
-const sectionTitle = (n: number, s: string): string => `${n}. ${s}`;
+const sectionTitle = (_n: number, s: string): string => s;
 
 /** The document, as text. */
 export function cablePlanHtmlOf(model: Model, plan: CablePlan, meta: CablePlanMeta): string {
@@ -70,11 +70,11 @@ export function cablePlanHtmlOf(model: Model, plan: CablePlan, meta: CablePlanMe
           ['Logical interfaces', plan.logical.length],
           ['Devices', plan.sheets.reduce((n, s) => n + s.devices.length, 0)],
           ['Test lines', plan.tests.length],
-          ['Missing facts (see section 8)', missingCount],
+          ['Missing facts (see Missing data)', missingCount],
         ],
         className: 'compact',
       }),
-      note('Cable id: the cable id written on the link (`cable`); if none is written, the link\'s own id is used and listed under Missing data.'),
+      note('Cable id: the cable id written on the link (the "cable" key); if none is written, the link\'s own id is used and listed under Missing data.'),
       ref('missing', 'Go to the missing data'),
     ],
   };
@@ -128,7 +128,7 @@ export function cablePlanHtmlOf(model: Model, plan: CablePlan, meta: CablePlanMe
 
   const sheetParts = plan.sheets.map((s, i) => ({
     id: 'sheet-' + (i + 1),
-    title: loc(s.location),
+    title: s.location.length ? loc(s.location) : 'No location (device without a group)',
     body: block(
       s.devices.map((d) =>
         block([
