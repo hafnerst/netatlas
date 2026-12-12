@@ -165,6 +165,41 @@ test('CSV: a hostile label is neutralised as a formula', () => {
   for (const row of parse(csv)) for (const cell of row) assert.ok(!/^[=+@\t\r]/.test(cell), cell);
 });
 
+test('CSV: no cell has a formula after a semicolon, and multi-values are joined with a comma', () => {
+  const m = model(YAML.replace('label: Core switch', 'label: "Core;=1+1;@x"').replace('{length: 3 m}', '{length: "x;=HYPERLINK(1)"}'));
+  m.links[0].description = 'a;+b';
+  const csv = C.cableListCsv(m) + C.portListCsv(m);
+  for (const row of parse(csv)) for (const cell of row) for (const part of cell.split(';')) assert.ok(!/^[=+\-@\t\r]/.test(part) || part === cell, JSON.stringify(cell));
+  assert.ok(csv.includes("Core;'=1+1;'@x"));
+  const multi = parse(C.portListCsv(model(YAML.replace('ip: 10.0.0.2/24', 'ip: [10.0.0.2/24, 10.0.1.2/24]'))));
+  const col = multi[0].indexOf('addresses');
+  assert.ok(multi.some((r) => r[col] === '10.0.0.2/24, 10.0.1.2/24'));
+});
+
+test('locations are the group id path: two racks with the same label are two sheets; duplicate cable ids are listed', () => {
+  const y = `netatlas: 1
+title: T
+groups:
+  - {id: site, label: Site, kind: site}
+  - {id: r1, label: Rack 1, kind: rack, parent: site}
+  - {id: r2, label: Rack 1, kind: rack, parent: site}
+devices:
+  - {id: sw1, type: switch, group: r1, interfaces: [{id: p1, vlans: 20}, {id: p2, vlans: 20}, {id: p3, vlans: 20}]}
+  - {id: sw2, type: switch, group: r2, interfaces: [{id: p1, vlans: 20}, {id: p2, vlans: 20}, {id: p3, vlans: 20}]}
+links:
+  - {id: a, cable: C-12, a: sw1:p1, b: sw2:p1}
+  - {id: b, cable: C-12, a: sw1:p2, b: sw2:p2}
+  - {id: c, cable: "c-1\u200b2", a: sw1:p3, b: sw2:p3}
+`;
+  const plan = P.buildCablePlan(model(y));
+  assert.equal(plan.sheets.length, 2);
+  assert.deepEqual(plan.sheets.map((s) => s.devices.map((d) => d.device)), [['sw1'], ['sw2']]);
+  assert.deepEqual(plan.sheets.map((s) => s.location.join('/')), ['Site/Rack 1 (r1)', 'Site/Rack 1 (r2)']);
+  assert.deepEqual(plan.bom.devicesByLocation.map((x) => x.count), [1, 1]);
+  assert.deepEqual(plan.missing.find((m) => m.id === 'duplicate-cable-id').items, ['C-12: links a, b']);
+  assert.equal(plan.missing.find((m) => m.id === 'lookalike-cable-id').items.length, 1);
+});
+
 test('determinism: reversed lists give the same plan and CSV', () => {
   for (const name of publicExampleNames) {
     const a = model(example(name));
