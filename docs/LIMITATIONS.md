@@ -1179,9 +1179,15 @@ is neutralised so a spreadsheet does not read it as a formula.
   caption. Diagrams are embedded as SVG pictures (no links inside them;
   the documentation links are listed in the appendix). The format has no
   keys for a cable's length, connector or transceiver, rack units, hardware
-  models or serial numbers: as free `attrs` they appear as written. Both
-  documents and the CSVs carry addresses, descriptions and free attributes:
-  share them as you would the model. Invisible and bidirectional control
+  models or serial numbers: as free `attrs` they appear as written. **The
+  free attributes (`attrs`) of devices, groups, ports, cables and
+  interconnects are printed exactly as written, so never keep a secret in
+  them** (a relation's attributes, where an authentication key might be
+  written, are left out, as in draw.io). A secret parameter of a service
+  (AAA's shared secret) is printed only when it is a placeholder such as
+  `<radius-secret>`, otherwise as "(set, not shown)"; Wi-Fi passphrases are
+  never printed. Both documents and the CSVs carry addresses, descriptions
+  and free attributes: share them as you would the model. Invisible and bidirectional control
   characters in model text are shown as visible marks (`⟨U+202E⟩`), in the
   HTML and the CSV.
 * **Focus mode counts hops between devices** (a cable in the physical view,

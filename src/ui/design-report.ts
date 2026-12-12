@@ -41,7 +41,7 @@ import * as H from '../model/html-doc';
 import { policyRuleText } from '../model/net-policy';
 import { compareNames } from '../model/order';
 import { ruleText } from '../model/routing-policy';
-import { deviceServices } from '../model/service-registry';
+import { SvcParam, deviceServices, secretShown, serviceDef } from '../model/service-registry';
 import { routerIdFor } from '../model/services';
 import { bpsText } from '../model/speed';
 import { Device, FAILURE_DOMAIN_KINDS, Interface, Model, VPN_OPERATIONS, VPN_TECHNOLOGIES, WIFI_SECURITY, groupKindText, CLOUD_GROUP_KINDS, SEPARATION_IMPLEMENTATIONS, HV_PLATFORMS, CONTAINER_ENGINES } from '../model/types';
@@ -545,10 +545,10 @@ function routingSection(model: Model): H.DocSection {
     id: 'rt-adjacencies',
     title: 'Adjacencies and sessions',
     body: H.table({
-      columns: ['Protocol', 'Relation', 'Endpoints', 'Carried over', 'Settings', 'Description'],
+      columns: ['Protocol', 'Relation', 'Endpoints', 'Carried over', 'Description'],
       rows: adj.map((r) => {
         const def = model.services.get(r.protocol);
-        return [def ? def.label : r.protocol, r.label ? [r.label, ' ', H.span('muted', `(${r.id})`)] : r.id, r.endpoints.map((e) => (e.iface ? ifName(e.device, e.iface) : e.device)).join(r.direction === 'unidirectional' ? ' → ' : ' — '), r.over.slice().sort(cmp).join(', '), attrsOf(r.attrs), r.description || ''];
+        return [def ? def.label : r.protocol, r.label ? [r.label, ' ', H.span('muted', `(${r.id})`)] : r.id, r.endpoints.map((e) => (e.iface ? ifName(e.device, e.iface) : e.device)).join(r.direction === 'unidirectional' ? ' → ' : ' — '), r.over.slice().sort(cmp).join(', '), r.description || ''];
       }),
       empty: 'The model has no routing relations.',
     }),
@@ -564,10 +564,20 @@ function routingSection(model: Model): H.DocSection {
 
 // ------------------------------------------------------------------ 7 services
 
-function valuesText(v: { [k: string]: unknown }): string {
+/**
+ * A service's values (or one list entry's) in words, by key. A parameter of
+ * type secret is printed only as its placeholder (`<radius-secret>`), never
+ * as written otherwise: validation warns about a real secret, but a model
+ * can hold one, and a report is made to be shared.
+ */
+function valuesText(v: { [k: string]: unknown }, params: ReadonlyArray<SvcParam>): string {
+  const secret = new Set(params.filter((p) => p.type === 'secret').map((p) => p.key));
   return Object.keys(v)
     .sort(cmp)
-    .map((k) => `${k}: ${Array.isArray(v[k]) ? (v[k] as unknown[]).join(', ') : String(v[k])}`)
+    .map((k) => {
+      const t = Array.isArray(v[k]) ? (v[k] as unknown[]).join(', ') : String(v[k]);
+      return `${k}: ${secret.has(k) ? secretShown(t) : t}`;
+    })
     .join('; ');
 }
 
@@ -589,14 +599,20 @@ function servicesSection(model: Model): H.DocSection {
     if (d.appServices)
       for (const [id, inst] of byKey(Array.from(d.appServices), (e) => e[0])) {
         if (!reg.has(id)) reg.set(id, []);
+        const def = serviceDef(id);
         const lists = Object.keys(inst.lists)
           .sort(cmp)
-          .map((k) => `${k}: ${inst.lists[k].map((e) => valuesText(e)).join(' | ')}`);
-        (reg.get(id) as H.Inline[][]).push([d.id, valuesText(inst.values), H.join(lists, H.br())]);
+          .map((k) => {
+            const l = def && def.lists ? def.lists.find((x) => x.key === k) : undefined;
+            // an entry of a list whose definition is not known: none of its values is printed as a secret could be among them
+            return `${k}: ${inst.lists[k].map((e) => (l ? valuesText(e, l.params) : '(not shown)')).join(' | ')}`;
+          });
+        // a service whose definition is not known: its values are not printed (any of them could be a secret)
+        (reg.get(id) as H.Inline[][]).push([d.id, def ? valuesText(inst.values, def.params) : '(not shown)', H.join(lists, H.br())]);
       }
   const regRows: H.Inline[][] = [];
   for (const id of Array.from(reg.keys()).sort(cmp)) {
-    const def = deviceServices({ type: '', appServices: new Map([[id, { id, values: {}, lists: {}, line: 0 }]]) } as unknown as Device)[0];
+    const def = serviceDef(id);
     for (const r of reg.get(id) as H.Inline[][]) regRows.push([def ? def.label : id, ...r]);
   }
   parts.push({ id: 'svc-registry', title: 'Network services (NTP, PTP, AAA, syslog, NAT, load balancing …)', body: H.table({ columns: ['Service', 'Device', 'Settings', 'Lists'], rows: regRows, empty: 'No device runs such a service.' }) });

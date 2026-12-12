@@ -137,3 +137,21 @@ test('saved views: by name, then id, whatever their order in the file', () => {
   assert.deepEqual(R.reportViews(r.model).map((v) => v.name), names);
   assert.ok(names.length > 1);
 });
+
+test('secrets: a real AAA secret or Wi-Fi passphrase is in neither the report nor the cable plan; a placeholder is shown; relation attributes are left out', () => {
+  const P = load('analysis/cable-plan-html.js');
+  const C = load('analysis/cable-plan-csv.js');
+  let text = example('enterprise-campus.yaml').replace('secret: "<radius-secret>"', 'secret: "REAL-1-RADIUS"');
+  assert.ok(text.includes('REAL-1-RADIUS'));
+  text = text.replace(/passphrase: "?<[^>\n]+>"?/, 'passphrase: "REAL-2-WIFI"');
+  const r = validate.loadModel(text);
+  assert.ok(r.model, r.errors.map((e) => e.message).join('\n'));
+  // a relation's attributes (where an authentication key would be written)
+  if (r.model.relations.length) r.model.relations[0].attrs.push(['md5-key', 'REAL-3-OSPF']);
+  const { html } = R.designReportHtml({ model: r.model, version: '1', fileName: 'x.yaml', issues: { errors: r.errors, warnings: r.warnings, findings: r.findings }, diagrams: [] });
+  const files = { report: html, plan: P.cablePlanHtml(r.model, { version: '1' }), cables: C.cableListCsv(r.model), ports: C.portListCsv(r.model) };
+  for (const [k, f] of Object.entries(files)) for (const s of ['REAL-1-RADIUS', 'REAL-2-WIFI', 'REAL-3-OSPF']) assert.ok(!f.includes(s), `${s} in the ${k}`);
+  assert.match(html, /secret: \(set, not shown\)/);
+  const plain = R.designReportHtml({ model: validate.loadModel(example('enterprise-campus.yaml')).model, version: '1', fileName: 'x.yaml', issues: { errors: [], warnings: [], findings: [] }, diagrams: [] }).html;
+  assert.match(plain, /secret: &lt;radius-secret&gt;/, 'a placeholder is shown as written');
+});
