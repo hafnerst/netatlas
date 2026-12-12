@@ -238,7 +238,7 @@ export function designReportHtml(input: ReportInput): ReportResult {
     ['Description', model.description || ''],
     ['Model format', `netatlas: ${model.version}`],
     ['Model fingerprint', H.code(fingerprintId(model))],
-    ['Written by', `NetAtlas ${input.version}`],
+    ['Written by', input.version ? `NetAtlas ${input.version}` : 'NetAtlas (version not known)'],
   ];
   const html = H.htmlDocument({
     title: `${model.title || input.fileName}: design report`,
@@ -364,7 +364,7 @@ function inventorySection(model: Model): H.DocSection {
     title: 'Device inventory',
     landscape: true,
     body: [
-      H.para('Every device: what it is, where it is, how it is managed, what it routes and runs. Ports are counted here and listed in the cable and port plan. Attributes are the free-form `attrs` of the model, all of them, as written.'),
+      H.para('Every device: what it is, where it is, how it is managed, what it routes and runs. Ports are counted here and listed in the cable and port plan. Attributes are the model’s free-form attributes (attrs), all of them, as written.'),
       H.table({ columns: ['Device', 'Type', 'Role', 'Location', 'Management', 'Routing', 'Services', { label: 'Ports', numeric: true }, 'Description', 'Documentation', 'Attributes'], rows, className: 'compact' }),
     ],
   };
@@ -807,10 +807,10 @@ function requirementsSection(model: Model, run: ReturnType<typeof evaluateExpect
     landscape: true,
     body: [
       H.heading('Design requirements'),
-      H.table({ columns: ['Requirement', 'What it requires', 'Verdict', 'Reason'], rows: reqs, empty: 'The model has no saved design requirements.' }),
+      H.table({ columns: ['Requirement', 'What it requires', { label: 'Verdict', nowrap: true }, 'Reason'], rows: reqs, empty: 'The model has no saved design requirements.' }),
       H.heading('Consistency findings'),
       H.para('What the consistency checks find in the configuration, most severe first, as Analyze → Design review shows them.'),
-      H.table({ columns: ['Severity', 'Class', 'Check', 'Finding', 'Concerns', 'Next step'], rows: fRows, empty: 'The consistency checks find nothing.', className: 'compact' }),
+      H.table({ columns: [{ label: 'Severity', nowrap: true }, 'Class', 'Check', 'Finding', 'Concerns', 'Next step'], rows: fRows, empty: 'The consistency checks find nothing.', className: 'compact' }),
       H.heading('Problems in the model file'),
       H.table({ columns: ['Severity', 'Where', 'Problem'], rows: problems.map((is) => [sevSpan(is.severity), H.code(is.path || '(document)'), is.message]), empty: 'The model file has no errors or warnings.' }),
       H.note(STATIC_NOTE),

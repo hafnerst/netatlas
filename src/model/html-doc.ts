@@ -338,7 +338,7 @@ table{border-collapse:collapse;width:100%;margin:6px 0 14px;font-size:9.5pt}
 table.compact{font-size:8.5pt}
 caption{text-align:left;font-weight:600;padding:4px 0}
 th,td{border:1px solid #c9d1d9;padding:3px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{background:#e9eef3}
+th{background:#e9eef3;overflow-wrap:normal;hyphens:auto}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 td.blank{min-width:6em}
 thead{display:table-header-group}
@@ -430,6 +430,6 @@ export function htmlDocument(d: DocSpec): string {
 
 /** Extra CSS is the caller's own text, never model text: it may not close the style element or load anything. */
 function safeCss(css: string): string {
-  if (/<|@import|url\s*\(/i.test(css)) throw new Error('html-doc: extra CSS may not contain "<", @import or url()');
+  if (/<|@import|url\s*\(/i.test(css)) throw new Error('html-doc: extra CSS may not contain "<", an at-rule that loads a style sheet, or url()');
   return css;
 }
