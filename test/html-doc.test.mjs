@@ -100,3 +100,17 @@ test('images: SVG as a data: URI inside <img>, its text never in the page', () =
   const b64 = h.match(/base64,([^"]+)/)[1];
   assert.equal(Buffer.from(b64, 'base64').toString('utf8'), svg);
 });
+
+test('every default-ignorable character is marked, in HTML and by markInvisible (CSV, labels)', () => {
+  const cps = [0x1, 0x1f, 0x85, 0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180e, 0x180f, 0x200b, 0x200f, 0x2028, 0x202e, 0x2060, 0x2066, 0x206f, 0x3164, 0xfe00, 0xfe0f, 0xfeff, 0xffa0, 0xfff9, 0x1bca0, 0x1bca3, 0x1d173, 0x1d17a, 0xe0001, 0xe0041, 0xe007f, 0xe0100, 0xe01ef];
+  for (const cp of cps) {
+    const ch = String.fromCodePoint(cp);
+    const want = '⟨U+' + cp.toString(16).toUpperCase().padStart(4, '0') + '⟩';
+    assert.equal(H.markInvisible('a' + ch + 'b'), 'a' + want + 'b', want);
+    assert.equal(H.text('a' + ch + 'b').html, 'a<span class="ctl">' + want + '</span>b', want);
+  }
+  assert.equal(H.markInvisible('a\tb\nc\r\nd'), 'a\tb\nc\r\nd', 'tabs and line breaks stay');
+  assert.equal(H.markInvisible('C-‮12‬'), 'C-⟨U+202E⟩12⟨U+202C⟩');
+  assert.equal(H.markInvisible('\ud800x'), '⟨U+D800⟩x', 'a lone surrogate');
+  assert.equal(H.markInvisible('😀 ש é'), '😀 ש é', 'visible characters stay, right-to-left letters too');
+});
