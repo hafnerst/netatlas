@@ -65,8 +65,15 @@ test('package check: the committed release passes; a test module, an internal ex
   assert.match(inspectRelease(inject('__defs["generated/test-examples"] = function (module, exports) {};\n'), { internal }).join(), /test-only module generated\/test-examples/);
   for (const id of TEST_ONLY) assert.ok(inspectRelease(inject(`__defs[${JSON.stringify(id)}] = 0;\n`), {}).some((p) => p.includes(id)), id);
   assert.match(inspectRelease(inject('var x = [{ "name": "metro-ring.yaml", "text": "" }];\n'), { internal }).join(), /internal example or fixture metro-ring\.yaml/);
-  assert.match(inspectRelease(dist.replace('</head>', '<script src="https://cdn.example/x.js"></script></head>'), {}).join(), /2 <script> elements/);
-  assert.match(inspectRelease(dist.replace('</head>', '<link rel="stylesheet" href="https://fonts.example/f.css"></head>'), {}).join(), /<link> element/);
+  // markup added at the document's own end of <head> (the last "</head>", right before <body>): the script's text
+  // may hold "</head>" in a string (model/html-doc.ts writes documents), and an element put there would be script text
+  const head = dist.lastIndexOf('</head>');
+  assert.ok(head > dist.lastIndexOf('</script>') && /^<\/head>\s*<body[\s>]/.test(dist.slice(head)), 'the document’s </head> follows the script and precedes <body>');
+  const inHead = (s) => dist.slice(0, head) + s + dist.slice(head);
+  assert.match(inspectRelease(inHead('<script src="https://cdn.example/x.js"></script>'), {}).join(), /2 <script> elements/);
+  assert.match(inspectRelease(inHead('<link rel="stylesheet" href="https://fonts.example/f.css">'), {}).join(), /<link> element/);
+  // text inside the script is never an element: "</head>", "<link" and "<script" in a string pass
+  assert.deepEqual(inspectRelease(inject('var s = "</head><link rel=x><script src=y>";\n'), {}), []);
   assert.match(inspectRelease(dist.replace("connect-src 'none'", "connect-src https:"), {}).join(), /lacks connect-src 'none'/);
   assert.match(inspectRelease(dist, { version: '9.9.9' }).join(), new RegExp(`says version ${pkg.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, not 9\\.9\\.9`));
   assert.match(inspectRelease(dist, { budget: 1000 }).join(), /over the budget of 1000 bytes/);
