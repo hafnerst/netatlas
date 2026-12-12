@@ -198,3 +198,53 @@ test('every example builds a plan; every physical port is listed once', () => {
     for (const cell of parse(C.portListCsv(r.model)).flat()) assert.ok(!/^[=+@]/.test(cell), name + ': ' + cell);
   }
 });
+
+// ---- the HTML document
+const H = load('analysis/cable-plan-html.js');
+const html = (m) => H.cablePlanHtml(m, { version: '9.9.9' });
+
+test('HTML: sections, CSP, no script, no external reference, no event attributes', () => {
+  for (const name of publicExampleNames) {
+    const out = html(model(example(name)));
+    for (const id of ['summary', 'bom', 'cables', 'sheets', 'ports', 'logical', 'tests', 'missing']) assert.ok(out.includes(`id="${id}"`), `${name}: ${id}`);
+    assert.match(out, /Content-Security-Policy/);
+    assert.ok(!/<script/i.test(out), name + ': script');
+    assert.ok(!/\son[a-z]+\s*=/i.test(out), name + ': on*');
+    assert.ok(!/(?:src|href)="(?:https?:)?\/\//i.test(out), name + ': external');
+    assert.ok(!/\d{4}-\d{2}-\d{2}T/.test(out), name + ': no time');
+  }
+});
+
+test('HTML: the test plan has empty Result, Date and Signature columns; free ports and missing data show', () => {
+  const out = html(model(YAML));
+  assert.ok(out.includes('Result') && out.includes('Signature'));
+  assert.ok(out.includes('free'));
+  assert.ok(out.includes('Cables without a cable id'));
+  assert.ok(out.includes('T-001'));
+  assert.ok(out.includes('rack_unit') && out.includes('U12'), 'device attrs');
+  assert.ok(out.includes('length') && out.includes('3 m'), 'cable attrs');
+});
+
+test('HTML: hostile model text is escaped and no link is made from it', () => {
+  const m = model(YAML.replace('label: Core switch', `label: '<script>alert(1)</script>"&</style> ‮'`));
+  m.links[0].doc = ['javascript:alert(1)', 'https://example.org/ok'];
+  const out = html(m);
+  assert.ok(out.includes('href="https://example.org/ok"') && out.includes('noopener noreferrer'));
+  assert.ok(!out.includes('<script>alert'), 'script');
+  assert.ok(!out.includes('</style>"'), 'style');
+  assert.ok(!/href="javascript/i.test(out), 'link');
+  assert.ok(out.includes('&lt;script&gt;'));
+  assert.ok(!out.includes(' ') && !out.includes('‮'), 'invisible characters are shown as marks');
+});
+
+test('HTML: deterministic with reversed lists', () => {
+  for (const name of publicExampleNames) {
+    const a = model(example(name));
+    const b = model(example(name));
+    b.devices.reverse();
+    b.links.reverse();
+    b.groups.reverse();
+    for (const d of b.devices) d.interfaces.reverse();
+    assert.equal(html(a), html(b), name);
+  }
+});

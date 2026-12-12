@@ -431,8 +431,8 @@ export function buildCablePlan(model: Model): CablePlan {
       if (i.members.length) parts.push('members ' + i.members.slice().sort(compareNames).join(', '));
       if (i.minLinks !== undefined) parts.push(`at least ${i.minLinks} link(s) up`);
       if (i.vlan !== undefined) parts.push('VLAN ' + i.vlan);
-      if (i.source) parts.push('from ' + i.source.text);
-      if (i.destination) parts.push('to ' + i.destination.text);
+      if (i.source) parts.push('source ' + i.source.text);
+      if (i.destination) parts.push('destination ' + i.destination.text);
       if (i.portGroup) parts.push('port group ' + i.portGroup);
       if (i.passthrough) parts.push('passthrough ' + i.passthrough);
       if (i.network) parts.push('network ' + i.network);
