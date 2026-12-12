@@ -48,20 +48,40 @@ export type Inline = string | number | Html | null | undefined | ReadonlyArray<I
 export const NONE = '—';
 
 /**
- * Invisible or reordering characters, shown as a visible mark: C0 controls
- * but tab and line feed, DEL, C1 controls, the soft hyphen, the Arabic letter
- * mark, zero-width and direction marks (U+200B–U+200F), line and paragraph
- * separators, bidirectional embeddings and overrides (U+202A–U+202E), word
- * joiner and invisible operators (U+2060–U+2064), isolates (U+2066–U+2069),
- * deprecated format characters (U+206A–U+206F), the byte order mark,
- * interlinear annotation marks (U+FFF9–U+FFFB), and a lone surrogate.
+ * Invisible or reordering characters, shown as a visible mark: Unicode's
+ * default-ignorable code points and the controls. C0 controls but tab and
+ * line feed, DEL, C1 controls, the soft hyphen, the combining grapheme
+ * joiner, the Arabic letter mark, the Hangul fillers (U+115F, U+1160,
+ * U+3164, U+FFA0), Khmer inherent vowels (U+17B4, U+17B5), Mongolian
+ * variation selectors and vowel separator (U+180B–U+180F), zero-width and
+ * direction marks (U+200B–U+200F), line and paragraph separators,
+ * bidirectional embeddings and overrides (U+202A–U+202E), word joiner,
+ * invisible operators, isolates and deprecated format characters
+ * (U+2060–U+206F), variation selectors (U+FE00–U+FE0F, U+E0100–U+E01EF),
+ * the byte order mark, interlinear annotation marks (U+FFF9–U+FFFB),
+ * shorthand format controls (U+1BCA0–U+1BCA3), musical format characters
+ * (U+1D173–U+1D17A), tag characters and the rest of plane 14's ignorables
+ * (U+E0000–U+E0FFF), and a lone surrogate. Tag characters can hide ASCII
+ * text ("ASCII smuggling"); the others hide or reorder what is shown.
  */
-const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const INVISIBLE = /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}\u{AD}\u{34F}\u{61C}\u{115F}-\u{1160}\u{17B4}-\u{17B5}\u{180B}-\u{180F}\u{200B}-\u{200F}\u{2028}-\u{202E}\u{2060}-\u{206F}\u{3164}\u{FE00}-\u{FE0F}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}\u{D800}-\u{DFFF}]/gu;
 /** letters written right to left (Hebrew, Arabic, Syriac, Thaana, N'Ko …, their presentation forms) */
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]|\ud802[\udc00-\udfff]|\ud803[\udc00-\ude7f]|\ud83a[\udc00-\udfff]|\ud83b[\udc00-\udeff]/;
 
-function hex(c: number): string {
-  return c.toString(16).toUpperCase().padStart(4, '0');
+/** The visible mark of an invisible character: "⟨U+202E⟩". */
+function mark(ch: string): string {
+  return '⟨U+' + (ch.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, '0') + '⟩';
+}
+
+/**
+ * Text with every invisible or reordering character (see INVISIBLE)
+ * replaced by its visible mark "⟨U+XXXX⟩", as the documents show it: for
+ * text outside HTML (a CSV cell, a label), so it reads the same as in the
+ * printed document. Line breaks (CR, LF) and tabs are kept. Not escaped.
+ */
+export function markInvisible(s: string): string {
+  INVISIBLE.lastIndex = 0;
+  return s.replace(INVISIBLE, (ch) => (ch === '\r' ? ch : mark(ch)));
 }
 
 /** `s` escaped for HTML text and attribute values (`&`, `<`, `>`, `"`, `'`). Nothing else changed. */
@@ -76,12 +96,13 @@ export function text(raw: string): Html {
   let last = 0;
   INVISIBLE.lastIndex = 0;
   for (let m = INVISIBLE.exec(s); m; m = INVISIBLE.exec(s)) {
-    out += escapeHtml(s.slice(last, m.index)) + '<span class="ctl">⟨U+' + hex(m[0].charCodeAt(0)) + '⟩</span>';
+    out += escapeHtml(s.slice(last, m.index)) + '<span class="ctl">' + mark(m[0]) + '</span>';
     last = m.index + m[0].length;
   }
   out += escapeHtml(s.slice(last));
   out = out.replace(/\t/g, ' ').replace(/\n/g, '<br>');
-  return mk(RTL.test(s) ? '<bdi>' + out + '</bdi>' : out);
+  // right-to-left letters, not the marks of invisible characters (an Arabic letter mark is marked, not a letter)
+  return mk(RTL.test(s.replace(INVISIBLE, '')) ? '<bdi>' + out + '</bdi>' : out);
 }
 
 /** Inline content as HTML: strings as text, numbers as written, fragments as built, lists joined; null, undefined and '' are empty. */
