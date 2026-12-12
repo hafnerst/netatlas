@@ -9,9 +9,11 @@
  */
 import { Model } from '../model/types';
 import { csvNumber, csvText } from '../model/csv';
+import { markInvisible } from '../model/html-doc';
 import { CablePlan, CableRow, PlanEnd, PortRow, buildCablePlan, locationText } from './cable-plan';
 
-const T = (s: string): string => csvText(s);
+/** A text cell: invisible and reordering characters are shown as ⟨U+XXXX⟩ (as in the HTML plan), then neutralised and quoted. */
+const T = (s: string): string => csvText(markInvisible(s));
 const N = (s: string): string => (s === '' ? '' : csvNumber(Number(s)));
 const attrCell = (attrs: Array<[string, string]>, key: string): string => T(attrs.filter((a) => a[0] === key).map((a) => a[1]).join(', '));
 const loc = (p: string[]): string => T(p.length ? locationText(p) : '');

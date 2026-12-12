@@ -283,3 +283,13 @@ test('HTML: deterministic with reversed lists', () => {
     assert.equal(html(a), html(b), name);
   }
 });
+
+test('CSV: invisible and bidi characters are shown as marks, as in the HTML', () => {
+  const m = model(YAML);
+  m.links[0].cable = 'C-\u202e12\u202c\u200b';
+  m.devices[0].label = 'a\u{E0041}b\u034f';
+  const csv = C.cableListCsv(m) + C.portListCsv(m);
+  assert.ok(!/[\u00AD\u034F\u061C\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]|\uDB40/.test(csv));
+  assert.ok(csv.includes('C-⟨U+202E⟩12⟨U+202C⟩⟨U+200B⟩'));
+  assert.ok(html(m).includes('⟨U+202E⟩'));
+});
