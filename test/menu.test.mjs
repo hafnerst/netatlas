@@ -250,11 +250,12 @@ test('Export menu: next to File, flat: "Export view as PNG…", "Export view as 
   const exp = /<div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = (s) => [...s.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
   // the entries listed directly (no submenu), disabled until there is a diagram: the pictures, draw.io, then the documents, nothing else
+  const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const DOCS = [['btn-export-report', 'Design report…', 'export.report', 'report'], ['btn-export-cableplan', 'Cable and port plan…', 'export.cableplan', 'cableplan'], ['btn-export-cables', 'Cable list (CSV)…', 'export.cables.csv', 'cables'], ['btn-export-ports', 'Port list (CSV)…', 'export.ports.csv', 'ports']];
   assert.deepEqual(entries(exp), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…']].concat(DOCS.map((d) => [d[0], d[1]])));
   for (const [id, , cmd, kind] of DOCS) {
-    assert.match(exp, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="${cmd.replace(/\./g, '\\.')}"[^>]*disabled>`));
-    assert.match(readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8'), new RegExp(`id: '${cmd.replace(/\./g, '\\.')}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
+    assert.match(exp, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="${reEscape(cmd)}"[^>]*disabled>`));
+    assert.match(readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8'), new RegExp(`id: '${reEscape(cmd)}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
   }
   assert.doesNotMatch(exp, /aria-haspopup|export-formats|btn-export-as/);
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);

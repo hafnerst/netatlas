@@ -114,3 +114,13 @@ test('every default-ignorable character is marked, in HTML and by markInvisible 
   assert.equal(H.markInvisible('\ud800x'), '⟨U+D800⟩x', 'a lone surrogate');
   assert.equal(H.markInvisible('😀 ש é'), '😀 ש é', 'visible characters stay, right-to-left letters too');
 });
+
+test('plainText: attribute values and the title carry no markup, only escaped text with visible marks', () => {
+  assert.equal(H.plainText('a<script>"x"&\'y\''), 'a&lt;script&gt;&quot;x&quot;&amp;&#39;y&#39;');
+  assert.equal(H.plainText('C-‮12\tz\r\nw'), 'C-⟨U+202E⟩12 z w');
+  assert.equal(H.plainText('ש<b>'), 'ש&lt;b&gt;', 'no <bdi> or other element in an attribute');
+  const doc = H.htmlDocument({ title: 'T<img src=x onerror=1>‮', sections: [{ id: 'a', title: 'A', body: H.svgImage('<svg/>', 'alt"<script>') }] });
+  assert.match(doc, /<title>T&lt;img src=x onerror=1&gt;⟨U\+202E⟩<\/title>/);
+  assert.match(doc, /alt="alt&quot;&lt;script&gt;"/);
+  assert.doesNotMatch(doc, /<img src=x|<script/);
+});

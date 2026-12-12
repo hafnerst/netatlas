@@ -105,6 +105,11 @@ export function text(raw: string): Html {
   return mk(RTL.test(s.replace(INVISIBLE, '')) ? '<bdi>' + out + '</bdi>' : out);
 }
 
+/** Untrusted text for an attribute value or `<title>`: invisible characters shown as `⟨U+XXXX⟩`, line breaks and tabs as spaces, escaped. No markup. */
+export function plainText(raw: string): string {
+  return escapeHtml(markInvisible(raw.replace(/\r\n?/g, '\n')).replace(/[\t\n\r]/g, ' '));
+}
+
 /** Inline content as HTML: strings as text, numbers as written, fragments as built, lists joined; null, undefined and '' are empty. */
 export function inline(c: Inline): string {
   if (c === null || c === undefined) return '';
@@ -260,7 +265,7 @@ export function table(t: TableSpec): Html {
  */
 export function svgImage(svg: string, alt: string, width?: number, height?: number): Html {
   const size = width && height && Number.isFinite(width) && Number.isFinite(height) ? ` width="${Math.round(width)}" height="${Math.round(height)}"` : '';
-  return mk(`<img class="diagram" src="data:image/svg+xml;base64,${base64(svg)}" alt="${text(alt).html.replace(/<[^>]*>/g, '')}"${size}>`);
+  return mk(`<img class="diagram" src="data:image/svg+xml;base64,${base64(svg)}" alt="${plainText(alt)}"${size}>`);
 }
 
 /** A figure: a picture with a caption (text). */
@@ -410,7 +415,7 @@ export function htmlDocument(d: DocSpec): string {
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     '<meta name="referrer" content="no-referrer">\n' +
     '<title>' +
-    text(d.title).html.replace(/<[^>]*>/g, '') +
+    plainText(d.title) +
     '</title>\n<style>' +
     DOC_CSS +
     (d.css ? safeCss(d.css) : '') +

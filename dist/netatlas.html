@@ -78438,6 +78438,7 @@ exports.DOC_CSS = exports.DOC_CSP = exports.note = exports.para = exports.br = e
 exports.markInvisible = markInvisible;
 exports.escapeHtml = escapeHtml;
 exports.text = text;
+exports.plainText = plainText;
 exports.inline = inline;
 exports.orNone = orNone;
 exports.join = join;
@@ -78489,6 +78490,9 @@ last = m.index + m[0].length;
 out += escapeHtml(s.slice(last));
 out = out.replace(/\t/g, ' ').replace(/\n/g, '<br>');
 return mk(RTL.test(s.replace(INVISIBLE, '')) ? '<bdi>' + out + '</bdi>' : out);
+}
+function plainText(raw) {
+return escapeHtml(markInvisible(raw.replace(/\r\n?/g, '\n')).replace(/[\t\n\r]/g, ' '));
 }
 function inline(c) {
 if (c === null || c === undefined)
@@ -78596,7 +78600,7 @@ return mk('<table' + cls(t.className) + '>' + cap + head + '<tbody>\n' + body + 
 }
 function svgImage(svg, alt, width, height) {
 const size = width && height && Number.isFinite(width) && Number.isFinite(height) ? ` width="${Math.round(width)}" height="${Math.round(height)}"` : '';
-return mk(`<img class="diagram" src="data:image/svg+xml;base64,${(0, base64_1.base64)(svg)}" alt="${text(alt).html.replace(/<[^>]*>/g, '')}"${size}>`);
+return mk(`<img class="diagram" src="data:image/svg+xml;base64,${(0, base64_1.base64)(svg)}" alt="${plainText(alt)}"${size}>`);
 }
 function figure(img, caption) {
 const cap = caption === undefined || caption === null || caption === '' ? '' : '<figcaption>' + inline(caption) + '</figcaption>';
@@ -78693,7 +78697,7 @@ return ('<!doctype html>\n' +
 '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
 '<meta name="referrer" content="no-referrer">\n' +
 '<title>' +
-text(d.title).html.replace(/<[^>]*>/g, '') +
+plainText(d.title) +
 '</title>\n<style>' +
 exports.DOC_CSS +
 (d.css ? safeCss(d.css) : '') +
