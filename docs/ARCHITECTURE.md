@@ -188,6 +188,29 @@ out of `sim/`.
   drawn element must be added to it; until then it is named in the
   export's message (`lost`), never dropped silently. One way only: nothing
   is read back from a draw.io file.
+* **Standalone documents.** `model/html-doc.ts` writes one HTML file from
+  escaped parts, DOM-free, so any layer may use it: a CSP `<meta>` (inline
+  styles and `data:` images only), inline screen and print CSS, a table of
+  contents, sections, tables, notes and figures. Its `Html` fragments are
+  made only by its builders; a string is always text (escaped, invisible
+  and bidi characters shown as `⟨U+XXXX⟩` marks, the same marks
+  `markInvisible` gives a CSV cell); links only through `docHref`, absolute.
+  Two documents use it. The **design report** (`ui/design-report.ts`)
+  calls the analyses that already exist (addressing overview, single points
+  of failure, capacity, requirements, the findings' presentation) and sorts
+  every list by a total order, so it never follows the file's order; it is
+  DOM-free and takes its diagrams as SVG text. `App.documentPicture` draws
+  each page (Physical, Logical, each saved view through
+  `diagram/saved-view.ts`) on a fresh Session in the Light theme off screen,
+  as the SVG export does, and the report embeds it as an `<img>` with a
+  `data:` URI: an SVG shown as an image runs no script and loads nothing,
+  and its text never becomes part of the page. The **cable and port plan**
+  (`analysis/cable-plan*.ts`) builds its rows DOM-free, writes CSV through
+  `model/csv.ts` and HTML on the same writer. *Trade-off:* a report of a
+  large model is large (each diagram is base64 SVG), and the report states
+  structural single points of failure only: their service and requirement
+  impact is a time-sliced job of the Resilience task, not run for an
+  export.
 * **One layer scale.** Every `z-index` of the stylesheet is a token of
   one scale in `:root` (diagram < overlays < panels < toolbar < menus /
   popovers < tooltips < dialogs < announcements); only small local orders

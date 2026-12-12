@@ -1090,10 +1090,12 @@ helpers and the command palette.
   locale-aware.
 
 **Not supported.** Other import or export formats (only YAML in; YAML, PNG,
-SVG, draw.io and, for the tables of Addressing, Single points of failure and
-the design checks, CSV out), printing layouts, multi-user editing. A CSV text
-cell that starts with `=`, `+`, `-`, `@` or a tab is written with a leading
-apostrophe, so a spreadsheet does not read it as a formula.
+SVG, draw.io, the design report and the cable and port plan as HTML and,
+for the tables of Addressing, Single points of failure, the design checks
+and the cable and port lists, CSV out), page layouts other than the
+documents' own print styles, multi-user editing. A CSV text cell that
+starts with `=`, `+`, `-`, `@` or a tab, or holds one of them after a `;`,
+is neutralised so a spreadsheet does not read it as a formula.
 
 ## Diagram, layout and export
 
@@ -1165,6 +1167,23 @@ apostrophe, so a spreadsheet does not read it as a formula.
   against the model's `doc_base` counts). draw.io would resolve a relative
   link against its own address, so a relative one (no `doc_base`) is named
   in the object's tooltip as text and opens nothing.
+* **The design report and the cable and port plan describe the configured
+  model**, not the installed network: every route, adjacency, reachable
+  service, FHRP active router and test-plan line is a static,
+  configuration-derived expectation, and a value the model leaves out shows
+  as "—". Left out of the report: the protocol simulation and its results,
+  simulation parameters, diagram positions, saved experiments' runs, the
+  services and requirements each single point of failure breaks (Analyze →
+  Resilience checks those), relation attributes, service secrets and Wi-Fi
+  passphrases. A saved view's zoom is not kept; its focus note is its
+  caption. Diagrams are embedded as SVG pictures (no links inside them;
+  the documentation links are listed in the appendix). The format has no
+  keys for a cable's length, connector or transceiver, rack units, hardware
+  models or serial numbers: as free `attrs` they appear as written. Both
+  documents and the CSVs carry addresses, descriptions and free attributes:
+  share them as you would the model. Invisible and bidirectional control
+  characters in model text are shown as visible marks (`⟨U+202E⟩`), in the
+  HTML and the CSV.
 * **Focus mode counts hops between devices** (a cable in the physical view,
   a relation in the logical view) on the complete model, then narrowed by
   the other filters.

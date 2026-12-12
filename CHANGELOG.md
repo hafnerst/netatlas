@@ -12,6 +12,23 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* **Export → Design report…** saves the whole model as one printable HTML
+  file for a design review: a summary, the diagrams and each saved view with
+  their legends, locations, the device inventory, addressing per VRF, the
+  VLAN plan and spanning tree, routing, services, security policies and
+  VPNs, multicast and non-IP interconnects, traffic demands with their
+  bottleneck, single points of failure, requirements and consistency
+  findings, what the model leaves unknown, and every documentation link.
+  **Export → Cable and port plan…, Cable list (CSV)… and Port list (CSV)…**:
+  every cable with both ends (location, device, port, speed, duplex, VLANs,
+  addresses, label text), every port cabled or free, build sheets per rack,
+  a bill of materials, a test plan with columns to sign, and the facts the
+  model lacks. Both documents are static, from the configured model; they
+  run no script and load nothing, and free-form attributes (length,
+  connector, serial …) appear as written.
+
 ## [0.1.9] - 2026-12-06
 
 A feature release with two changes: an **export to draw.io**
