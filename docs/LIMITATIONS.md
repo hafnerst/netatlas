@@ -1090,10 +1090,10 @@ helpers and the command palette.
   locale-aware.
 
 **Not supported.** Other import or export formats (only YAML in; YAML, PNG,
-SVG, draw.io, the design report and the cable and port plan as HTML and,
+SVG, draw.io, the design report and the cable and port plan as HTML or PDF and,
 for the tables of Addressing, Single points of failure, the design checks
 and the cable and port lists, CSV out), page layouts other than the
-documents' own print styles, multi-user editing. A CSV text cell that
+documents' own print styles and the PDF's A4 pages (no Letter), multi-user editing. A CSV text cell that
 starts with `=`, `+`, `-`, `@` or a tab, or holds one of them after a `;`,
 is neutralised so a spreadsheet does not read it as a formula.
 
@@ -1190,6 +1190,22 @@ is neutralised so a spreadsheet does not read it as a formula.
   and free attributes: share them as you would the model. Invisible and bidirectional control
   characters in model text are shown as visible marks (`⟨U+202E⟩`), in the
   HTML and the CSV.
+* **The PDF documents** (Design report (PDF)…, Cable and port plan (PDF)…)
+  have the HTML's content, written by NetAtlas itself. A4 only (portrait,
+  landscape for wide sections and diagrams). Text uses the viewer's
+  built-in Helvetica and Courier with the WinAnsi (Latin-1) character set:
+  any other character (other scripts, emoji, symbols) prints as a visible
+  `<U+XXXX>` mark, and so do invisible and bidirectional control
+  characters, so `C-<U+202E>12` can't read as "C-21"; the PDF's own arrows
+  and marks have Latin stand-ins (`->`, `>`). Bookmarks and the document
+  title are full Unicode. Diagrams are vectors drawn from the same SVG as
+  the HTML's pictures, without its links or tooltips; what the drawing
+  can't carry (a filter or glow, an image, a line-end marker, a clip path,
+  a gradient) is left out and named in the export's message, and
+  `letter-spacing` is not kept. Opacity is rounded to steps of 0.05. No
+  tagged PDF (no accessibility structure beyond the text order), no
+  PDF/A, no signature, no encryption, no metadata stream; only page links
+  and validated `http:`, `https:` or `file:` links, nothing that runs.
 * **Focus mode counts hops between devices** (a cable in the physical view,
   a relation in the logical view) on the complete model, then narrowed by
   the other filters.
