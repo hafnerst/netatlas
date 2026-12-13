@@ -90,6 +90,18 @@ policy, results, the support catalog) instead of writing parallel ones.
   `diagram/saved-view.ts` serves `openSavedView` and the draw.io pages. A
   helper it needs from `validation/` moves down to `model/` (as `focusRef`
   did): `diagram` may not import `validation`.
+* **Standalone documents are one tree, two writers.** The design report and
+  the cable and port plan are built only with the builders of
+  `model/doc-tree.ts`. `html-doc.ts` writes the tree as HTML and
+  `pdf-doc.ts` as PDF, so the two formats never differ in content.
+  `test/snapshots/documents.json` pins the HTML of every public example: a
+  change to the tree or a writer keeps it unchanged. Rewrite it
+  (`UPDATE_SNAPSHOTS=1`) only for a deliberate HTML change, and check which
+  hashes moved.
+* **A diagram reaches the PDF through `ui/vector-walk.ts`.** A new SVG
+  element kind or effect in the diagram renderer must be added to the
+  walker. Otherwise it is left out of the PDF and named in the export's
+  "Not in the file" message.
 
 ## The interface
 
@@ -245,6 +257,18 @@ fix the code, reply in the thread, then resolve it.
   `tooltip` attribute as (sanitized) HTML: escape tooltips for HTML before
   XML. A relative `link` resolves against draw.io's own address: write
   only absolute `http:`/`https:`/`file:` links.
+* **PDF files** (`model/pdf-*.ts`): model text reaches an object only
+  through `pdfString`, `pdfName` or `pdfTextString`. Object bodies must be
+  ASCII (`PdfFile` throws otherwise). Never build an object with model text
+  outside those.
+* **Printed documents show what can't be seen.** A writer prints an
+  invisible, bidi or unsupported character as a visible mark in its own
+  style, never as plain text that a model could type: the HTML's `.ctl`,
+  the PDF's red Courier. A look-alike map (typography stand-ins) never maps
+  a character to one that an id could hold.
+* **An exported link is the parsed URL** (`new URL(...).href`), not the
+  model's text. Viewers parse `\`, user info and non-ASCII hosts
+  differently from browsers, so the raw text can open another host.
 * **A job that runs after an approval re-checks** what an earlier job
   verified, such as the release tag's commit, instead of trusting the name.
 
