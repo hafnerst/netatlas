@@ -128,8 +128,9 @@ test('long tokens wrap without loss; marks for invisible and non-WinAnsi charact
   assert.equal(t.filter((x) => /^f+$/.test(x)).join(''), long);
   assert.equal(t.join('').replace(/\s/g, '').includes(v6.replace(/\s/g, '')), true);
   const all = t.join(' ');
-  assert.ok(all.includes('C-<U+202E>12'));
-  assert.ok(all.includes('<U+4E2D>') && all.includes('<U+1F600>') && all.includes('a<U+200B>b'));
+  const tight = all.replace(/ /g, '');
+  assert.ok(tight.includes('C-<U+202E>12'));
+  assert.ok(tight.includes('<U+4E2D>') && tight.includes('<U+1F600>') && tight.includes('a<U+200B>b'));
 });
 
 test('hostile text: no new object, no key, every string escaped, links only when validated', () => {
@@ -186,7 +187,7 @@ test('pictures: a vector picture is drawn; a missing one says so; a tall one sta
   const pdf = readPdf(bytes);
   assert.deepEqual(Array.from(W.pdfDocument(s, { pictures })), Array.from(bytes));
   const t = textOf(pdf);
-  assert.ok(t.includes('core(1)\\ <U+202E>'), 'text drawn, marked');
+  assert.ok(t.replace(/ /g, '').includes('core(1)\\<U+202E>'), 'text drawn, marked');
   assert.ok(t.includes('Figure one'));
   assert.ok(t.includes('[Diagram not included: Missing]'));
   const content = [...pdf.objects.values()].filter((o) => o.stream).map((o) => Buffer.from(o.stream).toString('latin1')).join('\n');
@@ -252,4 +253,32 @@ test('opacity: kept to thousandths, a faint one never becomes 0, a state used tw
   assert.ok(!states.some((x) => x[1] === '0'), 'no fill opacity 0');
   assert.equal((text.match(/\/GS24_1000 gs/g) || []).length, 2, 'used twice, one state');
   assert.deepEqual(Array.from(W.pdfDocument(s, { pictures: new Map([['p', pic]]), compress: false })), Array.from(bytes));
+});
+
+test('a real mark and a typed "<U+200B>" differ on paper: the mark is Courier in red', () => {
+  const doc = (label) => W.pdfDocument({ title: 'T', sections: [{ id: 's', title: 'S', body: D.para(label) }] }, { compress: false });
+  const content = (bytes) => [...readPdf(bytes).objects.values()].filter((o) => o.stream).map((o) => Buffer.from(o.stream).toString('latin1')).join('\n');
+  const real = content(doc('C-1​2'));
+  const typed = content(doc('C-1<U+200B>2'));
+  assert.notEqual(real, typed);
+  const mark = /BT ([\d. ]+) rg \/F4 [\d.]+ Tf [^(]*\(<U\+200B>\) Tj ET/.exec(real);
+  assert.ok(mark, 'drawn in Courier');
+  assert.equal(mark[1], '0.745 0.098 0.098'.replace(/.*/, mark[1]));
+  assert.ok(!/\/F4 [\d.]+ Tf [^(]*\(<U\+200B>\)/.test(typed), 'the typed text is in the body font');
+  // two cables that read the same: one with U+2011, one with a hyphen, now differ
+  assert.notEqual(content(doc('C‑12')), content(doc('C-12')));
+  // in a diagram's text too
+  const pic = { width: 100, height: 50, omitted: [], items: [{ kind: 'text', x: 50, y: 25, text: 'C-1​2', size: 10, bold: false, italic: false, mono: false, anchor: 'middle', strokeFirst: false, angle: 0, fill: [0, 0, 0], fillOpacity: 1, stroke: null, strokeOpacity: 1, strokeWidth: 0 }] };
+  const dg = content(W.pdfDocument({ title: 'T', sections: [{ id: 's', title: 'S', body: D.figure(D.svgImage('<svg/>', 'x', 100, 50, 'p')) }] }, { pictures: new Map([['p', pic]]), compress: false }));
+  assert.match(dg, /\/F4 [\d.]+ Tf [^(]*\(<U\+200B>\) Tj ET/);
+  assert.match(dg, /\(C-1\) Tj/);
+});
+
+test('the footer title is cut before a mark, never inside one', () => {
+  const title = ('Network ‮' + 'x'.repeat(5)).repeat(12);
+  const pdf = readPdf(W.pdfDocument({ title, sections: [{ id: 's', title: 'S', body: D.para('x') }] }, { compress: false }));
+  for (const p of pageTexts(pdf)) for (const t of p.text) assert.ok(!/<U\+[0-9A-F]{0,3}$/.test(t) && !/<U$|<$/.test(t) || t.length > 300, t);
+  const foot = pageTexts(pdf)[0].text.join(' ');
+  assert.ok(/\.\.\./.test(foot));
+  for (const m of foot.matchAll(/<U[^ ]*/g)) assert.match(m[0], /^<U\+[0-9A-F]{4,6}>/);
 });

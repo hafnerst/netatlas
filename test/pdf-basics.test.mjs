@@ -139,3 +139,36 @@ test('deflate: every input inflates back with node:zlib, deterministic, and text
   }
   assert.ok(Z.zlibCompress(new Uint8Array(text)).length < text.length / 10);
 });
+
+test('marks are runs of their own; U+2010 and U+2011 print as marks, U+2212 as a minus', () => {
+  const runs = T.toWinAnsiRuns('a​b<U+200B>c中');
+  assert.deepEqual(runs, [{ text: 'a', mark: false }, { text: '<U+200B>', mark: true }, { text: 'b<U+200B>c', mark: false }, { text: '<U+4E2D>', mark: true }]);
+  assert.equal(T.toWinAnsi('C‐12 C‑12 C−12'), 'C<U+2010>12 C<U+2011>12 C-12');
+  assert.deepEqual(T.toWinAnsiRuns('‑').map((r) => r.mark), [true]);
+  // a typed ⟨ is a plain character
+  assert.deepEqual(T.toWinAnsiRuns('⟨x⟩').map((r) => r.mark), [false]);
+});
+
+test('a cut never ends inside a mark; a mark is never split by line breaking', () => {
+  const word = 'ab<U+202E>cd';
+  const w = (s) => FN.textWidth(s, 'mono', 10);
+  for (let room = 0; room <= w(word) + 1; room += 3) {
+    const cut = T.cutAt(word, 'mono', 10, room, false);
+    assert.ok(![3, 4, 5, 6, 7, 8, 9].includes(cut) || cut === 2 || cut >= 10, `cut ${cut} at room ${room}`);
+    assert.ok(cut === 0 || cut === 1 || cut === 2 || cut >= 10, String(cut));
+  }
+  for (const width of [20, 30, 40, 55, 70]) {
+    const lines = T.wrapLines('x<U+202E>y'.repeat(6) + ' <U+1F600>' + 'z'.repeat(9), 'mono', 10, width);
+    const joined = lines.join('');
+    assert.equal(joined.replace(/ /g, ''), ('x<U+202E>y'.repeat(6) + '<U+1F600>' + 'z'.repeat(9)));
+    for (const l of lines) assert.ok(!/<U[^>]*$/.test(l) && !/^[^<]*>/.test(l.replace(/<U\+[0-9A-F]+>/g, '')), JSON.stringify(l));
+  }
+});
+
+test('line breaking of long unbroken text is linear', () => {
+  const t0 = Date.now();
+  const lines = T.wrapLines('a'.repeat(200000), 'regular', 10, 100);
+  assert.ok(lines.length > 1000);
+  assert.equal(lines.join('').length, 200000);
+  assert.ok(Date.now() - t0 < 1500, 'took ' + (Date.now() - t0) + ' ms');
+});

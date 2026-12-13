@@ -7,7 +7,7 @@
 import { VectorPicture, VectorShape, VectorText, Rgb as Rgb255 } from './vector-picture';
 import { Page, Rgb } from './pdf-pages';
 import { num } from './pdf-file';
-import { toWinAnsi } from './pdf-text';
+import { toWinAnsiRuns } from './pdf-text';
 import { FONTS, PdfFont, textWidth } from './pdf-fonts';
 import { pdfString } from './pdf-file';
 
@@ -49,32 +49,43 @@ function fontOf(t: VectorText): PdfFont {
   return t.mono ? 'mono' : t.bold ? 'bold' : t.italic ? 'italic' : 'regular';
 }
 
+const MARK_COLOR: Rgb255 = [190, 25, 25];
+
 function drawText(page: Page, t: VectorText): void {
-  const codes = toWinAnsi(t.text).replace(/\n/g, ' ');
-  if (codes.trim() === '' || !(t.size > 0)) return;
+  // the text in runs: a mark ("<U+202E>") is Courier in red, as in the document's text, so it can't be typed into a label
+  const runs = toWinAnsiRuns(t.text).map((r) => ({ text: r.text.replace(/\n/g, ' '), mark: r.mark }));
+  if (runs.every((r) => r.text.trim() === '') || !(t.size > 0)) return;
   const font = fontOf(t);
-  const w = textWidth(codes, font, t.size);
-  const dx = t.anchor === 'middle' ? -w / 2 : t.anchor === 'end' ? -w : 0;
+  const fontOfRun = (m: boolean): PdfFont => (m ? 'mono' : font);
+  const sizeOfRun = (m: boolean): number => (m ? t.size * 0.9 : t.size);
+  const widths = runs.map((r) => textWidth(r.text, fontOfRun(r.mark), sizeOfRun(r.mark)));
+  const w = widths.reduce((a, b) => a + b, 0);
+  const dx0 = t.anchor === 'middle' ? -w / 2 : t.anchor === 'end' ? -w : 0;
   const a = (t.angle * Math.PI) / 180;
   const c = Math.cos(a);
   const s = Math.sin(a);
-  // the picture's space has y down: the text matrix un-flips the glyphs. The text runs along (c, s); its up is (s, -c).
-  const ox = t.x + dx * c;
-  const oy = t.y + dx * s;
-  const res = FONTS[font].res;
   const fill = t.fill && t.fillOpacity > 0 ? t.fill : null;
   const stroke = t.stroke && t.strokeOpacity > 0 && t.strokeWidth > 0 ? t.stroke : null;
   if (!fill && !stroke) return;
-  const tm = `${num(c, 4)} ${num(s, 4)} ${num(s, 4)} ${num(-c, 4)} ${num(ox)} ${num(oy)} Tm`;
-  const show = `${pdfString(codes)} Tj`;
-  let o = 'q ';
-  if (t.fillOpacity < 1 || t.strokeOpacity < 1) o += '/' + page.alpha(t.fillOpacity, t.strokeOpacity) + ' gs ';
-  o += `BT /${res} ${num(t.size, 2)} Tf ${tm} `;
-  if (stroke && (t.strokeFirst || !fill)) {
-    o += `${rg(col(stroke))} RG ${num(t.strokeWidth, 3)} w 1 j 1 Tr ${show} `;
-  }
-  if (fill) o += `${rg(col(fill))} rg 0 Tr ${show} `;
-  page.raw(o + 'ET Q');
+  let dx = dx0;
+  runs.forEach((r, i) => {
+    if (r.text === '') return;
+    const f = fontOfRun(r.mark);
+    const size = sizeOfRun(r.mark);
+    // the picture's space has y down: the text matrix un-flips the glyphs. The text runs along (c, s); its up is (s, -c).
+    const ox = t.x + dx * c;
+    const oy = t.y + dx * s;
+    const tm = `${num(c, 4)} ${num(s, 4)} ${num(s, 4)} ${num(-c, 4)} ${num(ox)} ${num(oy)} Tm`;
+    const show = `${pdfString(r.text)} Tj`;
+    const ink = r.mark ? MARK_COLOR : fill;
+    let o = 'q ';
+    if (t.fillOpacity < 1 || t.strokeOpacity < 1) o += '/' + page.alpha(t.fillOpacity, t.strokeOpacity) + ' gs ';
+    o += `BT /${FONTS[f].res} ${num(size, 2)} Tf ${tm} `;
+    if (stroke && (t.strokeFirst || !ink)) o += `${rg(col(stroke))} RG ${num(t.strokeWidth, 3)} w 1 j 1 Tr ${show} `;
+    if (ink) o += `${rg(col(ink))} rg 0 Tr ${show} `;
+    page.raw(o + 'ET Q');
+    dx += widths[i];
+  });
 }
 
 /**

@@ -10,7 +10,7 @@
  *    broken after a separator ("/ - , : ; _ .") or anywhere; no character is
  *    ever lost (only the one space at a break).
  */
-import { markInvisible } from './doc-tree';
+import { INVISIBLE } from './doc-tree';
 import { PdfFont, textWidth, codeWidth } from './pdf-fonts';
 
 /** Characters outside WinAnsi that the documents' own text uses, and what the PDF prints for them. */
@@ -28,9 +28,9 @@ export const TYPOGRAPHY: { readonly [ch: string]: string } = {
   '≥': '>=',
   '≠': '!=',
   '≈': '~',
+  // U+2212 (minus) is in NetAtlas's own text ("1500 − 24"). The hyphens U+2010 and U+2011 are not mapped: an id could
+  // hold them and they would print as the ASCII hyphen; they print as marks.
   '−': '-',
-  '‑': '-',
-  '‐': '-',
   '–': '\u0096',
   '•': '\u0095',
   ' ': ' ',
@@ -62,30 +62,61 @@ function winAnsiCode(cp: number): number {
 
 const U_MARK = (cp: number): string => '<U+' + cp.toString(16).toUpperCase().padStart(4, '0') + '>';
 
+/** A piece of text as drawn: plain, or a mark ("<U+202E>") that the layout draws in its own style. */
+export interface TextRun {
+  text: string;
+  mark: boolean;
+}
+
+const INVISIBLE_ONE = new RegExp(INVISIBLE.source, 'u');
+
 /**
- * Text as WinAnsi codes. A tab is a space; a line break (CR, LF, CRLF) is
- * one "\n" (the layout breaks the line there). The result's chars are all
- * 0-255 and none is a control but "\n".
+ * Text as runs of WinAnsi codes. A tab is a space; a line break (CR, LF, CRLF)
+ * is one "\n" (the layout breaks the line there). An invisible or reordering
+ * character (doc-tree INVISIBLE) and any character WinAnsi lacks is a *mark*
+ * run "<U+XXXX>", which a writer draws in a style of its own (Courier, red):
+ * a "<U+200B>" typed into a label is plain text and looks different.
  */
-export function toWinAnsi(raw: string): string {
-  // invisible characters first, as "⟨U+XXXX⟩" (tab, LF kept), then ⟨ ⟩ become < >
-  const s = markInvisible(raw.replace(/\r\n?/g, '\n')).replace(/\t/g, ' ');
-  let out = '';
+export function toWinAnsiRuns(raw: string): TextRun[] {
+  const s = raw.replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
+  const runs: TextRun[] = [];
+  let plain = '';
+  const flush = (): void => {
+    if (plain) runs.push({ text: plain, mark: false });
+    plain = '';
+  };
   for (const ch of s) {
     const cp = ch.codePointAt(0) as number;
     if (ch === '\n') {
-      out += '\n';
+      plain += '\n';
+      continue;
+    }
+    if (INVISIBLE_ONE.test(ch)) {
+      flush();
+      runs.push({ text: U_MARK(cp), mark: true });
       continue;
     }
     const t = TYPOGRAPHY[ch];
     if (t !== undefined) {
-      out += t;
+      plain += t;
       continue;
     }
     const code = winAnsiCode(cp);
-    out += code >= 0 ? String.fromCharCode(code) : U_MARK(cp);
+    if (code >= 0) plain += String.fromCharCode(code);
+    else {
+      flush();
+      runs.push({ text: U_MARK(cp), mark: true });
+    }
   }
-  return out;
+  flush();
+  return runs;
+}
+
+/** The text of toWinAnsiRuns as one string of WinAnsi codes (the marks are plain "<U+XXXX>" in it). Every char is 0-255, none a control but "\n". */
+export function toWinAnsi(raw: string): string {
+  return toWinAnsiRuns(raw)
+    .map((r) => r.text)
+    .join('');
 }
 
 /** WinAnsi codes as the Unicode text they stand for (for the outline, /Info: a viewer shows it in full Unicode). */
@@ -146,11 +177,12 @@ function wrapParagraph(p: string, font: PdfFont, size: number, width: number, ou
     } else {
       flush();
     }
-    // the word goes on the line, or is cut
-    while (lineW + w(word) > width) {
+    // the word goes on the line, or is cut (its width is kept running: measured once, not on every cut)
+    let wordW = ww;
+    while (lineW + wordW > width) {
       const room = width - lineW;
       // is a fresh line any better? a short word moves down whole
-      if (line.length > 0 && w(word) <= width) {
+      if (line.length > 0 && wordW <= width) {
         flush();
         break;
       }
@@ -161,20 +193,23 @@ function wrapParagraph(p: string, font: PdfFont, size: number, width: number, ou
           flush();
           continue;
         }
-        line = word.slice(0, 1);
-        word = word.slice(1);
+        const one = markEnd(word, 0) || 1;
+        line = word.slice(0, one);
+        wordW -= w(line);
+        word = word.slice(one);
         flush();
         if (!word) break;
         continue;
       }
       line += word.slice(0, cut);
+      wordW -= w(word.slice(0, cut));
       word = word.slice(cut);
       flush();
       if (!word) break;
     }
     if (word) {
       line += word;
-      lineW += w(word);
+      lineW += wordW;
     }
   }
   // (a line that was just ended by a cut is not followed by an empty one)
@@ -193,7 +228,30 @@ export function cutAt(word: string, font: PdfFont, size: number, room: number, p
     fit = i + 1;
     if (SEPARATORS.indexOf(word[i]) >= 0) sep = i + 1;
   }
+  // a mark ("<U+202E>") is never cut in two: the cut moves back to its start
+  fit = outsideMark(word, fit);
+  sep = sep > fit ? 0 : sep;
   // a break after a separator reads better, unless it leaves a stub
   if (sep > 0 && (preferSeparator || sep >= fit / 2)) return sep;
   return fit;
+}
+
+const MARK_AT = /<U\+[0-9A-F]{4,6}>/y;
+
+/** The end of the mark that starts at `i` (0 when none starts there). */
+function markEnd(word: string, i: number): number {
+  MARK_AT.lastIndex = i;
+  return MARK_AT.test(word) ? MARK_AT.lastIndex : 0;
+}
+
+/** `cut` moved back to the start of a mark it would fall inside. */
+function outsideMark(word: string, cut: number): number {
+  const from = Math.max(0, cut - 9);
+  for (let i = cut - 1; i >= from; i--) {
+    if (word[i] !== '<') continue;
+    const e = markEnd(word, i);
+    if (e > cut && i < cut) return i;
+    break;
+  }
+  return cut;
 }

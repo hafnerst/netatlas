@@ -20,6 +20,7 @@
  */
 import { Device, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
 import { compareNames } from '../model/order';
+import { INVISIBLE } from '../model/doc-tree';
 import { lagOf, portL2, vlanRangesShown, endL2 } from '../model/derive';
 import { parseAddress, parsePrefix, prefixContains } from '../model/ip';
 import { runChecks } from './checks';
@@ -220,8 +221,8 @@ function cmpLocation(a: string[], b: string[]): number {
   return a.length - b.length;
 }
 
-/** Characters that draw nothing (zero-width, bidi controls, tag characters, variation selectors …). */
-const INVISIBLE_ID = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]|\uDB40[\uDC00-\uDFFF]/g;
+/** Hyphens, dashes and the minus sign, which print like "-" (U+2010-U+2015, U+2212, small and full-width hyphen-minus). */
+const DASHES = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
 const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sortKeys = (keys: Iterable<string>): string[] => Array.from(new Set(keys)).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
 
@@ -599,7 +600,8 @@ export function buildCablePlan(model: Model): CablePlan {
       .filter((e) => e[1].length > 1)
       .map((e) => `${e[0]}: links ${e[1].sort(compareNames).join(', ')}`),
   );
-  const fold = (x: string): string => x.normalize('NFKC').replace(INVISIBLE_ID, '').toLowerCase();
+  // what a printed label can't tell apart: compatibility forms (NFKC), invisible characters, dash look-alikes, case
+  const fold = (x: string): string => x.normalize('NFKC').replace(INVISIBLE, '').replace(DASHES, '-').toLowerCase();
   const byLook = new Map<string, Set<string>>();
   for (const c of links) byLook.set(fold(c.cableId), (byLook.get(fold(c.cableId)) || new Set<string>()).add(c.cableId));
   miss(
