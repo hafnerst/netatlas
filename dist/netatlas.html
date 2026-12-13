@@ -21616,6 +21616,7 @@ exports.MAX_DOCS = exports.MAX_DOC_URL = exports.DOC_SCHEMES = void 0;
 exports.isAbsoluteDoc = isAbsoluteDoc;
 exports.docUrlProblem = docUrlProblem;
 exports.docBaseProblem = docBaseProblem;
+exports.isRemoteFile = isRemoteFile;
 exports.normalizeDocBase = normalizeDocBase;
 exports.docHref = docHref;
 exports.docOpenUrl = docOpenUrl;
@@ -21665,6 +21666,15 @@ const u = new URL(raw.trim());
 if (u.search || u.hash)
 return 'may not have a query (?…) or a fragment (#…)';
 return null;
+}
+function isRemoteFile(href) {
+try {
+const u = new URL(href);
+return u.protocol === 'file:' && u.host !== '';
+}
+catch {
+return false;
+}
 }
 function normalizeDocBase(raw) {
 const u = new URL(raw.trim());
@@ -78850,10 +78860,17 @@ function ref(id, c) {
 return mk({ kind: 'ref', target: checkId(id), content: node(c) });
 }
 function docLink(raw, base, label) {
-const href = (0, doc_link_1.docHref)(raw, base);
+const valid = (0, doc_link_1.docHref)(raw, base);
 const shown = label === undefined || label === null || label === '' ? raw : label;
-if (!href || !(0, doc_link_1.isAbsoluteDoc)(href))
+if (!valid || !(0, doc_link_1.isAbsoluteDoc)(valid))
 return (0, exports.span)('muted', shown);
+let href;
+try {
+href = new URL(valid).href;
+}
+catch {
+return (0, exports.span)('muted', shown);
+}
 return mk({ kind: 'link', href, content: node(shown) });
 }
 const para = (c, className) => mk({ kind: 'para', className: checkClass(className), content: node(c) });
@@ -78926,6 +78943,7 @@ const pdf_fonts_1 = __req("model/pdf-fonts");
 const pdf_text_1 = __req("model/pdf-text");
 const pdf_vector_1 = __req("model/pdf-vector");
 const pdf_file_1 = __req("model/pdf-file");
+const doc_link_1 = __req("model/doc-link");
 const A4_W = 595.28;
 const A4_H = 841.89;
 const MARGIN_X = 48;
@@ -78977,14 +78995,22 @@ function atomize(d, style, out) {
 const n = d.n;
 switch (n.kind) {
 case 'text': {
-const codes = (0, pdf_text_1.toWinAnsi)(n.text);
+const markStyle = { ...style, font: 'mono', size: style.size * 0.9, color: BAD, mark: true };
 let word = '';
+let wordStyle = style;
 const endWord = () => {
 if (word)
-out.push(frag(word, style));
+out.push(frag(word, wordStyle));
 word = '';
 };
-for (const ch of codes) {
+for (const run of (0, pdf_text_1.toWinAnsiRuns)(n.text)) {
+if (run.mark) {
+endWord();
+out.push(frag(run.text, markStyle));
+continue;
+}
+wordStyle = style;
+for (const ch of run.text) {
 if (ch === '\n') {
 endWord();
 out.push({ t: 'br', style });
@@ -78997,6 +79023,7 @@ else
 word += ch;
 }
 endWord();
+}
 return;
 }
 case 'seq':
@@ -79035,10 +79062,11 @@ return;
 case 'ref':
 return atomize(n.content, { ...style, color: LINK, link: { ref: n.target } }, out);
 case 'link': {
-atomize(n.content, { ...style, color: LINK, link: { uri: n.href } }, out);
+const link = (0, doc_link_1.isRemoteFile)(n.href) ? null : { uri: n.href };
+atomize(n.content, { ...style, color: link ? LINK : style.color, link }, out);
 if (plain(n.content).trim() !== n.href) {
 out.push({ t: 'space', style });
-atomize(node1('(' + n.href + ')'), { ...style, color: MUTED, size: style.size * 0.88, link: { uri: n.href } }, out);
+atomize(node1('(' + n.href + ')'), { ...style, color: MUTED, size: style.size * 0.88, link: link && { ...link } }, out);
 }
 return;
 }
@@ -79088,9 +79116,13 @@ return { n: { kind: 'text', text: s } };
 }
 function splitWord(word, first, width) {
 const chars = [];
-for (const f of word.frags)
+for (const f of word.frags) {
+if (f.style.mark)
+chars.push({ ch: f.codes, style: f.style, w: f.w });
+else
 for (const ch of f.codes)
 chars.push({ ch, style: f.style, w: (0, pdf_fonts_1.textWidth)(ch, f.style.font, f.style.size) });
+}
 const pieces = [];
 let i = 0;
 let room = first;
@@ -80392,6 +80424,7 @@ __defs["model/pdf-text"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TYPOGRAPHY = void 0;
+exports.toWinAnsiRuns = toWinAnsiRuns;
 exports.toWinAnsi = toWinAnsi;
 exports.fromWinAnsi = fromWinAnsi;
 exports.wrapLines = wrapLines;
@@ -80413,8 +80446,6 @@ exports.TYPOGRAPHY = {
 '≠': '!=',
 '≈': '~',
 '−': '-',
-'‑': '-',
-'‐': '-',
 '–': '\u0096',
 '•': '\u0095',
 ' ': ' ',
@@ -80444,24 +80475,47 @@ const h = FROM_UNICODE.get(cp);
 return h === undefined ? -1 : h;
 }
 const U_MARK = (cp) => '<U+' + cp.toString(16).toUpperCase().padStart(4, '0') + '>';
-function toWinAnsi(raw) {
-const s = (0, doc_tree_1.markInvisible)(raw.replace(/\r\n?/g, '\n')).replace(/\t/g, ' ');
-let out = '';
+const INVISIBLE_ONE = new RegExp(doc_tree_1.INVISIBLE.source, 'u');
+function toWinAnsiRuns(raw) {
+const s = raw.replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
+const runs = [];
+let plain = '';
+const flush = () => {
+if (plain)
+runs.push({ text: plain, mark: false });
+plain = '';
+};
 for (const ch of s) {
 const cp = ch.codePointAt(0);
 if (ch === '\n') {
-out += '\n';
+plain += '\n';
+continue;
+}
+if (INVISIBLE_ONE.test(ch)) {
+flush();
+runs.push({ text: U_MARK(cp), mark: true });
 continue;
 }
 const t = exports.TYPOGRAPHY[ch];
 if (t !== undefined) {
-out += t;
+plain += t;
 continue;
 }
 const code = winAnsiCode(cp);
-out += code >= 0 ? String.fromCharCode(code) : U_MARK(cp);
+if (code >= 0)
+plain += String.fromCharCode(code);
+else {
+flush();
+runs.push({ text: U_MARK(cp), mark: true });
 }
-return out;
+}
+flush();
+return runs;
+}
+function toWinAnsi(raw) {
+return toWinAnsiRuns(raw)
+.map((r) => r.text)
+.join('');
 }
 function fromWinAnsi(codes) {
 let out = '';
@@ -80513,9 +80567,10 @@ lineW += sw;
 else {
 flush();
 }
-while (lineW + w(word) > width) {
+let wordW = ww;
+while (lineW + wordW > width) {
 const room = width - lineW;
-if (line.length > 0 && w(word) <= width) {
+if (line.length > 0 && wordW <= width) {
 flush();
 break;
 }
@@ -80525,14 +80580,17 @@ if (line.length > 0) {
 flush();
 continue;
 }
-line = word.slice(0, 1);
-word = word.slice(1);
+const one = markEnd(word, 0) || 1;
+line = word.slice(0, one);
+wordW -= w(line);
+word = word.slice(one);
 flush();
 if (!word)
 break;
 continue;
 }
 line += word.slice(0, cut);
+wordW -= w(word.slice(0, cut));
 word = word.slice(cut);
 flush();
 if (!word)
@@ -80540,7 +80598,7 @@ break;
 }
 if (word) {
 line += word;
-lineW += w(word);
+lineW += wordW;
 }
 }
 if (line !== '' || out.length === start)
@@ -80559,9 +80617,28 @@ fit = i + 1;
 if (SEPARATORS.indexOf(word[i]) >= 0)
 sep = i + 1;
 }
+fit = outsideMark(word, fit);
+sep = sep > fit ? 0 : sep;
 if (sep > 0 && (preferSeparator || sep >= fit / 2))
 return sep;
 return fit;
+}
+const MARK_AT = /<U\+[0-9A-F]{4,6}>/y;
+function markEnd(word, i) {
+MARK_AT.lastIndex = i;
+return MARK_AT.test(word) ? MARK_AT.lastIndex : 0;
+}
+function outsideMark(word, cut) {
+const from = Math.max(0, cut - 9);
+for (let i = cut - 1; i >= from; i--) {
+if (word[i] !== '<')
+continue;
+const e = markEnd(word, i);
+if (e > cut && i < cut)
+return i;
+break;
+}
+return cut;
 }
 
 };
@@ -80615,35 +80692,46 @@ page.raw(o + ' Q');
 function fontOf(t) {
 return t.mono ? 'mono' : t.bold ? 'bold' : t.italic ? 'italic' : 'regular';
 }
+const MARK_COLOR = [190, 25, 25];
 function drawText(page, t) {
-const codes = (0, pdf_text_1.toWinAnsi)(t.text).replace(/\n/g, ' ');
-if (codes.trim() === '' || !(t.size > 0))
+const runs = (0, pdf_text_1.toWinAnsiRuns)(t.text).map((r) => ({ text: r.text.replace(/\n/g, ' '), mark: r.mark }));
+if (runs.every((r) => r.text.trim() === '') || !(t.size > 0))
 return;
 const font = fontOf(t);
-const w = (0, pdf_fonts_1.textWidth)(codes, font, t.size);
-const dx = t.anchor === 'middle' ? -w / 2 : t.anchor === 'end' ? -w : 0;
+const fontOfRun = (m) => (m ? 'mono' : font);
+const sizeOfRun = (m) => (m ? t.size * 0.9 : t.size);
+const widths = runs.map((r) => (0, pdf_fonts_1.textWidth)(r.text, fontOfRun(r.mark), sizeOfRun(r.mark)));
+const w = widths.reduce((a, b) => a + b, 0);
+const dx0 = t.anchor === 'middle' ? -w / 2 : t.anchor === 'end' ? -w : 0;
 const a = (t.angle * Math.PI) / 180;
 const c = Math.cos(a);
 const s = Math.sin(a);
-const ox = t.x + dx * c;
-const oy = t.y + dx * s;
-const res = pdf_fonts_1.FONTS[font].res;
 const fill = t.fill && t.fillOpacity > 0 ? t.fill : null;
 const stroke = t.stroke && t.strokeOpacity > 0 && t.strokeWidth > 0 ? t.stroke : null;
 if (!fill && !stroke)
 return;
+let dx = dx0;
+runs.forEach((r, i) => {
+if (r.text === '')
+return;
+const f = fontOfRun(r.mark);
+const size = sizeOfRun(r.mark);
+const ox = t.x + dx * c;
+const oy = t.y + dx * s;
 const tm = `${(0, pdf_file_1.num)(c, 4)} ${(0, pdf_file_1.num)(s, 4)} ${(0, pdf_file_1.num)(s, 4)} ${(0, pdf_file_1.num)(-c, 4)} ${(0, pdf_file_1.num)(ox)} ${(0, pdf_file_1.num)(oy)} Tm`;
-const show = `${(0, pdf_file_2.pdfString)(codes)} Tj`;
+const show = `${(0, pdf_file_2.pdfString)(r.text)} Tj`;
+const ink = r.mark ? MARK_COLOR : fill;
 let o = 'q ';
 if (t.fillOpacity < 1 || t.strokeOpacity < 1)
 o += '/' + page.alpha(t.fillOpacity, t.strokeOpacity) + ' gs ';
-o += `BT /${res} ${(0, pdf_file_1.num)(t.size, 2)} Tf ${tm} `;
-if (stroke && (t.strokeFirst || !fill)) {
+o += `BT /${pdf_fonts_1.FONTS[f].res} ${(0, pdf_file_1.num)(size, 2)} Tf ${tm} `;
+if (stroke && (t.strokeFirst || !ink))
 o += `${rg(col(stroke))} RG ${(0, pdf_file_1.num)(t.strokeWidth, 3)} w 1 j 1 Tr ${show} `;
-}
-if (fill)
-o += `${rg(col(fill))} rg 0 Tr ${show} `;
+if (ink)
+o += `${rg(col(ink))} rg 0 Tr ${show} `;
 page.raw(o + 'ET Q');
+dx += widths[i];
+});
 }
 function drawPicture(page, p, x, yTop, scale) {
 const w = p.width * scale;
@@ -80860,6 +80948,7 @@ exports.locationText = locationText;
 exports.buildCablePlan = buildCablePlan;
 const types_1 = __req("model/types");
 const order_1 = __req("model/order");
+const doc_tree_1 = __req("model/doc-tree");
 const derive_1 = __req("model/derive");
 const ip_1 = __req("model/ip");
 const checks_1 = __req("analysis/checks");
@@ -80893,7 +80982,7 @@ return c;
 }
 return a.length - b.length;
 }
-const INVISIBLE_ID = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]|\uDB40[\uDC00-\uDFFF]/g;
+const DASHES = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const sortKeys = (keys) => Array.from(new Set(keys)).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
 const mtuText = (i) => (i && i.mtu !== undefined ? String(i.mtu) : '');
@@ -81278,7 +81367,7 @@ byId.set(c.cableId, (byId.get(c.cableId) || []).concat([c.id]));
 miss('duplicate-cable-id', 'Cable ids used more than once (two cables would carry the same label)', Array.from(byId.entries())
 .filter((e) => e[1].length > 1)
 .map((e) => `${e[0]}: links ${e[1].sort(order_1.compareNames).join(', ')}`));
-const fold = (x) => x.normalize('NFKC').replace(INVISIBLE_ID, '').toLowerCase();
+const fold = (x) => x.normalize('NFKC').replace(doc_tree_1.INVISIBLE, '').replace(DASHES, '-').toLowerCase();
 const byLook = new Map();
 for (const c of links)
 byLook.set(fold(c.cableId), (byLook.get(fold(c.cableId)) || new Set()).add(c.cableId));
