@@ -137,7 +137,7 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
   doc.addEventListener('securitypolicyviolation', () => violations++);
   // capture downloads instead of saving them
   const downloads: Array<{ name: string; text: string }> = [];
-  /** downloaded pictures that are not text (PNG), by file name */
+  /** downloaded files that are not text (PNG pictures, PDF files), by file name */
   const pictures = new Map<string, Blob>();
   const origCreate = URL.createObjectURL;
   const pendingBlobs: Blob[] = [];
@@ -149,7 +149,7 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
   HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement): void {
     const blob = pendingBlobs.shift();
     if (!blob) return;
-    if (blob.type === 'image/png') {
+    if (blob.type === 'image/png' || blob.type === 'application/pdf') {
       pictures.set(this.download, blob);
       downloads.push({ name: this.download, text: '' });
     } else void blob.text().then((text) => downloads.push({ name: this.download, text }));

@@ -280,29 +280,59 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       );
     }
     {
-      // Export → Design report… and the cable and port plan: standalone HTML (no script, a CSP), the report with its diagrams as SVG images; the CSVs with a header
+      // Export → Design report (HTML)… and the cable and port plan: standalone HTML (no script, a CSP), the report with its diagrams as SVG images; the CSVs with a header
       const theme = document.documentElement.getAttribute('data-theme');
       const viewportBefore = (q('#viewport') as Element).innerHTML.length;
       const got: { [id: string]: { name: string; text: string } | undefined } = {};
-      for (const id of ['report', 'cableplan', 'cables', 'ports']) {
+      const said: { [id: string]: string } = {};
+      for (const id of ['report', 'report-pdf', 'cableplan', 'cableplan-pdf', 'cables', 'ports']) {
         const b = q('#btn-export-' + id) as HTMLButtonElement;
         click('#export-btn');
         const had = downloads.length;
         if (b && !b.disabled) b.click();
         for (let n = 0; n < 3000 && downloads.length === had; n++) await tick(10);
         got[id] = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+        said[id] = q('#toast')!.textContent || '';
       }
       const rep = got.report ? new DOMParser().parseFromString(got.report.text, 'text/html') : null;
       const imgs = rep ? (Array.prototype.slice.call(rep.querySelectorAll('img.diagram')) as HTMLImageElement[]) : [];
       const sections = rep ? (Array.prototype.map.call(rep.querySelectorAll('section.sec'), (e: Element) => e.id) as string[]) : [];
-      const said = q('#toast')!.textContent || '';
       check(
-        'Export → Design report… downloads "<model>-design-report.html": no script, a CSP, every section, the Physical, Logical and saved-view diagrams as SVG images; the cable and port plan, the cable list and the port list download beside it; the window keeps its theme and diagram',
+        'Export → Design report (HTML)… downloads "<model>-design-report.html": no script, a CSP, every section, the Physical, Logical and saved-view diagrams as SVG images; the cable and port plan, the cable list and the port list download beside it; the window keeps its theme and diagram',
         !!rep && got.report!.name === 'large-network-design-report.html' && !rep.querySelector('script') && /^default-src 'none'/.test((rep.querySelector('meta[http-equiv="Content-Security-Policy"]') as HTMLMetaElement).content) && sections.length === 14 && imgs.length === 3 && imgs.every((i) => /^data:image\/svg\+xml;base64,/.test(i.src)) &&
           !!got.cableplan && got.cableplan.name === 'large-network-cable-plan.html' && !/<script/i.test(got.cableplan.text) &&
-          !!got.cables && got.cables.name === 'large-network-cables.csv' && !!got.ports && got.ports.name === 'large-network-ports.csv' && /Exported “large-network-ports\.csv”: the port list\./.test(said) &&
+          !!got.cables && got.cables.name === 'large-network-cables.csv' && !!got.ports && got.ports.name === 'large-network-ports.csv' && /Exported “large-network-ports\.csv”: the port list\./.test(said.ports) &&
           document.documentElement.getAttribute('data-theme') === theme && (q('#viewport') as Element).innerHTML.length === viewportBefore,
-        `${Object.keys(got).map((k) => (got[k] ? got[k]!.name : k + ': nothing')).join(', ')} sections=${sections.length} imgs=${imgs.length} ${said}`,
+        `${Object.keys(got).map((k) => (got[k] ? got[k]!.name : k + ': nothing')).join(', ')} sections=${sections.length} imgs=${imgs.length} ${said.ports}`,
+      );
+      // the PDFs: application/pdf files under the model's name, starting with the PDF header; the message names the file and what it leaves out
+      const head = async (name: string): Promise<string> => {
+        const b = pictures.get(name);
+        return b ? new TextDecoder('latin1').decode(new Uint8Array(await b.slice(0, 8).arrayBuffer())) : '';
+      };
+      const heads = [await head('large-network-design-report.pdf'), await head('large-network-cable-plan.pdf')];
+      check(
+        'Export → Design report (PDF)… and Cable and port plan (PDF)… download "<model>-design-report.pdf" and "<model>-cable-plan.pdf" (application/pdf, a PDF header); the message names the file',
+        !!got['report-pdf'] && got['report-pdf'].name === 'large-network-design-report.pdf' && !!got['cableplan-pdf'] && got['cableplan-pdf'].name === 'large-network-cable-plan.pdf' &&
+          heads.every((h) => h.startsWith('%PDF-')) && /^Exported “large-network-design-report\.pdf”: the design report, one PDF file \(A4\) to read or print\./.test(said['report-pdf']) && /^Exported “large-network-cable-plan\.pdf”: the cable and port plan, one PDF file \(A4\)/.test(said['cableplan-pdf']),
+        `${heads.join('|')} ${said['report-pdf']} ${said['cableplan-pdf']}`,
+      );
+      // the diagrams as vectors (ui/vector-walk.ts) for the PDF: shapes and texts, every device's label among the texts, numbers finite, only named omissions
+      const diagrams = app.reportDiagrams();
+      const devLabels = app.session!.model.devices.map((d) => d.label || d.id);
+      const vec = diagrams.map((d) => d.vectors);
+      const phys = vec[0];
+      const texts = phys ? new Set(phys.items.filter((i) => i.kind === 'text').map((i) => (i as { text: string }).text)) : new Set<string>();
+      const missing = devLabels.filter((l) => !texts.has(l));
+      const finite = vec.every(
+        (v) => !!v && v.width > 0 && v.height > 0 && v.items.every((i) => (i.kind === 'text' ? [i.x, i.y, i.size, i.strokeWidth, i.angle] : i.ops.flatMap((o) => o.slice(1) as number[]).concat([i.strokeWidth])).every((x) => Number.isFinite(x))),
+      );
+      const omitted = Array.from(new Set(vec.flatMap((v) => (v ? v.omitted : []))));
+      check(
+        'the report’s diagrams also come as vector lists for the PDF: shapes and texts within the picture, every device label of the Physical page among its texts, no NaN; anything left out is named',
+        vec.length === 3 && finite && !!phys && phys.items.some((i) => i.kind === 'shape') && missing.length === 0 &&
+          phys.items.every((i) => (i.kind === 'text' ? i.x >= -1 && i.x <= phys.width + 1 && i.y >= -1 && i.y <= phys.height + 1 : true)) && omitted.every((o) => /^(a |an )/.test(o)),
+        `items=${vec.map((v) => (v ? v.items.length : 'none')).join('/')} missing=${missing.slice(0, 5).join(',')} omitted=${omitted.join('; ')}`,
       );
     }
   }

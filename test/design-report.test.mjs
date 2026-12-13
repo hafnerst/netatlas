@@ -178,3 +178,36 @@ test('the HTML of every public example is pinned: the report (with and without d
   if (process.env.UPDATE_SNAPSHOTS) writeFileSync(file, JSON.stringify(now, null, 1) + '\n');
   assert.deepEqual(now, JSON.parse(readFileSync(file, 'utf8')), `the HTML differs from ${file}`);
 });
+
+test('PDF: the same document tree as the HTML; each drawn diagram\'s vectors under its image key; what the PDF leaves out is named', () => {
+  const r = validate.loadModel(example('enterprise-campus.yaml'));
+  const vec = (omitted) => ({ width: 10, height: 10, items: [{ kind: 'shape', ops: [['M', 0, 0], ['L', 1, 1]], evenOdd: false, dash: [], cap: 'butt', join: 'miter', fill: null, fillOpacity: 1, stroke: [0, 0, 0], strokeOpacity: 1, strokeWidth: 1 }], omitted });
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  const input = {
+    model: r.model, version: '1', fileName: 'x.yaml', issues: { errors: [], warnings: [], findings: [] },
+    diagrams: [
+      { title: 'Physical', svg, vectors: vec([]), width: 10, height: 10 },
+      { title: 'Logical', svg, vectors: vec(['a glow or shadow (filter)']), width: 10, height: 10 },
+      { title: 'Physical · Empty', svg: null, width: 0, height: 0, note: 'it shows no device' },
+      { title: 'Physical · Old', svg, width: 10, height: 10 },
+    ],
+  };
+  const s = R.designReportSpec(input);
+  assert.equal(load('model/html-doc.js').htmlDocument(s.spec), R.designReportHtml(input).html, 'the HTML is the spec rendered');
+  // the images of the tree and the pictures by key
+  const keys = [];
+  const visit = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (n.n && n.n.kind === 'image') keys.push(n.n.key);
+    for (const v of Object.values(n.n || n)) if (v && typeof v === 'object') visit(v);
+  };
+  for (const sec of s.spec.sections) visit(sec.body);
+  assert.deepEqual(keys, ['diagram-1', 'diagram-2', 'diagram-4']);
+  assert.deepEqual([...s.pictures.keys()], ['diagram-1', 'diagram-2']);
+  assert.deepEqual(s.lost, ['the diagram “Physical · Empty” (it shows no device)']);
+  const pdf = R.designReportPdf(input);
+  assert.equal(Buffer.from(pdf.pdf.slice(0, 5)).toString('latin1'), '%PDF-');
+  assert.deepEqual(pdf.lost, ['the diagram “Physical · Empty” (it shows no device)', 'from the diagram “Logical”: a glow or shadow (filter)', 'the diagram “Physical · Old” (no vector drawing of it)']);
+  const P = load('analysis/cable-plan-html.js');
+  assert.equal(Buffer.from(P.cablePlanPdf(r.model, { version: '1' }).slice(0, 5)).toString('latin1'), '%PDF-');
+});

@@ -26,8 +26,10 @@ import { findFocusKey, focusKey } from './focus-key';
 import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
 import { docOpenUrl } from '../model/doc-link';
 import { ThemeController, applyTheme, themeButtonText } from './theme';
-import { ReportDiagram, designReportHtml, reportViews, viewCaption } from './design-report';
-import { cablePlanHtml } from '../analysis/cable-plan-html';
+import { ReportDiagram, designReportHtml, designReportPdf, reportViews, viewCaption } from './design-report';
+import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
+import { svgToVectors } from './vector-walk';
+import type { VectorPicture } from '../model/vector-picture';
 import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
@@ -6470,9 +6472,10 @@ export class App {
    * A page drawn for a document (the design report): a fresh Session's
    * diagram with its legend and networks overview, as the SVG export writes
    * it, in the Light theme whatever the window shows (a printed page is
-   * light). Drawn off screen; the window's own diagram is untouched.
+   * light). Drawn off screen; the window's own diagram is untouched. Also as
+   * a vector list (ui/vector-walk.ts) for the PDF.
    */
-  private documentPicture(s: Session): { text: string; width: number; height: number } {
+  private documentPicture(s: Session): { text: string; vectors: VectorPicture; width: number; height: number } {
     const scene = s.render();
     const st = s.state;
     const svg = this.doc.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement;
@@ -6503,7 +6506,7 @@ export class App {
       back.setAttribute('fill', SURFACES.light[0]);
       svg.insertBefore(back, svg.firstChild);
       this.withProbe(svg, () => inlineComputedStyles(svg, this.doc.defaultView as Window));
-      return { text: new XMLSerializer().serializeToString(svg), width: Math.round(b.w), height: Math.round(b.h) };
+      return { text: new XMLSerializer().serializeToString(svg), vectors: svgToVectors(svg), width: Math.round(b.w), height: Math.round(b.h) };
     } finally {
       if (theme === null) root.removeAttribute('data-theme');
       else root.setAttribute('data-theme', theme);
@@ -6519,7 +6522,7 @@ export class App {
     const draw = (title: string, s: Session, caption?: string, note?: string): void => {
       try {
         const p = this.documentPicture(s);
-        out.push({ title, caption, note, svg: p.text, width: p.width, height: p.height });
+        out.push({ title, caption, note, svg: p.text, vectors: p.vectors, width: p.width, height: p.height });
       } catch (e) {
         out.push({ title, caption, svg: null, width: 0, height: 0, note: e instanceof Error ? e.message : String(e) });
       }
@@ -6541,35 +6544,45 @@ export class App {
     return out;
   }
 
-  /** The design report of the model on screen (ui/design-report.ts). */
-  designReport(): { html: string; lost: string[] } | null {
+  /** The design report of the model on screen (ui/design-report.ts), as HTML or PDF. */
+  designReport(): { html: string; lost: string[] } | null;
+  designReport(format: 'pdf'): { pdf: Uint8Array; lost: string[] } | null;
+  designReport(format: 'html' | 'pdf' = 'html'): { html: string; lost: string[] } | { pdf: Uint8Array; lost: string[] } | null {
     if (!this.session || !this.mdoc) return null;
     const d = this.mdoc;
-    return designReportHtml({ model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() });
+    const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() };
+    return format === 'pdf' ? designReportPdf(input) : designReportHtml(input);
   }
 
   /**
-   * Export → Design report… and the cable and port plan's exports: one
-   * standalone file each (HTML without script, or CSV), named after the
-   * model ("<model>-design-report.html"). What a document leaves out is
-   * named in the message.
+   * Export → Design report (HTML or PDF)… and the cable and port plan's
+   * exports: one standalone file each (HTML without script, PDF without
+   * anything active, or CSV), named after the model
+   * ("<model>-design-report.html"). What a file leaves out is named in the
+   * message.
    */
-  exportDocument(kind: 'report' | 'cableplan' | 'cables' | 'ports'): boolean {
+  exportDocument(kind: DocumentExport): boolean {
     if (!this.session || !this.mdoc) return false;
     const base = pictureBaseName(this.mdoc.fileName);
-    const what = { report: ['design-report.html', 'the design report'], cableplan: ['cable-plan.html', 'the cable and port plan'], cables: ['cables.csv', 'the cable list'], ports: ['ports.csv', 'the port list'] }[kind];
+    const what = DOCUMENT_EXPORTS[kind];
     const name = `${base}-${what[0]}`;
     try {
       const model = this.session.model;
+      const version = this.appVersion();
       let lost: string[] = [];
       if (kind === 'report') {
         const r = this.designReport() as { html: string; lost: string[] };
         lost = r.lost;
         downloadText(this.doc, r.html, name, 'text/html');
-      } else if (kind === 'cableplan') downloadText(this.doc, cablePlanHtml(model, { version: this.appVersion() }), name, 'text/html');
+      } else if (kind === 'report.pdf') {
+        const r = this.designReport('pdf') as { pdf: Uint8Array; lost: string[] };
+        lost = r.lost;
+        downloadBlob(this.doc, pdfBlob(r.pdf), name);
+      } else if (kind === 'cableplan') downloadText(this.doc, cablePlanHtml(model, { version }), name, 'text/html');
+      else if (kind === 'cableplan.pdf') downloadBlob(this.doc, pdfBlob(cablePlanPdf(model, { version })), name);
       else downloadText(this.doc, kind === 'cables' ? cableListCsv(model) : portListCsv(model), name, 'text/csv');
       const errs = this.mdoc.errors.length;
-      this.toast(`Exported “${name}”: ${what[1]}${kind === 'report' || kind === 'cableplan' ? ', one HTML file to open in any browser or print' : ''}.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : '') + (errs ? ` The model has ${errs} error${errs === 1 ? '' : 's'}: what they concern may be missing.` : ''));
+      this.toast(`Exported “${name}”: ${what[1]}${what[2]}.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : '') + (errs ? ` The model has ${errs} error${errs === 1 ? '' : 's'}: what they concern may be missing.` : ''));
       return true;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
@@ -6582,6 +6595,21 @@ export class App {
     }
   }
 }
+
+/** The files of Export → Design report…, Cable and port plan… and the CSV lists. */
+export type DocumentExport = 'report' | 'report.pdf' | 'cableplan' | 'cableplan.pdf' | 'cables' | 'ports';
+/** Each export's file name ending, what it is, and what the message adds. */
+const DOCUMENT_EXPORTS: { [k in DocumentExport]: readonly [string, string, string] } = {
+  report: ['design-report.html', 'the design report', ', one HTML file to open in any browser or print'],
+  'report.pdf': ['design-report.pdf', 'the design report', ', one PDF file (A4) to read or print'],
+  cableplan: ['cable-plan.html', 'the cable and port plan', ', one HTML file to open in any browser or print'],
+  'cableplan.pdf': ['cable-plan.pdf', 'the cable and port plan', ', one PDF file (A4) to read or print'],
+  cables: ['cables.csv', 'the cable list', ''],
+  ports: ['ports.csv', 'the port list', ''],
+};
+
+/** A PDF file's bytes as a download. */
+const pdfBlob = (bytes: Uint8Array): Blob => new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
 
 /** Outcome of a save: written to the linked or chosen file, downloaded as a copy, cancelled, or failed (changes kept). */
 export type SaveResult = 'saved' | 'downloaded' | 'canceled' | 'failed';

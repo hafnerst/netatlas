@@ -1,10 +1,11 @@
-// Export → Design report… and the cable and port plan's items in the
-// browser (headless Chrome/Edge/Chromium through the DevTools protocol;
-// skipped without one), with real pointer input: each entry downloads its
-// file under the model's name; the report holds the diagrams as SVG images
-// (Physical, Logical, the saved view) drawn in the Light theme, the same in
-// both themes, and leaves the window's own theme and diagram as they were;
-// the page parses as HTML with its CSP and runs no script.
+// Export → Design report (HTML and PDF)… and the cable and port plan's items
+// in the browser (headless Chrome/Edge/Chromium through the DevTools
+// protocol; skipped without one), with real pointer input: each entry
+// downloads its file under the model's name; the report holds the diagrams
+// as SVG images (Physical, Logical, the saved view) drawn in the Light theme,
+// the same in both themes, and leaves the window's own theme and diagram as
+// they were; the page parses as HTML with its CSP and runs no script. The
+// PDFs are PDF files, byte for byte the same in both themes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -19,16 +20,19 @@ const EXAMPLE = 'enterprise-campus.yaml';
 
 const ITEMS = [
   ['#btn-export-report', 'enterprise-campus-design-report.html', 'text/html', /Exported “enterprise-campus-design-report\.html”: the design report, one HTML file to open in any browser or print\./],
+  ['#btn-export-report-pdf', 'enterprise-campus-design-report.pdf', 'application/pdf', /Exported “enterprise-campus-design-report\.pdf”: the design report, one PDF file \(A4\) to read or print\./],
   ['#btn-export-cableplan', 'enterprise-campus-cable-plan.html', 'text/html', /Exported “enterprise-campus-cable-plan\.html”: the cable and port plan/],
+  ['#btn-export-cableplan-pdf', 'enterprise-campus-cable-plan.pdf', 'application/pdf', /Exported “enterprise-campus-cable-plan\.pdf”: the cable and port plan, one PDF file \(A4\) to read or print\./],
   ['#btn-export-cables', 'enterprise-campus-cables.csv', 'text/csv', /Exported “enterprise-campus-cables\.csv”: the cable list\./],
   ['#btn-export-ports', 'enterprise-campus-ports.csv', 'text/csv', /Exported “enterprise-campus-ports\.csv”: the port list\./],
 ];
 
-test('Export → Design report…, Cable and port plan…, Cable list (CSV)… and Port list (CSV)… download their files; the report draws its diagrams in the Light theme in both themes', { skip, timeout: 300000 }, async () => {
+test('Export → Design report (HTML)…, Design report (PDF)…, Cable and port plan (HTML)…, Cable and port plan (PDF)…, Cable list (CSV)… and Port list (CSV)… download their files; the report draws its diagrams in the Light theme in both themes', { skip, timeout: 300000 }, async () => {
   const page = await openPage(url, { width: 1280, height: 800 });
   try {
     await page.settle(150);
     const reports = [];
+    const pdfs = [];
     for (const theme of ['dark', 'light']) {
       await page.eval(`(() => {
         localStorage.clear();
@@ -38,7 +42,8 @@ test('Export → Design report…, Cable and port plan…, Cable list (CSV)… a
         const blobs = new Map();
         const make = URL.createObjectURL;
         URL.createObjectURL = (b) => { const u = make.call(URL, b); blobs.set(u, b); return u; };
-        HTMLAnchorElement.prototype.click = function () { const b = blobs.get(this.href); if (b) b.text().then((t) => window.__saved.push({ name: this.download, type: b.type, text: t })); };
+        // a PDF as its bytes, one character per byte (latin1)
+        HTMLAnchorElement.prototype.click = function () { const b = blobs.get(this.href); if (b) (b.type === 'application/pdf' ? b.arrayBuffer().then((a) => Array.from(new Uint8Array(a), (c) => String.fromCharCode(c)).join('')) : b.text()).then((t) => window.__saved.push({ name: this.download, type: b.type, text: t })); };
         return true;
       })()`);
       await page.settle(250);
@@ -60,7 +65,11 @@ test('Export → Design report…, Cable and port plan…, Cable list (CSV)… a
         assert.equal(f.name, name);
         assert.equal(f.type, type);
         assert.match(await page.eval(`document.querySelector('#toast').textContent`), toast);
-        assert.ok(f.text.length > 1000, `${name} has content`);
+        if (type === 'application/pdf') {
+          assert.match(f.text, /^%PDF-1\.\d\n/, `${name} is a PDF file`);
+          assert.match(f.text, /%%EOF\n?$/, `${name} is complete`);
+          pdfs.push(f.text);
+        } else assert.ok(f.text.length > 1000, `${name} has content`);
       }
       assert.equal(await page.eval(`document.documentElement.getAttribute('data-theme')`), theme, 'the window keeps its theme');
       assert.equal(await page.eval(`document.querySelector('#viewport').innerHTML.length`), before, 'the window’s diagram is untouched');
@@ -83,6 +92,9 @@ test('Export → Design report…, Cable and port plan…, Cable list (CSV)… a
       reports.push(report);
     }
     assert.equal(reports[0], reports[1], 'the same report in the dark and the light theme');
+    assert.equal(pdfs.length, 4);
+    assert.equal(pdfs[0], pdfs[2], 'the same report PDF in the dark and the light theme');
+    assert.equal(pdfs[1], pdfs[3], 'the same cable plan PDF in both themes');
   } finally {
     await page.close();
   }

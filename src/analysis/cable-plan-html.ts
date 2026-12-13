@@ -1,6 +1,7 @@
 /**
- * The cable and port plan as one standalone, printable HTML document, for
- * whoever installs, tests and builds the system. Built on the shared
+ * The cable and port plan as one standalone, printable document, HTML or
+ * PDF (one document tree, model/doc-tree.ts, for both), for whoever
+ * installs, tests and builds the system. Built on the shared
  * document writer (model/html-doc.ts): every model value is escaped text,
  * only validated documentation links become links, there is no script and no
  * external reference, and no time in the output (the same model gives the
@@ -11,7 +12,9 @@
  * of the test plan are empty for writing in on paper.
  */
 import { Model } from '../model/types';
-import { DocSection, Inline, br, docLink, htmlDocument, join, list, note, pairs, para, ref, small, span, strong, table, block, code } from '../model/html-doc';
+import { DocSection, DocSpec, Inline, br, docLink, htmlDocument, join, list, note, pairs, para, ref, small, span, strong, table, block, code } from '../model/html-doc';
+import { fingerprintId } from '../model/fingerprint';
+import { pdfDocument } from '../model/pdf-stub';
 import { CablePlan, CableRow, PlanEnd, PortRow, buildCablePlan, locationText } from './cable-plan';
 
 export interface CablePlanMeta {
@@ -50,6 +53,11 @@ const sectionTitle = (_n: number, s: string): string => s;
 
 /** The document, as text. */
 export function cablePlanHtmlOf(model: Model, plan: CablePlan, meta: CablePlanMeta): string {
+  return htmlDocument(cablePlanSpec(model, plan, meta));
+}
+
+/** The document as a tree, as both files are written from it. */
+export function cablePlanSpec(model: Model, plan: CablePlan, meta: CablePlanMeta): DocSpec {
   const base = model.docBase;
   const used = plan.ports.filter((p) => !p.free).length;
   const missingCount = plan.missing.reduce((n, g) => n + g.items.length, 0);
@@ -197,7 +205,7 @@ export function cablePlanHtmlOf(model: Model, plan: CablePlan, meta: CablePlanMe
     ),
   };
 
-  return htmlDocument({
+  return {
     title: `${plan.title || 'Network'} — cable and port plan`,
     subtitle: 'Cable and port plan',
     meta: [
@@ -208,10 +216,15 @@ export function cablePlanHtmlOf(model: Model, plan: CablePlan, meta: CablePlanMe
       ['Basis', 'The configured model (static); not an inspection of installed equipment'],
     ],
     sections: [summary, bom, cables, sheets, ports, logical, tests, missing],
-  });
+  };
 }
 
 /** The cable and port plan of a model as a standalone HTML document. */
 export function cablePlanHtml(model: Model, meta: CablePlanMeta): string {
   return cablePlanHtmlOf(model, buildCablePlan(model), meta);
+}
+
+/** The cable and port plan of a model as a PDF file: the same document as the HTML. */
+export function cablePlanPdf(model: Model, meta: CablePlanMeta): Uint8Array {
+  return pdfDocument(cablePlanSpec(model, buildCablePlan(model), meta), { fingerprint: fingerprintId(model) });
 }

@@ -72,14 +72,14 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     {
       const exBtn = q('#export-btn') as HTMLButtonElement;
       const exMenu = q('#export-menu') as HTMLElement;
-      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report', '#btn-export-cableplan', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
+      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report', '#btn-export-report-pdf', '#btn-export-cableplan', '#btn-export-cableplan-pdf', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
       click('#export-btn');
       const open = !exMenu.hidden && exBtn.getAttribute('aria-expanded') === 'true';
       const direct = (Array.prototype.filter.call(exMenu.children, (c: Element) => c.tagName === 'BUTTON') as HTMLElement[]).map((c) => (c.querySelector('.mi-label') as HTMLElement).textContent);
       check(
-        'an Export menu sits next to File, built like it, with the entries "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", "Design report…", "Cable and port plan…", "Cable list (CSV)…" and "Port list (CSV)…" listed directly (no submenu), disabled while there is no diagram',
+        'an Export menu sits next to File, built like it, with the entries "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", "Design report (HTML)…", "Design report (PDF)…", "Cable and port plan (HTML)…", "Cable and port plan (PDF)…", "Cable list (CSV)…" and "Port list (CSV)…" listed directly (no submenu), disabled while there is no diagram',
         !!exBtn && (q('#menu-btn') as HTMLElement).parentElement!.nextElementSibling === exBtn.parentElement && /^Export/.test((exBtn.textContent || '').trim()) && exBtn.className === (q('#menu-btn') as HTMLElement).className.replace(' active', '') + ' active' &&
-          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…|Design report…|Cable and port plan…|Cable list (CSV)…|Port list (CSV)…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
+          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…|Design report (HTML)…|Design report (PDF)…|Cable and port plan (HTML)…|Cable and port plan (PDF)…|Cable list (CSV)…|Port list (CSV)…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
           !exMenu.querySelector('[aria-haspopup], .submenu') && !q('#btn-export-as') && !q('#export-formats') &&
           !q('#save-svg') && !/Save SVG/.test((q('main') as HTMLElement).textContent || '') && !/Save SVG/.test((q('header.topbar') as HTMLElement).textContent || ''),
         `${open} ${direct.join('|')} disabled=${formats.map((b) => b.disabled).join()}`,
@@ -89,9 +89,9 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         exBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
         const nowhere = doc.activeElement === exBtn;
         check(
-          'without a model the Export menu offers its seven entries (pictures, draw.io, the design report, the cable and port plan and its CSVs) disabled, with the reason, and the keyboard cannot enter them',
-          nowhere && !exMenu.hidden && !/PDF/i.test(exMenu.textContent || '') && /Open or create a model first/.test((exMenu.querySelector('.menu-reason') as HTMLElement).textContent || ''),
-          `${nowhere} ${!exMenu.hidden}`,
+          'without a model the Export menu offers its nine entries (pictures, draw.io, the design report and the cable and port plan as HTML and PDF, the CSVs) disabled, with the reason, and the keyboard cannot enter them; PDF is offered only for the two documents',
+          nowhere && !exMenu.hidden && (exMenu.textContent || '').split('PDF').length === 3 && direct.filter((l) => /PDF/.test(l || '')).join('|') === 'Design report (PDF)…|Cable and port plan (PDF)…' && /Open or create a model first/.test((exMenu.querySelector('.menu-reason') as HTMLElement).textContent || ''),
+          `${nowhere} ${!exMenu.hidden} ${direct.filter((l) => /PDF/.test(l || '')).join('|')}`,
         );
         for (const b of formats) b.click();
       }
@@ -319,7 +319,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       }
       {
         // the Export menu is flat: with a diagram its entries are enabled, the pictures name the view, and the arrow keys move between them (over the separator)
-        const items = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report', '#btn-export-cableplan', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
+        const items = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report', '#btn-export-report-pdf', '#btn-export-cableplan', '#btn-export-cableplan-pdf', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
         const [png, , drawio] = items;
         const last = items[items.length - 1];
         click('#export-btn');
@@ -339,7 +339,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         key(last, 'Escape');
         const escMenu = exMenu.hidden && doc.activeElement === exBtn;
         check(
-          'with a diagram, the Export menu’s seven entries are enabled, the pictures name the view; the arrow keys move between them in order, over the separator (wrapping), Escape closes the menu',
+          'with a diagram, the Export menu’s nine entries are enabled, the pictures name the view; the arrow keys move between them in order, over the separator (wrapping), Escape closes the menu',
           items.every((b) => !b.disabled) && /logical|physical/.test(png.title) && /whole model/.test(drawio.title) && onPng && walks && wraps && back && escMenu,
           [items.map((b) => b.disabled).join('/'), png.title, onPng, walks, wraps, back, escMenu].join(' '),
         );
