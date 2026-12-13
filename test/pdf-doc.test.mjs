@@ -191,7 +191,7 @@ test('pictures: a vector picture is drawn; a missing one says so; a tall one sta
   assert.ok(t.includes('[Diagram not included: Missing]'));
   const content = [...pdf.objects.values()].filter((o) => o.stream).map((o) => Buffer.from(o.stream).toString('latin1')).join('\n');
   assert.match(content, /\[4 2\] 0 d/);
-  assert.match(content, /\/GS10_20 gs/);
+  assert.match(content, /\/GS500_1000 gs/);
   assert.match(content, / c /);
   assert.match(content, /1 Tr/);
   assertNothingActive(bytes);
@@ -239,4 +239,17 @@ test('a diagram wider than tall takes a landscape page of its own when that show
   assert.ok(mbOf(lp[0].dict)[0] > 800);
   // determinism
   assert.deepEqual(Array.from(W.pdfDocument(s, { pictures })), Array.from(W.pdfDocument(s, { pictures })));
+});
+
+test('opacity: kept to thousandths, a faint one never becomes 0, a state used twice is one state', () => {
+  const shape = (o, so = 1) => ({ kind: 'shape', ops: [['M', 0, 0], ['L', 50, 0], ['L', 50, 50], ['Z']], evenOdd: false, dash: [], cap: 'butt', join: 'miter', fill: [10, 20, 30], fillOpacity: o, stroke: so < 1 ? [0, 0, 0] : null, strokeOpacity: so, strokeWidth: 1 });
+  const pic = { width: 100, height: 100, omitted: [], items: [shape(0.024), shape(0.043), shape(0.0004), shape(0.024), shape(0.5, 0.25), shape(0.9996)] };
+  const s = { title: 'T', sections: [{ id: 'd', title: 'D', body: D.figure(D.svgImage('<svg/>', 'x', 100, 100, 'p')) }] };
+  const bytes = W.pdfDocument(s, { pictures: new Map([['p', pic]]), compress: false });
+  const text = Buffer.from(bytes).toString('latin1');
+  const states = [...text.matchAll(/\/(GS\d+_\d+) << \/ca ([\d.]+) \/CA ([\d.]+) >>/g)].map((m) => [m[1], m[2], m[3]]);
+  assert.deepEqual(states, [['GS1000_1000', '1', '1'], ['GS1_1000', '0.001', '1'], ['GS24_1000', '0.024', '1'], ['GS43_1000', '0.043', '1'], ['GS500_250', '0.5', '0.25']].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  assert.ok(!states.some((x) => x[1] === '0'), 'no fill opacity 0');
+  assert.equal((text.match(/\/GS24_1000 gs/g) || []).length, 2, 'used twice, one state');
+  assert.deepEqual(Array.from(W.pdfDocument(s, { pictures: new Map([['p', pic]]), compress: false })), Array.from(bytes));
 });

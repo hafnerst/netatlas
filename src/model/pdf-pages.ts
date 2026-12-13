@@ -46,7 +46,7 @@ interface PageLink {
 export class Page {
   private ops: string[] = [];
   readonly links: PageLink[] = [];
-  /** graphics states for transparency, by name "GS1" …: fill and stroke opacity (a multiple of 1/20) */
+  /** graphics states for transparency, by name "GS<fill>_<stroke>" (thousandths): fill and stroke opacity */
   readonly alphas = new Map<string, [number, number]>();
   /** for a state that is set once: the graphics state is saved and restored around each drawing */
   constructor(
@@ -74,13 +74,21 @@ export class Page {
     this.ops.push(`${rgbOps(stroke)} RG ${num(lineWidth, 2)} w ${num(x1, 2)} ${num(y1, 2)} m ${num(x2, 2)} ${num(y2, 2)} l S`);
   }
 
-  /** The name of the graphics state with these opacities (0-1, rounded to 1/20); registers it. */
+  /**
+   * The name of the graphics state with these opacities (0-1), registered. Opacities are rounded to
+   * thousandths (as the SVG export writes them); one that is above 0 never becomes 0 (a faint tint
+   * stays visible), and a state used again is the same one (the name is made of its values).
+   */
   alpha(fill: number, stroke: number): string {
-    const q = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 20) / 20;
+    const q = (v: number): number => {
+      const c = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+      const r = Math.round(c * 1000);
+      return c > 0 && r === 0 ? 1 : r;
+    };
     const f = q(fill);
     const s = q(stroke);
-    const name = 'GS' + Math.round(f * 20) + '_' + Math.round(s * 20);
-    this.alphas.set(name, [f, s]);
+    const name = 'GS' + f + '_' + s;
+    this.alphas.set(name, [f / 1000, s / 1000]);
     return name;
   }
 
@@ -154,7 +162,7 @@ export class PdfDocument {
         }
         annots.push(f.add(`<< /Type /Annot /Subtype /Link ${rect} /Border [0 0 0] ${action} >>`));
       }
-      f.set(pageObjs[i], `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${num(p.width, 2)} ${num(p.height, 2)}] /Resources << /Font ${fontDict}${p.alphas.size ? ' /ExtGState << ' + Array.from(p.alphas.keys()).sort().map((k) => `/${k} << /ca ${num((p.alphas.get(k) as [number, number])[0], 2)} /CA ${num((p.alphas.get(k) as [number, number])[1], 2)} >>`).join(' ') + ' >>' : ''} >> /Contents ${contents} 0 R` + (annots.length ? ` /Annots [${annots.map((a) => a + ' 0 R').join(' ')}]` : '') + ' >>');
+      f.set(pageObjs[i], `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${num(p.width, 2)} ${num(p.height, 2)}] /Resources << /Font ${fontDict}${p.alphas.size ? ' /ExtGState << ' + Array.from(p.alphas.keys()).sort().map((k) => `/${k} << /ca ${num((p.alphas.get(k) as [number, number])[0], 3)} /CA ${num((p.alphas.get(k) as [number, number])[1], 3)} >>`).join(' ') + ' >>' : ''} >> /Contents ${contents} 0 R` + (annots.length ? ` /Annots [${annots.map((a) => a + ' 0 R').join(' ')}]` : '') + ' >>');
     });
     f.set(pagesObj, `<< /Type /Pages /Count ${this.pages.length} /Kids [${pageObjs.map((o) => o + ' 0 R').join(' ')}] >>`);
 
