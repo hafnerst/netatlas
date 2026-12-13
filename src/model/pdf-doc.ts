@@ -85,6 +85,8 @@ interface Unit {
   split?: (avail: number) => [Unit, Unit | null] | null;
   /** an image: scaled to fit the page when taller */
   tall?: boolean;
+  /** a diagram that reads better on a landscape page: the unit and what belongs to it go on one */
+  orient?: 'landscape';
 }
 
 interface Ctx {
@@ -95,6 +97,8 @@ interface Ctx {
   contentW: number;
   contentH: number;
   omitted: Set<string>;
+  /** the orientation of the section being laid out */
+  sectionLandscape: boolean;
 }
 
 const base = (size = BODY): Style => ({ font: 'regular', size, color: BLACK, link: null, nowrap: false });
@@ -613,8 +617,10 @@ function units(d: DocNode, style: Style, width: number, ctx: Ctx, align: 'left' 
       return tableUnits(n, style, width, ctx);
     case 'figure': {
       const out = units(n.picture, style, width, ctx);
-      if (n.caption) out.push(...flowUnits(n.caption, { ...style, font: 'italic', size: style.size * 0.92, color: MUTED }, width, ctx, 'left'));
+      const orient = out.length && out[0].orient;
+      if (n.caption) out.push(...flowUnits(n.caption, { ...style, font: 'italic', size: style.size * 0.92, color: MUTED }, orient ? A4_H - 2 * MARGIN_X : width, ctx, 'left'));
       out.push({ h: style.size, draw: () => undefined });
+      if (orient) for (const u of out) u.orient = 'landscape';
       return out;
     }
     case 'image': {
@@ -624,11 +630,21 @@ function units(d: DocNode, style: Style, width: number, ctx: Ctx, align: 'left' 
       }
       for (const o of pic.omitted) ctx.omitted.add(o);
       const maxH = ctx.contentH - 30;
-      const sz = pictureSize(pic, width, maxH);
+      let sz = pictureSize(pic, width, maxH);
+      let orient: 'landscape' | undefined;
+      if (!ctx.sectionLandscape && pic.width > pic.height) {
+        // a wide diagram on a landscape page of its own, when that shows it clearly larger
+        const land = pictureSize(pic, A4_H - 2 * MARGIN_X, A4_W - MARGIN_TOP - MARGIN_BOTTOM - 40);
+        if (land.scale >= sz.scale * 1.25) {
+          sz = land;
+          orient = 'landscape';
+        }
+      }
       return [
         {
           h: sz.h + 6,
           tall: true,
+          orient,
           draw: (page: Page, x: number, yTop: number): void => {
             page.rect(x, yTop - sz.h - 0.5, sz.w, sz.h + 1, null, RULE, 0.4);
             drawPicture(page, pic, x, yTop, sz.scale);
@@ -779,6 +795,8 @@ class Flow {
   page!: Page;
   y = 0;
   landscape = false;
+  /** the orientation the section asks for (a diagram may take a landscape page of its own in between) */
+  sectionLandscape = false;
   readonly anchors = new Map<string, { page: number; y: number }>();
   /** the header units already drawn on the current page */
   private headers = new Set<Unit>();
@@ -818,6 +836,8 @@ class Flow {
   }
 
   private placeOne(u: Unit, next?: Unit): void {
+    if (u.orient === 'landscape' && !this.landscape) this.newPage(true);
+    else if (!u.orient && this.landscape !== this.sectionLandscape) this.newPage(this.sectionLandscape);
     const fullH = this.ctx.contentH;
     let need = u.h + (u.keepNext && next ? Math.min(next.h, 60) : 0);
     const hdr = u.header && !this.headers.has(u.header) ? u.header : undefined;
@@ -878,7 +898,7 @@ const HEX = /^([0-9a-fA-F]{2})+$/;
 export function pdfDocument(spec: DocSpec, opts: PdfOptions = {}): Uint8Array {
   checkAnchors(spec);
   const doc = new PdfDocument();
-  const ctx: Ctx = { pictures: opts.pictures || new Map(), pending: [], deferred: [], contentW: 0, contentH: 0, omitted: new Set() };
+  const ctx: Ctx = { pictures: opts.pictures || new Map(), pending: [], deferred: [], contentW: 0, contentH: 0, omitted: new Set(), sectionLandscape: false };
   const flow = new Flow(doc, ctx);
   anchorsOf.set(ctx, flow);
   const body = base(BODY);
@@ -914,6 +934,8 @@ export function pdfDocument(spec: DocSpec, opts: PdfOptions = {}): Uint8Array {
   // ---- sections
   const outline: OutlineItem[] = [];
   for (const s of spec.sections) {
+    flow.sectionLandscape = !!s.landscape;
+    ctx.sectionLandscape = flow.sectionLandscape;
     flow.newPage(!!s.landscape);
     const item: OutlineItem = { title: markInvisible(s.title), page: flow.pageIndex, y: flow.page.height - MARGIN_TOP + 10, children: [] };
     outline.push(item);
@@ -924,7 +946,7 @@ export function pdfDocument(spec: DocSpec, opts: PdfOptions = {}): Uint8Array {
     for (const p of s.parts || []) {
       flow.y -= 8;
       const need = 60;
-      if (flow.free < need) flow.newPage(flow.landscape);
+      if (flow.free < need || flow.landscape !== flow.sectionLandscape) flow.newPage(flow.sectionLandscape);
       (item.children as OutlineItem[]).push({ title: markInvisible(p.title), page: flow.pageIndex, y: flow.y + 10 });
       flow.place(headingUnits(p.title, 12.5, ctx, flow.width, p.id));
       flow.place(units(bodyNode(p.body), body, flow.width, ctx));

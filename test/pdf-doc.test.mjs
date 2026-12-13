@@ -217,3 +217,26 @@ test('a row taller than a page is split by lines; the header repeats; no line is
   for (const l of lines) assert.ok(all.includes(l + ' ') || all.endsWith(l), l);
   assert.ok(all.includes('last') && all.includes('end'));
 });
+
+test('a diagram wider than tall takes a landscape page of its own when that shows it larger; the text goes on in portrait', () => {
+  const box = (w, h) => ({ width: w, height: h, omitted: [], items: [{ kind: 'shape', ops: [['M', 0, 0], ['L', w, 0], ['L', w, h], ['Z']], evenOdd: false, dash: [], cap: 'butt', join: 'miter', fill: [200, 200, 200], fillOpacity: 1, stroke: null, strokeOpacity: 1, strokeWidth: 0 }] });
+  const pictures = new Map([['wide', box(1200, 500)], ['tall', box(500, 900)], ['small', box(300, 200)]]);
+  const fig = (key, w, h, cap) => D.figure(D.svgImage('<svg/>', key, w, h, key), cap);
+  const s = { title: 'T', sections: [{ id: 'd', title: 'Diagrams', body: [D.para('before'), fig('wide', 1200, 500, 'Wide one'), D.para('between'), fig('tall', 500, 900, 'Tall one'), fig('small', 300, 200, 'Small one'), D.para('after')] }, { id: 'e', title: 'Next', body: D.para('next section') }] };
+  const pdf = readPdf(W.pdfDocument(s, { pictures }));
+  const pages = pageTexts(pdf).slice(2);
+  const land = pages.map((p) => mbOf(p.dict)[0] > 800);
+  const at = (t) => pages.findIndex((p) => p.text.join(' ').includes(t));
+  assert.ok(land[at('Wide')], 'the wide diagram and its caption are on a landscape page');
+  assert.ok(!land[at('between')], 'the text after it is on a portrait page');
+  assert.ok(!land[at('Tall')], 'a tall diagram stays on portrait');
+  assert.ok(!land[at('Small')], 'a small one too: landscape would not show it larger');
+  assert.ok(!land[at('next')] && at('before') < at('Wide') && at('Wide') < at('between') && at('between') < at('after'));
+  // inside a landscape section nothing changes
+  const l = readPdf(W.pdfDocument({ title: 'T', sections: [{ id: 'd', title: 'D', landscape: true, body: [fig('wide', 1200, 500, 'Wide one'), D.para('after')] }] }, { pictures }));
+  const lp = pageTexts(l).slice(2);
+  assert.equal(lp.length, 1);
+  assert.ok(mbOf(lp[0].dict)[0] > 800);
+  // determinism
+  assert.deepEqual(Array.from(W.pdfDocument(s, { pictures })), Array.from(W.pdfDocument(s, { pictures })));
+});
