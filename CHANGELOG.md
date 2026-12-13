@@ -28,6 +28,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   model lacks. Both documents are static, from the configured model; they
   run no script and load nothing, and free-form attributes (length,
   connector, serial …) appear as written.
+* **Export → Design report (PDF)… and Cable and port plan (PDF)…**: the
+  same documents as PDF, A4 with a cover, contents, bookmarks, links and
+  page numbers, tables whose header repeats on every page, and the diagrams
+  as vector graphics. Written by NetAtlas itself, with no library and no
+  font file; the same model gives the same file. The HTML entries now say
+  (HTML).
 
 ## [0.1.9] - 2026-12-06
 

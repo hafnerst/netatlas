@@ -293,3 +293,23 @@ test('CSV: invisible and bidi characters are shown as marks, as in the HTML', ()
   assert.ok(csv.includes('C-⟨U+202E⟩12⟨U+202C⟩⟨U+200B⟩'));
   assert.ok(html(m).includes('⟨U+202E⟩'));
 });
+
+test('look-alike cable ids: dashes (hyphen, minus, non-breaking hyphen), invisible characters and case', () => {
+  const y = `netatlas: 1
+title: T
+devices:
+  - {id: a, type: switch, interfaces: [{id: p1, vlans: 20}, {id: p2, vlans: 20}, {id: p3, vlans: 20}, {id: p4, vlans: 20}, {id: p5, vlans: 20}]}
+  - {id: b, type: switch, interfaces: [{id: p1, vlans: 20}, {id: p2, vlans: 20}, {id: p3, vlans: 20}, {id: p4, vlans: 20}, {id: p5, vlans: 20}]}
+links:
+  - {id: l1, cable: "C-12", a: a:p1, b: b:p1}
+  - {id: l2, cable: "C\\u221212", a: a:p2, b: b:p2}
+  - {id: l3, cable: "C\\u201112", a: a:p3, b: b:p3}
+  - {id: l4, cable: "c-1\\u200b2", a: a:p4, b: b:p4}
+  - {id: l5, cable: "D-7", a: a:p5, b: b:p5}
+`;
+  const plan = P.buildCablePlan(model(y));
+  const g = plan.missing.find((m) => m.id === 'lookalike-cable-id').items;
+  assert.equal(g.length, 1, JSON.stringify(g));
+  for (const id of ['"C-12"', '"C−12"', '"C‑12"', '"c-1​2"']) assert.ok(g[0].includes(id), id);
+  assert.ok(!g[0].includes('D-7'));
+});

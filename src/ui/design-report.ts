@@ -20,8 +20,12 @@
  * order is its meaning (a policy's rules, a route filter's rules, a virtual
  * switch's uplinks). No time is written.
  *
- * DOM-free: the diagrams come in as SVG text (the app draws them, see
- * App.reportDiagrams); node tests build reports directly.
+ * One document tree (model/doc-tree.ts), two files: HTML (model/html-doc.ts)
+ * and PDF (model/pdf-*.ts), so the two never differ in content.
+ *
+ * DOM-free: the diagrams come in as SVG text for the HTML and as vector
+ * lists for the PDF (the app draws them, see App.reportDiagrams); node
+ * tests build reports directly.
  */
 import { AddressingOverview, NetEntry, addressingOverview, countText } from '../analysis/addressing';
 import { capacityAnalysis } from '../analysis/capacity';
@@ -38,6 +42,8 @@ import { NO_DEVICE_TYPE, deviceTypeLabel, deviceTypeLine, roleLabel } from '../m
 import { docHref } from '../model/doc-link';
 import { fingerprintId } from '../model/fingerprint';
 import * as H from '../model/html-doc';
+import { pdfDocument } from '../model/pdf-doc';
+import type { VectorPicture } from '../model/vector-picture';
 import { policyRuleText } from '../model/net-policy';
 import { compareNames } from '../model/order';
 import { ruleText } from '../model/routing-policy';
@@ -60,6 +66,8 @@ export interface ReportDiagram {
   /** what the page shows, in words (a saved view's summary) */
   caption?: string;
   svg: string | null;
+  /** the same picture as vectors, for the PDF (ui/vector-walk.ts); null or absent: the PDF names it as not drawn */
+  vectors?: VectorPicture | null;
   width: number;
   height: number;
   /** why it is missing or what it leaves out */
@@ -82,6 +90,24 @@ export interface ReportResult {
   html: string;
   /** what the report could not show (a diagram that could not be drawn …), for the message */
   lost: string[];
+}
+
+/** The report as a PDF file. */
+export interface ReportPdf {
+  pdf: Uint8Array;
+  /** what the PDF could not show: what the HTML can't, and what a diagram's vectors leave out */
+  lost: string[];
+}
+
+/** The report's document, as both files are written from it. */
+export interface ReportSpec {
+  spec: H.DocSpec;
+  /** the diagrams' vector pictures, by the key of their image */
+  pictures: Map<string, VectorPicture>;
+  /** what neither file can show */
+  lost: string[];
+  /** what only the PDF leaves out (a diagram without vectors, what its vectors omit) */
+  pdfLost: string[];
 }
 
 // ------------------------------------------------------------------ helpers
@@ -185,10 +211,24 @@ function vrfsOf(model: Model): string[] {
 
 // ------------------------------------------------------------------ the report
 
-/** The design report of a model. */
+/** The design report of a model as HTML. */
 export function designReportHtml(input: ReportInput): ReportResult {
+  const r = designReportSpec(input);
+  return { html: H.htmlDocument(r.spec), lost: r.lost };
+}
+
+/** The design report of a model as PDF: the same document as the HTML. */
+export function designReportPdf(input: ReportInput): ReportPdf {
+  const r = designReportSpec(input);
+  return { pdf: pdfDocument(r.spec, { pictures: r.pictures, fingerprint: fingerprintId(input.model) }), lost: r.lost.concat(r.pdfLost) };
+}
+
+/** The design report of a model as a document tree, with its diagrams' vector pictures. */
+export function designReportSpec(input: ReportInput): ReportSpec {
   const { model } = input;
   const lost: string[] = [];
+  const pdfLost: string[] = [];
+  const pictures = new Map<string, VectorPicture>();
   const addr = addressingOverview(model);
   const findings = input.issues.findings.slice().sort(issueSort);
   const problems = input.issues.errors.concat(input.issues.warnings).sort(issueSort);
@@ -196,7 +236,7 @@ export function designReportHtml(input: ReportInput): ReportResult {
   const run = model.expectations.length ? evaluateExpectations(model) : null;
 
   const sections: H.DocSection[] = [];
-  sections.push(diagramsSection(input, lost));
+  sections.push(diagramsSection(input, lost, pictures, pdfLost));
   sections.push(locationsSection(model));
   sections.push(inventorySection(model));
   sections.push(addressingSection(model, addr));
@@ -240,7 +280,7 @@ export function designReportHtml(input: ReportInput): ReportResult {
     ['Model fingerprint', H.code(fingerprintId(model))],
     ['Written by', input.version ? `NetAtlas ${input.version}` : 'NetAtlas (version not known)'],
   ];
-  const html = H.htmlDocument({
+  const spec: H.DocSpec = {
     title: `${model.title || input.fileName}: design report`,
     subtitle: 'Network design report, generated from the model by NetAtlas',
     meta,
@@ -250,22 +290,27 @@ export function designReportHtml(input: ReportInput): ReportResult {
       H.note(['This report describes the network as the model configures it. ', STATIC_NOTE, ' The fingerprint identifies the model’s network facts: two reports with the same fingerprint describe the same network (positions in the diagrams aside).']),
     ],
     sections,
-  });
-  return { html, lost };
+  };
+  return { spec, pictures, lost, pdfLost };
 }
 
 // ------------------------------------------------------------------ 1 diagrams
 
-function diagramsSection(input: ReportInput, lost: string[]): H.DocSection {
+function diagramsSection(input: ReportInput, lost: string[], pictures: Map<string, VectorPicture>, pdfLost: string[]): H.DocSection {
   const body: H.Html[] = [H.para('Each diagram is drawn as NetAtlas draws the page, with its legend and the overview of its networks. Saved views are drawn as opening them shows them.')];
-  for (const d of input.diagrams) {
+  input.diagrams.forEach((d, i) => {
     if (!d.svg) {
       lost.push(`the diagram “${d.title}”${d.note ? ' (' + d.note + ')' : ''}`);
       body.push(H.heading(d.title), nothing(`Not drawn${d.note ? ': ' + d.note : ''}.`));
-      continue;
+      return;
     }
-    body.push(H.heading(d.title), H.figure(H.svgImage(d.svg, `${d.title} diagram`, d.width, d.height), d.caption ? [d.caption, d.note ? ' · ' + d.note : ''] : d.note || ''));
-  }
+    const key = 'diagram-' + (i + 1);
+    if (d.vectors) {
+      pictures.set(key, d.vectors);
+      if (d.vectors.omitted.length) pdfLost.push(`from the diagram “${d.title}”: ${d.vectors.omitted.join(', ')}`);
+    } else pdfLost.push(`the diagram “${d.title}” (no vector drawing of it)`);
+    body.push(H.heading(d.title), H.figure(H.svgImage(d.svg, `${d.title} diagram`, d.width, d.height, key), d.caption ? [d.caption, d.note ? ' · ' + d.note : ''] : d.note || ''));
+  });
   if (!input.diagrams.length) body.push(nothing('The model has nothing to draw.'));
   return { id: 'diagrams', title: 'Diagrams', body, landscape: true };
 }

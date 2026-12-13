@@ -242,7 +242,7 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   assert.match(css, /\.view-filters \{[^}]*flex-wrap: nowrap;/);
 });
 
-test('Export menu: next to File, flat: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", then the design report and the cable and port plan listed directly; the zoom bar has no Save SVG', () => {
+test('Export menu: next to File, flat: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", then the design report and the cable and port plan (HTML and PDF each) and the CSV lists listed directly; the zoom bar has no Save SVG', () => {
   // order in the toolbar: File, Export, then the rest
   const at = ['id="menu-btn"', 'id="export-btn"', 'id="btn-undo"'].map((x) => header.indexOf(x));
   assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], JSON.stringify(at));
@@ -251,7 +251,7 @@ test('Export menu: next to File, flat: "Export view as PNG…", "Export view as 
   const entries = (s) => [...s.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
   // the entries listed directly (no submenu), disabled until there is a diagram: the pictures, draw.io, then the documents, nothing else
   const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const DOCS = [['btn-export-report', 'Design report…', 'export.report', 'report'], ['btn-export-cableplan', 'Cable and port plan…', 'export.cableplan', 'cableplan'], ['btn-export-cables', 'Cable list (CSV)…', 'export.cables.csv', 'cables'], ['btn-export-ports', 'Port list (CSV)…', 'export.ports.csv', 'ports']];
+  const DOCS = [['btn-export-report', 'Design report (HTML)…', 'export.report', 'report'], ['btn-export-report-pdf', 'Design report (PDF)…', 'export.report.pdf', 'report.pdf'], ['btn-export-cableplan', 'Cable and port plan (HTML)…', 'export.cableplan', 'cableplan'], ['btn-export-cableplan-pdf', 'Cable and port plan (PDF)…', 'export.cableplan.pdf', 'cableplan.pdf'], ['btn-export-cables', 'Cable list (CSV)…', 'export.cables.csv', 'cables'], ['btn-export-ports', 'Port list (CSV)…', 'export.ports.csv', 'ports']];
   assert.deepEqual(entries(exp), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…']].concat(DOCS.map((d) => [d[0], d[1]])));
   for (const [id, , cmd, kind] of DOCS) {
     assert.match(exp, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="${reEscape(cmd)}"[^>]*disabled>`));
@@ -261,7 +261,8 @@ test('Export menu: next to File, flat: "Export view as PNG…", "Export view as 
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-drawio"[^>]*disabled>/);
-  assert.doesNotMatch(exp, /pdf/i);
+  // PDF only for the two documents, each right after its HTML entry (the pictures stay PNG and SVG)
+  assert.deepEqual([...exp.matchAll(/<span class="mi-label">([^<]*PDF[^<]*)</gi)].map((m) => m[1]), ['Design report (PDF)…', 'Cable and port plan (PDF)…']);
   // the same markup pattern as the File menu, and the same code drives both
   const fileBtn = /<button id="menu-btn"[^>]*>/.exec(header)[0];
   for (const attr of ['class="menu-btn"', 'aria-haspopup="menu"', 'aria-expanded="false"']) assert.ok(fileBtn.includes(attr), attr);

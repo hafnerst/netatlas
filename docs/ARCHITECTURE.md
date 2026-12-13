@@ -188,25 +188,37 @@ out of `sim/`.
   drawn element must be added to it; until then it is named in the
   export's message (`lost`), never dropped silently. One way only: nothing
   is read back from a draw.io file.
-* **Standalone documents.** `model/html-doc.ts` writes one HTML file from
-  escaped parts, DOM-free, so any layer may use it: a CSP `<meta>` (inline
-  styles and `data:` images only), inline screen and print CSS, a table of
-  contents, sections, tables, notes and figures. Its `Html` fragments are
-  made only by its builders; a string is always text (escaped, invisible
-  and bidi characters shown as `⟨U+XXXX⟩` marks, the same marks
-  `markInvisible` gives a CSV cell); links only through `docHref`, absolute.
-  Two documents use it. The **design report** (`ui/design-report.ts`)
+* **Standalone documents: one tree, two writers.** `model/doc-tree.ts`
+  is the document tree: frozen nodes (text, emphasis, spans, links,
+  paragraphs, notes, headings, lists, pairs, tables, figures) made only by
+  its builders, which check what a writer trusts (slugs for ids and
+  classes, documentation links through `docHref` and absolute, row
+  lengths). A string is always a text node; no node holds markup. Two
+  DOM-free writers read it. `model/html-doc.ts` writes one HTML file: a CSP
+  `<meta>` (inline styles and `data:` images only), inline screen and print
+  CSS, a table of contents; text escaped, invisible and bidi characters
+  shown as `⟨U+XXXX⟩` marks (the marks `markInvisible` gives a CSV cell).
+  `model/pdf-doc.ts` (with `pdf-file.ts`, `pdf-pages.ts`, `pdf-text.ts`,
+  `pdf-fonts.ts`, `pdf-vector.ts`, `pdf-deflate.ts`) lays the same tree out
+  on A4 pages: the standard 14 fonts with their AFM widths, WinAnsi text
+  with `<U+XXXX>` marks, contents with page numbers, an outline, repeated
+  table headers, deflate, and a fixed object order, so the same model gives
+  the same bytes. A figure's diagram reaches the PDF as a
+  `model/vector-picture.ts` list (absolute M/L/C/Z paths and texts) that
+  `ui/vector-walk.ts` makes from the SVG `App.documentPicture` draws; what
+  it can't carry is named, never dropped. `test/snapshots/documents.json`
+  pins the HTML of every public example. Two documents use them. The **design report** (`ui/design-report.ts`)
   calls the analyses that already exist (addressing overview, single points
   of failure, capacity, requirements, the findings' presentation) and sorts
   every list by a total order, so it never follows the file's order; it is
   DOM-free and takes its diagrams as SVG text. `App.documentPicture` draws
   each page (Physical, Logical, each saved view through
   `diagram/saved-view.ts`) on a fresh Session in the Light theme off screen,
-  as the SVG export does, and the report embeds it as an `<img>` with a
+  as the SVG export does, and the HTML report embeds it as an `<img>` with a
   `data:` URI: an SVG shown as an image runs no script and loads nothing,
   and its text never becomes part of the page. The **cable and port plan**
   (`analysis/cable-plan*.ts`) builds its rows DOM-free, writes CSV through
-  `model/csv.ts` and HTML on the same writer. *Trade-off:* a report of a
+  `model/csv.ts` and the HTML and PDF on the same tree. *Trade-off:* a report of a
   large model is large (each diagram is base64 SVG), and the report states
   structural single points of failure only: their service and requirement
   impact is a time-sliced job of the Resilience task, not run for an

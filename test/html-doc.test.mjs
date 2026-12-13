@@ -63,38 +63,38 @@ test('hostile text gives no element, attribute or character reference of its own
 });
 
 test('text: line breaks, tabs, controls, lone surrogates and right-to-left isolation', () => {
-  assert.equal(H.text('a\r\nb\rc\nd\te').html, 'a<br>b<br>c<br>d e');
-  assert.equal(H.text('x\u0000y\u007fz\u0085').html, 'x<span class="ctl">⟨U+0000⟩</span>y<span class="ctl">⟨U+007F⟩</span>z<span class="ctl">⟨U+0085⟩</span>');
-  assert.equal(H.text('\ud800').html, '<span class="ctl">⟨U+D800⟩</span>');
-  assert.equal(H.text('😀').html, '😀', 'a surrogate pair is a character');
-  assert.equal(H.text('שלום:2').html, '<bdi>שלום:2</bdi>');
+  assert.equal(H.inline(H.text('a\r\nb\rc\nd\te')), 'a<br>b<br>c<br>d e');
+  assert.equal(H.inline(H.text('x\u0000y\u007fz\u0085')), 'x<span class="ctl">⟨U+0000⟩</span>y<span class="ctl">⟨U+007F⟩</span>z<span class="ctl">⟨U+0085⟩</span>');
+  assert.equal(H.inline(H.text('\ud800')), '<span class="ctl">⟨U+D800⟩</span>');
+  assert.equal(H.inline(H.text('😀')), '😀', 'a surrogate pair is a character');
+  assert.equal(H.inline(H.text('שלום:2')), '<bdi>שלום:2</bdi>');
   assert.equal(H.inline(['a', 1, null, undefined, H.strong('b<')]), 'a1<strong>b&lt;</strong>');
-  assert.equal(H.orNone('').html, '<span class="none">—</span>');
-  assert.equal(H.orNone([]).html, '<span class="none">—</span>');
-  assert.equal(H.join(['a', '', null, 'b'], ' › ').html, 'a › b');
+  assert.equal(H.inline(H.orNone('')), '<span class="none">—</span>');
+  assert.equal(H.inline(H.orNone([])), '<span class="none">—</span>');
+  assert.equal(H.inline(H.join(['a', '', null, 'b'], ' › ')), 'a › b');
 });
 
 test('links: only validated absolute documentation links, with noopener; anchors are slugs', () => {
-  assert.equal(H.docLink('https://wiki.example/a?b=1&c="2"').html, '<a href="https://wiki.example/a?b=1&amp;c=&quot;2&quot;" rel="noopener noreferrer" target="_blank">https://wiki.example/a?b=1&amp;c=&quot;2&quot;</a>');
+  assert.equal(H.inline(H.docLink('https://wiki.example/a?b=1&c="2"')), '<a href="https://wiki.example/a?b=1&amp;c=%222%22" rel="noopener noreferrer" target="_blank">https://wiki.example/a?b=1&amp;c=&quot;2&quot;</a>');
   for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<b>x</b>', 'vbscript:x', ' java\tscript:x', 'https://ok.example/\u202efdp.exe']) {
-    const h = H.docLink(bad).html;
+    const h = H.inline(H.docLink(bad));
     assert.ok(!h.includes('<a'), bad + ' → ' + h);
   }
-  assert.ok(!H.docLink('notes/r1.pdf').html.includes('<a'), 'a relative link without a base is text');
-  assert.match(H.docLink('notes/r1.pdf', 'https://docs.example/net').html, /^<a href="https:\/\/docs\.example\/net\/notes\/r1\.pdf"/);
-  assert.equal(H.ref('sec-1', 'x').html, '<a href="#sec-1">x</a>');
+  assert.ok(!H.inline(H.docLink('notes/r1.pdf')).includes('<a'), 'a relative link without a base is text');
+  assert.match(H.inline(H.docLink('notes/r1.pdf', 'https://docs.example/net')), /^<a href="https:\/\/docs\.example\/net\/notes\/r1\.pdf"/);
+  assert.equal(H.inline(H.ref('sec-1', 'x')), '<a href="#sec-1">x</a>');
   assert.throws(() => H.ref('x" onclick="a', 'x'));
   assert.throws(() => H.span('a"b', 'x'));
   assert.equal(H.slug('dev', 'Core <R1> / Gi0/1'), 'dev-core-r1-gi0-1');
   assert.equal(H.slug('dev', 'ש'), 'dev');
   assert.throws(() => H.htmlDocument({ title: 't', sections: [{ id: 'a', title: 'a', body: [] }, { id: 'a', title: 'b', body: [] }] }), /used twice/);
   assert.throws(() => H.htmlDocument({ title: 't', css: '</style><script>', sections: [] }));
-  assert.throws(() => new H.Html('<script>', Symbol('x')), 'fragments are built only by the writer');
+  assert.throws(() => new H.Html('<script>', Symbol('x')), 'nodes are built only by the tree');
 });
 
 test('images: SVG as a data: URI inside <img>, its text never in the page', () => {
   const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>"</text><script>alert(1)</script></svg>';
-  const h = H.figure(H.svgImage(svg, 'Physical "core" <b>', 640.4, 300), 'Physical').html;
+  const h = H.inline(H.figure(H.svgImage(svg, 'Physical "core" <b>', 640.4, 300), 'Physical'));
   assert.match(h, /^<figure><img class="diagram" src="data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+" alt="Physical &quot;core&quot; &lt;b&gt;" width="640" height="300"><figcaption>Physical<\/figcaption><\/figure>$/);
   assert.ok(!h.includes('<script'));
   const b64 = h.match(/base64,([^"]+)/)[1];
@@ -107,7 +107,7 @@ test('every default-ignorable character is marked, in HTML and by markInvisible 
     const ch = String.fromCodePoint(cp);
     const want = '⟨U+' + cp.toString(16).toUpperCase().padStart(4, '0') + '⟩';
     assert.equal(H.markInvisible('a' + ch + 'b'), 'a' + want + 'b', want);
-    assert.equal(H.text('a' + ch + 'b').html, 'a<span class="ctl">' + want + '</span>b', want);
+    assert.equal(H.inline(H.text('a' + ch + 'b')), 'a<span class="ctl">' + want + '</span>b', want);
   }
   assert.equal(H.markInvisible('a\tb\nc\r\nd'), 'a\tb\nc\r\nd', 'tabs and line breaks stay');
   assert.equal(H.markInvisible('C-‮12‬'), 'C-⟨U+202E⟩12⟨U+202C⟩');
@@ -123,4 +123,29 @@ test('plainText: attribute values and the title carry no markup, only escaped te
   assert.match(doc, /<title>T&lt;img src=x onerror=1&gt;⟨U\+202E⟩<\/title>/);
   assert.match(doc, /alt="alt&quot;&lt;script&gt;"/);
   assert.doesNotMatch(doc, /<img src=x|<script/);
+});
+
+test('the document tree (model/doc-tree.ts): what both writers read, checked when it is built', () => {
+  const T = load('model/doc-tree.js');
+  assert.equal(H.Html, T.DocNode, 'html-doc builds the same tree');
+  assert.deepEqual(T.text('<b>').n, { kind: 'text', text: '<b>' }, 'text stays text, as written');
+  assert.equal(T.node(['a', 2, null]).n.kind, 'seq');
+  assert.deepEqual(T.orNone([]).n.className, 'none');
+  assert.deepEqual(T.join(['a', '', 'b'], T.br()).n.items.map((x) => x.n.kind), ['text', 'br', 'text']);
+  // a link is validated and absolute, or it is text
+  assert.deepEqual(T.docLink('https://x.example/a').n.kind, 'link');
+  for (const bad of ['javascript:alert(1)', 'rel/a', 'data:text/html,x']) assert.equal(T.docLink(bad).n.kind, 'span', bad);
+  assert.equal(T.docLink('rel/a', 'https://b.example/d').n.href, 'https://b.example/d/rel/a');
+  // an empty list or table is already its sentence; a table's empty cells are already "—" (not in a blank column)
+  assert.equal(T.list([]).n.kind, 'para');
+  assert.equal(T.table({ columns: ['A'], rows: [], empty: 'No rows.' }).n.kind, 'para');
+  const t = T.table({ columns: ['A', { label: 'B', blank: true }], rows: [['', '']] }).n;
+  assert.deepEqual([t.rows[0][0].n.kind, t.rows[0][1].n.kind], ['span', 'text']);
+  assert.deepEqual(t.columns.map((c) => [c.numeric, c.nowrap, c.blank]), [[false, false, false], [false, false, true]]);
+  assert.throws(() => T.table({ columns: ['A'], rows: [['a', 'b']] }), /more cells/);
+  // an image's size only when both are known; its key is a slug
+  assert.deepEqual([T.svgImage('<svg/>', 'a', 3, NaN).n.width, T.svgImage('<svg/>', 'a', 3, 4, 'diagram-1').n.key], [null, 'diagram-1']);
+  assert.throws(() => T.svgImage('<svg/>', 'a', 3, 4, 'x"y'), /bad id/);
+  assert.throws(() => T.checkAnchors({ title: 't', sections: [{ id: 'contents', title: 'c', body: [] }] }), /used twice/);
+  assert.ok(Object.isFrozen(T.br()), 'a node is immutable');
 });
