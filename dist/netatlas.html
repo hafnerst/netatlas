@@ -2522,6 +2522,7 @@ const doc_link_1 = __req("model/doc-link");
 const theme_1 = __req("ui/theme");
 const design_report_1 = __req("ui/design-report");
 const cable_plan_html_1 = __req("analysis/cable-plan-html");
+const vector_walk_1 = __req("ui/vector-walk");
 const cable_plan_csv_1 = __req("analysis/cable-plan-csv");
 const export_style_1 = __req("ui/export-style");
 const palette_1 = __req("diagram/palette");
@@ -8251,7 +8252,7 @@ back.setAttribute('height', r(b.h));
 back.setAttribute('fill', palette_1.SURFACES.light[0]);
 svg.insertBefore(back, svg.firstChild);
 this.withProbe(svg, () => (0, export_style_1.inlineComputedStyles)(svg, this.doc.defaultView));
-return { text: new XMLSerializer().serializeToString(svg), width: Math.round(b.w), height: Math.round(b.h) };
+return { text: new XMLSerializer().serializeToString(svg), vectors: (0, vector_walk_1.svgToVectors)(svg), width: Math.round(b.w), height: Math.round(b.h) };
 }
 finally {
 if (theme === null)
@@ -8269,7 +8270,7 @@ const out = [];
 const draw = (title, s, caption, note) => {
 try {
 const p = this.documentPicture(s);
-out.push({ title, caption, note, svg: p.text, width: p.width, height: p.height });
+out.push({ title, caption, note, svg: p.text, vectors: p.vectors, width: p.width, height: p.height });
 }
 catch (e) {
 out.push({ title, caption, svg: null, width: 0, height: 0, note: e instanceof Error ? e.message : String(e) });
@@ -8293,32 +8294,41 @@ draw(title, s, (0, design_report_1.viewCaption)(v), note);
 }
 return out;
 }
-designReport() {
+designReport(format = 'html') {
 if (!this.session || !this.mdoc)
 return null;
 const d = this.mdoc;
-return (0, design_report_1.designReportHtml)({ model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() });
+const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() };
+return format === 'pdf' ? (0, design_report_1.designReportPdf)(input) : (0, design_report_1.designReportHtml)(input);
 }
 exportDocument(kind) {
 if (!this.session || !this.mdoc)
 return false;
 const base = (0, files_1.pictureBaseName)(this.mdoc.fileName);
-const what = { report: ['design-report.html', 'the design report'], cableplan: ['cable-plan.html', 'the cable and port plan'], cables: ['cables.csv', 'the cable list'], ports: ['ports.csv', 'the port list'] }[kind];
+const what = DOCUMENT_EXPORTS[kind];
 const name = `${base}-${what[0]}`;
 try {
 const model = this.session.model;
+const version = this.appVersion();
 let lost = [];
 if (kind === 'report') {
 const r = this.designReport();
 lost = r.lost;
 (0, files_1.downloadText)(this.doc, r.html, name, 'text/html');
 }
+else if (kind === 'report.pdf') {
+const r = this.designReport('pdf');
+lost = r.lost;
+(0, files_1.downloadBlob)(this.doc, pdfBlob(r.pdf), name);
+}
 else if (kind === 'cableplan')
-(0, files_1.downloadText)(this.doc, (0, cable_plan_html_1.cablePlanHtml)(model, { version: this.appVersion() }), name, 'text/html');
+(0, files_1.downloadText)(this.doc, (0, cable_plan_html_1.cablePlanHtml)(model, { version }), name, 'text/html');
+else if (kind === 'cableplan.pdf')
+(0, files_1.downloadBlob)(this.doc, pdfBlob((0, cable_plan_html_1.cablePlanPdf)(model, { version })), name);
 else
 (0, files_1.downloadText)(this.doc, kind === 'cables' ? (0, cable_plan_csv_1.cableListCsv)(model) : (0, cable_plan_csv_1.portListCsv)(model), name, 'text/csv');
 const errs = this.mdoc.errors.length;
-this.toast(`Exported “${name}”: ${what[1]}${kind === 'report' || kind === 'cableplan' ? ', one HTML file to open in any browser or print' : ''}.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : '') + (errs ? ` The model has ${errs} error${errs === 1 ? '' : 's'}: what they concern may be missing.` : ''));
+this.toast(`Exported “${name}”: ${what[1]}${what[2]}.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : '') + (errs ? ` The model has ${errs} error${errs === 1 ? '' : 's'}: what they concern may be missing.` : ''));
 return true;
 }
 catch (e) {
@@ -8343,6 +8353,15 @@ App.MENUS = [
 ];
 App.RECENT_KEY = 'netatlas.palette.recent';
 App.RECENT_MAX = 8;
+const DOCUMENT_EXPORTS = {
+report: ['design-report.html', 'the design report', ', one HTML file to open in any browser or print'],
+'report.pdf': ['design-report.pdf', 'the design report', ', one PDF file (A4) to read or print'],
+cableplan: ['cable-plan.html', 'the cable and port plan', ', one HTML file to open in any browser or print'],
+'cableplan.pdf': ['cable-plan.pdf', 'the cable and port plan', ', one PDF file (A4) to read or print'],
+cables: ['cables.csv', 'the cable list', ''],
+ports: ['ports.csv', 'the port list', ''],
+};
+const pdfBlob = (bytes) => new Blob([bytes], { type: 'application/pdf' });
 function cssEscape(s) {
 return s.replace(/["\\]/g, '\\$&');
 }
@@ -77676,6 +77695,8 @@ __defs["ui/design-report"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.issueFinding = issueFinding;
 exports.designReportHtml = designReportHtml;
+exports.designReportPdf = designReportPdf;
+exports.designReportSpec = designReportSpec;
 exports.reportViews = reportViews;
 exports.viewCaption = viewCaption;
 const addressing_1 = __req("analysis/addressing");
@@ -77692,6 +77713,7 @@ const device_types_1 = __req("model/device-types");
 const doc_link_1 = __req("model/doc-link");
 const fingerprint_1 = __req("model/fingerprint");
 const H = __req("model/html-doc");
+const pdf_doc_1 = __req("model/pdf-doc");
 const net_policy_1 = __req("model/net-policy");
 const order_1 = __req("model/order");
 const routing_policy_1 = __req("model/routing-policy");
@@ -77781,15 +77803,25 @@ s.add(r.vrf);
 return Array.from(s).sort(cmp);
 }
 function designReportHtml(input) {
+const r = designReportSpec(input);
+return { html: H.htmlDocument(r.spec), lost: r.lost };
+}
+function designReportPdf(input) {
+const r = designReportSpec(input);
+return { pdf: (0, pdf_doc_1.pdfDocument)(r.spec, { pictures: r.pictures, fingerprint: (0, fingerprint_1.fingerprintId)(input.model) }), lost: r.lost.concat(r.pdfLost) };
+}
+function designReportSpec(input) {
 const { model } = input;
 const lost = [];
+const pdfLost = [];
+const pictures = new Map();
 const addr = (0, addressing_1.addressingOverview)(model);
 const findings = input.issues.findings.slice().sort(issueSort);
 const problems = input.issues.errors.concat(input.issues.warnings).sort(issueSort);
 const spofs = model.devices.length ? (0, failure_1.singlePointsOfFailure)(model) : [];
 const run = model.expectations.length ? (0, expectations_1.evaluateExpectations)(model) : null;
 const sections = [];
-sections.push(diagramsSection(input, lost));
+sections.push(diagramsSection(input, lost, pictures, pdfLost));
 sections.push(locationsSection(model));
 sections.push(inventorySection(model));
 sections.push(addressingSection(model, addr));
@@ -77834,7 +77866,7 @@ const meta = [
 ['Model fingerprint', H.code((0, fingerprint_1.fingerprintId)(model))],
 ['Written by', input.version ? `NetAtlas ${input.version}` : 'NetAtlas (version not known)'],
 ];
-const html = H.htmlDocument({
+const spec = {
 title: `${model.title || input.fileName}: design report`,
 subtitle: 'Network design report, generated from the model by NetAtlas',
 meta,
@@ -77844,19 +77876,27 @@ H.pairs(summary),
 H.note(['This report describes the network as the model configures it. ', STATIC_NOTE, ' The fingerprint identifies the model’s network facts: two reports with the same fingerprint describe the same network (positions in the diagrams aside).']),
 ],
 sections,
-});
-return { html, lost };
+};
+return { spec, pictures, lost, pdfLost };
 }
-function diagramsSection(input, lost) {
+function diagramsSection(input, lost, pictures, pdfLost) {
 const body = [H.para('Each diagram is drawn as NetAtlas draws the page, with its legend and the overview of its networks. Saved views are drawn as opening them shows them.')];
-for (const d of input.diagrams) {
+input.diagrams.forEach((d, i) => {
 if (!d.svg) {
 lost.push(`the diagram “${d.title}”${d.note ? ' (' + d.note + ')' : ''}`);
 body.push(H.heading(d.title), nothing(`Not drawn${d.note ? ': ' + d.note : ''}.`));
-continue;
+return;
 }
-body.push(H.heading(d.title), H.figure(H.svgImage(d.svg, `${d.title} diagram`, d.width, d.height), d.caption ? [d.caption, d.note ? ' · ' + d.note : ''] : d.note || ''));
+const key = 'diagram-' + (i + 1);
+if (d.vectors) {
+pictures.set(key, d.vectors);
+if (d.vectors.omitted.length)
+pdfLost.push(`from the diagram “${d.title}”: ${d.vectors.omitted.join(', ')}`);
 }
+else
+pdfLost.push(`the diagram “${d.title}” (no vector drawing of it)`);
+body.push(H.heading(d.title), H.figure(H.svgImage(d.svg, `${d.title} diagram`, d.width, d.height, key), d.caption ? [d.caption, d.note ? ' · ' + d.note : ''] : d.note || ''));
+});
 if (!input.diagrams.length)
 body.push(nothing('The model has nothing to draw.'));
 return { id: 'diagrams', title: 'Diagrams', body, landscape: true };
@@ -78434,177 +78474,111 @@ return (v.description ? v.description + ' · ' : '') + (0, views_1.viewSummary)(
 __defs["model/html-doc"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DOC_CSS = exports.DOC_CSP = exports.note = exports.para = exports.br = exports.span = exports.small = exports.code = exports.em = exports.strong = exports.NONE = exports.Html = void 0;
-exports.markInvisible = markInvisible;
+exports.DOC_CSS = exports.DOC_CSP = exports.Html = exports.figure = exports.svgImage = exports.table = exports.block = exports.pairs = exports.list = exports.heading = exports.note = exports.para = exports.docLink = exports.ref = exports.br = exports.span = exports.small = exports.code = exports.em = exports.strong = exports.join = exports.orNone = exports.text = exports.slug = exports.markInvisible = exports.NONE = void 0;
 exports.escapeHtml = escapeHtml;
-exports.text = text;
 exports.plainText = plainText;
 exports.inline = inline;
-exports.orNone = orNone;
-exports.join = join;
-exports.slug = slug;
-exports.ref = ref;
-exports.docLink = docLink;
-exports.heading = heading;
-exports.list = list;
-exports.pairs = pairs;
-exports.block = block;
-exports.table = table;
-exports.svgImage = svgImage;
-exports.figure = figure;
 exports.htmlDocument = htmlDocument;
 const base64_1 = __req("model/base64");
-const doc_link_1 = __req("model/doc-link");
-class Html {
-constructor(html, brand) {
-this.html = html;
-if (brand !== BRAND)
-throw new Error('Html is built only by model/html-doc.ts');
-}
-}
-exports.Html = Html;
-const BRAND = Symbol('html-doc');
-const mk = (html) => new Html(html, BRAND);
-exports.NONE = '—';
-const INVISIBLE = /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}\u{AD}\u{34F}\u{61C}\u{115F}-\u{1160}\u{17B4}-\u{17B5}\u{180B}-\u{180F}\u{200B}-\u{200F}\u{2028}-\u{202E}\u{2060}-\u{206F}\u{3164}\u{FE00}-\u{FE0F}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}\u{D800}-\u{DFFF}]/gu;
-const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]|\ud802[\udc00-\udfff]|\ud803[\udc00-\ude7f]|\ud83a[\udc00-\udfff]|\ud83b[\udc00-\udeff]/;
-function mark(ch) {
-return '⟨U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '⟩';
-}
-function markInvisible(s) {
-INVISIBLE.lastIndex = 0;
-return s.replace(INVISIBLE, (ch) => (ch === '\r' ? ch : mark(ch)));
-}
+const doc_tree_1 = __req("model/doc-tree");
+var doc_tree_2 = __req("model/doc-tree");
+Object.defineProperty(exports, "NONE", { enumerable: true, get: function () { return doc_tree_2.NONE; } });
+Object.defineProperty(exports, "markInvisible", { enumerable: true, get: function () { return doc_tree_2.markInvisible; } });
+Object.defineProperty(exports, "slug", { enumerable: true, get: function () { return doc_tree_2.slug; } });
+Object.defineProperty(exports, "text", { enumerable: true, get: function () { return doc_tree_2.text; } });
+Object.defineProperty(exports, "orNone", { enumerable: true, get: function () { return doc_tree_2.orNone; } });
+Object.defineProperty(exports, "join", { enumerable: true, get: function () { return doc_tree_2.join; } });
+Object.defineProperty(exports, "strong", { enumerable: true, get: function () { return doc_tree_2.strong; } });
+Object.defineProperty(exports, "em", { enumerable: true, get: function () { return doc_tree_2.em; } });
+Object.defineProperty(exports, "code", { enumerable: true, get: function () { return doc_tree_2.code; } });
+Object.defineProperty(exports, "small", { enumerable: true, get: function () { return doc_tree_2.small; } });
+Object.defineProperty(exports, "span", { enumerable: true, get: function () { return doc_tree_2.span; } });
+Object.defineProperty(exports, "br", { enumerable: true, get: function () { return doc_tree_2.br; } });
+Object.defineProperty(exports, "ref", { enumerable: true, get: function () { return doc_tree_2.ref; } });
+Object.defineProperty(exports, "docLink", { enumerable: true, get: function () { return doc_tree_2.docLink; } });
+Object.defineProperty(exports, "para", { enumerable: true, get: function () { return doc_tree_2.para; } });
+Object.defineProperty(exports, "note", { enumerable: true, get: function () { return doc_tree_2.note; } });
+Object.defineProperty(exports, "heading", { enumerable: true, get: function () { return doc_tree_2.heading; } });
+Object.defineProperty(exports, "list", { enumerable: true, get: function () { return doc_tree_2.list; } });
+Object.defineProperty(exports, "pairs", { enumerable: true, get: function () { return doc_tree_2.pairs; } });
+Object.defineProperty(exports, "block", { enumerable: true, get: function () { return doc_tree_2.block; } });
+Object.defineProperty(exports, "table", { enumerable: true, get: function () { return doc_tree_2.table; } });
+Object.defineProperty(exports, "svgImage", { enumerable: true, get: function () { return doc_tree_2.svgImage; } });
+Object.defineProperty(exports, "figure", { enumerable: true, get: function () { return doc_tree_2.figure; } });
+var doc_tree_3 = __req("model/doc-tree");
+Object.defineProperty(exports, "Html", { enumerable: true, get: function () { return doc_tree_3.DocNode; } });
 function escapeHtml(s) {
 return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-function text(raw) {
+function textHtml(raw) {
 const s = raw.replace(/\r\n?/g, '\n');
 let out = '';
 let last = 0;
-INVISIBLE.lastIndex = 0;
-for (let m = INVISIBLE.exec(s); m; m = INVISIBLE.exec(s)) {
-out += escapeHtml(s.slice(last, m.index)) + '<span class="ctl">' + mark(m[0]) + '</span>';
+doc_tree_1.INVISIBLE.lastIndex = 0;
+for (let m = doc_tree_1.INVISIBLE.exec(s); m; m = doc_tree_1.INVISIBLE.exec(s)) {
+out += escapeHtml(s.slice(last, m.index)) + '<span class="ctl">⟨' + (0, doc_tree_1.codePointName)(m[0]) + '⟩</span>';
 last = m.index + m[0].length;
 }
 out += escapeHtml(s.slice(last));
 out = out.replace(/\t/g, ' ').replace(/\n/g, '<br>');
-return mk(RTL.test(s.replace(INVISIBLE, '')) ? '<bdi>' + out + '</bdi>' : out);
+return (0, doc_tree_1.hasRtl)(s) ? '<bdi>' + out + '</bdi>' : out;
 }
 function plainText(raw) {
-return escapeHtml(markInvisible(raw.replace(/\r\n?/g, '\n')).replace(/[\t\n\r]/g, ' '));
+return escapeHtml((0, doc_tree_1.markInvisible)(raw.replace(/\r\n?/g, '\n')).replace(/[\t\n\r]/g, ' '));
 }
-function inline(c) {
-if (c === null || c === undefined)
-return '';
-if (c instanceof Html)
-return c.html;
-if (typeof c === 'number')
-return Number.isFinite(c) ? String(c) : escapeHtml(String(c));
-if (typeof c === 'string')
-return text(c).html;
-let s = '';
-for (const x of c)
-s += inline(x);
-return s;
-}
-function orNone(c) {
-const s = inline(c);
-return mk(s ? s : '<span class="none">' + exports.NONE + '</span>');
-}
-function join(items, sep = ', ') {
-const parts = items.map(inline).filter((s) => s !== '');
-return mk(parts.join(inline(sep)));
-}
-const CLASS_RE = /^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$/;
-const ID_RE = /^[a-z][a-z0-9-]*$/;
-function cls(c) {
-if (c === undefined || c === '')
-return '';
-if (!CLASS_RE.test(c))
-throw new Error(`html-doc: bad class "${c}"`);
-return ` class="${c}"`;
-}
-function checkId(id) {
-if (!ID_RE.test(id))
-throw new Error(`html-doc: bad id "${id}"`);
-return id;
-}
-function slug(prefix, s) {
-checkId(prefix);
-const t = s
-.toLowerCase()
-.replace(/[^a-z0-9]+/g, '-')
-.replace(/^-+|-+$/g, '')
-.slice(0, 60);
-return t ? prefix + '-' + t : prefix;
-}
-const strong = (c) => mk('<strong>' + inline(c) + '</strong>');
-exports.strong = strong;
-const em = (c) => mk('<em>' + inline(c) + '</em>');
-exports.em = em;
-const code = (c) => mk('<code>' + inline(c) + '</code>');
-exports.code = code;
-const small = (c) => mk('<small>' + inline(c) + '</small>');
-exports.small = small;
-const span = (className, c) => mk('<span' + cls(className) + '>' + inline(c) + '</span>');
-exports.span = span;
-const br = () => mk('<br>');
-exports.br = br;
-function ref(id, c) {
-return mk('<a href="#' + checkId(id) + '">' + inline(c) + '</a>');
-}
-function docLink(raw, base, label) {
-const href = (0, doc_link_1.docHref)(raw, base);
-const shown = label === undefined || label === null || label === '' ? raw : label;
-if (!href || !(0, doc_link_1.isAbsoluteDoc)(href))
-return (0, exports.span)('muted', shown);
-return mk('<a href="' + escapeHtml(href) + '" rel="noopener noreferrer" target="_blank">' + inline(shown) + '</a>');
-}
-const para = (c, className) => mk('<p' + cls(className) + '>' + inline(c) + '</p>');
-exports.para = para;
-const note = (c) => mk('<p class="note">' + inline(c) + '</p>');
-exports.note = note;
-function heading(c, level = 3, id) {
-return mk(`<h${level}${id ? ' id="' + checkId(id) + '"' : ''}>` + inline(c) + `</h${level}>`);
-}
-function list(items, className) {
-if (!items.length)
-return (0, exports.para)(exports.NONE, 'none');
-return mk('<ul' + cls(className) + '>' + items.map((i) => '<li>' + inline(i) + '</li>').join('') + '</ul>');
-}
-function pairs(rows, className) {
-return mk('<dl' + cls(className ? 'pairs ' + className : 'pairs') + '>' + rows.map(([k, v]) => '<dt>' + inline(k) + '</dt><dd>' + orNone(v).html + '</dd>').join('') + '</dl>');
-}
-function block(parts) {
-return mk(parts.map((p) => (p ? p.html : '')).join('\n'));
-}
-function table(t) {
-if (!t.rows.length)
-return (0, exports.para)(t.empty === undefined ? exports.NONE : t.empty, 'none');
-const cols = t.columns.map((c) => (typeof c === 'string' ? { label: c } : c));
+const cls = (c) => (c ? ` class="${c}"` : '');
+function render(d) {
+const n = d.n;
+switch (n.kind) {
+case 'text':
+return textHtml(n.text);
+case 'seq':
+return n.items.map(render).join('');
+case 'strong':
+case 'em':
+case 'code':
+case 'small':
+return `<${n.kind}>` + render(n.content) + `</${n.kind}>`;
+case 'span':
+return '<span' + cls(n.className) + '>' + render(n.content) + '</span>';
+case 'br':
+return '<br>';
+case 'ref':
+return '<a href="#' + n.target + '">' + render(n.content) + '</a>';
+case 'link':
+return '<a href="' + escapeHtml(n.href) + '" rel="noopener noreferrer" target="_blank">' + render(n.content) + '</a>';
+case 'para':
+return '<p' + cls(n.className) + '>' + render(n.content) + '</p>';
+case 'note':
+return '<p class="note">' + render(n.content) + '</p>';
+case 'heading':
+return `<h${n.level}${n.id ? ' id="' + n.id + '"' : ''}>` + render(n.content) + `</h${n.level}>`;
+case 'list':
+return '<ul' + cls(n.className) + '>' + n.items.map((i) => '<li>' + render(i) + '</li>').join('') + '</ul>';
+case 'pairs':
+return '<dl' + cls(n.className ? 'pairs ' + n.className : 'pairs') + '>' + n.rows.map(([k, v]) => '<dt>' + render(k) + '</dt><dd>' + render(v) + '</dd>').join('') + '</dl>';
+case 'block':
+return n.items.map(render).join('\n');
+case 'table': {
 const tdClass = (c) => {
 const k = [c.numeric ? 'num' : '', c.nowrap ? 'nowrap' : '', c.blank ? 'blank' : ''].filter((x) => x).join(' ');
 return k ? ' class="' + k + '"' : '';
 };
-const head = '<thead><tr>' + cols.map((c) => '<th' + tdClass(c) + '>' + inline(c.label) + '</th>').join('') + '</tr></thead>';
-const body = t.rows
-.map((r) => {
-if (r.length > cols.length)
-throw new Error('html-doc: a row has more cells than the table has columns');
-return '<tr>' + cols.map((c, i) => '<td' + tdClass(c) + '>' + (c.blank ? inline(r[i]) : orNone(r[i]).html) + '</td>').join('') + '</tr>';
-})
-.join('\n');
-const cap = t.caption === undefined || t.caption === null || t.caption === '' ? '' : '<caption>' + inline(t.caption) + '</caption>';
-return mk('<table' + cls(t.className) + '>' + cap + head + '<tbody>\n' + body + '\n</tbody></table>');
+const head = '<thead><tr>' + n.columns.map((c) => '<th' + tdClass(c) + '>' + render(c.label) + '</th>').join('') + '</tr></thead>';
+const body = n.rows.map((r) => '<tr>' + n.columns.map((c, i) => '<td' + tdClass(c) + '>' + render(r[i]) + '</td>').join('') + '</tr>').join('\n');
+const cap = n.caption ? '<caption>' + render(n.caption) + '</caption>' : '';
+return '<table' + cls(n.className) + '>' + cap + head + '<tbody>\n' + body + '\n</tbody></table>';
 }
-function svgImage(svg, alt, width, height) {
-const size = width && height && Number.isFinite(width) && Number.isFinite(height) ? ` width="${Math.round(width)}" height="${Math.round(height)}"` : '';
-return mk(`<img class="diagram" src="data:image/svg+xml;base64,${(0, base64_1.base64)(svg)}" alt="${plainText(alt)}"${size}>`);
+case 'image': {
+const size = n.width !== null && n.height !== null ? ` width="${Math.round(n.width)}" height="${Math.round(n.height)}"` : '';
+return `<img class="diagram" src="data:image/svg+xml;base64,${(0, base64_1.base64)(n.svg)}" alt="${plainText(n.alt)}"${size}>`;
 }
-function figure(img, caption) {
-const cap = caption === undefined || caption === null || caption === '' ? '' : '<figcaption>' + inline(caption) + '</figcaption>';
-return mk('<figure>' + img.html + cap + '</figure>');
+case 'figure':
+return '<figure>' + render(n.picture) + (n.caption ? '<figcaption>' + render(n.caption) + '</figcaption>' : '') + '</figure>';
+}
+}
+function inline(c) {
+return render((0, doc_tree_1.node)(c));
 }
 exports.DOC_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 exports.DOC_CSS = `
@@ -78658,35 +78632,31 @@ section.sec{margin-top:8px}
   nav.toc a::after{content:""}
 }
 `;
-function body(b) {
-return b instanceof Html ? b.html : block(b).html;
-}
 function htmlDocument(d) {
-const ids = new Set();
+const ids = new Set(doc_tree_1.RESERVED_IDS);
 const unique = (id) => {
-checkId(id);
+(0, doc_tree_1.checkId)(id);
 if (ids.has(id))
 throw new Error(`html-doc: the id "${id}" is used twice`);
 ids.add(id);
 return id;
 };
-ids.add('top');
-ids.add('contents');
+const body = (b) => render((0, doc_tree_1.bodyNode)(b));
 const toc = '<nav class="toc" id="contents"><h2>Contents</h2><ol>' +
 d.sections
 .map((s) => '<li><a href="#' +
-checkId(s.id) +
+(0, doc_tree_1.checkId)(s.id) +
 '">' +
-text(s.title).html +
+textHtml(s.title) +
 '</a>' +
-(s.parts && s.parts.length ? '<ol>' + s.parts.map((p) => '<li><a href="#' + checkId(p.id) + '">' + text(p.title).html + '</a></li>').join('') + '</ol>' : '') +
+(s.parts && s.parts.length ? '<ol>' + s.parts.map((p) => '<li><a href="#' + (0, doc_tree_1.checkId)(p.id) + '">' + textHtml(p.title) + '</a></li>').join('') + '</ol>' : '') +
 '</li>')
 .join('\n') +
 '</ol></nav>';
 const sections = d.sections
 .map((s) => {
-const head = '<section class="sec' + (s.landscape ? ' landscape' : '') + '" id="' + unique(s.id) + '">\n<h2>' + text(s.title).html + '</h2>\n' + body(s.body);
-const parts = (s.parts || []).map((p) => '\n<section class="part" id="' + unique(p.id) + '">\n<h3>' + text(p.title).html + '</h3>\n' + body(p.body) + '\n</section>').join('');
+const head = '<section class="sec' + (s.landscape ? ' landscape' : '') + '" id="' + unique(s.id) + '">\n<h2>' + textHtml(s.title) + '</h2>\n' + body(s.body);
+const parts = (s.parts || []).map((p) => '\n<section class="part" id="' + unique(p.id) + '">\n<h3>' + textHtml(p.title) + '</h3>\n' + body(p.body) + '\n</section>').join('');
 return head + parts + '\n</section>';
 })
 .join('\n');
@@ -78702,10 +78672,10 @@ plainText(d.title) +
 exports.DOC_CSS +
 (d.css ? safeCss(d.css) : '') +
 '</style>\n</head>\n<body>\n<header id="top">\n<h1>' +
-text(d.title).html +
+textHtml(d.title) +
 '</h1>\n' +
-(d.subtitle ? '<p class="subtitle">' + text(d.subtitle).html + '</p>\n' : '') +
-(d.meta && d.meta.length ? pairs(d.meta, 'meta').html + '\n' : '') +
+(d.subtitle ? '<p class="subtitle">' + textHtml(d.subtitle) + '</p>\n' : '') +
+(d.meta && d.meta.length ? render((0, doc_tree_1.pairs)(d.meta, 'meta')) + '\n' : '') +
 (d.intro ? body(d.intro) + '\n' : '') +
 '</header>\n' +
 toc +
@@ -78749,12 +78719,1956 @@ return out;
 }
 
 };
+__defs["model/doc-tree"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.RESERVED_IDS = exports.note = exports.para = exports.br = exports.span = exports.small = exports.code = exports.em = exports.strong = exports.ID_RE = exports.CLASS_RE = exports.RTL = exports.INVISIBLE = exports.DocNode = exports.NONE = void 0;
+exports.codePointName = codePointName;
+exports.markInvisible = markInvisible;
+exports.hasRtl = hasRtl;
+exports.checkId = checkId;
+exports.slug = slug;
+exports.text = text;
+exports.node = node;
+exports.isEmpty = isEmpty;
+exports.orNone = orNone;
+exports.join = join;
+exports.ref = ref;
+exports.docLink = docLink;
+exports.heading = heading;
+exports.list = list;
+exports.pairs = pairs;
+exports.block = block;
+exports.bodyNode = bodyNode;
+exports.table = table;
+exports.svgImage = svgImage;
+exports.figure = figure;
+exports.checkAnchors = checkAnchors;
+const doc_link_1 = __req("model/doc-link");
+exports.NONE = '—';
+const BRAND = Symbol('doc-tree');
+class DocNode {
+constructor(n, brand) {
+this.n = n;
+if (brand !== BRAND)
+throw new Error('DocNode is built only by model/doc-tree.ts');
+Object.freeze(n);
+Object.freeze(this);
+}
+}
+exports.DocNode = DocNode;
+const mk = (n) => new DocNode(n, BRAND);
+const EMPTY = mk({ kind: 'text', text: '' });
+exports.INVISIBLE = /[\u{0}-\u{8}\u{B}-\u{1F}\u{7F}-\u{9F}\u{AD}\u{34F}\u{61C}\u{115F}-\u{1160}\u{17B4}-\u{17B5}\u{180B}-\u{180F}\u{200B}-\u{200F}\u{2028}-\u{202E}\u{2060}-\u{206F}\u{3164}\u{FE00}-\u{FE0F}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}\u{D800}-\u{DFFF}]/gu;
+exports.RTL = /[֐-ࣿיִ-﷿ﹰ-ﻼ]|\ud802[\udc00-\udfff]|\ud803[\udc00-\ude7f]|\ud83a[\udc00-\udfff]|\ud83b[\udc00-\udeff]/;
+function codePointName(ch) {
+return 'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+}
+function markInvisible(s) {
+exports.INVISIBLE.lastIndex = 0;
+return s.replace(exports.INVISIBLE, (ch) => (ch === '\r' ? ch : '⟨' + codePointName(ch) + '⟩'));
+}
+function hasRtl(s) {
+exports.INVISIBLE.lastIndex = 0;
+return exports.RTL.test(s.replace(exports.INVISIBLE, ''));
+}
+exports.CLASS_RE = /^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$/;
+exports.ID_RE = /^[a-z][a-z0-9-]*$/;
+function checkClass(c) {
+if (c === undefined || c === '')
+return '';
+if (!exports.CLASS_RE.test(c))
+throw new Error(`html-doc: bad class "${c}"`);
+return c;
+}
+function checkId(id) {
+if (!exports.ID_RE.test(id))
+throw new Error(`html-doc: bad id "${id}"`);
+return id;
+}
+function slug(prefix, s) {
+checkId(prefix);
+const t = s
+.toLowerCase()
+.replace(/[^a-z0-9]+/g, '-')
+.replace(/^-+|-+$/g, '')
+.slice(0, 60);
+return t ? prefix + '-' + t : prefix;
+}
+function text(raw) {
+return raw === '' ? EMPTY : mk({ kind: 'text', text: raw });
+}
+function node(c) {
+if (c === null || c === undefined)
+return EMPTY;
+if (c instanceof DocNode)
+return c;
+if (typeof c === 'number')
+return text(String(c));
+if (typeof c === 'string')
+return text(c);
+return mk({ kind: 'seq', items: c.map(node) });
+}
+function isEmpty(d) {
+const n = d.n;
+if (n.kind === 'text')
+return n.text === '';
+if (n.kind === 'seq')
+return n.items.every(isEmpty);
+if (n.kind === 'block')
+return n.items.length === 0 || (n.items.length === 1 && isEmpty(n.items[0]));
+return false;
+}
+function orNone(c) {
+const d = node(c);
+return isEmpty(d) ? (0, exports.span)('none', exports.NONE) : d;
+}
+function join(items, sep = ', ') {
+const parts = items.map(node).filter((d) => !isEmpty(d));
+const s = node(sep);
+const out = [];
+parts.forEach((p, i) => {
+if (i)
+out.push(s);
+out.push(p);
+});
+return mk({ kind: 'seq', items: out });
+}
+const strong = (c) => mk({ kind: 'strong', content: node(c) });
+exports.strong = strong;
+const em = (c) => mk({ kind: 'em', content: node(c) });
+exports.em = em;
+const code = (c) => mk({ kind: 'code', content: node(c) });
+exports.code = code;
+const small = (c) => mk({ kind: 'small', content: node(c) });
+exports.small = small;
+const span = (className, c) => mk({ kind: 'span', className: checkClass(className), content: node(c) });
+exports.span = span;
+const br = () => mk({ kind: 'br' });
+exports.br = br;
+function ref(id, c) {
+return mk({ kind: 'ref', target: checkId(id), content: node(c) });
+}
+function docLink(raw, base, label) {
+const href = (0, doc_link_1.docHref)(raw, base);
+const shown = label === undefined || label === null || label === '' ? raw : label;
+if (!href || !(0, doc_link_1.isAbsoluteDoc)(href))
+return (0, exports.span)('muted', shown);
+return mk({ kind: 'link', href, content: node(shown) });
+}
+const para = (c, className) => mk({ kind: 'para', className: checkClass(className), content: node(c) });
+exports.para = para;
+const note = (c) => mk({ kind: 'note', content: node(c) });
+exports.note = note;
+function heading(c, level = 3, id) {
+return mk({ kind: 'heading', level, id: id ? checkId(id) : '', content: node(c) });
+}
+function list(items, className) {
+if (!items.length)
+return (0, exports.para)(exports.NONE, 'none');
+return mk({ kind: 'list', className: checkClass(className), items: items.map(node) });
+}
+function pairs(rows, className) {
+return mk({ kind: 'pairs', className: checkClass(className), rows: rows.map(([k, v]) => [node(k), orNone(v)]) });
+}
+function block(parts) {
+return mk({ kind: 'block', items: parts.map((p) => (p ? p : EMPTY)) });
+}
+function bodyNode(b) {
+return b instanceof DocNode ? b : block(b);
+}
+function table(t) {
+if (!t.rows.length)
+return (0, exports.para)(t.empty === undefined ? exports.NONE : t.empty, 'none');
+const columns = t.columns.map((c) => {
+const k = typeof c === 'string' ? { label: c } : c;
+return { label: node(k.label), numeric: !!k.numeric, nowrap: !!k.nowrap, blank: !!k.blank };
+});
+const rows = t.rows.map((r) => {
+if (r.length > columns.length)
+throw new Error('html-doc: a row has more cells than the table has columns');
+return columns.map((c, i) => (c.blank ? node(r[i]) : orNone(r[i])));
+});
+const caption = t.caption === undefined || t.caption === null || t.caption === '' ? null : node(t.caption);
+return mk({ kind: 'table', columns, rows, caption, className: checkClass(t.className) });
+}
+function svgImage(svg, alt, width, height, key = '') {
+const sized = !!(width && height && Number.isFinite(width) && Number.isFinite(height));
+return mk({ kind: 'image', svg, alt, width: sized ? width : null, height: sized ? height : null, key: key ? checkId(key) : '' });
+}
+function figure(img, caption) {
+return mk({ kind: 'figure', picture: img, caption: caption === undefined || caption === null || caption === '' ? null : node(caption) });
+}
+exports.RESERVED_IDS = ['top', 'contents'];
+function checkAnchors(d) {
+const ids = new Set(exports.RESERVED_IDS);
+const unique = (id) => {
+checkId(id);
+if (ids.has(id))
+throw new Error(`html-doc: the id "${id}" is used twice`);
+ids.add(id);
+};
+for (const s of d.sections) {
+unique(s.id);
+for (const p of s.parts || [])
+unique(p.id);
+}
+}
+
+};
+__defs["model/pdf-doc"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.pdfDocument = pdfDocument;
+const doc_tree_1 = __req("model/doc-tree");
+const pdf_pages_1 = __req("model/pdf-pages");
+const pdf_fonts_1 = __req("model/pdf-fonts");
+const pdf_text_1 = __req("model/pdf-text");
+const pdf_vector_1 = __req("model/pdf-vector");
+const pdf_file_1 = __req("model/pdf-file");
+const A4_W = 595.28;
+const A4_H = 841.89;
+const MARGIN_X = 48;
+const MARGIN_TOP = 52;
+const MARGIN_BOTTOM = 56;
+const LEADING = 1.28;
+const BODY = 9.5;
+const BLACK = [0.08, 0.1, 0.12];
+const MUTED = [0.35, 0.4, 0.46];
+const LINK = [0.05, 0.27, 0.6];
+const OK = [0.05, 0.45, 0.2];
+const WARN = [0.65, 0.38, 0];
+const BAD = [0.75, 0.1, 0.1];
+const RULE = [0.62, 0.67, 0.72];
+const HEAD_BG = [0.91, 0.93, 0.95];
+const NOTE_BG = [0.95, 0.96, 0.98];
+const NOTE_BAR = [0.54, 0.64, 0.75];
+const base = (size = BODY) => ({ font: 'regular', size, color: BLACK, link: null, nowrap: false });
+const isBlockKind = (k) => k === 'para' || k === 'note' || k === 'heading' || k === 'list' || k === 'pairs' || k === 'table' || k === 'image' || k === 'figure' || k === 'block';
+function plain(d) {
+const n = d.n;
+switch (n.kind) {
+case 'text':
+return n.text;
+case 'seq':
+case 'block':
+return n.items.map(plain).join('');
+case 'br':
+return ' ';
+case 'strong':
+case 'em':
+case 'code':
+case 'small':
+case 'span':
+case 'ref':
+case 'link':
+case 'para':
+case 'note':
+case 'heading':
+return plain(n.content);
+default:
+return '';
+}
+}
+function frag(codes, style) {
+return { t: 'frag', frag: { codes, style, w: (0, pdf_fonts_1.textWidth)(codes, style.font, style.size) } };
+}
+function atomize(d, style, out) {
+const n = d.n;
+switch (n.kind) {
+case 'text': {
+const codes = (0, pdf_text_1.toWinAnsi)(n.text);
+let word = '';
+const endWord = () => {
+if (word)
+out.push(frag(word, style));
+word = '';
+};
+for (const ch of codes) {
+if (ch === '\n') {
+endWord();
+out.push({ t: 'br', style });
+}
+else if (ch === ' ' && !style.nowrap) {
+endWord();
+out.push({ t: 'space', style });
+}
+else
+word += ch;
+}
+endWord();
+return;
+}
+case 'seq':
+case 'block':
+for (const x of n.items)
+atomize(x, style, out);
+return;
+case 'strong':
+return atomize(n.content, { ...style, font: style.font === 'mono' ? 'mono' : 'bold' }, out);
+case 'em':
+return atomize(n.content, { ...style, font: style.font === 'mono' ? 'mono' : 'italic' }, out);
+case 'code':
+return atomize(n.content, { ...style, font: 'mono', size: style.size * 0.92 }, out);
+case 'small':
+return atomize(n.content, { ...style, size: style.size * 0.88, color: MUTED }, out);
+case 'span': {
+const c = n.className.split(' ');
+let s = style;
+if (c.indexOf('ok') >= 0)
+s = { ...s, color: OK, font: 'bold' };
+else if (c.indexOf('warn') >= 0)
+s = { ...s, color: WARN };
+else if (c.indexOf('bad') >= 0)
+s = { ...s, color: BAD, font: 'bold' };
+else if (c.indexOf('muted') >= 0 || c.indexOf('none') >= 0 || c.indexOf('ctl') >= 0)
+s = { ...s, color: MUTED };
+if (c.indexOf('tag') >= 0)
+s = { ...s, size: s.size * 0.88, font: 'bold', color: MUTED };
+if (c.indexOf('nowrap') >= 0)
+s = { ...s, nowrap: true };
+return atomize(n.content, s, out);
+}
+case 'br':
+out.push({ t: 'br', style });
+return;
+case 'ref':
+return atomize(n.content, { ...style, color: LINK, link: { ref: n.target } }, out);
+case 'link': {
+atomize(n.content, { ...style, color: LINK, link: { uri: n.href } }, out);
+if (plain(n.content).trim() !== n.href) {
+out.push({ t: 'space', style });
+atomize(node1('(' + n.href + ')'), { ...style, color: MUTED, size: style.size * 0.88, link: { uri: n.href } }, out);
+}
+return;
+}
+case 'para':
+case 'note':
+atomize(n.content, style, out);
+out.push({ t: 'br', style });
+return;
+case 'heading':
+atomize(n.content, { ...style, font: 'bold' }, out);
+out.push({ t: 'br', style });
+return;
+case 'list':
+for (const it of n.items) {
+atomize(node1('- '), style, out);
+atomize(it, style, out);
+out.push({ t: 'br', style });
+}
+return;
+case 'pairs':
+for (const [k, v] of n.rows) {
+atomize(k, { ...style, font: 'bold' }, out);
+atomize(node1(': '), style, out);
+atomize(v, style, out);
+out.push({ t: 'br', style });
+}
+return;
+case 'table':
+for (const r of n.rows) {
+r.forEach((c, i) => {
+if (i)
+atomize(node1(' | '), style, out);
+atomize(c, style, out);
+});
+out.push({ t: 'br', style });
+}
+return;
+case 'figure':
+return atomize(n.picture, style, out);
+case 'image':
+atomize(node1('[' + n.alt + ']'), { ...style, color: MUTED }, out);
+return;
+}
+}
+function node1(s) {
+return { n: { kind: 'text', text: s } };
+}
+function splitWord(word, first, width) {
+const chars = [];
+for (const f of word.frags)
+for (const ch of f.codes)
+chars.push({ ch, style: f.style, w: (0, pdf_fonts_1.textWidth)(ch, f.style.font, f.style.size) });
+const pieces = [];
+let i = 0;
+let room = first;
+while (i < chars.length) {
+let w = 0;
+let fit = 0;
+let sep = 0;
+for (let k = i; k < chars.length; k++) {
+if (w + chars[k].w > room + 1e-9)
+break;
+w += chars[k].w;
+fit = k - i + 1;
+if ('/-,:;_.'.indexOf(chars[k].ch) >= 0)
+sep = fit;
+}
+let take = fit;
+if (i + fit < chars.length && sep > 0 && sep >= fit / 2)
+take = sep;
+if (take === 0) {
+if (room < width - 1e-9) {
+pieces.push({ frags: [], w: 0 });
+room = width;
+continue;
+}
+take = 1;
+}
+const slice = chars.slice(i, i + take);
+const frags = [];
+for (const c of slice) {
+const last = frags[frags.length - 1];
+if (last && last.style === c.style) {
+last.codes += c.ch;
+last.w += c.w;
+}
+else
+frags.push({ codes: c.ch, style: c.style, w: c.w });
+}
+pieces.push({ frags, w: slice.reduce((a, c) => a + c.w, 0) });
+i += take;
+room = width;
+}
+return pieces;
+}
+const lineHeight = (size) => size * LEADING;
+function layoutLines(atoms, width, defaultSize) {
+const lines = [];
+let cur = [];
+let curW = 0;
+let curSize = 0;
+const endLine = () => {
+lines.push({ frags: cur, w: curW, h: lineHeight(curSize || defaultSize), size: curSize || defaultSize });
+cur = [];
+curW = 0;
+curSize = 0;
+};
+const put = (w, gap) => {
+curW += gap;
+for (const f of w.frags) {
+cur.push({ frag: f, x: curW });
+curW += f.w;
+curSize = Math.max(curSize, f.style.size);
+}
+};
+let word = { frags: [], w: 0 };
+let space = 0;
+const flushWord = () => {
+if (!word.frags.length)
+return;
+const w = word;
+word = { frags: [], w: 0 };
+const gap = cur.length ? space : 0;
+if (cur.length && curW + gap + w.w <= width + 1e-9) {
+put(w, gap);
+}
+else if (!cur.length && w.w <= width + 1e-9) {
+put(w, 0);
+}
+else if (cur.length && w.w <= width + 1e-9) {
+endLine();
+put(w, 0);
+}
+else {
+const first = cur.length ? width - curW - gap : width;
+const pieces = splitWord(w, Math.max(0, first), width);
+pieces.forEach((p, i) => {
+if (i === 0 && cur.length && p.frags.length)
+put(p, gap);
+else {
+if (cur.length || i > 0)
+endLine();
+if (p.frags.length)
+put(p, 0);
+}
+});
+}
+space = 0;
+};
+for (const a of atoms) {
+if (a.t === 'frag') {
+word.frags.push(a.frag);
+word.w += a.frag.w;
+}
+else if (a.t === 'space') {
+flushWord();
+space += (0, pdf_fonts_1.textWidth)(' ', a.style.font, a.style.size);
+}
+else {
+flushWord();
+if (!cur.length)
+curSize = Math.max(curSize, a.style.size);
+endLine();
+space = 0;
+}
+}
+flushWord();
+if (cur.length || !lines.length)
+endLine();
+return lines;
+}
+function measureAtoms(atoms) {
+let max = 0;
+let line = 0;
+let min = 0;
+let word = 0;
+for (const a of atoms) {
+if (a.t === 'frag') {
+line += a.frag.w;
+word += a.frag.w;
+}
+else if (a.t === 'space') {
+min = Math.max(min, word);
+word = 0;
+line += (0, pdf_fonts_1.textWidth)(' ', a.style.font, a.style.size);
+}
+else {
+min = Math.max(min, word);
+word = 0;
+max = Math.max(max, line);
+line = 0;
+}
+}
+return { min: Math.max(min, word), max: Math.max(max, line) };
+}
+const PAD_X = 3.5;
+const PAD_Y = 2.6;
+const INDENT = 11;
+function lineUnits(lines, ctx, align, width, extra) {
+return lines.map((ln) => ({
+h: ln.h,
+draw: (page, x, yTop) => {
+if (extra)
+extra(page, x, yTop, ln.h, width);
+const off = align === 'right' ? Math.max(0, width - ln.w) : 0;
+const baseline = yTop - ln.size * 0.95 - (ln.h - ln.size * LEADING) / 2;
+let run = null;
+const closeRun = () => {
+if (!run)
+return;
+ctx.pending.push({ page, x: run.x, y: baseline - run.size * 0.25, w: run.w, h: run.size * 1.15, to: run.link });
+page.line(run.x, baseline - 1.2, run.x + run.w, baseline - 1.2, run.color, 0.4);
+run = null;
+};
+for (const p of ln.frags) {
+const st = p.frag.style;
+const fx = x + off + p.x;
+page.text(p.frag.codes, fx, baseline, st.font, st.size, st.color);
+if (st.link) {
+if (run && run.link === st.link) {
+run.w = fx + p.frag.w - run.x;
+run.size = Math.max(run.size, st.size);
+}
+else {
+closeRun();
+run = { link: st.link, x: fx, w: p.frag.w, size: st.size, color: st.color };
+}
+}
+else
+closeRun();
+}
+closeRun();
+},
+}));
+}
+function flowUnits(d, style, width, ctx, align) {
+const atoms = [];
+atomize(d, style, atoms);
+return lineUnits(layoutLines(atoms, width, style.size), ctx, align, width);
+}
+function measure(d, style) {
+const n = d.n;
+switch (n.kind) {
+case 'seq':
+case 'block': {
+let run = [];
+let m = { min: 0, max: 0 };
+const flush = () => {
+const r = measureAtoms(run);
+m = { min: Math.max(m.min, r.min), max: Math.max(m.max, r.max) };
+run = [];
+};
+for (const x of n.items) {
+if (isBlockKind(x.n.kind)) {
+flush();
+const r = measure(x, style);
+m = { min: Math.max(m.min, r.min), max: Math.max(m.max, r.max) };
+}
+else
+atomize(x, style, run);
+}
+flush();
+return m;
+}
+case 'para':
+case 'heading':
+return measure(n.content, style);
+case 'note': {
+const r = measure(n.content, style);
+return { min: r.min + 14, max: r.max + 14 };
+}
+case 'list': {
+let m = { min: 0, max: 0 };
+for (const it of n.items) {
+const r = measure(it, style);
+m = { min: Math.max(m.min, r.min + INDENT), max: Math.max(m.max, r.max + INDENT) };
+}
+return m;
+}
+case 'pairs': {
+let lk = 0;
+let lm = 0;
+let vm = { min: 0, max: 0 };
+for (const [k, v] of n.rows) {
+const a = measure(k, { ...style, font: 'bold' });
+lk = Math.max(lk, a.max);
+lm = Math.max(lm, a.min);
+const b = measure(v, style);
+vm = { min: Math.max(vm.min, b.min), max: Math.max(vm.max, b.max) };
+}
+return { min: Math.min(lk, 90) + 8 + vm.min, max: lk + 8 + vm.max };
+}
+case 'table': {
+let sum = 0;
+let mn = 0;
+n.columns.forEach((c, i) => {
+let mx = measure(c.label, { ...style, font: 'bold' }).max;
+for (const r of n.rows)
+mx = Math.max(mx, measure(r[i], style).max);
+sum += mx;
+mn = Math.max(mn, 40);
+});
+return { min: mn, max: sum };
+}
+case 'figure':
+return { min: 80, max: 300 };
+case 'image':
+return { min: 80, max: 300 };
+default: {
+const atoms = [];
+atomize(d, style, atoms);
+return measureAtoms(atoms);
+}
+}
+}
+function units(d, style, width, ctx, align = 'left') {
+const n = d.n;
+switch (n.kind) {
+case 'seq':
+case 'block': {
+const out = [];
+let run = [];
+const flush = () => {
+if (!run.length)
+return;
+const atoms = [];
+for (const x of run)
+atomize(x, style, atoms);
+if (atoms.some((a) => a.t !== 'space'))
+out.push(...lineUnits(layoutLines(atoms, width, style.size), ctx, align, width));
+run = [];
+};
+for (const x of n.items) {
+if (isBlockKind(x.n.kind)) {
+flush();
+out.push(...units(x, style, width, ctx, align));
+}
+else
+run.push(x);
+}
+flush();
+return out;
+}
+case 'para': {
+const s = n.className.split(' ').indexOf('none') >= 0 ? { ...style, color: MUTED, font: 'italic' } : style;
+const u = flowUnits(n.content, s, width, ctx, align);
+if (u.length)
+u.push({ h: style.size * 0.45, draw: () => undefined });
+return u;
+}
+case 'note': {
+const inner = width - 16;
+const ls = lineUnits(layoutLines(atomsOf(n.content, style), inner, style.size), ctx, align, inner);
+const wrapped = ls.map((u, i) => ({
+h: u.h + (i === 0 ? 4 : 0) + (i === ls.length - 1 ? 4 : 0),
+draw: (page, x, yTop) => {
+const top = i === 0 ? 4 : 0;
+const bottom = i === ls.length - 1 ? 4 : 0;
+const h = u.h + top + bottom;
+page.rect(x, yTop - h, width, h, NOTE_BG, null);
+page.rect(x, yTop - h, 3, h, NOTE_BAR, null);
+u.draw(page, x + 12, yTop - top);
+},
+}));
+wrapped.push({ h: style.size * 0.6, draw: () => undefined });
+return wrapped;
+}
+case 'heading': {
+const size = n.level === 3 ? 12 : 10.5;
+const ls = flowUnits(n.content, { ...style, font: 'bold', size, color: [0.1, 0.2, 0.32] }, width, ctx, 'left');
+if (!ls.length)
+return [];
+const first = ls[0];
+ls[0] = { ...first, h: first.h + size * 0.5, anchor: n.id || undefined, keepNext: true, draw: (page, x, yTop) => first.draw(page, x, yTop - size * 0.5) };
+ls[ls.length - 1] = { ...ls[ls.length - 1], keepNext: true };
+return ls;
+}
+case 'list': {
+const out = [];
+for (const it of n.items) {
+const inner = units(it, style, width - INDENT, ctx, align);
+inner.forEach((u, i) => {
+out.push({
+h: u.h,
+draw: (page, x, yTop) => {
+if (i === 0)
+page.text('\x95', x + 2, yTop - style.size * 0.95, 'regular', style.size, style.color);
+u.draw(page, x + INDENT, yTop);
+},
+anchor: u.anchor,
+});
+});
+}
+if (out.length)
+out.push({ h: style.size * 0.4, draw: () => undefined });
+return out;
+}
+case 'pairs': {
+let lk = 0;
+for (const [k] of n.rows)
+lk = Math.max(lk, measure(k, { ...style, font: 'bold' }).max);
+const labelW = Math.min(lk + 6, width * 0.36);
+const out = [];
+for (const [k, v] of n.rows) {
+const ku = units(k, { ...style, font: 'bold', color: [0.23, 0.28, 0.32] }, labelW - 6, ctx);
+const vu = units(v, style, width - labelW - 8, ctx);
+out.push(sideBySide([ku, vu], [0, labelW + 8], 0, 1.5));
+}
+if (out.length)
+out.push({ h: style.size * 0.5, draw: () => undefined });
+return out;
+}
+case 'table':
+return tableUnits(n, style, width, ctx);
+case 'figure': {
+const out = units(n.picture, style, width, ctx);
+const orient = out.length && out[0].orient;
+if (n.caption)
+out.push(...flowUnits(n.caption, { ...style, font: 'italic', size: style.size * 0.92, color: MUTED }, orient ? A4_H - 2 * MARGIN_X : width, ctx, 'left'));
+out.push({ h: style.size, draw: () => undefined });
+if (orient)
+for (const u of out)
+u.orient = 'landscape';
+return out;
+}
+case 'image': {
+const pic = n.key ? ctx.pictures.get(n.key) : undefined;
+if (!pic) {
+return flowUnits(node1('[Diagram not included: ' + (n.alt || 'picture') + ']'), { ...style, font: 'italic', color: MUTED }, width, ctx, 'left');
+}
+for (const o of pic.omitted)
+ctx.omitted.add(o);
+const maxH = ctx.contentH - 30;
+let sz = (0, pdf_vector_1.pictureSize)(pic, width, maxH);
+let orient;
+if (!ctx.sectionLandscape && pic.width > pic.height) {
+const land = (0, pdf_vector_1.pictureSize)(pic, A4_H - 2 * MARGIN_X, A4_W - MARGIN_TOP - MARGIN_BOTTOM - 40);
+if (land.scale >= sz.scale * 1.25) {
+sz = land;
+orient = 'landscape';
+}
+}
+return [
+{
+h: sz.h + 6,
+tall: true,
+orient,
+draw: (page, x, yTop) => {
+page.rect(x, yTop - sz.h - 0.5, sz.w, sz.h + 1, null, RULE, 0.4);
+(0, pdf_vector_1.drawPicture)(page, pic, x, yTop, sz.scale);
+},
+},
+];
+}
+default:
+return flowUnits(d, style, width, ctx, align);
+}
+}
+function atomsOf(d, style) {
+const a = [];
+atomize(d, style, a);
+return a;
+}
+function sideBySide(cols, xs, padTop, padBottom) {
+const hs = cols.map((c) => c.reduce((a, u) => a + u.h, 0));
+const h = Math.max(0, ...hs) + padTop + padBottom;
+const draw = (page, x, yTop) => {
+cols.forEach((c, i) => {
+let y = yTop - padTop;
+for (const u of c) {
+u.draw(page, x + xs[i], y);
+y -= u.h;
+}
+});
+};
+return { h, draw };
+}
+function tableUnits(n, style, width, ctx) {
+const compact = n.className.split(' ').indexOf('compact') >= 0;
+const size = compact ? 8 : 9;
+const st = { ...style, size };
+const cols = n.columns;
+const hasBlank = cols.some((c) => c.blank);
+const ms = cols.map((c, ci) => {
+if (c.blank)
+return { min: 58, max: 58 };
+const hm = measure(c.label, { ...st, font: 'bold' });
+let mn = hm.min;
+let mx = hm.max;
+for (const r of n.rows) {
+const m = measure(r[ci], st);
+mn = Math.max(mn, c.nowrap ? m.max : Math.min(m.min, 80));
+mx = Math.max(mx, m.max);
+}
+return { min: mn + 2 * PAD_X, max: Math.max(mx, mn) + 2 * PAD_X };
+});
+const widths = columnWidths(ms, width);
+const xs = [];
+let acc = 0;
+for (const w of widths) {
+xs.push(acc);
+acc += w;
+}
+const out = [];
+if (n.caption)
+out.push(...flowUnits(n.caption, { ...st, font: 'bold', size: size + 0.5 }, width, ctx, 'left').map((u) => ({ ...u, keepNext: true })));
+const rowUnit = (cells, header, header0) => {
+const cellUnits = cells.map((cell, ci) => units(cell, header ? { ...st, font: 'bold' } : st, widths[ci] - 2 * PAD_X, ctx, cols[ci].numeric ? 'right' : 'left').filter((u) => u.h > 0 || true));
+return buildRow(cellUnits, widths, xs, header, hasBlank && !header, header0);
+};
+const head = rowUnit(cols.map((c) => c.label), true);
+out.push(head);
+for (const r of n.rows)
+out.push(rowUnit(r, false, head));
+out.push({ h: 9, draw: () => undefined });
+return out;
+}
+function columnWidths(ms, avail) {
+const sumMax = ms.reduce((a, m) => a + m.max, 0);
+const sumMin = ms.reduce((a, m) => a + m.min, 0);
+if (sumMax <= avail) {
+const extra = avail - sumMax;
+return ms.map((m) => m.max + (sumMax > 0 ? (extra * m.max) / sumMax : extra / ms.length));
+}
+if (sumMin >= avail) {
+return ms.map((m) => (m.min * avail) / sumMin);
+}
+const room = avail - sumMin;
+const want = ms.reduce((a, m) => a + (m.max - m.min), 0);
+return ms.map((m) => m.min + (want > 0 ? (room * (m.max - m.min)) / want : 0));
+}
+function buildRow(cells, widths, xs, header, writeRoom, header0) {
+const inner = cells.map((c) => c.reduce((a, u) => a + u.h, 0));
+const h = Math.max(0, ...inner) + 2 * PAD_Y + (writeRoom ? 14 : 0);
+const total = widths.reduce((a, b) => a + b, 0);
+const draw = (page, x, yTop) => {
+if (header)
+page.rect(x, yTop - h, total, h, HEAD_BG, null);
+cells.forEach((c, i) => {
+let y = yTop - PAD_Y;
+for (const u of c) {
+u.draw(page, x + xs[i] + PAD_X, y);
+y -= u.h;
+}
+});
+page.line(x, yTop, x + total, yTop, RULE, 0.4);
+page.line(x, yTop - h, x + total, yTop - h, RULE, 0.4);
+for (let i = 0; i <= widths.length; i++) {
+const vx = x + (i < widths.length ? xs[i] : total);
+page.line(vx, yTop, vx, yTop - h, RULE, 0.4);
+}
+};
+const unit = { h, draw, header: header ? undefined : header0, keepNext: header };
+if (!header) {
+unit.split = (avail) => {
+const room = avail - 2 * PAD_Y;
+if (room < 12)
+return null;
+const heads = [];
+const rests = [];
+let any = false;
+for (const c of cells) {
+let used = 0;
+let k = 0;
+while (k < c.length && used + c[k].h <= room)
+used += c[k++].h;
+heads.push(c.slice(0, k));
+rests.push(c.slice(k));
+if (k > 0)
+any = true;
+}
+if (!any)
+return null;
+const restLeft = rests.some((r) => r.length);
+const a = buildRow(heads, widths, xs, false, false, header0);
+const b = restLeft ? buildRow(rests, widths, xs, false, false, header0) : null;
+return [a, b];
+};
+}
+return unit;
+}
+class Flow {
+constructor(doc, ctx) {
+this.doc = doc;
+this.ctx = ctx;
+this.y = 0;
+this.landscape = false;
+this.sectionLandscape = false;
+this.anchors = new Map();
+this.headers = new Set();
+}
+get pageIndex() {
+return this.doc.pages.length - 1;
+}
+get width() {
+return this.page.width - 2 * MARGIN_X;
+}
+newPage(landscape) {
+this.landscape = landscape;
+this.page = this.doc.addPage(landscape ? A4_H : A4_W, landscape ? A4_W : A4_H);
+this.y = this.page.height - MARGIN_TOP;
+this.headers = new Set();
+this.ctx.contentW = this.page.width - 2 * MARGIN_X;
+this.ctx.contentH = this.page.height - MARGIN_TOP - MARGIN_BOTTOM;
+}
+get bottom() {
+return MARGIN_BOTTOM;
+}
+get free() {
+return this.y - this.bottom;
+}
+place(list) {
+for (let i = 0; i < list.length; i++)
+this.placeOne(list[i], list[i + 1]);
+}
+placeOne(u, next) {
+if (u.orient === 'landscape' && !this.landscape)
+this.newPage(true);
+else if (!u.orient && this.landscape !== this.sectionLandscape)
+this.newPage(this.sectionLandscape);
+const fullH = this.ctx.contentH;
+let need = u.h + (u.keepNext && next ? Math.min(next.h, 60) : 0);
+const hdr = u.header && !this.headers.has(u.header) ? u.header : undefined;
+if (hdr)
+need += hdr.h;
+if (need > this.free + 1e-6) {
+if (u.split && u.h > fullH * 0.6 && this.free > 40) {
+const hh = hdr ? hdr.h : 0;
+const parts = u.split(this.free - hh);
+if (parts) {
+this.draw(parts[0], hdr);
+if (parts[1]) {
+this.newPage(this.landscape);
+this.placeOne(parts[1], undefined);
+}
+return;
+}
+}
+if (this.free < fullH - 1e-6) {
+this.newPage(this.landscape);
+const h2 = u.header && !this.headers.has(u.header) ? u.header : undefined;
+if (u.split && u.h + (h2 ? h2.h : 0) > fullH) {
+const parts = u.split(fullH - (h2 ? h2.h : 0));
+if (parts) {
+this.draw(parts[0], h2);
+if (parts[1]) {
+this.newPage(this.landscape);
+this.placeOne(parts[1], undefined);
+}
+return;
+}
+}
+this.draw(u, h2);
+return;
+}
+}
+this.draw(u, hdr);
+}
+draw(u, hdr) {
+if (hdr) {
+hdr.draw(this.page, MARGIN_X, this.y);
+this.y -= hdr.h;
+this.headers.add(hdr);
+}
+if (u.anchor)
+this.anchors.set(u.anchor, { page: this.pageIndex, y: Math.min(this.page.height, this.y + 6) });
+u.draw(this.page, MARGIN_X, this.y);
+this.y -= u.h;
+if (u.header === undefined && !this.headers.has(u))
+this.headers.add(u);
+}
+}
+const HEX = /^([0-9a-fA-F]{2})+$/;
+function pdfDocument(spec, opts = {}) {
+(0, doc_tree_1.checkAnchors)(spec);
+const doc = new pdf_pages_1.PdfDocument();
+const ctx = { pictures: opts.pictures || new Map(), pending: [], deferred: [], contentW: 0, contentH: 0, omitted: new Set(), sectionLandscape: false };
+const flow = new Flow(doc, ctx);
+anchorsOf.set(ctx, flow);
+const body = base(BODY);
+const title = (0, doc_tree_1.markInvisible)(spec.title);
+flow.newPage(false);
+flow.y -= 40;
+const titleUnits = flowUnits(node1(spec.title), { ...body, font: 'bold', size: 24, color: [0.1, 0.2, 0.32] }, flow.width, ctx, 'left');
+flow.place(titleUnits);
+if (spec.subtitle)
+flow.place(flowUnits(node1(spec.subtitle), { ...body, size: 13, color: MUTED }, flow.width, ctx, 'left'));
+flow.y -= 16;
+if (spec.meta && spec.meta.length) {
+const rows = spec.meta.map(([k, v]) => [(0, doc_tree_1.node)(k), (0, doc_tree_1.orNone)(v)]);
+flow.place(units({ n: { kind: 'pairs', className: 'meta', rows } }, body, flow.width, ctx));
+}
+if (spec.intro) {
+flow.y -= 10;
+flow.place(units((0, doc_tree_1.bodyNode)(spec.intro), body, flow.width, ctx));
+}
+flow.newPage(false);
+flow.place(headingUnits('Contents', 16, ctx, flow.width, 'contents'));
+flow.y -= 6;
+const tocEntries = [];
+for (const s of spec.sections) {
+tocEntries.push({ id: s.id, title: s.title, level: 0 });
+for (const p of s.parts || [])
+tocEntries.push({ id: p.id, title: p.title, level: 1 });
+}
+for (const e of tocEntries)
+flow.place(tocUnits(e, flow.width, ctx));
+const outline = [];
+for (const s of spec.sections) {
+flow.sectionLandscape = !!s.landscape;
+ctx.sectionLandscape = flow.sectionLandscape;
+flow.newPage(!!s.landscape);
+const item = { title: (0, doc_tree_1.markInvisible)(s.title), page: flow.pageIndex, y: flow.page.height - MARGIN_TOP + 10, children: [] };
+outline.push(item);
+flow.place(headingUnits(s.title, 16, ctx, flow.width, s.id));
+flow.page.line(MARGIN_X, flow.y + 2, MARGIN_X + flow.width, flow.y + 2, [0.1, 0.2, 0.32], 1);
+flow.y -= 8;
+flow.place(units((0, doc_tree_1.bodyNode)(s.body), body, flow.width, ctx));
+for (const p of s.parts || []) {
+flow.y -= 8;
+const need = 60;
+if (flow.free < need || flow.landscape !== flow.sectionLandscape)
+flow.newPage(flow.sectionLandscape);
+item.children.push({ title: (0, doc_tree_1.markInvisible)(p.title), page: flow.pageIndex, y: flow.y + 10 });
+flow.place(headingUnits(p.title, 12.5, ctx, flow.width, p.id));
+flow.place(units((0, doc_tree_1.bodyNode)(p.body), body, flow.width, ctx));
+}
+if (!item.children || !item.children.length)
+delete item.children;
+}
+for (const l of ctx.pending) {
+if (!l.to)
+continue;
+if ('uri' in l.to)
+l.page.link(l.x, l.y, l.w, l.h, { uri: l.to.uri });
+else {
+const a = flow.anchors.get(l.to.ref);
+if (a)
+l.page.link(l.x, l.y, l.w, l.h, { page: a.page, y: a.y });
+}
+}
+for (const f of ctx.deferred)
+f();
+doc.outline = outline.filter((o) => true);
+const total = doc.pages.length;
+doc.pages.forEach((p, i) => {
+const y = 28;
+const label = (0, pdf_text_1.toWinAnsi)('Page ' + (i + 1) + ' of ' + total);
+const lw = (0, pdf_fonts_1.textWidth)(label, 'regular', 8);
+p.line(MARGIN_X, y + 11, p.width - MARGIN_X, y + 11, RULE, 0.4);
+p.text(label, p.width - MARGIN_X - lw, y, 'regular', 8, MUTED);
+let t = (0, pdf_text_1.toWinAnsi)(spec.title).replace(/\n/g, ' ');
+const room = p.width - 2 * MARGIN_X - lw - 16;
+if ((0, pdf_fonts_1.textWidth)(t, 'regular', 8) > room) {
+const cut = (0, pdf_text_1.cutAt)(t, 'regular', 8, room - (0, pdf_fonts_1.textWidth)('...', 'regular', 8), false);
+t = t.slice(0, Math.max(0, cut)) + '...';
+}
+p.text(t, MARGIN_X, y, 'regular', 8, MUTED);
+});
+void ctx.omitted;
+const id = opts.fingerprint && HEX.test(opts.fingerprint) ? opts.fingerprint.toLowerCase() : undefined;
+return doc.build({ title, id, compress: opts.compress });
+}
+function headingUnits(text, size, ctx, width, anchor) {
+const ls = flowUnits(node1(text), { ...base(size), font: 'bold', color: [0.1, 0.2, 0.32] }, width, ctx, 'left');
+if (ls.length) {
+ls[0] = { ...ls[0], anchor, keepNext: true };
+ls[ls.length - 1] = { ...ls[ls.length - 1], keepNext: true };
+}
+return ls;
+}
+function tocUnits(e, width, ctx) {
+const indent = e.level * 16;
+const numW = 28;
+const st = { ...base(e.level ? 9.5 : 10.5), font: e.level ? 'regular' : 'bold' };
+const lines = layoutLines(atomsOf(node1(e.title), st), width - indent - numW, st.size);
+return lines.map((ln, i) => ({
+h: ln.h + (i === lines.length - 1 ? (e.level ? 1 : 3) : 0),
+draw: (page, x, yTop) => {
+const baseline = yTop - ln.size * 0.95;
+for (const p of ln.frags)
+page.text(p.frag.codes, x + indent + p.x, baseline, st.font, st.size, LINK);
+ctx.pending.push({ page, x: x + indent, y: baseline - 3, w: width - indent, h: ln.size * 1.3, to: { ref: e.id } });
+if (i === 0) {
+ctx.deferred.push(() => {
+const a = ctxAnchor(ctx, e.id);
+if (a === undefined)
+return;
+const label = (0, pdf_text_1.toWinAnsi)(String(a + 1));
+page.text(label, x + width - (0, pdf_fonts_1.textWidth)(label, st.font, st.size), baseline, st.font, st.size, BLACK);
+});
+}
+},
+}));
+}
+const anchorsOf = new WeakMap();
+function ctxAnchor(ctx, id) {
+const f = anchorsOf.get(ctx);
+const a = f ? f.anchors.get(id) : undefined;
+return a ? a.page : undefined;
+}
+void pdf_fonts_1.codeWidth;
+void pdf_file_1.num;
+void null;
+void null;
+
+};
+__defs["model/pdf-pages"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PdfDocument = exports.Page = void 0;
+exports.parseColor = parseColor;
+exports.asciiUri = asciiUri;
+const pdf_file_1 = __req("model/pdf-file");
+const pdf_deflate_1 = __req("model/pdf-deflate");
+const pdf_fonts_1 = __req("model/pdf-fonts");
+function parseColor(c) {
+if (!c)
+return null;
+const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
+if (m) {
+const h = m[1].length === 3 ? m[1].replace(/./g, (x) => x + x) : m[1];
+return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+}
+const rgb = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)/i.exec(c.trim());
+if (rgb)
+return [Math.min(255, +rgb[1]) / 255, Math.min(255, +rgb[2]) / 255, Math.min(255, +rgb[3]) / 255];
+const names = { black: [0, 0, 0], white: [1, 1, 1], red: [1, 0, 0], green: [0, 0.5, 0], blue: [0, 0, 1], gray: [0.5, 0.5, 0.5], grey: [0.5, 0.5, 0.5] };
+return names[c.trim().toLowerCase()] || null;
+}
+const rgbOps = (c) => (0, pdf_file_1.num)(c[0], 3) + ' ' + (0, pdf_file_1.num)(c[1], 3) + ' ' + (0, pdf_file_1.num)(c[2], 3);
+class Page {
+constructor(width, height) {
+this.width = width;
+this.height = height;
+this.ops = [];
+this.links = [];
+this.alphas = new Map();
+}
+text(codes, x, y, font, size, color = [0, 0, 0]) {
+if (codes === '')
+return;
+this.ops.push(`BT ${rgbOps(color)} rg /${pdf_fonts_1.FONTS[font].res} ${(0, pdf_file_1.num)(size, 2)} Tf ${(0, pdf_file_1.num)(x, 2)} ${(0, pdf_file_1.num)(y, 2)} Td ${(0, pdf_file_1.pdfString)(codes)} Tj ET`);
+}
+rect(x, y, w, h, fill, stroke, lineWidth = 0.5) {
+if (!fill && !stroke)
+return;
+let o = '';
+if (fill)
+o += rgbOps(fill) + ' rg ';
+if (stroke)
+o += rgbOps(stroke) + ' RG ' + (0, pdf_file_1.num)(lineWidth, 2) + ' w ';
+o += `${(0, pdf_file_1.num)(x, 2)} ${(0, pdf_file_1.num)(y, 2)} ${(0, pdf_file_1.num)(w, 2)} ${(0, pdf_file_1.num)(h, 2)} re ` + (fill && stroke ? 'B' : fill ? 'f' : 'S');
+this.ops.push(o);
+}
+line(x1, y1, x2, y2, stroke = [0, 0, 0], lineWidth = 0.5) {
+this.ops.push(`${rgbOps(stroke)} RG ${(0, pdf_file_1.num)(lineWidth, 2)} w ${(0, pdf_file_1.num)(x1, 2)} ${(0, pdf_file_1.num)(y1, 2)} m ${(0, pdf_file_1.num)(x2, 2)} ${(0, pdf_file_1.num)(y2, 2)} l S`);
+}
+alpha(fill, stroke) {
+const q = (v) => {
+const c = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+const r = Math.round(c * 1000);
+return c > 0 && r === 0 ? 1 : r;
+};
+const f = q(fill);
+const s = q(stroke);
+const name = 'GS' + f + '_' + s;
+this.alphas.set(name, [f / 1000, s / 1000]);
+return name;
+}
+raw(op) {
+this.ops.push(op);
+}
+link(x, y, w, h, to) {
+this.links.push({ x, y, w, h, to });
+}
+content() {
+return this.ops.join('\n') + '\n';
+}
+}
+exports.Page = Page;
+class PdfDocument {
+constructor() {
+this.pages = [];
+this.outline = [];
+}
+addPage(width, height) {
+const p = new Page(width, height);
+this.pages.push(p);
+return p;
+}
+build(opts) {
+const f = new pdf_file_1.PdfFile();
+const root = f.reserve();
+const info = f.reserve();
+const pagesObj = f.reserve();
+const fontObjs = {};
+for (const k of pdf_fonts_1.FONT_ORDER)
+fontObjs[pdf_fonts_1.FONTS[k].res] = f.add(`<< /Type /Font /Subtype /Type1 /BaseFont ${(0, pdf_file_1.pdfName)(pdf_fonts_1.FONTS[k].base)} /Encoding /WinAnsiEncoding >>`);
+const fontDict = '<< ' + pdf_fonts_1.FONT_ORDER.map((k) => `/${pdf_fonts_1.FONTS[k].res} ${fontObjs[pdf_fonts_1.FONTS[k].res]} 0 R`).join(' ') + ' >>';
+const pageObjs = this.pages.map(() => f.reserve());
+const compress = opts.compress !== false;
+this.pages.forEach((p, i) => {
+const raw = new Uint8Array(p.content().length);
+const c = p.content();
+for (let k = 0; k < c.length; k++)
+raw[k] = c.charCodeAt(k) & 0xff;
+const data = compress ? (0, pdf_deflate_1.zlibCompress)(raw) : raw;
+const contents = f.addStream(compress ? '/Filter /FlateDecode' : '', data);
+const annots = [];
+for (const l of p.links) {
+const rect = `/Rect [${(0, pdf_file_1.num)(l.x, 2)} ${(0, pdf_file_1.num)(l.y, 2)} ${(0, pdf_file_1.num)(l.x + l.w, 2)} ${(0, pdf_file_1.num)(l.y + l.h, 2)}]`;
+let action;
+if ('uri' in l.to)
+action = `/A << /S /URI /URI ${(0, pdf_file_1.pdfString)(asciiUri(l.to.uri))} >>`;
+else {
+const target = Math.max(0, Math.min(this.pages.length - 1, l.to.page));
+action = `/Dest [${pageObjs[target]} 0 R /XYZ 0 ${(0, pdf_file_1.num)(l.to.y, 2)} null]`;
+}
+annots.push(f.add(`<< /Type /Annot /Subtype /Link ${rect} /Border [0 0 0] ${action} >>`));
+}
+f.set(pageObjs[i], `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${(0, pdf_file_1.num)(p.width, 2)} ${(0, pdf_file_1.num)(p.height, 2)}] /Resources << /Font ${fontDict}${p.alphas.size ? ' /ExtGState << ' + Array.from(p.alphas.keys()).sort().map((k) => `/${k} << /ca ${(0, pdf_file_1.num)(p.alphas.get(k)[0], 3)} /CA ${(0, pdf_file_1.num)(p.alphas.get(k)[1], 3)} >>`).join(' ') + ' >>' : ''} >> /Contents ${contents} 0 R` + (annots.length ? ` /Annots [${annots.map((a) => a + ' 0 R').join(' ')}]` : '') + ' >>');
+});
+f.set(pagesObj, `<< /Type /Pages /Count ${this.pages.length} /Kids [${pageObjs.map((o) => o + ' 0 R').join(' ')}] >>`);
+let outlines = 0;
+if (this.outline.length) {
+outlines = f.reserve();
+const count = this.writeOutline(f, this.outline, outlines, pageObjs);
+f.set(outlines, `<< /Type /Outlines /First ${count.first} 0 R /Last ${count.last} 0 R /Count ${count.total} >>`);
+}
+f.set(info, `<< /Title ${(0, pdf_file_1.pdfTextString)(opts.title)} /Producer ${(0, pdf_file_1.pdfTextString)('NetAtlas')} >>`);
+f.set(root, `<< /Type /Catalog /Pages ${pagesObj} 0 R${outlines ? ` /Outlines ${outlines} 0 R /PageMode /UseOutlines` : ''} >>`);
+return f.build(root, info, opts.id);
+}
+writeOutline(f, items, parent, pageObjs) {
+const nums = items.map(() => f.reserve());
+let total = items.length;
+items.forEach((it, i) => {
+const page = pageObjs[Math.max(0, Math.min(pageObjs.length - 1, it.page))];
+let kids = '';
+if (it.children && it.children.length) {
+const k = this.writeOutline(f, it.children, nums[i], pageObjs);
+kids = ` /First ${k.first} 0 R /Last ${k.last} 0 R /Count ${k.total}`;
+total += k.total;
+}
+f.set(nums[i], `<< /Title ${(0, pdf_file_1.pdfTextString)(it.title)} /Parent ${parent} 0 R` + (i > 0 ? ` /Prev ${nums[i - 1]} 0 R` : '') + (i < items.length - 1 ? ` /Next ${nums[i + 1]} 0 R` : '') + ` /Dest [${page} 0 R /XYZ 0 ${(0, pdf_file_1.num)(it.y, 2)} null]` + kids + ' >>');
+});
+return { first: nums[0], last: nums[nums.length - 1], total };
+}
+}
+exports.PdfDocument = PdfDocument;
+function asciiUri(u) {
+let out = '';
+for (const ch of u) {
+const cp = ch.codePointAt(0);
+if (cp > 32 && cp < 127 && ch !== '\\')
+out += ch;
+else
+for (const b of utf8Bytes(cp))
+out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
+}
+return out;
+}
+function utf8Bytes(cp) {
+if (cp >= 0xd800 && cp <= 0xdfff)
+cp = 0xfffd;
+if (cp < 0x80)
+return [cp];
+if (cp < 0x800)
+return [0xc0 | (cp >> 6), 0x80 | (cp & 63)];
+if (cp < 0x10000)
+return [0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63)];
+return [0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63)];
+}
+
+};
+__defs["model/pdf-file"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PdfFile = void 0;
+exports.num = num;
+exports.pdfString = pdfString;
+exports.pdfName = pdfName;
+exports.pdfTextString = pdfTextString;
+function num(n, decimals = 3) {
+if (!Number.isFinite(n))
+return '0';
+if (n > 1e15)
+n = 1e15;
+else if (n < -1e15)
+n = -1e15;
+const f = Math.pow(10, decimals);
+const r = Math.round(Math.abs(n) * f);
+if (r === 0)
+return '0';
+const whole = Math.floor(r / f);
+const frac = r - whole * f;
+let s = String(whole);
+if (frac)
+s += '.' + String(frac).padStart(decimals, '0').replace(/0+$/, '');
+return (n < 0 ? '-' : '') + s;
+}
+function pdfString(codes) {
+let out = '(';
+for (let i = 0; i < codes.length; i++) {
+const c = codes.charCodeAt(i) & 0xff;
+if (c === 0x5c)
+out += '\\\\';
+else if (c === 0x28)
+out += '\\(';
+else if (c === 0x29)
+out += '\\)';
+else if (c === 0x0a)
+out += '\\n';
+else if (c === 0x0d)
+out += '\\r';
+else if (c < 32 || c > 126)
+out += '\\' + c.toString(8).padStart(3, '0');
+else
+out += String.fromCharCode(c);
+}
+return out + ')';
+}
+function pdfName(s) {
+let out = '/';
+for (const b of utf8(s)) {
+const ch = String.fromCharCode(b);
+out += b < 33 || b > 126 || '#()<>[]{}/%'.indexOf(ch) >= 0 ? '#' + b.toString(16).toUpperCase().padStart(2, '0') : ch;
+}
+return out;
+}
+function pdfTextString(s) {
+let hex = 'FEFF';
+for (let i = 0; i < s.length; i++) {
+let c = s.charCodeAt(i);
+if (c >= 0xd800 && c <= 0xdbff) {
+const d = s.charCodeAt(i + 1);
+if (d >= 0xdc00 && d <= 0xdfff) {
+hex += c.toString(16).toUpperCase().padStart(4, '0');
+c = d;
+i++;
+}
+else
+c = 0xfffd;
+}
+else if (c >= 0xdc00 && c <= 0xdfff)
+c = 0xfffd;
+hex += c.toString(16).toUpperCase().padStart(4, '0');
+}
+return '<' + hex + '>';
+}
+function utf8(s) {
+const out = [];
+for (const ch of s) {
+let cp = ch.codePointAt(0);
+if (cp >= 0xd800 && cp <= 0xdfff)
+cp = 0xfffd;
+if (cp < 0x80)
+out.push(cp);
+else if (cp < 0x800)
+out.push(0xc0 | (cp >> 6), 0x80 | (cp & 63));
+else if (cp < 0x10000)
+out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+else
+out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+}
+return out;
+}
+const ASCII = /^[\x09\x0a\x0d\x20-\x7e]*$/;
+class PdfFile {
+constructor() {
+this.bodies = [];
+}
+add(body) {
+this.bodies.push(this.checked(body));
+return this.bodies.length;
+}
+reserve() {
+this.bodies.push(null);
+return this.bodies.length;
+}
+set(n, body) {
+if (n < 1 || n > this.bodies.length || this.bodies[n - 1] !== null)
+throw new Error('pdf: object ' + n + ' is not reserved');
+this.bodies[n - 1] = this.checked(body);
+}
+addStream(dict, data, n) {
+const head = '<< ' + this.checked(dict) + ' /Length ' + data.length + ' >>\nstream\n';
+const tail = '\nendstream';
+const bytes = new Uint8Array(head.length + data.length + tail.length);
+for (let i = 0; i < head.length; i++)
+bytes[i] = head.charCodeAt(i);
+bytes.set(data, head.length);
+for (let i = 0; i < tail.length; i++)
+bytes[head.length + data.length + i] = tail.charCodeAt(i);
+if (n === undefined) {
+this.bodies.push(bytes);
+return this.bodies.length;
+}
+if (n < 1 || n > this.bodies.length || this.bodies[n - 1] !== null)
+throw new Error('pdf: object ' + n + ' is not reserved');
+this.bodies[n - 1] = bytes;
+return n;
+}
+checked(body) {
+if (!ASCII.test(body))
+throw new Error('pdf: an object body must be ASCII (escape strings with pdfString / pdfTextString)');
+return body;
+}
+get count() {
+return this.bodies.length;
+}
+build(root, info, id) {
+const chunks = [];
+let length = 0;
+const push = (c) => {
+chunks.push(c);
+length += c.length;
+};
+push('%PDF-1.7\n');
+push(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+const offsets = [];
+for (let i = 0; i < this.bodies.length; i++) {
+const b = this.bodies[i];
+if (b === null)
+throw new Error('pdf: object ' + (i + 1) + ' was reserved and never set');
+offsets.push(length);
+push(i + 1 + ' 0 obj\n');
+push(b);
+push('\nendobj\n');
+}
+const xref = length;
+let x = 'xref\n0 ' + (this.bodies.length + 1) + '\n0000000000 65535 f \n';
+for (const o of offsets)
+x += String(o).padStart(10, '0') + ' 00000 n \n';
+push(x);
+let t = 'trailer\n<< /Size ' + (this.bodies.length + 1) + ' /Root ' + root + ' 0 R';
+if (info !== undefined)
+t += ' /Info ' + info + ' 0 R';
+if (id !== undefined && /^([0-9a-fA-F]{2})+$/.test(id))
+t += ' /ID [<' + id + '> <' + id + '>]';
+t += ' >>\nstartxref\n' + xref + '\n%%EOF\n';
+push(t);
+const out = new Uint8Array(length);
+let p = 0;
+for (const c of chunks) {
+if (typeof c === 'string')
+for (let i = 0; i < c.length; i++)
+out[p++] = c.charCodeAt(i);
+else {
+out.set(c, p);
+p += c.length;
+}
+}
+return out;
+}
+}
+exports.PdfFile = PdfFile;
+
+};
+__defs["model/pdf-deflate"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.zlibCompress = zlibCompress;
+const LEN_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LEN_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+class Bits {
+constructor() {
+this.out = [];
+this.acc = 0;
+this.n = 0;
+}
+bits(v, count) {
+this.acc |= v << this.n;
+this.n += count;
+while (this.n >= 8) {
+this.out.push(this.acc & 255);
+this.acc >>>= 8;
+this.n -= 8;
+}
+}
+code(v, len) {
+let r = 0;
+for (let i = 0; i < len; i++)
+r |= ((v >> i) & 1) << (len - 1 - i);
+this.bits(r, len);
+}
+finish() {
+if (this.n > 0)
+this.out.push(this.acc & 255);
+this.acc = 0;
+this.n = 0;
+return this.out;
+}
+}
+function literal(b, sym) {
+if (sym < 144)
+b.code(0x30 + sym, 8);
+else if (sym < 256)
+b.code(0x190 + sym - 144, 9);
+else if (sym < 280)
+b.code(sym - 256, 7);
+else
+b.code(0xc0 + sym - 280, 8);
+}
+function adler32(data) {
+let a = 1;
+let b = 0;
+for (let i = 0; i < data.length; i++) {
+a = (a + data[i]) % 65521;
+b = (b + a) % 65521;
+}
+return ((b << 16) | a) >>> 0;
+}
+function zlibCompress(data) {
+const b = new Bits();
+b.bits(1, 1);
+b.bits(1, 2);
+const HASH = 1 << 15;
+const head = new Int32Array(HASH).fill(-1);
+const prev = new Int32Array(data.length).fill(-1);
+const hash = (i) => ((data[i] << 10) ^ (data[i + 1] << 5) ^ data[i + 2]) & (HASH - 1);
+const insert = (i) => {
+if (i + 2 < data.length) {
+const h = hash(i);
+prev[i] = head[h];
+head[h] = i;
+}
+};
+let i = 0;
+while (i < data.length) {
+let bestLen = 0;
+let bestDist = 0;
+if (i + 2 < data.length) {
+let cand = head[hash(i)];
+let chain = 32;
+while (cand >= 0 && chain-- > 0 && i - cand <= 32768) {
+let l = 0;
+while (l < 258 && i + l < data.length && data[cand + l] === data[i + l])
+l++;
+if (l > bestLen) {
+bestLen = l;
+bestDist = i - cand;
+if (l === 258)
+break;
+}
+cand = prev[cand];
+}
+}
+if (bestLen >= 3) {
+let li = 28;
+while (LEN_BASE[li] > bestLen)
+li--;
+literal(b, 257 + li);
+if (LEN_EXTRA[li])
+b.bits(bestLen - LEN_BASE[li], LEN_EXTRA[li]);
+let di = 29;
+while (DIST_BASE[di] > bestDist)
+di--;
+b.code(di, 5);
+if (DIST_EXTRA[di])
+b.bits(bestDist - DIST_BASE[di], DIST_EXTRA[di]);
+for (let k = 0; k < bestLen; k++)
+insert(i + k);
+i += bestLen;
+}
+else {
+literal(b, data[i]);
+insert(i);
+i++;
+}
+}
+literal(b, 256);
+const body = b.finish();
+const ad = adler32(data);
+const out = new Uint8Array(2 + body.length + 4);
+out[0] = 0x78;
+out[1] = 0x01;
+out.set(body, 2);
+out[out.length - 4] = ad >>> 24;
+out[out.length - 3] = (ad >>> 16) & 255;
+out[out.length - 2] = (ad >>> 8) & 255;
+out[out.length - 1] = ad & 255;
+return out;
+}
+
+};
+__defs["model/pdf-fonts"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.FONT_ORDER = exports.FONTS = void 0;
+exports.codeWidth = codeWidth;
+exports.textWidth = textWidth;
+exports.FONTS = {
+regular: { res: 'F1', base: 'Helvetica' },
+bold: { res: 'F2', base: 'Helvetica-Bold' },
+italic: { res: 'F3', base: 'Helvetica-Oblique' },
+mono: { res: 'F4', base: 'Courier' },
+};
+exports.FONT_ORDER = ['regular', 'bold', 'italic', 'mono'];
+const HELVETICA = [
+278, 278, 355, 556, 556, 889, 667, 222, 333, 333, 389, 584, 278, 584, 278, 278,
+556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+1010, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+222, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584, 0,
+556, 0, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0,
+0, 222, 222, 333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 0, 500, 667,
+278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333,
+400, 584, 333, 333, 333, 556, 537, 278, 333, 333, 365, 556, 834, 834, 834, 611,
+667, 667, 667, 667, 667, 667, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278,
+722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611,
+556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278,
+556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500,
+];
+const HELVETICA_BOLD = [
+278, 333, 474, 556, 556, 889, 722, 278, 333, 333, 389, 584, 278, 584, 278, 278,
+556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+278, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584, 0,
+556, 0, 278, 556, 500, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0,
+0, 278, 278, 500, 500, 350, 556, 1000, 333, 1000, 556, 333, 944, 0, 500, 667,
+278, 333, 556, 556, 556, 556, 280, 556, 333, 737, 370, 556, 584, 333, 737, 333,
+400, 584, 333, 333, 333, 611, 556, 278, 333, 333, 365, 556, 834, 834, 834, 611,
+722, 722, 722, 722, 722, 722, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278,
+722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611,
+556, 556, 556, 556, 556, 556, 889, 556, 556, 556, 556, 556, 278, 278, 278, 278,
+611, 611, 611, 611, 611, 611, 611, 584, 611, 611, 611, 611, 611, 556, 611, 556,
+];
+function codeWidth(font, code) {
+if (code < 32 || code > 255)
+return 0;
+if (font === 'mono')
+return code === 127 ? 0 : 600;
+return (font === 'bold' ? HELVETICA_BOLD : HELVETICA)[code - 32];
+}
+function textWidth(codes, font, size) {
+let w = 0;
+for (let i = 0; i < codes.length; i++)
+w += codeWidth(font, codes.charCodeAt(i));
+return (w * size) / 1000;
+}
+
+};
+__defs["model/pdf-text"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.TYPOGRAPHY = void 0;
+exports.toWinAnsi = toWinAnsi;
+exports.fromWinAnsi = fromWinAnsi;
+exports.wrapLines = wrapLines;
+exports.cutAt = cutAt;
+const doc_tree_1 = __req("model/doc-tree");
+const pdf_fonts_1 = __req("model/pdf-fonts");
+exports.TYPOGRAPHY = {
+'→': '->',
+'←': '<-',
+'↔': '<->',
+'›': '>',
+'‹': '<',
+'✓': 'ok',
+'✗': 'x',
+'⟨': '<',
+'⟩': '>',
+'≤': '<=',
+'≥': '>=',
+'≠': '!=',
+'≈': '~',
+'−': '-',
+'‑': '-',
+'‐': '-',
+'–': '\u0096',
+'•': '\u0095',
+' ': ' ',
+' ': ' ',
+' ': ' ',
+' ': ' ',
+' ': ' ',
+'…': '\u0085',
+'‘': '\u0091',
+'’': '\u0092',
+'“': '\u0093',
+'”': '\u0094',
+'€': '\u0080',
+'™': '\u0099',
+};
+const CP1252_HIGH = [0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178];
+const FROM_UNICODE = new Map();
+for (let i = 0; i < CP1252_HIGH.length; i++)
+if (CP1252_HIGH[i])
+FROM_UNICODE.set(CP1252_HIGH[i], 0x80 + i);
+function winAnsiCode(cp) {
+if (cp >= 0x20 && cp <= 0x7e)
+return cp;
+if (cp >= 0xa0 && cp <= 0xff)
+return cp;
+const h = FROM_UNICODE.get(cp);
+return h === undefined ? -1 : h;
+}
+const U_MARK = (cp) => '<U+' + cp.toString(16).toUpperCase().padStart(4, '0') + '>';
+function toWinAnsi(raw) {
+const s = (0, doc_tree_1.markInvisible)(raw.replace(/\r\n?/g, '\n')).replace(/\t/g, ' ');
+let out = '';
+for (const ch of s) {
+const cp = ch.codePointAt(0);
+if (ch === '\n') {
+out += '\n';
+continue;
+}
+const t = exports.TYPOGRAPHY[ch];
+if (t !== undefined) {
+out += t;
+continue;
+}
+const code = winAnsiCode(cp);
+out += code >= 0 ? String.fromCharCode(code) : U_MARK(cp);
+}
+return out;
+}
+function fromWinAnsi(codes) {
+let out = '';
+for (let i = 0; i < codes.length; i++) {
+const c = codes.charCodeAt(i);
+out += c >= 0x80 && c <= 0x9f ? String.fromCharCode(CP1252_HIGH[c - 0x80] || 0xfffd) : codes[i];
+}
+return out;
+}
+const SEPARATORS = '/-,:;_.';
+function wrapLines(codes, font, size, width) {
+const out = [];
+for (const para of codes.split('\n'))
+wrapParagraph(para, font, size, width, out);
+return out;
+}
+function wrapParagraph(p, font, size, width, out) {
+const start = out.length;
+const w = (s) => (0, pdf_fonts_1.textWidth)(s, font, size);
+let line = '';
+let lineW = 0;
+const flush = () => {
+out.push(line);
+line = '';
+lineW = 0;
+};
+const re = /( *)([^ ]+)|( +)$/g;
+let m;
+let first = true;
+while ((m = re.exec(p))) {
+if (m[3] !== undefined) {
+if (lineW + w(m[3]) <= width)
+line += m[3];
+break;
+}
+const space = m[1];
+let word = m[2];
+const sw = w(space);
+const ww = w(word);
+if (first) {
+first = false;
+line = space;
+lineW = sw;
+}
+else if (lineW + sw + ww <= width) {
+line += space;
+lineW += sw;
+}
+else {
+flush();
+}
+while (lineW + w(word) > width) {
+const room = width - lineW;
+if (line.length > 0 && w(word) <= width) {
+flush();
+break;
+}
+const cut = cutAt(word, font, size, room, line.length > 0);
+if (cut <= 0) {
+if (line.length > 0) {
+flush();
+continue;
+}
+line = word.slice(0, 1);
+word = word.slice(1);
+flush();
+if (!word)
+break;
+continue;
+}
+line += word.slice(0, cut);
+word = word.slice(cut);
+flush();
+if (!word)
+break;
+}
+if (word) {
+line += word;
+lineW += w(word);
+}
+}
+if (line !== '' || out.length === start)
+out.push(line);
+}
+function cutAt(word, font, size, room, preferSeparator) {
+let w = 0;
+let fit = 0;
+let sep = 0;
+for (let i = 0; i < word.length; i++) {
+const cw = ((0, pdf_fonts_1.codeWidth)(font, word.charCodeAt(i)) * size) / 1000;
+if (w + cw > room)
+break;
+w += cw;
+fit = i + 1;
+if (SEPARATORS.indexOf(word[i]) >= 0)
+sep = i + 1;
+}
+if (sep > 0 && (preferSeparator || sep >= fit / 2))
+return sep;
+return fit;
+}
+
+};
+__defs["model/pdf-vector"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.pictureSize = pictureSize;
+exports.drawPicture = drawPicture;
+const pdf_file_1 = __req("model/pdf-file");
+const pdf_text_1 = __req("model/pdf-text");
+const pdf_fonts_1 = __req("model/pdf-fonts");
+const pdf_file_2 = __req("model/pdf-file");
+const col = (c) => [c[0] / 255, c[1] / 255, c[2] / 255];
+const rg = (c) => (0, pdf_file_1.num)(c[0], 3) + ' ' + (0, pdf_file_1.num)(c[1], 3) + ' ' + (0, pdf_file_1.num)(c[2], 3);
+function pictureSize(p, maxW, maxH) {
+const pw = p.width > 0 ? p.width : 1;
+const ph = p.height > 0 ? p.height : 1;
+const scale = Math.min(maxW / pw, maxH / ph, 1.5);
+return { w: pw * scale, h: ph * scale, scale };
+}
+function drawShape(page, s) {
+const fill = s.fill && s.fillOpacity > 0 ? s.fill : null;
+const stroke = s.stroke && s.strokeOpacity > 0 && s.strokeWidth > 0 ? s.stroke : null;
+if (!fill && !stroke)
+return;
+let o = 'q ';
+if (s.fillOpacity < 1 || s.strokeOpacity < 1)
+o += '/' + page.alpha(s.fillOpacity, s.strokeOpacity) + ' gs ';
+if (fill)
+o += rg(col(fill)) + ' rg ';
+if (stroke) {
+o += rg(col(stroke)) + ' RG ' + (0, pdf_file_1.num)(s.strokeWidth, 3) + ' w ';
+o += (s.cap === 'round' ? '1' : s.cap === 'square' ? '2' : '0') + ' J ' + (s.join === 'round' ? '1' : s.join === 'bevel' ? '2' : '0') + ' j ';
+const dash = s.dash.filter((d) => Number.isFinite(d) && d >= 0);
+if (dash.length && dash.some((d) => d > 0))
+o += '[' + dash.map((d) => (0, pdf_file_1.num)(d, 3)).join(' ') + '] 0 d ';
+}
+for (const op of s.ops) {
+if (op[0] === 'M')
+o += `${(0, pdf_file_1.num)(op[1])} ${(0, pdf_file_1.num)(op[2])} m `;
+else if (op[0] === 'L')
+o += `${(0, pdf_file_1.num)(op[1])} ${(0, pdf_file_1.num)(op[2])} l `;
+else if (op[0] === 'C')
+o += `${(0, pdf_file_1.num)(op[1])} ${(0, pdf_file_1.num)(op[2])} ${(0, pdf_file_1.num)(op[3])} ${(0, pdf_file_1.num)(op[4])} ${(0, pdf_file_1.num)(op[5])} ${(0, pdf_file_1.num)(op[6])} c `;
+else
+o += 'h ';
+}
+o += fill && stroke ? (s.evenOdd ? 'B*' : 'B') : fill ? (s.evenOdd ? 'f*' : 'f') : 'S';
+page.raw(o + ' Q');
+}
+function fontOf(t) {
+return t.mono ? 'mono' : t.bold ? 'bold' : t.italic ? 'italic' : 'regular';
+}
+function drawText(page, t) {
+const codes = (0, pdf_text_1.toWinAnsi)(t.text).replace(/\n/g, ' ');
+if (codes.trim() === '' || !(t.size > 0))
+return;
+const font = fontOf(t);
+const w = (0, pdf_fonts_1.textWidth)(codes, font, t.size);
+const dx = t.anchor === 'middle' ? -w / 2 : t.anchor === 'end' ? -w : 0;
+const a = (t.angle * Math.PI) / 180;
+const c = Math.cos(a);
+const s = Math.sin(a);
+const ox = t.x + dx * c;
+const oy = t.y + dx * s;
+const res = pdf_fonts_1.FONTS[font].res;
+const fill = t.fill && t.fillOpacity > 0 ? t.fill : null;
+const stroke = t.stroke && t.strokeOpacity > 0 && t.strokeWidth > 0 ? t.stroke : null;
+if (!fill && !stroke)
+return;
+const tm = `${(0, pdf_file_1.num)(c, 4)} ${(0, pdf_file_1.num)(s, 4)} ${(0, pdf_file_1.num)(s, 4)} ${(0, pdf_file_1.num)(-c, 4)} ${(0, pdf_file_1.num)(ox)} ${(0, pdf_file_1.num)(oy)} Tm`;
+const show = `${(0, pdf_file_2.pdfString)(codes)} Tj`;
+let o = 'q ';
+if (t.fillOpacity < 1 || t.strokeOpacity < 1)
+o += '/' + page.alpha(t.fillOpacity, t.strokeOpacity) + ' gs ';
+o += `BT /${res} ${(0, pdf_file_1.num)(t.size, 2)} Tf ${tm} `;
+if (stroke && (t.strokeFirst || !fill)) {
+o += `${rg(col(stroke))} RG ${(0, pdf_file_1.num)(t.strokeWidth, 3)} w 1 j 1 Tr ${show} `;
+}
+if (fill)
+o += `${rg(col(fill))} rg 0 Tr ${show} `;
+page.raw(o + 'ET Q');
+}
+function drawPicture(page, p, x, yTop, scale) {
+const w = p.width * scale;
+const h = p.height * scale;
+page.raw(`q ${(0, pdf_file_1.num)(x, 2)} ${(0, pdf_file_1.num)(yTop - h, 2)} ${(0, pdf_file_1.num)(w, 2)} ${(0, pdf_file_1.num)(h, 2)} re W n ${(0, pdf_file_1.num)(scale, 5)} 0 0 ${(0, pdf_file_1.num)(-scale, 5)} ${(0, pdf_file_1.num)(x, 2)} ${(0, pdf_file_1.num)(yTop, 2)} cm`);
+for (const it of p.items) {
+if (it.kind === 'shape')
+drawShape(page, it);
+else
+drawText(page, it);
+}
+page.raw('Q');
+}
+
+};
 __defs["analysis/cable-plan-html"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.cablePlanHtmlOf = cablePlanHtmlOf;
+exports.cablePlanSpec = cablePlanSpec;
 exports.cablePlanHtml = cablePlanHtml;
+exports.cablePlanPdf = cablePlanPdf;
 const html_doc_1 = __req("model/html-doc");
+const fingerprint_1 = __req("model/fingerprint");
+const pdf_doc_1 = __req("model/pdf-doc");
 const cable_plan_1 = __req("analysis/cable-plan");
 const loc = (p) => (0, cable_plan_1.locationText)(p);
 function endCell(e) {
@@ -78783,6 +80697,9 @@ doc.length ? (0, html_doc_1.join)(doc.map((d) => (0, html_doc_1.docLink)(d, base
 }
 const sectionTitle = (_n, s) => s;
 function cablePlanHtmlOf(model, plan, meta) {
+return (0, html_doc_1.htmlDocument)(cablePlanSpec(model, plan, meta));
+}
+function cablePlanSpec(model, plan, meta) {
 const base = model.docBase;
 const used = plan.ports.filter((p) => !p.free).length;
 const missingCount = plan.missing.reduce((n, g) => n + g.items.length, 0);
@@ -78823,7 +80740,7 @@ body: [
 const cableRows = (c) => [
 (0, html_doc_1.strong)(c.cableId),
 [c.kind === 'interconnect' ? 'interconnect' : '', c.label].filter((x) => x).join(' · '),
-[c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology].filter((x) => x),
+(0, html_doc_1.join)([c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology], ' · '),
 endCell(c.a),
 endCell(c.b),
 [(0, html_doc_1.code)(c.labelA), (0, html_doc_1.br)(), (0, html_doc_1.code)(c.labelB), c.more.length ? [(0, html_doc_1.br)(), 'also: ' + c.more.join(', ')] : ''],
@@ -78914,7 +80831,7 @@ body: plan.missing.map((g) => (0, html_doc_1.block)([
 g.items.length ? (0, html_doc_1.list)(g.items.map((i) => (0, html_doc_1.code)(i))) : null,
 ])),
 };
-return (0, html_doc_1.htmlDocument)({
+return {
 title: `${plan.title || 'Network'} — cable and port plan`,
 subtitle: 'Cable and port plan',
 meta: [
@@ -78925,10 +80842,13 @@ meta: [
 ['Basis', 'The configured model (static); not an inspection of installed equipment'],
 ],
 sections: [summary, bom, cables, sheets, ports, logical, tests, missing],
-});
+};
 }
 function cablePlanHtml(model, meta) {
 return cablePlanHtmlOf(model, (0, cable_plan_1.buildCablePlan)(model), meta);
+}
+function cablePlanPdf(model, meta) {
+return (0, pdf_doc_1.pdfDocument)(cablePlanSpec(model, (0, cable_plan_1.buildCablePlan)(model), meta), { fingerprint: (0, fingerprint_1.fingerprintId)(model) });
 }
 
 };
@@ -79395,6 +81315,525 @@ deviceAttrKeys: sortKeys(sheets.reduce((a, s) => a.concat(...s.devices.map((d) =
 }
 
 };
+__defs["ui/vector-walk"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.parseTransform = parseTransform;
+exports.parsePaint = parsePaint;
+exports.parsePathData = parsePathData;
+exports.svgToVectors = svgToVectors;
+const IDENTITY = [1, 0, 0, 1, 0, 0];
+function multiply(m, n) {
+return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+}
+const NUM = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
+function numbers(s) {
+return (s.match(NUM) || []).map(Number);
+}
+function parseTransform(s) {
+var _a, _b, _c;
+if (!s || !s.trim())
+return IDENTITY;
+let m = IDENTITY;
+const re = /\s*,?\s*([a-zA-Z]+)\s*\(([^)]*)\)/g;
+let at = 0;
+for (let x = re.exec(s); x; x = re.exec(s)) {
+if (x.index !== at)
+return null;
+at = re.lastIndex;
+const a = numbers(x[2]);
+let t;
+switch (x[1]) {
+case 'matrix':
+if (a.length !== 6)
+return null;
+t = [a[0], a[1], a[2], a[3], a[4], a[5]];
+break;
+case 'translate':
+t = [1, 0, 0, 1, a[0] || 0, a[1] || 0];
+break;
+case 'scale':
+t = [(_a = a[0]) !== null && _a !== void 0 ? _a : 1, 0, 0, (_c = (_b = a[1]) !== null && _b !== void 0 ? _b : a[0]) !== null && _c !== void 0 ? _c : 1, 0, 0];
+break;
+case 'rotate': {
+const r = ((a[0] || 0) * Math.PI) / 180;
+const c = Math.cos(r);
+const sn = Math.sin(r);
+const cx = a[1] || 0;
+const cy = a[2] || 0;
+t = [c, sn, -sn, c, cx - c * cx + sn * cy, cy - sn * cx - c * cy];
+break;
+}
+case 'skewX':
+t = [1, 0, Math.tan(((a[0] || 0) * Math.PI) / 180), 1, 0, 0];
+break;
+case 'skewY':
+t = [1, Math.tan(((a[0] || 0) * Math.PI) / 180), 0, 1, 0, 0];
+break;
+default:
+return null;
+}
+m = multiply(m, t);
+}
+return s.slice(at).trim() ? null : m;
+}
+const NAMED = { black: [0, 0, 0], white: [255, 255, 255], red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255], gray: [128, 128, 128], grey: [128, 128, 128] };
+function parsePaint(v) {
+const s = v.trim().toLowerCase();
+if (s === 'none' || s === 'transparent' || s === '')
+return null;
+let m = /^#([0-9a-f]{3})$/.exec(s);
+if (m)
+return [0, 1, 2].map((i) => parseInt(m[1][i] + m[1][i], 16));
+m = /^#([0-9a-f]{6})$/.exec(s);
+if (m)
+return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)\s*(?:[,/]\s*[\d.]+%?\s*)?\)$/.exec(s);
+if (m)
+return [m[1], m[2], m[3]].map((x) => Math.max(0, Math.min(255, Math.round(parseFloat(x)))));
+return NAMED[s];
+}
+const ROOT_STYLE = { fill: '#000', fillOpacity: 1, fillRule: 'nonzero', stroke: 'none', strokeOpacity: 1, strokeWidth: 1, dash: 'none', cap: 'butt', join: 'miter', paintOrder: 'normal', fontFamily: 'sans-serif', fontSize: 16, fontWeight: 'normal', fontStyle: 'normal', anchor: 'start', visibility: 'visible' };
+const r3 = (v) => {
+const x = Math.round(v * 1000) / 1000;
+return x === 0 ? 0 : x;
+};
+const num = (v, def) => {
+if (v === null)
+return def;
+const x = parseFloat(v);
+return Number.isFinite(x) ? x : def;
+};
+const opacity = (v, def) => {
+if (v === null)
+return def;
+const x = v.trim().endsWith('%') ? parseFloat(v) / 100 : parseFloat(v);
+return Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : def;
+};
+const KAPPA = 0.5522847498307936;
+class PathBuilder {
+constructor() {
+this.ops = [];
+this.x = 0;
+this.y = 0;
+this.sx = 0;
+this.sy = 0;
+}
+move(x, y) {
+this.ops.push(['M', x, y]);
+this.x = this.sx = x;
+this.y = this.sy = y;
+}
+line(x, y) {
+this.ops.push(['L', x, y]);
+this.x = x;
+this.y = y;
+}
+curve(x1, y1, x2, y2, x, y) {
+this.ops.push(['C', x1, y1, x2, y2, x, y]);
+this.x = x;
+this.y = y;
+}
+close() {
+this.ops.push(['Z']);
+this.x = this.sx;
+this.y = this.sy;
+}
+get at() {
+return [this.x, this.y];
+}
+arc(rx, ry, rotDeg, large, sweep, x, y) {
+const x0 = this.x;
+const y0 = this.y;
+if (x0 === x && y0 === y)
+return;
+rx = Math.abs(rx);
+ry = Math.abs(ry);
+if (!rx || !ry)
+return this.line(x, y);
+const phi = (rotDeg * Math.PI) / 180;
+const cos = Math.cos(phi);
+const sin = Math.sin(phi);
+const dx = (x0 - x) / 2;
+const dy = (y0 - y) / 2;
+const x1p = cos * dx + sin * dy;
+const y1p = -sin * dx + cos * dy;
+const lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+if (lambda > 1) {
+rx *= Math.sqrt(lambda);
+ry *= Math.sqrt(lambda);
+}
+const num2 = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+const den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+const co = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, num2 / den));
+const cxp = (co * rx * y1p) / ry;
+const cyp = (-co * ry * x1p) / rx;
+const cx = cos * cxp - sin * cyp + (x0 + x) / 2;
+const cy = sin * cxp + cos * cyp + (y0 + y) / 2;
+const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+const t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+let dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+if (!sweep && dt > 0)
+dt -= 2 * Math.PI;
+else if (sweep && dt < 0)
+dt += 2 * Math.PI;
+const n = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 2) - 1e-9));
+const step = dt / n;
+const k = (4 / 3) * Math.tan(step / 4);
+const pt = (t) => [cx + rx * Math.cos(t) * cos - ry * Math.sin(t) * sin, cy + rx * Math.cos(t) * sin + ry * Math.sin(t) * cos];
+const dv = (t) => [-rx * Math.sin(t) * cos - ry * Math.cos(t) * sin, -rx * Math.sin(t) * sin + ry * Math.cos(t) * cos];
+let t = t1;
+for (let i = 0; i < n; i++) {
+const [ax, ay] = pt(t);
+const [adx, ady] = dv(t);
+const t2 = t + step;
+const [bx, by] = i === n - 1 ? [x, y] : pt(t2);
+const [bdx, bdy] = dv(t2);
+this.curve(ax + k * adx, ay + k * ady, bx - k * bdx, by - k * bdy, bx, by);
+t = t2;
+}
+}
+ellipse(cx, cy, rx, ry) {
+const kx = rx * KAPPA;
+const ky = ry * KAPPA;
+this.move(cx + rx, cy);
+this.curve(cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
+this.curve(cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
+this.curve(cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry);
+this.curve(cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
+this.close();
+}
+}
+function parsePathData(d, p = new PathBuilder()) {
+const tokens = [];
+const re = /[\s,]*([MmLlHhVvCcSsQqTtAaZz]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/y;
+for (let m = re.exec(d); m; m = re.exec(d))
+tokens.push(m[1]);
+let i = 0;
+let cmd = '';
+let lastC = null;
+let lastQ = null;
+const isNum = () => i < tokens.length && !/^[a-zA-Z]$/.test(tokens[i]);
+const n = () => Number(tokens[i++]);
+const flag = () => {
+const t = tokens[i];
+if (t === '0' || t === '1') {
+i++;
+return t === '1';
+}
+if (/^[01]/.test(t)) {
+tokens[i] = t.slice(1);
+return t[0] === '1';
+}
+throw new Error('flag');
+};
+try {
+while (i < tokens.length) {
+if (!isNum())
+cmd = tokens[i++];
+else if (!cmd)
+break;
+const rel = cmd === cmd.toLowerCase();
+const [x0, y0] = p.at;
+const ox = rel ? x0 : 0;
+const oy = rel ? y0 : 0;
+const C = cmd.toUpperCase();
+let nextC = null;
+let nextQ = null;
+switch (C) {
+case 'M':
+p.move(ox + n(), oy + n());
+cmd = rel ? 'l' : 'L';
+break;
+case 'L':
+p.line(ox + n(), oy + n());
+break;
+case 'H':
+p.line(ox + n(), y0);
+break;
+case 'V':
+p.line(x0, oy + n());
+break;
+case 'C': {
+const x1 = ox + n(), y1 = oy + n(), x2 = ox + n(), y2 = oy + n(), x = ox + n(), y = oy + n();
+p.curve(x1, y1, x2, y2, x, y);
+nextC = [x2, y2];
+break;
+}
+case 'S': {
+const [x1, y1] = lastC ? [2 * x0 - lastC[0], 2 * y0 - lastC[1]] : [x0, y0];
+const x2 = ox + n(), y2 = oy + n(), x = ox + n(), y = oy + n();
+p.curve(x1, y1, x2, y2, x, y);
+nextC = [x2, y2];
+break;
+}
+case 'Q':
+case 'T': {
+const lq = lastQ;
+const q = C === 'Q' ? [ox + n(), oy + n()] : lq ? [2 * x0 - lq[0], 2 * y0 - lq[1]] : [x0, y0];
+const qx = q[0];
+const qy = q[1];
+const x = ox + n(), y = oy + n();
+p.curve(x0 + (2 / 3) * (qx - x0), y0 + (2 / 3) * (qy - y0), x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), x, y);
+nextQ = [qx, qy];
+break;
+}
+case 'A': {
+const rx = n(), ry = n(), rot = n();
+const large = flag();
+const sweep = flag();
+p.arc(rx, ry, rot, large, sweep, ox + n(), oy + n());
+break;
+}
+case 'Z':
+p.close();
+break;
+default:
+throw new Error('command');
+}
+if ([p.at[0], p.at[1]].some((v) => !Number.isFinite(v)))
+throw new Error('number');
+lastC = nextC;
+lastQ = nextQ;
+}
+}
+catch {
+const last = p.ops[p.ops.length - 1];
+if (last && last.slice(1).some((v) => !Number.isFinite(v)))
+p.ops.pop();
+}
+return p;
+}
+function svgToVectors(svg) {
+const items = [];
+const omitted = new Set();
+const vb = numbers(svg.getAttribute('viewBox') || '');
+const [vx, vy, vw, vh] = vb.length === 4 ? vb : [0, 0, num(svg.getAttribute('width'), 0), num(svg.getAttribute('height'), 0)];
+const base = [1, 0, 0, 1, -vx, -vy];
+const styleOf = (e, p) => {
+const a = (name) => e.getAttribute(name);
+const s = { ...p };
+const str = (name, key) => {
+const v = a(name);
+if (v !== null && v.trim() !== '' && v.trim() !== 'inherit')
+s[key] = v.trim();
+};
+str('fill', 'fill');
+str('fill-rule', 'fillRule');
+str('stroke', 'stroke');
+str('stroke-dasharray', 'dash');
+str('stroke-linecap', 'cap');
+str('stroke-linejoin', 'join');
+str('paint-order', 'paintOrder');
+str('font-family', 'fontFamily');
+str('font-weight', 'fontWeight');
+str('font-style', 'fontStyle');
+str('text-anchor', 'anchor');
+str('visibility', 'visibility');
+s.fillOpacity = opacity(a('fill-opacity'), p.fillOpacity);
+s.strokeOpacity = opacity(a('stroke-opacity'), p.strokeOpacity);
+s.strokeWidth = Math.max(0, num(a('stroke-width'), p.strokeWidth));
+s.fontSize = Math.max(0, num(a('font-size'), p.fontSize));
+return s;
+};
+const paint = (v, what) => {
+const c = parsePaint(v);
+if (c === undefined) {
+omitted.add(/^url\(/i.test(v.trim()) ? `a gradient or pattern (${what})` : `a paint the PDF can't show (${what})`);
+return null;
+}
+return c;
+};
+const unsupported = (e) => {
+const st = e.getAttribute('style') || '';
+if (e.getAttribute('filter') || /filter\s*:/i.test(st))
+omitted.add('a glow or shadow (filter)');
+if (e.getAttribute('clip-path') || e.getAttribute('mask'))
+omitted.add('a clip path or mask');
+if (e.getAttribute('marker-start') || e.getAttribute('marker-mid') || e.getAttribute('marker-end'))
+omitted.add('a line-end marker');
+};
+const walk = (e, m, parent, alpha) => {
+const name = e.localName;
+if (name === 'title' || name === 'desc' || name === 'metadata')
+return;
+if ((e.getAttribute('display') || '').trim() === 'none')
+return;
+const t = parseTransform(e.getAttribute('transform'));
+if (t === null) {
+omitted.add('an element with a transform the PDF can\'t follow');
+return;
+}
+const mm = multiply(m, t);
+const s = styleOf(e, parent);
+const a = alpha * opacity(e.getAttribute('opacity'), 1);
+unsupported(e);
+switch (name) {
+case 'svg':
+case 'g':
+case 'a':
+for (let i = 0; i < e.children.length; i++)
+walk(e.children[i], mm, s, a);
+return;
+case 'text':
+if (s.visibility !== 'hidden' && s.visibility !== 'collapse')
+text(e, mm, s, a);
+return;
+}
+const p = new PathBuilder();
+const at = (n) => num(e.getAttribute(n), 0);
+switch (name) {
+case 'path':
+parsePathData(e.getAttribute('d') || '', p);
+break;
+case 'rect': {
+const x = at('x'), y = at('y'), w = at('width'), h = at('height');
+if (!(w > 0 && h > 0))
+return;
+let rx = e.getAttribute('rx') !== null ? at('rx') : e.getAttribute('ry') !== null ? at('ry') : 0;
+let ry = e.getAttribute('ry') !== null ? at('ry') : rx;
+rx = Math.min(Math.max(0, rx), w / 2);
+ry = Math.min(Math.max(0, ry), h / 2);
+if (rx && ry) {
+p.move(x + rx, y);
+p.line(x + w - rx, y);
+p.arc(rx, ry, 0, false, true, x + w, y + ry);
+p.line(x + w, y + h - ry);
+p.arc(rx, ry, 0, false, true, x + w - rx, y + h);
+p.line(x + rx, y + h);
+p.arc(rx, ry, 0, false, true, x, y + h - ry);
+p.line(x, y + ry);
+p.arc(rx, ry, 0, false, true, x + rx, y);
+p.close();
+}
+else {
+p.move(x, y);
+p.line(x + w, y);
+p.line(x + w, y + h);
+p.line(x, y + h);
+p.close();
+}
+break;
+}
+case 'circle':
+case 'ellipse': {
+const rx = name === 'circle' ? at('r') : at('rx');
+const ry = name === 'circle' ? at('r') : at('ry');
+if (!(rx > 0 && ry > 0))
+return;
+p.ellipse(at('cx'), at('cy'), rx, ry);
+break;
+}
+case 'line':
+p.move(at('x1'), at('y1'));
+p.line(at('x2'), at('y2'));
+break;
+case 'polyline':
+case 'polygon': {
+const v = numbers(e.getAttribute('points') || '');
+for (let i = 0; i + 1 < v.length; i += 2)
+(i ? p.line(v[i], v[i + 1]) : p.move(v[i], v[i + 1]));
+if (name === 'polygon' && v.length >= 4)
+p.close();
+break;
+}
+case 'image':
+omitted.add('an image');
+return;
+case 'defs':
+case 'style':
+return;
+default:
+omitted.add(`an SVG “${name.replace(/[^a-zA-Z0-9-]/g, '')}” element`);
+return;
+}
+if (s.visibility === 'hidden' || s.visibility === 'collapse' || !p.ops.length)
+return;
+const scale = Math.sqrt(Math.abs(mm[0] * mm[3] - mm[1] * mm[2]));
+const fill = paint(s.fill, 'fill');
+const stroke = s.strokeWidth > 0 ? paint(s.stroke, 'stroke') : null;
+if (!fill && !stroke)
+return;
+const dash = s.dash === 'none' ? [] : numbers(s.dash).map((d) => Math.max(0, d));
+const dashOk = dash.length && dash.some((d) => d > 0);
+items.push({
+kind: 'shape',
+ops: p.ops.map((o) => {
+if (o[0] === 'Z')
+return ['Z'];
+const pts = [];
+for (let i = 1; i < o.length; i += 2) {
+const x = o[i];
+const y = o[i + 1];
+pts.push(r3(mm[0] * x + mm[2] * y + mm[4]), r3(mm[1] * x + mm[3] * y + mm[5]));
+}
+return [o[0], ...pts];
+}),
+evenOdd: s.fillRule === 'evenodd',
+dash: dashOk ? (dash.length % 2 ? dash.concat(dash) : dash).map((d) => r3(d * scale)) : [],
+cap: s.cap === 'round' || s.cap === 'square' ? s.cap : 'butt',
+join: s.join === 'round' || s.join === 'bevel' ? s.join : 'miter',
+fill,
+fillOpacity: r3(s.fillOpacity * a),
+stroke,
+strokeOpacity: r3(s.strokeOpacity * a),
+strokeWidth: r3(s.strokeWidth * scale),
+});
+};
+const text = (e, m, s, alpha) => {
+const line = (st, x, y, str) => {
+if (!str.trim())
+return;
+const fill = paint(st.fill, 'text');
+const stroke = st.strokeWidth > 0 ? paint(st.stroke, 'text outline') : null;
+if (!fill && !stroke)
+return;
+const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+const angle = (Math.atan2(m[1], m[0]) * 180) / Math.PI;
+const weight = st.fontWeight.toLowerCase();
+items.push({
+kind: 'text',
+x: r3(m[0] * x + m[2] * y + m[4]),
+y: r3(m[1] * x + m[3] * y + m[5]),
+text: str.replace(/\s+/g, ' ').trim(),
+size: r3(st.fontSize * scale),
+bold: weight === 'bold' || weight === 'bolder' || parseInt(weight, 10) >= 600,
+italic: st.fontStyle === 'italic' || st.fontStyle === 'oblique',
+mono: /mono|courier|consolas|menlo/i.test(st.fontFamily),
+anchor: st.anchor === 'middle' || st.anchor === 'end' ? st.anchor : 'start',
+strokeFirst: /^\s*stroke/.test(st.paintOrder),
+angle: r3(angle),
+fill,
+fillOpacity: r3(st.fillOpacity * alpha),
+stroke,
+strokeOpacity: r3(st.strokeOpacity * alpha),
+strokeWidth: r3(st.strokeWidth * scale),
+});
+};
+const x0 = num(e.getAttribute('x'), 0);
+const y0 = num(e.getAttribute('y'), 0);
+if (!e.children.length)
+return line(s, x0, y0, e.textContent || '');
+for (let i = 0; i < e.children.length; i++) {
+const c = e.children[i];
+if (c.localName !== 'tspan') {
+if (c.localName !== 'title')
+omitted.add(`an SVG “${c.localName.replace(/[^a-zA-Z0-9-]/g, '')}” element in a text`);
+continue;
+}
+if ((c.getAttribute('display') || '').trim() === 'none')
+continue;
+const cs = styleOf(c, s);
+if (cs.visibility === 'hidden')
+continue;
+line(cs, num(c.getAttribute('x'), x0), num(c.getAttribute('y'), y0) + num(c.getAttribute('dy'), 0), c.textContent || '');
+}
+};
+walk(svg, base, ROOT_STYLE, 1);
+return { width: r3(vw), height: r3(vh), items, omitted: Array.from(omitted).sort() };
+}
+
+};
 __defs["analysis/cable-plan-csv"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -79843,8 +82282,9 @@ steps: [
 '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
 '**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
 '**Export → Export as draw.io…** saves the whole model as a draw.io file (`<model>.drawio`) that draw.io (diagrams.net), its desktop app and its Confluence, Jira and VS Code integrations open and edit: a Physical and a Logical page, then a page per saved view (drawn as opening the view shows it), in light colours, each with its legend and networks overview on a layer of its own. Devices, groups and hosts are containers with their rows and ports, cables and relations are lines fixed to their ports, the Logical page has one layer per protocol, and each object carries its tooltip and data (*Edit Data*). A documentation link is the object’s link; several are one small link icon each.',
-'**Export → Design report…** saves the whole model as one HTML file (`<model>-design-report.html`) for a design review, to read in any browser or print (Ctrl+P, also to PDF): a summary, the Physical and Logical diagrams and each saved view with their legends, then locations, the device inventory, addressing per VRF with DHCP scopes and conflicts, the VLAN plan, spanning tree and aggregates, routing protocols, adjacencies, static routes and routing policy, services, security policies and VPNs, multicast and non-IP interconnects, traffic demands with their bottleneck, single points of failure, failure domains and experiments, requirements and consistency findings, what the model leaves unknown, and every documentation link.',
-'**Export → Cable and port plan…** saves one HTML file (`<model>-cable-plan.html`) for installation and testing: every cable with both ends (location, device, port, speed, duplex, VLANs, addresses, label text), every port cabled or free, build sheets per rack, a bill of materials, a test plan with columns to sign, and the facts the model lacks. **Cable list (CSV)…** and **Port list (CSV)…** save the cables and the ports as tables for spreadsheets, label printers and test tools. Free-form attributes (length, connector, serial …) appear in their own `attr:` columns.',
+'**Export → Design report (HTML)…** saves the whole model as one HTML file (`<model>-design-report.html`) for a design review, to read in any browser or print: a summary, the Physical and Logical diagrams and each saved view with their legends, then locations, the device inventory, addressing per VRF with DHCP scopes and conflicts, the VLAN plan, spanning tree and aggregates, routing protocols, adjacencies, static routes and routing policy, services, security policies and VPNs, multicast and non-IP interconnects, traffic demands with their bottleneck, single points of failure, failure domains and experiments, requirements and consistency findings, what the model leaves unknown, and every documentation link.',
+'**Export → Cable and port plan (HTML)…** saves one HTML file (`<model>-cable-plan.html`) for installation and testing: every cable with both ends (location, device, port, speed, duplex, VLANs, addresses, label text), every port cabled or free, build sheets per rack, a bill of materials, a test plan with columns to sign, and the facts the model lacks. **Cable list (CSV)…** and **Port list (CSV)…** save the cables and the ports as tables for spreadsheets, label printers and test tools. Free-form attributes (length, connector, serial …) appear in their own `attr:` columns.',
+'**Design report (PDF)…** and **Cable and port plan (PDF)…** save the same documents as PDF files (`<model>-design-report.pdf`, `<model>-cable-plan.pdf`), A4, with a cover, a table of contents with page numbers, bookmarks for every section, page numbers in the footer, table headers repeated on every page and the diagrams as vector graphics: sharp at any zoom, their text searchable. NetAtlas writes the PDF itself, in the page.',
 ],
 notes: [
 'A small dot on the file name in the status bar means that there are unsaved changes.',
@@ -79852,10 +82292,11 @@ notes: [
 'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
 'The draw.io export goes one way: changes made in draw.io don’t come back into the model. It holds what the diagrams and the saved views draw (a view’s zoom aside; a view that shows no device gets no page, and the message names it), not analyses, simulations, demands, expectations or experiments, and not the model’s YAML. draw.io measures text with its own fonts, so a long label can wrap a little differently; a shape moved there is joined by straight lines. A PDF made by draw.io loses the links and tooltips; Visio can’t open the file. The file carries each object’s tooltip and data (addresses, MAC addresses, VRFs, descriptions), so it holds more than a picture; a relation’s attributes are left out. A documentation link opens from draw.io only when it is absolute (or `doc_base` makes it so); a relative one is named in the tooltip.',
 'The design report and the cable and port plan describe the model as configured: every result is a static analysis of what the model states, not a measurement of a running network, and a value the model leaves out shows as “—”. They are single HTML files that run no script and load nothing; they carry addresses, descriptions and free attributes, so share them as you would the model. Free attributes are printed exactly as written, so never keep a secret in them; a service’s secret is printed only as its placeholder (`<radius-secret>`), and Wi-Fi passphrases and a relation’s attributes are left out. The format has no keys for a cable’s length or connector, transceivers, rack units, hardware models or serial numbers: write them as free attributes (`attrs`) and both documents show them.',
+'A PDF has the same content as its HTML file. It is A4 only and uses the PDF viewer’s built-in fonts (Helvetica and Courier), which hold Latin text: a character they lack, such as other scripts or emoji, prints as a mark like `<U+4E2D>`, and so does an invisible or direction-changing character. A documentation link is a link only when it is an absolute `http`, `https` or `file` address; its address is printed beside it.',
 ],
 figures: [
 ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
-['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG…, Export as draw.io…, Design report…, Cable and port plan…, Cable list (CSV)… and Port list (CSV)….'],
+['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG…, Export as draw.io…, Design report (HTML)…, Design report (PDF)…, Cable and port plan (HTML)…, Cable and port plan (PDF)…, Cable list (CSV)… and Port list (CSV)….'],
 ],
 },
 {
@@ -80792,9 +83233,9 @@ exports.MANUAL_IMAGES = {
 "height": 457
 },
 "export-menu": {
-"src": "data:image/webp;base64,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",
+"src": "data:image/webp;base64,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",
 "width": 290,
-"height": 269
+"height": 325
 },
 "file-menu": {
 "src": "data:image/webp;base64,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",
@@ -96460,8 +98901,10 @@ run: (app) => void app.saveModelAs(),
 { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
 { id: 'export.svg', label: 'Export view as SVG', menuLabel: 'Export view as SVG…', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
 { id: 'export.drawio', label: 'Export as draw.io', menuLabel: 'Export as draw.io…', group: 'Export', keywords: 'diagrams.net drawio mxgraph confluence jira editable drawing save', state: (app) => needDiagram(app, 'Save the whole model as a draw.io file (diagrams.net): a Physical and a Logical page you can edit there'), run: (app) => void app.exportDrawio() },
-{ id: 'export.report', label: 'Export design report', menuLabel: 'Design report…', group: 'Export', keywords: 'document review html print pdf architecture summary inventory addressing', state: (app) => needDiagram(app, 'Save a design report: one HTML file to read or print, with the diagrams, devices, addressing, routing, services, security, resilience and findings'), run: (app) => void app.exportDocument('report') },
-{ id: 'export.cableplan', label: 'Export cable and port plan', menuLabel: 'Cable and port plan…', group: 'Export', keywords: 'cabling patch ports installation build sheet rack bill of materials test plan html print', state: (app) => needDiagram(app, 'Save the cable and port plan: one HTML file with every cable and port, build sheets, a bill of materials and a test plan'), run: (app) => void app.exportDocument('cableplan') },
+{ id: 'export.report', label: 'Export design report (HTML)', menuLabel: 'Design report (HTML)…', group: 'Export', keywords: 'document review html print architecture summary inventory addressing', state: (app) => needDiagram(app, 'Save a design report: one HTML file to read or print, with the diagrams, devices, addressing, routing, services, security, resilience and findings'), run: (app) => void app.exportDocument('report') },
+{ id: 'export.report.pdf', label: 'Export design report (PDF)', menuLabel: 'Design report (PDF)…', group: 'Export', keywords: 'document review pdf a4 print architecture summary inventory addressing', state: (app) => needDiagram(app, 'Save the design report as one PDF file (A4), with the same content as the HTML report'), run: (app) => void app.exportDocument('report.pdf') },
+{ id: 'export.cableplan', label: 'Export cable and port plan (HTML)', menuLabel: 'Cable and port plan (HTML)…', group: 'Export', keywords: 'cabling patch ports installation build sheet rack bill of materials test plan html print', state: (app) => needDiagram(app, 'Save the cable and port plan: one HTML file with every cable and port, build sheets, a bill of materials and a test plan'), run: (app) => void app.exportDocument('cableplan') },
+{ id: 'export.cableplan.pdf', label: 'Export cable and port plan (PDF)', menuLabel: 'Cable and port plan (PDF)…', group: 'Export', keywords: 'cabling patch ports installation build sheet rack bill of materials test plan pdf a4 print', state: (app) => needDiagram(app, 'Save the cable and port plan as one PDF file (A4), with the same content as the HTML plan'), run: (app) => void app.exportDocument('cableplan.pdf') },
 { id: 'export.cables.csv', label: 'Export cable list (CSV)', menuLabel: 'Cable list (CSV)…', group: 'Export', keywords: 'cabling spreadsheet labels csv', state: (app) => needDiagram(app, 'Save every cable with both ends as a CSV table (one row per cable)'), run: (app) => void app.exportDocument('cables') },
 { id: 'export.ports.csv', label: 'Export port list (CSV)', menuLabel: 'Port list (CSV)…', group: 'Export', keywords: 'interfaces spreadsheet free ports csv', state: (app) => needDiagram(app, 'Save every port, cabled or free, as a CSV table (one row per port)'), run: (app) => void app.exportDocument('ports') },
 {
@@ -97570,15 +100013,17 @@ __req("app/main");
     </div>
   </div>
   <div class="menu-wrap">
-    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture, the whole model as a draw.io file, a design report or a cable and port plan">Export <span class="caret" aria-hidden="true">▾</span></button>
+    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture, the whole model as a draw.io file, a design report or a cable and port plan (HTML or PDF)">Export <span class="caret" aria-hidden="true">▾</span></button>
     <div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>
       <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-export-png" type="button" role="menuitem" data-command="export.png" data-format="png" title="Open or create a model first" disabled><span class="mi-label">Export view as PNG…</span><span class="mi-hint">image</span></button>
       <button id="btn-export-svg" type="button" role="menuitem" data-command="export.svg" data-format="svg" title="Open or create a model first" disabled><span class="mi-label">Export view as SVG…</span><span class="mi-hint">vector drawing</span></button>
       <button id="btn-export-drawio" type="button" role="menuitem" data-command="export.drawio" title="Open or create a model first" disabled><span class="mi-label">Export as draw.io…</span><span class="mi-hint">diagrams.net file</span></button>
       <div class="menu-sep" role="separator"></div>
-      <button id="btn-export-report" type="button" role="menuitem" data-command="export.report" title="Open or create a model first" disabled><span class="mi-label">Design report…</span><span class="mi-hint">HTML, printable</span></button>
-      <button id="btn-export-cableplan" type="button" role="menuitem" data-command="export.cableplan" title="Open or create a model first" disabled><span class="mi-label">Cable and port plan…</span><span class="mi-hint">HTML, printable</span></button>
+      <button id="btn-export-report" type="button" role="menuitem" data-command="export.report" title="Open or create a model first" disabled><span class="mi-label">Design report (HTML)…</span><span class="mi-hint">any browser</span></button>
+      <button id="btn-export-report-pdf" type="button" role="menuitem" data-command="export.report.pdf" title="Open or create a model first" disabled><span class="mi-label">Design report (PDF)…</span><span class="mi-hint">A4, printable</span></button>
+      <button id="btn-export-cableplan" type="button" role="menuitem" data-command="export.cableplan" title="Open or create a model first" disabled><span class="mi-label">Cable and port plan (HTML)…</span><span class="mi-hint">any browser</span></button>
+      <button id="btn-export-cableplan-pdf" type="button" role="menuitem" data-command="export.cableplan.pdf" title="Open or create a model first" disabled><span class="mi-label">Cable and port plan (PDF)…</span><span class="mi-hint">A4, printable</span></button>
       <button id="btn-export-cables" type="button" role="menuitem" data-command="export.cables.csv" title="Open or create a model first" disabled><span class="mi-label">Cable list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
       <button id="btn-export-ports" type="button" role="menuitem" data-command="export.ports.csv" title="Open or create a model first" disabled><span class="mi-label">Port list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
     </div>
