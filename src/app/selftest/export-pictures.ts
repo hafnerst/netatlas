@@ -279,5 +279,31 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
         `${saved} ${enabled} ${got ? got.name : 'nothing'} ${root ? root.tagName : '-'} ${pages.join('|')} legends=${legends.join('|')} devices=${devices.size} ${said}`,
       );
     }
+    {
+      // Export → Design report… and the cable and port plan: standalone HTML (no script, a CSP), the report with its diagrams as SVG images; the CSVs with a header
+      const theme = document.documentElement.getAttribute('data-theme');
+      const viewportBefore = (q('#viewport') as Element).innerHTML.length;
+      const got: { [id: string]: { name: string; text: string } | undefined } = {};
+      for (const id of ['report', 'cableplan', 'cables', 'ports']) {
+        const b = q('#btn-export-' + id) as HTMLButtonElement;
+        click('#export-btn');
+        const had = downloads.length;
+        if (b && !b.disabled) b.click();
+        for (let n = 0; n < 3000 && downloads.length === had; n++) await tick(10);
+        got[id] = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+      }
+      const rep = got.report ? new DOMParser().parseFromString(got.report.text, 'text/html') : null;
+      const imgs = rep ? (Array.prototype.slice.call(rep.querySelectorAll('img.diagram')) as HTMLImageElement[]) : [];
+      const sections = rep ? (Array.prototype.map.call(rep.querySelectorAll('section.sec'), (e: Element) => e.id) as string[]) : [];
+      const said = q('#toast')!.textContent || '';
+      check(
+        'Export → Design report… downloads "<model>-design-report.html": no script, a CSP, every section, the Physical, Logical and saved-view diagrams as SVG images; the cable and port plan, the cable list and the port list download beside it; the window keeps its theme and diagram',
+        !!rep && got.report!.name === 'large-network-design-report.html' && !rep.querySelector('script') && /^default-src 'none'/.test((rep.querySelector('meta[http-equiv="Content-Security-Policy"]') as HTMLMetaElement).content) && sections.length === 14 && imgs.length === 3 && imgs.every((i) => /^data:image\/svg\+xml;base64,/.test(i.src)) &&
+          !!got.cableplan && got.cableplan.name === 'large-network-cable-plan.html' && !/<script/i.test(got.cableplan.text) &&
+          !!got.cables && got.cables.name === 'large-network-cables.csv' && !!got.ports && got.ports.name === 'large-network-ports.csv' && /Exported “large-network-ports\.csv”: the port list\./.test(said) &&
+          document.documentElement.getAttribute('data-theme') === theme && (q('#viewport') as Element).innerHTML.length === viewportBefore,
+        `${Object.keys(got).map((k) => (got[k] ? got[k]!.name : k + ': nothing')).join(', ')} sections=${sections.length} imgs=${imgs.length} ${said}`,
+      );
+    }
   }
 }

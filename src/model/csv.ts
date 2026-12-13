@@ -8,7 +8,10 @@
  *  - csvText: text from the model or about it. Text that starts with = + - @,
  *    a tab or a carriage return would be read as a formula by a spreadsheet
  *    (OWASP "CSV injection"), so it gets a leading apostrophe ('), which
- *    spreadsheets show as text. Then RFC 4180: quoted when it holds a comma, a
+ *    spreadsheets show as text. The same after a semicolon: a spreadsheet in
+ *    a locale whose list separator is ";" (German, French …) splits a line at
+ *    every ";" whatever the quotes say, so a part that starts with = + - @, a
+ *    tab or a carriage return gets its apostrophe too. Then RFC 4180: quoted when it holds a comma, a
  *    double quote or a line break, with double quotes doubled.
  *  - csvNumber: a count, a size or a percentage the code computed (number or
  *    bigint): written as the number it is, so "-1" stays a number. A value
@@ -19,6 +22,8 @@
 
 /** The characters that make a spreadsheet read a cell as a formula when they start it. */
 const FORMULA_START = /^[=+\-@\t\r]/;
+/** The same characters right after a semicolon (a ";"-separated spreadsheet starts a new cell there). */
+const FORMULA_AFTER_SEMICOLON = /;(?=[=+\-@\t\r])/g;
 /** The characters that make a cell need quotes (RFC 4180). */
 const NEEDS_QUOTES = /[",\r\n]/;
 
@@ -29,7 +34,8 @@ export function looksLikeFormula(s: string): boolean {
 
 /** A text cell: neutralised when it would start a formula, then quoted per RFC 4180 when needed. */
 export function csvText(s: string): string {
-  const t = looksLikeFormula(s) ? "'" + s : s;
+  const u = s.indexOf(';') >= 0 ? s.replace(FORMULA_AFTER_SEMICOLON, ";'") : s;
+  const t = looksLikeFormula(u) ? "'" + u : u;
   return NEEDS_QUOTES.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
 

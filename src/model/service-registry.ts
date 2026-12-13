@@ -70,6 +70,14 @@ export interface SvcList {
   params: SvcParam[];
 }
 
+/** A placeholder for a secret: `<name>` or `${NAME}` (never the secret itself). Validation warns about anything else; an export prints only this. */
+export const SECRET_RE = /^(<[^<>\s][^<>]*>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$/;
+
+/** What an export prints for a value of a secret parameter (or a passphrase): the placeholder as written, never anything else. */
+export function secretShown(v: string): string {
+  return SECRET_RE.test(v.trim()) ? v.trim() : '(set, not shown)';
+}
+
 /** The values of a service (or of one entry), by key, as read. */
 export type SvcValues = { [key: string]: unknown };
 
