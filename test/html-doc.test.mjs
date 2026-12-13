@@ -75,7 +75,7 @@ test('text: line breaks, tabs, controls, lone surrogates and right-to-left isola
 });
 
 test('links: only validated absolute documentation links, with noopener; anchors are slugs', () => {
-  assert.equal(H.inline(H.docLink('https://wiki.example/a?b=1&c="2"')), '<a href="https://wiki.example/a?b=1&amp;c=&quot;2&quot;" rel="noopener noreferrer" target="_blank">https://wiki.example/a?b=1&amp;c=&quot;2&quot;</a>');
+  assert.equal(H.inline(H.docLink('https://wiki.example/a?b=1&c="2"')), '<a href="https://wiki.example/a?b=1&amp;c=%222%22" rel="noopener noreferrer" target="_blank">https://wiki.example/a?b=1&amp;c=&quot;2&quot;</a>');
   for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<b>x</b>', 'vbscript:x', ' java\tscript:x', 'https://ok.example/\u202efdp.exe']) {
     const h = H.inline(H.docLink(bad));
     assert.ok(!h.includes('<a'), bad + ' → ' + h);

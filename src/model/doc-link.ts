@@ -69,6 +69,21 @@ export function docBaseProblem(raw: string): string | null {
   return null;
 }
 
+/**
+ * Whether an absolute link is a `file:` URL on another machine
+ * (`file://server/share/…`). A PDF viewer or the operating system may open a
+ * network connection to that host on a click and send the user's
+ * credentials, so the PDF prints such a link and doesn't make it clickable.
+ */
+export function isRemoteFile(href: string): boolean {
+  try {
+    const u = new URL(href);
+    return u.protocol === 'file:' && u.host !== '';
+  } catch {
+    return false;
+  }
+}
+
 /** A valid base as a folder: it always ends with "/", so "x.pdf" resolves inside it, not beside it. */
 export function normalizeDocBase(raw: string): string {
   const u = new URL(raw.trim());

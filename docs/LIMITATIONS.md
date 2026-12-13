@@ -1205,7 +1205,14 @@ is neutralised so a spreadsheet does not read it as a formula.
   `letter-spacing` is not kept. Opacity is rounded to steps of 0.05. No
   tagged PDF (no accessibility structure beyond the text order), no
   PDF/A, no signature, no encryption, no metadata stream; only page links
-  and validated `http:`, `https:` or `file:` links, nothing that runs.
+  and validated `http:`, `https:` or `file:` links, nothing that runs. A
+  documentation link opens its parsed address (a non-ASCII host in
+  punycode, `\` read as `/`), in the HTML and the PDF alike, and the PDF
+  prints that address beside a label that differs from it. **A `file:`
+  link to another machine** (`file://server/share/…`) is printed in the PDF
+  but not clickable: a PDF viewer or the system could open a network
+  connection to that server on a click and send your credentials. The HTML
+  report keeps it a link, as the app does.
 * **Focus mode counts hops between devices** (a cable in the physical view,
   a relation in the logical view) on the complete model, then narrowed by
   the other filters.

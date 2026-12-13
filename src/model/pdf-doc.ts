@@ -24,6 +24,7 @@ import { cutAt, toWinAnsi } from './pdf-text';
 import { VectorPicture } from './vector-picture';
 import { drawPicture, pictureSize } from './pdf-vector';
 import { num } from './pdf-file';
+import { isRemoteFile } from './doc-link';
 
 export interface PdfOptions {
   /** the vector pictures of the document's images, by `image.key` */
@@ -190,11 +191,13 @@ function atomize(d: DocNode, style: Style, out: Atom[]): void {
     case 'ref':
       return atomize(n.content, { ...style, color: LINK, link: { ref: n.target } }, out);
     case 'link': {
-      atomize(n.content, { ...style, color: LINK, link: { uri: n.href } }, out);
+      // a file: link to another machine is printed only, never clickable: a click may open a network connection that sends credentials (doc-link.ts isRemoteFile)
+      const link: LinkSpec = isRemoteFile(n.href) ? null : { uri: n.href };
+      atomize(n.content, { ...style, color: link ? LINK : style.color, link }, out);
       // the address is printed too, so a printed page shows where the link goes
       if (plain(n.content).trim() !== n.href) {
         out.push({ t: 'space', style });
-        atomize(node1('(' + n.href + ')'), { ...style, color: MUTED, size: style.size * 0.88, link: { uri: n.href } }, out);
+        atomize(node1('(' + n.href + ')'), { ...style, color: MUTED, size: style.size * 0.88, link: link && { ...link } }, out);
       }
       return;
     }

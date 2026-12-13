@@ -235,11 +235,22 @@ export function ref(id: string, c: Inline): DocNode {
  * and it is absolute (an http:, https: or file: URL); otherwise, e.g. a
  * relative link without a `doc_base`, the link as muted text, which is never
  * a link. The text shown is `label` or the URL.
+ *
+ * `href` is the parsed URL (`new URL(…).href`: a punycode host, `\` as `/`,
+ * non-ASCII percent-encoded), never the model's text, so every writer and
+ * every viewer opens the same place: a browser and a PDF viewer parse `\`,
+ * user info and non-ASCII hosts differently.
  */
 export function docLink(raw: string, base?: string, label?: Inline): DocNode {
-  const href = docHref(raw, base);
+  const valid = docHref(raw, base);
   const shown = label === undefined || label === null || label === '' ? raw : label;
-  if (!href || !isAbsoluteDoc(href)) return span('muted', shown);
+  if (!valid || !isAbsoluteDoc(valid)) return span('muted', shown);
+  let href: string;
+  try {
+    href = new URL(valid).href;
+  } catch {
+    return span('muted', shown);
+  }
   return mk({ kind: 'link', href, content: node(shown) });
 }
 

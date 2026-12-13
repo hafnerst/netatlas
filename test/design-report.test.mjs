@@ -118,7 +118,7 @@ networks:
   for (const m of html.matchAll(/<([a-z0-9]+)((?:\s[^>]*)?)>/gi)) {
     assert.doesNotMatch(m[2], /\son[a-z]+\s*=/i, m[0]);
     const href = /href="([^"]*)"/.exec(m[2]);
-    if (href) assert.match(href[1], /^(#[a-z][a-z0-9-]*|https:\/\/ok\.example\/x\?a=1&amp;b=&lt;2&gt;)$/, m[0]);
+    if (href) assert.match(href[1], /^(#[a-z][a-z0-9-]*|https:\/\/ok\.example\/x\?a=1&amp;b=%3C2%3E)$/, m[0]);
     const src = /src="([^"]*)"/.exec(m[2]);
     if (src) assert.match(src[1], /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/);
   }
