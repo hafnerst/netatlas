@@ -20,7 +20,7 @@
 import { Body, DocColumn, DocNode, DocSpec, NodeData, bodyNode, checkAnchors, markInvisible, node, orNone } from './doc-tree';
 import { PdfDocument, OutlineItem, Page, Rgb } from './pdf-pages';
 import { PdfFont, codeWidth, textWidth } from './pdf-fonts';
-import { cutAt, toWinAnsi } from './pdf-text';
+import { cutAt, toWinAnsi, toWinAnsiRuns } from './pdf-text';
 import { VectorPicture } from './vector-picture';
 import { drawPicture, pictureSize } from './pdf-vector';
 import { num } from './pdf-file';
@@ -61,6 +61,8 @@ interface Style {
   color: Rgb;
   link: LinkSpec;
   nowrap: boolean;
+  /** a mark ("<U+202E>"): never cut in two when a long word is broken */
+  mark?: boolean;
 }
 
 interface Frag {
@@ -143,22 +145,33 @@ function atomize(d: DocNode, style: Style, out: Atom[]): void {
   const n = d.n;
   switch (n.kind) {
     case 'text': {
-      const codes = toWinAnsi(n.text);
+      // a mark ("<U+202E>": an invisible or unknown character) is drawn in a style of its own, so a typed
+      // "<U+200B>" and a real one differ on paper
+      const markStyle: Style = { ...style, font: 'mono', size: style.size * 0.9, color: BAD, mark: true };
       let word = '';
+      let wordStyle = style;
       const endWord = (): void => {
-        if (word) out.push(frag(word, style));
+        if (word) out.push(frag(word, wordStyle));
         word = '';
       };
-      for (const ch of codes) {
-        if (ch === '\n') {
+      for (const run of toWinAnsiRuns(n.text)) {
+        if (run.mark) {
           endWord();
-          out.push({ t: 'br', style });
-        } else if (ch === ' ' && !style.nowrap) {
-          endWord();
-          out.push({ t: 'space', style });
-        } else word += ch;
+          out.push(frag(run.text, markStyle));
+          continue;
+        }
+        wordStyle = style;
+        for (const ch of run.text) {
+          if (ch === '\n') {
+            endWord();
+            out.push({ t: 'br', style });
+          } else if (ch === ' ' && !style.nowrap) {
+            endWord();
+            out.push({ t: 'space', style });
+          } else word += ch;
+        }
+        endWord();
       }
-      endWord();
       return;
     }
     case 'seq':
@@ -264,7 +277,11 @@ interface Line {
 function splitWord(word: Word, first: number, width: number): Word[] {
   // character by character, keeping each character's fragment
   const chars: Array<{ ch: string; style: Style; w: number }> = [];
-  for (const f of word.frags) for (const ch of f.codes) chars.push({ ch, style: f.style, w: textWidth(ch, f.style.font, f.style.size) });
+  for (const f of word.frags) {
+    // a mark is one unit: it is never cut in two
+    if (f.style.mark) chars.push({ ch: f.codes, style: f.style, w: f.w });
+    else for (const ch of f.codes) chars.push({ ch, style: f.style, w: textWidth(ch, f.style.font, f.style.size) });
+  }
   const pieces: Word[] = [];
   let i = 0;
   let room = first;
