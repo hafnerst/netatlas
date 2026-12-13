@@ -30,6 +30,8 @@ export interface PdfOptions {
   pictures?: ReadonlyMap<string, VectorPicture>;
   /** the model's fingerprint id (hex digits): the file's /ID; none: no /ID */
   fingerprint?: string;
+  /** compress the page streams (default true; false for tests and for measuring) */
+  compress?: boolean;
 }
 
 const A4_W = 595.28;
@@ -571,7 +573,8 @@ function units(d: DocNode, style: Style, width: number, ctx: Ctx, align: 'left' 
       const size = n.level === 3 ? 12 : 10.5;
       const ls = flowUnits(n.content, { ...style, font: 'bold', size, color: [0.1, 0.2, 0.32] }, width, ctx, 'left');
       if (!ls.length) return [];
-      ls[0] = { ...ls[0], h: ls[0].h + size * 0.5, anchor: n.id || undefined, keepNext: true, draw: (page, x, yTop) => ls0draw(ls[0], page, x, yTop - size * 0.5) };
+      const first = ls[0];
+      ls[0] = { ...first, h: first.h + size * 0.5, anchor: n.id || undefined, keepNext: true, draw: (page, x, yTop) => first.draw(page, x, yTop - size * 0.5) };
       ls[ls.length - 1] = { ...ls[ls.length - 1], keepNext: true };
       return ls;
     }
@@ -636,10 +639,6 @@ function units(d: DocNode, style: Style, width: number, ctx: Ctx, align: 'left' 
     default:
       return flowUnits(d, style, width, ctx, align);
   }
-}
-
-function ls0draw(u: Unit, page: Page, x: number, yTop: number): void {
-  u.draw(page, x, yTop);
 }
 
 function atomsOf(d: DocNode, style: Style): Atom[] {
@@ -962,7 +961,7 @@ export function pdfDocument(spec: DocSpec, opts: PdfOptions = {}): Uint8Array {
   });
   void ctx.omitted;
   const id = opts.fingerprint && HEX.test(opts.fingerprint) ? opts.fingerprint.toLowerCase() : undefined;
-  return doc.build({ title, id });
+  return doc.build({ title, id, compress: opts.compress });
 }
 
 function headingUnits(text: string, size: number, ctx: Ctx, width: number, anchor: string): Unit[] {

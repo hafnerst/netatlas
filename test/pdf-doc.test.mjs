@@ -204,3 +204,16 @@ test('an empty document and anchors: a repeated id throws', () => {
   assert.equal(pageTexts(pdf).length, 2);
   assert.throws(() => W.pdfDocument({ title: 'x', sections: [{ id: 'a', title: 'A', body: D.para('x') }, { id: 'a', title: 'B', body: D.para('y') }] }), /used twice/);
 });
+
+test('a row taller than a page is split by lines; the header repeats; no line is lost', () => {
+  const lines = Array.from({ length: 230 }, (_, i) => `line-${i}`);
+  const cell = D.list(lines);
+  const s = { title: 'T', sections: [{ id: 's', title: 'S', body: [D.table({ columns: ['Name', 'Text'], rows: [['first', 'short'], ['tall', cell], ['last', 'end']] })] }] };
+  const pdf = readPdf(W.pdfDocument(s));
+  const pages = pageTexts(pdf).slice(2);
+  assert.ok(pages.length >= 4, 'the row runs over pages');
+  for (const p of pages) assert.ok(p.text.includes('Name') && p.text.includes('Text'), 'header on each page');
+  const all = pages.map((p) => p.text.join(' ')).join(' ');
+  for (const l of lines) assert.ok(all.includes(l + ' ') || all.endsWith(l), l);
+  assert.ok(all.includes('last') && all.includes('end'));
+});
