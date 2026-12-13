@@ -101,7 +101,7 @@ export function cablePlanSpec(model: Model, plan: CablePlan, meta: CablePlanMeta
   const cableRows = (c: CableRow): Inline[] => [
     strong(c.cableId),
     [c.kind === 'interconnect' ? 'interconnect' : '', c.label].filter((x) => x).join(' · '),
-    [c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology].filter((x) => x),
+    join([c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology], ' · '),
     endCell(c.a),
     endCell(c.b),
     [code(c.labelA), br(), code(c.labelB), c.more.length ? [br(), 'also: ' + c.more.join(', ')] : ''],
