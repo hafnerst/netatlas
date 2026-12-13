@@ -14,7 +14,7 @@
 import { Model } from '../model/types';
 import { DocSection, DocSpec, Inline, br, docLink, htmlDocument, join, list, note, pairs, para, ref, small, span, strong, table, block, code } from '../model/html-doc';
 import { fingerprintId } from '../model/fingerprint';
-import { pdfDocument } from '../model/pdf-stub';
+import { pdfDocument } from '../model/pdf-doc';
 import { CablePlan, CableRow, PlanEnd, PortRow, buildCablePlan, locationText } from './cable-plan';
 
 export interface CablePlanMeta {

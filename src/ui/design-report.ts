@@ -42,7 +42,7 @@ import { NO_DEVICE_TYPE, deviceTypeLabel, deviceTypeLine, roleLabel } from '../m
 import { docHref } from '../model/doc-link';
 import { fingerprintId } from '../model/fingerprint';
 import * as H from '../model/html-doc';
-import { pdfDocument } from '../model/pdf-stub';
+import { pdfDocument } from '../model/pdf-doc';
 import type { VectorPicture } from '../model/vector-picture';
 import { policyRuleText } from '../model/net-policy';
 import { compareNames } from '../model/order';
