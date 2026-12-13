@@ -10,7 +10,7 @@
  *    broken after a separator ("/ - , : ; _ .") or anywhere; no character is
  *    ever lost (only the one space at a break).
  */
-import { markInvisible } from './html-doc';
+import { markInvisible } from './doc-tree';
 import { PdfFont, textWidth, codeWidth } from './pdf-fonts';
 
 /** Characters outside WinAnsi that the documents' own text uses, and what the PDF prints for them. */
@@ -182,7 +182,7 @@ function wrapParagraph(p: string, font: PdfFont, size: number, width: number, ou
 }
 
 /** How many leading chars of `word` to put in `room` points: up to the last separator that fits, else as many chars as fit. */
-function cutAt(word: string, font: PdfFont, size: number, room: number, preferSeparator: boolean): number {
+export function cutAt(word: string, font: PdfFont, size: number, room: number, preferSeparator: boolean): number {
   let w = 0;
   let fit = 0;
   let sep = 0;
