@@ -1,0 +1,57 @@
+{
+ "cross-domain.yaml": {
+  "report": "d6a51291dd96ea0fd05d731f76b6568d",
+  "withDiagrams": "647e201003d56d586105e2d77771f879",
+  "cablePlan": "8bbe814da63053e5fa2c9eeed53965e6"
+ },
+ "datacenter-evpn.yaml": {
+  "report": "284dfada4eea7192a6b3ab45a0cf94ae",
+  "withDiagrams": "2a43054561f7d25c24398efc92369b98",
+  "cablePlan": "b7376918e29656ae01e4732f680991d0"
+ },
+ "dmz-services.yaml": {
+  "report": "2ddc6af910901ab9d2d52a76bf1bdcd3",
+  "withDiagrams": "eae01ae9ad80784b520666ddeac2d0ae",
+  "cablePlan": "a8c2cca6c6fec3c5237ae81f69f9ee2f"
+ },
+ "enterprise-campus.yaml": {
+  "report": "5533f0801060f559b98b07b3b2c69d00",
+  "withDiagrams": "ef9c276388a8f6d10258cc0e2c6b2332",
+  "cablePlan": "dd03faff611e0763f8c4f7de1cbafeef"
+ },
+ "enterprise-wan.yaml": {
+  "report": "9cac2669af1a391cd5c6dcec7b806a64",
+  "withDiagrams": "8b5153aa0481f91bb42ab717dd86db5e",
+  "cablePlan": "8c0bd57ce1fa17afe6002f18f2b33838"
+ },
+ "hybrid-cloud.yaml": {
+  "report": "4c7ef9789e7248e8b1c1fc0e3f3e5f05",
+  "withDiagrams": "81a55b1e251b3276d0010ddeebad8094",
+  "cablePlan": "1f18ab39251fde3056f0706ff68ac238"
+ },
+ "ot-network.yaml": {
+  "report": "89c92bfeedba09e0cbd433748b26c287",
+  "withDiagrams": "9bf59a57511266d8b15d1f43aceb6c17",
+  "cablePlan": "de6c0046786caea33e8310495b7441bd"
+ },
+ "private-house.yaml": {
+  "report": "d1958f2d9b1f1e7923f43ec3e10fa20c",
+  "withDiagrams": "68e71dc4af23bad02ec6f3ce5dbabbe8",
+  "cablePlan": "b8f6e8e97e6a6297b0a3323a2c7a6442"
+ },
+ "timing-ptp.yaml": {
+  "report": "fdd52855142d29c677aa51ace7193989",
+  "withDiagrams": "06f1cfdbc4dbf34cc3aed03d197c6fd8",
+  "cablePlan": "be4995a9a8afd0eb469f02278e7bbfab"
+ },
+ "virtualization.yaml": {
+  "report": "cdc2e875cd8258111efdc841624d3ac8",
+  "withDiagrams": "95631e10471b29c7abd55dca0030ebfe",
+  "cablePlan": "85d3e636fbf880d3976d28e9d71f2bb8"
+ },
+ "vme-rack.yaml": {
+  "report": "96c2dc79198cd7ed83112d01580f3827",
+  "withDiagrams": "1e212cca6f3f7a2f2cf9f7d2a8a2f75e",
+  "cablePlan": "ebf89c7d407ba41a2eb18f1d88dc7446"
+ }
+}

@@ -4,7 +4,10 @@
 // order of its lists; model text never becomes markup, a link or a script.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, example, publicExampleNames, validate } from './helpers.mjs';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { load, root, example, publicExampleNames, validate } from './helpers.mjs';
 
 const R = load('ui/design-report.js');
 
@@ -154,4 +157,24 @@ test('secrets: a real AAA secret or Wi-Fi passphrase is in neither the report no
   assert.match(html, /secret: \(set, not shown\)/);
   const plain = R.designReportHtml({ model: validate.loadModel(example('enterprise-campus.yaml')).model, version: '1', fileName: 'x.yaml', issues: { errors: [], warnings: [], findings: [] }, diagrams: [] }).html;
   assert.match(plain, /secret: &lt;radius-secret&gt;/, 'a placeholder is shown as written');
+});
+
+test('the HTML of every public example is pinned: the report (with and without diagrams) and the cable plan (UPDATE_SNAPSHOTS=1 rewrites test/snapshots/documents.json)', () => {
+  // The documents are built as a tree (model/doc-tree.ts) that the HTML and the PDF writer share: a change to the
+  // tree or the HTML writer must not change a byte of the HTML unless that is deliberate.
+  const P = load('analysis/cable-plan-html.js');
+  const sha = (s) => createHash('sha256').update(s).digest('hex').slice(0, 32);
+  const diagrams = [
+    { title: 'Physical', caption: 'caption', svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/></svg>', width: 10.4, height: 9.6 },
+    { title: 'Logical · Empty', svg: null, width: 0, height: 0, note: 'it shows no device' },
+  ];
+  const now = {};
+  for (const name of publicExampleNames) {
+    const r = validate.loadModel(example(name));
+    const report = (dg) => R.designReportHtml({ model: r.model, version: '9.9.9', fileName: name, issues: { errors: r.errors, warnings: r.warnings, findings: r.findings }, diagrams: dg }).html;
+    now[name] = { report: sha(report([])), withDiagrams: sha(report(diagrams)), cablePlan: sha(P.cablePlanHtml(r.model, { version: '9.9.9' })) };
+  }
+  const file = join(root, 'test', 'snapshots', 'documents.json');
+  if (process.env.UPDATE_SNAPSHOTS) writeFileSync(file, JSON.stringify(now, null, 1) + '\n');
+  assert.deepEqual(now, JSON.parse(readFileSync(file, 'utf8')), `the HTML differs from ${file}`);
 });
