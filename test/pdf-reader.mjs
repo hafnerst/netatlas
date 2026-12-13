@@ -69,7 +69,7 @@ export function readPdf(u8) {
     let body = s.slice(off + head.length);
     let stream;
     let dict;
-    const sm = /^<< (.*?) \/Length (\d+) >>\nstream\n/s.exec(body);
+    const sm = /^<< (.*?) \/Length (\d+) >>\nstream\n/.exec(body);
     if (sm) {
       const len = Number(sm[2]);
       const start = off + head.length + sm[0].length;
