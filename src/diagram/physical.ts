@@ -21,6 +21,7 @@ import { GROUP_PAD, PORT_FONT, PORT_LABEL_GAP, PhysicalLayout, PortPos, assignPo
 import { ChipFlow, DEVICE_ICON, DEVICE_TEXT_X, ENTRY_FONT, GROUP_KIND_SIZE, ENTRY_GAP, ENTRY_LH, ENTRY_MARGIN, ENTRY_PAD_X, ENTRY_PAD_Y, IFCHIP_FONT, IFCHIP_H, IFCHIP_PAD, chipStripH, deviceBody, entriesSize, entryBox, groupHeader, linkLabelBox } from '../layout/sizes';
 import { LineField, addressAttrEntries, addressAttrLines, deviceAddressLines, deviceEntries, deviceOwnLines, routeTables } from '../model/addresses';
 import { sortedByName } from '../model/order';
+import { Side, portSideMap } from '../model/port-sides';
 import { deviceSubtitle, deviceTypeLine } from '../model/device-types';
 import { Device, Model, ifaceKey, groupKindText } from '../model/types';
 import { BADGE_H, BADGE_W, deviceIcon, layerBadge, serviceBadge, glyphFor } from './icons';
@@ -348,11 +349,26 @@ const ORTHO_GAP = 8;
 /** up to this many cables, each one is routed a second time knowing all the others (Structured) */
 const ORTHO_SECOND_PASS = 150;
 
+/**
+ * The automatic edge of a port in the Physical view: where the layout puts it without its own `side`
+ * (the device's port_sides still apply), with the boxes as drawn. A drag that drops a port there
+ * removes its `side` instead of writing it. Null when the port has no cable or interconnect (it is
+ * drawn as a chip in the box, on no edge) or there is no such device. With several cables on one
+ * port, its first by cable id.
+ */
+export function autoPortSide(model: Model, layout: PhysicalLayout, device: string, iface: string): Side | null {
+  const boxes = physicalBoxes(layout, new Map());
+  const ports = assignPorts(portLinks(model).concat(opaquePortLinks(model)), boxes, portSideMap(model));
+  const p = ports.filter((x) => x.device === device && x.iface === iface).sort((u, v) => (u.key < v.key ? -1 : u.key > v.key ? 1 : 0))[0];
+  return p ? p.auto : null;
+}
+
 export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewOptions): SceneResult {
   const boxes = physicalBoxes(layout, opts.positions);
   // (the cables, and the interconnects' connections: a point-to-point line, a bus's taps)
   const icLinks = opaquePortLinks(model);
-  const ports = assignPorts(portLinks(model).concat(icLinks), boxes);
+  // (the edges the model pins: the same map the layout read, model/port-sides.ts)
+  const ports = assignPorts(portLinks(model).concat(icLinks), boxes, portSideMap(model));
   // a group's frame also holds the labels of its devices' top and bottom ports (a port's VLANs reach one line beyond its name)
   const labelParts = new Map<string, Rect[]>();
   for (const p of ports) {
