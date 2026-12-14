@@ -18,6 +18,7 @@ import { DialogOpts } from './dialogs';
 import { el, icon, materialize } from './dom';
 import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
+import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
 import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, VPN_OPERATIONS, VPN_TECHNOLOGIES, SEPARATION_IMPLEMENTATIONS, TRANSFER_PROFILES, WIFI_SECURITY } from '../model/types';
 import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
 import { SNOOPING_KEY, hasSnooping, unsetSnoopingVlans } from '../model/snooping';
@@ -1421,6 +1422,7 @@ export class Editor {
           `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'}`,
         ),
       );
+      w.appendChild(this.diagramGroup(base));
       if (guest) {
         const vm = isVm({ type: dtype });
         const said = (vm ? [doc.text(base.concat('guest_os')), doc.text(base.concat('vcpu')) ? doc.text(base.concat('vcpu')) + ' vCPU' : '', doc.text(base.concat('ram'))] : [doc.text(base.concat('image'))]).filter((x) => !!x).join(' · ');
@@ -2793,6 +2795,7 @@ export class Editor {
     if (o === 'interface' && doc.text(p.concat('stack')) === 'opaque') {
       card.appendChild(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
       card.appendChild(this.textField(p.concat('label'), 'Label', o));
+      card.appendChild(this.sideField(devIndex, p, id || '', false));
       const model = doc.result.model;
       const devName = doc.text(['devices', devIndex, 'id']) || '';
       const on = model && id ? model.index.portInterconnect.get(`${devName}:${id}`) : undefined;
@@ -2848,6 +2851,8 @@ export class Editor {
     if (o === 'interface' && !isGuest({ type: doc.text(['devices', devIndex, 'type']) || '' }))
       moreKids.push(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
     // how it gets its IPv6 addresses, and a router's advertisements on it
+    if (o === 'interface' || doc.get(p.concat('side'))) moreKids.push(this.sideField(devIndex, p, id || '', false));
+    moreKids.push(this.sideField(devIndex, p, id || '', true));
     if (!loop && kind !== 'tunnel') moreKids.push(this.ipv6Field(p, o));
     const raCard = this.raCard(devIndex, p, o, id || '');
     if (raCard) moreKids.push(raCard);
@@ -2865,7 +2870,7 @@ export class Editor {
       const srvs = this.serviceAddrs('dhcp');
       moreKids.push(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', owner));
     }
-    const MORE_KEYS = ['stack', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
+    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
     const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
     const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
     more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));
@@ -3270,6 +3275,64 @@ export class Editor {
       const next = nextInterfaceName(model, dev, live.type);
       const stem = (s: string): string => s.replace(/[0-9]+$/, '');
       if (stem(next) !== stem(val)) return this.withHelpers(f, p.concat('id'), 'ifid', [{ value: next, label: next, title: `Named like this device’s other ${live.type} interfaces; every reference follows the rename` }], 'name', `${dev} ${val}`);
+    }
+    return f;
+  }
+
+  /** The device whose "Ports on" boxes were refused the last box, until the next edit (the message sits at the field). */
+  private sidesRefused: string | null = null;
+
+  /** The edges a device's written `port_sides` allows (all four when it is absent or unusable), in the format's order. */
+  private allowedSides(base: Path): Side[] {
+    const written = this.listTexts(base.concat('port_sides'));
+    const ok = SIDES.filter((x) => written.indexOf(x) >= 0);
+    return ok.length && ok.length === written.length && new Set(written).size === written.length ? ok : SIDES.slice();
+  }
+
+  /** The folded "Diagram" section of a device: the edges its ports may sit on, and its own port's side in the Logical view. */
+  private diagramGroup(base: Path): HTMLElement {
+    const dev = this.doc.text(base.concat('id')) || '';
+    const allowed = this.allowedSides(base);
+    const box = this.e('div', { class: 'port-sides-box', role: 'group', 'aria-label': 'Edges the ports may sit on in the Physical view' });
+    for (const x of SIDES) {
+      const id = `ps-${nextUid()}`;
+      const cb = this.e('input', { type: 'checkbox', id, 'data-t': 'port-sides', 'data-dev': dev, 'data-side': x }) as HTMLInputElement;
+      cb.checked = allowed.indexOf(x) >= 0;
+      box.appendChild(this.e('label', { class: 'check', for: id }, [cb, ` ${x[0].toUpperCase()}${x.slice(1)}`]));
+    }
+    const ports = this.field('Ports on', box, base.concat('port_sides'), 'The Physical view puts this device’s ports only on the ticked edges.');
+    if (this.sidesRefused === dev) ports.appendChild(this.issueMsg({ severity: 'warning', line: 0, path: '', message: 'At least one edge must stay ticked: the ports need a place. Tick another one first.' }));
+    const sel = this.e('select', { 'data-t': 'logical-side', 'data-dev': dev, 'data-iface': '' }) as HTMLSelectElement;
+    sel.appendChild(this.e('option', { value: '' }, ['Automatic']));
+    for (const x of LOGICAL_SIDES) sel.appendChild(this.e('option', { value: x }, [x === 'left' ? 'Left' : 'Right']));
+    const cur = this.doc.text(base.concat('logical_side')) || '';
+    if (cur && LOGICAL_SIDES.indexOf(cur as LogicalSide) < 0) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a side)']));
+    sel.value = cur;
+    if (!cur) sel.classList.add('unset');
+    const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
+    const sum = `${allowed.length === 4 ? 'ports on every edge' : 'ports on ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+    const g = this.group('Diagram', [ports, own], 'diagram', sum);
+    if (this.doc.get(base.concat('port_sides')) !== undefined || cur) g.setAttribute('open', '');
+    return g;
+  }
+
+  /** An interface's (or opaque port's) side in the Physical view (logical false) or in the Logical view (true): Automatic or an edge. */
+  private sideField(devIndex: number, p: Path, id: string, logical: boolean): HTMLElement {
+    const doc = this.doc;
+    const dev = doc.text(['devices', devIndex, 'id']) || '';
+    const key = logical ? 'logical_side' : 'side';
+    const list: readonly string[] = logical ? LOGICAL_SIDES : SIDES;
+    const sel = this.e('select', { 'data-t': logical ? 'logical-side' : 'port-side', 'data-dev': dev, 'data-iface': id, 'aria-label': `Side in the ${logical ? 'Logical' : 'Physical'} view of ${dev} ${id}`.trim() }) as HTMLSelectElement;
+    sel.appendChild(this.e('option', { value: '' }, ['Automatic']));
+    for (const x of list) sel.appendChild(this.e('option', { value: x }, [x[0].toUpperCase() + x.slice(1)]));
+    const cur = doc.text(p.concat(key)) || '';
+    if (cur && list.indexOf(cur) < 0) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a side)']));
+    sel.value = cur;
+    if (!cur) sel.classList.add('unset');
+    const f = this.field(logical ? 'Side in the logical view' : 'Side in the physical view', sel, p.concat(key), logical ? 'Left or right of its box. Automatic: where its relations lead. Drag its port to set it.' : 'Which edge of the device its cable ends sit on. Drag its port to set it.');
+    if (!logical && cur && SIDES.indexOf(cur as Side) >= 0) {
+      const allowed = this.allowedSides(['devices', devIndex]);
+      if (allowed.indexOf(cur as Side) < 0) f.appendChild(this.e('div', { class: 'help side-note' }, [`Outside this device’s “Ports on” (${allowed.join(', ')}): the port’s own side wins.`]));
     }
     return f;
   }
@@ -5787,6 +5850,7 @@ export class Editor {
     }
     const doc = this.getDoc();
     if (!doc) return true;
+    this.sidesRefused = null;
     const p = P(target.getAttribute('data-p'));
     const val = (target as HTMLInputElement).value;
     const trimmed = typeof val === 'string' ? val.trim() : '';
@@ -5819,6 +5883,32 @@ export class Editor {
         // a type, mode, purpose or implementation: what the device could no longer have is listed first
         void this.changeDeviceModel(Number(target.getAttribute('data-index')), target.getAttribute('data-key') as DeviceModelKey, val);
         return true;
+      }
+      case 'port-sides': {
+        const dev = target.getAttribute('data-dev') as string;
+        const boxes = Array.prototype.slice.call((target.closest('.port-sides-box') as HTMLElement).querySelectorAll('input[data-side]')) as HTMLInputElement[];
+        const on = boxes.filter((b) => b.checked).map((b) => b.getAttribute('data-side') as Side);
+        if (!on.length) {
+          // the last edge stays: the message is at the field until the next edit
+          (target as HTMLInputElement).checked = true;
+          this.sidesRefused = dev;
+          this.host.changed();
+          return true;
+        }
+        doc.setPortSides(dev, on.length === 4 ? null : on);
+        note = on.length === 4 ? `${dev}: ports may sit on every edge.` : `${dev}: ports only on ${on.join(', ')}.`;
+        break;
+      }
+      case 'port-side':
+      case 'logical-side': {
+        const dev = target.getAttribute('data-dev') as string;
+        const ifc = target.getAttribute('data-iface') || '';
+        const what = t === 'port-side' ? 'Physical' : 'Logical';
+        const ok = t === 'port-side' ? doc.setPortSide(dev, ifc, (trimmed || null) as Side | null) : doc.setLogicalSide(dev, ifc || null, (trimmed || null) as LogicalSide | null);
+        if (!ok) return true;
+        const name = ifc ? `${ifc} of ${dev}` : `${dev} (its own port)`;
+        note = trimmed ? `${name}: ${trimmed} side in the ${what} view.` : `${name}: side in the ${what} view is automatic.`;
+        break;
       }
       case 'sep-direction': {
         const box = target as HTMLInputElement;

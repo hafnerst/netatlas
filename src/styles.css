@@ -1098,6 +1098,11 @@ li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--ac
 #canvas.connecting .conn-ok { cursor: copy; }
 #canvas.connecting .conn-no { opacity: .35; cursor: not-allowed; }
 .conn-line { stroke: var(--sel); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.port-drop { pointer-events: none; }
+.port-drop rect { fill: var(--sel); fill-opacity: 0.18; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 3 2; }
+.port-drop rect.near { fill-opacity: 0.55; stroke-dasharray: none; stroke-width: 2; }
+.side-note { color: var(--muted); }
+@media (forced-colors: active) { .port-drop rect.near { fill: Highlight; stroke: Highlight; } }
 /* the connect bar: the keyboard way to pick the second endpoint */
 .connect-bar { position: absolute; left: 12px; bottom: 12px; z-index: calc(var(--z-overlay) + 2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 6px 8px; border: 1px solid var(--sel); border-radius: 8px; background: var(--raised); box-shadow: 0 4px 14px var(--shadow); font-size: 12.5px; }
 .connect-bar[hidden] { display: none; }
@@ -1293,7 +1298,7 @@ details.card.app-card > .adv-section, details.card.app-card > .app-actions, deta
 .support-note > p { margin: 3px 0 0 4px; overflow-wrap: anywhere; }
 .support-note .sup-key { font-weight: 600; }
 .legend-badge { font-size: 11px; font-weight: 600; fill: var(--text); letter-spacing: 0.02em; }
-.sep-dirs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.sep-dirs, .port-sides-box { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .chips-ed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .chips-ed select { flex: 1 1 12em; min-width: 0; }
 ul.sep-summary { margin: 4px 0 8px 18px; padding: 0; overflow-wrap: anywhere; }

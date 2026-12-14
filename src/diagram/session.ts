@@ -47,7 +47,8 @@ import { typeKey } from '../model/device-types';
 import { Device, Model } from '../model/types';
 import { hostOf, isGuest, machineOf, withPlacement, withVirtualNetworks } from '../model/virtual';
 import { renderLogical } from './logical';
-import { SceneResult, renderPhysical } from './physical';
+import { SceneResult, autoPortSide, renderPhysical } from './physical';
+import type { Side } from '../model/port-sides';
 
 export type View = 'physical' | 'logical';
 
@@ -741,6 +742,11 @@ export class Session {
         if (below || right) pos.set(other, { x: q.x + (right ? dw : 0), y: q.y + (below ? dh : 0) });
       });
     }
+  }
+
+  /** The automatic Physical edge of a port (diagram/physical.ts autoPortSide), with the boxes as drawn now; null: no cable on it. */
+  autoPortSide(device: string, iface: string): Side | null {
+    return autoPortSide(this.viewModel('physical'), this.physicalLayout(), device, iface);
   }
 
   render(): SceneResult {

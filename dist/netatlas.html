@@ -1109,6 +1109,11 @@ li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--ac
 #canvas.connecting .conn-ok { cursor: copy; }
 #canvas.connecting .conn-no { opacity: .35; cursor: not-allowed; }
 .conn-line { stroke: var(--sel); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.port-drop { pointer-events: none; }
+.port-drop rect { fill: var(--sel); fill-opacity: 0.18; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 3 2; }
+.port-drop rect.near { fill-opacity: 0.55; stroke-dasharray: none; stroke-width: 2; }
+.side-note { color: var(--muted); }
+@media (forced-colors: active) { .port-drop rect.near { fill: Highlight; stroke: Highlight; } }
 /* the connect bar: the keyboard way to pick the second endpoint */
 .connect-bar { position: absolute; left: 12px; bottom: 12px; z-index: calc(var(--z-overlay) + 2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 6px 8px; border: 1px solid var(--sel); border-radius: 8px; background: var(--raised); box-shadow: 0 4px 14px var(--shadow); font-size: 12.5px; }
 .connect-bar[hidden] { display: none; }
@@ -1304,7 +1309,7 @@ details.card.app-card > .adv-section, details.card.app-card > .app-actions, deta
 .support-note > p { margin: 3px 0 0 4px; overflow-wrap: anywhere; }
 .support-note .sup-key { font-weight: 600; }
 .legend-badge { font-size: 11px; font-weight: 600; fill: var(--text); letter-spacing: 0.02em; }
-.sep-dirs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.sep-dirs, .port-sides-box { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .chips-ed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .chips-ed select { flex: 1 1 12em; min-width: 0; }
 ul.sep-summary { margin: 4px 0 8px 18px; padding: 0; overflow-wrap: anywhere; }
@@ -2508,6 +2513,7 @@ const document_1 = __req("editor/document");
 const files_1 = __req("ui/files");
 const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
+const port_drag_1 = __req("ui/port-drag");
 const dom_1 = __req("ui/dom");
 const analyze_controller_1 = __req("ui/analyze-controller");
 const experiments_controller_1 = __req("ui/experiments-controller");
@@ -2638,6 +2644,7 @@ this.anSource = 'snapshot';
 this.recent = [];
 this.ws = 'edit';
 this.analyzeFrom = 'edit';
+this.portMarksOf = null;
 this.clickHandled = false;
 this.doc = doc;
 this.an = new analyze_controller_1.AnalyzeController(this.analyzeHost());
@@ -7800,6 +7807,65 @@ if (d.movePositions(view, new Map([[id, p]]), `Move ${id}`)) {
 this.afterEdit(hadLayout ? undefined : `Positions of the ${view} view are now saved in the model (layout section). Undo with Ctrl+Z.`);
 }
 }
+get portMarks() {
+if (!this.portMarksOf)
+this.portMarksOf = new port_drag_1.PortDropMarks(this.viewport);
+return this.portMarksOf;
+}
+grabPort(el) {
+const s = this.session;
+const d = this.mdoc;
+if (!s || !d)
+return null;
+const ref = el.getAttribute('data-ref') || '';
+const view = s.state.view;
+const own = ref.indexOf('device:') === 0;
+const device = own ? ref.slice(7) : ref.slice(6, ref.indexOf(':', 6));
+const iface = own ? null : ref.slice(ref.indexOf(':', 6) + 1);
+if (view === 'physical' && own) {
+this.toast(`This cable end plugs into ${device} as a whole, with no interface: name its interface to place the port on an edge.`);
+return null;
+}
+if (this.editLock()) {
+this.toast(this.editLock());
+return null;
+}
+const rect = this.viewport.querySelector(`.node[data-ref="${cssEscape('device:' + device)}"] > rect.dev-box`);
+if (!rect)
+return null;
+const num = (n, k) => Number(n.getAttribute(k)) || 0;
+const box = { x: num(rect, 'x'), y: num(rect, 'y'), w: num(rect, 'width'), h: num(rect, 'height') };
+const from = { x: num(el, 'x') + num(el, 'width') / 2, y: num(el, 'y') + num(el, 'height') / 2 };
+return { device, iface, view, box, from, start: (0, port_drag_1.nearestEdge)(box, from) };
+}
+commitPortSide(g, at) {
+const d = this.mdoc;
+if (!d)
+return;
+const name = g.iface ? `${g.iface} of ${g.device}` : `${g.device} (its own port)`;
+const logical = g.view === 'logical';
+const side = logical ? (0, port_drag_1.logicalSideAt)(g.box, at) : (0, port_drag_1.nearestEdge)(g.box, at);
+const here = logical ? (0, port_drag_1.logicalSideAt)(g.box, g.from) : g.start;
+const path = g.iface === null ? (d.deviceIndexOf(g.device) < 0 ? null : ['devices', d.deviceIndexOf(g.device)]) : d.portPathOf(g.device, g.iface);
+if (!path)
+return;
+const pinned = !!d.text(path.concat(logical ? 'logical_side' : 'side'));
+if (side === here) {
+this.toast(`${name} is already on the ${side} ${logical ? 'side' : 'edge'}${pinned ? '' : ' (automatic)'}.`);
+return;
+}
+const auto = this.autoSideOf(g, pinned);
+const clear = auto === side;
+const ok = logical ? d.setLogicalSide(g.device, g.iface, clear ? null : side) : d.setPortSide(g.device, g.iface, clear ? null : side);
+if (!ok)
+return;
+this.afterEdit(clear ? `Port ${name} back to automatic (the ${side} ${logical ? 'side' : 'edge'}). Undo with Ctrl+Z.` : `Port ${name} now on the ${side} ${logical ? 'side' : 'edge'}. Undo with Ctrl+Z.`);
+}
+autoSideOf(g, pinned) {
+if (!pinned)
+return g.view === 'logical' ? (0, port_drag_1.logicalSideAt)(g.box, g.from) : g.start;
+return g.view === 'physical' && g.iface !== null && this.session ? this.session.autoPortSide(g.device, g.iface) : null;
+}
 arrangeHost() {
 const self = this;
 return {
@@ -7881,6 +7947,8 @@ else {
 drag = { mode: 'pan', ref, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null };
 }
 drag.flight = this.simCtl ? this.simCtl.flightAt(this.toWorld(e.clientX, e.clientY), this.zoom.k) : null;
+if (drag.mode === 'pan' && !this.simulation)
+drag.portEl = e.target.closest('rect.port, rect.lport');
 try {
 svg.setPointerCapture(e.pointerId);
 }
@@ -7900,6 +7968,20 @@ return;
 drag.moved = true;
 tip.hidden = true;
 svg.classList.add('dragging');
+if (drag.mode === 'pan' && drag.portEl && !drag.portTried) {
+drag.portTried = true;
+const grab = this.grabPort(drag.portEl);
+if (grab) {
+drag.mode = 'port';
+drag.grab = grab;
+}
+}
+if (drag.mode === 'port' && drag.grab) {
+this.portMarks.show(drag.grab, this.toWorld(e.clientX, e.clientY));
+return;
+}
+if (drag.mode === 'none')
+return;
 if (drag.mode === 'pan') {
 this.zoom.tx = drag.ox + dx;
 this.zoom.ty = drag.oy + dy;
@@ -7922,6 +8004,7 @@ return;
 const d = drag;
 drag = null;
 svg.classList.remove('dragging');
+this.portMarks.hide();
 if (!d.moved) {
 if (d.doc) {
 this.openDocsOf(d.doc.getAttribute('data-doc-of') || '', d.doc.getBoundingClientRect());
@@ -7944,9 +8027,25 @@ this.simCtl.diagramClick(r, e.clientX, e.clientY);
 }
 else if (d.mode === 'node' && d.ref)
 this.commitDrag(d.ref);
+else if (d.mode === 'port' && d.grab)
+this.commitPortSide(d.grab, this.toWorld(e.clientX, e.clientY));
 };
 svg.addEventListener('pointerup', end);
-svg.addEventListener('pointercancel', end);
+svg.addEventListener('pointercancel', (e) => {
+if (drag && drag.mode === 'port')
+drag.mode = 'none';
+end(e);
+});
+this.doc.addEventListener('keydown', (e) => {
+if (e.key !== 'Escape' || !drag || drag.mode !== 'port')
+return;
+e.preventDefault();
+e.stopPropagation();
+drag.mode = 'none';
+drag.grab = null;
+this.portMarks.hide();
+svg.classList.remove('dragging');
+}, true);
 svg.addEventListener('pointerleave', () => {
 tip.hidden = true;
 this.markAttached(null);
@@ -11317,6 +11416,7 @@ const layout_section_1 = __req("editor/layout-section");
 const tree_1 = __req("editor/tree");
 Object.defineProperty(exports, "setKey", { enumerable: true, get: function () { return tree_1.setKey; } });
 const virtual_1 = __req("model/virtual");
+const port_sides_1 = __req("model/port-sides");
 const capabilities_1 = __req("model/capabilities");
 const device_types_1 = __req("model/device-types");
 const inputs = new WeakMap();
@@ -12270,6 +12370,58 @@ const first = (k) => Number(k.split('-')[0]) || 0;
 kept.sort((a, b) => first(a[0]) - first(b[0]));
 this.setAt(p, (0, parse_1.mapNode)(kept, true), this.orderFor(p.slice(0, -1)));
 });
+}
+deviceIndexOf(device) {
+const seq = this.get(['devices']);
+if (!seq || seq.kind !== 'seq')
+return -1;
+return seq.items.findIndex((it) => it.kind === 'map' && !!it.entries.get('id') && (0, validate_1.scalarText)(it.entries.get('id').value) === device);
+}
+portPathOf(device, iface) {
+const d = this.deviceIndexOf(device);
+const e = d < 0 ? undefined : this.interfaceEntries(d).find((x) => x.id === iface);
+return e ? e.path : null;
+}
+setPortSides(device, sides) {
+const d = this.deviceIndexOf(device);
+if (d < 0)
+return false;
+const p = ['devices', d, 'port_sides'];
+const list = sides ? port_sides_1.SIDES.filter((x) => sides.indexOf(x) >= 0) : [];
+const remove = !list.length || list.length === port_sides_1.SIDES.length;
+this.change(remove ? `Ports of ${device} on every edge` : `Ports of ${device} on ${list.join(', ')}`, () => {
+if (remove)
+this.removeAt(p);
+else
+this.setAt(p, (0, parse_1.seqNode)(list.map((x) => (0, parse_1.strNode)(x)), true), this.orderFor(p.slice(0, -1)));
+});
+return true;
+}
+setPortSide(device, iface, side) {
+const p = this.portPathOf(device, iface);
+if (!p)
+return false;
+this.change(side ? `Port ${iface} of ${device} on the ${side} edge` : `Port ${iface} of ${device} placed automatically`, () => this.writeSideKey(p, 'side', side));
+return true;
+}
+setLogicalSide(device, iface, side) {
+const p = iface === null ? (this.deviceIndexOf(device) < 0 ? null : ['devices', this.deviceIndexOf(device)]) : this.portPathOf(device, iface);
+if (!p)
+return false;
+const what = iface === null ? `The own port of ${device}` : `Port ${iface} of ${device}`;
+this.change(side ? `${what} on the ${side} in the Logical view` : `${what} placed automatically in the Logical view`, () => this.writeSideKey(p, 'logical_side', side));
+return true;
+}
+writeSideKey(owner, key, side) {
+if (!side) {
+const cur = this.get(owner);
+if (cur && cur.kind === 'map')
+this.removeAt(owner.concat(key));
+return;
+}
+const order = this.orderFor(owner);
+this.ensureMap(owner, this.orderFor(owner.slice(0, -1)));
+this.setAt(owner.concat(key), (0, parse_1.strNode)(side), order);
 }
 setInteger(path, text) {
 this.change('Edit ' + this.label(path), () => {
@@ -21194,7 +21346,7 @@ top: ['netatlas', 'title', 'description', 'doc_base', 'protocols', 'groups', 'de
 protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
 param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
 group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
-device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy'],
+device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy'],
 netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
 wireless: ['controller', 'networks'],
 wirelessNetwork: ['id', 'ssid', 'vlan', 'untagged', 'radio', 'security', 'passphrase', 'forwarding'],
@@ -21233,9 +21385,9 @@ dhcpReservation: ['mac', 'ip'],
 dnsService: ['listen', 'zones', 'reverse_zones', 'forwarders'],
 dnsZone: ['name', 'records', 'simulation'],
 dnsRecord: ['name', 'type', 'value'],
-interface: ['id', 'label', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'description', 'attrs'],
+interface: ['id', 'label', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
 opaqueTransit: ['ports'],
-logical: ['id', 'type', 'label', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'description', 'attrs'],
+logical: ['id', 'type', 'label', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
 ipv6Ra: ['prefixes', 'dns', 'managed', 'other', 'autonomous', 'router_lifetime', 'interval', 'preferred_lifetime', 'valid_lifetime', 'dns_lifetime'],
 multicast: ['join', 'streams'],
 mcJoin: ['group', 'sources'],
@@ -21440,6 +21592,7 @@ if (n.kind !== 'scalar' || (n.value === null && !n.quoted))
 return undefined;
 return n.quoted ? String(n.value) : n.raw;
 }
+const KNOWN_LISTED = 21;
 class Reader {
 constructor(c) {
 this.c = c;
@@ -21471,7 +21624,7 @@ return;
 const own = Object.prototype.hasOwnProperty;
 const former = scope ? (0, schema_1.formerNow)(scope, 'key', k) : undefined;
 const alias = scope && own.call(ALIASES, scope) && own.call(ALIASES[scope], k) ? ALIASES[scope][k] : undefined;
-const instead = own.call(where, k) ? ` (${where[k]})` : former !== undefined ? ` (${former})` : alias !== undefined ? ` — ${alias}` : suggest(k, allowed, 20) + hint;
+const instead = own.call(where, k) ? ` (${where[k]})` : former !== undefined ? ` (${former})` : alias !== undefined ? ` — ${alias}` : suggest(k, allowed, KNOWN_LISTED) + hint;
 this.c.error(m, path ? path + '.' + k : k, `unknown key "${k}"${instead}`, { key: k, line: e.keyLine });
 });
 }
@@ -21963,6 +22116,7 @@ exports.defaultTier = defaultTier;
 exports.deviceSub = deviceSub;
 exports.physicalInput = physicalInput;
 exports.layoutInput = layoutInput;
+exports.inputPortSides = inputPortSides;
 exports.aggregateOf = aggregateOf;
 exports.portEnd = portEnd;
 exports.opaquePortLinks = opaquePortLinks;
@@ -21994,6 +22148,7 @@ const sizes_1 = __req("layout/sizes");
 const capabilities_1 = __req("model/capabilities");
 const service_registry_1 = __req("model/service-registry");
 const interconnect_1 = __req("model/interconnect");
+const port_sides_1 = __req("model/port-sides");
 function defaultTier(type, d) {
 return (0, capabilities_1.deviceTier)({ type, ...(d || {}) });
 }
@@ -22110,7 +22265,27 @@ return { a: bundle.a, b: bundle.b, labels: roots.map(bundles_1.laneLabel), extra
 }),
 linkLabels: byId(m.links.map((l) => ({ id: l.id, text: linkLabelText(m, l), extra: linkLabelExtra(l) })).filter((x) => x.text !== '' || x.extra.length > 0)),
 opaque: opaqueInput(m),
+...portSidesInput(m),
 };
+}
+function portSidesInput(m) {
+const out = [];
+(0, port_sides_1.portSideMap)(m).forEach((s, device) => {
+const pinned = Array.from(s.pinned.entries()).sort((p, q) => (0, order_2.cmp)(p[0], q[0]));
+out.push(s.allowed ? { device, allowed: s.allowed.slice(), pinned } : { device, pinned });
+});
+return out.length ? { portSides: out.sort((p, q) => (0, order_2.cmp)(p.device, q.device)) } : {};
+}
+const sideMaps = new WeakMap();
+function inputPortSides(input) {
+let m = sideMaps.get(input);
+if (!m) {
+m = new Map();
+for (const s of input.portSides || [])
+m.set(s.device, s.allowed ? { allowed: s.allowed, pinned: new Map(s.pinned) } : { pinned: new Map(s.pinned) });
+sideMaps.set(input, m);
+}
+return m;
 }
 function aggregateOf(m, device, iface) {
 if (iface === undefined)
@@ -23766,6 +23941,42 @@ not: 'any technology or application protocol (enumeration, addressing, arbitrati
 };
 
 };
+__defs["model/port-sides"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.LOGICAL_SIDES = exports.SIDES = void 0;
+exports.isSide = isSide;
+exports.isLogicalSide = isLogicalSide;
+exports.portSideMap = portSideMap;
+exports.SIDES = ['top', 'bottom', 'left', 'right'];
+exports.LOGICAL_SIDES = ['left', 'right'];
+function isSide(v) {
+return typeof v === 'string' && exports.SIDES.indexOf(v) >= 0;
+}
+function isLogicalSide(v) {
+return v === 'left' || v === 'right';
+}
+function portSideMap(model) {
+const out = new Map();
+for (const d of model.devices) {
+const pinned = new Map();
+for (const list of [d.interfaces, d.logical, d.opaquePorts])
+for (const i of list)
+if (i.side)
+pinned.set(i.id, i.side);
+for (const agg of d.logical)
+if (agg.side)
+for (const mid of agg.members)
+if (!pinned.has(mid))
+pinned.set(mid, agg.side);
+if (!d.portSides && !pinned.size)
+continue;
+out.set(d.id, d.portSides ? { allowed: d.portSides, pinned } : { pinned });
+}
+return out;
+}
+
+};
 __defs["layout/logical"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -24545,6 +24756,7 @@ exports.physicalBoxes = physicalBoxes;
 exports.portLabelTextWidth = portLabelTextWidth;
 exports.sideLabelWidth = sideLabelWidth;
 exports.assignPorts = assignPorts;
+exports.portSide = portSide;
 const geometry_1 = __req("layout/geometry");
 const input_1 = __req("layout/input");
 const sizes_1 = __req("layout/sizes");
@@ -25144,7 +25356,7 @@ m.set(d.id, { cx: p.x, cy: p.y, w: s.w, h: s.h });
 }
 return m;
 };
-const { ports, need } = layoutPorts(input.links, boxesNow());
+const { ports, need } = layoutPorts(input.links, boxesNow(), (0, input_1.inputPortSides)(input));
 for (const d of input.devices) {
 const s = size.get(d.id);
 const n = need.get(d.id);
@@ -25184,7 +25396,7 @@ for (const d of input.devices) {
 const p = positions.get(d.id) || { x: 0, y: 0 };
 boxes.set(d.id, { cx: p.x, cy: p.y, ...physicalBaseSize(d) });
 }
-layoutPorts(input.links, boxes).need.forEach((n, id) => {
+layoutPorts(input.links, boxes, (0, input_1.inputPortSides)(input)).need.forEach((n, id) => {
 const b = boxes.get(id);
 if (!b)
 return;
@@ -25205,10 +25417,23 @@ return iface || tag ? portLabelTextWidth(iface, tag) + 12 : 14;
 const SIDE_ABOVE = 16;
 const SIDE_BELOW = 6;
 const SIDE_BELOW_TAGGED = 18;
-function assignPorts(links, boxes) {
-return layoutPorts(links, boxes).ports;
+function assignPorts(links, boxes, sides) {
+return layoutPorts(links, boxes, sides).ports;
 }
-function layoutPorts(links, boxes) {
+const TIE_ORDER = ['right', 'left', 'bottom', 'top'];
+function portSide(facing, dx, dy, pinned, allowed) {
+if (pinned)
+return pinned;
+if (!allowed || !allowed.length || allowed.indexOf(facing) >= 0)
+return facing;
+const dot = (s) => (s === 'right' ? dx : s === 'left' ? -dx : s === 'bottom' ? dy : -dy);
+let best;
+for (const s of TIE_ORDER)
+if (allowed.indexOf(s) >= 0 && (best === undefined || dot(s) > dot(best)))
+best = s;
+return best;
+}
+function layoutPorts(links, boxes, sides) {
 const need = new Map();
 const needs = (device, horiz, size) => {
 let n = need.get(device);
@@ -25237,8 +25462,12 @@ if (me.device === other.device) {
 dx = 0;
 dy = end === 'a' ? 1 : -1;
 }
-const vertical = Math.abs(dy) >= 0.35 * Math.abs(dx) && Math.abs(dy) > b.h / 2;
-const side = vertical ? (dy > 0 ? 'bottom' : 'top') : dx > 0 ? 'right' : 'left';
+const faces = Math.abs(dy) >= 0.35 * Math.abs(dx) && Math.abs(dy) > b.h / 2;
+const facing = faces ? (dy > 0 ? 'bottom' : 'top') : dx > 0 ? 'right' : 'left';
+const ds = sides.get(me.device);
+const auto = ds ? portSide(facing, dx, dy, undefined, ds.allowed) : facing;
+const side = ds && me.iface !== undefined ? portSide(auto, dx, dy, ds.pinned.get(me.iface), undefined) : auto;
+const vertical = side === 'top' || side === 'bottom';
 const p = {
 key: l.id + ':' + end,
 linkId: l.id,
@@ -25246,6 +25475,7 @@ device: me.device,
 iface: me.iface,
 tag: me.tag,
 side,
+auto,
 x: 0,
 y: 0,
 nx: side === 'left' ? -1 : side === 'right' ? 1 : 0,
@@ -25606,7 +25836,7 @@ if (view === 'physical') {
 input = (0, input_1.physicalInput)(input);
 const boxes = (0, physical_1.physicalBoxes)(input, base);
 const room = new Map();
-for (const p of (0, physical_1.assignPorts)(input.links, boxes)) {
+for (const p of (0, physical_1.assignPorts)(input.links, boxes, (0, input_1.inputPortSides)(input))) {
 if (p.side !== 'left' && p.side !== 'right')
 continue;
 const r = room.get(p.device) || { left: 0, right: 0 };
@@ -26531,6 +26761,7 @@ const ipv6_2 = __req("model/ipv6");
 const policy_1 = __req("validation/policy");
 const experiments_1 = __req("validation/experiments");
 const views_1 = __req("validation/views");
+const port_sides_1 = __req("validation/port-sides");
 const routing_policy_1 = __req("model/routing-policy");
 const params_1 = __req("analysis/sim/params");
 exports.PROTO_RE = /^[a-z0-9][a-z0-9_.+-]{0,39}$/;
@@ -26546,7 +26777,7 @@ const REL_KEYS = schema_1.SCHEMA.relation;
 const EP_KEYS = schema_1.SCHEMA.endpoint;
 const PROTO_KEYS = schema_1.SCHEMA.protocol;
 const ATTRS_HINT = ' (custom data belongs under "attrs:")';
-const OPAQUE_KEYS = ['id', 'label', 'stack', 'description', 'attrs'];
+const OPAQUE_KEYS = ['id', 'label', 'stack', 'side', 'description', 'attrs'];
 function loadModel(text, yamlLimits = {}, modelLimits = {}) {
 let root;
 try {
@@ -26822,6 +27053,12 @@ portPairs: [],
 management: [],
 line: m.line,
 };
+const portSides = (0, port_sides_1.readPortSides)(c, m, dpath);
+if (portSides)
+dev.portSides = portSides;
+const devLogicalSide = (0, port_sides_1.readLogicalSide)(c, m, dpath);
+if (devLogicalSide)
+dev.logicalSide = devLogicalSide;
 const mnodes = { device: id, map: m, path: dpath };
 modelNodes.push({ dev, nodes: mnodes });
 (0, device_model_1.readDeviceModel)(r, c, m, dpath, dev, mnodes);
@@ -26905,6 +27142,9 @@ continue;
 c.error(e.value, `${ipath}.${k}`, `an opaque port has no network stack: "${k}" belongs to a network port (remove it here, or remove "stack: opaque")`);
 }
 const op = { id: iid, device: id, label: r.field(im, 'label', ipath, L.maxLabel), description: r.field(im, 'description', ipath, L.maxDescription), attrs: r.attrs((0, reader_1.get)(im, 'attrs'), ipath + '.attrs'), line: im.line };
+const opSide = (0, port_sides_1.readSide)(c, im, ipath);
+if (opSide)
+op.side = opSide;
 opaquePorts.set(key, op);
 dev.opaquePorts.push(op);
 return null;
@@ -27002,6 +27242,12 @@ description: r.field(im, 'description', ipath, L.maxDescription),
 attrs: r.attrs((0, reader_1.get)(im, 'attrs'), ipath + '.attrs'),
 line: im.line,
 };
+const side = (0, port_sides_1.readSide)(c, im, ipath);
+if (side)
+iface.side = side;
+const logicalSide = (0, port_sides_1.readLogicalSide)(c, im, ipath);
+if (logicalSide)
+iface.logicalSide = logicalSide;
 (0, ipv6_1.readIpv6)(r, c, im, ipath, iface, dev);
 (0, ipv6_1.checkRaPrefixes)(c, iface, im, ipath);
 const ip = (0, reader_1.get)(im, 'protocols');
@@ -36742,6 +36988,71 @@ return null;
 }
 
 };
+__defs["validation/port-sides"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.readPortSides = readPortSides;
+exports.readSide = readSide;
+exports.readLogicalSide = readLogicalSide;
+const port_sides_1 = __req("model/port-sides");
+const reader_1 = __req("validation/reader");
+const AUTO = 'it is ignored and the side chosen automatically';
+function sideText(n) {
+return n.kind === 'scalar' ? (0, reader_1.scalarText)(n) : undefined;
+}
+function readPortSides(c, m, path) {
+const n = (0, reader_1.get)(m, 'port_sides');
+if ((0, reader_1.isNull)(n))
+return undefined;
+const node = n;
+const p = path + '.port_sides';
+if (node.kind !== 'seq') {
+c.warn(node, p, `port_sides is a list of the edges the ports may sit on, such as [left, right] (found ${(0, reader_1.kindOf)(node)}); ${AUTO}`);
+return undefined;
+}
+if (!node.items.length) {
+c.warn(node, p, `port_sides is empty: name at least one edge (${port_sides_1.SIDES.join(', ')}), or delete the key for all four; ${AUTO}`);
+return undefined;
+}
+const seen = new Set();
+for (let i = 0; i < node.items.length; i++) {
+const it = node.items[i];
+const t = sideText(it);
+if (!(0, port_sides_1.isSide)(t)) {
+c.warn(it, `${p}[${i}]`, `"${t === undefined ? (0, reader_1.kindOf)(it) : t}" is not an edge: use ${port_sides_1.SIDES.join(', ')}; port_sides ${AUTO.replace('it is', 'is')}`);
+return undefined;
+}
+if (seen.has(t)) {
+c.warn(it, `${p}[${i}]`, `port_sides names "${t}" twice; ${AUTO.replace('it is', 'the list is')}`);
+return undefined;
+}
+seen.add(t);
+}
+return port_sides_1.SIDES.filter((s) => seen.has(s));
+}
+function readSide(c, m, path) {
+const n = (0, reader_1.get)(m, 'side');
+if ((0, reader_1.isNull)(n))
+return undefined;
+const t = sideText(n);
+if ((0, port_sides_1.isSide)(t))
+return t;
+c.warn(n, path + '.side', `"${t === undefined ? (0, reader_1.kindOf)(n) : t}" is not an edge: side is one of ${port_sides_1.SIDES.join(', ')}; ${AUTO}`);
+return undefined;
+}
+function readLogicalSide(c, m, path) {
+const n = (0, reader_1.get)(m, 'logical_side');
+if ((0, reader_1.isNull)(n))
+return undefined;
+const t = sideText(n);
+if ((0, port_sides_1.isLogicalSide)(t))
+return t;
+const why = t === 'top' || t === 'bottom' ? `the Logical view has ports only on the left and right of a box, so "${t}" can't be used` : `"${t === undefined ? (0, reader_1.kindOf)(n) : t}" is not a side`;
+c.warn(n, path + '.logical_side', `${why}: logical_side is ${port_sides_1.LOGICAL_SIDES.join(' or ')}; ${AUTO}`);
+return undefined;
+}
+
+};
 __defs["yaml/write"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -37443,6 +37754,76 @@ return r;
 }
 return null;
 }
+
+};
+__defs["ui/port-drag"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PortDropMarks = void 0;
+exports.nearestEdge = nearestEdge;
+exports.logicalSideAt = logicalSideAt;
+const port_sides_1 = __req("model/port-sides");
+function nearestEdge(box, p) {
+const d = [
+['right', Math.abs(p.x - (box.x + box.w))],
+['left', Math.abs(p.x - box.x)],
+['bottom', Math.abs(p.y - (box.y + box.h))],
+['top', Math.abs(p.y - box.y)],
+];
+let best = d[0];
+for (const x of d)
+if (x[1] < best[1] - 1e-9)
+best = x;
+return best[0];
+}
+function logicalSideAt(box, p) {
+return p.x < box.x + box.w / 2 ? 'left' : 'right';
+}
+const NS = 'http://www.w3.org/2000/svg';
+const EDGE = 8;
+class PortDropMarks {
+constructor(viewport) {
+this.viewport = viewport;
+this.g = null;
+this.strips = new Map();
+}
+show(g, at) {
+const b = g.box;
+const sides = g.view === 'physical' ? port_sides_1.SIDES.slice() : ['left', 'right'];
+if (!this.g) {
+const grp = this.viewport.ownerDocument.createElementNS(NS, 'g');
+grp.setAttribute('class', 'port-drop');
+grp.setAttribute('aria-hidden', 'true');
+grp.setAttribute('id', 'port-drop');
+for (const s of sides) {
+const r = this.viewport.ownerDocument.createElementNS(NS, 'rect');
+r.setAttribute('data-side', s);
+r.setAttribute('rx', '3');
+const horizontal = s === 'top' || s === 'bottom';
+r.setAttribute('x', String(s === 'left' ? b.x - EDGE / 2 : s === 'right' ? b.x + b.w - EDGE / 2 : b.x));
+r.setAttribute('y', String(s === 'top' ? b.y - EDGE / 2 : s === 'bottom' ? b.y + b.h - EDGE / 2 : b.y));
+r.setAttribute('width', String(horizontal ? b.w : EDGE));
+r.setAttribute('height', String(horizontal ? EDGE : b.h));
+grp.appendChild(r);
+this.strips.set(s, r);
+}
+this.viewport.appendChild(grp);
+this.g = grp;
+}
+const near = g.view === 'physical' ? nearestEdge(b, at) : logicalSideAt(b, at);
+this.strips.forEach((r, s) => r.setAttribute('class', s === near ? 'near' : ''));
+}
+hide() {
+if (this.g)
+this.g.remove();
+this.g = null;
+this.strips.clear();
+}
+get active() {
+return this.g !== null;
+}
+}
+exports.PortDropMarks = PortDropMarks;
 
 };
 __defs["ui/dom"] = function (module, exports) {
@@ -83071,6 +83452,21 @@ figures: [
 ['arrange-structured', 'The private house arranged with Structured: rows and columns, every line horizontal or vertical.'],
 ],
 },
+{
+id: 'port-sides',
+title: 'Choose where ports sit',
+steps: [
+'By default every port sits on the edge of its device that faces the device at the other end of its cable. You can limit a device to some edges, or put one port on an edge of its own.',
+'With the mouse: drag a port to another edge of its device in the Physical view, or to the other side of its box in the Logical view. While you drag, the edges are marked and the nearest is highlighted; `Esc` cancels. Dropping saves the port’s side in the model (one undo step); dropping it where NetAtlas would put it anyway removes the setting. A cable end that names no interface can’t be placed: name its interface first.',
+'In the Edit tab: a device’s **Diagram** section has **Ports on** (tick the edges its ports may use; at least one stays) and **Logical view: own port on**. An interface has **Side in the physical view** and **Side in the logical view**, each with *Automatic*. With a port selected these fields are the keyboard path: dragging needs the mouse.',
+'In the model file, `port_sides: [left, right]` on a device keeps its ports in the Physical view on those edges. Each port then takes the allowed edge that faces its cable best.',
+'`side: top` (or `bottom`, `left`, `right`) on an interface puts that port on that edge in the Physical view, even outside `port_sides`. On an aggregate it places the member ports. Opaque ports take `side` too.',
+'The Logical view has ports only on the left and right of a box: `logical_side: left` or `right` on an interface fixes the side of the port beside its row, and on a device the side of its own port. Pinning a port in one view never moves it in the other.',
+],
+notes: [
+'The keys only place ports; nothing else reads them. A wrong value (`side: middle`, an empty `port_sides`, `logical_side: top`) is a warning, and the port is then placed automatically. A port pinned away from its cable is drawn with its cable going around the device.',
+],
+},
 ];
 const SHORTCUTS = [
 ['P / L', 'Physical / Logical view (also 1 / 2)'],
@@ -83131,7 +83527,7 @@ return sec;
 }
 exports.MANUAL_GROUPS = [
 { title: 'Basics', ids: ['open', 'save', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
-{ title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'routes', 'protocols', 'switches', 'checks'] },
+{ title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
 { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
 { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
 { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
@@ -83680,6 +84076,7 @@ const routing_policy_1 = __req("model/routing-policy");
 const dom_1 = __req("ui/dom");
 const panels_1 = __req("ui/panels");
 const order_1 = __req("model/order");
+const port_sides_1 = __req("model/port-sides");
 const types_1 = __req("model/types");
 const derive_1 = __req("model/derive");
 const snooping_1 = __req("model/snooping");
@@ -83764,6 +84161,7 @@ this.fresh = null;
 this.simOutside = false;
 this.shownIssues = new Map();
 this.headIssues = [];
+this.sidesRefused = null;
 }
 get doc() {
 return this.getDoc();
@@ -84859,6 +85257,7 @@ w.appendChild(snoop);
 const grp = doc.text(base.concat('group'));
 const tier = doc.text(base.concat('tier'));
 w.appendChild(this.group('Placement', [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.')], 'placement', `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'}`));
+w.appendChild(this.diagramGroup(base));
 if (guest) {
 const vm = (0, virtual_1.isVm)({ type: dtype });
 const said = (vm ? [doc.text(base.concat('guest_os')), doc.text(base.concat('vcpu')) ? doc.text(base.concat('vcpu')) + ' vCPU' : '', doc.text(base.concat('ram'))] : [doc.text(base.concat('image'))]).filter((x) => !!x).join(' · ');
@@ -86122,6 +86521,7 @@ card.appendChild(this.ifIdField(p, loop ? 'lo0' : kind === 'tunnel' ? 'tun0' : k
 if (o === 'interface' && doc.text(p.concat('stack')) === 'opaque') {
 card.appendChild(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
 card.appendChild(this.textField(p.concat('label'), 'Label', o));
+card.appendChild(this.sideField(devIndex, p, id || '', false));
 const model = doc.result.model;
 const devName = doc.text(['devices', devIndex, 'id']) || '';
 const on = model && id ? model.index.portInterconnect.get(`${devName}:${id}`) : undefined;
@@ -86178,6 +86578,9 @@ const more = this.e('details', { class: 'adv-section iface-more', 'data-card': m
 const moreKids = [];
 if (o === 'interface' && !(0, virtual_1.isGuest)({ type: doc.text(['devices', devIndex, 'type']) || '' }))
 moreKids.push(this.field('Port stack', this.labelledSelect(p.concat('stack'), 'interface', [['opaque', 'Opaque: no network stack (USB, serial, a bus or backplane)']], 'Network (Ethernet, IP)'), p.concat('stack'), 'An opaque port has no addresses, VLANs or MAC: it connects only through an interconnect.'));
+if (o === 'interface' || doc.get(p.concat('side')))
+moreKids.push(this.sideField(devIndex, p, id || '', false));
+moreKids.push(this.sideField(devIndex, p, id || '', true));
 if (!loop && kind !== 'tunnel')
 moreKids.push(this.ipv6Field(p, o));
 const raCard = this.raCard(devIndex, p, o, id || '');
@@ -86197,7 +86600,7 @@ const rf = this.listField(p.concat('dhcp_relay'), 'DHCP relay (helper addresses)
 const srvs = this.serviceAddrs('dhcp');
 moreKids.push(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', owner));
 }
-const MORE_KEYS = ['stack', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
+const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
 const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
 const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
 more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));
@@ -86542,6 +86945,64 @@ const next = (0, helpers_1.nextInterfaceName)(model, dev, live.type);
 const stem = (s) => s.replace(/[0-9]+$/, '');
 if (stem(next) !== stem(val))
 return this.withHelpers(f, p.concat('id'), 'ifid', [{ value: next, label: next, title: `Named like this device’s other ${live.type} interfaces; every reference follows the rename` }], 'name', `${dev} ${val}`);
+}
+return f;
+}
+allowedSides(base) {
+const written = this.listTexts(base.concat('port_sides'));
+const ok = port_sides_1.SIDES.filter((x) => written.indexOf(x) >= 0);
+return ok.length && ok.length === written.length && new Set(written).size === written.length ? ok : port_sides_1.SIDES.slice();
+}
+diagramGroup(base) {
+const dev = this.doc.text(base.concat('id')) || '';
+const allowed = this.allowedSides(base);
+const box = this.e('div', { class: 'port-sides-box', role: 'group', 'aria-label': 'Edges the ports may sit on in the Physical view' });
+for (const x of port_sides_1.SIDES) {
+const id = `ps-${nextUid()}`;
+const cb = this.e('input', { type: 'checkbox', id, 'data-t': 'port-sides', 'data-dev': dev, 'data-side': x });
+cb.checked = allowed.indexOf(x) >= 0;
+box.appendChild(this.e('label', { class: 'check', for: id }, [cb, ` ${x[0].toUpperCase()}${x.slice(1)}`]));
+}
+const ports = this.field('Ports on', box, base.concat('port_sides'), 'The Physical view puts this device’s ports only on the ticked edges.');
+if (this.sidesRefused === dev)
+ports.appendChild(this.issueMsg({ severity: 'warning', line: 0, path: '', message: 'At least one edge must stay ticked: the ports need a place. Tick another one first.' }));
+const sel = this.e('select', { 'data-t': 'logical-side', 'data-dev': dev, 'data-iface': '' });
+sel.appendChild(this.e('option', { value: '' }, ['Automatic']));
+for (const x of port_sides_1.LOGICAL_SIDES)
+sel.appendChild(this.e('option', { value: x }, [x === 'left' ? 'Left' : 'Right']));
+const cur = this.doc.text(base.concat('logical_side')) || '';
+if (cur && port_sides_1.LOGICAL_SIDES.indexOf(cur) < 0)
+sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a side)']));
+sel.value = cur;
+if (!cur)
+sel.classList.add('unset');
+const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
+const sum = `${allowed.length === 4 ? 'ports on every edge' : 'ports on ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+const g = this.group('Diagram', [ports, own], 'diagram', sum);
+if (this.doc.get(base.concat('port_sides')) !== undefined || cur)
+g.setAttribute('open', '');
+return g;
+}
+sideField(devIndex, p, id, logical) {
+const doc = this.doc;
+const dev = doc.text(['devices', devIndex, 'id']) || '';
+const key = logical ? 'logical_side' : 'side';
+const list = logical ? port_sides_1.LOGICAL_SIDES : port_sides_1.SIDES;
+const sel = this.e('select', { 'data-t': logical ? 'logical-side' : 'port-side', 'data-dev': dev, 'data-iface': id, 'aria-label': `Side in the ${logical ? 'Logical' : 'Physical'} view of ${dev} ${id}`.trim() });
+sel.appendChild(this.e('option', { value: '' }, ['Automatic']));
+for (const x of list)
+sel.appendChild(this.e('option', { value: x }, [x[0].toUpperCase() + x.slice(1)]));
+const cur = doc.text(p.concat(key)) || '';
+if (cur && list.indexOf(cur) < 0)
+sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a side)']));
+sel.value = cur;
+if (!cur)
+sel.classList.add('unset');
+const f = this.field(logical ? 'Side in the logical view' : 'Side in the physical view', sel, p.concat(key), logical ? 'Left or right of its box. Automatic: where its relations lead. Drag its port to set it.' : 'Which edge of the device its cable ends sit on. Drag its port to set it.');
+if (!logical && cur && port_sides_1.SIDES.indexOf(cur) >= 0) {
+const allowed = this.allowedSides(['devices', devIndex]);
+if (allowed.indexOf(cur) < 0)
+f.appendChild(this.e('div', { class: 'help side-note' }, [`Outside this device’s “Ports on” (${allowed.join(', ')}): the port’s own side wins.`]));
 }
 return f;
 }
@@ -88876,6 +89337,7 @@ return true;
 const doc = this.getDoc();
 if (!doc)
 return true;
+this.sidesRefused = null;
 const p = P(target.getAttribute('data-p'));
 const val = target.value;
 const trimmed = typeof val === 'string' ? val.trim() : '';
@@ -88909,6 +89371,32 @@ break;
 case 'dev-model': {
 void this.changeDeviceModel(Number(target.getAttribute('data-index')), target.getAttribute('data-key'), val);
 return true;
+}
+case 'port-sides': {
+const dev = target.getAttribute('data-dev');
+const boxes = Array.prototype.slice.call(target.closest('.port-sides-box').querySelectorAll('input[data-side]'));
+const on = boxes.filter((b) => b.checked).map((b) => b.getAttribute('data-side'));
+if (!on.length) {
+target.checked = true;
+this.sidesRefused = dev;
+this.host.changed();
+return true;
+}
+doc.setPortSides(dev, on.length === 4 ? null : on);
+note = on.length === 4 ? `${dev}: ports may sit on every edge.` : `${dev}: ports only on ${on.join(', ')}.`;
+break;
+}
+case 'port-side':
+case 'logical-side': {
+const dev = target.getAttribute('data-dev');
+const ifc = target.getAttribute('data-iface') || '';
+const what = t === 'port-side' ? 'Physical' : 'Logical';
+const ok = t === 'port-side' ? doc.setPortSide(dev, ifc, (trimmed || null)) : doc.setLogicalSide(dev, ifc || null, (trimmed || null));
+if (!ok)
+return true;
+const name = ifc ? `${ifc} of ${dev}` : `${dev} (its own port)`;
+note = trimmed ? `${name}: ${trimmed} side in the ${what} view.` : `${name}: side in the ${what} view is automatic.`;
+break;
 }
 case 'sep-direction': {
 const box = target;
@@ -94187,6 +94675,9 @@ pos.set(other, { x: q.x + (right ? dw : 0), y: q.y + (below ? dh : 0) });
 });
 }
 }
+autoPortSide(device, iface) {
+return (0, physical_2.autoPortSide)(this.viewModel('physical'), this.physicalLayout(), device, iface);
+}
 render() {
 const s = this.state;
 if (s.view === 'physical') {
@@ -95532,6 +96023,14 @@ if ((0, geometry_1.segmentHitsRect)(p, q, o))
 c += 400;
 return c;
 };
+const fixed = (d, iface) => {
+if (iface === undefined) {
+const x = model.index.devices.get(d);
+return x ? x.logicalSide : undefined;
+}
+const i = model.index.interfaces.get((0, types_1.ifaceKey)(d, iface));
+return i ? i.logicalSide : undefined;
+};
 const ends = [];
 const strandEnds = new Map();
 bundles.forEach((b, bi) => {
@@ -95545,9 +96044,12 @@ const ra = rowOf(b.a, s.ia);
 const rb = rowOf(b.b, s.ib);
 if (!ra || !rb)
 return;
-let best = SIDES[0];
+const fa = fixed(b.a, s.ia);
+const fb = fixed(b.b, s.ib);
+const cands = SIDES.filter(([sa, sb]) => (!fa || sa === fa) && (!fb || sb === fb));
+let best = cands[0];
 let bestCost = Infinity;
-for (const [sa, sb] of SIDES) {
+for (const [sa, sb] of cands) {
 const pa = { x: sideX(A, sa), y: mid(ra) };
 const pb = { x: sideX(B, sb), y: mid(rb) };
 const qa = { x: pa.x + dirOf(sa) * sizes_1.PORT_STUB, y: pa.y };
@@ -95576,9 +96078,10 @@ const row = rowOf(d, iface);
 const id = r.id + ':' + d;
 if (!D || !row)
 continue;
-let side = 'right';
+const f = fixed(d, iface);
+let side = f || 'right';
 let bestCost = Infinity;
-for (const s of ['right', 'left']) {
+for (const s of (f ? [f] : ['right', 'left'])) {
 const q = { x: sideX(D, s) + dirOf(s) * sizes_1.PORT_STUB, y: mid(row) };
 const c = pieceCost(q, { x: hub.cx, y: hub.cy }, [d]);
 if (c < bestCost - 0.01) {
@@ -96475,6 +96978,7 @@ exports.deviceNode = deviceNode;
 exports.detour = detour;
 exports.cableRoute = cableRoute;
 exports.orthoCableRoute = orthoCableRoute;
+exports.autoPortSide = autoPortSide;
 exports.renderPhysical = renderPhysical;
 exports.entryItems = entryItems;
 exports.entryNodes = entryNodes;
@@ -96490,6 +96994,7 @@ const physical_1 = __req("layout/physical");
 const sizes_1 = __req("layout/sizes");
 const addresses_1 = __req("model/addresses");
 const order_1 = __req("model/order");
+const port_sides_1 = __req("model/port-sides");
 const device_types_1 = __req("model/device-types");
 Object.defineProperty(exports, "deviceSubtitle", { enumerable: true, get: function () { return device_types_1.deviceSubtitle; } });
 const types_1 = __req("model/types");
@@ -96727,10 +97232,16 @@ return (0, orthogonal_1.simplify)([a, ...(0, orthogonal_1.orthoRoute)(sa, { x: p
 }
 const ORTHO_GAP = 8;
 const ORTHO_SECOND_PASS = 150;
+function autoPortSide(model, layout, device, iface) {
+const boxes = physicalBoxes(layout, new Map());
+const ports = (0, physical_1.assignPorts)((0, input_1.portLinks)(model).concat((0, input_1.opaquePortLinks)(model)), boxes, (0, port_sides_1.portSideMap)(model));
+const p = ports.filter((x) => x.device === device && x.iface === iface).sort((u, v) => (u.key < v.key ? -1 : u.key > v.key ? 1 : 0))[0];
+return p ? p.auto : null;
+}
 function renderPhysical(model, layout, opts) {
 const boxes = physicalBoxes(layout, opts.positions);
 const icLinks = (0, input_1.opaquePortLinks)(model);
-const ports = (0, physical_1.assignPorts)((0, input_1.portLinks)(model).concat(icLinks), boxes);
+const ports = (0, physical_1.assignPorts)((0, input_1.portLinks)(model).concat(icLinks), boxes, (0, port_sides_1.portSideMap)(model));
 const labelParts = new Map();
 for (const p of ports) {
 if (!p.tag || (p.side !== 'top' && p.side !== 'bottom'))

@@ -30,6 +30,7 @@ import { ipConfigured } from '../model/ipv6';
 import { PolicyNodes, checkNetPolicies, readNetPolicy } from './policy';
 import { readExperiments } from './experiments';
 import { readViews } from './views';
+import { readLogicalSide, readPortSides, readSide } from './port-sides';
 import { LINK_STATE, POLICY_PROTOCOLS, REDISTRIBUTE_SOURCES, ROUTE_POLICY_KEYS, ROUTE_RULE_KEYS, RouteFilterRule, RoutingPolicy } from '../model/routing-policy';
 import { parseValue } from '../analysis/sim/params';
 
@@ -75,7 +76,7 @@ const EP_KEYS = SCHEMA.endpoint;
 const PROTO_KEYS = SCHEMA.protocol;
 const ATTRS_HINT = ' (custom data belongs under "attrs:")';
 /** the keys an opaque port may have (the rest of an interface's belong to a network stack) */
-const OPAQUE_KEYS = ['id', 'label', 'stack', 'description', 'attrs'];
+const OPAQUE_KEYS = ['id', 'label', 'stack', 'side', 'description', 'attrs'];
 
 // ------------------------------------------------------------ main entry
 
@@ -364,6 +365,11 @@ function build(root: YNode | null, c: Ctx): Model | null {
       management: [],
       line: m.line,
     };
+    // the edges its ports sit on (presentation only: a problem is a warning)
+    const portSides = readPortSides(c, m, dpath);
+    if (portSides) dev.portSides = portSides;
+    const devLogicalSide = readLogicalSide(c, m, dpath);
+    if (devLogicalSide) dev.logicalSide = devLogicalSide;
     // its kind, role, mode, a System's purpose and icon, its port pairs and management interfaces; the appliance functions
     const mnodes: DeviceModelNodes = { device: id, map: m, path: dpath };
     modelNodes.push({ dev, nodes: mnodes });
@@ -460,6 +466,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
           c.error(e.value, `${ipath}.${k}`, `an opaque port has no network stack: "${k}" belongs to a network port (remove it here, or remove "stack: opaque")`);
         }
         const op: OpaquePort = { id: iid, device: id, label: r.field(im, 'label', ipath, L.maxLabel), description: r.field(im, 'description', ipath, L.maxDescription), attrs: r.attrs(get(im, 'attrs'), ipath + '.attrs'), line: im.line };
+        const opSide = readSide(c, im, ipath);
+        if (opSide) op.side = opSide;
         opaquePorts.set(key, op);
         dev.opaquePorts.push(op);
         return null;
@@ -570,6 +578,11 @@ function build(root: YNode | null, c: Ctx): Model | null {
         attrs: r.attrs(get(im, 'attrs'), ipath + '.attrs'),
         line: im.line,
       };
+      // the edges its port sits on in the two views (presentation only: a problem is a warning)
+      const side = readSide(c, im, ipath);
+      if (side) iface.side = side;
+      const logicalSide = readLogicalSide(c, im, ipath);
+      if (logicalSide) iface.logicalSide = logicalSide;
       // its IPv6 method and, a router's, its router advertisements
       readIpv6(r, c, im, ipath, iface, dev);
       checkRaPrefixes(c, iface, im, ipath);

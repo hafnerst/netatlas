@@ -32,6 +32,7 @@ import { stringifyYaml } from '../yaml/write';
 import { rawLayoutKeys, rawManualIds, writeLayout, writeManual, writeRouting } from './layout-section';
 import { keepTrivia, sameSet, setKey } from './tree';
 import { isGuest } from '../model/virtual';
+import { LogicalSide, SIDES, Side } from '../model/port-sides';
 import { DeviceLike, capabilities, layer3Option, deviceRoutingRole } from '../model/capabilities';
 import { kindsOf, modesOf, purposeDef, deviceTypeLabel, hasPurpose } from '../model/device-types';
 
@@ -1208,6 +1209,76 @@ export class ModelDoc {
       kept.sort((a, b) => first(a[0]) - first(b[0]));
       this.setAt(p, mapNode(kept, true), this.orderFor(p.slice(0, -1)));
     });
+  }
+
+  // ------------------------------------------------- the edges ports sit on
+
+  /** The index of the device with this id in `devices`, or -1. */
+  deviceIndexOf(device: string): number {
+    const seq = this.get(['devices']);
+    if (!seq || seq.kind !== 'seq') return -1;
+    return seq.items.findIndex((it) => it.kind === 'map' && !!it.entries.get('id') && scalarText((it.entries.get('id') as { value: YNode }).value) === device);
+  }
+
+  /** Where a device's interface, logical interface or opaque port is written (`interfaces` or `logical_interfaces`), or null. */
+  portPathOf(device: string, iface: string): Path | null {
+    const d = this.deviceIndexOf(device);
+    const e = d < 0 ? undefined : this.interfaceEntries(d).find((x) => x.id === iface);
+    return e ? e.path : null;
+  }
+
+  /**
+   * A device's `port_sides` (Physical view: the edges its ports may sit on), written as a flow list
+   * in the format's order ([left, right]); null, an empty list or all four removes the key (all four is
+   * the default). One undo step. False when there is no such device.
+   */
+  setPortSides(device: string, sides: readonly Side[] | null): boolean {
+    const d = this.deviceIndexOf(device);
+    if (d < 0) return false;
+    const p: Path = ['devices', d, 'port_sides'];
+    const list = sides ? SIDES.filter((x) => sides.indexOf(x) >= 0) : [];
+    const remove = !list.length || list.length === SIDES.length;
+    this.change(remove ? `Ports of ${device} on every edge` : `Ports of ${device} on ${list.join(', ')}`, () => {
+      if (remove) this.removeAt(p);
+      else this.setAt(p, seqNode(list.map((x) => strNode(x)), true), this.orderFor(p.slice(0, -1)));
+    });
+    return true;
+  }
+
+  /**
+   * An interface's, logical interface's or opaque port's `side` (Physical view: its edge; it wins over
+   * the device's port_sides); null removes it (automatic). An interface written as "- eth0" becomes a
+   * mapping. One undo step. False when there is no such port.
+   */
+  setPortSide(device: string, iface: string, side: Side | null): boolean {
+    const p = this.portPathOf(device, iface);
+    if (!p) return false;
+    this.change(side ? `Port ${iface} of ${device} on the ${side} edge` : `Port ${iface} of ${device} placed automatically`, () => this.writeSideKey(p, 'side', side));
+    return true;
+  }
+
+  /**
+   * Logical view: the side of its box an interface's row port sits on (`logical_side` on the
+   * interface), or with `iface` null the device's own port (`logical_side` on the device); null
+   * removes it (automatic). One undo step. False when there is no such device or interface.
+   */
+  setLogicalSide(device: string, iface: string | null, side: LogicalSide | null): boolean {
+    const p = iface === null ? (this.deviceIndexOf(device) < 0 ? null : (['devices', this.deviceIndexOf(device)] as Path)) : this.portPathOf(device, iface);
+    if (!p) return false;
+    const what = iface === null ? `The own port of ${device}` : `Port ${iface} of ${device}`;
+    this.change(side ? `${what} on the ${side} in the Logical view` : `${what} placed automatically in the Logical view`, () => this.writeSideKey(p, 'logical_side', side));
+    return true;
+  }
+
+  private writeSideKey(owner: Path, key: 'side' | 'logical_side', side: string | null): void {
+    if (!side) {
+      const cur = this.get(owner);
+      if (cur && cur.kind === 'map') this.removeAt(owner.concat(key));
+      return;
+    }
+    const order = this.orderFor(owner);
+    this.ensureMap(owner, this.orderFor(owner.slice(0, -1)));
+    this.setAt(owner.concat(key), strNode(side), order);
   }
 
   /** Set an integer field (text that isn't an integer is kept as text and reported by validation). */

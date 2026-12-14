@@ -6,12 +6,14 @@
  * letting the browser download a new copy. Nothing is transmitted.
  */
 import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
-import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, ifaceSchemaKind } from '../editor/document';
+import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, Path, ifaceSchemaKind } from '../editor/document';
 import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
+import { LogicalSide, Side } from '../model/port-sides';
+import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
 import { el, icon, materialize, mount, setPaint } from './dom';
 import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
@@ -5973,6 +5975,70 @@ export class App {
     }
   }
 
+  private portMarksOf: PortDropMarks | null = null;
+  private get portMarks(): PortDropMarks {
+    if (!this.portMarksOf) this.portMarksOf = new PortDropMarks(this.viewport);
+    return this.portMarksOf;
+  }
+
+  /**
+   * A port pressed and dragged past the threshold: what is dragged, or null (then the press goes on as a pan).
+   * A cable end without an interface can't be pinned, and a locked model isn't edited: both say so.
+   */
+  private grabPort(el: Element): PortGrab | null {
+    const s = this.session;
+    const d = this.mdoc;
+    if (!s || !d) return null;
+    const ref = el.getAttribute('data-ref') || '';
+    const view = s.state.view;
+    const own = ref.indexOf('device:') === 0;
+    const device = own ? ref.slice(7) : ref.slice(6, ref.indexOf(':', 6));
+    const iface = own ? null : ref.slice(ref.indexOf(':', 6) + 1);
+    if (view === 'physical' && own) {
+      this.toast(`This cable end plugs into ${device} as a whole, with no interface: name its interface to place the port on an edge.`);
+      return null;
+    }
+    if (this.editLock()) {
+      this.toast(this.editLock());
+      return null;
+    }
+    const rect = this.viewport.querySelector(`.node[data-ref="${cssEscape('device:' + device)}"] > rect.dev-box`);
+    if (!rect) return null;
+    const num = (n: Element, k: string): number => Number(n.getAttribute(k)) || 0;
+    const box = { x: num(rect, 'x'), y: num(rect, 'y'), w: num(rect, 'width'), h: num(rect, 'height') };
+    const from = { x: num(el, 'x') + num(el, 'width') / 2, y: num(el, 'y') + num(el, 'height') / 2 };
+    return { device, iface, view, box, from, start: nearestEdge(box, from) };
+  }
+
+  /** A port was dropped: pin it to the edge (or side) it was dropped at; at the automatic one the key is removed. One undo step. */
+  private commitPortSide(g: PortGrab, at: { x: number; y: number }): void {
+    const d = this.mdoc;
+    if (!d) return;
+    const name = g.iface ? `${g.iface} of ${g.device}` : `${g.device} (its own port)`;
+    const logical = g.view === 'logical';
+    const side: string = logical ? logicalSideAt(g.box, at) : nearestEdge(g.box, at);
+    const here: string = logical ? logicalSideAt(g.box, g.from) : g.start;
+    const path = g.iface === null ? (d.deviceIndexOf(g.device) < 0 ? null : (['devices', d.deviceIndexOf(g.device)] as Path)) : d.portPathOf(g.device, g.iface);
+    if (!path) return;
+    const pinned = !!d.text(path.concat(logical ? 'logical_side' : 'side'));
+    if (side === here) {
+      this.toast(`${name} is already on the ${side} ${logical ? 'side' : 'edge'}${pinned ? '' : ' (automatic)'}.`);
+      return;
+    }
+    const auto = this.autoSideOf(g, pinned);
+    const clear = auto === side;
+    const ok = logical ? d.setLogicalSide(g.device, g.iface, clear ? null : (side as LogicalSide)) : d.setPortSide(g.device, g.iface as string, clear ? null : (side as Side));
+    if (!ok) return;
+    this.afterEdit(clear ? `Port ${name} back to automatic (the ${side} ${logical ? 'side' : 'edge'}). Undo with Ctrl+Z.` : `Port ${name} now on the ${side} ${logical ? 'side' : 'edge'}. Undo with Ctrl+Z.`);
+  }
+
+  /** The side the layout would choose for a port without its own (Session.autoPortSide); its drawn one while it has none written. */
+  private autoSideOf(g: PortGrab, pinned: boolean): string | null {
+    if (!pinned) return g.view === 'logical' ? logicalSideAt(g.box, g.from) : g.start;
+    // a pinned port: the layout says (physical); the logical view's automatic side isn't known here
+    return g.view === 'physical' && g.iface !== null && this.session ? this.session.autoPortSide(g.device, g.iface) : null;
+  }
+
   /** What Auto-arrange needs of the app: the model, dialogs and toasts, the edit cycle, drawing the diagram. */
   private arrangeHost(): ArrangeHost {
     const self = this;
@@ -6021,7 +6087,7 @@ export class App {
   private wireCanvas(): void {
     const svg = this.svg;
     const tip = this.$('tooltip');
-    let drag: null | { mode: 'pan' | 'node'; ref: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; id: number; detail: SelDetail | null; flight?: number | null; doc?: Element | null } = null;
+    let drag: null | { mode: 'pan' | 'node' | 'port' | 'none'; portEl?: Element | null; portTried?: boolean; grab?: PortGrab | null; ref: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; id: number; detail: SelDetail | null; flight?: number | null; doc?: Element | null } = null;
 
     svg.addEventListener(
       'wheel',
@@ -6073,6 +6139,8 @@ export class App {
       // a packet of the protocol simulation: the dot nearest the pointer within its hit area (read here: once the
       // pointer is captured, the release is reported on the canvas)
       drag.flight = this.simCtl ? this.simCtl.flightAt(this.toWorld(e.clientX, e.clientY), this.zoom.k) : null;
+      // a port (a cable's end or a row's): a click selects it as before; a drag past the threshold moves it to another edge
+      if (drag.mode === 'pan' && !this.simulation) drag.portEl = (e.target as Element).closest('rect.port, rect.lport');
       try {
         svg.setPointerCapture(e.pointerId);
       } catch (err) {
@@ -6091,6 +6159,19 @@ export class App {
         drag.moved = true;
         tip.hidden = true;
         svg.classList.add('dragging');
+        if (drag.mode === 'pan' && drag.portEl && !drag.portTried) {
+          drag.portTried = true;
+          const grab = this.grabPort(drag.portEl);
+          if (grab) {
+            drag.mode = 'port';
+            drag.grab = grab;
+          }
+        }
+        if (drag.mode === 'port' && drag.grab) {
+          this.portMarks.show(drag.grab, this.toWorld(e.clientX, e.clientY));
+          return;
+        }
+        if (drag.mode === 'none') return;
         if (drag.mode === 'pan') {
           this.zoom.tx = drag.ox + dx;
           this.zoom.ty = drag.oy + dy;
@@ -6111,6 +6192,7 @@ export class App {
       const d = drag;
       drag = null;
       svg.classList.remove('dragging');
+      this.portMarks.hide();
       if (!d.moved) {
         if (d.doc) {
           // the links of the icon's object, from the model (never the page's copy of them): one opens, several offer a menu
@@ -6134,9 +6216,27 @@ export class App {
           this.simCtl.diagramClick(r, e.clientX, e.clientY);
         }
       } else if (d.mode === 'node' && d.ref) this.commitDrag(d.ref);
+      else if (d.mode === 'port' && d.grab) this.commitPortSide(d.grab, this.toWorld(e.clientX, e.clientY));
     };
     svg.addEventListener('pointerup', end);
-    svg.addEventListener('pointercancel', end);
+    svg.addEventListener('pointercancel', (e) => {
+      if (drag && drag.mode === 'port') drag.mode = 'none';
+      end(e);
+    });
+    // Escape while a port is being dragged: nothing is changed
+    this.doc.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape' || !drag || drag.mode !== 'port') return;
+        e.preventDefault();
+        e.stopPropagation();
+        drag.mode = 'none';
+        drag.grab = null;
+        this.portMarks.hide();
+        svg.classList.remove('dragging');
+      },
+      true,
+    );
     svg.addEventListener('pointerleave', () => {
       tip.hidden = true;
       this.markAttached(null);

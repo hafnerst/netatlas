@@ -738,6 +738,21 @@ const MANUAL: Section[] = [
       ['arrange-structured', 'The private house arranged with Structured: rows and columns, every line horizontal or vertical.'],
     ],
   },
+  {
+    id: 'port-sides',
+    title: 'Choose where ports sit',
+    steps: [
+      'By default every port sits on the edge of its device that faces the device at the other end of its cable. You can limit a device to some edges, or put one port on an edge of its own.',
+      'With the mouse: drag a port to another edge of its device in the Physical view, or to the other side of its box in the Logical view. While you drag, the edges are marked and the nearest is highlighted; `Esc` cancels. Dropping saves the port’s side in the model (one undo step); dropping it where NetAtlas would put it anyway removes the setting. A cable end that names no interface can’t be placed: name its interface first.',
+      'In the Edit tab: a device’s **Diagram** section has **Ports on** (tick the edges its ports may use; at least one stays) and **Logical view: own port on**. An interface has **Side in the physical view** and **Side in the logical view**, each with *Automatic*. With a port selected these fields are the keyboard path: dragging needs the mouse.',
+      'In the model file, `port_sides: [left, right]` on a device keeps its ports in the Physical view on those edges. Each port then takes the allowed edge that faces its cable best.',
+      '`side: top` (or `bottom`, `left`, `right`) on an interface puts that port on that edge in the Physical view, even outside `port_sides`. On an aggregate it places the member ports. Opaque ports take `side` too.',
+      'The Logical view has ports only on the left and right of a box: `logical_side: left` or `right` on an interface fixes the side of the port beside its row, and on a device the side of its own port. Pinning a port in one view never moves it in the other.',
+    ],
+    notes: [
+      'The keys only place ports; nothing else reads them. A wrong value (`side: middle`, an empty `port_sides`, `logical_side: top`) is a warning, and the port is then placed automatically. A port pinned away from its cable is drawn with its cable going around the device.',
+    ],
+  },
 ];
 
 const SHORTCUTS: Array<[string, string]> = [
@@ -809,7 +824,7 @@ function supportSection(doc: Document): HTMLElement {
 /** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['open', 'save', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
-  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'routes', 'protocols', 'switches', 'checks'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
   { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },

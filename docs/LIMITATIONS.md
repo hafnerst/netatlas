@@ -1132,6 +1132,13 @@ is neutralised so a spreadsheet does not read it as a formula.
   drawn, not reserved by Auto-arrange; on a crowded box they take its top
   right corner. A device with many uncabled ports gets a tall strip of
   chips; every address is written out.
+* **Port sides** (`port_sides`, `side`, `logical_side`) choose an edge,
+  not a place on it: the ports of one edge are still spread by where their
+  cables lead. A port pinned to an edge that faces away from its cable gets
+  a longer cable around its device, and its box grows on that edge as for
+  any other port. The Logical view has ports only on the left and right of
+  a box, so `logical_side` has no top or bottom. An aggregate's `side`
+  places its member ports; it has no port of its own in the Physical view.
 * **Filtered views are not saved**; only the complete diagrams' positions
   are stored in the file.
 * **Exports.** The SVG legend is a single column (a model with many
