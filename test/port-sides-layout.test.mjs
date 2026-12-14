@@ -143,7 +143,8 @@ test('Session.autoPortSide: a port\'s automatic edge (its own side left out, por
 
 test('port_sides with all four edges, and a side equal to the automatic one, change nothing', () => {
   const plain = TEXT.replace('    port_sides: [left, right]\n', '').replace(', side: top, logical_side: right}', ', logical_side: right}').replace(', side: bottom}', '}').replace('      - {id: com1, stack: opaque, side: left}', '      - {id: com1, stack: opaque}').replace('    port_sides: [top]\n', '');
-  assert.doesNotMatch(plain, /^ +port_sides:|[{ ,]side: (top|bottom|left|right)/m);
+  assert.doesNotMatch(plain, /^ +port_sides:/m, 'no port_sides left');
+  assert.doesNotMatch(plain, /[{ ,]side: (?:top|bottom|left|right)/, 'no physical side left');
   const base = scene(sessionOf(plain)).root;
   const all4 = sessionOf(plain.replace('    label: Core router\n', '    label: Core router\n    port_sides: [top, bottom, left, right]\n'));
   assert.deepEqual(scene(all4).root, base, 'all four edges: drawn as without the key');
