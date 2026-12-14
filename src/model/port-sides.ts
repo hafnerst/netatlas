@@ -38,18 +38,20 @@ export interface DeviceSides {
 export type PortSideMap = Map<string, DeviceSides>;
 
 interface SideSource {
-  devices: ReadonlyArray<{ id: string; portSides?: Side[]; interfaces: ReadonlyArray<{ id: string; side?: Side }>; logical: ReadonlyArray<{ id: string; side?: Side }>; opaquePorts: ReadonlyArray<{ id: string; side?: Side }> }>;
+  devices: ReadonlyArray<{ id: string; portSides?: Side[]; interfaces: ReadonlyArray<{ id: string; side?: Side }>; logical: ReadonlyArray<{ id: string; side?: Side; members: readonly string[] }>; opaquePorts: ReadonlyArray<{ id: string; side?: Side }> }>;
 }
 
 /**
  * The model's pinned sides of the Physical view, by device id. Only devices that pin something are in
- * the map, so a model without the keys gives an empty map (and the layout exactly as before).
+ * the map, so a model without the keys gives an empty map (and the layout exactly as before). An
+ * aggregate's `side` places its member ports (its cables end there), except a member with its own.
  */
 export function portSideMap(model: SideSource): PortSideMap {
   const out: PortSideMap = new Map();
   for (const d of model.devices) {
     const pinned = new Map<string, Side>();
     for (const list of [d.interfaces, d.logical, d.opaquePorts]) for (const i of list) if (i.side) pinned.set(i.id, i.side);
+    for (const agg of d.logical) if (agg.side) for (const mid of agg.members) if (!pinned.has(mid)) pinned.set(mid, agg.side);
     if (!d.portSides && !pinned.size) continue;
     out.set(d.id, d.portSides ? { allowed: d.portSides, pinned } : { pinned });
   }

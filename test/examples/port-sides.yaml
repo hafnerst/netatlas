@@ -1,0 +1,78 @@
+netatlas: 1
+title: Port sides
+description: "A router whose ports may sit only on its left and right edges (port_sides), with one port pinned to the top edge (side) and an aggregate pinned to the bottom; peers above, below and beside it; a self-loop; an interconnect between two opaque ports with a pinned side; logical_side on a row and on a device."
+
+devices:
+  - id: core
+    type: router
+    label: Core router
+    port_sides: [left, right]
+    logical_side: left
+    interfaces:
+      - {id: up1, ip: 10.0.1.1/30}
+      - {id: up2, ip: 10.0.2.1/30}
+      - {id: down1, ip: 10.0.3.1/30}
+      - {id: pin1, ip: 10.0.4.1/30, side: top, logical_side: right}
+      - id: lag1
+      - id: lag2
+      - id: loopa
+      - id: loopb
+    logical_interfaces:
+      - {id: bond0, type: virtual, members: [lag1, lag2], ip: 10.0.5.1/30, side: bottom}
+  - id: wan1
+    type: router
+    tier: 0
+    interfaces: [{id: eth0, ip: 10.0.1.2/30}]
+  - id: wan2
+    type: router
+    tier: 0
+    interfaces: [{id: eth0, ip: 10.0.2.2/30}]
+  - id: edge
+    type: firewall
+    tier: 0
+    interfaces: [{id: eth0, ip: 10.0.4.2/30}]
+  - id: srv
+    type: server
+    tier: 6
+    interfaces: [{id: eth0, ip: 10.0.3.2/30}]
+  - id: dist
+    type: router
+    tier: 6
+    port_sides: [top]
+    interfaces:
+      - {id: a1}
+      - {id: a2}
+    logical_interfaces:
+      - {id: bond0, type: virtual, members: [a1, a2], ip: 10.0.5.2/30}
+  - id: ctl
+    type: system
+    purpose: host
+    tier: 6
+    interfaces:
+      - {id: com1, stack: opaque, side: left}
+  - id: gps
+    type: endpoint
+    tier: 6
+    interfaces:
+      - {id: com1, stack: opaque}
+
+links:
+  - {id: c-up1, a: core:up1, b: wan1:eth0}
+  - {id: c-up2, a: core:up2, b: wan2:eth0}
+  - {id: c-down, a: core:down1, b: srv:eth0}
+  - {id: c-pin, a: core:pin1, b: edge:eth0}
+  - {id: c-lag1, a: core:lag1, b: dist:a1}
+  - {id: c-lag2, a: core:lag2, b: dist:a2}
+  - {id: c-loop, a: core:loopa, b: core:loopb}
+
+relations:
+  - {id: r-bgp, protocol: ebgp, endpoints: ["core:pin1", "edge:eth0"]}
+  - {id: r-mgmt, protocol: https, endpoints: [core, srv]}
+
+interconnects:
+  - id: gps-serial
+    topology: point_to_point
+    technology: {name: RS-232}
+    endpoints:
+      - {port: "ctl:com1"}
+      - {port: "gps:com1"}

@@ -68,7 +68,7 @@ test('the keys are read onto the device, its interfaces, logical interfaces and 
   const m = portSideMap(r.model);
   assert.deepEqual([...m.keys()], ['sw1']);
   assert.deepEqual(m.get('sw1').allowed, ['left', 'right']);
-  assert.deepEqual([...m.get('sw1').pinned], [['Gi1/0/1', 'top'], ['Po1', 'right'], ['usb0', 'bottom']]);
+  assert.deepEqual([...m.get('sw1').pinned], [['Gi1/0/1', 'top'], ['Po1', 'right'], ['usb0', 'bottom'], ['Gi1/0/2', 'right']], 'an aggregate\'s side places its members');
 });
 
 test('port_sides is kept in the format order, whatever the written order', () => {

@@ -13,7 +13,9 @@
  *   layout/bundles.ts) leaves its port on the side of the box that gives
  *   the shorter way to its peer without crossing either box; the choice is
  *   made from the geometry alone and ties are broken in a fixed order, so it
- *   is deterministic.
+ *   is deterministic. A port the model fixes (`logical_side` on the
+ *   interface, or on the device for its name part: model/port-sides.ts)
+ *   keeps its side; the choice is then made among what is left.
  * - Several strands (and spokes) at one port are stacked along it in the
  *   order of the height of their far ends, which keeps them from crossing
  *   each other; the row is high enough for all of them (layout/sizes.ts
@@ -28,7 +30,7 @@ import { Bundle, STRAND_GAP, bindingKey, bindingOn, spokeWidth } from '../layout
 import { Pt, Rect, boxRect, clipToCircle, normal, segmentHitsRect } from '../layout/geometry';
 import { endLabelH, endLabelWidth } from '../layout/input';
 import { ENTRY_GAP, PORT_INSET, PORT_STUB, entryBox } from '../layout/sizes';
-import { Device, Model, Relation, relationDevices } from '../model/types';
+import { Device, Model, Relation, ifaceKey, relationDevices } from '../model/types';
 import { Lanes, SepRoute, addLanes, newLanes, orthoRoute, separate, simplify } from '../layout/orthogonal';
 import { entryItems } from './physical';
 
@@ -185,6 +187,15 @@ export function routeLogical(
     for (const o of obstaclesFor(own)) if (segmentHitsRect(p, q, o)) c += 400;
     return c;
   };
+  /** the side the model fixes for a port (`logical_side`: the interface's, or the device's for its name part), or undefined */
+  const fixed = (d: string, iface: string | undefined): PortSide | undefined => {
+    if (iface === undefined) {
+      const x = model.index.devices.get(d);
+      return x ? x.logicalSide : undefined;
+    }
+    const i = model.index.interfaces.get(ifaceKey(d, iface));
+    return i ? i.logicalSide : undefined;
+  };
   const ends: End[] = [];
   const strandEnds = new Map<string, [End, End]>();
   bundles.forEach((b, bi) => {
@@ -197,9 +208,12 @@ export function routeLogical(
       const rb = rowOf(b.b, s.ib);
       // a binding without a row is not drawn at all, never somewhere else instead
       if (!ra || !rb) return;
-      let best: [PortSide, PortSide] = SIDES[0];
+      const fa = fixed(b.a, s.ia);
+      const fb = fixed(b.b, s.ib);
+      const cands = SIDES.filter(([sa, sb]) => (!fa || sa === fa) && (!fb || sb === fb));
+      let best: [PortSide, PortSide] = cands[0];
       let bestCost = Infinity;
-      for (const [sa, sb] of SIDES) {
+      for (const [sa, sb] of cands) {
         const pa = { x: sideX(A, sa), y: mid(ra) };
         const pb = { x: sideX(B, sb), y: mid(rb) };
         const qa = { x: pa.x + dirOf(sa) * PORT_STUB, y: pa.y };
@@ -226,9 +240,10 @@ export function routeLogical(
       const row = rowOf(d, iface);
       const id = r.id + ':' + d;
       if (!D || !row) continue;
-      let side: PortSide = 'right';
+      const f = fixed(d, iface);
+      let side: PortSide = f || 'right';
       let bestCost = Infinity;
-      for (const s of ['right', 'left'] as PortSide[]) {
+      for (const s of (f ? [f] : ['right', 'left']) as PortSide[]) {
         const q = { x: sideX(D, s) + dirOf(s) * PORT_STUB, y: mid(row) };
         const c = pieceCost(q, { x: hub.cx, y: hub.cy }, [d]);
         if (c < bestCost - 0.01) {

@@ -841,6 +841,30 @@
   ],
   "scene": "2f938f2922805f29"
  },
+ "port-sides.yaml physical": {
+  "positions": [
+   "core 301 304",
+   "ctl 725 27",
+   "dist 188 560",
+   "edge 75 47",
+   "gps 951 27",
+   "srv 414 560",
+   "wan1 301 47",
+   "wan2 527 47"
+  ],
+  "scene": "71061b0e1020d538"
+ },
+ "port-sides.yaml logical": {
+  "positions": [
+   "core 286 333",
+   "dist 726 52",
+   "edge 70 46",
+   "srv 426 622",
+   "wan1 956 46",
+   "wan2 70 803"
+  ],
+  "scene": "db3ccee890a7edba"
+ },
  "protocol-simulation.yaml physical": {
   "positions": [
    "acc-sw 122 863",
