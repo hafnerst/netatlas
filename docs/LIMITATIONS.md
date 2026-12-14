@@ -1190,7 +1190,7 @@ is neutralised so a spreadsheet does not read it as a formula.
   and free attributes: share them as you would the model. Invisible and bidirectional control
   characters in model text are shown as visible marks (`⟨U+202E⟩`), in the
   HTML and the CSV.
-* **The PDF documents** (Design report (PDF)…, Cable and port plan (PDF)…)
+* **The PDF documents** (Design report → PDF…, Cable and port plan → PDF…)
   have the HTML's content, written by NetAtlas itself. A4 only (portrait,
   landscape for wide sections and diagrams). Text uses the viewer's
   built-in Helvetica and Courier with the WinAnsi (Latin-1) character set:

@@ -43,10 +43,16 @@
       <button id="btn-export-svg" type="button" role="menuitem" data-command="export.svg" data-format="svg" title="Open or create a model first" disabled><span class="mi-label">Export view as SVG…</span><span class="mi-hint">vector drawing</span></button>
       <button id="btn-export-drawio" type="button" role="menuitem" data-command="export.drawio" title="Open or create a model first" disabled><span class="mi-label">Export as draw.io…</span><span class="mi-hint">diagrams.net file</span></button>
       <div class="menu-sep" role="separator"></div>
-      <button id="btn-export-report" type="button" role="menuitem" data-command="export.report" title="Open or create a model first" disabled><span class="mi-label">Design report (HTML)…</span><span class="mi-hint">any browser</span></button>
-      <button id="btn-export-report-pdf" type="button" role="menuitem" data-command="export.report.pdf" title="Open or create a model first" disabled><span class="mi-label">Design report (PDF)…</span><span class="mi-hint">A4, printable</span></button>
-      <button id="btn-export-cableplan" type="button" role="menuitem" data-command="export.cableplan" title="Open or create a model first" disabled><span class="mi-label">Cable and port plan (HTML)…</span><span class="mi-hint">any browser</span></button>
-      <button id="btn-export-cableplan-pdf" type="button" role="menuitem" data-command="export.cableplan.pdf" title="Open or create a model first" disabled><span class="mi-label">Cable and port plan (PDF)…</span><span class="mi-hint">A4, printable</span></button>
+      <button id="btn-export-report-formats" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-export-report" data-title="Save the design report as an HTML or a PDF file" title="Open or create a model first" disabled><span class="mi-label">Design report</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
+      <div id="menu-export-report" class="submenu" role="menu" aria-label="Design report" hidden>
+        <button id="btn-export-report" type="button" role="menuitem" data-command="export.report" title="Open or create a model first" disabled><span class="mi-label">HTML…</span><span class="mi-hint">any browser</span></button>
+        <button id="btn-export-report-pdf" type="button" role="menuitem" data-command="export.report.pdf" title="Open or create a model first" disabled><span class="mi-label">PDF…</span><span class="mi-hint">A4, printable</span></button>
+      </div>
+      <button id="btn-export-cableplan-formats" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-export-cableplan" data-title="Save the cable and port plan as an HTML or a PDF file" title="Open or create a model first" disabled><span class="mi-label">Cable and port plan</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
+      <div id="menu-export-cableplan" class="submenu" role="menu" aria-label="Cable and port plan" hidden>
+        <button id="btn-export-cableplan" type="button" role="menuitem" data-command="export.cableplan" title="Open or create a model first" disabled><span class="mi-label">HTML…</span><span class="mi-hint">any browser</span></button>
+        <button id="btn-export-cableplan-pdf" type="button" role="menuitem" data-command="export.cableplan.pdf" title="Open or create a model first" disabled><span class="mi-label">PDF…</span><span class="mi-hint">A4, printable</span></button>
+      </div>
       <button id="btn-export-cables" type="button" role="menuitem" data-command="export.cables.csv" title="Open or create a model first" disabled><span class="mi-label">Cable list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
       <button id="btn-export-ports" type="button" role="menuitem" data-command="export.ports.csv" title="Open or create a model first" disabled><span class="mi-label">Port list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
     </div>

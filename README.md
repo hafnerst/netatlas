@@ -264,8 +264,9 @@ tools.
 5. **Save or export**: **File → Save model as…** writes the model as YAML;
    **Export → Export view as PNG…** (or **SVG…**) saves a picture;
    **Export → Export as draw.io…** saves the whole model as a `.drawio` file
-   for draw.io (diagrams.net); **Export → Design report…** and **Cable and
-   port plan…** save documents of the whole model, as HTML or PDF.
+   for draw.io (diagrams.net); **Export → Design report** and **Cable and
+   port plan** save documents of the whole model: each opens a submenu,
+   **HTML…** or **PDF…**.
 
 Saving to a file you choose works in Chromium-based browsers; Firefox and
 Safari download a copy instead.
