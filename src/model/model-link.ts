@@ -85,12 +85,24 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * How much compressed input goes into the inflate at a time. A browser inflates each written chunk to the
+ * end before the reader sees any output (Chrome: a whole 750 KB bomb became 750 MiB in one step), so the
+ * input is fed in slices and the next one only once the previous was taken: at most about 1 MiB of output
+ * (deflate's ratio is at most 1032:1) is made past the cap before the stream is stopped.
+ */
+const INFLATE_SLICE = 1024;
+
 /** The inflated bytes, or null when the output passes `cap` (the stream is stopped there); throws on a bad stream. */
 async function inflate(bytes: Uint8Array, cap: number): Promise<Uint8Array | null> {
   const ds = new DecompressionStream('deflate-raw');
   const w = ds.writable.getWriter();
+  let stopped = false;
   // a bad stream makes the writer fail too: the reader reports it, so this one is not left unhandled
-  void w.write(bytes as BufferSource).then(() => w.close()).catch(() => undefined);
+  void (async () => {
+    for (let i = 0; i < bytes.length && !stopped; i += INFLATE_SLICE) await w.write(bytes.subarray(i, i + INFLATE_SLICE) as BufferSource);
+    if (!stopped) await w.close();
+  })().catch(() => undefined);
   const r = ds.readable.getReader();
   const parts: Uint8Array[] = [];
   let n = 0;
@@ -99,6 +111,7 @@ async function inflate(bytes: Uint8Array, cap: number): Promise<Uint8Array | nul
     if (done) break;
     n += value.length;
     if (n > cap) {
+      stopped = true;
       await r.cancel().catch(() => undefined);
       void w.abort().catch(() => undefined);
       return null;

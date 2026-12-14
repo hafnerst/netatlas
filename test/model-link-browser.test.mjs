@@ -95,6 +95,35 @@ test('a broken or too large link opens nothing, says why, and the start screen s
   }
 });
 
+test('a decompression bomb of the largest link stops at the output cap in the browser too, without inflating it all', { skip, timeout: 120000 }, async () => {
+  // ~750 KB of deflate that inflates to ~750 MiB: Node's stream stops early anyway, a browser's only when the input is fed in slices
+  const { deflateRawSync } = await import('node:zlib');
+  const bomb = deflateRawSync(Buffer.alloc(740 * 1024 * 1024, 0x61), { level: 9 });
+  const param = L.MODEL_LINK_PREFIX + bomb.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  assert.ok(param.length <= L.MODEL_LINK_MAX_PARAM, `the bomb fits a link (${param.length} characters)`);
+  const page = await openPage(base);
+  try {
+    await page.settle();
+    // count the compressed bytes handed to the inflate: a browser inflates every written chunk to its end
+    const r = JSON.parse(await page.eval(`(async () => {
+      const write = WritableStreamDefaultWriter.prototype.write;
+      let fed = 0;
+      WritableStreamDefaultWriter.prototype.write = function (c) { fed += c && c.byteLength ? c.byteLength : 0; return write.call(this, c); };
+      try {
+        const r = await netatlas.openModelLink(${JSON.stringify(param)});
+        return JSON.stringify({ fed, ok: r.ok, errors: r.errors.map((e) => e.message), model: !!netatlas.mdoc });
+      } finally { WritableStreamDefaultWriter.prototype.write = write; }
+    })()`));
+    assert.equal(r.ok, false);
+    assert.equal(r.model, false, 'nothing opened');
+    assert.match(r.errors.join(' '), /larger than 2 MiB/);
+    // written whole, the ~750 KB would be inflated to ~750 MiB before the cap is seen; in slices, a few KB reach it
+    assert.ok(r.fed > 0 && r.fed < 64 * 1024, `the inflate got ${r.fed} of ${bomb.length} compressed bytes before it was stopped`);
+  } finally {
+    await page.close();
+  }
+});
+
 test('File → Copy link to this model: clipboard or dialog text is a link that opens the same model', { skip, timeout: 180000 }, async () => {
   const page = await openPage(base);
   let clip = '';
