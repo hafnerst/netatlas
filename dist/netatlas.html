@@ -2482,6 +2482,11 @@ const i = part.indexOf('=');
 if (i > 0)
 params.set(part.slice(0, i), part.slice(i + 1));
 }
+const linked = params.get('model');
+if (linked !== undefined) {
+void app.openModelLink(linked, params.get('view'));
+return;
+}
 const example = params.get('example');
 const ex = example !== undefined ? decodeURIComponent(example) : '';
 if (/^[0-9]+$/.test(ex) ? app.loadExample(Number(ex)) : /\.ya?ml$/.test(ex) ? app.loadExampleNamed(ex) : null) {
@@ -2514,6 +2519,7 @@ const files_1 = __req("ui/files");
 const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
 const port_drag_1 = __req("ui/port-drag");
+const model_link_1 = __req("model/model-link");
 const dom_1 = __req("ui/dom");
 const analyze_controller_1 = __req("ui/analyze-controller");
 const experiments_controller_1 = __req("ui/experiments-controller");
@@ -2614,6 +2620,7 @@ this.handle = null;
 this.example = null;
 this.copyName = null;
 this.conn = null;
+this.linkLoad = false;
 this.pointed = null;
 this.fitted = null;
 this.splitter = null;
@@ -2626,6 +2633,7 @@ this.yamlMarkKey = '';
 this.yamlTimer = null;
 this.problemsShown = { error: true, warning: true, info: true };
 this.formatShown = { error: true, warning: true };
+this.loadErrorLead = '';
 this.announced = null;
 this.optWidth = new Map();
 this.moreBtnWidth = 0;
@@ -2755,6 +2763,102 @@ this.sourceLines = lines;
 this.openDoc(doc, link);
 return { ok: true, errors: doc.errors, warnings: doc.warnings };
 }
+async openModelLink(param, view, replace = false) {
+const none = { ok: false, errors: [], warnings: [] };
+const r = await (0, model_link_1.decodeModelLink)(param);
+if ('error' in r) {
+if (this.mdoc) {
+void this.dialog({ help: 'open', title: 'Could not open the link', body: [r.error, ' Your current model is unchanged.'], buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
+this.dropModelFragment();
+return none;
+}
+return this.fail('the linked model', [{ severity: 'error', line: 0, path: '', message: r.error }], [], 'The link could not be read, so nothing was opened. Nothing was sent anywhere: the model is inside the link.');
+}
+if (this.mdoc) {
+if (!replace) {
+this.toast('The link was not opened: a model was opened meanwhile.');
+this.dropModelFragment();
+return none;
+}
+if (!(await this.confirmDiscard('Opening a link'))) {
+this.dropModelFragment();
+return none;
+}
+}
+this.linkLoad = true;
+let out;
+try {
+out = this.loadText(r.text, 'linked-model.yaml', 'example');
+}
+finally {
+this.linkLoad = false;
+}
+if (out.ok && (view === 'logical' || view === 'physical'))
+this.setView(view);
+return out;
+}
+dropModelFragment() {
+const win = this.doc.defaultView;
+if (!win || this.linkLoad || !/(^#|&)model=/.test(win.location.hash))
+return;
+try {
+win.history.replaceState(null, '', win.location.pathname + win.location.search);
+}
+catch {
+}
+}
+static hashParams(hash) {
+const params = new Map();
+for (const part of hash.replace(/^#/, '').split('&')) {
+const i = part.indexOf('=');
+if (i > 0)
+params.set(part.slice(0, i), part.slice(i + 1));
+}
+return params;
+}
+async copyModelLink() {
+const d = this.mdoc;
+if (!d)
+return false;
+const enc = await (0, model_link_1.encodeModelLink)(d.exportText());
+if ('error' in enc) {
+this.toast(enc.error);
+return false;
+}
+const view = this.session ? this.session.state.view : 'physical';
+const link = `${(0, model_link_1.linkBase)(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}`;
+const notes = [`Link of ${link.length.toLocaleString('en-US')} characters.`];
+if (d.dirty)
+notes.push('It holds the model as it is now, with your unsaved changes.');
+if (link.length > model_link_1.MODEL_LINK_WARN_LENGTH)
+notes.push('Mail and chat tools may cut a link this long; a saved file is safer for a large model.');
+notes.push('The whole model, comments included, is in the link: it stays in browser history and wherever you paste it.');
+const nav = this.doc.defaultView ? this.doc.defaultView.navigator : null;
+try {
+if (!nav || !nav.clipboard)
+throw new Error('no clipboard');
+await nav.clipboard.writeText(link);
+this.toast('Link copied. ' + notes.join(' '));
+return true;
+}
+catch {
+const ta = (0, dom_1.el)(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': 'Link to this model', spellcheck: 'false' });
+ta.value = link;
+const done = this.dialog({
+help: 'open',
+title: 'Copy the link',
+body: ['The browser did not allow copying here. Copy the link below (Ctrl+C); it is selected.', ta, (0, dom_1.el)(this.doc, 'p', { class: 'small' }, [notes.join(' ')])],
+buttons: [{ label: 'Close', value: 'ok', kind: 'primary' }],
+focus: 'textarea',
+ready: () => {
+ta.focus();
+ta.select();
+},
+});
+await done;
+return false;
+}
+}
 async openModel() {
 const pick = this.fileAccess.openFile;
 if (!pick) {
@@ -2782,7 +2886,8 @@ return;
 }
 await this.loadFile(f, h);
 }
-fail(name, errors, lines) {
+fail(name, errors, lines, lead = '') {
+this.loadErrorLead = lead;
 this.loadErrors = errors;
 this.loadErrorName = name;
 if (!this.mdoc)
@@ -2802,6 +2907,7 @@ this.updateChrome();
 return { ok: false, errors, warnings: [] };
 }
 openDoc(doc, link = {}) {
+this.dropModelFragment();
 const prevView = this.session ? this.session.state.view : 'physical';
 this.cancelConnection();
 this.mdoc = doc;
@@ -3447,6 +3553,7 @@ this.closeModel();
 return true;
 }
 closeModel() {
+this.dropModelFragment();
 this.docMenu.close();
 this.cancelConnection();
 this.mdoc = null;
@@ -4156,8 +4263,9 @@ while (box.firstChild)
 box.removeChild(box.firstChild);
 const n = this.loadErrors.length;
 box.appendChild((0, dom_1.el)(this.doc, 'h2', {}, [`Could not open ${this.loadErrorName || 'the file'}`]));
+const lead = this.loadErrorLead;
 box.appendChild((0, dom_1.el)(this.doc, 'p', { class: 'muted' }, [
-`${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
+lead || `${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
 ]));
 box.appendChild(this.issueList(this.loadErrors, this.sourceLines));
 box.appendChild((0, dom_1.el)(this.doc, 'p', { class: 'error-actions' }, [
@@ -4171,6 +4279,7 @@ if (this.mdoc)
 return;
 this.loadErrors = [];
 this.loadErrorName = '';
+this.loadErrorLead = '';
 this.updateChrome();
 }
 updateFileMenu() {
@@ -7136,6 +7245,12 @@ void this.loadFile(f, (0, files_1.isWritable)(h) ? h : null);
 });
 const win = doc.defaultView;
 if (win) {
+win.addEventListener('hashchange', () => {
+const p = App.hashParams(win.location.hash);
+const m = p.get('model');
+if (m !== undefined)
+void this.openModelLink(m, p.get('view'), true);
+});
 win.addEventListener('beforeunload', (e) => {
 if (this.mdoc && this.mdoc.dirty) {
 e.preventDefault();
@@ -37824,6 +37939,170 @@ return this.g !== null;
 }
 }
 exports.PortDropMarks = PortDropMarks;
+
+};
+__defs["model/model-link"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.withoutFragment = exports.linkBase = exports.MODEL_LINK_WARN_LENGTH = exports.MODEL_LINK_MAX_PARAM = exports.MODEL_LINK_MAX_TEXT = exports.MODEL_LINK_PREFIX = void 0;
+exports.encodeModelLink = encodeModelLink;
+exports.decodeModelLink = decodeModelLink;
+exports.MODEL_LINK_PREFIX = 'm1.';
+exports.MODEL_LINK_MAX_TEXT = 2 * 1024 * 1024;
+exports.MODEL_LINK_MAX_PARAM = 1024 * 1024;
+exports.MODEL_LINK_WARN_LENGTH = 8000;
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const VALUE = (() => {
+const t = new Int16Array(128).fill(-1);
+for (let i = 0; i < ALPHABET.length; i++)
+t[ALPHABET.charCodeAt(i)] = i;
+return t;
+})();
+function toBase64Url(b) {
+let out = '';
+for (let i = 0; i < b.length; i += 3) {
+const n = (b[i] << 16) | ((i + 1 < b.length ? b[i + 1] : 0) << 8) | (i + 2 < b.length ? b[i + 2] : 0);
+out += ALPHABET[(n >> 18) & 63] + ALPHABET[(n >> 12) & 63];
+if (i + 1 < b.length)
+out += ALPHABET[(n >> 6) & 63];
+if (i + 2 < b.length)
+out += ALPHABET[n & 63];
+}
+return out;
+}
+function fromBase64Url(s) {
+if (s.length % 4 === 1)
+return null;
+const out = new Uint8Array(Math.floor((s.length * 3) / 4));
+let o = 0;
+let acc = 0;
+let bits = 0;
+for (let i = 0; i < s.length; i++) {
+const c = s.charCodeAt(i);
+const v = c < 128 ? VALUE[c] : -1;
+if (v < 0)
+return null;
+acc = (acc << 6) | v;
+bits += 6;
+if (bits >= 8) {
+bits -= 8;
+out[o++] = (acc >> bits) & 255;
+acc &= (1 << bits) - 1;
+}
+}
+return acc === 0 ? out : null;
+}
+async function deflate(bytes) {
+const cs = new CompressionStream('deflate-raw');
+const w = cs.writable.getWriter();
+void w.write(bytes).then(() => w.close()).catch(() => undefined);
+const parts = [];
+let n = 0;
+const r = cs.readable.getReader();
+for (;;) {
+const { done, value } = await r.read();
+if (done)
+break;
+parts.push(value);
+n += value.length;
+}
+const out = new Uint8Array(n);
+let o = 0;
+for (const p of parts) {
+out.set(p, o);
+o += p.length;
+}
+return out;
+}
+const INFLATE_SLICE = 1024;
+async function inflate(bytes, cap) {
+const ds = new DecompressionStream('deflate-raw');
+const w = ds.writable.getWriter();
+let stopped = false;
+void (async () => {
+for (let i = 0; i < bytes.length && !stopped; i += INFLATE_SLICE)
+await w.write(bytes.subarray(i, i + INFLATE_SLICE));
+if (!stopped)
+await w.close();
+})().catch(() => undefined);
+const r = ds.readable.getReader();
+const parts = [];
+let n = 0;
+for (;;) {
+const { done, value } = await r.read();
+if (done)
+break;
+n += value.length;
+if (n > cap) {
+stopped = true;
+await r.cancel().catch(() => undefined);
+void w.abort().catch(() => undefined);
+return null;
+}
+parts.push(value);
+}
+const out = new Uint8Array(n);
+let o = 0;
+for (const p of parts) {
+out.set(p, o);
+o += p.length;
+}
+return out;
+}
+async function encodeModelLink(yaml) {
+const bytes = new TextEncoder().encode(yaml);
+if (bytes.length > exports.MODEL_LINK_MAX_TEXT)
+return { error: `The model is ${(bytes.length / 1048576).toFixed(1)} MiB; a link holds at most ${exports.MODEL_LINK_MAX_TEXT / 1048576} MiB.` };
+if (typeof CompressionStream !== 'function')
+return { error: 'This browser cannot compress the model for a link.' };
+const param = exports.MODEL_LINK_PREFIX + toBase64Url(await deflate(bytes));
+if (param.length > exports.MODEL_LINK_MAX_PARAM)
+return { error: 'The model is too large for a link; save it as a file instead.' };
+return { param };
+}
+async function decodeModelLink(param) {
+if (param === '')
+return { error: 'The link holds no model.' };
+if (param.length > exports.MODEL_LINK_MAX_PARAM)
+return { error: 'The link is too long to open (over 1 MiB).' };
+if (!param.startsWith(exports.MODEL_LINK_PREFIX))
+return { error: /^m[0-9]+\./.test(param) ? 'The link was made by a newer version of NetAtlas and cannot be opened here.' : 'The link is not a NetAtlas model link.' };
+const body = param.slice(exports.MODEL_LINK_PREFIX.length);
+if (body === '')
+return { error: 'The link holds no model.' };
+const bytes = fromBase64Url(body);
+if (!bytes)
+return { error: 'The link is damaged (it is not valid base64url text); it may have been cut or changed on its way.' };
+if (typeof DecompressionStream !== 'function')
+return { error: 'This browser cannot open a model link (no decompression).' };
+let raw;
+try {
+raw = await inflate(bytes, exports.MODEL_LINK_MAX_TEXT);
+}
+catch {
+return { error: 'The link is damaged (the model data cannot be decompressed); it may have been cut or changed on its way.' };
+}
+if (!raw)
+return { error: `The model in the link is larger than ${exports.MODEL_LINK_MAX_TEXT / 1048576} MiB and was not opened.` };
+if (raw.length === 0)
+return { error: 'The link holds no model.' };
+try {
+return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw) };
+}
+catch {
+return { error: 'The model in the link is not valid UTF-8 text.' };
+}
+}
+const linkBase = (href) => {
+const i = href.search(/[?#]/);
+return i < 0 ? href : href.slice(0, i);
+};
+exports.linkBase = linkBase;
+const withoutFragment = (href) => {
+const i = href.indexOf('#');
+return i < 0 ? href : href.slice(0, i);
+};
+exports.withoutFragment = withoutFragment;
 
 };
 __defs["ui/dom"] = function (module, exports) {
@@ -82752,6 +83031,7 @@ notes: [
 'The same commands are in the **File** menu at any time, the examples under **File → Open example**, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
 'A dialog has a **Help** button in its title row: it opens this manual at the dialog’s chapter, over the dialog. Closing the manual returns to the dialog with everything you typed in it.',
 'NetAtlas is this one HTML file: open `netatlas.html` (the built file, not `src/index.html`) in Chrome, Edge, Firefox or Safari. It needs no server, no installation and no network connection, so it also works on a computer without one.',
+'A link can open a model too: see *Share a model as a link*.',
 '**File → Close model** returns to the start screen; with unsaved changes it offers to save first, to discard them or to cancel.',
 'A confirmation that deletes or replaces something opens with the keyboard on **Cancel**, so a stray `Enter` does nothing. Short messages (“Saved …”) appear at the top of the diagram for a few seconds, longer ones for longer; they wait while the pointer is over them.',
 ],
@@ -83453,6 +83733,26 @@ figures: [
 ],
 },
 {
+id: 'model-link',
+title: 'Share a model as a link',
+intro: 'A link can carry a whole model, so that one click opens NetAtlas with it. The model is inside the link itself, after the `#`: nothing is uploaded and no server is involved.',
+steps: [
+'**File → Copy link to this model** copies the link. Send it, bookmark it or put it in a document. Opening it starts NetAtlas with the model, in the view you had.',
+'The link carries the model **as it is now**, with unsaved changes. The message says so when there are any.',
+'Where the browser does not allow copying (some browsers refuse it for a page opened from a file), a small window shows the link, selected, to copy by hand with `Ctrl+C`.',
+'The model that a link opens has no file: **Save model as…** asks where to write it.',
+],
+notes: [
+'The whole model, comments included, is in the link. It stays in the browser history (and in a synced history, on your other devices) and wherever the link is pasted: share it only as you would share the model.',
+'A link from someone else is like a file from them: open it only from people you trust. The model can hold documentation links that lead anywhere, and nothing in it is checked beyond what opening a file checks.',
+'The link keeps the address of the page without any `?…` part: a token or a signature in the page’s address does not travel in the link. If the page needs one, add it by hand.',
+'Pasting a link into the address bar of a tab that already shows NetAtlas opens it there, asking first when the model has unsaved changes. The address bar names a linked model only while it is open: opening another model or closing it takes the link out, so a reload then starts empty.',
+'A link is long (a compressed model written in letters and digits). Above about 8,000 characters mail and chat tools may cut it, and the message warns you; a saved file is safer for a large model. A model over 2 MiB cannot be made into a link, and a link that opens to more than 2 MiB is refused.',
+'The start of the link is the address of the NetAtlas page that made it. Made from a file on your computer, it points to that file on your computer: another person needs the same `netatlas.html` at the same place, or you replace the start of the link with the address of their copy (everything from `#model=` on stays). A link that was cut or changed on its way opens nothing and says so.',
+'A link cannot name a file on your disk: a page opened from a file may not read other files, in any browser, and NetAtlas loads nothing from outside.',
+],
+},
+{
 id: 'port-sides',
 title: 'Choose where ports sit',
 steps: [
@@ -83526,7 +83826,7 @@ sec.appendChild(group(area, table(cat.filter((e) => e.area === area).map((e) => 
 return sec;
 }
 exports.MANUAL_GROUPS = [
-{ title: 'Basics', ids: ['open', 'save', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
+{ title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
 { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
 { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
 { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
@@ -99510,6 +99810,14 @@ state: (app) => needModel(app, app.fileAccess.saveFile
 : 'Download a copy of the model as a YAML file: this browser can’t save to a file you choose (Ctrl+Shift+S)'),
 run: (app) => void app.saveModelAs(),
 },
+{
+id: 'file.copylink',
+label: 'Copy link to this model',
+group: 'File',
+keywords: 'share url address open by link bookmark',
+state: (app) => needModel(app, 'Copy a link that opens this model, as it is now, in NetAtlas: the whole model is inside the link'),
+run: (app) => void app.copyModelLink(),
+},
 { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
 { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
 { id: 'export.svg', label: 'Export view as SVG', menuLabel: 'Export view as SVG…', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
@@ -100619,6 +100927,7 @@ __req("app/main");
       <button id="open" type="button" role="menuitem" data-command="file.open" title="Open a model from a YAML file on this computer (nothing is uploaded)"><span class="mi-label">Open model…</span></button>
       <button id="btn-save" type="button" role="menuitem" data-command="file.save" title="Open or create a model first" disabled><span class="mi-label">Save model</span><span class="mi-hint">Ctrl+S</span></button>
       <button id="btn-save-as" type="button" role="menuitem" data-command="file.saveAs" title="Open or create a model first" disabled><span class="mi-label">Save model as…</span><span class="mi-hint">Ctrl+Shift+S</span></button>
+      <button id="btn-copy-link" type="button" role="menuitem" data-command="file.copylink" title="Open or create a model first" disabled><span class="mi-label">Copy link to this model</span></button>
       <button id="btn-close" type="button" role="menuitem" data-command="file.close" title="Close the current model and return to the start screen" disabled><span class="mi-label">Close model</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-examples" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-examples" title="Open one of the built-in example models"><span class="mi-label">Open example</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
