@@ -6,6 +6,7 @@ import type { Experiment } from './experiments';
 import type { SavedView } from './views';
 import type { AppInstance } from './applications';
 import type { Ipv6Method, RaConfig } from './ipv6';
+import type { LogicalSide, Side } from './port-sides';
 
 /**
  * How a logical relation is drawn. Protocols are open-ended; categories are the
@@ -198,6 +199,10 @@ export interface Interface {
   publish?: PublishedPort[];
   /** bridge: derived from a container bridge network, never written (its network's name) */
   derived?: string;
+  /** Physical view: the edge of its device its port sits on (`side:`, model/port-sides.ts); none: chosen automatically */
+  side?: Side;
+  /** Logical view: the side of its device's box its row's port sits on (`logical_side:`); none: chosen automatically */
+  logicalSide?: LogicalSide;
   description?: string;
   attrs: Attrs;
   line: number;
@@ -208,6 +213,8 @@ export interface OpaquePort {
   id: string;
   device: string;
   label?: string;
+  /** Physical view: the edge of its device it sits on (`side:`); none: chosen automatically */
+  side?: Side;
   description?: string;
   attrs: Attrs;
   line: number;
@@ -361,6 +368,10 @@ export interface Device {
   snooping?: Array<{ from: number; to: number; enabled: boolean }>;
   group?: string;
   tier?: number;
+  /** Physical view: the edges its ports may sit on (`port_sides:`, model/port-sides.ts), in the format's order; none: all four */
+  portSides?: Side[];
+  /** Logical view: the side of its box its own port (relations bound to the device) sits on (`logical_side:`); none: automatic */
+  logicalSide?: LogicalSide;
   /**
    * The device's simulation attributes (its `simulation:` block), by the
    * registry key of analysis/sim/params.ts (durations in ms): only what it
