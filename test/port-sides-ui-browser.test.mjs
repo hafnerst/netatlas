@@ -22,9 +22,10 @@ const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 
 /** the first port of an interface on screen: its ref, centre, and the centre and edges of its device's box (screen pixels) */
-const PICK = (cls) => `(() => {
+const PICK = (cls, only) => `(() => {
   for (const p of document.querySelectorAll('#canvas rect.${cls}[data-endpoint="iface"]')) {
     const ref = p.getAttribute('data-ref');
+    if (${JSON.stringify(only || null)} && ref !== ${JSON.stringify(only || null)}) continue;
     const dev = ref.split(':')[1];
     const box = document.querySelector('#canvas .node[data-ref="device:' + dev + '"] > rect.dev-box');
     if (!box) continue;
@@ -55,6 +56,7 @@ test('a port dragged to another edge: marks, Escape, drop, undo; logical view; n
     assert.deepEqual(sideLines(start), [], 'the example pins no side');
     const p = await page.eval(PICK('port'));
     assert.ok(p, 'a port of an interface is on screen');
+    const ref = p.ref;
     const dev = p.ref.split(':')[1];
     const ifc = p.ref.slice(p.ref.indexOf(':', 6) + 1);
 
@@ -89,6 +91,18 @@ test('a port dragged to another edge: marks, Escape, drop, undo; logical view; n
     await drag(page, p, targets[there]);
     assert.deepEqual(sideLines(await page.eval(`netatlas.exportText()`)), [`side: ${there}`]);
     assert.match(await page.eval(`document.getElementById('toast') ? document.getElementById('toast').textContent : document.body.textContent`), new RegExp(`${ifc.replace(/[/.]/g, '.')} of ${dev} now on the ${there} edge`));
+    // drawn on that edge now; dragged back to where the layout would put it, the key is removed
+    const placed = await page.eval(PICK('port', ref));
+    const edgeOf = (q) => Object.entries({ top: Math.abs(q.y - q.box.t), bottom: Math.abs(q.y - q.box.b), left: Math.abs(q.x - q.box.l), right: Math.abs(q.x - q.box.r) }).sort((x, y) => x[1] - y[1])[0][0];
+    assert.equal(edgeOf(placed), there, 'the port is drawn on the edge it was dropped on');
+    const pb = placed.box;
+    const back = { top: { x: (pb.l + pb.r) / 2, y: pb.t }, bottom: { x: (pb.l + pb.r) / 2, y: pb.b }, left: { x: pb.l, y: (pb.t + pb.b) / 2 }, right: { x: pb.r, y: (pb.t + pb.b) / 2 } };
+    await drag(page, placed, back[here]);
+    assert.deepEqual(sideLines(await page.eval(`netatlas.exportText()`)), [], 'dropped on its automatic edge, the side is removed');
+    assert.match(await page.eval(`document.getElementById('toast').textContent`), /back to automatic/);
+    await page.eval(`netatlas.undo(), true`);
+    await page.settle();
+    assert.deepEqual(sideLines(await page.eval(`netatlas.exportText()`)), [`side: ${there}`], 'undo brings the pin back');
     await page.eval(`netatlas.undo(), true`);
     await page.settle();
     assert.deepEqual(sideLines(await page.eval(`netatlas.exportText()`)), [], 'one undo step takes it back');

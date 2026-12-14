@@ -6032,10 +6032,11 @@ export class App {
     this.afterEdit(clear ? `Port ${name} back to automatic (the ${side} ${logical ? 'side' : 'edge'}). Undo with Ctrl+Z.` : `Port ${name} now on the ${side} ${logical ? 'side' : 'edge'}. Undo with Ctrl+Z.`);
   }
 
-  /** The side the layout would choose for a port without its own: its drawn one while it has none written. */
+  /** The side the layout would choose for a port without its own (Session.autoPortSide); its drawn one while it has none written. */
   private autoSideOf(g: PortGrab, pinned: boolean): string | null {
     if (!pinned) return g.view === 'logical' ? logicalSideAt(g.box, g.from) : g.start;
-    return null;
+    // a pinned port: the layout says (physical); the logical view's automatic side isn't known here
+    return g.view === 'physical' && g.iface !== null && this.session ? this.session.autoPortSide(g.device, g.iface) : null;
   }
 
   /** What Auto-arrange needs of the app: the model, dialogs and toasts, the edit cycle, drawing the diagram. */
