@@ -14,7 +14,7 @@ import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpo
 import { Device, Endpoint, Model } from '../model/types';
 import { LogicalSide, Side } from '../model/port-sides';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
-import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, withoutFragment } from '../model/model-link';
+import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, linkBase } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
 import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
@@ -314,16 +314,66 @@ export class App {
    * load: the same validation as a file. The model has no file: Save model as… asks where to write it.
    * A link that can't be read opens nothing and says why (on the start screen, or in a dialog over an open model).
    */
-  async openModelLink(param: string): Promise<LoadOutcome> {
+  async openModelLink(param: string, view?: string | null, replace = false): Promise<LoadOutcome> {
+    const none: LoadOutcome = { ok: false, errors: [], warnings: [] };
     const r = await decodeModelLink(param);
     if ('error' in r) {
       if (this.mdoc) {
         void this.dialog({ help: 'open', title: 'Could not open the link', body: [r.error, ' Your current model is unchanged.'], buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
-        return { ok: false, errors: [], warnings: [] };
+        this.dropModelFragment();
+        return none;
       }
       return this.fail('the linked model', [{ severity: 'error', line: 0, path: '', message: r.error }], [], 'The link could not be read, so nothing was opened. Nothing was sent anywhere: the model is inside the link.');
     }
-    return this.loadText(r.text, 'linked-model.yaml', 'example');
+    if (this.mdoc) {
+      // at the start the link opens only if nothing was opened while it was decoded; a link entered later asks first
+      if (!replace) {
+        this.toast('The link was not opened: a model was opened meanwhile.');
+        this.dropModelFragment();
+        return none;
+      }
+      if (!(await this.confirmDiscard('Opening a link'))) {
+        this.dropModelFragment();
+        return none;
+      }
+    }
+    this.linkLoad = true;
+    let out: LoadOutcome;
+    try {
+      out = this.loadText(r.text, 'linked-model.yaml', 'example');
+    } finally {
+      this.linkLoad = false;
+    }
+    if (out.ok && (view === 'logical' || view === 'physical')) this.setView(view);
+    return out;
+  }
+
+  /** a model is being loaded from the address's own link: the address keeps it */
+  private linkLoad = false;
+
+  /**
+   * The address bar must not name a model that is no longer the one on screen: when another model is opened or
+   * the model is closed, "#model=…" is taken out of the address (a reload then starts empty). It stays while the
+   * linked model is open, so a reload reopens it.
+   */
+  private dropModelFragment(): void {
+    const win = this.doc.defaultView;
+    if (!win || this.linkLoad || !/(^#|&)model=/.test(win.location.hash)) return;
+    try {
+      win.history.replaceState(null, '', win.location.pathname + win.location.search);
+    } catch {
+      // a page that may not change its address keeps it
+    }
+  }
+
+  /** The parameters of the address's fragment ("a=b&c=d"), the last of each key. */
+  static hashParams(hash: string): Map<string, string> {
+    const params = new Map<string, string>();
+    for (const part of hash.replace(/^#/, '').split('&')) {
+      const i = part.indexOf('=');
+      if (i > 0) params.set(part.slice(0, i), part.slice(i + 1));
+    }
+    return params;
   }
 
   /**
@@ -339,7 +389,7 @@ export class App {
       return false;
     }
     const view = this.session ? this.session.state.view : 'physical';
-    const link = `${withoutFragment(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}`;
+    const link = `${linkBase(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}`;
     const notes = [`Link of ${link.length.toLocaleString('en-US')} characters.`];
     if (d.dirty) notes.push('It holds the model as it is now, with your unsaved changes.');
     if (link.length > MODEL_LINK_WARN_LENGTH) notes.push('Mail and chat tools may cut a link this long; a saved file is safer for a large model.');
@@ -420,6 +470,7 @@ export class App {
   }
 
   private openDoc(doc: ModelDoc, link: { handle?: WritableFile | null; example?: number } = {}): void {
+    this.dropModelFragment();
     const prevView = this.session ? this.session.state.view : 'physical';
     this.cancelConnection();
     this.mdoc = doc;
@@ -1127,6 +1178,7 @@ export class App {
    * starts clean.
    */
   closeModel(): void {
+    this.dropModelFragment();
     this.docMenu.close();
     this.cancelConnection();
     this.mdoc = null;
@@ -5359,6 +5411,12 @@ export class App {
     // closing / reloading the tab with unsaved edits
     const win = doc.defaultView;
     if (win) {
+      // a "#model=" link entered in this tab (the page itself is not reloaded): opens it, asking first when there are unsaved changes
+      win.addEventListener('hashchange', () => {
+        const p = App.hashParams(win.location.hash);
+        const m = p.get('model');
+        if (m !== undefined) void this.openModelLink(m, p.get('view'), true);
+      });
       win.addEventListener('beforeunload', (e) => {
         if (this.mdoc && this.mdoc.dirty) {
           e.preventDefault();

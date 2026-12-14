@@ -750,7 +750,10 @@ const MANUAL: Section[] = [
       'The model that a link opens has no file: **Save model as…** asks where to write it.',
     ],
     notes: [
-      'The whole model, comments included, is in the link. It stays in the browser history and wherever the link is pasted: share it only as you would share the model.',
+      'The whole model, comments included, is in the link. It stays in the browser history (and in a synced history, on your other devices) and wherever the link is pasted: share it only as you would share the model.',
+      'A link from someone else is like a file from them: open it only from people you trust. The model can hold documentation links that lead anywhere, and nothing in it is checked beyond what opening a file checks.',
+      'The link keeps the address of the page without any `?…` part: a token or a signature in the page’s address does not travel in the link. If the page needs one, add it by hand.',
+      'Pasting a link into the address bar of a tab that already shows NetAtlas opens it there, asking first when the model has unsaved changes. The address bar names a linked model only while it is open: opening another model or closing it takes the link out, so a reload then starts empty.',
       'A link is long (a compressed model written in letters and digits). Above about 8,000 characters mail and chat tools may cut it, and the message warns you; a saved file is safer for a large model. A model over 2 MiB cannot be made into a link, and a link that opens to more than 2 MiB is refused.',
       'The start of the link is the address of the NetAtlas page that made it. Made from a file on your computer, it points to that file on your computer: another person needs the same `netatlas.html` at the same place, or you replace the start of the link with the address of their copy (everything from `#model=` on stays). A link that was cut or changed on its way opens nothing and says so.',
       'A link cannot name a file on your disk: a page opened from a file may not read other files, in any browser, and NetAtlas loads nothing from outside.',

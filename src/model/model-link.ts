@@ -162,6 +162,12 @@ export async function decodeModelLink(param: string): Promise<ModelLinkResult> {
   }
 }
 
+/** The part of a URL before "?" and "#": a link's start, without a query (a signed or tokened address must not travel in a link). */
+export const linkBase = (href: string): string => {
+  const i = href.search(/[?#]/);
+  return i < 0 ? href : href.slice(0, i);
+};
+
 /** The part of a URL before "#". */
 export const withoutFragment = (href: string): string => {
   const i = href.indexOf('#');

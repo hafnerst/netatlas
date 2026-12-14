@@ -35,11 +35,7 @@ export function boot(hooks: BootHooks): void {
     // "#model=m1.<...>": the model is in the link itself (model/model-link.ts); the same &view= as for an example
     const linked = params.get('model');
     if (linked !== undefined) {
-      void app.openModelLink(linked).then((r) => {
-        if (!r.ok) return;
-        const v = params.get('view');
-        if (v === 'logical' || v === 'physical') app.setView(v);
-      });
+      void app.openModelLink(linked, params.get('view'));
       return;
     }
     const example = params.get('example');

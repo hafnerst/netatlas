@@ -74,4 +74,7 @@ test('withoutFragment cuts at the #', async () => {
   assert.ok((await L.decodeModelLink(p)).text);
   assert.equal(L.withoutFragment('file:///a/netatlas.html#model=x&view=logical'), 'file:///a/netatlas.html');
   assert.equal(L.withoutFragment('https://h/p?q=1'), 'https://h/p?q=1');
+  assert.equal(L.linkBase('https://h/p?token=1#model=x'), 'https://h/p');
+  assert.equal(L.linkBase('file:///a/n.html#x'), 'file:///a/n.html');
+  assert.equal(L.linkBase('https://h/p'), 'https://h/p');
 });

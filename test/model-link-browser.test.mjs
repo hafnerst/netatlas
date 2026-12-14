@@ -171,3 +171,89 @@ test('File → Copy link to this model: clipboard or dialog text is a link that 
     await again.close();
   }
 });
+
+const hashOf = (page) => page.eval(`location.hash`);
+const press = (page, label) => page.eval(`[...document.querySelectorAll('#modal[open] .modal-btns button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true`);
+
+test('the address names a linked model only while it is open: another model or Close takes #model= out', { skip, timeout: 120000 }, async () => {
+  const page = await openPage(await linkOf(example('private-house.yaml'), '&view=logical'));
+  try {
+    assert.ok(await waitModel(page));
+    assert.match(await hashOf(page), /^#model=m1\./, 'a reload would reopen the link');
+    await page.eval(`netatlas.loadExampleNamed('minimal.yaml') || netatlas.loadExample(0), true`);
+    await page.settle();
+    assert.equal(await hashOf(page), '', 'another model: the link is gone');
+    assert.equal(await page.eval(`location.href.includes('model=')`), false);
+  } finally {
+    await page.close();
+  }
+  const p2 = await openPage(await linkOf(example('private-house.yaml')));
+  try {
+    assert.ok(await waitModel(p2));
+    await p2.eval(`netatlas.closeModel(), true`);
+    await p2.settle();
+    assert.equal(await hashOf(p2), '', 'closed: the link is gone');
+    assert.equal(await p2.eval(`!!netatlas.mdoc`), false);
+  } finally {
+    await p2.close();
+  }
+});
+
+test('a #model= link entered in a tab that shows NetAtlas opens it, asking first when there are unsaved changes', { skip, timeout: 180000 }, async () => {
+  const other = example('private-house.yaml');
+  const text = 'netatlas: 1\ntitle: From a link\ndevices:\n  - {id: r1, type: router}\n';
+  const param = (await L.encodeModelLink(text)).param;
+  const page = await openPage(base);
+  try {
+    await page.eval(`localStorage.clear(), netatlas.loadText(${JSON.stringify(other)}, 'mine.yaml', 'file'), true`);
+    await page.settle();
+    // clean model: opens at once
+    await page.eval(`location.hash = '#model=${param}&view=logical'`);
+    assert.ok(await page.eval(`new Promise((ok) => { const t = Date.now(); const f = () => (netatlas.mdoc.fileName === 'linked-model.yaml' || Date.now() - t > 5000 ? ok(netatlas.mdoc.fileName === 'linked-model.yaml') : setTimeout(f, 50)); f(); })`));
+    assert.equal(await page.eval(`netatlas.exportText()`), text);
+    assert.equal(await page.eval(`netatlas.session.state.view`), 'logical');
+    assert.match(await hashOf(page), /^#model=/, 'the linked model is open: the address keeps it');
+    // unsaved changes: the dialog asks; Cancel keeps the model and takes the link out
+    await page.eval(`netatlas.mdoc.setText(['title'], 'Edited'), true`);
+    const edited = await page.eval(`netatlas.exportText()`);
+    const text2 = text.replace('From a link', 'Second link');
+    const param2 = (await L.encodeModelLink(text2)).param;
+    await page.eval(`location.hash = '#model=${param2}'`);
+    await page.settle(300);
+    assert.equal(await page.eval(`!!document.querySelector('#modal[open]')`), true, 'asks first');
+    assert.match(await page.eval(`document.querySelector('#modal').textContent`), /Unsaved changes/);
+    await press(page, 'Cancel');
+    await page.settle(200);
+    assert.equal(await page.eval(`netatlas.exportText()`), edited, 'unchanged');
+    assert.equal(await hashOf(page), '', 'cancelled: the address no longer names a model');
+    // Discard: the new link opens
+    await page.eval(`location.hash = '#model=${param2}'`);
+    await page.settle(300);
+    await press(page, 'Discard changes');
+    await page.settle(300);
+    assert.equal(await page.eval(`netatlas.exportText()`), text2);
+    // a broken link over an open model: a dialog, the model stays
+    await page.eval(`location.hash = '#model=m1.broken'`);
+    await page.settle(300);
+    assert.match(await page.eval(`document.querySelector('#modal').textContent`), /Could not open the link/);
+    await press(page, 'OK');
+    assert.equal(await page.eval(`netatlas.exportText()`), text2);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a link decoded after another model was opened does not replace it', { skip, timeout: 120000 }, async () => {
+  const param = (await L.encodeModelLink('netatlas: 1\ntitle: Late link\n')).param;
+  const page = await openPage(base);
+  try {
+    await page.eval(`localStorage.clear(), netatlas.loadExample(0), true`);
+    const before = await page.eval(`netatlas.exportText()`);
+    const r = await page.eval(`netatlas.openModelLink(${JSON.stringify(param)}, 'logical')`);
+    assert.equal(r.ok, false);
+    assert.equal(await page.eval(`netatlas.exportText()`), before, 'the model opened first stays');
+    assert.match(await page.eval(`document.querySelector('#toast').textContent`), /not opened: a model was opened meanwhile/);
+  } finally {
+    await page.close();
+  }
+});
