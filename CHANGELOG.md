@@ -14,26 +14,27 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
-* **Export → Design report…** saves the whole model as one printable HTML
+* **Export → Design report → HTML…** saves the whole model as one printable HTML
   file for a design review: a summary, the diagrams and each saved view with
   their legends, locations, the device inventory, addressing per VRF, the
   VLAN plan and spanning tree, routing, services, security policies and
   VPNs, multicast and non-IP interconnects, traffic demands with their
   bottleneck, single points of failure, requirements and consistency
   findings, what the model leaves unknown, and every documentation link.
-  **Export → Cable and port plan…, Cable list (CSV)… and Port list (CSV)…**:
+  **Export → Cable and port plan → HTML…, Cable list (CSV)… and Port list (CSV)…**:
   every cable with both ends (location, device, port, speed, duplex, VLANs,
   addresses, label text), every port cabled or free, build sheets per rack,
   a bill of materials, a test plan with columns to sign, and the facts the
   model lacks. Both documents are static, from the configured model; they
   run no script and load nothing, and free-form attributes (length,
   connector, serial …) appear as written.
-* **Export → Design report (PDF)… and Cable and port plan (PDF)…**: the
+* **Export → Design report → PDF… and Cable and port plan → PDF…**: the
   same documents as PDF, A4 with a cover, contents, bookmarks, links and
   page numbers, tables whose header repeats on every page, and the diagrams
   as vector graphics. Written by NetAtlas itself, with no library and no
-  font file; the same model gives the same file. The HTML entries now say
-  (HTML).
+  font file; the same model gives the same file. The Export menu shows each
+  document once: Design report and Cable and port plan open a submenu with
+  HTML… and PDF….
 
 ## [0.1.9] - 2026-12-06
 
