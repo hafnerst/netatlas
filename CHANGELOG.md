@@ -28,8 +28,12 @@ a later one.
   port on its own edge, which wins over `port_sides`; on an aggregate it
   places the member ports. In the Logical view `logical_side: left` or
   `right` on an interface, or on a device for its own port, fixes the side
-  of the box. Without them every port sits where its cable leads, as
-  before. A wrong value is a warning and the side stays automatic.
+  of the box. In the Edit tab a device’s Diagram section (Ports on, own
+  port in the Logical view) and an interface’s side fields set them, and
+  dragging a port to another edge (Physical) or the other side of its box
+  (Logical) sets its side in one undo step; dropping it on its automatic
+  edge removes the setting. Without them every port sits where its cable
+  leads, as before. A wrong value is a warning and the side stays automatic.
 
 * **Export → Design report → HTML…** saves the whole model as one printable HTML
   file for a design review: a summary, the diagrams and each saved view with
