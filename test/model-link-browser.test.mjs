@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, load, example } from './helpers.mjs';
+import { root, load, example, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -110,7 +110,7 @@ test('a decompression bomb of the largest link stops at the output cap in the br
       let fed = 0;
       WritableStreamDefaultWriter.prototype.write = function (c) { fed += c && c.byteLength ? c.byteLength : 0; return write.call(this, c); };
       try {
-        const r = await netatlas.openModelLink(${JSON.stringify(param)});
+        const r = await netatlas.openModelLink(${jsLiteral(param)});
         return JSON.stringify({ fed, ok: r.ok, errors: r.errors.map((e) => e.message), model: !!netatlas.mdoc });
       } finally { WritableStreamDefaultWriter.prototype.write = write; }
     })()`));
@@ -144,7 +144,7 @@ test('File → Copy link to this model: clipboard or dialog text is a link that 
     clip = await page.eval(`window.__clip`);
     assert.match(clip, /#model=m1\.[A-Za-z0-9_-]+&view=logical$/);
     const toast = await page.eval(`document.querySelector('#toast').textContent`);
-    assert.match(toast, new RegExp(`${clip.length.toLocaleString('en-US').replace(',', ',')} characters`));
+    assert.match(toast, new RegExp(`${clip.length.toLocaleString('en-US')} characters`));
     assert.match(toast, /comments included/);
     assert.match(toast, /unsaved changes/);
     const param = /#model=([^&]+)/.exec(clip)[1];
@@ -173,7 +173,7 @@ test('File → Copy link to this model: clipboard or dialog text is a link that 
 });
 
 const hashOf = (page) => page.eval(`location.hash`);
-const press = (page, label) => page.eval(`[...document.querySelectorAll('#modal[open] .modal-btns button')].find((b) => b.textContent === ${JSON.stringify(label)}).click(), true`);
+const press = (page, label) => page.eval(`[...document.querySelectorAll('#modal[open] .modal-btns button')].find((b) => b.textContent === ${jsLiteral(label)}).click(), true`);
 
 test('the address names a linked model only while it is open: another model or Close takes #model= out', { skip, timeout: 120000 }, async () => {
   const page = await openPage(await linkOf(example('private-house.yaml'), '&view=logical'));
@@ -205,7 +205,7 @@ test('a #model= link entered in a tab that shows NetAtlas opens it, asking first
   const param = (await L.encodeModelLink(text)).param;
   const page = await openPage(base);
   try {
-    await page.eval(`localStorage.clear(), netatlas.loadText(${JSON.stringify(other)}, 'mine.yaml', 'file'), true`);
+    await page.eval(`localStorage.clear(), netatlas.loadText(${jsLiteral(other)}, 'mine.yaml', 'file'), true`);
     await page.settle();
     // clean model: opens at once
     await page.eval(`location.hash = '#model=${param}&view=logical'`);
@@ -249,7 +249,7 @@ test('a link decoded after another model was opened does not replace it', { skip
   try {
     await page.eval(`localStorage.clear(), netatlas.loadExample(0), true`);
     const before = await page.eval(`netatlas.exportText()`);
-    const r = await page.eval(`netatlas.openModelLink(${JSON.stringify(param)}, 'logical')`);
+    const r = await page.eval(`netatlas.openModelLink(${jsLiteral(param)}, 'logical')`);
     assert.equal(r.ok, false);
     assert.equal(await page.eval(`netatlas.exportText()`), before, 'the model opened first stays');
     assert.match(await page.eval(`document.querySelector('#toast').textContent`), /not opened: a model was opened meanwhile/);
