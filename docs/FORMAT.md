@@ -53,6 +53,25 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.9
+
+No key was removed or renamed: a file valid for 0.1.9 loads as it is, and
+still says `netatlas: 1`. Nothing needs converting.
+
+New, optional keys — a file without them means what it meant and is drawn
+as before:
+
+* `port_sides` on a device: the edges its ports may sit on in the Physical
+  view (`[left, right]`);
+* `side` on an interface, a logical interface or an opaque port: its edge
+  in the Physical view;
+* `logical_side` on an interface, a logical interface or a device: the
+  side of the box (`left` or `right`) its port sits on in the Logical view.
+
+They only place ports in the diagrams. 0.1.9 reports each of them as an
+unknown key, so open a file that uses them with this version or a later
+one. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side).
+
 ### Changes since 0.1.7
 
 No key was removed or renamed: a file valid for 0.1.7 loads as it is, and
@@ -379,6 +398,8 @@ links:
 | `igmp_mld_snooping` | switches: every VLAN of their ports | Switches only: **IGMP / MLD snooping per VLAN**, `enabled` or `disabled` for each VLAN (or range) its ports carry: `igmp_mld_snooping: {10: enabled, 20: enabled, 99: disabled}`. A VLAN without a choice is an error of the checks (`snooping-not-configured`). See [IGMP / MLD snooping per VLAN](#igmp--mld-snooping-per-vlan). |
 | `group` | | Id of the group the device is located in. A guest (VM or container) has none of its own: it is where its host is, and `group` on it is an error — except a cloud instance, which is in its cloud group. |
 | `tier` | | 0–9: vertical row in the physical view (0 = top). By default this comes from the device's role, else from what it does (see [Roles](#roles)). Set it to place a device elsewhere. |
+| `port_sides` | | Physical view: the edges of its box its ports may sit on, a list of 1–4 of `top`, `bottom`, `left`, `right` (`port_sides: [left, right]`). Not written: all four. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
+| `logical_side` | | Logical view: the side of its box (`left` or `right`) of its own port, where relations bound to the device as a whole start. Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
 | `guest_os`, `vcpu`, `ram` | | VMs only, optional: the guest operating system (text), its virtual CPUs (a whole number) and its memory (`8G`, `512M`). The host's inventory (`cpu`, `ram`) counts them. |
 | `image` | | Containers only, optional: the image it runs (`nginx:1.27`). |
 | `router_id` | | The router ID the device's protocols share: the id of one of its **loopbacks** (`lo0`: its IPv4 address is used) or an **IPv4 address** without a prefix length (`10.255.0.1`). Applies only while an enabled protocol uses a router ID (OSPF, BGP, EIGRP, LDP); otherwise it is reported as not applicable. See [Routing services](#routing-services-protocols). |
@@ -401,6 +422,58 @@ kept as free-form `attrs`, which are shown in the details only. A device has
 no `asn` either: the AS number is BGP's parameter (`protocols: {bgp: {asn:
 65001}}`), and `asn` on the device is reported as an unknown key that names
 where it belongs.
+
+### Where the ports sit (`port_sides`, `side`, `logical_side`)
+
+By default NetAtlas puts each port where its cable leads: on the edge of
+the box that faces the device at its other end. Three optional keys
+change that. They only place ports in the diagrams; nothing else reads
+them.
+
+```yaml
+devices:
+  - id: rack-sw1
+    type: switch
+    port_sides: [left, right]        # Physical view: ports only on the left and right edges
+    logical_side: right              # Logical view: its own port on the right
+    interfaces:
+      - {id: Gi1/0/1, vlans: 10}                   # placed automatically, on the left or right
+      - {id: Gi1/0/48, vlans: 10, side: top}       # always on the top edge
+      - {id: Gi1/0/2, vlans: 10, logical_side: left}
+      - Gi1/0/3
+      - Gi1/0/4
+    logical_interfaces:
+      - {id: Po1, type: virtual, members: [Gi1/0/3, Gi1/0/4], vlans: 10, side: bottom}   # its members on the bottom edge
+```
+
+**Physical view.** For each cable end, the port's edge is:
+
+1. the interface's (or opaque port's) own `side`, when written, even an
+   edge outside `port_sides`; on an aggregate's member without one, the
+   aggregate's `side`;
+2. else the edge that faces the cable's other device, when `port_sides`
+   allows it (without `port_sides` every edge is allowed, so this is the
+   default);
+3. else, of the edges `port_sides` allows, the one that faces the other
+   device best. When two face it equally well, the first of right, left,
+   bottom, top is used.
+
+The ports on one edge are then spread along it as usual, and the box grows
+to hold them. A cable from a port that faces away from its peer leaves the
+box outward and goes around it, in both routings.
+
+**Logical view.** A box has ports on its left and right only.
+`logical_side` on an interface fixes the side of the port beside its row;
+on the device it fixes the side of the device's own port (beside its name).
+The route takes the shortest way from there. Without it, the side is chosen
+as before.
+
+**Problems are warnings, never errors.** Each of these is reported and
+then ignored, so the side is chosen automatically: a value other than
+`top`, `bottom`, `left` or `right`; a `port_sides` that is empty, not a
+list, or names an edge twice; and `logical_side: top` or `bottom` (the
+Logical view has no ports there). A `side` outside the device's
+`port_sides` is no problem: the port's own `side` wins.
 
 ### Routing services (`protocols`)
 
@@ -1143,6 +1216,8 @@ devices:
 | `multicast` | the groups the device joins on the interface and the streams it sends from it, for the protocol simulation. See [Multicast](#multicast). |
 | `dhcp_relay` | the **DHCP relay** (helper addresses) of a routed interface with an address: `dhcp_relay: [10.10.10.10]`. It forwards the DHCP broadcasts of its subnet to these servers. See [DHCP](#dhcp). |
 | `simulation` | the interface's **simulation attributes** (ARP timers, spanning tree per port, IGMP, DHCP client retries …): only what it overrides. See [Levels](#levels-where-an-attribute-is-written). |
+| `side` | Physical view: the edge of its device's box its port sits on, `top`, `bottom`, `left` or `right`. It wins over the device's `port_sides`. On an aggregate: the edge of its member ports (a member's own `side` wins). Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
+| `logical_side` | Logical view: the side of its device's box (`left` or `right`) of the port beside its row. Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
 | `mac`, `description`, `attrs` | |
 
 A **physical interface** has no other keys but its VLANs (`vlans`, `native`,
@@ -2377,7 +2452,8 @@ devices:
       - {id: rs485, stack: opaque, label: "Meter bus", description: "terminated"}
 ```
 
-* It takes only `id`, `label`, `stack`, `description` and `attrs`. Any
+* It takes only `id`, `label`, `stack`, `side` (its edge in the Physical
+  view, see [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side)), `description` and `attrs`. Any
   key of a network port (addresses, VLANs, `mode`, `speed`, `mtu`,
   services …) is an error that says so.
 * It is never an IP interface: no address, no MAC, no VLAN, no ARP, no

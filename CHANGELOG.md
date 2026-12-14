@@ -12,7 +12,24 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Upgrading from 0.1.9
+
+Nothing to convert in a model file: a file valid for 0.1.9 is valid as it
+is and is drawn as before. The format gains **new, optional keys**
+(`port_sides`, `side`, `logical_side`; still `netatlas: 1`), which 0.1.9
+reports as unknown keys: open a file that uses them with this version or
+a later one.
+
 ### Added
+
+* **Choose the edges ports sit on.** `port_sides: [left, right]` on a
+  device keeps its ports in the Physical view on those edges; `side: top`
+  on an interface (also a logical interface or an opaque port) puts that
+  port on its own edge, which wins over `port_sides`; on an aggregate it
+  places the member ports. In the Logical view `logical_side: left` or
+  `right` on an interface, or on a device for its own port, fixes the side
+  of the box. Without them every port sits where its cable leads, as
+  before. A wrong value is a warning and the side stays automatic.
 
 * **Export → Design report → HTML…** saves the whole model as one printable HTML
   file for a design review: a summary, the diagrams and each saved view with
