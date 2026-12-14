@@ -2790,6 +2790,19 @@ export class App {
       const hint = b.querySelector('.mi-hint');
       if (hint && c.keys) hint.textContent = keyLabel(c.keys, mac);
     }
+    // an entry whose submenu holds commands (Export → Design report ▸ HTML…, PDF…) is available while one of them is;
+    // otherwise it is disabled with their reason, and its submenu closes (setSubmenu never opens a disabled one)
+    const parents = this.doc.querySelectorAll('.dropdown.menu [aria-haspopup="menu"][aria-controls]');
+    for (let i = 0; i < parents.length; i++) {
+      const entry = parents[i] as HTMLButtonElement;
+      const sub = this.doc.getElementById(entry.getAttribute('aria-controls') || '');
+      const items = sub ? (Array.prototype.slice.call(sub.querySelectorAll('button')) as HTMLButtonElement[]) : [];
+      if (!items.length || !items.every((b) => b.hasAttribute('data-command'))) continue;
+      const enabled = items.filter((b) => !b.disabled);
+      entry.disabled = !enabled.length;
+      entry.title = enabled.length ? entry.getAttribute('data-title') || '' : items[0].title;
+      if (entry.disabled && entry.getAttribute('aria-expanded') === 'true') this.setSubmenu(entry, false);
+    }
   }
 
   /** The name of the model file this page may write (Save model), or null. */
@@ -6555,7 +6568,7 @@ export class App {
   }
 
   /**
-   * Export → Design report (HTML or PDF)… and the cable and port plan's
+   * Export → Design report → HTML… / PDF… and the cable and port plan's
    * exports: one standalone file each (HTML without script, PDF without
    * anything active, or CSV), named after the model
    * ("<model>-design-report.html"). What a file leaves out is named in the

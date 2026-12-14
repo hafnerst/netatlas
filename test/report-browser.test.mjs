@@ -1,7 +1,8 @@
-// Export → Design report (HTML and PDF)… and the cable and port plan's items
+// Export → Design report ▸ HTML… / PDF…, Cable and port plan ▸ HTML… / PDF…
+// and the CSV lists
 // in the browser (headless Chrome/Edge/Chromium through the DevTools
-// protocol; skipped without one), with real pointer input: each entry
-// downloads its file under the model's name; the report holds the diagrams
+// protocol; skipped without one), with real pointer input: each entry (a
+// document's format through its submenu, opened by a press) downloads its file under the model's name; the report holds the diagrams
 // as SVG images (Physical, Logical, the saved view) drawn in the Light theme,
 // the same in both themes, and leaves the window's own theme and diagram as
 // they were; the page parses as HTML with its CSP and runs no script. The
@@ -27,7 +28,7 @@ const ITEMS = [
   ['#btn-export-ports', 'enterprise-campus-ports.csv', 'text/csv', /Exported “enterprise-campus-ports\.csv”: the port list\./],
 ];
 
-test('Export → Design report (HTML)…, Design report (PDF)…, Cable and port plan (HTML)…, Cable and port plan (PDF)…, Cable list (CSV)… and Port list (CSV)… download their files; the report draws its diagrams in the Light theme in both themes', { skip, timeout: 300000 }, async () => {
+test('Export → Design report ▸ HTML… and PDF…, Cable and port plan ▸ HTML… and PDF…, Cable list (CSV)… and Port list (CSV)… download their files, each document format from its submenu; the report draws its diagrams in the Light theme in both themes', { skip, timeout: 300000 }, async () => {
   const page = await openPage(url, { width: 1280, height: 800 });
   try {
     await page.settle(150);
@@ -53,6 +54,14 @@ test('Export → Design report (HTML)…, Design report (PDF)…, Cable and port
         const n0 = (await page.eval(`window.__saved.length`)) | 0;
         await page.click('#export-btn');
         await page.settle(100);
+        // a document's format sits in its submenu: press the document's entry, then its HTML… or PDF…
+        const parent = await page.eval(`(() => { const s = document.querySelector(${jsLiteral(sel)}).closest('.submenu'); return s ? '[aria-controls="' + s.id + '"]' : ''; })()`);
+        if (parent) {
+          assert.equal(await page.eval(`document.querySelector(${jsLiteral(sel)}).getClientRects().length`), 0, `${sel} is hidden until its submenu opens`);
+          await page.click(parent);
+          await page.settle(100);
+          assert.equal(await page.eval(`document.querySelector(${jsLiteral(parent)}).getAttribute('aria-expanded')`), 'true', `${parent} opened`);
+        }
         assert.equal(await page.eval(`document.querySelector(${jsLiteral(sel)}).disabled`), false, sel);
         await page.click(sel);
         let saved = [];

@@ -831,7 +831,11 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     await openTop('#export-btn');
     await tick();
     state('Export menu open', popup('#export-menu'));
-    state('Export menu entries (PNG, SVG, draw.io) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`));
+    // the design report and the cable and port plan are submenus (HTML…, PDF…): open both, here or in the overflow menu, then every entry must be shown
+    for (const entry of ['#btn-export-report-formats', '#btn-export-cableplan-formats']) click(entry);
+    await tick();
+    state('Export menu entries (PNG, SVG, draw.io, both submenus) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`).concat(
+      ['#menu-export-report', '#menu-export-cableplan'].filter((m) => (q(m) as HTMLElement).hidden).map((m) => `${m} did not open`)));
     app.openMenu(null);
     await tick();
 

@@ -280,14 +280,19 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       );
     }
     {
-      // Export → Design report (HTML)… and the cable and port plan: standalone HTML (no script, a CSP), the report with its diagrams as SVG images; the CSVs with a header
+      // Export → Design report → HTML… and the cable and port plan: standalone HTML (no script, a CSP), the report with its diagrams as SVG images; the CSVs with a header
       const theme = document.documentElement.getAttribute('data-theme');
       const viewportBefore = (q('#viewport') as Element).innerHTML.length;
       const got: { [id: string]: { name: string; text: string } | undefined } = {};
       const said: { [id: string]: string } = {};
+      // the design report and the cable and port plan are submenus (HTML…, PDF…): each item is clicked once its submenu is open and it is shown
+      const shownItems: string[] = [];
       for (const id of ['report', 'report-pdf', 'cableplan', 'cableplan-pdf', 'cables', 'ports']) {
         const b = q('#btn-export-' + id) as HTMLButtonElement;
         click('#export-btn');
+        const sub = b ? (b.closest('.submenu') as HTMLElement | null) : null;
+        if (sub) click(`[aria-controls="${sub.id}"]`);
+        if (b && b.getClientRects().length > 0) shownItems.push(id);
         const had = downloads.length;
         if (b && !b.disabled) b.click();
         for (let n = 0; n < 3000 && downloads.length === had; n++) await tick(10);
@@ -298,12 +303,12 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       const imgs = rep ? (Array.prototype.slice.call(rep.querySelectorAll('img.diagram')) as HTMLImageElement[]) : [];
       const sections = rep ? (Array.prototype.map.call(rep.querySelectorAll('section.sec'), (e: Element) => e.id) as string[]) : [];
       check(
-        'Export → Design report (HTML)… downloads "<model>-design-report.html": no script, a CSP, every section, the Physical, Logical and saved-view diagrams as SVG images; the cable and port plan, the cable list and the port list download beside it; the window keeps its theme and diagram',
+        'Export → Design report → HTML… downloads "<model>-design-report.html": no script, a CSP, every section, the Physical, Logical and saved-view diagrams as SVG images; the cable and port plan, the cable list and the port list download beside it, each entry clicked where it is shown; the window keeps its theme and diagram',
         !!rep && got.report!.name === 'large-network-design-report.html' && !rep.querySelector('script') && /^default-src 'none'/.test((rep.querySelector('meta[http-equiv="Content-Security-Policy"]') as HTMLMetaElement).content) && sections.length === 14 && imgs.length === 3 && imgs.every((i) => /^data:image\/svg\+xml;base64,/.test(i.src)) &&
           !!got.cableplan && got.cableplan.name === 'large-network-cable-plan.html' && !/<script/i.test(got.cableplan.text) &&
           !!got.cables && got.cables.name === 'large-network-cables.csv' && !!got.ports && got.ports.name === 'large-network-ports.csv' && /Exported “large-network-ports\.csv”: the port list\./.test(said.ports) &&
-          document.documentElement.getAttribute('data-theme') === theme && (q('#viewport') as Element).innerHTML.length === viewportBefore,
-        `${Object.keys(got).map((k) => (got[k] ? got[k]!.name : k + ': nothing')).join(', ')} sections=${sections.length} imgs=${imgs.length} ${said.ports}`,
+          document.documentElement.getAttribute('data-theme') === theme && (q('#viewport') as Element).innerHTML.length === viewportBefore && shownItems.length === 6,
+        `shown=${shownItems.join()} ${Object.keys(got).map((k) => (got[k] ? got[k]!.name : k + ': nothing')).join(', ')} sections=${sections.length} imgs=${imgs.length} ${said.ports}`,
       );
       // the PDFs: application/pdf files under the model's name, starting with the PDF header; the message names the file and what it leaves out
       const head = async (name: string): Promise<string> => {
@@ -312,7 +317,7 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       };
       const heads = [await head('large-network-design-report.pdf'), await head('large-network-cable-plan.pdf')];
       check(
-        'Export → Design report (PDF)… and Cable and port plan (PDF)… download "<model>-design-report.pdf" and "<model>-cable-plan.pdf" (application/pdf, a PDF header); the message names the file',
+        'Export → Design report → PDF… and Cable and port plan → PDF… (each from its open submenu) download "<model>-design-report.pdf" and "<model>-cable-plan.pdf" (application/pdf, a PDF header); the message names the file',
         !!got['report-pdf'] && got['report-pdf'].name === 'large-network-design-report.pdf' && !!got['cableplan-pdf'] && got['cableplan-pdf'].name === 'large-network-cable-plan.pdf' &&
           heads.every((h) => h.startsWith('%PDF-')) && /^Exported “large-network-design-report\.pdf”: the design report, one PDF file \(A4\) to read or print\./.test(said['report-pdf']) && /^Exported “large-network-cable-plan\.pdf”: the cable and port plan, one PDF file \(A4\)/.test(said['cableplan-pdf']),
         `${heads.join('|')} ${said['report-pdf']} ${said['cableplan-pdf']}`,

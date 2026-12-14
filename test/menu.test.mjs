@@ -242,33 +242,52 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   assert.match(css, /\.view-filters \{[^}]*flex-wrap: nowrap;/);
 });
 
-test('Export menu: next to File, flat: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", then the design report and the cable and port plan (HTML and PDF each) and the CSV lists listed directly; the zoom bar has no Save SVG', () => {
+test('Export menu: next to File: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", then "Design report ▸" and "Cable and port plan ▸" (each a submenu with HTML… and PDF…) and the CSV lists; the zoom bar has no Save SVG', () => {
   // order in the toolbar: File, Export, then the rest
   const at = ['id="menu-btn"', 'id="export-btn"', 'id="btn-undo"'].map((x) => header.indexOf(x));
   assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], JSON.stringify(at));
   assert.match(header, /<button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu"[^>]*>Export <span class="caret"/);
   const exp = /<div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = (s) => [...s.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  // the entries listed directly (no submenu), disabled until there is a diagram: the pictures, draw.io, then the documents, nothing else
   const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const DOCS = [['btn-export-report', 'Design report (HTML)…', 'export.report', 'report'], ['btn-export-report-pdf', 'Design report (PDF)…', 'export.report.pdf', 'report.pdf'], ['btn-export-cableplan', 'Cable and port plan (HTML)…', 'export.cableplan', 'cableplan'], ['btn-export-cableplan-pdf', 'Cable and port plan (PDF)…', 'export.cableplan.pdf', 'cableplan.pdf'], ['btn-export-cables', 'Cable list (CSV)…', 'export.cables.csv', 'cables'], ['btn-export-ports', 'Port list (CSV)…', 'export.ports.csv', 'ports']];
-  assert.deepEqual(entries(exp), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…']].concat(DOCS.map((d) => [d[0], d[1]])));
-  for (const [id, , cmd, kind] of DOCS) {
-    assert.match(exp, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="${reEscape(cmd)}"[^>]*disabled>`));
-    assert.match(readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8'), new RegExp(`id: '${reEscape(cmd)}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
+  // the top level: one entry per document; a document with two formats opens a submenu, a single format is a plain entry
+  const SUBS = [['btn-export-report-formats', 'Design report', 'menu-export-report'], ['btn-export-cableplan-formats', 'Cable and port plan', 'menu-export-cableplan']];
+  const top = exp.replace(/<div id="menu-export-[^"]+" class="submenu"[\s\S]*?\n      <\/div>/g, '');
+  assert.deepEqual(entries(top), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…'], [SUBS[0][0], SUBS[0][1]], [SUBS[1][0], SUBS[1][1]], ['btn-export-cables', 'Cable list (CSV)…'], ['btn-export-ports', 'Port list (CSV)…']]);
+  // each parent: the File menu's submenu pattern (aria-haspopup, aria-expanded, aria-controls, the caret), disabled until there is a diagram;
+  // its submenu follows it at once: a named menu, hidden, with HTML… and PDF… (the command ids and button ids as before)
+  const DOCS = { 'menu-export-report': [['btn-export-report', 'HTML…', 'export.report', 'report', 'any browser'], ['btn-export-report-pdf', 'PDF…', 'export.report.pdf', 'report.pdf', 'A4, printable']], 'menu-export-cableplan': [['btn-export-cableplan', 'HTML…', 'export.cableplan', 'cableplan', 'any browser'], ['btn-export-cableplan-pdf', 'PDF…', 'export.cableplan.pdf', 'cableplan.pdf', 'A4, printable']] };
+  const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
+  for (const [id, label, subId] of SUBS) {
+    assert.match(exp, new RegExp(`<button id="${id}" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="${subId}" data-title="[^"]+" title="Open or create a model first" disabled><span class="mi-label">${label}</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>\\s*<div id="${subId}" class="submenu" role="menu" aria-label="${label}" hidden>`));
+    const sub = new RegExp(`<div id="${subId}" class="submenu"[^>]*>([\\s\\S]*?)\\n      </div>`).exec(exp)[1];
+    assert.deepEqual(entries(sub), DOCS[subId].map((d) => [d[0], d[1]]));
+    for (const [bid, , cmd, kind, hint] of DOCS[subId]) {
+      assert.match(sub, new RegExp(`<button id="${bid}" type="button" role="menuitem" data-command="${reEscape(cmd)}"[^>]*disabled><span class="mi-label">[^<]+</span><span class="mi-hint">${hint}</span>`));
+      assert.match(cmds, new RegExp(`id: '${reEscape(cmd)}'[^\\n]*menuLabel: '${kind.endsWith('pdf') ? 'PDF' : 'HTML'}…'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
+    }
   }
-  assert.doesNotMatch(exp, /aria-haspopup|export-formats|btn-export-as/);
+  // the palette still finds each format as a command of its own, named in full
+  assert.match(cmds, /id: 'export\.report\.pdf', label: 'Export design report \(PDF\)'/);
+  assert.match(cmds, /id: 'export\.cableplan', label: 'Export cable and port plan \(HTML\)'/);
+  for (const [id, cmd, kind] of [['btn-export-cables', 'export.cables.csv', 'cables'], ['btn-export-ports', 'export.ports.csv', 'ports']]) {
+    assert.match(top, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="${reEscape(cmd)}"[^>]*disabled>`));
+    assert.match(cmds, new RegExp(`id: '${reEscape(cmd)}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
+  }
+  assert.doesNotMatch(exp, /export-formats|btn-export-as/);
+  assert.equal([...exp.matchAll(/aria-haspopup/g)].length, 2);
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-drawio"[^>]*disabled>/);
-  // PDF only for the two documents, each right after its HTML entry (the pictures stay PNG and SVG)
-  assert.deepEqual([...exp.matchAll(/<span class="mi-label">([^<]*PDF[^<]*)</gi)].map((m) => m[1]), ['Design report (PDF)…', 'Cable and port plan (PDF)…']);
+  // PDF only for the two documents (the pictures stay PNG and SVG)
+  assert.deepEqual([...exp.matchAll(/<span class="mi-label">([^<]*PDF[^<]*)</gi)].map((m) => m[1]), ['PDF…', 'PDF…']);
+  // a parent takes its state from its submenu's commands, in syncCommands (one place, for every such submenu)
+  assert.match(readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8'), /syncCommands\(\): void \{[\s\S]*?\[aria-haspopup="menu"\]\[aria-controls\][\s\S]*?entry\.disabled = !enabled\.length;[\s\S]*?this\.setSubmenu\(entry, false\)/);
   // the same markup pattern as the File menu, and the same code drives both
   const fileBtn = /<button id="menu-btn"[^>]*>/.exec(header)[0];
   for (const attr of ['class="menu-btn"', 'aria-haspopup="menu"', 'aria-expanded="false"']) assert.ok(fileBtn.includes(attr), attr);
   const app = readFileSync(join(root, 'src', 'ui', 'app.ts'), 'utf8');
   assert.match(app, /\['menu-btn', 'main-menu'\],\s*\['export-btn', 'export-menu'\],/);
-  const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
   assert.match(cmds, /id: 'export\.svg'[^\n]*run: \(app\) => void app\.exportView\('svg'\)/);
   assert.match(cmds, /id: 'export\.png'[^\n]*run: \(app\) => void app\.exportView\('png'\)/);
   assert.match(cmds, /id: 'export\.drawio'[^\n]*needDiagram\([^\n]*run: \(app\) => void app\.exportDrawio\(\)/);
