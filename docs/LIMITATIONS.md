@@ -1247,6 +1247,19 @@ is neutralised so a spreadsheet does not read it as a formula.
   copy, not linked to the model; a file opened through their picker, or
   dropped onto the page, is never linked. The `beforeunload` prompt is the
   browser's generic one.
+* **A model link carries the whole model.** *File → Copy link to this
+  model* puts the model's YAML, compressed, after the `#` of the page's
+  address (`#model=m1.…`), and opening such a link loads it. It works from a
+  file, a web server and a bookmark, and the fragment is never sent to a
+  server. The model is in the link, so it, comments included, stays in the
+  browser history and wherever the link is pasted. A link is long: mail and
+  chat tools may cut one above about 8,000 characters (the message warns),
+  and a link over 1 MiB, or a model over 2 MiB, is refused. A link cannot name
+  a file or an address, and the link's start is the page that made it (a
+  `file:` page's link points to that file on that computer). A page opened from a file may not read other files
+  and NetAtlas loads nothing. A browser without `CompressionStream` (before
+  2023) can neither make nor open a link. Where the clipboard is refused,
+  the link is shown to copy by hand.
 * The automated browser test needs a Chromium-based browser; Firefox and
   Safari are covered by the manual `#selftest` procedure.
 * **Documentation links (`doc:`) open as the browser allows.** NetAtlas
