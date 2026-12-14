@@ -203,4 +203,80 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     );
     md().markSaved();
   }
+  // ------------------------------------------------ the edges ports sit on (device: Ports on, interface: its side)
+  {
+    const md = (): ModelDoc => app.mdoc as ModelDoc;
+    app.loadExampleNamed('device-types.yaml');
+    app.setView('physical');
+    app.select('device:access');
+    click('[data-tab="edit"]');
+    await tick();
+    const dev = (): { portSides?: string[]; logicalSide?: string } => md().result.model!.index.devices.get('access') as { portSides?: string[]; logicalSide?: string };
+    const boxes = (): HTMLInputElement[] => Array.prototype.slice.call(doc.querySelectorAll('#side-body .port-sides-box input[data-side]')) as HTMLInputElement[];
+    const flip = async (e: HTMLInputElement | HTMLSelectElement, v: boolean | string): Promise<void> => {
+      if (e instanceof HTMLInputElement) e.checked = v as boolean;
+      else e.value = v as string;
+      e.dispatchEvent(new Event('change', { bubbles: true }));
+      await tick();
+    };
+    const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="diagram"]') as HTMLDetailsElement | null;
+    const sum0 = section() ? (section()!.querySelector('summary') as HTMLElement).textContent || '' : '';
+    check(
+      'a device form has a folded Diagram section: "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
+      !!section() && !section()!.open && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
+      sum0,
+    );
+    await flip(boxes()[0], false);
+    check(
+      'unticking an edge writes port_sides with the others, in the format’s order; the section opens and says so',
+      dev().portSides!.join() === 'bottom,left,right' && /port_sides/.test(app.exportText()) && !!section() && section()!.open && /bottom, left, right/.test((section()!.querySelector('summary') as HTMLElement).textContent || ''),
+      String(dev().portSides),
+    );
+    await flip(boxes()[1], false);
+    await flip(boxes()[2], false);
+    const undoMark = md().canUndo();
+    await flip(boxes()[3], false);
+    const msg = section() ? (section()!.querySelector('.field-warn') as HTMLElement | null) : null;
+    check(
+      'unticking the last edge is refused: it stays ticked, a message at the field says why, and nothing is written',
+      dev().portSides!.join() === 'right' && boxes().map((b) => b.checked).join() === 'false,false,false,true' && !!msg && /At least one edge/.test(msg.textContent || '') && (md().canUndo()) === undoMark,
+      String(dev().portSides) + ' ' + (msg ? msg.textContent : 'no message'),
+    );
+    // an interface's own side wins over the device's edges, and the form notes it
+    app.select('iface:access:Et1');
+    click('[data-tab="edit"]');
+    await tick();
+    const side = (): HTMLSelectElement => q('#side-body details.card[open] select[data-t="port-side"]') as HTMLSelectElement;
+    const lside = (): HTMLSelectElement => q('#side-body details.card[open] select[data-t="logical-side"]') as HTMLSelectElement;
+    check(
+      'an interface form offers its side in the physical view (Automatic, Top, Bottom, Left, Right) and in the logical view (Automatic, Left, Right)',
+      !!side() && Array.prototype.map.call(side().options, (o: HTMLOptionElement) => o.value).join() === ',top,bottom,left,right' && !!lside() && Array.prototype.map.call(lside().options, (o: HTMLOptionElement) => o.value).join() === ',left,right' && side().value === '',
+      side() ? side().value : 'no select',
+    );
+    await flip(side(), 'top');
+    const iface = (): { side?: string; logicalSide?: string } => md().result.model!.index.interfaces.get('access:Et1') as { side?: string; logicalSide?: string };
+    const note = q('#side-body details.card[open] .side-note');
+    check(
+      'choosing a side writes the interface’s side, even outside the device’s Ports on (no warning), with a note that the port’s own side wins',
+      iface().side === 'top' && !!note && /Outside/.test(note.textContent || '') && md().result.warnings.concat(md().result.errors).filter((i) => /side/.test(i.message)).length === 0,
+      String(iface().side) + ' ' + (note ? note.textContent : 'no note'),
+    );
+    await flip(lside(), 'left');
+    check('the logical-view side is its own key: the physical side stays', iface().logicalSide === 'left' && iface().side === 'top', JSON.stringify(iface()));
+    await flip(side(), '');
+    await flip(lside(), '');
+    check('Automatic removes the key again', iface().side === undefined && iface().logicalSide === undefined && !/\bside:/.test(app.exportText()), JSON.stringify(iface()));
+    // the device's own port in the logical view
+    app.select('device:access');
+    click('[data-tab="edit"]');
+    await tick();
+    const own = q('#side-body details[data-group="diagram"] select[data-t="logical-side"]') as HTMLSelectElement;
+    await flip(own, 'right');
+    check('the device’s own port in the logical view is set to Right', dev().logicalSide === 'right', String(dev().logicalSide));
+    await flip(boxes()[0], true);
+    await flip(boxes()[1], true);
+    await flip(boxes()[2], true);
+    check('ticking all four edges again removes port_sides', dev().portSides === undefined && !/port_sides/.test(app.exportText()), String(dev().portSides));
+    md().markSaved();
+  }
 }
