@@ -444,6 +444,30 @@ out of `sim/`.
   of the model. *Trade-off:* rows with ports are taller and the logical
   diagrams larger; routes are computed at render time (sides, stubs, corners
   around boxes), like labels, so they follow dragged nodes.
+* **The model may pin a port's edge; the layout still chooses the rest.**
+  `model/port-sides.ts` holds the format's `port_sides`, `side` and
+  `logical_side` (presentation only: no analysis reads them) and
+  `portSideMap`, the pins by device. The Physical view picks a port's edge
+  in one function, `portSide` (`layout/physical.ts`), called from
+  `layoutPorts`, which every caller shares (the default layout, the box
+  sizes, the strategies' label room, the diagram with its interconnect
+  ports): the port's own `side` first (an aggregate's for its members),
+  else the edge facing its peer when `port_sides` allows it, else the
+  allowed edge with the largest dot product of its outward normal and the
+  direction to the peer (ties: right, left, bottom, top). Spreading, box
+  growth, lining up and routing run unchanged after the choice; the routes
+  already leave a port outward and go around its own box, so a port that
+  faces away needs nothing new. The pins enter the layout input
+  (`LayoutInput.portSides`) only when a model writes some, so a model
+  without them has the same signature, layout and scenes as before (the
+  Default-layout snapshot pins it). Each placed port records its automatic
+  edge (`PortPos.auto`, `Session.autoPortSide`), which the drag needs to
+  tell "back to automatic" from a pin. The Logical view keeps its own key,
+  `logical_side`, so pinning in one view never moves a port in the other:
+  `diagram/logical-ports.ts` narrows a strand's or spoke's candidate sides
+  to it and takes the cheapest route among what is left.
+  *Trade-off:* a pinned port can face away from its peer, which makes its
+  cable longer; that is the user's choice, and the routing handles it.
 * **Non-IP interconnects are a separate graph.** Opaque ports
   (`stack: opaque`) live in `Device.opaquePorts`, never in its interfaces,
   and interconnects in `Model.interconnects`; `model/interconnect.ts` holds
