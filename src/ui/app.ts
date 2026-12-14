@@ -14,6 +14,7 @@ import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpo
 import { Device, Endpoint, Model } from '../model/types';
 import { LogicalSide, Side } from '../model/port-sides';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
+import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, withoutFragment } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
 import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
@@ -309,6 +310,66 @@ export class App {
   }
 
   /**
+   * Open the model of a "#model=" link (the parameter's value, see model/model-link.ts) through the normal
+   * load: the same validation as a file. The model has no file: Save model as… asks where to write it.
+   * A link that can't be read opens nothing and says why (on the start screen, or in a dialog over an open model).
+   */
+  async openModelLink(param: string): Promise<LoadOutcome> {
+    const r = await decodeModelLink(param);
+    if ('error' in r) {
+      if (this.mdoc) {
+        void this.dialog({ help: 'open', title: 'Could not open the link', body: [r.error, ' Your current model is unchanged.'], buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
+        return { ok: false, errors: [], warnings: [] };
+      }
+      return this.fail('the linked model', [{ severity: 'error', line: 0, path: '', message: r.error }], [], 'The link could not be read, so nothing was opened. Nothing was sent anywhere: the model is inside the link.');
+    }
+    return this.loadText(r.text, 'linked-model.yaml', 'example');
+  }
+
+  /**
+   * File → Copy link to this model: a link that opens the model as it is now (unsaved edits included).
+   * Where the browser refuses the clipboard, the link is shown in a dialog, selected, to copy by hand.
+   */
+  async copyModelLink(): Promise<boolean> {
+    const d = this.mdoc;
+    if (!d) return false;
+    const enc = await encodeModelLink(d.exportText());
+    if ('error' in enc) {
+      this.toast(enc.error);
+      return false;
+    }
+    const view = this.session ? this.session.state.view : 'physical';
+    const link = `${withoutFragment(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}`;
+    const notes = [`Link of ${link.length.toLocaleString('en-US')} characters.`];
+    if (d.dirty) notes.push('It holds the model as it is now, with your unsaved changes.');
+    if (link.length > MODEL_LINK_WARN_LENGTH) notes.push('Mail and chat tools may cut a link this long; a saved file is safer for a large model.');
+    notes.push('The whole model, comments included, is in the link: it stays in browser history and wherever you paste it.');
+    const nav = this.doc.defaultView ? this.doc.defaultView.navigator : null;
+    try {
+      if (!nav || !nav.clipboard) throw new Error('no clipboard');
+      await nav.clipboard.writeText(link);
+      this.toast('Link copied. ' + notes.join(' '));
+      return true;
+    } catch {
+      const ta = el(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': 'Link to this model', spellcheck: 'false' }) as HTMLTextAreaElement;
+      ta.value = link;
+      const done = this.dialog({
+        help: 'open',
+        title: 'Copy the link',
+        body: ['The browser did not allow copying here. Copy the link below (Ctrl+C); it is selected.', ta, el(this.doc, 'p', { class: 'small' }, [notes.join(' ')])],
+        buttons: [{ label: 'Close', value: 'ok', kind: 'primary' }],
+        focus: 'textarea',
+        ready: () => {
+          ta.focus();
+          ta.select();
+        },
+      });
+      await done;
+      return false;
+    }
+  }
+
+  /**
    * File → Open model…: the browser's open picker where there is one (the
    * model is then linked to the file, if the page may write it), else the
    * file input. Cancelling the picker changes nothing.
@@ -339,7 +400,8 @@ export class App {
   }
 
   /** Input that cannot be edited (YAML syntax error, not UTF-8 …): keep the current model, explain why. */
-  private fail(name: string, errors: Issue[], lines: string[]): LoadOutcome {
+  private fail(name: string, errors: Issue[], lines: string[], lead = ''): LoadOutcome {
+    this.loadErrorLead = lead;
     this.loadErrors = errors;
     this.loadErrorName = name;
     if (!this.mdoc) this.tab = 'problems';
@@ -1853,14 +1915,18 @@ export class App {
     }
   }
 
+  /** a line for the "could not open" page that replaces the one about a file (a link that can't be read) */
+  private loadErrorLead = '';
+
   private showLoadErrors(): void {
     const box = this.$('errors');
     while (box.firstChild) box.removeChild(box.firstChild);
     const n = this.loadErrors.length;
     box.appendChild(el(this.doc, 'h2', {}, [`Could not open ${this.loadErrorName || 'the file'}`]));
+    const lead = this.loadErrorLead;
     box.appendChild(
       el(this.doc, 'p', { class: 'muted' }, [
-        `${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
+        lead || `${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
       ]),
     );
     box.appendChild(this.issueList(this.loadErrors, this.sourceLines));
@@ -1878,6 +1944,7 @@ export class App {
     if (this.mdoc) return;
     this.loadErrors = [];
     this.loadErrorName = '';
+    this.loadErrorLead = '';
     this.updateChrome();
   }
 

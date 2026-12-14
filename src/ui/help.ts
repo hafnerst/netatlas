@@ -37,6 +37,7 @@ const MANUAL: Section[] = [
       'The same commands are in the **File** menu at any time, the examples under **File → Open example**, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
       'A dialog has a **Help** button in its title row: it opens this manual at the dialog’s chapter, over the dialog. Closing the manual returns to the dialog with everything you typed in it.',
       'NetAtlas is this one HTML file: open `netatlas.html` (the built file, not `src/index.html`) in Chrome, Edge, Firefox or Safari. It needs no server, no installation and no network connection, so it also works on a computer without one.',
+      'A link can open a model too: see *Share a model as a link*.',
       '**File → Close model** returns to the start screen; with unsaved changes it offers to save first, to discard them or to cancel.',
       'A confirmation that deletes or replaces something opens with the keyboard on **Cancel**, so a stray `Enter` does nothing. Short messages (“Saved …”) appear at the top of the diagram for a few seconds, longer ones for longer; they wait while the pointer is over them.',
     ],
@@ -739,6 +740,23 @@ const MANUAL: Section[] = [
     ],
   },
   {
+    id: 'model-link',
+    title: 'Share a model as a link',
+    intro: 'A link can carry a whole model, so that one click opens NetAtlas with it. The model is inside the link itself, after the `#`: nothing is uploaded and no server is involved.',
+    steps: [
+      '**File → Copy link to this model** copies the link. Send it, bookmark it or put it in a document. Opening it starts NetAtlas with the model, in the view you had.',
+      'The link carries the model **as it is now**, with unsaved changes. The message says so when there are any.',
+      'Where the browser does not allow copying (some browsers refuse it for a page opened from a file), a small window shows the link, selected, to copy by hand with `Ctrl+C`.',
+      'The model that a link opens has no file: **Save model as…** asks where to write it.',
+    ],
+    notes: [
+      'The whole model, comments included, is in the link. It stays in the browser history and wherever the link is pasted: share it only as you would share the model.',
+      'A link is long (a compressed model written in letters and digits). Above about 8,000 characters mail and chat tools may cut it, and the message warns you; a saved file is safer for a large model. A model over 2 MiB cannot be made into a link, and a link that opens to more than 2 MiB is refused.',
+      'The start of the link is the address of the NetAtlas page that made it. Made from a file on your computer, it points to that file on your computer: another person needs the same `netatlas.html` at the same place, or you replace the start of the link with the address of their copy (everything from `#model=` on stays). A link that was cut or changed on its way opens nothing and says so.',
+      'A link cannot name a file on your disk: a page opened from a file may not read other files, in any browser, and NetAtlas loads nothing from outside.',
+    ],
+  },
+  {
     id: 'port-sides',
     title: 'Choose where ports sit',
     steps: [
@@ -823,7 +841,7 @@ function supportSection(doc: Document): HTMLElement {
 
 /** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
-  { title: 'Basics', ids: ['open', 'save', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
+  { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
   { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
   { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },

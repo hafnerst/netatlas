@@ -40,7 +40,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     );
     check(
       'New, Open, Save, Save as, Close and the examples are grouped in the File menu and nowhere else in the toolbar',
-      !!menu && menu.hidden && menuBtn!.getAttribute('aria-expanded') === 'false' && ['#btn-new', '#open', '#btn-save', '#btn-save-as', '#btn-close', '#btn-examples', '#menu-examples'].every((x) => !!q('#main-menu ' + x)) && !q('#btn-download') && !q('#examples') && !q(bar + ' select') &&
+      !!menu && menu.hidden && menuBtn!.getAttribute('aria-expanded') === 'false' && ['#btn-new', '#open', '#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-close', '#btn-examples', '#menu-examples'].every((x) => !!q('#main-menu ' + x)) && !q('#btn-download') && !q('#examples') && !q(bar + ' select') &&
         doc.querySelectorAll(bar + ' > button, ' + bar + ' > .btn-group > button').length === 2,
       String(doc.querySelectorAll(bar + ' > button, ' + bar + ' > .btn-group > button').length),
     );
@@ -49,11 +49,11 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     const mr = menu!.getBoundingClientRect();
     const labels = textsOf('#main-menu > button .mi-label');
     check(
-      'the File menu opens under its button with consistently named entries: New model, Open model…, Save model, Save model as…, Close model, then "Open example" (a submenu); without a model only New and Open are available',
+      'the File menu opens under its button with consistently named entries: New model, Open model…, Save model, Save model as…, Copy link to this model, Close model, then "Open example" (a submenu); without a model only New and Open are available',
       !menu!.hidden && menuBtn!.getAttribute('aria-expanded') === 'true' && mr.height > 100 && mr.top >= menuBtn!.getBoundingClientRect().bottom - 1 &&
-        labels.join('|') === 'New model|Open model…|Save model|Save model as…|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
-        entries.length === 6 + EXAMPLES.length && ['#btn-save', '#btn-save-as', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
-        q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-close') &&
+        labels.join('|') === 'New model|Open model…|Save model|Save model as…|Copy link to this model|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
+        entries.length === 7 + EXAMPLES.length && ['#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
+        q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-copy-link') && q('#btn-copy-link')!.nextElementSibling === q('#btn-close') &&
         textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 11 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
       entries.join(' | '),
     );
@@ -450,6 +450,18 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       toStart();
     }
 
+    // ------------------------------------------------ File → Copy link to this model
+    {
+      const copyBtn = q('#btn-copy-link') as HTMLButtonElement;
+      const open = !!app.mdoc;
+      const st = app.command('file.copylink')!.state(app);
+      const labelOk = q('#btn-copy-link .mi-label')!.textContent === 'Copy link to this model';
+      check(
+        'File → Copy link to this model is a command (file.copylink, also in the palette) that is available exactly while a model is open and says why it is not otherwise',
+        open === !copyBtn.disabled && st.enabled === open && labelOk && (open || /Open or create a model first/.test(copyBtn.title)),
+        `open ${open}, button ${copyBtn.disabled ? 'disabled' : 'enabled'}, state ${JSON.stringify(st)}`,
+      );
+    }
     // ------------------------------------------------ File → Close model
     {
       const closeBtn = q('#btn-close') as HTMLButtonElement;

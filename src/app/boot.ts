@@ -32,6 +32,16 @@ export function boot(hooks: BootHooks): void {
       const i = part.indexOf('=');
       if (i > 0) params.set(part.slice(0, i), part.slice(i + 1));
     }
+    // "#model=m1.<...>": the model is in the link itself (model/model-link.ts); the same &view= as for an example
+    const linked = params.get('model');
+    if (linked !== undefined) {
+      void app.openModelLink(linked).then((r) => {
+        if (!r.ok) return;
+        const v = params.get('view');
+        if (v === 'logical' || v === 'physical') app.setView(v);
+      });
+      return;
+    }
     const example = params.get('example');
     const ex = example !== undefined ? decodeURIComponent(example) : '';
     if (/^[0-9]+$/.test(ex) ? app.loadExample(Number(ex)) : /\.ya?ml$/.test(ex) ? app.loadExampleNamed(ex) : null) {
