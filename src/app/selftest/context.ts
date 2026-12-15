@@ -136,7 +136,10 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
   let violations = 0;
   doc.addEventListener('securitypolicyviolation', () => violations++);
   // capture downloads instead of saving them
-  const downloads: Array<{ name: string; text: string }> = [];
+  // An entry is added the moment the anchor is clicked (the counts and names are exact at once); a text file's `text` is filled
+  // in when its blob has been read, which takes real time that virtual time does not wait for: a check that reads `text`
+  // awaits `ready` first (never a count of ticks).
+  const downloads: Array<{ name: string; text: string; ready: Promise<void> }> = [];
   /** downloaded files that are not text (PNG pictures, PDF files), by file name */
   const pictures = new Map<string, Blob>();
   const origCreate = URL.createObjectURL;
@@ -145,18 +148,26 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
     pendingBlobs.push(b as Blob);
     return 'blob:selftest';
   };
+  const download = (name: string, read: Promise<string>): { name: string; text: string; ready: Promise<void> } => {
+    const d = { name, text: '', ready: Promise.resolve() };
+    // (not enumerable: the run's result lists the downloads as data)
+    Object.defineProperty(d, 'ready', { value: read.then((t) => void (d.text = t)), enumerable: false });
+    return d;
+  };
   const origClick = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement): void {
     const blob = pendingBlobs.shift();
     if (!blob) return;
     if (blob.type === 'image/png' || blob.type === 'application/pdf') {
       pictures.set(this.download, blob);
-      downloads.push({ name: this.download, text: '' });
-    } else void blob.text().then((text) => downloads.push({ name: this.download, text }));
+      downloads.push(download(this.download, Promise.resolve('')));
+    } else downloads.push(download(this.download, blob.text()));
   };
   const lastDownload = async (): Promise<{ name: string; text: string } | undefined> => {
     await tick(30);
-    return downloads[downloads.length - 1];
+    const d = downloads[downloads.length - 1];
+    if (d) await d.ready;
+    return d;
   };
   const textsOf = (sel: string): string[] => Array.prototype.map.call(doc.querySelectorAll(sel), (e: Element) => (e.textContent || '').trim()) as string[];
   /** show the entries of every section of the model outline (the tests below pick entries from all of them) */
