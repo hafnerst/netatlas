@@ -77,6 +77,7 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
         click('#btn-export-' + fmt);
         for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
         const d = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+        if (d) await d.ready;
         if (!d || d.name !== `${base}-${view}.${fmt}`) why.push(`${fmt}: downloaded ${d ? d.name : 'nothing'}`);
         got[fmt] = d ? d.name : '';
         if (q('#modal[open]')) {
@@ -84,7 +85,9 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
           await answerDialog('ok');
         }
       }
-      const svgText = (downloads.filter((d) => d.name === got.svg).pop() || { text: '' }).text;
+      const svgDownload = downloads.filter((d) => d.name === got.svg).pop();
+      if (svgDownload) await svgDownload.ready;
+      const svgText = svgDownload ? svgDownload.text : '';
       const svg = readSvg(svgText);
       const blob = pictures.get(got.png);
       if (!svgText || !blob) return { ok: false, why: why.join('; ') || 'a picture is missing', svg, scale: 0, png: { w: 0, h: 0 } };
@@ -261,6 +264,7 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
       b.click();
       for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
       const got = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+      if (got) await got.ready;
       const xml = got ? new DOMParser().parseFromString(got.text, 'application/xml') : null;
       const root = xml ? xml.documentElement : null;
       const pages = root ? (Array.prototype.map.call(root.querySelectorAll('diagram'), (d: Element) => d.getAttribute('name')) as string[]) : [];
@@ -296,7 +300,9 @@ export async function exportPictures(ctx: SelfTestContext): Promise<void> {
         const had = downloads.length;
         if (b && !b.disabled) b.click();
         for (let n = 0; n < 3000 && downloads.length === had; n++) await tick(10);
-        got[id] = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+        const made = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+        if (made) await made.ready;
+        got[id] = made;
         said[id] = q('#toast')!.textContent || '';
       }
       const rep = got.report ? new DOMParser().parseFromString(got.report.text, 'text/html') : null;

@@ -435,6 +435,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
           const closedAtOnce = exMenu.hidden;
           for (let n = 0; n < 300 && downloads.length === had; n++) await tick(10);
           const got = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+          if (got) await got.ready;
           names.push(got ? got.name : '?');
           const said = new RegExp(`Exported “datacenter-evpn-${view}\\.${fmt}”`).test(q('#toast')!.textContent || '');
           if (fmt === 'svg') same.push(enabled && closedAtOnce && said && !!got && got.text === expected && new RegExp(`Legend — ${view} view`).test(got.text) && new RegExp(`Networks — ${view} view`).test(got.text) && /class="svg-legend"/.test(got.text) && /class="svg-networks"/.test(got.text));
@@ -551,6 +552,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       await answerDialog('download');
       for (let n = 0; n < 40 && downloads.length === had; n++) await tick(10);
       const got = downloads[downloads.length - 1];
+      if (got) await got.ready;
       check(
         'Save as and close… downloads the current YAML as a copy (a new file, not the original name; the opened file is not changed) and then shows the start screen',
         downloads.length === had + 1 && !!got && got.name === 'mine-edited.yaml' && got.text === yaml && /label: Router one/.test(got.text) && onStart() && /Downloaded a copy, “mine-edited\.yaml”/.test(q('#toast')!.textContent || '') &&
