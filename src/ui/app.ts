@@ -14,7 +14,7 @@ import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpo
 import { Device, Endpoint, Model } from '../model/types';
 import { LogicalSide, Side } from '../model/port-sides';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
-import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, linkBase } from '../model/model-link';
+import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, hashParams, linkBase, wantsViewOnly } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
 import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
@@ -126,6 +126,8 @@ export const DOCK_ROWS = 3;
 const DOCK_MARGIN = 6;
 /** the protocols switched off in Start simulation… or the Simulation setup, for the next start in this browser session */
 const SIM_HIDDEN_KEY = 'netatlas.sim.hidden';
+/** why a model opened from a view-only link can't be edited (a convenience: removing mode=view from the address allows it too) */
+const VIEW_LOCK = 'View only: this model was opened from a view-only link. File → Allow editing changes that.';
 const SIM_LOCK = 'Editing is paused during a simulation: the diagram shows a simulated state, not the model. Exit the simulation (Esc) to edit.';
 
 export interface LoadOutcome {
@@ -314,7 +316,7 @@ export class App {
    * load: the same validation as a file. The model has no file: Save model as… asks where to write it.
    * A link that can't be read opens nothing and says why (on the start screen, or in a dialog over an open model).
    */
-  async openModelLink(param: string, view?: string | null, replace = false): Promise<LoadOutcome> {
+  async openModelLink(param: string, view?: string | null, replace = false, viewOnly = false): Promise<LoadOutcome> {
     const none: LoadOutcome = { ok: false, errors: [], warnings: [] };
     const r = await decodeModelLink(param);
     if ('error' in r) {
@@ -337,19 +339,64 @@ export class App {
         return none;
       }
     }
-    this.linkLoad = true;
-    let out: LoadOutcome;
-    try {
-      out = this.loadText(r.text, 'linked-model.yaml', 'example');
-    } finally {
-      this.linkLoad = false;
-    }
+    const out = this.fromAddress(() => this.loadText(r.text, 'linked-model.yaml', 'example'));
     if (out.ok && (view === 'logical' || view === 'physical')) this.setView(view);
+    // "&mode=view": opened for viewing only (any other value of mode is ignored)
+    if (out.ok && viewOnly) this.setViewOnly(true);
     return out;
   }
 
   /** a model is being loaded from the address's own link: the address keeps it */
   private linkLoad = false;
+
+  /** the open model came from a view-only link: nothing edits it, until File → Allow editing (a convenience, not protection) */
+  private viewOnly = false;
+
+  /** Is the open model view only? */
+  isViewOnly(): boolean {
+    return this.viewOnly && !!this.mdoc;
+  }
+
+  /** Run a load that the address's own link asks for (the address keeps its parameters while it runs). */
+  fromAddress<T>(load: () => T): T {
+    this.linkLoad = true;
+    try {
+      return load();
+    } finally {
+      this.linkLoad = false;
+    }
+  }
+
+  /**
+   * Turn view-only mode on or off for the open model. On: every edit, a drag, Save and the Simulation settings
+   * are refused, with the reason. Off: the lock is lifted, and "mode=view" leaves the address.
+   */
+  setViewOnly(on: boolean): void {
+    if (this.viewOnly === on) return;
+    this.viewOnly = on;
+    if (!on) this.dropViewMode();
+    if (!this.mdoc) return;
+    this.cancelConnection();
+    this.editor.draft = null;
+    this.syncLock();
+    this.renderSide();
+    this.renderOutline();
+    this.updateChrome();
+    this.tbFit.invalidate();
+    this.tbFit.layout();
+  }
+
+  /** "mode=view" leaves the address (the rest of the fragment stays). */
+  private dropViewMode(): void {
+    const win = this.doc.defaultView;
+    if (!win || this.linkLoad || !/(^#|&)mode=/.test(win.location.hash)) return;
+    const rest = win.location.hash.replace(/^#/, '').split('&').filter((x) => !/^mode=/.test(x)).join('&');
+    try {
+      win.history.replaceState(null, '', win.location.pathname + win.location.search + (rest ? '#' + rest : ''));
+    } catch {
+      // a page that may not change its address keeps it
+    }
+  }
 
   /**
    * The address bar must not name a model that is no longer the one on screen: when another model is opened or
@@ -366,21 +413,12 @@ export class App {
     }
   }
 
-  /** The parameters of the address's fragment ("a=b&c=d"), the last of each key. */
-  static hashParams(hash: string): Map<string, string> {
-    const params = new Map<string, string>();
-    for (const part of hash.replace(/^#/, '').split('&')) {
-      const i = part.indexOf('=');
-      if (i > 0) params.set(part.slice(0, i), part.slice(i + 1));
-    }
-    return params;
-  }
 
   /**
    * File → Copy link to this model: a link that opens the model as it is now (unsaved edits included).
    * Where the browser refuses the clipboard, the link is shown in a dialog, selected, to copy by hand.
    */
-  async copyModelLink(): Promise<boolean> {
+  async copyModelLink(viewOnlyLink = false): Promise<boolean> {
     const d = this.mdoc;
     if (!d) return false;
     const enc = await encodeModelLink(d.exportText());
@@ -389,10 +427,12 @@ export class App {
       return false;
     }
     const view = this.session ? this.session.state.view : 'physical';
-    const link = `${linkBase(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}`;
+    const link = `${linkBase(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}${viewOnlyLink ? '&mode=view' : ''}`;
     const notes = [`Link of ${link.length.toLocaleString('en-US')} characters.`];
     if (d.dirty) notes.push('It holds the model as it is now, with your unsaved changes.');
     if (link.length > MODEL_LINK_WARN_LENGTH) notes.push('Mail and chat tools may cut a link this long; a saved file is safer for a large model.');
+    if (viewOnlyLink) notes.push('It opens the model for viewing only: a convenience, not protection, as anyone can remove “mode=view” from the address.');
+    else if (this.viewOnly) notes.push('It opens the model for editing; Copy view-only link keeps it view only.');
     notes.push('The whole model, comments included, is in the link: it stays in browser history and wherever you paste it.');
     const nav = this.doc.defaultView ? this.doc.defaultView.navigator : null;
     try {
@@ -401,11 +441,11 @@ export class App {
       this.toast('Link copied. ' + notes.join(' '));
       return true;
     } catch {
-      const ta = el(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': 'Link to this model', spellcheck: 'false' }) as HTMLTextAreaElement;
+      const ta = el(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': viewOnlyLink ? 'View-only link to this model' : 'Link to this model', spellcheck: 'false' }) as HTMLTextAreaElement;
       ta.value = link;
       const done = this.dialog({
         help: 'open',
-        title: 'Copy the link',
+        title: viewOnlyLink ? 'Copy the view-only link' : 'Copy the link',
         body: ['The browser did not allow copying here. Copy the link below (Ctrl+C); it is selected.', ta, el(this.doc, 'p', { class: 'small' }, [notes.join(' ')])],
         buttons: [{ label: 'Close', value: 'ok', kind: 'primary' }],
         focus: 'textarea',
@@ -471,6 +511,9 @@ export class App {
 
   private openDoc(doc: ModelDoc, link: { handle?: WritableFile | null; example?: number } = {}): void {
     this.dropModelFragment();
+    // another model ends view-only mode (the link's own load sets it again afterwards)
+    this.viewOnly = false;
+    this.dropViewMode();
     const prevView = this.session ? this.session.state.view : 'physical';
     this.cancelConnection();
     this.mdoc = doc;
@@ -627,6 +670,8 @@ export class App {
     if (show) {
       const menu = entry.closest('.dropdown') as HTMLElement | null;
       if (menu) this.keepInWindow(menu);
+      // a menu that scrolls (a short window, or many entries) shows the whole submenu that was just opened
+      if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function') sub.scrollIntoView({ block: 'nearest' });
       if (focus) {
         const first = sub.querySelector('button:not(:disabled)') as HTMLElement | null;
         if (first) first.focus();
@@ -979,6 +1024,7 @@ export class App {
    * unsaved state, and says so.
    */
   async saveModel(): Promise<SaveResult> {
+    if (this.viewOnly) return this.refuseSave();
     const d = this.mdoc;
     const h = this.handle;
     if (!d || !h) return 'failed';
@@ -1005,7 +1051,14 @@ export class App {
    * instead, after saying so: the copy is not linked, Save model stays
    * unavailable. Cancelling changes nothing.
    */
+  /** Save is refused in view-only mode: the reason is said. */
+  private refuseSave(): SaveResult {
+    this.toast(VIEW_LOCK);
+    return 'failed';
+  }
+
   async saveModelAs(): Promise<SaveResult> {
+    if (this.viewOnly) return this.refuseSave();
     const d = this.mdoc;
     if (!d) return 'failed';
     const pick = this.fileAccess.saveFile;
@@ -1179,6 +1232,8 @@ export class App {
    */
   closeModel(): void {
     this.dropModelFragment();
+    this.viewOnly = false;
+    this.dropViewMode();
     this.docMenu.close();
     this.cancelConnection();
     this.mdoc = null;
@@ -1559,11 +1614,11 @@ export class App {
     const index = a ? a.getAttribute('data-index') : null;
     this.editor.renderOutline(box, this.selectionContext());
     applyRoving(box, this.outlineStops);
-    if (this.editLock() && this.simulation) {
+    if (this.editLock() && (this.simulation || this.viewOnly)) {
       const edits = box.querySelectorAll('[data-act="add-entity"], [data-act="dup-entity"], [data-act="del-entity"]');
       for (let i = 0; i < edits.length; i++) {
         (edits[i] as HTMLButtonElement).disabled = true;
-        edits[i].setAttribute('title', 'Editing is paused during the simulation');
+        edits[i].setAttribute('title', this.viewOnly ? VIEW_LOCK : 'Editing is paused during the simulation');
       }
     }
     if (act !== 'select' && act !== 'dup-entity' && act !== 'del-entity') return;
@@ -1591,7 +1646,7 @@ export class App {
     const focus = captureFocus(this.doc);
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
     // the notice and the read-only form only while a simulation runs
-    else if (this.tab === 'edit' && this.mdoc.lock && this.simulation) this.renderLockedEdit(body);
+    else if (this.tab === 'edit' && this.mdoc.lock && (this.simulation || this.viewOnly)) this.renderLockedEdit(body);
     else if (this.tab === 'edit') this.editor.renderInspector(body);
     else if (this.tab === 'yaml') this.renderYaml(body);
     else if (!s) mount(body, { tag: 'p', attrs: { class: 'muted' }, children: [], text: 'Nothing to show: the model has too many errors to be drawn. See Problems.' });
@@ -1617,6 +1672,11 @@ export class App {
 
   /** A notice that editing is paused, with a way out, above the Edit tab's form (read-only: every control in it is disabled). */
   private lockNotice(what: string): HTMLElement {
+    if (this.viewOnly) {
+      const allow = el(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'file.allowedit' }, ['Allow editing']);
+      allow.addEventListener('click', () => this.setViewOnly(false));
+      return el(this.doc, 'div', { class: 'lock-note', role: 'note' }, [el(this.doc, 'p', {}, [el(this.doc, 'strong', {}, ['View only.']), ` ${what}`]), allow]);
+    }
     const exit = el(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'sim.exit' }, ['Exit simulation']);
     exit.addEventListener('click', () => void this.exitSimulation());
     return el(this.doc, 'div', { class: 'lock-note', role: 'note' }, [
@@ -1627,12 +1687,15 @@ export class App {
 
   private renderLockedEdit(body: HTMLElement): void {
     while (body.firstChild) body.removeChild(body.firstChild);
-    body.appendChild(this.lockNotice('The diagram shows a simulated state, not the model. Exit the simulation to edit; the form below is read-only, except a device’s Simulation settings.'));
-    // the documented exception: a device's Simulation section stays editable (its changes apply in the simulation at once)
-    const sim = el(this.doc, 'div', { class: 'inspector sim-live' });
-    if (this.editor.renderSimSection(sim)) body.appendChild(sim);
+    if (this.viewOnly) body.appendChild(this.lockNotice('This model was opened from a view-only link, so the form below is read-only. Allow editing lets you change it.'));
+    else {
+      body.appendChild(this.lockNotice('The diagram shows a simulated state, not the model. Exit the simulation to edit; the form below is read-only, except a device’s Simulation settings.'));
+      // the documented exception: a device's Simulation section stays editable (its changes apply in the simulation at once)
+      const sim = el(this.doc, 'div', { class: 'inspector sim-live' });
+      if (this.editor.renderSimSection(sim)) body.appendChild(sim);
+    }
     const fs = el(this.doc, 'fieldset', { class: 'locked-form', disabled: '' });
-    fs.appendChild(el(this.doc, 'legend', { class: 'sr-only' }, ['The selected object (read-only during the simulation)']));
+    fs.appendChild(el(this.doc, 'legend', { class: 'sr-only' }, [this.viewOnly ? 'The selected object (read-only: view only)' : 'The selected object (read-only during the simulation)']));
     const box = el(this.doc, 'div');
     fs.appendChild(box);
     body.appendChild(fs);
@@ -1648,11 +1711,11 @@ export class App {
     const d = this.mdoc as ModelDoc;
     const ta = el(this.doc, 'textarea', { id: 'yaml-src', spellcheck: 'false', 'aria-label': 'YAML source of the whole model', 'aria-describedby': 'yaml-sel', wrap: 'off' }) as HTMLTextAreaElement;
     ta.value = this.editor.sourceDraft !== null ? this.editor.sourceDraft : d.exportText();
-    const locked = !!d.lock && !!this.simulation;
+    const locked = !!d.lock && (!!this.simulation || this.viewOnly);
     if (locked) ta.readOnly = true;
     body.appendChild(
       el(this.doc, 'div', { class: 'yaml-tab' }, [
-        locked ? this.lockNotice('The text is read-only until you exit the simulation.') : null,
+        locked ? this.lockNotice(this.viewOnly ? 'The text is read-only.' : 'The text is read-only until you exit the simulation.') : null,
         el(this.doc, 'p', { class: 'muted small' }, [
           'The whole model as exported. Edit it and press Apply; comments and key order are kept.',
         ]),
@@ -2059,7 +2122,7 @@ export class App {
     redoBtn.disabled = !d || !d.canRedo() || d.undoLocked(true);
     // each one names its step ("Undo: Add device"; the tooltip adds the key), or says why there is nothing to do
     const stepName = (verb: 'Undo' | 'Redo', keys: string, label: string | null, locked: boolean): [string, string] => {
-      const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? `${verb}: paused during the simulation` : `${verb}: ${label}`;
+      const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? (this.viewOnly ? `${verb}: not in view only` : `${verb}: paused during the simulation`) : `${verb}: ${label}`;
       return [name, `${name} (${keys})`];
     };
     const [undoName, undoTip] = stepName('Undo', 'Ctrl+Z', d ? d.canUndo() : null, !!d && d.undoLocked());
@@ -2072,6 +2135,7 @@ export class App {
     // exporting needs a diagram: a model that could be drawn
     this.syncCommands();
     this.updateModeBanner();
+    this.updateViewPill();
     if (!s && this.findOpen) this.closeFind();
     const st = this.$('status');
     while (st.firstChild) st.removeChild(st.firstChild);
@@ -3203,6 +3267,26 @@ export class App {
     }
   }
 
+  /** The header's "View only" marker with its way out (File → Allow editing). */
+  private updateViewPill(): void {
+    const pill = this.$('view-pill');
+    const on = this.isViewOnly();
+    const was = !pill.hidden;
+    pill.hidden = !on;
+    this.doc.body.toggleAttribute('data-view-only', on);
+    // File → Allow editing is in the menu only while the model is view only
+    this.$('btn-allow-edit').hidden = !on;
+    if (on) {
+      pill.title = VIEW_LOCK + ' (A convenience, not protection.)';
+      const b = this.$<HTMLButtonElement>('view-pill-edit');
+      b.disabled = false;
+    }
+    if (was !== on && this.tbFit) {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    }
+  }
+
   /** The banner over the diagram while an analysis mode is on: a row for focus mode, a row for the path trace. */
   private updateModeBanner(): void {
     const s = this.session;
@@ -3333,7 +3417,10 @@ export class App {
   private endForNewModel(): void {
     const sim = this.simulation;
     this.simulation = null;
-    if (this.mdoc) this.mdoc.lock = '';
+    if (this.mdoc) {
+      this.mdoc.lock = '';
+      this.mdoc.readOnly = '';
+    }
     if (sim) sim.stop();
     if (this.tw) this.tw.close();
     this.resetModelResults();
@@ -3952,7 +4039,10 @@ export class App {
   /** The editing core is locked while a simulation is on. */
   private syncLock(): void {
     const d = this.mdoc;
-    if (d) d.lock = this.simulation && this.session ? SIM_LOCK : '';
+    if (d) {
+      d.lock = this.viewOnly ? VIEW_LOCK : this.simulation && this.session ? SIM_LOCK : '';
+      d.readOnly = this.viewOnly ? VIEW_LOCK : '';
+    }
     if (this.session) this.session.setSimulated(this.simFailure());
   }
 
@@ -5413,9 +5503,9 @@ export class App {
     if (win) {
       // a "#model=" link entered in this tab (the page itself is not reloaded): opens it, asking first when there are unsaved changes
       win.addEventListener('hashchange', () => {
-        const p = App.hashParams(win.location.hash);
+        const p = hashParams(win.location.hash);
         const m = p.get('model');
-        if (m !== undefined) void this.openModelLink(m, p.get('view'), true);
+        if (m !== undefined) void this.openModelLink(m, p.get('view'), true, wantsViewOnly(p));
       });
       win.addEventListener('beforeunload', (e) => {
         if (this.mdoc && this.mdoc.dirty) {
@@ -6254,7 +6344,7 @@ export class App {
       const detail = line && holder ? { field: line.getAttribute('data-field') as string, value: line.getAttribute('data-value') || '' } : null;
       const detailRef = holder ? holder.getAttribute('data-ref') : null;
       // (a bus's bar is moved like a device, in the physical view)
-      if (nodeRef && !this.simulation && (nodeRef.indexOf('device:') === 0 || nodeRef.indexOf('network:') === 0 || (nodeRef.indexOf('interconnect:') === 0 && this.session.state.view === 'physical'))) {
+      if (nodeRef && !this.simulation && !this.viewOnly && (nodeRef.indexOf('device:') === 0 || nodeRef.indexOf('network:') === 0 || (nodeRef.indexOf('interconnect:') === 0 && this.session.state.view === 'physical'))) {
         const w = this.toWorld(e.clientX, e.clientY);
         const center = this.nodeCenter(nodeRef);
         drag = { mode: 'node', ref: nodeRef, sx: e.clientX, sy: e.clientY, ox: center.x - w.x, oy: center.y - w.y, moved: false, id: e.pointerId, detail: detailRef === nodeRef ? detail : null };
@@ -6265,7 +6355,7 @@ export class App {
       // pointer is captured, the release is reported on the canvas)
       drag.flight = this.simCtl ? this.simCtl.flightAt(this.toWorld(e.clientX, e.clientY), this.zoom.k) : null;
       // a port (a cable's end or a row's): a click selects it as before; a drag past the threshold moves it to another edge
-      if (drag.mode === 'pan' && !this.simulation) drag.portEl = (e.target as Element).closest('rect.port, rect.lport');
+      if (drag.mode === 'pan' && !this.simulation && !this.viewOnly) drag.portEl = (e.target as Element).closest('rect.port, rect.lport');
       try {
         svg.setPointerCapture(e.pointerId);
       } catch (err) {

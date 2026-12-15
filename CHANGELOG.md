@@ -22,6 +22,15 @@ a later one.
 
 ### Added
 
+* **View-only links.** Add `&mode=view` to a model link (or an example link,
+  `#example=<file>&mode=view`), or use *File → Copy view-only link*, and the
+  model opens view only: a “View only” marker in the header, every edit,
+  device and port drag and Save refused with the reason, while the views,
+  filters, search, Analyze, the simulation and every export keep working.
+  *File → Allow editing* (or the marker’s button) leaves the mode. It is a
+  convenience for showing a model, not protection: anyone can remove
+  `mode=view` from the address. *Open example* in the File menu now scrolls
+  its list into view in a short window.
 * **Open a model from a link, copy a link to a model.** *File → Copy link to
   this model* copies a link such as `netatlas.html#model=m1.…&view=logical`
   that opens the model as it is now, unsaved changes included. The model

@@ -1,3 +1,4 @@
+import { hashParams, wantsViewOnly } from '../model/model-link';
 import { App } from '../ui/app';
 import { applyTheme, readTheme } from '../ui/theme';
 
@@ -27,20 +28,18 @@ export function boot(hooks: BootHooks): void {
     }
     // Optional deep link to a built-in example, by its place in the catalog or its file name,
     // e.g. "#example=0&view=logical&devices=hq-rtr1,hq-fw" or "#example=private-house.yaml&view=physical".
-    const params = new Map<string, string>();
-    for (const part of hash.split('&')) {
-      const i = part.indexOf('=');
-      if (i > 0) params.set(part.slice(0, i), part.slice(i + 1));
-    }
+    const params = hashParams(hash);
     // "#model=m1.<...>": the model is in the link itself (model/model-link.ts); the same &view= as for an example
     const linked = params.get('model');
     if (linked !== undefined) {
-      void app.openModelLink(linked, params.get('view'));
+      void app.openModelLink(linked, params.get('view'), false, wantsViewOnly(params));
       return;
     }
     const example = params.get('example');
     const ex = example !== undefined ? decodeURIComponent(example) : '';
-    if (/^[0-9]+$/.test(ex) ? app.loadExample(Number(ex)) : /\.ya?ml$/.test(ex) ? app.loadExampleNamed(ex) : null) {
+    if (app.fromAddress(() => (/^[0-9]+$/.test(ex) ? app.loadExample(Number(ex)) : /\.ya?ml$/.test(ex) ? app.loadExampleNamed(ex) : null))) {
+      // "&mode=view": for viewing only (any other value of mode is ignored)
+      if (wantsViewOnly(params)) app.setViewOnly(true);
       const view = params.get('view');
       if (view === 'logical' || view === 'physical') app.setView(view);
       // "devices=a,b": show only these devices (a temporary filtered view)

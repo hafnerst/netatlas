@@ -110,6 +110,7 @@ export function buildCommands(): Command[] {
       state: (app) => {
         const d = app.mdoc;
         if (!d) return off(NO_MODEL);
+        if (app.isViewOnly()) return off(app.editLock());
         const name = app.linkedFileName;
         return name ? on(`Save the model to “${name}” (Ctrl+S)${d.dirty ? '; it has unsaved changes' : ''}`) : off('Not available: this model is not linked to a file. Use Save model as… to write it.');
       },
@@ -128,7 +129,7 @@ export function buildCommands(): Command[] {
       keys: { combos: [{ key: 's', mod: true, shift: true }], whileTyping: true },
       keywords: 'download copy',
       state: (app) =>
-        needModel(
+        app.isViewOnly() ? off(app.editLock()) : needModel(
           app,
           app.fileAccess.saveFile
             ? 'Choose a file name and location, and save the model there as a YAML file; Save model then updates that file (Ctrl+Shift+S)'
@@ -143,6 +144,22 @@ export function buildCommands(): Command[] {
       keywords: 'share url address open by link bookmark',
       state: (app) => needModel(app, 'Copy a link that opens this model, as it is now, in NetAtlas: the whole model is inside the link'),
       run: (app) => void app.copyModelLink(),
+    },
+    {
+      id: 'file.copyviewlink',
+      label: 'Copy view-only link',
+      group: 'File',
+      keywords: 'share url address read only viewer present',
+      state: (app) => needModel(app, 'Copy a link that opens this model, as it is now, for viewing only (a convenience: anyone can remove “mode=view” from the address); the whole model is inside the link'),
+      run: (app) => void app.copyModelLink(true),
+    },
+    {
+      id: 'file.allowedit',
+      label: 'Allow editing',
+      group: 'File',
+      keywords: 'view only read only unlock edit',
+      state: (app) => (app.isViewOnly() ? on('Leave view-only mode: this model can be edited again') : off('Only while the model is view only (opened from a view-only link)')),
+      run: (app) => app.setViewOnly(false),
     },
     { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
     // -------------------------------------------------------------- Export
@@ -726,7 +743,7 @@ export function buildCommands(): Command[] {
   for (const c of list) {
     if (!c.edits) continue;
     const inner = c.state;
-    c.state = (app) => (app.editLock() ? off('Editing is paused during the simulation: exit it first (Esc)') : inner(app));
+    c.state = (app) => (app.editLock() ? off(app.isViewOnly() ? app.editLock() : 'Editing is paused during the simulation: exit it first (Esc)') : inner(app));
   }
   return list;
 }

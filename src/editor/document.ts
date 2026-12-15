@@ -172,6 +172,11 @@ export class ModelDoc {
    * Any edit throws EditLocked and changes nothing; undo and redo wait.
    */
   lock = '';
+  /**
+   * While set, nothing edits the model, not even an edit a simulation allows (a device's Simulation settings),
+   * and undo and redo wait: the reason (a view-only link). Set by the application, together with `lock`.
+   */
+  readOnly = '';
   private paths = new Map<YNode, Path>();
   /** true once the document differs structurally from the loaded file (line numbers become stale) */
   edited = false;
@@ -305,6 +310,7 @@ export class ModelDoc {
    * positions of removed nodes are dropped. Nothing ever re-arranges itself.
    */
   change<T>(label: string, fn: () => T, opts: { layout?: boolean; exempt?: boolean } = {}): T {
+    if (this.readOnly) throw new EditLocked(this.readOnly);
     if (this.lock && !opts.exempt) throw new EditLocked(this.lock);
     const snapshot = cloneNode(this.root);
     const pre = this.result.model;
@@ -663,7 +669,7 @@ export class ModelDoc {
   undoLocked(redo = false): boolean {
     const st = redo ? this.redoStack : this.undoStack;
     // a device's Simulation settings stay editable during a simulation, and so does undoing them
-    return !!this.lock && !!st.length && !st[st.length - 1].exempt;
+    return !!st.length && (!!this.readOnly || (!!this.lock && !st[st.length - 1].exempt));
   }
   undo(): boolean {
     if (this.undoLocked()) return false;
