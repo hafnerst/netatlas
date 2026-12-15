@@ -584,6 +584,10 @@ button.ref:hover { text-decoration: underline; }
 .ic-line { fill: none; stroke: var(--opaque); stroke-width: 2.2; stroke-dasharray: 7 3; }
 .ic-track { fill: none; stroke: none; pointer-events: none; }
 .ic-arrow { fill: var(--opaque); stroke: none; }
+/* a signal line is thin with short dashes, a power line thick with dash-dot: the pattern says it, not the colour */
+.ic-signal .ic-line, .ic-line.ic-signal, .ic-signal .ic-bar, .ic-bar.ic-signal { stroke-width: 1.4; stroke-dasharray: 3 3; }
+.ic-power .ic-line, .ic-line.ic-power, .ic-power .ic-bar, .ic-bar.ic-power { stroke-width: 3.6; stroke-dasharray: 12 3 2 3; }
+.ic-mark { fill: none; stroke: var(--opaque); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .ic-bar { fill: var(--dev-fill); stroke: var(--opaque); stroke-width: 2.2; stroke-dasharray: 7 3; }
 .ic-bar-label { fill: var(--text); font-weight: 600; pointer-events: none; }
 .ic-label { font-size: 10.5px; font-weight: 600; fill: var(--opaque); }
@@ -11496,6 +11500,7 @@ serviceHost: false,
 networkServices: false,
 switchFeatures: false,
 opaqueTransit: false,
+opaqueConvert: false,
 };
 const HOST = { host: true, ipStack: true, routingTable: true };
 const ROUTER = { l3Forward: true, ipStack: true, routingTable: true, routingProtocols: true };
@@ -11544,6 +11549,8 @@ case 'cloud':
 return { externalTransit: true };
 case 'system':
 return { ...systemCaps(d.purpose), opaqueTransit: true };
+case 'equipment':
+return { ...HOST, serviceHost: true, opaqueTransit: true, opaqueConvert: !!t.convertsData };
 }
 return {};
 }
@@ -11606,6 +11613,9 @@ function deviceTier(d) {
 const r = (0, device_types_1.roleDef)(d.role);
 if (r)
 return r.tier;
+const t = (0, device_types_1.typeDef)(d.type);
+if (t && t.tier !== undefined)
+return t.tier;
 const c = capabilities(d);
 if (c.externalTransit)
 return 0;
@@ -11634,7 +11644,9 @@ exports.ROUTING_PROTOCOL_TYPES = device_types_1.DEVICE_TYPE_IDS.filter((t) => ca
 __defs["model/device-types"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SYSTEM_PURPOSES = exports.ROLES = exports.NO_DEVICE_TYPE = exports.DEVICE_TYPE_IDS = exports.DEVICE_TYPES = void 0;
+exports.SYSTEM_PURPOSES = exports.ROLES = exports.NO_DEVICE_TYPE = exports.TYPE_HINTS = exports.EQUIPMENT_TYPE_IDS = exports.DEVICE_TYPE_IDS = exports.DEVICE_TYPES = exports.TYPE_GROUPS = void 0;
+exports.isEquipmentType = isEquipmentType;
+exports.typeHint = typeHint;
 exports.isDeviceType = isDeviceType;
 exports.typeDef = typeDef;
 exports.kindsOf = kindsOf;
@@ -11654,21 +11666,29 @@ exports.deviceTypeInText = deviceTypeInText;
 exports.deviceSubtitle = deviceSubtitle;
 exports.deviceTypeLine = deviceTypeLine;
 exports.deviceKindLabel = deviceKindLabel;
+exports.TYPE_GROUPS = [
+{ id: 'network', label: 'Network' },
+{ id: 'security', label: 'Security' },
+{ id: 'compute', label: 'Compute' },
+{ id: 'equipment', label: 'Equipment' },
+{ id: 'general', label: 'General' },
+];
 const OTHER = { id: 'other', label: 'Other' };
 exports.DEVICE_TYPES = [
 {
 id: 'router',
 label: 'Router',
 plural: 'Routers',
+group: 'network',
 behaviour: 'router',
 kinds: [{ id: 'router', label: 'Router' }, { id: 'cpe', label: 'CPE / modem router' }, { id: 'sd_wan', label: 'SD-WAN edge' }, { id: 'cloud_gateway', label: 'Cloud gateway', icon: 'cloud_gateway' }, OTHER],
 },
-{ id: 'switch', label: 'Switch', plural: 'Switches', behaviour: 'switch', kinds: [{ id: 'campus', label: 'Campus' }, { id: 'data_center', label: 'Data center' }, { id: 'industrial', label: 'Industrial' }, OTHER] },
+{ id: 'switch', label: 'Switch', plural: 'Switches', group: 'network', behaviour: 'switch', kinds: [{ id: 'campus', label: 'Campus' }, { id: 'data_center', label: 'Data center' }, { id: 'industrial', label: 'Industrial' }, OTHER] },
 {
 id: 'firewall',
 label: 'Firewall',
 plural: 'Firewalls',
-behaviour: 'firewall',
+group: 'security', behaviour: 'firewall',
 kinds: [{ id: 'ngfw', label: 'Next-generation firewall' }, { id: 'utm', label: 'UTM' }, { id: 'cloud_firewall', label: 'Cloud firewall' }, OTHER],
 modes: [
 { id: 'routed', label: 'Routed', help: 'Routes between its interfaces and applies its policy to what it forwards.' },
@@ -11679,19 +11699,19 @@ modes: [
 id: 'ap',
 label: 'Access point',
 plural: 'Access points',
-behaviour: 'access_point',
+group: 'network', behaviour: 'access_point',
 kinds: [{ id: 'indoor', label: 'Indoor' }, { id: 'outdoor', label: 'Outdoor' }, { id: 'mesh', label: 'Mesh node' }, { id: 'bridge', label: 'Wireless bridge (point-to-point)' }, OTHER],
 modes: [
 { id: 'standalone', label: 'Standalone', help: 'Configured on its own.' },
 { id: 'controller', label: 'Controller-managed', help: 'Managed by a wireless controller.' },
 ],
 },
-{ id: 'load_balancer', label: 'Load balancer', plural: 'Load balancers', behaviour: 'load_balancer', kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER] },
+{ id: 'load_balancer', label: 'Load balancer', plural: 'Load balancers', group: 'network', behaviour: 'load_balancer', kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER] },
 {
 id: 'ids_ips',
 label: 'IDS/IPS',
 plural: 'IDS/IPS',
-behaviour: 'ids_ips',
+group: 'security', behaviour: 'ids_ips',
 kinds: [{ id: 'appliance', label: 'Network appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
 modes: [
 { id: 'inline', label: 'Inline', help: 'Traffic passes through it between its paired ports; it may drop what it inspects.' },
@@ -11702,25 +11722,25 @@ modes: [
 id: 'vpn_gateway',
 label: 'VPN gateway',
 plural: 'VPN gateways',
-behaviour: 'vpn_gateway',
+group: 'security', behaviour: 'vpn_gateway',
 kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, { id: 'remote_access', label: 'Remote-access concentrator' }, OTHER],
 },
 {
 id: 'security_gateway',
 label: 'Security gateway',
 plural: 'Security gateways',
-behaviour: 'security_gateway',
+group: 'security', behaviour: 'security_gateway',
 kinds: [{ id: 'cross_domain', label: 'Cross-domain gateway' }, { id: 'red_black', label: 'Red–black gateway' }, { id: 'it_ot', label: 'IT/OT security gateway' }, OTHER],
 },
-{ id: 'server', label: 'Server', plural: 'Servers', behaviour: 'host', kinds: [{ id: 'physical', label: 'Physical server' }, { id: 'appliance', label: 'Appliance' }, OTHER] },
-{ id: 'vm', label: 'Virtual machine', plural: 'Virtual machines', behaviour: 'guest_vm', kinds: [{ id: 'general', label: 'General-purpose VM' }, { id: 'virtual_appliance', label: 'Virtual appliance' }, OTHER] },
-{ id: 'container', label: 'Container', plural: 'Containers', behaviour: 'guest_container', kinds: [{ id: 'application', label: 'Application container' }, { id: 'infrastructure', label: 'Infrastructure container' }, OTHER] },
-{ id: 'storage', label: 'Storage', plural: 'Storage', behaviour: 'host', kinds: [{ id: 'nas', label: 'NAS' }, { id: 'san', label: 'SAN array' }, { id: 'backup', label: 'Backup' }, OTHER] },
+{ id: 'server', label: 'Server', plural: 'Servers', group: 'compute', behaviour: 'host', kinds: [{ id: 'physical', label: 'Physical server' }, { id: 'appliance', label: 'Appliance' }, OTHER] },
+{ id: 'vm', label: 'Virtual machine', plural: 'Virtual machines', group: 'compute', behaviour: 'guest_vm', kinds: [{ id: 'general', label: 'General-purpose VM' }, { id: 'virtual_appliance', label: 'Virtual appliance' }, OTHER] },
+{ id: 'container', label: 'Container', plural: 'Containers', group: 'compute', behaviour: 'guest_container', kinds: [{ id: 'application', label: 'Application container' }, { id: 'infrastructure', label: 'Infrastructure container' }, OTHER] },
+{ id: 'storage', label: 'Storage', plural: 'Storage', group: 'compute', behaviour: 'host', kinds: [{ id: 'nas', label: 'NAS' }, { id: 'san', label: 'SAN array' }, { id: 'backup', label: 'Backup' }, OTHER] },
 {
 id: 'endpoint',
 label: 'Endpoint',
 plural: 'Endpoints',
-behaviour: 'endpoint',
+group: 'compute', behaviour: 'endpoint',
 kinds: [
 { id: 'pc', label: 'Laptop / PC' },
 { id: 'mobile', label: 'Phone / Tablet', icon: 'mobile' },
@@ -11734,10 +11754,274 @@ kinds: [
 OTHER,
 ],
 },
-{ id: 'cloud', label: 'Cloud', plural: 'Clouds', behaviour: 'cloud', kinds: [{ id: 'internet', label: 'Internet' }, { id: 'carrier', label: 'ISP / carrier' }, { id: 'mpls', label: 'MPLS / VPN service' }, { id: 'mobile', label: 'LTE / 5G mobile', icon: 'mobile_network' }, OTHER] },
-{ id: 'system', label: 'System', plural: 'Systems', behaviour: 'system', kinds: [OTHER] },
+{ id: 'cloud', label: 'Cloud', plural: 'Clouds', group: 'network', behaviour: 'cloud', kinds: [{ id: 'internet', label: 'Internet' }, { id: 'carrier', label: 'ISP / carrier' }, { id: 'mpls', label: 'MPLS / VPN service' }, { id: 'mobile', label: 'LTE / 5G mobile', icon: 'mobile_network' }, OTHER] },
+{ id: 'system', label: 'System', plural: 'Systems', group: 'general', behaviour: 'system', kinds: [OTHER] },
+{
+id: 'controller',
+label: 'Controller',
+plural: 'Controllers',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_controller',
+tier: 7,
+kinds: [
+{ id: 'plc', label: 'PLC', icon: 'eq_controller_plc' },
+{ id: 'motion', label: 'Motion controller', icon: 'eq_controller_motion' },
+{ id: 'microcontroller', label: 'Microcontroller', icon: 'eq_controller_microcontroller' },
+{ id: 'fpga', label: 'FPGA board', icon: 'eq_controller_fpga' },
+{ id: 'embedded', label: 'Single-board computer', icon: 'eq_controller_embedded' },
+{ id: 'daq', label: 'Data acquisition (DAQ)', icon: 'eq_controller_daq' },
+{ id: 'safety', label: 'Safety controller' },
+{ id: 'robot', label: 'Robot controller' },
+OTHER,
+],
+},
+{
+id: 'drive',
+label: 'Drive',
+plural: 'Drives',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_drive',
+tier: 8,
+kinds: [
+{ id: 'stepper', label: 'Stepper motor drive', icon: 'eq_drive_stepper' },
+{ id: 'servo', label: 'Servo drive', icon: 'eq_drive_servo' },
+{ id: 'frequency_inverter', label: 'Frequency inverter (VFD)', icon: 'eq_drive_frequency_inverter' },
+{ id: 'piezo', label: 'Piezo driver' },
+{ id: 'valve', label: 'Valve driver' },
+OTHER,
+],
+},
+{
+id: 'actuator',
+label: 'Actuator',
+plural: 'Actuators',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_actuator',
+tier: 9,
+kinds: [
+{ id: 'motor', label: 'Motor', icon: 'eq_actuator_motor' },
+{ id: 'linear_stage', label: 'Linear stage', icon: 'eq_actuator_linear_stage' },
+{ id: 'rotation_stage', label: 'Rotation stage', icon: 'eq_actuator_rotation_stage' },
+{ id: 'goniometer', label: 'Goniometer' },
+{ id: 'valve', label: 'Valve', icon: 'eq_actuator_valve' },
+{ id: 'pump', label: 'Pump' },
+{ id: 'shutter', label: 'Shutter' },
+{ id: 'gripper', label: 'Gripper' },
+{ id: 'heater', label: 'Heater' },
+OTHER,
+],
+},
+{
+id: 'sensor',
+label: 'Sensor',
+plural: 'Sensors',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_sensor',
+tier: 9,
+kinds: [
+{ id: 'temperature', label: 'Temperature sensor', icon: 'eq_sensor_temperature' },
+{ id: 'pressure', label: 'Pressure sensor', icon: 'eq_sensor_pressure' },
+{ id: 'position', label: 'Position sensor (encoder)', icon: 'eq_sensor_position' },
+{ id: 'limit_switch', label: 'Limit switch', icon: 'eq_sensor_limit_switch' },
+{ id: 'flow', label: 'Flow sensor' },
+{ id: 'level', label: 'Level sensor' },
+{ id: 'force', label: 'Force sensor (load cell)' },
+{ id: 'vibration', label: 'Vibration sensor' },
+{ id: 'humidity', label: 'Humidity sensor' },
+{ id: 'current', label: 'Current sensor' },
+{ id: 'voltage', label: 'Voltage sensor' },
+{ id: 'light', label: 'Light sensor' },
+OTHER,
+],
+},
+{
+id: 'detector',
+label: 'Detector',
+plural: 'Detectors',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_detector',
+tier: 9,
+kinds: [
+{ id: 'photodiode', label: 'Photodiode', icon: 'eq_detector_photodiode' },
+{ id: 'pmt', label: 'Photomultiplier (PMT)' },
+{ id: 'camera', label: 'Camera', icon: 'eq_detector_camera' },
+{ id: 'spectrometer', label: 'Spectrometer', icon: 'eq_detector_spectrometer' },
+{ id: 'particle', label: 'Particle detector', icon: 'eq_detector_particle' },
+OTHER,
+],
+},
+{
+id: 'instrument',
+label: 'Instrument',
+plural: 'Instruments',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_instrument',
+tier: 8,
+kinds: [
+{ id: 'oscilloscope', label: 'Oscilloscope', icon: 'eq_instrument_oscilloscope' },
+{ id: 'multimeter', label: 'Multimeter', icon: 'eq_instrument_multimeter' },
+{ id: 'signal_generator', label: 'Signal generator', icon: 'eq_instrument_signal_generator' },
+{ id: 'spectrum_analyzer', label: 'Spectrum analyzer', icon: 'eq_instrument_spectrum_analyzer' },
+{ id: 'network_analyzer', label: 'Network analyzer (VNA)' },
+{ id: 'logic_analyzer', label: 'Logic analyzer' },
+{ id: 'lock_in', label: 'Lock-in amplifier' },
+{ id: 'power_meter', label: 'Power meter' },
+{ id: 'counter', label: 'Frequency counter' },
+OTHER,
+],
+},
+{
+id: 'source',
+label: 'Source',
+plural: 'Sources',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_source',
+tier: 9,
+kinds: [
+{ id: 'laser', label: 'Laser', icon: 'eq_source_laser' },
+{ id: 'light', label: 'Light source', icon: 'eq_source_light' },
+{ id: 'xray', label: 'X-ray source' },
+{ id: 'rf', label: 'RF source' },
+OTHER,
+],
+},
+{
+id: 'power',
+label: 'Power',
+plural: 'Power',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_power',
+tier: 8,
+kinds: [
+{ id: 'power_supply', label: 'Power supply', icon: 'eq_power_power_supply' },
+{ id: 'ups', label: 'UPS', icon: 'eq_power_ups' },
+{ id: 'pdu', label: 'PDU (power distribution)', icon: 'eq_power_pdu' },
+{ id: 'battery', label: 'Battery', icon: 'eq_power_battery' },
+{ id: 'converter', label: 'DC/DC or AC/DC converter' },
+OTHER,
+],
+},
+{
+id: 'io_module',
+label: 'I/O module',
+plural: 'I/O modules',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_io_module',
+convertsData: true,
+tier: 8,
+kinds: [
+{ id: 'digital_io', label: 'Digital I/O', icon: 'eq_io_module_digital_io' },
+{ id: 'analog_io', label: 'Analog I/O', icon: 'eq_io_module_analog_io' },
+{ id: 'fieldbus_coupler', label: 'Fieldbus coupler', icon: 'eq_io_module_fieldbus_coupler' },
+{ id: 'remote_io', label: 'Remote I/O' },
+{ id: 'adc_dac', label: 'ADC / DAC board' },
+OTHER,
+],
+},
+{
+id: 'adapter',
+label: 'Adapter',
+plural: 'Adapters',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_adapter',
+convertsData: true,
+tier: 8,
+kinds: [
+{ id: 'usb_serial', label: 'USB–serial adapter', icon: 'eq_adapter_usb_serial' },
+{ id: 'usb_gpib', label: 'USB–GPIB adapter', icon: 'eq_adapter_usb_gpib' },
+{ id: 'can', label: 'CAN adapter', icon: 'eq_adapter_can' },
+{ id: 'protocol_converter', label: 'Protocol converter', icon: 'eq_adapter_protocol_converter' },
+{ id: 'level_shifter', label: 'Level shifter' },
+OTHER,
+],
+},
+{
+id: 'connection_box',
+label: 'Connection box',
+plural: 'Connection boxes',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_connection_box',
+tier: 8,
+kinds: [
+{ id: 'breakout', label: 'Breakout box', icon: 'eq_connection_box_breakout' },
+{ id: 'junction', label: 'Junction box', icon: 'eq_connection_box_junction' },
+{ id: 'terminal_block', label: 'Terminal block' },
+{ id: 'feedthrough', label: 'Feedthrough' },
+{ id: 'patch', label: 'Patch box' },
+OTHER,
+],
+},
+{
+id: 'component',
+label: 'Component',
+plural: 'Components',
+group: 'equipment',
+behaviour: 'equipment',
+icon: 'eq_component',
+tier: 8,
+kindRequired: true,
+kinds: [
+OTHER,
+],
+},
 ];
 exports.DEVICE_TYPE_IDS = exports.DEVICE_TYPES.map((t) => t.id);
+function isEquipmentType(type) {
+const t = typeDef(type);
+return !!t && t.behaviour === 'equipment';
+}
+exports.EQUIPMENT_TYPE_IDS = exports.DEVICE_TYPES.filter((t) => t.behaviour === 'equipment').map((t) => t.id);
+exports.TYPE_HINTS = {
+motor_driver: [{ type: 'drive' }],
+stepper_driver: [{ type: 'drive', kind: 'stepper' }],
+servo_driver: [{ type: 'drive', kind: 'servo' }],
+vfd: [{ type: 'drive', kind: 'frequency_inverter' }],
+inverter: [{ type: 'drive', kind: 'frequency_inverter' }],
+motor: [{ type: 'actuator', kind: 'motor' }],
+stage: [{ type: 'actuator', kind: 'linear_stage' }],
+translation_stage: [{ type: 'actuator', kind: 'linear_stage' }],
+linear_stage: [{ type: 'actuator', kind: 'linear_stage' }],
+rotation_stage: [{ type: 'actuator', kind: 'rotation_stage' }],
+valve: [{ type: 'actuator', kind: 'valve' }],
+plc: [{ type: 'controller', kind: 'plc' }],
+motion_controller: [{ type: 'controller', kind: 'motion' }],
+microcontroller: [{ type: 'controller', kind: 'microcontroller' }],
+fpga: [{ type: 'controller', kind: 'fpga' }],
+psu: [{ type: 'power', kind: 'power_supply' }],
+power_supply: [{ type: 'power', kind: 'power_supply' }],
+ups: [{ type: 'power', kind: 'ups' }],
+pdu: [{ type: 'power', kind: 'pdu' }],
+daq: [{ type: 'controller', kind: 'daq' }, { type: 'io_module' }],
+oscilloscope: [{ type: 'instrument', kind: 'oscilloscope' }],
+scope: [{ type: 'instrument', kind: 'oscilloscope' }],
+multimeter: [{ type: 'instrument', kind: 'multimeter' }],
+breakout: [{ type: 'connection_box', kind: 'breakout' }],
+breakout_box: [{ type: 'connection_box', kind: 'breakout' }],
+junction_box: [{ type: 'connection_box', kind: 'junction' }],
+connector_box: [{ type: 'connection_box' }],
+camera: [{ type: 'detector', kind: 'camera' }, { type: 'endpoint', kind: 'camera' }],
+photodiode: [{ type: 'detector', kind: 'photodiode' }],
+laser: [{ type: 'source', kind: 'laser' }],
+limit_switch: [{ type: 'sensor', kind: 'limit_switch' }],
+encoder: [{ type: 'sensor', kind: 'position' }],
+io: [{ type: 'io_module' }],
+converter: [{ type: 'adapter', kind: 'protocol_converter' }, { type: 'power', kind: 'converter' }],
+};
+function typeHint(written) {
+const k = written.trim().toLowerCase().replace(/[\s-]+/g, '_');
+return Object.prototype.hasOwnProperty.call(exports.TYPE_HINTS, k) ? exports.TYPE_HINTS[k] : [];
+}
 exports.NO_DEVICE_TYPE = 'generic';
 function isDeviceType(id) {
 return exports.DEVICE_TYPE_IDS.indexOf(id) >= 0;
@@ -12984,6 +13268,40 @@ this.ensureMap(owner, this.orderFor(owner.slice(0, -1)));
 this.ensureMap(sp, this.orderFor(owner));
 this.setAt(sp.concat(yaml), /^-?[0-9]+(\.[0-9]+)?$/.test(value) ? (0, parse_1.numNode)(Number(value)) : (0, parse_1.strNode)(value), order);
 }, { exempt: true, layout: false });
+}
+setInterconnectClass(path, cls) {
+const dropped = [];
+this.change('Edit ' + this.label(path.concat('class')), () => {
+if (cls === '' || cls === 'data')
+this.removeAt(path.concat('class'));
+else
+this.setAt(path.concat('class'), (0, parse_1.strNode)(cls), this.orderFor(path));
+const allowed = cls === 'power' ? ['supply', 'load'] : cls === 'signal' ? ['peer', 'monitor'] : ['controller', 'target', 'controller_target', 'peer', 'monitor'];
+if (cls === 'power' || cls === 'signal')
+for (const k of ['access', 'protocol', 'traffic'])
+if (this.get(path.concat(k))) {
+this.removeAt(path.concat(k));
+dropped.push(k);
+}
+const eps = this.get(path.concat('endpoints'));
+if (!eps || eps.kind !== 'seq')
+return;
+for (let j = 0; j < eps.items.length; j++) {
+const ep = path.concat('endpoints', j);
+const role = this.text(ep.concat('role'));
+if (role && allowed.indexOf(role) < 0) {
+this.removeAt(ep.concat('role'));
+dropped.push('role ' + role);
+}
+const gone = cls === 'power' ? ['data', 'system_controller'] : cls === 'signal' ? ['system_controller'] : [];
+for (const k of gone)
+if (this.get(ep.concat(k))) {
+this.removeAt(ep.concat(k));
+dropped.push(k);
+}
+}
+});
+return dropped;
 }
 setText(path, text) {
 this.change('Edit ' + this.label(path), () => {
@@ -22046,7 +22364,7 @@ link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wirele
 linkEnd: ['device', 'interface', 'speed', 'duplex'],
 network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
 relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'doc', 'attrs'],
-interconnect: ['id', 'label', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'doc', 'attrs'],
+interconnect: ['id', 'label', 'class', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'doc', 'attrs'],
 icTechnology: ['name', 'version'],
 icEndpoint: ['port', 'role', 'data', 'system_controller'],
 icTraffic: ['initiator', 'from', 'to', 'interval', 'count', 'size'],
@@ -24236,7 +24554,7 @@ label: 'PTP',
 badge: 'PTP',
 help: 'Precision Time Protocol (IEEE 1588-2008): an ordinary, boundary or transparent clock.',
 support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality; IEEE 1588-2019 (PTP version 2.1, the edition that replaced 2008) is not modeled beyond what it shares with 2008: its High Accuracy profile, special ports and mixed unicast / multicast mode are missing, and the messages carry no minor version.' },
-types: ['endpoint', 'server', 'storage', 'system', 'switch', 'router', 'firewall'],
+types: ['endpoint', 'server', 'storage', 'system', 'switch', 'router', 'firewall', ...device_types_1.EQUIPMENT_TYPE_IDS],
 needs: (c, d) => (d.type === 'system' && !c.host && !c.l2Forward && !c.l3Forward ? 'only a System that is a host or a forwarder keeps a PTP clock' : !c.ipStack ? 'PTP over UDP/IPv4 needs an IP stack' : null),
 params: [
 { key: 'clock', label: 'Clock function', type: 'enum', required: true, options: [{ id: 'ordinary', label: 'Ordinary clock (one port)' }, { id: 'boundary', label: 'Boundary clock (several ports)' }, { id: 'transparent', label: 'Transparent clock (end-to-end)' }], help: 'Ordinary: one port. Boundary: synchronized on one port, a source on others. Transparent: corrects.' },
@@ -24277,7 +24595,7 @@ label: 'Applications',
 badge: 'APP',
 help: 'Its applications: listeners, clients, periodic messages, MQTT clients.',
 support: { level: 'modeled', does: 'Each application’s profile: listeners, TCP and UDP clients, periodic messages, MQTT clients (see each profile); one that starts with the simulation starts once, when its device is operational; one outcome per original message, retries counted apart; Stop while its last message is on its way.', not: 'payload contents and application semantics: a name such as Modbus TCP labels it only.' },
-types: [...SERVERS, 'storage', 'system', 'endpoint'],
+types: [...SERVERS, 'storage', 'system', 'endpoint', ...device_types_1.EQUIPMENT_TYPE_IDS],
 needs: hostOnly,
 params: [],
 custom: true,
@@ -24316,7 +24634,8 @@ const c = (0, capabilities_1.capabilities)(d);
 if (c.securityGateway && s.id !== 'separation')
 return 'a Security gateway runs no services: nothing may bypass its Domain separation';
 if (s.types.indexOf(d.type) < 0) {
-const who = s.types.map((t) => (0, device_types_1.deviceTypeLabel)(t)).filter((x) => !!x);
+const eq = device_types_1.EQUIPMENT_TYPE_IDS.every((t) => s.types.indexOf(t) >= 0);
+const who = s.types.filter((t) => !eq || device_types_1.EQUIPMENT_TYPE_IDS.indexOf(t) < 0).map((t) => (0, device_types_1.deviceTypeLabel)(t)).filter((x) => !!x).concat(eq ? ['equipment'] : []);
 return `${s.label} runs on ${listText(who)}${s.builtIn && s.builtIn.length ? ` (built into ${listText(s.builtIn.map((t) => (0, device_types_1.deviceTypeLabel)(t)))})` : ''}`;
 }
 return s.needs ? s.needs(c, d) : null;
@@ -24381,8 +24700,9 @@ return deviceServices(d).map((s) => (s.id === 'applications' ? `${n} application
 __defs["model/interconnect"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.IC_SUPPORT = exports.PROTOCOL_SUGGESTIONS = exports.TECHNOLOGY_SUGGESTIONS = exports.DATA_TEXT = exports.ROLE_BADGE = exports.ROLE_TEXT = exports.ACCESS_TEXT = exports.TOPOLOGY_TEXT = exports.IC_DATA = exports.IC_ROLES = exports.IC_ACCESS = exports.IC_TOPOLOGIES = void 0;
+exports.IC_SUPPORT = exports.PROTOCOL_SUGGESTIONS = exports.TECHNOLOGY_SUGGESTIONS = exports.SIGNAL_DATA_TEXT = exports.DATA_TEXT = exports.ROLE_BADGE = exports.ROLE_TEXT = exports.ACCESS_TEXT = exports.TOPOLOGY_TEXT = exports.IC_DATA = exports.CLASS_TEXT = exports.CLASS_ROLES = exports.IC_ROLES = exports.IC_ACCESS = exports.IC_TOPOLOGIES = exports.IC_CLASSES = void 0;
 exports.technologyText = technologyText;
+exports.conversionText = conversionText;
 exports.sends = sends;
 exports.receives = receives;
 exports.initiates = initiates;
@@ -24396,15 +24716,23 @@ exports.hopRule = hopRule;
 exports.attachmentOf = attachmentOf;
 exports.opaqueRoute = opaqueRoute;
 exports.scopedTraffic = scopedTraffic;
+exports.IC_CLASSES = ['data', 'signal', 'power'];
 exports.IC_TOPOLOGIES = ['point_to_point', 'shared'];
 exports.IC_ACCESS = ['peer', 'controller_target'];
-exports.IC_ROLES = ['controller', 'target', 'controller_target', 'peer', 'monitor'];
+exports.IC_ROLES = ['controller', 'target', 'controller_target', 'peer', 'monitor', 'supply', 'load'];
+exports.CLASS_ROLES = {
+data: ['controller', 'target', 'controller_target', 'peer', 'monitor'],
+signal: ['peer', 'monitor'],
+power: ['supply', 'load'],
+};
+exports.CLASS_TEXT = { data: 'Data', signal: 'Signal', power: 'Power' };
 exports.IC_DATA = ['both', 'send', 'receive'];
 exports.TOPOLOGY_TEXT = { point_to_point: 'Point to point', shared: 'Shared medium (bus)' };
 exports.ACCESS_TEXT = { peer: 'Peers', controller_target: 'Controller / Target (Master / Slave)' };
-exports.ROLE_TEXT = { controller: 'Controller (Master)', target: 'Target (Slave)', controller_target: 'Controller and target', peer: 'Peer', monitor: 'Monitor (receives only)' };
-exports.ROLE_BADGE = { controller: 'C', target: 'T', controller_target: 'C/T', peer: 'P', monitor: 'M' };
+exports.ROLE_TEXT = { controller: 'Controller (Master)', target: 'Target (Slave)', controller_target: 'Controller and target', peer: 'Peer', monitor: 'Monitor (receives only)', supply: 'Supply', load: 'Load' };
+exports.ROLE_BADGE = { controller: 'C', target: 'T', controller_target: 'C/T', peer: 'P', monitor: 'M', supply: 'S', load: 'L' };
 exports.DATA_TEXT = { both: 'Sends and receives', send: 'Sends only', receive: 'Receives only' };
+exports.SIGNAL_DATA_TEXT = { both: 'Input and output', send: 'Output', receive: 'Input' };
 exports.TECHNOLOGY_SUGGESTIONS = [
 { name: 'USB', topology: 'point_to_point', access: 'controller_target', versions: ['2.0', '3.2', '4'] },
 { name: 'RS-232', topology: 'point_to_point', access: 'peer', versions: [] },
@@ -24422,6 +24750,9 @@ exports.TECHNOLOGY_SUGGESTIONS = [
 exports.PROTOCOL_SUGGESTIONS = ['Modbus RTU', 'CANopen', 'J1939', 'SCPI', 'PROFIBUS DP', 'NMEA 0183'];
 function technologyText(ic) {
 return ic.technology.version ? `${ic.technology.name} ${ic.technology.version}` : ic.technology.name;
+}
+function conversionText(from, to) {
+return from.technology.name.toLowerCase() === to.technology.name.toLowerCase() ? '' : `${from.technology.name} → ${to.technology.name}`;
 }
 function sends(a) {
 return a.role !== 'monitor' && a.data !== 'receive';
@@ -24521,6 +24852,8 @@ if (!init)
 return `the initiator ${initiator} is on no interconnect`;
 if (!attachmentOf(index, to))
 return `${to} is on no interconnect`;
+if (src.ic.class !== 'data')
+return `${from} is on ${src.ic.id}, a ${exports.CLASS_TEXT[src.ic.class].toLowerCase()} interconnect: only data interconnects move illustrative data`;
 if (init.ic.id !== src.ic.id)
 return `the initiator ${initiator} is not on ${src.ic.id}, the data source's interconnect`;
 const seen = new Set([from]);
@@ -24532,7 +24865,7 @@ const next = [];
 for (const st of layer) {
 const others = st.at.ic.endpoints.filter((x) => x !== st.at.a).sort((x, y) => cmpS(`${x.device}:${x.port}`, `${y.device}:${y.port}`));
 for (const b of others) {
-const hop = { ic: st.at.ic, from: st.at.a, to: b, initiator: st.hops.length ? st.at.a : init.a, via: st.via };
+const hop = { ic: st.at.ic, from: st.at.a, to: b, initiator: st.hops.length ? st.at.a : init.a, via: st.via, ...(st.convert ? { convert: st.convert } : {}) };
 const key = `${b.device}:${b.port}`;
 const why = hopRule(hop.ic, hop.from, hop.to, hop.initiator);
 if (why) {
@@ -24553,10 +24886,11 @@ const k = `${b.device}:${p}`;
 if (p === b.port || seen.has(k))
 continue;
 const on = attachmentOf(index, k);
-if (!on)
+if (!on || on.ic.class !== 'data')
 continue;
 seen.add(k);
-next.push({ at: on, hops: st.hops.concat([hop]), via: b.device });
+const convert = conversionText(hop.ic, on.ic);
+next.push({ at: on, hops: st.hops.concat([hop]), via: b.device, ...(convert ? { convert } : {}) });
 }
 }
 }
@@ -24591,8 +24925,8 @@ return { traffic, left };
 }
 exports.IC_SUPPORT = {
 level: 'configured',
-does: 'Opaque ports and point-to-point or shared interconnects validated (endpoints, roles against the access, data directions, transit groups of one technology on Systems), drawn in the physical view, edited and found; illustrative data moves along them one way, hop by hop under their roles, directions, explicit transit and failures (an interconnect, an attachment, a port, a device), and says why it stops.',
-not: 'any technology or application protocol (enumeration, addressing, arbitration, collisions, framing, timing, bandwidth, acknowledgment, replies); conversion between technologies; electrical faults; the IP side and Analyze never use them.',
+does: 'Opaque ports and point-to-point or shared interconnects validated (endpoints, roles against the access, data directions, transit groups of one technology on Systems and equipment), signal and power interconnects validated (their roles, outputs and inputs, supplies and loads, transit of one class) and followed for Powered by and Supplies, drawn in the physical view, edited and found; illustrative data moves along them one way, hop by hop under their roles, directions, explicit transit and failures (an interconnect, an attachment, a port, a device), and says why it stops.',
+not: 'any technology or application protocol (enumeration, addressing, arbitration, collisions, framing, timing, bandwidth, acknowledgment, replies); conversion between technologies; anything electrical (voltages, currents, impedance, faults); signals and power carry no illustrative data, and a power failure reaches no outage or single-point analysis; the IP side and Analyze never use them.',
 };
 
 };
@@ -29043,7 +29377,9 @@ gateway: ' (a VPN endpoint is a vpn_gateway, a NAT or cloud gateway a router (ki
 proxy: ' (an application proxy is a server, vm or container; a boundary between security domains is a security_gateway)',
 };
 const renamed = (0, schema_1.formerNow)('deviceType', 'value', t);
-const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || (0, reader_1.suggest)(t, device_types_1.DEVICE_TYPE_IDS, 20);
+const close = (0, device_types_1.typeHint)(t).map((x) => (x.kind ? `"${x.type}" (kind: ${x.kind})` : `"${x.type}"`));
+const nearest = close.length ? ` — did you mean ${close.join(' or ')}?` : '';
+const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || (0, reader_1.suggest)(t, device_types_1.DEVICE_TYPE_IDS, 30);
 c.error((0, reader_1.get)(m, 'type'), dpath + '.type', `unknown device type "${t}"${why}`);
 return device_types_1.NO_DEVICE_TYPE;
 }
@@ -29374,7 +29710,7 @@ const node = (0, reader_1.get)(m, 'opaque_transit');
 if ((0, reader_1.isNull)(node))
 return [];
 if (!(0, capabilities_1.capabilities)(dev).opaqueTransit) {
-c.error(node, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub); "${dev.id}" is ${dev.type === device_types_1.NO_DEVICE_TYPE ? 'a device without a type' : `a ${(0, device_types_1.deviceTypeLabel)(dev.type) || dev.type}`}`);
+c.error(node, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub) or an equipment device (a PDU, a breakout box); "${dev.id}" is ${dev.type === device_types_1.NO_DEVICE_TYPE ? 'a device without a type' : `a ${(0, device_types_1.deviceTypeLabel)(dev.type) || dev.type}`}`);
 return [];
 }
 const own = new Set(dev.opaquePorts.map((p) => p.id));
@@ -29444,12 +29780,20 @@ return;
 const ipath = `interconnects.${id}`;
 if (!claim(id, 'interconnect', m, path))
 return;
+const cls = r.field(m, 'class', ipath, 20);
+if (cls !== undefined && interconnect_1.IC_CLASSES.indexOf(cls) < 0)
+c.error((0, reader_1.get)(m, 'class'), ipath + '.class', `"${cls}" is not an interconnect class${(0, reader_1.suggest)(cls, interconnect_1.IC_CLASSES)}: use data (the default), signal (an analog or digital signal, a trigger, an encoder, motor phases) or power (a supply line)`);
+const klass = cls === 'signal' || cls === 'power' ? cls : 'data';
 const topo = r.reqStr(m, 'topology', ipath, 40);
 if (topo !== undefined && interconnect_1.IC_TOPOLOGIES.indexOf(topo) < 0)
 c.error((0, reader_1.get)(m, 'topology'), ipath + '.topology', `"${topo}" is not a topology: use point_to_point (two ports) or shared (one medium with several attachments: a bus)`);
 const topology = topo === 'shared' ? 'shared' : 'point_to_point';
 const technology = nameVersion(m, 'technology', ipath, true) || { name: '?' };
 const protocol = nameVersion(m, 'protocol', ipath, false);
+if (klass !== 'data')
+for (const k of ['access', 'protocol', 'traffic'])
+if (!(0, reader_1.isNull)((0, reader_1.get)(m, k)))
+c.error((0, reader_1.get)(m, k), `${ipath}.${k}`, `a ${klass} interconnect has no ${k}${k === 'traffic' ? ' (only data moves illustrative data)' : ''}: ${k} is for data (class: data, the default) — delete "${k}"`);
 const acc = r.field(m, 'access', ipath, 40);
 if (acc !== undefined && interconnect_1.IC_ACCESS.indexOf(acc) < 0)
 c.error((0, reader_1.get)(m, 'access'), ipath + '.access', `"${acc}" is not an access model: use peer (the default) or controller_target (controllers initiate transfers with targets: Master / Slave)`);
@@ -29495,21 +29839,58 @@ return;
 attached.set(key, id);
 const rn = (0, reader_1.get)(em, 'role');
 const rt = r.field(em, 'role', epath, 40);
+const dn = (0, reader_1.get)(em, 'data');
+const dt = r.field(em, 'data', epath, 20);
+const sc = r.bool((0, reader_1.get)(em, 'system_controller'), epath + '.system_controller');
+if (klass !== 'data') {
+const ok = interconnect_1.CLASS_ROLES[klass];
+if (sc !== undefined)
+c.error((0, reader_1.get)(em, 'system_controller'), epath + '.system_controller', `system_controller names a data bus's arbiter; on a ${klass} interconnect delete it`);
+if (klass === 'power') {
+let role = 'load';
+if (rt === undefined)
+c.error(em, epath, 'missing required key "role": on a power interconnect each endpoint is the supply or a load', { key: 'role' });
+else if (ok.indexOf(rt) < 0)
+c.error(rn, epath + '.role', `"${rt}" is not a role on a power interconnect: use supply or load`);
+else
+role = rt;
+if (dt !== undefined)
+c.error(dn, epath + '.data', `a power interconnect has no data direction: its role (supply or load) says which way the power goes — delete "data"`);
+endpoints.push({ device, port, role, data: role === 'supply' ? 'send' : 'receive', systemController: false, line: em.line });
+return;
+}
+let role = 'peer';
+if (rt !== undefined) {
+if (ok.indexOf(rt) < 0)
+c.error(rn, epath + '.role', `"${rt}" is not a role on a signal interconnect: use peer (the default) or monitor (a probe: it only receives)`);
+else
+role = rt;
+}
+let data = role === 'monitor' ? 'receive' : 'both';
+if (dt !== undefined) {
+if (interconnect_1.IC_DATA.indexOf(dt) < 0)
+c.error(dn, epath + '.data', `"${dt}" is not a signal direction: use send (an output), receive (an input) or both (the default)`);
+else if (role === 'monitor' && dt !== 'receive')
+c.error(dn, epath + '.data', 'a monitor only receives: its data is receive');
+else
+data = dt;
+}
+endpoints.push({ device, port, role, data, systemController: false, line: em.line });
+return;
+}
 let role = access === 'peer' ? 'peer' : 'target';
 if (rt === undefined) {
 if (access === 'controller_target')
 c.error(em, epath, 'missing required key "role": with controller_target access each endpoint is a controller, a target, controller_target or a monitor', { key: 'role' });
 }
-else if (interconnect_1.IC_ROLES.indexOf(rt) < 0)
-c.error(rn, epath + '.role', `"${rt}" is not a role: use ${interconnect_1.IC_ROLES.join(', ')}`);
+else if (interconnect_1.CLASS_ROLES.data.indexOf(rt) < 0)
+c.error(rn, epath + '.role', interconnect_1.IC_ROLES.indexOf(rt) >= 0 ? `"${rt}" is a role on a power interconnect (class: power); on a data interconnect use ${interconnect_1.CLASS_ROLES.data.join(', ')}` : `"${rt}" is not a role: use ${interconnect_1.CLASS_ROLES.data.join(', ')}`);
 else if (access === 'peer' && rt !== 'peer' && rt !== 'monitor')
 c.error(rn, epath + '.role', `"${rt}" is a role of controller_target access; between peers a participant is a peer or a monitor (or set access: controller_target)`);
 else if (access === 'controller_target' && rt === 'peer')
 c.error(rn, epath + '.role', 'with controller_target access a participant is a controller, a target, controller_target or a monitor, not a peer');
 else
 role = rt;
-const dn = (0, reader_1.get)(em, 'data');
-const dt = r.field(em, 'data', epath, 20);
 let data = role === 'monitor' ? 'receive' : 'both';
 if (dt !== undefined) {
 if (interconnect_1.IC_DATA.indexOf(dt) < 0)
@@ -29519,14 +29900,27 @@ c.error(dn, epath + '.data', 'a monitor only receives: its data is receive');
 else
 data = dt;
 }
-const sc = r.bool((0, reader_1.get)(em, 'system_controller'), epath + '.system_controller');
 endpoints.push({ device, port, role, data, systemController: sc === true, line: em.line });
 });
 if (topology === 'point_to_point' && endpoints.length !== 2 && !(0, reader_1.isNull)(epNode))
 c.error(epNode, ipath + '.endpoints', `a point_to_point interconnect joins exactly two ports (here ${endpoints.length}); several on one medium are topology: shared`);
 if (topology === 'shared' && endpoints.length < 2 && !(0, reader_1.isNull)(epNode))
 c.error(epNode, ipath + '.endpoints', 'a shared interconnect has two or more attachments');
-if (endpoints.length >= 2) {
+if (endpoints.length >= 2 && klass === 'signal') {
+const outputs = endpoints.filter(interconnect_1.sends);
+const inputs = endpoints.filter((e) => e.role !== 'monitor' && (0, interconnect_1.receives)(e));
+if (!outputs.length)
+c.warn(m, ipath, `signal "${id}" has no output: no endpoint sends it (data: send or both)`);
+else if (!inputs.some((e) => outputs.length > 1 || e !== outputs[0]))
+c.warn(m, ipath, `signal "${id}" has no input other than a monitor: no endpoint receives it (data: receive or both)`);
+}
+if (endpoints.length >= 2 && klass === 'power') {
+if (!endpoints.some((e) => e.role === 'supply'))
+c.warn(m, ipath, `power line "${id}" has no supply: no endpoint has role: supply`);
+if (!endpoints.some((e) => e.role === 'load'))
+c.warn(m, ipath, `power line "${id}" has no load: no endpoint has role: load`);
+}
+if (endpoints.length >= 2 && klass === 'data') {
 const senders = endpoints.filter(interconnect_1.sends);
 const receivers = endpoints.filter(interconnect_1.receives);
 if (!senders.length || !receivers.length || (senders.length === 1 && receivers.length === 1 && senders[0] === receivers[0]))
@@ -29535,7 +29929,7 @@ if (access === 'controller_target' && !endpoints.some((e) => e.role === 'control
 c.warn(m, ipath, `interconnect "${id}" has controller_target access but no controller: nothing can initiate a transfer`);
 }
 const traffic = [];
-r.list((0, reader_1.get)(m, 'traffic'), ipath + '.traffic').forEach((tn, k) => {
+r.list(klass === 'data' ? (0, reader_1.get)(m, 'traffic') : undefined, ipath + '.traffic').forEach((tn, k) => {
 const tpath = `${ipath}.traffic[${k}]`;
 const tm = r.map(tn, tpath);
 if (!tm)
@@ -29588,6 +29982,7 @@ traffic.push({ initiator, from, to, interval, ...(count !== undefined ? { count 
 });
 out.push({
 id,
+class: klass,
 topology,
 technology,
 protocol,
@@ -29605,13 +30000,19 @@ line: m.line,
 for (const d of deviceMap.values()) {
 for (const g of d.opaqueTransit) {
 const techs = new Map();
+const classes = new Set();
 for (const p of g.ports) {
 const ic = out.find((x) => x.id === attached.get((0, types_1.ifaceKey)(d.id, p)));
 if (ic)
+classes.add(ic.class);
+if (ic && ic.class === 'data')
 techs.set(ic.technology.name.toLowerCase(), ic.technology.name);
 }
-if (techs.size > 1)
-c.error({ kind: 'map', entries: new Map(), line: g.line, col: 1 }, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins interconnects of different technologies (${Array.from(techs.values()).sort().join(', ')}): a transit group converts nothing — group ports of one technology`);
+const at = { kind: 'map', entries: new Map(), line: g.line, col: 1 };
+if (classes.size > 1)
+c.error(at, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins ${interconnect_1.IC_CLASSES.filter((k) => classes.has(k)).map((k) => interconnect_1.CLASS_TEXT[k].toLowerCase()).join(' and ')} interconnects: a transit group passes on one class only — group the ports of data, of a signal or of power apart`);
+else if (techs.size > 1 && !(0, capabilities_1.capabilities)(d).opaqueConvert)
+c.error({ kind: 'map', entries: new Map(), line: g.line, col: 1 }, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins interconnects of different technologies (${Array.from(techs.values()).sort().join(', ')}): a transit group converts nothing — group ports of one technology (only an adapter or an I/O module converts: type adapter or io_module)`);
 }
 }
 return out;
@@ -31838,6 +32239,8 @@ dev.kindLabel = kl;
 }
 }
 }
+if (def && def.kindRequired && (0, reader_1.isNull)(kn))
+c.error(m, dpath + '.kind', `${aType(dev.type)} is named by its kind: write kind: other and its kind_label (e.g. "Filter wheel")`, { key: 'kind' });
 if (kl !== undefined && dev.kind !== 'other' && (dev.kind !== undefined || (0, reader_1.isNull)(kn))) {
 c.error((0, reader_1.get)(m, 'kind_label'), dpath + '.kind_label', `kind_label names a kind "other"; ${dev.kind ? `"${dev.id}" is of kind "${dev.kind}" — delete kind_label` : `"${dev.id}" has no kind — write kind: other, or delete kind_label`}`);
 }
@@ -46220,7 +46623,8 @@ ifaces.push({ id: l.id, dhcp: true, ready, usable: true, label, bcast: lease ? b
 }
 const usable = ifaces.filter((i) => i.usable);
 if (!usable.length) {
-out.push({ id: d.id, ok: false, reason: 'no interface with an address or DHCP: give one an address, or turn DHCP on', short: ifaces.length ? 'No IP address' : 'No interfaces', ifaces });
+const opaqueOnly = !ifaces.length && d.opaquePorts.length > 0;
+out.push({ id: d.id, ok: false, reason: opaqueOnly ? 'it has only non-IP ports (stack: opaque): it sends no IP traffic' : 'no interface with an address or DHCP: give one an address, or turn DHCP on', short: ifaces.length ? 'No IP address' : opaqueOnly ? 'Non-IP ports only' : 'No interfaces', ifaces });
 continue;
 }
 if (!e.deviceOn(d.id)) {
@@ -46386,6 +46790,7 @@ for (const st of i.multicast ? i.multicast.streams : [])
 add('mcast', 'Multicast streams', 'Multicast', 'stream', `${d.id}:${i.id}:${st.group}`);
 }
 for (const ic of model.interconnects)
+if (ic.class === 'data')
 add('opaque', 'Non-IP data', 'Traffic', 'interconnect', ic.id);
 for (const e of seen.values())
 e.uses = users.get(e.id).size;
@@ -63349,7 +63754,7 @@ rows: [
 ['Technology', (0, interconnect_1.technologyText)(h.ic) + (h.ic.protocol ? ` (carrying ${h.ic.protocol.name}${h.ic.protocol.version ? ' ' + h.ic.protocol.version : ''})` : '')],
 ['Initiated by', `${s.initiator} (${interconnect_1.ROLE_TEXT[h.initiator.role].toLowerCase()})`],
 ['Data', `from ${s.from} to ${d.to}, ${s.size} bytes (illustrative)`],
-['This hop', `${fk} (${interconnect_1.DATA_TEXT[h.from.data].toLowerCase()}) → ${tk} (${interconnect_1.DATA_TEXT[h.to.data].toLowerCase()})${h.via ? `, after crossing ${h.via}'s transit` : ''}`],
+['This hop', `${fk} (${interconnect_1.DATA_TEXT[h.from.data].toLowerCase()}) → ${tk} (${interconnect_1.DATA_TEXT[h.to.data].toLowerCase()})${h.via ? `, after crossing ${h.via}'s transit${h.convert ? ` (${h.convert})` : ''}` : ''}`],
 ['Way', d.path],
 ['Decision', `allowed: ${fk} ${(0, interconnect_1.sends)(h.from) ? 'sends' : '—'}, ${tk} ${(0, interconnect_1.receives)(h.to) ? 'receives' : '—'}; ${h.ic.access === 'peer' ? 'peers send their own data' : `the controller ${h.initiator.device}:${h.initiator.port} initiates`}`],
 ...(run.source ? [['Started by', `the model (${run.source}), with the simulation`]] : []),
@@ -66959,7 +67364,7 @@ this.leaveForm = new sim_event_forms_1.LeaveForm(doc, fh);
 this.streamForm = new sim_event_forms_1.StreamForm(doc, fh);
 this.ifaceForm = new sim_event_forms_1.IfaceForm(doc, fh);
 this.appForm = new sim_event_forms_1.AppForm(doc, fh);
-const hasIc = this.host.model().interconnects.length > 0;
+const hasIc = this.host.model().interconnects.some((x) => x.class === 'data');
 this.opaqueForm = hasIc ? new sim_event_forms_1.OpaqueForm(doc, { sim: () => this.sim, send: (spec) => this.sendOpaque(spec) }) : null;
 this.opaqueFailForm = hasIc ? new sim_event_forms_1.OpaqueFailForm(doc, { sim: () => this.sim, fail: (what, key) => this.failOpaque(what, key) }) : null;
 const net = this.sec(doc, 'sim-act-net', 'Network events', [
@@ -69209,7 +69614,7 @@ sync() {
 const sim = this.host.sim();
 const m = sim.model;
 const k = (e) => `${e.device}:${e.port}`;
-fill(this.doc, this.ic, [{ value: '', label: 'Select…' }].concat(m.interconnects.map((x) => ({ value: x.id, label: `${x.id} — ${(0, interconnect_1.technologyText)(x)}` }))));
+fill(this.doc, this.ic, [{ value: '', label: 'Select…' }].concat(m.interconnects.filter((x) => x.class === 'data').map((x) => ({ value: x.id, label: `${x.id} — ${(0, interconnect_1.technologyText)(x)}` }))));
 const ic = m.index.interconnects.get(this.ic.value);
 const eps = ic ? ic.endpoints : [];
 const first = ic ? 'Select…' : 'Choose an interconnect first';
@@ -69263,9 +69668,10 @@ sync() {
 const sim = this.host.sim();
 const o = sim.opaqueDown();
 const opts = [{ value: '', label: 'Select…' }];
-for (const ic of sim.model.interconnects)
+const dataIcs = sim.model.interconnects.filter((x) => x.class === 'data');
+for (const ic of dataIcs)
 opts.push({ value: 'interconnect=' + ic.id, label: `Interconnect ${ic.id}${o.failed.has(ic.id) ? ' (failed)' : ''}`, disabled: o.failed.has(ic.id) });
-for (const ic of sim.model.interconnects)
+for (const ic of dataIcs)
 for (const e of ic.endpoints) {
 const key = `${e.device}:${e.port}`;
 const off = o.detached.has(ic.id + '|' + key);
@@ -70158,7 +70564,7 @@ icon.setAttribute('height', '16');
 icon.setAttribute('viewBox', '0 0 24 24');
 icon.setAttribute('aria-hidden', 'true');
 icon.setAttribute('class', 'snd-icon');
-icon.appendChild((0, dom_1.materialize)((0, icons_1.deviceIcon)(d.type, 0, 0, 24, d.layer3), doc, true));
+icon.appendChild((0, dom_1.materialize)((0, icons_1.deviceIcon)((0, icons_1.typeGlyph)(d.type, d.layer3), 0, 0, 24, d.layer3), doc, true));
 items.appendChild((0, dom_1.el)(doc, 'label', { class: 'snd-item', for: cb.id, title: `${d.label} (${d.id}) · ${(0, device_types_1.deviceTypeLabel)(d.type) || 'no type'}` }, [
 cb,
 icon,
@@ -70313,6 +70719,7 @@ __defs["diagram/icons"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.BADGE_H = exports.BADGE_W = exports.SVC_BADGE_W = exports.ICON_NAMES = void 0;
 exports.iconName = iconName;
+exports.typeGlyph = typeGlyph;
 exports.glyphFor = glyphFor;
 exports.purposeIcons = purposeIcons;
 exports.deviceIcon = deviceIcon;
@@ -70320,6 +70727,7 @@ exports.serviceBadge = serviceBadge;
 exports.layerBadge = layerBadge;
 const scene_1 = __req("diagram/scene");
 const device_types_1 = __req("model/device-types");
+const equipment_icons_1 = __req("diagram/equipment-icons");
 const GLYPHS = {
 router: [
 ['circle', { cx: 12, cy: 12, r: 10 }],
@@ -70473,11 +70881,19 @@ generic: [
 ['rect', { x: 3.5, y: 3.5, width: 17, height: 17, rx: 4 }],
 ['circle', { cx: 12, cy: 12, r: 3 }],
 ],
+...equipment_icons_1.EQUIPMENT_GLYPHS,
 };
+GLYPHS.eq_controller_plc = GLYPHS.plc;
+GLYPHS.eq_adapter_protocol_converter = GLYPHS.protocol_gateway;
 function iconName(type, layer3) {
+if ((0, device_types_1.isEquipmentType)(type))
+return type;
 if (type === 'switch' && layer3)
 return 'switch-l3';
 return type !== 'generic' && type !== 'switch-l3' && Object.prototype.hasOwnProperty.call(GLYPHS, type) ? type : 'generic';
+}
+function typeGlyph(type, layer3) {
+return (0, device_types_1.isEquipmentType)(type) ? 'eq_' + type : iconName(type, layer3);
 }
 function glyphFor(d) {
 const has = (n) => !!n && Object.prototype.hasOwnProperty.call(GLYPHS, n);
@@ -70491,7 +70907,7 @@ return p.icons[0].id;
 const k = d.kind ? (0, device_types_1.kindsOf)(d.type).find((x) => x.id === d.kind) : undefined;
 if (k && has(k.icon))
 return k.icon;
-return iconName(d.type, d.layer3);
+return typeGlyph(d.type, d.layer3);
 }
 function purposeIcons(purpose) {
 const p = (0, device_types_1.purposeDef)(purpose);
@@ -70522,6 +70938,67 @@ return (0, scene_1.h)('g', { class: 'dev-badge ' + (layer3 ? 'l3' : 'l2') }, [
 (0, scene_1.h)('text', { x: x + exports.BADGE_W / 2, y: y + exports.BADGE_H - 3, 'text-anchor': 'middle' }, text),
 ]);
 }
+
+};
+__defs["diagram/equipment-icons"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.EQUIPMENT_GLYPHS = void 0;
+const p = (d) => ['path', { d }];
+const box = (x, y, w, hh, rx = 1.5) => ['rect', { x, y, width: w, height: hh, rx }];
+const dot = (cx, cy, r) => ['circle', { cx, cy, r }];
+exports.EQUIPMENT_GLYPHS = {
+eq_controller: [box(4, 4, 16, 16, 1), box(9, 9, 6, 6, 0.5), p('M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2')],
+eq_drive: [box(2, 7, 10, 10, 1.5), dot(17, 12, 4.5), p('M5 12h4M15.5 14v-4l1.5 2 1.5-2v4')],
+eq_actuator: [box(3, 8, 11, 8, 1), p('M6 8v8M14 12h7M21 9.5v5')],
+eq_sensor: [dot(12, 10, 3), p('M12 13v8M6.5 5.5a7.8 7.8 0 0 0 0 9M17.5 5.5a7.8 7.8 0 0 1 0 9')],
+eq_detector: [dot(12, 12, 8), dot(12, 12, 2.5), p('M12 2v3M12 19v3M2 12h3M19 12h3')],
+eq_instrument: [box(2, 4, 20, 16, 1.5), p('M6 15a6 6 0 0 1 12 0M12 15l3-4M6 18h12')],
+eq_source: [dot(12, 12, 4), p('M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2')],
+eq_power: [p('M8 2v5M16 2v5M5 7h14v4a7 7 0 0 1-14 0zM12 18v4')],
+eq_io_module: [box(3, 5, 18, 14, 1.5), p('M3 10h18M7 7.5h.01M10 7.5h.01M7 14h2M11 14h2M15 14h2')],
+eq_adapter: [box(2, 8, 7, 8, 1), box(15, 8, 7, 8, 1), p('M9 12h6M13 10l2 2-2 2')],
+eq_connection_box: [box(3, 5, 18, 14, 1), p('M3 12h18M7 8.5h.01M12 8.5h.01M17 8.5h.01M7 15.5h.01M12 15.5h.01M17 15.5h.01')],
+eq_component: [p('M2 12h4l2-4 3 8 3-8 2 4h6')],
+eq_controller_motion: [box(3, 3, 18, 18, 1.5), p('M12 7v10M7 12h10M10 9l2-2 2 2M10 15l2 2 2-2M9 10l-2 2 2 2M15 10l2 2-2 2')],
+eq_controller_microcontroller: [box(7, 3, 10, 18, 1), p('M3.5 7H7M3.5 12H7M3.5 17H7M17 7h3.5M17 12h3.5M17 17h3.5M10 6h.01')],
+eq_controller_fpga: [box(4, 4, 16, 16, 1), p('M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16')],
+eq_controller_embedded: [box(2, 5, 20, 14, 1), box(5.5, 9, 6, 6, 0.5), p('M15 8.5h4M15 12h4M15 15.5h4')],
+eq_controller_daq: [box(3, 4, 18, 16, 1.5), p('M6 12c1.5-5 3-5 4.5 0s3 5 4.5 0M18 8v8M16 14l2 2 2-2')],
+eq_drive_stepper: [dot(12, 12, 9), p('M7 16h3v-3h3v-3h3v-2')],
+eq_drive_servo: [dot(12, 12, 9), p('M8 12.5a4 4 0 0 1 7-2.8M15.8 6.6v3.4h-3.4')],
+eq_drive_frequency_inverter: [box(2, 5, 20, 14, 1.5), p('M5.5 12c1.2-4 2.4-4 3.6 0s2.4 4 3.6 0 2.4-4 3.6 0')],
+eq_actuator_motor: [dot(10, 12, 7), p('M6.5 15.5v-7l3.5 4 3.5-4v7M17 12h5')],
+eq_actuator_linear_stage: [box(2, 15, 20, 5, 1), box(7, 9, 10, 6, 1), p('M4 5h16M6.5 3l-2.5 2 2.5 2M17.5 3l2.5 2-2.5 2')],
+eq_actuator_rotation_stage: [dot(12, 12, 9), dot(12, 12, 2.5), p('M12 6.5a5.5 5.5 0 0 1 5.5 5.5M15.3 10.3l2.2 2.2 2.2-2.2')],
+eq_actuator_valve: [p('M3 7v10l9-5zM21 7v10l-9-5zM12 12V6M9 6h6')],
+eq_sensor_temperature: [p('M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0zM12 9v8')],
+eq_sensor_pressure: [dot(12, 12, 9), p('M12 12l4-4M12 3.5V6M20.5 12H18M3.5 12H6')],
+eq_sensor_position: [dot(12, 12, 3), p('M12 3v5M12 16v5M3 12h5M16 12h5')],
+eq_sensor_limit_switch: [box(3, 13, 13, 7, 1), p('M7 13L16 5M19 17h3'), dot(17.5, 4.5, 1.8)],
+eq_detector_photodiode: [p('M3 12h6M15 12h6M9 6.5v11l6-5.5zM15 6.5v11M3 3l4 4M3.5 7H7V3.5')],
+eq_detector_camera: [box(2, 7, 20, 13, 2), dot(12, 13.5, 3.5), p('M8 7l1.5-3h5L16 7')],
+eq_detector_spectrometer: [p('M6 18L11 7l5 11zM2 12h6M13 11l8-2M13 13l8 1M13 12h8')],
+eq_detector_particle: [dot(12, 12, 2), p('M3 8c6 0 8 3 9 4M21 8c-6 0-8 3-9 4M12 14v7')],
+eq_instrument_oscilloscope: [box(2, 4, 20, 16, 1.5), box(4.5, 6.5, 11, 8, 0.5), p('M6 11h1.5l1-2.5 2 5 1-2.5H14M18.5 8.5h.01M18.5 14h.01M6 17.5h8')],
+eq_instrument_multimeter: [box(6, 2, 12, 20, 2), box(8.5, 4.5, 7, 4, 0.5), dot(12, 14, 3), p('M12 14l1.5-1.5M9 20h.01M12 20h.01M15 20h.01')],
+eq_instrument_signal_generator: [box(2, 6, 20, 12, 1.5), p('M5 12c1.3-4 2.7-4 4 0s2.7 4 4 0M16.5 10h3M16.5 14h3')],
+eq_instrument_spectrum_analyzer: [box(2, 4, 20, 16, 1.5), p('M6 16v-3M9 16V9M12 16v-5M15 16V7M18 16v-4')],
+eq_source_laser: [box(2, 9, 9, 6, 1), p('M11 12h11M19.5 9.5L22 12l-2.5 2.5')],
+eq_source_light: [p('M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.4.4.5 1 .5 1.6V16h6v-.5c0-.6.1-1.2.5-1.6A6 6 0 0 0 12 3z')],
+eq_power_power_supply: [box(2, 6, 20, 12, 1.5), p('M13 8l-3.5 4.5h3L11 16l3.5-4.5h-3z')],
+eq_power_ups: [box(2, 5, 20, 14, 1.5), p('M13 7.5l-3.5 4.5h3L11 16.5 14.5 12h-3zM5 17h14')],
+eq_power_pdu: [box(2, 8, 20, 8, 1), p('M6 10.5v3M10 10.5v3M14 10.5v3M18 10.5v3')],
+eq_power_battery: [box(2, 7, 17, 10, 1.5), p('M19 10.5h2.5v3H19M6 10.5v3M9.5 10.5v3')],
+eq_io_module_digital_io: [box(3, 4, 18, 16, 1.5), p('M6 14h3V9h3v5h3V9h3')],
+eq_io_module_analog_io: [box(3, 4, 18, 16, 1.5), p('M6 12c1.5-5 3-5 4.5 0s3 5 4.5 0 2-3 3-2')],
+eq_io_module_fieldbus_coupler: [box(8, 8, 8, 8, 1), p('M2 12h6M16 12h6M12 8V4M12 16v4')],
+eq_adapter_usb_serial: [p('M12 3v14M12 12L7 9.5M12 9l5-3M16.5 5h2.5v2.5h-2.5z'), dot(12, 19, 2), dot(6, 9, 1.2)],
+eq_adapter_usb_gpib: [box(2, 6, 20, 12, 1.5), p('M6 9.5h.01M9 9.5h.01M12 9.5h.01M15 9.5h.01M18 9.5h.01M7.5 14.5h.01M10.5 14.5h.01M13.5 14.5h.01M16.5 14.5h.01')],
+eq_adapter_can: [p('M2 14h20M7 14V8M12 14V8M17 14V8M2 12v4M22 12v4'), box(5, 4, 4, 4, 0.5), box(10, 4, 4, 4, 0.5), box(15, 4, 4, 4, 0.5)],
+eq_connection_box_breakout: [box(2, 6, 8, 12, 1), p('M10 9l12-3M10 12h12M10 15l12 3')],
+eq_connection_box_junction: [p('M3 12h18M12 5v14'), dot(12, 12, 3)],
+};
 
 };
 __defs["ui/sim-params-ui"] = function (module, exports) {
@@ -78964,6 +79441,7 @@ exports.designReportPdf = designReportPdf;
 exports.designReportSpec = designReportSpec;
 exports.reportViews = reportViews;
 exports.viewCaption = viewCaption;
+const interconnect_1 = __req("model/interconnect");
 const addressing_1 = __req("analysis/addressing");
 const capacity_1 = __req("analysis/capacity");
 const expectations_1 = __req("analysis/expectations");
@@ -79590,6 +80068,8 @@ rows.push([ifName(d.id, i.id), H.join(byKey(m.joins, (j) => j.group).map((j) => 
 }
 const pim = devicesSorted(model).filter((d) => d.services.some((s) => s.id === 'pim'));
 const ics = byKey(model.interconnects, (x) => x.id);
+const classes = ics.some((c) => c.class !== 'data');
+const power = ics.filter((c) => c.class === 'power');
 return {
 id: 'multicast',
 title: 'Multicast and non-IP interconnects',
@@ -79599,10 +80079,17 @@ H.table({ columns: ['Interface', 'Joins (groups)', 'Sends (streams)'], rows, emp
 pim.length ? H.para(['PIM is enabled on ', pim.map((d) => d.id).join(', '), '; its rendezvous points are under Routing.']) : null,
 H.heading('Non-IP interconnects'),
 H.table({
-columns: ['Interconnect', 'Technology', 'Protocol', 'Topology', 'Connector', 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
-rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}, ${e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
+columns: ['Interconnect', ...(classes ? ['Class'] : []), 'Technology', 'Protocol', 'Topology', 'Connector', classes ? 'Attachments (device:port, role, direction)' : 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
+rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, ...(classes ? [interconnect_1.CLASS_TEXT[c.class]] : []), `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}${c.class === 'power' ? '' : c.class === 'signal' ? ', ' + interconnect_1.SIGNAL_DATA_TEXT[e.data].toLowerCase() : ', ' + e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
 empty: 'The model has no non-IP interconnects.',
 }),
+...(power.length
+? [H.table({
+caption: 'Power: supplies and the loads they feed',
+columns: ['Power line', 'Technology', 'Supplied by', 'Feeds'],
+rows: power.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, c.technology.name, H.join(byKey(c.endpoints.filter((e) => e.role === 'supply'), (e) => e.device + ':' + e.port).map((e) => ifName(e.device, e.port)), H.br()), H.join(byKey(c.endpoints.filter((e) => e.role === 'load'), (e) => e.device + ':' + e.port).map((e) => ifName(e.device, e.port)), H.br())]),
+})]
+: []),
 ],
 };
 }
@@ -82078,7 +82565,7 @@ body: [
 };
 const cableRows = (c) => [
 (0, html_doc_1.strong)(c.cableId),
-[c.kind === 'interconnect' ? 'interconnect' : '', c.label].filter((x) => x).join(' · '),
+[c.kind === 'interconnect' ? (c.class === 'signal' || c.class === 'power' ? c.class + ' interconnect' : 'interconnect') : '', c.label].filter((x) => x).join(' · '),
 (0, html_doc_1.join)([c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology], ' · '),
 endCell(c.a),
 endCell(c.b),
@@ -82198,6 +82685,7 @@ exports.NONE = void 0;
 exports.locationText = locationText;
 exports.buildCablePlan = buildCablePlan;
 const types_1 = __req("model/types");
+const interconnect_1 = __req("model/interconnect");
 const order_1 = __req("model/order");
 const doc_tree_1 = __req("model/doc-tree");
 const derive_1 = __req("model/derive");
@@ -82341,6 +82829,7 @@ const b = endOf(l.b);
 const id = l.cable !== undefined && l.cable !== '' ? l.cable : l.id;
 cables.push({
 kind: 'link',
+class: '',
 cableId: id,
 cableIdSource: l.cable !== undefined && l.cable !== '' ? 'cable' : 'id',
 id: l.id,
@@ -82350,6 +82839,8 @@ speed: l.speed || '',
 direction: l.direction === 'unidirectional' ? `one way: ${endName(a)} → ${endName(b)}` : 'both ways',
 wirelessNetwork: l.wirelessNetwork || '',
 technology: '',
+cls: 'data',
+endRoles: [],
 a,
 b,
 more: [],
@@ -82372,6 +82863,7 @@ const tech = [ic.technology.name + (ic.technology.version ? ' ' + ic.technology.
 .join(', ');
 cables.push({
 kind: 'interconnect',
+class: ic.class,
 cableId: ic.id,
 cableIdSource: 'id',
 id: ic.id,
@@ -82381,6 +82873,8 @@ speed: '',
 direction: ic.topology === 'shared' ? 'shared medium' : 'both ways',
 wirelessNetwork: '',
 technology: tech,
+cls: ic.class,
+endRoles: ic.class === 'data' ? [] : ic.endpoints.map((e) => (e.role === 'monitor' ? 'Monitor' : ic.class === 'power' ? interconnect_1.ROLE_TEXT[e.role] : interconnect_1.SIGNAL_DATA_TEXT[e.data])),
 a,
 b,
 more: ends.slice(2).map(endName),
@@ -82557,7 +83051,12 @@ tests.push({ id: 'T-' + String(tests.length + 1).padStart(3, '0'), category, che
 for (const c of cables) {
 const where = `${c.cableId} (${endName(c.a)} ↔ ${endName(c.b)})`;
 if (c.kind === 'interconnect') {
-add('link', `Interconnect ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}`);
+const what = c.class === 'power' ? 'Power line' : c.class === 'signal' ? 'Signal line' : 'Interconnect';
+add('link', `${what} ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}`);
+if (c.class === 'power')
+add('link', `Power line ${c.cableId}: the supply is present at the load`, c.technology || 'technology not stated');
+else if (c.class === 'signal')
+add('link', `Signal line ${c.cableId}: the signal arrives at its input`, c.technology || 'technology not stated');
 continue;
 }
 const sp = c.a.speed || c.b.speed || c.speed;
@@ -84124,7 +84623,7 @@ steps: [
 'On each device, add the port with **Port stack** *Opaque*: it has no network stack (no address, VLAN or MAC), and nothing of the IP side ever uses it.',
 'Add an **interconnect** (in the YAML: *interconnects:*). Its **Topology**: *point to point* (two ports) or *shared* (a bus or backplane with several attachments). Its **Technology** and version (*USB* *2.0*, *RS-485*, *CAN FD*, *VME*: suggestions, any text), and optionally the **Protocol** over it and the **Connector**.',
 'Its **Access**: *peer* (every participant sends its own data) or *controller / target* (controllers initiate). Each endpoint gets its **role** (Controller, Target, Controller and target, Peer, Monitor) and its **Data** direction (*both*, *send*, *receive*): the direction is written there, never taken from the order of the endpoints.',
-'A fabric switch or an active hub passes data between its ports only where you say so: on a **System**, add a transit group of its opaque ports (*opaque_transit*). Two connections of the same technology are never joined otherwise, and nothing converts one technology into another.',
+'A fabric switch or an active hub passes data between its ports only where you say so: on a **System**, add a transit group of its opaque ports (*opaque_transit*). Two connections of the same technology are never joined otherwise, and a transit group converts nothing, except on an **Adapter** or an **I/O module**, which may join connections of different technologies (a USB–GPIB adapter).',
 'In a simulation, **Network events → Send illustrative data**: choose the interconnect, who **initiates** it, where the data comes **from** and where it goes **to**. A controller reads a target by choosing the target as the source. **Non-IP failures** fail an interconnect, detach one attachment or shut a port; restore them from **Active events**. A failure while data is on its way stops it there.',
 'To have an interconnect carry data whenever the simulation runs, write its **traffic** (in YAML: `traffic:` under the interconnect, each entry with an initiator, a data source, recipients, an interval and a size). It is the scenario’s: drawn every time, shown or hidden with **Non-IP data** in the setup’s list.',
 ],
@@ -84134,6 +84633,25 @@ notes: [
 'The data is illustrative: it shows where data can go and why it can’t, one way and without a reply. Nothing of USB, RS-485, CAN, VME or any protocol over them is simulated, and the packet inspector says so.',
 ],
 figures: [['interconnects', 'A USB line and a one-way serial line, an RS-485 bus with its controller and targets, and a fabric switch passing SRIO between its payload cards.']],
+},
+{
+id: 'equipment',
+title: 'Equipment, signals and power',
+intro: 'NetAtlas is not only for computer networks: the electronic systems around them (a lab setup, a test bench, a machine, an automation cell) are modelled with the same devices, ports and interconnects. There is no free-form device: twelve equipment types cover a wide range, and a **Component** names anything else.',
+steps: [
+'Choose the device’s **Type**: **Controller** (PLC, motion controller, microcontroller, FPGA, single-board computer, DAQ, safety controller, robot), **Drive** (stepper, servo, frequency inverter, piezo or valve driver), **Actuator** (motor, linear or rotation stage, goniometer, valve, pump, shutter, gripper, heater), **Sensor** (temperature, pressure, position, limit switch, flow, level, force, vibration, humidity, current, voltage, light), **Detector** (photodiode, PMT, camera, spectrometer, particle), **Instrument** (oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in, power meter, counter), **Source** (laser, light, X-ray, RF), **Power** (power supply, UPS, PDU, battery, converter), **I/O module** (digital or analog I/O, fieldbus coupler, remote I/O, ADC/DAC), **Adapter** (USB–serial, USB–GPIB, CAN, protocol converter, level shifter), **Connection box** (breakout, junction, terminal block, feedthrough, patch) or **Component**. Then its **Kind**; every type offers *Other*, which needs a name.',
+'Give the device its ports. A device with only non-IP ports (*Port stack* **Opaque**) is normal here: no address, no cable, and no warning for it. A device may also have a network interface (an address, DHCP, ping; it forwards nothing) next to its opaque ports, such as a motion controller on Ethernet.',
+'Join the ports with an **interconnect** and give it a **Class**: **Data** (a bus, USB, a serial line, GPIB: the default), **Signal** (an analog or digital signal, a trigger, an encoder, step/direction, motor phases) or **Power** (a supply line). The **Technology** is text, with suggestions by class (*GPIB*, *TTL trigger*, *Step/Dir*, *24 V DC* …).',
+'On a **signal**, each end is an output, an input or both (**Data**: *send*, *receive*, *both*); a probe is a **Monitor** that only receives, such as an oscilloscope channel on a trigger line. On **power**, each end is a **Supply** or a **Load** (required); a load fed by two supplies is allowed.',
+'A **Power** device (a PDU) or a **Connection box** (a breakout) passes a signal or power through only where you say so: a transit group (*opaque_transit*) of its ports, all of one class. An **Adapter** or an **I/O module** may also join data connections of different technologies, so that a PC, a USB–GPIB adapter and an old instrument are one data path.',
+'Open a device’s **Details** tab: **Powered by** names its supplies, through PDUs and connection boxes, **Supplies** what it feeds, and its signal inputs and outputs are listed.',
+],
+notes: [
+'To model a motion setup: a motor driver or stepper driver is a **Drive**, a translation stage an **Actuator** (kind *Linear stage*), a connector box a **Connection box**, a limit switch or a position encoder a **Sensor**, a photodiode or camera a **Detector**. A value that is not a type, such as `motor_driver` or `psu`, is reported with the nearest type as a suggestion.',
+'Use **Controller** for automation equipment and an **Endpoint** for an IT-side host (the control PC, an HMI). The endpoint kinds PLC and HMI stay valid.',
+'Signals and power are documentation with checks of their structure (an output, an input, a supply, a load). They carry no illustrative data and nothing electrical is checked: voltages, currents, impedance and polarity are text. A power failure does not appear in Outage impact or Single points of failure.',
+'The built-in example **lab-setup.yaml** is a motion test bench: a PC and a motion controller on Ethernet, three stepper drives, an XY stage and a rotation stage, limit switches, a photodiode on a DAQ unit, an oscilloscope probing the laser trigger, a 24 V supply through a breakout box and a USB–GPIB adapter to an old multimeter.',
+],
 },
 {
 id: 'vpn-gateway',
@@ -84419,7 +84937,7 @@ return sec;
 exports.MANUAL_GROUPS = [
 { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
 { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
-{ title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
+{ title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
 { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
 { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
 ];
@@ -84990,6 +85508,7 @@ const assign_vlans_1 = __req("ui/assign-vlans");
 const helpers_1 = __req("analysis/helpers");
 const types_3 = __req("model/types");
 const interconnect_1 = __req("model/interconnect");
+const ic_class_1 = __req("ui/ic-class");
 const attrs_1 = __req("analysis/sim/attrs");
 const params_1 = __req("analysis/sim/params");
 const netservices_1 = __req("model/netservices");
@@ -86249,18 +86768,20 @@ else if (kind === 'interconnect') {
 g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o, 'text', undefined, 'Empty: its technology names it in the diagram.'), this.docField(base, o)], 'identity');
 const tname = (doc.text(base.concat('technology', 'name')) || '').toLowerCase();
 const known = interconnect_1.TECHNOLOGY_SUGGESTIONS.find((t) => t.name.toLowerCase() === tname);
+const cls = this.icClassOf(base);
 g('Technology', [
-this.textField(base.concat('technology', 'name'), 'Technology *', 'icTechnology', 'text', interconnect_1.TECHNOLOGY_SUGGESTIONS.map((t) => t.name), 'Required. Suggestions only — any name may be written. Physical modelling: no protocol of it is simulated.', 'USB, RS-485, CAN, VME, PCIe …'),
+this.field('Class', this.labelledSelect(base.concat('class'), o, interconnect_1.IC_CLASSES.filter((c) => c !== 'data').map((c) => [c, interconnect_1.CLASS_TEXT[c]]), interconnect_1.CLASS_TEXT.data, 'ic-class'), base.concat('class'), 'Data (the default): bytes move along it. Signal: an analog or digital signal, trigger, encoder or motor phases. Power: a supply line, with supplies and loads. Only data interconnects carry illustrative data.'),
+this.textField(base.concat('technology', 'name'), 'Technology *', 'icTechnology', 'text', (0, ic_class_1.technologySuggestions)(cls), cls === 'power' ? 'Required: the supply, e.g. 24 V DC or 230 V AC. Suggestions only.' : 'Required. Suggestions only — any name may be written. Physical modelling: no protocol of it is simulated.', cls === 'power' ? '24 V DC, 230 V AC …' : cls === 'signal' ? 'TTL trigger, Analog 0–10 V …' : 'USB, RS-485, CAN, VME, PCIe …'),
 this.textField(base.concat('technology', 'version'), 'Version / revision', 'icTechnology', 'text', known ? known.versions : [], 'Text as written: "2.0", "FD", "revision B".'),
 this.field('Topology *', this.labelledSelect(base.concat('topology'), o, interconnect_1.IC_TOPOLOGIES.map((t) => [t, interconnect_1.TOPOLOGY_TEXT[t]]), 'Select topology'), base.concat('topology'), known ? `${known.name} is usually ${interconnect_1.TOPOLOGY_TEXT[known.topology].toLowerCase()}.` : 'Point to point: exactly two ports. Shared: one medium (a bus) with its attachments.'),
-this.field('Access', this.labelledSelect(base.concat('access'), o, [['controller_target', interconnect_1.ACCESS_TEXT.controller_target]], interconnect_1.ACCESS_TEXT.peer), base.concat('access'), 'Controllers initiate transfers with targets (several controllers are allowed; no arbitration is simulated), or all participants are peers.'),
+cls === 'data' ? this.field('Access', this.labelledSelect(base.concat('access'), o, [['controller_target', interconnect_1.ACCESS_TEXT.controller_target]], interconnect_1.ACCESS_TEXT.peer), base.concat('access'), 'Controllers initiate transfers with targets (several controllers are allowed; no arbitration is simulated), or all participants are peers.') : null,
 ], 'technology');
 g('Endpoints', [this.icEndpoints(base)], 'endpoints');
 const more = !!doc.get(base.concat('protocol')) || !!doc.get(base.concat('connector'));
 const det = this.e('details', { class: 'fgroup ic-more', 'data-group': 'ic-more' }, [
-this.e('summary', { class: 'fgroup-title' }, [this.e('span', { role: 'heading', 'aria-level': '4' }, ['Carried protocol and connector'])]),
-this.textField(base.concat('protocol', 'name'), 'Application protocol', 'icTechnology', 'text', interconnect_1.PROTOCOL_SUGGESTIONS.slice(), 'What it carries, if it matters (Modbus RTU over RS-485 …): descriptive.'),
-this.textField(base.concat('protocol', 'version'), 'Protocol version', 'icTechnology', 'text'),
+this.e('summary', { class: 'fgroup-title' }, [this.e('span', { role: 'heading', 'aria-level': '4' }, [cls === 'data' ? 'Carried protocol and connector' : 'Connector'])]),
+cls === 'data' ? this.textField(base.concat('protocol', 'name'), 'Application protocol', 'icTechnology', 'text', interconnect_1.PROTOCOL_SUGGESTIONS.slice(), 'What it carries, if it matters (Modbus RTU over RS-485 …): descriptive.') : null,
+cls === 'data' ? this.textField(base.concat('protocol', 'version'), 'Protocol version', 'icTechnology', 'text') : null,
 this.textField(base.concat('connector'), 'Connector', o, 'text', ['USB-A', 'USB-B', 'USB-C', 'DB9', 'RJ45', 'M12', 'VPX'], 'Descriptive: it decides nothing.'),
 ]);
 if (more)
@@ -89064,8 +89585,14 @@ if (!current)
 s.classList.add('unset');
 if (current && !(0, device_types_1.isDeviceType)(current))
 s.appendChild(this.e('option', { value: current }, [current + ' (not a valid type)']));
+for (const g of device_types_1.TYPE_GROUPS) {
+const og = this.e('optgroup', { label: g.label });
 for (const t of device_types_1.DEVICE_TYPES)
-s.appendChild(this.e('option', { value: t.id }, [t.label]));
+if (t.group === g.id)
+og.appendChild(this.e('option', { value: t.id }, [t.label]));
+if (og.childNodes.length)
+s.appendChild(og);
+}
 s.value = current;
 return this.field('Type', s, p, 'Chooses the icon and the default row in the physical view.');
 }
@@ -89250,7 +89777,7 @@ out.push(this.group('Port pairs', kids, 'port-pairs'));
 const tpath = base.concat('opaque_transit');
 if (caps.opaqueTransit || doc.get(tpath)) {
 const opaque = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && e.id && doc.text(e.path.concat('stack')) === 'opaque').map((e) => e.id);
-const kids = [this.e('p', { class: 'help' }, [opaque.length ? 'Passes data only between the ports of one group (a fabric switch, an active hub), of one technology: nothing is converted, and without a group nothing passes.' : 'No opaque port yet: set a port’s stack to Opaque first.'])];
+const kids = [this.e('p', { class: 'help' }, [opaque.length ? 'Passes data, or power or a signal of one class, only between the ports of one group (a fabric switch, an active hub, a PDU, a breakout box), and without a group nothing passes. Data is converted between technologies only by an Adapter or an I/O module (USB → GPIB); elsewhere a group is of one technology.' : 'No opaque port yet: set a port’s stack to Opaque first.'])];
 const tn = doc.get(tpath);
 const n = tn && tn.kind === 'seq' ? tn.items.length : 0;
 for (let j = 0; j < n; j++) {
@@ -89274,8 +89801,9 @@ const doc = this.doc;
 const model = doc.result.model;
 const ep = base.concat('endpoints');
 const self = doc.text(base.concat('id')) || '';
-const access = doc.text(base.concat('access')) === 'controller_target' ? 'controller_target' : 'peer';
-const roles = access === 'peer' ? ['peer', 'monitor'] : ['controller', 'target', 'controller_target', 'monitor'];
+const cls = this.icClassOf(base);
+const access = cls === 'data' && doc.text(base.concat('access')) === 'controller_target' ? 'controller_target' : 'peer';
+const roles = cls === 'data' ? (access === 'peer' ? ['peer', 'monitor'] : ['controller', 'target', 'controller_target', 'monitor']) : interconnect_1.CLASS_ROLES[cls];
 const free = [];
 if (model)
 for (const d of model.devices)
@@ -89294,13 +89822,17 @@ const port = doc.text(ip.concat('port')) || '';
 box.appendChild(this.e('div', { class: 'svc-card ic-endpoint', role: 'group', 'aria-label': `Endpoint ${j + 1}${port ? ': ' + port : ''}` }, [
 this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [port || `Endpoint ${j + 1}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this endpoint', 'aria-label': `Remove endpoint ${j + 1}` }, ['×'])]),
 this.field('Port *', this.selectEl(ip.concat('port'), 'text', 'icEndpoint', free.filter((x) => x === port || !this.listTextsAt(ep, 'port').includes(x)), port, 'Select an opaque port', { 'aria-label': `Endpoint ${j + 1}: port` }), ip.concat('port'), free.length ? undefined : 'No free opaque port: set a port\'s stack to Opaque on its device first.'),
-this.field(access === 'peer' ? 'Role' : 'Role *', this.labelledSelect(ip.concat('role'), 'icEndpoint', roles.map((r) => [r, interconnect_1.ROLE_TEXT[r]]), access === 'peer' ? interconnect_1.ROLE_TEXT.peer : 'Select role'), ip.concat('role'), 'On this interconnect only. A target is not receive-only: a controller may read from it.'),
-this.field('Data', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', interconnect_1.DATA_TEXT.send], ['receive', interconnect_1.DATA_TEXT.receive]], interconnect_1.DATA_TEXT.both), ip.concat('data'), 'What this port does with data here. Both is not full duplex, and no reply is made because of it.'),
+this.field(access === 'peer' && cls !== 'power' ? 'Role' : 'Role *', this.labelledSelect(ip.concat('role'), 'icEndpoint', roles.map((r) => [r, interconnect_1.ROLE_TEXT[r]]), access === 'peer' && cls !== 'power' ? interconnect_1.ROLE_TEXT.peer : 'Select role'), ip.concat('role'), cls === 'power' ? 'Supply feeds the line, load takes from it. A load may have two supplies (redundancy).' : cls === 'signal' ? 'A monitor only listens (a scope probe).' : 'On this interconnect only. A target is not receive-only: a controller may read from it.'),
+cls === 'power' ? null : cls === 'signal' ? this.field('Direction', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', interconnect_1.SIGNAL_DATA_TEXT.send], ['receive', interconnect_1.SIGNAL_DATA_TEXT.receive]], interconnect_1.SIGNAL_DATA_TEXT.both), ip.concat('data'), 'What this port does with the signal: an output sends it, an input receives it.') : this.field('Data', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', interconnect_1.DATA_TEXT.send], ['receive', interconnect_1.DATA_TEXT.receive]], interconnect_1.DATA_TEXT.both), ip.concat('data'), 'What this port does with data here. Both is not full duplex, and no reply is made because of it.'),
 access === 'controller_target' ? this.field('System controller', this.selectEl(ip.concat('system_controller'), 'yesno', 'icEndpoint', ['true'], doc.text(ip.concat('system_controller')) || '', 'no'), ip.concat('system_controller'), 'Descriptive (an arbiter, a slot-1 controller): no arbitration is simulated.') : null,
 ]));
 }
 box.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(ep), 'data-what': 'endpoint' }, ['+ Add endpoint'])]));
 return box;
+}
+icClassOf(base) {
+const c = this.doc.text(base.concat('class'));
+return c === 'signal' || c === 'power' ? c : 'data';
 }
 listTextsAt(listPath, key) {
 const n = this.doc.get(listPath);
@@ -89339,9 +89871,9 @@ return null;
 const req = medium === 'wireless' && nets.length > 0;
 return this.field(req ? 'Wi-Fi network *' : 'Wi-Fi network', this.labelledSelect(p, 'link', nets, 'Select network'), p, where ? `The network it is associated with on ${where}; it takes that network’s VLAN.` : 'Only a wireless connection at a radio with Wi-Fi networks has one.');
 }
-labelledSelect(p, order, options, emptyLabel) {
+labelledSelect(p, order, options, emptyLabel, t = 'text') {
 const cur = this.doc.text(p) || '';
-const sel = this.e('select', { 'data-p': J(p), 'data-t': 'text', 'data-o': order });
+const sel = this.e('select', { 'data-p': J(p), 'data-t': t, 'data-o': order });
 sel.appendChild(this.e('option', { value: '' }, [emptyLabel]));
 if (cur && !options.some((x) => x[0] === cur))
 sel.appendChild(this.e('option', { value: cur }, [cur + ' (not supported)']));
@@ -90329,6 +90861,11 @@ doc.setSnooping(Number(target.getAttribute('data-index')), key, val);
 note = `IGMP / MLD snooping of VLAN ${key.replace('-', '–')}: ${val || 'not configured (an error until chosen)'}.`;
 break;
 }
+case 'ic-class': {
+const gone = doc.setInterconnectClass(p.slice(0, -1), (trimmed || ''));
+note = `${interconnect_1.CLASS_TEXT[(trimmed || 'data')]} interconnect.` + (gone.length ? ` Removed what it does not allow: ${gone.join(', ')}.` : '');
+break;
+}
 case 'text':
 doc.setText(p, target.tagName === 'TEXTAREA' ? val.replace(/\s+$/, '') : trimmed);
 break;
@@ -91246,12 +91783,14 @@ exports.statusChip = statusChip;
 exports.headOf = headOf;
 exports.tagWords = tagWords;
 exports.objectHead = objectHead;
+exports.powerSignalSections = powerSignalSections;
 exports.detailsFor = detailsFor;
 exports.relationTitle = relationTitle;
 exports.tooltipFor = tooltipFor;
 exports.relationSwatch = relationSwatch;
 exports.legendFor = legendFor;
 exports.relationList = relationList;
+const power_signal_1 = __req("model/power-signal");
 const device_types_1 = __req("model/device-types");
 const order_1 = __req("model/order");
 const types_1 = __req("model/types");
@@ -91463,6 +92002,32 @@ function dnsOf(model, i) {
 const d = model.index.devices.get(i.device);
 return d ? (0, order_1.sortedByName)(d.dnsNames.filter((x) => x.interfaces.indexOf(i.id) >= 0).map((x) => x.name), (x) => x) : [];
 }
+function farEndLi(model, e) {
+const d = model.index.devices.get(e.device);
+return (0, scene_1.h)('span', {}, [refLink('device:' + e.device, (d === null || d === void 0 ? void 0 : d.label) || e.device), (0, scene_1.h)('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), e.via.length ? (0, scene_1.h)('span', { class: 'muted' }, ' via ' + e.via.join(', ') + (e.viaMore ? ', … and more devices' : '')) : null]);
+}
+function feedLi(model, f, none, extra = []) {
+const ends = [];
+f.ends.forEach((e, k) => ends.push(...(k ? [(0, scene_1.h)('span', {}, ', ')] : []), farEndLi(model, e)));
+return (0, scene_1.h)('li', {}, [(0, scene_1.h)('code', {}, f.port), (0, scene_1.h)('span', { class: 'muted' }, ` (${f.technology}) `), ...(f.ends.length ? ends : [(0, scene_1.h)('span', { class: 'muted' }, none)]), ...(f.more ? [(0, scene_1.h)('span', { class: 'muted', 'data-more': '' }, ` … and more (the nearest ${power_signal_1.MAX_ENDS} are listed)`)] : []), ...extra]);
+}
+function powerSignalSections(model, device) {
+const idx = model.index;
+const by = (0, power_signal_1.poweredBy)(idx, device);
+const sup = (0, power_signal_1.suppliesOf)(idx, device);
+const sig = (0, power_signal_1.signalsOf)(idx, device);
+const sections = [];
+const sec = (title, key, items) => {
+if (items.length)
+sections.push((0, scene_1.h)('section', { 'data-list': key }, [(0, scene_1.h)('h4', {}, title), (0, scene_1.h)('ul', {}, items)]));
+};
+sec('Powered by', 'powered-by', by.map((f) => feedLi(model, f, 'no supply reaches it')));
+sec('Supplies', 'supplies', sup.map((f) => feedLi(model, f, 'no load')));
+sec('Signal inputs', 'signal-in', sig.inputs.map((f) => feedLi(model, f, 'nothing drives it')));
+sec('Signal outputs', 'signal-out', sig.outputs.map((f) => feedLi(model, f, 'drives nothing', f.monitors.length ? [(0, scene_1.h)('span', { class: 'muted' }, ' · watched by '), ...f.monitors.flatMap((e, k) => (k ? [(0, scene_1.h)('span', {}, ', '), farEndLi(model, e)] : [farEndLi(model, e)]))] : [])));
+sec('Signal monitors', 'signal-monitor', sig.monitors.map((f) => feedLi(model, f, 'sees no output')));
+return sections.length ? (0, scene_1.h)('div', { class: 'power-signal' }, sections) : null;
+}
 function detailsFor(model, ref, status = null) {
 var _a, _b, _c, _d;
 const header = () => {
@@ -91472,25 +92037,26 @@ return objectHead(x.kind, x.title, x.id, status);
 const [kind, id] = (0, queries_1.splitRef)(ref);
 const ix = model.index;
 const kids = [];
-const icNote = (0, scene_1.h)('p', { class: 'muted small' }, 'Non-IP: physical modelling only — no protocol of it is simulated; the IP side never uses it. Illustrative data can be sent along it in a simulation.');
 if (kind === 'interconnect' || (kind === 'iface' && ix.opaquePorts.has(id))) {
 const ic = ix.interconnects.get(kind === 'interconnect' ? id : ix.portInterconnect.get(id) || '');
+const icNote = (0, scene_1.h)('p', { class: 'muted small' }, ic && ic.class !== 'data' ? `${interconnect_1.CLASS_TEXT[ic.class]} line: physical modelling only — nothing electrical is checked and no data is simulated along it.` : 'Non-IP: physical modelling only — no protocol of it is simulated; the IP side never uses it. Illustrative data can be sent along it in a simulation.');
 kids.push(header());
 if (kind === 'iface') {
 const e = ic ? ic.endpoints.find((x) => `${x.device}:${x.port}` === id) : undefined;
-kids.push(kv([['interconnect', ic ? refLink('interconnect:' + ic.id, (0, interconnect_1.interconnectLabel)(ic)) : 'none: on no interconnect'], ['role', e ? interconnect_1.ROLE_TEXT[e.role] + (e.systemController ? ', system controller' : '') : undefined], ['data', e ? interconnect_1.DATA_TEXT[e.data] : undefined], ['description', ix.opaquePorts.get(id).description]]));
+kids.push(kv([['interconnect', ic ? refLink('interconnect:' + ic.id, (0, interconnect_1.interconnectLabel)(ic)) : 'none: on no interconnect'], ['role', e ? interconnect_1.ROLE_TEXT[e.role] + (e.systemController ? ', system controller' : '') : undefined], [ic && ic.class === 'signal' ? 'direction' : 'data', e && ic && ic.class !== 'power' ? (ic.class === 'signal' ? interconnect_1.SIGNAL_DATA_TEXT : interconnect_1.DATA_TEXT)[e.data] : undefined], ['description', ix.opaquePorts.get(id).description]]));
 }
 else if (ic) {
 kids.push(kv([
+['class', ic.class !== 'data' ? interconnect_1.CLASS_TEXT[ic.class] : undefined],
 ['technology', (0, interconnect_1.technologyText)(ic)],
 ['carries', ic.protocol ? `${ic.protocol.name}${ic.protocol.version ? ' ' + ic.protocol.version : ''}` : undefined],
 ['connector', ic.connector],
 ['topology', interconnect_1.TOPOLOGY_TEXT[ic.topology]],
-['access', interconnect_1.ACCESS_TEXT[ic.access]],
+['access', ic.class === 'data' ? interconnect_1.ACCESS_TEXT[ic.access] : undefined],
 ['direction', ic.topology === 'point_to_point' ? (0, interconnect_1.p2pArrow)(ic) || 'none' : undefined],
 ['description', ic.description],
 ]));
-kids.push(list('Endpoints', ic.endpoints.map((e) => { var _a; return (0, scene_1.h)('li', {}, [refLink('device:' + e.device, ((_a = ix.devices.get(e.device)) === null || _a === void 0 ? void 0 : _a.label) || e.device), (0, scene_1.h)('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), (0, scene_1.h)('span', { class: 'muted' }, ` — ${interconnect_1.ROLE_TEXT[e.role]}${e.systemController ? ', system controller' : ''}; ${interconnect_1.DATA_TEXT[e.data].toLowerCase()}`)]); })));
+kids.push(list('Endpoints', ic.endpoints.map((e) => { var _a; return (0, scene_1.h)('li', {}, [refLink('device:' + e.device, ((_a = ix.devices.get(e.device)) === null || _a === void 0 ? void 0 : _a.label) || e.device), (0, scene_1.h)('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), (0, scene_1.h)('span', { class: 'muted' }, ` — ${interconnect_1.ROLE_TEXT[e.role]}${e.systemController ? ', system controller' : ''}${ic.class === 'power' ? '' : '; ' + (ic.class === 'signal' ? interconnect_1.SIGNAL_DATA_TEXT : interconnect_1.DATA_TEXT)[e.data].toLowerCase()}`)]); })));
 kids.push(attrsTable('Attributes', ic.attrs));
 }
 kids.push(icNote);
@@ -91514,6 +92080,9 @@ kids.push(kv([
 ]));
 if (d.separation)
 kids.push((0, scene_1.h)('section', { 'data-list': 'separation' }, [(0, scene_1.h)('h4', {}, 'Domain separation'), (0, scene_1.h)('ul', { class: 'sep-summary' }, (0, separation_1.separationSummary)(d).map((x) => (0, scene_1.h)('li', {}, x)))]));
+const powerSignal = powerSignalSections(model, d.id);
+if (powerSignal)
+kids.push(powerSignal);
 const phys = (0, order_1.sortedByName)(d.interfaces, (x) => x.id);
 if (phys.length) {
 kids.push((0, scene_1.h)('section', { 'data-list': 'interfaces' }, [
@@ -91816,7 +92385,7 @@ if (kind === 'interconnect') {
 const ic = ix.interconnects.get(id);
 if (!ic)
 return [];
-return [(0, interconnect_1.interconnectLabel)(ic), `${interconnect_1.TOPOLOGY_TEXT[ic.topology]} · ${interconnect_1.ACCESS_TEXT[ic.access]}`, ic.endpoints.map((e) => `${e.device}:${e.port} (${interconnect_1.ROLE_BADGE[e.role]})`).join(', '), 'non-IP: physical modelling only'];
+return [(0, interconnect_1.interconnectLabel)(ic), `${interconnect_1.TOPOLOGY_TEXT[ic.topology]} · ${ic.class === 'data' ? interconnect_1.ACCESS_TEXT[ic.access] : interconnect_1.CLASS_TEXT[ic.class]}`, ic.endpoints.map((e) => `${e.device}:${e.port} (${interconnect_1.ROLE_BADGE[e.role]})`).join(', '), 'non-IP: physical modelling only'];
 }
 if (kind === 'iface' && ix.opaquePorts.has(id)) {
 const on = ix.portInterconnect.get(id);
@@ -91952,6 +92521,363 @@ return [[op ? op.label.toLowerCase() : 'operation not set', tech ? tech.label : 
 }
 
 };
+__defs["model/power-signal"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.powerSignalWork = exports.MAX_VIA = exports.MAX_ENDS = void 0;
+exports.poweredBy = poweredBy;
+exports.suppliesOf = suppliesOf;
+exports.signalsOf = signalsOf;
+exports.powerSources = powerSources;
+exports.powerLoads = powerLoads;
+const interconnect_1 = __req("model/interconnect");
+exports.MAX_ENDS = 32;
+exports.MAX_VIA = 16;
+exports.powerSignalWork = { steps: 0 };
+const cmpS = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const keyOf = (a) => `${a.device}:${a.port}`;
+const memo = new WeakMap();
+function sharedOf(index) {
+let s = memo.get(index);
+if (s)
+return s;
+const att = new Map();
+for (const ic of index.interconnects.values())
+for (const a of ic.endpoints) {
+exports.powerSignalWork.steps++;
+const k = keyOf(a);
+if (!att.has(k))
+att.set(k, { ic, a });
+}
+const group = new Map();
+const groups = [];
+for (const d of Array.from(index.devices.values()).sort((x, y) => cmpS(x.id, y.id)))
+for (const g of d.opaqueTransit) {
+const gi = groups.length;
+groups.push({ device: d.id, ports: g.ports.slice().sort(cmpS) });
+for (const p of g.ports) {
+exports.powerSignalWork.steps++;
+const k = `${d.id}:${p}`;
+if (!group.has(k))
+group.set(k, gi);
+}
+}
+s = { att, group, groups, graphs: new Map() };
+memo.set(index, s);
+return s;
+}
+function graphOf(index, name, cls, far, onward) {
+const sh = sharedOf(index);
+const known = sh.graphs.get(name);
+if (known)
+return known;
+const ics = Array.from(index.interconnects.values()).filter((ic) => ic.class === cls).sort((x, y) => cmpS(x.id, y.id));
+const nodeOfIc = new Map();
+const icId = [];
+const groupDevice = [];
+for (const ic of ics) {
+nodeOfIc.set(ic.id, icId.length);
+icId.push(ic.id);
+groupDevice.push(null);
+}
+const onwardOf = new Map();
+const groupNode = new Map();
+const onwardList = (gi) => {
+let l = onwardOf.get(gi);
+if (l)
+return l;
+l = [];
+const g = sh.groups[gi];
+for (const p of g.ports) {
+exports.powerSignalWork.steps++;
+const at = sh.att.get(`${g.device}:${p}`);
+if (at && at.ic.class === cls && onward(at.a))
+l.push({ port: p, node: nodeOfIc.get(at.ic.id) });
+}
+onwardOf.set(gi, l);
+return l;
+};
+const out = ics.map(() => []);
+const terminals = ics.map(() => []);
+ics.forEach((ic, n) => {
+const into = new Set();
+for (const b of ic.endpoints.slice().sort((x, y) => cmpS(keyOf(x), keyOf(y)))) {
+exports.powerSignalWork.steps++;
+if (!far(b))
+continue;
+const gi = sh.group.get(keyOf(b));
+const on = gi === undefined ? [] : onwardList(gi);
+if (gi === undefined || !on.some((o) => o.port !== b.port)) {
+terminals[n].push(b);
+continue;
+}
+let g = groupNode.get(gi);
+if (g === undefined) {
+g = icId.length;
+groupNode.set(gi, g);
+icId.push(null);
+groupDevice.push(sh.groups[gi].device);
+const succ = Array.from(new Set(on.map((o) => o.node))).sort((x, y) => x - y);
+out.push(succ);
+terminals.push([]);
+}
+if (!into.has(g)) {
+into.add(g);
+out[n].push(g);
+}
+}
+});
+const N = icId.length;
+const rev = Array.from({ length: N }, () => []);
+for (let v = 0; v < N; v++)
+for (const w of out[v])
+rev[w].push(v);
+const graph = { nodeOfIc, icId, groupDevice, out, rev, terminals, comp: new Int32Array(N).fill(-1), local: new Int32Array(N), comps: [] };
+components(graph);
+sh.graphs.set(name, graph);
+return graph;
+}
+function components(g) {
+const N = g.icId.length;
+const idx = new Int32Array(N).fill(-1);
+const low = new Int32Array(N);
+const onStack = new Uint8Array(N);
+const stack = [];
+let counter = 0;
+for (let s = 0; s < N; s++) {
+if (idx[s] >= 0)
+continue;
+const call = [[s, 0]];
+idx[s] = low[s] = counter++;
+stack.push(s);
+onStack[s] = 1;
+while (call.length) {
+const top = call[call.length - 1];
+const v = top[0];
+if (top[1] < g.out[v].length) {
+const w = g.out[v][top[1]++];
+exports.powerSignalWork.steps++;
+if (idx[w] < 0) {
+idx[w] = low[w] = counter++;
+stack.push(w);
+onStack[w] = 1;
+call.push([w, 0]);
+}
+else if (onStack[w])
+low[v] = Math.min(low[v], idx[w]);
+continue;
+}
+call.pop();
+if (call.length) {
+const u = call[call.length - 1][0];
+low[u] = Math.min(low[u], low[v]);
+}
+if (low[v] !== idx[v])
+continue;
+const members = [];
+for (;;) {
+const w = stack.pop();
+onStack[w] = 0;
+members.push(w);
+if (w === v)
+break;
+}
+members.sort((x, y) => x - y);
+const ci = g.comps.length;
+members.forEach((m, k) => {
+g.comp[m] = ci;
+g.local[m] = k;
+});
+const c = { members, entries: [], more: false, rootDist: null, toward: new Map() };
+g.comps.push(c);
+if (members.length > 1)
+c.rootDist = bfs(g, ci, members[0], g.out).dist;
+derive(g, ci);
+}
+}
+}
+function bfs(g, ci, from, adj) {
+const c = g.comps[ci];
+const dist = new Int32Array(c.members.length).fill(-1);
+const next = new Int32Array(c.members.length).fill(-1);
+dist[g.local[from]] = 0;
+let layer = [from];
+while (layer.length) {
+const nl = [];
+for (const v of layer)
+for (const w of adj[v]) {
+exports.powerSignalWork.steps++;
+if (g.comp[w] !== ci || dist[g.local[w]] >= 0)
+continue;
+dist[g.local[w]] = dist[g.local[v]] + 1;
+next[g.local[w]] = v;
+nl.push(w);
+}
+layer = nl;
+}
+return { next, dist };
+}
+function toward(g, ci, m) {
+const c = g.comps[ci];
+let t = c.toward.get(m);
+if (!t) {
+t = bfs(g, ci, m, g.rev);
+c.toward.set(m, t);
+}
+return t;
+}
+function inside(g, ci, s, m) {
+return s === m ? 0 : toward(g, ci, m).dist[g.local[s]];
+}
+function derive(g, ci) {
+const c = g.comps[ci];
+const best = new Map();
+let more = false;
+const take = (e, len) => {
+exports.powerSignalWork.steps++;
+const had = best.get(e.key);
+if (!had || len < had.len)
+best.set(e.key, { e, len });
+};
+for (const m of c.members) {
+const base = c.rootDist ? c.rootDist[g.local[m]] : 0;
+const id = g.icId[m];
+if (id !== null)
+for (const t of g.terminals[m])
+take({ key: keyOf(t), device: t.device, port: t.port, ic: id, m, next: null, tail: 0 }, base);
+for (const n of g.out[m]) {
+const cj = g.comp[n];
+if (cj === ci)
+continue;
+const child = g.comps[cj];
+if (child.more)
+more = true;
+for (const ce of child.entries) {
+const tail = 1 + (child.rootDist ? inside(g, cj, n, ce.m) : 0) + ce.tail;
+take({ key: ce.key, device: ce.device, port: ce.port, ic: ce.ic, m, next: { c: n, child: ce }, tail }, base + tail);
+}
+}
+}
+const all = Array.from(best.values()).sort((x, y) => x.len - y.len || cmpS(x.e.key, y.e.key));
+if (all.length > exports.MAX_ENDS)
+more = true;
+c.entries = all.slice(0, exports.MAX_ENDS).map((x) => x.e);
+c.more = more;
+}
+function viaOf(g, s, e) {
+const via = [];
+const add = (node) => {
+const d = g.groupDevice[node];
+if (d !== null)
+via.push(d);
+return via.length > exports.MAX_VIA;
+};
+let x = s;
+let cur = e;
+while (cur) {
+const ci = g.comp[x];
+if (g.comps[ci].rootDist) {
+const t = toward(g, ci, cur.m);
+while (x !== cur.m) {
+exports.powerSignalWork.steps++;
+if (add(x))
+return { via: via.slice(0, exports.MAX_VIA), more: true };
+x = t.next[g.local[x]];
+}
+}
+if (!cur.next)
+break;
+exports.powerSignalWork.steps++;
+if (add(cur.m))
+return { via: via.slice(0, exports.MAX_VIA), more: true };
+x = cur.next.c;
+cur = cur.next.child;
+}
+return { via, more: false };
+}
+function ownAttachments(index, device, cls) {
+const dev = index.devices.get(device);
+if (!dev)
+return [];
+const sh = sharedOf(index);
+const out = [];
+for (const p of dev.opaquePorts.slice().sort((x, y) => cmpS(x.id, y.id))) {
+const at = sh.att.get(`${device}:${p.id}`);
+if (at && at.ic.class === cls)
+out.push(at);
+}
+return out;
+}
+function reach(g, at) {
+const n = g.nodeOfIc.get(at.ic.id);
+if (n === undefined)
+return { ends: [], more: false };
+const c = g.comps[g.comp[n]];
+const ends = [];
+for (const e of c.entries) {
+if (e.device === at.a.device)
+continue;
+const v = viaOf(g, n, e);
+ends.push(v.more ? { device: e.device, port: e.port, ic: e.ic, via: v.via, viaMore: true } : { device: e.device, port: e.port, ic: e.ic, via: v.via });
+}
+ends.sort((x, y) => cmpS(keyOf(x), keyOf(y)));
+return { ends, more: c.more };
+}
+function feed(at, r) {
+const f = { port: at.a.port, ic: at.ic.id, technology: (0, interconnect_1.technologyText)(at.ic), ends: r.ends };
+if (r.more)
+f.more = true;
+return f;
+}
+const isSupply = (a) => a.role === 'supply';
+const isLoad = (a) => a.role === 'load';
+const isOutput = (a) => a.role !== 'monitor' && a.data !== 'receive';
+const isInput = (a) => a.role !== 'monitor' && a.data !== 'send';
+const isMonitor = (a) => a.role === 'monitor';
+const toSupplies = (index) => graphOf(index, 'power>supply', 'power', isSupply, isLoad);
+const toLoads = (index) => graphOf(index, 'power>load', 'power', isLoad, isSupply);
+const toOutputs = (index) => graphOf(index, 'signal>output', 'signal', isOutput, isInput);
+const toInputs = (index) => graphOf(index, 'signal>input', 'signal', isInput, isOutput);
+const toMonitors = (index) => graphOf(index, 'signal>monitor', 'signal', isMonitor, isOutput);
+function poweredBy(index, device) {
+const own = ownAttachments(index, device, 'power').filter((at) => isLoad(at.a));
+if (!own.length)
+return [];
+const g = toSupplies(index);
+return own.map((at) => feed(at, reach(g, at)));
+}
+function suppliesOf(index, device) {
+const own = ownAttachments(index, device, 'power').filter((at) => isSupply(at.a));
+if (!own.length)
+return [];
+const g = toLoads(index);
+return own.map((at) => feed(at, reach(g, at)));
+}
+function signalsOf(index, device) {
+const own = ownAttachments(index, device, 'signal');
+if (!own.length)
+return { inputs: [], outputs: [], monitors: [] };
+const inputs = own.filter((at) => isInput(at.a)).map((at) => feed(at, reach(toOutputs(index), at)));
+const outputs = own.filter((at) => isOutput(at.a)).map((at) => ({ ...feed(at, reach(toInputs(index), at)), monitors: reach(toMonitors(index), at).ends }));
+const monitors = own.filter((at) => isMonitor(at.a)).map((at) => feed(at, reach(toOutputs(index), at)));
+return { inputs, outputs, monitors };
+}
+function powerSources(index, device) {
+const out = new Set();
+for (const f of poweredBy(index, device))
+for (const e of f.ends)
+out.add(e.device);
+return Array.from(out).sort(cmpS);
+}
+function powerLoads(index, device) {
+const out = new Set();
+for (const f of suppliesOf(index, device))
+for (const e of f.ends)
+out.add(e.device);
+return Array.from(out).sort(cmpS);
+}
+
+};
 __defs["diagram/legend"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -92005,15 +92931,15 @@ if ((0, capabilities_1.capabilities)({ type: t }).switchFeatures) {
 items.push(...switchItems(model));
 continue;
 }
-const plain = ds.filter((d) => (0, icons_1.glyphFor)(d) === (0, icons_1.iconName)(d.type, d.layer3));
+const plain = ds.filter((d) => (0, icons_1.glyphFor)(d) === (0, icons_1.typeGlyph)(d.type, d.layer3));
 if (plain.length) {
 const kinds = Array.from(new Set(plain.map((d) => (0, device_types_1.kindLabel)(d)).filter((k) => !!k))).sort();
-items.push({ swatch: [(0, icons_1.deviceIcon)(t, 11, 0, 22)], swatchH: 22, label: ((0, device_types_1.deviceTypeLabel)(t) || 'No type') + (kinds.length ? ` (${kinds.join(', ')})` : '') });
+items.push({ swatch: [(0, icons_1.deviceIcon)((0, icons_1.typeGlyph)(t), 11, 0, 22)], swatchH: 22, label: ((0, device_types_1.deviceTypeLabel)(t) || 'No type') + (kinds.length ? ` (${kinds.join(', ')})` : '') });
 }
 const variants = new Map();
 for (const d of ds) {
 const g = (0, icons_1.glyphFor)(d);
-if (g === (0, icons_1.iconName)(d.type, d.layer3) || variants.has(g))
+if (g === (0, icons_1.typeGlyph)(d.type, d.layer3) || variants.has(g))
 continue;
 const purpose = d.purpose ? (0, device_types_1.purposeDef)(d.purpose) : undefined;
 const what = [purpose ? purpose.label : '', (0, device_types_1.kindLabel)(d) || ''].filter((x) => !!x).join(', ');
@@ -92056,9 +92982,13 @@ if (model.interconnects.some((x) => x.topology === 'point_to_point'))
 items.push({ swatch: [(0, scene_1.h)('path', { class: 'ic-line', d: LINE, stroke: OP, 'stroke-width': 2.2, 'stroke-dasharray': '7 3', fill: 'none' }), (0, scene_1.h)('path', { class: 'ic-arrow', d: 'M41 9L32 4.5L32 13.5Z', fill: OP })], label: 'Point to point: its technology and direction (USB 2.0 ↔, RS-232 →)' });
 if (model.interconnects.some((x) => x.topology === 'shared'))
 items.push({ swatch: [(0, scene_1.h)('rect', { class: 'ic-bar', x: 3, y: 10, width: 38, height: 7, rx: 2, fill: 'none', stroke: OP, 'stroke-width': 1.6, 'stroke-dasharray': '5 2' }), (0, scene_1.h)('path', { class: 'ic-line', d: 'M14 1V10M30 1V10', stroke: OP, 'stroke-width': 1.6, 'stroke-dasharray': '4 2', fill: 'none' })], label: 'Shared medium (a bus): its bar, a tap per participant' });
+if (model.interconnects.some((x) => x.class === 'signal'))
+items.push({ swatch: [(0, scene_1.h)('path', { class: 'ic-line ic-signal', d: LINE, stroke: OP, 'stroke-width': 1.4, 'stroke-dasharray': '3 3', fill: 'none' }), (0, scene_1.h)('path', { class: 'ic-mark', d: 'M17 9c1.2-4.5 2.5-4.5 3.3 0s2.1 4.5 3.3 0 1.1-2 1.4-2', stroke: OP, fill: 'none' })], label: 'Signal: thin, short dashes, a wave by its label (trigger, analog, encoder …)' });
+if (model.interconnects.some((x) => x.class === 'power'))
+items.push({ swatch: [(0, scene_1.h)('path', { class: 'ic-line ic-power', d: LINE, stroke: OP, 'stroke-width': 3.6, 'stroke-dasharray': '12 3 2 3', fill: 'none' }), (0, scene_1.h)('path', { class: 'ic-mark', d: 'M23 3L18.5 9.5h4.5L21 15L25.5 8.5h-4.5z', stroke: OP, fill: 'none' })], label: 'Power: thick, dash-dot, a bolt by its label (S supplies, L loads)' });
 items.push({ swatch: [(0, scene_1.h)('path', { class: 'port opaque-port', d: 'M22 3.5L27.5 9L22 14.5L16.5 9Z', fill: OP })], label: 'Opaque port: no network stack' });
-items.push({ swatch: [(0, scene_1.h)('text', { x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700 }, 'C T M')], label: 'Role on it: Controller, Target, C/T both, Peer, Monitor (* system controller)' });
-sections.push({ title: 'Non-IP interconnects', items, note: 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along them.' });
+items.push({ swatch: [(0, scene_1.h)('text', { x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700 }, 'C T M')], label: 'Role on it: Controller, Target, C/T both, Peer, Monitor (* system controller)' + (model.interconnects.some((x) => x.class === 'power') ? '; Supply, Load' : '') });
+sections.push({ title: 'Non-IP interconnects', items, note: model.interconnects.some((x) => x.class !== 'data') ? 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along data interconnects only, never along signals or power.' : 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along them.' });
 }
 const groups = groupSection(model, byName);
 if (groups)
@@ -93278,6 +94208,24 @@ return out;
 }
 
 };
+__defs["ui/ic-class"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.technologySuggestions = technologySuggestions;
+const interconnect_1 = __req("model/interconnect");
+const DATA = ['GPIB', 'USB', 'RS-232', 'RS-485', 'CAN', 'CANopen', 'EtherCAT', 'PROFIBUS', 'Modbus RTU', 'SPI', 'I²C', 'Camera Link', 'CoaXPress'];
+const SIGNAL = ['TTL trigger', 'Analog 0–10 V', '4–20 mA', 'Quadrature encoder', 'Step/Dir', 'Motor phases', 'Thermocouple', 'BNC coax', 'Optical fibre'];
+const POWER = ['24 V DC', '12 V DC', '5 V DC', '48 V DC', '230 V AC', '120 V AC', 'PoE'];
+function technologySuggestions(cls) {
+if (cls === 'signal')
+return SIGNAL.slice();
+if (cls === 'power')
+return POWER.slice();
+const names = interconnect_1.TECHNOLOGY_SUGGESTIONS.map((t) => t.name);
+return names.concat(DATA.filter((x) => names.indexOf(x) < 0));
+}
+
+};
 __defs["ui/support-note"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -93432,6 +94380,10 @@ exports.EXAMPLES = [
 {
 "name": "vme-rack.yaml",
 "text": "netatlas: 1\ntitle: VME control rack\ndescription: \"An embedded control rack, IP and non-IP side by side: a VME64x crate whose boards share the VMEbus backplane and a switched serial fabric overlaid on it (VXS: SRIO through a switch card), a VME Layer 2/3 Ethernet switch board that gives every board its IP connection over the backplane and routes the crate to the operators' LAN, a MIL-STD-1553 bus to the remote terminals in the field, a CAN bus to the drives, RS-232 console lines and a GPS receiver's NMEA line, a USB log stick, and Ethernet for the operators. Every non-IP interconnect carries illustrative data while the simulation runs (its traffic:), and the IP side its applications; Simulate → Send illustrative data sends more. The IP side never uses the non-IP interconnects.\"\n\ngroups:\n  - {id: lab, label: Control room, kind: room}\n  - {id: rack, label: 19-inch rack, kind: rack, parent: lab}\n  - {id: crate, label: VME64x crate, kind: rack, parent: rack}\n  - {id: field, label: Field, kind: room}\n\ndevices:\n  # the operators' side: Ethernet\n  - id: sw\n    type: switch\n    label: Rack switch\n    group: rack\n    igmp_mld_snooping: {20: enabled}\n    interfaces: [{id: p1, vlans: 20}, {id: p2, vlans: 20}, {id: p3, vlans: 20, label: to the crate}]\n  - id: ews\n    type: endpoint\n    label: Engineering workstation\n    group: lab\n    interfaces: [{id: eth0, ip: 10.20.0.50/24}]\n    routes: [{prefix: 10.30.0.0/24, via: 10.20.0.1, name: the crate via its switch board}]\n    services:\n      applications:\n        # polls the controller's telemetry, logs in on the console server, collects the CPUs' syslog\n        - id: poll\n          name: Telemetry poll\n          profile: tcp_client\n          peer: cpu1/telemetry\n          interval: 5s\n          start: simulation_start\n          request_size: 64\n        - {id: console, name: Console session, profile: tcp_client, peer: cons/ssh, interval: 15s, start: simulation_start}\n        - {id: syslog, name: Syslog collector, profile: udp_receiver, port: 514}\n  - id: cons\n    type: system\n    purpose: host\n    label: Console server\n    group: rack\n    interfaces:\n      - {id: eth0, ip: 10.20.0.40/24}\n      - {id: s1, stack: opaque, label: port 1}\n      - {id: s2, stack: opaque, label: port 2}\n    routes: [{prefix: 10.30.0.0/24, via: 10.20.0.1, name: the crate via its switch board}]\n    services:\n      applications:\n        - {id: ssh, name: SSH to the console ports, profile: tcp_server, port: 22, response_size: 400}\n\n  # the crate's Ethernet switch board: a VME board itself (a target on the VMEbus), switching each board's Ethernet over the\n  # backplane's rear I/O into the crate VLAN and routing it to the operators' LAN — a 6U VME64x Layer 2/3 switch board of the\n  # kind several vendors build; the vendor and model here are made up\n  - id: vsw\n    type: switch\n    layer3: true\n    label: Crate Ethernet switch\n    group: crate\n    igmp_mld_snooping: {20: enabled, 30: enabled}\n    description: 6U VME64x Layer 2/3 Ethernet switch board in a VME slot. Its ports reach the boards over the backplane (P2 rear I/O); its uplink goes to the rack switch; it routes between the crate VLAN (30) and the control LAN (20).\n    attrs: {vendor: Kestrel Embedded (fictional), model: VLS-6420 (fictional), form factor: 6U VME64x, slot: 7}\n    interfaces:\n      - {id: up, vlans: 20, label: front-panel uplink}\n      - {id: e1, vlans: 30, label: to SBC 1}\n      - {id: e2, vlans: 30, label: to SBC 2}\n      - {id: e3, vlans: 30, label: to ADC}\n      - {id: e4, vlans: 30, label: to DIO}\n      - {id: e5, vlans: 30, label: to 1553}\n      - {id: vme, stack: opaque, label: P1/P2}\n    logical_interfaces:\n      - {id: Vlan20, type: virtual, vlan: 20, ip: 10.20.0.1/24}\n      - {id: Vlan30, type: virtual, vlan: 30, ip: 10.30.0.1/24}\n\n  # the crate: single-board computers and I/O boards on the backplane (P1/P2), the fabric (P0) and the switch board (P2 Ethernet)\n  - id: cpu1\n    type: server\n    label: SBC 1 (system controller)\n    group: crate\n    routes: [{prefix: 0.0.0.0/0, via: 10.30.0.1, name: the switch board}]\n    interfaces:\n      - {id: eth0, ip: 10.30.0.11/24, label: P2 Ethernet}\n      - {id: vme, stack: opaque, label: P1/P2}\n      - {id: p0, stack: opaque, label: P0 (fabric)}\n      - {id: com1, stack: opaque, label: COM1}\n    services:\n      applications:\n        - {id: telemetry, name: Telemetry service, profile: tcp_server, port: 5000, response_size: 2048}\n        - {id: syslog, name: Syslog, profile: udp_sender, peer: ews/syslog, interval: 10s, start: simulation_start, request_size: 180}\n  - id: cpu2\n    type: server\n    label: SBC 2\n    group: crate\n    routes: [{prefix: 0.0.0.0/0, via: 10.30.0.1, name: the switch board}]\n    interfaces:\n      - {id: eth0, ip: 10.30.0.12/24, label: P2 Ethernet}\n      - {id: vme, stack: opaque, label: P1/P2}\n      - {id: p0, stack: opaque, label: P0 (fabric)}\n      - {id: com1, stack: opaque, label: COM1}\n      - {id: com2, stack: opaque, label: COM2}\n      - {id: usb0, stack: opaque, label: front USB}\n    services:\n      applications:\n        - {id: syslog, name: Syslog, profile: udp_sender, peer: ews/syslog, interval: 10s, start: simulation_start, request_size: 180}\n  - id: fsw\n    type: system\n    purpose: host\n    label: Fabric switch card\n    group: crate\n    description: The VXS switch slot (VITA 41) of the crate. It passes SRIO between its payload ports (opaque_transit); its management port is outside that group.\n    interfaces:\n      - {id: f1, stack: opaque, label: to SBC 1}\n      - {id: f2, stack: opaque, label: to SBC 2}\n      - {id: f3, stack: opaque, label: to ADC}\n      - {id: mgmt, stack: opaque, label: management}\n    opaque_transit:\n      - {ports: [f1, f2, f3]}\n  - id: adc\n    type: endpoint\n    label: ADC board\n    group: crate\n    routes: [{prefix: 0.0.0.0/0, via: 10.30.0.1, name: the switch board}]\n    interfaces:\n      - {id: eth0, ip: 10.30.0.21/24, label: P2 Ethernet}\n      - {id: vme, stack: opaque, label: P1/P2}\n      - {id: p0, stack: opaque, label: P0 (fabric)}\n  - id: dio\n    type: endpoint\n    label: Digital I/O board\n    group: crate\n    routes: [{prefix: 0.0.0.0/0, via: 10.30.0.1, name: the switch board}]\n    interfaces:\n      - {id: eth0, ip: 10.30.0.22/24, label: P2 Ethernet}\n      - {id: vme, stack: opaque, label: P1/P2}\n      - {id: can0, stack: opaque, label: CAN}\n  - id: mil\n    type: system\n    purpose: host\n    label: MIL-STD-1553 board\n    group: crate\n    routes: [{prefix: 0.0.0.0/0, via: 10.30.0.1, name: the switch board}]\n    interfaces:\n      - {id: eth0, ip: 10.30.0.23/24, label: P2 Ethernet}\n      - {id: vme, stack: opaque, label: P1/P2}\n      - {id: bus-a, stack: opaque, label: bus A}\n    services:\n      applications:\n        - id: syslog\n          name: Bus status to syslog\n          profile: udp_sender\n          peer: ews/syslog\n          interval: 20s\n          start: simulation_start\n          request_size: 120\n\n  # in the rack beside the crate: the GPS receiver, the USB log stick\n  - id: gps\n    type: endpoint\n    label: GPS receiver\n    group: rack\n    interfaces: [{id: com1, stack: opaque, label: NMEA out}]\n  - id: stick\n    type: storage\n    label: USB log stick\n    group: rack\n    interfaces: [{id: usb, stack: opaque}]\n\n  # the field: remote terminals and a bus monitor on the 1553 bus; drives on the CAN bus\n  - id: act\n    type: endpoint\n    label: Actuator (RT 3)\n    group: field\n    interfaces: [{id: bus-a, stack: opaque}]\n  - id: sens\n    type: endpoint\n    label: Sensor unit (RT 5)\n    group: field\n    interfaces: [{id: bus-a, stack: opaque}]\n  - id: mon\n    type: storage\n    label: Bus monitor\n    group: field\n    interfaces: [{id: bus-a, stack: opaque}]\n  - id: pump\n    type: endpoint\n    label: Pump drive\n    group: field\n    interfaces: [{id: can0, stack: opaque}]\n  - id: valve\n    type: endpoint\n    label: Valve controller\n    group: field\n    interfaces: [{id: can0, stack: opaque}]\n\nlinks:\n  - {id: l-ews, a: \"sw:p1\", b: \"ews:eth0\"}\n  - {id: l-cons, a: \"sw:p2\", b: \"cons:eth0\"}\n  - {id: l-up, a: \"sw:p3\", b: \"vsw:up\"}\n  # each board's Ethernet to the switch board over the backplane's rear I/O\n  - {id: l-cpu1, a: \"vsw:e1\", b: \"cpu1:eth0\", label: backplane}\n  - {id: l-cpu2, a: \"vsw:e2\", b: \"cpu2:eth0\", label: backplane}\n  - {id: l-adc, a: \"vsw:e3\", b: \"adc:eth0\", label: backplane}\n  - {id: l-dio, a: \"vsw:e4\", b: \"dio:eth0\", label: backplane}\n  - {id: l-mil, a: \"vsw:e5\", b: \"mil:eth0\", label: backplane}\n\nnetworks:\n  - {id: ctrl, label: Control LAN, cidr: 10.20.0.0/24, vlan: 20}\n  - {id: crate-net, label: Crate LAN, cidr: 10.30.0.0/24, vlan: 30}\n\ninterconnects:\n  # a shared backplane, controller / target: two CPUs that are both (one of them the system controller), three target boards\n  - id: vmebus\n    topology: shared\n    technology: {name: VME, version: VME64x}\n    connector: VME64x backplane (P1/P2)\n    access: controller_target\n    endpoints:\n      - {port: \"cpu1:vme\", role: controller_target, system_controller: true}\n      - {port: \"cpu2:vme\", role: controller_target}\n      - {port: \"adc:vme\", role: target}\n      - {port: \"dio:vme\", role: target}\n      - {port: \"mil:vme\", role: target}\n      - {port: \"vsw:vme\", role: target}\n    traffic:\n      # a read (the target's data to the controller that initiates it) and a write\n      - {initiator: \"cpu1:vme\", from: \"adc:vme\", to: \"cpu1:vme\", interval: 1s, size: 256}\n      - {initiator: \"cpu2:vme\", to: \"dio:vme\", interval: 2s, size: 4}\n  # an overlay backplane: the switched serial fabric of the same crate (VXS), point-to-point lanes to the switch card,\n  # which passes data only within its written transit group (nothing goes through it otherwise)\n  - id: fab-cpu1\n    topology: point_to_point\n    technology: {name: SRIO, version: \"3.1\"}\n    connector: VXS P0\n    endpoints:\n      - {port: \"cpu1:p0\"}\n      - {port: \"fsw:f1\"}\n  - id: fab-cpu2\n    topology: point_to_point\n    technology: {name: SRIO, version: \"3.1\"}\n    connector: VXS P0\n    endpoints:\n      - {port: \"cpu2:p0\"}\n      - {port: \"fsw:f2\"}\n    traffic:\n      # SBC 2 to SBC 1 across the switch card\n      - {initiator: \"cpu2:p0\", to: \"cpu1:p0\", interval: 3s, size: 1024}\n  - id: fab-adc\n    topology: point_to_point\n    technology: {name: SRIO, version: \"3.1\"}\n    connector: VXS P0\n    endpoints:\n      - {port: \"adc:p0\", data: send}\n      - {port: \"fsw:f3\"}\n    traffic:\n      # the ADC's sample blocks to SBC 1 through the switch card (two hops, one transit)\n      - {initiator: \"adc:p0\", to: \"cpu1:p0\", interval: 1s, size: 4096}\n  # a command/response bus with a controller, two remote terminals and a monitor that only listens\n  - id: mil-bus\n    topology: shared\n    technology: {name: MIL-STD-1553, version: B}\n    connector: twinax, transformer-coupled stubs\n    access: controller_target\n    endpoints:\n      - {port: \"mil:bus-a\", role: controller}\n      - {port: \"act:bus-a\", role: target}\n      - {port: \"sens:bus-a\", role: target}\n      - {port: \"mon:bus-a\", role: monitor}\n    traffic:\n      # a read from a remote terminal (to the controller that initiates it), and a command to the other, which the monitor hears too\n      - {initiator: \"mil:bus-a\", from: \"sens:bus-a\", to: \"mil:bus-a\", interval: 1s, size: 64}\n      - {initiator: \"mil:bus-a\", to: [\"act:bus-a\", \"mon:bus-a\"], interval: 2s, size: 32}\n  # a bus of peers, one of them only listening (the valve controller sends nothing on it)\n  - id: drive-can\n    topology: shared\n    technology: {name: CAN, version: \"2.0B\"}\n    protocol: {name: CANopen}\n    connector: M12\n    endpoints:\n      - {port: \"dio:can0\"}\n      - {port: \"pump:can0\"}\n      - {port: \"valve:can0\", data: receive}\n    traffic:\n      - {initiator: \"dio:can0\", to: [\"pump:can0\", \"valve:can0\"], interval: 2s, size: 8}\n      - {initiator: \"pump:can0\", to: \"dio:can0\", interval: 3s, size: 8}\n  # point-to-point serial lines: both ways (consoles), and one way (the GPS sends, the CPU only receives)\n  - id: console-1\n    topology: point_to_point\n    technology: {name: RS-232}\n    connector: DB-9\n    endpoints:\n      - {port: \"cpu1:com1\", role: peer}\n      - {port: \"cons:s1\", role: peer}\n    traffic:\n      - {initiator: \"cpu1:com1\", to: \"cons:s1\", interval: 5s, size: 80}\n  - id: console-2\n    topology: point_to_point\n    technology: {name: RS-232}\n    connector: DB-9\n    endpoints:\n      - {port: \"cpu2:com1\", role: peer}\n      - {port: \"cons:s2\", role: peer}\n    traffic:\n      - {initiator: \"cons:s2\", to: \"cpu2:com1\", interval: 7s, size: 16}\n  - id: gps-nmea\n    topology: point_to_point\n    technology: {name: RS-232}\n    protocol: {name: NMEA 0183}\n    connector: DB-9\n    endpoints:\n      - {port: \"gps:com1\", data: send}\n      - {port: \"cpu2:com2\", data: receive}\n    traffic:\n      - {initiator: \"gps:com1\", to: \"cpu2:com2\", interval: 1s, size: 82}\n  # USB: the CPU is the host (controller), the stick a device (target)\n  - id: log-usb\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    protocol: {name: USB Mass Storage}\n    connector: USB-A\n    access: controller_target\n    endpoints:\n      - {port: \"cpu2:usb0\", role: controller}\n      - {port: \"stick:usb\", role: target}\n    traffic:\n      - {initiator: \"cpu2:usb0\", to: \"stick:usb\", interval: 10s, size: 512}\n"
+},
+{
+"name": "lab-setup.yaml",
+"text": "# A motion test bench: the electronic system around a laser experiment.\n# A PC and a motion controller share a small Ethernet network. Everything\n# else is not IP: USB to the PC (an oscilloscope, a DAQ unit, a USB-GPIB\n# adapter to an old multimeter), step/direction and motor-phase signals\n# between the controller, three stepper drives and the stages, limit\n# switches, a photodiode, a TTL trigger to the laser (probed by the scope),\n# and a 24 V DC supply that reaches the drives and the controller through a\n# breakout box.\n#\n# Open a device and look at \"Powered by\" (the supply, through the breakout\n# box), \"Supplies\" and its signal inputs and outputs. Lines differ by class:\n# data (plain), signal (thin, dashed) and power (thick).\n#\n# The physical view's positions are stored (the layout section: top-down\n# from the PC and instruments to the stages and sensors, with right-angle\n# lines), so it reads as the bench is built; the logical view is arranged\n# automatically.\n#\n# Not modelled here: the laser's, the scope's and the PC's own mains\n# supplies. Nothing electrical is checked (voltages, currents, impedance).\nnetatlas: 1\ntitle: Lab setup — a motion test bench\ndescription: |\n  A PC and a motion controller on Ethernet; three stepper drives moving an\n  XY stage and a rotation stage; limit switches; a photodiode read by a DAQ\n  unit; an oscilloscope probing the laser trigger; a 24 V DC supply through\n  a breakout box; a USB-GPIB adapter to an old multimeter.\ndoc_base: file:///srv/lab/docs/\n\ngroups:\n  - {id: lab, label: Optics lab, kind: room}\n  - {id: rack, label: Control rack, kind: rack, parent: lab}\n  - {id: table, label: Optical table, kind: zone, parent: lab}\n  - {id: desk, label: Desk, kind: zone, parent: lab}\n\ndevices:\n  # the IP side: the PC and the controller on one small switch\n  - id: pc\n    type: endpoint\n    label: Control PC\n    group: desk\n    interfaces:\n      - {id: eth0, ip: 192.168.10.10/24}\n      - {id: usb0, stack: opaque, label: USB to DAQ}\n      - {id: usb1, stack: opaque, label: USB to scope}\n      - {id: usb2, stack: opaque, label: USB to GPIB adapter}\n  - id: lab-sw\n    type: switch\n    label: Lab switch\n    group: rack\n    igmp_mld_snooping: {10: disabled}\n    interfaces: [{id: p1, vlans: 10}, {id: p2, vlans: 10}]\n\n  # the control rack\n  - id: mc\n    type: controller\n    kind: motion\n    label: Motion controller\n    group: rack\n    description: Three-axis stepper motion controller with a TTL trigger output.\n    doc: [manuals/motion-controller.pdf]\n    interfaces:\n      - {id: eth0, ip: 192.168.10.20/24}\n      - {id: ax1, stack: opaque, label: axis 1 step/dir}\n      - {id: ax2, stack: opaque, label: axis 2 step/dir}\n      - {id: ax3, stack: opaque, label: axis 3 step/dir}\n      - {id: lim1, stack: opaque, label: limit 1}\n      - {id: lim2, stack: opaque, label: limit 2}\n      - {id: trig, stack: opaque, label: trigger out}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-x\n    type: drive\n    kind: stepper\n    label: X stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-y\n    type: drive\n    kind: stepper\n    label: Y stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-r\n    type: drive\n    kind: stepper\n    label: Rotation stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: psu\n    type: power\n    kind: power_supply\n    label: Lab power supply 24 V\n    group: rack\n    doc: [manuals/psu.pdf]\n    interfaces: [{id: out1, stack: opaque, label: 24 V DC out}]\n  - id: box\n    type: connection_box\n    kind: breakout\n    label: Power breakout box\n    group: rack\n    description: Distributes the 24 V DC supply to the drives and the controller.\n    interfaces:\n      - {id: in, stack: opaque, label: 24 V in}\n      - {id: o1, stack: opaque, label: to controller}\n      - {id: o2, stack: opaque, label: to X drive}\n      - {id: o3, stack: opaque, label: to Y drive}\n      - {id: o4, stack: opaque, label: to rotation drive}\n    opaque_transit:\n      - {ports: [in, o1, o2, o3, o4]}\n  - id: daq\n    type: io_module\n    kind: analog_io\n    label: DAQ unit\n    group: rack\n    interfaces:\n      - {id: ai0, stack: opaque, label: analog in 0}\n      - {id: usb, stack: opaque, label: USB}\n\n  # the optical table\n  - id: stage-x\n    type: actuator\n    kind: linear_stage\n    label: X stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-y\n    type: actuator\n    kind: linear_stage\n    label: Y stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-r\n    type: actuator\n    kind: rotation_stage\n    label: Rotation stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: ls-x\n    type: sensor\n    kind: limit_switch\n    label: X limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: ls-y\n    type: sensor\n    kind: limit_switch\n    label: Y limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: pd\n    type: detector\n    kind: photodiode\n    label: Photodiode\n    group: table\n    doc: [datasheets/photodiode.pdf]\n    interfaces: [{id: out, stack: opaque, label: signal}]\n  - id: laser\n    type: source\n    kind: laser\n    label: Pulsed laser\n    group: table\n    interfaces: [{id: trig-in, stack: opaque, label: TTL trigger in}]\n  - id: scope\n    type: instrument\n    kind: oscilloscope\n    label: Oscilloscope\n    group: desk\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: ch1, stack: opaque, label: probe (trigger)}\n\n  # an old instrument on GPIB, reached through a USB-GPIB adapter\n  - id: gpib-adapter\n    type: adapter\n    kind: usb_gpib\n    label: USB-GPIB adapter\n    group: desk\n    description: Converts the PC's USB to the GPIB bus (one data path).\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: gpib, stack: opaque, label: GPIB}\n    opaque_transit:\n      - {ports: [usb, gpib]}\n  - id: dmm\n    type: instrument\n    kind: multimeter\n    label: Legacy multimeter\n    group: desk\n    interfaces: [{id: gpib, stack: opaque, label: GPIB}]\n\nlinks:\n  - {id: l-pc, a: \"lab-sw:p1\", b: \"pc:eth0\"}\n  - {id: l-mc, a: \"lab-sw:p2\", b: \"mc:eth0\"}\n\nnetworks:\n  - {id: lab-net, label: Lab LAN, cidr: 192.168.10.0/24, vlan: 10}\n\ninterconnects:\n  # data: USB and GPIB\n  - id: usb-daq\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb0\"}, {port: \"daq:usb\"}]\n  - id: usb-scope\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    protocol: {name: SCPI}\n    endpoints: [{port: \"pc:usb1\"}, {port: \"scope:usb\"}]\n  - id: usb-gpib\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb2\"}, {port: \"gpib-adapter:usb\"}]\n  - id: gpib-bus\n    topology: point_to_point\n    technology: {name: GPIB}\n    protocol: {name: SCPI}\n    connector: IEEE-488\n    endpoints: [{port: \"gpib-adapter:gpib\"}, {port: \"dmm:gpib\"}]\n\n  # signals: step/direction from the controller to the drives, motor phases to the stages\n  - id: sig-step-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax1\", data: send}, {port: \"drv-x:step\", data: receive}]\n  - id: sig-step-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax2\", data: send}, {port: \"drv-y:step\", data: receive}]\n  - id: sig-step-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax3\", data: send}, {port: \"drv-r:step\", data: receive}]\n  - id: sig-motor-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-x:motor\", data: send}, {port: \"stage-x:phases\", data: receive}]\n  - id: sig-motor-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-y:motor\", data: send}, {port: \"stage-y:phases\", data: receive}]\n  - id: sig-motor-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-r:motor\", data: send}, {port: \"stage-r:phases\", data: receive}]\n  # limit switches are inputs of the controller\n  - id: sig-lim-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-x:out\", data: send}, {port: \"mc:lim1\", data: receive}]\n  - id: sig-lim-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-y:out\", data: send}, {port: \"mc:lim2\", data: receive}]\n  # the photodiode's analog signal to the DAQ unit\n  - id: sig-photo\n    class: signal\n    topology: point_to_point\n    technology: {name: Analog 0–10 V}\n    connector: BNC\n    endpoints: [{port: \"pd:out\", data: send}, {port: \"daq:ai0\", data: receive}]\n  # the TTL trigger to the laser, probed by the scope\n  - id: sig-trigger\n    class: signal\n    topology: shared\n    technology: {name: TTL trigger}\n    connector: BNC\n    endpoints: [{port: \"mc:trig\", data: send}, {port: \"laser:trig-in\", data: receive}, {port: \"scope:ch1\", role: monitor}]\n\n  # power: the supply, the breakout box, then the controller and the drives\n  - id: pwr-in\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"psu:out1\", role: supply}, {port: \"box:in\", role: load}]\n  - id: pwr-mc\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o1\", role: supply}, {port: \"mc:pwr\", role: load}]\n  - id: pwr-x\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o2\", role: supply}, {port: \"drv-x:pwr\", role: load}]\n  - id: pwr-y\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o3\", role: supply}, {port: \"drv-y:pwr\", role: load}]\n  - id: pwr-r\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o4\", role: supply}, {port: \"drv-r:pwr\", role: load}]\n\nlayout:\n  routing: {physical: orthogonal}\n  physical:\n    dmm: [-760, 0]\n    gpib-adapter: [-380, 0]\n    pc: [0, 0]\n    scope: [380, 0]\n    lab-sw: [0, 330]\n    daq: [-1140, 560]\n    mc: [0, 560]\n    drv-x: [-760, 880]\n    drv-y: [-380, 880]\n    drv-r: [0, 880]\n    box: [760, 880]\n    psu: [1140, 880]\n    pd: [-1140, 1300]\n    stage-x: [-760, 1300]\n    stage-y: [-380, 1300]\n    stage-r: [0, 1300]\n    laser: [380, 1300]\n    ls-x: [-760, 1520]\n    ls-y: [-380, 1520]\n    sig-trigger: [380, 760]\n"
 }
 ];
 
@@ -93889,6 +94841,10 @@ const attrs = keep
 .map((k) => `${k}="${n.attrs[k]}"`);
 return `<${n.tag} ${attrs.join(' ')}/>`;
 }
+function icPattern(n) {
+const [w, d] = (0, scene_1.hasClass)(n, 'ic-power') ? ['3.6', '12 3 2 3'] : (0, scene_1.hasClass)(n, 'ic-signal') ? ['1.4', '3 3'] : ['2.2', '7 3'];
+return `strokeWidth=${w};dashed=1;fixDash=1;dashPattern=${d};`;
+}
 const SWATCH_PAINT = [
 { tag: 'text', p: { fill: C.text } },
 { anc: ['icon'], p: { fill: 'none', stroke: C.icon, sw: 1.8, cap: 'round', join: 'round' } },
@@ -93918,6 +94874,10 @@ const SWATCH_PAINT = [
 { own: ['ic-line'], p: { fill: 'none', stroke: C.opaque, sw: 2.2, dash: '7 3' } },
 { own: ['ic-arrow'], p: { fill: C.opaque, stroke: 'none' } },
 { own: ['ic-bar'], p: { fill: C.devFill, stroke: C.opaque, sw: 2.2, dash: '7 3' } },
+{ own: ['ic-line', 'ic-signal'], p: { sw: 1.4, dash: '3 3' } },
+{ own: ['ic-bar', 'ic-signal'], p: { sw: 1.4, dash: '3 3' } },
+{ own: ['ic-line', 'ic-power'], p: { sw: 3.6, dash: '12 3 2 3' } },
+{ own: ['ic-bar', 'ic-power'], p: { sw: 3.6, dash: '12 3 2 3' } },
 { anc: ['dev-badge'], tag: 'rect', p: { fill: C.pill, stroke: C.text, sw: 1 } },
 { anc: ['dev-badge', 'l3'], tag: 'rect', p: { sw: 1.6 } },
 { anc: ['dev-badge'], tag: 'text', p: { size: 8.5, bold: true, fill: C.text } },
@@ -94556,7 +95516,7 @@ else if ((0, scene_1.hasClass)(n, 'network'))
 this.network(n);
 else if ((0, scene_1.hasClass)(n, 'ic') && (0, scene_1.hasClass)(n, 'bus')) {
 const ref = n.attrs['data-ref'] || '';
-const c = this.boxNode(n, ref, null, `rounded=1;absoluteArcSize=1;arcSize=8;html=0;whiteSpace=nowrap;fillColor=${C.devFill};strokeColor=${C.opaque};strokeWidth=2.2;dashed=1;fixDash=1;dashPattern=7 3;`, RANK.node, true);
+const c = this.boxNode(n, ref, null, `rounded=1;absoluteArcSize=1;arcSize=8;html=0;whiteSpace=nowrap;fillColor=${C.devFill};strokeColor=${C.opaque};${icPattern(n)}`, RANK.node, true);
 if (c)
 this.main.set(ref, c);
 }
@@ -94702,7 +95662,7 @@ return;
 const arrow = this.lineOf(n, 'ic-arrow');
 const key = ref + ((0, scene_1.hasClass)(n, 'tap') ? ':tap:' + (n.attrs['data-port'] || '') : '');
 const title = n.children.find((c) => c.tag === 'title');
-const e = this.edge(key, ref, pathPoints(line.attrs.d), `strokeColor=${C.opaque};strokeWidth=2.2;dashed=1;fixDash=1;dashPattern=7 3;endSize=9;`, 'interconnects', !(0, scene_1.hasClass)(n, 'tap'), arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
+const e = this.edge(key, ref, pathPoints(line.attrs.d), `strokeColor=${C.opaque};${icPattern(n)}endSize=9;`, 'interconnects', !(0, scene_1.hasClass)(n, 'tap'), arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
 if (!e)
 return;
 if ((0, scene_1.hasClass)(n, 'tap') && title && title.text)
@@ -94754,6 +95714,8 @@ if (pts.length)
 this.edge(`leader:${ref}:${(0, scene_1.fmt)(pts[0].x)},${(0, scene_1.fmt)(pts[0].y)}`, '', pts, `strokeColor=${C.member};strokeWidth=1;`, owner ? this.layerKey(owner[0].parent) : 'main', false);
 return;
 }
+if (n.tag === 'path' && (0, scene_1.hasClass)(n, 'ic-mark'))
+return;
 let t = null;
 let boxed = '';
 if ((0, scene_1.hasClass)(n, 'pill')) {
@@ -98678,6 +99640,8 @@ return out;
 __defs["diagram/interconnects"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.classCss = classCss;
+exports.classMark = classMark;
 exports.interconnectTitle = interconnectTitle;
 exports.interconnectNodes = interconnectNodes;
 const physical_1 = __req("layout/physical");
@@ -98700,6 +99664,17 @@ function diamond(p, ic) {
 const r = 5.5;
 return (0, scene_1.h)('path', { class: 'port opaque-port', 'data-ref': `iface:${p.device}:${p.iface}`, 'data-endpoint': 'iface', 'data-interconnect': ic, d: `M${n(p.x)} ${n(p.y - r)}L${n(p.x + r)} ${n(p.y)}L${n(p.x)} ${n(p.y + r)}L${n(p.x - r)} ${n(p.y)}Z` });
 }
+function classCss(ic) {
+return ic.class === 'signal' ? ' ic-signal' : ic.class === 'power' ? ' ic-power' : '';
+}
+function classMark(ic, x, y) {
+if (ic.class === 'signal')
+return (0, scene_1.h)('path', { class: 'ic-mark', d: `M${n(x - 5)} ${n(y)}c1.2-4.5 2.5-4.5 3.3 0s2.1 4.5 3.3 0 1.1-2 1.4-2` });
+if (ic.class === 'power')
+return (0, scene_1.h)('path', { class: 'ic-mark', d: `M${n(x + 1)} ${n(y - 6)}L${n(x - 3.5)} ${n(y + 0.5)}h4.5L${n(x - 1)} ${n(y + 6)}L${n(x + 3.5)} ${n(y - 1)}h-4.5z` });
+return null;
+}
+const MARK_W = 14;
 function longest(pts) {
 let seg = 0;
 let len = -1;
@@ -98738,7 +99713,7 @@ const eb = attachment(ic, pb);
 const ab = !!ea && !!eb && (0, interconnect_1.sends)(ea) && (0, interconnect_1.receives)(eb);
 const ba = !!ea && !!eb && (0, interconnect_1.sends)(eb) && (0, interconnect_1.receives)(ea);
 const d = pathD(pts);
-out.lines.push((0, scene_1.h)('g', { class: 'ic interconnect p2p', 'data-ref': ref, 'data-from': `${pa.device}:${pa.iface}` }, [
+out.lines.push((0, scene_1.h)('g', { class: 'ic interconnect p2p' + classCss(ic), 'data-ref': ref, 'data-from': `${pa.device}:${pa.iface}` }, [
 title,
 (0, scene_1.h)('path', { class: 'hit', d }),
 (0, scene_1.h)('path', { class: 'ic-line', d }),
@@ -98752,21 +99727,26 @@ const seg = longest(pts);
 const text = (0, interconnect_1.interconnectLabel)(ic);
 const tw = text.length * 6.4 + 8;
 const doc = (0, doc_badges_1.docsOf)(model, ref);
-const w = tw + (doc.length ? 2 * (doc_badges_1.DOC_BADGE + 4) : 0);
+const mark = ic.class === 'data' ? 0 : MARK_W;
+const w = tw + mark + (doc.length ? 2 * (doc_badges_1.DOC_BADGE + 4) : 0);
 const c = placer.place((0, labels_1.alongSegment)(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80], [0, -14, 14, -28, 28, -42, 42]), w, 14);
 extra.push((0, labels_1.centerRect)(c, w, 14));
 if (placer.leaderFrom)
 out.labels.push((0, labels_1.leaderLine)(placer.leaderFrom, (0, labels_1.centerRect)(c, w, 14), ref));
-out.labels.push((0, scene_1.h)('text', { class: 'halo ic-label', 'data-ref': ref, x: n(c.x), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
+const tx = c.x + mark / 2;
+out.labels.push((0, scene_1.h)('text', { class: 'halo ic-label', 'data-ref': ref, x: n(tx), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
+const mk = classMark(ic, tx - tw / 2 - 8, c.y);
+if (mk)
+out.labels.push(mk);
 if (doc.length)
-out.labels.push((0, doc_badges_1.docBadge)(ref, doc, c.x + tw / 2 + 2 + doc_badges_1.DOC_BADGE / 2, c.y));
+out.labels.push((0, doc_badges_1.docBadge)(ref, doc, tx + tw / 2 + 2 + doc_badges_1.DOC_BADGE / 2, c.y));
 }
 continue;
 }
 const b = boxes.get(ic.id);
 if (!b)
 continue;
-out.bars.push((0, scene_1.h)('g', { class: 'node ic interconnect bus', 'data-ref': ref }, [
+out.bars.push((0, scene_1.h)('g', { class: 'node ic interconnect bus' + classCss(ic), 'data-ref': ref }, [
 title,
 (0, scene_1.h)('rect', { class: 'ic-bar', x: n(b.cx - b.w / 2), y: n(b.cy - b.h / 2), width: n(b.w), height: n(b.h), rx: 4 }),
 (0, scene_1.h)('text', { class: 'ic-bar-label', x: n(b.cx), y: n(b.cy + physical_1.BUS_FONT / 2 - 1), 'text-anchor': 'middle', 'font-size': physical_1.BUS_FONT }, (0, interconnect_1.interconnectLabel)(ic)),
@@ -98783,7 +99763,7 @@ const end = pts[pts.length - 1];
 const track = pts.concat([{ x: b.cx, y: end.y }]);
 const sendOnly = (0, interconnect_1.sends)(e) && !(0, interconnect_1.receives)(e);
 const receiveOnly = (0, interconnect_1.receives)(e) && !(0, interconnect_1.sends)(e);
-out.lines.push((0, scene_1.h)('g', { class: 'ic interconnect tap', 'data-ref': ref, 'data-port': `${e.device}:${e.port}` }, [
+out.lines.push((0, scene_1.h)('g', { class: 'ic interconnect tap' + classCss(ic), 'data-ref': ref, 'data-port': `${e.device}:${e.port}` }, [
 (0, scene_1.h)('title', {}, `${e.device}:${e.port} on ${ic.id}: ${interconnect_1.ROLE_TEXT[e.role].toLowerCase()}${e.systemController ? ', system controller' : ''}${sendOnly ? ', sends only' : receiveOnly ? ', receives only' : ''}`),
 (0, scene_1.h)('path', { class: 'hit', d }),
 (0, scene_1.h)('path', { class: 'ic-line ic-tap', d }),

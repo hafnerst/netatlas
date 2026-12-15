@@ -13,7 +13,7 @@
  */
 import { DEVICE_TYPES, deviceTypeLabel } from '../model/device-types';
 import { Model } from '../model/types';
-import { deviceIcon } from '../diagram/icons';
+import { deviceIcon, typeGlyph } from '../diagram/icons';
 import { el, materialize } from './dom';
 import { capabilities } from '../model/capabilities';
 
@@ -138,7 +138,7 @@ export function sendersPicker(doc: Document, o: SendersPickerOpts): SendersPicke
         icon.setAttribute('viewBox', '0 0 24 24');
         icon.setAttribute('aria-hidden', 'true');
         icon.setAttribute('class', 'snd-icon');
-        icon.appendChild(materialize(deviceIcon(d.type, 0, 0, 24, d.layer3), doc, true));
+        icon.appendChild(materialize(deviceIcon(typeGlyph(d.type, d.layer3), 0, 0, 24, d.layer3), doc, true));
         items.appendChild(
           el(doc, 'label', { class: 'snd-item', for: cb.id, title: `${d.label} (${d.id}) · ${deviceTypeLabel(d.type) || 'no type'}` }, [
             cb,

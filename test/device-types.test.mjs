@@ -1,4 +1,4 @@
-// Device types: the format allows exactly the 15 types below (or no type).
+// Device types: the format allows exactly the 27 types below (or no type): 15 of networks, 12 of equipment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, validate, model, example, exampleNames, panels, scene } from './helpers.mjs';
@@ -25,7 +25,20 @@ const SPEC = [
   ['Endpoint', 'endpoint'],
   ['Cloud', 'cloud'],
   ['System', 'system'],
+  ['Controller', 'controller'],
+  ['Drive', 'drive'],
+  ['Actuator', 'actuator'],
+  ['Sensor', 'sensor'],
+  ['Detector', 'detector'],
+  ['Instrument', 'instrument'],
+  ['Source', 'source'],
+  ['Power', 'power'],
+  ['I/O module', 'io_module'],
+  ['Adapter', 'adapter'],
+  ['Connection box', 'connection_box'],
+  ['Component', 'component'],
 ];
+const NETWORK = SPEC.slice(0, 15);
 
 // (a switch says what its port carries: its VLANs; a VM and a container are guests of a host that runs them, without ports of their own)
 const HOSTS = {
@@ -39,12 +52,13 @@ const NEEDS = {
   security_gateway:
     '    services: {separation: {implementation: filtering_bridge, domains: [{name: Red, interfaces: [eth0]}, {name: Black, interfaces: [eth1]}], directions: [{from: Red, to: Black}]}}\n    interfaces: [eth0, eth1]\n',
   system: '    purpose: host\n    interfaces: [eth0]\n',
+  component: '    kind: other\n    kind_label: Filter wheel\n    interfaces: [eth0]\n',
   ap: '    services: {wireless: {networks: [{id: lan, ssid: LAN, untagged: true, radio: wlan0, security: open}]}}\n    interfaces: [eth0, wlan0]\n',
 };
 const withType = (type) =>
   `netatlas: 1\ndevices:\n  - id: d1\n${type === undefined ? '' : `    type: ${type}\n`}` + (HOSTS[type] || NEEDS[type] || `    interfaces: [${type === 'switch' ? '{id: eth0, vlans: 1}' : 'eth0'}]\n`);
 
-test('the device types are exactly the specified 15, in order, with their display names', () => {
+test('the device types are exactly the specified 27, in order, with their display names', () => {
   assert.deepEqual(types.DEVICE_TYPES.map((t) => [t.label, t.id]), SPEC);
   for (const [label, id] of SPEC) assert.equal(types.deviceTypeLabel(id), label);
 });
@@ -55,9 +69,12 @@ test('every type is accepted and has its own icon and a default tier', () => {
     const r = validate.loadModel(withType(id));
     assert.deepEqual(r.errors, [], id);
     assert.equal(r.model.devices[0].type, id);
+    assert.ok(Number.isInteger(defaultTier(id)), id);
+  }
+  // (an equipment type's icon is eq_<type>: its glyphs are checked with the diagram's icons)
+  for (const [, id] of NETWORK) {
     assert.equal(icons.iconName(id), id, `${id} has a glyph of its own`);
     glyphs.add(id);
-    assert.ok(Number.isInteger(defaultTier(id)), id);
   }
   assert.equal(glyphs.size, 15);
   // tiers keep the physical view's top-to-bottom order
@@ -106,7 +123,7 @@ test('any other value is an error at the type, with a suggestion', () => {
   }
   // without a close match the allowed values are listed
   const far = validate.loadModel(withType('mainframe')).errors[0].message;
-  assert.match(far, /\(known: router, switch, firewall, ap, load_balancer, ids_ips, vpn_gateway, security_gateway, server, vm, container, storage, endpoint, cloud, system\)/);
+  assert.match(far, /\(known: router, switch, firewall, ap, load_balancer, ids_ips, vpn_gateway, security_gateway, server, vm, container, storage, endpoint, cloud, system, controller, drive, actuator, sensor, detector, instrument, source, power, io_module, adapter, connection_box, component\)/);
   // the removed types say what they became
   assert.match(validate.loadModel(withType('gateway')).errors[0].message, /unknown device type "gateway" \(.*vpn_gateway.*\)/);
   assert.match(validate.loadModel(withType('proxy')).errors[0].message, /unknown device type "proxy" \(an application proxy is a server, vm or container; a boundary between security domains is a security_gateway\)/);

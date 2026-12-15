@@ -19,26 +19,49 @@
  *   Controller and target, Peer, Monitor (receive only). Data direction is
  *   each attachment's (send, receive, both); the order of the endpoints
  *   means nothing. "Both" is not full duplex and makes no replies.
- *   A System may pass data between explicitly grouped opaque ports
- *   (`opaque_transit:`), of one technology; nothing else joins two
- *   interconnects (not a chassis, not a device, not a technology name).
+ *   A System or an equipment device may pass data between explicitly
+ *   grouped opaque ports (`opaque_transit:`), of one technology (an
+ *   adapter or an I/O module may convert: USB → GPIB); nothing
+ *   else joins two interconnects (not a chassis, not a device, not a
+ *   technology name).
+ *
+ *   An interconnect's class (`class:`) says what it carries: data (the
+ *   default), a signal or power. A signal's attachments are peers, each an
+ *   output (data: send), an input (receive) or both, or monitors (a
+ *   probe); a power line's are its supply and its loads (role required, no
+ *   data direction). Neither has an access model, a protocol or
+ *   illustrative traffic: only data moves. A transit group passes on one
+ *   class only (a signal or power may change technology there: a breakout,
+ *   a converter, a PDU). What powers what and which signals a device takes
+ *   and gives: model/power-signal.ts.
  *
  * DOM-free.
  */
-import { Device, IcAccess, IcAttachment, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort } from './types';
+import { Device, IcAccess, IcAttachment, IcClass, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort } from './types';
 import { Support } from './support';
 
+export const IC_CLASSES: readonly IcClass[] = ['data', 'signal', 'power'];
 export const IC_TOPOLOGIES: readonly IcTopology[] = ['point_to_point', 'shared'];
 export const IC_ACCESS: readonly IcAccess[] = ['peer', 'controller_target'];
-export const IC_ROLES: readonly IcRole[] = ['controller', 'target', 'controller_target', 'peer', 'monitor'];
+export const IC_ROLES: readonly IcRole[] = ['controller', 'target', 'controller_target', 'peer', 'monitor', 'supply', 'load'];
+
+/** The roles an attachment may have on an interconnect of a class (data: by its access, see validation). */
+export const CLASS_ROLES: { [k in IcClass]: readonly IcRole[] } = {
+  data: ['controller', 'target', 'controller_target', 'peer', 'monitor'],
+  signal: ['peer', 'monitor'],
+  power: ['supply', 'load'],
+};
+export const CLASS_TEXT: { [k in IcClass]: string } = { data: 'Data', signal: 'Signal', power: 'Power' };
 export const IC_DATA: readonly IcData[] = ['both', 'send', 'receive'];
 
 export const TOPOLOGY_TEXT: { [k in IcTopology]: string } = { point_to_point: 'Point to point', shared: 'Shared medium (bus)' };
 export const ACCESS_TEXT: { [k in IcAccess]: string } = { peer: 'Peers', controller_target: 'Controller / Target (Master / Slave)' };
-export const ROLE_TEXT: { [k in IcRole]: string } = { controller: 'Controller (Master)', target: 'Target (Slave)', controller_target: 'Controller and target', peer: 'Peer', monitor: 'Monitor (receives only)' };
+export const ROLE_TEXT: { [k in IcRole]: string } = { controller: 'Controller (Master)', target: 'Target (Slave)', controller_target: 'Controller and target', peer: 'Peer', monitor: 'Monitor (receives only)', supply: 'Supply', load: 'Load' };
 /** compact role badges for the diagram */
-export const ROLE_BADGE: { [k in IcRole]: string } = { controller: 'C', target: 'T', controller_target: 'C/T', peer: 'P', monitor: 'M' };
+export const ROLE_BADGE: { [k in IcRole]: string } = { controller: 'C', target: 'T', controller_target: 'C/T', peer: 'P', monitor: 'M', supply: 'S', load: 'L' };
 export const DATA_TEXT: { [k in IcData]: string } = { both: 'Sends and receives', send: 'Sends only', receive: 'Receives only' };
+/** a signal attachment's direction (its `data`) */
+export const SIGNAL_DATA_TEXT: { [k in IcData]: string } = { both: 'Input and output', send: 'Output', receive: 'Input' };
 
 /**
  * Suggestions for the editor — configuration helpers only, never a protocol
@@ -64,6 +87,11 @@ export const PROTOCOL_SUGGESTIONS: readonly string[] = ['Modbus RTU', 'CANopen',
 /** The technology as one text: "USB 2.0", "CAN FD", "Custom revision B". */
 export function technologyText(ic: Pick<Interconnect, 'technology'>): string {
   return ic.technology.version ? `${ic.technology.name} ${ic.technology.version}` : ic.technology.name;
+}
+
+/** The conversion between two interconnects a transit joins, "USB → GPIB" ('' when they share a technology). */
+export function conversionText(from: Pick<Interconnect, 'technology'>, to: Pick<Interconnect, 'technology'>): string {
+  return from.technology.name.toLowerCase() === to.technology.name.toLowerCase() ? '' : `${from.technology.name} → ${to.technology.name}`;
 }
 
 /** Can an attachment send / receive data on its interconnect? (A monitor only receives.) */
@@ -174,6 +202,8 @@ export interface OpaqueHop {
   initiator: IcAttachment;
   /** the System it crossed to reach this hop's interconnect (its transit group) */
   via?: string;
+  /** after a transit that converts (an adapter): the technologies, "USB → GPIB" */
+  convert?: string;
 }
 
 /** What the route search reads of a model (its index, or a scoped model's). */
@@ -208,8 +238,9 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
   const init = attachmentOf(index, initiator);
   if (!init) return `the initiator ${initiator} is on no interconnect`;
   if (!attachmentOf(index, to)) return `${to} is on no interconnect`;
+  if (src.ic.class !== 'data') return `${from} is on ${src.ic.id}, a ${CLASS_TEXT[src.ic.class].toLowerCase()} interconnect: only data interconnects move illustrative data`;
   if (init.ic.id !== src.ic.id) return `the initiator ${initiator} is not on ${src.ic.id}, the data source's interconnect`;
-  type State = { at: { ic: Interconnect; a: IcAttachment }; hops: OpaqueHop[]; via?: string };
+  type State = { at: { ic: Interconnect; a: IcAttachment }; hops: OpaqueHop[]; via?: string; convert?: string };
   const seen = new Set<string>([from]);
   let refusedTo: string | null = null;
   let refused: string | null = null;
@@ -219,7 +250,7 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
     for (const st of layer) {
       const others = st.at.ic.endpoints.filter((x) => x !== st.at.a).sort((x, y) => cmpS(`${x.device}:${x.port}`, `${y.device}:${y.port}`));
       for (const b of others) {
-        const hop: OpaqueHop = { ic: st.at.ic, from: st.at.a, to: b, initiator: st.hops.length ? st.at.a : init.a, via: st.via };
+        const hop: OpaqueHop = { ic: st.at.ic, from: st.at.a, to: b, initiator: st.hops.length ? st.at.a : init.a, via: st.via, ...(st.convert ? { convert: st.convert } : {}) };
         const key = `${b.device}:${b.port}`;
         // (a hop its interconnect's rule refuses is never taken: it marks nothing and ends nothing)
         const why = hopRule(hop.ic, hop.from, hop.to, hop.initiator);
@@ -237,9 +268,11 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
           const k = `${b.device}:${p}`;
           if (p === b.port || seen.has(k)) continue;
           const on = attachmentOf(index, k);
-          if (!on) continue;
+          // (a transit group passes on one class: data never leaves for a signal or a power line)
+          if (!on || on.ic.class !== 'data') continue;
           seen.add(k);
-          next.push({ at: on, hops: st.hops.concat([hop]), via: b.device });
+          const convert = conversionText(hop.ic, on.ic);
+          next.push({ at: on, hops: st.hops.concat([hop]), via: b.device, ...(convert ? { convert } : {}) });
         }
       }
     }
@@ -279,6 +312,6 @@ export function scopedTraffic(index: OpaqueIndex, ic: Interconnect, keep: (devic
 /** What NetAtlas does for the non-IP interconnects (the support catalog, docs/SUPPORT.md). */
 export const IC_SUPPORT: Support = {
   level: 'configured',
-  does: 'Opaque ports and point-to-point or shared interconnects validated (endpoints, roles against the access, data directions, transit groups of one technology on Systems), drawn in the physical view, edited and found; illustrative data moves along them one way, hop by hop under their roles, directions, explicit transit and failures (an interconnect, an attachment, a port, a device), and says why it stops.',
-  not: 'any technology or application protocol (enumeration, addressing, arbitration, collisions, framing, timing, bandwidth, acknowledgment, replies); conversion between technologies; electrical faults; the IP side and Analyze never use them.',
+  does: 'Opaque ports and point-to-point or shared interconnects validated (endpoints, roles against the access, data directions, transit groups of one technology on Systems and equipment), signal and power interconnects validated (their roles, outputs and inputs, supplies and loads, transit of one class) and followed for Powered by and Supplies, drawn in the physical view, edited and found; illustrative data moves along them one way, hop by hop under their roles, directions, explicit transit and failures (an interconnect, an attachment, a port, a device), and says why it stops.',
+  not: 'any technology or application protocol (enumeration, addressing, arbitration, collisions, framing, timing, bandwidth, acknowledgment, replies); conversion between technologies; anything electrical (voltages, currents, impedance, faults); signals and power carry no illustrative data, and a power failure reaches no outage or single-point analysis; the IP side and Analyze never use them.',
 };

@@ -73,6 +73,8 @@ export function readDeviceModel(r: Reader, c: Ctx, m: YMap, dpath: string, dev: 
       }
     }
   }
+  // a Component is named by its kind only: kind other with its kind_label
+  if (def && def.kindRequired && isNull(kn)) c.error(m, dpath + '.kind', `${aType(dev.type)} is named by its kind: write kind: other and its kind_label (e.g. "Filter wheel")`, { key: 'kind' });
   if (kl !== undefined && dev.kind !== 'other' && (dev.kind !== undefined || isNull(kn))) {
     c.error(get(m, 'kind_label') as YNode, dpath + '.kind_label', `kind_label names a kind "other"; ${dev.kind ? `"${dev.id}" is of kind "${dev.kind}" — delete kind_label` : `"${dev.id}" has no kind — write kind: other, or delete kind_label`}`);
   }

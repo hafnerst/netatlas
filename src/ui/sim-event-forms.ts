@@ -531,7 +531,7 @@ export class IfaceForm {
 }
 
 /**
- * Send illustrative data: abstract data along the non-IP interconnects
+ * Send illustrative data: abstract data along the non-IP data interconnects (never a signal or power line)
  * (analysis/sim/opaque.ts) — an interconnect, the attachment that initiates
  * it, where the data comes from and where it goes (another port, or every
  * port of the interconnect that receives), Count, Interval and a size. The
@@ -606,7 +606,7 @@ export class OpaqueForm {
     const sim = this.host.sim();
     const m = sim.model;
     const k = (e: { device: string; port: string }): string => `${e.device}:${e.port}`;
-    fill(this.doc, this.ic, [{ value: '', label: 'Select…' } as Opt].concat(m.interconnects.map((x) => ({ value: x.id, label: `${x.id} — ${technologyText(x)}` }))));
+    fill(this.doc, this.ic, [{ value: '', label: 'Select…' } as Opt].concat(m.interconnects.filter((x) => x.class === 'data').map((x) => ({ value: x.id, label: `${x.id} — ${technologyText(x)}` }))));
     const ic = m.index.interconnects.get(this.ic.value);
     const eps = ic ? ic.endpoints : [];
     const first = ic ? 'Select…' : 'Choose an interconnect first';
@@ -673,8 +673,10 @@ export class OpaqueFailForm {
     const sim = this.host.sim();
     const o = sim.opaqueDown();
     const opts: Opt[] = [{ value: '', label: 'Select…' }];
-    for (const ic of sim.model.interconnects) opts.push({ value: 'interconnect=' + ic.id, label: `Interconnect ${ic.id}${o.failed.has(ic.id) ? ' (failed)' : ''}`, disabled: o.failed.has(ic.id) });
-    for (const ic of sim.model.interconnects)
+    // (only data interconnects: nothing of a signal or power line is simulated)
+    const dataIcs = sim.model.interconnects.filter((x) => x.class === 'data');
+    for (const ic of dataIcs) opts.push({ value: 'interconnect=' + ic.id, label: `Interconnect ${ic.id}${o.failed.has(ic.id) ? ' (failed)' : ''}`, disabled: o.failed.has(ic.id) });
+    for (const ic of dataIcs)
       for (const e of ic.endpoints) {
         const key = `${e.device}:${e.port}`;
         const off = o.detached.has(ic.id + '|' + key);

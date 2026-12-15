@@ -18,7 +18,8 @@
  * (model/derive.ts portL2), the consistency findings (analysis/checks.ts
  * runChecks), the election of a virtual address (analysis/trace.ts vipHolder).
  */
-import { Device, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
+import { Device, IcClass, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
+import { ROLE_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { compareNames } from '../model/order';
 import { INVISIBLE } from '../model/doc-tree';
 import { lagOf, portL2, vlanRangesShown, endL2 } from '../model/derive';
@@ -56,6 +57,8 @@ export interface PlanEnd {
 export interface CableRow {
   /** 'link' (a cable of `links`) or 'interconnect' (a non-IP one) */
   kind: 'link' | 'interconnect';
+  /** an interconnect's class (data, signal or power); '' for a cable */
+  class: '' | 'data' | 'signal' | 'power';
   /** the id the label carries: the link's `cable`, else its `id` (an interconnect's `id`) */
   cableId: string;
   /** which one `cableId` is: 'cable' (written as the cable's own id), 'id' (the entry's id: no cable id is written) */
@@ -70,6 +73,10 @@ export interface CableRow {
   wirelessNetwork: string;
   /** the interconnect's technology, protocol and connector, as text ('' for a link) */
   technology: string;
+  /** what it carries: data (every link, a data interconnect), a signal or power (model/interconnect.ts) */
+  cls: IcClass;
+  /** each end's part, in the order of `a`, `b`, `more`: on a signal "Output", "Input", "Input and output" or "Monitor", on power "Supply" or "Load"; empty for data */
+  endRoles: string[];
   /** end A and end B (a shared interconnect: its first two attachments; the rest in `more`) */
   a: PlanEnd;
   b: PlanEnd;
@@ -332,6 +339,7 @@ export function buildCablePlan(model: Model): CablePlan {
     const id = l.cable !== undefined && l.cable !== '' ? l.cable : l.id;
     cables.push({
       kind: 'link',
+      class: '',
       cableId: id,
       cableIdSource: l.cable !== undefined && l.cable !== '' ? 'cable' : 'id',
       id: l.id,
@@ -341,6 +349,8 @@ export function buildCablePlan(model: Model): CablePlan {
       direction: l.direction === 'unidirectional' ? `one way: ${endName(a)} → ${endName(b)}` : 'both ways',
       wirelessNetwork: l.wirelessNetwork || '',
       technology: '',
+      cls: 'data',
+      endRoles: [],
       a,
       b,
       more: [],
@@ -363,6 +373,7 @@ export function buildCablePlan(model: Model): CablePlan {
       .join(', ');
     cables.push({
       kind: 'interconnect',
+      class: ic.class,
       cableId: ic.id,
       cableIdSource: 'id',
       id: ic.id,
@@ -372,6 +383,8 @@ export function buildCablePlan(model: Model): CablePlan {
       direction: ic.topology === 'shared' ? 'shared medium' : 'both ways',
       wirelessNetwork: '',
       technology: tech,
+      cls: ic.class,
+      endRoles: ic.class === 'data' ? [] : ic.endpoints.map((e) => (e.role === 'monitor' ? 'Monitor' : ic.class === 'power' ? ROLE_TEXT[e.role] : SIGNAL_DATA_TEXT[e.data])),
       a,
       b,
       more: ends.slice(2).map(endName),
@@ -542,7 +555,11 @@ export function buildCablePlan(model: Model): CablePlan {
   for (const c of cables) {
     const where = `${c.cableId} (${endName(c.a)} ↔ ${endName(c.b)})`;
     if (c.kind === 'interconnect') {
-      add('link', `Interconnect ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}`);
+      const what = c.class === 'power' ? 'Power line' : c.class === 'signal' ? 'Signal line' : 'Interconnect';
+      add('link', `${what} ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}`);
+      // (what an installer measures: the physical line, not something NetAtlas checks)
+      if (c.class === 'power') add('link', `Power line ${c.cableId}: the supply is present at the load`, c.technology || 'technology not stated');
+      else if (c.class === 'signal') add('link', `Signal line ${c.cableId}: the signal arrives at its input`, c.technology || 'technology not stated');
       continue;
     }
     const sp = c.a.speed || c.b.speed || c.speed;

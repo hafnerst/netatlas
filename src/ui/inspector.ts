@@ -28,10 +28,10 @@ import { CHECKS } from '../analysis/checks';
 import { nextFreeChoices } from '../analysis/addressing';
 import { builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
 import { SelectionContext, contextState } from '../model/queries';
-import { DEVICE_TYPES, isDeviceType, deviceTypeInText, kindsOf, modesOf, purposeDef, hasPurpose, ROLES, SYSTEM_PURPOSES } from '../model/device-types';
+import { DEVICE_TYPES, TYPE_GROUPS, isDeviceType, deviceTypeInText, kindsOf, modesOf, purposeDef, hasPurpose, ROLES, SYSTEM_PURPOSES } from '../model/device-types';
 import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
-import { Endpoint, endpointText } from '../model/types';
+import { Endpoint, IcClass, IcRole, endpointText } from '../model/types';
 import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
 import { MAX_DOCS, docHref, docListsOf, docSuggestions } from '../model/doc-link';
@@ -40,7 +40,8 @@ import { suggestedServices } from '../analysis/identity';
 import { askAssignVlans, AssignPort } from './assign-vlans';
 import { Suggestion, netSuggestions, peerAsSuggestions, asnSuggestions, distanceSuggestions, generateMac, nextFreeContainerAddr, platformOui, groupSuggestions, mtuSuggestions, nextInterfaceName, routePrefixSuggestions, routerIdSuggestions, virtualIpSuggestions, vlanChoices, vlanSuggestions, vrfCaseVariants, vrfChoices } from '../analysis/helpers';
 import { Device, Model, relationDevices } from '../model/types';
-import { ACCESS_TEXT, DATA_TEXT, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
+import { ACCESS_TEXT, CLASS_ROLES, CLASS_TEXT, DATA_TEXT, IC_CLASSES, IC_TOPOLOGIES, PROTOCOL_SUGGESTIONS, ROLE_TEXT, SIGNAL_DATA_TEXT, TECHNOLOGY_SUGGESTIONS, TOPOLOGY_TEXT } from '../model/interconnect';
+import { technologySuggestions } from './ic-class';
 import { deviceAttributes, interfaceAttributes, relationAttributes, vlanAttributes } from '../analysis/sim/attrs';
 import { ParamDef as SimParamDef, ParamValue, SimParams, ceRef, deviceParamByYaml, fieldText, fieldUnit, formatValue, hvRef, ifaceRef, parseValue, relRef, scopeRef, serviceParams, vlanRef, vswRef, zoneRef } from '../analysis/sim/params';
 import { derivedRecords } from '../model/netservices';
@@ -1530,19 +1531,22 @@ export class Editor {
       g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o, 'text', undefined, 'Empty: its technology names it in the diagram.'), this.docField(base, o)], 'identity');
       const tname = (doc.text(base.concat('technology', 'name')) || '').toLowerCase();
       const known = TECHNOLOGY_SUGGESTIONS.find((t) => t.name.toLowerCase() === tname);
+      const cls = this.icClassOf(base);
       g('Technology', [
-        this.textField(base.concat('technology', 'name'), 'Technology *', 'icTechnology', 'text', TECHNOLOGY_SUGGESTIONS.map((t) => t.name), 'Required. Suggestions only — any name may be written. Physical modelling: no protocol of it is simulated.', 'USB, RS-485, CAN, VME, PCIe …'),
+        this.field('Class', this.labelledSelect(base.concat('class'), o, IC_CLASSES.filter((c) => c !== 'data').map((c) => [c, CLASS_TEXT[c]] as [string, string]), CLASS_TEXT.data, 'ic-class'), base.concat('class'), 'Data (the default): bytes move along it. Signal: an analog or digital signal, trigger, encoder or motor phases. Power: a supply line, with supplies and loads. Only data interconnects carry illustrative data.'),
+        this.textField(base.concat('technology', 'name'), 'Technology *', 'icTechnology', 'text', technologySuggestions(cls), cls === 'power' ? 'Required: the supply, e.g. 24 V DC or 230 V AC. Suggestions only.' : 'Required. Suggestions only — any name may be written. Physical modelling: no protocol of it is simulated.', cls === 'power' ? '24 V DC, 230 V AC …' : cls === 'signal' ? 'TTL trigger, Analog 0–10 V …' : 'USB, RS-485, CAN, VME, PCIe …'),
         this.textField(base.concat('technology', 'version'), 'Version / revision', 'icTechnology', 'text', known ? known.versions : [], 'Text as written: "2.0", "FD", "revision B".'),
         this.field('Topology *', this.labelledSelect(base.concat('topology'), o, IC_TOPOLOGIES.map((t) => [t, TOPOLOGY_TEXT[t]] as [string, string]), 'Select topology'), base.concat('topology'), known ? `${known.name} is usually ${TOPOLOGY_TEXT[known.topology].toLowerCase()}.` : 'Point to point: exactly two ports. Shared: one medium (a bus) with its attachments.'),
-        this.field('Access', this.labelledSelect(base.concat('access'), o, [['controller_target', ACCESS_TEXT.controller_target]], ACCESS_TEXT.peer), base.concat('access'), 'Controllers initiate transfers with targets (several controllers are allowed; no arbitration is simulated), or all participants are peers.'),
+        cls === 'data' ? this.field('Access', this.labelledSelect(base.concat('access'), o, [['controller_target', ACCESS_TEXT.controller_target]], ACCESS_TEXT.peer), base.concat('access'), 'Controllers initiate transfers with targets (several controllers are allowed; no arbitration is simulated), or all participants are peers.') : null,
       ], 'technology');
       g('Endpoints', [this.icEndpoints(base)], 'endpoints');
       // the protocol it carries and its connector: optional, folded until they are used
       const more = !!doc.get(base.concat('protocol')) || !!doc.get(base.concat('connector'));
       const det = this.e('details', { class: 'fgroup ic-more', 'data-group': 'ic-more' }, [
-        this.e('summary', { class: 'fgroup-title' }, [this.e('span', { role: 'heading', 'aria-level': '4' }, ['Carried protocol and connector'])]),
-        this.textField(base.concat('protocol', 'name'), 'Application protocol', 'icTechnology', 'text', PROTOCOL_SUGGESTIONS.slice(), 'What it carries, if it matters (Modbus RTU over RS-485 …): descriptive.'),
-        this.textField(base.concat('protocol', 'version'), 'Protocol version', 'icTechnology', 'text'),
+        this.e('summary', { class: 'fgroup-title' }, [this.e('span', { role: 'heading', 'aria-level': '4' }, [cls === 'data' ? 'Carried protocol and connector' : 'Connector'])]),
+        // (a signal or power interconnect carries no protocol)
+        cls === 'data' ? this.textField(base.concat('protocol', 'name'), 'Application protocol', 'icTechnology', 'text', PROTOCOL_SUGGESTIONS.slice(), 'What it carries, if it matters (Modbus RTU over RS-485 …): descriptive.') : null,
+        cls === 'data' ? this.textField(base.concat('protocol', 'version'), 'Protocol version', 'icTechnology', 'text') : null,
         this.textField(base.concat('connector'), 'Connector', o, 'text', ['USB-A', 'USB-B', 'USB-C', 'DB9', 'RJ45', 'M12', 'VPX'], 'Descriptive: it decides nothing.'),
       ]);
       if (more) det.setAttribute('open', '');
@@ -4563,7 +4567,12 @@ export class Editor {
     s.appendChild(this.e('option', { value: '' }, ['Select device type']));
     if (!current) s.classList.add('unset');
     if (current && !isDeviceType(current)) s.appendChild(this.e('option', { value: current }, [current + ' (not a valid type)']));
-    for (const t of DEVICE_TYPES) s.appendChild(this.e('option', { value: t.id }, [t.label]));
+    // by group (Network, Security, Compute, Equipment, General), each in the format's order
+    for (const g of TYPE_GROUPS) {
+      const og = this.e('optgroup', { label: g.label });
+      for (const t of DEVICE_TYPES) if (t.group === g.id) og.appendChild(this.e('option', { value: t.id }, [t.label]));
+      if (og.childNodes.length) s.appendChild(og);
+    }
     s.value = current;
     return this.field('Type', s, p, 'Chooses the icon and the default row in the physical view.');
   }
@@ -4749,7 +4758,7 @@ export class Editor {
     const tpath = base.concat('opaque_transit');
     if (caps.opaqueTransit || doc.get(tpath)) {
       const opaque = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && e.id && doc.text(e.path.concat('stack')) === 'opaque').map((e) => e.id as string);
-      const kids: Array<HTMLElement | null> = [this.e('p', { class: 'help' }, [opaque.length ? 'Passes data only between the ports of one group (a fabric switch, an active hub), of one technology: nothing is converted, and without a group nothing passes.' : 'No opaque port yet: set a port’s stack to Opaque first.'])];
+      const kids: Array<HTMLElement | null> = [this.e('p', { class: 'help' }, [opaque.length ? 'Passes data, or power or a signal of one class, only between the ports of one group (a fabric switch, an active hub, a PDU, a breakout box), and without a group nothing passes. Data is converted between technologies only by an Adapter or an I/O module (USB → GPIB); elsewhere a group is of one technology.' : 'No opaque port yet: set a port’s stack to Opaque first.'])];
       const tn = doc.get(tpath);
       const n = tn && tn.kind === 'seq' ? tn.items.length : 0;
       for (let j = 0; j < n; j++) {
@@ -4783,8 +4792,10 @@ export class Editor {
     const model = doc.result.model;
     const ep = base.concat('endpoints');
     const self = doc.text(base.concat('id')) || '';
-    const access = doc.text(base.concat('access')) === 'controller_target' ? 'controller_target' : 'peer';
-    const roles = access === 'peer' ? (['peer', 'monitor'] as const) : (['controller', 'target', 'controller_target', 'monitor'] as const);
+    const cls = this.icClassOf(base);
+    const access = cls === 'data' && doc.text(base.concat('access')) === 'controller_target' ? 'controller_target' : 'peer';
+    // by class: data by its access, a signal's peers and monitors, a power line's supplies and loads
+    const roles: readonly IcRole[] = cls === 'data' ? (access === 'peer' ? (['peer', 'monitor'] as const) : (['controller', 'target', 'controller_target', 'monitor'] as const)) : CLASS_ROLES[cls];
     // the opaque ports of the model that are free (or this interconnect's own)
     const free: string[] = [];
     if (model) for (const d of model.devices) for (const op of d.opaquePorts) {
@@ -4802,14 +4813,20 @@ export class Editor {
         this.e('div', { class: 'svc-card ic-endpoint', role: 'group', 'aria-label': `Endpoint ${j + 1}${port ? ': ' + port : ''}` }, [
           this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [port || `Endpoint ${j + 1}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this endpoint', 'aria-label': `Remove endpoint ${j + 1}` }, ['×'])]),
           this.field('Port *', this.selectEl(ip.concat('port'), 'text', 'icEndpoint', free.filter((x) => x === port || !this.listTextsAt(ep, 'port').includes(x)), port, 'Select an opaque port', { 'aria-label': `Endpoint ${j + 1}: port` }), ip.concat('port'), free.length ? undefined : 'No free opaque port: set a port\'s stack to Opaque on its device first.'),
-          this.field(access === 'peer' ? 'Role' : 'Role *', this.labelledSelect(ip.concat('role'), 'icEndpoint', roles.map((r) => [r, ROLE_TEXT[r]] as [string, string]), access === 'peer' ? ROLE_TEXT.peer : 'Select role'), ip.concat('role'), 'On this interconnect only. A target is not receive-only: a controller may read from it.'),
-          this.field('Data', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', DATA_TEXT.send], ['receive', DATA_TEXT.receive]], DATA_TEXT.both), ip.concat('data'), 'What this port does with data here. Both is not full duplex, and no reply is made because of it.'),
+          this.field(access === 'peer' && cls !== 'power' ? 'Role' : 'Role *', this.labelledSelect(ip.concat('role'), 'icEndpoint', roles.map((r) => [r, ROLE_TEXT[r]] as [string, string]), access === 'peer' && cls !== 'power' ? ROLE_TEXT.peer : 'Select role'), ip.concat('role'), cls === 'power' ? 'Supply feeds the line, load takes from it. A load may have two supplies (redundancy).' : cls === 'signal' ? 'A monitor only listens (a scope probe).' : 'On this interconnect only. A target is not receive-only: a controller may read from it.'),
+          cls === 'power' ? null : cls === 'signal' ? this.field('Direction', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', SIGNAL_DATA_TEXT.send], ['receive', SIGNAL_DATA_TEXT.receive]], SIGNAL_DATA_TEXT.both), ip.concat('data'), 'What this port does with the signal: an output sends it, an input receives it.') : this.field('Data', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', DATA_TEXT.send], ['receive', DATA_TEXT.receive]], DATA_TEXT.both), ip.concat('data'), 'What this port does with data here. Both is not full duplex, and no reply is made because of it.'),
           access === 'controller_target' ? this.field('System controller', this.selectEl(ip.concat('system_controller'), 'yesno', 'icEndpoint', ['true'], doc.text(ip.concat('system_controller')) || '', 'no'), ip.concat('system_controller'), 'Descriptive (an arbiter, a slot-1 controller): no arbitration is simulated.') : null,
         ]),
       );
     }
     box.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(ep), 'data-what': 'endpoint' }, ['+ Add endpoint'])]));
     return box;
+  }
+
+  /** An interconnect's class as written (data when none, or an unknown one). */
+  private icClassOf(base: Path): IcClass {
+    const c = this.doc.text(base.concat('class'));
+    return c === 'signal' || c === 'power' ? c : 'data';
   }
 
   /** The values of one key in each map of a list (a list of endpoints' ports). */
@@ -4853,9 +4870,9 @@ export class Editor {
   }
 
   /** A select of [value, label] pairs at a path (a value that is not one of them is kept and marked). */
-  private labelledSelect(p: Path, order: string, options: Array<[string, string]>, emptyLabel: string): HTMLSelectElement {
+  private labelledSelect(p: Path, order: string, options: Array<[string, string]>, emptyLabel: string, t = 'text'): HTMLSelectElement {
     const cur = this.doc.text(p) || '';
-    const sel = this.e('select', { 'data-p': J(p), 'data-t': 'text', 'data-o': order }) as HTMLSelectElement;
+    const sel = this.e('select', { 'data-p': J(p), 'data-t': t, 'data-o': order }) as HTMLSelectElement;
     sel.appendChild(this.e('option', { value: '' }, [emptyLabel]));
     if (cur && !options.some((x) => x[0] === cur)) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not supported)']));
     for (const [v, l] of options) sel.appendChild(this.e('option', { value: v }, [l]));
@@ -5963,6 +5980,11 @@ export class Editor {
         const key = target.getAttribute('data-key') as string;
         doc.setSnooping(Number(target.getAttribute('data-index')), key, val as '' | 'enabled' | 'disabled');
         note = `IGMP / MLD snooping of VLAN ${key.replace('-', '–')}: ${val || 'not configured (an error until chosen)'}.`;
+        break;
+      }
+      case 'ic-class': {
+        const gone = doc.setInterconnectClass(p.slice(0, -1), (trimmed || '') as '' | 'data' | 'signal' | 'power');
+        note = `${CLASS_TEXT[(trimmed || 'data') as IcClass]} interconnect.` + (gone.length ? ` Removed what it does not allow: ${gone.join(', ')}.` : '');
         break;
       }
       case 'text':

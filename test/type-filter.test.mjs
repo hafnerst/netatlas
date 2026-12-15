@@ -39,7 +39,7 @@ test('the Device types filter sits next to Devices; the Endpoints and Servers sw
   const s = new Session(model(example('device-types.yaml')));
   assert.equal(s.state.hiddenTypes.size, 0);
   assert.equal(s.isFiltered(), false);
-  assert.ok(DEVICE_TYPES.length === 15);
+  assert.ok(DEVICE_TYPES.length === 27);
 });
 
 test('switches by kind: Layer 2 and Layer 3 switches can be hidden apart; both kinds off hides every switch', () => {

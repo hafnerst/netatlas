@@ -337,7 +337,7 @@ export class OpaqueSim {
         ['Technology', technologyText(h.ic) + (h.ic.protocol ? ` (carrying ${h.ic.protocol.name}${h.ic.protocol.version ? ' ' + h.ic.protocol.version : ''})` : '')],
         ['Initiated by', `${s.initiator} (${ROLE_TEXT[h.initiator.role].toLowerCase()})`],
         ['Data', `from ${s.from} to ${d.to}, ${s.size} bytes (illustrative)`],
-        ['This hop', `${fk} (${DATA_TEXT[h.from.data].toLowerCase()}) → ${tk} (${DATA_TEXT[h.to.data].toLowerCase()})${h.via ? `, after crossing ${h.via}'s transit` : ''}`],
+        ['This hop', `${fk} (${DATA_TEXT[h.from.data].toLowerCase()}) → ${tk} (${DATA_TEXT[h.to.data].toLowerCase()})${h.via ? `, after crossing ${h.via}'s transit${h.convert ? ` (${h.convert})` : ''}` : ''}`],
         ['Way', d.path],
         ['Decision', `allowed: ${fk} ${sends(h.from) ? 'sends' : '—'}, ${tk} ${receives(h.to) ? 'receives' : '—'}; ${h.ic.access === 'peer' ? 'peers send their own data' : `the controller ${h.initiator.device}:${h.initiator.port} initiates`}`],
         ...(run.source ? [['Started by', `the model (${run.source}), with the simulation`] as [string, string]] : []),

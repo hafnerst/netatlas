@@ -1035,9 +1035,11 @@ with the simulation).
 * **Text, not semantics.** Technology, version, protocol and connector are
   free text: nothing checks that a USB version matches on both ends, that
   a connector fits, or that an RS-232 line is short enough.
-* **No conversion.** A transit group passes data between ports of one
-  technology only; a converter or gateway (USB to serial, CAN to
-  Ethernet) is not modelled as such.
+* **Conversion only where written.** A transit group passes data between
+  ports of one technology, except on an Adapter or an I/O module, whose
+  group may join data connections of different technologies (a USB–GPIB
+  adapter). Nothing is converted on any other type, and what an adapter
+  does to the data (framing, rates, protocol) is not modelled.
 * **No coupling with the IP side.** An opaque port's device being powered
   off stops its data; nothing else of the IP simulation affects or is
   affected by an interconnect. Its failure is a failure of the connection
@@ -1045,6 +1047,38 @@ with the simulation).
   inferred.
 * **Not in Analyze.** Paths, outage impact, failure domains,
   requirements and experiments cover the IP side only.
+
+## Equipment, signals and power
+
+**Implemented.** Twelve equipment device types (Controller, Drive, Actuator,
+Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection
+box, Component) with kinds, and interconnects of class `signal` and `power`
+beside `data`, with their roles (output, input, monitor; supply, load),
+structural warnings, transit by class, and the derived *Powered by*,
+*Supplies* and signal inputs and outputs, in the details panel, the design
+report and the cable plan.
+
+**Simplifications.**
+
+* **No power-failure analysis.** Switching off a supply, a PDU or a breakout
+  box does not show in Outage impact, Single points of failure or the
+  simulation. *Powered by* is read from the model, not computed from a
+  failure.
+* **Long power and signal lists are cut.** A port lists its 32 nearest
+  supplies, loads, inputs or outputs, and a way names at most 16
+  pass-through devices; in a loop of PDUs the devices named are one way
+  round, not necessarily the shortest from that port.
+* **Signals are not simulated.** A signal or power interconnect carries no
+  illustrative data, no `traffic:`, and no timing or waveform.
+* **Nothing electrical is checked.** Voltage, current, impedance, polarity,
+  grounding and connector fit are text: a 24 V line may feed a 5 V load
+  without a finding.
+* **Equipment is a host on the IP side.** With a network interface it acts
+  like a server or storage host (an address, DHCP, ping): it forwards and
+  routes nothing, and does not send test traffic. The Analyze tasks cover
+  its IP side only.
+* **Types are a fixed list.** There are no user-defined types: a device that
+  fits none is a Component with a kind name.
 
 ## Model and editing
 

@@ -80,10 +80,13 @@ export interface Capabilities {
   /**
    * may pass illustrative data between explicitly grouped opaque ports
    * (`opaque_transit:`, model/interconnect.ts): a System as a fabric
-   * switch module or an active hub — the one generic transit of the
-   * non-IP side, never per technology, never implied
+   * switch module or an active hub, an equipment device as a PDU, a
+   * breakout box or an adapter — the one generic transit of the non-IP
+   * side, never per technology, never implied
    */
   opaqueTransit: boolean;
+  /** its transit groups may convert data between technologies (an adapter, a fieldbus coupler); without it a data group joins one technology */
+  opaqueConvert: boolean;
 }
 
 const NONE: Capabilities = {
@@ -118,6 +121,7 @@ const NONE: Capabilities = {
   networkServices: false,
   switchFeatures: false,
   opaqueTransit: false,
+  opaqueConvert: false,
 };
 
 /** What a resolver needs to know of a device. */
@@ -185,6 +189,10 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       return { externalTransit: true };
     case 'system':
       return { ...systemCaps(d.purpose), opaqueTransit: true };
+    case 'equipment':
+      // on the IP side a host like a server or storage (an address, DHCP, ping, services such as SCPI or a camera's
+      // stream; forwards and routes nothing); on the opaque side it may pass a signal or power on (a PDU, a breakout)
+      return { ...HOST, serviceHost: true, opaqueTransit: true, opaqueConvert: !!t.convertsData };
   }
   return {};
 }
@@ -273,11 +281,17 @@ export function relationNeedsLayer3(base: string, category: string): boolean {
  * The physical view's row of a device (Auto-arrange): its role's row when it
  * has a known role, else what it does — external networks on top, routers
  * (and VPN gateways), policy and inline devices, switches, wireless access,
- * hosts; a custom role has no row of its own and falls back the same way.
+ * hosts; equipment below them in its type's row (controllers, then drives,
+ * I/O, instruments, power, adapters and connection boxes, then actuators,
+ * sensors, detectors and sources); a custom role has no row of its own and
+ * falls back the same way.
  */
 export function deviceTier(d: DeviceLike & { role?: string }): number {
   const r = roleDef(d.role);
   if (r) return r.tier;
+  // equipment: its own rows below the hosts, by the control hierarchy
+  const t = typeDef(d.type);
+  if (t && t.tier !== undefined) return t.tier;
   const c = capabilities(d);
   if (c.externalTransit) return 0;
   if (c.canBeGuest) return 6;

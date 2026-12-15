@@ -395,7 +395,7 @@ links:
 | `id` | yes | |
 | `label` | | Display name. Drawn in full: long labels wrap, and line breaks in the label are kept. |
 | `type` | | One of the [device types](#device-types) below, written exactly as listed (lower case). Any other value is an error. Without a type the device gets a generic icon. |
-| `kind`, `kind_label` | | Optional: what kind of its type it is ([kinds](#kinds)), e.g. `kind: ngfw` on a firewall, `kind: plc` on an endpoint. Every type offers `other`, which needs its name in `kind_label` ("Fiber modem"). Some kinds have an icon of their own. |
+| `kind`, `kind_label` | | Optional (required on a Component): what kind of its type it is ([kinds](#kinds)), e.g. `kind: ngfw` on a firewall, `kind: plc` on an endpoint. Every type offers `other`, which needs its name in `kind_label` ("Fiber modem"). Some kinds have an icon of their own. |
 | `role` | | Optional: its role in the network, one of the [suggested roles](#roles) (`core`, `access`, `spine`, `leaf`, `border` …) or a name of your own. Auto-arrange puts a known role in its row; Find and the command palette find devices by role. |
 | `mode` | | Firewalls (`routed`, `transparent`), IDS/IPS (`inline`, `passive`) and access points (`standalone`, `controller`) only: how it works ([modes](#modes)). Not written: the first. |
 | `purpose` | Systems: yes | What a System does: `host`, `l2_forwarder`, `l3_forwarder`, `inline`, `passive_monitor`, `pass_through` or `external_network` ([System purposes](#system-purposes)). Required on a System, an error on any other type. |
@@ -742,6 +742,18 @@ identities, time ranges, NAT rules (the NAT service's), vendor rule syntax.
 | Endpoint | `endpoint` | `pc`, `mobile`★, `printer`★, `camera`★, `voip`★, `iot`★, `media`★, `plc`★, `hmi`★, `other` | | a host; sends test traffic |
 | Cloud | `cloud` | `internet`, `carrier`, `mpls`, `mobile`★, `other` | | an external network crossed as one opaque Layer 3 hop |
 | System | `system` | `other` | | what its [purpose](#system-purposes) says (required) |
+| Controller | `controller` | `plc`★, `motion`★, `microcontroller`★, `fpga`★, `embedded`★ (single-board computer), `daq`★, `safety`, `robot`, `other` | | [equipment](#equipment-types) |
+| Drive | `drive` | `stepper`★, `servo`★, `frequency_inverter`★ (VFD), `piezo`, `valve`, `other` | | equipment |
+| Actuator | `actuator` | `motor`★, `linear_stage`★, `rotation_stage`★, `goniometer`, `valve`★, `pump`, `shutter`, `gripper`, `heater`, `other` | | equipment |
+| Sensor | `sensor` | `temperature`★, `pressure`★, `position`★, `limit_switch`★, `flow`, `level`, `force`, `vibration`, `humidity`, `current`, `voltage`, `light`, `other` | | equipment |
+| Detector | `detector` | `photodiode`★, `pmt`, `camera`★, `spectrometer`★, `particle`★, `other` | | equipment |
+| Instrument | `instrument` | `oscilloscope`★, `multimeter`★, `signal_generator`★, `spectrum_analyzer`★, `network_analyzer`, `logic_analyzer`, `lock_in`, `power_meter`, `counter`, `other` | | equipment |
+| Source | `source` | `laser`★, `light`★, `xray`, `rf`, `other` | | equipment |
+| Power | `power` | `power_supply`★, `ups`★, `pdu`★, `battery`★, `converter`, `other` | | equipment |
+| I/O module | `io_module` | `digital_io`★, `analog_io`★, `fieldbus_coupler`★, `remote_io`, `adc_dac`, `other` | | equipment |
+| Adapter | `adapter` | `usb_serial`★, `usb_gpib`★, `can`★, `protocol_converter`★, `level_shifter`, `other` | | equipment |
+| Connection box | `connection_box` | `breakout`★, `junction`★, `terminal_block`, `feedthrough`, `patch`, `other` | | equipment |
+| Component | `component` | `other` (required, with `kind_label`) | | equipment: anything else, named by its kind |
 | *(no type)* | | | | unknown: drawn generic, routes nothing |
 
 ★ the kind has an icon of its own. Every type has its own icon; the display
@@ -749,7 +761,46 @@ name (with the switch's layer, the mode, a System's purpose and the kind:
 "Firewall · Transparent · NGFW") appears in the diagram subtitle, the
 details, tooltips, the legend and the editor. The error for any other value
 suggests the closest type (`Router` → `router`, `load-balancer` →
-`load_balancer`) or lists all of them.
+`load_balancer`), names the type of what it describes (`stepper_driver` →
+`drive` of kind `stepper`, `psu` → `power`, `scope` → `instrument`, `daq`
+→ `controller` or `io_module`, `camera` → `detector` or `endpoint`) or
+lists all of them.
+
+#### Equipment types
+
+The twelve types from Controller to Component describe the electronic and
+lab systems around a network: an experiment's motion controllers, drives,
+stages, sensors and detectors, a test bench's instruments, a cabinet's
+power supplies and I/O. They are connected by [signal and power
+interconnects](#signal-and-power-class) (and data buses) through opaque
+ports; a network port is optional.
+
+* **On the IP side** each is a host, like a server or a storage system: an
+  address (or DHCP), ping, a default gateway, PTP and applications (an
+  instrument's SCPI listener, a camera's stream); it forwards and routes
+  nothing. It runs no DHCP, DNS or other network services.
+* **Opaque ports only is normal.** A device wired only by signals, power or
+  a bus has no address and no cable, and that is no problem: no check,
+  single-point or outage analysis warns about it; Send test lists it as
+  "Non-IP ports only".
+* **`opaque_transit`** is allowed on every equipment type: a PDU or a
+  breakout box passes power on, a connection box a signal, an adapter or an
+  I/O module data — and these two alone may convert data between
+  technologies (USB to GPIB, a fieldbus to its terminal bus; see
+  [transit](#transit-through-a-device-opaque_transit)).
+* **Controller or endpoint?** A `controller` is automation equipment on the
+  machine side (a PLC in the cabinet, a motion controller, a DAQ). An
+  `endpoint` of kind `plc` or `hmi` is the same device seen from the IT
+  side: an addressed host that sends test traffic. Both stay valid; choose
+  `controller` when its signals and power are modelled.
+* A **Component** is anything else, named by its kind: `kind: other` with
+  its `kind_label` is required (`kind_label: Filter wheel`).
+
+Equipment has rows of its own in the Physical view's Auto-arrange, below
+the network's hosts, following the control hierarchy: controllers (7);
+drives, I/O modules, instruments, power, adapters, connection boxes and
+components (8); actuators, sensors, detectors and sources (9). A role or
+`tier` places it elsewhere.
 
 There is no generic gateway and no proxy type any more. What was written as
 one is converted by what it does: a VPN gateway becomes a **VPN gateway**
@@ -769,7 +820,8 @@ A kind is optional and says what kind of its type a device is: a firewall's
 `ngfw`, a switch's `industrial`, an endpoint's `plc`. It changes nothing a
 device does (that is its type's, its mode's and its purpose's); some kinds
 have an icon of their own. Every type offers `other` with a name of your own
-in `kind_label` (required with it, an error without it):
+in `kind_label` (required with it, an error without it); a Component has
+only `other`, and must write it:
 
 ```yaml
 - id: modem
@@ -800,8 +852,8 @@ Any other role of your own is allowed (letters, digits, spaces, `- _ . /`).
 Without a known role a device's row follows from what it does: external
 networks on top (0), then routers (1), policy, inline and separation devices
 (2), switches and pass-through devices (4), wireless access (5), hosts,
-guests and passive monitors (6); a device without a type sits with the
-switches. An unknown custom role takes that row too, so the layout stays
+guests and passive monitors (6), and [equipment](#equipment-types) in rows
+7 to 9; a device without a type sits with the switches. An unknown custom role takes that row too, so the layout stays
 deterministic. `tier` overrides both. Find and the command palette find a
 device by its role ("core", "role spine").
 
@@ -885,6 +937,18 @@ interfaces, cables, VLANs, routes and policy.
 | System · Passive monitor |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | System · Pass-through |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
 | System · External network |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |
+| Controller | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Drive | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Actuator | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Sensor | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Detector | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Instrument | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Source | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Power | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| I/O module | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Adapter | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Connection box | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Component | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 <!-- capability-matrix:end -->
 
 *host*: an end system with an IP stack that forwards nothing; *L2/L3
@@ -1730,9 +1794,9 @@ boundary.
 | Hypervisor | `hypervisor` | HV |  | Server |  |
 | Container engine | `container_engine` | CTR |  | Server, Virtual machine |  |
 | Storage service | `storage` | STOR |  | Storage, Server, Virtual machine |  |
-| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall | only a System that is a host or a forwarder keeps a PTP clock |
+| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System that is a host or a forwarder keeps a PTP clock |
 | MQTT broker | `mqtt_broker` | MQTT |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
-| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint | only a System whose purpose is Host runs services |
+| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System whose purpose is Host runs services |
 | Inspection | `inspection` | IPS | IDS/IPS |  |  |
 | Domain separation | `separation` | SEP | Security gateway (its configuration required) |  |  |
 <!-- service-matrix:end -->
@@ -2505,6 +2569,7 @@ interconnects:
 | Key | Required | Description |
 |---|---|---|
 | `id` | yes | Unique among all the model's ids. |
+| `class` | | What it carries: `data` (the default, not written), `signal` or `power` ([below](#signal-and-power-class)). |
 | `topology` | yes | `point_to_point`: exactly two ports. `shared`: one medium with two or more attachments (a bus, a backplane), drawn as a bar with a tap per attachment. |
 | `technology` | yes | `{name, version}`: what the connection is, as text (`USB` `2.0`, `RS-485`, `CAN FD`, `VME` `VME64x`, `SRIO` `3.1`). The editor suggests common names; any text is accepted and nothing is derived from it. |
 | `protocol` | | `{name, version}`: the application protocol over it (`SCPI`, `Modbus RTU`, `NMEA 0183`), as text. Shown, never simulated. |
@@ -2538,6 +2603,61 @@ Rules (errors unless said otherwise):
   RS-485 segments are two networks unless a device passes data between
   them (below).
 
+### Signal and power (`class`)
+
+An interconnect carries data unless its `class` says otherwise:
+
+```yaml
+  - id: x-step
+    class: signal
+    topology: point_to_point
+    technology: {name: Step/Dir}
+    connector: D-sub 9
+    endpoints:
+      - {port: "mc:axis1", data: send}
+      - {port: "drv-x:step", data: receive}
+  - id: trig-probe
+    class: signal
+    topology: shared
+    technology: {name: TTL trigger}
+    endpoints:
+      - {port: "mc:trig", data: send}
+      - {port: "laser:trig-in", data: receive}
+      - {port: "scope:ch1", role: monitor}
+  - id: dc24
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints:
+      - {port: "psu:out1", role: supply}
+      - {port: "box:in", role: load}
+```
+
+| `class` | What it is | Endpoint `role` | Endpoint `data` |
+|---|---|---|---|
+| `data` (default) | a bus, a serial line, USB …: everything above | by `access` | `both`, `send`, `receive` |
+| `signal` | an analog or digital signal, a trigger, an encoder, motor phases | `peer` (the default) or `monitor` (a probe: it only receives) | `send` = an output, `receive` = an input, `both` (the default) |
+| `power` | a supply line | `supply` or `load`, **required** | none: an error |
+
+* `technology` stays required: on a signal what it is (`TTL trigger`,
+  `Analog 0–10 V`, `Quadrature encoder`), on power the supply (`24 V DC`,
+  `230 V AC`). `topology`, `connector`, `endpoints`, `doc`, `label`,
+  `description` and `attrs` are as for data.
+* `access`, `protocol` and `traffic` are errors on a signal or power
+  interconnect, and so is an endpoint's `system_controller`. Any other
+  `class` is an error with a suggestion.
+* Warnings: a signal with no output, or with no input other than a
+  monitor; a power line with no supply, or with no load. A load fed by two
+  supplies is allowed (redundant supplies).
+* Signals and power never carry illustrative data, and the data rules (no
+  data can move, controller and target) apply to data only. Nothing
+  electrical is checked: voltages, currents, impedance, polarity.
+* **Powered by and Supplies.** The details panel, the design report and the
+  cable plan show what powers a device (its supplies, through PDUs and
+  connection boxes that pass power on with `opaque_transit`) and what it
+  supplies, and a device's signal inputs and outputs. A loop of transit
+  devices ends where it starts.
+
 ### Transit through a device (`opaque_transit`)
 
 A backplane switch module, an active hub or a fabric switch passes data
@@ -2552,19 +2672,32 @@ assumed:
       - {ports: [f1, f2, f4]}
 ```
 
-* Only a **System** device takes `opaque_transit`; on any other type it is
-  an error.
+* Only a **System** device and the [equipment types](#equipment-types) (a
+  PDU, a breakout or junction box, an adapter) take `opaque_transit`; on
+  any other type it is an error.
 * Each group lists two or more of the device's opaque ports; data passes
   between the ports of one group, and a port is in one group at most.
   Without `opaque_transit` a device passes nothing (the default).
-* A group joins interconnects of one technology: it **converts nothing**
-  (a USB-to-serial adapter is two devices in the model, or not modelled).
-  Ports of different technologies in one group are an error.
+* A group passes on one [class](#signal-and-power-class): data, a signal
+  or power. Ports on interconnects of different classes in one group are
+  an error.
+* A data group joins interconnects of one technology: it **converts
+  nothing**, and ports of different technologies in one data group are an
+  error — on a System and every type but two. An **Adapter**
+  (`adapter`, any kind) and an **I/O module** (`io_module`, any kind: a
+  fieldbus coupler bridges its fieldbus to its terminal bus) convert:
+  their data groups may join technologies, so `PC —USB— usb_gpib adapter
+  —GPIB— instrument` is one data path, and illustrative data crossing it
+  says so ("after crossing gpib1's transit (USB → GPIB)"). Nothing of
+  either technology is simulated on the way.
+* A signal or power group may change technology on any type (a breakout
+  box from a D-sub to terminals, a PDU, a DC/DC converter).
 
 ### Illustrative data on interconnects
 
 In the protocol simulation, **Network events → Send illustrative data**
-moves abstract data along these connections: an interconnect, the
+moves abstract data along these connections (data interconnects only; a
+signal or power line carries none): an interconnect, the
 attachment that initiates it, where the data comes from and where it goes,
 Count, Interval and an illustrative size. Each hop follows its
 interconnect's rules — a sender that sends, a recipient that receives, a
