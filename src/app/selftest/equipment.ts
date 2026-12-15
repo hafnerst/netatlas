@@ -78,7 +78,9 @@ export async function equipment(ctx: SelfTestContext): Promise<void> {
     const had = downloads.length;
     click('#btn-export-svg');
     for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
-    const svgText = downloads.length > had ? downloads[downloads.length - 1].text : '';
+    const svgDownload = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+    if (svgDownload) await svgDownload.ready;
+    const svgText = svgDownload ? svgDownload.text : '';
     check('the SVG export draws the power line thick dash-dot and the signal line thin dashed, as attributes', /stroke-dasharray="12px, 3px, 2px, 3px"/.test(svgText) && /stroke-dasharray="3px, 3px"/.test(svgText) && /stroke-width="3\.6px"/.test(svgText) && !/<style/.test(svgText), svgText.slice(0, 80));
     // the PDF's vectors carry them as dash arrays, and name nothing as left out for them
     const vec = app.reportDiagrams()[0].vectors;
