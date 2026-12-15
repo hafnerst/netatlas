@@ -186,6 +186,39 @@
   ],
   "scene": "976aa91f60db59ed"
  },
+ "lab-setup.yaml physical": {
+  "positions": [
+   "box 452 749",
+   "daq 1612 749",
+   "dmm 2829 342",
+   "drv-r 746 749",
+   "drv-x 1041 749",
+   "drv-y 1337 749",
+   "gpib-adapter 2543 342",
+   "lab-sw 879 342",
+   "laser 3201 506",
+   "ls-x 1897 506",
+   "ls-y 2154 506",
+   "mc 879 545",
+   "pc 1664 110",
+   "pd 2541 670",
+   "psu 158 749",
+   "scope 2257 342",
+   "sig-trigger 1664 957",
+   "stage-r 2950 506",
+   "stage-x 2415 506",
+   "stage-y 2680 506"
+  ],
+  "scene": "19182fc3a8a23b60"
+ },
+ "lab-setup.yaml logical": {
+  "positions": [
+   "lab-net 453 240",
+   "mc 162 432",
+   "pc 724 109"
+  ],
+  "scene": "b814b1d82c26711e"
+ },
  "ot-network.yaml physical": {
   "positions": [
    "cell-sw 474 532",

@@ -26,6 +26,7 @@ NetAtlas keeps two kinds of example models apart.
 | `timing-ptp.yaml` | Time synchronization: PTP grandmasters, a boundary and a transparent clock |
 | `cross-domain.yaml` | Cross-domain boundary: a Security gateway that breaks the protocol |
 | `vme-rack.yaml` | Embedded VME rack, IP and non-IP side by side: every interconnect configuration (backplane, overlay fabric, 1553, CAN, serial both ways and one way, USB), each with traffic, and a VME Layer 2/3 switch board giving every board its IP connection |
+| `lab-setup.yaml` | Lab setup, a motion test bench: a PC and a motion controller on Ethernet, stepper drives with step/direction signals, stages, limit switches, a photodiode and DAQ unit, a scope probing the laser trigger, a 24 V supply through a breakout box (power transit), a USB–GPIB adapter |
 
 [Why each one is in the catalog](#why-each-one-is-in-the-catalog) is below. A public example has a concise `title` and a `description`,
 loads without errors, warnings or consistency findings (each public example
@@ -64,7 +65,7 @@ self-test), and shows one architecture rather than a list of features.
 
 ## Why each one is in the catalog
 
-The **File** menu offers eleven examples: one representative model for each
+The **File** menu offers twelve examples: one representative model for each
 kind of network NetAtlas is meant for, each a coherent architecture rather
 than a list of features. They are in [`examples/`](.) and are the
 only models built into `dist/netatlas.html`.
@@ -82,6 +83,7 @@ only models built into `dist/netatlas.html`.
 | [`timing-ptp.yaml`](timing-ptp.yaml) | **Time synchronization.** Two cells in one PTP domain: two grandmaster candidates behind a transparent-clock switch, a router as boundary clock, a PLC and a drive receiving time. | The PTP election, boundary and transparent clocks, and a grandmaster failing and coming back, in the simulation; timing expectations with an explicit method (PTP keeps a source without one grandmaster; the router's NTP chain does not) that never claim synchronization. |
 | [`cross-domain.yaml`](cross-domain.yaml) | **Cross-domain boundary.** Red and Black domains joined by a Security gateway that breaks the protocol: one permitted web transfer in two legs, one denied transfer, a management network apart. | A separation boundary with an explicit policy, traced with a service. |
 | [`vme-rack.yaml`](vme-rack.yaml) | **Embedded VME rack.** A VME64x crate in a control-room rack: a system-controller CPU, a second CPU, ADC and digital I/O boards and a MIL-STD-1553 board on the VMEbus backplane, and a VXS-style SRIO fabric overlaid on it through a switch card; the 1553 bus to two remote terminals and a bus monitor, and a CAN bus to a pump drive and a valve controller in the field; RS-232 console lines from both CPUs to a console server, a GPS receiver's NMEA line into one CPU, a USB log stick; a 6U VME Layer 2/3 Ethernet switch board in the crate (a fictional vendor and model) that is itself a board on the VMEbus, connects every board's Ethernet over the backplane into the crate VLAN and routes it to the operators' LAN, where an engineering workstation polls the controller's telemetry, opens console sessions and collects the boards' syslog. | A reference for a mixed architecture, one of each non-IP configuration: a shared backplane with controller-and-target cards (one the system controller), an overlay fabric of point-to-point lanes with an explicit transit group (and a port outside it), a command/response bus with a monitor, a bus of peers with a receive-only node and its protocol, serial lines both ways and one way, USB host and device, opaque ports beside IP interfaces on the same boards, and a switch board that is both a VME target and the crate's Layer 3 switch. Every interconnect carries illustrative data while the simulation runs (`traffic:`), the IP side its applications; **Send illustrative data** and **Non-IP failures** show where data can go and why it can't; the IP side never uses the interconnects. |
+| [`lab-setup.yaml`](lab-setup.yaml) | **Lab setup.** A motion test bench in an optics lab: a PC and a motion controller on a small Ethernet network; three stepper drives moving an XY stage and a rotation stage (step/direction and motor-phase signals); limit switches; a photodiode read by a DAQ unit; a laser with a TTL trigger probed by an oscilloscope; a 24 V DC supply reaching the drives and the controller through a breakout box; a USB–GPIB adapter to an old multimeter. | The electronics of an experiment, not a computer network: the equipment types and kinds, data, signal and power interconnects with their roles, power passing through a connection box (`opaque_transit` of one class) and an adapter converting USB to GPIB; *Powered by* and *Supplies* in the details. Nothing of it is simulated or electrically checked, and the PC and the controller are the only IP devices. |
 
 ### The private-house example
 

@@ -1,8 +1,9 @@
 # NetAtlas
 
-NetAtlas is a tool to create, edit and explore network architectures, from a
-home network or a small office to campus, WAN and data-center networks and
-embedded, IoT and industrial cells. Every architecture has two views of the
+NetAtlas is a tool to create, edit and explore network architectures and the
+electronic systems around them, from a home network or a small office to
+campus, WAN and data-center networks, embedded, IoT and industrial cells, and
+lab setups, test benches and automation. Every architecture has two views of the
 same model: a **physical** view of devices, ports, cables, non-IP
 interconnects and locations, and a **logical** view of IP networks, routing,
 tunnels, services and other relationships.
@@ -26,7 +27,7 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (15 types, from routers and switches to PLCs and VMs) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
+| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). |
 | **Analyze** | Ask a question and inspect its evidence: whether an application or service can communicate (Communication), what stops working when components are unavailable and whether the stated traffic still fits (Resilience), whether saved requirements hold and what the consistency checks find (Design review), and where addresses conflict or are allocated (Addressing). |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
@@ -97,7 +98,14 @@ VLAN or IP address and never takes a cable. Non-IP ports are joined by
 - **Direction** per attachment: sends, receives, or both.
 - **Transit** only where it is written: a System may pass data between
   explicitly grouped non-IP ports of one technology (`opaque_transit`, a
-  fabric switch card). No other device joins two interconnects.
+  fabric switch card); an Adapter or an I/O module may also join different
+  technologies (a USB–GPIB adapter). No other device joins two
+  interconnects.
+- A **class**: *data* (the default), *signal* (a trigger, an encoder,
+  step/direction, motor phases: outputs, inputs, probes) or *power* (a supply
+  line: supplies and loads, and what powers a device through a PDU or a
+  breakout box). Signals and power carry no illustrative data and nothing
+  electrical is checked (see [Equipment](#equipment-lab-setups-and-test-benches)).
 
 In the simulation, **illustrative data** moves along these connections:
 started under **Network events → Send illustrative data**, or as an
@@ -109,12 +117,31 @@ inspector.
 
 What this does **not** establish: enumeration, addressing, arbitration,
 collisions, framing, timing, bandwidth, acknowledgements or replies of the
-technology or its protocol, conversion between technologies, or any
+technology or its protocol, what an adapter does when it converts between technologies, or any
 electrical behaviour. The data has no content, and its size is only a
 label. Analyze (paths, outage impact, requirements) and the experiments
 cover the IP side only. Details are in
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md#non-ip-interconnects) and
 [docs/FORMAT.md](docs/FORMAT.md).
+
+### Equipment: lab setups and test benches
+
+NetAtlas can also document the electronics of an experiment or a machine.
+Twelve equipment types cover it (no user-defined types): **Controller**,
+**Drive**, **Actuator**, **Sensor**, **Detector**, **Instrument**,
+**Source**, **Power**, **I/O module**, **Adapter**, **Connection box** and the
+generic **Component**, each with kinds (a stepper drive, a linear stage, a
+limit switch, a photodiode, an oscilloscope, a laser, a USB–GPIB adapter …).
+Their ports are usually non-IP; the interconnects between them are data
+(GPIB, USB, CAN), signal (a TTL trigger, step/direction, motor phases) or
+power (24 V DC). In [`lab-setup.yaml`](examples/lab-setup.yaml) a motion
+controller drives three stepper drives with step/direction signals, the
+drives move an XY stage and a rotation stage, an oscilloscope probes the laser
+trigger, and a 24 V supply reaches the drives through a breakout box: open a
+drive and its details say it is *powered by* that supply. The model is
+documentation with structural checks: signals are not simulated, nothing
+electrical is checked, and a power failure is not analyzed
+([limitations](docs/LIMITATIONS.md#equipment-signals-and-power)).
 
 ### Devices with both
 
@@ -257,7 +284,7 @@ tools.
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or
-   **Load example** for one of the eleven built-in examples.
+   **Load example** for one of the twelve built-in examples.
 4. **Explore, analyze or simulate**: switch between **Physical** and
    **Logical** in the toolbar, select objects to edit them, and use the
    **Analyze** and **Simulate** menus.
@@ -278,7 +305,7 @@ part of the HTML file and works offline.
 
 ### Choose an example
 
-All eleven are listed in [examples/README.md](examples/README.md). Three good
+All twelve are listed in [examples/README.md](examples/README.md). Three good
 places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |
