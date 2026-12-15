@@ -264,6 +264,7 @@ export class App {
     this.editor = new Editor(doc, {
       changed: (note) => this.afterEdit(note),
       selected: (sel) => this.editorSelected(sel),
+      placeHint: (anchor) => this.placeHint(anchor),
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
       openDoc: (href) => this.openDocLink(href),
@@ -889,7 +890,9 @@ export class App {
     if (d && note !== 'filter' && note !== 'select') {
       const model = d.result.model;
       if (model) {
-        if (this.session) this.session.setModel(model);
+        const place = this.placed;
+        this.placed = null;
+        if (this.session) this.session.setModel(model, place);
         else this.session = new Session(model);
       } else this.session = null;
       this.computeErrorRefs();
@@ -1608,6 +1611,35 @@ export class App {
     const r = k / this.zoom.k;
     this.zoom = { k, tx: px - (px - this.zoom.tx) * r, ty: py - (py - this.zoom.ty) * r };
     this.applyZoom();
+  }
+
+  /** the hint last given to a creating edit, for the filtered view's temporary positions (cleared by the edit's render) */
+  private placed: { view: 'physical' | 'logical'; at: { x: number; y: number } } | null = null;
+
+  /**
+   * Where a new diagram object appears: the middle of the visible diagram in the current view. For Duplicate (`anchor`:
+   * the original's id) beside the original when it is inside the visible diagram. Null while the diagram is hidden (a
+   * small window showing another region): the object is then placed by the usual rule (next to its neighbors, else
+   * in a row below everything).
+   */
+  private placeHint(anchor?: string): { view: 'physical' | 'logical'; at: { x: number; y: number } } | null {
+    this.placed = null;
+    const d = this.mdoc;
+    if (!d || !this.session) return null;
+    const box = this.svg.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    const view = this.session.state.view === 'logical' ? 'logical' : 'physical';
+    const banner = this.doc.getElementById('mode-banner');
+    const top = banner && !banner.hidden ? banner.getBoundingClientRect().height : 0;
+    let at = this.toWorld(box.left + box.width / 2, box.top + top + (box.height - top) / 2);
+    const own = anchor ? d.displayedPositions(view).get(anchor) : undefined;
+    if (own) {
+      const sx = own.x * this.zoom.k + this.zoom.tx;
+      const sy = own.y * this.zoom.k + this.zoom.ty;
+      if (sx > 0 && sx < box.width && sy > top && sy < box.height) at = { x: own.x, y: own.y };
+    }
+    this.placed = { view, at };
+    return this.placed;
   }
 
   private toWorld(clientX: number, clientY: number): { x: number; y: number } {

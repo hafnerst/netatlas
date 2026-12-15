@@ -88,6 +88,11 @@ export interface SelDetail {
 export interface EditorHost {
   /** called after every committed edit */
   changed(note?: string): void;
+  /**
+   * Where a new diagram object should appear: the middle of the visible diagram in the view on screen, or beside
+   * `anchor` (the object being duplicated) when that is in sight. Null: the diagram is not visible.
+   */
+  placeHint?(anchor?: string): { view: 'physical' | 'logical'; at: { x: number; y: number } } | null;
   /** the editor selected an entity: sync the diagram */
   selected(sel: EditorSel): void;
   dialog(opts: DialogOpts): Promise<string>;
@@ -6373,7 +6378,13 @@ export class Editor {
           this.focusDraft();
           return true;
         }
-        const i = doc.addEntity(kind);
+        doc.placeNext(this.host.placeHint ? this.host.placeHint() : null);
+        let i: number;
+        try {
+          i = doc.addEntity(kind);
+        } finally {
+          doc.placeNext(null);
+        }
         this.leaveDraft(kind);
         // the cursor goes to the first essential field (FORM-4): a device's Type, a network's prefix, a group's kind; the ID is proposed
         const first = kind === 'device' ? 'type' : kind === 'network' ? 'cidr' : kind === 'group' ? 'kind' : undefined;
@@ -6381,7 +6392,14 @@ export class Editor {
         return true;
       }
       case 'dup-entity': {
-        const i = doc.duplicateEntity(kind, index);
+        const src = doc.entities(kind)[index];
+        doc.placeNext(this.host.placeHint ? this.host.placeHint(src && src.id ? src.id : undefined) : null);
+        let i: number;
+        try {
+          i = doc.duplicateEntity(kind, index);
+        } finally {
+          doc.placeNext(null);
+        }
         if (i < 0) {
           this.host.changed();
           return true;

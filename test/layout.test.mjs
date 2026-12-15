@@ -407,6 +407,61 @@ test('resolvePositions: stored positions win, missing nodes are placed without m
   assert.deepEqual(resolvePositions('physical', input, new Map()), auto);
 });
 
+// --------------------------------------------------------------- placement hints
+
+test('a placement hint puts a node without neighbors at the hint, else at the nearest free spot; no overlap; deterministic', () => {
+  const d = docOf(read('enterprise-wan.yaml'));
+  // freeze the positions, then add devices that have no link yet
+  const at = { x: 4000, y: -3000 };
+  const add = (id, hint) => {
+    d.placeNext(hint);
+    d.addEntity('device', [['id', yaml.strNode(id)], ['type', yaml.strNode('server')]]);
+    d.placeNext(null);
+  };
+  add('hint-a', { view: 'physical', at });
+  add('hint-b', { view: 'physical', at });
+  const pos = d.displayedPositions('physical');
+  const a = pos.get('hint-a');
+  const b = pos.get('hint-b');
+  assert.ok(Math.abs(a.x - at.x) <= 20 && Math.abs(a.y - at.y) <= 20, 'the first is at the hint (on the grid): ' + JSON.stringify(a));
+  assert.notDeepEqual(a, b, 'the second goes to the nearest free spot');
+  assert.ok(Math.hypot(b.x - at.x, b.y - at.y) < 400, 'and stays near: ' + JSON.stringify(b));
+  assert.deepEqual(overlaps(physicalBoxList(layoutInput(d.result.model), pos), 0).filter((x) => x.includes('hint-')), []);
+  // the other view keeps today's rule: not at the hint
+  const l = d.displayedPositions('logical').get('hint-a');
+  assert.ok(!l || Math.hypot(l.x - at.x, l.y - at.y) > 1000, 'the logical view ignores a physical hint');
+  // the hint is for one change only
+  const c = docOf(read('enterprise-wan.yaml'));
+  c.placeNext({ view: 'physical', at });
+  c.change('noop', () => c.setAt(['devices', 0, 'description'], yaml.strNode('x')));
+  c.addEntity('device', [['id', yaml.strNode('later')], ['type', yaml.strNode('server')]]);
+  const later = c.displayedPositions('physical').get('later');
+  assert.ok(Math.hypot(later.x - at.x, later.y - at.y) > 1000, 'a later change is placed by the usual rule');
+  // deterministic: the same edits, the same positions
+  const d2 = docOf(read('enterprise-wan.yaml'));
+  for (const id of ['hint-a', 'hint-b']) {
+    d2.placeNext({ view: 'physical', at });
+    d2.addEntity('device', [['id', yaml.strNode(id)], ['type', yaml.strNode('server')]]);
+  }
+  assert.equal(posText(d2.displayedPositions('physical')), posText(pos));
+});
+
+test('placeIncremental: placed neighbors win over a hint; without hints the result is unchanged', () => {
+  const { placeIncremental } = load('layout/positions.js');
+  const fixed = new Map([['a', { x: 0, y: 0 }]]);
+  const nodes = [
+    { id: 'a', w: 100, h: 60, nbrs: [] },
+    { id: 'n', w: 100, h: 60, nbrs: ['a'] },
+    { id: 'm', w: 100, h: 60, nbrs: [] },
+  ];
+  const hints = new Map([['n', { x: 5000, y: 5000 }], ['m', { x: 5000, y: 5000 }]]);
+  const out = placeIncremental(nodes, fixed, hints);
+  assert.ok(Math.abs(out.get('n').x) < 400 && Math.abs(out.get('n').y) < 400, 'a node beside a placed neighbor stays beside it');
+  assert.deepEqual(out.get('m'), { x: 5000, y: 5000 });
+  assert.deepEqual(placeIncremental(nodes, fixed, new Map()), placeIncremental(nodes, fixed));
+  assert.deepEqual(placeIncremental(nodes, fixed, hints), out);
+});
+
 // --------------------------------------------------------------- layout status
 
 test('layout status is derived per view: auto-arranged, manually adjusted, edited since arranged', () => {
