@@ -1266,6 +1266,15 @@ is neutralised so a spreadsheet does not read it as a formula.
   when there are unsaved changes). A browser without `CompressionStream` (before
   2023) can neither make nor open a link. Where the clipboard is refused,
   the link is shown to copy by hand.
+* **View only is a convenience, not protection.** `&mode=view` on a
+  `#model=` or `#example=` link opens the model with every edit, drag and
+  Save refused (the lock of a simulation, with its own reason, kept while a
+  simulation runs and after it). Anyone can remove `mode=view` from the
+  address or choose *File → Allow editing*, and the whole model is in the
+  link, so it hides and protects nothing. Copy link from a view-only window
+  copies an editable link. It is no separate viewer file: the page, its
+  size and its Edit tools are the same, and a second artifact or opening a
+  YAML file from a URL is not offered (the page loads nothing).
 * The automated browser test needs a Chromium-based browser; Firefox and
   Safari are covered by the manual `#selftest` procedure.
 * **Documentation links (`doc:`) open as the browser allows.** NetAtlas
