@@ -305,7 +305,7 @@ wiki page, a cable plan, an IPAM or inventory entry. `doc` is a list of
 links, or a single link (the same as a list of one).
 
 ```yaml
-doc_base: file:///srv/netdocs/            # optional, top level
+doc_base: file:///srv/netdocs/            # optional, top level (Windows: file:///C:/myfolder/)
 devices:
   - id: core1
     doc:
@@ -337,6 +337,10 @@ links:
   block list (`- …` lines), also for one link; inside a one-line `{…}`
   object, where YAML has no block list, as `[…]`. Removing the last link
   removes the key. A `doc` you don't edit keeps its text.
+* **A base on Windows:** write the folder as a `file:` URL with the drive
+  letter and forward slashes, `doc_base: file:///C:/myfolder/` for
+  `C:\myfolder\` (a `\\server\share\` folder is `file://server/share/`).
+  In the app: nothing selected → **Edit model settings** → **Link base URL**.
 * **Relative links:** a link without a scheme (`runbooks/core2.pdf`,
   `../plans/l1.pdf`) is resolved against `doc_base`. `doc_base` must be an
   absolute `http:`, `https:` or `file:` URL without a query or fragment. It
@@ -360,9 +364,12 @@ links:
   tab's **Open documentation** do the same, and the Edit tab has one row
   per link with an **Open ↗** button (Identity).
 * **In an exported SVG:** the icon of one link is a hyperlink to it, as the
-  diagram has it (a relative link without a `doc_base` stays relative). The
-  icon of several links can't open a menu in a picture: it links to
-  nothing, and its tooltip (`<title>`) lists every URL. A PNG has no links.
+  diagram has it (a relative link without a `doc_base` stays relative). An
+  object with several links gets one small icon per link side by side, each
+  a hyperlink to its own URL (the parsed URL) with that URL as its
+  tooltip (`<title>`), because a picture can't open a menu. A PNG has no
+  links. The faint icon that the screen shows on a selected object without
+  links (an invitation to add one) is never in a file.
 * **Nothing is fetched:** NetAtlas never loads a link. It is opened only when
   you click it, in a new tab with no access back to NetAtlas and no
   referrer. Whether a browser opens a `file:` link from a page that was

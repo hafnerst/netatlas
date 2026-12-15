@@ -9,7 +9,7 @@
  * link from the model again, and opens it only while it is still the one
  * shown.
  */
-import { docRawOf, docsOf } from '../diagram/doc-badges';
+import { DOC_BADGE, docRawOf, docsOf } from '../diagram/doc-badges';
 import { DocSuggestion, docHref, docLabel, docOpenUrl } from '../model/doc-link';
 import { Model } from '../model/types';
 import { SVG_NS, el } from './dom';
@@ -62,8 +62,8 @@ export function docTipLines(model: Model, ref: string, pageBase: string): string
  * hyperlink to its URL (as the diagram has it: a relative link stays
  * relative, to where the file is kept), with the URL as its tooltip. The
  * icon of an object with several links can't open a menu in a picture: it
- * links to nothing, and its tooltip (`<title>`) lists every URL, so none is
- * lost. An icon whose object has no allowed link is left as it is.
+ * becomes one small icon per link, each a hyperlink to its own URL with that
+ * URL as its tooltip (as draw.io's export has them). An icon whose object has no allowed link is left as it is.
  * Returns the number of icons that carry their links.
  */
 export function linkDocIcons(svg: Element, doc: Document, model: Model): number {
@@ -73,13 +73,38 @@ export function linkDocIcons(svg: Element, doc: Document, model: Model): number 
     const g = icons[i];
     const hrefs = docsOf(model, g.getAttribute('data-doc-of') || '');
     if (!hrefs.length || !g.parentNode) continue;
-    const title = doc.createElementNS(SVG_NS, 'title');
     if (hrefs.length > 1) {
-      title.textContent = `${hrefs.length} documentation links:\n` + hrefs.join('\n');
-      g.insertBefore(title, g.firstChild);
+      // several links: the stacked icon of the screen can't open a menu in a picture, so one small icon per link, side by side from the front box
+      const box = g.querySelector('.doc-box:not(.doc-back)');
+      const glyph = g.querySelector('.doc-glyph');
+      const parent = g.parentNode;
+      const row = doc.createElementNS(SVG_NS, 'g');
+      row.setAttribute('class', 'doc-links');
+      row.setAttribute('data-doc-of', g.getAttribute('data-doc-of') || '');
+      hrefs.forEach((href, k) => {
+        const a = doc.createElementNS(SVG_NS, 'a');
+        a.setAttribute('href', href);
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+        const t = doc.createElementNS(SVG_NS, 'title');
+        t.textContent = href;
+        a.appendChild(t);
+        const one = doc.createElementNS(SVG_NS, 'g');
+        one.setAttribute('class', 'doc-link');
+        one.setAttribute('data-doc-of', g.getAttribute('data-doc-of') || '');
+        one.setAttribute('data-doc-count', '1');
+        if (k) one.setAttribute('transform', `translate(${k * (DOC_BADGE + 3)} 0)`);
+        if (box) one.appendChild(box.cloneNode(true));
+        if (glyph) one.appendChild(glyph.cloneNode(true));
+        a.appendChild(one);
+        row.appendChild(a);
+      });
+      parent.insertBefore(row, g);
+      parent.removeChild(g);
       n++;
       continue;
     }
+    const title = doc.createElementNS(SVG_NS, 'title');
     const a = doc.createElementNS(SVG_NS, 'a');
     a.setAttribute('href', hrefs[0]);
     a.setAttribute('target', '_blank');

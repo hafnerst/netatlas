@@ -27,6 +27,8 @@ import { CommTask } from './comm-task';
 import { ResilienceTask } from './resilience-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
+import { GHOST_ID, canHaveDoc, drawGhost } from './doc-ghost';
+import { docRawOf } from '../diagram/doc-badges';
 import { docOpenUrl } from '../model/doc-link';
 import { ThemeController, applyTheme, themeButtonText } from './theme';
 import { ReportDiagram, designReportHtml, designReportPdf, reportViews, viewCaption } from './design-report';
@@ -1411,6 +1413,29 @@ export class App {
       if (t.textContent !== text) t.textContent = text;
       t.classList.toggle('lease-on', !!mark);
     }
+    this.syncDocGhost();
+  }
+
+  /**
+   * The ghost link icon on the selected object that has no documentation link (screen only, never exported):
+   * only in the Edit workspace, with one object selected, while editing is allowed (not view only, no simulation).
+   */
+  private syncDocGhost(): void {
+    const s = this.session;
+    const sel = s ? s.state.selected : null;
+    const show = !!s && !!sel && this.ws === 'edit' && !this.isViewOnly() && !this.editLock() && canHaveDoc(sel) && docRawOf(s.model, sel.indexOf('hub:') === 0 ? 'relation:' + sel.slice(4) : sel).length === 0;
+    drawGhost(this.viewport, this.doc, show ? sel : null);
+  }
+
+  /** The ghost icon was clicked: the Edit tab on that object, the first empty Documentation link field focused. */
+  private addDocLinkFor(ref: string): void {
+    if (this.editLock() || this.isViewOnly()) return;
+    this.$('tooltip').hidden = true;
+    this.showTab('edit');
+    const inp = Array.prototype.find.call(this.$('side-body').querySelectorAll('[data-doc-list] input[data-t="doc-link"]'), (i: HTMLInputElement) => i.value === '') as HTMLInputElement | undefined;
+    if (!inp) return;
+    inp.focus();
+    if (typeof inp.scrollIntoView === 'function') inp.scrollIntoView({ block: 'nearest' });
   }
 
   /** Select from the diagram, search or details links. */
@@ -4044,6 +4069,7 @@ export class App {
       d.readOnly = this.viewOnly ? VIEW_LOCK : '';
     }
     if (this.session) this.session.setSimulated(this.simFailure());
+    this.syncDocGhost();
   }
 
   /** End simulation mode: the model's own state, and editing again. */
@@ -6320,7 +6346,7 @@ export class App {
       const active = this.doc.activeElement as HTMLElement | null;
       if (active && active !== this.doc.body && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
       // a documentation link's icon: a click opens it, or the menu of its links (read here: once the pointer is captured, the release is reported on the canvas)
-      const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
+      const docEl = (e.target as Element).closest('.doc-link[data-doc-of], .doc-ghost[data-doc-of]');
       if (docEl) {
         drag = { mode: 'pan', ref: null, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, doc: docEl };
         try {
@@ -6409,6 +6435,10 @@ export class App {
       svg.classList.remove('dragging');
       this.portMarks.hide();
       if (!d.moved) {
+        if (d.doc && d.doc.classList.contains('doc-ghost')) {
+          this.addDocLinkFor(d.doc.getAttribute('data-doc-of') || '');
+          return;
+        }
         if (d.doc) {
           // the links of the icon's object, from the model (never the page's copy of them): one opens, several offer a menu
           this.openDocsOf(d.doc.getAttribute('data-doc-of') || '', d.doc.getBoundingClientRect());
@@ -6487,6 +6517,12 @@ export class App {
     const tip = this.$('tooltip');
     const s = this.session;
     // a documentation link's icon: the URL it opens, or the URLs it offers
+    const ghost = (e.target as Element).closest('.doc-ghost');
+    if (s && ghost) {
+      this.markAttached(null);
+      this.showTip(e, ['Add a documentation link']);
+      return;
+    }
     const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
     if (s && docEl) {
       this.markAttached(null);
@@ -6596,6 +6632,9 @@ export class App {
     // a connection being drawn is screen state, not part of the picture
     const line = clone.querySelector('#conn-line');
     if (line) line.remove();
+    // … nor is the ghost link icon (an invitation on the screen)
+    const ghost = clone.querySelector('#' + GHOST_ID);
+    if (ghost) ghost.remove();
     const marked = clone.querySelectorAll('.conn-start, .conn-source, .conn-ok, .conn-no, .hover-hl, .sim-tx, .sim-rx');
     for (let i = 0; i < marked.length; i++) marked[i].classList.remove('conn-start', 'conn-source', 'conn-ok', 'conn-no', 'hover-hl', 'sim-tx', 'sim-rx');
     // … and so is what the pointer is on

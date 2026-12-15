@@ -2423,3 +2423,10 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 @media (forced-colors: active) {
   .region-bar .region-tabs [role="tab"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
 }
+/* the ghost link icon on the selected object (screen only): dashed, in muted tokens, no opacity on text */
+.doc-ghost { cursor: pointer; }
+.doc-ghost .ghost-box { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 2.5 2; }
+.doc-ghost .ghost-glyph { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.doc-ghost:hover .ghost-box { stroke: var(--accent); stroke-dasharray: none; }
+.doc-ghost:hover .ghost-glyph { stroke: var(--accent); }
+@media (forced-colors: active) { .doc-ghost .ghost-box, .doc-ghost .ghost-glyph { stroke: CanvasText; } }
