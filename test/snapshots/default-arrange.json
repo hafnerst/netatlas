@@ -209,7 +209,7 @@
    "stage-x 2072 770",
    "stage-y 1550 770"
   ],
-  "scene": "2ee3b237c71a16c4"
+  "scene": "bae5373a7f9d141d"
  },
  "lab-setup.yaml logical": {
   "positions": [
@@ -217,7 +217,7 @@
    "mc 700 165",
    "pc 122 508"
   ],
-  "scene": "9040ef2c183dabbb"
+  "scene": "dccb75525b3b4030"
  },
  "ot-network.yaml physical": {
   "positions": [
