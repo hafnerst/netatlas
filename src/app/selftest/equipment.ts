@@ -80,6 +80,10 @@ export async function equipment(ctx: SelfTestContext): Promise<void> {
     for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
     const svgText = downloads.length > had ? downloads[downloads.length - 1].text : '';
     check('the SVG export draws the power line thick dash-dot and the signal line thin dashed, as attributes', /stroke-dasharray="12px, 3px, 2px, 3px"/.test(svgText) && /stroke-dasharray="3px, 3px"/.test(svgText) && /stroke-width="3\.6px"/.test(svgText) && !/<style/.test(svgText), svgText.slice(0, 80));
+    // the PDF's vectors carry them as dash arrays, and name nothing as left out for them
+    const vec = app.reportDiagrams()[0].vectors;
+    const dashes = vec ? vec.items.map((i) => (i.kind === 'shape' ? i.dash.join(' ') : '')) : [];
+    check('the PDF drawing has the power (12 3 2 3) and signal (3 3) dash patterns, and leaves nothing out for them', dashes.indexOf('12 3 2 3') >= 0 && dashes.indexOf('3 3') >= 0 && !!vec && vec.omitted.length === 0, `${dashes.filter((x, k) => dashes.indexOf(x) === k).join(' | ')} omitted=${vec ? vec.omitted.join(';') : '-'}`);
     // the details
     app.select('device:drv');
     app.showTab('details');
