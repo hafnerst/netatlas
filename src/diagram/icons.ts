@@ -1,5 +1,6 @@
 import { VNode, h } from './scene';
 import { kindsOf, purposeDef } from '../model/device-types';
+import { EQUIPMENT_GLYPHS, EQUIPMENT_TYPES, equipmentGlyph } from './equipment-icons';
 
 /** Simple built-in line-art glyphs (24×24 design grid); no external icon library. */
 const GLYPHS: { [name: string]: Array<[string, { [k: string]: string | number }]> } = {
@@ -160,10 +161,15 @@ const GLYPHS: { [name: string]: Array<[string, { [k: string]: string | number }]
     ['rect', { x: 3.5, y: 3.5, width: 17, height: 17, rx: 4 }],
     ['circle', { cx: 12, cy: 12, r: 3 }],
   ],
+  // the equipment types' (diagram/equipment-icons.ts), a few kinds sharing a glyph above
+  ...EQUIPMENT_GLYPHS,
 };
+GLYPHS.eq_controller_plc = GLYPHS.plc;
+GLYPHS.eq_adapter_protocol_converter = GLYPHS.protocol_gateway;
 
 /** Glyph name for a device type; devices without a valid type get the generic glyph; a Layer 3 switch its own variant. */
 export function iconName(type: string, layer3?: boolean): string {
+  if (EQUIPMENT_TYPES.indexOf(type) >= 0) return type;
   if (type === 'switch' && layer3) return 'switch-l3';
   return type !== 'generic' && type !== 'switch-l3' && Object.prototype.hasOwnProperty.call(GLYPHS, type) ? type : 'generic';
 }
@@ -172,6 +178,11 @@ export function iconName(type: string, layer3?: boolean): string {
  * A device's glyph: a System's chosen icon (else its purpose's first), the
  * variant of its kind (a PLC, a camera, a Cloud gateway), else its type's.
  */
+/** The glyph name that draws a device type (an equipment type's own, `eq_<type>`, else iconName's). */
+export function typeGlyph(type: string, layer3?: boolean): string {
+  return equipmentGlyph(type) || iconName(type, layer3);
+}
+
 export function glyphFor(d: { type: string; layer3?: boolean; kind?: string; icon?: string; purpose?: string }): string {
   const has = (n: string | undefined): n is string => !!n && Object.prototype.hasOwnProperty.call(GLYPHS, n);
   if (d.type === 'system') {
@@ -179,6 +190,8 @@ export function glyphFor(d: { type: string; layer3?: boolean; kind?: string; ico
     const p = purposeDef(d.purpose);
     if (p && has(p.icons[0].id)) return p.icons[0].id;
   }
+  const eq = equipmentGlyph(d.type, d.kind);
+  if (eq) return eq;
   const k = d.kind ? kindsOf(d.type).find((x) => x.id === d.kind) : undefined;
   if (k && has(k.icon)) return k.icon;
   return iconName(d.type, d.layer3);

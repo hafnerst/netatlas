@@ -11,7 +11,7 @@ import { relationStyle } from '../model/protocols';
 import { CATEGORIES, Category, Model, ProtocolDef } from '../model/types';
 import { isGuest } from '../model/virtual';
 import { compareNames } from '../model/order';
-import { deviceIcon, iconName, layerBadge, glyphFor } from './icons';
+import { deviceIcon, iconName, layerBadge, glyphFor, typeGlyph } from './icons';
 import { VNode, h } from './scene';
 import { View } from './session';
 import { NETWORK_COLOR, groupKindStyle, mediumStyle, speedWidth } from './style';
@@ -90,15 +90,15 @@ export function legendOf(model: Model, view: View, byName = false): Legend {
         items.push(...switchItems(model));
         continue;
       }
-      const plain = ds.filter((d) => glyphFor(d) === iconName(d.type, d.layer3));
+      const plain = ds.filter((d) => glyphFor(d) === typeGlyph(d.type, d.layer3));
       if (plain.length) {
         const kinds = Array.from(new Set(plain.map((d) => kindLabel(d)).filter((k): k is string => !!k))).sort();
-        items.push({ swatch: [deviceIcon(t, 11, 0, 22)], swatchH: 22, label: (deviceTypeLabel(t) || 'No type') + (kinds.length ? ` (${kinds.join(', ')})` : '') });
+        items.push({ swatch: [deviceIcon(typeGlyph(t), 11, 0, 22)], swatchH: 22, label: (deviceTypeLabel(t) || 'No type') + (kinds.length ? ` (${kinds.join(', ')})` : '') });
       }
       const variants = new Map<string, string>();
       for (const d of ds) {
         const g = glyphFor(d);
-        if (g === iconName(d.type, d.layer3) || variants.has(g)) continue;
+        if (g === typeGlyph(d.type, d.layer3) || variants.has(g)) continue;
         const purpose = d.purpose ? purposeDef(d.purpose) : undefined;
         const what = [purpose ? purpose.label : '', kindLabel(d) || ''].filter((x) => !!x).join(', ');
         variants.set(g, `${deviceTypeLabel(t)} · ${what || g}`);
