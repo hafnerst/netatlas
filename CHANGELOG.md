@@ -22,6 +22,26 @@ a later one.
 
 ### Added
 
+* **Equipment, signals and power: NetAtlas is not only for computer
+  networks.** Twelve new device types model the electronics of a lab setup,
+  a test bench or a machine: Controller, Drive, Actuator, Sensor, Detector,
+  Instrument, Source, Power, I/O module, Adapter, Connection box and the
+  generic Component, each with kinds (stepper drive, linear stage, limit
+  switch, photodiode, oscilloscope, laser, USB–GPIB adapter …) and icons for
+  the common ones. An interconnect has a **class**: *data* (as before),
+  *signal* (a trigger, an encoder, step/direction, motor phases: outputs,
+  inputs and probes) or *power* (supplies and loads), and the details panel
+  says what a device is *powered by* and what it supplies, through PDUs and
+  breakout boxes. A device with only non-IP ports is normal. An Adapter or an
+  I/O module may join data connections of different technologies (PC, USB–GPIB
+  adapter, old instrument). Unknown values such as `psu` or `stepper_driver`
+  suggest the right type. Signals are not simulated, nothing electrical is
+  checked and power failures are not analyzed.
+* **A new example, `lab-setup.yaml`:** a motion test bench with a PC and a
+  motion controller on Ethernet, stepper drives, stages, limit switches, a
+  photodiode on a DAQ unit, an oscilloscope probing the laser trigger, a 24 V
+  supply through a breakout box and a USB–GPIB adapter.
+
 * **Select several objects and move them together.** In the diagram,
   `Shift`+click or `Ctrl`+click (`Cmd`+click on a Mac) adds a device, network
   or bus to the selection and takes it out again; `Shift`+drag on the
@@ -96,6 +116,9 @@ a later one.
   HTML… and PDF….
 
 ### Changed
+
+* **The device type picker is grouped** (Network, Compute, Security,
+  Equipment …) now that there are 27 types.
 
 * **A new object appears where you are looking.** **+ Add** (a device, network
   or group) now puts the new object in the middle of the diagram as shown, or

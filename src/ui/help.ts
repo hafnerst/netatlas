@@ -553,7 +553,7 @@ const MANUAL: Section[] = [
       'On each device, add the port with **Port stack** *Opaque*: it has no network stack (no address, VLAN or MAC), and nothing of the IP side ever uses it.',
       'Add an **interconnect** (in the YAML: *interconnects:*). Its **Topology**: *point to point* (two ports) or *shared* (a bus or backplane with several attachments). Its **Technology** and version (*USB* *2.0*, *RS-485*, *CAN FD*, *VME*: suggestions, any text), and optionally the **Protocol** over it and the **Connector**.',
       'Its **Access**: *peer* (every participant sends its own data) or *controller / target* (controllers initiate). Each endpoint gets its **role** (Controller, Target, Controller and target, Peer, Monitor) and its **Data** direction (*both*, *send*, *receive*): the direction is written there, never taken from the order of the endpoints.',
-      'A fabric switch or an active hub passes data between its ports only where you say so: on a **System**, add a transit group of its opaque ports (*opaque_transit*). Two connections of the same technology are never joined otherwise, and nothing converts one technology into another.',
+      'A fabric switch or an active hub passes data between its ports only where you say so: on a **System**, add a transit group of its opaque ports (*opaque_transit*). Two connections of the same technology are never joined otherwise, and a transit group converts nothing, except on an **Adapter** or an **I/O module**, which may join connections of different technologies (a USB–GPIB adapter).',
       'In a simulation, **Network events → Send illustrative data**: choose the interconnect, who **initiates** it, where the data comes **from** and where it goes **to**. A controller reads a target by choosing the target as the source. **Non-IP failures** fail an interconnect, detach one attachment or shut a port; restore them from **Active events**. A failure while data is on its way stops it there.',
       'To have an interconnect carry data whenever the simulation runs, write its **traffic** (in YAML: `traffic:` under the interconnect, each entry with an initiator, a data source, recipients, an interval and a size). It is the scenario’s: drawn every time, shown or hidden with **Non-IP data** in the setup’s list.',
     ],
@@ -563,6 +563,25 @@ const MANUAL: Section[] = [
       'The data is illustrative: it shows where data can go and why it can’t, one way and without a reply. Nothing of USB, RS-485, CAN, VME or any protocol over them is simulated, and the packet inspector says so.',
     ],
     figures: [['interconnects', 'A USB line and a one-way serial line, an RS-485 bus with its controller and targets, and a fabric switch passing SRIO between its payload cards.']],
+  },
+  {
+    id: 'equipment',
+    title: 'Equipment, signals and power',
+    intro: 'NetAtlas is not only for computer networks: the electronic systems around them (a lab setup, a test bench, a machine, an automation cell) are modelled with the same devices, ports and interconnects. There is no free-form device: twelve equipment types cover a wide range, and a **Component** names anything else.',
+    steps: [
+      'Choose the device’s **Type**: **Controller** (PLC, motion controller, microcontroller, FPGA, single-board computer, DAQ, safety controller, robot), **Drive** (stepper, servo, frequency inverter, piezo or valve driver), **Actuator** (motor, linear or rotation stage, goniometer, valve, pump, shutter, gripper, heater), **Sensor** (temperature, pressure, position, limit switch, flow, level, force, vibration, humidity, current, voltage, light), **Detector** (photodiode, PMT, camera, spectrometer, particle), **Instrument** (oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in, power meter, counter), **Source** (laser, light, X-ray, RF), **Power** (power supply, UPS, PDU, battery, converter), **I/O module** (digital or analog I/O, fieldbus coupler, remote I/O, ADC/DAC), **Adapter** (USB–serial, USB–GPIB, CAN, protocol converter, level shifter), **Connection box** (breakout, junction, terminal block, feedthrough, patch) or **Component**. Then its **Kind**; every type offers *Other*, which needs a name.',
+      'Give the device its ports. A device with only non-IP ports (*Port stack* **Opaque**) is normal here: no address, no cable, and no warning for it. A device may also have a network interface (an address, DHCP, ping; it forwards nothing) next to its opaque ports, such as a motion controller on Ethernet.',
+      'Join the ports with an **interconnect** and give it a **Class**: **Data** (a bus, USB, a serial line, GPIB: the default), **Signal** (an analog or digital signal, a trigger, an encoder, step/direction, motor phases) or **Power** (a supply line). The **Technology** is text, with suggestions by class (*GPIB*, *TTL trigger*, *Step/Dir*, *24 V DC* …).',
+      'On a **signal**, each end is an output, an input or both (**Data**: *send*, *receive*, *both*); a probe is a **Monitor** that only receives, such as an oscilloscope channel on a trigger line. On **power**, each end is a **Supply** or a **Load** (required); a load fed by two supplies is allowed.',
+      'A **Power** device (a PDU) or a **Connection box** (a breakout) passes a signal or power through only where you say so: a transit group (*opaque_transit*) of its ports, all of one class. An **Adapter** or an **I/O module** may also join data connections of different technologies, so that a PC, a USB–GPIB adapter and an old instrument are one data path.',
+      'Open a device’s **Details** tab: **Powered by** names its supplies, through PDUs and connection boxes, **Supplies** what it feeds, and its signal inputs and outputs are listed.',
+    ],
+    notes: [
+      'To model a motion setup: a motor driver or stepper driver is a **Drive**, a translation stage an **Actuator** (kind *Linear stage*), a connector box a **Connection box**, a limit switch or a position encoder a **Sensor**, a photodiode or camera a **Detector**. A value that is not a type, such as `motor_driver` or `psu`, is reported with the nearest type as a suggestion.',
+      'Use **Controller** for automation equipment and an **Endpoint** for an IT-side host (the control PC, an HMI). The endpoint kinds PLC and HMI stay valid.',
+      'Signals and power are documentation with checks of their structure (an output, an input, a supply, a load). They carry no illustrative data and nothing electrical is checked: voltages, currents, impedance and polarity are text. A power failure does not appear in Outage impact or Single points of failure.',
+      'The built-in example **lab-setup.yaml** is a motion test bench: a PC and a motion controller on Ethernet, three stepper drives, an XY stage and a rotation stage, limit switches, a photodiode on a DAQ unit, an oscilloscope probing the laser trigger, a 24 V supply through a breakout box and a USB–GPIB adapter to an old multimeter.',
+    ],
   },
   {
     id: 'vpn-gateway',
@@ -859,7 +878,7 @@ function supportSection(doc: Document): HTMLElement {
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
   { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
-  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
+  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
 ];
