@@ -724,6 +724,37 @@ export class Session {
     this.state.positions[this.state.view].set(ref, p);
   }
 
+  /**
+   * The displayed centres of nodes in the view on screen, by ref: a node being dragged at its drag position,
+   * the others from the view's layout, built at most once for all of them (a gesture over a selection of any
+   * size builds one layout, never one per node). A node the layout doesn't have is at (0, 0).
+   */
+  nodeCenters(refs: readonly string[]): Map<string, Pt> {
+    const view = this.state.view;
+    const drag = this.state.positions[view];
+    const out = new Map<string, Pt>();
+    let phys: PhysicalLayout | null = null;
+    let log: LogicalLayout | null = null;
+    for (const ref of refs) {
+      const o = drag.get(ref);
+      if (o) {
+        out.set(ref, o);
+        continue;
+      }
+      const c = ref.indexOf(':');
+      if (view === 'physical') {
+        if (!phys) phys = this.physicalLayout();
+        const b = phys.boxes.get(ref.slice(c + 1));
+        out.set(ref, b ? { x: b.cx, y: b.cy } : { x: 0, y: 0 });
+      } else {
+        if (!log) log = this.logicalLayout();
+        const n = log.nodes.get(ref);
+        out.set(ref, n ? { x: n.cx, y: n.cy } : { x: 0, y: 0 });
+      }
+    }
+    return out;
+  }
+
   resetPositions(): void {
     this.state.positions[this.state.view].clear();
   }

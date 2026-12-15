@@ -6302,8 +6302,8 @@ export class App {
     const step = e.shiftKey ? NUDGE_STEP * 5 : NUDGE_STEP;
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-    const starts = new Map<string, Pt>();
-    for (const r of movers) starts.set(r, this.nodeCenter(r));
+    // (one layout for all of them: Session.nodeCenters)
+    const starts = s.nodeCenters(movers);
     offsetAll(starts, dx, dy).forEach((p, r) => s.moveNode(r, p));
     const key = s.state.view + '|' + movers.join(' ');
     const now = Date.now();
@@ -6495,13 +6495,14 @@ export class App {
       let frame: Map<string, Pt> | null = null;
       // (a bus's bar is moved like a device, in the physical view)
       if (nodeRef && editing && isMovableRef(nodeRef, view)) {
-        const center = this.nodeCenter(nodeRef);
+        // a node of a set of selected objects: the whole set moves with it (their centres from one layout, the pressed one's too)
+        const movers = this.session.state.multi.length ? this.selectionMovers() : [];
+        const set = movers.length >= 2 && movers.indexOf(nodeRef) >= 0 ? this.session.nodeCenters(movers) : null;
+        const center = set ? (set.get(nodeRef) as Pt) : this.nodeCenter(nodeRef);
         drag = { mode: 'node', ref: nodeRef, sx: e.clientX, sy: e.clientY, ox: center.x - w.x, oy: center.y - w.y, moved: false, id: e.pointerId, detail: detailRef === nodeRef ? detail : null };
         if (e.shiftKey || e.ctrlKey || e.metaKey) drag.toggle = true;
-        // a node of a set of selected objects: the whole set moves with it
-        const movers = this.session.state.multi.length ? this.selectionMovers() : [];
-        if (movers.length >= 2 && movers.indexOf(nodeRef) >= 0) {
-          drag.set = new Map(movers.map((r) => [r, this.nodeCenter(r)] as [string, Pt]));
+        if (set) {
+          drag.set = set;
           drag.w0 = w;
         }
       } else if (editing && e.shiftKey) {
@@ -6725,7 +6726,7 @@ export class App {
       }
     }
     if (!refs.length) return null;
-    return new Map(refs.map((r) => [r, this.nodeCenter(r)] as [string, Pt]));
+    return s.nodeCenters(refs);
   }
 
   /** Where a packet's dot is on screen (the inspector opens beside it); the pointer's spot when it is not drawn. */
@@ -6738,19 +6739,9 @@ export class App {
   }
 
   private nodeCenter(ref: string): { x: number; y: number } {
-    const s = this.session as Session;
-    const [kind, id] = splitRef(ref);
-    if (s.state.view === 'physical') {
-      const o = s.state.positions.physical.get(ref);
-      if (o) return o;
-      const b = s.physicalLayout().boxes.get(id);
-      return b ? { x: b.cx, y: b.cy } : { x: 0, y: 0 };
-    }
-    const o = s.state.positions.logical.get(ref);
-    if (o) return o;
-    const n = s.logicalLayout().nodes.get(kind + ':' + id);
-    return n ? { x: n.cx, y: n.cy } : { x: 0, y: 0 };
+    return (this.session as Session).nodeCenters([ref]).get(ref) as Pt;
   }
+
 
   private hover(e: PointerEvent): void {
     const tip = this.$('tooltip');

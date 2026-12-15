@@ -150,3 +150,34 @@ test('ModelDoc: several positions in one undo step; joinSerial joins only the st
   const man = d.result.model.layout.manual.physical;
   assert.ok(man.has('hv1') && man.has('hv2'), 'both are placed by hand');
 });
+
+test('Session.nodeCenters: one layout per call, whatever the number of refs; a dragged node at its drag position', () => {
+  const s = new Session(model(example('virtualization.yaml')));
+  const calls = { physical: 0, logical: 0 };
+  const phys = s.physicalLayout.bind(s);
+  const log = s.logicalLayout.bind(s);
+  s.physicalLayout = () => (calls.physical++, phys());
+  s.logicalLayout = () => (calls.logical++, log());
+  const all = s.model.devices.map((d) => 'device:' + d.id);
+  assert.ok(all.length > 10);
+  const one = s.nodeCenters(all.slice(0, 1));
+  assert.equal(calls.physical, 1);
+  const many = s.nodeCenters(all);
+  assert.equal(calls.physical, 2, 'one layout for ' + all.length + ' refs');
+  const boxes = phys().boxes;
+  for (const r of all) {
+    const b = boxes.get(r.slice(7));
+    if (b) assert.deepEqual(many.get(r), { x: b.cx, y: b.cy }, r + ': the layout centre');
+  }
+  assert.deepEqual(one.get(all[0]), many.get(all[0]));
+  // a node being dragged: its drag position, and no layout when every ref has one
+  s.moveNode(all[0], { x: 1, y: 2 });
+  calls.physical = 0;
+  assert.deepEqual(s.nodeCenters([all[0]]).get(all[0]), { x: 1, y: 2 });
+  assert.equal(calls.physical, 0);
+  s.setView('logical');
+  const lm = s.nodeCenters(all.concat(['network:lan']));
+  assert.equal(calls.logical, 1, 'the logical view: one layout too');
+  const n = log().nodes.get('device:core1');
+  assert.deepEqual(lm.get('device:core1'), { x: n.cx, y: n.cy });
+});

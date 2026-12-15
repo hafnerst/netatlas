@@ -174,6 +174,51 @@ test('select several, move them together; the rectangle; a frame drag; arrow key
     assert.equal(await page.eval(`netatlas.mdoc.undoTop()`), ku, 'the burst is one undo step');
     const k2 = await page.eval(POS);
     for (const id of [a, b]) assert.deepEqual(k2[id], k0[id], id + ' is back');
+    // the gesture computes its start positions with one layout, whatever the set's size: count the layout builds of
+    // one nudge (and the nodeCenters calls of a nudge and of a set drag's press) with two devices and with all of them
+    const COUNT = `(() => { const s = netatlas.session; window.__calls = { layout: 0, centers: 0 }; if (!s.__wrapped) { const pl = s.physicalLayout.bind(s); const nc = s.nodeCenters.bind(s); s.physicalLayout = () => (window.__calls.layout++, pl()); s.nodeCenters = (r) => (window.__calls.centers++, nc(r)); s.__wrapped = true; } return true; })()`;
+    const nudgeCost = async (refs) => {
+      await page.eval(`netatlas.selectRefs(${jsLiteral(refs)}), true`);
+      await page.settle();
+      await page.eval(COUNT);
+      await page.key('ArrowRight', 'ArrowRight', 39);
+      const n = await page.eval(`window.__calls`);
+      await page.eval(`netatlas.undo(), true`);
+      await page.settle();
+      return n;
+    };
+    const allDevs = await page.eval(`netatlas.session.model.devices.map((d) => 'device:' + d.id)`);
+    assert.ok(allDevs.length >= 10, 'a model with many devices');
+    const small = await nudgeCost(['device:' + a, 'device:' + b]);
+    const large = await nudgeCost(allDevs);
+    assert.equal(small.centers, 1, 'a nudge asks for its start positions once');
+    assert.equal(large.centers, 1);
+    assert.equal(large.layout, small.layout, `layout builds of a nudge don't grow with the set (${small.layout} for 2, ${large.layout} for ${allDevs.length})`);
+    {
+      await page.eval(`netatlas.selectRefs(${jsLiteral(allDevs)}), true`);
+      await page.settle();
+      const p = (await page.eval(centres([a])))[a];
+      await page.eval(COUNT);
+      await page.mouse('mouseMoved', p.x, p.y);
+      await page.mouse('mousePressed', p.x, p.y, 'left');
+      const n = await page.eval(`window.__calls`);
+      await page.mouse('mouseReleased', p.x, p.y, 'left');
+      await page.settle();
+      assert.equal(n.centers, 1, 'a set drag takes its start positions once');
+      assert.ok(n.layout <= 1, `one layout at the press of a set drag of ${allDevs.length} (${n.layout})`);
+    }
+    {
+      // the press on a group's frame: its members' start positions at once, too
+      await page.eval(COUNT);
+      await page.mouse('mouseMoved', title.x, title.y);
+      await page.mouse('mousePressed', title.x, title.y, 'left');
+      const n = await page.eval(`window.__calls`);
+      await page.mouse('mouseReleased', title.x, title.y, 'left');
+      await page.settle();
+      assert.equal(n.centers, 1, `a frame drag takes the start positions of its ${members.length} devices once`);
+      assert.ok(n.layout <= 1, `one layout at the press on a frame (${n.layout})`);
+    }
+    await page.key('Escape', 'Escape', 27);
     // without a selection the arrows pan
     await page.key('Escape', 'Escape', 27);
     await page.key('ArrowRight', 'ArrowRight', 39);
