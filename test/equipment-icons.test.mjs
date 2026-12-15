@@ -5,6 +5,7 @@ import { load } from './helpers.mjs';
 
 const icons = load('diagram/icons.js');
 const eq = load('diagram/equipment-icons.js');
+const types = load('model/device-types.js');
 
 // the starred kinds of the task table
 const STARRED = {
@@ -23,7 +24,7 @@ const STARRED = {
 };
 
 test('every equipment type and starred kind has a glyph of its own', () => {
-  assert.deepEqual(eq.EQUIPMENT_TYPES.slice().sort(), Object.keys(STARRED).sort());
+  assert.deepEqual(types.EQUIPMENT_TYPE_IDS.slice().sort(), Object.keys(STARRED).sort());
   let n = 0;
   for (const [type, kinds] of Object.entries(STARRED)) {
     assert.equal(icons.glyphFor({ type }), 'eq_' + type);
@@ -36,6 +37,9 @@ test('every equipment type and starred kind has a glyph of its own', () => {
     }
     // a kind without a glyph of its own, and an unknown one, draw the type's
     assert.equal(icons.glyphFor({ type, kind: 'other' }), 'eq_' + type);
+    assert.equal(types.typeDef(type).icon, 'eq_' + type);
+    // the contract's starred kinds are exactly these
+    assert.deepEqual(types.kindsOf(type).filter((k) => k.icon).map((k) => k.id), kinds);
   }
   assert.equal(n, 40);
 });

@@ -6,9 +6,6 @@
  */
 export type Glyph = Array<[string, { [k: string]: string | number }]>;
 
-/** The twelve equipment types. */
-export const EQUIPMENT_TYPES: readonly string[] = ['controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box', 'component'];
-
 const p = (d: string): Glyph[number] => ['path', { d }];
 const box = (x: number, y: number, w: number, hh: number, rx = 1.5): Glyph[number] => ['rect', { x, y, width: w, height: hh, rx }];
 const dot = (cx: number, cy: number, r: number): Glyph[number] => ['circle', { cx, cy, r }];
@@ -77,13 +74,3 @@ export const EQUIPMENT_GLYPHS: { [name: string]: Glyph } = {
   eq_connection_box_breakout: [box(2, 6, 8, 12, 1), p('M10 9l12-3M10 12h12M10 15l12 3')],
   eq_connection_box_junction: [p('M3 12h18M12 5v14'), dot(12, 12, 3)],
 };
-
-/** Kinds whose glyph is an existing one (icons.ts aliases them). */
-const ALIASED = ['eq_controller_plc', 'eq_adapter_protocol_converter'];
-
-/** The glyph a device of an equipment type draws: its kind's own, else its type's; undefined for another type. */
-export function equipmentGlyph(type: string, kind?: string): string | undefined {
-  if (EQUIPMENT_TYPES.indexOf(type) < 0) return undefined;
-  const k = kind ? `eq_${type}_${kind}` : '';
-  return k && (ALIASED.indexOf(k) >= 0 || Object.prototype.hasOwnProperty.call(EQUIPMENT_GLYPHS, k)) ? k : 'eq_' + type;
-}

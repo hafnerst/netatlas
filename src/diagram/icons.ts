@@ -1,6 +1,6 @@
 import { VNode, h } from './scene';
-import { kindsOf, purposeDef } from '../model/device-types';
-import { EQUIPMENT_GLYPHS, EQUIPMENT_TYPES, equipmentGlyph } from './equipment-icons';
+import { isEquipmentType, kindsOf, purposeDef } from '../model/device-types';
+import { EQUIPMENT_GLYPHS } from './equipment-icons';
 
 /** Simple built-in line-art glyphs (24×24 design grid); no external icon library. */
 const GLYPHS: { [name: string]: Array<[string, { [k: string]: string | number }]> } = {
@@ -169,7 +169,7 @@ GLYPHS.eq_adapter_protocol_converter = GLYPHS.protocol_gateway;
 
 /** Glyph name for a device type; devices without a valid type get the generic glyph; a Layer 3 switch its own variant. */
 export function iconName(type: string, layer3?: boolean): string {
-  if (EQUIPMENT_TYPES.indexOf(type) >= 0) return type;
+  if (isEquipmentType(type)) return type;
   if (type === 'switch' && layer3) return 'switch-l3';
   return type !== 'generic' && type !== 'switch-l3' && Object.prototype.hasOwnProperty.call(GLYPHS, type) ? type : 'generic';
 }
@@ -180,7 +180,7 @@ export function iconName(type: string, layer3?: boolean): string {
  */
 /** The glyph name that draws a device type (an equipment type's own, `eq_<type>`, else iconName's). */
 export function typeGlyph(type: string, layer3?: boolean): string {
-  return equipmentGlyph(type) || iconName(type, layer3);
+  return isEquipmentType(type) ? 'eq_' + type : iconName(type, layer3);
 }
 
 export function glyphFor(d: { type: string; layer3?: boolean; kind?: string; icon?: string; purpose?: string }): string {
@@ -190,11 +190,9 @@ export function glyphFor(d: { type: string; layer3?: boolean; kind?: string; ico
     const p = purposeDef(d.purpose);
     if (p && has(p.icons[0].id)) return p.icons[0].id;
   }
-  const eq = equipmentGlyph(d.type, d.kind);
-  if (eq) return eq;
   const k = d.kind ? kindsOf(d.type).find((x) => x.id === d.kind) : undefined;
   if (k && has(k.icon)) return k.icon;
-  return iconName(d.type, d.layer3);
+  return typeGlyph(d.type, d.layer3);
 }
 
 /** Every glyph a System of a purpose may have (in its picker), with its label. */
