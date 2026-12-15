@@ -20,7 +20,8 @@
  *   each attachment's (send, receive, both); the order of the endpoints
  *   means nothing. "Both" is not full duplex and makes no replies.
  *   A System or an equipment device may pass data between explicitly
- *   grouped opaque ports (`opaque_transit:`), of one technology; nothing
+ *   grouped opaque ports (`opaque_transit:`), of one technology (an
+ *   adapter or an I/O module may convert: USB → GPIB); nothing
  *   else joins two interconnects (not a chassis, not a device, not a
  *   technology name).
  *
@@ -86,6 +87,11 @@ export const PROTOCOL_SUGGESTIONS: readonly string[] = ['Modbus RTU', 'CANopen',
 /** The technology as one text: "USB 2.0", "CAN FD", "Custom revision B". */
 export function technologyText(ic: Pick<Interconnect, 'technology'>): string {
   return ic.technology.version ? `${ic.technology.name} ${ic.technology.version}` : ic.technology.name;
+}
+
+/** The conversion between two interconnects a transit joins, "USB → GPIB" ('' when they share a technology). */
+export function conversionText(from: Pick<Interconnect, 'technology'>, to: Pick<Interconnect, 'technology'>): string {
+  return from.technology.name.toLowerCase() === to.technology.name.toLowerCase() ? '' : `${from.technology.name} → ${to.technology.name}`;
 }
 
 /** Can an attachment send / receive data on its interconnect? (A monitor only receives.) */
@@ -196,6 +202,8 @@ export interface OpaqueHop {
   initiator: IcAttachment;
   /** the System it crossed to reach this hop's interconnect (its transit group) */
   via?: string;
+  /** after a transit that converts (an adapter): the technologies, "USB → GPIB" */
+  convert?: string;
 }
 
 /** What the route search reads of a model (its index, or a scoped model's). */
@@ -232,7 +240,7 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
   if (!attachmentOf(index, to)) return `${to} is on no interconnect`;
   if (src.ic.class !== 'data') return `${from} is on ${src.ic.id}, a ${CLASS_TEXT[src.ic.class].toLowerCase()} interconnect: only data interconnects move illustrative data`;
   if (init.ic.id !== src.ic.id) return `the initiator ${initiator} is not on ${src.ic.id}, the data source's interconnect`;
-  type State = { at: { ic: Interconnect; a: IcAttachment }; hops: OpaqueHop[]; via?: string };
+  type State = { at: { ic: Interconnect; a: IcAttachment }; hops: OpaqueHop[]; via?: string; convert?: string };
   const seen = new Set<string>([from]);
   let refusedTo: string | null = null;
   let refused: string | null = null;
@@ -242,7 +250,7 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
     for (const st of layer) {
       const others = st.at.ic.endpoints.filter((x) => x !== st.at.a).sort((x, y) => cmpS(`${x.device}:${x.port}`, `${y.device}:${y.port}`));
       for (const b of others) {
-        const hop: OpaqueHop = { ic: st.at.ic, from: st.at.a, to: b, initiator: st.hops.length ? st.at.a : init.a, via: st.via };
+        const hop: OpaqueHop = { ic: st.at.ic, from: st.at.a, to: b, initiator: st.hops.length ? st.at.a : init.a, via: st.via, ...(st.convert ? { convert: st.convert } : {}) };
         const key = `${b.device}:${b.port}`;
         // (a hop its interconnect's rule refuses is never taken: it marks nothing and ends nothing)
         const why = hopRule(hop.ic, hop.from, hop.to, hop.initiator);
@@ -263,7 +271,8 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
           // (a transit group passes on one class: data never leaves for a signal or a power line)
           if (!on || on.ic.class !== 'data') continue;
           seen.add(k);
-          next.push({ at: on, hops: st.hops.concat([hop]), via: b.device });
+          const convert = conversionText(hop.ic, on.ic);
+          next.push({ at: on, hops: st.hops.concat([hop]), via: b.device, ...(convert ? { convert } : {}) });
         }
       }
     }

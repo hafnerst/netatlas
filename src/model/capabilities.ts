@@ -85,6 +85,8 @@ export interface Capabilities {
    * side, never per technology, never implied
    */
   opaqueTransit: boolean;
+  /** its transit groups may convert data between technologies (an adapter, a fieldbus coupler); without it a data group joins one technology */
+  opaqueConvert: boolean;
 }
 
 const NONE: Capabilities = {
@@ -119,6 +121,7 @@ const NONE: Capabilities = {
   networkServices: false,
   switchFeatures: false,
   opaqueTransit: false,
+  opaqueConvert: false,
 };
 
 /** What a resolver needs to know of a device. */
@@ -189,7 +192,7 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
     case 'equipment':
       // on the IP side a host like a server or storage (an address, DHCP, ping, services such as SCPI or a camera's
       // stream; forwards and routes nothing); on the opaque side it may pass a signal or power on (a PDU, a breakout)
-      return { ...HOST, serviceHost: true, opaqueTransit: true };
+      return { ...HOST, serviceHost: true, opaqueTransit: true, opaqueConvert: !!t.convertsData };
   }
   return {};
 }

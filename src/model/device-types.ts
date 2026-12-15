@@ -74,6 +74,11 @@ export interface DeviceTypeDef {
    * connection boxes and components; then actuators, sensors, detectors and sources)
    */
   tier?: number;
+  /**
+   * its transit groups may join data interconnects of different technologies (`opaque_transit`): an adapter
+   * (USB to GPIB), an I/O module's fieldbus coupler; everywhere else a data group converts nothing
+   */
+  convertsData?: boolean;
   /** a kind must be written (`kind: other` with its `kind_label`): a Component is named by its kind only */
   kindRequired?: boolean;
 }
@@ -333,6 +338,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_io_module',
+    convertsData: true,
     tier: 8,
     kinds: [
       { id: 'digital_io', label: 'Digital I/O', icon: 'eq_io_module_digital_io' },
@@ -350,6 +356,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_adapter',
+    convertsData: true,
     tier: 8,
     kinds: [
       { id: 'usb_serial', label: 'USB–serial adapter', icon: 'eq_adapter_usb_serial' },

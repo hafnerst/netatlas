@@ -785,7 +785,9 @@ ports; a network port is optional.
   "Non-IP ports only".
 * **`opaque_transit`** is allowed on every equipment type: a PDU or a
   breakout box passes power on, a connection box a signal, an adapter or an
-  I/O module data.
+  I/O module data — and these two alone may convert data between
+  technologies (USB to GPIB, a fieldbus to its terminal bus; see
+  [transit](#transit-through-a-device-opaque_transit)).
 * **Controller or endpoint?** A `controller` is automation equipment on the
   machine side (a PLC in the cabinet, a motion controller, a DAQ). An
   `endpoint` of kind `plc` or `hmi` is the same device seen from the IT
@@ -2680,10 +2682,16 @@ assumed:
   or power. Ports on interconnects of different classes in one group are
   an error.
 * A data group joins interconnects of one technology: it **converts
-  nothing** (a USB-to-serial adapter is two groups apart, or not
-  modelled). Ports of different technologies in one data group are an
-  error. A signal or power group may change technology (a breakout box
-  from a D-sub to terminals, a PDU, a DC/DC converter).
+  nothing**, and ports of different technologies in one data group are an
+  error — on a System and every type but two. An **Adapter**
+  (`adapter`, any kind) and an **I/O module** (`io_module`, any kind: a
+  fieldbus coupler bridges its fieldbus to its terminal bus) convert:
+  their data groups may join technologies, so `PC —USB— usb_gpib adapter
+  —GPIB— instrument` is one data path, and illustrative data crossing it
+  says so ("after crossing gpib1's transit (USB → GPIB)"). Nothing of
+  either technology is simulated on the way.
+* A signal or power group may change technology on any type (a breakout
+  box from a D-sub to terminals, a PDU, a DC/DC converter).
 
 ### Illustrative data on interconnects
 

@@ -2307,7 +2307,8 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       }
       const at = { kind: 'map', entries: new Map(), line: g.line, col: 1 } as YMap;
       if (classes.size > 1) c.error(at, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins ${IC_CLASSES.filter((k) => classes.has(k)).map((k) => CLASS_TEXT[k].toLowerCase()).join(' and ')} interconnects: a transit group passes on one class only — group the ports of data, of a signal or of power apart`);
-      else if (techs.size > 1) c.error({ kind: 'map', entries: new Map(), line: g.line, col: 1 } as YMap, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins interconnects of different technologies (${Array.from(techs.values()).sort().join(', ')}): a transit group converts nothing — group ports of one technology`);
+      // (an adapter or an I/O module converts: USB to GPIB, a fieldbus to its terminal bus)
+      else if (techs.size > 1 && !capabilities(d).opaqueConvert) c.error({ kind: 'map', entries: new Map(), line: g.line, col: 1 } as YMap, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins interconnects of different technologies (${Array.from(techs.values()).sort().join(', ')}): a transit group converts nothing — group ports of one technology (only an adapter or an I/O module converts: type adapter or io_module)`);
     }
   }
   return out;

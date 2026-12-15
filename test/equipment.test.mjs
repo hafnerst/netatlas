@@ -401,3 +401,41 @@ interconnects:
 ${line('x', 'box:out', 'l:p')}`);
   assert.deepEqual(PS.powerSources(alone.index, 'l'), ['box']);
 });
+
+test('an adapter or an I/O module converts data between technologies: USB → GPIB is one data path; a System still converts nothing', () => {
+  const gpib = (type, extra = '') => `netatlas: 1
+devices:
+  - {id: pc, type: endpoint, interfaces: [{id: usb0, stack: opaque}]}
+  - id: gp
+    type: ${type}
+${extra}    interfaces: [{id: usb, stack: opaque}, {id: gpib, stack: opaque}]
+    opaque_transit: [{ports: [usb, gpib]}]
+  - {id: dmm, type: instrument, kind: multimeter, interfaces: [{id: gpib, stack: opaque}]}
+interconnects:
+  - {id: u1, topology: point_to_point, technology: {name: USB}, endpoints: [{port: "pc:usb0"}, {port: "gp:usb"}]}
+  - {id: g1, topology: point_to_point, technology: {name: GPIB}, endpoints: [{port: "gp:gpib"}, {port: "dmm:gpib"}]}
+`;
+  for (const [type, extra] of [['adapter', '    kind: usb_gpib\n'], ['adapter', ''], ['io_module', '    kind: fieldbus_coupler\n'], ['io_module', '    kind: remote_io\n']]) {
+    assert.deepEqual(errorsOf(gpib(type, extra)), [], `${type} ${extra.trim()}`);
+    assert.equal(Cap.capabilities({ type }).opaqueConvert, true);
+  }
+  for (const [type, extra] of [['system', '    purpose: host\n'], ['connection_box', ''], ['controller', ''], ['power', '']]) {
+    assert.match(errorsOf(gpib(type, extra)).join('\n'), /transit group of "gp" joins interconnects of different technologies \(GPIB, USB\): a transit group converts nothing/, type);
+    assert.equal(Cap.capabilities({ type, purpose: 'host' }).opaqueConvert, false, type);
+  }
+  // the route crosses the adapter and names the conversion on the hop after it
+  const m = model(gpib('adapter', '    kind: usb_gpib\n'));
+  const route = IC.opaqueRoute(m.index, 'pc:usb0', 'dmm:gpib', 'pc:usb0');
+  assert.ok(Array.isArray(route), String(route));
+  assert.deepEqual(route.map((h) => [h.ic.id, h.via || '', h.convert || '']), [['u1', '', ''], ['g1', 'gp', 'USB → GPIB']]);
+  assert.equal(IC.conversionText({ technology: { name: 'CAN' } }, { technology: { name: 'can' } }), '');
+  // in the simulation: illustrative data from the PC reaches the instrument, and the hop says what converted
+  const s = new S.Simulation(m);
+  s.runTo(2000);
+  const a = s.actOpaque({ initiator: 'pc:usb0', from: 'pc:usb0', to: ['dmm:gpib'], count: 1, interval: 1000, size: 64 });
+  s.runTo(s.now + 1100);
+  assert.deepEqual(a.opaque.deliveries.map((d) => [d.to, d.ok, d.why, d.path]), [['dmm:gpib', true, 'delivered along the modelled connection', 'pc:usb0 → gp:usb → dmm:gpib']]);
+  const hop = s.engine.flights.filter((f) => f.protocol === 'opaque').map((f) => f.illustrative).find((x) => x && /Illustrative data on g1/.test(x.title));
+  assert.ok(hop, 'a flight on g1');
+  assert.match(hop.rows.find((r) => r[0] === 'This hop')[1], /after crossing gp's transit \(USB → GPIB\)/);
+});
