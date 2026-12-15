@@ -422,7 +422,7 @@ test('every example converts its devices by behaviour: no generic gateway or pro
       if (DT.hasPurpose(d.type)) assert.ok(d.purpose, `${f}: ${d.id} has its purpose`);
     }
   }
-  // every type is used by the device-types example
+  // every type of a network is used by the device-types example (the equipment types: test/equipment.test.mjs)
   const used = new Set(model(example('device-types.yaml')).devices.map((d) => d.type));
-  assert.deepEqual(DT.DEVICE_TYPE_IDS.filter((t) => !used.has(t)), []);
+  assert.deepEqual(DT.DEVICE_TYPE_IDS.filter((t) => !used.has(t) && !DT.isEquipmentType(t)), []);
 });

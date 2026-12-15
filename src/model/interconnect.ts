@@ -19,9 +19,20 @@
  *   Controller and target, Peer, Monitor (receive only). Data direction is
  *   each attachment's (send, receive, both); the order of the endpoints
  *   means nothing. "Both" is not full duplex and makes no replies.
- *   A System may pass data between explicitly grouped opaque ports
- *   (`opaque_transit:`), of one technology; nothing else joins two
- *   interconnects (not a chassis, not a device, not a technology name).
+ *   A System or an equipment device may pass data between explicitly
+ *   grouped opaque ports (`opaque_transit:`), of one technology; nothing
+ *   else joins two interconnects (not a chassis, not a device, not a
+ *   technology name).
+ *
+ *   An interconnect's class (`class:`) says what it carries: data (the
+ *   default), a signal or power. A signal's attachments are peers, each an
+ *   output (data: send), an input (receive) or both, or monitors (a
+ *   probe); a power line's are its supply and its loads (role required, no
+ *   data direction). Neither has an access model, a protocol or
+ *   illustrative traffic: only data moves. A transit group passes on one
+ *   class only (a signal or power may change technology there: a breakout,
+ *   a converter, a PDU). What powers what and which signals a device takes
+ *   and gives: model/power-signal.ts.
  *
  * DOM-free.
  */
@@ -219,6 +230,7 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
   const init = attachmentOf(index, initiator);
   if (!init) return `the initiator ${initiator} is on no interconnect`;
   if (!attachmentOf(index, to)) return `${to} is on no interconnect`;
+  if (src.ic.class !== 'data') return `${from} is on ${src.ic.id}, a ${CLASS_TEXT[src.ic.class].toLowerCase()} interconnect: only data interconnects move illustrative data`;
   if (init.ic.id !== src.ic.id) return `the initiator ${initiator} is not on ${src.ic.id}, the data source's interconnect`;
   type State = { at: { ic: Interconnect; a: IcAttachment }; hops: OpaqueHop[]; via?: string };
   const seen = new Set<string>([from]);
@@ -248,7 +260,8 @@ export function opaqueRoute(index: OpaqueIndex, from: string, to: string, initia
           const k = `${b.device}:${p}`;
           if (p === b.port || seen.has(k)) continue;
           const on = attachmentOf(index, k);
-          if (!on) continue;
+          // (a transit group passes on one class: data never leaves for a signal or a power line)
+          if (!on || on.ic.class !== 'data') continue;
           seen.add(k);
           next.push({ at: on, hops: st.hops.concat([hop]), via: b.device });
         }
@@ -290,6 +303,6 @@ export function scopedTraffic(index: OpaqueIndex, ic: Interconnect, keep: (devic
 /** What NetAtlas does for the non-IP interconnects (the support catalog, docs/SUPPORT.md). */
 export const IC_SUPPORT: Support = {
   level: 'configured',
-  does: 'Opaque ports and point-to-point or shared interconnects validated (endpoints, roles against the access, data directions, transit groups of one technology on Systems), drawn in the physical view, edited and found; illustrative data moves along them one way, hop by hop under their roles, directions, explicit transit and failures (an interconnect, an attachment, a port, a device), and says why it stops.',
-  not: 'any technology or application protocol (enumeration, addressing, arbitration, collisions, framing, timing, bandwidth, acknowledgment, replies); conversion between technologies; electrical faults; the IP side and Analyze never use them.',
+  does: 'Opaque ports and point-to-point or shared interconnects validated (endpoints, roles against the access, data directions, transit groups of one technology on Systems and equipment), signal and power interconnects validated (their roles, outputs and inputs, supplies and loads, transit of one class) and followed for Powered by and Supplies, drawn in the physical view, edited and found; illustrative data moves along them one way, hop by hop under their roles, directions, explicit transit and failures (an interconnect, an attachment, a port, a device), and says why it stops.',
+  not: 'any technology or application protocol (enumeration, addressing, arbitration, collisions, framing, timing, bandwidth, acknowledgment, replies); conversion between technologies; anything electrical (voltages, currents, impedance, faults); signals and power carry no illustrative data, and a power failure reaches no outage or single-point analysis; the IP side and Analyze never use them.',
 };

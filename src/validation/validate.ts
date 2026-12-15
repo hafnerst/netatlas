@@ -2,10 +2,10 @@ import { IpPrefix, addrKey, hasHostBits, parseAddress, parsePrefix, prefixContai
 import { bridgePorts, derive, interfaceAddresses, interfaceVlans, isBridgePort, isVlanInterface, portL2, subinterfaceParent } from '../model/derive';
 import { CHECKS, CheckSetting, SEVERITIES, Target, runChecks } from '../analysis/checks';
 import { CATEGORIES, Category, DIRECTIONS, DUPLEXES, Duplex, Device, Direction, DnsName, Group, Interface, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, LineStyle, Link, LinkEnd, Model, ModelIndex, ModelLayout, Network, RelEndpoint, RouterIdValue, ServiceConfig, Relation, Route, TunnelEnd, deviceInterfaces, ifaceKey, relationDevices, routeKey, CLOUD_GROUP_KINDS, IcAccess, IcAttachment, IcClass, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort, OpaqueTransit } from '../model/types';
-import { IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_TOPOLOGIES, opaqueIndex, receives, sends } from '../model/interconnect';
+import { CLASS_ROLES, CLASS_TEXT, IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_TOPOLOGIES, opaqueIndex, receives, sends } from '../model/interconnect';
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
-import { DEVICE_TYPE_IDS, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine } from '../model/device-types';
+import { DEVICE_TYPE_IDS, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint } from '../model/device-types';
 import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3 } from '../model/capabilities';
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
@@ -1705,7 +1705,10 @@ function deviceType(r: Reader, m: YMap, dpath: string, c: Ctx): string {
     proxy: ' (an application proxy is a server, vm or container; a boundary between security domains is a security_gateway)',
   };
   const renamed = formerNow('deviceType', 'value', t);
-  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || suggest(t, DEVICE_TYPE_IDS, 20);
+  // equipment written by what it is ("stepper_driver", "psu", "scope"): its closest type and kind
+  const close = typeHint(t).map((x) => (x.kind ? `"${x.type}" (kind: ${x.kind})` : `"${x.type}"`));
+  const nearest = close.length ? ` — did you mean ${close.join(' or ')}?` : '';
+  const why = renamed !== undefined ? ` (${renamed})` : hints[t.toLowerCase()] || nearest || suggest(t, DEVICE_TYPE_IDS, 30);
   c.error(get(m, 'type') as YNode, dpath + '.type', `unknown device type "${t}"${why}`);
   return NO_DEVICE_TYPE;
 }
@@ -2125,6 +2128,10 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
     const topology: IcTopology = topo === 'shared' ? 'shared' : 'point_to_point';
     const technology = nameVersion(m, 'technology', ipath, true) || { name: '?' };
     const protocol = nameVersion(m, 'protocol', ipath, false);
+    // a signal or a power line has no access model, carries no protocol and moves no illustrative data
+    if (klass !== 'data')
+      for (const k of ['access', 'protocol', 'traffic'])
+        if (!isNull(get(m, k))) c.error(get(m, k) as YNode, `${ipath}.${k}`, `a ${klass} interconnect has no ${k}${k === 'traffic' ? ' (only data moves illustrative data)' : ''}: ${k} is for data (class: data, the default) — delete "${k}"`);
     const acc = r.field(m, 'access', ipath, 40);
     if (acc !== undefined && IC_ACCESS.indexOf(acc as IcAccess) < 0) c.error(get(m, 'access') as YNode, ipath + '.access', `"${acc}" is not an access model: use peer (the default) or controller_target (controllers initiate transfers with targets: Master / Slave)`);
     const access: IcAccess = acc === 'controller_target' ? 'controller_target' : 'peer';
@@ -2166,27 +2173,65 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       attached.set(key, id);
       const rn = get(em, 'role');
       const rt = r.field(em, 'role', epath, 40);
+      const dn = get(em, 'data');
+      const dt = r.field(em, 'data', epath, 20);
+      const sc = r.bool(get(em, 'system_controller'), epath + '.system_controller');
+      if (klass !== 'data') {
+        const ok = CLASS_ROLES[klass];
+        if (sc !== undefined) c.error(get(em, 'system_controller') as YNode, epath + '.system_controller', `system_controller names a data bus's arbiter; on a ${klass} interconnect delete it`);
+        if (klass === 'power') {
+          // a supply line: each attachment is the supply or a load; no data direction
+          let role: IcRole = 'load';
+          if (rt === undefined) c.error(em, epath, 'missing required key "role": on a power interconnect each endpoint is the supply or a load', { key: 'role' });
+          else if (ok.indexOf(rt as IcRole) < 0) c.error(rn as YNode, epath + '.role', `"${rt}" is not a role on a power interconnect: use supply or load`);
+          else role = rt as IcRole;
+          if (dt !== undefined) c.error(dn as YNode, epath + '.data', `a power interconnect has no data direction: its role (supply or load) says which way the power goes — delete "data"`);
+          endpoints.push({ device, port, role, data: role === 'supply' ? 'send' : 'receive', systemController: false, line: em.line });
+          return;
+        }
+        // a signal: a peer (with its direction: output, input or both) or a monitor (a probe: input only)
+        let role: IcRole = 'peer';
+        if (rt !== undefined) {
+          if (ok.indexOf(rt as IcRole) < 0) c.error(rn as YNode, epath + '.role', `"${rt}" is not a role on a signal interconnect: use peer (the default) or monitor (a probe: it only receives)`);
+          else role = rt as IcRole;
+        }
+        let data: IcData = role === 'monitor' ? 'receive' : 'both';
+        if (dt !== undefined) {
+          if (IC_DATA.indexOf(dt as IcData) < 0) c.error(dn as YNode, epath + '.data', `"${dt}" is not a signal direction: use send (an output), receive (an input) or both (the default)`);
+          else if (role === 'monitor' && dt !== 'receive') c.error(dn as YNode, epath + '.data', 'a monitor only receives: its data is receive');
+          else data = dt as IcData;
+        }
+        endpoints.push({ device, port, role, data, systemController: false, line: em.line });
+        return;
+      }
       let role: IcRole = access === 'peer' ? 'peer' : 'target';
       if (rt === undefined) {
         if (access === 'controller_target') c.error(em, epath, 'missing required key "role": with controller_target access each endpoint is a controller, a target, controller_target or a monitor', { key: 'role' });
-      } else if (IC_ROLES.indexOf(rt as IcRole) < 0) c.error(rn as YNode, epath + '.role', `"${rt}" is not a role: use ${IC_ROLES.join(', ')}`);
+      } else if (CLASS_ROLES.data.indexOf(rt as IcRole) < 0) c.error(rn as YNode, epath + '.role', IC_ROLES.indexOf(rt as IcRole) >= 0 ? `"${rt}" is a role on a power interconnect (class: power); on a data interconnect use ${CLASS_ROLES.data.join(', ')}` : `"${rt}" is not a role: use ${CLASS_ROLES.data.join(', ')}`);
       else if (access === 'peer' && rt !== 'peer' && rt !== 'monitor') c.error(rn as YNode, epath + '.role', `"${rt}" is a role of controller_target access; between peers a participant is a peer or a monitor (or set access: controller_target)`);
       else if (access === 'controller_target' && rt === 'peer') c.error(rn as YNode, epath + '.role', 'with controller_target access a participant is a controller, a target, controller_target or a monitor, not a peer');
       else role = rt as IcRole;
-      const dn = get(em, 'data');
-      const dt = r.field(em, 'data', epath, 20);
       let data: IcData = role === 'monitor' ? 'receive' : 'both';
       if (dt !== undefined) {
         if (IC_DATA.indexOf(dt as IcData) < 0) c.error(dn as YNode, epath + '.data', `"${dt}" is not a data direction: use both (the default), send or receive`);
         else if (role === 'monitor' && dt !== 'receive') c.error(dn as YNode, epath + '.data', 'a monitor only receives: its data is receive');
         else data = dt as IcData;
       }
-      const sc = r.bool(get(em, 'system_controller'), epath + '.system_controller');
       endpoints.push({ device, port, role, data, systemController: sc === true, line: em.line });
     });
     if (topology === 'point_to_point' && endpoints.length !== 2 && !isNull(epNode)) c.error(epNode as YNode, ipath + '.endpoints', `a point_to_point interconnect joins exactly two ports (here ${endpoints.length}); several on one medium are topology: shared`);
     if (topology === 'shared' && endpoints.length < 2 && !isNull(epNode)) c.error(epNode as YNode, ipath + '.endpoints', 'a shared interconnect has two or more attachments');
-    if (endpoints.length >= 2) {
+    if (endpoints.length >= 2 && klass === 'signal') {
+      const outputs = endpoints.filter(sends);
+      const inputs = endpoints.filter((e) => e.role !== 'monitor' && receives(e));
+      if (!outputs.length) c.warn(m, ipath, `signal "${id}" has no output: no endpoint sends it (data: send or both)`);
+      else if (!inputs.some((e) => outputs.length > 1 || e !== outputs[0])) c.warn(m, ipath, `signal "${id}" has no input other than a monitor: no endpoint receives it (data: receive or both)`);
+    }
+    if (endpoints.length >= 2 && klass === 'power') {
+      if (!endpoints.some((e) => e.role === 'supply')) c.warn(m, ipath, `power line "${id}" has no supply: no endpoint has role: supply`);
+      if (!endpoints.some((e) => e.role === 'load')) c.warn(m, ipath, `power line "${id}" has no load: no endpoint has role: load`);
+    }
+    if (endpoints.length >= 2 && klass === 'data') {
       const senders = endpoints.filter(sends);
       const receivers = endpoints.filter(receives);
       if (!senders.length || !receivers.length || (senders.length === 1 && receivers.length === 1 && senders[0] === receivers[0])) c.warn(m, ipath, `no data can move on interconnect "${id}": ${!senders.length ? 'no endpoint sends' : 'no other endpoint receives'}`);
@@ -2194,7 +2239,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
     }
     // illustrative data that runs with the simulation: started on this interconnect, to recipients anywhere on the opaque side
     const traffic: IcTraffic[] = [];
-    r.list(get(m, 'traffic'), ipath + '.traffic').forEach((tn, k) => {
+    r.list(klass === 'data' ? get(m, 'traffic') : undefined, ipath + '.traffic').forEach((tn, k) => {
       const tpath = `${ipath}.traffic[${k}]`;
       const tm = r.map(tn, tpath);
       if (!tm) return;
@@ -2249,15 +2294,20 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       line: m.line,
     });
   });
-  // a transit group passes data within one technology: it converts nothing
+  // a transit group passes on one class (data, a signal, power), never between them; data within one technology:
+  // it converts nothing (a signal or power may change its technology on the way: a breakout, a converter, a PDU)
   for (const d of deviceMap.values()) {
     for (const g of d.opaqueTransit) {
       const techs = new Map<string, string>();
+      const classes = new Set<IcClass>();
       for (const p of g.ports) {
         const ic = out.find((x) => x.id === attached.get(ifaceKey(d.id, p)));
-        if (ic) techs.set(ic.technology.name.toLowerCase(), ic.technology.name);
+        if (ic) classes.add(ic.class);
+        if (ic && ic.class === 'data') techs.set(ic.technology.name.toLowerCase(), ic.technology.name);
       }
-      if (techs.size > 1) c.error({ kind: 'map', entries: new Map(), line: g.line, col: 1 } as YMap, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins interconnects of different technologies (${Array.from(techs.values()).sort().join(', ')}): a transit group converts nothing — group ports of one technology`);
+      const at = { kind: 'map', entries: new Map(), line: g.line, col: 1 } as YMap;
+      if (classes.size > 1) c.error(at, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins ${IC_CLASSES.filter((k) => classes.has(k)).map((k) => CLASS_TEXT[k].toLowerCase()).join(' and ')} interconnects: a transit group passes on one class only — group the ports of data, of a signal or of power apart`);
+      else if (techs.size > 1) c.error({ kind: 'map', entries: new Map(), line: g.line, col: 1 } as YMap, `devices.${d.id}.opaque_transit`, `transit group of "${d.id}" joins interconnects of different technologies (${Array.from(techs.values()).sort().join(', ')}): a transit group converts nothing — group ports of one technology`);
     }
   }
   return out;

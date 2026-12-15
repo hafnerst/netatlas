@@ -278,11 +278,17 @@ export function relationNeedsLayer3(base: string, category: string): boolean {
  * The physical view's row of a device (Auto-arrange): its role's row when it
  * has a known role, else what it does — external networks on top, routers
  * (and VPN gateways), policy and inline devices, switches, wireless access,
- * hosts; a custom role has no row of its own and falls back the same way.
+ * hosts; equipment below them in its type's row (controllers, then drives,
+ * I/O, instruments, power, adapters and connection boxes, then actuators,
+ * sensors, detectors and sources); a custom role has no row of its own and
+ * falls back the same way.
  */
 export function deviceTier(d: DeviceLike & { role?: string }): number {
   const r = roleDef(d.role);
   if (r) return r.tier;
+  // equipment: its own rows below the hosts, by the control hierarchy
+  const t = typeDef(d.type);
+  if (t && t.tier !== undefined) return t.tier;
   const c = capabilities(d);
   if (c.externalTransit) return 0;
   if (c.canBeGuest) return 6;

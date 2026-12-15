@@ -68,6 +68,12 @@ export interface DeviceTypeDef {
   group: TypeGroup;
   /** its own icon (diagram/icons.ts), else the glyph named like the type: an equipment type's is `eq_<type>` */
   icon?: string;
+  /**
+   * its row in the physical view (Auto-arrange) when its role gives none: equipment only, below the network's
+   * hosts and following the control hierarchy (controllers; drives, I/O, instruments, power, adapters,
+   * connection boxes and components; then actuators, sensors, detectors and sources)
+   */
+  tier?: number;
   /** a kind must be written (`kind: other` with its `kind_label`): a Component is named by its kind only */
   kindRequired?: boolean;
 }
@@ -174,6 +180,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_controller',
+    tier: 7,
     kinds: [
       { id: 'plc', label: 'PLC', icon: 'eq_controller_plc' },
       { id: 'motion', label: 'Motion controller', icon: 'eq_controller_motion' },
@@ -193,6 +200,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_drive',
+    tier: 8,
     kinds: [
       { id: 'stepper', label: 'Stepper motor drive', icon: 'eq_drive_stepper' },
       { id: 'servo', label: 'Servo drive', icon: 'eq_drive_servo' },
@@ -209,6 +217,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_actuator',
+    tier: 9,
     kinds: [
       { id: 'motor', label: 'Motor', icon: 'eq_actuator_motor' },
       { id: 'linear_stage', label: 'Linear stage', icon: 'eq_actuator_linear_stage' },
@@ -229,6 +238,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_sensor',
+    tier: 9,
     kinds: [
       { id: 'temperature', label: 'Temperature sensor', icon: 'eq_sensor_temperature' },
       { id: 'pressure', label: 'Pressure sensor', icon: 'eq_sensor_pressure' },
@@ -252,6 +262,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_detector',
+    tier: 9,
     kinds: [
       { id: 'photodiode', label: 'Photodiode', icon: 'eq_detector_photodiode' },
       { id: 'pmt', label: 'Photomultiplier (PMT)' },
@@ -268,6 +279,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_instrument',
+    tier: 8,
     kinds: [
       { id: 'oscilloscope', label: 'Oscilloscope', icon: 'eq_instrument_oscilloscope' },
       { id: 'multimeter', label: 'Multimeter', icon: 'eq_instrument_multimeter' },
@@ -288,6 +300,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_source',
+    tier: 9,
     kinds: [
       { id: 'laser', label: 'Laser', icon: 'eq_source_laser' },
       { id: 'light', label: 'Light source', icon: 'eq_source_light' },
@@ -303,6 +316,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_power',
+    tier: 8,
     kinds: [
       { id: 'power_supply', label: 'Power supply', icon: 'eq_power_power_supply' },
       { id: 'ups', label: 'UPS', icon: 'eq_power_ups' },
@@ -319,6 +333,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_io_module',
+    tier: 8,
     kinds: [
       { id: 'digital_io', label: 'Digital I/O', icon: 'eq_io_module_digital_io' },
       { id: 'analog_io', label: 'Analog I/O', icon: 'eq_io_module_analog_io' },
@@ -335,6 +350,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_adapter',
+    tier: 8,
     kinds: [
       { id: 'usb_serial', label: 'USB–serial adapter', icon: 'eq_adapter_usb_serial' },
       { id: 'usb_gpib', label: 'USB–GPIB adapter', icon: 'eq_adapter_usb_gpib' },
@@ -351,6 +367,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_connection_box',
+    tier: 8,
     kinds: [
       { id: 'breakout', label: 'Breakout box', icon: 'eq_connection_box_breakout' },
       { id: 'junction', label: 'Junction box', icon: 'eq_connection_box_junction' },
@@ -367,6 +384,7 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     group: 'equipment',
     behaviour: 'equipment',
     icon: 'eq_component',
+    tier: 8,
     kindRequired: true,
     kinds: [
       OTHER,

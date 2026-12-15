@@ -1559,7 +1559,9 @@ export class Simulation {
       }
       const usable = ifaces.filter((i) => i.usable);
       if (!usable.length) {
-        out.push({ id: d.id, ok: false, reason: 'no interface with an address or DHCP: give one an address, or turn DHCP on', short: ifaces.length ? 'No IP address' : 'No interfaces', ifaces });
+        // (equipment wired only by signal, power or a bus has opaque ports alone: normal, it sends nothing on the IP side)
+        const opaqueOnly = !ifaces.length && d.opaquePorts.length > 0;
+        out.push({ id: d.id, ok: false, reason: opaqueOnly ? 'it has only non-IP ports (stack: opaque): it sends no IP traffic' : 'no interface with an address or DHCP: give one an address, or turn DHCP on', short: ifaces.length ? 'No IP address' : opaqueOnly ? 'Non-IP ports only' : 'No interfaces', ifaces });
         continue;
       }
       if (!e.deviceOn(d.id)) {
@@ -1745,7 +1747,7 @@ export function protocolEntriesOf(model: Model): SimProtocolEntry[] {
     for (const i of ifs(d)) for (const st of i.multicast ? i.multicast.streams : []) add('mcast', 'Multicast streams', 'Multicast', 'stream', `${d.id}:${i.id}:${st.group}`);
   }
   // the non-IP interconnects: their illustrative data (their own traffic, Send illustrative data) — shown or not like a protocol
-  for (const ic of model.interconnects) add('opaque', 'Non-IP data', 'Traffic', 'interconnect', ic.id);
+  for (const ic of model.interconnects) if (ic.class === 'data') add('opaque', 'Non-IP data', 'Traffic', 'interconnect', ic.id);
   for (const e of seen.values()) e.uses = (users.get(e.id) as Set<string>).size;
   const order = (g: SimEntryGroup): number => ENTRY_GROUPS.indexOf(g);
   return Array.from(seen.values()).sort((a, b) => order(a.group) - order(b.group) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));

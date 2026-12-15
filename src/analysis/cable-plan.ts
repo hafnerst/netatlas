@@ -18,7 +18,8 @@
  * (model/derive.ts portL2), the consistency findings (analysis/checks.ts
  * runChecks), the election of a virtual address (analysis/trace.ts vipHolder).
  */
-import { Device, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
+import { Device, IcClass, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
+import { ROLE_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { compareNames } from '../model/order';
 import { INVISIBLE } from '../model/doc-tree';
 import { lagOf, portL2, vlanRangesShown, endL2 } from '../model/derive';
@@ -70,6 +71,10 @@ export interface CableRow {
   wirelessNetwork: string;
   /** the interconnect's technology, protocol and connector, as text ('' for a link) */
   technology: string;
+  /** what it carries: data (every link, a data interconnect), a signal or power (model/interconnect.ts) */
+  cls: IcClass;
+  /** each end's part, in the order of `a`, `b`, `more`: on a signal "Output", "Input", "Input and output" or "Monitor", on power "Supply" or "Load"; empty for data */
+  endRoles: string[];
   /** end A and end B (a shared interconnect: its first two attachments; the rest in `more`) */
   a: PlanEnd;
   b: PlanEnd;
@@ -341,6 +346,8 @@ export function buildCablePlan(model: Model): CablePlan {
       direction: l.direction === 'unidirectional' ? `one way: ${endName(a)} → ${endName(b)}` : 'both ways',
       wirelessNetwork: l.wirelessNetwork || '',
       technology: '',
+      cls: 'data',
+      endRoles: [],
       a,
       b,
       more: [],
@@ -372,6 +379,8 @@ export function buildCablePlan(model: Model): CablePlan {
       direction: ic.topology === 'shared' ? 'shared medium' : 'both ways',
       wirelessNetwork: '',
       technology: tech,
+      cls: ic.class,
+      endRoles: ic.class === 'data' ? [] : ic.endpoints.map((e) => (e.role === 'monitor' ? 'Monitor' : ic.class === 'power' ? ROLE_TEXT[e.role] : SIGNAL_DATA_TEXT[e.data])),
       a,
       b,
       more: ends.slice(2).map(endName),
