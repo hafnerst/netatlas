@@ -107,8 +107,8 @@ export const SCHEMA = {
   linkEnd: ['device', 'interface', 'speed', 'duplex'],
   network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
   relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'doc', 'attrs'],
-  /** a non-IP physical interconnect (`interconnects:`, model/interconnect.ts) */
-  interconnect: ['id', 'label', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'doc', 'attrs'],
+  /** a non-IP physical interconnect (`interconnects:`, model/interconnect.ts): data, a signal or power (`class`) */
+  interconnect: ['id', 'label', 'class', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'doc', 'attrs'],
   /** an interconnect's technology, or the protocol it carries */
   icTechnology: ['name', 'version'],
   /** an attachment of a port to an interconnect: an entry of its `endpoints` */

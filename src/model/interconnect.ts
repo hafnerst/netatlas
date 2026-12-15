@@ -25,20 +25,31 @@
  *
  * DOM-free.
  */
-import { Device, IcAccess, IcAttachment, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort } from './types';
+import { Device, IcAccess, IcAttachment, IcClass, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort } from './types';
 import { Support } from './support';
 
+export const IC_CLASSES: readonly IcClass[] = ['data', 'signal', 'power'];
 export const IC_TOPOLOGIES: readonly IcTopology[] = ['point_to_point', 'shared'];
 export const IC_ACCESS: readonly IcAccess[] = ['peer', 'controller_target'];
-export const IC_ROLES: readonly IcRole[] = ['controller', 'target', 'controller_target', 'peer', 'monitor'];
+export const IC_ROLES: readonly IcRole[] = ['controller', 'target', 'controller_target', 'peer', 'monitor', 'supply', 'load'];
+
+/** The roles an attachment may have on an interconnect of a class (data: by its access, see validation). */
+export const CLASS_ROLES: { [k in IcClass]: readonly IcRole[] } = {
+  data: ['controller', 'target', 'controller_target', 'peer', 'monitor'],
+  signal: ['peer', 'monitor'],
+  power: ['supply', 'load'],
+};
+export const CLASS_TEXT: { [k in IcClass]: string } = { data: 'Data', signal: 'Signal', power: 'Power' };
 export const IC_DATA: readonly IcData[] = ['both', 'send', 'receive'];
 
 export const TOPOLOGY_TEXT: { [k in IcTopology]: string } = { point_to_point: 'Point to point', shared: 'Shared medium (bus)' };
 export const ACCESS_TEXT: { [k in IcAccess]: string } = { peer: 'Peers', controller_target: 'Controller / Target (Master / Slave)' };
-export const ROLE_TEXT: { [k in IcRole]: string } = { controller: 'Controller (Master)', target: 'Target (Slave)', controller_target: 'Controller and target', peer: 'Peer', monitor: 'Monitor (receives only)' };
+export const ROLE_TEXT: { [k in IcRole]: string } = { controller: 'Controller (Master)', target: 'Target (Slave)', controller_target: 'Controller and target', peer: 'Peer', monitor: 'Monitor (receives only)', supply: 'Supply', load: 'Load' };
 /** compact role badges for the diagram */
-export const ROLE_BADGE: { [k in IcRole]: string } = { controller: 'C', target: 'T', controller_target: 'C/T', peer: 'P', monitor: 'M' };
+export const ROLE_BADGE: { [k in IcRole]: string } = { controller: 'C', target: 'T', controller_target: 'C/T', peer: 'P', monitor: 'M', supply: 'S', load: 'L' };
 export const DATA_TEXT: { [k in IcData]: string } = { both: 'Sends and receives', send: 'Sends only', receive: 'Receives only' };
+/** a signal attachment's direction (its `data`) */
+export const SIGNAL_DATA_TEXT: { [k in IcData]: string } = { both: 'Input and output', send: 'Output', receive: 'Input' };
 
 /**
  * Suggestions for the editor — configuration helpers only, never a protocol

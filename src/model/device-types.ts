@@ -10,8 +10,16 @@
  *
  * Every type has its **kinds** (a subtype, optional: an icon variant at
  * most, never a different behaviour) and accepts `other` with a name of its
- * own; a System has only that (a free subtype label). **Roles** are an
+ * own; a System has only that (a free subtype label), and a Component
+ * only that, written (it is named by its kind). **Roles** are an
  * architectural position (Core, Leaf, WAN edge …, or a custom one).
+ *
+ * The **equipment** types (Controller, Drive, Actuator, Sensor, Detector,
+ * Instrument, Source, Power, I/O module, Adapter, Connection box,
+ * Component) are the electronic and lab systems around a network. Each is
+ * a host where it has network ports, and joins signal and power
+ * interconnects through opaque ports (model/interconnect.ts). Icon ids are
+ * fixed: a type's `eq_<type>`, a kind's own `eq_<type>_<kind>`.
  */
 
 /** What a device of a type does before its mode, layer and purpose are applied (model/capabilities.ts). */
@@ -29,7 +37,8 @@ export type BaseBehaviour =
   | 'guest_container'
   | 'endpoint'
   | 'cloud'
-  | 'system';
+  | 'system'
+  | 'equipment';
 
 export interface KindDef {
   id: string;
@@ -55,7 +64,23 @@ export interface DeviceTypeDef {
   modes?: ReadonlyArray<ModeDef>;
   /** its plural, for lists ("Routers") */
   plural: string;
+  /** its group in the type picker (TYPE_GROUPS) */
+  group: TypeGroup;
+  /** its own icon (diagram/icons.ts), else the glyph named like the type: an equipment type's is `eq_<type>` */
+  icon?: string;
+  /** a kind must be written (`kind: other` with its `kind_label`): a Component is named by its kind only */
+  kindRequired?: boolean;
 }
+
+/** The groups of the type picker, in their order. */
+export type TypeGroup = 'network' | 'security' | 'compute' | 'equipment' | 'general';
+export const TYPE_GROUPS: ReadonlyArray<{ id: TypeGroup; label: string }> = [
+  { id: 'network', label: 'Network' },
+  { id: 'security', label: 'Security' },
+  { id: 'compute', label: 'Compute' },
+  { id: 'equipment', label: 'Equipment' },
+  { id: 'general', label: 'General' },
+];
 
 const OTHER: KindDef = { id: 'other', label: 'Other' };
 
@@ -64,15 +89,16 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     id: 'router',
     label: 'Router',
     plural: 'Routers',
+    group: 'network',
     behaviour: 'router',
     kinds: [{ id: 'router', label: 'Router' }, { id: 'cpe', label: 'CPE / modem router' }, { id: 'sd_wan', label: 'SD-WAN edge' }, { id: 'cloud_gateway', label: 'Cloud gateway', icon: 'cloud_gateway' }, OTHER],
   },
-  { id: 'switch', label: 'Switch', plural: 'Switches', behaviour: 'switch', kinds: [{ id: 'campus', label: 'Campus' }, { id: 'data_center', label: 'Data center' }, { id: 'industrial', label: 'Industrial' }, OTHER] },
+  { id: 'switch', label: 'Switch', plural: 'Switches', group: 'network', behaviour: 'switch', kinds: [{ id: 'campus', label: 'Campus' }, { id: 'data_center', label: 'Data center' }, { id: 'industrial', label: 'Industrial' }, OTHER] },
   {
     id: 'firewall',
     label: 'Firewall',
     plural: 'Firewalls',
-    behaviour: 'firewall',
+    group: 'security', behaviour: 'firewall',
     kinds: [{ id: 'ngfw', label: 'Next-generation firewall' }, { id: 'utm', label: 'UTM' }, { id: 'cloud_firewall', label: 'Cloud firewall' }, OTHER],
     modes: [
       { id: 'routed', label: 'Routed', help: 'Routes between its interfaces and applies its policy to what it forwards.' },
@@ -83,19 +109,19 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     id: 'ap',
     label: 'Access point',
     plural: 'Access points',
-    behaviour: 'access_point',
+    group: 'network', behaviour: 'access_point',
     kinds: [{ id: 'indoor', label: 'Indoor' }, { id: 'outdoor', label: 'Outdoor' }, { id: 'mesh', label: 'Mesh node' }, { id: 'bridge', label: 'Wireless bridge (point-to-point)' }, OTHER],
     modes: [
       { id: 'standalone', label: 'Standalone', help: 'Configured on its own.' },
       { id: 'controller', label: 'Controller-managed', help: 'Managed by a wireless controller.' },
     ],
   },
-  { id: 'load_balancer', label: 'Load balancer', plural: 'Load balancers', behaviour: 'load_balancer', kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER] },
+  { id: 'load_balancer', label: 'Load balancer', plural: 'Load balancers', group: 'network', behaviour: 'load_balancer', kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER] },
   {
     id: 'ids_ips',
     label: 'IDS/IPS',
     plural: 'IDS/IPS',
-    behaviour: 'ids_ips',
+    group: 'security', behaviour: 'ids_ips',
     kinds: [{ id: 'appliance', label: 'Network appliance' }, { id: 'virtual', label: 'Virtual appliance' }, OTHER],
     modes: [
       { id: 'inline', label: 'Inline', help: 'Traffic passes through it between its paired ports; it may drop what it inspects.' },
@@ -106,25 +132,25 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
     id: 'vpn_gateway',
     label: 'VPN gateway',
     plural: 'VPN gateways',
-    behaviour: 'vpn_gateway',
+    group: 'security', behaviour: 'vpn_gateway',
     kinds: [{ id: 'hardware', label: 'Hardware appliance' }, { id: 'virtual', label: 'Virtual appliance' }, { id: 'remote_access', label: 'Remote-access concentrator' }, OTHER],
   },
   {
     id: 'security_gateway',
     label: 'Security gateway',
     plural: 'Security gateways',
-    behaviour: 'security_gateway',
+    group: 'security', behaviour: 'security_gateway',
     kinds: [{ id: 'cross_domain', label: 'Cross-domain gateway' }, { id: 'red_black', label: 'Red–black gateway' }, { id: 'it_ot', label: 'IT/OT security gateway' }, OTHER],
   },
-  { id: 'server', label: 'Server', plural: 'Servers', behaviour: 'host', kinds: [{ id: 'physical', label: 'Physical server' }, { id: 'appliance', label: 'Appliance' }, OTHER] },
-  { id: 'vm', label: 'Virtual machine', plural: 'Virtual machines', behaviour: 'guest_vm', kinds: [{ id: 'general', label: 'General-purpose VM' }, { id: 'virtual_appliance', label: 'Virtual appliance' }, OTHER] },
-  { id: 'container', label: 'Container', plural: 'Containers', behaviour: 'guest_container', kinds: [{ id: 'application', label: 'Application container' }, { id: 'infrastructure', label: 'Infrastructure container' }, OTHER] },
-  { id: 'storage', label: 'Storage', plural: 'Storage', behaviour: 'host', kinds: [{ id: 'nas', label: 'NAS' }, { id: 'san', label: 'SAN array' }, { id: 'backup', label: 'Backup' }, OTHER] },
+  { id: 'server', label: 'Server', plural: 'Servers', group: 'compute', behaviour: 'host', kinds: [{ id: 'physical', label: 'Physical server' }, { id: 'appliance', label: 'Appliance' }, OTHER] },
+  { id: 'vm', label: 'Virtual machine', plural: 'Virtual machines', group: 'compute', behaviour: 'guest_vm', kinds: [{ id: 'general', label: 'General-purpose VM' }, { id: 'virtual_appliance', label: 'Virtual appliance' }, OTHER] },
+  { id: 'container', label: 'Container', plural: 'Containers', group: 'compute', behaviour: 'guest_container', kinds: [{ id: 'application', label: 'Application container' }, { id: 'infrastructure', label: 'Infrastructure container' }, OTHER] },
+  { id: 'storage', label: 'Storage', plural: 'Storage', group: 'compute', behaviour: 'host', kinds: [{ id: 'nas', label: 'NAS' }, { id: 'san', label: 'SAN array' }, { id: 'backup', label: 'Backup' }, OTHER] },
   {
     id: 'endpoint',
     label: 'Endpoint',
     plural: 'Endpoints',
-    behaviour: 'endpoint',
+    group: 'compute', behaviour: 'endpoint',
     kinds: [
       { id: 'pc', label: 'Laptop / PC' },
       { id: 'mobile', label: 'Phone / Tablet', icon: 'mobile' },
@@ -138,11 +164,276 @@ export const DEVICE_TYPES: ReadonlyArray<DeviceTypeDef> = [
       OTHER,
     ],
   },
-  { id: 'cloud', label: 'Cloud', plural: 'Clouds', behaviour: 'cloud', kinds: [{ id: 'internet', label: 'Internet' }, { id: 'carrier', label: 'ISP / carrier' }, { id: 'mpls', label: 'MPLS / VPN service' }, { id: 'mobile', label: 'LTE / 5G mobile', icon: 'mobile_network' }, OTHER] },
-  { id: 'system', label: 'System', plural: 'Systems', behaviour: 'system', kinds: [OTHER] },
+  { id: 'cloud', label: 'Cloud', plural: 'Clouds', group: 'network', behaviour: 'cloud', kinds: [{ id: 'internet', label: 'Internet' }, { id: 'carrier', label: 'ISP / carrier' }, { id: 'mpls', label: 'MPLS / VPN service' }, { id: 'mobile', label: 'LTE / 5G mobile', icon: 'mobile_network' }, OTHER] },
+  { id: 'system', label: 'System', plural: 'Systems', group: 'general', behaviour: 'system', kinds: [OTHER] },
+  // equipment: the electronic and lab systems around a network (hosts on the IP side when they have network ports; see model/capabilities.ts)
+  {
+    id: 'controller',
+    label: 'Controller',
+    plural: 'Controllers',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_controller',
+    kinds: [
+      { id: 'plc', label: 'PLC', icon: 'eq_controller_plc' },
+      { id: 'motion', label: 'Motion controller', icon: 'eq_controller_motion' },
+      { id: 'microcontroller', label: 'Microcontroller', icon: 'eq_controller_microcontroller' },
+      { id: 'fpga', label: 'FPGA board', icon: 'eq_controller_fpga' },
+      { id: 'embedded', label: 'Single-board computer', icon: 'eq_controller_embedded' },
+      { id: 'daq', label: 'Data acquisition (DAQ)', icon: 'eq_controller_daq' },
+      { id: 'safety', label: 'Safety controller' },
+      { id: 'robot', label: 'Robot controller' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'drive',
+    label: 'Drive',
+    plural: 'Drives',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_drive',
+    kinds: [
+      { id: 'stepper', label: 'Stepper motor drive', icon: 'eq_drive_stepper' },
+      { id: 'servo', label: 'Servo drive', icon: 'eq_drive_servo' },
+      { id: 'frequency_inverter', label: 'Frequency inverter (VFD)', icon: 'eq_drive_frequency_inverter' },
+      { id: 'piezo', label: 'Piezo driver' },
+      { id: 'valve', label: 'Valve driver' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'actuator',
+    label: 'Actuator',
+    plural: 'Actuators',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_actuator',
+    kinds: [
+      { id: 'motor', label: 'Motor', icon: 'eq_actuator_motor' },
+      { id: 'linear_stage', label: 'Linear stage', icon: 'eq_actuator_linear_stage' },
+      { id: 'rotation_stage', label: 'Rotation stage', icon: 'eq_actuator_rotation_stage' },
+      { id: 'goniometer', label: 'Goniometer' },
+      { id: 'valve', label: 'Valve', icon: 'eq_actuator_valve' },
+      { id: 'pump', label: 'Pump' },
+      { id: 'shutter', label: 'Shutter' },
+      { id: 'gripper', label: 'Gripper' },
+      { id: 'heater', label: 'Heater' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'sensor',
+    label: 'Sensor',
+    plural: 'Sensors',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_sensor',
+    kinds: [
+      { id: 'temperature', label: 'Temperature sensor', icon: 'eq_sensor_temperature' },
+      { id: 'pressure', label: 'Pressure sensor', icon: 'eq_sensor_pressure' },
+      { id: 'position', label: 'Position sensor (encoder)', icon: 'eq_sensor_position' },
+      { id: 'limit_switch', label: 'Limit switch', icon: 'eq_sensor_limit_switch' },
+      { id: 'flow', label: 'Flow sensor' },
+      { id: 'level', label: 'Level sensor' },
+      { id: 'force', label: 'Force sensor (load cell)' },
+      { id: 'vibration', label: 'Vibration sensor' },
+      { id: 'humidity', label: 'Humidity sensor' },
+      { id: 'current', label: 'Current sensor' },
+      { id: 'voltage', label: 'Voltage sensor' },
+      { id: 'light', label: 'Light sensor' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'detector',
+    label: 'Detector',
+    plural: 'Detectors',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_detector',
+    kinds: [
+      { id: 'photodiode', label: 'Photodiode', icon: 'eq_detector_photodiode' },
+      { id: 'pmt', label: 'Photomultiplier (PMT)' },
+      { id: 'camera', label: 'Camera', icon: 'eq_detector_camera' },
+      { id: 'spectrometer', label: 'Spectrometer', icon: 'eq_detector_spectrometer' },
+      { id: 'particle', label: 'Particle detector', icon: 'eq_detector_particle' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'instrument',
+    label: 'Instrument',
+    plural: 'Instruments',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_instrument',
+    kinds: [
+      { id: 'oscilloscope', label: 'Oscilloscope', icon: 'eq_instrument_oscilloscope' },
+      { id: 'multimeter', label: 'Multimeter', icon: 'eq_instrument_multimeter' },
+      { id: 'signal_generator', label: 'Signal generator', icon: 'eq_instrument_signal_generator' },
+      { id: 'spectrum_analyzer', label: 'Spectrum analyzer', icon: 'eq_instrument_spectrum_analyzer' },
+      { id: 'network_analyzer', label: 'Network analyzer (VNA)' },
+      { id: 'logic_analyzer', label: 'Logic analyzer' },
+      { id: 'lock_in', label: 'Lock-in amplifier' },
+      { id: 'power_meter', label: 'Power meter' },
+      { id: 'counter', label: 'Frequency counter' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'source',
+    label: 'Source',
+    plural: 'Sources',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_source',
+    kinds: [
+      { id: 'laser', label: 'Laser', icon: 'eq_source_laser' },
+      { id: 'light', label: 'Light source', icon: 'eq_source_light' },
+      { id: 'xray', label: 'X-ray source' },
+      { id: 'rf', label: 'RF source' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'power',
+    label: 'Power',
+    plural: 'Power',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_power',
+    kinds: [
+      { id: 'power_supply', label: 'Power supply', icon: 'eq_power_power_supply' },
+      { id: 'ups', label: 'UPS', icon: 'eq_power_ups' },
+      { id: 'pdu', label: 'PDU (power distribution)', icon: 'eq_power_pdu' },
+      { id: 'battery', label: 'Battery', icon: 'eq_power_battery' },
+      { id: 'converter', label: 'DC/DC or AC/DC converter' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'io_module',
+    label: 'I/O module',
+    plural: 'I/O modules',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_io_module',
+    kinds: [
+      { id: 'digital_io', label: 'Digital I/O', icon: 'eq_io_module_digital_io' },
+      { id: 'analog_io', label: 'Analog I/O', icon: 'eq_io_module_analog_io' },
+      { id: 'fieldbus_coupler', label: 'Fieldbus coupler', icon: 'eq_io_module_fieldbus_coupler' },
+      { id: 'remote_io', label: 'Remote I/O' },
+      { id: 'adc_dac', label: 'ADC / DAC board' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'adapter',
+    label: 'Adapter',
+    plural: 'Adapters',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_adapter',
+    kinds: [
+      { id: 'usb_serial', label: 'USB–serial adapter', icon: 'eq_adapter_usb_serial' },
+      { id: 'usb_gpib', label: 'USB–GPIB adapter', icon: 'eq_adapter_usb_gpib' },
+      { id: 'can', label: 'CAN adapter', icon: 'eq_adapter_can' },
+      { id: 'protocol_converter', label: 'Protocol converter', icon: 'eq_adapter_protocol_converter' },
+      { id: 'level_shifter', label: 'Level shifter' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'connection_box',
+    label: 'Connection box',
+    plural: 'Connection boxes',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_connection_box',
+    kinds: [
+      { id: 'breakout', label: 'Breakout box', icon: 'eq_connection_box_breakout' },
+      { id: 'junction', label: 'Junction box', icon: 'eq_connection_box_junction' },
+      { id: 'terminal_block', label: 'Terminal block' },
+      { id: 'feedthrough', label: 'Feedthrough' },
+      { id: 'patch', label: 'Patch box' },
+      OTHER,
+    ],
+  },
+  {
+    id: 'component',
+    label: 'Component',
+    plural: 'Components',
+    group: 'equipment',
+    behaviour: 'equipment',
+    icon: 'eq_component',
+    kindRequired: true,
+    kinds: [
+      OTHER,
+    ],
+  },
 ];
 
 export const DEVICE_TYPE_IDS: ReadonlyArray<string> = DEVICE_TYPES.map((t) => t.id);
+
+/** Is this an equipment type (Controller … Component: the electronic and lab systems around a network)? */
+export function isEquipmentType(type: string): boolean {
+  const t = typeDef(type);
+  return !!t && t.behaviour === 'equipment';
+}
+
+/** The equipment types, in the registry's order. */
+export const EQUIPMENT_TYPE_IDS: ReadonlyArray<string> = DEVICE_TYPES.filter((t) => t.behaviour === 'equipment').map((t) => t.id);
+
+/**
+ * The type (and kind) closest to a value that is not a type, by what it
+ * names: "stepper_driver" is a Drive, "psu" a Power device. Read after the
+ * spelling suggestion fails (validation/validate.ts deviceType); a hint
+ * that names two types lists both.
+ */
+export const TYPE_HINTS: { readonly [written: string]: ReadonlyArray<{ type: string; kind?: string }> } = {
+  motor_driver: [{ type: 'drive' }],
+  stepper_driver: [{ type: 'drive', kind: 'stepper' }],
+  servo_driver: [{ type: 'drive', kind: 'servo' }],
+  vfd: [{ type: 'drive', kind: 'frequency_inverter' }],
+  inverter: [{ type: 'drive', kind: 'frequency_inverter' }],
+  motor: [{ type: 'actuator', kind: 'motor' }],
+  stage: [{ type: 'actuator', kind: 'linear_stage' }],
+  translation_stage: [{ type: 'actuator', kind: 'linear_stage' }],
+  linear_stage: [{ type: 'actuator', kind: 'linear_stage' }],
+  rotation_stage: [{ type: 'actuator', kind: 'rotation_stage' }],
+  valve: [{ type: 'actuator', kind: 'valve' }],
+  plc: [{ type: 'controller', kind: 'plc' }],
+  motion_controller: [{ type: 'controller', kind: 'motion' }],
+  microcontroller: [{ type: 'controller', kind: 'microcontroller' }],
+  fpga: [{ type: 'controller', kind: 'fpga' }],
+  psu: [{ type: 'power', kind: 'power_supply' }],
+  power_supply: [{ type: 'power', kind: 'power_supply' }],
+  ups: [{ type: 'power', kind: 'ups' }],
+  pdu: [{ type: 'power', kind: 'pdu' }],
+  daq: [{ type: 'controller', kind: 'daq' }, { type: 'io_module' }],
+  oscilloscope: [{ type: 'instrument', kind: 'oscilloscope' }],
+  scope: [{ type: 'instrument', kind: 'oscilloscope' }],
+  multimeter: [{ type: 'instrument', kind: 'multimeter' }],
+  breakout: [{ type: 'connection_box', kind: 'breakout' }],
+  breakout_box: [{ type: 'connection_box', kind: 'breakout' }],
+  junction_box: [{ type: 'connection_box', kind: 'junction' }],
+  connector_box: [{ type: 'connection_box' }],
+  camera: [{ type: 'detector', kind: 'camera' }, { type: 'endpoint', kind: 'camera' }],
+  photodiode: [{ type: 'detector', kind: 'photodiode' }],
+  laser: [{ type: 'source', kind: 'laser' }],
+  limit_switch: [{ type: 'sensor', kind: 'limit_switch' }],
+  encoder: [{ type: 'sensor', kind: 'position' }],
+  io: [{ type: 'io_module' }],
+  converter: [{ type: 'adapter', kind: 'protocol_converter' }, { type: 'power', kind: 'converter' }],
+};
+
+/** The closest types for a value that is not a type ("drive (kind: stepper)"), or [] (case, spaces and hyphens ignored). */
+export function typeHint(written: string): ReadonlyArray<{ type: string; kind?: string }> {
+  const k = written.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return Object.prototype.hasOwnProperty.call(TYPE_HINTS, k) ? TYPE_HINTS[k] : [];
+}
+
 
 /** Model value of a device without a (valid) type. */
 export const NO_DEVICE_TYPE = 'generic';

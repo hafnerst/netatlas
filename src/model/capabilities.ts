@@ -80,8 +80,9 @@ export interface Capabilities {
   /**
    * may pass illustrative data between explicitly grouped opaque ports
    * (`opaque_transit:`, model/interconnect.ts): a System as a fabric
-   * switch module or an active hub — the one generic transit of the
-   * non-IP side, never per technology, never implied
+   * switch module or an active hub, an equipment device as a PDU, a
+   * breakout box or an adapter — the one generic transit of the non-IP
+   * side, never per technology, never implied
    */
   opaqueTransit: boolean;
 }
@@ -185,6 +186,10 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       return { externalTransit: true };
     case 'system':
       return { ...systemCaps(d.purpose), opaqueTransit: true };
+    case 'equipment':
+      // on the IP side a host like a server or storage (an address, DHCP, ping, services such as SCPI or a camera's
+      // stream; forwards and routes nothing); on the opaque side it may pass a signal or power on (a PDU, a breakout)
+      return { ...HOST, serviceHost: true, opaqueTransit: true };
   }
   return {};
 }

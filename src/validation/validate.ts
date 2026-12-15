@@ -1,8 +1,8 @@
 import { IpPrefix, addrKey, hasHostBits, parseAddress, parsePrefix, prefixContains, prefixProblem } from '../model/ip';
 import { bridgePorts, derive, interfaceAddresses, interfaceVlans, isBridgePort, isVlanInterface, portL2, subinterfaceParent } from '../model/derive';
 import { CHECKS, CheckSetting, SEVERITIES, Target, runChecks } from '../analysis/checks';
-import { CATEGORIES, Category, DIRECTIONS, DUPLEXES, Duplex, Device, Direction, DnsName, Group, Interface, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, LineStyle, Link, LinkEnd, Model, ModelIndex, ModelLayout, Network, RelEndpoint, RouterIdValue, ServiceConfig, Relation, Route, TunnelEnd, deviceInterfaces, ifaceKey, relationDevices, routeKey, CLOUD_GROUP_KINDS, IcAccess, IcAttachment, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort, OpaqueTransit } from '../model/types';
-import { IC_ACCESS, IC_DATA, IC_ROLES, IC_TOPOLOGIES, opaqueIndex, receives, sends } from '../model/interconnect';
+import { CATEGORIES, Category, DIRECTIONS, DUPLEXES, Duplex, Device, Direction, DnsName, Group, Interface, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, LineStyle, Link, LinkEnd, Model, ModelIndex, ModelLayout, Network, RelEndpoint, RouterIdValue, ServiceConfig, Relation, Route, TunnelEnd, deviceInterfaces, ifaceKey, relationDevices, routeKey, CLOUD_GROUP_KINDS, IcAccess, IcAttachment, IcClass, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort, OpaqueTransit } from '../model/types';
+import { IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_TOPOLOGIES, opaqueIndex, receives, sends } from '../model/interconnect';
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
 import { DEVICE_TYPE_IDS, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine } from '../model/device-types';
@@ -2052,7 +2052,7 @@ function readOpaqueTransit(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Devic
   const node = get(m, 'opaque_transit');
   if (isNull(node)) return [];
   if (!capabilities(dev).opaqueTransit) {
-    c.error(node as YNode, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub); "${dev.id}" is ${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dev.type) || dev.type}`}`);
+    c.error(node as YNode, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub) or an equipment device (a PDU, a breakout box); "${dev.id}" is ${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dev.type) || dev.type}`}`);
     return [];
   }
   const own = new Set(dev.opaquePorts.map((p) => p.id));
@@ -2117,6 +2117,9 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
     if (!id) return;
     const ipath = `interconnects.${id}`;
     if (!claim(id, 'interconnect', m, path)) return;
+    const cls = r.field(m, 'class', ipath, 20);
+    if (cls !== undefined && IC_CLASSES.indexOf(cls as IcClass) < 0) c.error(get(m, 'class') as YNode, ipath + '.class', `"${cls}" is not an interconnect class${suggest(cls, IC_CLASSES)}: use data (the default), signal (an analog or digital signal, a trigger, an encoder, motor phases) or power (a supply line)`);
+    const klass: IcClass = cls === 'signal' || cls === 'power' ? cls : 'data';
     const topo = r.reqStr(m, 'topology', ipath, 40);
     if (topo !== undefined && IC_TOPOLOGIES.indexOf(topo as IcTopology) < 0) c.error(get(m, 'topology') as YNode, ipath + '.topology', `"${topo}" is not a topology: use point_to_point (two ports) or shared (one medium with several attachments: a bus)`);
     const topology: IcTopology = topo === 'shared' ? 'shared' : 'point_to_point';
@@ -2231,6 +2234,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
     });
     out.push({
       id,
+      class: klass,
       topology,
       technology,
       protocol,
