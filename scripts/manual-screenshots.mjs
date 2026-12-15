@@ -132,6 +132,9 @@ async function main() {
     await page.key('f', 'KeyF', 70);
     await page.settle(100);
     await page.click('#viewport [data-ref="device:muc-rtr"]', 'right');
+    // a device's right-click opens its menu: its first item, Connect from here, has the focus
+    await page.settle(50);
+    await page.key('Enter', 'Enter', 13);
     {
       // the dashed line follows the pointer, here over empty background between the branch and headquarters
       const c = await page.rect('#canvas-wrap');

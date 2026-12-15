@@ -2438,3 +2438,9 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 .doc-ghost:hover .ghost-box { stroke: var(--accent); stroke-dasharray: none; }
 .doc-ghost:hover .ghost-glyph { stroke: var(--accent); }
 @media (forced-colors: active) { .doc-ghost .ghost-box, .doc-ghost .ghost-glyph { stroke: CanvasText; } }
+.dev-menu { position: fixed; }
+.dev-menu .doc-menu-item { gap: 6px; }
+.dev-menu .dev-menu-mark { flex: none; width: 1.2em; color: var(--accent); }
+.dev-menu .dev-menu-head { margin-top: 4px; border-top: 1px solid var(--frame); padding-top: 6px; }
+.dev-menu .dev-menu-msg { font-size: 12px; color: var(--warn); padding: 4px 8px; max-width: 260px; }
+.dev-menu .doc-menu-item[aria-checked="true"] .doc-menu-name { font-weight: 600; }

@@ -737,7 +737,7 @@ const MANUAL: Section[] = [
     id: 'connect',
     title: 'Create connections',
     steps: [
-      '**Right-click** a device or an interface in the diagram. The endpoints it can be connected to are marked green; the others fade.',
+      '**Right-click** an interface in the diagram, or a device and choose **Connect from here** (from the keyboard: select the device, press `Shift+F10` or the Menu key). The endpoints it can be connected to are marked green; the others fade.',
       '**Right-click** a second, marked endpoint. A new link (physical view) or relation (logical view) opens in the Edit tab with both ends filled in.',
       'Fill in what is required, such as a relation\'s protocol, and press **Create physical link** / **Create relation**. **Cancel** or `Esc` discards it.',
     ],
@@ -794,7 +794,7 @@ const MANUAL: Section[] = [
     steps: [
       'By default every port sits on the edge of its device that faces the device at the other end of its cable. You can limit a device to some edges, or put one port on an edge of its own.',
       'With the mouse: drag a port to another edge of its device in the Physical view, or to the other side of its box in the Logical view. While you drag, the edges are marked and the nearest is highlighted; `Esc` cancels. Dropping saves the port’s side in the model (one undo step); dropping it where NetAtlas would put it anyway removes the setting. A cable end that names no interface can’t be placed: name its interface first.',
-      'In the Edit tab: a device’s **Diagram** section has **Ports on** (tick the edges its ports may use; at least one stays) and **Logical view: own port on**. An interface has **Side in the physical view** and **Side in the logical view**, each with *Automatic*. With a port selected these fields are the keyboard path: dragging needs the mouse.',
+      'In the Edit tab: a device’s **Placement & ports** section (right after Identity; its summary names the group, the tier and the edges) has **Ports on** (tick the edges its ports may use; at least one stays) and **Logical view: own port on**. **Right-click** a device in the diagram for the same choice: the menu has **Ports on** with the four edges (in the Logical view **Own port on**), stays open while you untick two, and its **Edit…** opens that section. A menu from the keyboard: select the device, then `Shift+F10` or the Menu key. An interface has **Side in the physical view** and **Side in the logical view**, each with *Automatic*. With a port selected these fields are the keyboard path: dragging needs the mouse.',
       'In the model file, `port_sides: [left, right]` on a device keeps its ports in the Physical view on those edges. Each port then takes the allowed edge that faces its cable best.',
       '`side: top` (or `bottom`, `left`, `right`) on an interface puts that port on that edge in the Physical view, even outside `port_sides`. On an aggregate it places the member ports. Opaque ports take `side` too.',
       'The Logical view has ports only on the left and right of a box: `logical_side: left` or `right` on an interface fixes the side of the port beside its row, and on a device the side of its own port. Pinning a port in one view never moves it in the other.',
@@ -811,6 +811,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+S / Ctrl+Shift+S', 'Save model / Save model as'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
   ['C', 'Connect the selected object'],
+  ['Shift+F10 / Menu', 'The selected device’s menu in the diagram: Connect from here, Ports on…, Edit…'],
   ['I', 'Analyze → Addressing'],
   ['Ctrl+K', 'Command palette (Cmd+K on a Mac)'],
   ['Shift+F', 'Focus on the selection, in the Focus window (Esc in the diagram exits)'],
@@ -953,7 +954,7 @@ export function manualBody(doc: Document): HTMLElement {
   const keys = el(doc, 'section', { class: 'man-sec', id: 'man-keys', 'aria-labelledby': 'man-h-keys' });
   keys.appendChild(el(doc, 'h3', { id: 'man-h-keys', tabindex: '-1' }, ['Keyboard shortcuts']));
   keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['They work while the focus is not in a text field.']));
-  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect. A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
+  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect (on a device: a menu with Connect from here, Ports on… and Edit…). A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
   keys.appendChild(
     el(doc, 'table', { class: 'man-keys' }, [
       el(

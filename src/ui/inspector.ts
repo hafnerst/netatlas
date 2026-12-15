@@ -1439,10 +1439,12 @@ export class Editor {
       // a guest (a VM, a container): its host is its first field, its location is the host's
       const dtype = doc.text(base.concat('type')) || '';
       const guest = isGuest({ type: dtype });
-      // essentials first (FORM-5): Identity, Interfaces, Routing, Services, Policy; then folded sections with a summary
+      // essentials first (FORM-5): Identity, then Placement & ports (folded, its summary says where the device sits), Interfaces, Routing, Services, Policy; then the other folded sections
       w.appendChild(this.identityGroup(base, index, guest));
       // several ports at once on a device that bridges (the command keeps it in step: the model not locked)
       if (capabilities({ type: dtype, mode: doc.text(base.concat('mode')) }).l2Forward) w.appendChild(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
+      // where it sits in the diagram (group, tier, the edges its ports use) is a layout choice: early, not after the protocols
+      w.appendChild(this.placementGroup(base, guest, o));
       this.renderInterfaces(w, index);
       const protos = this.protocolsGroup(base, index);
       if (protos) w.appendChild(protos);
@@ -1456,17 +1458,6 @@ export class Editor {
       if (npol) w.appendChild(npol);
       const snoop = this.snoopingGroup(base, index);
       if (snoop) w.appendChild(snoop);
-      const grp = doc.text(base.concat('group'));
-      const tier = doc.text(base.concat('tier'));
-      w.appendChild(
-        this.group(
-          'Placement',
-          [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.')],
-          'placement',
-          `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'}`,
-        ),
-      );
-      w.appendChild(this.diagramGroup(base));
       if (guest) {
         const vm = isVm({ type: dtype });
         const said = (vm ? [doc.text(base.concat('guest_os')), doc.text(base.concat('vcpu')) ? doc.text(base.concat('vcpu')) + ' vCPU' : '', doc.text(base.concat('ram'))] : [doc.text(base.concat('image'))]).filter((x) => !!x).join(' · ');
@@ -3336,9 +3327,19 @@ export class Editor {
     return ok.length && ok.length === written.length && new Set(written).size === written.length ? ok : SIDES.slice();
   }
 
-  /** The folded "Diagram" section of a device: the edges its ports may sit on, and its own port's side in the Logical view. */
-  private diagramGroup(base: Path): HTMLElement {
-    const dev = this.doc.text(base.concat('id')) || '';
+  /** Opens the device form's "Placement & ports" section the next time the form is drawn (the right-click menu's Edit…). */
+  revealPlacement(): void {
+    this.open.add('grp|placement');
+  }
+
+  /**
+   * The folded "Placement & ports" section of a device: its group and tier, the edges its ports may sit on in the Physical
+   * view and its own port's side in the Logical view. The summary names all of it; the section opens on its own only for
+   * the two port keys (group and tier show in the summary and are written in most models).
+   */
+  private placementGroup(base: Path, guest: boolean, o: EntityKind): HTMLElement {
+    const doc = this.doc;
+    const dev = doc.text(base.concat('id')) || '';
     const allowed = this.allowedSides(base);
     const box = this.e('div', { class: 'port-sides-box', role: 'group', 'aria-label': 'Edges the ports may sit on in the Physical view' });
     for (const x of SIDES) {
@@ -3352,14 +3353,21 @@ export class Editor {
     const sel = this.e('select', { 'data-t': 'logical-side', 'data-dev': dev, 'data-iface': '' }) as HTMLSelectElement;
     sel.appendChild(this.e('option', { value: '' }, ['Automatic']));
     for (const x of LOGICAL_SIDES) sel.appendChild(this.e('option', { value: x }, [x === 'left' ? 'Left' : 'Right']));
-    const cur = this.doc.text(base.concat('logical_side')) || '';
+    const cur = doc.text(base.concat('logical_side')) || '';
     if (cur && LOGICAL_SIDES.indexOf(cur as LogicalSide) < 0) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a side)']));
     sel.value = cur;
     if (!cur) sel.classList.add('unset');
     const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
-    const sum = `${allowed.length === 4 ? 'ports on every edge' : 'ports on ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
-    const g = this.group('Diagram', [ports, own], 'diagram', sum);
-    if (this.doc.get(base.concat('port_sides')) !== undefined || cur) g.setAttribute('open', '');
+    const grp = doc.text(base.concat('group'));
+    const tier = doc.text(base.concat('tier'));
+    const sum = `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+    const g = this.group(
+      'Placement & ports',
+      [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own],
+      'placement',
+      sum,
+    );
+    if (doc.get(base.concat('port_sides')) !== undefined || cur) g.setAttribute('open', '');
     return g;
   }
 

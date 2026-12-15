@@ -144,7 +144,9 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
       vchips.join() + ' loop=' + !!q('#viewport g.loop-chip[data-ref^="iface:leaf1:"]') + ' et1=' + !!q('#viewport [data-endpoint][data-ref="iface:leaf1:Et1"]') + ' ' + drawnProblems().slice(0, 3).join('; '),
     );
     // a relation needs different devices
+    // (a right-click on a device opens its menu now: its first item, Connect from here, starts the connection)
     rightClick(el('device:leaf1'));
+    (q('#dev-menu [role="menuitem"]') as HTMLElement).click();
     rightClick(el('iface:leaf1:Vlan100'));
     await tick();
     const selfRefused = app.connecting && /same device/.test(toastText());
@@ -219,11 +221,12 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
       e.dispatchEvent(new Event('change', { bubbles: true }));
       await tick();
     };
-    const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="diagram"]') as HTMLDetailsElement | null;
+    const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="placement"]') as HTMLDetailsElement | null;
+    const textsOfGroups = (): string => (Array.prototype.map.call(doc.querySelectorAll('#side-body .inspector > .fgroup'), (e: Element) => e.getAttribute('data-group')) as string[]).slice(0, 2).join();
     const sum0 = section() ? (section()!.querySelector('summary') as HTMLElement).textContent || '' : '';
     check(
-      'a device form has a folded Diagram section: "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
-      !!section() && !section()!.open && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
+      'a device form has a folded "Placement & ports" section right after Identity (before Interfaces): "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
+      !!section() && !section()!.open && textsOfGroups() === 'identity,placement' && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
       sum0,
     );
     await flip(boxes()[0], false);
@@ -270,13 +273,129 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     app.select('device:access');
     click('[data-tab="edit"]');
     await tick();
-    const own = q('#side-body details[data-group="diagram"] select[data-t="logical-side"]') as HTMLSelectElement;
+    const own = q('#side-body details[data-group="placement"] select[data-t="logical-side"]') as HTMLSelectElement;
     await flip(own, 'right');
     check('the device’s own port in the logical view is set to Right', dev().logicalSide === 'right', String(dev().logicalSide));
     await flip(boxes()[0], true);
     await flip(boxes()[1], true);
     await flip(boxes()[2], true);
     check('ticking all four edges again removes port_sides', dev().portSides === undefined && !/port_sides/.test(app.exportText()), String(dev().portSides));
+    md().markSaved();
+  }
+  // ------------------------------------------------ the right-click menu of a device: Connect from here, Ports on, Edit…
+  {
+    const md = (): ModelDoc => app.mdoc as ModelDoc;
+    const center = (e: Element): { x: number; y: number } => {
+      const r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    const rightClick = (e: Element): MouseEvent => {
+      const c = center(e);
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y, button: 2 });
+      e.dispatchEvent(ev);
+      return ev;
+    };
+    const el = (ref: string): Element => q(`#viewport [data-endpoint][data-ref="${ref}"]`) as unknown as Element;
+    const menu = (): HTMLElement | null => q('#dev-menu') as HTMLElement | null;
+    const labels = (): string => (menu() ? (Array.prototype.map.call(menu()!.querySelectorAll('[role^="menuitem"]'), (e: Element) => (e.textContent || '').replace(/^✓/, '')) as string[]).join('|') : 'no menu');
+    const item = (t: string): HTMLElement => Array.prototype.find.call(menu()!.querySelectorAll('[role^="menuitem"]'), (e: Element) => (e.textContent || '').replace(/^✓/, '') === t) as HTMLElement;
+    const dev = (): { portSides?: string[]; logicalSide?: string } => md().result.model!.index.devices.get('access') as { portSides?: string[]; logicalSide?: string };
+    app.loadExampleNamed('device-types.yaml');
+    app.setView('physical');
+    app.select(null);
+    await tick();
+    // a port still starts a connection at once (the common case); a device opens its menu
+    rightClick(el('iface:access:Et3'));
+    const portStarts = app.connecting && !menu();
+    doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const ev = rightClick(el('device:access'));
+    await tick();
+    check(
+      'a right-click on a device opens its menu (role menu: Connect from here, Ports on Top, Bottom, Left, Right, Edit…), with the first item focused and the browser’s menu suppressed; on a port it still starts a connection at once',
+      portStarts && ev.defaultPrevented && !app.connecting && !!menu() && menu()!.getAttribute('role') === 'menu' && labels() === 'Connect from here|Top|Bottom|Left|Right|Edit…' && doc.activeElement === item('Connect from here') && item('Top').getAttribute('role') === 'menuitemcheckbox' && item('Top').getAttribute('aria-checked') === 'true',
+      [portStarts, ev.defaultPrevented, app.connecting, !!menu(), menu() && menu()!.getAttribute('role'), labels(), doc.activeElement && (doc.activeElement as Element).outerHTML.slice(0, 80), menu() && item('Top').getAttribute('role'), menu() && item('Top').getAttribute('aria-checked')].join(' ~ '),
+    );
+    // ArrowDown moves the focus
+    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    const moved = doc.activeElement === item('Top');
+    // untick Top and Bottom: one undo step each, the menu stays open
+    const before = md().canUndo();
+    item('Top').click();
+    await tick();
+    const one = dev().portSides!.join() === 'bottom,left,right' && md().canUndo() === 'Ports of access on bottom, left, right' && !!menu() && item('Top').getAttribute('aria-checked') === 'false';
+    item('Bottom').click();
+    await tick();
+    const ids = ((): boolean => {
+      const box = el('device:access').getBoundingClientRect();
+      const ports = Array.prototype.slice.call(doc.querySelectorAll('#viewport rect.port[data-endpoint][data-ref^="iface:access:"]')) as Element[];
+      return ports.length > 0 && ports.every((p) => {
+        const c = center(p);
+        return Math.min(Math.abs(c.x - box.left), Math.abs(c.x - box.right)) <= Math.min(Math.abs(c.y - box.top), Math.abs(c.y - box.bottom)) + 1;
+      });
+    })();
+    check(
+      'Ports on: unticking Top and Bottom writes port_sides [left, right], each one undo step, the menu stays open between them, and the ports are drawn on the left and right only',
+      moved && one && dev().portSides!.join() === 'left,right' && md().canUndo() === 'Ports of access on left, right' && !!menu() && ids,
+      `${moved} ${one} ${String(dev().portSides)} ${ids} ${md().canUndo()} ${before}`,
+    );
+    // the last edge cannot go: a visible message, nothing written
+    item('Left').click();
+    await tick();
+    const mark = md().canUndo();
+    item('Right').click();
+    await tick();
+    check(
+      'unticking the last edge in the menu is refused with a message in the menu and a toast; Right stays ticked and nothing is written',
+      dev().portSides!.join() === 'right' && md().canUndo() === mark && /At least one edge/.test((menu()!.querySelector('.dev-menu-msg') as HTMLElement | null)?.textContent || '') && /At least one edge/.test(q('#toast')!.textContent || '') && item('Right').getAttribute('aria-checked') === 'true',
+      String(dev().portSides),
+    );
+    // Esc closes it and the focus is back on the diagram
+    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    check('Esc closes the menu and the focus is back on the diagram', !menu() && doc.activeElement === (q('#canvas') as unknown as Element), String(doc.activeElement && (doc.activeElement as Element).id));
+    // Edit… selects the device and opens its form's "Placement & ports", unfolded and focused
+    rightClick(el('device:access'));
+    item('Edit…').click();
+    await tick();
+    const sec = q('#side-body details[data-group="placement"]') as HTMLDetailsElement | null;
+    check(
+      'Edit… selects the device, shows the Edit form and opens "Placement & ports" with the focus on its heading',
+      !menu() && app.session!.state.selected === 'device:access' && !!q('[data-tab="edit"].active') && !!sec && sec.open && !!sec.querySelector('summary') && doc.activeElement === sec.querySelector('summary'),
+      String(doc.activeElement && (doc.activeElement as Element).tagName),
+    );
+    // Logical view: the own port
+    app.setView('logical');
+    await tick();
+    rightClick(el('device:nms'));
+    const lab = labels();
+    item('Left').click();
+    await tick();
+    check('Logical view: the menu offers Own port on (Automatic, Left, Right); Left writes logical_side', lab === 'Connect from here|Automatic|Left|Right|Edit…' && (md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide === 'left', lab + ' ' + String((md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide));
+    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    // Connect from here starts a connection at the device; a right-click on another device completes it
+    app.setView('physical');
+    await tick();
+    rightClick(el('device:nms'));
+    item('Connect from here').click();
+    const started = app.connecting;
+    rightClick(el('iface:access:Et3'));
+    await tick();
+    check('Connect from here starts a connection at the device; a right-click on a port completes it as before (a draft link opens)', started && !app.connecting && !!q('#draft-id'), String(started));
+    (q('#draft-id') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    // the keyboard: Shift+F10 on the selected device opens it too
+    app.select('device:access');
+    (q('#canvas-wrap') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+    const kbMenu = !!menu();
+    menu() && menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    // click outside closes
+    rightClick(el('device:access'));
+    doc.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    check('Shift+F10 on the selected device opens the menu; a click outside closes it', kbMenu && !menu());
+    // a locked model (view only, a simulation): no menu, the lock's own message, nothing edited
+    md().lock = 'View only: test lock.';
+    rightClick(el('device:access'));
+    check('with the model locked (view only, a simulation) a right-click on a device opens no menu and says why', !menu() && /View only: test lock/.test(q('#toast')!.textContent || ''), q('#toast')!.textContent || '');
+    md().lock = '';
     md().markSaved();
   }
 }
