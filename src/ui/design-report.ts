@@ -27,6 +27,7 @@
  * lists for the PDF (the app draws them, see App.reportDiagrams); node
  * tests build reports directly.
  */
+import { CLASS_TEXT as IC_CLASS_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { AddressingOverview, NetEntry, addressingOverview, countText } from '../analysis/addressing';
 import { capacityAnalysis } from '../analysis/capacity';
 import type { Finding } from '../analysis/checks';
@@ -778,6 +779,9 @@ function multicastSection(model: Model): H.DocSection {
     }
   const pim = devicesSorted(model).filter((d) => d.services.some((s) => s.id === 'pim'));
   const ics = byKey(model.interconnects, (x) => x.id);
+  // the class column and the power summary only when a model has a signal or power interconnect (a data-only model's report stays as it was)
+  const classes = ics.some((c) => c.class !== 'data');
+  const power = ics.filter((c) => c.class === 'power');
   return {
     id: 'multicast',
     title: 'Multicast and non-IP interconnects',
@@ -787,10 +791,17 @@ function multicastSection(model: Model): H.DocSection {
       pim.length ? H.para(['PIM is enabled on ', pim.map((d) => d.id).join(', '), '; its rendezvous points are under Routing.']) : null,
       H.heading('Non-IP interconnects'),
       H.table({
-        columns: ['Interconnect', 'Technology', 'Protocol', 'Topology', 'Connector', 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
-        rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}, ${e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
+        columns: ['Interconnect', ...(classes ? ['Class'] : []), 'Technology', 'Protocol', 'Topology', 'Connector', classes ? 'Attachments (device:port, role, direction)' : 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
+        rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, ...(classes ? [IC_CLASS_TEXT[c.class]] : []), `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}${c.class === 'power' ? '' : c.class === 'signal' ? ', ' + SIGNAL_DATA_TEXT[e.data].toLowerCase() : ', ' + e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
         empty: 'The model has no non-IP interconnects.',
       }),
+      ...(power.length
+        ? [H.table({
+            caption: 'Power: supplies and the loads they feed',
+            columns: ['Power line', 'Technology', 'Supplied by', 'Feeds'],
+            rows: power.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, c.technology.name, H.join(byKey(c.endpoints.filter((e) => e.role === 'supply'), (e) => e.device + ':' + e.port).map((e) => ifName(e.device, e.port)), H.br()), H.join(byKey(c.endpoints.filter((e) => e.role === 'load'), (e) => e.device + ':' + e.port).map((e) => ifName(e.device, e.port)), H.br())]),
+          })]
+        : []),
     ],
   };
 }
