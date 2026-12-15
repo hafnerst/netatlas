@@ -684,6 +684,11 @@ export class Editor {
       this.renderDraft(wrap, this.draft);
       return;
     }
+    if (this.multi.length >= 2) {
+      box.appendChild(wrap);
+      this.renderMulti(wrap, doc);
+      return;
+    }
     const s = this.sel;
     if (!s || (s.kind !== 'document' && !doc.entities(s.kind)[s.index])) {
       box.appendChild(wrap);
@@ -712,6 +717,39 @@ export class Editor {
     // a form is built outside the page and put in once: a large one costs one style pass, not one per element
     box.appendChild(wrap);
     if (s.kind !== 'document') this.markSelection(wrap);
+  }
+
+  /**
+   * Objects selected together in the diagram (refs, in the order chosen), set by the app before each render:
+   * two or more show the "N objects selected" card instead of a form.
+   */
+  multi: string[] = [];
+
+  /** The card for several objects: each one a link that selects it alone (the app's `data-goto`), and how to move them; no bulk editing. */
+  private renderMulti(wrap: HTMLElement, doc: ModelDoc): void {
+    const n = this.multi.length;
+    wrap.appendChild(this.e('h3', { id: 'multi-title' }, [`${n} objects selected`]));
+    const list = this.e('ul', { class: 'multi-list', 'aria-labelledby': 'multi-title' });
+    for (const ref of this.multi) {
+      const i = ref.indexOf(':');
+      const kind = ref.slice(0, i) as EntityKind;
+      const id = ref.slice(i + 1);
+      const ent = ENTITY_KINDS.indexOf(kind) >= 0 ? doc.findEntity(kind, id) : null;
+      if (!ent) continue;
+      const word = kind === 'interconnect' ? 'bus' : kind;
+      list.appendChild(
+        this.e('li', {}, [
+          this.e('button', { type: 'button', class: 'ref', 'data-goto': ref, title: `Select only ${id}` }, [id]),
+          this.e('span', { class: 'muted' }, [' ' + word]),
+        ]),
+      );
+    }
+    wrap.appendChild(list);
+    wrap.appendChild(
+      this.e('p', { class: 'muted multi-hint' }, [
+        'Drag one of them to move them all, or press the arrow keys in the diagram (Shift: a larger step); one undo step. Shift+click or Ctrl+click adds or removes an object; Esc or a click on the background selects none. Click a name to edit that object alone.',
+      ]),
+    );
   }
 
   // ------------------------------------------------------------ field hints

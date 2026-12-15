@@ -9,6 +9,7 @@ import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
 import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, Path, ifaceSchemaKind } from '../editor/document';
 import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
+import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } from '../diagram/multi-select';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
@@ -118,6 +119,10 @@ function stepNote(what: string, step: string | null): string {
 }
 
 const KEYS_KEY = 'netatlas.keysCard';
+/** an arrow key moves the selection this far (Shift: five times as far); Structured's grid (layout/strategies.ts GRID) */
+const NUDGE_STEP = 10;
+/** a press this close to a group's frame (screen pixels, inside it) or on its title drags the group; further in, the canvas pans */
+const FRAME_GRIP = 8;
 
 export const DOCK_KEY = 'netatlas.simPanelHeight3';
 /** the senders chosen in Start simulation… or the Simulation setup, for the next start in this browser session (null: every device) */
@@ -890,8 +895,8 @@ export class App {
       this.computeErrorRefs();
       // a device's Simulation settings (the edit allowed during a simulation, or its undo) apply there at once
       if (this.simCtl && model) this.simCtl.modelChanged(model);
-      // keep the diagram selection in step with the editor
-      if (this.session) this.session.select(this.editor.selectedRef());
+      // keep the diagram selection in step with the editor (a set of objects stays while its primary is the editor's)
+      if (this.session && !(this.session.state.multi.length && this.editor.selectedRef() === this.session.state.selected)) this.session.select(this.editor.selectedRef());
       this.render();
       // an open Analyze window shows its result as computed, marked outdated when the edit concerns it (Refresh computes it again)
       if (model) this.refreshWindow();
@@ -1366,7 +1371,7 @@ export class App {
       const on = !!keep && keep.has(ref);
       e.classList.toggle('hl', on);
       e.classList.toggle('dim', !!keep && !on);
-      e.classList.toggle('selected', !!s.state.selected && ref === s.state.selected);
+      e.classList.toggle('selected', (!!s.state.selected && ref === s.state.selected) || s.state.multi.indexOf(ref) >= 0);
       e.classList.toggle('has-error', this.errorRefs.has(ref));
       const main = !!tr && tr.main.has(ref);
       const alt = !!tr && !main && tr.alt.has(ref);
@@ -1418,12 +1423,12 @@ export class App {
 
   /**
    * The ghost link icon on the selected object that has no documentation link (screen only, never exported):
-   * only in the Edit workspace, with one object selected, while editing is allowed (not view only, no simulation).
+   * only in the Edit workspace, with one object selected (not several), while editing is allowed (not view only, no simulation).
    */
   private syncDocGhost(): void {
     const s = this.session;
     const sel = s ? s.state.selected : null;
-    const show = !!s && !!sel && this.ws === 'edit' && !this.isViewOnly() && !this.editLock() && canHaveDoc(sel) && docRawOf(s.model, sel.indexOf('hub:') === 0 ? 'relation:' + sel.slice(4) : sel).length === 0;
+    const show = !!s && !!sel && !s.state.multi.length && this.ws === 'edit' && !this.isViewOnly() && !this.editLock() && canHaveDoc(sel) && docRawOf(s.model, sel.indexOf('hub:') === 0 ? 'relation:' + sel.slice(4) : sel).length === 0;
     drawGhost(this.viewport, this.doc, show ? sel : null);
   }
 
@@ -1450,15 +1455,40 @@ export class App {
     const cg = ref && ref.indexOf('device:') === 0 ? collapsedGroup(ref.slice(7)) : null;
     if (cg !== null) ref = 'group:' + cg;
     this.session.select(ref);
+    this.selectionShown(!!ref, detail);
+    if (reveal && ref) this.reveal(ref);
+  }
+
+  /** The session's selection changed: the Inspector, the highlight, the lists and the commands follow it. */
+  private selectionShown(chosen: boolean, detail: SelDetail | null = null): void {
+    if (!this.session) return;
     this.editor.selectRef(this.session.state.selected);
     this.editor.setDetail(this.session.state.selected ? detail : null);
-    if (ref && this.session.state.selected && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
+    if (chosen && this.session.state.selected && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
     this.applyHighlight();
     this.renderOutline();
     this.renderSide();
     this.updateChrome();
-    if (reveal && ref) this.reveal(ref);
     if (this.simCtl) this.simCtl.selectionChanged();
+  }
+
+  /** Shift/Ctrl+click on a movable object in the diagram: it joins the selection, or leaves it. */
+  toggleSelect(ref: string): void {
+    if (!this.session) return;
+    this.session.toggleSelect(ref);
+    this.selectionShown(true);
+  }
+
+  /** The objects a selection rectangle holds: they become the selection, or (add) join it. */
+  selectRefs(refs: string[], add = false): void {
+    if (!this.session) return;
+    this.session.selectRefs(refs, add);
+    this.selectionShown(true);
+  }
+
+  /** The objects selected (several, one, or none). */
+  selection(): string[] {
+    return this.session ? this.session.selection() : [];
   }
 
   private reveal(ref: string): void {
@@ -1668,6 +1698,8 @@ export class App {
       if (on) body.setAttribute('aria-labelledby', tabs[i].id);
     }
     if (this.tabOverflow) this.tabOverflow.layout(this.tab);
+    // several objects selected in the diagram: the Edit tab shows their card instead of a form
+    this.editor.multi = s ? s.state.multi : [];
     const focus = captureFocus(this.doc);
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
     // the notice and the read-only form only while a simulation runs
@@ -5919,6 +5951,11 @@ export class App {
         else this.select(null);
       }
       else if (e.key.indexOf('Arrow') === 0) {
+        // with objects selected in the diagram, the arrow keys move them (and no longer pan)
+        if (this.nudgeSelection(e)) {
+          e.preventDefault();
+          return;
+        }
         const d = 60;
         if (e.key === 'ArrowLeft') this.zoom.tx += d;
         if (e.key === 'ArrowRight') this.zoom.tx -= d;
@@ -6192,28 +6229,88 @@ export class App {
   // ------------------------------------------------------------- layout
 
   /**
-   * A node was dragged: store its new position in the document (one undo
-   * step). In a filtered view the position is temporary: it stays in the
-   * session and the document is not changed.
+   * Nodes were dragged (one, or several selected together): store their new
+   * positions in the document, all in one undo step ("Move 5 devices"). In a
+   * filtered view the positions are temporary: they stay in the session and
+   * the document is not changed. `joinSerial`: join that undo step (a burst
+   * of arrow-key nudges). Returns whether the model changed.
    */
-  private commitDrag(ref: string): void {
+  private commitDrag(refs: readonly string[], joinSerial = 0): boolean {
     const s = this.session;
     const d = this.mdoc;
-    if (!s || !d) return;
+    if (!s || !d || !refs.length) return false;
     if (s.isFiltered()) {
-      s.commitTemporary(ref);
+      s.commitTemporary(refs);
       this.render();
       this.updateChrome();
-      return;
+      return false;
     }
     const view = s.state.view;
-    const p = s.state.positions[view].get(ref);
-    if (!p) return;
-    const id = ref.slice(ref.indexOf(':') + 1);
-    const hadLayout = d.hasStoredLayout(view);
-    if (d.movePositions(view, new Map([[id, p]]), `Move ${id}`)) {
-      this.afterEdit(hadLayout ? undefined : `Positions of the ${view} view are now saved in the model (layout section). Undo with Ctrl+Z.`);
+    const updates = new Map<string, Pt>();
+    const moved: string[] = [];
+    for (const ref of refs) {
+      const p = s.state.positions[view].get(ref);
+      if (!p) continue;
+      updates.set(ref.slice(ref.indexOf(':') + 1), p);
+      moved.push(ref);
     }
+    if (!updates.size) return false;
+    const hadLayout = d.hasStoredLayout(view);
+    if (d.movePositions(view, updates, moveLabel(moved), joinSerial)) {
+      this.afterEdit(hadLayout ? undefined : `Positions of the ${view} view are now saved in the model (layout section). Undo with Ctrl+Z.`);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * What moves with the selection in the view on screen (multi-select.ts moverRefs): the selected objects the view
+   * draws, a guest's machine in its place, a group's devices for a group; each once.
+   */
+  private selectionMovers(): string[] {
+    const s = this.session;
+    if (!s) return [];
+    const drawn = this.drawnNodes();
+    return moverRefs(s.viewModel(), s.state.view, s.selection(), (r) => drawn.has(r));
+  }
+
+  /** The refs of the movable nodes the diagram draws now (devices, networks, a bus). */
+  private drawnNodes(): Set<string> {
+    const out = new Set<string>();
+    const els = this.viewport.querySelectorAll('.node[data-ref]');
+    for (let i = 0; i < els.length; i++) out.add(els[i].getAttribute('data-ref') as string);
+    return out;
+  }
+
+  /** the last arrow-key nudge: the next one within a second, of the same objects, joins its undo step */
+  private lastNudge: { key: string; serial: number; at: number } | null = null;
+
+  /**
+   * An arrow key in the diagram with a selection: move what is selected by one grid step (10), with Shift by five
+   * (50). A burst of presses (each within a second of the last, same objects, nothing else edited) is one undo
+   * step. Returns false when nothing is moved: no selection that can move here, editing is locked (view only, a
+   * simulation), another workspace, or the focus is not in the diagram; the key then pans as before.
+   */
+  private nudgeSelection(e: KeyboardEvent): boolean {
+    const s = this.session;
+    const d = this.mdoc;
+    if (!s || !d || this.ws !== 'edit' || this.simulation || this.viewOnly || this.editLock() || this.conn) return false;
+    const t = e.target as Element | null;
+    if (t && t !== this.doc.body && t !== this.doc.documentElement && !(t.closest && t.closest('#canvas-wrap'))) return false;
+    const movers = this.selectionMovers();
+    if (!movers.length) return false;
+    const step = e.shiftKey ? NUDGE_STEP * 5 : NUDGE_STEP;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    // (one layout for all of them: Session.nodeCenters)
+    const starts = s.nodeCenters(movers);
+    offsetAll(starts, dx, dy).forEach((p, r) => s.moveNode(r, p));
+    const key = s.state.view + '|' + movers.join(' ');
+    const now = Date.now();
+    const last = this.lastNudge;
+    const join = last && last.key === key && last.serial === d.undoTop() && now - last.at < 1000 ? last.serial : 0;
+    if (this.commitDrag(movers, join)) this.lastNudge = { key, serial: d.undoTop(), at: now };
+    return true;
   }
 
   private portMarksOf: PortDropMarks | null = null;
@@ -6328,7 +6425,30 @@ export class App {
   private wireCanvas(): void {
     const svg = this.svg;
     const tip = this.$('tooltip');
-    let drag: null | { mode: 'pan' | 'node' | 'port' | 'none'; portEl?: Element | null; portTried?: boolean; grab?: PortGrab | null; ref: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; id: number; detail: SelDetail | null; flight?: number | null; doc?: Element | null } = null;
+    // 'node': a node, or the selection it is in (`set`); 'group': a group's frame (its devices); 'rect': a selection rectangle
+    let drag: null | {
+      mode: 'pan' | 'node' | 'port' | 'none' | 'rect' | 'group';
+      portEl?: Element | null;
+      portTried?: boolean;
+      grab?: PortGrab | null;
+      ref: string | null;
+      sx: number;
+      sy: number;
+      ox: number;
+      oy: number;
+      moved: boolean;
+      id: number;
+      detail: SelDetail | null;
+      flight?: number | null;
+      doc?: Element | null;
+      /** Shift/Ctrl+click on a movable node: a press without moving adds it to the selection or takes it out */
+      toggle?: boolean;
+      /** what moves with the pointer (a set or a group's devices) and where each was at the press; the pointer's world position then */
+      set?: Map<string, Pt>;
+      w0?: Pt;
+      /** the selection rectangle adds to the selection (Shift+Ctrl/Cmd) */
+      add?: boolean;
+    } = null;
 
     svg.addEventListener(
       'wheel',
@@ -6369,11 +6489,29 @@ export class App {
       const holder = line ? line.closest('[data-ref]') : null;
       const detail = line && holder ? { field: line.getAttribute('data-field') as string, value: line.getAttribute('data-value') || '' } : null;
       const detailRef = holder ? holder.getAttribute('data-ref') : null;
+      const editing = !this.simulation && !this.viewOnly;
+      const view = this.session.state.view;
+      const w = this.toWorld(e.clientX, e.clientY);
+      let frame: Map<string, Pt> | null = null;
       // (a bus's bar is moved like a device, in the physical view)
-      if (nodeRef && !this.simulation && !this.viewOnly && (nodeRef.indexOf('device:') === 0 || nodeRef.indexOf('network:') === 0 || (nodeRef.indexOf('interconnect:') === 0 && this.session.state.view === 'physical'))) {
-        const w = this.toWorld(e.clientX, e.clientY);
-        const center = this.nodeCenter(nodeRef);
+      if (nodeRef && editing && isMovableRef(nodeRef, view)) {
+        // a node of a set of selected objects: the whole set moves with it (their centres from one layout, the pressed one's too)
+        const movers = this.session.state.multi.length ? this.selectionMovers() : [];
+        const set = movers.length >= 2 && movers.indexOf(nodeRef) >= 0 ? this.session.nodeCenters(movers) : null;
+        const center = set ? (set.get(nodeRef) as Pt) : this.nodeCenter(nodeRef);
         drag = { mode: 'node', ref: nodeRef, sx: e.clientX, sy: e.clientY, ox: center.x - w.x, oy: center.y - w.y, moved: false, id: e.pointerId, detail: detailRef === nodeRef ? detail : null };
+        if (e.shiftKey || e.ctrlKey || e.metaKey) drag.toggle = true;
+        if (set) {
+          drag.set = set;
+          drag.w0 = w;
+        }
+      } else if (editing && e.shiftKey) {
+        // Shift+drag where no object can move: a selection rectangle (with Ctrl/Cmd it adds to the selection)
+        drag = { mode: 'rect', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, add: e.ctrlKey || e.metaKey };
+      } else if (editing && !e.ctrlKey && !e.metaKey && (frame = this.frameGrip(e))) {
+        // a group's frame (its edge or its title): its devices move together; a click without moving selects as before,
+        // with the line it was on (an address attribute in the title rows: its field in the Edit tab)
+        drag = { mode: 'group', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, set: frame, w0: w };
       } else {
         drag = { mode: 'pan', ref, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null };
       }
@@ -6413,6 +6551,17 @@ export class App {
           return;
         }
         if (drag.mode === 'none') return;
+        if (drag.mode === 'rect') {
+          this.drawSelRect(spanBox({ x: drag.sx, y: drag.sy }, { x: e.clientX, y: e.clientY }));
+          return;
+        }
+        if (drag.set && drag.w0 && this.session) {
+          const w = this.toWorld(e.clientX, e.clientY);
+          const s = this.session;
+          offsetAll(drag.set, w.x - drag.w0.x, w.y - drag.w0.y).forEach((p, r) => s.moveNode(r, p));
+          this.scheduleRender();
+          return;
+        }
         if (drag.mode === 'pan') {
           this.zoom.tx = drag.ox + dx;
           this.zoom.ty = drag.oy + dy;
@@ -6434,6 +6583,15 @@ export class App {
       drag = null;
       svg.classList.remove('dragging');
       this.portMarks.hide();
+      this.drawSelRect(null);
+      if (d.moved && d.mode === 'rect') {
+        this.selectRefs(this.nodesIn(spanBox({ x: d.sx, y: d.sy }, { x: e.clientX, y: e.clientY })), !!d.add);
+        return;
+      }
+      if (!d.moved && d.toggle && d.ref) {
+        this.toggleSelect(d.ref);
+        return;
+      }
       if (!d.moved) {
         if (d.doc && d.doc.classList.contains('doc-ghost')) {
           this.addDocLinkFor(d.doc.getAttribute('data-doc-of') || '');
@@ -6460,24 +6618,31 @@ export class App {
           const r = nodeEl ? nodeEl.getAttribute('data-ref') : ref;
           this.simCtl.diagramClick(r, e.clientX, e.clientY);
         }
-      } else if (d.mode === 'node' && d.ref) this.commitDrag(d.ref);
-      else if (d.mode === 'port' && d.grab) this.commitPortSide(d.grab, this.toWorld(e.clientX, e.clientY));
+      } else if (d.set && (d.mode === 'node' || d.mode === 'group')) this.commitDrag(Array.from(d.set.keys()));
+      else if (d.mode === 'node' && d.ref) {
+        // an object outside a set of selected objects: it alone moves, and becomes the selection (the set ends);
+        // with no set, the selection stays as it was
+        const outside = !!this.session && this.session.state.multi.length > 0;
+        this.commitDrag([d.ref]);
+        if (outside) this.select(d.ref);
+      } else if (d.mode === 'port' && d.grab) this.commitPortSide(d.grab, this.toWorld(e.clientX, e.clientY));
     };
     svg.addEventListener('pointerup', end);
     svg.addEventListener('pointercancel', (e) => {
       if (drag && drag.mode === 'port') drag.mode = 'none';
       end(e);
     });
-    // Escape while a port is being dragged: nothing is changed
+    // Escape while a port is being dragged, or a selection rectangle drawn: nothing is changed
     this.doc.addEventListener(
       'keydown',
       (e) => {
-        if (e.key !== 'Escape' || !drag || drag.mode !== 'port') return;
+        if (e.key !== 'Escape' || !drag || (drag.mode !== 'port' && drag.mode !== 'rect')) return;
         e.preventDefault();
         e.stopPropagation();
         drag.mode = 'none';
         drag.grab = null;
         this.portMarks.hide();
+        this.drawSelRect(null);
         svg.classList.remove('dragging');
       },
       true,
@@ -6487,6 +6652,82 @@ export class App {
       this.markAttached(null);
       if (this.simCtl) this.simCtl.pointerAt(null, this.zoom.k);
     });
+  }
+
+  /** the selection rectangle being drawn (screen only, on the canvas, never in the diagram's scene) */
+  private selRect: SVGRectElement | null = null;
+
+  /** Draw the selection rectangle (screen pixels), or remove it (null). */
+  private drawSelRect(b: { x: number; y: number; w: number; h: number } | null): void {
+    if (!b) {
+      if (this.selRect) this.selRect.remove();
+      this.selRect = null;
+      return;
+    }
+    if (!this.selRect) {
+      this.selRect = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect') as SVGRectElement;
+      this.selRect.setAttribute('class', 'sel-rect');
+      this.selRect.setAttribute('id', 'sel-rect');
+    }
+    if (this.selRect.parentNode !== this.svg) this.svg.appendChild(this.selRect);
+    const c = this.svg.getBoundingClientRect();
+    this.selRect.setAttribute('x', String(round(b.x - c.left)));
+    this.selRect.setAttribute('y', String(round(b.y - c.top)));
+    this.selRect.setAttribute('width', String(round(b.w)));
+    this.selRect.setAttribute('height', String(round(b.h)));
+  }
+
+  /** The movable objects whose boxes lie completely inside a rectangle of the screen (a guest stands for its machine). */
+  private nodesIn(rect: { x: number; y: number; w: number; h: number }): string[] {
+    const s = this.session;
+    if (!s) return [];
+    const boxes: Array<{ ref: string; box: { x: number; y: number; w: number; h: number } }> = [];
+    const els = this.viewport.querySelectorAll('.node[data-ref]');
+    for (let i = 0; i < els.length; i++) {
+      const ref = els[i].getAttribute('data-ref') as string;
+      if (!isMovableRef(ref, s.state.view)) continue;
+      const r = (els[i] as Element).getBoundingClientRect();
+      boxes.push({ ref, box: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    }
+    const drawn = this.drawnNodes();
+    return moverRefs(s.viewModel(), s.state.view, refsInBox(boxes, rect), (r) => drawn.has(r));
+  }
+
+  /**
+   * A press on a group's frame: on its title, or within FRAME_GRIP pixels inside its edge (further in, a drag pans
+   * as before). What moves when it is dragged: the group's devices, nested groups included (a guest with its host),
+   * and in the logical view the networks drawn inside the frame; each with its position at the press. Null: not
+   * on a frame, or nothing to move.
+   */
+  private frameGrip(e: PointerEvent): Map<string, Pt> | null {
+    const s = this.session;
+    if (!s) return null;
+    const t = e.target as Element;
+    const title = t.closest('g.group-label[data-ref^="group:"]');
+    const frame = title ? null : t.closest('g.group[data-ref^="group:"]');
+    const g = title || frame;
+    if (!g) return null;
+    const ref = g.getAttribute('data-ref') as string;
+    const box = this.viewport.querySelector(`g.group[data-ref="${cssEscape(ref)}"] > rect.group-box`);
+    if (!box) return null;
+    const b = box.getBoundingClientRect();
+    if (frame) {
+      const edge = Math.min(e.clientX - b.left, b.right - e.clientX, e.clientY - b.top, b.bottom - e.clientY);
+      if (edge < 0 || edge > FRAME_GRIP) return null;
+    }
+    const drawn = this.drawnNodes();
+    const refs = moverRefs(s.viewModel(), s.state.view, [ref], (r) => drawn.has(r));
+    // the logical view places a group's own networks inside its frame: they move with it
+    if (s.state.view === 'logical') {
+      const nets = this.viewport.querySelectorAll('.node[data-ref^="network:"]');
+      for (let i = 0; i < nets.length; i++) {
+        const r = nets[i].getBoundingClientRect();
+        const nref = nets[i].getAttribute('data-ref') as string;
+        if (r.left >= b.left && r.top >= b.top && r.right <= b.right && r.bottom <= b.bottom && refs.indexOf(nref) < 0) refs.push(nref);
+      }
+    }
+    if (!refs.length) return null;
+    return s.nodeCenters(refs);
   }
 
   /** Where a packet's dot is on screen (the inspector opens beside it); the pointer's spot when it is not drawn. */
@@ -6499,19 +6740,9 @@ export class App {
   }
 
   private nodeCenter(ref: string): { x: number; y: number } {
-    const s = this.session as Session;
-    const [kind, id] = splitRef(ref);
-    if (s.state.view === 'physical') {
-      const o = s.state.positions.physical.get(ref);
-      if (o) return o;
-      const b = s.physicalLayout().boxes.get(id);
-      return b ? { x: b.cx, y: b.cy } : { x: 0, y: 0 };
-    }
-    const o = s.state.positions.logical.get(ref);
-    if (o) return o;
-    const n = s.logicalLayout().nodes.get(kind + ':' + id);
-    return n ? { x: n.cx, y: n.cy } : { x: 0, y: 0 };
+    return (this.session as Session).nodeCenters([ref]).get(ref) as Pt;
   }
+
 
   private hover(e: PointerEvent): void {
     const tip = this.$('tooltip');

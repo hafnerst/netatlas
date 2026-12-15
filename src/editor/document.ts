@@ -309,14 +309,18 @@ export class ModelDoc {
    * the same undo step), new nodes are placed next to their neighbors and
    * positions of removed nodes are dropped. Nothing ever re-arranges itself.
    */
-  change<T>(label: string, fn: () => T, opts: { layout?: boolean; exempt?: boolean } = {}): T {
+  change<T>(label: string, fn: () => T, opts: { layout?: boolean; exempt?: boolean; joinSerial?: number } = {}): T {
     if (this.readOnly) throw new EditLocked(this.readOnly);
     if (this.lock && !opts.exempt) throw new EditLocked(this.lock);
-    const snapshot = cloneNode(this.root);
+    // joining the step on top of the undo stack (a burst of nudges): undo goes back to before its first edit
+    const top = this.undoStack.length ? this.undoStack[this.undoStack.length - 1] : null;
+    const join = !!opts.joinSerial && !!top && top.serial === opts.joinSerial && !this.redoStack.length;
+    const snapshot = join ? null : cloneNode(this.root);
     const pre = this.result.model;
     this.renames = new Map();
     const out = fn();
-    this.undoStack.push({ root: snapshot, label, serial: ++ModelDoc.serial, exempt: opts.exempt });
+    if (snapshot) this.undoStack.push({ root: snapshot, label, serial: ++ModelDoc.serial, exempt: opts.exempt });
+    else if (top) top.label = label;
     if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
     this.redoStack = [];
     this.revalidate();
@@ -618,8 +622,12 @@ export class ModelDoc {
     return { changed: true, moved };
   }
 
-  /** Store manual positions (a drag). The rest of the view keeps its displayed positions. */
-  movePositions(view: LayoutView, updates: Map<string, Pt>, label = 'Move'): boolean {
+  /**
+   * Store manual positions (a drag, a nudge). The rest of the view keeps its displayed positions.
+   * `joinSerial`: the serial (undoTop) of the step on top of the undo stack to join instead of adding one,
+   * so a burst of arrow-key nudges is undone at once; ignored when that step is no longer on top.
+   */
+  movePositions(view: LayoutView, updates: Map<string, Pt>, label = 'Move', joinSerial = 0): boolean {
     const m = this.result.model;
     if (!m) return false;
     const next = new Map(resolvePositions(view, inputOf(m).input, m.layout[view]));
@@ -643,7 +651,7 @@ export class ModelDoc {
         writeLayout(this.root, view, next);
         writeManual(this.root, view, manual);
       },
-      { layout: false },
+      { layout: false, joinSerial },
     );
     return true;
   }

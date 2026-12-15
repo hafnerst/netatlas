@@ -22,6 +22,17 @@ a later one.
 
 ### Added
 
+* **Select several objects and move them together.** In the diagram,
+  `Shift`+click or `Ctrl`+click (`Cmd`+click on a Mac) adds a device, network
+  or bus to the selection and takes it out again; `Shift`+drag on the
+  background selects everything in a rectangle (`Shift`+`Ctrl`+drag adds).
+  The Edit tab lists the selected objects, each a link that selects it alone.
+  Dragging one of them moves all of them, and with a selection the arrow keys
+  move it by 10 (`Shift`: 50) instead of panning. A drag, or a burst of arrow
+  presses, is one undo step; a filtered view keeps the positions temporary.
+  Not in view-only mode or during a simulation. Commands for one object
+  (Focus, Diagnose, Connect …) say that they need one.
+
 * **A ghost link icon.** The selected device, cable, network, group, relation
   or interconnect without a documentation link shows a faint dashed link icon
   where the real one would stand (“Add a documentation link”); a click opens
@@ -85,6 +96,12 @@ a later one.
   HTML… and PDF….
 
 ### Changed
+
+* **Dragging a group's frame moves the group.** A drag on a location's or
+  rack's frame, by its title or its edge, now moves every device in it,
+  nested groups included, in one undo step; it used to pan the diagram.
+  Further inside the frame a drag still pans, and a click still selects the
+  group.
 
 * **Several documentation links in an exported SVG.** An object with several
   links used to export as one icon with only a tooltip. It now exports one

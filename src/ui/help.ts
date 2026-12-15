@@ -75,7 +75,7 @@ const MANUAL: Section[] = [
     steps: [
       '**Physical** (`P`) shows devices, ports and cables, inside their locations.',
       '**Logical** (`L`) shows relations such as tunnels and routing sessions, networks and loopbacks.',
-      'Drag the background or use the arrow keys to pan. Zoom with the mouse wheel, `+` / `−`, or **Fit** (`0`) to see everything.',
+      'Drag the background or use the arrow keys to pan (with objects selected in the Edit workspace, the arrow keys move them instead). Zoom with the mouse wheel, `+` / `−`, or **Fit** (`0`) to see everything.',
       'Hover over an object for a short summary. A selection is kept when you switch views.',
       'Every address is written in the diagram. A device\'s box lists its interfaces, each with its name and then its addresses (IPv4, then IPv6), VLAN, VRF, MAC address and tunnel ends. Networks show their prefix, cables their cable ID, and addresses kept in attributes (such as a VRRP virtual address) are written next to their object.',
       'Every relation starts at the **port** of the interface it names: a solid bar on the side of the device box, beside that interface\'s row, with the interface\'s name next to it (for a tunnel also its source, after `src:`). A relation that names only the device starts at the hollow port beside the device\'s name. In the physical view a cable ends at the port it is plugged into, and the member ports of a LAG sit in a bracket named by the LAG.',
@@ -735,6 +735,10 @@ const MANUAL: Section[] = [
       '**Structured** puts devices on a grid in rows and columns, each aligned with what it is connected to, and draws every cable and relation with horizontal and vertical lines and right-angle bends only. Lines that share a corridor run side by side, never on top of each other.',
       'The option the view is arranged with is highlighted. If you moved objects by hand, NetAtlas asks before replacing their positions; `Ctrl+Z` undoes the arrangement (positions and line style together).',
       'Drag a device or network to move it. Its position is saved in the model, except in a filtered view. After **Structured**, a moved object’s lines are routed again, still at right angles, and nothing else is rearranged. **Default** or **Compact** brings back the standard lines.',
+      'To move several at once, select them: `Shift`+click (or `Ctrl`+click, `Cmd`+click on a Mac) adds a device, network or bus to the selection and takes it out again; `Shift`+drag on the background draws a rectangle and selects every one that lies wholly in it (`Shift`+`Ctrl`+drag adds them to the selection). A guest selects the machine it runs on. The Edit tab then lists them (click one to edit it alone); `Esc` or a click on the background selects none.',
+      'Drag one of the selected objects and they all move by the same distance. With a selection, the arrow keys move it by 10 (`Shift`: 50) while the diagram has the keyboard; without one they pan. A drag, or a burst of arrow presses, is one undo step. In a filtered view the new positions are temporary, as for one object.',
+      'Drag a group’s frame by its title or its edge to move the group: every device in it and in the groups inside it moves along, in one undo step. Further inside the frame a drag pans as before, and a click selects the group.',
+      'Focus, Diagnose, Connect and the other commands for “the selection” need one object: with several selected they say so.',
     ],
     notes: ['Some cabling (two spines to four leaves, a ring) can’t be drawn without crossings in any of the three.'],
     figures: [
@@ -797,6 +801,9 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+K → enable', 'Enable a protocol on the selected device'],
   ['A', 'Auto-arrange: Default'],
   ['+ / − / 0', 'Zoom in / out / fit (also F)'],
+  ['Shift+click / Ctrl+click', 'Add an object to the selection, or take it out (several are moved together)'],
+  ['Shift+drag', 'Select the objects in a rectangle (Shift+Ctrl+drag: add them)'],
+  ['Arrow keys', 'Pan the diagram; with objects selected, move them by 10 (Shift: 50)'],
   ['Esc', 'Clear the selection, cancel, close a tool window; in Analyze: cancel an editor, then let the evidence go; in the diagram: end a path or focus, then leave Analyze, Experiments or a simulation'],
 ];
 

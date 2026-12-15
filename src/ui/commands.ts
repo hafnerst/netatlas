@@ -97,6 +97,11 @@ export function buildCommands(): Command[] {
   const needDiagram = (app: App, title?: string): CommandState => (app.session ? on(title) : off(NO_MODEL));
   /** A workspace that works on devices: a model with none has nothing to analyze or simulate. */
   const needDevices = (app: App, title?: string): CommandState => (noDevices(app) ? off(NO_DEVICES) : needDiagram(app, title));
+  // several objects selected together (Shift/Ctrl+click, a selection rectangle): a command for "the selection" needs one
+  const several = (app: App): CommandState | null => {
+    const n = app.session ? app.session.state.multi.length : 0;
+    return n ? off(`Select one object: ${n} are selected`) : null;
+  };
   const list: Command[] = [
     // ---------------------------------------------------------------- File
     { id: 'file.new', label: 'New model', group: 'File', keywords: 'create empty', state: () => on('Start a new, empty model'), run: (app) => void app.requestNew() },
@@ -228,7 +233,7 @@ export function buildCommands(): Command[] {
       mode: true,
       keys: { combos: [{ key: 'D', shift: true }] },
       keywords: 'diagnosis why blocked explain evidence troubleshoot reachability cause selection',
-      state: (app) => needDevices(app, 'The communication of the selection, checked at once in Communication: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
+      state: (app) => several(app) || needDevices(app, 'The communication of the selection, checked at once in Communication: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
       run: (app) => app.diagnoseSelection(),
     },
     {
@@ -274,7 +279,7 @@ export function buildCommands(): Command[] {
       label: 'Analyze outage impact of the selection…',
       group: 'Analyze',
       keywords: 'outage impact selection what if it fails unavailable this component',
-      state: (app) => (!app.session ? off(NO_MODEL) : app.outageSelectable() ? on('Prepares the selected device, cable, interface, relation or group in Resilience → Outage impact; nothing is analyzed until you ask') : off('Select a device, cable, interface, relation or group in the diagram')),
+      state: (app) => (!app.session ? off(NO_MODEL) : several(app) || (app.outageSelectable() ? on('Prepares the selected device, cable, interface, relation or group in Resilience → Outage impact; nothing is analyzed until you ask') : off('Select a device, cable, interface, relation or group in the diagram'))),
       run: (app) => void app.outageFromSelection(),
     },
     {
@@ -327,10 +332,10 @@ export function buildCommands(): Command[] {
       state: (app) => {
         const s = app.session;
         if (!s) return off(NO_MODEL);
-        const sel = s.state.selected;
+        const sel = s.state.multi.length ? null : s.state.selected;
         return on(sel && app.canFocus(sel) ? `A view aid of the diagram, in every workspace: show only ${app.refName(sel)} and what is within 1–3 hops of it, or what it takes part in; with a selection it focuses at once (Shift+F)` : 'A view aid of the diagram, in every workspace: show only an object and its neighbourhood, or what it takes part in — select one, then Focus (Shift+F)');
       },
-      run: (app) => app.openFocusWindow(true),
+      run: (app) => app.openFocusWindow(!(app.session && app.session.state.multi.length)),
     },
     {
       id: 'focus.enter',
@@ -342,6 +347,7 @@ export function buildCommands(): Command[] {
         const s = app.session;
         if (!s) return off(NO_MODEL);
         const sel = s.state.selected;
+        if (several(app)) return several(app) as CommandState;
         if (!sel) return off('Select an object first: its neighbourhood is shown');
         if (!app.canFocus(sel)) return off('The selection has no device to start from');
         const f = s.state.focus;
@@ -359,6 +365,7 @@ export function buildCommands(): Command[] {
         const s = app.session;
         if (!s) return off(NO_MODEL);
         const sel = s.state.selected;
+        if (several(app)) return several(app) as CommandState;
         if (!sel) return off('Select an object with a documentation link first');
         const hrefs = docsOf(s.model, sel);
         if (hrefs.length > 1) return on(`Choose one of the ${hrefs.length} documentation links of ${app.refName(sel)}`);
@@ -622,6 +629,7 @@ export function buildCommands(): Command[] {
         const s = app.session;
         if (!s) return off(NO_MODEL);
         const sel = s.state.selected;
+        if (several(app)) return several(app) as CommandState;
         return sel && /^(device|iface):/.test(sel) ? on('Start a new link or relation from the selected device or interface (C)') : off('Select a device or an interface first');
       },
       run: (app) => app.connectFromSelection(),

@@ -1101,6 +1101,10 @@ li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--ac
 .port-drop { pointer-events: none; }
 .port-drop rect { fill: var(--sel); fill-opacity: 0.18; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 3 2; }
 .port-drop rect.near { fill-opacity: 0.55; stroke-dasharray: none; stroke-width: 2; }
+/* the selection rectangle (Shift+drag on the canvas), and the Edit tab's card for several selected objects */
+.sel-rect { pointer-events: none; fill: var(--sel); fill-opacity: 0.12; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 4 3; }
+.multi-list { list-style: none; margin: 6px 0 10px; padding: 0; }
+.multi-list li { padding: 2px 0; }
 .side-note { color: var(--muted); }
 @media (forced-colors: active) { .port-drop rect.near { fill: Highlight; stroke: Highlight; } }
 /* the connect bar: the keyboard way to pick the second endpoint */
