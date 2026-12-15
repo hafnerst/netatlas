@@ -49,12 +49,16 @@ import { hostOf, isGuest, machineOf, withPlacement, withVirtualNetworks } from '
 import { renderLogical } from './logical';
 import { SceneResult, autoPortSide, renderPhysical } from './physical';
 import type { Side } from '../model/port-sides';
+import { MultiSel, isMovableRef, selectBox, toggleInSelection } from './multi-select';
 
 export type View = 'physical' | 'logical';
 
 export interface ViewState {
   view: View;
+  /** the selected object; with several selected, the primary one (the last added: the Inspector, Focus, Diagnose and the palette act on it) */
   selected: string | null;
+  /** objects selected together (diagram/multi-select.ts): two or more refs in the order chosen, `selected` among them; else empty */
+  multi: string[];
   showLabels: boolean;
   showNetworks: boolean;
   /** route tables in the device boxes and next-hop lines (logical view); hiding them never moves anything */
@@ -85,6 +89,7 @@ export function createViewState(): ViewState {
   return {
     view: 'physical',
     selected: null,
+    multi: [],
     showLabels: true,
     showNetworks: true,
     showRoutes: true,
@@ -188,6 +193,13 @@ export class Session {
     this.input = layoutInput(model);
     this.resolved = { physical: null, logical: null };
     if (this.state.selected && !refExists(model, this.state.selected)) this.state.selected = null;
+    // objects an edit removed leave the set; one left is selected alone (a renamed one is no longer selected)
+    if (this.state.multi.length) {
+      const left = this.state.multi.filter((r) => refExists(model, r));
+      if (this.state.selected === null && left.length) this.state.selected = left[left.length - 1];
+      this.state.multi = left.length >= 2 ? left : [];
+      if (left.length === 1) this.state.selected = left[0];
+    }
     this.state.positions.physical.clear();
     this.state.positions.logical.clear();
     const ids = this.state.devices;
@@ -528,18 +540,21 @@ export class Session {
    * End a drag in a filtered view: the node keeps its new place for this
    * session only (never in the document). Returns false when not filtered.
    */
-  commitTemporary(ref: string): boolean {
+  commitTemporary(refs: string | readonly string[]): boolean {
     if (!this.isFiltered()) return false;
     const view = this.state.view;
-    const p = this.state.positions[view].get(ref);
-    if (!p) return false;
     const next = new Map(this.positionsFor(view));
-    const id = ref.slice(ref.indexOf(':') + 1);
-    if (!next.has(id)) return false;
-    next.set(id, { x: Math.round(p.x), y: Math.round(p.y) });
-    this.temp[view] = next;
-    this.state.positions[view].delete(ref);
-    return true;
+    let any = false;
+    for (const ref of typeof refs === 'string' ? [refs] : refs) {
+      const p = this.state.positions[view].get(ref);
+      const id = ref.slice(ref.indexOf(':') + 1);
+      if (!p || !next.has(id)) continue;
+      next.set(id, { x: Math.round(p.x), y: Math.round(p.y) });
+      this.state.positions[view].delete(ref);
+      any = true;
+    }
+    if (any) this.temp[view] = next;
+    return any;
   }
 
   /**
@@ -668,6 +683,36 @@ export class Session {
       if (n && n.cnet) ref = n.cnet;
     }
     this.state.selected = ref && refExists(this.model, ref) ? ref : null;
+    this.state.multi = [];
+  }
+
+  /** The objects selected: the set, else the one selected object, else none. */
+  selection(): string[] {
+    return this.state.multi.length ? this.state.multi.slice() : this.state.selected ? [this.state.selected] : [];
+  }
+
+  private get multiSel(): MultiSel {
+    return { set: this.state.multi, primary: this.state.selected };
+  }
+
+  private setMulti(m: MultiSel): void {
+    this.state.multi = m.set;
+    this.state.selected = m.primary;
+  }
+
+  /** Shift/Ctrl+click: add a movable object to the selection, or take it out (multi-select.ts toggleInSelection). */
+  toggleSelect(ref: string): void {
+    if (!refExists(this.model, ref) || !isMovableRef(ref, this.state.view)) return;
+    this.setMulti(toggleInSelection(this.multiSel, ref, (r) => isMovableRef(r, this.state.view)));
+  }
+
+  /** A selection rectangle's objects: they replace the selection, or (add) join it. */
+  selectRefs(refs: readonly string[], add: boolean): void {
+    const ok = refs.filter((r) => refExists(this.model, r) && isMovableRef(r, this.state.view));
+    const cur = this.multiSel;
+    // adding to one object that can't move (a cable …): it leaves
+    if (add && !cur.set.length && cur.primary && !isMovableRef(cur.primary, this.state.view)) cur.primary = null;
+    this.setMulti(selectBox(cur, ok, add));
   }
 
   toggleProtocol(proto: string, visible: boolean): void {
@@ -773,6 +818,14 @@ export class Session {
     const sel = this.state.selected;
     if (!sel) return null;
     const m = this.viewModel();
-    return refExists(m, sel) ? relatedRefs(m, sel) : null;
+    if (!this.state.multi.length) return refExists(m, sel) ? relatedRefs(m, sel) : null;
+    // several objects: what belongs to any of them
+    let out: Set<string> | null = null;
+    for (const r of this.state.multi) {
+      if (!refExists(m, r)) continue;
+      if (!out) out = new Set();
+      relatedRefs(m, r).forEach((x) => (out as Set<string>).add(x));
+    }
+    return out;
   }
 }
