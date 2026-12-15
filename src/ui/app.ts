@@ -13,7 +13,8 @@ import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } fro
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
-import { LogicalSide, Side } from '../model/port-sides';
+import { LogicalSide, SIDES, Side } from '../model/port-sides';
+import { DeviceMenu } from './device-menu';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
 import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, hashParams, linkBase, wantsViewOnly } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
@@ -6222,6 +6223,7 @@ export class App {
 
   private wireConnect(): void {
     const bar = this.$('connect-bar');
+    this.deviceMenu = this.makeDeviceMenu();
     const pick = this.$<HTMLSelectElement>('connect-pick');
     const go = (): void => {
       if (pick.value) this.completeConnection(pick.value);
@@ -6241,7 +6243,9 @@ export class App {
         this.cancelConnection(true);
       }
     });
-    // a right-click on a device or interface is ours; anywhere else the browser's menu stays
+    // a right-click on a device or interface is ours; anywhere else the browser's menu stays. During a connection it
+    // completes it. Otherwise a port starts one at once (the common case: a cable from this port), and a device opens
+    // its menu: Connect from here, Ports on…, Edit…
     this.svg.addEventListener('contextmenu', (e) => {
       if (!this.session) return;
       const t = (e.target as Element).closest('[data-endpoint]');
@@ -6254,7 +6258,63 @@ export class App {
       const ref = t.getAttribute('data-ref') as string;
       this.$('tooltip').hidden = true;
       if (this.conn) this.completeConnection(ref);
+      else if (ref.indexOf('device:') === 0 && this.deviceMenu) this.deviceMenu.open(ref.slice(7), (e as MouseEvent).clientX, (e as MouseEvent).clientY);
       else this.startConnection(ref);
+    });
+    // the same menu from the keyboard: Shift+F10 or the Menu key on the selected device, at the device
+    this.$('canvas-wrap').addEventListener('keydown', (e) => {
+      if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu) return;
+      const sel = this.session.state.selected;
+      if (!sel || sel.indexOf('device:') !== 0) return;
+      e.preventDefault();
+      if (this.editLock()) {
+        this.toast(this.editLock());
+        return;
+      }
+      const node = this.svg.querySelector(`[data-endpoint][data-ref="${CSS.escape(sel)}"]`);
+      const r = node ? node.getBoundingClientRect() : this.svg.getBoundingClientRect();
+      this.deviceMenu.open(sel.slice(7), r.left + Math.min(r.width, 24), r.top + Math.min(r.height, 24));
+    });
+  }
+
+  /** The right-click menu of a device (ui/device-menu.ts): its actions go through the same ModelDoc operations as the form. */
+  private deviceMenu: DeviceMenu | null = null;
+
+  private makeDeviceMenu(): DeviceMenu {
+    const dev = (id: string): { portSides?: Side[]; logicalSide?: LogicalSide } | undefined => (this.mdoc && this.mdoc.result.model ? (this.mdoc.result.model.index.devices.get(id) as { portSides?: Side[]; logicalSide?: LogicalSide } | undefined) : undefined);
+    const edges = (id: string): Side[] => {
+      const w = (dev(id) || {}).portSides;
+      return w && w.length ? SIDES.filter((x) => w.indexOf(x) >= 0) : SIDES.slice();
+    };
+    return new DeviceMenu(this.doc, {
+      view: () => (this.session && this.session.state.view === 'logical' ? 'logical' : 'physical'),
+      state: (id) => (dev(id) ? { edges: edges(id), own: (dev(id) as { logicalSide?: LogicalSide }).logicalSide || '' } : null),
+      toggleEdge: (id, edge) => {
+        const d = this.mdoc;
+        if (!d) return '';
+        const now = edges(id);
+        const on = now.indexOf(edge) >= 0 ? now.filter((x) => x !== edge) : SIDES.filter((x) => x === edge || now.indexOf(x) >= 0);
+        if (!on.length) {
+          const why = 'At least one edge must stay ticked: the ports need a place. Tick another one first.';
+          this.toast(why);
+          return why;
+        }
+        d.setPortSides(id, on.length === 4 ? null : on);
+        this.afterEdit(on.length === 4 ? `${id}: ports may sit on every edge.` : `${id}: ports only on ${on.join(', ')}.`);
+        return '';
+      },
+      setOwn: (id, side) => {
+        if (this.mdoc && this.mdoc.setLogicalSide(id, null, side)) this.afterEdit(side ? `${id} (its own port): ${side} side in the Logical view.` : `${id} (its own port): side in the Logical view is automatic.`);
+      },
+      connect: (id) => this.startConnection('device:' + id),
+      edit: (id) => {
+        this.select('device:' + id);
+        this.editor.revealPlacement();
+        this.showTab('edit');
+        const sum = this.$('side-body').querySelector('details[data-group="placement"] > summary') as HTMLElement | null;
+        if (sum) sum.focus();
+      },
+      restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
     });
   }
 
@@ -6810,7 +6870,7 @@ export class App {
     if (this.errorRefs.has(ref)) lines.push('⚠ has validation errors — see the Edit tab');
     if (target.classList.contains('conn-ok')) lines.push('Right-click: connect here');
     else if (target.classList.contains('conn-no')) lines.push('Can’t be connected to the first endpoint');
-    else if (target.classList.contains('conn-start')) lines.push('Right-click: start a connection (or select it and press C)');
+    else if (target.classList.contains('conn-start')) lines.push(ref.indexOf('device:') === 0 ? 'Right-click: connect, ports on… (or select it and press C)' : 'Right-click: start a connection (or select it and press C)');
     if (!lines.length) {
       tip.hidden = true;
       return;

@@ -25,8 +25,8 @@ export async function editDetails(ctx: SelfTestContext): Promise<void> {
       return `${cs.borderTopStyle} ${cs.borderTopLeftRadius}`;
     };
     check(
-      'Edit and Details share the object header and present their content in the same titled cards (Edit, essentials first: Identity, Protocols, Services, Network policy, then Placement, Diagram, Simulation with its count, Notes; Details: Overview and its sections); Duplicate and Delete keep their names',
-      editHead && detHead && /^Identity\|Protocols \(routing services\)\|Services\|Network policy\|Placement\|Diagram\|Simulation \(\d+\)[^|]*\|Notes/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
+      'Edit and Details share the object header and present their content in the same titled cards (Edit, essentials first: Identity, Placement & ports, Protocols, Services, Network policy, then Simulation with its count, Notes; Details: Overview and its sections); Duplicate and Delete keep their names',
+      editHead && detHead && /^Identity\|Placement & ports\|Protocols \(routing services\)\|Services\|Network policy\|Simulation \(\d+\)[^|]*\|Notes/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
       editGroups + ' // ' + detGroups,
     );
     click('[data-tab="legend"]');

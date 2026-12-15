@@ -117,6 +117,16 @@ a later one.
 
 ### Changed
 
+* **A device's “Ports on” is easier to find.** In the Edit form the old
+  Placement and Diagram sections are one folded section, **Placement &
+  ports**, right after Identity; its summary names the group, the tier and the
+  edges (“group core · tier auto · ports left, right”). **Right-click a device**
+  in the diagram for a menu: **Connect from here** (what the right-click did
+  before), **Ports on** with the four edges (in the Logical view **Own port
+  on**; it stays open while you untick two) and **Edit…**. A right-click on a
+  port still starts a cable at once. From the keyboard: select the device and
+  press Shift+F10 or the Menu key.
+
 * **The device type picker is grouped** (Network, Compute, Security,
   Equipment …) now that there are 27 types.
 
