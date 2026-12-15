@@ -1,5 +1,5 @@
 /** Side-panel content (details, legend, relation list) as HTML VNodes. */
-import { FarEnd, PortFeed, poweredBy, signalsOf, suppliesOf } from '../model/power-signal';
+import { FarEnd, MAX_ENDS, PortFeed, poweredBy, signalsOf, suppliesOf } from '../model/power-signal';
 import { deviceKindLabel, deviceTypeLine, roleLabel } from '../model/device-types';
 import { sortedByName } from '../model/order';
 import { Attrs, CATEGORIES, Interface, LinkEnd, Model, ProtocolDef, RelEndpoint, Route, TunnelEnd, endpointText, ifaceKey, interfaceKindLabel, relationDevices, VpnService, VPN_OPERATIONS, VPN_TECHNOLOGIES } from '../model/types';
@@ -252,14 +252,14 @@ function dnsOf(model: Model, i: Interface): string[] {
 /** A far end as a link to its device and port, with the pass-through devices it is reached "via". */
 function farEndLi(model: Model, e: FarEnd): VNode {
   const d = model.index.devices.get(e.device);
-  return h('span', {}, [refLink('device:' + e.device, d?.label || e.device), h('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), e.via.length ? h('span', { class: 'muted' }, ' via ' + e.via.join(', ')) : null]);
+  return h('span', {}, [refLink('device:' + e.device, d?.label || e.device), h('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), e.via.length ? h('span', { class: 'muted' }, ' via ' + e.via.join(', ') + (e.viaMore ? ', … and more devices' : '')) : null]);
 }
 
 /** One port's feed: "port (24 V DC): <far ends>" or what is missing. */
 function feedLi(model: Model, f: PortFeed, none: string, extra: VNode[] = []): VNode {
   const ends: VNode[] = [];
   f.ends.forEach((e, k) => ends.push(...(k ? [h('span', {}, ', ')] : []), farEndLi(model, e)));
-  return h('li', {}, [h('code', {}, f.port), h('span', { class: 'muted' }, ` (${f.technology}) `), ...(f.ends.length ? ends : [h('span', { class: 'muted' }, none)]), ...extra]);
+  return h('li', {}, [h('code', {}, f.port), h('span', { class: 'muted' }, ` (${f.technology}) `), ...(f.ends.length ? ends : [h('span', { class: 'muted' }, none)]), ...(f.more ? [h('span', { class: 'muted', 'data-more': '' }, ` … and more (the nearest ${MAX_ENDS} are listed)`)] : []), ...extra]);
 }
 
 /**

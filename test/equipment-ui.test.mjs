@@ -127,3 +127,14 @@ test('changing an interconnect\'s class removes what the new class forbids, in o
   doc.setInterconnectClass(['interconnects', 2], 'data');
   assert.equal(doc.get(['interconnects', 2, 'class']), undefined);
 });
+
+test('Details: a fan-out over the cap says so in text, never silently', () => {
+  const N = 40;
+  const loads = Array.from({ length: N }, (_, i) => `  - {id: l${i}, type: drive, kind: stepper, interfaces: [{id: pwr, stack: opaque}]}`).join('\n');
+  const eps = Array.from({ length: N }, (_, i) => `{port: "l${i}:pwr", role: load}`).join(', ');
+  const txt = `netatlas: 1\ndevices:\n  - {id: psu, type: power, kind: power_supply, interfaces: [{id: out, stack: opaque}]}\n${loads}\ninterconnects:\n  - {id: bus, class: power, topology: shared, technology: {name: 24 V DC}, endpoints: [{port: "psu:out", role: supply}, ${eps}]}\n`;
+  const r = validate.loadModel(txt);
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  assert.match(JSON.stringify(panels.detailsFor(r.model, 'device:psu')), /and more \(the nearest 32 are listed\)/);
+  assert.ok(!/and more/.test(JSON.stringify(panels.detailsFor(ok(), 'device:psu'))), 'a small model shows no cut');
+});
