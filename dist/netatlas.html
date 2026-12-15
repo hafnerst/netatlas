@@ -2449,6 +2449,12 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 .doc-ghost:hover .ghost-box { stroke: var(--accent); stroke-dasharray: none; }
 .doc-ghost:hover .ghost-glyph { stroke: var(--accent); }
 @media (forced-colors: active) { .doc-ghost .ghost-box, .doc-ghost .ghost-glyph { stroke: CanvasText; } }
+.dev-menu { position: fixed; }
+.dev-menu .doc-menu-item { gap: 6px; }
+.dev-menu .dev-menu-mark { flex: none; width: 1.2em; color: var(--accent); }
+.dev-menu .dev-menu-head { margin-top: 4px; border-top: 1px solid var(--frame); padding-top: 6px; }
+.dev-menu .dev-menu-msg { font-size: 12px; color: var(--warn); padding: 4px 8px; max-width: 260px; }
+.dev-menu .doc-menu-item[aria-checked="true"] .doc-menu-name { font-weight: 600; }
 
 </style>
 <!-- in <head>, so the stored theme is set before the first paint (the application itself starts on DOMContentLoaded) -->
@@ -2709,6 +2715,8 @@ const files_1 = __req("ui/files");
 const multi_select_1 = __req("diagram/multi-select");
 const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
+const port_sides_1 = __req("model/port-sides");
+const device_menu_1 = __req("ui/device-menu");
 const port_drag_1 = __req("ui/port-drag");
 const model_link_1 = __req("model/model-link");
 const dom_1 = __req("ui/dom");
@@ -2850,6 +2858,7 @@ this.anSource = 'snapshot';
 this.recent = [];
 this.ws = 'edit';
 this.analyzeFrom = 'edit';
+this.deviceMenu = null;
 this.lastNudge = null;
 this.portMarksOf = null;
 this.clickHandled = false;
@@ -8207,6 +8216,7 @@ line.setAttribute('y2', String(round(c.at.y)));
 }
 wireConnect() {
 const bar = this.$('connect-bar');
+this.deviceMenu = this.makeDeviceMenu();
 const pick = this.$('connect-pick');
 const go = () => {
 if (pick.value)
@@ -8242,8 +8252,65 @@ const ref = t.getAttribute('data-ref');
 this.$('tooltip').hidden = true;
 if (this.conn)
 this.completeConnection(ref);
+else if (ref.indexOf('device:') === 0 && this.deviceMenu)
+this.deviceMenu.open(ref.slice(7), e.clientX, e.clientY);
 else
 this.startConnection(ref);
+});
+this.$('canvas-wrap').addEventListener('keydown', (e) => {
+if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu)
+return;
+const sel = this.session.state.selected;
+if (!sel || sel.indexOf('device:') !== 0)
+return;
+e.preventDefault();
+if (this.editLock()) {
+this.toast(this.editLock());
+return;
+}
+const node = this.svg.querySelector(`[data-endpoint][data-ref="${CSS.escape(sel)}"]`);
+const r = node ? node.getBoundingClientRect() : this.svg.getBoundingClientRect();
+this.deviceMenu.open(sel.slice(7), r.left + Math.min(r.width, 24), r.top + Math.min(r.height, 24));
+});
+}
+makeDeviceMenu() {
+const dev = (id) => (this.mdoc && this.mdoc.result.model ? this.mdoc.result.model.index.devices.get(id) : undefined);
+const edges = (id) => {
+const w = (dev(id) || {}).portSides;
+return w && w.length ? port_sides_1.SIDES.filter((x) => w.indexOf(x) >= 0) : port_sides_1.SIDES.slice();
+};
+return new device_menu_1.DeviceMenu(this.doc, {
+view: () => (this.session && this.session.state.view === 'logical' ? 'logical' : 'physical'),
+state: (id) => (dev(id) ? { edges: edges(id), own: dev(id).logicalSide || '' } : null),
+toggleEdge: (id, edge) => {
+const d = this.mdoc;
+if (!d)
+return '';
+const now = edges(id);
+const on = now.indexOf(edge) >= 0 ? now.filter((x) => x !== edge) : port_sides_1.SIDES.filter((x) => x === edge || now.indexOf(x) >= 0);
+if (!on.length) {
+const why = 'At least one edge must stay ticked: the ports need a place. Tick another one first.';
+this.toast(why);
+return why;
+}
+d.setPortSides(id, on.length === 4 ? null : on);
+this.afterEdit(on.length === 4 ? `${id}: ports may sit on every edge.` : `${id}: ports only on ${on.join(', ')}.`);
+return '';
+},
+setOwn: (id, side) => {
+if (this.mdoc && this.mdoc.setLogicalSide(id, null, side))
+this.afterEdit(side ? `${id} (its own port): ${side} side in the Logical view.` : `${id} (its own port): side in the Logical view is automatic.`);
+},
+connect: (id) => this.startConnection('device:' + id),
+edit: (id) => {
+this.select('device:' + id);
+this.editor.revealPlacement();
+this.showTab('edit');
+const sum = this.$('side-body').querySelector('details[data-group="placement"] > summary');
+if (sum)
+sum.focus();
+},
+restoreFocus: () => this.doc.getElementById('canvas').focus(),
 });
 }
 commitDrag(refs, joinSerial = 0) {
@@ -8726,7 +8793,7 @@ lines.push('Right-click: connect here');
 else if (target.classList.contains('conn-no'))
 lines.push('Can’t be connected to the first endpoint');
 else if (target.classList.contains('conn-start'))
-lines.push('Right-click: start a connection (or select it and press C)');
+lines.push(ref.indexOf('device:') === 0 ? 'Right-click: connect, ports on… (or select it and press C)' : 'Right-click: start a connection (or select it and press C)');
 if (!lines.length) {
 tip.hidden = true;
 return;
@@ -38916,74 +38983,134 @@ return null;
 }
 
 };
-__defs["ui/port-drag"] = function (module, exports) {
+__defs["ui/device-menu"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PortDropMarks = void 0;
-exports.nearestEdge = nearestEdge;
-exports.logicalSideAt = logicalSideAt;
+exports.DeviceMenu = void 0;
 const port_sides_1 = __req("model/port-sides");
-function nearestEdge(box, p) {
-const d = [
-['right', Math.abs(p.x - (box.x + box.w))],
-['left', Math.abs(p.x - box.x)],
-['bottom', Math.abs(p.y - (box.y + box.h))],
-['top', Math.abs(p.y - box.y)],
-];
-let best = d[0];
-for (const x of d)
-if (x[1] < best[1] - 1e-9)
-best = x;
-return best[0];
+const dom_1 = __req("ui/dom");
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+class DeviceMenu {
+constructor(doc, host) {
+this.doc = doc;
+this.host = host;
+this.menu = null;
+this.device = '';
+this.away = (e) => {
+if (this.menu && !this.menu.contains(e.target))
+this.close(false);
+};
 }
-function logicalSideAt(box, p) {
-return p.x < box.x + box.w / 2 ? 'left' : 'right';
+get isOpen() {
+return !!this.menu;
 }
-const NS = 'http://www.w3.org/2000/svg';
-const EDGE = 8;
-class PortDropMarks {
-constructor(viewport) {
-this.viewport = viewport;
-this.g = null;
-this.strips = new Map();
+open(device, x, y) {
+this.close(false);
+this.device = device;
+const m = (0, dom_1.el)(this.doc, 'div', { class: 'doc-menu dev-menu', role: 'menu', id: 'dev-menu', 'aria-label': `${device}: actions` });
+this.menu = m;
+this.fill();
+this.doc.body.appendChild(m);
+const r = m.getBoundingClientRect();
+const w = this.doc.defaultView ? this.doc.defaultView.innerWidth : 1024;
+const h = this.doc.defaultView ? this.doc.defaultView.innerHeight : 768;
+m.style.left = `${Math.max(4, Math.min(x, w - r.width - 4))}px`;
+m.style.top = `${Math.max(4, Math.min(y, h - r.height - 4))}px`;
+m.addEventListener('keydown', (e) => this.key(e));
+this.doc.addEventListener('pointerdown', this.away, true);
+this.items()[0].focus();
 }
-show(g, at) {
-const b = g.box;
-const sides = g.view === 'physical' ? port_sides_1.SIDES.slice() : ['left', 'right'];
-if (!this.g) {
-const grp = this.viewport.ownerDocument.createElementNS(NS, 'g');
-grp.setAttribute('class', 'port-drop');
-grp.setAttribute('aria-hidden', 'true');
-grp.setAttribute('id', 'port-drop');
-for (const s of sides) {
-const r = this.viewport.ownerDocument.createElementNS(NS, 'rect');
-r.setAttribute('data-side', s);
-r.setAttribute('rx', '3');
-const horizontal = s === 'top' || s === 'bottom';
-r.setAttribute('x', String(s === 'left' ? b.x - EDGE / 2 : s === 'right' ? b.x + b.w - EDGE / 2 : b.x));
-r.setAttribute('y', String(s === 'top' ? b.y - EDGE / 2 : s === 'bottom' ? b.y + b.h - EDGE / 2 : b.y));
-r.setAttribute('width', String(horizontal ? b.w : EDGE));
-r.setAttribute('height', String(horizontal ? EDGE : b.h));
-grp.appendChild(r);
-this.strips.set(s, r);
+close(restore = true) {
+if (!this.menu)
+return;
+this.menu.remove();
+this.menu = null;
+this.doc.removeEventListener('pointerdown', this.away, true);
+if (restore)
+this.host.restoreFocus();
 }
-this.viewport.appendChild(grp);
-this.g = grp;
+items() {
+return this.menu ? Array.from(this.menu.querySelectorAll('[role^="menuitem"]')) : [];
 }
-const near = g.view === 'physical' ? nearestEdge(b, at) : logicalSideAt(b, at);
-this.strips.forEach((r, s) => r.setAttribute('class', s === near ? 'near' : ''));
+fill(focusIndex = -1, message = '') {
+const m = this.menu;
+if (!m)
+return;
+const st = this.host.state(this.device);
+m.textContent = '';
+m.appendChild((0, dom_1.el)(this.doc, 'div', { class: 'doc-menu-title' }, [this.device]));
+const item = (label, role, act, checked) => {
+const attrs = { type: 'button', role, class: 'doc-menu-item', tabindex: '-1' };
+if (checked !== undefined)
+attrs['aria-checked'] = checked ? 'true' : 'false';
+const b = (0, dom_1.el)(this.doc, 'button', attrs, [checked !== undefined ? (0, dom_1.el)(this.doc, 'span', { class: 'dev-menu-mark', 'aria-hidden': 'true' }, [checked ? '✓' : '']) : null, (0, dom_1.el)(this.doc, 'span', { class: 'doc-menu-name' }, [label])]);
+b.addEventListener('click', act);
+m.appendChild(b);
+};
+item('Connect from here', 'menuitem', () => {
+const d = this.device;
+this.close(false);
+this.host.connect(d);
+});
+if (st) {
+m.appendChild((0, dom_1.el)(this.doc, 'div', { class: 'doc-menu-title dev-menu-head', role: 'separator' }, [this.host.view() === 'logical' ? 'Own port on' : 'Ports on']));
+if (this.host.view() === 'logical') {
+const sides = [['Automatic', null], ['Left', 'left'], ['Right', 'right']];
+for (const [label, v] of sides)
+item(label, 'menuitemradio', () => this.own(v), (v || '') === st.own);
 }
-hide() {
-if (this.g)
-this.g.remove();
-this.g = null;
-this.strips.clear();
-}
-get active() {
-return this.g !== null;
+else {
+for (const x of port_sides_1.SIDES)
+item(cap(x), 'menuitemcheckbox', () => this.edge(x), st.edges.indexOf(x) >= 0);
 }
 }
-exports.PortDropMarks = PortDropMarks;
+item('Edit…', 'menuitem', () => {
+const d = this.device;
+this.close(false);
+this.host.edit(d);
+});
+if (message)
+m.appendChild((0, dom_1.el)(this.doc, 'div', { class: 'dev-menu-msg', role: 'status' }, [message]));
+if (focusIndex >= 0)
+this.items()[Math.min(focusIndex, this.items().length - 1)].focus();
+}
+edge(x) {
+const at = this.items().indexOf(this.doc.activeElement);
+const refused = this.host.toggleEdge(this.device, x);
+this.fill(at, refused);
+}
+own(v) {
+const at = this.items().indexOf(this.doc.activeElement);
+this.host.setOwn(this.device, v);
+this.fill(at);
+}
+key(e) {
+const list = this.items();
+const at = list.indexOf(this.doc.activeElement);
+const go = (i) => {
+e.preventDefault();
+list[(i + list.length) % list.length].focus();
+};
+if (e.key === 'ArrowDown')
+go(at + 1);
+else if (e.key === 'ArrowUp')
+go(at < 0 ? list.length - 1 : at - 1);
+else if (e.key === 'Home')
+go(0);
+else if (e.key === 'End')
+go(list.length - 1);
+else if (e.key === 'Escape') {
+e.preventDefault();
+e.stopPropagation();
+this.close();
+}
+else if (e.key === 'Tab') {
+e.preventDefault();
+this.close();
+}
+}
+}
+exports.DeviceMenu = DeviceMenu;
 
 };
 __defs["ui/dom"] = function (module, exports) {
@@ -39110,6 +39237,76 @@ s += n.text + '\n';
 });
 return s;
 }
+
+};
+__defs["ui/port-drag"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PortDropMarks = void 0;
+exports.nearestEdge = nearestEdge;
+exports.logicalSideAt = logicalSideAt;
+const port_sides_1 = __req("model/port-sides");
+function nearestEdge(box, p) {
+const d = [
+['right', Math.abs(p.x - (box.x + box.w))],
+['left', Math.abs(p.x - box.x)],
+['bottom', Math.abs(p.y - (box.y + box.h))],
+['top', Math.abs(p.y - box.y)],
+];
+let best = d[0];
+for (const x of d)
+if (x[1] < best[1] - 1e-9)
+best = x;
+return best[0];
+}
+function logicalSideAt(box, p) {
+return p.x < box.x + box.w / 2 ? 'left' : 'right';
+}
+const NS = 'http://www.w3.org/2000/svg';
+const EDGE = 8;
+class PortDropMarks {
+constructor(viewport) {
+this.viewport = viewport;
+this.g = null;
+this.strips = new Map();
+}
+show(g, at) {
+const b = g.box;
+const sides = g.view === 'physical' ? port_sides_1.SIDES.slice() : ['left', 'right'];
+if (!this.g) {
+const grp = this.viewport.ownerDocument.createElementNS(NS, 'g');
+grp.setAttribute('class', 'port-drop');
+grp.setAttribute('aria-hidden', 'true');
+grp.setAttribute('id', 'port-drop');
+for (const s of sides) {
+const r = this.viewport.ownerDocument.createElementNS(NS, 'rect');
+r.setAttribute('data-side', s);
+r.setAttribute('rx', '3');
+const horizontal = s === 'top' || s === 'bottom';
+r.setAttribute('x', String(s === 'left' ? b.x - EDGE / 2 : s === 'right' ? b.x + b.w - EDGE / 2 : b.x));
+r.setAttribute('y', String(s === 'top' ? b.y - EDGE / 2 : s === 'bottom' ? b.y + b.h - EDGE / 2 : b.y));
+r.setAttribute('width', String(horizontal ? b.w : EDGE));
+r.setAttribute('height', String(horizontal ? EDGE : b.h));
+grp.appendChild(r);
+this.strips.set(s, r);
+}
+this.viewport.appendChild(grp);
+this.g = grp;
+}
+const near = g.view === 'physical' ? nearestEdge(b, at) : logicalSideAt(b, at);
+this.strips.forEach((r, s) => r.setAttribute('class', s === near ? 'near' : ''));
+}
+hide() {
+if (this.g)
+this.g.remove();
+this.g = null;
+this.strips.clear();
+}
+get active() {
+return this.g !== null;
+}
+}
+exports.PortDropMarks = PortDropMarks;
 
 };
 __defs["ui/analyze-controller"] = function (module, exports) {
@@ -84807,7 +85004,7 @@ figures: [['addressing', 'Addressing of a model with many kinds of address: the 
 id: 'connect',
 title: 'Create connections',
 steps: [
-'**Right-click** a device or an interface in the diagram. The endpoints it can be connected to are marked green; the others fade.',
+'**Right-click** an interface in the diagram, or a device and choose **Connect from here** (from the keyboard: select the device, press `Shift+F10` or the Menu key). The endpoints it can be connected to are marked green; the others fade.',
 '**Right-click** a second, marked endpoint. A new link (physical view) or relation (logical view) opens in the Edit tab with both ends filled in.',
 'Fill in what is required, such as a relation\'s protocol, and press **Create physical link** / **Create relation**. **Cancel** or `Esc` discards it.',
 ],
@@ -84864,7 +85061,7 @@ title: 'Choose where ports sit',
 steps: [
 'By default every port sits on the edge of its device that faces the device at the other end of its cable. You can limit a device to some edges, or put one port on an edge of its own.',
 'With the mouse: drag a port to another edge of its device in the Physical view, or to the other side of its box in the Logical view. While you drag, the edges are marked and the nearest is highlighted; `Esc` cancels. Dropping saves the port’s side in the model (one undo step); dropping it where NetAtlas would put it anyway removes the setting. A cable end that names no interface can’t be placed: name its interface first.',
-'In the Edit tab: a device’s **Diagram** section has **Ports on** (tick the edges its ports may use; at least one stays) and **Logical view: own port on**. An interface has **Side in the physical view** and **Side in the logical view**, each with *Automatic*. With a port selected these fields are the keyboard path: dragging needs the mouse.',
+'In the Edit tab: a device’s **Placement & ports** section (right after Identity; its summary names the group, the tier and the edges) has **Ports on** (tick the edges its ports may use; at least one stays) and **Logical view: own port on**. **Right-click** a device in the diagram for the same choice: the menu has **Ports on** with the four edges (in the Logical view **Own port on**), stays open while you untick two, and its **Edit…** opens that section. A menu from the keyboard: select the device, then `Shift+F10` or the Menu key. An interface has **Side in the physical view** and **Side in the logical view**, each with *Automatic*. With a port selected these fields are the keyboard path: dragging needs the mouse.',
 'In the model file, `port_sides: [left, right]` on a device keeps its ports in the Physical view on those edges. Each port then takes the allowed edge that faces its cable best.',
 '`side: top` (or `bottom`, `left`, `right`) on an interface puts that port on that edge in the Physical view, even outside `port_sides`. On an aggregate it places the member ports. Opaque ports take `side` too.',
 'The Logical view has ports only on the left and right of a box: `logical_side: left` or `right` on an interface fixes the side of the port beside its row, and on a device the side of its own port. Pinning a port in one view never moves it in the other.',
@@ -84880,6 +85077,7 @@ const SHORTCUTS = [
 ['Ctrl+S / Ctrl+Shift+S', 'Save model / Save model as'],
 ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
 ['C', 'Connect the selected object'],
+['Shift+F10 / Menu', 'The selected device’s menu in the diagram: Connect from here, Ports on…, Edit…'],
 ['I', 'Analyze → Addressing'],
 ['Ctrl+K', 'Command palette (Cmd+K on a Mac)'],
 ['Shift+F', 'Focus on the selection, in the Focus window (Esc in the diagram exits)'],
@@ -85007,7 +85205,7 @@ wrap.appendChild(supportSection(doc));
 const keys = (0, dom_1.el)(doc, 'section', { class: 'man-sec', id: 'man-keys', 'aria-labelledby': 'man-h-keys' });
 keys.appendChild((0, dom_1.el)(doc, 'h3', { id: 'man-h-keys', tabindex: '-1' }, ['Keyboard shortcuts']));
 keys.appendChild((0, dom_1.el)(doc, 'p', { class: 'man-note' }, ['They work while the focus is not in a text field.']));
-keys.appendChild((0, dom_1.el)(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect. A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
+keys.appendChild((0, dom_1.el)(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect (on a device: a menu with Connect from here, Ports on… and Edit…). A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
 keys.appendChild((0, dom_1.el)(doc, 'table', { class: 'man-keys' }, [
 (0, dom_1.el)(doc, 'tbody', {}, SHORTCUTS.map(([k, what]) => (0, dom_1.el)(doc, 'tr', {}, [(0, dom_1.el)(doc, 'th', { scope: 'row' }, k.split(' / ').flatMap((x, i) => (i ? [' / ', (0, dom_1.el)(doc, 'kbd', {}, [x])] : [(0, dom_1.el)(doc, 'kbd', {}, [x])]))), (0, dom_1.el)(doc, 'td', {}, [what])]))),
 ]));
@@ -86675,6 +86873,7 @@ const guest = (0, virtual_1.isGuest)({ type: dtype });
 w.appendChild(this.identityGroup(base, index, guest));
 if ((0, capabilities_1.capabilities)({ type: dtype, mode: doc.text(base.concat('mode')) }).l2Forward)
 w.appendChild(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
+w.appendChild(this.placementGroup(base, guest, o));
 this.renderInterfaces(w, index);
 const protos = this.protocolsGroup(base, index);
 if (protos)
@@ -86692,10 +86891,6 @@ w.appendChild(npol);
 const snoop = this.snoopingGroup(base, index);
 if (snoop)
 w.appendChild(snoop);
-const grp = doc.text(base.concat('group'));
-const tier = doc.text(base.concat('tier'));
-w.appendChild(this.group('Placement', [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.')], 'placement', `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'}`));
-w.appendChild(this.diagramGroup(base));
 if (guest) {
 const vm = (0, virtual_1.isVm)({ type: dtype });
 const said = (vm ? [doc.text(base.concat('guest_os')), doc.text(base.concat('vcpu')) ? doc.text(base.concat('vcpu')) + ' vCPU' : '', doc.text(base.concat('ram'))] : [doc.text(base.concat('image'))]).filter((x) => !!x).join(' · ');
@@ -88393,8 +88588,12 @@ const written = this.listTexts(base.concat('port_sides'));
 const ok = port_sides_1.SIDES.filter((x) => written.indexOf(x) >= 0);
 return ok.length && ok.length === written.length && new Set(written).size === written.length ? ok : port_sides_1.SIDES.slice();
 }
-diagramGroup(base) {
-const dev = this.doc.text(base.concat('id')) || '';
+revealPlacement() {
+this.open.add('grp|placement');
+}
+placementGroup(base, guest, o) {
+const doc = this.doc;
+const dev = doc.text(base.concat('id')) || '';
 const allowed = this.allowedSides(base);
 const box = this.e('div', { class: 'port-sides-box', role: 'group', 'aria-label': 'Edges the ports may sit on in the Physical view' });
 for (const x of port_sides_1.SIDES) {
@@ -88410,16 +88609,18 @@ const sel = this.e('select', { 'data-t': 'logical-side', 'data-dev': dev, 'data-
 sel.appendChild(this.e('option', { value: '' }, ['Automatic']));
 for (const x of port_sides_1.LOGICAL_SIDES)
 sel.appendChild(this.e('option', { value: x }, [x === 'left' ? 'Left' : 'Right']));
-const cur = this.doc.text(base.concat('logical_side')) || '';
+const cur = doc.text(base.concat('logical_side')) || '';
 if (cur && port_sides_1.LOGICAL_SIDES.indexOf(cur) < 0)
 sel.appendChild(this.e('option', { value: cur }, [cur + ' (not a side)']));
 sel.value = cur;
 if (!cur)
 sel.classList.add('unset');
 const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
-const sum = `${allowed.length === 4 ? 'ports on every edge' : 'ports on ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
-const g = this.group('Diagram', [ports, own], 'diagram', sum);
-if (this.doc.get(base.concat('port_sides')) !== undefined || cur)
+const grp = doc.text(base.concat('group'));
+const tier = doc.text(base.concat('tier'));
+const sum = `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+const g = this.group('Placement & ports', [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own], 'placement', sum);
+if (doc.get(base.concat('port_sides')) !== undefined || cur)
 g.setAttribute('open', '');
 return g;
 }
@@ -102977,7 +103178,7 @@ __req("app/main");
             <div><dt>Click</dt><dd>select</dd></div>
             <div><dt>Shift+click</dt><dd>select several</dd></div>
             <div><dt>Shift+drag</dt><dd>select area</dd></div>
-            <div><dt>Right-click</dt><dd>connect</dd></div>
+            <div><dt>Right-click</dt><dd>connect (a device: its menu)</dd></div>
           </dl>
         </section>
         <section class="keys-group" aria-labelledby="keys-keyboard">
