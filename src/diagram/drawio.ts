@@ -199,6 +199,12 @@ interface Paint {
   mono?: boolean;
 }
 
+/** An interconnect's stroke width and dash pattern by its class (styles.css: data, signal, power). */
+function icPattern(n: VNode): string {
+  const [w, d] = hasClass(n, 'ic-power') ? ['3.6', '12 3 2 3'] : hasClass(n, 'ic-signal') ? ['1.4', '3 3'] : ['2.2', '7 3'];
+  return `strokeWidth=${w};dashed=1;fixDash=1;dashPattern=${d};`;
+}
+
 /**
  * What the light stylesheet (styles.css) paints a legend swatch's shapes
  * with, by class: `own` are classes of the element, `anc` of it or a group
@@ -235,6 +241,11 @@ const SWATCH_PAINT: Array<{ own?: string[]; anc?: string[]; tag?: string; p: Pai
   { own: ['ic-line'], p: { fill: 'none', stroke: C.opaque, sw: 2.2, dash: '7 3' } },
   { own: ['ic-arrow'], p: { fill: C.opaque, stroke: 'none' } },
   { own: ['ic-bar'], p: { fill: C.devFill, stroke: C.opaque, sw: 2.2, dash: '7 3' } },
+  // a signal or power interconnect: its pattern (styles.css)
+  { own: ['ic-line', 'ic-signal'], p: { sw: 1.4, dash: '3 3' } },
+  { own: ['ic-bar', 'ic-signal'], p: { sw: 1.4, dash: '3 3' } },
+  { own: ['ic-line', 'ic-power'], p: { sw: 3.6, dash: '12 3 2 3' } },
+  { own: ['ic-bar', 'ic-power'], p: { sw: 3.6, dash: '12 3 2 3' } },
   { anc: ['dev-badge'], tag: 'rect', p: { fill: C.pill, stroke: C.text, sw: 1 } },
   { anc: ['dev-badge', 'l3'], tag: 'rect', p: { sw: 1.6 } },
   { anc: ['dev-badge'], tag: 'text', p: { size: 8.5, bold: true, fill: C.text } },
@@ -896,7 +907,7 @@ class PageWriter {
       else if (hasClass(n, 'network')) this.network(n);
       else if (hasClass(n, 'ic') && hasClass(n, 'bus')) {
         const ref = n.attrs['data-ref'] || '';
-        const c = this.boxNode(n, ref, null, `rounded=1;absoluteArcSize=1;arcSize=8;html=0;whiteSpace=nowrap;fillColor=${C.devFill};strokeColor=${C.opaque};strokeWidth=2.2;dashed=1;fixDash=1;dashPattern=7 3;`, RANK.node, true);
+        const c = this.boxNode(n, ref, null, `rounded=1;absoluteArcSize=1;arcSize=8;html=0;whiteSpace=nowrap;fillColor=${C.devFill};strokeColor=${C.opaque};${icPattern(n)}`, RANK.node, true);
         if (c) this.main.set(ref, c);
       }
     }
@@ -1026,7 +1037,7 @@ class PageWriter {
     const arrow = this.lineOf(n, 'ic-arrow');
     const key = ref + (hasClass(n, 'tap') ? ':tap:' + (n.attrs['data-port'] || '') : '');
     const title = n.children.find((c) => c.tag === 'title');
-    const e = this.edge(key, ref, pathPoints(line.attrs.d), `strokeColor=${C.opaque};strokeWidth=2.2;dashed=1;fixDash=1;dashPattern=7 3;endSize=9;`, 'interconnects', !hasClass(n, 'tap'), arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
+    const e = this.edge(key, ref, pathPoints(line.attrs.d), `strokeColor=${C.opaque};${icPattern(n)}endSize=9;`, 'interconnects', !hasClass(n, 'tap'), arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
     if (!e) return;
     if (hasClass(n, 'tap') && title && title.text) e.data = [['netatlas_ref', ref], ['tooltip', title.text]];
     this.connect(e);
@@ -1073,6 +1084,8 @@ class PageWriter {
       if (pts.length) this.edge(`leader:${ref}:${fmt(pts[0].x)},${fmt(pts[0].y)}`, '', pts, `strokeColor=${C.member};strokeWidth=1;`, owner ? this.layerKey(owner[0].parent) : 'main', false);
       return;
     }
+    // (the small wave or bolt beside a signal or power label: the line's own pattern says it in draw.io)
+    if (n.tag === 'path' && hasClass(n, 'ic-mark')) return;
     let t: TextInfo | null = null;
     let boxed = '';
     if (hasClass(n, 'pill')) {

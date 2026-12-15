@@ -573,6 +573,10 @@ button.ref:hover { text-decoration: underline; }
 .ic-line { fill: none; stroke: var(--opaque); stroke-width: 2.2; stroke-dasharray: 7 3; }
 .ic-track { fill: none; stroke: none; pointer-events: none; }
 .ic-arrow { fill: var(--opaque); stroke: none; }
+/* a signal line is thin with short dashes, a power line thick with dash-dot: the pattern says it, not the colour */
+.ic-signal .ic-line, .ic-line.ic-signal, .ic-signal .ic-bar, .ic-bar.ic-signal { stroke-width: 1.4; stroke-dasharray: 3 3; }
+.ic-power .ic-line, .ic-line.ic-power, .ic-power .ic-bar, .ic-bar.ic-power { stroke-width: 3.6; stroke-dasharray: 12 3 2 3; }
+.ic-mark { fill: none; stroke: var(--opaque); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .ic-bar { fill: var(--dev-fill); stroke: var(--opaque); stroke-width: 2.2; stroke-dasharray: 7 3; }
 .ic-bar-label { fill: var(--text); font-weight: 600; pointer-events: none; }
 .ic-label { font-size: 10.5px; font-weight: 600; fill: var(--opaque); }

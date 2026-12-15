@@ -1,6 +1,6 @@
 // Self-test section "viewer" (src/app/selftest.ts runs it; "#selftest=viewer" runs it alone).
 import { ModelDoc } from '../../editor/document';
-import { DEVICE_TYPES } from '../../model/device-types';
+import { DEVICE_TYPES, TYPE_GROUPS } from '../../model/device-types';
 import { selectionContext, relatedRefs, contextState } from '../../model/queries';
 import { type SelfTestContext, tick } from './context';
 
@@ -27,10 +27,13 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     return p.length === 3 && p[0] === 'devices' && p[2] === 'type';
   });
   const typeOpts = typeSel ? Array.from(typeSel.options).map((o) => o.textContent).join('|') : '';
+  // the types are offered in groups (Network, Security, Compute, Equipment, General), each in the format's order
+  const grouped = TYPE_GROUPS.map((g) => ({ label: g.label, types: DEVICE_TYPES.filter((t) => t.group === g.id).map((t) => t.label) })).filter((g) => g.types.length);
+  const groups = typeSel ? (Array.from(typeSel.querySelectorAll('optgroup')) as HTMLOptGroupElement[]).map((g) => g.label + ':' + Array.from(g.querySelectorAll('option')).map((o) => o.textContent).join(',')) : [];
   check(
-    'device type is chosen from the 15 types by display name',
-    !!typeSel && typeSel.value === 'firewall' && typeOpts === 'Select device type|' + DEVICE_TYPES.map((t) => t.label).join('|') && typeSel.options.length === 16,
-    typeOpts,
+    'device type is chosen from the types by display name, in groups',
+    !!typeSel && typeSel.value === 'firewall' && typeOpts === 'Select device type|' + grouped.map((g) => g.types.join('|')).join('|') && typeSel.options.length === DEVICE_TYPES.length + 1 && groups.join(';') === grouped.map((g) => g.label + ':' + g.types.join(',')).join(';') && grouped.length === 5,
+    typeOpts + ' / ' + groups.join(';'),
   );
   devEl.dispatchEvent(pe('pointerdown', cx, cy));
   svg.dispatchEvent(pe('pointermove', cx + 60, cy + 30));
