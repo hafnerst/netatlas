@@ -6507,10 +6507,11 @@ export class App {
         }
       } else if (editing && e.shiftKey) {
         // Shift+drag where no object can move: a selection rectangle (with Ctrl/Cmd it adds to the selection)
-        drag = { mode: 'rect', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: null, add: e.ctrlKey || e.metaKey };
+        drag = { mode: 'rect', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, add: e.ctrlKey || e.metaKey };
       } else if (editing && !e.ctrlKey && !e.metaKey && (frame = this.frameGrip(e))) {
-        // a group's frame (its edge or its title): its devices move together
-        drag = { mode: 'group', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: null, set: frame, w0: w };
+        // a group's frame (its edge or its title): its devices move together; a click without moving selects as before,
+        // with the line it was on (an address attribute in the title rows: its field in the Edit tab)
+        drag = { mode: 'group', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, set: frame, w0: w };
       } else {
         drag = { mode: 'pan', ref, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null };
       }
