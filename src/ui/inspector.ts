@@ -4758,7 +4758,7 @@ export class Editor {
     const tpath = base.concat('opaque_transit');
     if (caps.opaqueTransit || doc.get(tpath)) {
       const opaque = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && e.id && doc.text(e.path.concat('stack')) === 'opaque').map((e) => e.id as string);
-      const kids: Array<HTMLElement | null> = [this.e('p', { class: 'help' }, [opaque.length ? 'Passes data only between the ports of one group (a fabric switch, an active hub), of one technology: nothing is converted, and without a group nothing passes.' : 'No opaque port yet: set a port’s stack to Opaque first.'])];
+      const kids: Array<HTMLElement | null> = [this.e('p', { class: 'help' }, [opaque.length ? 'Passes data, or power or a signal of one class, only between the ports of one group (a fabric switch, an active hub, a PDU, a breakout box), and without a group nothing passes. Data is converted between technologies only by an Adapter or an I/O module (USB → GPIB); elsewhere a group is of one technology.' : 'No opaque port yet: set a port’s stack to Opaque first.'])];
       const tn = doc.get(tpath);
       const n = tn && tn.kind === 'seq' ? tn.items.length : 0;
       for (let j = 0; j < n; j++) {

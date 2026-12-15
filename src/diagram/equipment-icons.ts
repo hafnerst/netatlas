@@ -32,7 +32,7 @@ export const EQUIPMENT_GLYPHS: { [name: string]: Glyph } = {
   eq_controller_daq: [box(3, 4, 18, 16, 1.5), p('M6 12c1.5-5 3-5 4.5 0s3 5 4.5 0M18 8v8M16 14l2 2 2-2')],
   // drive kinds
   eq_drive_stepper: [dot(12, 12, 9), p('M7 16h3v-3h3v-3h3v-2')],
-  eq_drive_servo: [dot(12, 12, 9), p('M12 12l4.5-4.5M12 3.5V6M20.5 12H18M3.5 12H6')],
+  eq_drive_servo: [dot(12, 12, 9), p('M8 12.5a4 4 0 0 1 7-2.8M15.8 6.6v3.4h-3.4')],
   eq_drive_frequency_inverter: [box(2, 5, 20, 14, 1.5), p('M5.5 12c1.2-4 2.4-4 3.6 0s2.4 4 3.6 0 2.4-4 3.6 0')],
   // actuator kinds
   eq_actuator_motor: [dot(10, 12, 7), p('M6.5 15.5v-7l3.5 4 3.5-4v7M17 12h5')],

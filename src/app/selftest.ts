@@ -63,6 +63,7 @@ import { collapsedGroups } from './selftest/collapsed-groups';
 import { executionScopes } from './selftest/execution-scopes';
 import { routingPolicy } from './selftest/routing-policy';
 import { docLinks } from './selftest/doc-links';
+import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
 import { formAccess } from './selftest/form-access';
 import { formIssues } from './selftest/form-issues';
@@ -140,6 +141,7 @@ export const SECTIONS: Section[] = [
   { name: 'execution-scopes', model: null, run: executionScopes },
   { name: 'routing-policy', model: 'enterprise-wan.yaml', run: routingPolicy },
   { name: 'doc-links', model: null, run: docLinks },
+  { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },
 ];
