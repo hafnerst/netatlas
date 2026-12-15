@@ -188,36 +188,36 @@
  },
  "lab-setup.yaml physical": {
   "positions": [
-   "box 452 749",
-   "daq 1612 749",
-   "dmm 2829 342",
-   "drv-r 746 749",
-   "drv-x 1041 749",
-   "drv-y 1337 749",
-   "gpib-adapter 2543 342",
-   "lab-sw 879 342",
-   "laser 3201 506",
-   "ls-x 1897 506",
-   "ls-y 2154 506",
-   "mc 879 545",
-   "pc 1664 110",
-   "pd 2541 670",
-   "psu 158 749",
-   "scope 2257 342",
-   "sig-trigger 1664 957",
-   "stage-r 2950 506",
-   "stage-x 2415 506",
-   "stage-y 2680 506"
+   "box 1369 535",
+   "daq 516 535",
+   "dmm 149 987",
+   "drv-r 791 535",
+   "drv-x 1663 535",
+   "drv-y 1076 535",
+   "gpib-adapter 435 987",
+   "lab-sw 1238 139",
+   "laser 1673 934",
+   "ls-x 1811 770",
+   "ls-y 2333 770",
+   "mc 1238 342",
+   "pc 437 797",
+   "pd 1013 770",
+   "psu 1949 535",
+   "scope 721 987",
+   "sig-trigger 1184 1175",
+   "stage-r 1279 770",
+   "stage-x 2072 770",
+   "stage-y 1550 770"
   ],
-  "scene": "19182fc3a8a23b60"
+  "scene": "2ee3b237c71a16c4"
  },
  "lab-setup.yaml logical": {
   "positions": [
-   "lab-net 453 240",
-   "mc 162 432",
-   "pc 724 109"
+   "lab-net 394 322",
+   "mc 700 165",
+   "pc 122 508"
   ],
-  "scene": "b814b1d82c26711e"
+  "scene": "9040ef2c183dabbb"
  },
  "ot-network.yaml physical": {
   "positions": [

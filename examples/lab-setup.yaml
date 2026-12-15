@@ -11,6 +11,11 @@
 # box), "Supplies" and its signal inputs and outputs. Lines differ by class:
 # data (plain), signal (thin, dashed) and power (thick).
 #
+# The physical view's positions are stored (the layout section: top-down
+# from the PC and instruments to the stages and sensors, with right-angle
+# lines), so it reads as the bench is built; the logical view is arranged
+# automatically.
+#
 # Not modelled here: the laser's, the scope's and the PC's own mains
 # supplies. Nothing electrical is checked (voltages, currents, impedance).
 netatlas: 1
@@ -26,13 +31,14 @@ groups:
   - {id: lab, label: Optics lab, kind: room}
   - {id: rack, label: Control rack, kind: rack, parent: lab}
   - {id: table, label: Optical table, kind: zone, parent: lab}
+  - {id: desk, label: Desk, kind: zone, parent: lab}
 
 devices:
   # the IP side: the PC and the controller on one small switch
   - id: pc
     type: endpoint
     label: Control PC
-    group: lab
+    group: desk
     interfaces:
       - {id: eth0, ip: 192.168.10.10/24}
       - {id: usb0, stack: opaque, label: USB to DAQ}
@@ -167,7 +173,7 @@ devices:
     type: instrument
     kind: oscilloscope
     label: Oscilloscope
-    group: table
+    group: desk
     interfaces:
       - {id: usb, stack: opaque, label: USB}
       - {id: ch1, stack: opaque, label: probe (trigger)}
@@ -177,7 +183,7 @@ devices:
     type: adapter
     kind: usb_gpib
     label: USB-GPIB adapter
-    group: table
+    group: desk
     description: Converts the PC's USB to the GPIB bus (one data path).
     interfaces:
       - {id: usb, stack: opaque, label: USB}
@@ -188,7 +194,7 @@ devices:
     type: instrument
     kind: multimeter
     label: Legacy multimeter
-    group: table
+    group: desk
     interfaces: [{id: gpib, stack: opaque, label: GPIB}]
 
 links:
@@ -309,3 +315,27 @@ interconnects:
     topology: point_to_point
     technology: {name: 24 V DC}
     endpoints: [{port: "box:o4", role: supply}, {port: "drv-r:pwr", role: load}]
+
+layout:
+  routing: {physical: orthogonal}
+  physical:
+    dmm: [-760, 0]
+    gpib-adapter: [-380, 0]
+    pc: [0, 0]
+    scope: [380, 0]
+    lab-sw: [0, 330]
+    daq: [-1140, 560]
+    mc: [0, 560]
+    drv-x: [-760, 880]
+    drv-y: [-380, 880]
+    drv-r: [0, 880]
+    box: [760, 880]
+    psu: [1140, 880]
+    pd: [-1140, 1300]
+    stage-x: [-760, 1300]
+    stage-y: [-380, 1300]
+    stage-r: [0, 1300]
+    laser: [380, 1300]
+    ls-x: [-760, 1520]
+    ls-y: [-380, 1520]
+    sig-trigger: [380, 760]
