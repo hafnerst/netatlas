@@ -2816,6 +2816,7 @@ this.linkLoad = false;
 this.viewOnly = false;
 this.pointed = null;
 this.fitted = null;
+this.placed = null;
 this.splitter = null;
 this.tabOverflow = null;
 this.regionTabs = null;
@@ -2920,6 +2921,7 @@ this.fileAccess = (0, files_1.detectFileAccess)(doc.defaultView);
 this.editor = new inspector_1.Editor(doc, {
 changed: (note) => this.afterEdit(note),
 selected: (sel) => this.editorSelected(sel),
+placeHint: (anchor) => this.placeHint(anchor),
 dialog: (o) => this.dialog(o),
 toast: (m) => this.toast(m),
 openDoc: (href) => this.openDocLink(href),
@@ -3473,8 +3475,10 @@ const made = this.editor.pendingCreate();
 if (d && note !== 'filter' && note !== 'select') {
 const model = d.result.model;
 if (model) {
+const place = this.placed;
+this.placed = null;
 if (this.session)
-this.session.setModel(model);
+this.session.setModel(model, place);
 else
 this.session = new session_1.Session(model);
 }
@@ -4120,6 +4124,28 @@ const k = Math.max(0.05, Math.min(6, this.zoom.k * f));
 const r = k / this.zoom.k;
 this.zoom = { k, tx: px - (px - this.zoom.tx) * r, ty: py - (py - this.zoom.ty) * r };
 this.applyZoom();
+}
+placeHint(anchor) {
+this.placed = null;
+const d = this.mdoc;
+if (!d || !this.session)
+return null;
+const box = this.svg.getBoundingClientRect();
+if (!box.width || !box.height)
+return null;
+const view = this.session.state.view === 'logical' ? 'logical' : 'physical';
+const banner = this.doc.getElementById('mode-banner');
+const top = banner && !banner.hidden ? banner.getBoundingClientRect().height : 0;
+let at = this.toWorld(box.left + box.width / 2, box.top + top + (box.height - top) / 2);
+const own = anchor ? d.displayedPositions(view).get(anchor) : undefined;
+if (own) {
+const sx = own.x * this.zoom.k + this.zoom.tx;
+const sy = own.y * this.zoom.k + this.zoom.ty;
+if (sx > 0 && sx < box.width && sy > top && sy < box.height)
+at = { x: own.x, y: own.y };
+}
+this.placed = { view, at };
+return this.placed;
 }
 toWorld(clientX, clientY) {
 const r = this.svg.getBoundingClientRect();
@@ -12072,6 +12098,7 @@ this.readOnly = '';
 this.paths = new Map();
 this.edited = false;
 this.renames = new Map();
+this.placeHint = null;
 this.autoMemo = new Map();
 this.shownMemo = new WeakMap();
 this.storedMemo = new WeakMap();
@@ -12178,6 +12205,8 @@ const n = this.get(path);
 return n ? (0, validate_1.scalarText)(n) : undefined;
 }
 change(label, fn, opts = {}) {
+const place = this.placeHint;
+this.placeHint = null;
 if (this.readOnly)
 throw new EditLocked(this.readOnly);
 if (this.lock && !opts.exempt)
@@ -12197,9 +12226,12 @@ this.undoStack.shift();
 this.redoStack = [];
 this.revalidate();
 if (opts.layout !== false && pre)
-this.maintainLayout(pre);
+this.maintainLayout(pre, place);
 this.markChanged();
 return out;
+}
+placeNext(hint) {
+this.placeHint = hint;
 }
 markChanged() {
 this.edited = true;
@@ -12241,7 +12273,7 @@ hasStoredLayout(view) {
 const m = this.result.model;
 return !!m && m.layout[view].size > 0;
 }
-maintainLayout(pre) {
+maintainLayout(pre, place = null) {
 const post = this.result.model;
 if (!post)
 return;
@@ -12256,7 +12288,14 @@ for (const view of positions_1.LAYOUT_VIEWS) {
 const shown = (0, positions_1.resolvePositions)(view, preIn, pre.layout[view]);
 const base = new Map();
 shown.forEach((p, id) => base.set(this.renames.get(id) || id, p));
-const next = (0, positions_1.resolvePositions)(view, postIn, base);
+let hints;
+if (place && place.view === view) {
+hints = new Map();
+for (const n of (0, positions_1.viewNodes)(view, postIn))
+if (!base.has(n.id))
+hints.set(n.id, place.at);
+}
+const next = (0, positions_1.resolvePositions)(view, postIn, base, hints);
 const raw = (0, layout_section_1.rawLayoutKeys)(this.root, view);
 const stale = raw.some((id) => !next.has(id));
 if (stale || !(0, positions_1.samePositions)(next, post.layout[view])) {
@@ -22622,7 +22661,7 @@ return out;
 const GAP = 40;
 const STEP = 20;
 const MAX_RING = 400;
-function placeIncremental(nodes, fixed) {
+function placeIncremental(nodes, fixed, hints) {
 const out = new Map();
 const size = new Map(nodes.map((n) => [n.id, n]));
 const boxes = [];
@@ -22665,6 +22704,11 @@ ty += p.y;
 tx = Math.round(tx / placedNbrs.length);
 ty = Math.round(ty / placedNbrs.length) + (placedNbrs.length === 1 ? n.h + GAP * 2 : 0);
 }
+else if (hints && hints.has(n.id)) {
+const h = hints.get(n.id);
+tx = Math.round(h.x / STEP) * STEP;
+ty = Math.round(h.y / STEP) * STEP;
+}
 else {
 tx = Math.round(rowX + n.w / 2);
 ty = Math.round(floorY + n.h / 2);
@@ -22694,7 +22738,7 @@ boxes.push({ x: p.x, y: p.y, w: n.w, h: n.h });
 }
 return out;
 }
-function resolvePositions(view, input, stored) {
+function resolvePositions(view, input, stored, hints) {
 const nodes = viewNodes(view, input);
 const known = new Map();
 for (const n of nodes) {
@@ -22704,7 +22748,7 @@ known.set(n.id, p);
 }
 if (!known.size)
 return autoPositions(view, input);
-return placeIncremental(nodes, known);
+return placeIncremental(nodes, known, hints);
 }
 function samePositions(a, b) {
 if (a.size !== b.size)
@@ -83653,7 +83697,7 @@ title: 'Select and edit objects',
 steps: [
 'Click an object in the diagram or in the object list (**Objects**, on the left). The **Edit** tab on the right opens it; **Details** gives a read-only summary.',
 'Type in a field. A change applies when you press `Enter` or leave the field. Undo and redo with `Ctrl+Z` / `Ctrl+Y` or the arrows in the toolbar.',
-'**+ Add** next to a section of the object list adds a device, network, group or protocol (a new device starts at its **Type**). Whatever you add (also an interface, a route, an address …) is selected, scrolled into view, and the cursor is in its first field with the proposed text selected: just type. `Ctrl+Z` right away takes it back. On **Links** and **Relations**, **+ Add** opens a draft, as Connect does: nothing is written until both ends (and a relation’s protocol) are chosen and you press **Create physical link** or **Create relation**.',
+'**+ Add** next to a section of the object list adds a device, network, group or protocol (a new device starts at its **Type**). A new device, network or group appears in the middle of the diagram as you see it now, or at the nearest free spot beside it, and **Duplicate** puts the copy next to the original when that is in view (else in the middle): the view does not move. Whatever you add (also an interface, a route, an address …) is selected, scrolled into view, and the cursor is in its first field with the proposed text selected: just type. `Ctrl+Z` right away takes it back. On **Links** and **Relations**, **+ Add** opens a draft, as Connect does: nothing is written until both ends (and a relation’s protocol) are chosen and you press **Create physical link** or **Create relation**.',
 'A form starts with what is used most: a device’s **Identity** and **Interfaces**. Rarely used sections are folded to a one-line summary (a click opens one), and the chips of the section index under the header jump to each part. A field’s hint shows while you use the field or when it has an error, or with its **ⓘ** button; **Show all field hints** shows them all. An empty field shows its default (*10 (default)*). A problem is shown once: at its field, or as a count on the folded section that holds it (a click opens it), or in the list under the header.',
 '**Duplicate** copies an object under a new ID; **Delete** asks first and can be undone. Both are at the top of the Edit tab, and on the row under the pointer in the object list (also on the focused row, and on the selected row of a touch screen).',
 ],
@@ -90719,14 +90763,29 @@ this.host.changed('select');
 this.focusDraft();
 return true;
 }
-const i = doc.addEntity(kind);
+doc.placeNext(this.host.placeHint ? this.host.placeHint() : null);
+let i;
+try {
+i = doc.addEntity(kind);
+}
+finally {
+doc.placeNext(null);
+}
 this.leaveDraft(kind);
 const first = kind === 'device' ? 'type' : kind === 'network' ? 'cidr' : kind === 'group' ? 'kind' : undefined;
 this.didCreate([document_1.SECTION[kind], i], `Added ${kind} “${doc.entities(kind)[i].id}”. Fill in the highlighted fields.`, btn, { sel: { kind, index: i }, first });
 return true;
 }
 case 'dup-entity': {
-const i = doc.duplicateEntity(kind, index);
+const src = doc.entities(kind)[index];
+doc.placeNext(this.host.placeHint ? this.host.placeHint(src && src.id ? src.id : undefined) : null);
+let i;
+try {
+i = doc.duplicateEntity(kind, index);
+}
+finally {
+doc.placeNext(null);
+}
 if (i < 0) {
 this.host.changed();
 return true;
@@ -95087,7 +95146,7 @@ views.forEach((v, i) => {
 this.temp[v] = this.isFiltered(v) ? (0, positions_1.resolvePositions)(v, this.viewInput(v), seeds[i]) : null;
 });
 }
-setModel(model) {
+setModel(model, place = null) {
 this.model = model;
 this.input = (0, input_1.layoutInput)(model);
 this.resolved = { physical: null, logical: null };
@@ -95123,7 +95182,14 @@ this.parked[v] = null;
 }
 else {
 const old = this.temp[v];
-this.temp[v] = old ? (0, positions_1.resolvePositions)(v, this.viewInput(v), old) : null;
+let hints;
+if (old && place && place.view === v) {
+hints = new Map();
+for (const n of (0, positions_1.viewNodes)(v, this.viewInput(v)))
+if (!old.has(n.id))
+hints.set(n.id, place.at);
+}
+this.temp[v] = old ? (0, positions_1.resolvePositions)(v, this.viewInput(v), old, hints) : null;
 }
 }
 }
