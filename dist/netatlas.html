@@ -2393,6 +2393,7 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
    the banner's row keeps its text for screen readers, and the pill's title and accessible name carry the long sentence */
 .ws-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; padding: 2px 4px 2px 8px; border: 2px dashed var(--ws, var(--sim)); border-radius: 999px; background: var(--ws-soft, var(--sim-soft)); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .ws-pill[hidden] { display: none; }
+.view-pill { border-style: solid; --ws: var(--accent, var(--sim)); }
 .ws-pill .mb-icon { color: var(--ws, var(--sim)); }
 .ws-pill .wp-name { overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
 body[data-pill] .mode-banner #mb-sim, body[data-pill] .mode-banner #mb-ws { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -2460,6 +2461,7 @@ __defs["app/boot"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.boot = boot;
+const model_link_1 = __req("model/model-link");
 const app_1 = __req("ui/app");
 const theme_1 = __req("ui/theme");
 function boot(hooks) {
@@ -2476,20 +2478,17 @@ if (hash === 'viewportcheck') {
 void hooks.viewportcheck(app, document);
 return;
 }
-const params = new Map();
-for (const part of hash.split('&')) {
-const i = part.indexOf('=');
-if (i > 0)
-params.set(part.slice(0, i), part.slice(i + 1));
-}
+const params = (0, model_link_1.hashParams)(hash);
 const linked = params.get('model');
 if (linked !== undefined) {
-void app.openModelLink(linked, params.get('view'));
+void app.openModelLink(linked, params.get('view'), false, (0, model_link_1.wantsViewOnly)(params));
 return;
 }
 const example = params.get('example');
 const ex = example !== undefined ? decodeURIComponent(example) : '';
-if (/^[0-9]+$/.test(ex) ? app.loadExample(Number(ex)) : /\.ya?ml$/.test(ex) ? app.loadExampleNamed(ex) : null) {
+if (app.fromAddress(() => (/^[0-9]+$/.test(ex) ? app.loadExample(Number(ex)) : /\.ya?ml$/.test(ex) ? app.loadExampleNamed(ex) : null))) {
+if ((0, model_link_1.wantsViewOnly)(params))
+app.setViewOnly(true);
 const view = params.get('view');
 if (view === 'logical' || view === 'physical')
 app.setView(view);
@@ -2507,6 +2506,182 @@ document.addEventListener('DOMContentLoaded', start);
 else
 start();
 }
+
+};
+__defs["model/model-link"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.withoutFragment = exports.linkBase = exports.wantsViewOnly = exports.MODEL_LINK_WARN_LENGTH = exports.MODEL_LINK_MAX_PARAM = exports.MODEL_LINK_MAX_TEXT = exports.MODEL_LINK_PREFIX = void 0;
+exports.encodeModelLink = encodeModelLink;
+exports.decodeModelLink = decodeModelLink;
+exports.hashParams = hashParams;
+exports.MODEL_LINK_PREFIX = 'm1.';
+exports.MODEL_LINK_MAX_TEXT = 2 * 1024 * 1024;
+exports.MODEL_LINK_MAX_PARAM = 1024 * 1024;
+exports.MODEL_LINK_WARN_LENGTH = 8000;
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const VALUE = (() => {
+const t = new Int16Array(128).fill(-1);
+for (let i = 0; i < ALPHABET.length; i++)
+t[ALPHABET.charCodeAt(i)] = i;
+return t;
+})();
+function toBase64Url(b) {
+let out = '';
+for (let i = 0; i < b.length; i += 3) {
+const n = (b[i] << 16) | ((i + 1 < b.length ? b[i + 1] : 0) << 8) | (i + 2 < b.length ? b[i + 2] : 0);
+out += ALPHABET[(n >> 18) & 63] + ALPHABET[(n >> 12) & 63];
+if (i + 1 < b.length)
+out += ALPHABET[(n >> 6) & 63];
+if (i + 2 < b.length)
+out += ALPHABET[n & 63];
+}
+return out;
+}
+function fromBase64Url(s) {
+if (s.length % 4 === 1)
+return null;
+const out = new Uint8Array(Math.floor((s.length * 3) / 4));
+let o = 0;
+let acc = 0;
+let bits = 0;
+for (let i = 0; i < s.length; i++) {
+const c = s.charCodeAt(i);
+const v = c < 128 ? VALUE[c] : -1;
+if (v < 0)
+return null;
+acc = (acc << 6) | v;
+bits += 6;
+if (bits >= 8) {
+bits -= 8;
+out[o++] = (acc >> bits) & 255;
+acc &= (1 << bits) - 1;
+}
+}
+return acc === 0 ? out : null;
+}
+async function deflate(bytes) {
+const cs = new CompressionStream('deflate-raw');
+const w = cs.writable.getWriter();
+void w.write(bytes).then(() => w.close()).catch(() => undefined);
+const parts = [];
+let n = 0;
+const r = cs.readable.getReader();
+for (;;) {
+const { done, value } = await r.read();
+if (done)
+break;
+parts.push(value);
+n += value.length;
+}
+const out = new Uint8Array(n);
+let o = 0;
+for (const p of parts) {
+out.set(p, o);
+o += p.length;
+}
+return out;
+}
+const INFLATE_SLICE = 1024;
+async function inflate(bytes, cap) {
+const ds = new DecompressionStream('deflate-raw');
+const w = ds.writable.getWriter();
+let stopped = false;
+void (async () => {
+for (let i = 0; i < bytes.length && !stopped; i += INFLATE_SLICE)
+await w.write(bytes.subarray(i, i + INFLATE_SLICE));
+if (!stopped)
+await w.close();
+})().catch(() => undefined);
+const r = ds.readable.getReader();
+const parts = [];
+let n = 0;
+for (;;) {
+const { done, value } = await r.read();
+if (done)
+break;
+n += value.length;
+if (n > cap) {
+stopped = true;
+await r.cancel().catch(() => undefined);
+void w.abort().catch(() => undefined);
+return null;
+}
+parts.push(value);
+}
+const out = new Uint8Array(n);
+let o = 0;
+for (const p of parts) {
+out.set(p, o);
+o += p.length;
+}
+return out;
+}
+async function encodeModelLink(yaml) {
+const bytes = new TextEncoder().encode(yaml);
+if (bytes.length > exports.MODEL_LINK_MAX_TEXT)
+return { error: `The model is ${(bytes.length / 1048576).toFixed(1)} MiB; a link holds at most ${exports.MODEL_LINK_MAX_TEXT / 1048576} MiB.` };
+if (typeof CompressionStream !== 'function')
+return { error: 'This browser cannot compress the model for a link.' };
+const param = exports.MODEL_LINK_PREFIX + toBase64Url(await deflate(bytes));
+if (param.length > exports.MODEL_LINK_MAX_PARAM)
+return { error: 'The model is too large for a link; save it as a file instead.' };
+return { param };
+}
+async function decodeModelLink(param) {
+if (param === '')
+return { error: 'The link holds no model.' };
+if (param.length > exports.MODEL_LINK_MAX_PARAM)
+return { error: 'The link is too long to open (over 1 MiB).' };
+if (!param.startsWith(exports.MODEL_LINK_PREFIX))
+return { error: /^m[0-9]+\./.test(param) ? 'The link was made by a newer version of NetAtlas and cannot be opened here.' : 'The link is not a NetAtlas model link.' };
+const body = param.slice(exports.MODEL_LINK_PREFIX.length);
+if (body === '')
+return { error: 'The link holds no model.' };
+const bytes = fromBase64Url(body);
+if (!bytes)
+return { error: 'The link is damaged (it is not valid base64url text); it may have been cut or changed on its way.' };
+if (typeof DecompressionStream !== 'function')
+return { error: 'This browser cannot open a model link (no decompression).' };
+let raw;
+try {
+raw = await inflate(bytes, exports.MODEL_LINK_MAX_TEXT);
+}
+catch {
+return { error: 'The link is damaged (the model data cannot be decompressed); it may have been cut or changed on its way.' };
+}
+if (!raw)
+return { error: `The model in the link is larger than ${exports.MODEL_LINK_MAX_TEXT / 1048576} MiB and was not opened.` };
+if (raw.length === 0)
+return { error: 'The link holds no model.' };
+try {
+return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw) };
+}
+catch {
+return { error: 'The model in the link is not valid UTF-8 text.' };
+}
+}
+function hashParams(hash) {
+const params = new Map();
+for (const part of hash.replace(/^#/, '').split('&')) {
+const i = part.indexOf('=');
+if (i > 0)
+params.set(part.slice(0, i), part.slice(i + 1));
+}
+return params;
+}
+const wantsViewOnly = (params) => params.get('mode') === 'view';
+exports.wantsViewOnly = wantsViewOnly;
+const linkBase = (href) => {
+const i = href.search(/[?#]/);
+return i < 0 ? href : href.slice(0, i);
+};
+exports.linkBase = linkBase;
+const withoutFragment = (href) => {
+const i = href.indexOf('#');
+return i < 0 ? href : href.slice(0, i);
+};
+exports.withoutFragment = withoutFragment;
 
 };
 __defs["ui/app"] = function (module, exports) {
@@ -2603,6 +2778,7 @@ const SIM_SENDERS_KEY = 'netatlas.sim.senders';
 exports.DOCK_ROWS = 3;
 const DOCK_MARGIN = 6;
 const SIM_HIDDEN_KEY = 'netatlas.sim.hidden';
+const VIEW_LOCK = 'View only: this model was opened from a view-only link. File → Allow editing changes that.';
 const SIM_LOCK = 'Editing is paused during a simulation: the diagram shows a simulated state, not the model. Exit the simulation (Esc) to edit.';
 class App {
 constructor(doc) {
@@ -2621,6 +2797,7 @@ this.example = null;
 this.copyName = null;
 this.conn = null;
 this.linkLoad = false;
+this.viewOnly = false;
 this.pointed = null;
 this.fitted = null;
 this.splitter = null;
@@ -2763,7 +2940,7 @@ this.sourceLines = lines;
 this.openDoc(doc, link);
 return { ok: true, errors: doc.errors, warnings: doc.warnings };
 }
-async openModelLink(param, view, replace = false) {
+async openModelLink(param, view, replace = false, viewOnly = false) {
 const none = { ok: false, errors: [], warnings: [] };
 const r = await (0, model_link_1.decodeModelLink)(param);
 if ('error' in r) {
@@ -2785,17 +2962,52 @@ this.dropModelFragment();
 return none;
 }
 }
+const out = this.fromAddress(() => this.loadText(r.text, 'linked-model.yaml', 'example'));
+if (out.ok && (view === 'logical' || view === 'physical'))
+this.setView(view);
+if (out.ok && viewOnly)
+this.setViewOnly(true);
+return out;
+}
+isViewOnly() {
+return this.viewOnly && !!this.mdoc;
+}
+fromAddress(load) {
 this.linkLoad = true;
-let out;
 try {
-out = this.loadText(r.text, 'linked-model.yaml', 'example');
+return load();
 }
 finally {
 this.linkLoad = false;
 }
-if (out.ok && (view === 'logical' || view === 'physical'))
-this.setView(view);
-return out;
+}
+setViewOnly(on) {
+if (this.viewOnly === on)
+return;
+this.viewOnly = on;
+if (!on)
+this.dropViewMode();
+if (!this.mdoc)
+return;
+this.cancelConnection();
+this.editor.draft = null;
+this.syncLock();
+this.renderSide();
+this.renderOutline();
+this.updateChrome();
+this.tbFit.invalidate();
+this.tbFit.layout();
+}
+dropViewMode() {
+const win = this.doc.defaultView;
+if (!win || this.linkLoad || !/(^#|&)mode=/.test(win.location.hash))
+return;
+const rest = win.location.hash.replace(/^#/, '').split('&').filter((x) => !/^mode=/.test(x)).join('&');
+try {
+win.history.replaceState(null, '', win.location.pathname + win.location.search + (rest ? '#' + rest : ''));
+}
+catch {
+}
 }
 dropModelFragment() {
 const win = this.doc.defaultView;
@@ -2807,16 +3019,7 @@ win.history.replaceState(null, '', win.location.pathname + win.location.search);
 catch {
 }
 }
-static hashParams(hash) {
-const params = new Map();
-for (const part of hash.replace(/^#/, '').split('&')) {
-const i = part.indexOf('=');
-if (i > 0)
-params.set(part.slice(0, i), part.slice(i + 1));
-}
-return params;
-}
-async copyModelLink() {
+async copyModelLink(viewOnlyLink = false) {
 const d = this.mdoc;
 if (!d)
 return false;
@@ -2826,12 +3029,16 @@ this.toast(enc.error);
 return false;
 }
 const view = this.session ? this.session.state.view : 'physical';
-const link = `${(0, model_link_1.linkBase)(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}`;
+const link = `${(0, model_link_1.linkBase)(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}${viewOnlyLink ? '&mode=view' : ''}`;
 const notes = [`Link of ${link.length.toLocaleString('en-US')} characters.`];
 if (d.dirty)
 notes.push('It holds the model as it is now, with your unsaved changes.');
 if (link.length > model_link_1.MODEL_LINK_WARN_LENGTH)
 notes.push('Mail and chat tools may cut a link this long; a saved file is safer for a large model.');
+if (viewOnlyLink)
+notes.push('It opens the model for viewing only: a convenience, not protection, as anyone can remove “mode=view” from the address.');
+else if (this.viewOnly)
+notes.push('It opens the model for editing; Copy view-only link keeps it view only.');
 notes.push('The whole model, comments included, is in the link: it stays in browser history and wherever you paste it.');
 const nav = this.doc.defaultView ? this.doc.defaultView.navigator : null;
 try {
@@ -2842,11 +3049,11 @@ this.toast('Link copied. ' + notes.join(' '));
 return true;
 }
 catch {
-const ta = (0, dom_1.el)(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': 'Link to this model', spellcheck: 'false' });
+const ta = (0, dom_1.el)(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': viewOnlyLink ? 'View-only link to this model' : 'Link to this model', spellcheck: 'false' });
 ta.value = link;
 const done = this.dialog({
 help: 'open',
-title: 'Copy the link',
+title: viewOnlyLink ? 'Copy the view-only link' : 'Copy the link',
 body: ['The browser did not allow copying here. Copy the link below (Ctrl+C); it is selected.', ta, (0, dom_1.el)(this.doc, 'p', { class: 'small' }, [notes.join(' ')])],
 buttons: [{ label: 'Close', value: 'ok', kind: 'primary' }],
 focus: 'textarea',
@@ -2908,6 +3115,8 @@ return { ok: false, errors, warnings: [] };
 }
 openDoc(doc, link = {}) {
 this.dropModelFragment();
+this.viewOnly = false;
+this.dropViewMode();
 const prevView = this.session ? this.session.state.view : 'physical';
 this.cancelConnection();
 this.mdoc = doc;
@@ -3036,6 +3245,8 @@ if (show) {
 const menu = entry.closest('.dropdown');
 if (menu)
 this.keepInWindow(menu);
+if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function')
+sub.scrollIntoView({ block: 'nearest' });
 if (focus) {
 const first = sub.querySelector('button:not(:disabled)');
 if (first)
@@ -3379,6 +3590,8 @@ return { kind: 'new', text: 'new model, not saved yet' };
 return { kind: 'unlinked', text: 'not linked to a file: Save model as… to write it' };
 }
 async saveModel() {
+if (this.viewOnly)
+return this.refuseSave();
 const d = this.mdoc;
 const h = this.handle;
 if (!d || !h)
@@ -3399,7 +3612,13 @@ this.updateChrome();
 this.toast(`Saved “${h.name}”.${this.errorNote(d)}`);
 return 'saved';
 }
+refuseSave() {
+this.toast(VIEW_LOCK);
+return 'failed';
+}
 async saveModelAs() {
+if (this.viewOnly)
+return this.refuseSave();
 const d = this.mdoc;
 if (!d)
 return 'failed';
@@ -3554,6 +3773,8 @@ return true;
 }
 closeModel() {
 this.dropModelFragment();
+this.viewOnly = false;
+this.dropViewMode();
 this.docMenu.close();
 this.cancelConnection();
 this.mdoc = null;
@@ -3875,11 +4096,11 @@ const kind = a ? a.getAttribute('data-kind') : null;
 const index = a ? a.getAttribute('data-index') : null;
 this.editor.renderOutline(box, this.selectionContext());
 (0, outline_keys_1.applyRoving)(box, this.outlineStops);
-if (this.editLock() && this.simulation) {
+if (this.editLock() && (this.simulation || this.viewOnly)) {
 const edits = box.querySelectorAll('[data-act="add-entity"], [data-act="dup-entity"], [data-act="del-entity"]');
 for (let i = 0; i < edits.length; i++) {
 edits[i].disabled = true;
-edits[i].setAttribute('title', 'Editing is paused during the simulation');
+edits[i].setAttribute('title', this.viewOnly ? VIEW_LOCK : 'Editing is paused during the simulation');
 }
 }
 if (act !== 'select' && act !== 'dup-entity' && act !== 'del-entity')
@@ -3910,7 +4131,7 @@ this.tabOverflow.layout(this.tab);
 const focus = captureFocus(this.doc);
 if (this.tab === 'problems' || !this.mdoc)
 this.renderProblems(body);
-else if (this.tab === 'edit' && this.mdoc.lock && this.simulation)
+else if (this.tab === 'edit' && this.mdoc.lock && (this.simulation || this.viewOnly))
 this.renderLockedEdit(body);
 else if (this.tab === 'edit')
 this.editor.renderInspector(body);
@@ -3942,6 +4163,11 @@ else
 restoreFocus(this.doc, focus);
 }
 lockNotice(what) {
+if (this.viewOnly) {
+const allow = (0, dom_1.el)(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'file.allowedit' }, ['Allow editing']);
+allow.addEventListener('click', () => this.setViewOnly(false));
+return (0, dom_1.el)(this.doc, 'div', { class: 'lock-note', role: 'note' }, [(0, dom_1.el)(this.doc, 'p', {}, [(0, dom_1.el)(this.doc, 'strong', {}, ['View only.']), ` ${what}`]), allow]);
+}
 const exit = (0, dom_1.el)(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'sim.exit' }, ['Exit simulation']);
 exit.addEventListener('click', () => void this.exitSimulation());
 return (0, dom_1.el)(this.doc, 'div', { class: 'lock-note', role: 'note' }, [
@@ -3952,12 +4178,16 @@ exit,
 renderLockedEdit(body) {
 while (body.firstChild)
 body.removeChild(body.firstChild);
+if (this.viewOnly)
+body.appendChild(this.lockNotice('This model was opened from a view-only link, so the form below is read-only. Allow editing lets you change it.'));
+else {
 body.appendChild(this.lockNotice('The diagram shows a simulated state, not the model. Exit the simulation to edit; the form below is read-only, except a device’s Simulation settings.'));
 const sim = (0, dom_1.el)(this.doc, 'div', { class: 'inspector sim-live' });
 if (this.editor.renderSimSection(sim))
 body.appendChild(sim);
+}
 const fs = (0, dom_1.el)(this.doc, 'fieldset', { class: 'locked-form', disabled: '' });
-fs.appendChild((0, dom_1.el)(this.doc, 'legend', { class: 'sr-only' }, ['The selected object (read-only during the simulation)']));
+fs.appendChild((0, dom_1.el)(this.doc, 'legend', { class: 'sr-only' }, [this.viewOnly ? 'The selected object (read-only: view only)' : 'The selected object (read-only during the simulation)']));
 const box = (0, dom_1.el)(this.doc, 'div');
 fs.appendChild(box);
 body.appendChild(fs);
@@ -3971,11 +4201,11 @@ body.removeChild(body.firstChild);
 const d = this.mdoc;
 const ta = (0, dom_1.el)(this.doc, 'textarea', { id: 'yaml-src', spellcheck: 'false', 'aria-label': 'YAML source of the whole model', 'aria-describedby': 'yaml-sel', wrap: 'off' });
 ta.value = this.editor.sourceDraft !== null ? this.editor.sourceDraft : d.exportText();
-const locked = !!d.lock && !!this.simulation;
+const locked = !!d.lock && (!!this.simulation || this.viewOnly);
 if (locked)
 ta.readOnly = true;
 body.appendChild((0, dom_1.el)(this.doc, 'div', { class: 'yaml-tab' }, [
-locked ? this.lockNotice('The text is read-only until you exit the simulation.') : null,
+locked ? this.lockNotice(this.viewOnly ? 'The text is read-only.' : 'The text is read-only until you exit the simulation.') : null,
 (0, dom_1.el)(this.doc, 'p', { class: 'muted small' }, [
 'The whole model as exported. Edit it and press Apply; comments and key order are kept.',
 ]),
@@ -4334,7 +4564,7 @@ const redoBtn = this.$('btn-redo');
 undoBtn.disabled = !d || !d.canUndo() || d.undoLocked();
 redoBtn.disabled = !d || !d.canRedo() || d.undoLocked(true);
 const stepName = (verb, keys, label, locked) => {
-const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? `${verb}: paused during the simulation` : `${verb}: ${label}`;
+const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? (this.viewOnly ? `${verb}: not in view only` : `${verb}: paused during the simulation`) : `${verb}: ${label}`;
 return [name, `${name} (${keys})`];
 };
 const [undoName, undoTip] = stepName('Undo', 'Ctrl+Z', d ? d.canUndo() : null, !!d && d.undoLocked());
@@ -4346,6 +4576,7 @@ redoBtn.title = redoTip;
 this.updateFileMenu();
 this.syncCommands();
 this.updateModeBanner();
+this.updateViewPill();
 if (!s && this.findOpen)
 this.closeFind();
 const st = this.$('status');
@@ -5338,6 +5569,23 @@ this.tbFit.invalidate();
 this.tbFit.layout();
 }
 }
+updateViewPill() {
+const pill = this.$('view-pill');
+const on = this.isViewOnly();
+const was = !pill.hidden;
+pill.hidden = !on;
+this.doc.body.toggleAttribute('data-view-only', on);
+this.$('btn-allow-edit').hidden = !on;
+if (on) {
+pill.title = VIEW_LOCK + ' (A convenience, not protection.)';
+const b = this.$('view-pill-edit');
+b.disabled = false;
+}
+if (was !== on && this.tbFit) {
+this.tbFit.invalidate();
+this.tbFit.layout();
+}
+}
 updateModeBanner() {
 const s = this.session;
 const f = s ? s.state.focus : null;
@@ -5458,8 +5706,10 @@ this.afterEdit(kind === 'mtu' ? 'MTU set to 1500.' : 'A MAC address was generate
 endForNewModel() {
 const sim = this.simulation;
 this.simulation = null;
-if (this.mdoc)
+if (this.mdoc) {
 this.mdoc.lock = '';
+this.mdoc.readOnly = '';
+}
 if (sim)
 sim.stop();
 if (this.tw)
@@ -6004,8 +6254,10 @@ return this.mdoc ? this.mdoc.lock : '';
 }
 syncLock() {
 const d = this.mdoc;
-if (d)
-d.lock = this.simulation && this.session ? SIM_LOCK : '';
+if (d) {
+d.lock = this.viewOnly ? VIEW_LOCK : this.simulation && this.session ? SIM_LOCK : '';
+d.readOnly = this.viewOnly ? VIEW_LOCK : '';
+}
 if (this.session)
 this.session.setSimulated(this.simFailure());
 }
@@ -7246,10 +7498,10 @@ void this.loadFile(f, (0, files_1.isWritable)(h) ? h : null);
 const win = doc.defaultView;
 if (win) {
 win.addEventListener('hashchange', () => {
-const p = App.hashParams(win.location.hash);
+const p = (0, model_link_1.hashParams)(win.location.hash);
 const m = p.get('model');
 if (m !== undefined)
-void this.openModelLink(m, p.get('view'), true);
+void this.openModelLink(m, p.get('view'), true, (0, model_link_1.wantsViewOnly)(p));
 });
 win.addEventListener('beforeunload', (e) => {
 if (this.mdoc && this.mdoc.dirty) {
@@ -8053,7 +8305,7 @@ const line = e.target.closest('[data-field]');
 const holder = line ? line.closest('[data-ref]') : null;
 const detail = line && holder ? { field: line.getAttribute('data-field'), value: line.getAttribute('data-value') || '' } : null;
 const detailRef = holder ? holder.getAttribute('data-ref') : null;
-if (nodeRef && !this.simulation && (nodeRef.indexOf('device:') === 0 || nodeRef.indexOf('network:') === 0 || (nodeRef.indexOf('interconnect:') === 0 && this.session.state.view === 'physical'))) {
+if (nodeRef && !this.simulation && !this.viewOnly && (nodeRef.indexOf('device:') === 0 || nodeRef.indexOf('network:') === 0 || (nodeRef.indexOf('interconnect:') === 0 && this.session.state.view === 'physical'))) {
 const w = this.toWorld(e.clientX, e.clientY);
 const center = this.nodeCenter(nodeRef);
 drag = { mode: 'node', ref: nodeRef, sx: e.clientX, sy: e.clientY, ox: center.x - w.x, oy: center.y - w.y, moved: false, id: e.pointerId, detail: detailRef === nodeRef ? detail : null };
@@ -8062,7 +8314,7 @@ else {
 drag = { mode: 'pan', ref, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null };
 }
 drag.flight = this.simCtl ? this.simCtl.flightAt(this.toWorld(e.clientX, e.clientY), this.zoom.k) : null;
-if (drag.mode === 'pan' && !this.simulation)
+if (drag.mode === 'pan' && !this.simulation && !this.viewOnly)
 drag.portEl = e.target.closest('rect.port, rect.lport');
 try {
 svg.setPointerCapture(e.pointerId);
@@ -11591,6 +11843,7 @@ this.version = 0;
 this.undoStack = [];
 this.redoStack = [];
 this.lock = '';
+this.readOnly = '';
 this.paths = new Map();
 this.edited = false;
 this.renames = new Map();
@@ -11700,6 +11953,8 @@ const n = this.get(path);
 return n ? (0, validate_1.scalarText)(n) : undefined;
 }
 change(label, fn, opts = {}) {
+if (this.readOnly)
+throw new EditLocked(this.readOnly);
 if (this.lock && !opts.exempt)
 throw new EditLocked(this.lock);
 const snapshot = (0, parse_1.cloneNode)(this.root);
@@ -11982,7 +12237,7 @@ return this.redoStack.length ? this.redoStack[this.redoStack.length - 1].label :
 }
 undoLocked(redo = false) {
 const st = redo ? this.redoStack : this.undoStack;
-return !!this.lock && !!st.length && !st[st.length - 1].exempt;
+return !!st.length && (!!this.readOnly || (!!this.lock && !st[st.length - 1].exempt));
 }
 undo() {
 if (this.undoLocked())
@@ -37939,170 +38194,6 @@ return this.g !== null;
 }
 }
 exports.PortDropMarks = PortDropMarks;
-
-};
-__defs["model/model-link"] = function (module, exports) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.withoutFragment = exports.linkBase = exports.MODEL_LINK_WARN_LENGTH = exports.MODEL_LINK_MAX_PARAM = exports.MODEL_LINK_MAX_TEXT = exports.MODEL_LINK_PREFIX = void 0;
-exports.encodeModelLink = encodeModelLink;
-exports.decodeModelLink = decodeModelLink;
-exports.MODEL_LINK_PREFIX = 'm1.';
-exports.MODEL_LINK_MAX_TEXT = 2 * 1024 * 1024;
-exports.MODEL_LINK_MAX_PARAM = 1024 * 1024;
-exports.MODEL_LINK_WARN_LENGTH = 8000;
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-const VALUE = (() => {
-const t = new Int16Array(128).fill(-1);
-for (let i = 0; i < ALPHABET.length; i++)
-t[ALPHABET.charCodeAt(i)] = i;
-return t;
-})();
-function toBase64Url(b) {
-let out = '';
-for (let i = 0; i < b.length; i += 3) {
-const n = (b[i] << 16) | ((i + 1 < b.length ? b[i + 1] : 0) << 8) | (i + 2 < b.length ? b[i + 2] : 0);
-out += ALPHABET[(n >> 18) & 63] + ALPHABET[(n >> 12) & 63];
-if (i + 1 < b.length)
-out += ALPHABET[(n >> 6) & 63];
-if (i + 2 < b.length)
-out += ALPHABET[n & 63];
-}
-return out;
-}
-function fromBase64Url(s) {
-if (s.length % 4 === 1)
-return null;
-const out = new Uint8Array(Math.floor((s.length * 3) / 4));
-let o = 0;
-let acc = 0;
-let bits = 0;
-for (let i = 0; i < s.length; i++) {
-const c = s.charCodeAt(i);
-const v = c < 128 ? VALUE[c] : -1;
-if (v < 0)
-return null;
-acc = (acc << 6) | v;
-bits += 6;
-if (bits >= 8) {
-bits -= 8;
-out[o++] = (acc >> bits) & 255;
-acc &= (1 << bits) - 1;
-}
-}
-return acc === 0 ? out : null;
-}
-async function deflate(bytes) {
-const cs = new CompressionStream('deflate-raw');
-const w = cs.writable.getWriter();
-void w.write(bytes).then(() => w.close()).catch(() => undefined);
-const parts = [];
-let n = 0;
-const r = cs.readable.getReader();
-for (;;) {
-const { done, value } = await r.read();
-if (done)
-break;
-parts.push(value);
-n += value.length;
-}
-const out = new Uint8Array(n);
-let o = 0;
-for (const p of parts) {
-out.set(p, o);
-o += p.length;
-}
-return out;
-}
-const INFLATE_SLICE = 1024;
-async function inflate(bytes, cap) {
-const ds = new DecompressionStream('deflate-raw');
-const w = ds.writable.getWriter();
-let stopped = false;
-void (async () => {
-for (let i = 0; i < bytes.length && !stopped; i += INFLATE_SLICE)
-await w.write(bytes.subarray(i, i + INFLATE_SLICE));
-if (!stopped)
-await w.close();
-})().catch(() => undefined);
-const r = ds.readable.getReader();
-const parts = [];
-let n = 0;
-for (;;) {
-const { done, value } = await r.read();
-if (done)
-break;
-n += value.length;
-if (n > cap) {
-stopped = true;
-await r.cancel().catch(() => undefined);
-void w.abort().catch(() => undefined);
-return null;
-}
-parts.push(value);
-}
-const out = new Uint8Array(n);
-let o = 0;
-for (const p of parts) {
-out.set(p, o);
-o += p.length;
-}
-return out;
-}
-async function encodeModelLink(yaml) {
-const bytes = new TextEncoder().encode(yaml);
-if (bytes.length > exports.MODEL_LINK_MAX_TEXT)
-return { error: `The model is ${(bytes.length / 1048576).toFixed(1)} MiB; a link holds at most ${exports.MODEL_LINK_MAX_TEXT / 1048576} MiB.` };
-if (typeof CompressionStream !== 'function')
-return { error: 'This browser cannot compress the model for a link.' };
-const param = exports.MODEL_LINK_PREFIX + toBase64Url(await deflate(bytes));
-if (param.length > exports.MODEL_LINK_MAX_PARAM)
-return { error: 'The model is too large for a link; save it as a file instead.' };
-return { param };
-}
-async function decodeModelLink(param) {
-if (param === '')
-return { error: 'The link holds no model.' };
-if (param.length > exports.MODEL_LINK_MAX_PARAM)
-return { error: 'The link is too long to open (over 1 MiB).' };
-if (!param.startsWith(exports.MODEL_LINK_PREFIX))
-return { error: /^m[0-9]+\./.test(param) ? 'The link was made by a newer version of NetAtlas and cannot be opened here.' : 'The link is not a NetAtlas model link.' };
-const body = param.slice(exports.MODEL_LINK_PREFIX.length);
-if (body === '')
-return { error: 'The link holds no model.' };
-const bytes = fromBase64Url(body);
-if (!bytes)
-return { error: 'The link is damaged (it is not valid base64url text); it may have been cut or changed on its way.' };
-if (typeof DecompressionStream !== 'function')
-return { error: 'This browser cannot open a model link (no decompression).' };
-let raw;
-try {
-raw = await inflate(bytes, exports.MODEL_LINK_MAX_TEXT);
-}
-catch {
-return { error: 'The link is damaged (the model data cannot be decompressed); it may have been cut or changed on its way.' };
-}
-if (!raw)
-return { error: `The model in the link is larger than ${exports.MODEL_LINK_MAX_TEXT / 1048576} MiB and was not opened.` };
-if (raw.length === 0)
-return { error: 'The link holds no model.' };
-try {
-return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw) };
-}
-catch {
-return { error: 'The model in the link is not valid UTF-8 text.' };
-}
-}
-const linkBase = (href) => {
-const i = href.search(/[?#]/);
-return i < 0 ? href : href.slice(0, i);
-};
-exports.linkBase = linkBase;
-const withoutFragment = (href) => {
-const i = href.indexOf('#');
-return i < 0 ? href : href.slice(0, i);
-};
-exports.withoutFragment = withoutFragment;
 
 };
 __defs["ui/dom"] = function (module, exports) {
@@ -83741,9 +83832,12 @@ steps: [
 'The link carries the model **as it is now**, with unsaved changes. The message says so when there are any.',
 'Where the browser does not allow copying (some browsers refuse it for a page opened from a file), a small window shows the link, selected, to copy by hand with `Ctrl+C`.',
 'The model that a link opens has no file: **Save model as…** asks where to write it.',
+'**File → Copy view-only link** makes the same link with `&mode=view` (an example link takes it too: `#example=<file>&mode=view`). It opens the model **view only**: a “View only” marker in the header, and every change refused with the reason: the Inspector and the YAML text, adding, deleting, renaming, undo, Auto-arrange, dragging a device or a port, and Save. You can still switch views, filter, search, focus, zoom and select (the form is read-only), use Analyze, Trace path, Communication and the simulation, export, and copy a link.',
+'**File → Allow editing** (or the marker’s button) leaves view-only mode. Opening another model, or a link without `mode=view`, ends it too. **Copy link to this model** in a view-only window copies a normal link that opens for editing (its message says so); **Copy view-only link** keeps the mode.',
 ],
 notes: [
 'The whole model, comments included, is in the link. It stays in the browser history (and in a synced history, on your other devices) and wherever the link is pasted: share it only as you would share the model.',
+'View only is a convenience for showing a model, not protection: anyone can remove `&mode=view` from the address or choose **Allow editing**, and the whole model is in the link. To share a model that can’t be edited, share an export (the diagrams, the design report as HTML or PDF). Nothing you share stays secret: an export, too, carries most of the model (addresses, VLANs, ids).',
 'A link from someone else is like a file from them: open it only from people you trust. The model can hold documentation links that lead anywhere, and nothing in it is checked beyond what opening a file checks.',
 'The link keeps the address of the page without any `?…` part: a token or a signature in the page’s address does not travel in the link. If the page needs one, add it by hand.',
 'Pasting a link into the address bar of a tab that already shows NetAtlas opens it there, asking first when the model has unsaved changes. The address bar names a linked model only while it is open: opening another model or closing it takes the link out, so a reload then starts empty.',
@@ -99788,6 +99882,8 @@ state: (app) => {
 const d = app.mdoc;
 if (!d)
 return off(NO_MODEL);
+if (app.isViewOnly())
+return off(app.editLock());
 const name = app.linkedFileName;
 return name ? on(`Save the model to “${name}” (Ctrl+S)${d.dirty ? '; it has unsaved changes' : ''}`) : off('Not available: this model is not linked to a file. Use Save model as… to write it.');
 },
@@ -99805,7 +99901,7 @@ label: 'Save model as…',
 group: 'File',
 keys: { combos: [{ key: 's', mod: true, shift: true }], whileTyping: true },
 keywords: 'download copy',
-state: (app) => needModel(app, app.fileAccess.saveFile
+state: (app) => app.isViewOnly() ? off(app.editLock()) : needModel(app, app.fileAccess.saveFile
 ? 'Choose a file name and location, and save the model there as a YAML file; Save model then updates that file (Ctrl+Shift+S)'
 : 'Download a copy of the model as a YAML file: this browser can’t save to a file you choose (Ctrl+Shift+S)'),
 run: (app) => void app.saveModelAs(),
@@ -99817,6 +99913,22 @@ group: 'File',
 keywords: 'share url address open by link bookmark',
 state: (app) => needModel(app, 'Copy a link that opens this model, as it is now, in NetAtlas: the whole model is inside the link'),
 run: (app) => void app.copyModelLink(),
+},
+{
+id: 'file.copyviewlink',
+label: 'Copy view-only link',
+group: 'File',
+keywords: 'share url address read only viewer present',
+state: (app) => needModel(app, 'Copy a link that opens this model, as it is now, for viewing only (a convenience: anyone can remove “mode=view” from the address); the whole model is inside the link'),
+run: (app) => void app.copyModelLink(true),
+},
+{
+id: 'file.allowedit',
+label: 'Allow editing',
+group: 'File',
+keywords: 'view only read only unlock edit',
+state: (app) => (app.isViewOnly() ? on('Leave view-only mode: this model can be edited again') : off('Only while the model is view only (opened from a view-only link)')),
+run: (app) => app.setViewOnly(false),
 },
 { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
 { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
@@ -100395,7 +100507,7 @@ for (const c of list) {
 if (!c.edits)
 continue;
 const inner = c.state;
-c.state = (app) => (app.editLock() ? off('Editing is paused during the simulation: exit it first (Esc)') : inner(app));
+c.state = (app) => (app.editLock() ? off(app.isViewOnly() ? app.editLock() : 'Editing is paused during the simulation: exit it first (Esc)') : inner(app));
 }
 return list;
 }
@@ -100928,6 +101040,8 @@ __req("app/main");
       <button id="btn-save" type="button" role="menuitem" data-command="file.save" title="Open or create a model first" disabled><span class="mi-label">Save model</span><span class="mi-hint">Ctrl+S</span></button>
       <button id="btn-save-as" type="button" role="menuitem" data-command="file.saveAs" title="Open or create a model first" disabled><span class="mi-label">Save model as…</span><span class="mi-hint">Ctrl+Shift+S</span></button>
       <button id="btn-copy-link" type="button" role="menuitem" data-command="file.copylink" title="Open or create a model first" disabled><span class="mi-label">Copy link to this model</span></button>
+      <button id="btn-copy-view-link" type="button" role="menuitem" data-command="file.copyviewlink" title="Open or create a model first" disabled><span class="mi-label">Copy view-only link</span></button>
+      <button id="btn-allow-edit" type="button" role="menuitem" data-command="file.allowedit" title="Only while the model is view only (opened from a view-only link)" disabled hidden><span class="mi-label">Allow editing</span></button>
       <button id="btn-close" type="button" role="menuitem" data-command="file.close" title="Close the current model and return to the start screen" disabled><span class="mi-label">Close model</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-examples" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-examples" title="Open one of the built-in example models"><span class="mi-label">Open example</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
@@ -101019,6 +101133,10 @@ __req("app/main");
     <div id="overflow-menu" class="dropdown menu overflow-panel" role="menu" aria-label="More tools" hidden></div>
   </div>
   <input id="file" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
+  <div id="view-pill" class="ws-pill view-pill" role="group" aria-label="View only" hidden>
+    <span class="wp-name">View only</span>
+    <button id="view-pill-edit" type="button" class="mini" data-command="file.allowedit">Allow editing</button>
+  </div>
   <div id="ws-pill" class="ws-pill" role="group" aria-label="Workspace" hidden>
     <span id="ws-pill-icon" class="mb-icon" aria-hidden="true"></span>
     <span id="ws-pill-name" class="wp-name"></span>
