@@ -20,7 +20,7 @@
  *
  * Deterministic and DOM-free.
  */
-import { docHref, isAbsoluteDoc } from './doc-link';
+import { docExportHref, docHref, isAbsoluteDoc } from './doc-link';
 
 /** The text an empty value shows: never blank, never read as success. */
 export const NONE = '—';
@@ -245,12 +245,8 @@ export function docLink(raw: string, base?: string, label?: Inline): DocNode {
   const valid = docHref(raw, base);
   const shown = label === undefined || label === null || label === '' ? raw : label;
   if (!valid || !isAbsoluteDoc(valid)) return span('muted', shown);
-  let href: string;
-  try {
-    href = new URL(valid).href;
-  } catch {
-    return span('muted', shown);
-  }
+  const href = docExportHref(valid);
+  if (href === null) return span('muted', shown);
   return mk({ kind: 'link', href, content: node(shown) });
 }
 

@@ -32,7 +32,7 @@ import { Rect } from '../layout/geometry';
 import { textWidth } from '../layout/text';
 import { Model } from '../model/types';
 import { base64 } from '../model/base64';
-import { DOC_SCHEMES, docUrlProblem, isAbsoluteDoc } from '../model/doc-link';
+import { DOC_SCHEMES, docExportHref, docUrlProblem, isAbsoluteDoc } from '../model/doc-link';
 import { docsOf } from './doc-badges';
 import { SWATCH_H, SWATCH_W, legendOf } from './legend';
 import { exportBoxes } from './networks-box';
@@ -1130,7 +1130,9 @@ class PageWriter {
       if (layer.attrs['class'] !== 'layer-docs') continue;
       for (const n of layer.children) {
         const ref = n.attrs['data-doc-of'] || '';
-        const hrefs = docsOf(this.input.model, ref).filter((h) => safeLink(h) || relativeLink(h));
+        const hrefs = docsOf(this.input.model, ref)
+          .map((h) => docExportHref(h))
+          .filter((h): h is string => h !== null && (safeLink(h) || relativeLink(h)));
         const obj = this.main.get(ref);
         if (!hrefs.length || !obj) continue;
         if (!obj.data) obj.data = [['netatlas_ref', ref]];

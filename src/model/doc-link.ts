@@ -108,6 +108,21 @@ export function docHref(raw: string | undefined, base?: string): string | null {
 }
 
 /**
+ * A link as every exported file writes it (SVG, draw.io, the documents): a relative link as it is (it
+ * stays relative, to where the file is kept), an absolute one as the parsed URL (`new URL(href).href`),
+ * never the model's text, because viewers parse `\`, user info and non-ASCII hosts differently from
+ * browsers. Null when an absolute link cannot be parsed. `href` is one `docHref` returned.
+ */
+export function docExportHref(href: string): string | null {
+  if (!isAbsoluteDoc(href)) return href;
+  try {
+    return new URL(href).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The absolute URL that is opened for a link of the diagram, resolved
  * against the page's address (`pageBase`); null when it is not an allowed
  * http:, https: or file: URL. The last check before anything is opened.

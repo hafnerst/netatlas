@@ -22,6 +22,14 @@ a later one.
 
 ### Added
 
+* **A ghost link icon.** The selected device, cable, network, group, relation
+  or interconnect without a documentation link shows a faint dashed link icon
+  where the real one would stand (“Add a documentation link”); a click opens
+  its Edit form with the first link field focused. It is a screen invitation
+  only: not in any export, not in view-only mode, not during a simulation. The
+  manual now says where **Link base URL** is and gives a Windows example
+  (`file:///C:/myfolder/`).
+
 * **View-only links.** Add `&mode=view` to a model link (or an example link,
   `#example=<file>&mode=view`), or use *File → Copy view-only link*, and the
   model opens view only: a “View only” marker in the header, every edit,
@@ -75,6 +83,14 @@ a later one.
   font file; the same model gives the same file. The Export menu shows each
   document once: Design report and Cable and port plan open a submenu with
   HTML… and PDF….
+
+### Changed
+
+* **Several documentation links in an exported SVG.** An object with several
+  links used to export as one icon with only a tooltip. It now exports one
+  small hyperlink icon per link (each with its own URL as its tooltip), as the
+  draw.io export has them. A PNG has no links; the PDF documents (design
+  report, cable and port plan) list every link as before.
 
 ## [0.1.9] - 2026-12-06
 

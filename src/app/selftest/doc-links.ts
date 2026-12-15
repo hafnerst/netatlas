@@ -167,6 +167,24 @@ export async function docLinks(ctx: SelfTestContext): Promise<void> {
     const ia = iconOf('device:a');
     const ib = iconOf('device:b');
     check('doc (several): the icon of an object with several links is a stack of two boxes (shape, not colour); one link keeps the single box', !!ia && ia.classList.contains('doc-multi') && ia.getAttribute('data-doc-count') === '2' && ia.querySelectorAll('.doc-box').length === 2 && !!ib && !ib.classList.contains('doc-multi') && ib.querySelectorAll('.doc-box').length === 1, ia ? ia.outerHTML.slice(0, 200) : 'no icon');
+    // the ghost link icon: on the selected object without links only (never exported); several links are one hyperlink icon each in the SVG
+    const ghosts = (): Element[] => Array.from(doc.querySelectorAll('#viewport .doc-ghost'));
+    app.select('device:c');
+    await tick(30);
+    const g1 = ghosts();
+    app.select('device:a');
+    await tick(30);
+    const g2 = ghosts();
+    app.select('device:c');
+    await tick(30);
+    const svgText = app.exportSvg();
+    const anchors = (svgText.match(/<a [^>]*href="[^"]*"/g) || []).map((m) => m.replace(/^.*href="|"$/g, ''));
+    check(
+      'doc (ghost): a selected object without links shows a faint dashed icon (named "Add a documentation link" on hover, never in an export); one with links shows none; an icon of two links is two hyperlinks in the SVG',
+      g1.length === 1 && g1[0].getAttribute('data-doc-of') === 'device:c' && g2.length === 0 && !/doc-ghost/.test(svgText) && anchors.filter((h) => h.indexOf('wiki.example/a') >= 0 || h.indexOf('runbooks/a.pdf') >= 0).length === 2,
+      `${g1.length} ${g2.length} ${anchors.join(' ')}`,
+    );
+    app.select(null);
     const errs = app.mdoc!.errors.filter((e) => /doc/.test(e.path));
     check('… a refused item of the list is an error naming that item; the other links still count', errs.length === 1 && errs[0].path === 'devices.a.doc[2]' && /^documentation link 3 /.test(errs[0].message), JSON.stringify(errs));
     const win = doc.defaultView as Window;
