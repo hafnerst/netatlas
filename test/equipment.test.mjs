@@ -439,3 +439,174 @@ interconnects:
   assert.ok(hop, 'a flight on g1');
   assert.match(hop.rows.find((r) => r[0] === 'This hop')[1], /after crossing gp's transit \(USB → GPIB\)/);
 });
+
+// ---- Powered by / Supplies / signals stay linear in the model (it-security EQUIPMENT F1) ----
+
+// The walk as first written (one breadth-first walk per port, PR #164's semantics), kept here as the reference
+// the graph-based derivation must agree with: the far ends a port reaches, as "device:port@ic" (sorted).
+function referenceEnds(m, device, port, cls, far, onward) {
+  const att = new Map();
+  for (const ic of m.interconnects) for (const a of ic.endpoints) att.set(`${a.device}:${a.port}`, { ic, a });
+  const start = att.get(`${device}:${port}`);
+  const out = new Set();
+  const seen = new Set([`${device}:${port}`]);
+  let layer = [start];
+  while (layer.length) {
+    const next = [];
+    for (const st of layer)
+      for (const b of st.ic.endpoints) {
+        const k = `${b.device}:${b.port}`;
+        if (b === st.a || !far(b) || seen.has(k)) continue;
+        seen.add(k);
+        const g = m.index.devices.get(b.device).opaqueTransit.find((t) => t.ports.includes(b.port));
+        const on = g ? g.ports.filter((p) => p !== b.port).map((p) => att.get(`${b.device}:${p}`)).filter((x) => x && x.ic.class === cls && onward(x.a)) : [];
+        if (!on.length) {
+          if (b.device !== device) out.add(`${k}@${st.ic.id}`);
+          continue;
+        }
+        for (const x of on) {
+          const xk = `${x.a.device}:${x.a.port}`;
+          if (seen.has(xk)) continue;
+          seen.add(xk);
+          next.push(x);
+        }
+      }
+    layer = next;
+  }
+  return Array.from(out).sort();
+}
+const isOut = (a) => a.role !== 'monitor' && a.data !== 'receive';
+const isIn = (a) => a.role !== 'monitor' && a.data !== 'send';
+const endsText = (f) => f.ends.map((e) => `${e.device}:${e.port}@${e.ic}`).sort();
+
+/** Small random webs of pass-through devices (with loops), each device's facts against the reference walk. */
+test('Powered by, Supplies and signals agree with the per-port walk on random webs with loops', () => {
+  let seed = 7;
+  const rnd = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648), (seed >>> 16) % n);
+  let compared = 0;
+  let reached = 0;
+  for (let run = 0; run < 40; run++) {
+    const cls = run % 2 ? 'signal' : 'power';
+    const devs = [];
+    let y = 'netatlas: 1\ndevices:\n';
+    for (let i = 0; i < 8; i++) {
+      const n = 2 + rnd(4);
+      const ports = Array.from({ length: n }, (_, j) => `p${j}`);
+      devs.push({ id: `d${i}`, ports });
+      const grp = rnd(3) ? `    opaque_transit: [{ports: [${ports.slice(0, 2 + rnd(n - 1)).join(', ')}]}]\n` : '';
+      y += `  - id: d${i}\n    type: ${grp ? 'connection_box' : 'sensor'}\n    interfaces: [${ports.map((p) => `{id: ${p}, stack: opaque}`).join(', ')}]\n${grp}`;
+    }
+    const free = devs.flatMap((d) => d.ports.map((p) => `${d.id}:${p}`));
+    for (let i = free.length - 1; i > 0; i--) {
+      const j = rnd(i + 1);
+      [free[i], free[j]] = [free[j], free[i]];
+    }
+    y += 'interconnects:\n';
+    let ic = 0;
+    while (free.length >= 2) {
+      const eps = free.splice(0, Math.min(free.length, 2 + rnd(3)));
+      const attr = () => (cls === 'power' ? `role: ${rnd(2) ? 'supply' : 'load'}` : rnd(6) ? `data: ${rnd(2) ? 'send' : 'receive'}` : 'role: monitor');
+      y += `  - {id: i${ic++}, class: ${cls}, topology: ${eps.length > 2 ? 'shared' : 'point_to_point'}, technology: {name: T}, endpoints: [${eps.map((k) => `{port: "${k}", ${attr()}}`).join(', ')}]}\n`;
+    }
+    const m = model(y);
+    for (const d of devs) {
+      const own = (role) => m.interconnects.flatMap((i) => i.endpoints.filter((a) => a.device === d.id && role(a)).map((a) => a.port)).sort();
+      if (cls === 'power') {
+        const pb = PS.poweredBy(m.index, d.id);
+        assert.deepEqual(pb.map((f) => f.port), own((a) => a.role === 'load'));
+        for (const f of pb) assert.deepEqual(endsText(f), referenceEnds(m, d.id, f.port, 'power', (a) => a.role === 'supply', (a) => a.role === 'load'), `run ${run} ${d.id}:${f.port}\n${y}`);
+        for (const f of PS.suppliesOf(m.index, d.id)) assert.deepEqual(endsText(f), referenceEnds(m, d.id, f.port, 'power', (a) => a.role === 'load', (a) => a.role === 'supply'), `run ${run} ${d.id}:${f.port}`);
+        compared += pb.length;
+        reached += pb.reduce((n, f) => n + f.ends.filter((e) => e.via.length).length, 0);
+      } else {
+        const s = PS.signalsOf(m.index, d.id);
+        for (const f of s.inputs) assert.deepEqual(endsText(f), referenceEnds(m, d.id, f.port, 'signal', isOut, isIn), `run ${run} in ${d.id}:${f.port}\n${y}`);
+        for (const f of s.outputs) {
+          assert.deepEqual(endsText(f), referenceEnds(m, d.id, f.port, 'signal', isIn, isOut), `run ${run} out ${d.id}:${f.port}\n${y}`);
+          assert.deepEqual(endsText({ ends: f.monitors }), referenceEnds(m, d.id, f.port, 'signal', (a) => a.role === 'monitor', isOut), `run ${run} mon ${d.id}:${f.port}`);
+        }
+        for (const f of s.monitors) assert.deepEqual(endsText(f), referenceEnds(m, d.id, f.port, 'signal', isOut, isIn), `run ${run} probe ${d.id}:${f.port}`);
+        compared += s.inputs.length + s.outputs.length;
+        reached += s.inputs.reduce((n, f) => n + f.ends.filter((e) => e.via.length).length, 0);
+      }
+      // every via is a chain of pass-through devices that exist
+      for (const f of [...PS.poweredBy(m.index, d.id), ...PS.signalsOf(m.index, d.id).inputs]) for (const e of f.ends) for (const v of e.via) assert.ok(m.index.devices.get(v).opaqueTransit.length, v);
+    }
+  }
+  assert.ok(compared > 100 && reached > 20, `compared ${compared} ports, ${reached} far ends through a transit`);
+});
+
+/**
+ * A web at the model limits (40 PDUs × 480 ports in one transit group each, on shared buses of 64 endpoints,
+ * with a leaf supply and load on every bus; ~20,000 ports, 1.5 MiB): one device's panel counts the work it
+ * does, not the time. The work grows with the model, not with ports × model (it was minutes, F1).
+ */
+function pduWeb(D, P, cls) {
+  let y = 'netatlas: 1\ndevices:\n';
+  const ports = Array.from({ length: P }, (_, j) => 'p' + j);
+  for (let i = 0; i < D; i++) y += `  - id: d${i}\n    type: power\n    kind: pdu\n    interfaces: [${ports.map((p) => `{id: ${p}, stack: opaque}`).join(', ')}]\n    opaque_transit: [{ports: [${ports.join(', ')}]}]\n`;
+  const total = D * P;
+  const buses = Math.ceil(total / 62);
+  for (let b = 0; b < buses; b++) y += `  - {id: leaf${b}, type: sensor, interfaces: [{id: q0, stack: opaque}, {id: q1, stack: opaque}]}\n`;
+  const attr = (j) => (cls === 'power' ? `role: ${j % 2 ? 'load' : 'supply'}` : `data: ${j % 2 ? 'receive' : 'send'}`);
+  y += 'interconnects:\n';
+  for (let b = 0; b < buses; b++) {
+    y += `  - id: b${b}\n    class: ${cls}\n    topology: shared\n    technology: {name: "24 V DC"}\n    endpoints:\n`;
+    for (let k = b * 62; k < Math.min(total, (b + 1) * 62); k++) y += `      - {port: "d${Math.floor(k / P)}:p${k % P}", ${attr(k % P)}}\n`;
+    y += `      - {port: "leaf${b}:q0", ${attr(0)}}\n      - {port: "leaf${b}:q1", ${attr(1)}}\n`;
+  }
+  return y;
+}
+
+test('one device\'s power and signal facts cost work linear in the model, at the model limits', () => {
+  const perEndpoint = {};
+  for (const [D, P] of [[10, 100], [40, 480]])
+    for (const cls of ['power', 'signal']) {
+      const text = pduWeb(D, P, cls);
+      const m = model(text);
+      const eps = m.interconnects.reduce((n, i) => n + i.endpoints.length, 0);
+      PS.powerSignalWork.steps = 0;
+      const dev = `d${D - 1}`;
+      const pb = PS.poweredBy(m.index, dev);
+      PS.suppliesOf(m.index, dev);
+      const sig = PS.signalsOf(m.index, dev);
+      const first = PS.powerSignalWork.steps;
+      // the graphs are built once per model: another device's panel only reads them
+      PS.powerSignalWork.steps = 0;
+      PS.poweredBy(m.index, 'd0');
+      PS.suppliesOf(m.index, 'd0');
+      PS.signalsOf(m.index, 'd0');
+      const again = PS.powerSignalWork.steps;
+      perEndpoint[`${cls} ${D}x${P}`] = first / eps;
+      assert.ok(first <= 30 * eps, `${cls} ${D}x${P}: ${first} steps for ${eps} endpoints`);
+      assert.ok(again <= P * PS.MAX_ENDS * (2 * PS.MAX_VIA + 4), `${cls} ${D}x${P}: ${again} steps for the second device`);
+      // the lists are bounded and say so: every supply / output of the web reaches this port
+      const feeds = cls === 'power' ? pb : sig.inputs;
+      assert.equal(feeds.length, P / 2);
+      for (const f of feeds) {
+        assert.equal(f.ends.length, D * P > 2000 ? PS.MAX_ENDS : f.ends.length);
+        assert.ok(f.ends.every((e) => /^leaf\d+$/.test(e.device)), 'only the leaves pass nothing on');
+      }
+      if (D * P > 2000) assert.ok(feeds.every((f) => f.more === true));
+    }
+  // linear: the work per endpoint does not grow with the model (×10 the size)
+  for (const cls of ['power', 'signal']) assert.ok(perEndpoint[`${cls} 40x480`] <= 1.5 * perEndpoint[`${cls} 10x100`], JSON.stringify(perEndpoint));
+});
+
+test('a long chain names the nearest pass-through devices and says there are more', () => {
+  const N = 20;
+  let y = 'netatlas: 1\ndevices:\n  - {id: src, type: power, interfaces: [{id: o, stack: opaque}]}\n  - {id: l, type: drive, interfaces: [{id: i, stack: opaque}]}\n';
+  for (let i = 0; i < N; i++) y += `  - {id: b${i}, type: connection_box, interfaces: [{id: in, stack: opaque}, {id: out, stack: opaque}], opaque_transit: [{ports: [in, out]}]}\n`;
+  y += 'interconnects:\n';
+  const line = (id, s, l) => `  - {id: ${id}, class: power, topology: point_to_point, technology: {name: 24 V DC}, endpoints: [{port: "${s}", role: supply}, {port: "${l}", role: load}]}\n`;
+  y += line('c0', 'src:o', 'b0:in');
+  for (let i = 1; i < N; i++) y += line(`c${i}`, `b${i - 1}:out`, `b${i}:in`);
+  y += line('cl', `b${N - 1}:out`, 'l:i');
+  const m = model(y);
+  const [e] = PS.poweredBy(m.index, 'l')[0].ends;
+  assert.equal(e.device, 'src');
+  assert.deepEqual(e.via, Array.from({ length: PS.MAX_VIA }, (_, k) => `b${N - 1 - k}`));
+  assert.equal(e.viaMore, true);
+  const [d] = PS.suppliesOf(m.index, 'src')[0].ends;
+  assert.deepEqual([d.device, d.via[0], d.viaMore], ['l', 'b0', true]);
+});

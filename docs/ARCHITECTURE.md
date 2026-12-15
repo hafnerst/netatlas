@@ -527,10 +527,15 @@ out of `sim/`.
   (`opaqueRoute` refuses a signal or power source and never transits onto
   one). A transit group passes on one class. What follows from them for a
   device — Powered by, Supplies, signal inputs and outputs — is derived
-  once, in `model/power-signal.ts` (a breadth-first walk through the
-  pass-through devices' transit groups that visits each port once, so a
-  loop of PDUs ends); the details panel, the design report and the cable
-  plan read it from there.
+  in `model/power-signal.ts`, which the details panel reads. Each kind of
+  walk (towards the supplies, the loads, a signal's outputs, inputs,
+  monitors) is a graph of interconnects and transit groups built once per
+  model (memoised on its index); its strongly connected components (a
+  loop of PDUs is one) each get their far ends from their successors',
+  nearest first and at most `MAX_ENDS` per port (`more`), with `via`
+  capped at `MAX_VIA` devices (`viaMore`). A panel call is then linear in
+  the model, whatever its loops or ports per device: the model is
+  untrusted, and a walk per port was minutes on a model at the limits.
   *Trade-off:* nothing electrical is modelled (voltage, current,
   polarity), and a power failure does not reach the outage or
   single-point analyses: they stay about the IP side.

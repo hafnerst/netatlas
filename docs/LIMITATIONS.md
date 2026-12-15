@@ -1064,6 +1064,10 @@ report and the cable plan.
   box does not show in Outage impact, Single points of failure or the
   simulation. *Powered by* is read from the model, not computed from a
   failure.
+* **Long power and signal lists are cut.** A port lists its 32 nearest
+  supplies, loads, inputs or outputs, and a way names at most 16
+  pass-through devices; in a loop of PDUs the devices named are one way
+  round, not necessarily the shortest from that port.
 * **Signals are not simulated.** A signal or power interconnect carries no
   illustrative data, no `traffic:`, and no timing or waveform.
 * **Nothing electrical is checked.** Voltage, current, impedance, polarity,
