@@ -10,7 +10,7 @@
  * shown.
  */
 import { DOC_BADGE, docRawOf, docsOf } from '../diagram/doc-badges';
-import { DocSuggestion, docHref, docLabel, docOpenUrl } from '../model/doc-link';
+import { DocSuggestion, docExportHref, docHref, docLabel, docOpenUrl } from '../model/doc-link';
 import { Model } from '../model/types';
 import { SVG_NS, el } from './dom';
 
@@ -71,7 +71,10 @@ export function linkDocIcons(svg: Element, doc: Document, model: Model): number 
   let n = 0;
   for (let i = 0; i < icons.length; i++) {
     const g = icons[i];
-    const hrefs = docsOf(model, g.getAttribute('data-doc-of') || '');
+    // as every export writes it: the parsed URL (docExportHref), never the text as written
+    const hrefs = docsOf(model, g.getAttribute('data-doc-of') || '')
+      .map((h) => docExportHref(h))
+      .filter((h): h is string => h !== null);
     if (!hrefs.length || !g.parentNode) continue;
     if (hrefs.length > 1) {
       // several links: the stacked icon of the screen can't open a menu in a picture, so one small icon per link, side by side from the front box

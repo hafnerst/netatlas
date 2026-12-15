@@ -147,3 +147,50 @@ test('SVG export: an icon of several links becomes one hyperlink icon per link, 
   }
   assert.ok(!svg.all().some((e) => e.classes().includes('doc-back')), 'the stack is gone');
 });
+
+// An exported link is the parsed URL, never the model's text: a viewer that is not a browser parses `\`,
+// user info and a non-ASCII host differently (AGENTS.md; docExportHref in model/doc-link.ts).
+const HOSTILE = ['https://evil.example\\@good.example/a', 'https://bücher.example/ä?x=1', 'runbooks/rel.pdf'];
+const PARSED = ['https://evil.example/@good.example/a', 'https://xn--bcher-kva.example/%C3%A4?x=1'];
+const HOSTILE_TEXT = `netatlas: 1
+devices:
+  - {id: a, type: router, doc: ${JSON.stringify(HOSTILE)}, interfaces: [{id: e0, ip: 10.0.0.1/24}]}
+  - {id: b, type: router, doc: ${JSON.stringify([HOSTILE[0]])}, interfaces: [{id: e0, ip: 10.0.0.2/24}]}
+links:
+  - {id: l1, a: "a:e0", b: "b:e0"}
+`;
+const DR = load('diagram/drawio.js');
+const DL = load('model/doc-link.js');
+
+test('docExportHref: relative as it is, absolute as the parsed URL, null when it does not parse', () => {
+  assert.equal(DL.docExportHref('runbooks/a.pdf'), 'runbooks/a.pdf');
+  assert.equal(DL.docExportHref(HOSTILE[0]), PARSED[0]);
+  assert.equal(DL.docExportHref(HOSTILE[1]), PARSED[1]);
+  assert.equal(DL.docExportHref('https://'), null);
+});
+
+test('SVG and draw.io write the parsed URL of a link with a backslash and user info, and of an IDN host', () => {
+  const r = validate.loadModel(HOSTILE_TEXT);
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  // SVG: one hyperlink per link of device a (b has one link), the href and the title the parsed URL; the relative one stays relative
+  const d = dom();
+  const svg = new d.El('svg');
+  const build = (v) => {
+    const e = new d.El(v.tag);
+    e.attrs = { ...v.attrs };
+    for (const c of v.children || []) e.appendChild(build(c));
+    return e;
+  };
+  svg.appendChild(build(B.docBadge('device:a', B.docsOf(r.model, 'device:a'), 40, 40)));
+  svg.appendChild(build(B.docBadge('device:b', B.docsOf(r.model, 'device:b'), 90, 40)));
+  D.linkDocIcons(svg, d, r.model);
+  const as = svg.all().filter((e) => e.tag === 'a');
+  assert.deepEqual(as.map((a) => a.attrs.href), [...PARSED, 'runbooks/rel.pdf', PARSED[0]]);
+  for (const a of as) assert.equal(a.children[0].textContent, a.attrs.href, 'the title shows the parsed URL');
+  // draw.io: the link attribute of each icon cell is the parsed URL; the model's text is nowhere in the file
+  const text = DR.drawioModelFile(r.model, 'test', () => []).text;
+  const links = [...text.matchAll(/\slink="([^"]*)"/g)].map((m) => m[1]);
+  for (const p of PARSED) assert.ok(links.includes(p), `${p} is a draw.io link`);
+  assert.ok(links.every((l) => /^(https?|file):/.test(l)), links.join());
+  assert.doesNotMatch(text, /link="[^"]*(\\|bücher)/);
+});
