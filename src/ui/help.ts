@@ -753,7 +753,7 @@ const MANUAL: Section[] = [
     ],
     notes: [
       'The whole model, comments included, is in the link. It stays in the browser history (and in a synced history, on your other devices) and wherever the link is pasted: share it only as you would share the model.',
-      'View only is a convenience for showing a model, not protection: anyone can remove `&mode=view` from the address or choose **Allow editing**, and the whole model is in the link. Do not use it to keep a model secret or unchangeable; for that, share an export (the diagrams, the design report as HTML or PDF).',
+      'View only is a convenience for showing a model, not protection: anyone can remove `&mode=view` from the address or choose **Allow editing**, and the whole model is in the link. To share a model that can’t be edited, share an export (the diagrams, the design report as HTML or PDF). Nothing you share stays secret: an export, too, carries most of the model (addresses, VLANs, ids).',
       'A link from someone else is like a file from them: open it only from people you trust. The model can hold documentation links that lead anywhere, and nothing in it is checked beyond what opening a file checks.',
       'The link keeps the address of the page without any `?…` part: a token or a signature in the page’s address does not travel in the link. If the page needs one, add it by hand.',
       'Pasting a link into the address bar of a tab that already shows NetAtlas opens it there, asking first when the model has unsaved changes. The address bar names a linked model only while it is open: opening another model or closing it takes the link out, so a reload then starts empty.',
