@@ -92004,12 +92004,12 @@ return d ? (0, order_1.sortedByName)(d.dnsNames.filter((x) => x.interfaces.index
 }
 function farEndLi(model, e) {
 const d = model.index.devices.get(e.device);
-return (0, scene_1.h)('span', {}, [refLink('device:' + e.device, (d === null || d === void 0 ? void 0 : d.label) || e.device), (0, scene_1.h)('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), e.via.length ? (0, scene_1.h)('span', { class: 'muted' }, ' via ' + e.via.join(', ')) : null]);
+return (0, scene_1.h)('span', {}, [refLink('device:' + e.device, (d === null || d === void 0 ? void 0 : d.label) || e.device), (0, scene_1.h)('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), e.via.length ? (0, scene_1.h)('span', { class: 'muted' }, ' via ' + e.via.join(', ') + (e.viaMore ? ', … and more devices' : '')) : null]);
 }
 function feedLi(model, f, none, extra = []) {
 const ends = [];
 f.ends.forEach((e, k) => ends.push(...(k ? [(0, scene_1.h)('span', {}, ', ')] : []), farEndLi(model, e)));
-return (0, scene_1.h)('li', {}, [(0, scene_1.h)('code', {}, f.port), (0, scene_1.h)('span', { class: 'muted' }, ` (${f.technology}) `), ...(f.ends.length ? ends : [(0, scene_1.h)('span', { class: 'muted' }, none)]), ...extra]);
+return (0, scene_1.h)('li', {}, [(0, scene_1.h)('code', {}, f.port), (0, scene_1.h)('span', { class: 'muted' }, ` (${f.technology}) `), ...(f.ends.length ? ends : [(0, scene_1.h)('span', { class: 'muted' }, none)]), ...(f.more ? [(0, scene_1.h)('span', { class: 'muted', 'data-more': '' }, ` … and more (the nearest ${power_signal_1.MAX_ENDS} are listed)`)] : []), ...extra]);
 }
 function powerSignalSections(model, device) {
 const idx = model.index;
@@ -92524,93 +92524,342 @@ return [[op ? op.label.toLowerCase() : 'operation not set', tech ? tech.label : 
 __defs["model/power-signal"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.powerSignalWork = exports.MAX_VIA = exports.MAX_ENDS = void 0;
 exports.poweredBy = poweredBy;
 exports.suppliesOf = suppliesOf;
 exports.signalsOf = signalsOf;
 exports.powerSources = powerSources;
 exports.powerLoads = powerLoads;
 const interconnect_1 = __req("model/interconnect");
-const MAX_DEPTH = 64;
+exports.MAX_ENDS = 32;
+exports.MAX_VIA = 16;
+exports.powerSignalWork = { steps: 0 };
 const cmpS = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const keyOf = (a) => `${a.device}:${a.port}`;
-function walk(index, start, cls, far, onward) {
-const out = new Map();
-const seen = new Set([keyOf(start.a)]);
-let layer = [{ ...start, via: [] }];
-for (let depth = 0; depth < MAX_DEPTH && layer.length; depth++) {
-const next = [];
-for (const st of layer) {
-const ends = st.ic.endpoints.filter((b) => b !== st.a && far(b)).sort((x, y) => cmpS(keyOf(x), keyOf(y)));
-for (const b of ends) {
-const k = keyOf(b);
-if (seen.has(k))
+const memo = new WeakMap();
+function sharedOf(index) {
+let s = memo.get(index);
+if (s)
+return s;
+const att = new Map();
+for (const ic of index.interconnects.values())
+for (const a of ic.endpoints) {
+exports.powerSignalWork.steps++;
+const k = keyOf(a);
+if (!att.has(k))
+att.set(k, { ic, a });
+}
+const group = new Map();
+const groups = [];
+for (const d of Array.from(index.devices.values()).sort((x, y) => cmpS(x.id, y.id)))
+for (const g of d.opaqueTransit) {
+const gi = groups.length;
+groups.push({ device: d.id, ports: g.ports.slice().sort(cmpS) });
+for (const p of g.ports) {
+exports.powerSignalWork.steps++;
+const k = `${d.id}:${p}`;
+if (!group.has(k))
+group.set(k, gi);
+}
+}
+s = { att, group, groups, graphs: new Map() };
+memo.set(index, s);
+return s;
+}
+function graphOf(index, name, cls, far, onward) {
+const sh = sharedOf(index);
+const known = sh.graphs.get(name);
+if (known)
+return known;
+const ics = Array.from(index.interconnects.values()).filter((ic) => ic.class === cls).sort((x, y) => cmpS(x.id, y.id));
+const nodeOfIc = new Map();
+const icId = [];
+const groupDevice = [];
+for (const ic of ics) {
+nodeOfIc.set(ic.id, icId.length);
+icId.push(ic.id);
+groupDevice.push(null);
+}
+const onwardOf = new Map();
+const groupNode = new Map();
+const onwardList = (gi) => {
+let l = onwardOf.get(gi);
+if (l)
+return l;
+l = [];
+const g = sh.groups[gi];
+for (const p of g.ports) {
+exports.powerSignalWork.steps++;
+const at = sh.att.get(`${g.device}:${p}`);
+if (at && at.ic.class === cls && onward(at.a))
+l.push({ port: p, node: nodeOfIc.get(at.ic.id) });
+}
+onwardOf.set(gi, l);
+return l;
+};
+const out = ics.map(() => []);
+const terminals = ics.map(() => []);
+ics.forEach((ic, n) => {
+const into = new Set();
+for (const b of ic.endpoints.slice().sort((x, y) => cmpS(keyOf(x), keyOf(y)))) {
+exports.powerSignalWork.steps++;
+if (!far(b))
 continue;
-seen.add(k);
-const dev = index.devices.get(b.device);
-const group = dev ? dev.opaqueTransit.find((g) => g.ports.indexOf(b.port) >= 0) : undefined;
-const on = [];
-let looped = false;
-if (group)
-for (const p of group.ports.slice().sort(cmpS)) {
-if (p === b.port)
-continue;
-const at = (0, interconnect_1.attachmentOf)(index, `${b.device}:${p}`);
-if (!at || at.ic.class !== cls || !onward(at.a))
-continue;
-if (seen.has(keyOf(at.a)))
-looped = true;
-else
-on.push(at);
-}
-if (!on.length) {
-if (looped)
-continue;
-if (b.device !== start.a.device && !out.has(k))
-out.set(k, { device: b.device, port: b.port, ic: st.ic.id, via: st.via });
+const gi = sh.group.get(keyOf(b));
+const on = gi === undefined ? [] : onwardList(gi);
+if (gi === undefined || !on.some((o) => o.port !== b.port)) {
+terminals[n].push(b);
 continue;
 }
-for (const at of on) {
-seen.add(keyOf(at.a));
-next.push({ ...at, via: st.via.concat([b.device]) });
+let g = groupNode.get(gi);
+if (g === undefined) {
+g = icId.length;
+groupNode.set(gi, g);
+icId.push(null);
+groupDevice.push(sh.groups[gi].device);
+const succ = Array.from(new Set(on.map((o) => o.node))).sort((x, y) => x - y);
+out.push(succ);
+terminals.push([]);
+}
+if (!into.has(g)) {
+into.add(g);
+out[n].push(g);
+}
+}
+});
+const N = icId.length;
+const rev = Array.from({ length: N }, () => []);
+for (let v = 0; v < N; v++)
+for (const w of out[v])
+rev[w].push(v);
+const graph = { nodeOfIc, icId, groupDevice, out, rev, terminals, comp: new Int32Array(N).fill(-1), local: new Int32Array(N), comps: [] };
+components(graph);
+sh.graphs.set(name, graph);
+return graph;
+}
+function components(g) {
+const N = g.icId.length;
+const idx = new Int32Array(N).fill(-1);
+const low = new Int32Array(N);
+const onStack = new Uint8Array(N);
+const stack = [];
+let counter = 0;
+for (let s = 0; s < N; s++) {
+if (idx[s] >= 0)
+continue;
+const call = [[s, 0]];
+idx[s] = low[s] = counter++;
+stack.push(s);
+onStack[s] = 1;
+while (call.length) {
+const top = call[call.length - 1];
+const v = top[0];
+if (top[1] < g.out[v].length) {
+const w = g.out[v][top[1]++];
+exports.powerSignalWork.steps++;
+if (idx[w] < 0) {
+idx[w] = low[w] = counter++;
+stack.push(w);
+onStack[w] = 1;
+call.push([w, 0]);
+}
+else if (onStack[w])
+low[v] = Math.min(low[v], idx[w]);
+continue;
+}
+call.pop();
+if (call.length) {
+const u = call[call.length - 1][0];
+low[u] = Math.min(low[u], low[v]);
+}
+if (low[v] !== idx[v])
+continue;
+const members = [];
+for (;;) {
+const w = stack.pop();
+onStack[w] = 0;
+members.push(w);
+if (w === v)
+break;
+}
+members.sort((x, y) => x - y);
+const ci = g.comps.length;
+members.forEach((m, k) => {
+g.comp[m] = ci;
+g.local[m] = k;
+});
+const c = { members, entries: [], more: false, rootDist: null, toward: new Map() };
+g.comps.push(c);
+if (members.length > 1)
+c.rootDist = bfs(g, ci, members[0], g.out).dist;
+derive(g, ci);
 }
 }
 }
-layer = next;
+function bfs(g, ci, from, adj) {
+const c = g.comps[ci];
+const dist = new Int32Array(c.members.length).fill(-1);
+const next = new Int32Array(c.members.length).fill(-1);
+dist[g.local[from]] = 0;
+let layer = [from];
+while (layer.length) {
+const nl = [];
+for (const v of layer)
+for (const w of adj[v]) {
+exports.powerSignalWork.steps++;
+if (g.comp[w] !== ci || dist[g.local[w]] >= 0)
+continue;
+dist[g.local[w]] = dist[g.local[v]] + 1;
+next[g.local[w]] = v;
+nl.push(w);
 }
-return Array.from(out.values()).sort((x, y) => cmpS(keyOf(x), keyOf(y)));
+layer = nl;
+}
+return { next, dist };
+}
+function toward(g, ci, m) {
+const c = g.comps[ci];
+let t = c.toward.get(m);
+if (!t) {
+t = bfs(g, ci, m, g.rev);
+c.toward.set(m, t);
+}
+return t;
+}
+function inside(g, ci, s, m) {
+return s === m ? 0 : toward(g, ci, m).dist[g.local[s]];
+}
+function derive(g, ci) {
+const c = g.comps[ci];
+const best = new Map();
+let more = false;
+const take = (e, len) => {
+exports.powerSignalWork.steps++;
+const had = best.get(e.key);
+if (!had || len < had.len)
+best.set(e.key, { e, len });
+};
+for (const m of c.members) {
+const base = c.rootDist ? c.rootDist[g.local[m]] : 0;
+const id = g.icId[m];
+if (id !== null)
+for (const t of g.terminals[m])
+take({ key: keyOf(t), device: t.device, port: t.port, ic: id, m, next: null, tail: 0 }, base);
+for (const n of g.out[m]) {
+const cj = g.comp[n];
+if (cj === ci)
+continue;
+const child = g.comps[cj];
+if (child.more)
+more = true;
+for (const ce of child.entries) {
+const tail = 1 + (child.rootDist ? inside(g, cj, n, ce.m) : 0) + ce.tail;
+take({ key: ce.key, device: ce.device, port: ce.port, ic: ce.ic, m, next: { c: n, child: ce }, tail }, base + tail);
+}
+}
+}
+const all = Array.from(best.values()).sort((x, y) => x.len - y.len || cmpS(x.e.key, y.e.key));
+if (all.length > exports.MAX_ENDS)
+more = true;
+c.entries = all.slice(0, exports.MAX_ENDS).map((x) => x.e);
+c.more = more;
+}
+function viaOf(g, s, e) {
+const via = [];
+const add = (node) => {
+const d = g.groupDevice[node];
+if (d !== null)
+via.push(d);
+return via.length > exports.MAX_VIA;
+};
+let x = s;
+let cur = e;
+while (cur) {
+const ci = g.comp[x];
+if (g.comps[ci].rootDist) {
+const t = toward(g, ci, cur.m);
+while (x !== cur.m) {
+exports.powerSignalWork.steps++;
+if (add(x))
+return { via: via.slice(0, exports.MAX_VIA), more: true };
+x = t.next[g.local[x]];
+}
+}
+if (!cur.next)
+break;
+exports.powerSignalWork.steps++;
+if (add(cur.m))
+return { via: via.slice(0, exports.MAX_VIA), more: true };
+x = cur.next.c;
+cur = cur.next.child;
+}
+return { via, more: false };
 }
 function ownAttachments(index, device, cls) {
 const dev = index.devices.get(device);
 if (!dev)
 return [];
+const sh = sharedOf(index);
 const out = [];
 for (const p of dev.opaquePorts.slice().sort((x, y) => cmpS(x.id, y.id))) {
-const at = (0, interconnect_1.attachmentOf)(index, `${device}:${p.id}`);
+const at = sh.att.get(`${device}:${p.id}`);
 if (at && at.ic.class === cls)
 out.push(at);
 }
 return out;
 }
-const feed = (at, ends) => ({ port: at.a.port, ic: at.ic.id, technology: (0, interconnect_1.technologyText)(at.ic), ends });
-function poweredBy(index, device) {
-return ownAttachments(index, device, 'power')
-.filter((at) => at.a.role === 'load')
-.map((at) => feed(at, walk(index, at, 'power', (b) => b.role === 'supply', (b) => b.role === 'load')));
+function reach(g, at) {
+const n = g.nodeOfIc.get(at.ic.id);
+if (n === undefined)
+return { ends: [], more: false };
+const c = g.comps[g.comp[n]];
+const ends = [];
+for (const e of c.entries) {
+if (e.device === at.a.device)
+continue;
+const v = viaOf(g, n, e);
+ends.push(v.more ? { device: e.device, port: e.port, ic: e.ic, via: v.via, viaMore: true } : { device: e.device, port: e.port, ic: e.ic, via: v.via });
 }
-function suppliesOf(index, device) {
-return ownAttachments(index, device, 'power')
-.filter((at) => at.a.role === 'supply')
-.map((at) => feed(at, walk(index, at, 'power', (b) => b.role === 'load', (b) => b.role === 'supply')));
+ends.sort((x, y) => cmpS(keyOf(x), keyOf(y)));
+return { ends, more: c.more };
 }
+function feed(at, r) {
+const f = { port: at.a.port, ic: at.ic.id, technology: (0, interconnect_1.technologyText)(at.ic), ends: r.ends };
+if (r.more)
+f.more = true;
+return f;
+}
+const isSupply = (a) => a.role === 'supply';
+const isLoad = (a) => a.role === 'load';
 const isOutput = (a) => a.role !== 'monitor' && a.data !== 'receive';
 const isInput = (a) => a.role !== 'monitor' && a.data !== 'send';
+const isMonitor = (a) => a.role === 'monitor';
+const toSupplies = (index) => graphOf(index, 'power>supply', 'power', isSupply, isLoad);
+const toLoads = (index) => graphOf(index, 'power>load', 'power', isLoad, isSupply);
+const toOutputs = (index) => graphOf(index, 'signal>output', 'signal', isOutput, isInput);
+const toInputs = (index) => graphOf(index, 'signal>input', 'signal', isInput, isOutput);
+const toMonitors = (index) => graphOf(index, 'signal>monitor', 'signal', isMonitor, isOutput);
+function poweredBy(index, device) {
+const own = ownAttachments(index, device, 'power').filter((at) => isLoad(at.a));
+if (!own.length)
+return [];
+const g = toSupplies(index);
+return own.map((at) => feed(at, reach(g, at)));
+}
+function suppliesOf(index, device) {
+const own = ownAttachments(index, device, 'power').filter((at) => isSupply(at.a));
+if (!own.length)
+return [];
+const g = toLoads(index);
+return own.map((at) => feed(at, reach(g, at)));
+}
 function signalsOf(index, device) {
 const own = ownAttachments(index, device, 'signal');
-const inputs = own.filter((at) => isInput(at.a)).map((at) => feed(at, walk(index, at, 'signal', isOutput, isInput)));
-const outputs = own
-.filter((at) => isOutput(at.a))
-.map((at) => ({ ...feed(at, walk(index, at, 'signal', isInput, isOutput)), monitors: walk(index, at, 'signal', (b) => b.role === 'monitor', isOutput) }));
-const monitors = own.filter((at) => at.a.role === 'monitor').map((at) => feed(at, walk(index, at, 'signal', isOutput, isInput)));
+if (!own.length)
+return { inputs: [], outputs: [], monitors: [] };
+const inputs = own.filter((at) => isInput(at.a)).map((at) => feed(at, reach(toOutputs(index), at)));
+const outputs = own.filter((at) => isOutput(at.a)).map((at) => ({ ...feed(at, reach(toInputs(index), at)), monitors: reach(toMonitors(index), at).ends }));
+const monitors = own.filter((at) => isMonitor(at.a)).map((at) => feed(at, reach(toOutputs(index), at)));
 return { inputs, outputs, monitors };
 }
 function powerSources(index, device) {
