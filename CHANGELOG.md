@@ -22,6 +22,16 @@ a later one.
 
 ### Added
 
+* **Open a model from a link, copy a link to a model.** *File → Copy link to
+  this model* copies a link such as `netatlas.html#model=m1.…&view=logical`
+  that opens the model as it is now, unsaved changes included. The model
+  is compressed into the part after the `#`, so nothing is uploaded and it
+  works from a file, a web server and a bookmark; where the browser refuses
+  the clipboard the link is shown to copy by hand. The message gives the
+  link's length, warns above about 8,000 characters, and says that the
+  whole model, comments included, is in the link. A link that is cut,
+  damaged or larger than 2 MiB opens nothing and says why. See *Share a
+  model as a link* in the manual.
 * **Choose the edges ports sit on.** `port_sides: [left, right]` on a
   device keeps its ports in the Physical view on those edges; `side: top`
   on an interface (also a logical interface or an opaque port) puts that

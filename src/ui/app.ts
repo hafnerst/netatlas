@@ -14,6 +14,7 @@ import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpo
 import { Device, Endpoint, Model } from '../model/types';
 import { LogicalSide, Side } from '../model/port-sides';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
+import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, linkBase } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
 import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
@@ -309,6 +310,116 @@ export class App {
   }
 
   /**
+   * Open the model of a "#model=" link (the parameter's value, see model/model-link.ts) through the normal
+   * load: the same validation as a file. The model has no file: Save model as… asks where to write it.
+   * A link that can't be read opens nothing and says why (on the start screen, or in a dialog over an open model).
+   */
+  async openModelLink(param: string, view?: string | null, replace = false): Promise<LoadOutcome> {
+    const none: LoadOutcome = { ok: false, errors: [], warnings: [] };
+    const r = await decodeModelLink(param);
+    if ('error' in r) {
+      if (this.mdoc) {
+        void this.dialog({ help: 'open', title: 'Could not open the link', body: [r.error, ' Your current model is unchanged.'], buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
+        this.dropModelFragment();
+        return none;
+      }
+      return this.fail('the linked model', [{ severity: 'error', line: 0, path: '', message: r.error }], [], 'The link could not be read, so nothing was opened. Nothing was sent anywhere: the model is inside the link.');
+    }
+    if (this.mdoc) {
+      // at the start the link opens only if nothing was opened while it was decoded; a link entered later asks first
+      if (!replace) {
+        this.toast('The link was not opened: a model was opened meanwhile.');
+        this.dropModelFragment();
+        return none;
+      }
+      if (!(await this.confirmDiscard('Opening a link'))) {
+        this.dropModelFragment();
+        return none;
+      }
+    }
+    this.linkLoad = true;
+    let out: LoadOutcome;
+    try {
+      out = this.loadText(r.text, 'linked-model.yaml', 'example');
+    } finally {
+      this.linkLoad = false;
+    }
+    if (out.ok && (view === 'logical' || view === 'physical')) this.setView(view);
+    return out;
+  }
+
+  /** a model is being loaded from the address's own link: the address keeps it */
+  private linkLoad = false;
+
+  /**
+   * The address bar must not name a model that is no longer the one on screen: when another model is opened or
+   * the model is closed, "#model=…" is taken out of the address (a reload then starts empty). It stays while the
+   * linked model is open, so a reload reopens it.
+   */
+  private dropModelFragment(): void {
+    const win = this.doc.defaultView;
+    if (!win || this.linkLoad || !/(^#|&)model=/.test(win.location.hash)) return;
+    try {
+      win.history.replaceState(null, '', win.location.pathname + win.location.search);
+    } catch {
+      // a page that may not change its address keeps it
+    }
+  }
+
+  /** The parameters of the address's fragment ("a=b&c=d"), the last of each key. */
+  static hashParams(hash: string): Map<string, string> {
+    const params = new Map<string, string>();
+    for (const part of hash.replace(/^#/, '').split('&')) {
+      const i = part.indexOf('=');
+      if (i > 0) params.set(part.slice(0, i), part.slice(i + 1));
+    }
+    return params;
+  }
+
+  /**
+   * File → Copy link to this model: a link that opens the model as it is now (unsaved edits included).
+   * Where the browser refuses the clipboard, the link is shown in a dialog, selected, to copy by hand.
+   */
+  async copyModelLink(): Promise<boolean> {
+    const d = this.mdoc;
+    if (!d) return false;
+    const enc = await encodeModelLink(d.exportText());
+    if ('error' in enc) {
+      this.toast(enc.error);
+      return false;
+    }
+    const view = this.session ? this.session.state.view : 'physical';
+    const link = `${linkBase(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}`;
+    const notes = [`Link of ${link.length.toLocaleString('en-US')} characters.`];
+    if (d.dirty) notes.push('It holds the model as it is now, with your unsaved changes.');
+    if (link.length > MODEL_LINK_WARN_LENGTH) notes.push('Mail and chat tools may cut a link this long; a saved file is safer for a large model.');
+    notes.push('The whole model, comments included, is in the link: it stays in browser history and wherever you paste it.');
+    const nav = this.doc.defaultView ? this.doc.defaultView.navigator : null;
+    try {
+      if (!nav || !nav.clipboard) throw new Error('no clipboard');
+      await nav.clipboard.writeText(link);
+      this.toast('Link copied. ' + notes.join(' '));
+      return true;
+    } catch {
+      const ta = el(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': 'Link to this model', spellcheck: 'false' }) as HTMLTextAreaElement;
+      ta.value = link;
+      const done = this.dialog({
+        help: 'open',
+        title: 'Copy the link',
+        body: ['The browser did not allow copying here. Copy the link below (Ctrl+C); it is selected.', ta, el(this.doc, 'p', { class: 'small' }, [notes.join(' ')])],
+        buttons: [{ label: 'Close', value: 'ok', kind: 'primary' }],
+        focus: 'textarea',
+        ready: () => {
+          ta.focus();
+          ta.select();
+        },
+      });
+      await done;
+      return false;
+    }
+  }
+
+  /**
    * File → Open model…: the browser's open picker where there is one (the
    * model is then linked to the file, if the page may write it), else the
    * file input. Cancelling the picker changes nothing.
@@ -339,7 +450,8 @@ export class App {
   }
 
   /** Input that cannot be edited (YAML syntax error, not UTF-8 …): keep the current model, explain why. */
-  private fail(name: string, errors: Issue[], lines: string[]): LoadOutcome {
+  private fail(name: string, errors: Issue[], lines: string[], lead = ''): LoadOutcome {
+    this.loadErrorLead = lead;
     this.loadErrors = errors;
     this.loadErrorName = name;
     if (!this.mdoc) this.tab = 'problems';
@@ -358,6 +470,7 @@ export class App {
   }
 
   private openDoc(doc: ModelDoc, link: { handle?: WritableFile | null; example?: number } = {}): void {
+    this.dropModelFragment();
     const prevView = this.session ? this.session.state.view : 'physical';
     this.cancelConnection();
     this.mdoc = doc;
@@ -1065,6 +1178,7 @@ export class App {
    * starts clean.
    */
   closeModel(): void {
+    this.dropModelFragment();
     this.docMenu.close();
     this.cancelConnection();
     this.mdoc = null;
@@ -1853,14 +1967,18 @@ export class App {
     }
   }
 
+  /** a line for the "could not open" page that replaces the one about a file (a link that can't be read) */
+  private loadErrorLead = '';
+
   private showLoadErrors(): void {
     const box = this.$('errors');
     while (box.firstChild) box.removeChild(box.firstChild);
     const n = this.loadErrors.length;
     box.appendChild(el(this.doc, 'h2', {}, [`Could not open ${this.loadErrorName || 'the file'}`]));
+    const lead = this.loadErrorLead;
     box.appendChild(
       el(this.doc, 'p', { class: 'muted' }, [
-        `${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
+        lead || `${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
       ]),
     );
     box.appendChild(this.issueList(this.loadErrors, this.sourceLines));
@@ -1878,6 +1996,7 @@ export class App {
     if (this.mdoc) return;
     this.loadErrors = [];
     this.loadErrorName = '';
+    this.loadErrorLead = '';
     this.updateChrome();
   }
 
@@ -5292,6 +5411,12 @@ export class App {
     // closing / reloading the tab with unsaved edits
     const win = doc.defaultView;
     if (win) {
+      // a "#model=" link entered in this tab (the page itself is not reloaded): opens it, asking first when there are unsaved changes
+      win.addEventListener('hashchange', () => {
+        const p = App.hashParams(win.location.hash);
+        const m = p.get('model');
+        if (m !== undefined) void this.openModelLink(m, p.get('view'), true);
+      });
       win.addEventListener('beforeunload', (e) => {
         if (this.mdoc && this.mdoc.dirty) {
           e.preventDefault();
