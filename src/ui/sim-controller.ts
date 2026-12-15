@@ -1937,8 +1937,8 @@ export class SimController implements SimulationMode {
     this.streamForm = new StreamForm(doc, fh);
     this.ifaceForm = new IfaceForm(doc, fh);
     this.appForm = new AppForm(doc, fh);
-    // the non-IP interconnects: illustrative data and their failures (only for a model that has them)
-    const hasIc = this.host.model().interconnects.length > 0;
+    // the non-IP data interconnects: illustrative data and their failures (only for a model that has them; a signal or power line carries none)
+    const hasIc = this.host.model().interconnects.some((x) => x.class === 'data');
     this.opaqueForm = hasIc ? new OpaqueForm(doc, { sim: () => this.sim, send: (spec) => this.sendOpaque(spec) }) : null;
     this.opaqueFailForm = hasIc ? new OpaqueFailForm(doc, { sim: () => this.sim, fail: (what, key) => this.failOpaque(what, key) }) : null;
     const net = this.sec(doc, 'sim-act-net', 'Network events', [

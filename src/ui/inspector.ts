@@ -1533,7 +1533,7 @@ export class Editor {
       const known = TECHNOLOGY_SUGGESTIONS.find((t) => t.name.toLowerCase() === tname);
       const cls = this.icClassOf(base);
       g('Technology', [
-        this.field('Class', this.labelledSelect(base.concat('class'), o, IC_CLASSES.filter((c) => c !== 'data').map((c) => [c, CLASS_TEXT[c]] as [string, string]), CLASS_TEXT.data), base.concat('class'), 'Data (the default): bytes move along it. Signal: an analog or digital signal, trigger, encoder or motor phases. Power: a supply line, with supplies and loads. Only data interconnects carry illustrative data.'),
+        this.field('Class', this.labelledSelect(base.concat('class'), o, IC_CLASSES.filter((c) => c !== 'data').map((c) => [c, CLASS_TEXT[c]] as [string, string]), CLASS_TEXT.data, 'ic-class'), base.concat('class'), 'Data (the default): bytes move along it. Signal: an analog or digital signal, trigger, encoder or motor phases. Power: a supply line, with supplies and loads. Only data interconnects carry illustrative data.'),
         this.textField(base.concat('technology', 'name'), 'Technology *', 'icTechnology', 'text', technologySuggestions(cls), cls === 'power' ? 'Required: the supply, e.g. 24 V DC or 230 V AC. Suggestions only.' : 'Required. Suggestions only — any name may be written. Physical modelling: no protocol of it is simulated.', cls === 'power' ? '24 V DC, 230 V AC …' : cls === 'signal' ? 'TTL trigger, Analog 0–10 V …' : 'USB, RS-485, CAN, VME, PCIe …'),
         this.textField(base.concat('technology', 'version'), 'Version / revision', 'icTechnology', 'text', known ? known.versions : [], 'Text as written: "2.0", "FD", "revision B".'),
         this.field('Topology *', this.labelledSelect(base.concat('topology'), o, IC_TOPOLOGIES.map((t) => [t, TOPOLOGY_TEXT[t]] as [string, string]), 'Select topology'), base.concat('topology'), known ? `${known.name} is usually ${TOPOLOGY_TEXT[known.topology].toLowerCase()}.` : 'Point to point: exactly two ports. Shared: one medium (a bus) with its attachments.'),
@@ -4870,9 +4870,9 @@ export class Editor {
   }
 
   /** A select of [value, label] pairs at a path (a value that is not one of them is kept and marked). */
-  private labelledSelect(p: Path, order: string, options: Array<[string, string]>, emptyLabel: string): HTMLSelectElement {
+  private labelledSelect(p: Path, order: string, options: Array<[string, string]>, emptyLabel: string, t = 'text'): HTMLSelectElement {
     const cur = this.doc.text(p) || '';
-    const sel = this.e('select', { 'data-p': J(p), 'data-t': 'text', 'data-o': order }) as HTMLSelectElement;
+    const sel = this.e('select', { 'data-p': J(p), 'data-t': t, 'data-o': order }) as HTMLSelectElement;
     sel.appendChild(this.e('option', { value: '' }, [emptyLabel]));
     if (cur && !options.some((x) => x[0] === cur)) sel.appendChild(this.e('option', { value: cur }, [cur + ' (not supported)']));
     for (const [v, l] of options) sel.appendChild(this.e('option', { value: v }, [l]));
@@ -5980,6 +5980,11 @@ export class Editor {
         const key = target.getAttribute('data-key') as string;
         doc.setSnooping(Number(target.getAttribute('data-index')), key, val as '' | 'enabled' | 'disabled');
         note = `IGMP / MLD snooping of VLAN ${key.replace('-', '–')}: ${val || 'not configured (an error until chosen)'}.`;
+        break;
+      }
+      case 'ic-class': {
+        const gone = doc.setInterconnectClass(p.slice(0, -1), (trimmed || '') as '' | 'data' | 'signal' | 'power');
+        note = `${CLASS_TEXT[(trimmed || 'data') as IcClass]} interconnect.` + (gone.length ? ` Removed what it does not allow: ${gone.join(', ')}.` : '');
         break;
       }
       case 'text':

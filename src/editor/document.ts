@@ -1214,6 +1214,41 @@ export class ModelDoc {
     );
   }
 
+  /**
+   * An interconnect's class ('' or data: the default, key removed; signal; power) in one undo step. What the
+   * new class forbids goes with it: a power line has no access, protocol, traffic, data or system controller
+   * and only supply or load roles; a signal line the same minus data, with peer or monitor roles; a data line
+   * keeps what it has except the roles of the other classes. Returns what was removed, in words.
+   */
+  setInterconnectClass(path: Path, cls: '' | 'data' | 'signal' | 'power'): string[] {
+    const dropped: string[] = [];
+    this.change('Edit ' + this.label(path.concat('class')), () => {
+      if (cls === '' || cls === 'data') this.removeAt(path.concat('class'));
+      else this.setAt(path.concat('class'), strNode(cls), this.orderFor(path));
+      const allowed = cls === 'power' ? ['supply', 'load'] : cls === 'signal' ? ['peer', 'monitor'] : ['controller', 'target', 'controller_target', 'peer', 'monitor'];
+      if (cls === 'power' || cls === 'signal') for (const k of ['access', 'protocol', 'traffic']) if (this.get(path.concat(k))) {
+        this.removeAt(path.concat(k));
+        dropped.push(k);
+      }
+      const eps = this.get(path.concat('endpoints'));
+      if (!eps || eps.kind !== 'seq') return;
+      for (let j = 0; j < eps.items.length; j++) {
+        const ep = path.concat('endpoints', j);
+        const role = this.text(ep.concat('role'));
+        if (role && allowed.indexOf(role) < 0) {
+          this.removeAt(ep.concat('role'));
+          dropped.push('role ' + role);
+        }
+        const gone = cls === 'power' ? ['data', 'system_controller'] : cls === 'signal' ? ['system_controller'] : [];
+        for (const k of gone) if (this.get(ep.concat(k))) {
+          this.removeAt(ep.concat(k));
+          dropped.push(k);
+        }
+      }
+    });
+    return dropped;
+  }
+
   /** Set a text field; empty text removes the key (or list item). */
   setText(path: Path, text: string): void {
     this.change('Edit ' + this.label(path), () => {

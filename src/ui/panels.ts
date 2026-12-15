@@ -1,4 +1,5 @@
 /** Side-panel content (details, legend, relation list) as HTML VNodes. */
+import { FarEnd, PortFeed, poweredBy, signalsOf, suppliesOf } from '../model/power-signal';
 import { deviceKindLabel, deviceTypeLine, roleLabel } from '../model/device-types';
 import { sortedByName } from '../model/order';
 import { Attrs, CATEGORIES, Interface, LinkEnd, Model, ProtocolDef, RelEndpoint, Route, TunnelEnd, endpointText, ifaceKey, interfaceKindLabel, relationDevices, VpnService, VPN_OPERATIONS, VPN_TECHNOLOGIES } from '../model/types';
@@ -14,7 +15,7 @@ import { compareRoutes, identityLines, routeLine } from '../model/addresses';
 import { formatAddr } from '../analysis/ipmath';
 import { DEFAULT_STATIC_DISTANCE, resolveRoute } from '../analysis/routing';
 import { separationSummary } from '../analysis/separation';
-import { ACCESS_TEXT, DATA_TEXT, ROLE_BADGE, ROLE_TEXT, TOPOLOGY_TEXT, interconnectLabel, p2pArrow, technologyText } from '../model/interconnect';
+import { ACCESS_TEXT, CLASS_TEXT, DATA_TEXT, ROLE_BADGE, ROLE_TEXT, SIGNAL_DATA_TEXT, TOPOLOGY_TEXT, interconnectLabel, p2pArrow, technologyText } from '../model/interconnect';
 
 
 function refLink(ref: string, text: string): VNode {
@@ -248,6 +249,41 @@ function dnsOf(model: Model, i: Interface): string[] {
   return d ? sortedByName(d.dnsNames.filter((x) => x.interfaces.indexOf(i.id) >= 0).map((x) => x.name), (x) => x) : [];
 }
 
+/** A far end as a link to its device and port, with the pass-through devices it is reached "via". */
+function farEndLi(model: Model, e: FarEnd): VNode {
+  const d = model.index.devices.get(e.device);
+  return h('span', {}, [refLink('device:' + e.device, d?.label || e.device), h('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), e.via.length ? h('span', { class: 'muted' }, ' via ' + e.via.join(', ')) : null]);
+}
+
+/** One port's feed: "port (24 V DC): <far ends>" or what is missing. */
+function feedLi(model: Model, f: PortFeed, none: string, extra: VNode[] = []): VNode {
+  const ends: VNode[] = [];
+  f.ends.forEach((e, k) => ends.push(...(k ? [h('span', {}, ', ')] : []), farEndLi(model, e)));
+  return h('li', {}, [h('code', {}, f.port), h('span', { class: 'muted' }, ` (${f.technology}) `), ...(f.ends.length ? ends : [h('span', { class: 'muted' }, none)]), ...extra]);
+}
+
+/**
+ * A device's power and signals (model/power-signal.ts: through PDUs and
+ * connection boxes, derived once): what powers it, what it supplies, its
+ * signal inputs and outputs. Null for a device on no power or signal line.
+ */
+export function powerSignalSections(model: Model, device: string): VNode | null {
+  const idx = model.index;
+  const by = poweredBy(idx, device);
+  const sup = suppliesOf(idx, device);
+  const sig = signalsOf(idx, device);
+  const sections: VNode[] = [];
+  const sec = (title: string, key: string, items: VNode[]): void => {
+    if (items.length) sections.push(h('section', { 'data-list': key }, [h('h4', {}, title), h('ul', {}, items)]));
+  };
+  sec('Powered by', 'powered-by', by.map((f) => feedLi(model, f, 'no supply reaches it')));
+  sec('Supplies', 'supplies', sup.map((f) => feedLi(model, f, 'no load')));
+  sec('Signal inputs', 'signal-in', sig.inputs.map((f) => feedLi(model, f, 'nothing drives it')));
+  sec('Signal outputs', 'signal-out', sig.outputs.map((f) => feedLi(model, f, 'drives nothing', f.monitors.length ? [h('span', { class: 'muted' }, ' · watched by '), ...f.monitors.flatMap((e, k) => (k ? [h('span', {}, ', '), farEndLi(model, e)] : [farEndLi(model, e)]))] : [])));
+  sec('Signal monitors', 'signal-monitor', sig.monitors.map((f) => feedLi(model, f, 'sees no output')));
+  return sections.length ? h('div', { class: 'power-signal' }, sections) : null;
+}
+
 /** Details for the selected entity. */
 export function detailsFor(model: Model, ref: string, status: IssueCount | null = null): VNode {
   const header = (): VNode => {
@@ -258,26 +294,27 @@ export function detailsFor(model: Model, ref: string, status: IssueCount | null 
   const ix = model.index;
   const kids: Array<VNode | null> = [];
   // the non-IP side: an interconnect, an opaque port (physical modelling only)
-  const icNote = h('p', { class: 'muted small' }, 'Non-IP: physical modelling only — no protocol of it is simulated; the IP side never uses it. Illustrative data can be sent along it in a simulation.');
   if (kind === 'interconnect' || (kind === 'iface' && ix.opaquePorts.has(id))) {
     const ic = ix.interconnects.get(kind === 'interconnect' ? id : ix.portInterconnect.get(id) || '');
+    const icNote = h('p', { class: 'muted small' }, ic && ic.class !== 'data' ? `${CLASS_TEXT[ic.class]} line: physical modelling only — nothing electrical is checked and no data is simulated along it.` : 'Non-IP: physical modelling only — no protocol of it is simulated; the IP side never uses it. Illustrative data can be sent along it in a simulation.');
     kids.push(header());
     if (kind === 'iface') {
       const e = ic ? ic.endpoints.find((x) => `${x.device}:${x.port}` === id) : undefined;
-      kids.push(kv([['interconnect', ic ? refLink('interconnect:' + ic.id, interconnectLabel(ic)) : 'none: on no interconnect'], ['role', e ? ROLE_TEXT[e.role] + (e.systemController ? ', system controller' : '') : undefined], ['data', e ? DATA_TEXT[e.data] : undefined], ['description', (ix.opaquePorts.get(id) as { description?: string }).description]]));
+      kids.push(kv([['interconnect', ic ? refLink('interconnect:' + ic.id, interconnectLabel(ic)) : 'none: on no interconnect'], ['role', e ? ROLE_TEXT[e.role] + (e.systemController ? ', system controller' : '') : undefined], [ic && ic.class === 'signal' ? 'direction' : 'data', e && ic && ic.class !== 'power' ? (ic.class === 'signal' ? SIGNAL_DATA_TEXT : DATA_TEXT)[e.data] : undefined], ['description', (ix.opaquePorts.get(id) as { description?: string }).description]]));
     } else if (ic) {
       kids.push(
         kv([
+          ['class', ic.class !== 'data' ? CLASS_TEXT[ic.class] : undefined],
           ['technology', technologyText(ic)],
           ['carries', ic.protocol ? `${ic.protocol.name}${ic.protocol.version ? ' ' + ic.protocol.version : ''}` : undefined],
           ['connector', ic.connector],
           ['topology', TOPOLOGY_TEXT[ic.topology]],
-          ['access', ACCESS_TEXT[ic.access]],
+          ['access', ic.class === 'data' ? ACCESS_TEXT[ic.access] : undefined],
           ['direction', ic.topology === 'point_to_point' ? p2pArrow(ic) || 'none' : undefined],
           ['description', ic.description],
         ]),
       );
-      kids.push(list('Endpoints', ic.endpoints.map((e) => h('li', {}, [refLink('device:' + e.device, ix.devices.get(e.device)?.label || e.device), h('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), h('span', { class: 'muted' }, ` — ${ROLE_TEXT[e.role]}${e.systemController ? ', system controller' : ''}; ${DATA_TEXT[e.data].toLowerCase()}`)]))));
+      kids.push(list('Endpoints', ic.endpoints.map((e) => h('li', {}, [refLink('device:' + e.device, ix.devices.get(e.device)?.label || e.device), h('span', {}, ' '), refLink(`iface:${e.device}:${e.port}`, e.port), h('span', { class: 'muted' }, ` — ${ROLE_TEXT[e.role]}${e.systemController ? ', system controller' : ''}${ic.class === 'power' ? '' : '; ' + (ic.class === 'signal' ? SIGNAL_DATA_TEXT : DATA_TEXT)[e.data].toLowerCase()}`)]))));
       kids.push(attrsTable('Attributes', ic.attrs));
     }
     kids.push(icNote);
@@ -302,6 +339,9 @@ export function detailsFor(model: Model, ref: string, status: IssueCount | null 
     );
     // a Security gateway's policy, in words: implementation, domains, directions, the rules in order, the default deny
     if (d.separation) kids.push(h('section', { 'data-list': 'separation' }, [h('h4', {}, 'Domain separation'), h('ul', { class: 'sep-summary' }, separationSummary(d).map((x) => h('li', {}, x)))]));
+    // what powers it, what it supplies, its signals (equipment): derived once, through PDUs and connection boxes
+    const powerSignal = powerSignalSections(model, d.id);
+    if (powerSignal) kids.push(powerSignal);
     // display order is alphabetical; the file order is not changed by viewing
     const phys = sortedByName(d.interfaces, (x) => x.id);
     if (phys.length) {
@@ -685,7 +725,7 @@ export function tooltipFor(model: Model, ref: string): string[] {
   if (kind === 'interconnect') {
     const ic = ix.interconnects.get(id);
     if (!ic) return [];
-    return [interconnectLabel(ic), `${TOPOLOGY_TEXT[ic.topology]} · ${ACCESS_TEXT[ic.access]}`, ic.endpoints.map((e) => `${e.device}:${e.port} (${ROLE_BADGE[e.role]})`).join(', '), 'non-IP: physical modelling only'];
+    return [interconnectLabel(ic), `${TOPOLOGY_TEXT[ic.topology]} · ${ic.class === 'data' ? ACCESS_TEXT[ic.access] : CLASS_TEXT[ic.class]}`, ic.endpoints.map((e) => `${e.device}:${e.port} (${ROLE_BADGE[e.role]})`).join(', '), 'non-IP: physical modelling only'];
   }
   if (kind === 'iface' && ix.opaquePorts.has(id)) {
     const on = ix.portInterconnect.get(id);
