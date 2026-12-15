@@ -310,6 +310,9 @@ export class ModelDoc {
    * positions of removed nodes are dropped. Nothing ever re-arranges itself.
    */
   change<T>(label: string, fn: () => T, opts: { layout?: boolean; exempt?: boolean; joinSerial?: number } = {}): T {
+    // a placement hint is for the next change only, whatever becomes of it
+    const place = this.placeHint;
+    this.placeHint = null;
     if (this.readOnly) throw new EditLocked(this.readOnly);
     if (this.lock && !opts.exempt) throw new EditLocked(this.lock);
     // joining the step on top of the undo stack (a burst of nudges): undo goes back to before its first edit
@@ -324,9 +327,21 @@ export class ModelDoc {
     if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
     this.redoStack = [];
     this.revalidate();
-    if (opts.layout !== false && pre) this.maintainLayout(pre);
+    if (opts.layout !== false && pre) this.maintainLayout(pre, place);
     this.markChanged();
     return out;
+  }
+
+  private placeHint: { view: LayoutView; at: Pt } | null = null;
+
+  /**
+   * Where the nodes that the next change() creates should appear in `view`
+   * (the middle of what the user sees), if they have no placed neighbor. For
+   * that one change only; `null` withdraws it. The other view keeps its rule
+   * (next to the neighbors, else a row below everything).
+   */
+  placeNext(hint: { view: LayoutView; at: Pt } | null): void {
+    this.placeHint = hint;
   }
 
   private markChanged(): void {
@@ -380,7 +395,7 @@ export class ModelDoc {
     return !!m && m.layout[view].size > 0;
   }
 
-  private maintainLayout(pre: Model): void {
+  private maintainLayout(pre: Model, place: { view: LayoutView; at: Pt } | null = null): void {
     const post = this.result.model;
     if (!post) return;
     const preI = inputOf(pre);
@@ -393,7 +408,12 @@ export class ModelDoc {
       const shown = resolvePositions(view, preIn, pre.layout[view]);
       const base = new Map<string, Pt>();
       shown.forEach((p, id) => base.set(this.renames.get(id) || id, p));
-      const next = resolvePositions(view, postIn, base);
+      let hints: Map<string, Pt> | undefined;
+      if (place && place.view === view) {
+        hints = new Map();
+        for (const n of viewNodes(view, postIn)) if (!base.has(n.id)) hints.set(n.id, place.at);
+      }
+      const next = resolvePositions(view, postIn, base, hints);
       // also rewrite when the file still holds entries for nodes that no longer exist
       const raw = rawLayoutKeys(this.root, view);
       const stale = raw.some((id) => !next.has(id));

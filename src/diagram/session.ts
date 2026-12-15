@@ -188,7 +188,7 @@ export class Session {
    * A filtered view keeps its temporary positions; objects the edit added
    * are placed next to their neighbours, nothing else moves.
    */
-  setModel(model: Model): void {
+  setModel(model: Model, place: { view: LayoutView; at: { x: number; y: number } } | null = null): void {
     this.model = model;
     this.input = layoutInput(model);
     this.resolved = { physical: null, logical: null };
@@ -220,7 +220,13 @@ export class Session {
         this.parked[v] = null;
       } else {
         const old = this.temp[v];
-        this.temp[v] = old ? resolvePositions(v, this.viewInput(v), old) : null;
+        // a node the edit just created without neighbors goes where the editor said (the middle of what the user sees)
+        let hints: Map<string, { x: number; y: number }> | undefined;
+        if (old && place && place.view === v) {
+          hints = new Map();
+          for (const n of viewNodes(v, this.viewInput(v))) if (!old.has(n.id)) hints.set(n.id, place.at);
+        }
+        this.temp[v] = old ? resolvePositions(v, this.viewInput(v), old, hints) : null;
       }
     }
   }

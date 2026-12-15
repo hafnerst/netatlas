@@ -97,6 +97,13 @@ a later one.
 
 ### Changed
 
+* **A new object appears where you are looking.** **+ Add** (a device, network
+  or group) now puts the new object in the middle of the diagram as shown, or
+  at the nearest free spot, instead of in a row at the bottom left of the
+  plan, and **Duplicate** puts the copy beside the original when that is in
+  view. The view does not pan or zoom; an object connected at once still goes
+  beside the one it connects to, and one Ctrl+Z takes it back.
+
 * **Dragging a group's frame moves the group.** A drag on a location's or
   rack's frame, by its title or its edge, now moves every device in it,
   nested groups included, in one undo step; it used to pan the diagram.
