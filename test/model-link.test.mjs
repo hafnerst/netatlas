@@ -78,3 +78,18 @@ test('withoutFragment cuts at the #', async () => {
   assert.equal(L.linkBase('file:///a/n.html#x'), 'file:///a/n.html');
   assert.equal(L.linkBase('https://h/p'), 'https://h/p');
 });
+
+test('the fragment parser: mode=view next to #model= and #example=, any other mode is ignored, order does not matter', () => {
+  const view = (h) => L.wantsViewOnly(L.hashParams(h));
+  assert.equal(view('#model=m1.abc&view=physical&mode=view'), true);
+  assert.equal(view('#mode=view&model=m1.abc'), true);
+  assert.equal(view('#example=private-house.yaml&mode=view'), true);
+  assert.equal(view('#example=0&view=logical&mode=view&select=x'), true);
+  for (const h of ['#model=m1.abc', '#model=m1.abc&mode=edit', '#model=m1.abc&mode=', '#model=m1.abc&mode=VIEW', '#model=m1.abc&mode=view2', '#model=m1.abc&xmode=view', '#mode', '#', '', '#example=a.yaml&mode=view%20']) assert.equal(view(h), false, h);
+  // the last of a repeated key wins, as for every parameter
+  assert.equal(view('#mode=view&mode=edit'), false);
+  assert.equal(view('#mode=edit&mode=view'), true);
+  const p = L.hashParams('#model=m1.a-b_c&view=logical&=x&junk&mode=view');
+  assert.deepEqual([...p.keys()], ['model', 'view', 'mode']);
+  assert.equal(p.get('model'), 'm1.a-b_c');
+});

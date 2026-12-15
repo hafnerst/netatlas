@@ -162,6 +162,19 @@ export async function decodeModelLink(param: string): Promise<ModelLinkResult> {
   }
 }
 
+/** The parameters of an address's fragment ("#a=b&c=d"): the last of each key; a part without "=" or with an empty key is ignored. */
+export function hashParams(hash: string): Map<string, string> {
+  const params = new Map<string, string>();
+  for (const part of hash.replace(/^#/, '').split('&')) {
+    const i = part.indexOf('=');
+    if (i > 0) params.set(part.slice(0, i), part.slice(i + 1));
+  }
+  return params;
+}
+
+/** Does the fragment ask for view-only mode ("mode=view")? Any other value of mode, or none, is no. */
+export const wantsViewOnly = (params: Map<string, string>): boolean => params.get('mode') === 'view';
+
 /** The part of a URL before "?" and "#": a link's start, without a query (a signed or tokened address must not travel in a link). */
 export const linkBase = (href: string): string => {
   const i = href.search(/[?#]/);

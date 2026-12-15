@@ -748,9 +748,12 @@ const MANUAL: Section[] = [
       'The link carries the model **as it is now**, with unsaved changes. The message says so when there are any.',
       'Where the browser does not allow copying (some browsers refuse it for a page opened from a file), a small window shows the link, selected, to copy by hand with `Ctrl+C`.',
       'The model that a link opens has no file: **Save model as…** asks where to write it.',
+      '**File → Copy view-only link** makes the same link with `&mode=view` (an example link takes it too: `#example=<file>&mode=view`). It opens the model **view only**: a “View only” marker in the header, and every change refused with the reason: the Inspector and the YAML text, adding, deleting, renaming, undo, Auto-arrange, dragging a device or a port, and Save. You can still switch views, filter, search, focus, zoom and select (the form is read-only), use Analyze, Trace path, Communication and the simulation, export, and copy a link.',
+      '**File → Allow editing** (or the marker’s button) leaves view-only mode. Opening another model, or a link without `mode=view`, ends it too. **Copy link to this model** in a view-only window copies a normal link that opens for editing (its message says so); **Copy view-only link** keeps the mode.',
     ],
     notes: [
       'The whole model, comments included, is in the link. It stays in the browser history (and in a synced history, on your other devices) and wherever the link is pasted: share it only as you would share the model.',
+      'View only is a convenience for showing a model, not protection: anyone can remove `&mode=view` from the address or choose **Allow editing**, and the whole model is in the link. Do not use it to keep a model secret or unchangeable; for that, share an export (the diagrams, the design report as HTML or PDF).',
       'A link from someone else is like a file from them: open it only from people you trust. The model can hold documentation links that lead anywhere, and nothing in it is checked beyond what opening a file checks.',
       'The link keeps the address of the page without any `?…` part: a token or a signature in the page’s address does not travel in the link. If the page needs one, add it by hand.',
       'Pasting a link into the address bar of a tab that already shows NetAtlas opens it there, asking first when the model has unsaved changes. The address bar names a linked model only while it is open: opening another model or closing it takes the link out, so a reload then starts empty.',
