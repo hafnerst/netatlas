@@ -117,6 +117,9 @@ a later one.
 
 ### Changed
 
+* **Manual:** the picture of the input helpers shows the MAC field's
+  **Generate** button, as its caption says (it was cut off).
+
 * **A device's “Ports on” is easier to find.** In the Edit form the old
   Placement and Diagram sections are one folded section, **Placement &
   ports**, right after Identity; its summary names the group, the tier and the
