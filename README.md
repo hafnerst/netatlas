@@ -374,7 +374,10 @@ for example `python3 -m http.server 8000`, and open
   shown as plain text: a link or a list cannot put its own markup on your
   server's page.
 - A model is untrusted input, as a file is: open models only from sources
-  you trust. It is validated like a file you open.
+  you trust. It is validated like a file you open. The same holds for the
+  list: a link can name any JSON file on your server with `&list=` (the card
+  then shows its path, "List: …"), so only lists you put on the server are
+  yours to trust, just as with the models.
 - View only is a convenience, not protection: after the redirect the whole
   model is in the address, and anyone can remove `&mode=view` or choose
   **Allow editing**. The files are as readable as your server makes them.

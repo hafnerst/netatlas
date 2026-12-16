@@ -130,6 +130,7 @@ const landing = (page) =>
       chosen: sel.hidden ? null : sel.options[sel.selectedIndex].text,
       path: document.querySelector('#model-path').hidden ? null : document.querySelector('#model-path').value,
       hint: document.querySelector('#model-hint').textContent,
+      list: document.querySelector('#list-path').hidden ? null : document.querySelector('#list-path').textContent,
       view: document.querySelector('#view').value,
       mode: document.querySelector('#mode').value,
       error: document.querySelector('#error').hidden ? '' : document.querySelector('#error').textContent,
@@ -226,6 +227,7 @@ test('the landing page: the list in order, the defaults, the preselection from t
     assert.match(s.hint, /^The motion test bench · \/lab\.yaml$/);
     assert.deepEqual([s.view, s.mode], ['physical', 'view']);
     assert.equal(s.focus, 'model-select', 'the first field has the focus');
+    assert.equal(s.list, null, 'the default models.json is not named');
     assert.equal(s.app, '/netatlas.html');
     // choose House, Logical, Edit and open it: NetAtlas with that model, view and mode
     await page.call(() => { document.querySelector('#view').value = 'logical'; document.querySelector('#mode').value = 'edit'; });
@@ -316,9 +318,11 @@ test('the landing page without a list: a path field that opens a typed path; a b
   try {
     await outcome(p);
     const s = await landing(p);
-    assert.deepEqual(s.options, ['<img src=x onerror="document.title=\'pwned\'">�gnp.exe', 'Fine']);
+    assert.deepEqual(s.options, ['<img src=x onerror="document.title=\'pwned\'">\uFFFDgnp.exe', 'Fine']);
     assert.deepEqual(s.notices, ['4 entries of the model list were left out (no title or model, or a model not on this server).']);
-    assert.match(s.hint, /^<b>bold<\/b> line one��line two · \/lab\.yaml$/);
+    assert.match(s.hint, /^<b>bold<\/b> line one line two · \/lab\.yaml$/);
+    // a list chosen by the link is named on the card (it-security B I1)
+    assert.equal(s.list, 'List: /lists/hostile.json');
     const r = await p.eval(`({ imgs: document.querySelectorAll('img, b, script:not(#netatlas-open)').length, title: document.title })`);
     assert.deepEqual(r, { imgs: 0, title: 'NetAtlas · Model redirecter' });
   } finally {

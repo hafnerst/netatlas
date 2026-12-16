@@ -43,7 +43,7 @@ test('the loader encodes a model exactly as NetAtlas does, and NetAtlas opens it
     'netatlas: 1\ntitle: ascii\n',
     lab,
     'netatlas: 1\ntitle: "Grüße, 東京, Ελλάδα, 🛰️"\ndevices:\n  - {id: r1, type: router, label: "Ünïcödé"}\n',
-    '﻿netatlas: 1\ntitle: with a BOM\n',
+    '\uFEFFnetatlas: 1\ntitle: with a BOM\n',
     'a\r\nb c\u0000d',
     big,
   ];
@@ -133,7 +133,7 @@ test('the loader opens files from its own server only, and NetAtlas only on its 
 
   // no message repeats a parameter as written (it-security F1): a link cannot put its own text, lines or
   // bidi controls on the server's page, nor a password (I1)
-  const spoof = 'x".\n\nSession expired. Sign in again at https://evil.example/login ‮eman‬.\n';
+  const spoof = 'x".\n\nSession expired. Sign in again at https://evil.example/login \u202Eeman\u202C.\n';
   for (const q of [
     '?model=a.yaml&mode=' + encodeURIComponent(spoof),
     '?model=a.yaml&view=' + encodeURIComponent(spoof),
@@ -146,11 +146,11 @@ test('the loader opens files from its own server only, and NetAtlas only on its 
   ]) {
     const n = plan(q).notices;
     assert.ok(n.length, q);
-    for (const e of n) assert.doesNotMatch(e, /Session|evil|s3cr3t|[\u0000-\u001f‪-‮]/, q);
+    for (const e of n) assert.doesNotMatch(e, /Session|evil|s3cr3t|[\u0000-\u001f\u202A-\u202E]/, q);
   }
   // a same-origin model address is kept only as parsed (lines dropped, spaces escaped by URL), controls replaced when shown
   assert.equal(plan('?model=' + encodeURIComponent('a.yaml\n\nSession expired')).model, 'https://wiki.example.net/lab/a.yamlSession%20expired');
-  assert.equal(LO.shown('OK‮gnp.exe\r\nfake line'), 'OK�gnp.exe��fake line');
+  assert.equal(LO.shown('OK\u202Egnp.exe\r\nfake line'), 'OK\uFFFDgnp.exe\uFFFD\uFFFDfake line');
 });
 
 test('the model list: entries checked, capped and counted, its texts cleaned; an unusable list says why', () => {
@@ -175,6 +175,8 @@ test('the model list: entries checked, capped and counted, its texts cleaned; an
     { title: 'protocol-relative', model: '//evil.example.org/x.yaml' },
     { title: '', model: 'x.yaml' },
     { title: '   ', model: 'x.yaml' },
+    { title: '\u202E\u200B\u2066\u0007', model: 'x.yaml' },
+    { title: '\uFEFF\u00AD\u2060 \u200D', model: 'x.yaml' },
     { title: 'no model' },
     { title: 'empty model', model: '' },
     { title: 7, model: 'x.yaml' },
@@ -187,10 +189,12 @@ test('the model list: entries checked, capped and counted, its texts cleaned; an
   assert.deepEqual(h.entries.map((e) => e.title), ['ok']);
   assert.equal(h.left, hostile.length - 1);
   // markup stays text (the page writes it with option.text / textContent), controls and bidi characters are replaced
-  const m = parse([{ title: '<img src=x onerror=alert(1)>‮gnp.exe', model: 'a.yaml', description: 'line one\n\nline two\u0007', group: '<b>g</b>⁦' }]).entries[0];
-  assert.equal(m.title, '<img src=x onerror=alert(1)>�gnp.exe');
-  assert.equal(m.description, 'line one��line two�');
-  assert.equal(m.group, '<b>g</b>�');
+  const m = parse([{ title: '<img src=x onerror=alert(1)>\u202Egnp.exe', model: 'a.yaml', description: 'line one\n\nline two\u0007', group: '<b>g</b>\u2066' }]).entries[0];
+  assert.equal(m.title, '<img src=x onerror=alert(1)>\uFFFDgnp.exe');
+  // whitespace first (newlines and tabs to one space), then the remaining controls (it-security B I3)
+  assert.equal(m.description, 'line one line two\uFFFD');
+  assert.equal(parse([{ title: 'a\tb\r\n\u000bc', model: 'a.yaml' }]).entries[0].title, 'a b c');
+  assert.equal(m.group, '<b>g</b>\uFFFD');
   // caps: 200 / 500 / 100 characters, 500 entries (the rest counted)
   const long = parse([{ title: 'T'.repeat(5000), model: 'a.yaml', description: 'D'.repeat(5000), group: 'G'.repeat(5000) }]).entries[0];
   assert.deepEqual([long.title.length, long.description.length, long.group.length], [200, 500, 100]);
@@ -231,6 +235,17 @@ test('the loader\'s Content-Security-Policy runs only its own script and fetches
   assert.doesNotMatch(script, /createElement\('(?!p'|option'|optgroup')/);
   assert.match(script, /fetch\(url, \{ cache: 'no-cache', credentials: 'same-origin', redirect: 'error' \}\)/);
   assert.match(html, /<noscript>/);
+});
+
+test('the redirecter\'s file holds no literal control, bidi or invisible character (Trojan Source)', () => {
+  const hidden = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufffd]/u;
+  for (const f of [join(root, 'tools', 'netatlas-open.html'), join(root, 'test', 'open-loader.test.mjs'), join(root, 'test', 'open-loader-browser.test.mjs')]) {
+    const m = hidden.exec(readFileSync(f, 'utf8'));
+    assert.equal(m, null, m ? `${f}: U+${m[0].codePointAt(0).toString(16)} at ${m.index}` : '');
+  }
+  // cleanText and shown share one set, written with \u escapes
+  assert.match(script, /var HIDDEN_CHARS = \/\[\\u0000-\\u001f/);
+  assert.match(script, /String\(href\)\.replace\(HIDDEN_CHARS, '\\ufffd'\)/);
 });
 
 test('netatlas.html itself still fetches nothing (connect-src \'none\')', () => {
