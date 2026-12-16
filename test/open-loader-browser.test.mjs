@@ -23,7 +23,7 @@ const LAB = example('lab-setup.yaml');
 /** The files of the main server (changed by the tests), and every request it saw. */
 const files = new Map();
 const seen = [];
-/** chunks of /huge.yaml written before the loader stopped reading (40 is all of it, 10 MiB) */
+/** chunks of /huge.yaml written before the loader stopped reading (400 is all of it, 100 MiB) */
 let hugeSent = -1;
 let main;
 let other;
@@ -52,7 +52,7 @@ before(async () => {
       let n = 0;
       res.on('close', () => (hugeSent = n));
       const more = () => {
-        if (n >= 40 || res.destroyed) return res.end();
+        if (n >= 400 || res.destroyed) return res.end();
         n++;
         res.write(chunk, more);
       };
@@ -183,10 +183,10 @@ test('errors are shown as text on the loader, and nothing is opened', { skip, ti
       await page.close();
     }
   }
-  // the loader stopped reading the huge file past 2 MiB (it cancels the stream): the server did not send all 10 MiB
+  // the loader stopped reading the huge file past 2 MiB (it cancels the stream): the server did not send all 100 MiB (socket buffers take a few MiB)
   assert.ok(seen.includes('/huge.yaml'));
   await new Promise((r) => setTimeout(r, 300));
-  assert.ok(hugeSent >= 0 && hugeSent < 40, `chunks sent: ${hugeSent}`);
+  assert.ok(hugeSent >= 0 && hugeSent < 400, `chunks sent: ${hugeSent}`);
 });
 
 test('a value from the address is shown as text, never as markup', { skip, timeout: 60000 }, async () => {
