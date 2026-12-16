@@ -3,39 +3,105 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- The page fetches the model from its own server only (connect-src 'self') and runs only its own script (its hash). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-p/Sus0/feT56UCN/pPEC0hoHZ0bhjWILneZRNnLMZoU='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<!-- The page fetches the model and the model list from its own server only (connect-src 'self') and runs only its own script (its hash). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-dxzwtZwBcDCoQ7AsWgx7nilW/YhsIz5F9jxAff5wc1w='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
 <!-- The loader's address (a model's query may hold a token) is sent to no one as a Referer. -->
 <meta name="referrer" content="no-referrer">
 <title>Opening a model in NetAtlas…</title>
 <style>
-  :root { color-scheme: light dark; --bg: #ffffff; --fg: #1b1f24; --muted: #57606a; --err: #b42318; --code: #f3f4f6; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #16191d; --fg: #e6e8eb; --muted: #a2a9b1; --err: #ff8b7e; --code: #23272d; } }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 42rem; margin: 3rem auto; padding: 0 1.25rem; }
-  h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 1rem; }
-  p { margin: 0 0 0.75rem; }
-  #status { color: var(--muted); }
-  #error { color: var(--err); white-space: pre-wrap; overflow-wrap: anywhere; }
-  #usage { background: var(--code); padding: 0.75rem 1rem; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
-  [hidden] { display: none; }
+  /* the tokens of netatlas.html (src/styles.css): dark by default, light when the system asks for it */
+  :root {
+    --bg: #1a1e24; --panel: #20252c; --raised: #282e36; --text: #e3e6ea; --muted: #9ba4ae; --disabled-text: #737c87;
+    --border: #353c45; --control-border: #737d88; --accent: #7fb2e5; --accent-soft: #22303f; --on-accent: #15181d;
+    --error: #f08a8a; --warn: #e0b07a; --shadow: rgba(0, 0, 0, 0.45);
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f7f9; --panel: #ffffff; --raised: #ffffff; --text: #1f2328; --muted: #5f6879; --disabled-text: #868e98;
+      --border: #d0d7de; --control-border: #848d97; --accent: #1864ab; --accent-soft: #e7f0fa; --on-accent: #ffffff;
+      --error: #c92a2a; --warn: #a85200; --shadow: rgba(0, 0, 0, 0.16);
+      color-scheme: light;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 16px;
+    background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .card {
+    width: 100%; max-width: 30rem; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 8px 24px var(--shadow); padding: 20px 22px 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; margin: 0; }
+  .brand svg { flex: none; fill: var(--accent); stroke: var(--accent); stroke-width: 1.6; }
+  .brand .kind { font-weight: 400; color: var(--muted); }
+  .lead { margin: 6px 0 14px; color: var(--muted); }
+  #status { margin: 0 0 10px; color: var(--muted); }
+  .notice { margin: 0 0 12px; padding: 7px 10px; border: 1px solid var(--border); border-left: 4px solid var(--warn); border-radius: 6px; background: var(--raised); }
+  .notice p { margin: 0; overflow-wrap: anywhere; }
+  .notice p + p { margin-top: 4px; }
+  form { display: grid; gap: 4px; margin: 0; }
+  label { font-weight: 600; margin-top: 8px; }
+  .hint { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  button, select, input { font: inherit; color: inherit; }
+  select, input[type="text"] {
+    width: 100%; min-width: 0; background: var(--panel); border: 1px solid var(--control-border); border-radius: 6px; padding: 5px 8px;
+  }
+  button { background: var(--panel); border: 1px solid var(--control-border); border-radius: 6px; padding: 5px 14px; cursor: pointer; }
+  button:hover:not(:disabled), select:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button:disabled, button.primary:disabled { background: var(--panel); border-color: var(--border); color: var(--disabled-text); cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+  #error { margin: 10px 0 0; color: var(--error); overflow-wrap: anywhere; }
+  footer { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  code { font-family: var(--font-mono); font-size: 12px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body data-state="loading">
-<main>
-  <h1>Opening a model in NetAtlas…</h1>
-  <p id="status" role="status">Loading the model…</p>
-  <p id="error" role="alert" hidden></p>
-  <pre id="usage" hidden></pre>
+<main class="card" aria-labelledby="heading">
+  <h1 id="heading" class="brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="6" r="2.6"/><circle cx="19" cy="6" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M7.4 6.8h9.2M6.3 8.3l4.4 7.4M17.7 8.3l-4.4 7.4"/></svg>
+    <span>NetAtlas</span> <span class="kind">· Model redirecter</span>
+  </h1>
+  <p class="lead">Opens a model file from this server in NetAtlas. Nothing is uploaded; the model is put into the link.</p>
+  <p id="status" role="status" aria-live="polite">Loading…</p>
+  <div id="notice" class="notice" role="alert" hidden></div>
+  <form id="form" hidden>
+    <label for="model-select" id="model-label">Model</label>
+    <select id="model-select" hidden></select>
+    <input id="model-path" type="text" autocomplete="off" spellcheck="false" placeholder="models/lab.yaml" hidden>
+    <p id="model-hint" class="hint"></p>
+    <label for="view">View</label>
+    <select id="view">
+      <option value="physical">Physical (NetAtlas' default)</option>
+      <option value="logical">Logical</option>
+    </select>
+    <label for="mode">Mode</label>
+    <select id="mode">
+      <option value="view">View only</option>
+      <option value="edit">Edit</option>
+    </select>
+    <p id="error" role="alert" aria-live="assertive" hidden></p>
+    <div class="actions"><button id="open" type="submit" class="primary">Open model</button></div>
+  </form>
   <noscript><p>This page needs JavaScript: it loads the model file and opens it in NetAtlas.</p></noscript>
+  <footer>Forwards to the NetAtlas page <code id="app-path">netatlas.html</code> on this server.</footer>
 </main>
 <script id="netatlas-open">
 'use strict';
-// NetAtlas loader (tools/netatlas-open.html): put it next to netatlas.html on a web server and open
+// NetAtlas model redirecter (tools/netatlas-open.html): put it next to netatlas.html on a web server.
 //   netatlas-open.html?model=<file>.yaml[&mode=edit][&view=logical][&app=<NetAtlas page>]
-// It fetches the YAML file from the same server, puts it into a "#model=" link (the format of
-// src/model/model-link.ts) and replaces itself with NetAtlas opening that link. netatlas.html itself still
-// loads nothing. test/open-loader.test.mjs pins the encoder below against NetAtlas' decoder and the
+// opens the file at once: it fetches the YAML file from the same server, puts it into a "#model=" link (the
+// format of src/model/model-link.ts) and replaces itself with NetAtlas opening that link. Without a model,
+// or with a value it can't use, it shows a landing page: a model from the list file (models.json next to it,
+// or ?list=), the view and the mode, preselected from the address. netatlas.html itself still loads nothing.
+// test/open-loader.test.mjs pins the encoder below against NetAtlas' decoder and the
 // Content-Security-Policy's script hash against this script.
 
 /** As in src/model/model-link.ts: the scheme's prefix, the most text a link holds, the longest parameter. */
@@ -115,56 +181,153 @@ function sameServer(what, raw, href) {
   return { url: u };
 }
 
+/** The list file: its size cap, its most entries, and the caps of its texts. */
+var LIST_MAX_BYTES = 256 * 1024;
+var LIST_MAX_ENTRIES = 500;
+var TITLE_MAX = 200;
+var DESCRIPTION_MAX = 500;
+var GROUP_MAX = 100;
+
+/** A text from the list for the page: controls and bidi characters replaced, spaces collapsed, cut to `max`. */
+function cleanText(s, max) {
+  var t = String(s).replace(/[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g, '�').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max - 1) + '…' : t;
+}
+
+/** The NetAtlas address that opens a "#model=" parameter, in a view and a mode. */
+function linkTarget(app, param, view, mode) {
+  return app + '#model=' + param + (view ? '&view=' + view : '') + (mode === 'view' ? '&mode=view' : '');
+}
+
 /**
- * What the loader's address asks for: the model to fetch and the NetAtlas address to open, or an error,
- * or the usage text when no model is named. Pure: the tests call it with any address.
+ * What the loader's address asks for. Pure: the tests call it with any address.
+ *   redirect: set when `model` is given and every value given is valid: open it at once;
+ *   otherwise the landing page, with `notices` (never repeating a value as written), the values to
+ *   preselect (view, mode, model: a parsed address or null) and the list file to read (null: none usable).
+ *   app: always a NetAtlas page on this server (the default when the given one is refused).
  */
 function planOpen(search, href) {
   var q = new URLSearchParams(search);
   var here = new URL(href);
   var self = here.origin + here.pathname;
-  var usage = 'Name the YAML file in the address, relative to this page or from the server root:\n\n' +
-    '  ' + self + '?model=mymodel.yaml\n' +
-    '  ' + self + '?model=models/plant.yaml&mode=edit&view=logical\n\n' +
-    'model  the YAML file on this server (required)\n' +
-    'mode   view (the default: view only) or edit\n' +
-    'view   physical or logical (omitted: NetAtlas\' default)\n' +
-    'app    the NetAtlas page on this server (default: netatlas.html next to this page)';
-  var model = q.get('model');
-  if (model === null || model === '') return { usage: usage };
-  var mode = q.has('mode') ? q.get('mode') : 'view';
-  if (mode !== 'view' && mode !== 'edit') return { error: 'mode must be "view" or "edit".' };
-  var view = q.get('view');
-  if (view !== null && view !== 'physical' && view !== 'logical') return { error: 'view must be "physical" or "logical".' };
-  var m = sameServer('model', model, href);
-  if (m.error) return { error: m.error };
-  var appRaw = q.has('app') ? q.get('app') : 'netatlas.html';
-  var a = sameServer('app', appRaw, href);
-  if (a.error) return { error: a.error };
-  // Only the page's own address: any "?…" and "#…" of app are dropped, for the reason of linkBase in
-  // src/model/model-link.ts (a token or a signature in a page address must not travel in a model link), and
-  // the fragment is NetAtlas' alone: it carries the model.
-  var app = a.url.origin + a.url.pathname;
-  if (app === self) return { error: 'The app address ' + shown(app) + ' is this loader, not NetAtlas.' };
-  m.url.hash = '';
-  return { model: m.url.href, app: app, suffix: (view ? '&view=' + view : '') + (mode === 'view' ? '&mode=view' : '') };
+  var notices = [];
+  var mode = 'view';
+  if (q.has('mode')) {
+    if (q.get('mode') === 'view' || q.get('mode') === 'edit') mode = q.get('mode');
+    else notices.push('mode must be "view" or "edit": View only is selected.');
+  }
+  var view = null;
+  if (q.has('view')) {
+    if (q.get('view') === 'physical' || q.get('view') === 'logical') view = q.get('view');
+    else notices.push('view must be "physical" or "logical": Physical is selected.');
+  }
+  var app = new URL('netatlas.html', href).href;
+  if (q.has('app')) {
+    var a = sameServer('app', q.get('app'), href);
+    // Only the page's own address: any "?…" and "#…" of app are dropped, for the reason of linkBase in
+    // src/model/model-link.ts (a token or a signature in a page address must not travel in a model link), and
+    // the fragment is NetAtlas' alone: it carries the model.
+    var given = a.url ? a.url.origin + a.url.pathname : '';
+    if (a.error) notices.push(a.error + ' The default page is used.');
+    else if (given === self) notices.push('The app address is this redirecter, not NetAtlas: the default page is used.');
+    else app = given;
+  }
+  var list = new URL('models.json', href).href;
+  var listGiven = q.has('list');
+  if (listGiven) {
+    var l = sameServer('list', q.get('list'), href);
+    if (l.error) {
+      notices.push(l.error.replace('The list address', 'The model list address') + ' No list is read.');
+      list = null;
+    } else {
+      l.url.hash = '';
+      list = l.url.href;
+    }
+  }
+  var model = null;
+  var raw = q.get('model');
+  if (raw !== null && raw !== '') {
+    var m = sameServer('model', raw, href);
+    if (m.error) notices.push(m.error);
+    else {
+      m.url.hash = '';
+      model = m.url.href;
+    }
+  }
+  var plan = { app: app, list: list, listGiven: listGiven, view: view, mode: mode, model: model, notices: notices, redirect: null };
+  if (model && !notices.length) plan.redirect = { model: model, view: view, mode: mode, app: app };
+  return plan;
 }
 
-/** A response's body, read as a stream and stopped once it passes `cap` bytes (null then). */
-async function readCapped(res, cap) {
-  if (!res.body) return new Uint8Array(0);
+/**
+ * The entries of a list file's text, or why it can't be used. The text is a JSON array, or an object with an
+ * array "models"; each entry { "title", "model", "description"?, "group"? }. An entry without a title or a
+ * model, or whose model is not on this server, is left out and counted, as is every entry past the 500th;
+ * its text is never shown. Texts are cleaned and capped; the model is the parsed address.
+ */
+function parseList(text, href) {
+  var data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    return { error: 'The model list is not valid JSON.' };
+  }
+  var items = Array.isArray(data) ? data : data && typeof data === 'object' && Array.isArray(data.models) ? data.models : null;
+  if (!items) return { error: 'The model list is neither a JSON array nor an object with a "models" array.' };
+  var entries = [];
+  var left = Math.max(0, items.length - LIST_MAX_ENTRIES);
+  for (var i = 0; i < Math.min(items.length, LIST_MAX_ENTRIES); i++) {
+    var it = items[i];
+    var ok = it && typeof it === 'object' && !Array.isArray(it) && typeof it.title === 'string' && typeof it.model === 'string' && it.model !== '';
+    var title = ok ? cleanText(it.title, TITLE_MAX) : '';
+    var m = ok && title ? sameServer('model', it.model, href) : null;
+    if (!m || m.error) {
+      left++;
+      continue;
+    }
+    m.url.hash = '';
+    entries.push({
+      title: title,
+      model: m.url.href,
+      description: typeof it.description === 'string' ? cleanText(it.description, DESCRIPTION_MAX) : '',
+      group: typeof it.group === 'string' ? cleanText(it.group, GROUP_MAX) : '',
+    });
+  }
+  return { entries: entries, left: left };
+}
+
+/**
+ * A file from this server, read as a stream and stopped once it passes `cap` bytes:
+ * { bytes } | { status } (a non-2xx answer) | { failed } (no answer, or a redirect) | { big } | { broken }.
+ */
+async function fetchCapped(url, cap) {
+  var res;
+  try {
+    // redirect: 'error': a redirect could lead to another origin (CSP's connect-src 'self' would stop that,
+    // but the loader does not depend on it), and a file has one address; link the file's final address.
+    res = await fetch(url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'error' });
+  } catch (e) {
+    return { failed: true };
+  }
+  if (!res.ok) return { status: res.status, statusText: res.statusText };
+  if (Number(res.headers.get('content-length')) > cap) return { big: true };
+  if (!res.body) return { bytes: new Uint8Array(0) };
   var r = res.body.getReader();
   var parts = [];
   var n = 0;
-  for (;;) {
-    var x = await r.read();
-    if (x.done) break;
-    n += x.value.length;
-    if (n > cap) {
-      await r.cancel().catch(function () { return undefined; });
-      return null;
+  try {
+    for (;;) {
+      var x = await r.read();
+      if (x.done) break;
+      n += x.value.length;
+      if (n > cap) {
+        await r.cancel().catch(function () { return undefined; });
+        return { big: true };
+      }
+      parts.push(x.value);
     }
-    parts.push(x.value);
+  } catch (e) {
+    return { broken: true };
   }
   var out = new Uint8Array(n);
   var o = 0;
@@ -172,69 +335,200 @@ async function readCapped(res, cap) {
     out.set(parts[k], o);
     o += parts[k].length;
   }
-  return out;
+  return { bytes: out };
 }
 
-/** The YAML file's bytes, checked (size, UTF-8), or why not. */
-async function fetchModel(url) {
-  var res;
+/** UTF-8 text of bytes, or null. */
+function utf8(bytes) {
   try {
-    // redirect: 'error': a redirect could lead to another origin (CSP's connect-src 'self' would stop that,
-    // but the loader does not depend on it), and a model has one address; link the file's final address.
-    res = await fetch(url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'error' });
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch (e) {
-    return { error: 'Could not load ' + shown(url) + ': the server could not be reached, or it answered with a redirect (the loader follows none: link the file\'s final address).' };
+    return null;
   }
-  if (!res.ok) return { error: 'Could not load ' + shown(url) + ': the server answered ' + res.status + (res.statusText ? ' ' + shown(res.statusText) : '') + '.' };
-  var big = 'The model file is larger than ' + MODEL_LINK_MAX_TEXT / 1048576 + ' MiB, the most NetAtlas opens; nothing was opened.';
-  var declared = Number(res.headers.get('content-length'));
-  if (declared > MODEL_LINK_MAX_TEXT) return { error: big };
-  var bytes;
-  try {
-    bytes = await readCapped(res, MODEL_LINK_MAX_TEXT);
-  } catch (e) {
-    return { error: 'Could not load ' + shown(url) + ': the transfer broke off.' };
-  }
-  if (!bytes) return { error: big };
-  if (bytes.length === 0) return { error: 'The model file ' + shown(url) + ' is empty.' };
-  try {
-    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch (e) {
-    return { error: 'The model file ' + shown(url) + ' is not UTF-8 text.' };
-  }
-  return { bytes: bytes };
 }
 
-async function openModel() {
-  var status = document.getElementById('status');
-  var fail = function (msg, usage) {
-    document.body.setAttribute('data-state', usage ? 'usage' : 'error');
-    document.title = usage ? 'NetAtlas loader' : 'Could not open the model';
-    status.textContent = usage ? 'No model is named.' : 'Nothing was opened.';
-    var el = document.getElementById(usage ? 'usage' : 'error');
-    el.textContent = msg;
-    el.hidden = false;
-  };
-  if (location.protocol === 'file:') return fail('This loader needs a web server: opened as a file, a page may not read other files. Put it and netatlas.html on a web server, next to your model, and open it from there.');
-  if (typeof CompressionStream !== 'function' || typeof TextDecoder !== 'function') return fail('This browser is too old to open a model this way (it has no CompressionStream). Use a browser from 2023 or later.');
-  var p = planOpen(location.search, location.href);
-  if (p.usage) return fail(p.usage, true);
-  if (p.error) return fail(p.error);
-  var got = await fetchModel(p.model);
-  if (got.error) return fail(got.error);
+/** The NetAtlas address that opens the model file at `url` (fetched, checked, encoded), or why not. */
+async function modelLink(url, view, mode, app) {
+  var got = await fetchCapped(url, MODEL_LINK_MAX_TEXT);
+  if (got.failed) return { error: 'Could not load ' + shown(url) + ': the server could not be reached, or it answered with a redirect (the loader follows none: link the file\'s final address).' };
+  if (got.status) return { error: 'Could not load ' + shown(url) + ': the server answered ' + got.status + (got.statusText ? ' ' + shown(got.statusText) : '') + '.' };
+  if (got.big) return { error: 'The model file is larger than ' + MODEL_LINK_MAX_TEXT / 1048576 + ' MiB, the most NetAtlas opens; nothing was opened.' };
+  if (got.broken) return { error: 'Could not load ' + shown(url) + ': the transfer broke off.' };
+  if (got.bytes.length === 0) return { error: 'The model file ' + shown(url) + ' is empty.' };
+  if (utf8(got.bytes) === null) return { error: 'The model file ' + shown(url) + ' is not UTF-8 text.' };
   var param = await encodeModelBytes(got.bytes);
-  if (param.length > MODEL_LINK_MAX_PARAM) return fail('The model is too large for NetAtlas to open from a link; open the file with Open model… instead.');
-  document.body.setAttribute('data-state', 'redirecting');
-  status.textContent = 'Opening NetAtlas…';
-  // replace: Back leads to the page before the loader, not to the loader (which would open the model again)
-  location.replace(p.app + '#model=' + param + p.suffix);
+  if (param.length > MODEL_LINK_MAX_PARAM) return { error: 'The model is too large for NetAtlas to open from a link; open the file with Open model… instead.' };
+  return { target: linkTarget(app, param, view, mode) };
+}
+
+/** The list file's entries, null when there is none (a 404: no notice), or a notice why it can't be used. */
+async function loadList(url) {
+  var got = await fetchCapped(url, LIST_MAX_BYTES);
+  if (got.status === 404) return { entries: null };
+  var where = 'The model list ' + shown(url);
+  if (got.failed) return { notice: where + ' could not be read (no answer, or a redirect).' };
+  if (got.status) return { notice: where + ' could not be read: the server answered ' + got.status + '.' };
+  if (got.big) return { notice: where + ' is larger than ' + LIST_MAX_BYTES / 1024 + ' KiB and was not read.' };
+  if (got.broken) return { notice: where + ' could not be read: the transfer broke off.' };
+  var text = utf8(got.bytes);
+  if (text === null) return { notice: where + ' is not UTF-8 text.' };
+  var parsed = parseList(text, url);
+  if (parsed.error) return { notice: parsed.error };
+  return { entries: parsed.entries, left: parsed.left };
+}
+
+/** The page: the direct redirect, or the landing page. */
+async function openPage() {
+  var $ = function (id) { return document.getElementById(id); };
+  var status = $('status');
+  var plan = planOpen(location.search, location.href);
+  var notices = plan.notices.slice();
+  $('app-path').textContent = shown(new URL(plan.app).pathname);
+  var usable = true;
+  if (location.protocol === 'file:') {
+    notices = ['This redirecter needs a web server: opened as a file, a page may not read other files. Put it and netatlas.html on a web server, next to your models, and open it from there.'];
+    usable = false;
+  } else if (typeof CompressionStream !== 'function' || typeof TextDecoder !== 'function') {
+    notices = ['This browser is too old to open a model this way (it has no CompressionStream). Use a browser from 2023 or later.'];
+    usable = false;
+  }
+  if (usable && plan.redirect) {
+    status.textContent = 'Opening the model…';
+    var r = plan.redirect;
+    var got = await modelLink(r.model, r.view, r.mode, r.app);
+    if (got.target) {
+      document.body.setAttribute('data-state', 'redirecting');
+      status.textContent = 'Opening NetAtlas…';
+      // replace: a direct link leaves no loader in the history, so Back does not open the model again
+      location.replace(got.target);
+      return;
+    }
+    notices.push(got.error);
+  }
+  // the landing page
+  document.title = 'NetAtlas · Model redirecter';
+  var list = usable && plan.list ? await loadList(plan.list) : { entries: null };
+  if (list.notice) notices.push(list.notice + ' Type the path of a model instead.');
+  if (list.left) notices.push(list.left === 1 ? '1 entry of the model list was left out (no title or model, or a model not on this server).' : list.left + ' entries of the model list were left out (no title or model, or a model not on this server).');
+  if (!list.entries && plan.listGiven && plan.list && !list.notice && usable) notices.push('The model list ' + shown(plan.list) + ' was not found. Type the path of a model instead.');
+  var box = $('notice');
+  for (var i = 0; i < notices.length; i++) {
+    var p = document.createElement('p');
+    p.textContent = notices[i];
+    box.appendChild(p);
+  }
+  box.hidden = notices.length === 0;
+  var select = $('model-select');
+  var path = $('model-path');
+  var hint = $('model-hint');
+  var entries = list.entries && list.entries.length ? list.entries : null;
+  if (entries) {
+    var groups = {};
+    var chosen = -1;
+    for (var k = 0; k < entries.length; k++) {
+      var e = entries[k];
+      var opt = document.createElement('option');
+      opt.value = String(k);
+      opt.text = e.title;
+      if (e.description) opt.title = e.description;
+      if (chosen < 0 && plan.model && e.model === plan.model) chosen = k;
+      if (e.group) {
+        if (!groups[' ' + e.group]) {
+          groups[' ' + e.group] = document.createElement('optgroup');
+          groups[' ' + e.group].label = e.group;
+          select.appendChild(groups[' ' + e.group]);
+        }
+        groups[' ' + e.group].appendChild(opt);
+      } else select.appendChild(opt);
+    }
+    if (chosen >= 0) select.value = String(chosen);
+    var describe = function () {
+      var x = entries[Number(select.value)];
+      hint.textContent = x ? (x.description ? x.description + ' · ' : '') + new URL(x.model).pathname : '';
+    };
+    select.addEventListener('change', describe);
+    describe();
+    select.hidden = false;
+    $('model-label').htmlFor = 'model-select';
+  } else {
+    if (plan.model) path.value = new URL(plan.model).pathname;
+    hint.textContent = 'The path of a YAML file on this server, from this page or from the root. To choose from a list instead, put a models.json next to this page: [{"title": "Lab", "model": "lab.yaml"}].';
+    path.hidden = false;
+    $('model-label').htmlFor = 'model-path';
+  }
+  $('view').value = plan.view || 'physical';
+  $('mode').value = plan.mode;
+  var form = $('form');
+  var button = $('open');
+  var error = $('error');
+  form.hidden = false;
+  status.textContent = usable ? 'Choose a model and how to open it.' : 'Nothing can be opened here.';
+  document.body.setAttribute('data-state', 'landing');
+  if (!usable) {
+    button.disabled = true;
+    return;
+  }
+  form.addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    if (button.disabled) return;
+    error.hidden = true;
+    error.textContent = '';
+    var url;
+    if (entries) url = entries[Number(select.value)] ? entries[Number(select.value)].model : null;
+    else {
+      var typed = path.value.trim();
+      var m = typed ? sameServer('model', typed, location.href) : { error: 'Type the path of a model file.' };
+      if (m.error) {
+        error.textContent = m.error;
+        error.hidden = false;
+        path.focus();
+        return;
+      }
+      m.url.hash = '';
+      url = m.url.href;
+    }
+    if (!url) return;
+    button.disabled = true;
+    document.body.setAttribute('data-busy', 'true');
+    status.textContent = 'Opening the model…';
+    var got = await modelLink(url, $('view').value, $('mode').value, plan.app);
+    if (got.target) {
+      document.body.setAttribute('data-state', 'redirecting');
+      status.textContent = 'Opening NetAtlas…';
+      // assign, not replace: from the landing page Back returns to it, to choose another model
+      location.assign(got.target);
+      return;
+    }
+    document.body.removeAttribute('data-busy');
+    button.disabled = false;
+    status.textContent = 'Choose a model and how to open it.';
+    error.textContent = got.error;
+    error.hidden = false;
+  });
+  // Enter submits from a select too (a browser submits a form by Enter only from a text field)
+  form.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target && ev.target.tagName === 'SELECT') {
+      ev.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  // back from NetAtlas to a landing page the browser kept: usable again
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    document.body.removeAttribute('data-busy');
+    document.body.setAttribute('data-state', 'landing');
+    button.disabled = false;
+    status.textContent = 'Choose a model and how to open it.';
+  });
+  (entries ? select : path).focus();
 }
 
 if (typeof document !== 'undefined' && typeof location !== 'undefined') {
-  openModel().catch(function (e) {
+  openPage().catch(function (e) {
     var el = document.getElementById('error');
-    document.body.setAttribute('data-state', 'error');
-    el.textContent = 'The model could not be opened: ' + String(e && e.message ? e.message : e);
+    document.body.setAttribute('data-state', 'landing');
+    document.getElementById('form').hidden = false;
+    el.textContent = 'The page could not be set up: ' + shown(String(e && e.message ? e.message : e));
     el.hidden = false;
   });
 }

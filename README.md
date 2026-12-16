@@ -318,10 +318,10 @@ places to start:
 
 `netatlas.html` itself loads nothing, so it cannot read a YAML file from a
 URL. For a stable address that always opens the current version of a model
-file (from a wiki, a ticket or a bookmark), use the small loader
+file (from a wiki, a ticket or a bookmark), use the small redirecter
 [`tools/netatlas-open.html`](tools/netatlas-open.html). It fetches the file,
 puts it into a `#model=` link (the same as **File → Copy link to this
-model**) and replaces itself with NetAtlas.
+model**) and forwards to NetAtlas.
 
 **How to:**
 
@@ -329,44 +329,65 @@ model**) and replaces itself with NetAtlas.
    on your web server, next to your YAML files or above a subfolder with
    them.
 2. Open `https://server/path/netatlas-open.html?model=mymodel.yaml`: the
-   model opens view only.
-3. Variants: `…?model=mymodel.yaml&mode=edit` opens it for editing,
-   `&view=logical` in the Logical view, and `…?model=models/lab.yaml` opens
-   a file in a subfolder. (`&app=` names a NetAtlas page elsewhere on the
-   same server; without `model` the loader shows how to use it.)
+   model opens at once, view only.
+3. Variants: `&mode=edit` opens it for editing, `&view=logical` in the
+   Logical view, `model=models/lab.yaml` a file in a subfolder, and `&app=`
+   names a NetAtlas page elsewhere on the same server.
 4. Bookmark the address or link it in a wiki: it always opens the file as
    it is now on the server.
 
+**The landing page.** Without `model` (or with a value it can't use, which
+it names in a notice), `netatlas-open.html` shows a small card: choose a
+model, Physical or Logical, View only or Edit, and press **Open model**.
+What the address gives is preselected: `netatlas-open.html?view=logical&mode=edit`
+opens the card with Logical and Edit chosen. Back returns to the card. The
+models come from a list file, `models.json` next to the redirecter (or
+`&list=other/list.json`):
+
+```json
+[
+  { "title": "Lab bench", "model": "lab.yaml", "description": "Motion test bench" },
+  { "title": "Plant", "model": "models/plant.yaml", "group": "Production" }
+]
+```
+
+`model` is relative to the list file; `description` and `group` are
+optional (`{ "models": [ … ] }` works too). Without a list the card has a
+field for a path instead. At most 500 entries and 256 KiB; an entry with no
+title or model, or with a model on another server, is left out and counted.
+
 To try it on your own computer, serve the folder with any local web server,
 for example `python3 -m http.server 8000`, and open
-`http://localhost:8000/netatlas-open.html?model=mymodel.yaml`.
+`http://localhost:8000/netatlas-open.html`.
 
 **Security restrictions:**
 
-- The loader fetches only from the server it is served from, and forwards
-  only to a NetAtlas page on that server: another site, `javascript:` or
-  `data:` addresses, and addresses with a user name or password, are refused
-  with a message. Its own checks enforce both rules; its Content Security
-  Policy (`connect-src 'self'`) also stops the browser from fetching from
-  another site, but does not govern where the loader forwards to. It follows
-  no redirect (link the file's final address) and sends no `Referer`.
-- Its messages never repeat what the address says: a link cannot put its
-  own text on your server's page.
+- The redirecter fetches the model and the list only from the server it is
+  served from, and forwards only to a NetAtlas page on that server: another
+  site, `javascript:` or `data:` addresses, and addresses with a user name
+  or password, are refused (in the address and in the list). Its own checks
+  enforce both rules; its Content Security Policy (`connect-src 'self'`)
+  also stops the browser from fetching from another site, but does not
+  govern where it forwards to. It follows no redirect (link the file's
+  final address) and sends no `Referer`.
+- Its messages never repeat what the address says, and the list's texts are
+  shown as plain text: a link or a list cannot put its own markup on your
+  server's page.
 - A model is untrusted input, as a file is: open models only from sources
   you trust. It is validated like a file you open.
 - View only is a convenience, not protection: after the redirect the whole
   model is in the address, and anyone can remove `&mode=view` or choose
-  **Allow editing**. The file is as readable as your server makes it.
+  **Allow editing**. The files are as readable as your server makes them.
 - `netatlas.html` itself still loads nothing (`connect-src 'none'`): only
-  the loader fetches.
+  the redirecter fetches.
 
 **Limitations:**
 
-- The loader, `netatlas.html` and the YAML files must be on the **same web
-  server** (the same scheme, host and port). A subfolder is fine; another
-  host or port is not.
+- The redirecter, `netatlas.html`, the list and the YAML files must be on
+  the **same web server** (the same scheme, host and port). A subfolder is
+  fine; another host or port is not.
 - It needs a web server: opened from a local folder (`file://`), a page may
-  not read other files, and the loader says so.
+  not read other files, and the card says so.
 - A model file of at most 2 MiB, in UTF-8.
 - A browser from 2023 or later (with `CompressionStream`).
 

@@ -26,7 +26,7 @@ function loaderScript() {
 }
 const script = loaderScript();
 // run as a function in this realm: without document and location it defines its functions and opens nothing
-const LO = new Function(`${script}\nreturn { encodeModelText, encodeModelBytes, planOpen, sameServer, shown, MODEL_LINK_PREFIX, MODEL_LINK_MAX_TEXT, MODEL_LINK_MAX_PARAM };`)();
+const LO = new Function(`${script}\nreturn { encodeModelText, encodeModelBytes, planOpen, sameServer, shown, linkTarget, parseList, LIST_LIMITS: [LIST_MAX_BYTES, LIST_MAX_ENTRIES], MODEL_LINK_PREFIX, MODEL_LINK_MAX_TEXT, MODEL_LINK_MAX_PARAM };`)();
 
 test('the loader encodes a model exactly as NetAtlas does, and NetAtlas opens it to the same text', async () => {
   assert.equal(LO.MODEL_LINK_PREFIX, L.MODEL_LINK_PREFIX);
@@ -66,66 +66,74 @@ test('the loader encodes a model exactly as NetAtlas does, and NetAtlas opens it
 test('the loader opens files from its own server only, and NetAtlas only on its own server', () => {
   const here = 'https://wiki.example.net/lab/netatlas-open.html?x=1';
   const plan = (q) => LO.planOpen(q, here);
-  assert.deepEqual(plan('?model=bench.yaml'), { model: 'https://wiki.example.net/lab/bench.yaml', app: 'https://wiki.example.net/lab/netatlas.html', suffix: '&mode=view' });
-  assert.deepEqual(plan('?model=/m/a.yaml&mode=edit&view=logical'), { model: 'https://wiki.example.net/m/a.yaml', app: 'https://wiki.example.net/lab/netatlas.html', suffix: '&view=logical' });
-  assert.deepEqual(plan('?model=a.yaml&view=physical&mode=view'), { model: 'https://wiki.example.net/lab/a.yaml', app: 'https://wiki.example.net/lab/netatlas.html', suffix: '&view=physical&mode=view' });
+  const APP = 'https://wiki.example.net/lab/netatlas.html';
+  const LIST = 'https://wiki.example.net/lab/models.json';
+  // a model and nothing wrong: redirect at once, with the defaults (view only, NetAtlas' default view)
+  assert.deepEqual(plan('?model=bench.yaml').redirect, { model: 'https://wiki.example.net/lab/bench.yaml', view: null, mode: 'view', app: APP });
+  assert.deepEqual(plan('?model=/m/a.yaml&mode=edit&view=logical').redirect, { model: 'https://wiki.example.net/m/a.yaml', view: 'logical', mode: 'edit', app: APP });
+  assert.deepEqual(plan('?model=a.yaml&view=physical&mode=view').redirect, { model: 'https://wiki.example.net/lab/a.yaml', view: 'physical', mode: 'view', app: APP });
+  assert.equal(LO.linkTarget(APP, 'm1.X', 'logical', 'view'), APP + '#model=m1.X&view=logical&mode=view');
+  assert.equal(LO.linkTarget(APP, 'm1.X', null, 'edit'), APP + '#model=m1.X');
   // a query of the model is fetched as written (a version, a token of the server); its fragment never
-  assert.equal(plan('?model=' + encodeURIComponent('a.yaml?v=3#x')).model, 'https://wiki.example.net/lab/a.yaml?v=3');
-  assert.equal(plan('?model=' + encodeURIComponent('https://wiki.example.net/a.yaml')).model, 'https://wiki.example.net/a.yaml');
+  assert.equal(plan('?model=' + encodeURIComponent('a.yaml?v=3#x')).redirect.model, 'https://wiki.example.net/lab/a.yaml?v=3');
+  assert.equal(plan('?model=' + encodeURIComponent('https://wiki.example.net/a.yaml')).redirect.model, 'https://wiki.example.net/a.yaml');
   // app: the page's address only (no "?…", no "#…": linkBase's reason), on this server
-  assert.equal(plan('?model=a.yaml&app=' + encodeURIComponent('/tools/na.html?token=s3cr3t#model=x')).app, 'https://wiki.example.net/tools/na.html');
-  for (const [q, re] of [
-    ['', /^Name the YAML file/],
-    ['?model=', /^Name the YAML file/],
-    ['?mode=edit', /^Name the YAML file/],
-  ]) {
+  assert.equal(plan('?model=a.yaml&app=' + encodeURIComponent('/tools/na.html?token=s3cr3t#model=x')).redirect.app, 'https://wiki.example.net/tools/na.html');
+  // "https:evil.example.org" is a relative path on an https page: it stays on this server
+  assert.equal(plan('?model=a.yaml&app=' + encodeURIComponent('https:evil.example.org')).redirect.app, 'https://wiki.example.net/lab/evil.example.org');
+
+  // no model: the landing page, with what the address preselects; app and list are kept
+  for (const q of ['', '?model=', '?mode=edit', '?view=logical&mode=edit&app=/na.html&list=lists/all.json']) {
     const p = plan(q);
-    assert.match(p.usage, re, q);
-    assert.match(p.usage, /https:\/\/wiki\.example\.net\/lab\/netatlas-open\.html\?model=mymodel\.yaml/);
-    assert.doesNotMatch(p.usage, /x=1/, 'the usage text names the loader without its query');
+    assert.equal(p.redirect, null, q);
+    assert.deepEqual(p.notices, [], q);
   }
-  const refused = [
-    ['?model=a.yaml&mode=edits', /^mode must be "view" or "edit"\.$/],
-    ['?model=a.yaml&mode=', /^mode must be "view" or "edit"\.$/],
-    ['?model=a.yaml&mode=VIEW', /mode must be/],
-    ['?model=a.yaml&view=3d', /^view must be "physical" or "logical"\.$/],
-    ['?model=a.yaml&view=', /view must be/],
-    ['?model=' + encodeURIComponent('https://evil.example.org/a.yaml'), /^The model address is not on this server \(https:\/\/wiki\.example\.net\)\. The loader opens files from its own server only\.$/],
-    ['?model=' + encodeURIComponent('//evil.example.org/a.yaml'), /model address .* not on this server/],
-    ['?model=' + encodeURIComponent('http://wiki.example.net/a.yaml'), /not on this server/],
-    ['?model=' + encodeURIComponent('https://wiki.example.net:8443/a.yaml'), /not on this server/],
-    ['?model=' + encodeURIComponent('file:///etc/passwd'), /not on this server/],
-    ['?model=' + encodeURIComponent('data:text/plain,netatlas: 1'), /not on this server/],
-    ['?model=' + encodeURIComponent('http://[::1'), /^The model address is not a valid address\.$/],
-    ['?model=a.yaml&app=' + encodeURIComponent('https://example.org/netatlas.html'), /The app address .* not on this server/],
-    ['?model=a.yaml&app=' + encodeURIComponent('javascript:alert(1)'), /^The app address is not on this server/],
-    ['?model=a.yaml&app=' + encodeURIComponent('JaVaScRiPt:alert(1)//'), /app address .* not on this server/],
-    ['?model=a.yaml&app=' + encodeURIComponent('data:text/html,<script>alert(1)</script>'), /app address .* not on this server/],
-    ['?model=a.yaml&app=' + encodeURIComponent('//evil.example.org/netatlas.html'), /app address .* not on this server/],
-    ['?model=a.yaml&app=' + encodeURIComponent('/\\evil.example.org/netatlas.html'), /app address .* not on this server/],
-    ['?model=a.yaml&app=' + encodeURIComponent('https:evil.example.org'), null],
-    ['?model=a.yaml&app=', /^The app address https:\/\/wiki\.example\.net\/lab\/netatlas-open\.html is this loader, not NetAtlas\.$/],
-    ['?model=' + encodeURIComponent('https://user:s3cr3t@wiki.example.net/a.yaml'), /^The model address holds a user name or password \(before "@"\): the loader does not use them\./],
-    ['?model=' + encodeURIComponent('//user@wiki.example.net/a.yaml'), /model address holds a user name or password/],
-    ['?model=a.yaml&app=' + encodeURIComponent('https://:pw@wiki.example.net/netatlas.html'), /app address holds a user name or password/],
-    ['?model=a.yaml&app=netatlas-open.html%3Fmodel%3Db.yaml', /is this loader, not NetAtlas/],
+  assert.deepEqual(plan(''), { app: APP, list: LIST, listGiven: false, view: null, mode: 'view', model: null, notices: [], redirect: null });
+  const pre = plan('?view=logical&mode=edit&app=/na.html&list=' + encodeURIComponent('lists/all.json#x'));
+  assert.deepEqual([pre.view, pre.mode, pre.app, pre.list, pre.listGiven], ['logical', 'edit', 'https://wiki.example.net/na.html', 'https://wiki.example.net/lab/lists/all.json', true]);
+
+  // a value it can't use: the landing page with a notice, the default selected, nothing repeated as written
+  const landing = [
+    ['?model=a.yaml&mode=edits', /^mode must be "view" or "edit": View only is selected\.$/, { mode: 'view' }],
+    ['?model=a.yaml&mode=', /^mode must be/, { mode: 'view' }],
+    ['?model=a.yaml&mode=VIEW', /^mode must be/, { mode: 'view' }],
+    ['?model=a.yaml&view=3d', /^view must be "physical" or "logical": Physical is selected\.$/, { view: null }],
+    ['?model=a.yaml&view=', /^view must be/, { view: null }],
+    ['?model=' + encodeURIComponent('https://evil.example.org/a.yaml'), /^The model address is not on this server \(https:\/\/wiki\.example\.net\)\. The loader opens files from its own server only\.$/, { model: null }],
+    ['?model=' + encodeURIComponent('//evil.example.org/a.yaml'), /^The model address is not on this server/, { model: null }],
+    ['?model=' + encodeURIComponent('http://wiki.example.net/a.yaml'), /not on this server/, { model: null }],
+    ['?model=' + encodeURIComponent('https://wiki.example.net:8443/a.yaml'), /not on this server/, { model: null }],
+    ['?model=' + encodeURIComponent('file:///etc/passwd'), /not on this server/, { model: null }],
+    ['?model=' + encodeURIComponent('data:text/plain,netatlas: 1'), /not on this server/, { model: null }],
+    ['?model=' + encodeURIComponent('http://[::1'), /^The model address is not a valid address\.$/, { model: null }],
+    ['?model=' + encodeURIComponent('https://user:s3cr3t@wiki.example.net/a.yaml'), /^The model address holds a user name or password \(before "@"\): the loader does not use them\./, { model: null }],
+    ['?model=' + encodeURIComponent('//user@wiki.example.net/a.yaml'), /model address holds a user name or password/, { model: null }],
+    ['?model=a.yaml&app=' + encodeURIComponent('https://example.org/netatlas.html'), /^The app address is not on this server .* The default page is used\.$/, { app: APP, model: 'https://wiki.example.net/lab/a.yaml' }],
+    ['?model=a.yaml&app=' + encodeURIComponent('javascript:alert(1)'), /^The app address is not on this server/, { app: APP }],
+    ['?model=a.yaml&app=' + encodeURIComponent('JaVaScRiPt:alert(1)//'), /^The app address is not on this server/, { app: APP }],
+    ['?model=a.yaml&app=' + encodeURIComponent('data:text/html,<script>alert(1)</script>'), /^The app address is not on this server/, { app: APP }],
+    ['?model=a.yaml&app=' + encodeURIComponent('//evil.example.org/netatlas.html'), /^The app address is not on this server/, { app: APP }],
+    ['?model=a.yaml&app=' + encodeURIComponent('/\\evil.example.org/netatlas.html'), /^The app address is not on this server/, { app: APP }],
+    ['?model=a.yaml&app=' + encodeURIComponent('https://:pw@wiki.example.net/netatlas.html'), /app address holds a user name or password/, { app: APP }],
+    ['?model=a.yaml&app=', /^The app address is this redirecter, not NetAtlas: the default page is used\.$/, { app: APP }],
+    ['?model=a.yaml&app=netatlas-open.html%3Fmodel%3Db.yaml', /is this redirecter, not NetAtlas/, { app: APP }],
+    ['?list=' + encodeURIComponent('https://evil.example.org/models.json'), /^The model list address is not on this server .* No list is read\.$/, { list: null }],
+    ['?list=' + encodeURIComponent('javascript:alert(1)'), /^The model list address is not on this server/, { list: null }],
+    ['?model=a.yaml&list=' + encodeURIComponent('https://u:p@wiki.example.net/m.json'), /^The model list address holds a user name or password/, { list: null }],
   ];
-  for (const [q, re] of refused) {
+  for (const [q, re, fields] of landing) {
     const p = plan(q);
-    if (re === null) {
-      // "https:evil.example.org" is a relative path on an https page: it stays on this server
-      assert.equal(p.app, 'https://wiki.example.net/lab/evil.example.org', q);
-      continue;
-    }
-    assert.ok(p.error, `${q} is refused`);
-    assert.equal(p.model, undefined, q);
-    assert.match(p.error, re, q);
+    assert.equal(p.redirect, null, `${q}: the landing page, no redirect`);
+    assert.equal(p.notices.length, 1, q);
+    assert.match(p.notices[0], re, q);
+    for (const [k, v] of Object.entries(fields)) assert.equal(p[k], v, `${q}: ${k}`);
   }
-  // a long value is shortened in the message
-  assert.ok(plan('?model=a.yaml&mode=' + 'x'.repeat(5000)).error.length < 400);
+  // a model that is fine, with another value refused: preselected on the landing page
+  assert.equal(plan('?model=a.yaml&mode=x').model, 'https://wiki.example.net/lab/a.yaml');
+
   // no message repeats a parameter as written (it-security F1): a link cannot put its own text, lines or
   // bidi controls on the server's page, nor a password (I1)
-  const spoof = 'x".\n\nSession expired. Sign in again at https://evil.example/login \u202Eeman\u202C.\n';
+  const spoof = 'x".\n\nSession expired. Sign in again at https://evil.example/login ‮eman‬.\n';
   for (const q of [
     '?model=a.yaml&mode=' + encodeURIComponent(spoof),
     '?model=a.yaml&view=' + encodeURIComponent(spoof),
@@ -133,16 +141,69 @@ test('the loader opens files from its own server only, and NetAtlas only on its 
     '?model=' + encodeURIComponent('javascript:' + spoof),
     '?model=' + encodeURIComponent('http://[' + spoof),
     '?model=a.yaml&app=' + encodeURIComponent('https://evil.example/' + spoof),
+    '?list=' + encodeURIComponent('https://evil.example/' + spoof),
     '?model=' + encodeURIComponent('https://u:s3cr3t@wiki.example.net/' + spoof),
   ]) {
-    const e = plan(q).error;
-    assert.ok(e, q);
-    assert.doesNotMatch(e, /Session|evil|s3cr3t|[\u0000-\u001f\u202a-\u202e]/, q);
+    const n = plan(q).notices;
+    assert.ok(n.length, q);
+    for (const e of n) assert.doesNotMatch(e, /Session|evil|s3cr3t|[\u0000-\u001f‪-‮]/, q);
   }
-  // a same-origin model address is shown only as parsed (lines dropped, spaces escaped by URL), controls replaced
-  const m = plan('?model=' + encodeURIComponent('a.yaml\n\nSession expired')).model;
-  assert.equal(m, 'https://wiki.example.net/lab/a.yamlSession%20expired');
-  assert.equal(LO.shown('OK\u202Egnp.exe\r\nfake line'), 'OK\ufffdgnp.exe\ufffd\ufffdfake line');
+  // a same-origin model address is kept only as parsed (lines dropped, spaces escaped by URL), controls replaced when shown
+  assert.equal(plan('?model=' + encodeURIComponent('a.yaml\n\nSession expired')).model, 'https://wiki.example.net/lab/a.yamlSession%20expired');
+  assert.equal(LO.shown('OK‮gnp.exe\r\nfake line'), 'OK�gnp.exe��fake line');
+});
+
+test('the model list: entries checked, capped and counted, its texts cleaned; an unusable list says why', () => {
+  const here = 'https://wiki.example.net/lab/models.json';
+  const parse = (v) => LO.parseList(typeof v === 'string' ? v : JSON.stringify(v), here);
+  assert.deepEqual(parse([{ title: 'Lab bench', model: 'lab.yaml', description: 'The motion test bench', group: 'Labs' }, { title: 'House', model: '/m/house.yaml' }]), {
+    entries: [
+      { title: 'Lab bench', model: 'https://wiki.example.net/lab/lab.yaml', description: 'The motion test bench', group: 'Labs' },
+      { title: 'House', model: 'https://wiki.example.net/m/house.yaml', description: '', group: '' },
+    ],
+    left: 0,
+  });
+  // the object form, models relative to the list file
+  assert.deepEqual(parse({ models: [{ title: 'A', model: 'sub/a.yaml#frag' }] }).entries.map((e) => e.model), ['https://wiki.example.net/lab/sub/a.yaml']);
+  // bad entries are left out and counted, never shown
+  const hostile = [
+    { title: 'ok', model: 'ok.yaml' },
+    { title: 'off-site', model: 'https://evil.example.org/x.yaml' },
+    { title: 'script', model: 'javascript:alert(1)' },
+    { title: 'data', model: 'data:text/plain,x' },
+    { title: 'password', model: 'https://u:p@wiki.example.net/x.yaml' },
+    { title: 'protocol-relative', model: '//evil.example.org/x.yaml' },
+    { title: '', model: 'x.yaml' },
+    { title: '   ', model: 'x.yaml' },
+    { title: 'no model' },
+    { title: 'empty model', model: '' },
+    { title: 7, model: 'x.yaml' },
+    { title: 'number model', model: 7 },
+    null,
+    'a string',
+    ['an', 'array'],
+  ];
+  const h = parse(hostile);
+  assert.deepEqual(h.entries.map((e) => e.title), ['ok']);
+  assert.equal(h.left, hostile.length - 1);
+  // markup stays text (the page writes it with option.text / textContent), controls and bidi characters are replaced
+  const m = parse([{ title: '<img src=x onerror=alert(1)>‮gnp.exe', model: 'a.yaml', description: 'line one\n\nline two\u0007', group: '<b>g</b>⁦' }]).entries[0];
+  assert.equal(m.title, '<img src=x onerror=alert(1)>�gnp.exe');
+  assert.equal(m.description, 'line one��line two�');
+  assert.equal(m.group, '<b>g</b>�');
+  // caps: 200 / 500 / 100 characters, 500 entries (the rest counted)
+  const long = parse([{ title: 'T'.repeat(5000), model: 'a.yaml', description: 'D'.repeat(5000), group: 'G'.repeat(5000) }]).entries[0];
+  assert.deepEqual([long.title.length, long.description.length, long.group.length], [200, 500, 100]);
+  const many = parse(Array.from({ length: 620 }, (_, i) => ({ title: 't' + i, model: `m${i}.yaml` })));
+  assert.equal(many.entries.length, 500);
+  assert.equal(many.left, 120);
+  assert.equal(many.entries[499].title, 't499');
+  // an unusable list: why, without its text
+  assert.match(parse('{"models": [').error, /^The model list is not valid JSON\.$/);
+  assert.match(parse('{"x": 1}').error, /neither a JSON array nor an object with a "models" array/);
+  assert.match(parse('"<script>"').error, /neither a JSON array/);
+  assert.match(parse('null').error, /neither a JSON array/);
+  assert.deepEqual(LO.LIST_LIMITS, [256 * 1024, 500]);
 });
 
 test('the loader\'s Content-Security-Policy runs only its own script and fetches only from its server', () => {
@@ -163,10 +224,11 @@ test('the loader\'s Content-Security-Policy runs only its own script and fetches
   // the CSP comes before anything that could load, and the page has one script, no handlers, nothing external
   assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<style'));
   assert.doesNotMatch(html, /\son[a-z]+\s*=|\s(?:src|href)\s*=|innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
-  // errors are written as text, and the way to NetAtlas is location.replace (Back skips the loader)
-  assert.match(script, /el\.textContent = msg;/);
-  assert.match(script, /location\.replace\(p\.app \+ '#model=' \+ param \+ p\.suffix\)/);
-  assert.doesNotMatch(script, /location\.(?:assign|href\s*=)/);
+  // a direct link replaces the loader (Back skips it), the landing page's button assigns (Back returns to it)
+  assert.deepEqual(script.match(/location\.(?:replace|assign)\([^)]*\)/g), ['location.replace(got.target)', 'location.assign(got.target)']);
+  assert.doesNotMatch(script, /location\.href\s*=|window\.open|\.innerHTML|\.outerHTML/);
+  // texts reach the page only as text: textContent, option.text, an optgroup's label
+  assert.doesNotMatch(script, /createElement\('(?!p'|option'|optgroup')/);
   assert.match(script, /fetch\(url, \{ cache: 'no-cache', credentials: 'same-origin', redirect: 'error' \}\)/);
   assert.match(html, /<noscript>/);
 });
