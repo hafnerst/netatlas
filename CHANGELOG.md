@@ -22,6 +22,13 @@ a later one.
 
 ### Added
 
+* **Open a model from a web server with a stable address.** The new loader
+  `tools/netatlas-open.html` (in the repository, not part of a release) is
+  put next to `netatlas.html` on a web server:
+  `netatlas-open.html?model=lab.yaml` reads the file from the same server
+  and opens it in NetAtlas, view only (`&mode=edit` for editing,
+  `&view=logical` for the Logical view). The address always opens the file
+  as it is now. `netatlas.html` itself still loads nothing.
 * **Equipment, signals and power: NetAtlas is not only for computer
   networks.** Twelve new device types model the electronics of a lab setup,
   a test bench or a machine: Controller, Drive, Actuator, Sensor, Detector,

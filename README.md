@@ -314,6 +314,58 @@ places to start:
 | [`ot-network.yaml`](examples/ot-network.yaml) (IP, industrial) | A PLC, HMI, MQTT broker, protocol gateway, TAP and passive IDS in an OT cell next to the IT side | Communication from `hmi/poll` to the PLC; the broker's outage takes the MQTT clients' dependencies; the saved experiment *Telemetry and polling while the cell cabinet is down* | Modbus TCP and other industrial protocols are application labels over TCP/UDP: their contents are not modeled |
 | [`vme-rack.yaml`](examples/vme-rack.yaml) (non-IP and mixed) | A VME64x crate: boards on a shared VMEbus backplane, an SRIO fabric through a switch card (`opaque_transit`), a MIL-STD-1553 bus, a CAN bus, RS-232 and USB, next to the Ethernet side that a VME switch board gives every board | Filter the physical view to IP or non-IP; start the simulation and watch the interconnects' own illustrative traffic; **Send illustrative data** from the 1553 bus controller; fail an interconnect or a port and see where data stops; the IP side's telemetry polls | Interconnects carry illustrative data only (no bus protocol, arbitration or timing), and the IP side never uses them |
 
+### Open a model from a web server
+
+`netatlas.html` itself loads nothing, so it cannot read a YAML file from a
+URL. For a stable address that always opens the current version of a model
+file (from a wiki, a ticket or a bookmark), use the small loader
+[`tools/netatlas-open.html`](tools/netatlas-open.html). It fetches the file,
+puts it into a `#model=` link (the same as **File → Copy link to this
+model**) and replaces itself with NetAtlas.
+
+**How to:**
+
+1. Copy `dist/netatlas.html` and `tools/netatlas-open.html` into one folder
+   on your web server, next to your YAML files or above a subfolder with
+   them.
+2. Open `https://server/path/netatlas-open.html?model=mymodel.yaml`: the
+   model opens view only.
+3. Variants: `…?model=mymodel.yaml&mode=edit` opens it for editing,
+   `&view=logical` in the Logical view, and `…?model=models/lab.yaml` opens
+   a file in a subfolder. (`&app=` names a NetAtlas page elsewhere on the
+   same server; without `model` the loader shows how to use it.)
+4. Bookmark the address or link it in a wiki: it always opens the file as
+   it is now on the server.
+
+To try it on your own computer, serve the folder with any local web server,
+for example `python3 -m http.server 8000`, and open
+`http://localhost:8000/netatlas-open.html?model=mymodel.yaml`.
+
+**Security restrictions:**
+
+- The loader fetches only from the server it is served from, and forwards
+  only to a NetAtlas page on that server: another site, `javascript:` or
+  `data:` addresses are refused with a message. Its Content Security Policy
+  (`connect-src 'self'`) enforces the same in the browser. It follows no
+  redirect: link the file's final address.
+- A model is untrusted input, as a file is: open models only from sources
+  you trust. It is validated like a file you open.
+- View only is a convenience, not protection: after the redirect the whole
+  model is in the address, and anyone can remove `&mode=view` or choose
+  **Allow editing**. The file is as readable as your server makes it.
+- `netatlas.html` itself still loads nothing (`connect-src 'none'`): only
+  the loader fetches.
+
+**Limitations:**
+
+- The loader, `netatlas.html` and the YAML files must be on the **same web
+  server** (the same scheme, host and port). A subfolder is fine; another
+  host or port is not.
+- It needs a web server: opened from a local folder (`file://`), a page may
+  not read other files, and the loader says so.
+- A model file of at most 2 MiB, in UTF-8.
+- A browser from 2023 or later (with `CompressionStream`).
+
 ## Documentation and limitations
 
 - **Help → User Manual** in the application: how to do each task, offline.
