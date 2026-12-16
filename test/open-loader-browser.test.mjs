@@ -23,6 +23,7 @@ const LAB = example('lab-setup.yaml');
 /** The files of the main server (changed by the tests), and every request it saw. */
 const files = new Map();
 const seen = [];
+const referers = [];
 /** chunks of /huge.yaml written before the loader stopped reading (400 is all of it, 100 MiB) */
 let hugeSent = -1;
 let main;
@@ -42,6 +43,7 @@ before(async () => {
   main = await serve((req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     seen.push(path);
+    referers.push({ path, referer: req.headers.referer });
     if (path === '/netatlas.html') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(APP);
     if (path === '/tools/netatlas-open.html' || path === '/netatlas-open.html') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(LOADER);
     if (path === '/moved.yaml') return res.writeHead(302, { location: '/lab.yaml' }).end();
@@ -156,15 +158,16 @@ test('the same loader address shows the file as it is now on the server', { skip
 test('errors are shown as text on the loader, and nothing is opened', { skip, timeout: 240000 }, async () => {
   const cases = [
     ['?model=missing.yaml', /the server answered 404/],
-    ['?model=' + encodeURIComponent(`${OTHER}/lab.yaml`), /The model address .* is not on this server/],
-    ['?model=lab.yaml&app=' + encodeURIComponent('https://example.org/netatlas.html'), /The app address .* is not on this server/],
-    ['?model=lab.yaml&app=' + encodeURIComponent('javascript:document.title="pwned"'), /The app address "javascript:document\.title="pwned"" is not on this server/],
-    ['?model=lab.yaml&app=' + encodeURIComponent(`//127.0.0.1:${OTHER.split(':')[2]}/netatlas.html`), /The app address .* is not on this server/],
+    ['?model=' + encodeURIComponent(`${OTHER}/lab.yaml`), /^The model address is not on this server \(http:\/\/127\.0\.0\.1:\d+\)/],
+    ['?model=lab.yaml&app=' + encodeURIComponent('https://example.org/netatlas.html'), /^The app address is not on this server/],
+    ['?model=lab.yaml&app=' + encodeURIComponent('javascript:document.title="pwned"'), /^The app address is not on this server/],
+    ['?model=lab.yaml&app=' + encodeURIComponent(`//127.0.0.1:${OTHER.split(':')[2]}/netatlas.html`), /^The app address is not on this server/],
+    ['?model=' + encodeURIComponent(`http://user:s3cr3t@127.0.0.1:${MAIN.split(':')[2]}/lab.yaml`), /^The model address holds a user name or password/],
     ['?model=huge.yaml', /larger than 2 MiB/],
     ['?model=bad-utf8.yaml', /is not UTF-8 text/],
     ['?model=empty.yaml', /is empty/],
     ['?model=moved.yaml', /answered with a redirect/],
-    ['?model=lab.yaml&mode=edits', /mode must be "view" or "edit", not "edits"/],
+    ['?model=lab.yaml&mode=edits', /^mode must be "view" or "edit"\.$/],
     ['?model=lab.yaml&view=3d', /view must be "physical" or "logical"/],
     ['', /Name the YAML file/],
   ];
@@ -189,15 +192,27 @@ test('errors are shown as text on the loader, and nothing is opened', { skip, ti
   assert.ok(hugeSent >= 0 && hugeSent < 400, `chunks sent: ${hugeSent}`);
 });
 
-test('a value from the address is shown as text, never as markup', { skip, timeout: 60000 }, async () => {
+test('no message repeats a parameter as written: no markup, no lines of a link\'s own text on the page', { skip, timeout: 60000 }, async () => {
   const evil = '<img src=x onerror="document.title=\'pwned\'">';
-  const page = await openPage(loaderAt('?model=lab.yaml&mode=' + encodeURIComponent(evil)), { loopback: true });
+  const spoof = 'x".\n\nSession expired. Sign in again at https://evil.example/login';
+  for (const q of ['?model=lab.yaml&mode=' + encodeURIComponent(evil), '?model=lab.yaml&mode=' + encodeURIComponent(spoof), '?model=lab.yaml&view=' + encodeURIComponent(spoof), '?model=' + encodeURIComponent('https://evil.example/' + spoof)]) {
+    const page = await openPage(loaderAt(q), { loopback: true });
+    try {
+      assert.equal((await outcome(page)).state, 'error', q);
+      const r = await page.eval(`({ imgs: document.querySelectorAll('img').length, title: document.title, text: document.querySelector('main').textContent })`);
+      assert.equal(r.imgs, 0, q);
+      assert.notEqual(r.title, 'pwned', q);
+      assert.doesNotMatch(r.text, /img src|Session expired|evil\.example/, q);
+    } finally {
+      await page.close();
+    }
+  }
+  // the page sends no Referer (the loader's address may hold a token): the model's request comes without one
+  referers.length = 0;
+  const page = await openPage(loaderAt('?model=lab.yaml&token=s3cr3t'), { loopback: true });
   try {
-    await outcome(page);
-    const r = await page.eval(`({ imgs: document.querySelectorAll('img').length, title: document.title, text: document.querySelector('#error').textContent })`);
-    assert.equal(r.imgs, 0);
-    assert.notEqual(r.title, 'pwned');
-    assert.ok(r.text.includes(evil), 'the value is in the message as text');
+    assert.equal((await outcome(page)).model, true);
+    assert.deepEqual(referers.filter((x) => x.path === '/lab.yaml').map((x) => x.referer), [undefined]);
   } finally {
     await page.close();
   }

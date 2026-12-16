@@ -471,7 +471,12 @@ out of `sim/`.
   `app#model=m1.…&view=…&mode=view`. Its encoder is a copy of
   `encodeModelLink`; `test/open-loader.test.mjs` pins it against
   `decodeModelLink` and pins its CSP's script hash. Its CSP allows
-  `connect-src 'self'` and that one script. *Trade-off:* a second copy of
+  `connect-src 'self'` and that one script; the CSP covers fetches only,
+  so the forwarding rule is the loader's own origin check. An address with
+  a user name or password is refused, no `Referer` is sent
+  (`no-referrer`), and messages never repeat a parameter as written (an
+  address only as its parsed `href`, controls replaced), so a link cannot
+  put its own text on the server's page. *Trade-off:* a second copy of
   the link format to keep in step (the test fails when they differ), in
   exchange for `netatlas.html` keeping `connect-src 'none'`.
 * **View-only mode is the edit lock plus a read-only reason.** `App.viewOnly`

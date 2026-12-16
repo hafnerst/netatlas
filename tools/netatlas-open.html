@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The page fetches the model from its own server only (connect-src 'self') and runs only its own script (its hash). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uEWQaI/xxVFxAA5BQRGeQaUOI9LOinje6nE5ZfTzPOA='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-p/Sus0/feT56UCN/pPEC0hoHZ0bhjWILneZRNnLMZoU='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<!-- The loader's address (a model's query may hold a token) is sent to no one as a Referer. -->
+<meta name="referrer" content="no-referrer">
 <title>Opening a model in NetAtlas…</title>
 <style>
   :root { color-scheme: light dark; --bg: #ffffff; --fg: #1b1f24; --muted: #57606a; --err: #b42318; --code: #f3f4f6; }
@@ -87,8 +89,13 @@ async function encodeModelText(text) {
   return encodeModelBytes(new TextEncoder().encode(text));
 }
 
-/** A shortened value for a message (it is written as text only). */
-function shown(s) {
+/**
+ * An address for a message: only a parsed URL's href (never the raw parameter, so a link cannot put its own
+ * text, lines or bidi controls on this server's page), with any remaining control or bidi character replaced
+ * and shortened. It is written as text only.
+ */
+function shown(href) {
+  var s = String(href).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '\ufffd');
   return s.length > 200 ? s.slice(0, 200) + '…' : s;
 }
 
@@ -99,10 +106,12 @@ function sameServer(what, raw, href) {
   try {
     u = new URL(raw, href);
   } catch (e) {
-    return { error: 'The ' + what + ' address "' + shown(raw) + '" is not a valid address.' };
+    return { error: 'The ' + what + ' address is not a valid address.' };
   }
+  // a user name or password is never sent and never shown (it would be in the messages and the fetch)
+  if (u.username || u.password) return { error: 'The ' + what + ' address holds a user name or password (before "@"): the loader does not use them. Remove them from the address; the server\'s own login works without.' };
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.origin !== here.origin)
-    return { error: 'The ' + what + ' address "' + shown(raw) + '" is not on this server (' + here.origin + '). The loader opens files from its own server only.' };
+    return { error: 'The ' + what + ' address is not on this server (' + here.origin + '). The loader opens files from its own server only.' };
   return { url: u };
 }
 
@@ -124,9 +133,9 @@ function planOpen(search, href) {
   var model = q.get('model');
   if (model === null || model === '') return { usage: usage };
   var mode = q.has('mode') ? q.get('mode') : 'view';
-  if (mode !== 'view' && mode !== 'edit') return { error: 'mode must be "view" or "edit", not "' + shown(mode) + '".' };
+  if (mode !== 'view' && mode !== 'edit') return { error: 'mode must be "view" or "edit".' };
   var view = q.get('view');
-  if (view !== null && view !== 'physical' && view !== 'logical') return { error: 'view must be "physical" or "logical", not "' + shown(view) + '".' };
+  if (view !== null && view !== 'physical' && view !== 'logical') return { error: 'view must be "physical" or "logical".' };
   var m = sameServer('model', model, href);
   if (m.error) return { error: m.error };
   var appRaw = q.has('app') ? q.get('app') : 'netatlas.html';
@@ -136,7 +145,7 @@ function planOpen(search, href) {
   // src/model/model-link.ts (a token or a signature in a page address must not travel in a model link), and
   // the fragment is NetAtlas' alone: it carries the model.
   var app = a.url.origin + a.url.pathname;
-  if (app === self) return { error: 'The app address "' + shown(appRaw) + '" is this loader, not NetAtlas.' };
+  if (app === self) return { error: 'The app address ' + shown(app) + ' is this loader, not NetAtlas.' };
   m.url.hash = '';
   return { model: m.url.href, app: app, suffix: (view ? '&view=' + view : '') + (mode === 'view' ? '&mode=view' : '') };
 }
@@ -176,7 +185,7 @@ async function fetchModel(url) {
   } catch (e) {
     return { error: 'Could not load ' + shown(url) + ': the server could not be reached, or it answered with a redirect (the loader follows none: link the file\'s final address).' };
   }
-  if (!res.ok) return { error: 'Could not load ' + shown(url) + ': the server answered ' + res.status + (res.statusText ? ' ' + res.statusText : '') + '.' };
+  if (!res.ok) return { error: 'Could not load ' + shown(url) + ': the server answered ' + res.status + (res.statusText ? ' ' + shown(res.statusText) : '') + '.' };
   var big = 'The model file is larger than ' + MODEL_LINK_MAX_TEXT / 1048576 + ' MiB, the most NetAtlas opens; nothing was opened.';
   var declared = Number(res.headers.get('content-length'));
   if (declared > MODEL_LINK_MAX_TEXT) return { error: big };

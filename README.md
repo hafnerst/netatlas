@@ -345,9 +345,13 @@ for example `python3 -m http.server 8000`, and open
 
 - The loader fetches only from the server it is served from, and forwards
   only to a NetAtlas page on that server: another site, `javascript:` or
-  `data:` addresses are refused with a message. Its Content Security Policy
-  (`connect-src 'self'`) enforces the same in the browser. It follows no
-  redirect: link the file's final address.
+  `data:` addresses, and addresses with a user name or password, are refused
+  with a message. Its own checks enforce both rules; its Content Security
+  Policy (`connect-src 'self'`) also stops the browser from fetching from
+  another site, but does not govern where the loader forwards to. It follows
+  no redirect (link the file's final address) and sends no `Referer`.
+- Its messages never repeat what the address says: a link cannot put its
+  own text on your server's page.
 - A model is untrusted input, as a file is: open models only from sources
   you trust. It is validated like a file you open.
 - View only is a convenience, not protection: after the redirect the whole
