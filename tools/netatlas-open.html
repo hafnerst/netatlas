@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page fetches the model from its own server only (connect-src 'self') and runs only its own script (its hash). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uEWQaI/xxVFxAA5BQRGeQaUOI9LOinje6nE5ZfTzPOA='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Opening a model in NetAtlas…</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #1b1f24; --muted: #57606a; --err: #b42318; --code: #f3f4f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16191d; --fg: #e6e8eb; --muted: #a2a9b1; --err: #ff8b7e; --code: #23272d; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 42rem; margin: 3rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 1rem; }
+  p { margin: 0 0 0.75rem; }
+  #status { color: var(--muted); }
+  #error { color: var(--err); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #usage { background: var(--code); padding: 0.75rem 1rem; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body data-state="loading">
+<main>
+  <h1>Opening a model in NetAtlas…</h1>
+  <p id="status" role="status">Loading the model…</p>
+  <p id="error" role="alert" hidden></p>
+  <pre id="usage" hidden></pre>
+  <noscript><p>This page needs JavaScript: it loads the model file and opens it in NetAtlas.</p></noscript>
+</main>
+<script id="netatlas-open">
+'use strict';
+// NetAtlas loader (tools/netatlas-open.html): put it next to netatlas.html on a web server and open
+//   netatlas-open.html?model=<file>.yaml[&mode=edit][&view=logical][&app=<NetAtlas page>]
+// It fetches the YAML file from the same server, puts it into a "#model=" link (the format of
+// src/model/model-link.ts) and replaces itself with NetAtlas opening that link. netatlas.html itself still
+// loads nothing. test/open-loader.test.mjs pins the encoder below against NetAtlas' decoder and the
+// Content-Security-Policy's script hash against this script.
+
+/** As in src/model/model-link.ts: the scheme's prefix, the most text a link holds, the longest parameter. */
+var MODEL_LINK_PREFIX = 'm1.';
+var MODEL_LINK_MAX_TEXT = 2 * 1024 * 1024;
+var MODEL_LINK_MAX_PARAM = 1024 * 1024;
+var ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** base64url without padding (a copy of model-link.ts toBase64Url). */
+function toBase64Url(b) {
+  var out = '';
+  for (var i = 0; i < b.length; i += 3) {
+    var n = (b[i] << 16) | ((i + 1 < b.length ? b[i + 1] : 0) << 8) | (i + 2 < b.length ? b[i + 2] : 0);
+    out += ALPHABET[(n >> 18) & 63] + ALPHABET[(n >> 12) & 63];
+    if (i + 1 < b.length) out += ALPHABET[(n >> 6) & 63];
+    if (i + 2 < b.length) out += ALPHABET[n & 63];
+  }
+  return out;
+}
+
+/** The deflate-raw bytes of `bytes` (the platform's CompressionStream). */
+async function deflateRaw(bytes) {
+  var cs = new CompressionStream('deflate-raw');
+  var w = cs.writable.getWriter();
+  void w.write(bytes).then(function () { return w.close(); }).catch(function () { return undefined; });
+  var parts = [];
+  var n = 0;
+  var r = cs.readable.getReader();
+  for (;;) {
+    var x = await r.read();
+    if (x.done) break;
+    parts.push(x.value);
+    n += x.value.length;
+  }
+  var out = new Uint8Array(n);
+  var o = 0;
+  for (var k = 0; k < parts.length; k++) {
+    out.set(parts[k], o);
+    o += parts[k].length;
+  }
+  return out;
+}
+
+/** The "#model=" parameter of a model's UTF-8 bytes: "m1." + base64url of their deflate-raw. */
+async function encodeModelBytes(bytes) {
+  return MODEL_LINK_PREFIX + toBase64Url(await deflateRaw(bytes));
+}
+
+/** The same for a text (encoded as UTF-8). */
+async function encodeModelText(text) {
+  return encodeModelBytes(new TextEncoder().encode(text));
+}
+
+/** A shortened value for a message (it is written as text only). */
+function shown(s) {
+  return s.length > 200 ? s.slice(0, 200) + '…' : s;
+}
+
+/** An address on this server: resolved against the loader, http: or https:, and of the loader's own origin. */
+function sameServer(what, raw, href) {
+  var here = new URL(href);
+  var u;
+  try {
+    u = new URL(raw, href);
+  } catch (e) {
+    return { error: 'The ' + what + ' address "' + shown(raw) + '" is not a valid address.' };
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.origin !== here.origin)
+    return { error: 'The ' + what + ' address "' + shown(raw) + '" is not on this server (' + here.origin + '). The loader opens files from its own server only.' };
+  return { url: u };
+}
+
+/**
+ * What the loader's address asks for: the model to fetch and the NetAtlas address to open, or an error,
+ * or the usage text when no model is named. Pure: the tests call it with any address.
+ */
+function planOpen(search, href) {
+  var q = new URLSearchParams(search);
+  var here = new URL(href);
+  var self = here.origin + here.pathname;
+  var usage = 'Name the YAML file in the address, relative to this page or from the server root:\n\n' +
+    '  ' + self + '?model=mymodel.yaml\n' +
+    '  ' + self + '?model=models/plant.yaml&mode=edit&view=logical\n\n' +
+    'model  the YAML file on this server (required)\n' +
+    'mode   view (the default: view only) or edit\n' +
+    'view   physical or logical (omitted: NetAtlas\' default)\n' +
+    'app    the NetAtlas page on this server (default: netatlas.html next to this page)';
+  var model = q.get('model');
+  if (model === null || model === '') return { usage: usage };
+  var mode = q.has('mode') ? q.get('mode') : 'view';
+  if (mode !== 'view' && mode !== 'edit') return { error: 'mode must be "view" or "edit", not "' + shown(mode) + '".' };
+  var view = q.get('view');
+  if (view !== null && view !== 'physical' && view !== 'logical') return { error: 'view must be "physical" or "logical", not "' + shown(view) + '".' };
+  var m = sameServer('model', model, href);
+  if (m.error) return { error: m.error };
+  var appRaw = q.has('app') ? q.get('app') : 'netatlas.html';
+  var a = sameServer('app', appRaw, href);
+  if (a.error) return { error: a.error };
+  // Only the page's own address: any "?…" and "#…" of app are dropped, for the reason of linkBase in
+  // src/model/model-link.ts (a token or a signature in a page address must not travel in a model link), and
+  // the fragment is NetAtlas' alone: it carries the model.
+  var app = a.url.origin + a.url.pathname;
+  if (app === self) return { error: 'The app address "' + shown(appRaw) + '" is this loader, not NetAtlas.' };
+  m.url.hash = '';
+  return { model: m.url.href, app: app, suffix: (view ? '&view=' + view : '') + (mode === 'view' ? '&mode=view' : '') };
+}
+
+/** A response's body, read as a stream and stopped once it passes `cap` bytes (null then). */
+async function readCapped(res, cap) {
+  if (!res.body) return new Uint8Array(0);
+  var r = res.body.getReader();
+  var parts = [];
+  var n = 0;
+  for (;;) {
+    var x = await r.read();
+    if (x.done) break;
+    n += x.value.length;
+    if (n > cap) {
+      await r.cancel().catch(function () { return undefined; });
+      return null;
+    }
+    parts.push(x.value);
+  }
+  var out = new Uint8Array(n);
+  var o = 0;
+  for (var k = 0; k < parts.length; k++) {
+    out.set(parts[k], o);
+    o += parts[k].length;
+  }
+  return out;
+}
+
+/** The YAML file's bytes, checked (size, UTF-8), or why not. */
+async function fetchModel(url) {
+  var res;
+  try {
+    // redirect: 'error': a redirect could lead to another origin (CSP's connect-src 'self' would stop that,
+    // but the loader does not depend on it), and a model has one address; link the file's final address.
+    res = await fetch(url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'error' });
+  } catch (e) {
+    return { error: 'Could not load ' + shown(url) + ': the server could not be reached, or it answered with a redirect (the loader follows none: link the file\'s final address).' };
+  }
+  if (!res.ok) return { error: 'Could not load ' + shown(url) + ': the server answered ' + res.status + (res.statusText ? ' ' + res.statusText : '') + '.' };
+  var big = 'The model file is larger than ' + MODEL_LINK_MAX_TEXT / 1048576 + ' MiB, the most NetAtlas opens; nothing was opened.';
+  var declared = Number(res.headers.get('content-length'));
+  if (declared > MODEL_LINK_MAX_TEXT) return { error: big };
+  var bytes;
+  try {
+    bytes = await readCapped(res, MODEL_LINK_MAX_TEXT);
+  } catch (e) {
+    return { error: 'Could not load ' + shown(url) + ': the transfer broke off.' };
+  }
+  if (!bytes) return { error: big };
+  if (bytes.length === 0) return { error: 'The model file ' + shown(url) + ' is empty.' };
+  try {
+    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch (e) {
+    return { error: 'The model file ' + shown(url) + ' is not UTF-8 text.' };
+  }
+  return { bytes: bytes };
+}
+
+async function openModel() {
+  var status = document.getElementById('status');
+  var fail = function (msg, usage) {
+    document.body.setAttribute('data-state', usage ? 'usage' : 'error');
+    document.title = usage ? 'NetAtlas loader' : 'Could not open the model';
+    status.textContent = usage ? 'No model is named.' : 'Nothing was opened.';
+    var el = document.getElementById(usage ? 'usage' : 'error');
+    el.textContent = msg;
+    el.hidden = false;
+  };
+  if (location.protocol === 'file:') return fail('This loader needs a web server: opened as a file, a page may not read other files. Put it and netatlas.html on a web server, next to your model, and open it from there.');
+  if (typeof CompressionStream !== 'function' || typeof TextDecoder !== 'function') return fail('This browser is too old to open a model this way (it has no CompressionStream). Use a browser from 2023 or later.');
+  var p = planOpen(location.search, location.href);
+  if (p.usage) return fail(p.usage, true);
+  if (p.error) return fail(p.error);
+  var got = await fetchModel(p.model);
+  if (got.error) return fail(got.error);
+  var param = await encodeModelBytes(got.bytes);
+  if (param.length > MODEL_LINK_MAX_PARAM) return fail('The model is too large for NetAtlas to open from a link; open the file with Open model… instead.');
+  document.body.setAttribute('data-state', 'redirecting');
+  status.textContent = 'Opening NetAtlas…';
+  // replace: Back leads to the page before the loader, not to the loader (which would open the model again)
+  location.replace(p.app + '#model=' + param + p.suffix);
+}
+
+if (typeof document !== 'undefined' && typeof location !== 'undefined') {
+  openModel().catch(function (e) {
+    var el = document.getElementById('error');
+    document.body.setAttribute('data-state', 'error');
+    el.textContent = 'The model could not be opened: ' + String(e && e.message ? e.message : e);
+    el.hidden = false;
+  });
+}
+</script>
+</body>
+</html>
