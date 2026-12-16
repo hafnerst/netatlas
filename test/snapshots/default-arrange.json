@@ -352,28 +352,28 @@
  },
  "vme-rack.yaml physical": {
   "positions": [
-   "act 867 1778",
+   "act 867 1770",
    "adc 1043 1193",
    "cons 632 599",
    "cpu1 194 1193",
    "cpu2 769 1193",
    "dio 1279 1193",
-   "drive-can 855 1586",
+   "drive-can 855 1578",
    "ews 858 115",
    "fsw 478 1193",
    "gps 863 599",
    "mil 1539 1193",
-   "mil-bus 1099 1586",
-   "mon 1100 1778",
-   "pump 633 1778",
-   "sens 1343 1778",
+   "mil-bus 1099 1578",
+   "mon 1100 1770",
+   "pump 633 1770",
+   "sens 1343 1770",
    "stick 1089 599",
    "sw 858 378",
-   "valve 399 1778",
-   "vmebus 858 1380",
+   "valve 399 1770",
+   "vmebus 858 1376",
    "vsw 858 917"
   ],
-  "scene": "0f5976213f044f80"
+  "scene": "8c25f2cfe450d215"
  },
  "vme-rack.yaml logical": {
   "positions": [

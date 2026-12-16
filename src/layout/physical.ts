@@ -801,9 +801,13 @@ function portLabelWidth(iface: string | undefined, tag: string | undefined): num
  * Room a port on the left or right side needs along it: above the cable its
  * name, under it its tagging (if any). Two ports one above the other are
  * kept apart by what the upper one needs below plus what the lower one
- * needs above.
+ * needs above. A cable end without a name keeps only SIDE_BARE above: no
+ * label is drawn there, and four such ports would otherwise make the box
+ * much taller than they need (issue #164). Unnamed and untagged, a port takes
+ * 14 along the side, as on a top or bottom edge (portLabelWidth).
  */
 const SIDE_ABOVE = 16;
+const SIDE_BARE = 8;
 const SIDE_BELOW = 6;
 const SIDE_BELOW_TAGGED = 18;
 
@@ -910,10 +914,11 @@ function layoutPorts(links: PortLink[], boxes: Map<string, CBox>, sides: PortSid
       if (!bySide.has(k)) bySide.set(k, []);
       const list = bySide.get(k) as Pending[];
       const w = portLabelWidth(me.iface, me.tag);
+      const above = me.iface ? SIDE_ABOVE : SIDE_BARE;
       const below = me.tag ? SIDE_BELOW_TAGGED : SIDE_BELOW;
       const e: Pending = vertical
         ? { p, peer: { x: ob.cx, y: ob.cy }, slot: w, pre: w / 2, post: w / 2, at: 0, list, lag: me.lag || '' }
-        : { p, peer: { x: ob.cx, y: ob.cy }, slot: SIDE_ABOVE + below, pre: SIDE_ABOVE, post: below, at: 0, list, lag: me.lag || '' };
+        : { p, peer: { x: ob.cx, y: ob.cy }, slot: above + below, pre: above, post: below, at: 0, list, lag: me.lag || '' };
       list.push(e);
       byKey.set(p.key, e);
       out.push(p);
