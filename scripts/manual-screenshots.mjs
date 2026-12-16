@@ -683,11 +683,15 @@ relations:
       await page.eval('netatlas.loadExample(0), netatlas.setView("physical"), netatlas.select("iface:hq-rtr1:st0.10"), netatlas.showTab("edit"), true');
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
-      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); f.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      // the MTU field just under the sticky section chips (scrollIntoView left it near the bottom here), measured
+      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); const b = document.getElementById('side-body'); const nav = b.querySelector('.sec-index'); const under = nav ? nav.getBoundingClientRect().bottom : b.getBoundingClientRect().top; b.scrollTop += f.getBoundingClientRect().top - under - 4; return true; })()`);
       await page.settle(150);
       const f1 = await page.rect('#side-body details[open] .helpers');
+      // down to the MAC field's Generate (the caption names it), measured: a fixed height cut it off
+      const gen = await page.rect('#side-body details[open] [data-act="gen-mac"]');
       const sb = await sideBody(page);
-      await save('helpers', { x: sb.x + 4, y: Math.max(sb.y, f1.y - 52), w: sb.w - 8, h: 205 }, { quality: 45 });
+      const top = Math.max(sb.y, f1.y - 52);
+      await save('helpers', { x: sb.x + 4, y: top, w: sb.w - 8, h: Math.min(gen.y + gen.h + 8, sb.y + sb.h) - top }, { quality: 45 });
     }
 
     // routing services: r3's Protocols card (suggestions, BGP, Enable a protocol) in the Edit tab
