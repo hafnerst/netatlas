@@ -5,7 +5,8 @@
 //   - without a model, the landing page: the list from models.json in order, the defaults, the preselection from
 //     the address; Open model opens the chosen one, Back returns; without a list a path field;
 //   - a broken, oversize, redirected, missing or hostile list, and every model that can't be opened (404, another
-//     origin, user info, over 2 MiB streamed, invalid UTF-8, empty, a redirect, a bad value): a notice as text;
+//     origin, user info, invalid UTF-8, empty, a redirect, a bad value): a notice as text; over 2 MiB streamed:
+//     the loader cancels at the cap (its reads counted in the page) and the server sees the connection close early;
 //   - no parameter is repeated as written, no Referer is sent; a phone width and both themes.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,8 +26,8 @@ const LAB = example('lab-setup.yaml');
 const files = new Map();
 const seen = [];
 const referers = [];
-/** chunks of /huge.yaml written before the loader stopped reading (400 is all of it, 100 MiB) */
-let hugeSent = -1;
+/** /huge.yaml on the server: chunks written (400 is all of it, 100 MiB), and whether the connection closed before the end */
+const huge = { sent: 0, closed: false, ended: false };
 let main;
 let other;
 let MAIN = '';
@@ -50,14 +51,19 @@ before(async () => {
     if (path === '/moved.yaml') return res.writeHead(302, { location: '/lab.yaml' }).end();
     if (path === '/lists/moved.json') return res.writeHead(302, { location: '/models.json' }).end();
     if (path === '/huge.yaml') {
-      // more than 2 MiB, sent in chunks without a length: the loader must stop reading on its own
-      res.writeHead(200, { 'content-type': 'text/yaml' });
+      // more than 2 MiB, sent in chunks without a length: the loader must stop reading on its own. The next chunk
+      // goes out only once the last one was flushed (backpressure), writing stops when the connection closes, and
+      // the connection can't be kept for another request or cached (so no browser reads the rest for its own use)
+      res.writeHead(200, { 'content-type': 'text/yaml', 'cache-control': 'no-store', connection: 'close' });
       const chunk = Buffer.alloc(256 * 1024, 0x61);
-      let n = 0;
-      res.on('close', () => (hugeSent = n));
-      const more = () => {
-        if (n >= 400 || res.destroyed) return res.end();
-        n++;
+      res.on('close', () => (huge.closed = !huge.ended));
+      const more = (err) => {
+        if (err || res.destroyed) return;
+        if (huge.sent >= 400) {
+          huge.ended = true;
+          return res.end();
+        }
+        huge.sent++;
         res.write(chunk, more);
       };
       return more();
@@ -338,7 +344,6 @@ test('a model that can\'t be opened: on the direct path the landing page says wh
     ['?model=lab.yaml&app=' + encodeURIComponent('javascript:document.title="pwned"'), /^The app address is not on this server/],
     ['?model=lab.yaml&app=' + encodeURIComponent(`//127.0.0.1:${OTHER.split(':')[2]}/netatlas.html`), /^The app address is not on this server/],
     ['?model=' + encodeURIComponent(`http://user:s3cr3t@127.0.0.1:${MAIN.split(':')[2]}/lab.yaml`), /^The model address holds a user name or password/],
-    ['?model=huge.yaml', /larger than 2 MiB/],
     ['?model=bad-utf8.yaml', /is not UTF-8 text/],
     ['?model=empty.yaml', /is empty/],
     ['?model=moved.yaml', /answered with a redirect/],
@@ -360,10 +365,6 @@ test('a model that can\'t be opened: on the direct path the landing page says wh
       await page.close();
     }
   }
-  // the loader stopped reading the huge file past 2 MiB (it cancels the stream): the server did not send all 100 MiB (socket buffers take a few MiB)
-  assert.ok(seen.includes('/huge.yaml'));
-  await new Promise((r) => setTimeout(r, 300));
-  assert.ok(hugeSent >= 0 && hugeSent < 400, `chunks sent: ${hugeSent}`);
   // from the form: a 404 shows in the card, the form stays usable and opens another model
   const page = await openPage(loaderAt(''), { loopback: true });
   try {
@@ -375,6 +376,52 @@ test('a model that can\'t be opened: on the direct path the landing page says wh
     assert.equal(s.button, true);
     await openChosen(page, 'Lab bench');
     assert.equal((await outcome(page)).model, true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a model over 2 MiB: the loader reads no further than the first chunk past the cap, cancels, and the transfer stops', { skip, timeout: 120000 }, async () => {
+  const page = await openPage('about:blank', { loopback: true });
+  try {
+    // count what the page's stream readers return and what they held when cancelled (CDP's script is not bound by the CSP)
+    await page.cmd('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const P = ReadableStreamDefaultReader.prototype, read = P.read, cancel = P.cancel, got = new WeakMap();
+        window.__reads = { cancels: [] };
+        P.read = function () {
+          return read.call(this).then((x) => {
+            if (!x.done && x.value) { const g = got.get(this) || { bytes: 0, last: 0 }; g.bytes += x.value.byteLength; g.last = x.value.byteLength; got.set(this, g); }
+            return x;
+          });
+        };
+        P.cancel = function (why) { window.__reads.cancels.push(got.get(this) || { bytes: 0, last: 0 }); return cancel.call(this, why); };
+      })();`,
+    });
+    await page.cmd('Page.navigate', { url: loaderAt('?model=huge.yaml') });
+    let s;
+    for (const t = Date.now(); ; ) {
+      try {
+        s = await page.eval(`({ path: location.pathname, state: document.body && document.body.getAttribute('data-state'), busy: document.body && document.body.getAttribute('data-busy'), reads: window.__reads })`);
+      } catch {
+        s = null;
+      }
+      if (s && s.path === '/netatlas-open.html' && s.state === 'landing' && !s.busy) break;
+      if (Date.now() - t > 15000) throw new Error('no landing page: ' + JSON.stringify(s));
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const r = await landing(page);
+    assert.ok(r.notices.some((n) => /larger than 2 MiB/.test(n)), JSON.stringify(r.notices));
+    assert.equal(r.hash, '');
+    // the loader: one cancelled reader, which had passed 2 MiB only with its last chunk
+    const cap = 2 * 1024 * 1024;
+    assert.equal(s.reads.cancels.length, 1, JSON.stringify(s.reads));
+    const [c] = s.reads.cancels;
+    assert.ok(c.bytes > cap && c.bytes - c.last <= cap, JSON.stringify(c));
+    // the server: the connection closed long before the end (socket buffers hold a few MiB; 200 chunks are 50 MiB),
+    // while the page is still open (the cancel closed it, not the browser's exit)
+    for (const t = Date.now(); !huge.closed && Date.now() - t < 10000; ) await new Promise((w) => setTimeout(w, 50));
+    assert.ok(huge.closed && !huge.ended && huge.sent < 200, JSON.stringify(huge));
   } finally {
     await page.close();
   }

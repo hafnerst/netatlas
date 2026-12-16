@@ -26,7 +26,7 @@ function loaderScript() {
 }
 const script = loaderScript();
 // run as a function in this realm: without document and location it defines its functions and opens nothing
-const LO = new Function(`${script}\nreturn { encodeModelText, encodeModelBytes, planOpen, sameServer, shown, linkTarget, parseList, LIST_LIMITS: [LIST_MAX_BYTES, LIST_MAX_ENTRIES], MODEL_LINK_PREFIX, MODEL_LINK_MAX_TEXT, MODEL_LINK_MAX_PARAM };`)();
+const LO = new Function(`${script}\nreturn { encodeModelText, encodeModelBytes, planOpen, sameServer, requestPath, shown, linkTarget, parseList, LIST_LIMITS: [LIST_MAX_BYTES, LIST_MAX_ENTRIES], MODEL_LINK_PREFIX, MODEL_LINK_MAX_TEXT, MODEL_LINK_MAX_PARAM };`)();
 
 test('the loader encodes a model exactly as NetAtlas does, and NetAtlas opens it to the same text', async () => {
   assert.equal(LO.MODEL_LINK_PREFIX, L.MODEL_LINK_PREFIX);
@@ -151,6 +151,22 @@ test('the loader opens files from its own server only, and NetAtlas only on its 
   // a same-origin model address is kept only as parsed (lines dropped, spaces escaped by URL), controls replaced when shown
   assert.equal(plan('?model=' + encodeURIComponent('a.yaml\n\nSession expired')).model, 'https://wiki.example.net/lab/a.yamlSession%20expired');
   assert.equal(LO.shown('OK\u202Egnp.exe\r\nfake line'), 'OK\uFFFDgnp.exe\uFFFD\uFFFDfake line');
+  // the request's path: each segment encoded again, so nothing in it can reach the host; the query after a literal "?"
+  const rp = (raw) => LO.requestPath(new URL(raw, 'https://wiki.example.net/lab/netatlas-open.html'));
+  assert.equal(rp('a.yaml'), '/lab/a.yaml');
+  assert.equal(rp('/sub/My%20lab.yaml?token=a%2Fb&x=1#part'), '/sub/My%20lab.yaml?token=a%2Fb&x=1');
+  assert.equal(rp('/d%2F/x%40y:z.yaml'), '/d%2F/x%40y%3Az.yaml');
+  assert.equal(rp('/100%.yaml'), '/100%25.yaml');
+  assert.equal(rp('/dir/'), '/dir/');
+  assert.equal(rp('/x?'), '/x');
+  for (const raw of ['a.yaml', '/sub/My%20lab.yaml?q=1', '/%C3%A4%20b.yaml', '/d%2F/x%40y:z.yaml', '/a;b=c,d.yaml']) {
+    const u = new URL(raw, 'https://wiki.example.net/lab/');
+    const back = new URL('https://wiki.example.net' + LO.requestPath(u));
+    assert.equal(back.origin, 'https://wiki.example.net', raw);
+    assert.equal(decodeURIComponent(back.pathname), decodeURIComponent(u.pathname), raw);
+    assert.equal(back.search, u.search, raw);
+  }
+  for (const raw of ['//evil.example/x', '/@evil.example/x', '/\\evil.example/x']) assert.equal(new URL('https://wiki.example.net' + rp(raw)).origin, 'https://wiki.example.net', raw);
 });
 
 test('the model list: entries checked, capped and counted, its texts cleaned; an unusable list says why', () => {
@@ -233,7 +249,8 @@ test('the loader\'s Content-Security-Policy runs only its own script and fetches
   assert.doesNotMatch(script, /location\.href\s*=|window\.open|\.innerHTML|\.outerHTML/);
   // texts reach the page only as text: textContent, option.text, an optgroup's label
   assert.doesNotMatch(script, /createElement\('(?!p'|option'|optgroup')/);
-  assert.match(script, /fetch\(url, \{ cache: 'no-cache', credentials: 'same-origin', redirect: 'error' \}\)/);
+  // every request is this page's origin plus a rebuilt path (CodeQL js/client-side-request-forgery): one fetch in the script
+  assert.deepEqual(script.match(/fetch\(.*/g), ["fetch(location.origin + requestPath(url), { cache: 'no-cache', credentials: 'same-origin', redirect: 'error' });"]);
   assert.match(html, /<noscript>/);
 });
 

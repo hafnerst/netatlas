@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The page fetches the model and the model list from its own server only (connect-src 'self') and runs only its own script (its hash). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4WuSeIIn1pZJUA0C+LOYfC30tht/V49Y/kr6cFb9ilg='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qsJkZkfD6aIBzOVprwP3avhi/Y6tlYKfJkTpyaIe/zs='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
 <!-- The loader's address (a model's query may hold a token) is sent to no one as a Referer. -->
 <meta name="referrer" content="no-referrer">
 <title>Opening a model in NetAtlas…</title>
@@ -310,15 +310,35 @@ function parseList(text, href) {
 }
 
 /**
+ * The path and query of `href` (an absolute address sameServer accepted), rebuilt to be appended to this page's own
+ * origin: each path segment percent-encoded again (a segment can't hold "/", "?", "#" or "@"), the query only
+ * after a literal "?", the fragment dropped. Whatever the parameter said, the request goes to this server.
+ */
+function requestPath(href) {
+  var u = new URL(href);
+  var segs = u.pathname.split('/').map(function (s) {
+    var d;
+    try {
+      d = decodeURIComponent(s);
+    } catch (e) {
+      d = s; // a stray "%": sent as a literal "%25"
+    }
+    return encodeURIComponent(d);
+  });
+  return segs.join('/') + (u.search.length > 1 ? '?' + u.search.slice(1) : '');
+}
+
+/**
  * A file from this server, read as a stream and stopped once it passes `cap` bytes:
  * { bytes } | { status } (a non-2xx answer) | { failed } (no answer, or a redirect) | { big } | { broken }.
  */
 async function fetchCapped(url, cap) {
+  // `url` passed sameServer; the request is still built from this page's own origin (requestPath)
   var res;
   try {
     // redirect: 'error': a redirect could lead to another origin (CSP's connect-src 'self' would stop that,
     // but the loader does not depend on it), and a file has one address; link the file's final address.
-    res = await fetch(url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'error' });
+    res = await fetch(location.origin + requestPath(url), { cache: 'no-cache', credentials: 'same-origin', redirect: 'error' });
   } catch (e) {
     return { failed: true };
   }
