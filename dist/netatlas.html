@@ -85055,6 +85055,7 @@ notes: [
 'A link is long (a compressed model written in letters and digits). Above about 8,000 characters mail and chat tools may cut it, and the message warns you; a saved file is safer for a large model. A model over 2 MiB cannot be made into a link, and a link that opens to more than 2 MiB is refused.',
 'The start of the link is the address of the NetAtlas page that made it. Made from a file on your computer, it points to that file on your computer: another person needs the same `netatlas.html` at the same place, or you replace the start of the link with the address of their copy (everything from `#model=` on stays). A link that was cut or changed on its way opens nothing and says so.',
 'A link cannot name a file on your disk: a page opened from a file may not read other files, in any browser, and NetAtlas loads nothing from outside.',
+'To open a YAML file that lies on a web server, put the separate redirecter `tools/netatlas-open.html` (from the NetAtlas repository) next to `netatlas.html` and open `netatlas-open.html?model=<file>.yaml`: it reads the file from the same server and opens it here as such a link, view only unless you add `&mode=edit`. The address always opens the file as it is now. Without `model` it shows a page to choose a model from a `models.json` list, the view and the mode.',
 ],
 },
 {
