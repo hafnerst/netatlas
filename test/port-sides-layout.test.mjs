@@ -210,3 +210,35 @@ test('Logical view: logical_side fixes a row\'s port (and the device\'s own) on 
     assert.equal(pinned.get('iface:edge:eth0'), auto.get('iface:edge:eth0'));
   }
 });
+
+test('a left/right side keeps label room only for what is drawn: unnamed cable ends stack compactly, named ones keep the room for their names (issue #164)', () => {
+  const PEERS = ['device2', 'device3', 'device4', 'device5'];
+  const yaml = (named) => {
+    let y = 'netatlas: 1\ndevices:\n';
+    y += `  - id: device1\n    type: server\n    port_sides: [right]\n${named ? '    interfaces:\n' + PEERS.map((_, i) => `      - {id: eth${i + 1}}\n`).join('') : ''}`;
+    for (const d of PEERS) y += `  - id: ${d}\n    type: server\n${named ? '    interfaces:\n      - {id: eth0}\n' : ''}`;
+    y += 'links:\n';
+    PEERS.forEach((d, i) => (y += named ? `  - {id: c${i}, a: device1:eth${i + 1}, b: ${d}:eth0}\n` : `  - {id: c${i}, a: device1, b: ${d}}\n`));
+    return y;
+  };
+  // the peers spread from above to below device1, as in the report
+  const at = new Map([['device1', { x: 60, y: 380 }], ['device5', { x: 350, y: 40 }], ['device3', { x: 350, y: 140 }], ['device2', { x: 370, y: 240 }], ['device4', { x: 350, y: 340 }]]);
+  const box = (named) => D.physicalBoxes(sessionOf(yaml(named)).physicalLayout(), at);
+  const bare = box(false);
+  const named = box(true);
+  const base = bare.get('device2').h;
+  const h = bare.get('device1').h;
+  // four 9-px ports, 14 apart, plus the margin at the ends: no room for labels that are not there
+  assert.equal(h, 4 * 14 + 16, `unnamed: ${h}`);
+  assert.ok(h < 1.5 * base, `unnamed: ${h} against a plain box of ${base}`);
+  // a named port's label sits above its cable: that room stays
+  assert.equal(named.get('device1').h, 4 * 22 + 16, `named: ${named.get('device1').h}`);
+  // the ports themselves: every one on the right edge, inside the box, apart
+  const ports = L.assignPorts(I.portLinks(sessionOf(yaml(false)).viewModel('physical')), bare, PS.portSideMap(sessionOf(yaml(false)).viewModel('physical'))).filter((p) => p.device === 'device1');
+  assert.equal(ports.length, 4);
+  const b = bare.get('device1');
+  const ys = ports.map((p) => p.y).sort((u, v) => u - v);
+  for (const p of ports) assert.equal(p.side, 'right');
+  assert.ok(ys[0] >= b.cy - b.h / 2 && ys[3] <= b.cy + b.h / 2, JSON.stringify({ ys, b }));
+  for (let i = 1; i < 4; i++) assert.ok(ys[i] - ys[i - 1] >= 13.99, JSON.stringify(ys));
+});

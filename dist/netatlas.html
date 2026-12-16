@@ -26471,6 +26471,7 @@ function portLabelWidth(iface, tag) {
 return iface || tag ? portLabelTextWidth(iface, tag) + 12 : 14;
 }
 const SIDE_ABOVE = 16;
+const SIDE_BARE = 8;
 const SIDE_BELOW = 6;
 const SIDE_BELOW_TAGGED = 18;
 function assignPorts(links, boxes, sides) {
@@ -26542,10 +26543,11 @@ if (!bySide.has(k))
 bySide.set(k, []);
 const list = bySide.get(k);
 const w = portLabelWidth(me.iface, me.tag);
+const above = me.iface ? SIDE_ABOVE : SIDE_BARE;
 const below = me.tag ? SIDE_BELOW_TAGGED : SIDE_BELOW;
 const e = vertical
 ? { p, peer: { x: ob.cx, y: ob.cy }, slot: w, pre: w / 2, post: w / 2, at: 0, list, lag: me.lag || '' }
-: { p, peer: { x: ob.cx, y: ob.cy }, slot: SIDE_ABOVE + below, pre: SIDE_ABOVE, post: below, at: 0, list, lag: me.lag || '' };
+: { p, peer: { x: ob.cx, y: ob.cy }, slot: above + below, pre: above, post: below, at: 0, list, lag: me.lag || '' };
 list.push(e);
 byKey.set(p.key, e);
 out.push(p);
