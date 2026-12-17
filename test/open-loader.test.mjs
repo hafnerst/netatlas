@@ -70,13 +70,13 @@ test('the loader opens files from its own server only, and NetAtlas only on its 
   const LIST = 'https://wiki.example.net/lab/models.json';
   // a model and nothing wrong: redirect at once, with the defaults (view only, NetAtlas' default view)
   assert.deepEqual(plan('?model=bench.yaml').redirect, { model: 'https://wiki.example.net/lab/bench.yaml', view: null, mode: 'view', app: APP });
-  assert.deepEqual(plan('?model=/m/a.yaml&mode=edit&view=logical').redirect, { model: 'https://wiki.example.net/m/a.yaml', view: 'logical', mode: 'edit', app: APP });
+  assert.deepEqual(plan('?model=m/a.yaml&mode=edit&view=logical').redirect, { model: 'https://wiki.example.net/lab/m/a.yaml', view: 'logical', mode: 'edit', app: APP });
   assert.deepEqual(plan('?model=a.yaml&view=physical&mode=view').redirect, { model: 'https://wiki.example.net/lab/a.yaml', view: 'physical', mode: 'view', app: APP });
   assert.equal(LO.linkTarget(APP, 'm1.X', 'logical', 'view'), APP + '#model=m1.X&view=logical&mode=view');
   assert.equal(LO.linkTarget(APP, 'm1.X', null, 'edit'), APP + '#model=m1.X');
   // a query of the model is fetched as written (a version, a token of the server); its fragment never
   assert.equal(plan('?model=' + encodeURIComponent('a.yaml?v=3#x')).redirect.model, 'https://wiki.example.net/lab/a.yaml?v=3');
-  assert.equal(plan('?model=' + encodeURIComponent('https://wiki.example.net/a.yaml')).redirect.model, 'https://wiki.example.net/a.yaml');
+  assert.equal(plan('?model=' + encodeURIComponent('https://wiki.example.net/lab/sub/a.yaml')).redirect.model, 'https://wiki.example.net/lab/sub/a.yaml');
   // app: the page's address only (no "?…", no "#…": linkBase's reason), on this server
   assert.equal(plan('?model=a.yaml&app=' + encodeURIComponent('/tools/na.html?token=s3cr3t#model=x')).redirect.app, 'https://wiki.example.net/tools/na.html');
   // "https:evil.example.org" is a relative path on an https page: it stays on this server
@@ -100,14 +100,15 @@ test('the loader opens files from its own server only, and NetAtlas only on its 
     ['?model=a.yaml&view=3d', /^view must be "physical" or "logical": Physical is selected\.$/, { view: null }],
     ['?model=a.yaml&view=', /^view must be/, { view: null }],
     ['?model=' + encodeURIComponent('https://evil.example.org/a.yaml'), /^The model address is not on this server \(https:\/\/wiki\.example\.net\)\. The loader opens files from its own server only\.$/, { model: null }],
-    ['?model=' + encodeURIComponent('//evil.example.org/a.yaml'), /^The model address is not on this server/, { model: null }],
+    ['?model=' + encodeURIComponent('//evil.example.org/a.yaml'), /^The model address starts with "\/" or "\\"/, { model: null }],
     ['?model=' + encodeURIComponent('http://wiki.example.net/a.yaml'), /not on this server/, { model: null }],
     ['?model=' + encodeURIComponent('https://wiki.example.net:8443/a.yaml'), /not on this server/, { model: null }],
     ['?model=' + encodeURIComponent('file:///etc/passwd'), /not on this server/, { model: null }],
     ['?model=' + encodeURIComponent('data:text/plain,netatlas: 1'), /not on this server/, { model: null }],
     ['?model=' + encodeURIComponent('http://[::1'), /^The model address is not a valid address\.$/, { model: null }],
     ['?model=' + encodeURIComponent('https://user:s3cr3t@wiki.example.net/a.yaml'), /^The model address holds a user name or password \(before "@"\): the loader does not use them\./, { model: null }],
-    ['?model=' + encodeURIComponent('//user@wiki.example.net/a.yaml'), /model address holds a user name or password/, { model: null }],
+    ['?model=' + encodeURIComponent('//user@wiki.example.net/a.yaml'), /^The model address starts with "\/"/, { model: null }],
+    ['?model=' + encodeURIComponent('https://user@wiki.example.net/lab/a.yaml'), /model address holds a user name or password/, { model: null }],
     ['?model=a.yaml&app=' + encodeURIComponent('https://example.org/netatlas.html'), /^The app address is not on this server .* The default page is used\.$/, { app: APP, model: 'https://wiki.example.net/lab/a.yaml' }],
     ['?model=a.yaml&app=' + encodeURIComponent('javascript:alert(1)'), /^The app address is not on this server/, { app: APP }],
     ['?model=a.yaml&app=' + encodeURIComponent('JaVaScRiPt:alert(1)//'), /^The app address is not on this server/, { app: APP }],
@@ -171,11 +172,11 @@ test('the loader opens files from its own server only, and NetAtlas only on its 
 
 test('the model list: entries checked, capped and counted, its texts cleaned; an unusable list says why', () => {
   const here = 'https://wiki.example.net/lab/models.json';
-  const parse = (v) => LO.parseList(typeof v === 'string' ? v : JSON.stringify(v), here);
-  assert.deepEqual(parse([{ title: 'Lab bench', model: 'lab.yaml', description: 'The motion test bench', group: 'Labs' }, { title: 'House', model: '/m/house.yaml' }]), {
+  const parse = (v) => LO.parseList(typeof v === 'string' ? v : JSON.stringify(v), here, here);
+  assert.deepEqual(parse([{ title: 'Lab bench', model: 'lab.yaml', description: 'The motion test bench', group: 'Labs' }, { title: 'House', model: 'm/house.yaml' }]), {
     entries: [
       { title: 'Lab bench', model: 'https://wiki.example.net/lab/lab.yaml', description: 'The motion test bench', group: 'Labs' },
-      { title: 'House', model: 'https://wiki.example.net/m/house.yaml', description: '', group: '' },
+      { title: 'House', model: 'https://wiki.example.net/lab/m/house.yaml', description: '', group: '' },
     ],
     left: 0,
   });
@@ -189,6 +190,11 @@ test('the model list: entries checked, capped and counted, its texts cleaned; an
     { title: 'data', model: 'data:text/plain,x' },
     { title: 'password', model: 'https://u:p@wiki.example.net/x.yaml' },
     { title: 'protocol-relative', model: '//evil.example.org/x.yaml' },
+    { title: 'up', model: '../x.yaml' },
+    { title: 'up and back', model: 'sub/../x.yaml' },
+    { title: 'absolute path', model: '/lab/x.yaml' },
+    { title: 'outside the folder', model: 'https://wiki.example.net/x.yaml' },
+    { title: 'encoded dots', model: 'sub/%2E%2e/x.yaml' },
     { title: '', model: 'x.yaml' },
     { title: '   ', model: 'x.yaml' },
     { title: '\u202E\u200B\u2066\u0007', model: 'x.yaml' },
@@ -224,6 +230,119 @@ test('the model list: entries checked, capped and counted, its texts cleaned; an
   assert.match(parse('"<script>"').error, /neither a JSON array/);
   assert.match(parse('null').error, /neither a JSON array/);
   assert.deepEqual(LO.LIST_LIMITS, [256 * 1024, 500]);
+});
+
+test('models and lists only in the loader\'s folder and its subfolders: no "." or "..", no absolute path, no encoded separator', () => {
+  const here = 'https://wiki.example.net/lab/netatlas-open.html';
+  const plan = (q) => LO.planOpen(q, here);
+  const at = (raw) => plan('?model=' + encodeURIComponent(raw));
+  const L = 'https://wiki.example.net/lab/';
+  // accepted: the folder and any depth below it, a query (a token) kept, the fragment dropped
+  for (const [raw, url] of [
+    ['lab.yaml', L + 'lab.yaml'],
+    ['models/laba/laba-part1.json', L + 'models/laba/laba-part1.json'],
+    ['a/b/c/d/e.yaml', L + 'a/b/c/d/e.yaml'],
+    ['models/lab.yaml?token=a%2Fb..c&v=../x', L + 'models/lab.yaml?token=a%2Fb..c&v=../x'],
+    ['models/lab.yaml#part', L + 'models/lab.yaml'],
+    ['models\\lab.yaml', L + 'models/lab.yaml'],
+    ['my%20lab.yaml', L + 'my%20lab.yaml'],
+    ['.hidden.yaml', L + '.hidden.yaml'],
+    ['v1.2/lab..yaml', L + 'v1.2/lab..yaml'],
+    ['  lab.yaml\n', L + 'lab.yaml'],
+    ['mod\u00E8le.yaml', L + 'mod%C3%A8le.yaml'],
+    ['%C3%A4/\uFF21.yaml', L + '%C3%A4/%EF%BC%A1.yaml'],
+    ['a\u2024b.yaml', L + 'a%E2%80%A4b.yaml'],
+    [L + 'models/lab.yaml', L + 'models/lab.yaml'],
+  ]) {
+    const p = at(raw);
+    assert.deepEqual(p.notices, [], raw);
+    assert.equal(p.model, url, raw);
+    assert.equal(p.redirect.model, url, raw);
+  }
+  // refused: the landing page with one notice, no model, nothing of the value repeated
+  const DOT = /^The model address has a "\." or "\.\." part: .* The loader opens files in its own folder \(https:\/\/wiki\.example\.net\/lab\/\) and its subfolders only\.$/;
+  const ABS = /^The model address starts with "\/" or "\\": name the file by its path from the loader's folder, like models\/lab\.yaml\. The loader opens files in its own folder/;
+  const ENC = /^The model address holds an encoded "\/", "\\", "\." or NUL character/;
+  const OUT = /^The model address is outside the loader's folder\. The loader opens files in its own folder/;
+  const refused = [
+    ['../x.yaml', DOT], ['..', DOT], ['.', DOT], ['./lab.yaml', DOT], ['models/../lab.yaml', DOT], ['models/./lab.yaml', DOT],
+    ['models/..', DOT], ['%2e%2e/x.yaml', DOT], ['%2E%2e/x.yaml', DOT], ['.%2E/x.yaml', DOT], ['%2e/x.yaml', DOT],
+    ['models/%2e%2e/x', DOT], ['..\\x.yaml', DOT], ['models\\..\\..\\x.yaml', DOT], ['models/.\t./x.yaml', DOT],
+    ['.../x.yaml', DOT], ['.. /x.yaml', DOT], ['..;a=b/x.yaml', DOT], ['models/%2e%2e;/x.yaml', DOT],
+    ['models/..?x=1', DOT],
+    // Unicode dot look-alikes that a normalising server (NFKC) makes into dots, raw and as percent-encoded UTF-8 (it-security F1)
+    ['．．/x.yaml', DOT], ['%EF%BC%8E%ef%bc%8e/x.yaml', DOT], ['.．/x.yaml', DOT], ['%ef%bc%8e/x.yaml', DOT],
+    ['‥/x.yaml', DOT], ['%E2%80%A5/x.yaml', DOT], ['․․/x.yaml', DOT], ['%e2%80%a4./x.yaml', DOT], ['…/x.yaml', DOT],
+    ['models/．．/．．/x.yaml', DOT], ['‥;a/x.yaml', DOT], [L + '%EF%BC%8E%EF%BC%8E/x.yaml', DOT],
+    ['models／..／x.yaml', ENC], ['models＼..＼x.yaml', ENC], [L + 'models/../lab.yaml', DOT], [L + '%2e%2e/x.yaml', DOT], ['https://wiki.example.net/../x', DOT],
+    ['/x.yaml', ABS], ['/lab/x.yaml', ABS], ['//evil/x', ABS], ['\\\\evil\\x', ABS], ['\\x.yaml', ABS], ['/\\evil/x', ABS], [' /x.yaml', ABS],
+    ['models%2f..%2fx', ENC], ['models%2F..%2Fx', ENC], ['models%5c..%5cx', ENC], ['lab.yaml%00.txt', ENC], ['%252e%252e/x.yaml', ENC],
+    ['models/%252f/x', ENC], ['a\u0000b.yaml', ENC],
+    ['https://wiki.example.net/x.yaml', OUT], ['https://wiki.example.net/labx/x.yaml', OUT], ['https://wiki.example.net/lab', OUT],
+    ['https://evil.example.org/lab/x.yaml', /^The model address is not on this server/],
+    ['http://wiki.example.net/lab/x.yaml', /^The model address is not on this server/],
+    ['https://u:p@wiki.example.net/lab/x.yaml', /^The model address holds a user name or password/],
+    ['https:lab.yaml', /^The model address is not a valid address\.$/],
+    ['models/', /^The model address names a folder, not a file\./],
+    ['?x=1', /^The model address names a folder, not a file\./],
+  ];
+  for (const [raw, re] of refused) {
+    const p = at(raw);
+    assert.equal(p.model, null, raw);
+    assert.equal(p.redirect, null, raw);
+    assert.equal(p.notices.length, 1, raw);
+    assert.match(p.notices[0], re, raw);
+    assert.doesNotMatch(p.notices[0], /evil|x\.yaml|u:p|\.\.\/|%2e|%2f|%5c|%252|%2F\./, raw); // the message's own "%2F, %5C" is upper case
+  }
+  // the same rule for ?list= (the default list is in the folder)
+  assert.equal(plan('').list, L + 'models.json');
+  assert.equal(plan('?list=lists/all.json').list, L + 'lists/all.json');
+  for (const raw of ['../models.json', '/models.json', 'lists/%2e%2e/models.json', 'lists%2f..%2fmodels.json', 'https://wiki.example.net/models.json']) {
+    const p = plan('?list=' + encodeURIComponent(raw));
+    assert.equal(p.list, null, raw);
+    assert.match(p.notices[0], /^The model list address (has a|starts with|holds an encoded|is outside)/, raw);
+  }
+  // a list in a subfolder: its entries resolve against it, and must still be inside the loader's folder
+  const sub = LO.parseList(JSON.stringify([
+    { title: 'Here', model: 'a.yaml' },
+    { title: 'Deeper', model: 'more/b.yaml?t=1' },
+    { title: 'Up', model: '../a.yaml' },
+    { title: 'Absolute', model: '/lab/a.yaml' },
+    { title: 'Full', model: L + 'c.yaml' },
+    { title: 'Outside', model: 'https://wiki.example.net/c.yaml' },
+  ]), L + 'lists/all.json', here);
+  assert.deepEqual(sub.entries.map((e) => [e.title, e.model]), [['Here', L + 'lists/a.yaml'], ['Deeper', L + 'lists/more/b.yaml?t=1'], ['Full', L + 'c.yaml']]);
+  assert.equal(sub.left, 3);
+  // a loader at the server's root: its folder is "/", and nothing is above it
+  const root = (raw) => LO.planOpen('?model=' + encodeURIComponent(raw), 'https://wiki.example.net/netatlas-open.html');
+  assert.equal(root('models/laba/laba-part1.json').model, 'https://wiki.example.net/models/laba/laba-part1.json');
+  assert.match(root('../etc/passwd').notices[0], /has a "\." or "\.\." part.*\(https:\/\/wiki\.example\.net\/\)/);
+  // long hostile text stays linear (the trims are loops)
+  const t = Date.now();
+  at(' '.repeat(500000) + 'x' + ' '.repeat(500000) + 'y');
+  at('a/'.repeat(200000) + '..');
+  assert.ok(Date.now() - t < 2000, 'linear');
+  // the path field of the landing page uses the same check
+  assert.match(script, /inFolder\('model', typed, location\.href, location\.href\)/);
+  assert.doesNotMatch(script, /sameServer\('(model|list)'/);
+});
+
+test('the sample list tools/models.json: the loader\'s own parser accepts every entry, none refused by the folder rule', () => {
+  const text = readFileSync(join(root, 'tools', 'models.json'), 'utf8');
+  const here = 'https://wiki.example.net/lab/netatlas-open.html';
+  const list = LO.parseList(text, 'https://wiki.example.net/lab/models.json', here);
+  assert.equal(list.error, undefined);
+  assert.ok(list.entries.length >= 3, 'the sample list is not empty');
+  assert.equal(list.left, 0, 'no entry left out');
+  assert.equal(list.entries.length, JSON.parse(text).models.length);
+  for (const e of list.entries) {
+    assert.ok(e.model.startsWith('https://wiki.example.net/lab/'), e.model);
+    assert.match(e.title, /^Sample/, 'obviously a sample');
+  }
+  // a subfolder, as the README shows
+  assert.ok(list.entries.some((e) => e.model === 'https://wiki.example.net/lab/models/laba/laba-part1.json'));
+  // within the caps
+  assert.ok(Buffer.byteLength(text) < LO.LIST_LIMITS[0]);
 });
 
 test('the loader\'s Content-Security-Policy runs only its own script and fetches only from its server', () => {

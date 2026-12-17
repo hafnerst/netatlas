@@ -326,15 +326,30 @@ model**) and forwards to NetAtlas.
 **How to:**
 
 1. Copy `dist/netatlas.html` and `tools/netatlas-open.html` into one folder
-   on your web server, next to your YAML files or above a subfolder with
-   them.
-2. Open `https://server/path/netatlas-open.html?model=mymodel.yaml`: the
+   on your web server. Put your model files in that folder or in subfolders
+   below it (at any depth).
+2. Copy `tools/models.json` into the same folder and edit it to list the
+   models you want to share (see the landing page below). Without it the
+   landing page has only a field to type a path.
+3. Open `https://server/path/netatlas-open.html?model=mymodel.yaml`: the
    model opens at once, view only.
-3. Variants: `&mode=edit` opens it for editing, `&view=logical` in the
-   Logical view, `model=models/lab.yaml` a file in a subfolder, and `&app=`
-   names a NetAtlas page elsewhere on the same server.
-4. Bookmark the address or link it in a wiki: it always opens the file as
+4. Variants: `&mode=edit` opens it for editing, `&view=logical` in the
+   Logical view, `?model=models/laba/laba-part1.json&view=logical` a file in
+   a subfolder, and `&app=` names a NetAtlas page elsewhere on the same
+   server.
+5. Bookmark the address or link it in a wiki: it always opens the file as
    it is now on the server.
+
+**Only the redirecter's folder and below.** A model (`model=`, the list's
+entries, the typed path) and the list (`list=`) must be a file in the
+folder of `netatlas-open.html` or in a subfolder of it, named by its path
+from there: `models/laba/laba-part1.json`. Refused, with a notice: a `.` or
+`..` part in any spelling (`%2e%2e`, `..\`), even one that would come back
+into the folder (`models/../lab.yaml`); a path starting with `/` or `\`
+(and `//host/…`); an encoded `/`, `\` or NUL (`%2F`, `%5C`, `%00`); a
+folder instead of a file. A full address of the same server
+(`https://server/path/models/lab.yaml`) is accepted if it is inside the
+folder. The model's own query (`lab.yaml?token=…`) is kept.
 
 **The landing page.** Without `model` (or with a value it can't use, which
 it names in a notice), `netatlas-open.html` shows a small card: choose a
@@ -342,19 +357,27 @@ model, Physical or Logical, View only or Edit, and press **Open model**.
 What the address gives is preselected: `netatlas-open.html?view=logical&mode=edit`
 opens the card with Logical and Edit chosen. Back returns to the card. The
 models come from a list file, `models.json` next to the redirecter (or
-`&list=other/list.json`):
+`&list=lists/other.json`, in the same folder or below). The repository has a
+sample, [`tools/models.json`](tools/models.json): **copy it next to
+`netatlas.html` and `netatlas-open.html` on your server and edit it** so it
+lists the models you want to share. Its entries are samples; replace them:
 
 ```json
-[
-  { "title": "Lab bench", "model": "lab.yaml", "description": "Motion test bench" },
-  { "title": "Plant", "model": "models/plant.yaml", "group": "Production" }
-]
+{
+  "models": [
+    { "title": "Lab bench", "model": "lab.yaml", "description": "Motion test bench", "group": "Labs" },
+    { "title": "Lab A, part 1", "model": "models/laba/laba-part1.json", "group": "Labs" },
+    { "title": "Plant", "model": "models/plant.yaml" }
+  ]
+}
 ```
 
-`model` is relative to the list file; `description` and `group` are
-optional (`{ "models": [ … ] }` works too). Without a list the card has a
-field for a path instead. At most 500 entries and 256 KiB; an entry with no
-title or model, or with a model on another server, is left out and counted.
+`title` and `model` are required, `description` and `group` optional; a
+plain array of entries works too. `model` is a path relative to the list
+file, in the redirecter's folder or a subfolder, without `..`. Without a
+list the card has a field for a path instead. At most 500 entries and
+256 KiB; an entry with no title or model, or with a model outside the
+folder, is left out and counted.
 
 To try it on your own computer, serve the folder with any local web server,
 for example `python3 -m http.server 8000`, and open
@@ -365,8 +388,9 @@ for example `python3 -m http.server 8000`, and open
 - The redirecter fetches the model and the list only from the server it is
   served from, and forwards only to a NetAtlas page on that server: another
   site, `javascript:` or `data:` addresses, and addresses with a user name
-  or password, are refused (in the address and in the list). Its own checks
-  enforce both rules; its Content Security Policy (`connect-src 'self'`)
+  or password, are refused (in the address and in the list), and so is
+  anything above its own folder (see above). Its own checks enforce these
+  rules; its Content Security Policy (`connect-src 'self'`)
   also stops the browser from fetching from another site, but does not
   govern where it forwards to. It follows no redirect (link the file's
   final address) and sends no `Referer`.
@@ -383,12 +407,18 @@ for example `python3 -m http.server 8000`, and open
   **Allow editing**. The files are as readable as your server makes them.
 - `netatlas.html` itself still loads nothing (`connect-src 'none'`): only
   the redirecter fetches.
+- The folder rule is a check in the page on the address, **not access
+  control**. The web server still serves whatever it serves to anyone who
+  asks it directly, and a symbolic link, an alias or a rewrite rule inside
+  the folder can point elsewhere. Restrict which files are readable on the
+  server itself.
 
 **Limitations:**
 
 - The redirecter, `netatlas.html`, the list and the YAML files must be on
-  the **same web server** (the same scheme, host and port). A subfolder is
-  fine; another host or port is not.
+  the **same web server** (the same scheme, host and port), the list and
+  the models in the redirecter's folder or below it. Another host, port or
+  a folder above it is not possible.
 - It needs a web server: opened from a local folder (`file://`), a page may
   not read other files, and the card says so.
 - A model file of at most 2 MiB, in UTF-8.

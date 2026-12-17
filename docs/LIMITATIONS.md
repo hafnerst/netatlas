@@ -1317,7 +1317,11 @@ is neutralised so a spreadsheet does not read it as a formula.
   in UTF-8 at its final address (it follows no redirect), and a NetAtlas
   page on the same server. Its landing page reads a model list
   (`models.json` or `&list=`) from the same server: at most 256 KiB and 500
-  entries; an entry with a model on another server is left out and counted,
+  entries. Models and lists are only in the redirecter's folder or below
+  (no `.` or `..` part, no path from `/`, no encoded separator); this is a
+  check on the address, not access control, and a symbolic link, alias or
+  rewrite on the server can still lead elsewhere. An entry with a model
+  outside the folder is left out and counted,
   and the list has no other options (no per-entry view or mode). It is a convenience, not protection: the opened model is a
   normal link, `&mode=view` can be removed, and the file is as readable as
   the server makes it.

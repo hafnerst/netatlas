@@ -1,0 +1,26 @@
+{
+  "models": [
+    {
+      "title": "Sample: lab bench",
+      "model": "lab.yaml",
+      "description": "Sample entry: replace with your own models. A file next to this list.",
+      "group": "Samples"
+    },
+    {
+      "title": "Sample: lab A, part 1",
+      "model": "models/laba/laba-part1.json",
+      "description": "Sample entry: a file in a subfolder (paths are relative to this folder; no \"..\").",
+      "group": "Samples"
+    },
+    {
+      "title": "Sample: lab A, part 2",
+      "model": "models/laba/laba-part2.yaml",
+      "description": "Sample entry: a description and a group are optional.",
+      "group": "Samples"
+    },
+    {
+      "title": "Sample: plant floor",
+      "model": "models/plant.yaml"
+    }
+  ]
+}
