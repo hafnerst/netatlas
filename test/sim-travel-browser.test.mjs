@@ -101,15 +101,20 @@ test('Readable at 1×: every dot 3–5 s, the WAN link longer than the LAN cable
     // so that nothing arrives, is pruned or skipped over meanwhile (whether the clock runs on in the other view is the pacer's
     // business, tested in test/sim-pacing.test.mjs): every flight is there after, with the same timing
     await until(page, `(() => { const c = netatlas.simController(); const p = c.pacer; if (!p.items.some((x) => x.drawn && x.f.view === 'physical' && p.state(x).phase === 'moving' && p.state(x).frac < 0.3)) return false; c.setPlaying(false); return true; })()`, (b) => b, 'dots just started on their way');
-    const snap = `JSON.stringify(netatlas.simController().pacer.items.filter((it) => it.f.view === 'physical').map((it) => [it.f.id, it.d0, it.hop, it.transit]))`;
+    // (each flight with whether the simulation waits for its dot: a dot not waited for, one of the muted background for
+    // instance, may be delivered already, and then the switch rightly drops it as history — see Pacer.reshow)
+    const snap = `JSON.stringify(netatlas.simController().pacer.items.filter((it) => it.f.view === 'physical').map((it) => [it.f.id, it.d0, it.hop, it.transit, netatlas.simController().pacer.gated(it)]))`;
     const before = JSON.parse(await page.eval(snap));
     await page.eval(`netatlas.setView('logical'), true`);
     await wait(300);
     await page.eval(`netatlas.setView('physical'), true`);
     await wait(300);
     const after = JSON.parse(await page.eval(snap));
-    assert.ok(before.length > 0, 'dots on their way at the switch');
-    assert.deepEqual(after, before, 'the view switch restarted or re-timed nothing');
+    assert.ok(before.some((b) => b[4]), 'dots waited for on their way at the switch');
+    // every flight the simulation waits for is there with the same timing, and nothing is new
+    assert.deepEqual(after.filter((a) => a[4]), before.filter((b) => b[4]), 'the view switch restarted or re-timed nothing');
+    // what is not waited for stays as it was or is gone (never new, never re-timed)
+    for (const a of after) assert.deepEqual(a, before.find((b) => b[0] === a[0]), `flight ${a[0]} as it was`);
     await page.eval(`netatlas.simController().setPlaying(true), true`);
 
     // Exit with dots on their way: at once (no wait for a dot)
