@@ -242,3 +242,54 @@ test('a left/right side keeps label room only for what is drawn: unnamed cable e
   assert.ok(ys[0] >= b.cy - b.h / 2 && ys[3] <= b.cy + b.h / 2, JSON.stringify({ ys, b }));
   for (let i = 1; i < 4; i++) assert.ok(ys[i] - ys[i - 1] >= 13.99, JSON.stringify(ys));
 });
+
+// issue #164 (round 3): a device box is as tall as its normal size or the compact stack of its side ports' slots
+// (+ a margin), never taller so that a port can sit opposite a peer outside the box's span
+const FAN = (ifaces, extra = '') => `netatlas: 1
+devices:
+  - {id: device1, type: server, port_sides: [right]${ifaces ? ', interfaces: [a, b, c, d]' : ''}}
+  - {id: device2, type: server${ifaces ? ', interfaces: [a]' : ''}}
+  - {id: device3, type: server${ifaces ? ', interfaces: [a]' : ''}}
+  - {id: device4, type: server${ifaces ? ', interfaces: [a]' : ''}}
+  - {id: device5, type: server${ifaces ? ', interfaces: [a]' : ''}}
+links:
+  - {id: l1, a: ${ifaces ? '"device1:a"' : 'device1'}, b: ${ifaces ? '"device5:a"' : 'device5'}}
+  - {id: l2, a: ${ifaces ? '"device1:b"' : 'device1'}, b: ${ifaces ? '"device3:a"' : 'device3'}}
+  - {id: l3, a: ${ifaces ? '"device1:c"' : 'device1'}, b: ${ifaces ? '"device2:a"' : 'device2'}}
+  - {id: l4, a: ${ifaces ? '"device1:d"' : 'device1'}, b: ${ifaces ? '"device4:a"' : 'device4'}}
+${extra}`;
+const UP_RIGHT = new Map([['device1', { x: 0, y: 300 }], ['device5', { x: 300, y: 0 }], ['device3', { x: 300, y: 100 }], ['device2', { x: 320, y: 200 }], ['device4', { x: 300, y: 280 }]]);
+const fanBoxes = (text, positions) => {
+  const s = sessionOf(text);
+  const boxes = D.physicalBoxes(s.physicalLayout(), positions);
+  const m = s.viewModel('physical');
+  const ports = L.assignPorts(I.portLinks(m).concat(I.opaquePortLinks(m)), boxes, PS.portSideMap(m)).filter((p) => p.device === 'device1');
+  return { boxes, ports };
+};
+
+test('side ports: four unnamed cables to peers up and to the right give a box of the compact stack, not 2.5 times a normal box', () => {
+  const { boxes, ports } = fanBoxes(FAN(false), UP_RIGHT);
+  const normal = boxes.get('device2').h;
+  const b = boxes.get('device1');
+  // four bare slots (8 above + 6 below) + the margin of 16, and no more
+  assert.equal(b.h, Math.max(normal, 4 * 14 + 16));
+  assert.ok(b.h < 1.5 * normal, `${b.h} against a normal ${normal}`);
+  // the ports sit on the right edge, stacked inside the box, at the end nearest their peers (the top), in the peers' order
+  assert.deepEqual(ports.map((p) => p.side), ['right', 'right', 'right', 'right']);
+  const ys = ports.slice().sort((p, q) => p.y - q.y);
+  assert.ok(ys.every((p) => p.y >= b.cy - b.h / 2 && p.y <= b.cy + b.h / 2), 'inside the box');
+  assert.deepEqual(ys.map((p) => p.linkId), ['l1', 'l2', 'l3', 'l4']);
+  for (let i = 1; i < ys.length; i++) assert.ok(ys[i].y - ys[i - 1].y >= 14 - 0.01, 'a slot apart');
+});
+
+test('side ports: named ports keep the room their labels need; peers inside the box\'s span need no growth', () => {
+  const { boxes, ports } = fanBoxes(FAN(true), UP_RIGHT);
+  const b = boxes.get('device1');
+  // a name above (16) and 6 below per slot
+  assert.equal(b.h, 4 * 22 + 16);
+  const ys = ports.map((p) => p.y).sort((p, q) => p - q);
+  for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] >= 22 - 0.01, `slots ${ys.join()}`);
+  // two ports whose peers are right beside the box: a normal box
+  const two = fanBoxes(FAN(false).replace(/  - \{id: l[34].*\n/g, ''), new Map([['device1', { x: 0, y: 0 }], ['device5', { x: 300, y: -10 }], ['device3', { x: 300, y: 10 }], ['device2', { x: 0, y: 200 }], ['device4', { x: 0, y: 300 }]]));
+  assert.equal(two.boxes.get('device1').h, two.boxes.get('device2').h);
+});

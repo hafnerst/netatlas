@@ -26576,10 +26576,14 @@ g[i] = Math.min(g[i], g[i + 1] - sep(i));
 return f.map((v, i) => (v + g[i]) / 2);
 };
 const peerAt = (e) => (horiz ? e.peer.x : e.peer.y);
+if (horiz) {
 const center = (lo + hi) / 2;
 const ideal = spread(list.map((e) => Math.max(center - total / 2 + e.slot / 2, Math.min(center + total / 2 - e.slot / 2, peerAt(e)))));
 const reach = ideal.reduce((m, v, i) => Math.max(m, Math.abs(v - center) + list[i].slot / 2), 0);
-needs(list[0].p.device, horiz, 2 * reach + (horiz ? 24 : 16));
+needs(list[0].p.device, horiz, 2 * reach + 24);
+}
+else
+needs(list[0].p.device, horiz, total + 16);
 if (total > hi - lo) {
 const scale = (hi - lo) / total;
 let cur = lo;
