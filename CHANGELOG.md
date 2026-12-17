@@ -131,11 +131,14 @@ a later one.
 
 ### Changed
 
-* **Compact cable ends on a left or right edge.** A cable end that names no
-  interface no longer keeps room for a name above it: four such ends on the
-  right edge make the box 72 high instead of 104 (issue #164). Named ports
-  keep the room their labels need. Models with such ends may be drawn a
-  little more compactly than before.
+* **Compact boxes for ports on a left or right edge.** A device box is no
+  longer taller than its ports need: its normal height, or the stack of its
+  side ports (a name above each cable end that has one) plus a small margin.
+  A box used to grow so that each port could sit opposite its peer, even a peer
+  far above it, which made a box with four cables to peers above and to the right
+  about 2.5 times a normal box (issue #164); now those ports stack at the end of
+  the edge nearest their peers. Models with ports on a left or right edge may
+  be drawn a little more compactly than before.
 
 * **Manual:** the picture of the input helpers shows the MAC field's
   **Generate** button, as its caption says (it was cut off).

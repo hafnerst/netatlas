@@ -821,9 +821,9 @@ const SIDE_BELOW_TAGGED = 18;
  * that sit on sides facing each other are moved onto one line where both
  * sides have room, which makes that cable a single straight segment.
  *
- * `need` is the size each device must have for its ports to sit where they
- * want to be (opposite their peers) with their labels; the layout grows the
- * boxes to it.
+ * `need` is the size each device must have for its ports' slots (their labels
+ * included) to fit along its sides; the layout grows the boxes to it, no
+ * further: a port whose peer lies beyond the box's span stacks at that end.
  */
 export function assignPorts(links: PortLink[], boxes: Map<string, CBox>, sides: PortSideMap): PortPos[] {
   return layoutPorts(links, boxes, sides).ports;
@@ -949,14 +949,18 @@ function layoutPorts(links: PortLink[], boxes: Map<string, CBox>, sides: PortSid
       return f.map((v, i) => (v + g[i]) / 2);
     };
     const peerAt = (e: Pending): number => (horiz ? e.peer.x : e.peer.y);
-    // The size the side should have: enough for every port to sit opposite
-    // its peer (peers far to one side count as "at that end"). Measured on a
-    // side just long enough for all slots, so it doesn't depend on the box's
-    // current size.
-    const center = (lo + hi) / 2;
-    const ideal = spread(list.map((e) => Math.max(center - total / 2 + e.slot / 2, Math.min(center + total / 2 - e.slot / 2, peerAt(e)))));
-    const reach = ideal.reduce((m, v, i) => Math.max(m, Math.abs(v - center) + list[i].slot / 2), 0);
-    needs(list[0].p.device, horiz, 2 * reach + (horiz ? 24 : 16));
+    // The size the side should have. Left and right: the compact stack of its slots plus a margin, and no more. A box
+    // is never grown so that a port can sit opposite a peer outside the box's span (issue #164): such ports stack at
+    // the end of the side nearest their peers, inside the box. (The earlier rule measured the spread of the stack when
+    // pushed from the end it clamps to, which made the box about twice as tall as the stack.)
+    // Top and bottom keep the earlier width rule: the same spread inflates a box's width too, but there the layouts
+    // (and the crossings Compact leaves in two examples) depend on it, and a wide box is not what was reported.
+    if (horiz) {
+      const center = (lo + hi) / 2;
+      const ideal = spread(list.map((e) => Math.max(center - total / 2 + e.slot / 2, Math.min(center + total / 2 - e.slot / 2, peerAt(e)))));
+      const reach = ideal.reduce((m, v, i) => Math.max(m, Math.abs(v - center) + list[i].slot / 2), 0);
+      needs(list[0].p.device, horiz, 2 * reach + 24);
+    } else needs(list[0].p.device, horiz, total + 16);
     if (total > hi - lo) {
       // more ports than the side has room for: share the side in proportion
       const scale = (hi - lo) / total;
