@@ -249,6 +249,9 @@ test('models and lists only in the loader\'s folder and its subfolders: no "." o
     ['.hidden.yaml', L + '.hidden.yaml'],
     ['v1.2/lab..yaml', L + 'v1.2/lab..yaml'],
     ['  lab.yaml\n', L + 'lab.yaml'],
+    ['mod\u00E8le.yaml', L + 'mod%C3%A8le.yaml'],
+    ['%C3%A4/\uFF21.yaml', L + '%C3%A4/%EF%BC%A1.yaml'],
+    ['a\u2024b.yaml', L + 'a%E2%80%A4b.yaml'],
     [L + 'models/lab.yaml', L + 'models/lab.yaml'],
   ]) {
     const p = at(raw);
@@ -266,7 +269,12 @@ test('models and lists only in the loader\'s folder and its subfolders: no "." o
     ['models/..', DOT], ['%2e%2e/x.yaml', DOT], ['%2E%2e/x.yaml', DOT], ['.%2E/x.yaml', DOT], ['%2e/x.yaml', DOT],
     ['models/%2e%2e/x', DOT], ['..\\x.yaml', DOT], ['models\\..\\..\\x.yaml', DOT], ['models/.\t./x.yaml', DOT],
     ['.../x.yaml', DOT], ['.. /x.yaml', DOT], ['..;a=b/x.yaml', DOT], ['models/%2e%2e;/x.yaml', DOT],
-    ['models/..?x=1', DOT], [L + 'models/../lab.yaml', DOT], [L + '%2e%2e/x.yaml', DOT], ['https://wiki.example.net/../x', DOT],
+    ['models/..?x=1', DOT],
+    // Unicode dot look-alikes that a normalising server (NFKC) makes into dots, raw and as percent-encoded UTF-8 (it-security F1)
+    ['．．/x.yaml', DOT], ['%EF%BC%8E%ef%bc%8e/x.yaml', DOT], ['.．/x.yaml', DOT], ['%ef%bc%8e/x.yaml', DOT],
+    ['‥/x.yaml', DOT], ['%E2%80%A5/x.yaml', DOT], ['․․/x.yaml', DOT], ['%e2%80%a4./x.yaml', DOT], ['…/x.yaml', DOT],
+    ['models/．．/．．/x.yaml', DOT], ['‥;a/x.yaml', DOT], [L + '%EF%BC%8E%EF%BC%8E/x.yaml', DOT],
+    ['models／..／x.yaml', ENC], ['models＼..＼x.yaml', ENC], [L + 'models/../lab.yaml', DOT], [L + '%2e%2e/x.yaml', DOT], ['https://wiki.example.net/../x', DOT],
     ['/x.yaml', ABS], ['/lab/x.yaml', ABS], ['//evil/x', ABS], ['\\\\evil\\x', ABS], ['\\x.yaml', ABS], ['/\\evil/x', ABS], [' /x.yaml', ABS],
     ['models%2f..%2fx', ENC], ['models%2F..%2Fx', ENC], ['models%5c..%5cx', ENC], ['lab.yaml%00.txt', ENC], ['%252e%252e/x.yaml', ENC],
     ['models/%252f/x', ENC], ['a\u0000b.yaml', ENC],

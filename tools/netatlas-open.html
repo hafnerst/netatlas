@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The page fetches the model and the model list from its own server only (connect-src 'self') and runs only its own script (its hash). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-VEpHnMNeMRito4/An/9CdhdE7FlO54AoUdPUcww7H/8='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eGig9UJSPNsPWiT4tvi4KP5XmhkKlArk0f/lyczroaU='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
 <!-- The loader's address (a model's query may hold a token) is sent to no one as a Referer. -->
 <meta name="referrer" content="no-referrer">
 <title>Opening a model in NetAtlas…</title>
@@ -201,7 +201,7 @@ function percentDecoded(s) {
 
 /**
  * Why one path segment of a given address is refused, or ''. A dot segment in every spelling ("." and ".." raw,
- * %2e mixes, "...", " .. ", "..;x"), and an encoded "/", "\" or NUL, or one encoded twice ("%252e"): a server may
+ * %2e mixes, "...", " .. ", "..;x", and Unicode look-alikes that NFKC makes into dots: U+FF0E, U+2024, U+2025), and an encoded "/", "\" or NUL, or one encoded twice ("%252e"): a server may
  * decode those after this check, or trim trailing dots and spaces, and walk above the folder.
  */
 function segmentProblem(seg) {
@@ -210,6 +210,18 @@ function segmentProblem(seg) {
   if (d.indexOf('\u0000') >= 0 || /%(?:2e|2f|5c|00)/i.test(d)) return 'encoded';
   var core = d.split(';')[0];
   if (core.indexOf('.') >= 0 && /^[.\s]*$/.test(core)) return 'dot';
+  // the same in the segment's UTF-8 text, NFKC-normalised: a server that normalises paths makes U+FF0E, U+2024
+  // and U+2025 (raw or as %EF%BC%8E …) into dots, and a fullwidth solidus or reverse solidus into a separator
+  var t;
+  try {
+    t = decodeURIComponent(seg);
+  } catch (e) {
+    t = d; // not UTF-8: the byte-wise decoding above
+  }
+  t = t.normalize('NFKC');
+  if (/[\/\\]/.test(t) || t.indexOf('\u0000') >= 0) return 'encoded';
+  var nCore = t.split(';')[0];
+  if (nCore.indexOf('.') >= 0 && /^[.\s]*$/.test(nCore)) return 'dot';
   return '';
 }
 
