@@ -77,12 +77,14 @@ before(async () => {
   OTHER = `http://127.0.0.1:${other.address().port}`;
   files.set('/lab.yaml', LAB);
   files.set('/sub/house.yaml', example('private-house.yaml'));
+  files.set('/tools/models/laba/laba-part1.yaml', LAB);
+  files.set('/lists/fine/house.yaml', example('private-house.yaml'));
   files.set('/live.yaml', 'netatlas: 1\ntitle: First\n');
   files.set('/bad-utf8.yaml', Buffer.from([0x6e, 0x65, 0x74, 0x3a, 0x20, 0xc3, 0x28, 0x0a]));
   files.set('/empty.yaml', '');
   files.set('/models.json', JSON.stringify([
     { title: 'Lab bench', model: 'lab.yaml', description: 'The motion test bench' },
-    { title: 'House', model: '/sub/house.yaml', group: 'Examples' },
+    { title: 'House', model: 'sub/house.yaml', group: 'Examples' },
     { title: 'Live', model: 'live.yaml' },
     { title: 'Missing model', model: 'missing.yaml' },
   ]));
@@ -90,12 +92,13 @@ before(async () => {
   files.set('/lists/huge.json', '[' + ' '.repeat(300 * 1024) + ']');
   files.set('/lists/object.json', '{"entries": []}');
   files.set('/lists/hostile.json', JSON.stringify([
-    { title: '<img src=x onerror="document.title=\'pwned\'">\u202Egnp.exe', model: '../lab.yaml', description: '<b>bold</b> line one\n\nline two' },
+    { title: '<img src=x onerror="document.title=\'pwned\'">\u202Egnp.exe', model: 'lab.yaml', description: '<b>bold</b> line one\n\nline two' },
+    { title: 'Up', model: '../lab.yaml' },
     { title: 'Off site', model: `${OTHER}/lab.yaml` },
     { title: 'Script', model: 'javascript:document.title="pwned"' },
     { title: 'Password', model: `http://u:p@127.0.0.1:${main.address().port}/lab.yaml` },
     { model: 'lab.yaml' },
-    { title: 'Fine', model: '/sub/house.yaml' },
+    { title: 'Fine', model: 'fine/house.yaml' },
   ]));
 });
 
@@ -195,8 +198,8 @@ test('a direct ?model= opens the file in NetAtlas view only, with no landing pag
   } finally {
     await p2.close();
   }
-  // the loader in another folder, app named from the server root
-  const p3 = await openPage(`${MAIN}/tools/netatlas-open.html?model=/lab.yaml&app=/netatlas.html`, { loopback: true });
+  // the loader in another folder, a model in a subfolder of it, app named from the server root
+  const p3 = await openPage(`${MAIN}/tools/netatlas-open.html?model=models/laba/laba-part1.yaml&view=logical&app=/netatlas.html`, { loopback: true });
   try {
     assert.equal((await outcome(p3)).model, true);
     assert.equal(await p3.eval('netatlas.exportText()'), LAB);
@@ -292,7 +295,13 @@ test('the landing page without a list: a path field that opens a typed path; a b
     // empty: an error in the card; then a typed path opens
     await press(page, '#open');
     assert.match((await landing(page)).error, /Type the path of a model file/);
-    await page.call(() => { document.querySelector('#model-path').value = '/lab.yaml'; });
+    // a path above the loader's folder: refused in the card, nothing fetched; then a path in a subfolder opens
+    const before = seen.length;
+    await page.call(() => { document.querySelector('#model-path').value = '../lab.yaml'; });
+    await press(page, '#open');
+    assert.match((await landing(page)).error, /^The model address has a "\." or "\.\." part/);
+    assert.deepEqual(seen.slice(before), []);
+    await page.call(() => { document.querySelector('#model-path').value = 'models/laba/laba-part1.yaml'; });
     await press(page, '#open');
     assert.equal((await outcome(page)).model, true);
     assert.equal(await page.eval('netatlas.exportText()'), LAB);
@@ -300,11 +309,11 @@ test('the landing page without a list: a path field that opens a typed path; a b
     await page.close();
   }
   const lists = [
-    ['/lists/broken.json', /^The model list is not valid JSON\. Type the path of a model instead\.$/],
-    ['/lists/huge.json', /^The model list http:\/\/127\.0\.0\.1:\d+\/lists\/huge\.json is larger than 256 KiB and was not read\./],
-    ['/lists/moved.json', /could not be read \(no answer, or a redirect\)/],
-    ['/lists/none.json', /^The model list http:\/\/127\.0\.0\.1:\d+\/lists\/none\.json was not found\./],
-    ['/lists/object.json', /neither a JSON array nor an object/],
+    ['lists/broken.json', /^The model list is not valid JSON\. Type the path of a model instead\.$/],
+    ['lists/huge.json', /^The model list http:\/\/127\.0\.0\.1:\d+\/lists\/huge\.json is larger than 256 KiB and was not read\./],
+    ['lists/moved.json', /could not be read \(no answer, or a redirect\)/],
+    ['lists/none.json', /^The model list http:\/\/127\.0\.0\.1:\d+\/lists\/none\.json was not found\./],
+    ['lists/object.json', /neither a JSON array nor an object/],
   ];
   for (const [list, re] of lists) {
     const p = await openPage(loaderAt('?list=' + encodeURIComponent(list)), { loopback: true });
@@ -325,14 +334,41 @@ test('the landing page without a list: a path field that opens a typed path; a b
     await outcome(p);
     const s = await landing(p);
     assert.deepEqual(s.options, ['<img src=x onerror="document.title=\'pwned\'">\uFFFDgnp.exe', 'Fine']);
-    assert.deepEqual(s.notices, ['4 entries of the model list were left out (no title or model, or a model not on this server).']);
-    assert.match(s.hint, /^<b>bold<\/b> line one line two · \/lab\.yaml$/);
+    assert.deepEqual(s.notices, ['5 entries of the model list were left out (no title or model, or a model outside the loader\'s folder).']);
+    assert.match(s.hint, /^<b>bold<\/b> line one line two · \/lists\/lab\.yaml$/);
     // a list chosen by the link is named on the card (it-security B I1)
     assert.equal(s.list, 'List: /lists/hostile.json');
     const r = await p.eval(`({ imgs: document.querySelectorAll('img, b, script:not(#netatlas-open)').length, title: document.title })`);
     assert.deepEqual(r, { imgs: 0, title: 'NetAtlas · Model redirecter' });
   } finally {
     await p.close();
+  }
+});
+
+test('a model above the loader\'s folder is refused before any request; a model in a subfolder opens', { skip, timeout: 120000 }, async () => {
+  for (const [at, raw] of [['/tools/netatlas-open.html', '../lab.yaml'], ['/tools/netatlas-open.html', '/lab.yaml'], ['/netatlas-open.html', 'sub/../lab.yaml'], ['/netatlas-open.html', 'sub/%2e%2e/lab.yaml'], ['/netatlas-open.html', 'sub%2f..%2flab.yaml']]) {
+    const before = seen.length;
+    const page = await openPage(`${MAIN}${at}?model=${encodeURIComponent(raw)}&app=/netatlas.html`, { loopback: true });
+    try {
+      const s = await outcome(page);
+      assert.equal(s.path, at, raw);
+      const r = await landing(page);
+      assert.equal(r.notices.length, 1, raw + ' ' + JSON.stringify(r.notices));
+      assert.match(r.notices[0], /^The model address (has a "\." or "\.\." part|starts with "\/"|holds an encoded)/, raw);
+      assert.doesNotMatch(r.notices[0].replace('like models/lab.yaml', ''), /lab\.yaml|sub\/|%2e|%2f/, raw); // the value is not repeated (the message names "%2F" in upper case)
+      // the server saw the loader and the default list, never the model
+      const folder = at.slice(0, at.lastIndexOf('/') + 1);
+      assert.deepEqual(seen.slice(before), [at, folder + 'models.json'], raw);
+    } finally {
+      await page.close();
+    }
+  }
+  const page = await openPage(`${MAIN}/tools/netatlas-open.html?model=models/laba/laba-part1.yaml&app=/netatlas.html`, { loopback: true });
+  try {
+    assert.equal((await outcome(page)).model, true);
+    assert.equal(await page.eval('netatlas.exportText()'), LAB);
+  } finally {
+    await page.close();
   }
 });
 

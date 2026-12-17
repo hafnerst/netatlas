@@ -469,10 +469,13 @@ out of `sim/`.
   256 KiB, 500 entries, texts cleaned and capped, entries off the server
   left out; the view; the mode; preselected from the address), whose
   button forwards with `location.assign` so Back returns to it. Both paths
-  build the link with the same `modelLink`: the file from its own origin
-  only (`new URL` against the loader, `http:` or `https:`, the loader's
-  origin; the same for `app`, whose query and fragment are dropped as in
-  `linkBase`, and for `list`), at most 2 MiB read as a stream, UTF-8
+  build the link with the same `modelLink`: the file from the loader's
+  folder or below only (`inFolder`, for `model`, `list`, the list's entries
+  and the typed path: the given text refused on any dot segment in any
+  spelling, a leading `/` or `\`, an encoded `/`, `\` or NUL, then the
+  resolved URL checked again with `sameServer` and a prefix test on its
+  path; `app` keeps the same-origin rule, `sameServer`, and its query and
+  fragment are dropped as in `linkBase`), at most 2 MiB read as a stream, UTF-8
   checked, then `app#model=m1.…&view=…&mode=view`. Its encoder is a copy of
   `encodeModelLink`; `test/open-loader.test.mjs` pins it against
   `decodeModelLink` and pins its CSP's script hash. Its CSP allows

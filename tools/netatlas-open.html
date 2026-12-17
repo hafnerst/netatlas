@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The page fetches the model and the model list from its own server only (connect-src 'self') and runs only its own script (its hash). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qsJkZkfD6aIBzOVprwP3avhi/Y6tlYKfJkTpyaIe/zs='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-VEpHnMNeMRito4/An/9CdhdE7FlO54AoUdPUcww7H/8='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'">
 <!-- The loader's address (a model's query may hold a token) is sent to no one as a Referer. -->
 <meta name="referrer" content="no-referrer">
 <title>Opening a model in NetAtlas…</title>
@@ -102,6 +102,12 @@
 // format of src/model/model-link.ts) and replaces itself with NetAtlas opening that link. Without a model,
 // or with a value it can't use, it shows a landing page: a model from the list file (models.json next to it,
 // or ?list=), the view and the mode, preselected from the address. netatlas.html itself still loads nothing.
+// The list: copy tools/models.json (samples) next to this page and edit it to list the models to share:
+//   { "models": [ { "title": "Lab A, part 1", "model": "models/laba/laba-part1.json",
+//                   "description": "optional", "group": "optional" } ] }
+// Models and lists only in this page's folder and its subfolders (inFolder): a relative path such as
+// ?model=models/laba/laba-part1.json&view=logical; no "." or "..", no "/…", no encoded "/", "\" or NUL.
+// That is a check on the address, not access control: the server still serves what it serves.
 // test/open-loader.test.mjs pins the encoder below against NetAtlas' decoder and the
 // Content-Security-Policy's script hash against this script.
 
@@ -182,6 +188,89 @@ function sameServer(what, raw, href) {
   return { url: u };
 }
 
+/** The loader's folder: its own address up to and including the last "/" of its path. */
+function folderOf(href) {
+  var here = new URL(href);
+  return here.origin + here.pathname.slice(0, here.pathname.lastIndexOf('/') + 1);
+}
+
+/** `s` with %XX sequences decoded one level, as bytes (enough for the ASCII checks below; invalid ones stay). */
+function percentDecoded(s) {
+  return s.replace(/%([0-9A-Fa-f]{2})/g, function (all, h) { return String.fromCharCode(parseInt(h, 16)); });
+}
+
+/**
+ * Why one path segment of a given address is refused, or ''. A dot segment in every spelling ("." and ".." raw,
+ * %2e mixes, "...", " .. ", "..;x"), and an encoded "/", "\" or NUL, or one encoded twice ("%252e"): a server may
+ * decode those after this check, or trim trailing dots and spaces, and walk above the folder.
+ */
+function segmentProblem(seg) {
+  if (/%(?:2f|5c|00)/i.test(seg)) return 'encoded';
+  var d = percentDecoded(seg);
+  if (d.indexOf('\u0000') >= 0 || /%(?:2e|2f|5c|00)/i.test(d)) return 'encoded';
+  var core = d.split(';')[0];
+  if (core.indexOf('.') >= 0 && /^[.\s]*$/.test(core)) return 'dot';
+  return '';
+}
+
+/**
+ * A model or list address inside the loader's folder (`href`'s folder) or a subfolder of it, resolved against
+ * `from` (the loader, or the list file for its entries): { url } or { error } (never quoting the value).
+ * The given text is checked as written and the resolved URL again, since servers decode and normalise paths
+ * differently from the URL parser:
+ *   - no "." or ".." segment in any spelling, no encoded separator or NUL (segmentProblem), even when the
+ *     result would land back inside the folder;
+ *   - a relative path (models/lab.yaml), not one starting with "/" or "\" (which covers "//host/x");
+ *   - an absolute http(s) address only of this server and inside the folder; no user name or password;
+ *   - a file, not a folder.
+ * The query (a token) passes; the caller drops the fragment.
+ */
+function inFolder(what, raw, from, href) {
+  var folder = folderOf(href);
+  var where = ' The loader opens files in its own folder (' + shown(folder) + ') and its subfolders only.';
+  var given = String(raw);
+  // as the URL parser does: tabs and line breaks dropped, leading and trailing controls and spaces trimmed (by loops)
+  given = given.replace(/[\t\n\r]/g, '');
+  var a = 0;
+  var b = given.length;
+  while (a < b && given.charCodeAt(a) <= 0x20) a++;
+  while (b > a && given.charCodeAt(b - 1) <= 0x20) b--;
+  given = given.slice(a, b);
+  var scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(given);
+  var path;
+  if (scheme) {
+    var s = sameServer(what, given, href);
+    if (s.error) return s;
+    var rest = given.slice(scheme[0].length);
+    if (!/^[\/\\]{2}/.test(rest)) return { error: 'The ' + what + ' address is not a valid address.' };
+    rest = rest.replace(/^[\/\\]+/, '');
+    var end = rest.search(/[\/\\?#]/);
+    path = end < 0 ? '' : rest.slice(end);
+  } else {
+    if (/^[\/\\]/.test(given)) return { error: 'The ' + what + ' address starts with "/" or "\\": name the file by its path from the loader\'s folder, like models/lab.yaml.' + where };
+    path = given;
+  }
+  var q = path.search(/[?#]/);
+  if (q >= 0) path = path.slice(0, q);
+  // only a query or a fragment ("?x=1") would name the loader itself
+  if (path === '') return { error: 'The ' + what + ' address names a folder, not a file.' + where };
+  var segs = path.split(/[\/\\]/);
+  for (var i = 0; i < segs.length; i++) {
+    var why = segmentProblem(segs[i]);
+    if (why === 'dot') return { error: 'The ' + what + ' address has a "." or ".." part: name the file by its path from the loader\'s folder, without "." or "..".' + where };
+    if (why === 'encoded') return { error: 'The ' + what + ' address holds an encoded "/", "\\", "." or NUL character (such as %2F, %5C or %00): name the file by its plain path.' + where };
+  }
+  var r = sameServer(what, given, from);
+  if (r.error) return r;
+  var u = r.url;
+  var base = new URL(folder);
+  if (u.origin !== base.origin || u.pathname.slice(0, base.pathname.length) !== base.pathname) return { error: 'The ' + what + ' address is outside the loader\'s folder.' + where };
+  var inner = u.pathname.slice(base.pathname.length).split('/');
+  for (var k = 0; k < inner.length; k++) if (segmentProblem(inner[k])) return { error: 'The ' + what + ' address is outside the loader\'s folder.' + where };
+  if (inner[inner.length - 1] === '') return { error: 'The ' + what + ' address names a folder, not a file.' + where };
+  return { url: u };
+}
+
 /** The list file: its size cap, its most entries, and the caps of its texts. */
 var LIST_MAX_BYTES = 256 * 1024;
 var LIST_MAX_ENTRIES = 500;
@@ -247,7 +336,7 @@ function planOpen(search, href) {
   var list = new URL('models.json', href).href;
   var listGiven = q.has('list');
   if (listGiven) {
-    var l = sameServer('list', q.get('list'), href);
+    var l = inFolder('list', q.get('list'), href, href);
     if (l.error) {
       notices.push(l.error.replace('The list address', 'The model list address') + ' No list is read.');
       list = null;
@@ -259,7 +348,7 @@ function planOpen(search, href) {
   var model = null;
   var raw = q.get('model');
   if (raw !== null && raw !== '') {
-    var m = sameServer('model', raw, href);
+    var m = inFolder('model', raw, href, href);
     if (m.error) notices.push(m.error);
     else {
       m.url.hash = '';
@@ -274,10 +363,10 @@ function planOpen(search, href) {
 /**
  * The entries of a list file's text, or why it can't be used. The text is a JSON array, or an object with an
  * array "models"; each entry { "title", "model", "description"?, "group"? }. An entry without a title or a
- * model, or whose model is not on this server, is left out and counted, as is every entry past the 500th;
+ * model, or whose model is not in the loader's folder (inFolder, resolved against the list file `from`), is left out and counted, as is every entry past the 500th;
  * its text is never shown. Texts are cleaned and capped; the model is the parsed address.
  */
-function parseList(text, href) {
+function parseList(text, from, href) {
   var data;
   try {
     data = JSON.parse(text);
@@ -293,7 +382,7 @@ function parseList(text, href) {
     var ok = it && typeof it === 'object' && !Array.isArray(it) && typeof it.title === 'string' && typeof it.model === 'string' && it.model !== '';
     var title = ok ? cleanText(it.title, TITLE_MAX) : '';
     // a title of spaces, controls or invisible characters only is no title
-    var m = ok && hasText(title) ? sameServer('model', it.model, href) : null;
+    var m = ok && hasText(title) ? inFolder('model', it.model, from, href) : null;
     if (!m || m.error) {
       left++;
       continue;
@@ -405,7 +494,7 @@ async function loadList(url) {
   if (got.broken) return { notice: where + ' could not be read: the transfer broke off.' };
   var text = utf8(got.bytes);
   if (text === null) return { notice: where + ' is not UTF-8 text.' };
-  var parsed = parseList(text, url);
+  var parsed = parseList(text, url, location.href);
   if (parsed.error) return { notice: parsed.error };
   return { entries: parsed.entries, left: parsed.left };
 }
@@ -442,7 +531,7 @@ async function openPage() {
   document.title = 'NetAtlas · Model redirecter';
   var list = usable && plan.list ? await loadList(plan.list) : { entries: null };
   if (list.notice) notices.push(list.notice + ' Type the path of a model instead.');
-  if (list.left) notices.push(list.left === 1 ? '1 entry of the model list was left out (no title or model, or a model not on this server).' : list.left + ' entries of the model list were left out (no title or model, or a model not on this server).');
+  if (list.left) notices.push(list.left === 1 ? '1 entry of the model list was left out (no title or model, or a model outside the loader\'s folder).' : list.left + ' entries of the model list were left out (no title or model, or a model outside the loader\'s folder).');
   if (!list.entries && plan.listGiven && plan.list && !list.notice && usable) notices.push('The model list ' + shown(plan.list) + ' was not found. Type the path of a model instead.');
   var box = $('notice');
   for (var i = 0; i < notices.length; i++) {
@@ -515,7 +604,7 @@ async function openPage() {
     if (entries) url = entries[Number(select.value)] ? entries[Number(select.value)].model : null;
     else {
       var typed = path.value.trim();
-      var m = typed ? sameServer('model', typed, location.href) : { error: 'Type the path of a model file.' };
+      var m = typed ? inFolder('model', typed, location.href, location.href) : { error: 'Type the path of a model file.' };
       if (m.error) {
         error.textContent = m.error;
         error.hidden = false;

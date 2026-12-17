@@ -30,7 +30,12 @@ a later one.
   `&view=logical` for the Logical view). The address always opens the file
   as it is now. Without `model` it shows a small landing page to choose a
   model from a `models.json` list on the server, the view and the mode.
-  `netatlas.html` itself still loads nothing.
+  `netatlas.html` itself still loads nothing. Models and lists may be in the
+  redirecter's folder or any subfolder of it
+  (`?model=models/laba/laba-part1.json`), never above it: a `.` or `..`
+  part in any spelling, a path starting with `/`, or an encoded `/`, `\` or
+  NUL is refused. `tools/models.json` is a sample list to copy next to the
+  redirecter and adapt.
 * **Equipment, signals and power: NetAtlas is not only for computer
   networks.** Twelve new device types model the electronics of a lab setup,
   a test bench or a machine: Controller, Drive, Actuator, Sensor, Detector,
