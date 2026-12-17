@@ -5,20 +5,35 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.9) names
+Two version numbers are involved. The **application version** (0.1.10) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-18
+
+A feature release. Models can now be **shared as links** (also view only)
+and opened from a web server with the new redirecter
+`tools/netatlas-open.html`; a model can be exported as a **design report**
+and a **cable and port plan** (HTML and PDF, with CSV lists); **equipment,
+signals and power** join the device types; the edges ports sit on can be
+chosen; several objects can be selected and moved together. NetAtlas
+0.1.10 is still one self-contained, offline HTML file (`dist/netatlas.html`)
+with no third-party code that loads nothing, and reads and writes YAML
+model format 1 (`netatlas: 1`).
+
 ### Upgrading from 0.1.9
 
 Nothing to convert in a model file: a file valid for 0.1.9 is valid as it
-is and is drawn as before. The format gains **new, optional keys**
-(`port_sides`, `side`, `logical_side`; still `netatlas: 1`), which 0.1.9
-reports as unknown keys: open a file that uses them with this version or
-a later one.
+is and is drawn as before (boxes with ports on a left or right edge may be
+more compact, see *Changed*). The format gains **new, optional keys**
+(`port_sides`, `side`, `logical_side`, and `class` on an interconnect) and
+**twelve device types** for equipment; it is still `netatlas: 1`. 0.1.9
+reports the new keys as unknown and a device of a new type as an error:
+open a file that uses them with this version or a later one. See
+[Changes since 0.1.9](docs/FORMAT.md#changes-since-019).
 
 ### Added
 
@@ -55,7 +70,6 @@ a later one.
   motion controller on Ethernet, stepper drives, stages, limit switches, a
   photodiode on a DAQ unit, an oscilloscope probing the laser trigger, a 24 V
   supply through a breakout box and a USB–GPIB adapter.
-
 * **Select several objects and move them together.** In the diagram,
   `Shift`+click or `Ctrl`+click (`Cmd`+click on a Mac) adds a device, network
   or bus to the selection and takes it out again; `Shift`+drag on the
@@ -66,7 +80,6 @@ a later one.
   presses, is one undo step; a filtered view keeps the positions temporary.
   Not in view-only mode or during a simulation. Commands for one object
   (Focus, Diagnose, Connect …) say that they need one.
-
 * **A ghost link icon.** The selected device, cable, network, group, relation
   or interconnect without a documentation link shows a faint dashed link icon
   where the real one would stand (“Add a documentation link”); a click opens
@@ -74,7 +87,6 @@ a later one.
   only: not in any export, not in view-only mode, not during a simulation. The
   manual now says where **Link base URL** is and gives a Windows example
   (`file:///C:/myfolder/`).
-
 * **View-only links.** Add `&mode=view` to a model link (or an example link,
   `#example=<file>&mode=view`), or use *File → Copy view-only link*, and the
   model opens view only: a “View only” marker in the header, every edit,
@@ -106,7 +118,6 @@ a later one.
   (Logical) sets its side in one undo step; dropping it on its automatic
   edge removes the setting. Without them every port sits where its cable
   leads, as before. A wrong value is a warning and the side stays automatic.
-
 * **Export → Design report → HTML…** saves the whole model as one printable HTML
   file for a design review: a summary, the diagrams and each saved view with
   their legends, locations, the device inventory, addressing per VRF, the
@@ -139,10 +150,8 @@ a later one.
   about 2.5 times a normal box (issue #164); now those ports stack at the end of
   the edge nearest their peers. Models with ports on a left or right edge may
   be drawn a little more compactly than before.
-
 * **Manual:** the picture of the input helpers shows the MAC field's
   **Generate** button, as its caption says (it was cut off).
-
 * **A device's “Ports on” is easier to find.** In the Edit form the old
   Placement and Diagram sections are one folded section, **Placement &
   ports**, right after Identity; its summary names the group, the tier and the
@@ -152,28 +161,51 @@ a later one.
   on**; it stays open while you untick two) and **Edit…**. A right-click on a
   port still starts a cable at once. From the keyboard: select the device and
   press Shift+F10 or the Menu key.
-
 * **The device type picker is grouped** (Network, Compute, Security,
   Equipment …) now that there are 27 types.
-
 * **A new object appears where you are looking.** **+ Add** (a device, network
   or group) now puts the new object in the middle of the diagram as shown, or
   at the nearest free spot, instead of in a row at the bottom left of the
   plan, and **Duplicate** puts the copy beside the original when that is in
   view. The view does not pan or zoom; an object connected at once still goes
   beside the one it connects to, and one Ctrl+Z takes it back.
-
 * **Dragging a group's frame moves the group.** A drag on a location's or
   rack's frame, by its title or its edge, now moves every device in it,
   nested groups included, in one undo step; it used to pan the diagram.
   Further inside the frame a drag still pans, and a click still selects the
   group.
-
 * **Several documentation links in an exported SVG.** An object with several
   links used to export as one icon with only a tooltip. It now exports one
   small hyperlink icon per link (each with its own URL as its tooltip), as the
   draw.io export has them. A PNG has no links; the PDF documents (design
   report, cable and port plan) list every link as before.
+
+### Security
+
+* A model is untrusted input, and so is what it puts in a link, a document
+  or an export. A model link is decoded only up to 1 MiB of link and 2 MiB
+  of model, and a damaged one opens nothing. The design report and the cable
+  and port plan (HTML and PDF) write model text only as text and show
+  invisible, bidi and unsupported characters as visible marks; the HTML
+  documents run no script and load nothing; CSV lists neutralize cells that
+  could act as spreadsheet formulas. An exported SVG writes each
+  documentation link as its parsed address.
+* `netatlas.html` still loads nothing: it never fetches a model from a URL.
+  The redirecter `tools/netatlas-open.html` (not a release asset) reads files
+  from its own server only, from its own folder and subfolders, under a
+  strict content security policy, and refuses `.`/`..` parts in any
+  spelling, paths from `/` and encoded separators. That is a check on the
+  address, not access control: restrict files on the web server.
+* *View only* is a convenience, not protection: anyone can remove
+  `mode=view` from the address.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
+Signals and power are drawn and listed, not simulated or checked
+electrically. What model links, view only and the redirecter can and cannot
+do is listed in
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md#browsers-and-files).
 
 ## [0.1.9] - 2026-12-06
 
@@ -4133,6 +4165,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.10]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.10
 [0.1.9]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.9
 [0.1.8]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.8
 [0.1.7]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.7

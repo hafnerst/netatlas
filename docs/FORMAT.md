@@ -72,6 +72,18 @@ They only place ports in the diagrams. 0.1.9 reports each of them as an
 unknown key, so open a file that uses them with this version or a later
 one. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side).
 
+New values and a new key for equipment, signals and power:
+
+* twelve device types (`controller`, `drive`, `actuator`, `sensor`,
+  `detector`, `instrument`, `source`, `power`, `io_module`, `adapter`,
+  `connection_box`, `component`) with their kinds ([Device types](#device-types));
+* `class` on an interconnect: `data` (the default, not written), `signal` or
+  `power` ([Signal and power](#signal-and-power-class)).
+
+0.1.9 reports a device of a new type as an error (an unknown device type)
+and `class` as an unknown key, so open a file that uses them with this
+version or a later one.
+
 ### Changes since 0.1.7
 
 No key was removed or renamed: a file valid for 0.1.7 loads as it is, and
