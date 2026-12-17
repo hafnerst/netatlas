@@ -460,6 +460,30 @@ out of `sim/`.
   CSP's `connect-src 'none'` is untouched. *Trade-off:* a link is long
   (about 1.3 characters per compressed byte), so a large model is better
   a file.
+* **A YAML file on a web server opens through a separate redirecter, never
+  through `netatlas.html`.** `tools/netatlas-open.html` is a static page
+  kept in the repository (not built from `src/`, not a release asset). With
+  a usable `?model=` it redirects at once (`location.replace`); without one,
+  or with a value it can't use, it shows a landing card (the model from a
+  same-server list file, `models.json` or `&list=`, parsed by `parseList`:
+  256 KiB, 500 entries, texts cleaned and capped, entries off the server
+  left out; the view; the mode; preselected from the address), whose
+  button forwards with `location.assign` so Back returns to it. Both paths
+  build the link with the same `modelLink`: the file from its own origin
+  only (`new URL` against the loader, `http:` or `https:`, the loader's
+  origin; the same for `app`, whose query and fragment are dropped as in
+  `linkBase`, and for `list`), at most 2 MiB read as a stream, UTF-8
+  checked, then `app#model=m1.…&view=…&mode=view`. Its encoder is a copy of
+  `encodeModelLink`; `test/open-loader.test.mjs` pins it against
+  `decodeModelLink` and pins its CSP's script hash. Its CSP allows
+  `connect-src 'self'` and that one script; the CSP covers fetches only,
+  so the forwarding rule is the loader's own origin check. An address with
+  a user name or password is refused, no `Referer` is sent
+  (`no-referrer`), and messages never repeat a parameter as written (an
+  address only as its parsed `href`, controls replaced), so a link cannot
+  put its own text on the server's page. *Trade-off:* a second copy of
+  the link format to keep in step (the test fails when they differ), in
+  exchange for `netatlas.html` keeping `connect-src 'none'`.
 * **View-only mode is the edit lock plus a read-only reason.** `App.viewOnly`
   is a flag of the application, not of the model. `App.syncLock` builds the
   combined state from it and the simulation: `ModelDoc.lock` carries the

@@ -33,14 +33,17 @@ export async function browserVersion() {
   }
 }
 
-/** A headless browser on a pipe: send() a DevTools command; the listeners get its events. */
-function launch() {
+/**
+ * A headless browser on a pipe: send() a DevTools command; the listeners get its events. No host name
+ * resolves (the pages load nothing from a network); loopback: 127.0.0.1 does, for a test's own local server.
+ */
+function launch({ loopback = false } = {}) {
   const browser = findBrowser();
   if (!browser) throw new Error('no Chrome/Edge/Chromium found (set NETATLAS_BROWSER=/path/to/browser)');
   const profile = mkdtempSync(join(tmpdir(), 'netatlas-cdp-'));
   const proc = spawn(
     browser,
-    ['--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--hide-scrollbars', '--host-resolver-rules=MAP * ~NOTFOUND', MOUSE, `--user-data-dir=${profile}`, 'about:blank'],
+    ['--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--hide-scrollbars', `--host-resolver-rules=MAP * ~NOTFOUND${loopback ? ', EXCLUDE 127.0.0.1' : ''}`, MOUSE, `--user-data-dir=${profile}`, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] },
   );
   const toBrowser = proc.stdio[3];
@@ -104,9 +107,10 @@ function launch() {
 /**
  * A page in a headless browser, driven through the DevTools protocol (--remote-debugging-pipe).
  * observe: also record every request the page makes (page.requests), from before the first navigation.
+ * loopback: let the page reach 127.0.0.1 (a test's local server); every other host stays unresolvable.
  */
-export async function openPage(url, { width = 1440, height = 900, dark = false, observe = false, diag = true } = {}) {
-  const { send, listeners, close: quit } = launch();
+export async function openPage(url, { width = 1440, height = 900, dark = false, observe = false, diag = true, loopback = false } = {}) {
+  const { send, listeners, close: quit } = launch({ loopback });
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const cmd = (method, params) => send(method, params, sessionId);

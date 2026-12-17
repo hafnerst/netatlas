@@ -1307,8 +1307,20 @@ is neutralised so a spreadsheet does not read it as a formula.
   address or choose *File → Allow editing*, and the whole model is in the
   link, so it hides and protects nothing. Copy link from a view-only window
   copies an editable link. It is no separate viewer file: the page, its
-  size and its Edit tools are the same, and a second artifact or opening a
-  YAML file from a URL is not offered (the page loads nothing).
+  size and its Edit tools are the same. `netatlas.html` never opens a YAML
+  file from a URL (it loads nothing); the separate redirecter
+  `tools/netatlas-open.html` can open one from the same web server, as a
+  `#model=` link, directly or from its landing page.
+* **The redirecter (`tools/netatlas-open.html`) opens files from its own
+  server only.** It needs a web server (not a page opened as a file), a
+  browser with `CompressionStream` (2023 or later), a file of at most 2 MiB
+  in UTF-8 at its final address (it follows no redirect), and a NetAtlas
+  page on the same server. Its landing page reads a model list
+  (`models.json` or `&list=`) from the same server: at most 256 KiB and 500
+  entries; an entry with a model on another server is left out and counted,
+  and the list has no other options (no per-entry view or mode). It is a convenience, not protection: the opened model is a
+  normal link, `&mode=view` can be removed, and the file is as readable as
+  the server makes it.
 * The automated browser test needs a Chromium-based browser; Firefox and
   Safari are covered by the manual `#selftest` procedure.
 * **Documentation links (`doc:`) open as the browser allows.** NetAtlas
