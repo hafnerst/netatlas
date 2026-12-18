@@ -6,6 +6,7 @@ import type { Experiment } from './experiments';
 import type { SavedView } from './views';
 import type { AppInstance } from './applications';
 import type { Ipv6Method, RaConfig } from './ipv6';
+import type { LogicalSide, Side } from './port-sides';
 
 /**
  * How a logical relation is drawn. Protocols are open-ended; categories are the
@@ -198,6 +199,10 @@ export interface Interface {
   publish?: PublishedPort[];
   /** bridge: derived from a container bridge network, never written (its network's name) */
   derived?: string;
+  /** Physical view: the edge of its device its port sits on (`side:`, model/port-sides.ts); none: chosen automatically */
+  side?: Side;
+  /** Logical view: the side of its device's box its row's port sits on (`logical_side:`); none: chosen automatically */
+  logicalSide?: LogicalSide;
   description?: string;
   attrs: Attrs;
   line: number;
@@ -208,6 +213,8 @@ export interface OpaquePort {
   id: string;
   device: string;
   label?: string;
+  /** Physical view: the edge of its device it sits on (`side:`); none: chosen automatically */
+  side?: Side;
   description?: string;
   attrs: Attrs;
   line: number;
@@ -223,9 +230,19 @@ export interface OpaqueTransit {
 export type IcTopology = 'point_to_point' | 'shared';
 /** How its participants communicate: as peers, or controllers initiating transfers with targets (Master / Slave). */
 export type IcAccess = 'peer' | 'controller_target';
-/** A participant's role on its interconnect (never the device's role elsewhere). */
-export type IcRole = 'controller' | 'target' | 'controller_target' | 'peer' | 'monitor';
-/** What a participant may do with data on its interconnect: send it, receive it, or both (both is not full duplex). */
+/**
+ * What an interconnect carries: data (the default, never written), a signal (analog or digital, a trigger, an
+ * encoder, motor phases) or power (a supply line). Only data moves illustrative data; a signal and power are
+ * modelled physically, with the roles of their class.
+ */
+export type IcClass = 'data' | 'signal' | 'power';
+/**
+ * A participant's role on its interconnect (never the device's role elsewhere): on a data interconnect by its
+ * access (controller, target, controller_target; peer) or a monitor; on a signal one a peer or a monitor; on a
+ * power one the supply or a load (required).
+ */
+export type IcRole = 'controller' | 'target' | 'controller_target' | 'peer' | 'monitor' | 'supply' | 'load';
+/** What a participant may do with data on its interconnect: send it, receive it, or both (both is not full duplex). On a signal interconnect: output, input, or both; a power one has none. */
 export type IcData = 'send' | 'receive' | 'both';
 
 /** A port's attachment to an interconnect. */
@@ -271,6 +288,8 @@ export interface IcTraffic {
  */
 export interface Interconnect {
   id: string;
+  /** what it carries (`class:`; none written: data) */
+  class: IcClass;
   topology: IcTopology;
   technology: { name: string; version?: string };
   protocol?: { name: string; version?: string };
@@ -361,6 +380,10 @@ export interface Device {
   snooping?: Array<{ from: number; to: number; enabled: boolean }>;
   group?: string;
   tier?: number;
+  /** Physical view: the edges its ports may sit on (`port_sides:`, model/port-sides.ts), in the format's order; none: all four */
+  portSides?: Side[];
+  /** Logical view: the side of its box its own port (relations bound to the device) sits on (`logical_side:`); none: automatic */
+  logicalSide?: LogicalSide;
   /**
    * The device's simulation attributes (its `simulation:` block), by the
    * registry key of analysis/sim/params.ts (durations in ms): only what it

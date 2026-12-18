@@ -64,8 +64,10 @@ async function main() {
     await page.click('#menu-btn');
     await save('file-menu', around([await page.rect('#menu-btn'), await page.rect('#main-menu')], 10), { quality: 60 });
     await page.key('Escape', 'Escape', 27);
-    // the Export menu
+    // the Export menu, with the Design report's submenu (HTML…, PDF…) open
     await page.click('#export-btn');
+    await page.click('#btn-export-report-formats');
+    await page.settle(100);
     await save('export-menu', around([await page.rect('#export-btn'), await page.rect('#export-menu')], 10));
     await page.key('Escape', 'Escape', 27);
     await page.key('Escape', 'Escape', 27);
@@ -130,6 +132,9 @@ async function main() {
     await page.key('f', 'KeyF', 70);
     await page.settle(100);
     await page.click('#viewport [data-ref="device:muc-rtr"]', 'right');
+    // a device's right-click opens its menu: its first item, Connect from here, has the focus
+    await page.settle(50);
+    await page.key('Enter', 'Enter', 13);
     {
       // the dashed line follows the pointer, here over empty background between the branch and headquarters
       const c = await page.rect('#canvas-wrap');
@@ -678,11 +683,15 @@ relations:
       await page.eval('netatlas.loadExample(0), netatlas.setView("physical"), netatlas.select("iface:hq-rtr1:st0.10"), netatlas.showTab("edit"), true');
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
-      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); f.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      // the MTU field just under the sticky section chips (scrollIntoView left it near the bottom here), measured
+      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); const b = document.getElementById('side-body'); const nav = b.querySelector('.sec-index'); const under = nav ? nav.getBoundingClientRect().bottom : b.getBoundingClientRect().top; b.scrollTop += f.getBoundingClientRect().top - under - 4; return true; })()`);
       await page.settle(150);
       const f1 = await page.rect('#side-body details[open] .helpers');
+      // down to the MAC field's Generate (the caption names it), measured: a fixed height cut it off
+      const gen = await page.rect('#side-body details[open] [data-act="gen-mac"]');
       const sb = await sideBody(page);
-      await save('helpers', { x: sb.x + 4, y: Math.max(sb.y, f1.y - 52), w: sb.w - 8, h: 205 }, { quality: 45 });
+      const top = Math.max(sb.y, f1.y - 52);
+      await save('helpers', { x: sb.x + 4, y: top, w: sb.w - 8, h: Math.min(gen.y + gen.h + 8, sb.y + sb.h) - top }, { quality: 45 });
     }
 
     // routing services: r3's Protocols card (suggestions, BGP, Enable a protocol) in the Edit tab

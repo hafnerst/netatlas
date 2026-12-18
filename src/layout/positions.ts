@@ -92,8 +92,13 @@ const MAX_RING = 400;
  * next to the mean of their already-placed neighbors (or below everything if
  * they have none), at the nearest free spot on a 20 px grid. Nothing that is
  * already placed moves.
+ *
+ * `hints` say where a node should go when it has no placed neighbor (a node
+ * just added by hand: the middle of what the user sees). Placed neighbors win
+ * over a hint; a hint replaces the row below everything. The ring search
+ * still finds the nearest free spot, so hinted nodes never overlap.
  */
-export function placeIncremental(nodes: PlaceNode[], fixed: Map<string, Pt>): Map<string, Pt> {
+export function placeIncremental(nodes: PlaceNode[], fixed: Map<string, Pt>, hints?: Map<string, Pt>): Map<string, Pt> {
   const out = new Map<string, Pt>();
   const size = new Map(nodes.map((n) => [n.id, n] as [string, PlaceNode]));
   const boxes: Array<{ x: number; y: number; w: number; h: number }> = [];
@@ -133,6 +138,10 @@ export function placeIncremental(nodes: PlaceNode[], fixed: Map<string, Pt>): Ma
       }
       tx = Math.round(tx / placedNbrs.length);
       ty = Math.round(ty / placedNbrs.length) + (placedNbrs.length === 1 ? n.h + GAP * 2 : 0);
+    } else if (hints && hints.has(n.id)) {
+      const h = hints.get(n.id) as Pt;
+      tx = Math.round(h.x / STEP) * STEP;
+      ty = Math.round(h.y / STEP) * STEP;
     } else {
       tx = Math.round(rowX + n.w / 2);
       ty = Math.round(floorY + n.h / 2);
@@ -163,7 +172,7 @@ export function placeIncremental(nodes: PlaceNode[], fixed: Map<string, Pt>): Ma
 }
 
 /** What is displayed for a view: stored positions, else auto-arrange; new nodes placed incrementally. */
-export function resolvePositions(view: LayoutView, input: LayoutInput, stored: Map<string, Pt>): Map<string, Pt> {
+export function resolvePositions(view: LayoutView, input: LayoutInput, stored: Map<string, Pt>, hints?: Map<string, Pt>): Map<string, Pt> {
   const nodes = viewNodes(view, input);
   const known = new Map<string, Pt>();
   for (const n of nodes) {
@@ -171,7 +180,7 @@ export function resolvePositions(view: LayoutView, input: LayoutInput, stored: M
     if (p) known.set(n.id, p);
   }
   if (!known.size) return autoPositions(view, input);
-  return placeIncremental(nodes, known);
+  return placeIncremental(nodes, known, hints);
 }
 
 /** Same positions for the same ids? */

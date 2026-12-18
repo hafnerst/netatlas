@@ -221,6 +221,29 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
           app.loadExampleNamed('enterprise-wan.yaml');
           await tick();
         }
+        // the right-click menu of a device: on screen at this size; Edit… brings the Inspector to the front with
+        // "Placement & ports" open and focused
+        app.showRegion('diagram');
+        app.setView('physical');
+        await tick();
+        const dev = q('#viewport [data-endpoint][data-ref="device:hq-core1"]');
+        if (!dev) why.push('no device to right-click for the menu');
+        else {
+          const r = dev.getBoundingClientRect();
+          dev.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 2 }));
+          const menu = q('#dev-menu') as HTMLElement | null;
+          const mr = menu ? menu.getBoundingClientRect() : null;
+          if (!menu || !mr) why.push('a right-click on a device opens no menu');
+          else {
+            if (mr.left < 0 || mr.top < 0 || mr.right > win.innerWidth + 1 || mr.bottom > win.innerHeight + 1) why.push(`the device menu leaves the window (${Math.round(mr.left)},${Math.round(mr.top)} to ${Math.round(mr.right)},${Math.round(mr.bottom)} in ${win.innerWidth}x${win.innerHeight})`);
+            const edit2 = Array.from(menu.querySelectorAll('[role="menuitem"]')).find((x) => (x.textContent || '') === 'Edit…') as HTMLElement | undefined;
+            if (edit2) edit2.click();
+            await tick();
+            const sum = q('#side-body details[data-group="placement"] > summary') as HTMLElement | null;
+            if (app.region() !== 'inspector' || !sum || doc.activeElement !== sum || !(sum.parentElement as HTMLDetailsElement).open) why.push(`Edit… of the device menu: ${app.region()} in front, "Placement & ports" ${sum ? 'found' : 'missing'}, focus on ${doc.activeElement ? (doc.activeElement as HTMLElement).tagName : 'nothing'}`);
+          }
+        }
+        app.mdoc && app.mdoc.markSaved();
         app.select(null);
         app.showRegion('diagram');
         await tick();
@@ -831,7 +854,11 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     await openTop('#export-btn');
     await tick();
     state('Export menu open', popup('#export-menu'));
-    state('Export menu entries (PNG, SVG, draw.io) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`));
+    // the design report and the cable and port plan are submenus (HTML…, PDF…): open both, here or in the overflow menu, then every entry must be shown
+    for (const entry of ['#btn-export-report-formats', '#btn-export-cableplan-formats']) click(entry);
+    await tick();
+    state('Export menu entries (PNG, SVG, draw.io, both submenus) reachable', Array.prototype.filter.call(doc.querySelectorAll('#export-menu button'), (b: HTMLElement) => b.getClientRects().length === 0).map((b: HTMLElement) => `${b.id} is not shown`).concat(
+      ['#menu-export-report', '#menu-export-cableplan'].filter((m) => (q(m) as HTMLElement).hidden).map((m) => `${m} did not open`)));
     app.openMenu(null);
     await tick();
 

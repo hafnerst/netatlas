@@ -40,7 +40,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     );
     check(
       'New, Open, Save, Save as, Close and the examples are grouped in the File menu and nowhere else in the toolbar',
-      !!menu && menu.hidden && menuBtn!.getAttribute('aria-expanded') === 'false' && ['#btn-new', '#open', '#btn-save', '#btn-save-as', '#btn-close', '#btn-examples', '#menu-examples'].every((x) => !!q('#main-menu ' + x)) && !q('#btn-download') && !q('#examples') && !q(bar + ' select') &&
+      !!menu && menu.hidden && menuBtn!.getAttribute('aria-expanded') === 'false' && ['#btn-new', '#open', '#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-allow-edit', '#btn-close', '#btn-examples', '#menu-examples'].every((x) => !!q('#main-menu ' + x)) && !q('#btn-download') && !q('#examples') && !q(bar + ' select') &&
         doc.querySelectorAll(bar + ' > button, ' + bar + ' > .btn-group > button').length === 2,
       String(doc.querySelectorAll(bar + ' > button, ' + bar + ' > .btn-group > button').length),
     );
@@ -49,12 +49,12 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     const mr = menu!.getBoundingClientRect();
     const labels = textsOf('#main-menu > button .mi-label');
     check(
-      'the File menu opens under its button with consistently named entries: New model, Open model…, Save model, Save model as…, Close model, then "Open example" (a submenu); without a model only New and Open are available',
+      'the File menu opens under its button with consistently named entries: New model, Open model…, Save model, Save model as…, Copy link to this model, Copy view-only link, Allow editing, Close model, then "Open example" (a submenu); without a model only New and Open are available',
       !menu!.hidden && menuBtn!.getAttribute('aria-expanded') === 'true' && mr.height > 100 && mr.top >= menuBtn!.getBoundingClientRect().bottom - 1 &&
-        labels.join('|') === 'New model|Open model…|Save model|Save model as…|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
-        entries.length === 6 + EXAMPLES.length && ['#btn-save', '#btn-save-as', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
-        q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-close') &&
-        textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 11 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
+        labels.join('|') === 'New model|Open model…|Save model|Save model as…|Copy link to this model|Copy view-only link|Allow editing|Close model|Open example' && /Ctrl\+S$/.test(entries[2]) && /Ctrl\+Shift\+S$/.test(entries[3]) &&
+        entries.length === 9 + EXAMPLES.length && (q('#btn-allow-edit') as HTMLButtonElement).disabled && ['#btn-save', '#btn-save-as', '#btn-copy-link', '#btn-copy-view-link', '#btn-close'].every((x) => (q(x) as HTMLButtonElement).disabled && /Open or create a model first|Close the current model/.test(q(x)!.title)) &&
+        q('#btn-save')!.nextElementSibling === q('#btn-save-as') && q('#btn-save-as')!.nextElementSibling === q('#btn-copy-link') && q('#btn-copy-link')!.nextElementSibling === q('#btn-copy-view-link') && q('#btn-copy-view-link')!.nextElementSibling === q('#btn-allow-edit') && q('#btn-allow-edit')!.nextElementSibling === q('#btn-close') &&
+        textsOf('#menu-examples .mi-label').join() === EXAMPLES.map((e) => exampleInfo(e).title).join() && q('#menu-examples')!.hidden && q('#btn-examples')!.getAttribute('aria-expanded') === 'false' && !(q('#btn-examples') as HTMLButtonElement).disabled && !q('#menu-examples .active-example') && EXAMPLES.length === 12 && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(menu!.textContent || '') && !/editor-new-network|minimal-edited|metro-ring-arranged/.test(q('#empty')!.textContent || ''),
       entries.join(' | '),
     );
     menuBtn!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -72,26 +72,36 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     {
       const exBtn = q('#export-btn') as HTMLButtonElement;
       const exMenu = q('#export-menu') as HTMLElement;
-      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio'].map((x) => q(x) as HTMLButtonElement);
+      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report-formats', '#btn-export-report', '#btn-export-report-pdf', '#btn-export-cableplan-formats', '#btn-export-cableplan', '#btn-export-cableplan-pdf', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
+      // the two documents with two formats each: an entry with a submenu (HTML…, PDF…), built as File → Open example
+      const subs = [['#btn-export-report-formats', '#menu-export-report', 'Design report'], ['#btn-export-cableplan-formats', '#menu-export-cableplan', 'Cable and port plan']].map(([e, m, l]) => ({ entry: q(e) as HTMLButtonElement, menu: q(m) as HTMLElement, label: l }));
+      const subLabels = subs.map((s) => textsOf('#' + s.menu.id + ' .mi-label').join('|'));
+      const ariaOk = subs.every((s) => !!s.entry && !!s.menu && s.entry.getAttribute('aria-haspopup') === 'menu' && s.entry.getAttribute('aria-controls') === s.menu.id && s.entry.getAttribute('aria-expanded') === 'false' && s.menu.getAttribute('role') === 'menu' && s.menu.getAttribute('aria-label') === s.label && s.menu.classList.contains('submenu') && s.entry.nextElementSibling === s.menu && !!s.entry.querySelector('.sub-caret'));
       click('#export-btn');
       const open = !exMenu.hidden && exBtn.getAttribute('aria-expanded') === 'true';
       const direct = (Array.prototype.filter.call(exMenu.children, (c: Element) => c.tagName === 'BUTTON') as HTMLElement[]).map((c) => (c.querySelector('.mi-label') as HTMLElement).textContent);
       check(
-        'an Export menu sits next to File, built like it, with the entries "Export view as PNG…", "Export view as SVG…" and "Export as draw.io…" listed directly (no submenu), disabled while there is no diagram',
+        'an Export menu sits next to File, built like it, with seven entries: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", "Design report ▸" and "Cable and port plan ▸" (each a submenu with "HTML…" and "PDF…", marked up as File → Open example), "Cable list (CSV)…" and "Port list (CSV)…"; all disabled while there is no diagram, with the reason',
         !!exBtn && (q('#menu-btn') as HTMLElement).parentElement!.nextElementSibling === exBtn.parentElement && /^Export/.test((exBtn.textContent || '').trim()) && exBtn.className === (q('#menu-btn') as HTMLElement).className.replace(' active', '') + ' active' &&
-          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
-          !exMenu.querySelector('[aria-haspopup], .submenu') && !q('#btn-export-as') && !q('#export-formats') &&
+          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…|Design report|Cable and port plan|Cable list (CSV)…|Port list (CSV)…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
+          ariaOk && subLabels.join(' / ') === 'HTML…|PDF… / HTML…|PDF…' && exMenu.querySelectorAll('[aria-haspopup]').length === 2 && subs.every((s) => s.menu.hidden) && !q('#btn-export-as') && !q('#export-formats') &&
           !q('#save-svg') && !/Save SVG/.test((q('main') as HTMLElement).textContent || '') && !/Save SVG/.test((q('header.topbar') as HTMLElement).textContent || ''),
-        `${open} ${direct.join('|')} disabled=${formats.map((b) => b.disabled).join()}`,
+        `${open} ${direct.join('|')} ${ariaOk} ${subLabels.join(' / ')} disabled=${formats.map((b) => b.disabled).join()}`,
       );
       {
-        // no model: the keyboard stays on the button, and the entries do nothing
+        // no model: the keyboard stays on the button, the entries do nothing, and a submenu never opens (pressed, or asked directly)
         exBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
         const nowhere = doc.activeElement === exBtn;
+        for (const s of subs) {
+          s.entry.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+          s.entry.click();
+          app.setSubmenu(s.entry, true, true);
+        }
+        const neverOpen = subs.every((s) => s.menu.hidden && s.entry.getAttribute('aria-expanded') === 'false') && !subs.some((s) => s.menu.contains(doc.activeElement));
         check(
-          'without a model the Export menu offers PNG, SVG and draw.io as disabled entries with the reason, and the keyboard cannot enter them',
-          nowhere && !exMenu.hidden && !/PDF/i.test(exMenu.textContent || '') && /Open or create a model first/.test((exMenu.querySelector('.menu-reason') as HTMLElement).textContent || ''),
-          `${nowhere} ${!exMenu.hidden}`,
+          'without a model the Export menu offers its seven entries (pictures, draw.io, the design report and the cable and port plan, the CSVs) disabled, with the reason; the keyboard cannot enter them and neither submenu opens; PDF is offered only for the two documents',
+          nowhere && neverOpen && !exMenu.hidden && (exMenu.textContent || '').split('PDF').length === 3 && /Open or create a model first/.test((exMenu.querySelector('.menu-reason') as HTMLElement).textContent || ''),
+          `${nowhere} ${neverOpen} ${!exMenu.hidden}`,
         );
         for (const b of formats) b.click();
       }
@@ -318,28 +328,65 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
         );
       }
       {
-        // the Export menu is flat: with a diagram its entries are enabled, the pictures name the view, and the arrow keys move between them
-        const png = q('#btn-export-png') as HTMLButtonElement;
-        const svg = q('#btn-export-svg') as HTMLButtonElement;
-        const drawio = q('#btn-export-drawio') as HTMLButtonElement;
+        // the Export menu with a diagram: seven entries, the two documents opening a submenu (HTML…, PDF…) as File → Open example does
+        const top = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report-formats', '#btn-export-cableplan-formats', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
+        const subs = [
+          { entry: q('#btn-export-report-formats') as HTMLButtonElement, menu: q('#menu-export-report') as HTMLElement, items: ['#btn-export-report', '#btn-export-report-pdf'].map((x) => q(x) as HTMLButtonElement) },
+          { entry: q('#btn-export-cableplan-formats') as HTMLButtonElement, menu: q('#menu-export-cableplan') as HTMLElement, items: ['#btn-export-cableplan', '#btn-export-cableplan-pdf'].map((x) => q(x) as HTMLButtonElement) },
+        ];
+        const [png, , drawio] = top;
+        const last = top[top.length - 1];
         click('#export-btn');
+        const closedAtFirst = subs.every((s) => s.menu.hidden && s.entry.getAttribute('aria-expanded') === 'false');
         exBtn.focus();
         key(exBtn, 'ArrowDown');
         const onPng = doc.activeElement === png;
-        key(png, 'ArrowDown');
-        const toSvg = doc.activeElement === svg;
-        key(svg, 'ArrowDown');
-        const toDrawio = doc.activeElement === drawio;
-        key(drawio, 'ArrowDown');
+        // ArrowDown visits the seven entries in order, never into a closed submenu
+        let walks = onPng;
+        for (let i = 1; i < top.length; i++) {
+          key(top[i - 1], 'ArrowDown');
+          if (doc.activeElement !== top[i]) walks = false;
+        }
+        key(last, 'ArrowDown');
         const wraps = doc.activeElement === png;
         key(png, 'ArrowUp');
-        const back = doc.activeElement === drawio;
-        key(drawio, 'Escape');
-        const escMenu = exMenu.hidden && doc.activeElement === exBtn;
+        const back = doc.activeElement === last;
+        // each submenu: arrow right opens it and enters its first entry, down/up walk it, arrow left returns to its entry;
+        // Enter (a click without a pointer) opens it too, Escape returns to the entry, a press opens it and keeps the menu
+        const walked: string[] = [];
+        for (const s of subs) {
+          s.entry.focus();
+          key(s.entry, 'ArrowRight');
+          const entered = !s.menu.hidden && s.entry.getAttribute('aria-expanded') === 'true' && doc.activeElement === s.items[0] && s.menu.getBoundingClientRect().height > 20;
+          key(s.items[0], 'ArrowDown');
+          const second = doc.activeElement === s.items[1];
+          key(s.items[1], 'ArrowUp');
+          const first = doc.activeElement === s.items[0];
+          key(s.items[0], 'ArrowLeft');
+          const left = s.menu.hidden && doc.activeElement === s.entry && !exMenu.hidden && s.entry.getAttribute('aria-expanded') === 'false';
+          s.entry.click();
+          const byEnter = !s.menu.hidden && doc.activeElement === s.items[0];
+          key(s.items[0], 'Escape');
+          const escSub = s.menu.hidden && doc.activeElement === s.entry && !exMenu.hidden;
+          s.entry.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+          const byPress = !s.menu.hidden && !exMenu.hidden && s.items.every((b) => !b.disabled && b.getClientRects().length > 0);
+          s.entry.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+          const toggled = s.menu.hidden;
+          walked.push([entered, second, first, left, byEnter, escSub, byPress, toggled].join('/'));
+        }
+        // the focus is visible on a submenu entry (the menu's own focus style), its text is not faded
+        subs[0].entry.focus();
+        key(subs[0].entry, 'ArrowRight');
+        const cs = doc.defaultView!.getComputedStyle(subs[0].items[0]);
+        const visibleFocus = doc.activeElement === subs[0].items[0] && subs[0].items[0].matches(':focus-visible') && cs.backgroundColor !== doc.defaultView!.getComputedStyle(subs[0].items[1]).backgroundColor && cs.opacity === '1';
+        key(subs[0].items[0], 'ArrowLeft');
+        key(subs[0].entry, 'Escape');
+        const escMenu = exMenu.hidden && doc.activeElement === exBtn && subs.every((s) => s.menu.hidden);
         check(
-          'with a diagram, "Export view as PNG…", "Export view as SVG…" and "Export as draw.io…" are enabled, the pictures name the view; the arrow keys move between them (wrapping), Escape closes the menu',
-          !png.disabled && !svg.disabled && !drawio.disabled && /logical|physical/.test(png.title) && /whole model/.test(drawio.title) && onPng && toSvg && toDrawio && wraps && back && escMenu,
-          [png.disabled, svg.disabled, drawio.disabled, png.title, onPng, toSvg, toDrawio, wraps, back, escMenu].join(' '),
+          'with a diagram, the Export menu’s seven entries and the four submenu entries are enabled, the pictures name the view; the arrow keys walk the seven in order, over the separator (wrapping); arrow right or Enter open "Design report" and "Cable and port plan" and move into HTML…/PDF…, arrow left or Escape return to the entry, a press toggles the submenu and keeps the menu; Escape closes the menu',
+          top.concat(...subs.map((s) => s.items)).every((b) => !b.disabled) && subs.every((s) => /HTML or a PDF/.test(s.entry.title)) && /logical|physical/.test(png.title) && /whole model/.test(drawio.title) &&
+            closedAtFirst && onPng && walks && wraps && back && walked.every((w) => !/false/.test(w)) && visibleFocus && escMenu,
+          [top.map((b) => b.disabled).join('/'), png.title, closedAtFirst, onPng, walks, wraps, back, walked.join(' '), visibleFocus, escMenu].join(' '),
         );
       }
       {
@@ -388,6 +435,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
           const closedAtOnce = exMenu.hidden;
           for (let n = 0; n < 300 && downloads.length === had; n++) await tick(10);
           const got = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+          if (got) await got.ready;
           names.push(got ? got.name : '?');
           const said = new RegExp(`Exported “datacenter-evpn-${view}\\.${fmt}”`).test(q('#toast')!.textContent || '');
           if (fmt === 'svg') same.push(enabled && closedAtOnce && said && !!got && got.text === expected && new RegExp(`Legend — ${view} view`).test(got.text) && new RegExp(`Networks — ${view} view`).test(got.text) && /class="svg-legend"/.test(got.text) && /class="svg-networks"/.test(got.text));
@@ -403,6 +451,31 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       toStart();
     }
 
+    // ------------------------------------------------ File → Copy link to this model
+    {
+      const copyBtn = q('#btn-copy-link') as HTMLButtonElement;
+      const open = !!app.mdoc;
+      const st = app.command('file.copylink')!.state(app);
+      const labelOk = q('#btn-copy-link .mi-label')!.textContent === 'Copy link to this model';
+      check(
+        'File → Copy link to this model is a command (file.copylink, also in the palette) that is available exactly while a model is open and says why it is not otherwise',
+        open === !copyBtn.disabled && st.enabled === open && labelOk && (open || /Open or create a model first/.test(copyBtn.title)),
+        `open ${open}, button ${copyBtn.disabled ? 'disabled' : 'enabled'}, state ${JSON.stringify(st)}`,
+      );
+    }
+    // ------------------------------------------------ File → Copy view-only link, Allow editing (view-only mode)
+    {
+      const open = !!app.mdoc;
+      const viewBtn = q('#btn-copy-view-link') as HTMLButtonElement;
+      const allowBtn = q('#btn-allow-edit') as HTMLButtonElement;
+      const view = app.command('file.copyviewlink')!.state(app);
+      const allow = app.command('file.allowedit')!.state(app);
+      check(
+        'File → Copy view-only link follows the open model; File → Allow editing is available only in view-only mode and says why it is not; the "View only" marker shows only then',
+        open === !viewBtn.disabled && view.enabled === open && allow.enabled === app.isViewOnly() && allowBtn.disabled === !app.isViewOnly() && (app.isViewOnly() || /Only while the model is view only/.test(allowBtn.title)) && (q('#view-pill') as HTMLElement).hidden === !app.isViewOnly(),
+        `open ${open}, view-only ${app.isViewOnly()}, ${JSON.stringify([view, allow])}`,
+      );
+    }
     // ------------------------------------------------ File → Close model
     {
       const closeBtn = q('#btn-close') as HTMLButtonElement;
@@ -479,6 +552,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       await answerDialog('download');
       for (let n = 0; n < 40 && downloads.length === had; n++) await tick(10);
       const got = downloads[downloads.length - 1];
+      if (got) await got.ready;
       check(
         'Save as and close… downloads the current YAML as a copy (a new file, not the original name; the opened file is not changed) and then shows the start screen',
         downloads.length === had + 1 && !!got && got.name === 'mine-edited.yaml' && got.text === yaml && /label: Router one/.test(got.text) && onStart() && /Downloaded a copy, “mine-edited\.yaml”/.test(q('#toast')!.textContent || '') &&

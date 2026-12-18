@@ -53,6 +53,37 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.9
+
+No key was removed or renamed: a file valid for 0.1.9 loads as it is, and
+still says `netatlas: 1`. Nothing needs converting.
+
+New, optional keys — a file without them means what it meant and is drawn
+as before:
+
+* `port_sides` on a device: the edges its ports may sit on in the Physical
+  view (`[left, right]`);
+* `side` on an interface, a logical interface or an opaque port: its edge
+  in the Physical view;
+* `logical_side` on an interface, a logical interface or a device: the
+  side of the box (`left` or `right`) its port sits on in the Logical view.
+
+They only place ports in the diagrams. 0.1.9 reports each of them as an
+unknown key, so open a file that uses them with this version or a later
+one. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side).
+
+New values and a new key for equipment, signals and power:
+
+* twelve device types (`controller`, `drive`, `actuator`, `sensor`,
+  `detector`, `instrument`, `source`, `power`, `io_module`, `adapter`,
+  `connection_box`, `component`) with their kinds ([Device types](#device-types));
+* `class` on an interconnect: `data` (the default, not written), `signal` or
+  `power` ([Signal and power](#signal-and-power-class)).
+
+0.1.9 reports a device of a new type as an error (an unknown device type)
+and `class` as an unknown key, so open a file that uses them with this
+version or a later one.
+
 ### Changes since 0.1.7
 
 No key was removed or renamed: a file valid for 0.1.7 loads as it is, and
@@ -286,7 +317,7 @@ wiki page, a cable plan, an IPAM or inventory entry. `doc` is a list of
 links, or a single link (the same as a list of one).
 
 ```yaml
-doc_base: file:///srv/netdocs/            # optional, top level
+doc_base: file:///srv/netdocs/            # optional, top level (Windows: file:///C:/myfolder/)
 devices:
   - id: core1
     doc:
@@ -318,6 +349,10 @@ links:
   block list (`- …` lines), also for one link; inside a one-line `{…}`
   object, where YAML has no block list, as `[…]`. Removing the last link
   removes the key. A `doc` you don't edit keeps its text.
+* **A base on Windows:** write the folder as a `file:` URL with the drive
+  letter and forward slashes, `doc_base: file:///C:/myfolder/` for
+  `C:\myfolder\` (a `\\server\share\` folder is `file://server/share/`).
+  In the app: nothing selected → **Edit model settings** → **Link base URL**.
 * **Relative links:** a link without a scheme (`runbooks/core2.pdf`,
   `../plans/l1.pdf`) is resolved against `doc_base`. `doc_base` must be an
   absolute `http:`, `https:` or `file:` URL without a query or fragment. It
@@ -341,9 +376,12 @@ links:
   tab's **Open documentation** do the same, and the Edit tab has one row
   per link with an **Open ↗** button (Identity).
 * **In an exported SVG:** the icon of one link is a hyperlink to it, as the
-  diagram has it (a relative link without a `doc_base` stays relative). The
-  icon of several links can't open a menu in a picture: it links to
-  nothing, and its tooltip (`<title>`) lists every URL. A PNG has no links.
+  diagram has it (a relative link without a `doc_base` stays relative). An
+  object with several links gets one small icon per link side by side, each
+  a hyperlink to its own URL (the parsed URL) with that URL as its
+  tooltip (`<title>`), because a picture can't open a menu. A PNG has no
+  links. The faint icon that the screen shows on a selected object without
+  links (an invitation to add one) is never in a file.
 * **Nothing is fetched:** NetAtlas never loads a link. It is opened only when
   you click it, in a new tab with no access back to NetAtlas and no
   referrer. Whether a browser opens a `file:` link from a page that was
@@ -369,7 +407,7 @@ links:
 | `id` | yes | |
 | `label` | | Display name. Drawn in full: long labels wrap, and line breaks in the label are kept. |
 | `type` | | One of the [device types](#device-types) below, written exactly as listed (lower case). Any other value is an error. Without a type the device gets a generic icon. |
-| `kind`, `kind_label` | | Optional: what kind of its type it is ([kinds](#kinds)), e.g. `kind: ngfw` on a firewall, `kind: plc` on an endpoint. Every type offers `other`, which needs its name in `kind_label` ("Fiber modem"). Some kinds have an icon of their own. |
+| `kind`, `kind_label` | | Optional (required on a Component): what kind of its type it is ([kinds](#kinds)), e.g. `kind: ngfw` on a firewall, `kind: plc` on an endpoint. Every type offers `other`, which needs its name in `kind_label` ("Fiber modem"). Some kinds have an icon of their own. |
 | `role` | | Optional: its role in the network, one of the [suggested roles](#roles) (`core`, `access`, `spine`, `leaf`, `border` …) or a name of your own. Auto-arrange puts a known role in its row; Find and the command palette find devices by role. |
 | `mode` | | Firewalls (`routed`, `transparent`), IDS/IPS (`inline`, `passive`) and access points (`standalone`, `controller`) only: how it works ([modes](#modes)). Not written: the first. |
 | `purpose` | Systems: yes | What a System does: `host`, `l2_forwarder`, `l3_forwarder`, `inline`, `passive_monitor`, `pass_through` or `external_network` ([System purposes](#system-purposes)). Required on a System, an error on any other type. |
@@ -379,6 +417,8 @@ links:
 | `igmp_mld_snooping` | switches: every VLAN of their ports | Switches only: **IGMP / MLD snooping per VLAN**, `enabled` or `disabled` for each VLAN (or range) its ports carry: `igmp_mld_snooping: {10: enabled, 20: enabled, 99: disabled}`. A VLAN without a choice is an error of the checks (`snooping-not-configured`). See [IGMP / MLD snooping per VLAN](#igmp--mld-snooping-per-vlan). |
 | `group` | | Id of the group the device is located in. A guest (VM or container) has none of its own: it is where its host is, and `group` on it is an error — except a cloud instance, which is in its cloud group. |
 | `tier` | | 0–9: vertical row in the physical view (0 = top). By default this comes from the device's role, else from what it does (see [Roles](#roles)). Set it to place a device elsewhere. |
+| `port_sides` | | Physical view: the edges of its box its ports may sit on, a list of 1–4 of `top`, `bottom`, `left`, `right` (`port_sides: [left, right]`). Not written: all four. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
+| `logical_side` | | Logical view: the side of its box (`left` or `right`) of its own port, where relations bound to the device as a whole start. Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
 | `guest_os`, `vcpu`, `ram` | | VMs only, optional: the guest operating system (text), its virtual CPUs (a whole number) and its memory (`8G`, `512M`). The host's inventory (`cpu`, `ram`) counts them. |
 | `image` | | Containers only, optional: the image it runs (`nginx:1.27`). |
 | `router_id` | | The router ID the device's protocols share: the id of one of its **loopbacks** (`lo0`: its IPv4 address is used) or an **IPv4 address** without a prefix length (`10.255.0.1`). Applies only while an enabled protocol uses a router ID (OSPF, BGP, EIGRP, LDP); otherwise it is reported as not applicable. See [Routing services](#routing-services-protocols). |
@@ -401,6 +441,58 @@ kept as free-form `attrs`, which are shown in the details only. A device has
 no `asn` either: the AS number is BGP's parameter (`protocols: {bgp: {asn:
 65001}}`), and `asn` on the device is reported as an unknown key that names
 where it belongs.
+
+### Where the ports sit (`port_sides`, `side`, `logical_side`)
+
+By default NetAtlas puts each port where its cable leads: on the edge of
+the box that faces the device at its other end. Three optional keys
+change that. They only place ports in the diagrams; nothing else reads
+them.
+
+```yaml
+devices:
+  - id: rack-sw1
+    type: switch
+    port_sides: [left, right]        # Physical view: ports only on the left and right edges
+    logical_side: right              # Logical view: its own port on the right
+    interfaces:
+      - {id: Gi1/0/1, vlans: 10}                   # placed automatically, on the left or right
+      - {id: Gi1/0/48, vlans: 10, side: top}       # always on the top edge
+      - {id: Gi1/0/2, vlans: 10, logical_side: left}
+      - Gi1/0/3
+      - Gi1/0/4
+    logical_interfaces:
+      - {id: Po1, type: virtual, members: [Gi1/0/3, Gi1/0/4], vlans: 10, side: bottom}   # its members on the bottom edge
+```
+
+**Physical view.** For each cable end, the port's edge is:
+
+1. the interface's (or opaque port's) own `side`, when written, even an
+   edge outside `port_sides`; on an aggregate's member without one, the
+   aggregate's `side`;
+2. else the edge that faces the cable's other device, when `port_sides`
+   allows it (without `port_sides` every edge is allowed, so this is the
+   default);
+3. else, of the edges `port_sides` allows, the one that faces the other
+   device best. When two face it equally well, the first of right, left,
+   bottom, top is used.
+
+The ports on one edge are then spread along it as usual, and the box grows
+to hold them. A cable from a port that faces away from its peer leaves the
+box outward and goes around it, in both routings.
+
+**Logical view.** A box has ports on its left and right only.
+`logical_side` on an interface fixes the side of the port beside its row;
+on the device it fixes the side of the device's own port (beside its name).
+The route takes the shortest way from there. Without it, the side is chosen
+as before.
+
+**Problems are warnings, never errors.** Each of these is reported and
+then ignored, so the side is chosen automatically: a value other than
+`top`, `bottom`, `left` or `right`; a `port_sides` that is empty, not a
+list, or names an edge twice; and `logical_side: top` or `bottom` (the
+Logical view has no ports there). A `side` outside the device's
+`port_sides` is no problem: the port's own `side` wins.
 
 ### Routing services (`protocols`)
 
@@ -662,6 +754,18 @@ identities, time ranges, NAT rules (the NAT service's), vendor rule syntax.
 | Endpoint | `endpoint` | `pc`, `mobile`★, `printer`★, `camera`★, `voip`★, `iot`★, `media`★, `plc`★, `hmi`★, `other` | | a host; sends test traffic |
 | Cloud | `cloud` | `internet`, `carrier`, `mpls`, `mobile`★, `other` | | an external network crossed as one opaque Layer 3 hop |
 | System | `system` | `other` | | what its [purpose](#system-purposes) says (required) |
+| Controller | `controller` | `plc`★, `motion`★, `microcontroller`★, `fpga`★, `embedded`★ (single-board computer), `daq`★, `safety`, `robot`, `other` | | [equipment](#equipment-types) |
+| Drive | `drive` | `stepper`★, `servo`★, `frequency_inverter`★ (VFD), `piezo`, `valve`, `other` | | equipment |
+| Actuator | `actuator` | `motor`★, `linear_stage`★, `rotation_stage`★, `goniometer`, `valve`★, `pump`, `shutter`, `gripper`, `heater`, `other` | | equipment |
+| Sensor | `sensor` | `temperature`★, `pressure`★, `position`★, `limit_switch`★, `flow`, `level`, `force`, `vibration`, `humidity`, `current`, `voltage`, `light`, `other` | | equipment |
+| Detector | `detector` | `photodiode`★, `pmt`, `camera`★, `spectrometer`★, `particle`★, `other` | | equipment |
+| Instrument | `instrument` | `oscilloscope`★, `multimeter`★, `signal_generator`★, `spectrum_analyzer`★, `network_analyzer`, `logic_analyzer`, `lock_in`, `power_meter`, `counter`, `other` | | equipment |
+| Source | `source` | `laser`★, `light`★, `xray`, `rf`, `other` | | equipment |
+| Power | `power` | `power_supply`★, `ups`★, `pdu`★, `battery`★, `converter`, `other` | | equipment |
+| I/O module | `io_module` | `digital_io`★, `analog_io`★, `fieldbus_coupler`★, `remote_io`, `adc_dac`, `other` | | equipment |
+| Adapter | `adapter` | `usb_serial`★, `usb_gpib`★, `can`★, `protocol_converter`★, `level_shifter`, `other` | | equipment |
+| Connection box | `connection_box` | `breakout`★, `junction`★, `terminal_block`, `feedthrough`, `patch`, `other` | | equipment |
+| Component | `component` | `other` (required, with `kind_label`) | | equipment: anything else, named by its kind |
 | *(no type)* | | | | unknown: drawn generic, routes nothing |
 
 ★ the kind has an icon of its own. Every type has its own icon; the display
@@ -669,7 +773,46 @@ name (with the switch's layer, the mode, a System's purpose and the kind:
 "Firewall · Transparent · NGFW") appears in the diagram subtitle, the
 details, tooltips, the legend and the editor. The error for any other value
 suggests the closest type (`Router` → `router`, `load-balancer` →
-`load_balancer`) or lists all of them.
+`load_balancer`), names the type of what it describes (`stepper_driver` →
+`drive` of kind `stepper`, `psu` → `power`, `scope` → `instrument`, `daq`
+→ `controller` or `io_module`, `camera` → `detector` or `endpoint`) or
+lists all of them.
+
+#### Equipment types
+
+The twelve types from Controller to Component describe the electronic and
+lab systems around a network: an experiment's motion controllers, drives,
+stages, sensors and detectors, a test bench's instruments, a cabinet's
+power supplies and I/O. They are connected by [signal and power
+interconnects](#signal-and-power-class) (and data buses) through opaque
+ports; a network port is optional.
+
+* **On the IP side** each is a host, like a server or a storage system: an
+  address (or DHCP), ping, a default gateway, PTP and applications (an
+  instrument's SCPI listener, a camera's stream); it forwards and routes
+  nothing. It runs no DHCP, DNS or other network services.
+* **Opaque ports only is normal.** A device wired only by signals, power or
+  a bus has no address and no cable, and that is no problem: no check,
+  single-point or outage analysis warns about it; Send test lists it as
+  "Non-IP ports only".
+* **`opaque_transit`** is allowed on every equipment type: a PDU or a
+  breakout box passes power on, a connection box a signal, an adapter or an
+  I/O module data — and these two alone may convert data between
+  technologies (USB to GPIB, a fieldbus to its terminal bus; see
+  [transit](#transit-through-a-device-opaque_transit)).
+* **Controller or endpoint?** A `controller` is automation equipment on the
+  machine side (a PLC in the cabinet, a motion controller, a DAQ). An
+  `endpoint` of kind `plc` or `hmi` is the same device seen from the IT
+  side: an addressed host that sends test traffic. Both stay valid; choose
+  `controller` when its signals and power are modelled.
+* A **Component** is anything else, named by its kind: `kind: other` with
+  its `kind_label` is required (`kind_label: Filter wheel`).
+
+Equipment has rows of its own in the Physical view's Auto-arrange, below
+the network's hosts, following the control hierarchy: controllers (7);
+drives, I/O modules, instruments, power, adapters, connection boxes and
+components (8); actuators, sensors, detectors and sources (9). A role or
+`tier` places it elsewhere.
 
 There is no generic gateway and no proxy type any more. What was written as
 one is converted by what it does: a VPN gateway becomes a **VPN gateway**
@@ -689,7 +832,8 @@ A kind is optional and says what kind of its type a device is: a firewall's
 `ngfw`, a switch's `industrial`, an endpoint's `plc`. It changes nothing a
 device does (that is its type's, its mode's and its purpose's); some kinds
 have an icon of their own. Every type offers `other` with a name of your own
-in `kind_label` (required with it, an error without it):
+in `kind_label` (required with it, an error without it); a Component has
+only `other`, and must write it:
 
 ```yaml
 - id: modem
@@ -720,8 +864,8 @@ Any other role of your own is allowed (letters, digits, spaces, `- _ . /`).
 Without a known role a device's row follows from what it does: external
 networks on top (0), then routers (1), policy, inline and separation devices
 (2), switches and pass-through devices (4), wireless access (5), hosts,
-guests and passive monitors (6); a device without a type sits with the
-switches. An unknown custom role takes that row too, so the layout stays
+guests and passive monitors (6), and [equipment](#equipment-types) in rows
+7 to 9; a device without a type sits with the switches. An unknown custom role takes that row too, so the layout stays
 deterministic. `tier` overrides both. Find and the command palette find a
 device by its role ("core", "role spine").
 
@@ -805,6 +949,18 @@ interfaces, cables, VLANs, routes and policy.
 | System · Passive monitor |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | System · Pass-through |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
 | System · External network |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |
+| Controller | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Drive | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Actuator | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Sensor | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Detector | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Instrument | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Source | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Power | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| I/O module | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Adapter | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Connection box | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Component | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 <!-- capability-matrix:end -->
 
 *host*: an end system with an IP stack that forwards nothing; *L2/L3
@@ -1143,6 +1299,8 @@ devices:
 | `multicast` | the groups the device joins on the interface and the streams it sends from it, for the protocol simulation. See [Multicast](#multicast). |
 | `dhcp_relay` | the **DHCP relay** (helper addresses) of a routed interface with an address: `dhcp_relay: [10.10.10.10]`. It forwards the DHCP broadcasts of its subnet to these servers. See [DHCP](#dhcp). |
 | `simulation` | the interface's **simulation attributes** (ARP timers, spanning tree per port, IGMP, DHCP client retries …): only what it overrides. See [Levels](#levels-where-an-attribute-is-written). |
+| `side` | Physical view: the edge of its device's box its port sits on, `top`, `bottom`, `left` or `right`. It wins over the device's `port_sides`. On an aggregate: the edge of its member ports (a member's own `side` wins). Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
+| `logical_side` | Logical view: the side of its device's box (`left` or `right`) of the port beside its row. Not written: chosen automatically. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
 | `mac`, `description`, `attrs` | |
 
 A **physical interface** has no other keys but its VLANs (`vlans`, `native`,
@@ -1648,9 +1806,9 @@ boundary.
 | Hypervisor | `hypervisor` | HV |  | Server |  |
 | Container engine | `container_engine` | CTR |  | Server, Virtual machine |  |
 | Storage service | `storage` | STOR |  | Storage, Server, Virtual machine |  |
-| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall | only a System that is a host or a forwarder keeps a PTP clock |
+| PTP | `ptp` | PTP |  | Endpoint, Server, Storage, System, Switch, Router, Firewall, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System that is a host or a forwarder keeps a PTP clock |
 | MQTT broker | `mqtt_broker` | MQTT |  | Server, Virtual machine, Container, System | only a System whose purpose is Host runs services |
-| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint | only a System whose purpose is Host runs services |
+| Applications | `applications` | APP |  | Server, Virtual machine, Container, Storage, System, Endpoint, Controller, Drive, Actuator, Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection box, Component | only a System whose purpose is Host runs services |
 | Inspection | `inspection` | IPS | IDS/IPS |  |  |
 | Domain separation | `separation` | SEP | Security gateway (its configuration required) |  |  |
 <!-- service-matrix:end -->
@@ -2377,7 +2535,8 @@ devices:
       - {id: rs485, stack: opaque, label: "Meter bus", description: "terminated"}
 ```
 
-* It takes only `id`, `label`, `stack`, `description` and `attrs`. Any
+* It takes only `id`, `label`, `stack`, `side` (its edge in the Physical
+  view, see [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side)), `description` and `attrs`. Any
   key of a network port (addresses, VLANs, `mode`, `speed`, `mtu`,
   services …) is an error that says so.
 * It is never an IP interface: no address, no MAC, no VLAN, no ARP, no
@@ -2422,6 +2581,7 @@ interconnects:
 | Key | Required | Description |
 |---|---|---|
 | `id` | yes | Unique among all the model's ids. |
+| `class` | | What it carries: `data` (the default, not written), `signal` or `power` ([below](#signal-and-power-class)). |
 | `topology` | yes | `point_to_point`: exactly two ports. `shared`: one medium with two or more attachments (a bus, a backplane), drawn as a bar with a tap per attachment. |
 | `technology` | yes | `{name, version}`: what the connection is, as text (`USB` `2.0`, `RS-485`, `CAN FD`, `VME` `VME64x`, `SRIO` `3.1`). The editor suggests common names; any text is accepted and nothing is derived from it. |
 | `protocol` | | `{name, version}`: the application protocol over it (`SCPI`, `Modbus RTU`, `NMEA 0183`), as text. Shown, never simulated. |
@@ -2455,6 +2615,61 @@ Rules (errors unless said otherwise):
   RS-485 segments are two networks unless a device passes data between
   them (below).
 
+### Signal and power (`class`)
+
+An interconnect carries data unless its `class` says otherwise:
+
+```yaml
+  - id: x-step
+    class: signal
+    topology: point_to_point
+    technology: {name: Step/Dir}
+    connector: D-sub 9
+    endpoints:
+      - {port: "mc:axis1", data: send}
+      - {port: "drv-x:step", data: receive}
+  - id: trig-probe
+    class: signal
+    topology: shared
+    technology: {name: TTL trigger}
+    endpoints:
+      - {port: "mc:trig", data: send}
+      - {port: "laser:trig-in", data: receive}
+      - {port: "scope:ch1", role: monitor}
+  - id: dc24
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints:
+      - {port: "psu:out1", role: supply}
+      - {port: "box:in", role: load}
+```
+
+| `class` | What it is | Endpoint `role` | Endpoint `data` |
+|---|---|---|---|
+| `data` (default) | a bus, a serial line, USB …: everything above | by `access` | `both`, `send`, `receive` |
+| `signal` | an analog or digital signal, a trigger, an encoder, motor phases | `peer` (the default) or `monitor` (a probe: it only receives) | `send` = an output, `receive` = an input, `both` (the default) |
+| `power` | a supply line | `supply` or `load`, **required** | none: an error |
+
+* `technology` stays required: on a signal what it is (`TTL trigger`,
+  `Analog 0–10 V`, `Quadrature encoder`), on power the supply (`24 V DC`,
+  `230 V AC`). `topology`, `connector`, `endpoints`, `doc`, `label`,
+  `description` and `attrs` are as for data.
+* `access`, `protocol` and `traffic` are errors on a signal or power
+  interconnect, and so is an endpoint's `system_controller`. Any other
+  `class` is an error with a suggestion.
+* Warnings: a signal with no output, or with no input other than a
+  monitor; a power line with no supply, or with no load. A load fed by two
+  supplies is allowed (redundant supplies).
+* Signals and power never carry illustrative data, and the data rules (no
+  data can move, controller and target) apply to data only. Nothing
+  electrical is checked: voltages, currents, impedance, polarity.
+* **Powered by and Supplies.** The details panel, the design report and the
+  cable plan show what powers a device (its supplies, through PDUs and
+  connection boxes that pass power on with `opaque_transit`) and what it
+  supplies, and a device's signal inputs and outputs. A loop of transit
+  devices ends where it starts.
+
 ### Transit through a device (`opaque_transit`)
 
 A backplane switch module, an active hub or a fabric switch passes data
@@ -2469,19 +2684,32 @@ assumed:
       - {ports: [f1, f2, f4]}
 ```
 
-* Only a **System** device takes `opaque_transit`; on any other type it is
-  an error.
+* Only a **System** device and the [equipment types](#equipment-types) (a
+  PDU, a breakout or junction box, an adapter) take `opaque_transit`; on
+  any other type it is an error.
 * Each group lists two or more of the device's opaque ports; data passes
   between the ports of one group, and a port is in one group at most.
   Without `opaque_transit` a device passes nothing (the default).
-* A group joins interconnects of one technology: it **converts nothing**
-  (a USB-to-serial adapter is two devices in the model, or not modelled).
-  Ports of different technologies in one group are an error.
+* A group passes on one [class](#signal-and-power-class): data, a signal
+  or power. Ports on interconnects of different classes in one group are
+  an error.
+* A data group joins interconnects of one technology: it **converts
+  nothing**, and ports of different technologies in one data group are an
+  error — on a System and every type but two. An **Adapter**
+  (`adapter`, any kind) and an **I/O module** (`io_module`, any kind: a
+  fieldbus coupler bridges its fieldbus to its terminal bus) convert:
+  their data groups may join technologies, so `PC —USB— usb_gpib adapter
+  —GPIB— instrument` is one data path, and illustrative data crossing it
+  says so ("after crossing gpib1's transit (USB → GPIB)"). Nothing of
+  either technology is simulated on the way.
+* A signal or power group may change technology on any type (a breakout
+  box from a D-sub to terminals, a PDU, a DC/DC converter).
 
 ### Illustrative data on interconnects
 
 In the protocol simulation, **Network events → Send illustrative data**
-moves abstract data along these connections: an interconnect, the
+moves abstract data along these connections (data interconnects only; a
+signal or power line carries none): an interconnect, the
 attachment that initiates it, where the data comes from and where it goes,
 Count, Interval and an illustrative size. Each hop follows its
 interconnect's rules — a sender that sends, a recipient that receives, a

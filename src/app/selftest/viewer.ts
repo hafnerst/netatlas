@@ -1,6 +1,6 @@
 // Self-test section "viewer" (src/app/selftest.ts runs it; "#selftest=viewer" runs it alone).
 import { ModelDoc } from '../../editor/document';
-import { DEVICE_TYPES } from '../../model/device-types';
+import { DEVICE_TYPES, TYPE_GROUPS } from '../../model/device-types';
 import { selectionContext, relatedRefs, contextState } from '../../model/queries';
 import { type SelfTestContext, tick } from './context';
 
@@ -27,10 +27,13 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
     return p.length === 3 && p[0] === 'devices' && p[2] === 'type';
   });
   const typeOpts = typeSel ? Array.from(typeSel.options).map((o) => o.textContent).join('|') : '';
+  // the types are offered in groups (Network, Security, Compute, Equipment, General), each in the format's order
+  const grouped = TYPE_GROUPS.map((g) => ({ label: g.label, types: DEVICE_TYPES.filter((t) => t.group === g.id).map((t) => t.label) })).filter((g) => g.types.length);
+  const groups = typeSel ? (Array.from(typeSel.querySelectorAll('optgroup')) as HTMLOptGroupElement[]).map((g) => g.label + ':' + Array.from(g.querySelectorAll('option')).map((o) => o.textContent).join(',')) : [];
   check(
-    'device type is chosen from the 15 types by display name',
-    !!typeSel && typeSel.value === 'firewall' && typeOpts === 'Select device type|' + DEVICE_TYPES.map((t) => t.label).join('|') && typeSel.options.length === 16,
-    typeOpts,
+    'device type is chosen from the types by display name, in groups',
+    !!typeSel && typeSel.value === 'firewall' && typeOpts === 'Select device type|' + grouped.map((g) => g.types.join('|')).join('|') && typeSel.options.length === DEVICE_TYPES.length + 1 && groups.join(';') === grouped.map((g) => g.label + ':' + g.types.join(',')).join(';') && grouped.length === 5,
+    typeOpts + ' / ' + groups.join(';'),
   );
   devEl.dispatchEvent(pe('pointerdown', cx, cy));
   svg.dispatchEvent(pe('pointermove', cx + 60, cy + 30));
@@ -488,5 +491,56 @@ export async function viewer(ctx: SelfTestContext): Promise<void> {
       'clearing the selection returns every entry to normal prominence',
       app.session!.state.selected === null && olItems().every((b) => !b.hasAttribute('data-ctx')) && !(q('#outline-body .ol-ctx-hint') || { textContent: '' }).textContent && count('.dim') === 0 && count('.hl') === 0,
     );
+  }
+  {
+    // several devices: Shift+click adds, the Edit tab's card, dragging one moves all in one undo step
+    app.fit();
+    const ps = (type: string, x: number, y: number, shiftKey = false): PointerEvent =>
+      new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 8, button: 0, isPrimary: true, shiftKey });
+    const at = (id: string): { el: Element; x: number; y: number } | null => {
+      const el = q(`#viewport .node[data-ref="device:${id}"] > rect.dev-box`);
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      return { el, x: b.left + b.width / 2, y: b.top + 6 };
+    };
+    const ids = ['hq-fw', 'hq-rtr1', 'muc-rtr'];
+    const pts = ids.map(at);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!p) continue;
+      p.el.dispatchEvent(ps('pointerdown', p.x, p.y, i > 0));
+      svg.dispatchEvent(ps('pointerup', p.x, p.y, i > 0));
+    }
+    const st = app.session!.state;
+    const title = q('#side-body .inspector h3');
+    check(
+      'Shift+click selects several devices: each marked selected, the last one primary, and the Edit tab says how many with a link to each',
+      st.multi.join(' ') === ids.map((i) => 'device:' + i).join(' ') && st.selected === 'device:muc-rtr' && count('.node.selected') === 3 && !!title && title.textContent === '3 objects selected' && doc.querySelectorAll('#side-body .multi-list button.ref[data-goto]').length === 3,
+      `${st.multi.join(' ')} | ${st.selected} | ${count('.node.selected')} marked | ${title ? title.textContent : 'no card'} | ${doc.querySelectorAll('#side-body .multi-list button.ref[data-goto]').length} links`,
+    );
+    const dm = app.mdoc as ModelDoc;
+    const before = new Map(app.session!.positionsFor('physical'));
+    const serial = dm.undoTop();
+    const p0 = pts[0]!;
+    p0.el.dispatchEvent(ps('pointerdown', p0.x, p0.y));
+    svg.dispatchEvent(ps('pointermove', p0.x + 40, p0.y + 20));
+    svg.dispatchEvent(ps('pointermove', p0.x + 80, p0.y + 40));
+    svg.dispatchEvent(ps('pointerup', p0.x + 80, p0.y + 40));
+    const after = app.session!.positionsFor('physical');
+    const d = (id: string): string => {
+      const a = before.get(id);
+      const b = after.get(id);
+      return a && b ? `${b.x - a.x},${b.y - a.y}` : 'none';
+    };
+    check(
+      'dragging one of them moves all three by the same offset, as one undo step ("Move 3 devices")',
+      d('hq-fw') !== '0,0' && d('hq-fw') === d('hq-rtr1') && d('hq-fw') === d('muc-rtr') && dm.canUndo() === 'Move 3 devices' && app.session!.state.multi.length === 3,
+      ids.map(d).join(' ') + ' ' + dm.canUndo(),
+    );
+    app.undo();
+    const back = app.session!.positionsFor('physical');
+    check('one Ctrl+Z puts all three back', dm.undoTop() === serial && ids.every((id) => JSON.stringify(back.get(id)) === JSON.stringify(before.get(id))));
+    doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check('Esc ends the selection of several', app.session!.state.multi.length === 0 && app.session!.state.selected === null && count('.node.selected') === 0);
   }
 }

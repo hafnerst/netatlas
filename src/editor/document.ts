@@ -32,6 +32,7 @@ import { stringifyYaml } from '../yaml/write';
 import { rawLayoutKeys, rawManualIds, writeLayout, writeManual, writeRouting } from './layout-section';
 import { keepTrivia, sameSet, setKey } from './tree';
 import { isGuest } from '../model/virtual';
+import { LogicalSide, SIDES, Side } from '../model/port-sides';
 import { DeviceLike, capabilities, layer3Option, deviceRoutingRole } from '../model/capabilities';
 import { kindsOf, modesOf, purposeDef, deviceTypeLabel, hasPurpose } from '../model/device-types';
 
@@ -171,6 +172,11 @@ export class ModelDoc {
    * Any edit throws EditLocked and changes nothing; undo and redo wait.
    */
   lock = '';
+  /**
+   * While set, nothing edits the model, not even an edit a simulation allows (a device's Simulation settings),
+   * and undo and redo wait: the reason (a view-only link). Set by the application, together with `lock`.
+   */
+  readOnly = '';
   private paths = new Map<YNode, Path>();
   /** true once the document differs structurally from the loaded file (line numbers become stale) */
   edited = false;
@@ -303,19 +309,39 @@ export class ModelDoc {
    * the same undo step), new nodes are placed next to their neighbors and
    * positions of removed nodes are dropped. Nothing ever re-arranges itself.
    */
-  change<T>(label: string, fn: () => T, opts: { layout?: boolean; exempt?: boolean } = {}): T {
+  change<T>(label: string, fn: () => T, opts: { layout?: boolean; exempt?: boolean; joinSerial?: number } = {}): T {
+    // a placement hint is for the next change only, whatever becomes of it
+    const place = this.placeHint;
+    this.placeHint = null;
+    if (this.readOnly) throw new EditLocked(this.readOnly);
     if (this.lock && !opts.exempt) throw new EditLocked(this.lock);
-    const snapshot = cloneNode(this.root);
+    // joining the step on top of the undo stack (a burst of nudges): undo goes back to before its first edit
+    const top = this.undoStack.length ? this.undoStack[this.undoStack.length - 1] : null;
+    const join = !!opts.joinSerial && !!top && top.serial === opts.joinSerial && !this.redoStack.length;
+    const snapshot = join ? null : cloneNode(this.root);
     const pre = this.result.model;
     this.renames = new Map();
     const out = fn();
-    this.undoStack.push({ root: snapshot, label, serial: ++ModelDoc.serial, exempt: opts.exempt });
+    if (snapshot) this.undoStack.push({ root: snapshot, label, serial: ++ModelDoc.serial, exempt: opts.exempt });
+    else if (top) top.label = label;
     if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
     this.redoStack = [];
     this.revalidate();
-    if (opts.layout !== false && pre) this.maintainLayout(pre);
+    if (opts.layout !== false && pre) this.maintainLayout(pre, place);
     this.markChanged();
     return out;
+  }
+
+  private placeHint: { view: LayoutView; at: Pt } | null = null;
+
+  /**
+   * Where the nodes that the next change() creates should appear in `view`
+   * (the middle of what the user sees), if they have no placed neighbor. For
+   * that one change only; `null` withdraws it. The other view keeps its rule
+   * (next to the neighbors, else a row below everything).
+   */
+  placeNext(hint: { view: LayoutView; at: Pt } | null): void {
+    this.placeHint = hint;
   }
 
   private markChanged(): void {
@@ -369,7 +395,7 @@ export class ModelDoc {
     return !!m && m.layout[view].size > 0;
   }
 
-  private maintainLayout(pre: Model): void {
+  private maintainLayout(pre: Model, place: { view: LayoutView; at: Pt } | null = null): void {
     const post = this.result.model;
     if (!post) return;
     const preI = inputOf(pre);
@@ -382,7 +408,12 @@ export class ModelDoc {
       const shown = resolvePositions(view, preIn, pre.layout[view]);
       const base = new Map<string, Pt>();
       shown.forEach((p, id) => base.set(this.renames.get(id) || id, p));
-      const next = resolvePositions(view, postIn, base);
+      let hints: Map<string, Pt> | undefined;
+      if (place && place.view === view) {
+        hints = new Map();
+        for (const n of viewNodes(view, postIn)) if (!base.has(n.id)) hints.set(n.id, place.at);
+      }
+      const next = resolvePositions(view, postIn, base, hints);
       // also rewrite when the file still holds entries for nodes that no longer exist
       const raw = rawLayoutKeys(this.root, view);
       const stale = raw.some((id) => !next.has(id));
@@ -611,8 +642,12 @@ export class ModelDoc {
     return { changed: true, moved };
   }
 
-  /** Store manual positions (a drag). The rest of the view keeps its displayed positions. */
-  movePositions(view: LayoutView, updates: Map<string, Pt>, label = 'Move'): boolean {
+  /**
+   * Store manual positions (a drag, a nudge). The rest of the view keeps its displayed positions.
+   * `joinSerial`: the serial (undoTop) of the step on top of the undo stack to join instead of adding one,
+   * so a burst of arrow-key nudges is undone at once; ignored when that step is no longer on top.
+   */
+  movePositions(view: LayoutView, updates: Map<string, Pt>, label = 'Move', joinSerial = 0): boolean {
     const m = this.result.model;
     if (!m) return false;
     const next = new Map(resolvePositions(view, inputOf(m).input, m.layout[view]));
@@ -636,7 +671,7 @@ export class ModelDoc {
         writeLayout(this.root, view, next);
         writeManual(this.root, view, manual);
       },
-      { layout: false },
+      { layout: false, joinSerial },
     );
     return true;
   }
@@ -662,7 +697,7 @@ export class ModelDoc {
   undoLocked(redo = false): boolean {
     const st = redo ? this.redoStack : this.undoStack;
     // a device's Simulation settings stay editable during a simulation, and so does undoing them
-    return !!this.lock && !!st.length && !st[st.length - 1].exempt;
+    return !!st.length && (!!this.readOnly || (!!this.lock && !st[st.length - 1].exempt));
   }
   undo(): boolean {
     if (this.undoLocked()) return false;
@@ -1179,6 +1214,41 @@ export class ModelDoc {
     );
   }
 
+  /**
+   * An interconnect's class ('' or data: the default, key removed; signal; power) in one undo step. What the
+   * new class forbids goes with it: a power line has no access, protocol, traffic, data or system controller
+   * and only supply or load roles; a signal line the same minus data, with peer or monitor roles; a data line
+   * keeps what it has except the roles of the other classes. Returns what was removed, in words.
+   */
+  setInterconnectClass(path: Path, cls: '' | 'data' | 'signal' | 'power'): string[] {
+    const dropped: string[] = [];
+    this.change('Edit ' + this.label(path.concat('class')), () => {
+      if (cls === '' || cls === 'data') this.removeAt(path.concat('class'));
+      else this.setAt(path.concat('class'), strNode(cls), this.orderFor(path));
+      const allowed = cls === 'power' ? ['supply', 'load'] : cls === 'signal' ? ['peer', 'monitor'] : ['controller', 'target', 'controller_target', 'peer', 'monitor'];
+      if (cls === 'power' || cls === 'signal') for (const k of ['access', 'protocol', 'traffic']) if (this.get(path.concat(k))) {
+        this.removeAt(path.concat(k));
+        dropped.push(k);
+      }
+      const eps = this.get(path.concat('endpoints'));
+      if (!eps || eps.kind !== 'seq') return;
+      for (let j = 0; j < eps.items.length; j++) {
+        const ep = path.concat('endpoints', j);
+        const role = this.text(ep.concat('role'));
+        if (role && allowed.indexOf(role) < 0) {
+          this.removeAt(ep.concat('role'));
+          dropped.push('role ' + role);
+        }
+        const gone = cls === 'power' ? ['data', 'system_controller'] : cls === 'signal' ? ['system_controller'] : [];
+        for (const k of gone) if (this.get(ep.concat(k))) {
+          this.removeAt(ep.concat(k));
+          dropped.push(k);
+        }
+      }
+    });
+    return dropped;
+  }
+
   /** Set a text field; empty text removes the key (or list item). */
   setText(path: Path, text: string): void {
     this.change('Edit ' + this.label(path), () => {
@@ -1208,6 +1278,76 @@ export class ModelDoc {
       kept.sort((a, b) => first(a[0]) - first(b[0]));
       this.setAt(p, mapNode(kept, true), this.orderFor(p.slice(0, -1)));
     });
+  }
+
+  // ------------------------------------------------- the edges ports sit on
+
+  /** The index of the device with this id in `devices`, or -1. */
+  deviceIndexOf(device: string): number {
+    const seq = this.get(['devices']);
+    if (!seq || seq.kind !== 'seq') return -1;
+    return seq.items.findIndex((it) => it.kind === 'map' && !!it.entries.get('id') && scalarText((it.entries.get('id') as { value: YNode }).value) === device);
+  }
+
+  /** Where a device's interface, logical interface or opaque port is written (`interfaces` or `logical_interfaces`), or null. */
+  portPathOf(device: string, iface: string): Path | null {
+    const d = this.deviceIndexOf(device);
+    const e = d < 0 ? undefined : this.interfaceEntries(d).find((x) => x.id === iface);
+    return e ? e.path : null;
+  }
+
+  /**
+   * A device's `port_sides` (Physical view: the edges its ports may sit on), written as a flow list
+   * in the format's order ([left, right]); null, an empty list or all four removes the key (all four is
+   * the default). One undo step. False when there is no such device.
+   */
+  setPortSides(device: string, sides: readonly Side[] | null): boolean {
+    const d = this.deviceIndexOf(device);
+    if (d < 0) return false;
+    const p: Path = ['devices', d, 'port_sides'];
+    const list = sides ? SIDES.filter((x) => sides.indexOf(x) >= 0) : [];
+    const remove = !list.length || list.length === SIDES.length;
+    this.change(remove ? `Ports of ${device} on every edge` : `Ports of ${device} on ${list.join(', ')}`, () => {
+      if (remove) this.removeAt(p);
+      else this.setAt(p, seqNode(list.map((x) => strNode(x)), true), this.orderFor(p.slice(0, -1)));
+    });
+    return true;
+  }
+
+  /**
+   * An interface's, logical interface's or opaque port's `side` (Physical view: its edge; it wins over
+   * the device's port_sides); null removes it (automatic). An interface written as "- eth0" becomes a
+   * mapping. One undo step. False when there is no such port.
+   */
+  setPortSide(device: string, iface: string, side: Side | null): boolean {
+    const p = this.portPathOf(device, iface);
+    if (!p) return false;
+    this.change(side ? `Port ${iface} of ${device} on the ${side} edge` : `Port ${iface} of ${device} placed automatically`, () => this.writeSideKey(p, 'side', side));
+    return true;
+  }
+
+  /**
+   * Logical view: the side of its box an interface's row port sits on (`logical_side` on the
+   * interface), or with `iface` null the device's own port (`logical_side` on the device); null
+   * removes it (automatic). One undo step. False when there is no such device or interface.
+   */
+  setLogicalSide(device: string, iface: string | null, side: LogicalSide | null): boolean {
+    const p = iface === null ? (this.deviceIndexOf(device) < 0 ? null : (['devices', this.deviceIndexOf(device)] as Path)) : this.portPathOf(device, iface);
+    if (!p) return false;
+    const what = iface === null ? `The own port of ${device}` : `Port ${iface} of ${device}`;
+    this.change(side ? `${what} on the ${side} in the Logical view` : `${what} placed automatically in the Logical view`, () => this.writeSideKey(p, 'logical_side', side));
+    return true;
+  }
+
+  private writeSideKey(owner: Path, key: 'side' | 'logical_side', side: string | null): void {
+    if (!side) {
+      const cur = this.get(owner);
+      if (cur && cur.kind === 'map') this.removeAt(owner.concat(key));
+      return;
+    }
+    const order = this.orderFor(owner);
+    this.ensureMap(owner, this.orderFor(owner.slice(0, -1)));
+    this.setAt(owner.concat(key), strNode(side), order);
   }
 
   /** Set an integer field (text that isn't an integer is kept as text and reported by validation). */

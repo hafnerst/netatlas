@@ -147,3 +147,16 @@ test('single points of failure CSV: text cells neutralised, counts stay numbers 
   assert.equal(unchecked[head.indexOf('services_unavailable')], '');
   assert.equal(unchecked[head.indexOf('requirements_unsatisfied')], '');
 });
+
+test('text cells: a formula start after a semicolon is neutralised too (spreadsheets whose list separator is ";")', () => {
+  for (const [v, want] of [
+    ['x;=1+1', "x;'=1+1"],
+    ['a;+b;-c;@d', "a;'+b;'-c;'@d"],
+    ['a;\tb', "a;'\tb"],
+    ['=a;=b', "'=a;'=b"],
+    ['x;=a,b', `"x;'=a,b"`],
+    ['a; =b', 'a; =b'],
+    ['a;b', 'a;b'],
+    ['2001:db8::1;10.0.0.1', '2001:db8::1;10.0.0.1'],
+  ]) assert.equal(CSV.csvText(v), want, JSON.stringify(v));
+});

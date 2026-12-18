@@ -164,7 +164,7 @@ test('the editor: an interconnect is an entity of its own (added, found, deleted
   assert.equal(d.entities('interconnect').length, 9);
   const i = d.addEntity('interconnect');
   assert.equal(d.entities('interconnect')[i].id, 'ic1');
-  assert.deepEqual(D.KEY_ORDER.interconnect.slice(0, 3), ['id', 'label', 'topology']);
+  assert.deepEqual(D.KEY_ORDER.interconnect.slice(0, 4), ['id', 'label', 'class', 'topology']);
   d.undo();
   assert.equal(d.exportText(), text);
 });

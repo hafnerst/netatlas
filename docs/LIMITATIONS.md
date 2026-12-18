@@ -1035,9 +1035,11 @@ with the simulation).
 * **Text, not semantics.** Technology, version, protocol and connector are
   free text: nothing checks that a USB version matches on both ends, that
   a connector fits, or that an RS-232 line is short enough.
-* **No conversion.** A transit group passes data between ports of one
-  technology only; a converter or gateway (USB to serial, CAN to
-  Ethernet) is not modelled as such.
+* **Conversion only where written.** A transit group passes data between
+  ports of one technology, except on an Adapter or an I/O module, whose
+  group may join data connections of different technologies (a USB–GPIB
+  adapter). Nothing is converted on any other type, and what an adapter
+  does to the data (framing, rates, protocol) is not modelled.
 * **No coupling with the IP side.** An opaque port's device being powered
   off stops its data; nothing else of the IP simulation affects or is
   affected by an interconnect. Its failure is a failure of the connection
@@ -1045,6 +1047,38 @@ with the simulation).
   inferred.
 * **Not in Analyze.** Paths, outage impact, failure domains,
   requirements and experiments cover the IP side only.
+
+## Equipment, signals and power
+
+**Implemented.** Twelve equipment device types (Controller, Drive, Actuator,
+Sensor, Detector, Instrument, Source, Power, I/O module, Adapter, Connection
+box, Component) with kinds, and interconnects of class `signal` and `power`
+beside `data`, with their roles (output, input, monitor; supply, load),
+structural warnings, transit by class, and the derived *Powered by*,
+*Supplies* and signal inputs and outputs, in the details panel, the design
+report and the cable plan.
+
+**Simplifications.**
+
+* **No power-failure analysis.** Switching off a supply, a PDU or a breakout
+  box does not show in Outage impact, Single points of failure or the
+  simulation. *Powered by* is read from the model, not computed from a
+  failure.
+* **Long power and signal lists are cut.** A port lists its 32 nearest
+  supplies, loads, inputs or outputs, and a way names at most 16
+  pass-through devices; in a loop of PDUs the devices named are one way
+  round, not necessarily the shortest from that port.
+* **Signals are not simulated.** A signal or power interconnect carries no
+  illustrative data, no `traffic:`, and no timing or waveform.
+* **Nothing electrical is checked.** Voltage, current, impedance, polarity,
+  grounding and connector fit are text: a 24 V line may feed a 5 V load
+  without a finding.
+* **Equipment is a host on the IP side.** With a network interface it acts
+  like a server or storage host (an address, DHCP, ping): it forwards and
+  routes nothing, and does not send test traffic. The Analyze tasks cover
+  its IP side only.
+* **Types are a fixed list.** There are no user-defined types: a device that
+  fits none is a Component with a kind name.
 
 ## Model and editing
 
@@ -1090,10 +1124,12 @@ helpers and the command palette.
   locale-aware.
 
 **Not supported.** Other import or export formats (only YAML in; YAML, PNG,
-SVG, draw.io and, for the tables of Addressing, Single points of failure and
-the design checks, CSV out), printing layouts, multi-user editing. A CSV text
-cell that starts with `=`, `+`, `-`, `@` or a tab is written with a leading
-apostrophe, so a spreadsheet does not read it as a formula.
+SVG, draw.io, the design report and the cable and port plan as HTML or PDF and,
+for the tables of Addressing, Single points of failure, the design checks
+and the cable and port lists, CSV out), page layouts other than the
+documents' own print styles and the PDF's A4 pages (no Letter), multi-user editing. A CSV text cell that
+starts with `=`, `+`, `-`, `@` or a tab, or holds one of them after a `;`,
+is neutralised so a spreadsheet does not read it as a formula.
 
 ## Diagram, layout and export
 
@@ -1130,6 +1166,13 @@ apostrophe, so a spreadsheet does not read it as a formula.
   drawn, not reserved by Auto-arrange; on a crowded box they take its top
   right corner. A device with many uncabled ports gets a tall strip of
   chips; every address is written out.
+* **Port sides** (`port_sides`, `side`, `logical_side`) choose an edge,
+  not a place on it: the ports of one edge are still spread by where their
+  cables lead. A port pinned to an edge that faces away from its cable gets
+  a longer cable around its device, and its box grows on that edge as for
+  any other port. The Logical view has ports only on the left and right of
+  a box, so `logical_side` has no top or bottom. An aggregate's `side`
+  places its member ports; it has no port of its own in the Physical view.
 * **Filtered views are not saved**; only the complete diagrams' positions
   are stored in the file.
 * **Exports.** The SVG legend is a single column (a model with many
@@ -1165,6 +1208,52 @@ apostrophe, so a spreadsheet does not read it as a formula.
   against the model's `doc_base` counts). draw.io would resolve a relative
   link against its own address, so a relative one (no `doc_base`) is named
   in the object's tooltip as text and opens nothing.
+* **The design report and the cable and port plan describe the configured
+  model**, not the installed network: every route, adjacency, reachable
+  service, FHRP active router and test-plan line is a static,
+  configuration-derived expectation, and a value the model leaves out shows
+  as "—". Left out of the report: the protocol simulation and its results,
+  simulation parameters, diagram positions, saved experiments' runs, the
+  services and requirements each single point of failure breaks (Analyze →
+  Resilience checks those), relation attributes, service secrets and Wi-Fi
+  passphrases. A saved view's zoom is not kept; its focus note is its
+  caption. Diagrams are embedded as SVG pictures (no links inside them;
+  the documentation links are listed in the appendix). The format has no
+  keys for a cable's length, connector or transceiver, rack units, hardware
+  models or serial numbers: as free `attrs` they appear as written. **The
+  free attributes (`attrs`) of devices, groups, ports, cables and
+  interconnects are printed exactly as written, so never keep a secret in
+  them** (a relation's attributes, where an authentication key might be
+  written, are left out, as in draw.io). A secret parameter of a service
+  (AAA's shared secret) is printed only when it is a placeholder such as
+  `<radius-secret>`, otherwise as "(set, not shown)"; Wi-Fi passphrases are
+  never printed. Both documents and the CSVs carry addresses, descriptions
+  and free attributes: share them as you would the model. Invisible and bidirectional control
+  characters in model text are shown as visible marks (`⟨U+202E⟩`), in the
+  HTML and the CSV.
+* **The PDF documents** (Design report → PDF…, Cable and port plan → PDF…)
+  have the HTML's content, written by NetAtlas itself. A4 only (portrait,
+  landscape for wide sections and diagrams). Text uses the viewer's
+  built-in Helvetica and Courier with the WinAnsi (Latin-1) character set:
+  any other character (other scripts, emoji, symbols) prints as a visible
+  `<U+XXXX>` mark, and so do invisible and bidirectional control
+  characters, so `C-<U+202E>12` can't read as "C-21"; the PDF's own arrows
+  and marks have Latin stand-ins (`->`, `>`). Bookmarks and the document
+  title are full Unicode. Diagrams are vectors drawn from the same SVG as
+  the HTML's pictures, without its links or tooltips; what the drawing
+  can't carry (a filter or glow, an image, a line-end marker, a clip path,
+  a gradient) is left out and named in the export's message, and
+  `letter-spacing` is not kept. Opacity is rounded to steps of 0.05. No
+  tagged PDF (no accessibility structure beyond the text order), no
+  PDF/A, no signature, no encryption, no metadata stream; only page links
+  and validated `http:`, `https:` or `file:` links, nothing that runs. A
+  documentation link opens its parsed address (a non-ASCII host in
+  punycode, `\` read as `/`), in the HTML and the PDF alike, and the PDF
+  prints that address beside a label that differs from it. **A `file:`
+  link to another machine** (`file://server/share/…`) is printed in the PDF
+  but not clickable: a PDF viewer or the system could open a network
+  connection to that server on a click and send your credentials. The HTML
+  report keeps it a link, as the app does.
 * **Focus mode counts hops between devices** (a cable in the physical view,
   a relation in the logical view) on the complete model, then narrowed by
   the other filters.
@@ -1192,6 +1281,50 @@ apostrophe, so a spreadsheet does not read it as a formula.
   copy, not linked to the model; a file opened through their picker, or
   dropped onto the page, is never linked. The `beforeunload` prompt is the
   browser's generic one.
+* **A model link carries the whole model.** *File → Copy link to this
+  model* puts the model's YAML, compressed, after the `#` of the page's
+  address (`#model=m1.…`), and opening such a link loads it. It works from a
+  file, a web server and a bookmark, and the fragment is never sent to a
+  server. The model is in the link, so it, comments included, stays in the
+  browser history and wherever the link is pasted. A link is long: mail and
+  chat tools may cut one above about 8,000 characters (the message warns),
+  and a link over 1 MiB, or a model over 2 MiB, is refused. A link cannot name
+  a file or an address, and the link's start is the page that made it (a
+  `file:` page's link points to that file on that computer). A page opened from a file may not read other files
+  and NetAtlas loads nothing. The start is the address without its `?…`
+  query, so a token in the address does not travel; a received link is like
+  a file from its sender, and where the browser history is synced the model
+  goes with it. While the linked model is open the address keeps `#model=`
+  (a reload reopens it); opening another model or closing it removes it.
+  Entering a link in a tab that shows NetAtlas opens it there (asking first
+  when there are unsaved changes). A browser without `CompressionStream` (before
+  2023) can neither make nor open a link. Where the clipboard is refused,
+  the link is shown to copy by hand.
+* **View only is a convenience, not protection.** `&mode=view` on a
+  `#model=` or `#example=` link opens the model with every edit, drag and
+  Save refused (the lock of a simulation, with its own reason, kept while a
+  simulation runs and after it). Anyone can remove `mode=view` from the
+  address or choose *File → Allow editing*, and the whole model is in the
+  link, so it hides and protects nothing. Copy link from a view-only window
+  copies an editable link. It is no separate viewer file: the page, its
+  size and its Edit tools are the same. `netatlas.html` never opens a YAML
+  file from a URL (it loads nothing); the separate redirecter
+  `tools/netatlas-open.html` can open one from the same web server, as a
+  `#model=` link, directly or from its landing page.
+* **The redirecter (`tools/netatlas-open.html`) opens files from its own
+  server only.** It needs a web server (not a page opened as a file), a
+  browser with `CompressionStream` (2023 or later), a file of at most 2 MiB
+  in UTF-8 at its final address (it follows no redirect), and a NetAtlas
+  page on the same server. Its landing page reads a model list
+  (`models.json` or `&list=`) from the same server: at most 256 KiB and 500
+  entries. Models and lists are only in the redirecter's folder or below
+  (no `.` or `..` part, no path from `/`, no encoded separator); this is a
+  check on the address, not access control, and a symbolic link, alias or
+  rewrite on the server can still lead elsewhere. An entry with a model
+  outside the folder is left out and counted,
+  and the list has no other options (no per-entry view or mode). It is a convenience, not protection: the opened model is a
+  normal link, `&mode=view` can be removed, and the file is as readable as
+  the server makes it.
 * The automated browser test needs a Chromium-based browser; Firefox and
   Safari are covered by the manual `#selftest` procedure.
 * **Documentation links (`doc:`) open as the browser allows.** NetAtlas

@@ -97,6 +97,11 @@ export function buildCommands(): Command[] {
   const needDiagram = (app: App, title?: string): CommandState => (app.session ? on(title) : off(NO_MODEL));
   /** A workspace that works on devices: a model with none has nothing to analyze or simulate. */
   const needDevices = (app: App, title?: string): CommandState => (noDevices(app) ? off(NO_DEVICES) : needDiagram(app, title));
+  // several objects selected together (Shift/Ctrl+click, a selection rectangle): a command for "the selection" needs one
+  const several = (app: App): CommandState | null => {
+    const n = app.session ? app.session.state.multi.length : 0;
+    return n ? off(`Select one object: ${n} are selected`) : null;
+  };
   const list: Command[] = [
     // ---------------------------------------------------------------- File
     { id: 'file.new', label: 'New model', group: 'File', keywords: 'create empty', state: () => on('Start a new, empty model'), run: (app) => void app.requestNew() },
@@ -110,6 +115,7 @@ export function buildCommands(): Command[] {
       state: (app) => {
         const d = app.mdoc;
         if (!d) return off(NO_MODEL);
+        if (app.isViewOnly()) return off(app.editLock());
         const name = app.linkedFileName;
         return name ? on(`Save the model to “${name}” (Ctrl+S)${d.dirty ? '; it has unsaved changes' : ''}`) : off('Not available: this model is not linked to a file. Use Save model as… to write it.');
       },
@@ -128,7 +134,7 @@ export function buildCommands(): Command[] {
       keys: { combos: [{ key: 's', mod: true, shift: true }], whileTyping: true },
       keywords: 'download copy',
       state: (app) =>
-        needModel(
+        app.isViewOnly() ? off(app.editLock()) : needModel(
           app,
           app.fileAccess.saveFile
             ? 'Choose a file name and location, and save the model there as a YAML file; Save model then updates that file (Ctrl+Shift+S)'
@@ -136,11 +142,41 @@ export function buildCommands(): Command[] {
         ),
       run: (app) => void app.saveModelAs(),
     },
+    {
+      id: 'file.copylink',
+      label: 'Copy link to this model',
+      group: 'File',
+      keywords: 'share url address open by link bookmark',
+      state: (app) => needModel(app, 'Copy a link that opens this model, as it is now, in NetAtlas: the whole model is inside the link'),
+      run: (app) => void app.copyModelLink(),
+    },
+    {
+      id: 'file.copyviewlink',
+      label: 'Copy view-only link',
+      group: 'File',
+      keywords: 'share url address read only viewer present',
+      state: (app) => needModel(app, 'Copy a link that opens this model, as it is now, for viewing only (a convenience: anyone can remove “mode=view” from the address); the whole model is inside the link'),
+      run: (app) => void app.copyModelLink(true),
+    },
+    {
+      id: 'file.allowedit',
+      label: 'Allow editing',
+      group: 'File',
+      keywords: 'view only read only unlock edit',
+      state: (app) => (app.isViewOnly() ? on('Leave view-only mode: this model can be edited again') : off('Only while the model is view only (opened from a view-only link)')),
+      run: (app) => app.setViewOnly(false),
+    },
     { id: 'file.close', label: 'Close model', group: 'File', state: (app) => needModel(app, 'Close the current model and return to the start screen'), run: (app) => void app.closeModelDialog() },
     // -------------------------------------------------------------- Export
     { id: 'export.png', label: 'Export view as PNG', menuLabel: 'Export view as PNG…', group: 'Export', keywords: 'picture image save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as a PNG image` : ''), run: (app) => void app.exportView('png') },
     { id: 'export.svg', label: 'Export view as SVG', menuLabel: 'Export view as SVG…', group: 'Export', keywords: 'picture vector drawing save', state: (app) => needDiagram(app, app.session ? `Save the ${app.session.state.view} view as an SVG file` : ''), run: (app) => void app.exportView('svg') },
     { id: 'export.drawio', label: 'Export as draw.io', menuLabel: 'Export as draw.io…', group: 'Export', keywords: 'diagrams.net drawio mxgraph confluence jira editable drawing save', state: (app) => needDiagram(app, 'Save the whole model as a draw.io file (diagrams.net): a Physical and a Logical page you can edit there'), run: (app) => void app.exportDrawio() },
+    { id: 'export.report', label: 'Export design report (HTML)', menuLabel: 'HTML…', group: 'Export', keywords: 'document review html print architecture summary inventory addressing', state: (app) => needDiagram(app, 'Save a design report: one HTML file to read or print, with the diagrams, devices, addressing, routing, services, security, resilience and findings'), run: (app) => void app.exportDocument('report') },
+    { id: 'export.report.pdf', label: 'Export design report (PDF)', menuLabel: 'PDF…', group: 'Export', keywords: 'document review pdf a4 print architecture summary inventory addressing', state: (app) => needDiagram(app, 'Save the design report as one PDF file (A4), with the same content as the HTML report'), run: (app) => void app.exportDocument('report.pdf') },
+    { id: 'export.cableplan', label: 'Export cable and port plan (HTML)', menuLabel: 'HTML…', group: 'Export', keywords: 'cabling patch ports installation build sheet rack bill of materials test plan html print', state: (app) => needDiagram(app, 'Save the cable and port plan: one HTML file with every cable and port, build sheets, a bill of materials and a test plan'), run: (app) => void app.exportDocument('cableplan') },
+    { id: 'export.cableplan.pdf', label: 'Export cable and port plan (PDF)', menuLabel: 'PDF…', group: 'Export', keywords: 'cabling patch ports installation build sheet rack bill of materials test plan pdf a4 print', state: (app) => needDiagram(app, 'Save the cable and port plan as one PDF file (A4), with the same content as the HTML plan'), run: (app) => void app.exportDocument('cableplan.pdf') },
+    { id: 'export.cables.csv', label: 'Export cable list (CSV)', menuLabel: 'Cable list (CSV)…', group: 'Export', keywords: 'cabling spreadsheet labels csv', state: (app) => needDiagram(app, 'Save every cable with both ends as a CSV table (one row per cable)'), run: (app) => void app.exportDocument('cables') },
+    { id: 'export.ports.csv', label: 'Export port list (CSV)', menuLabel: 'Port list (CSV)…', group: 'Export', keywords: 'interfaces spreadsheet free ports csv', state: (app) => needDiagram(app, 'Save every port, cabled or free, as a CSV table (one row per port)'), run: (app) => void app.exportDocument('ports') },
     // ---------------------------------------------------------------- Find
     {
       id: 'find.diagram',
@@ -197,7 +233,7 @@ export function buildCommands(): Command[] {
       mode: true,
       keys: { combos: [{ key: 'D', shift: true }] },
       keywords: 'diagnosis why blocked explain evidence troubleshoot reachability cause selection',
-      state: (app) => needDevices(app, 'The communication of the selection, checked at once in Communication: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
+      state: (app) => several(app) || needDevices(app, 'The communication of the selection, checked at once in Communication: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
       run: (app) => app.diagnoseSelection(),
     },
     {
@@ -243,7 +279,7 @@ export function buildCommands(): Command[] {
       label: 'Analyze outage impact of the selection…',
       group: 'Analyze',
       keywords: 'outage impact selection what if it fails unavailable this component',
-      state: (app) => (!app.session ? off(NO_MODEL) : app.outageSelectable() ? on('Prepares the selected device, cable, interface, relation or group in Resilience → Outage impact; nothing is analyzed until you ask') : off('Select a device, cable, interface, relation or group in the diagram')),
+      state: (app) => (!app.session ? off(NO_MODEL) : several(app) || (app.outageSelectable() ? on('Prepares the selected device, cable, interface, relation or group in Resilience → Outage impact; nothing is analyzed until you ask') : off('Select a device, cable, interface, relation or group in the diagram'))),
       run: (app) => void app.outageFromSelection(),
     },
     {
@@ -296,10 +332,10 @@ export function buildCommands(): Command[] {
       state: (app) => {
         const s = app.session;
         if (!s) return off(NO_MODEL);
-        const sel = s.state.selected;
+        const sel = s.state.multi.length ? null : s.state.selected;
         return on(sel && app.canFocus(sel) ? `A view aid of the diagram, in every workspace: show only ${app.refName(sel)} and what is within 1–3 hops of it, or what it takes part in; with a selection it focuses at once (Shift+F)` : 'A view aid of the diagram, in every workspace: show only an object and its neighbourhood, or what it takes part in — select one, then Focus (Shift+F)');
       },
-      run: (app) => app.openFocusWindow(true),
+      run: (app) => app.openFocusWindow(!(app.session && app.session.state.multi.length)),
     },
     {
       id: 'focus.enter',
@@ -311,6 +347,7 @@ export function buildCommands(): Command[] {
         const s = app.session;
         if (!s) return off(NO_MODEL);
         const sel = s.state.selected;
+        if (several(app)) return several(app) as CommandState;
         if (!sel) return off('Select an object first: its neighbourhood is shown');
         if (!app.canFocus(sel)) return off('The selection has no device to start from');
         const f = s.state.focus;
@@ -328,6 +365,7 @@ export function buildCommands(): Command[] {
         const s = app.session;
         if (!s) return off(NO_MODEL);
         const sel = s.state.selected;
+        if (several(app)) return several(app) as CommandState;
         if (!sel) return off('Select an object with a documentation link first');
         const hrefs = docsOf(s.model, sel);
         if (hrefs.length > 1) return on(`Choose one of the ${hrefs.length} documentation links of ${app.refName(sel)}`);
@@ -591,6 +629,7 @@ export function buildCommands(): Command[] {
         const s = app.session;
         if (!s) return off(NO_MODEL);
         const sel = s.state.selected;
+        if (several(app)) return several(app) as CommandState;
         return sel && /^(device|iface):/.test(sel) ? on('Start a new link or relation from the selected device or interface (C)') : off('Select a device or an interface first');
       },
       run: (app) => app.connectFromSelection(),
@@ -712,7 +751,7 @@ export function buildCommands(): Command[] {
   for (const c of list) {
     if (!c.edits) continue;
     const inner = c.state;
-    c.state = (app) => (app.editLock() ? off('Editing is paused during the simulation: exit it first (Esc)') : inner(app));
+    c.state = (app) => (app.editLock() ? off(app.isViewOnly() ? app.editLock() : 'Editing is paused during the simulation: exit it first (Esc)') : inner(app));
   }
   return list;
 }

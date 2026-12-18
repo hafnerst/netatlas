@@ -573,6 +573,10 @@ button.ref:hover { text-decoration: underline; }
 .ic-line { fill: none; stroke: var(--opaque); stroke-width: 2.2; stroke-dasharray: 7 3; }
 .ic-track { fill: none; stroke: none; pointer-events: none; }
 .ic-arrow { fill: var(--opaque); stroke: none; }
+/* a signal line is thin with short dashes, a power line thick with dash-dot: the pattern says it, not the colour */
+.ic-signal .ic-line, .ic-line.ic-signal, .ic-signal .ic-bar, .ic-bar.ic-signal { stroke-width: 1.4; stroke-dasharray: 3 3; }
+.ic-power .ic-line, .ic-line.ic-power, .ic-power .ic-bar, .ic-bar.ic-power { stroke-width: 3.6; stroke-dasharray: 12 3 2 3; }
+.ic-mark { fill: none; stroke: var(--opaque); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .ic-bar { fill: var(--dev-fill); stroke: var(--opaque); stroke-width: 2.2; stroke-dasharray: 7 3; }
 .ic-bar-label { fill: var(--text); font-weight: 600; pointer-events: none; }
 .ic-label { font-size: 10.5px; font-weight: 600; fill: var(--opaque); }
@@ -1098,6 +1102,15 @@ li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--ac
 #canvas.connecting .conn-ok { cursor: copy; }
 #canvas.connecting .conn-no { opacity: .35; cursor: not-allowed; }
 .conn-line { stroke: var(--sel); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.port-drop { pointer-events: none; }
+.port-drop rect { fill: var(--sel); fill-opacity: 0.18; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 3 2; }
+.port-drop rect.near { fill-opacity: 0.55; stroke-dasharray: none; stroke-width: 2; }
+/* the selection rectangle (Shift+drag on the canvas), and the Edit tab's card for several selected objects */
+.sel-rect { pointer-events: none; fill: var(--sel); fill-opacity: 0.12; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 4 3; }
+.multi-list { list-style: none; margin: 6px 0 10px; padding: 0; }
+.multi-list li { padding: 2px 0; }
+.side-note { color: var(--muted); }
+@media (forced-colors: active) { .port-drop rect.near { fill: Highlight; stroke: Highlight; } }
 /* the connect bar: the keyboard way to pick the second endpoint */
 .connect-bar { position: absolute; left: 12px; bottom: 12px; z-index: calc(var(--z-overlay) + 2); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 6px 8px; border: 1px solid var(--sel); border-radius: 8px; background: var(--raised); box-shadow: 0 4px 14px var(--shadow); font-size: 12.5px; }
 .connect-bar[hidden] { display: none; }
@@ -1293,7 +1306,7 @@ details.card.app-card > .adv-section, details.card.app-card > .app-actions, deta
 .support-note > p { margin: 3px 0 0 4px; overflow-wrap: anywhere; }
 .support-note .sup-key { font-weight: 600; }
 .legend-badge { font-size: 11px; font-weight: 600; fill: var(--text); letter-spacing: 0.02em; }
-.sep-dirs { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.sep-dirs, .port-sides-box { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .chips-ed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .chips-ed select { flex: 1 1 12em; min-width: 0; }
 ul.sep-summary { margin: 4px 0 8px 18px; padding: 0; overflow-wrap: anywhere; }
@@ -2377,6 +2390,7 @@ ul.combo-list > li.combo-group { padding: 4px 8px 1px; font-size: 10.5px; font-w
    the banner's row keeps its text for screen readers, and the pill's title and accessible name carry the long sentence */
 .ws-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; padding: 2px 4px 2px 8px; border: 2px dashed var(--ws, var(--sim)); border-radius: 999px; background: var(--ws-soft, var(--sim-soft)); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .ws-pill[hidden] { display: none; }
+.view-pill { border-style: solid; --ws: var(--accent, var(--sim)); }
 .ws-pill .mb-icon { color: var(--ws, var(--sim)); }
 .ws-pill .wp-name { overflow: hidden; text-overflow: ellipsis; max-width: 12em; }
 body[data-pill] .mode-banner #mb-sim, body[data-pill] .mode-banner #mb-ws { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -2417,3 +2431,16 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 @media (forced-colors: active) {
   .region-bar .region-tabs [role="tab"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
 }
+/* the ghost link icon on the selected object (screen only): dashed, in muted tokens, no opacity on text */
+.doc-ghost { cursor: pointer; }
+.doc-ghost .ghost-box { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 2.5 2; }
+.doc-ghost .ghost-glyph { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.doc-ghost:hover .ghost-box { stroke: var(--accent); stroke-dasharray: none; }
+.doc-ghost:hover .ghost-glyph { stroke: var(--accent); }
+@media (forced-colors: active) { .doc-ghost .ghost-box, .doc-ghost .ghost-glyph { stroke: CanvasText; } }
+.dev-menu { position: fixed; }
+.dev-menu .doc-menu-item { gap: 6px; }
+.dev-menu .dev-menu-mark { flex: none; width: 1.2em; color: var(--accent); }
+.dev-menu .dev-menu-head { margin-top: 4px; border-top: 1px solid var(--frame); padding-top: 6px; }
+.dev-menu .dev-menu-msg { font-size: 12px; color: var(--warn); padding: 4px 8px; max-width: 260px; }
+.dev-menu .doc-menu-item[aria-checked="true"] .doc-menu-name { font-weight: 600; }

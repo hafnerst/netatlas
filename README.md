@@ -1,8 +1,9 @@
 # NetAtlas
 
-NetAtlas is a tool to create, edit and explore network architectures, from a
-home network or a small office to campus, WAN and data-center networks and
-embedded, IoT and industrial cells. Every architecture has two views of the
+NetAtlas is a tool to create, edit and explore network architectures and the
+electronic systems around them, from a home network or a small office to
+campus, WAN and data-center networks, embedded, IoT and industrial cells, and
+lab setups, test benches and automation. Every architecture has two views of the
 same model: a **physical** view of devices, ports, cables, non-IP
 interconnects and locations, and a **logical** view of IP networks, routing,
 tunnels, services and other relationships.
@@ -26,11 +27,11 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (15 types, from routers and switches to PLCs and VMs) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
+| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). |
 | **Analyze** | Ask a question and inspect its evidence: whether an application or service can communicate (Communication), what stops working when components are unavailable and whether the stated traffic still fits (Resilience), whether saved requirements hold and what the consistency checks find (Design review), and where addresses conflict or are allocated (Addressing). |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
-| **Share** | Save the model as YAML, open it on any other machine, and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. |
+| **Share** | Save the model as YAML, open it on any other machine, copy a link that opens the model in NetAtlas, or a view-only link that opens it without editing (the model is inside the link: nothing is uploaded; view only is a convenience, not protection), and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. A **design report** (diagrams, inventory, addressing, VLANs, routing, services, security, resilience and findings) for a design review, and a **cable and port plan** (with cable and port lists as CSV) for installation and testing, each as one printable HTML file or an A4 PDF with bookmarks and vector diagrams. |
 
 It is meant for anyone who designs, documents, reviews or teaches networks:
 
@@ -97,7 +98,14 @@ VLAN or IP address and never takes a cable. Non-IP ports are joined by
 - **Direction** per attachment: sends, receives, or both.
 - **Transit** only where it is written: a System may pass data between
   explicitly grouped non-IP ports of one technology (`opaque_transit`, a
-  fabric switch card). No other device joins two interconnects.
+  fabric switch card); an Adapter or an I/O module may also join different
+  technologies (a USB–GPIB adapter). No other device joins two
+  interconnects.
+- A **class**: *data* (the default), *signal* (a trigger, an encoder,
+  step/direction, motor phases: outputs, inputs, probes) or *power* (a supply
+  line: supplies and loads, and what powers a device through a PDU or a
+  breakout box). Signals and power carry no illustrative data and nothing
+  electrical is checked (see [Equipment](#equipment-lab-setups-and-test-benches)).
 
 In the simulation, **illustrative data** moves along these connections:
 started under **Network events → Send illustrative data**, or as an
@@ -109,12 +117,31 @@ inspector.
 
 What this does **not** establish: enumeration, addressing, arbitration,
 collisions, framing, timing, bandwidth, acknowledgements or replies of the
-technology or its protocol, conversion between technologies, or any
+technology or its protocol, what an adapter does when it converts between technologies, or any
 electrical behaviour. The data has no content, and its size is only a
 label. Analyze (paths, outage impact, requirements) and the experiments
 cover the IP side only. Details are in
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md#non-ip-interconnects) and
 [docs/FORMAT.md](docs/FORMAT.md).
+
+### Equipment: lab setups and test benches
+
+NetAtlas can also document the electronics of an experiment or a machine.
+Twelve equipment types cover it (no user-defined types): **Controller**,
+**Drive**, **Actuator**, **Sensor**, **Detector**, **Instrument**,
+**Source**, **Power**, **I/O module**, **Adapter**, **Connection box** and the
+generic **Component**, each with kinds (a stepper drive, a linear stage, a
+limit switch, a photodiode, an oscilloscope, a laser, a USB–GPIB adapter …).
+Their ports are usually non-IP; the interconnects between them are data
+(GPIB, USB, CAN), signal (a TTL trigger, step/direction, motor phases) or
+power (24 V DC). In [`lab-setup.yaml`](examples/lab-setup.yaml) a motion
+controller drives three stepper drives with step/direction signals, the
+drives move an XY stage and a rotation stage, an oscilloscope probes the laser
+trigger, and a 24 V supply reaches the drives through a breakout box: open a
+drive and its details say it is *powered by* that supply. The model is
+documentation with structural checks: signals are not simulated, nothing
+electrical is checked, and a power failure is not analyzed
+([limitations](docs/LIMITATIONS.md#equipment-signals-and-power)).
 
 ### Devices with both
 
@@ -257,14 +284,18 @@ tools.
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or
-   **Load example** for one of the eleven built-in examples.
+   **Load example** for one of the twelve built-in examples.
 4. **Explore, analyze or simulate**: switch between **Physical** and
    **Logical** in the toolbar, select objects to edit them, and use the
    **Analyze** and **Simulate** menus.
-5. **Save or export**: **File → Save model as…** writes the model as YAML;
+5. **Save, share or export**: **File → Save model as…** writes the model as YAML;
+   **File → Copy link to this model** copies a link that opens it (the
+   whole model is inside the link);
    **Export → Export view as PNG…** (or **SVG…**) saves a picture;
    **Export → Export as draw.io…** saves the whole model as a `.drawio` file
-   for draw.io (diagrams.net).
+   for draw.io (diagrams.net); **Export → Design report** and **Cable and
+   port plan** save documents of the whole model: each opens a submenu,
+   **HTML…** or **PDF…**.
 
 Saving to a file you choose works in Chromium-based browsers; Firefox and
 Safari download a copy instead.
@@ -274,7 +305,7 @@ part of the HTML file and works offline.
 
 ### Choose an example
 
-All eleven are listed in [examples/README.md](examples/README.md). Three good
+All twelve are listed in [examples/README.md](examples/README.md). Three good
 places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |
@@ -282,6 +313,116 @@ places to start:
 | [`enterprise-wan.yaml`](examples/enterprise-wan.yaml) (IP) | HQ and two branches: IPsec, GRE and OSPF over internet uplinks, eBGP to two ISPs, VRRP, LACP, a WireGuard backup | Analyze → Communication from `hq-fw` to `hq-log` (two equal-cost paths); Resilience → Outage impact of `hq-core1`; start the simulation and watch the tunnels and adjacencies come up | Routing databases are abstracted; timing is modeled, not measured |
 | [`ot-network.yaml`](examples/ot-network.yaml) (IP, industrial) | A PLC, HMI, MQTT broker, protocol gateway, TAP and passive IDS in an OT cell next to the IT side | Communication from `hmi/poll` to the PLC; the broker's outage takes the MQTT clients' dependencies; the saved experiment *Telemetry and polling while the cell cabinet is down* | Modbus TCP and other industrial protocols are application labels over TCP/UDP: their contents are not modeled |
 | [`vme-rack.yaml`](examples/vme-rack.yaml) (non-IP and mixed) | A VME64x crate: boards on a shared VMEbus backplane, an SRIO fabric through a switch card (`opaque_transit`), a MIL-STD-1553 bus, a CAN bus, RS-232 and USB, next to the Ethernet side that a VME switch board gives every board | Filter the physical view to IP or non-IP; start the simulation and watch the interconnects' own illustrative traffic; **Send illustrative data** from the 1553 bus controller; fail an interconnect or a port and see where data stops; the IP side's telemetry polls | Interconnects carry illustrative data only (no bus protocol, arbitration or timing), and the IP side never uses them |
+
+### Open a model from a web server
+
+`netatlas.html` itself loads nothing, so it cannot read a YAML file from a
+URL. For a stable address that always opens the current version of a model
+file (from a wiki, a ticket or a bookmark), use the small redirecter
+[`tools/netatlas-open.html`](tools/netatlas-open.html). It fetches the file,
+puts it into a `#model=` link (the same as **File → Copy link to this
+model**) and forwards to NetAtlas.
+
+**How to:**
+
+1. Copy `dist/netatlas.html` and `tools/netatlas-open.html` into one folder
+   on your web server. Put your model files in that folder or in subfolders
+   below it (at any depth).
+2. Copy `tools/models.json` into the same folder and edit it to list the
+   models you want to share (see the landing page below). Without it the
+   landing page has only a field to type a path.
+3. Open `https://server/path/netatlas-open.html?model=mymodel.yaml`: the
+   model opens at once, view only.
+4. Variants: `&mode=edit` opens it for editing, `&view=logical` in the
+   Logical view, `?model=models/laba/laba-part1.json&view=logical` a file in
+   a subfolder, and `&app=` names a NetAtlas page elsewhere on the same
+   server.
+5. Bookmark the address or link it in a wiki: it always opens the file as
+   it is now on the server.
+
+**Only the redirecter's folder and below.** A model (`model=`, the list's
+entries, the typed path) and the list (`list=`) must be a file in the
+folder of `netatlas-open.html` or in a subfolder of it, named by its path
+from there: `models/laba/laba-part1.json`. Refused, with a notice: a `.` or
+`..` part in any spelling (`%2e%2e`, `..\`), even one that would come back
+into the folder (`models/../lab.yaml`); a path starting with `/` or `\`
+(and `//host/…`); an encoded `/`, `\` or NUL (`%2F`, `%5C`, `%00`); a
+folder instead of a file. A full address of the same server
+(`https://server/path/models/lab.yaml`) is accepted if it is inside the
+folder. The model's own query (`lab.yaml?token=…`) is kept.
+
+**The landing page.** Without `model` (or with a value it can't use, which
+it names in a notice), `netatlas-open.html` shows a small card: choose a
+model, Physical or Logical, View only or Edit, and press **Open model**.
+What the address gives is preselected: `netatlas-open.html?view=logical&mode=edit`
+opens the card with Logical and Edit chosen. Back returns to the card. The
+models come from a list file, `models.json` next to the redirecter (or
+`&list=lists/other.json`, in the same folder or below). The repository has a
+sample, [`tools/models.json`](tools/models.json): **copy it next to
+`netatlas.html` and `netatlas-open.html` on your server and edit it** so it
+lists the models you want to share. Its entries are samples; replace them:
+
+```json
+{
+  "models": [
+    { "title": "Lab bench", "model": "lab.yaml", "description": "Motion test bench", "group": "Labs" },
+    { "title": "Lab A, part 1", "model": "models/laba/laba-part1.json", "group": "Labs" },
+    { "title": "Plant", "model": "models/plant.yaml" }
+  ]
+}
+```
+
+`title` and `model` are required, `description` and `group` optional; a
+plain array of entries works too. `model` is a path relative to the list
+file, in the redirecter's folder or a subfolder, without `..`. Without a
+list the card has a field for a path instead. At most 500 entries and
+256 KiB; an entry with no title or model, or with a model outside the
+folder, is left out and counted.
+
+To try it on your own computer, serve the folder with any local web server,
+for example `python3 -m http.server 8000`, and open
+`http://localhost:8000/netatlas-open.html`.
+
+**Security restrictions:**
+
+- The redirecter fetches the model and the list only from the server it is
+  served from, and forwards only to a NetAtlas page on that server: another
+  site, `javascript:` or `data:` addresses, and addresses with a user name
+  or password, are refused (in the address and in the list), and so is
+  anything above its own folder (see above). Its own checks enforce these
+  rules; its Content Security Policy (`connect-src 'self'`)
+  also stops the browser from fetching from another site, but does not
+  govern where it forwards to. It follows no redirect (link the file's
+  final address) and sends no `Referer`.
+- Its messages never repeat what the address says, and the list's texts are
+  shown as plain text: a link or a list cannot put its own markup on your
+  server's page.
+- A model is untrusted input, as a file is: open models only from sources
+  you trust. It is validated like a file you open. The same holds for the
+  list: a link can name any JSON file on your server with `&list=` (the card
+  then shows its path, "List: …"), so only lists you put on the server are
+  yours to trust, just as with the models.
+- View only is a convenience, not protection: after the redirect the whole
+  model is in the address, and anyone can remove `&mode=view` or choose
+  **Allow editing**. The files are as readable as your server makes them.
+- `netatlas.html` itself still loads nothing (`connect-src 'none'`): only
+  the redirecter fetches.
+- The folder rule is a check in the page on the address, **not access
+  control**. The web server still serves whatever it serves to anyone who
+  asks it directly, and a symbolic link, an alias or a rewrite rule inside
+  the folder can point elsewhere. Restrict which files are readable on the
+  server itself.
+
+**Limitations:**
+
+- The redirecter, `netatlas.html`, the list and the YAML files must be on
+  the **same web server** (the same scheme, host and port), the list and
+  the models in the redirecter's folder or below it. Another host, port or
+  a folder above it is not possible.
+- It needs a web server: opened from a local folder (`file://`), a page may
+  not read other files, and the card says so.
+- A model file of at most 2 MiB, in UTF-8.
+- A browser from 2023 or later (with `CompressionStream`).
 
 ## Documentation and limitations
 
@@ -313,7 +454,7 @@ Important boundaries:
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.9) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.10) and the
   model format version are independent.
 
 ## Development

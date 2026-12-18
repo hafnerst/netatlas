@@ -1,0 +1,341 @@
+# A motion test bench: the electronic system around a laser experiment.
+# A PC and a motion controller share a small Ethernet network. Everything
+# else is not IP: USB to the PC (an oscilloscope, a DAQ unit, a USB-GPIB
+# adapter to an old multimeter), step/direction and motor-phase signals
+# between the controller, three stepper drives and the stages, limit
+# switches, a photodiode, a TTL trigger to the laser (probed by the scope),
+# and a 24 V DC supply that reaches the drives and the controller through a
+# breakout box.
+#
+# Open a device and look at "Powered by" (the supply, through the breakout
+# box), "Supplies" and its signal inputs and outputs. Lines differ by class:
+# data (plain), signal (thin, dashed) and power (thick).
+#
+# The physical view's positions are stored (the layout section: top-down
+# from the PC and instruments to the stages and sensors, with right-angle
+# lines), so it reads as the bench is built; the logical view is arranged
+# automatically.
+#
+# Not modelled here: the laser's, the scope's and the PC's own mains
+# supplies. Nothing electrical is checked (voltages, currents, impedance).
+netatlas: 1
+title: Lab setup — a motion test bench
+description: |
+  A PC and a motion controller on Ethernet; three stepper drives moving an
+  XY stage and a rotation stage; limit switches; a photodiode read by a DAQ
+  unit; an oscilloscope probing the laser trigger; a 24 V DC supply through
+  a breakout box; a USB-GPIB adapter to an old multimeter.
+doc_base: file:///srv/lab/docs/
+
+groups:
+  - {id: lab, label: Optics lab, kind: room}
+  - {id: rack, label: Control rack, kind: rack, parent: lab}
+  - {id: table, label: Optical table, kind: zone, parent: lab}
+  - {id: desk, label: Desk, kind: zone, parent: lab}
+
+devices:
+  # the IP side: the PC and the controller on one small switch
+  - id: pc
+    type: endpoint
+    label: Control PC
+    group: desk
+    interfaces:
+      - {id: eth0, ip: 192.168.10.10/24}
+      - {id: usb0, stack: opaque, label: USB to DAQ}
+      - {id: usb1, stack: opaque, label: USB to scope}
+      - {id: usb2, stack: opaque, label: USB to GPIB adapter}
+  - id: lab-sw
+    type: switch
+    label: Lab switch
+    group: rack
+    igmp_mld_snooping: {10: disabled}
+    interfaces: [{id: p1, vlans: 10}, {id: p2, vlans: 10}]
+
+  # the control rack
+  - id: mc
+    type: controller
+    kind: motion
+    label: Motion controller
+    group: rack
+    description: Three-axis stepper motion controller with a TTL trigger output.
+    doc: [manuals/motion-controller.pdf]
+    interfaces:
+      - {id: eth0, ip: 192.168.10.20/24}
+      - {id: ax1, stack: opaque, label: axis 1 step/dir}
+      - {id: ax2, stack: opaque, label: axis 2 step/dir}
+      - {id: ax3, stack: opaque, label: axis 3 step/dir}
+      - {id: lim1, stack: opaque, label: limit 1}
+      - {id: lim2, stack: opaque, label: limit 2}
+      - {id: trig, stack: opaque, label: trigger out}
+      - {id: pwr, stack: opaque, label: 24 V in}
+  - id: drv-x
+    type: drive
+    kind: stepper
+    label: X stepper drive
+    group: rack
+    interfaces:
+      - {id: step, stack: opaque, label: step/dir in}
+      - {id: motor, stack: opaque, label: motor phases}
+      - {id: pwr, stack: opaque, label: 24 V in}
+  - id: drv-y
+    type: drive
+    kind: stepper
+    label: Y stepper drive
+    group: rack
+    interfaces:
+      - {id: step, stack: opaque, label: step/dir in}
+      - {id: motor, stack: opaque, label: motor phases}
+      - {id: pwr, stack: opaque, label: 24 V in}
+  - id: drv-r
+    type: drive
+    kind: stepper
+    label: Rotation stepper drive
+    group: rack
+    interfaces:
+      - {id: step, stack: opaque, label: step/dir in}
+      - {id: motor, stack: opaque, label: motor phases}
+      - {id: pwr, stack: opaque, label: 24 V in}
+  - id: psu
+    type: power
+    kind: power_supply
+    label: Lab power supply 24 V
+    group: rack
+    doc: [manuals/psu.pdf]
+    interfaces: [{id: out1, stack: opaque, label: 24 V DC out}]
+  - id: box
+    type: connection_box
+    kind: breakout
+    label: Power breakout box
+    group: rack
+    description: Distributes the 24 V DC supply to the drives and the controller.
+    interfaces:
+      - {id: in, stack: opaque, label: 24 V in}
+      - {id: o1, stack: opaque, label: to controller}
+      - {id: o2, stack: opaque, label: to X drive}
+      - {id: o3, stack: opaque, label: to Y drive}
+      - {id: o4, stack: opaque, label: to rotation drive}
+    opaque_transit:
+      - {ports: [in, o1, o2, o3, o4]}
+  - id: daq
+    type: io_module
+    kind: analog_io
+    label: DAQ unit
+    group: rack
+    interfaces:
+      - {id: ai0, stack: opaque, label: analog in 0}
+      - {id: usb, stack: opaque, label: USB}
+
+  # the optical table
+  - id: stage-x
+    type: actuator
+    kind: linear_stage
+    label: X stage
+    group: table
+    interfaces: [{id: phases, stack: opaque, label: motor}]
+  - id: stage-y
+    type: actuator
+    kind: linear_stage
+    label: Y stage
+    group: table
+    interfaces: [{id: phases, stack: opaque, label: motor}]
+  - id: stage-r
+    type: actuator
+    kind: rotation_stage
+    label: Rotation stage
+    group: table
+    interfaces: [{id: phases, stack: opaque, label: motor}]
+  - id: ls-x
+    type: sensor
+    kind: limit_switch
+    label: X limit switch
+    group: table
+    interfaces: [{id: out, stack: opaque}]
+  - id: ls-y
+    type: sensor
+    kind: limit_switch
+    label: Y limit switch
+    group: table
+    interfaces: [{id: out, stack: opaque}]
+  - id: pd
+    type: detector
+    kind: photodiode
+    label: Photodiode
+    group: table
+    doc: [datasheets/photodiode.pdf]
+    interfaces: [{id: out, stack: opaque, label: signal}]
+  - id: laser
+    type: source
+    kind: laser
+    label: Pulsed laser
+    group: table
+    interfaces: [{id: trig-in, stack: opaque, label: TTL trigger in}]
+  - id: scope
+    type: instrument
+    kind: oscilloscope
+    label: Oscilloscope
+    group: desk
+    interfaces:
+      - {id: usb, stack: opaque, label: USB}
+      - {id: ch1, stack: opaque, label: probe (trigger)}
+
+  # an old instrument on GPIB, reached through a USB-GPIB adapter
+  - id: gpib-adapter
+    type: adapter
+    kind: usb_gpib
+    label: USB-GPIB adapter
+    group: desk
+    description: Converts the PC's USB to the GPIB bus (one data path).
+    interfaces:
+      - {id: usb, stack: opaque, label: USB}
+      - {id: gpib, stack: opaque, label: GPIB}
+    opaque_transit:
+      - {ports: [usb, gpib]}
+  - id: dmm
+    type: instrument
+    kind: multimeter
+    label: Legacy multimeter
+    group: desk
+    interfaces: [{id: gpib, stack: opaque, label: GPIB}]
+
+links:
+  - {id: l-pc, a: "lab-sw:p1", b: "pc:eth0"}
+  - {id: l-mc, a: "lab-sw:p2", b: "mc:eth0"}
+
+networks:
+  - {id: lab-net, label: Lab LAN, cidr: 192.168.10.0/24, vlan: 10}
+
+interconnects:
+  # data: USB and GPIB
+  - id: usb-daq
+    topology: point_to_point
+    technology: {name: USB, version: "2.0"}
+    connector: USB-B
+    endpoints: [{port: "pc:usb0"}, {port: "daq:usb"}]
+  - id: usb-scope
+    topology: point_to_point
+    technology: {name: USB, version: "2.0"}
+    connector: USB-B
+    protocol: {name: SCPI}
+    endpoints: [{port: "pc:usb1"}, {port: "scope:usb"}]
+  - id: usb-gpib
+    topology: point_to_point
+    technology: {name: USB, version: "2.0"}
+    connector: USB-B
+    endpoints: [{port: "pc:usb2"}, {port: "gpib-adapter:usb"}]
+  - id: gpib-bus
+    topology: point_to_point
+    technology: {name: GPIB}
+    protocol: {name: SCPI}
+    connector: IEEE-488
+    endpoints: [{port: "gpib-adapter:gpib"}, {port: "dmm:gpib"}]
+
+  # signals: step/direction from the controller to the drives, motor phases to the stages
+  - id: sig-step-x
+    class: signal
+    topology: point_to_point
+    technology: {name: Step/Dir}
+    connector: D-sub 9
+    endpoints: [{port: "mc:ax1", data: send}, {port: "drv-x:step", data: receive}]
+  - id: sig-step-y
+    class: signal
+    topology: point_to_point
+    technology: {name: Step/Dir}
+    connector: D-sub 9
+    endpoints: [{port: "mc:ax2", data: send}, {port: "drv-y:step", data: receive}]
+  - id: sig-step-r
+    class: signal
+    topology: point_to_point
+    technology: {name: Step/Dir}
+    connector: D-sub 9
+    endpoints: [{port: "mc:ax3", data: send}, {port: "drv-r:step", data: receive}]
+  - id: sig-motor-x
+    class: signal
+    topology: point_to_point
+    technology: {name: Motor phases}
+    endpoints: [{port: "drv-x:motor", data: send}, {port: "stage-x:phases", data: receive}]
+  - id: sig-motor-y
+    class: signal
+    topology: point_to_point
+    technology: {name: Motor phases}
+    endpoints: [{port: "drv-y:motor", data: send}, {port: "stage-y:phases", data: receive}]
+  - id: sig-motor-r
+    class: signal
+    topology: point_to_point
+    technology: {name: Motor phases}
+    endpoints: [{port: "drv-r:motor", data: send}, {port: "stage-r:phases", data: receive}]
+  # limit switches are inputs of the controller
+  - id: sig-lim-x
+    class: signal
+    topology: point_to_point
+    technology: {name: Limit switch}
+    endpoints: [{port: "ls-x:out", data: send}, {port: "mc:lim1", data: receive}]
+  - id: sig-lim-y
+    class: signal
+    topology: point_to_point
+    technology: {name: Limit switch}
+    endpoints: [{port: "ls-y:out", data: send}, {port: "mc:lim2", data: receive}]
+  # the photodiode's analog signal to the DAQ unit
+  - id: sig-photo
+    class: signal
+    topology: point_to_point
+    technology: {name: Analog 0–10 V}
+    connector: BNC
+    endpoints: [{port: "pd:out", data: send}, {port: "daq:ai0", data: receive}]
+  # the TTL trigger to the laser, probed by the scope
+  - id: sig-trigger
+    class: signal
+    topology: shared
+    technology: {name: TTL trigger}
+    connector: BNC
+    endpoints: [{port: "mc:trig", data: send}, {port: "laser:trig-in", data: receive}, {port: "scope:ch1", role: monitor}]
+
+  # power: the supply, the breakout box, then the controller and the drives
+  - id: pwr-in
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints: [{port: "psu:out1", role: supply}, {port: "box:in", role: load}]
+  - id: pwr-mc
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints: [{port: "box:o1", role: supply}, {port: "mc:pwr", role: load}]
+  - id: pwr-x
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints: [{port: "box:o2", role: supply}, {port: "drv-x:pwr", role: load}]
+  - id: pwr-y
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints: [{port: "box:o3", role: supply}, {port: "drv-y:pwr", role: load}]
+  - id: pwr-r
+    class: power
+    topology: point_to_point
+    technology: {name: 24 V DC}
+    endpoints: [{port: "box:o4", role: supply}, {port: "drv-r:pwr", role: load}]
+
+layout:
+  routing: {physical: orthogonal}
+  physical:
+    dmm: [-760, 0]
+    gpib-adapter: [-380, 0]
+    pc: [0, 0]
+    scope: [380, 0]
+    lab-sw: [0, 330]
+    daq: [-1140, 560]
+    mc: [0, 560]
+    drv-x: [-760, 880]
+    drv-y: [-380, 880]
+    drv-r: [0, 880]
+    box: [760, 880]
+    psu: [1140, 880]
+    pd: [-1140, 1300]
+    stage-x: [-760, 1300]
+    stage-y: [-380, 1300]
+    stage-r: [0, 1300]
+    laser: [380, 1300]
+    ls-x: [-760, 1520]
+    ls-y: [-380, 1520]
+    sig-trigger: [380, 760]

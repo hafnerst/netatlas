@@ -203,6 +203,9 @@ export function scalarText(n: YNode): string | undefined {
   return n.quoted ? String(n.value) : n.raw;
 }
 
+/** An unknown key's message lists the place's keys up to this many (an interface has 21: its keys stay listed). */
+const KNOWN_LISTED = 21;
+
 export class Reader {
   constructor(private readonly c: Ctx) {}
 
@@ -235,7 +238,7 @@ export class Reader {
       const own = Object.prototype.hasOwnProperty;
       const former = scope ? formerNow(scope, 'key', k) : undefined;
       const alias = scope && own.call(ALIASES, scope) && own.call(ALIASES[scope], k) ? ALIASES[scope][k] : undefined;
-      const instead = own.call(where, k) ? ` (${where[k]})` : former !== undefined ? ` (${former})` : alias !== undefined ? ` — ${alias}` : suggest(k, allowed, 20) + hint;
+      const instead = own.call(where, k) ? ` (${where[k]})` : former !== undefined ? ` (${former})` : alias !== undefined ? ` — ${alias}` : suggest(k, allowed, KNOWN_LISTED) + hint;
       this.c.error(m, path ? path + '.' + k : k, `unknown key "${k}"${instead}`, { key: k, line: e.keyLine });
     });
   }

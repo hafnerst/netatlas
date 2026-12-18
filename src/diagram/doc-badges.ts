@@ -106,12 +106,8 @@ export function docBadges(model: Model, root: VNode): VNode[] {
         ? v.children.find((c) => c.tag === 'rect' && (hasClass(c, 'dev-box') || hasClass(c, 'net-box') || hasClass(c, 'group-box') || hasClass(c, 'ic-bar') || hasClass(c, 'pill-box')))
         : undefined;
     if (box) {
-      const x = num(box.attrs.x);
-      const y = num(box.attrs.y);
-      const w = num(box.attrs.width);
-      // (on the arc of a rounded corner, not beside it)
-      const inset = Math.min(num(box.attrs.rx), num(box.attrs.height) / 2) * 0.29;
-      offer(ref, { rank: hasClass(v, 'pill') ? 1 : 0, x: x + w - inset, y: y + inset });
+      const at = boxCorner(num(box.attrs.x), num(box.attrs.y), num(box.attrs.width), num(box.attrs.height), num(box.attrs.rx));
+      offer(ref, { rank: hasClass(v, 'pill') ? 1 : 0, x: at.x, y: at.y });
       return;
     }
     const hub = hasClass(v, 'hub-rel') ? v.children.find((c) => c.tag === 'circle' && hasClass(c, 'hub')) : undefined;
@@ -131,6 +127,12 @@ export function docBadges(model: Model, root: VNode): VNode[] {
     if (hrefs.length) out.push(docBadge(ref, hrefs, a.x, a.y));
   });
   return out;
+}
+
+/** Where the icon sits on an object's box: its top right corner, on the arc of a rounded corner, not beside it (the ghost icon of the screen stands at the same place). */
+export function boxCorner(x: number, y: number, w: number, h: number, rx: number): { x: number; y: number } {
+  const inset = Math.min(rx, h / 2) * 0.29;
+  return { x: x + w - inset, y: y + inset };
 }
 
 /** The point halfway along a path of straight segments ("M x y L x y …"); null for anything else. */

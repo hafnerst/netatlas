@@ -186,6 +186,39 @@
   ],
   "scene": "976aa91f60db59ed"
  },
+ "lab-setup.yaml physical": {
+  "positions": [
+   "box 1369 535",
+   "daq 516 535",
+   "dmm 149 987",
+   "drv-r 791 535",
+   "drv-x 1663 535",
+   "drv-y 1076 535",
+   "gpib-adapter 435 987",
+   "lab-sw 1238 139",
+   "laser 1673 934",
+   "ls-x 1811 770",
+   "ls-y 2333 770",
+   "mc 1238 342",
+   "pc 437 797",
+   "pd 1013 770",
+   "psu 1949 535",
+   "scope 721 987",
+   "sig-trigger 1184 1175",
+   "stage-r 1279 770",
+   "stage-x 2072 770",
+   "stage-y 1550 770"
+  ],
+  "scene": "bae5373a7f9d141d"
+ },
+ "lab-setup.yaml logical": {
+  "positions": [
+   "lab-net 394 322",
+   "mc 700 165",
+   "pc 122 508"
+  ],
+  "scene": "dccb75525b3b4030"
+ },
  "ot-network.yaml physical": {
   "positions": [
    "cell-sw 474 532",
@@ -319,28 +352,28 @@
  },
  "vme-rack.yaml physical": {
   "positions": [
-   "act 867 1778",
+   "act 867 1770",
    "adc 1043 1193",
    "cons 632 599",
    "cpu1 194 1193",
    "cpu2 769 1193",
    "dio 1279 1193",
-   "drive-can 855 1586",
+   "drive-can 855 1578",
    "ews 858 115",
    "fsw 478 1193",
    "gps 863 599",
    "mil 1539 1193",
-   "mil-bus 1099 1586",
-   "mon 1100 1778",
-   "pump 633 1778",
-   "sens 1343 1778",
+   "mil-bus 1099 1578",
+   "mon 1100 1770",
+   "pump 633 1770",
+   "sens 1343 1770",
    "stick 1089 599",
    "sw 858 378",
-   "valve 399 1778",
-   "vmebus 858 1380",
+   "valve 399 1770",
+   "vmebus 858 1376",
    "vsw 858 917"
   ],
-  "scene": "0f5976213f044f80"
+  "scene": "8c25f2cfe450d215"
  },
  "vme-rack.yaml logical": {
   "positions": [
@@ -649,7 +682,7 @@
    "srv 145 966",
    "storage 427 966"
   ],
-  "scene": "24f712c470a29fd4"
+  "scene": "1f885487cee41ec4"
  },
  "long-labels.yaml logical": {
   "positions": [
@@ -840,6 +873,30 @@
    "vrrp-100 656 504"
   ],
   "scene": "2f938f2922805f29"
+ },
+ "port-sides.yaml physical": {
+  "positions": [
+   "core 301 304",
+   "ctl 725 27",
+   "dist 188 560",
+   "edge 75 47",
+   "gps 951 27",
+   "srv 414 560",
+   "wan1 301 47",
+   "wan2 527 47"
+  ],
+  "scene": "71061b0e1020d538"
+ },
+ "port-sides.yaml logical": {
+  "positions": [
+   "core 286 333",
+   "dist 726 52",
+   "edge 70 46",
+   "srv 426 622",
+   "wan1 956 46",
+   "wan2 70 803"
+  ],
+  "scene": "db3ccee890a7edba"
  },
  "protocol-simulation.yaml physical": {
   "positions": [

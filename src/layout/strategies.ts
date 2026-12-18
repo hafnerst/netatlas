@@ -25,7 +25,7 @@
  * integers, as in the default layout.
  */
 import { Pt, segmentHitsRect } from './geometry';
-import { LayoutInput, cmp, physicalInput } from './input';
+import { LayoutInput, cmp, inputPortSides, physicalInput } from './input';
 import { commonChain, logicalEdges, logicalSpecs } from './logical';
 import { assignPorts, physicalBoxes, sideLabelWidth } from './physical';
 import { LayoutView, autoPositions } from './positions';
@@ -184,7 +184,7 @@ function viewSNodes(view: LayoutView, input: LayoutInput, base: Map<string, Pt>)
     // the labels of the ports on the left and right sides stand beside the box (sides as in the default
     // layout): two devices side by side keep room for the labels on their facing sides, as there
     const room = new Map<string, { left: number; right: number }>();
-    for (const p of assignPorts(input.links, boxes)) {
+    for (const p of assignPorts(input.links, boxes, inputPortSides(input))) {
       if (p.side !== 'left' && p.side !== 'right') continue;
       const r = room.get(p.device) || { left: 0, right: 0 };
       r[p.side] = Math.max(r[p.side], sideLabelWidth(p.iface, p.tag));

@@ -37,6 +37,7 @@ const MANUAL: Section[] = [
       'The same commands are in the **File** menu at any time, the examples under **File → Open example**, each with its title and what it shows. If the current model has unsaved changes, NetAtlas asks first. Files are read locally; nothing is uploaded.',
       'A dialog has a **Help** button in its title row: it opens this manual at the dialog’s chapter, over the dialog. Closing the manual returns to the dialog with everything you typed in it.',
       'NetAtlas is this one HTML file: open `netatlas.html` (the built file, not `src/index.html`) in Chrome, Edge, Firefox or Safari. It needs no server, no installation and no network connection, so it also works on a computer without one.',
+      'A link can open a model too: see *Share a model as a link*.',
       '**File → Close model** returns to the start screen; with unsaved changes it offers to save first, to discard them or to cancel.',
       'A confirmation that deletes or replaces something opens with the keyboard on **Cancel**, so a stray `Enter` does nothing. Short messages (“Saved …”) appear at the top of the diagram for a few seconds, longer ones for longer; they wait while the pointer is over them.',
     ],
@@ -50,16 +51,21 @@ const MANUAL: Section[] = [
       '**File → Save model** (`Ctrl+S`) then updates the linked file without asking. In browsers without a save picker (Firefox, Safari), *Save model as…* downloads a copy instead.',
       '**Export → Export view as PNG…** or **Export view as SVG…** saves the view on screen as a picture: the whole diagram, with its legend and networks overview, in the theme you see (Light or Dark). The picture looks the same in any viewer, whatever that viewer\'s own light or dark setting.',
       '**Export → Export as draw.io…** saves the whole model as a draw.io file (`<model>.drawio`) that draw.io (diagrams.net), its desktop app and its Confluence, Jira and VS Code integrations open and edit: a Physical and a Logical page, then a page per saved view (drawn as opening the view shows it), in light colours, each with its legend and networks overview on a layer of its own. Devices, groups and hosts are containers with their rows and ports, cables and relations are lines fixed to their ports, the Logical page has one layer per protocol, and each object carries its tooltip and data (*Edit Data*). A documentation link is the object’s link; several are one small link icon each.',
+      '**Export → Design report → HTML…** saves the whole model as one HTML file (`<model>-design-report.html`) for a design review, to read in any browser or print: a summary, the Physical and Logical diagrams and each saved view with their legends, then locations, the device inventory, addressing per VRF with DHCP scopes and conflicts, the VLAN plan, spanning tree and aggregates, routing protocols, adjacencies, static routes and routing policy, services, security policies and VPNs, multicast and non-IP interconnects, traffic demands with their bottleneck, single points of failure, failure domains and experiments, requirements and consistency findings, what the model leaves unknown, and every documentation link.',
+      '**Export → Cable and port plan → HTML…** saves one HTML file (`<model>-cable-plan.html`) for installation and testing: every cable with both ends (location, device, port, speed, duplex, VLANs, addresses, label text), every port cabled or free, build sheets per rack, a bill of materials, a test plan with columns to sign, and the facts the model lacks. **Cable list (CSV)…** and **Port list (CSV)…** save the cables and the ports as tables for spreadsheets, label printers and test tools. Free-form attributes (length, connector, serial …) appear in their own `attr:` columns.',
+      '**Design report → PDF…** and **Cable and port plan → PDF…** save the same documents as PDF files (`<model>-design-report.pdf`, `<model>-cable-plan.pdf`), A4, with a cover, a table of contents with page numbers, bookmarks for every section, page numbers in the footer, table headers repeated on every page and the diagrams as vector graphics: sharp at any zoom, their text searchable. NetAtlas writes the PDF itself, in the page.',
     ],
     notes: [
       'A small dot on the file name in the status bar means that there are unsaved changes.',
       'Only Chrome, Edge and other Chromium-based browsers can write to a file you choose. In Firefox and Safari the copy is downloaded into the downloads folder and is not linked: *Save model* stays unavailable and the status bar says so. A model with validation errors lists them first; the button then reads **Download anyway**.',
       'Everything in the file survives opening, editing and saving: attributes no diagram shows, keys NetAtlas doesn’t know, comments, key order and quoting. Indentation becomes 2 spaces.',
       'The draw.io export goes one way: changes made in draw.io don’t come back into the model. It holds what the diagrams and the saved views draw (a view’s zoom aside; a view that shows no device gets no page, and the message names it), not analyses, simulations, demands, expectations or experiments, and not the model’s YAML. draw.io measures text with its own fonts, so a long label can wrap a little differently; a shape moved there is joined by straight lines. A PDF made by draw.io loses the links and tooltips; Visio can’t open the file. The file carries each object’s tooltip and data (addresses, MAC addresses, VRFs, descriptions), so it holds more than a picture; a relation’s attributes are left out. A documentation link opens from draw.io only when it is absolute (or `doc_base` makes it so); a relative one is named in the tooltip.',
+      'The design report and the cable and port plan describe the model as configured: every result is a static analysis of what the model states, not a measurement of a running network, and a value the model leaves out shows as “—”. They are single HTML files that run no script and load nothing; they carry addresses, descriptions and free attributes, so share them as you would the model. Free attributes are printed exactly as written, so never keep a secret in them; a service’s secret is printed only as its placeholder (`<radius-secret>`), and Wi-Fi passphrases and a relation’s attributes are left out. The format has no keys for a cable’s length or connector, transceivers, rack units, hardware models or serial numbers: write them as free attributes (`attrs`) and both documents show them.',
+      'A PDF has the same content as its HTML file. It is A4 only and uses the PDF viewer’s built-in fonts (Helvetica and Courier), which hold Latin text: a character they lack, such as other scripts or emoji, prints as a mark like `<U+4E2D>`, and so does an invisible or direction-changing character. A documentation link is a link only when it is an absolute `http`, `https` or `file` address; its address is printed beside it.',
     ],
     figures: [
       ['file-menu', 'The File menu: new, open, save and close a model; Open example opens a submenu of the built-in examples.'],
-      ['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG… and Export as draw.io….'],
+      ['export-menu', 'The Export menu: Export view as PNG…, Export view as SVG…, Export as draw.io…, Design report and Cable and port plan (each opens a submenu: HTML… or PDF…; here the design report’s is open), Cable list (CSV)… and Port list (CSV)….'],
     ],
   },
   {
@@ -69,7 +75,7 @@ const MANUAL: Section[] = [
     steps: [
       '**Physical** (`P`) shows devices, ports and cables, inside their locations.',
       '**Logical** (`L`) shows relations such as tunnels and routing sessions, networks and loopbacks.',
-      'Drag the background or use the arrow keys to pan. Zoom with the mouse wheel, `+` / `−`, or **Fit** (`0`) to see everything.',
+      'Drag the background or use the arrow keys to pan (with objects selected in the Edit workspace, the arrow keys move them instead). Zoom with the mouse wheel, `+` / `−`, or **Fit** (`0`) to see everything.',
       'Hover over an object for a short summary. A selection is kept when you switch views.',
       'Every address is written in the diagram. A device\'s box lists its interfaces, each with its name and then its addresses (IPv4, then IPv6), VLAN, VRF, MAC address and tunnel ends. Networks show their prefix, cables their cable ID, and addresses kept in attributes (such as a VRRP virtual address) are written next to their object.',
       'Every relation starts at the **port** of the interface it names: a solid bar on the side of the device box, beside that interface\'s row, with the interface\'s name next to it (for a tunnel also its source, after `src:`). A relation that names only the device starts at the hollow port beside the device\'s name. In the physical view a cable ends at the port it is plugged into, and the member ports of a LAG sit in a bracket named by the LAG.',
@@ -119,7 +125,7 @@ const MANUAL: Section[] = [
     steps: [
       'Click an object in the diagram or in the object list (**Objects**, on the left). The **Edit** tab on the right opens it; **Details** gives a read-only summary.',
       'Type in a field. A change applies when you press `Enter` or leave the field. Undo and redo with `Ctrl+Z` / `Ctrl+Y` or the arrows in the toolbar.',
-      '**+ Add** next to a section of the object list adds a device, network, group or protocol (a new device starts at its **Type**). Whatever you add (also an interface, a route, an address …) is selected, scrolled into view, and the cursor is in its first field with the proposed text selected: just type. `Ctrl+Z` right away takes it back. On **Links** and **Relations**, **+ Add** opens a draft, as Connect does: nothing is written until both ends (and a relation’s protocol) are chosen and you press **Create physical link** or **Create relation**.',
+      '**+ Add** next to a section of the object list adds a device, network, group or protocol (a new device starts at its **Type**). A new device, network or group appears in the middle of the diagram as you see it now, or at the nearest free spot beside it, and **Duplicate** puts the copy next to the original when that is in view (else in the middle): the view does not move. Whatever you add (also an interface, a route, an address …) is selected, scrolled into view, and the cursor is in its first field with the proposed text selected: just type. `Ctrl+Z` right away takes it back. On **Links** and **Relations**, **+ Add** opens a draft, as Connect does: nothing is written until both ends (and a relation’s protocol) are chosen and you press **Create physical link** or **Create relation**.',
       'A form starts with what is used most: a device’s **Identity** and **Interfaces**. Rarely used sections are folded to a one-line summary (a click opens one), and the chips of the section index under the header jump to each part. A field’s hint shows while you use the field or when it has an error, or with its **ⓘ** button; **Show all field hints** shows them all. An empty field shows its default (*10 (default)*). A problem is shown once: at its field, or as a count on the folded section that holds it (a click opens it), or in the list under the header.',
       '**Duplicate** copies an object under a new ID; **Delete** asks first and can be undone. Both are at the top of the Edit tab, and on the row under the pointer in the object list (also on the focused row, and on the selected row of a touch screen).',
     ],
@@ -127,6 +133,9 @@ const MANUAL: Section[] = [
       'The Edit tab marks what is selected with **▸ Selected** and a bar on the left: the object\'s header, the selected interface\'s card, or, when you clicked a line of the diagram such as an address, VLAN or VRF, that very field. It scrolls there if needed.',
       'The **Problems** tab lists every error and warning; click one to go to the object.',
       'A device, cable, network, group, relation or interconnect can have **documentation links** (**Documentation link** at the top of its **Identity** section, never folded: each an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). **+ Add link** adds another row, **×** removes one; an empty row offers the links already used in the model (the most used first): type to filter, pick one with the arrow keys and `Enter`. **Open ↗** beside a link, or **Open documentation** in the form\'s header, opens it in a new tab. The diagram shows a small link icon on the object, drawn as two stacked boxes when it has several links: point at the icon to see the URLs, click it to open the link, or, with several, to choose one from a menu (arrow keys, `Enter`, `Esc`). **Open documentation link of selection** in the command palette does the same.',
+      'To find the way to add a link: select an object that has none, and a faint dashed link icon appears at its corner (*Add a documentation link*). A click on it opens the **Edit** tab with the first link field ready. The icon is only an invitation on the screen: it is not in any export, and not shown in a view-only model or during a simulation.',
+      'To give relative links one folder, set the **Link base URL**: **Edit** tab with nothing selected → **Edit model settings** → **Link base URL**, e.g. `file:///srv/netdocs/` or, on Windows, `file:///C:/myfolder/` (for `C:\\myfolder\\`: the drive letter, forward slashes, three slashes after `file:`; a `\\\\server\\share\\` folder is `file://server/share/`). A link `runbooks/a.pdf` then means `file:///C:/myfolder/runbooks/a.pdf`.',
+      'With several links, the diagram, draw.io, the design report and the cable and port plan (HTML and PDF) keep every one: the SVG export draws one small hyperlink icon per link, draw.io one link cell per link, and the documents list them all. A PNG has no links.',
       'Drag the grip on the side panel\'s left edge to make it wider or narrower (double-click resets it), or focus it with `Tab` and use `←` and `→`. The width is remembered in this browser.',
     ],
     figures: [
@@ -544,7 +553,7 @@ const MANUAL: Section[] = [
       'On each device, add the port with **Port stack** *Opaque*: it has no network stack (no address, VLAN or MAC), and nothing of the IP side ever uses it.',
       'Add an **interconnect** (in the YAML: *interconnects:*). Its **Topology**: *point to point* (two ports) or *shared* (a bus or backplane with several attachments). Its **Technology** and version (*USB* *2.0*, *RS-485*, *CAN FD*, *VME*: suggestions, any text), and optionally the **Protocol** over it and the **Connector**.',
       'Its **Access**: *peer* (every participant sends its own data) or *controller / target* (controllers initiate). Each endpoint gets its **role** (Controller, Target, Controller and target, Peer, Monitor) and its **Data** direction (*both*, *send*, *receive*): the direction is written there, never taken from the order of the endpoints.',
-      'A fabric switch or an active hub passes data between its ports only where you say so: on a **System**, add a transit group of its opaque ports (*opaque_transit*). Two connections of the same technology are never joined otherwise, and nothing converts one technology into another.',
+      'A fabric switch or an active hub passes data between its ports only where you say so: on a **System**, add a transit group of its opaque ports (*opaque_transit*). Two connections of the same technology are never joined otherwise, and a transit group converts nothing, except on an **Adapter** or an **I/O module**, which may join connections of different technologies (a USB–GPIB adapter).',
       'In a simulation, **Network events → Send illustrative data**: choose the interconnect, who **initiates** it, where the data comes **from** and where it goes **to**. A controller reads a target by choosing the target as the source. **Non-IP failures** fail an interconnect, detach one attachment or shut a port; restore them from **Active events**. A failure while data is on its way stops it there.',
       'To have an interconnect carry data whenever the simulation runs, write its **traffic** (in YAML: `traffic:` under the interconnect, each entry with an initiator, a data source, recipients, an interval and a size). It is the scenario’s: drawn every time, shown or hidden with **Non-IP data** in the setup’s list.',
     ],
@@ -554,6 +563,25 @@ const MANUAL: Section[] = [
       'The data is illustrative: it shows where data can go and why it can’t, one way and without a reply. Nothing of USB, RS-485, CAN, VME or any protocol over them is simulated, and the packet inspector says so.',
     ],
     figures: [['interconnects', 'A USB line and a one-way serial line, an RS-485 bus with its controller and targets, and a fabric switch passing SRIO between its payload cards.']],
+  },
+  {
+    id: 'equipment',
+    title: 'Equipment, signals and power',
+    intro: 'NetAtlas is not only for computer networks: the electronic systems around them (a lab setup, a test bench, a machine, an automation cell) are modelled with the same devices, ports and interconnects. There is no free-form device: twelve equipment types cover a wide range, and a **Component** names anything else.',
+    steps: [
+      'Choose the device’s **Type**: **Controller** (PLC, motion controller, microcontroller, FPGA, single-board computer, DAQ, safety controller, robot), **Drive** (stepper, servo, frequency inverter, piezo or valve driver), **Actuator** (motor, linear or rotation stage, goniometer, valve, pump, shutter, gripper, heater), **Sensor** (temperature, pressure, position, limit switch, flow, level, force, vibration, humidity, current, voltage, light), **Detector** (photodiode, PMT, camera, spectrometer, particle), **Instrument** (oscilloscope, multimeter, signal generator, spectrum, network or logic analyzer, lock-in, power meter, counter), **Source** (laser, light, X-ray, RF), **Power** (power supply, UPS, PDU, battery, converter), **I/O module** (digital or analog I/O, fieldbus coupler, remote I/O, ADC/DAC), **Adapter** (USB–serial, USB–GPIB, CAN, protocol converter, level shifter), **Connection box** (breakout, junction, terminal block, feedthrough, patch) or **Component**. Then its **Kind**; every type offers *Other*, which needs a name.',
+      'Give the device its ports. A device with only non-IP ports (*Port stack* **Opaque**) is normal here: no address, no cable, and no warning for it. A device may also have a network interface (an address, DHCP, ping; it forwards nothing) next to its opaque ports, such as a motion controller on Ethernet.',
+      'Join the ports with an **interconnect** and give it a **Class**: **Data** (a bus, USB, a serial line, GPIB: the default), **Signal** (an analog or digital signal, a trigger, an encoder, step/direction, motor phases) or **Power** (a supply line). The **Technology** is text, with suggestions by class (*GPIB*, *TTL trigger*, *Step/Dir*, *24 V DC* …).',
+      'On a **signal**, each end is an output, an input or both (**Data**: *send*, *receive*, *both*); a probe is a **Monitor** that only receives, such as an oscilloscope channel on a trigger line. On **power**, each end is a **Supply** or a **Load** (required); a load fed by two supplies is allowed.',
+      'A **Power** device (a PDU) or a **Connection box** (a breakout) passes a signal or power through only where you say so: a transit group (*opaque_transit*) of its ports, all of one class. An **Adapter** or an **I/O module** may also join data connections of different technologies, so that a PC, a USB–GPIB adapter and an old instrument are one data path.',
+      'Open a device’s **Details** tab: **Powered by** names its supplies, through PDUs and connection boxes, **Supplies** what it feeds, and its signal inputs and outputs are listed.',
+    ],
+    notes: [
+      'To model a motion setup: a motor driver or stepper driver is a **Drive**, a translation stage an **Actuator** (kind *Linear stage*), a connector box a **Connection box**, a limit switch or a position encoder a **Sensor**, a photodiode or camera a **Detector**. A value that is not a type, such as `motor_driver` or `psu`, is reported with the nearest type as a suggestion.',
+      'Use **Controller** for automation equipment and an **Endpoint** for an IT-side host (the control PC, an HMI). The endpoint kinds PLC and HMI stay valid.',
+      'Signals and power are documentation with checks of their structure (an output, an input, a supply, a load). They carry no illustrative data and nothing electrical is checked: voltages, currents, impedance and polarity are text. A power failure does not appear in Outage impact or Single points of failure.',
+      'The built-in example **lab-setup.yaml** is a motion test bench: a PC and a motion controller on Ethernet, three stepper drives, an XY stage and a rotation stage, limit switches, a photodiode on a DAQ unit, an oscilloscope probing the laser trigger, a 24 V supply through a breakout box and a USB–GPIB adapter to an old multimeter.',
+    ],
   },
   {
     id: 'vpn-gateway',
@@ -709,7 +737,7 @@ const MANUAL: Section[] = [
     id: 'connect',
     title: 'Create connections',
     steps: [
-      '**Right-click** a device or an interface in the diagram. The endpoints it can be connected to are marked green; the others fade.',
+      '**Right-click** an interface in the diagram, or a device and choose **Connect from here** (from the keyboard: select the device, press `Shift+F10` or the Menu key). The endpoints it can be connected to are marked green; the others fade.',
       '**Right-click** a second, marked endpoint. A new link (physical view) or relation (logical view) opens in the Edit tab with both ends filled in.',
       'Fill in what is required, such as a relation\'s protocol, and press **Create physical link** / **Create relation**. **Cancel** or `Esc` discards it.',
     ],
@@ -726,11 +754,54 @@ const MANUAL: Section[] = [
       '**Structured** puts devices on a grid in rows and columns, each aligned with what it is connected to, and draws every cable and relation with horizontal and vertical lines and right-angle bends only. Lines that share a corridor run side by side, never on top of each other.',
       'The option the view is arranged with is highlighted. If you moved objects by hand, NetAtlas asks before replacing their positions; `Ctrl+Z` undoes the arrangement (positions and line style together).',
       'Drag a device or network to move it. Its position is saved in the model, except in a filtered view. After **Structured**, a moved object’s lines are routed again, still at right angles, and nothing else is rearranged. **Default** or **Compact** brings back the standard lines.',
+      'To move several at once, select them: `Shift`+click (or `Ctrl`+click, `Cmd`+click on a Mac) adds a device, network or bus to the selection and takes it out again; `Shift`+drag on the background draws a rectangle and selects every one that lies wholly in it (`Shift`+`Ctrl`+drag adds them to the selection). A guest selects the machine it runs on. The Edit tab then lists them (click one to edit it alone); `Esc` or a click on the background selects none.',
+      'Drag one of the selected objects and they all move by the same distance. With a selection, the arrow keys move it by 10 (`Shift`: 50) while the diagram has the keyboard; without one they pan. A drag, or a burst of arrow presses, is one undo step. In a filtered view the new positions are temporary, as for one object.',
+      'Drag a group’s frame by its title or its edge to move the group: every device in it and in the groups inside it moves along, in one undo step. Further inside the frame a drag pans as before, and a click selects the group.',
+      'Focus, Diagnose, Connect and the other commands for “the selection” need one object: with several selected they say so.',
     ],
     notes: ['Some cabling (two spines to four leaves, a ring) can’t be drawn without crossings in any of the three.'],
     figures: [
       ['toolbar-groups', 'The View, Auto-arrange and Filters groups of the toolbar.'],
       ['arrange-structured', 'The private house arranged with Structured: rows and columns, every line horizontal or vertical.'],
+    ],
+  },
+  {
+    id: 'model-link',
+    title: 'Share a model as a link',
+    intro: 'A link can carry a whole model, so that one click opens NetAtlas with it. The model is inside the link itself, after the `#`: nothing is uploaded and no server is involved.',
+    steps: [
+      '**File → Copy link to this model** copies the link. Send it, bookmark it or put it in a document. Opening it starts NetAtlas with the model, in the view you had.',
+      'The link carries the model **as it is now**, with unsaved changes. The message says so when there are any.',
+      'Where the browser does not allow copying (some browsers refuse it for a page opened from a file), a small window shows the link, selected, to copy by hand with `Ctrl+C`.',
+      'The model that a link opens has no file: **Save model as…** asks where to write it.',
+      '**File → Copy view-only link** makes the same link with `&mode=view` (an example link takes it too: `#example=<file>&mode=view`). It opens the model **view only**: a “View only” marker in the header, and every change refused with the reason: the Inspector and the YAML text, adding, deleting, renaming, undo, Auto-arrange, dragging a device or a port, and Save. You can still switch views, filter, search, focus, zoom and select (the form is read-only), use Analyze, Trace path, Communication and the simulation, export, and copy a link.',
+      '**File → Allow editing** (or the marker’s button) leaves view-only mode. Opening another model, or a link without `mode=view`, ends it too. **Copy link to this model** in a view-only window copies a normal link that opens for editing (its message says so); **Copy view-only link** keeps the mode.',
+    ],
+    notes: [
+      'The whole model, comments included, is in the link. It stays in the browser history (and in a synced history, on your other devices) and wherever the link is pasted: share it only as you would share the model.',
+      'View only is a convenience for showing a model, not protection: anyone can remove `&mode=view` from the address or choose **Allow editing**, and the whole model is in the link. To share a model that can’t be edited, share an export (the diagrams, the design report as HTML or PDF). Nothing you share stays secret: an export, too, carries most of the model (addresses, VLANs, ids).',
+      'A link from someone else is like a file from them: open it only from people you trust. The model can hold documentation links that lead anywhere, and nothing in it is checked beyond what opening a file checks.',
+      'The link keeps the address of the page without any `?…` part: a token or a signature in the page’s address does not travel in the link. If the page needs one, add it by hand.',
+      'Pasting a link into the address bar of a tab that already shows NetAtlas opens it there, asking first when the model has unsaved changes. The address bar names a linked model only while it is open: opening another model or closing it takes the link out, so a reload then starts empty.',
+      'A link is long (a compressed model written in letters and digits). Above about 8,000 characters mail and chat tools may cut it, and the message warns you; a saved file is safer for a large model. A model over 2 MiB cannot be made into a link, and a link that opens to more than 2 MiB is refused.',
+      'The start of the link is the address of the NetAtlas page that made it. Made from a file on your computer, it points to that file on your computer: another person needs the same `netatlas.html` at the same place, or you replace the start of the link with the address of their copy (everything from `#model=` on stays). A link that was cut or changed on its way opens nothing and says so.',
+      'A link cannot name a file on your disk: a page opened from a file may not read other files, in any browser, and NetAtlas loads nothing from outside.',
+      'To open a YAML file that lies on a web server, put the separate redirecter `tools/netatlas-open.html` (from the NetAtlas repository) next to `netatlas.html` and open `netatlas-open.html?model=<file>.yaml`: it reads the file from the same server and opens it here as such a link, view only unless you add `&mode=edit`. The address always opens the file as it is now. Without `model` it shows a page to choose a model from a `models.json` list, the view and the mode.',
+    ],
+  },
+  {
+    id: 'port-sides',
+    title: 'Choose where ports sit',
+    steps: [
+      'By default every port sits on the edge of its device that faces the device at the other end of its cable. You can limit a device to some edges, or put one port on an edge of its own.',
+      'With the mouse: drag a port to another edge of its device in the Physical view, or to the other side of its box in the Logical view. While you drag, the edges are marked and the nearest is highlighted; `Esc` cancels. Dropping saves the port’s side in the model (one undo step); dropping it where NetAtlas would put it anyway removes the setting. A cable end that names no interface can’t be placed: name its interface first.',
+      'In the Edit tab: a device’s **Placement & ports** section (right after Identity; its summary names the group, the tier and the edges) has **Ports on** (tick the edges its ports may use; at least one stays) and **Logical view: own port on**. **Right-click** a device in the diagram for the same choice: the menu has **Ports on** with the four edges (in the Logical view **Own port on**), stays open while you untick two, and its **Edit…** opens that section. A menu from the keyboard: select the device, then `Shift+F10` or the Menu key. An interface has **Side in the physical view** and **Side in the logical view**, each with *Automatic*. With a port selected these fields are the keyboard path: dragging needs the mouse.',
+      'In the model file, `port_sides: [left, right]` on a device keeps its ports in the Physical view on those edges. Each port then takes the allowed edge that faces its cable best.',
+      '`side: top` (or `bottom`, `left`, `right`) on an interface puts that port on that edge in the Physical view, even outside `port_sides`. On an aggregate it places the member ports. Opaque ports take `side` too.',
+      'The Logical view has ports only on the left and right of a box: `logical_side: left` or `right` on an interface fixes the side of the port beside its row, and on a device the side of its own port. Pinning a port in one view never moves it in the other.',
+    ],
+    notes: [
+      'The keys only place ports; nothing else reads them. A wrong value (`side: middle`, an empty `port_sides`, `logical_side: top`) is a warning, and the port is then placed automatically. A port pinned away from its cable is drawn with its cable going around the device.',
     ],
   },
 ];
@@ -741,6 +812,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+S / Ctrl+Shift+S', 'Save model / Save model as'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
   ['C', 'Connect the selected object'],
+  ['Shift+F10 / Menu', 'The selected device’s menu in the diagram: Connect from here, Ports on…, Edit…'],
   ['I', 'Analyze → Addressing'],
   ['Ctrl+K', 'Command palette (Cmd+K on a Mac)'],
   ['Shift+F', 'Focus on the selection, in the Focus window (Esc in the diagram exits)'],
@@ -750,6 +822,9 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+K → enable', 'Enable a protocol on the selected device'],
   ['A', 'Auto-arrange: Default'],
   ['+ / − / 0', 'Zoom in / out / fit (also F)'],
+  ['Shift+click / Ctrl+click', 'Add an object to the selection, or take it out (several are moved together)'],
+  ['Shift+drag', 'Select the objects in a rectangle (Shift+Ctrl+drag: add them)'],
+  ['Arrow keys', 'Pan the diagram; with objects selected, move them by 10 (Shift: 50)'],
   ['Esc', 'Clear the selection, cancel, close a tool window; in Analyze: cancel an editor, then let the evidence go; in the diagram: end a path or focus, then leave Analyze, Experiments or a simulation'],
 ];
 
@@ -803,9 +878,9 @@ function supportSection(doc: Document): HTMLElement {
 
 /** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
-  { title: 'Basics', ids: ['open', 'save', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
-  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'routes', 'protocols', 'switches', 'checks'] },
-  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'vpn-gateway', 'separation'] },
+  { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
+  { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'overview', 'results', 'spof', 'saved-views', 'experiments', 'expectations', 'trace', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
 ];
@@ -880,7 +955,7 @@ export function manualBody(doc: Document): HTMLElement {
   const keys = el(doc, 'section', { class: 'man-sec', id: 'man-keys', 'aria-labelledby': 'man-h-keys' });
   keys.appendChild(el(doc, 'h3', { id: 'man-h-keys', tabindex: '-1' }, ['Keyboard shortcuts']));
   keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['They work while the focus is not in a text field.']));
-  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect. A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
+  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect (on a device: a menu with Connect from here, Ports on… and Edit…). A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
   keys.appendChild(
     el(doc, 'table', { class: 'man-keys' }, [
       el(

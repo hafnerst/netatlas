@@ -11,7 +11,7 @@ import { relationStyle } from '../model/protocols';
 import { CATEGORIES, Category, Model, ProtocolDef } from '../model/types';
 import { isGuest } from '../model/virtual';
 import { compareNames } from '../model/order';
-import { deviceIcon, iconName, layerBadge, glyphFor } from './icons';
+import { deviceIcon, iconName, layerBadge, glyphFor, typeGlyph } from './icons';
 import { VNode, h } from './scene';
 import { View } from './session';
 import { NETWORK_COLOR, groupKindStyle, mediumStyle, speedWidth } from './style';
@@ -90,15 +90,15 @@ export function legendOf(model: Model, view: View, byName = false): Legend {
         items.push(...switchItems(model));
         continue;
       }
-      const plain = ds.filter((d) => glyphFor(d) === iconName(d.type, d.layer3));
+      const plain = ds.filter((d) => glyphFor(d) === typeGlyph(d.type, d.layer3));
       if (plain.length) {
         const kinds = Array.from(new Set(plain.map((d) => kindLabel(d)).filter((k): k is string => !!k))).sort();
-        items.push({ swatch: [deviceIcon(t, 11, 0, 22)], swatchH: 22, label: (deviceTypeLabel(t) || 'No type') + (kinds.length ? ` (${kinds.join(', ')})` : '') });
+        items.push({ swatch: [deviceIcon(typeGlyph(t), 11, 0, 22)], swatchH: 22, label: (deviceTypeLabel(t) || 'No type') + (kinds.length ? ` (${kinds.join(', ')})` : '') });
       }
       const variants = new Map<string, string>();
       for (const d of ds) {
         const g = glyphFor(d);
-        if (g === iconName(d.type, d.layer3) || variants.has(g)) continue;
+        if (g === typeGlyph(d.type, d.layer3) || variants.has(g)) continue;
         const purpose = d.purpose ? purposeDef(d.purpose) : undefined;
         const what = [purpose ? purpose.label : '', kindLabel(d) || ''].filter((x) => !!x).join(', ');
         variants.set(g, `${deviceTypeLabel(t)} · ${what || g}`);
@@ -139,9 +139,14 @@ export function legendOf(model: Model, view: View, byName = false): Legend {
         items.push({ swatch: [h('path', { class: 'ic-line', d: LINE, stroke: OP, 'stroke-width': 2.2, 'stroke-dasharray': '7 3', fill: 'none' }), h('path', { class: 'ic-arrow', d: 'M41 9L32 4.5L32 13.5Z', fill: OP })], label: 'Point to point: its technology and direction (USB 2.0 ↔, RS-232 →)' });
       if (model.interconnects.some((x) => x.topology === 'shared'))
         items.push({ swatch: [h('rect', { class: 'ic-bar', x: 3, y: 10, width: 38, height: 7, rx: 2, fill: 'none', stroke: OP, 'stroke-width': 1.6, 'stroke-dasharray': '5 2' }), h('path', { class: 'ic-line', d: 'M14 1V10M30 1V10', stroke: OP, 'stroke-width': 1.6, 'stroke-dasharray': '4 2', fill: 'none' })], label: 'Shared medium (a bus): its bar, a tap per participant' });
+      // (a signal or a power line looks different by its pattern and the mark by its label)
+      if (model.interconnects.some((x) => x.class === 'signal'))
+        items.push({ swatch: [h('path', { class: 'ic-line ic-signal', d: LINE, stroke: OP, 'stroke-width': 1.4, 'stroke-dasharray': '3 3', fill: 'none' }), h('path', { class: 'ic-mark', d: 'M17 9c1.2-4.5 2.5-4.5 3.3 0s2.1 4.5 3.3 0 1.1-2 1.4-2', stroke: OP, fill: 'none' })], label: 'Signal: thin, short dashes, a wave by its label (trigger, analog, encoder …)' });
+      if (model.interconnects.some((x) => x.class === 'power'))
+        items.push({ swatch: [h('path', { class: 'ic-line ic-power', d: LINE, stroke: OP, 'stroke-width': 3.6, 'stroke-dasharray': '12 3 2 3', fill: 'none' }), h('path', { class: 'ic-mark', d: 'M23 3L18.5 9.5h4.5L21 15L25.5 8.5h-4.5z', stroke: OP, fill: 'none' })], label: 'Power: thick, dash-dot, a bolt by its label (S supplies, L loads)' });
       items.push({ swatch: [h('path', { class: 'port opaque-port', d: 'M22 3.5L27.5 9L22 14.5L16.5 9Z', fill: OP })], label: 'Opaque port: no network stack' });
-      items.push({ swatch: [h('text', { x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700 }, 'C T M')], label: 'Role on it: Controller, Target, C/T both, Peer, Monitor (* system controller)' });
-      sections.push({ title: 'Non-IP interconnects', items, note: 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along them.' });
+      items.push({ swatch: [h('text', { x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700 }, 'C T M')], label: 'Role on it: Controller, Target, C/T both, Peer, Monitor (* system controller)' + (model.interconnects.some((x) => x.class === 'power') ? '; Supply, Load' : '') });
+      sections.push({ title: 'Non-IP interconnects', items, note: model.interconnects.some((x) => x.class !== 'data') ? 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along data interconnects only, never along signals or power.' : 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along them.' });
     }
     const groups = groupSection(model, byName);
     if (groups) sections.push(groups);

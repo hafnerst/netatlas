@@ -90,7 +90,7 @@ export async function editHeader(ctx: SelfTestContext): Promise<void> {
       'interaction help: folded by default; when opened, in two labelled groups (Pointer, Keyboard) listing every documented action',
       foldedByDefault && keys.open && keys.tagName === 'DETAILS' && /Mouse & keyboard/.test((keys.querySelector('summary') as HTMLElement).textContent || '') && groups.length === 2 &&
         groups.map((g) => (g.querySelector('h4') as HTMLElement).textContent).join() === 'Pointer,Keyboard' &&
-        pairs === 'Drag background: pan | Wheel: zoom | Drag node: move | Click: select | Right-click: connect | Esc: clear | /: find | Ctrl+K: command palette | F6: next panel | P / L: view | Ctrl+Z / Y: undo / redo | C: connect | Ctrl+S: save',
+        pairs === 'Drag background: pan | Wheel: zoom | Drag node: move | Click: select | Shift+click: select several | Shift+drag: select area | Right-click: connect (a device: its menu) | Esc: clear | Arrows: pan / move selected | /: find | Ctrl+K: command palette | F6: next panel | P / L: view | Ctrl+Z / Y: undo / redo | C: connect | Ctrl+S: save',
       pairs,
     );
     check('… readable: side by side in a wide panel, nothing outside it, no text below 10.5px', Math.abs(rect(groups[0]).top - rect(groups[1]).top) < 2 && keyMisfits().length === 0, keyMisfits().join('; '));

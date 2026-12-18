@@ -21,7 +21,7 @@
  * allowed on it implicitly.
  */
 import { Capabilities, DeviceLike, capabilities } from './capabilities';
-import { DEVICE_TYPE_IDS, deviceTypeLabel } from './device-types';
+import { DEVICE_TYPE_IDS, EQUIPMENT_TYPE_IDS, deviceTypeLabel } from './device-types';
 import type { Support } from './support';
 
 /** What a parameter holds, as written. */
@@ -68,6 +68,14 @@ export interface SvcList {
   item: string;
   required?: boolean;
   params: SvcParam[];
+}
+
+/** A placeholder for a secret: `<name>` or `${NAME}` (never the secret itself). Validation warns about anything else; an export prints only this. */
+export const SECRET_RE = /^(<[^<>\s][^<>]*>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$/;
+
+/** What an export prints for a value of a secret parameter (or a passphrase): the placeholder as written, never anything else. */
+export function secretShown(v: string): string {
+  return SECRET_RE.test(v.trim()) ? v.trim() : '(set, not shown)';
 }
 
 /** The values of a service (or of one entry), by key, as read. */
@@ -321,7 +329,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     badge: 'PTP',
     help: 'Precision Time Protocol (IEEE 1588-2008): an ordinary, boundary or transparent clock.',
     support: { level: 'modeled', does: 'PTPv2 of IEEE 1588-2008, its Default delay request-response profile over UDP/IPv4 multicast, two-step: Announce and the best master clock algorithm, Sync and Follow_Up, Delay_Req and Delay_Resp, port states, boundary clocks, end-to-end transparent clocks (residence time), the offset and path delay from the modelled timestamps.', not: 'clock accuracy is not verified: the estimates follow the modelled timestamps; no one-step, peer delay, gPTP / IEEE 802.1AS, other profiles, TSN, management messages, holdover quality; IEEE 1588-2019 (PTP version 2.1, the edition that replaced 2008) is not modeled beyond what it shares with 2008: its High Accuracy profile, special ports and mixed unicast / multicast mode are missing, and the messages carry no minor version.' },
-    types: ['endpoint', 'server', 'storage', 'system', 'switch', 'router', 'firewall'],
+    types: ['endpoint', 'server', 'storage', 'system', 'switch', 'router', 'firewall', ...EQUIPMENT_TYPE_IDS],
     needs: (c, d) => (d.type === 'system' && !c.host && !c.l2Forward && !c.l3Forward ? 'only a System that is a host or a forwarder keeps a PTP clock' : !c.ipStack ? 'PTP over UDP/IPv4 needs an IP stack' : null),
     params: [
       { key: 'clock', label: 'Clock function', type: 'enum', required: true, options: [{ id: 'ordinary', label: 'Ordinary clock (one port)' }, { id: 'boundary', label: 'Boundary clock (several ports)' }, { id: 'transparent', label: 'Transparent clock (end-to-end)' }], help: 'Ordinary: one port. Boundary: synchronized on one port, a source on others. Transparent: corrects.' },
@@ -362,7 +370,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     badge: 'APP',
     help: 'Its applications: listeners, clients, periodic messages, MQTT clients.',
     support: { level: 'modeled', does: 'Each application’s profile: listeners, TCP and UDP clients, periodic messages, MQTT clients (see each profile); one that starts with the simulation starts once, when its device is operational; one outcome per original message, retries counted apart; Stop while its last message is on its way.', not: 'payload contents and application semantics: a name such as Modbus TCP labels it only.' },
-    types: [...SERVERS, 'storage', 'system', 'endpoint'],
+    types: [...SERVERS, 'storage', 'system', 'endpoint', ...EQUIPMENT_TYPE_IDS],
     needs: hostOnly,
     params: [],
     custom: true,
@@ -407,7 +415,9 @@ export function serviceEligibility(s: SvcDef, d: DeviceLike): string | null {
   // a Security gateway runs nothing but its Domain separation: nothing passes its boundary by a service
   if (c.securityGateway && s.id !== 'separation') return 'a Security gateway runs no services: nothing may bypass its Domain separation';
   if (s.types.indexOf(d.type) < 0) {
-    const who = s.types.map((t) => deviceTypeLabel(t)).filter((x) => !!x);
+    // (the equipment types, when all may, as one entry)
+    const eq = EQUIPMENT_TYPE_IDS.every((t) => s.types.indexOf(t) >= 0);
+    const who = s.types.filter((t) => !eq || EQUIPMENT_TYPE_IDS.indexOf(t) < 0).map((t) => deviceTypeLabel(t)).filter((x) => !!x).concat(eq ? ['equipment'] : []);
     return `${s.label} runs on ${listText(who)}${s.builtIn && s.builtIn.length ? ` (built into ${listText(s.builtIn.map((t) => deviceTypeLabel(t)))})` : ''}`;
   }
   return s.needs ? s.needs(c, d) : null;

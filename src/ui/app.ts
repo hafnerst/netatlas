@@ -6,12 +6,17 @@
  * letting the browser download a new copy. Nothing is transmitted.
  */
 import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
-import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, ifaceSchemaKind } from '../editor/document';
+import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, Path, ifaceSchemaKind } from '../editor/document';
 import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
+import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } from '../diagram/multi-select';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
+import { LogicalSide, SIDES, Side } from '../model/port-sides';
+import { DeviceMenu } from './device-menu';
+import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
+import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, hashParams, linkBase, wantsViewOnly } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
 import type { IconName } from './dom';
 import { AnalyzeController, AnalyzeHost } from './analyze-controller';
@@ -24,8 +29,15 @@ import { CommTask } from './comm-task';
 import { ResilienceTask } from './resilience-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
+import { GHOST_ID, canHaveDoc, drawGhost } from './doc-ghost';
+import { docRawOf } from '../diagram/doc-badges';
 import { docOpenUrl } from '../model/doc-link';
-import { ThemeController, themeButtonText } from './theme';
+import { ThemeController, applyTheme, themeButtonText } from './theme';
+import { ReportDiagram, designReportHtml, designReportPdf, reportViews, viewCaption } from './design-report';
+import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
+import { svgToVectors } from './vector-walk';
+import type { VectorPicture } from '../model/vector-picture';
+import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
@@ -108,6 +120,10 @@ function stepNote(what: string, step: string | null): string {
 }
 
 const KEYS_KEY = 'netatlas.keysCard';
+/** an arrow key moves the selection this far (Shift: five times as far); Structured's grid (layout/strategies.ts GRID) */
+const NUDGE_STEP = 10;
+/** a press this close to a group's frame (screen pixels, inside it) or on its title drags the group; further in, the canvas pans */
+const FRAME_GRIP = 8;
 
 export const DOCK_KEY = 'netatlas.simPanelHeight3';
 /** the senders chosen in Start simulation… or the Simulation setup, for the next start in this browser session (null: every device) */
@@ -118,6 +134,8 @@ export const DOCK_ROWS = 3;
 const DOCK_MARGIN = 6;
 /** the protocols switched off in Start simulation… or the Simulation setup, for the next start in this browser session */
 const SIM_HIDDEN_KEY = 'netatlas.sim.hidden';
+/** why a model opened from a view-only link can't be edited (a convenience: removing mode=view from the address allows it too) */
+const VIEW_LOCK = 'View only: this model was opened from a view-only link. File → Allow editing changes that.';
 const SIM_LOCK = 'Editing is paused during a simulation: the diagram shows a simulated state, not the model. Exit the simulation (Esc) to edit.';
 
 export interface LoadOutcome {
@@ -247,6 +265,7 @@ export class App {
     this.editor = new Editor(doc, {
       changed: (note) => this.afterEdit(note),
       selected: (sel) => this.editorSelected(sel),
+      placeHint: (anchor) => this.placeHint(anchor),
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
       openDoc: (href) => this.openDocLink(href),
@@ -302,6 +321,154 @@ export class App {
   }
 
   /**
+   * Open the model of a "#model=" link (the parameter's value, see model/model-link.ts) through the normal
+   * load: the same validation as a file. The model has no file: Save model as… asks where to write it.
+   * A link that can't be read opens nothing and says why (on the start screen, or in a dialog over an open model).
+   */
+  async openModelLink(param: string, view?: string | null, replace = false, viewOnly = false): Promise<LoadOutcome> {
+    const none: LoadOutcome = { ok: false, errors: [], warnings: [] };
+    const r = await decodeModelLink(param);
+    if ('error' in r) {
+      if (this.mdoc) {
+        void this.dialog({ help: 'open', title: 'Could not open the link', body: [r.error, ' Your current model is unchanged.'], buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
+        this.dropModelFragment();
+        return none;
+      }
+      return this.fail('the linked model', [{ severity: 'error', line: 0, path: '', message: r.error }], [], 'The link could not be read, so nothing was opened. Nothing was sent anywhere: the model is inside the link.');
+    }
+    if (this.mdoc) {
+      // at the start the link opens only if nothing was opened while it was decoded; a link entered later asks first
+      if (!replace) {
+        this.toast('The link was not opened: a model was opened meanwhile.');
+        this.dropModelFragment();
+        return none;
+      }
+      if (!(await this.confirmDiscard('Opening a link'))) {
+        this.dropModelFragment();
+        return none;
+      }
+    }
+    const out = this.fromAddress(() => this.loadText(r.text, 'linked-model.yaml', 'example'));
+    if (out.ok && (view === 'logical' || view === 'physical')) this.setView(view);
+    // "&mode=view": opened for viewing only (any other value of mode is ignored)
+    if (out.ok && viewOnly) this.setViewOnly(true);
+    return out;
+  }
+
+  /** a model is being loaded from the address's own link: the address keeps it */
+  private linkLoad = false;
+
+  /** the open model came from a view-only link: nothing edits it, until File → Allow editing (a convenience, not protection) */
+  private viewOnly = false;
+
+  /** Is the open model view only? */
+  isViewOnly(): boolean {
+    return this.viewOnly && !!this.mdoc;
+  }
+
+  /** Run a load that the address's own link asks for (the address keeps its parameters while it runs). */
+  fromAddress<T>(load: () => T): T {
+    this.linkLoad = true;
+    try {
+      return load();
+    } finally {
+      this.linkLoad = false;
+    }
+  }
+
+  /**
+   * Turn view-only mode on or off for the open model. On: every edit, a drag, Save and the Simulation settings
+   * are refused, with the reason. Off: the lock is lifted, and "mode=view" leaves the address.
+   */
+  setViewOnly(on: boolean): void {
+    if (this.viewOnly === on) return;
+    this.viewOnly = on;
+    if (!on) this.dropViewMode();
+    if (!this.mdoc) return;
+    this.cancelConnection();
+    this.editor.draft = null;
+    this.syncLock();
+    this.renderSide();
+    this.renderOutline();
+    this.updateChrome();
+    this.tbFit.invalidate();
+    this.tbFit.layout();
+  }
+
+  /** "mode=view" leaves the address (the rest of the fragment stays). */
+  private dropViewMode(): void {
+    const win = this.doc.defaultView;
+    if (!win || this.linkLoad || !/(^#|&)mode=/.test(win.location.hash)) return;
+    const rest = win.location.hash.replace(/^#/, '').split('&').filter((x) => !/^mode=/.test(x)).join('&');
+    try {
+      win.history.replaceState(null, '', win.location.pathname + win.location.search + (rest ? '#' + rest : ''));
+    } catch {
+      // a page that may not change its address keeps it
+    }
+  }
+
+  /**
+   * The address bar must not name a model that is no longer the one on screen: when another model is opened or
+   * the model is closed, "#model=…" is taken out of the address (a reload then starts empty). It stays while the
+   * linked model is open, so a reload reopens it.
+   */
+  private dropModelFragment(): void {
+    const win = this.doc.defaultView;
+    if (!win || this.linkLoad || !/(^#|&)model=/.test(win.location.hash)) return;
+    try {
+      win.history.replaceState(null, '', win.location.pathname + win.location.search);
+    } catch {
+      // a page that may not change its address keeps it
+    }
+  }
+
+
+  /**
+   * File → Copy link to this model: a link that opens the model as it is now (unsaved edits included).
+   * Where the browser refuses the clipboard, the link is shown in a dialog, selected, to copy by hand.
+   */
+  async copyModelLink(viewOnlyLink = false): Promise<boolean> {
+    const d = this.mdoc;
+    if (!d) return false;
+    const enc = await encodeModelLink(d.exportText());
+    if ('error' in enc) {
+      this.toast(enc.error);
+      return false;
+    }
+    const view = this.session ? this.session.state.view : 'physical';
+    const link = `${linkBase(this.doc.defaultView ? this.doc.defaultView.location.href : '')}#model=${enc.param}&view=${view}${viewOnlyLink ? '&mode=view' : ''}`;
+    const notes = [`Link of ${link.length.toLocaleString('en-US')} characters.`];
+    if (d.dirty) notes.push('It holds the model as it is now, with your unsaved changes.');
+    if (link.length > MODEL_LINK_WARN_LENGTH) notes.push('Mail and chat tools may cut a link this long; a saved file is safer for a large model.');
+    if (viewOnlyLink) notes.push('It opens the model for viewing only: a convenience, not protection, as anyone can remove “mode=view” from the address.');
+    else if (this.viewOnly) notes.push('It opens the model for editing; Copy view-only link keeps it view only.');
+    notes.push('The whole model, comments included, is in the link: it stays in browser history and wherever you paste it.');
+    const nav = this.doc.defaultView ? this.doc.defaultView.navigator : null;
+    try {
+      if (!nav || !nav.clipboard) throw new Error('no clipboard');
+      await nav.clipboard.writeText(link);
+      this.toast('Link copied. ' + notes.join(' '));
+      return true;
+    } catch {
+      const ta = el(this.doc, 'textarea', { class: 'dl-link', readonly: 'readonly', rows: '5', 'aria-label': viewOnlyLink ? 'View-only link to this model' : 'Link to this model', spellcheck: 'false' }) as HTMLTextAreaElement;
+      ta.value = link;
+      const done = this.dialog({
+        help: 'open',
+        title: viewOnlyLink ? 'Copy the view-only link' : 'Copy the link',
+        body: ['The browser did not allow copying here. Copy the link below (Ctrl+C); it is selected.', ta, el(this.doc, 'p', { class: 'small' }, [notes.join(' ')])],
+        buttons: [{ label: 'Close', value: 'ok', kind: 'primary' }],
+        focus: 'textarea',
+        ready: () => {
+          ta.focus();
+          ta.select();
+        },
+      });
+      await done;
+      return false;
+    }
+  }
+
+  /**
    * File → Open model…: the browser's open picker where there is one (the
    * model is then linked to the file, if the page may write it), else the
    * file input. Cancelling the picker changes nothing.
@@ -332,7 +499,8 @@ export class App {
   }
 
   /** Input that cannot be edited (YAML syntax error, not UTF-8 …): keep the current model, explain why. */
-  private fail(name: string, errors: Issue[], lines: string[]): LoadOutcome {
+  private fail(name: string, errors: Issue[], lines: string[], lead = ''): LoadOutcome {
+    this.loadErrorLead = lead;
     this.loadErrors = errors;
     this.loadErrorName = name;
     if (!this.mdoc) this.tab = 'problems';
@@ -351,6 +519,10 @@ export class App {
   }
 
   private openDoc(doc: ModelDoc, link: { handle?: WritableFile | null; example?: number } = {}): void {
+    this.dropModelFragment();
+    // another model ends view-only mode (the link's own load sets it again afterwards)
+    this.viewOnly = false;
+    this.dropViewMode();
     const prevView = this.session ? this.session.state.view : 'physical';
     this.cancelConnection();
     this.mdoc = doc;
@@ -507,6 +679,8 @@ export class App {
     if (show) {
       const menu = entry.closest('.dropdown') as HTMLElement | null;
       if (menu) this.keepInWindow(menu);
+      // a menu that scrolls (a short window, or many entries) shows the whole submenu that was just opened
+      if (menu && menu.scrollHeight > menu.clientHeight && typeof sub.scrollIntoView === 'function') sub.scrollIntoView({ block: 'nearest' });
       if (focus) {
         const first = sub.querySelector('button:not(:disabled)') as HTMLElement | null;
         if (first) first.focus();
@@ -717,14 +891,16 @@ export class App {
     if (d && note !== 'filter' && note !== 'select') {
       const model = d.result.model;
       if (model) {
-        if (this.session) this.session.setModel(model);
+        const place = this.placed;
+        this.placed = null;
+        if (this.session) this.session.setModel(model, place);
         else this.session = new Session(model);
       } else this.session = null;
       this.computeErrorRefs();
       // a device's Simulation settings (the edit allowed during a simulation, or its undo) apply there at once
       if (this.simCtl && model) this.simCtl.modelChanged(model);
-      // keep the diagram selection in step with the editor
-      if (this.session) this.session.select(this.editor.selectedRef());
+      // keep the diagram selection in step with the editor (a set of objects stays while its primary is the editor's)
+      if (this.session && !(this.session.state.multi.length && this.editor.selectedRef() === this.session.state.selected)) this.session.select(this.editor.selectedRef());
       this.render();
       // an open Analyze window shows its result as computed, marked outdated when the edit concerns it (Refresh computes it again)
       if (model) this.refreshWindow();
@@ -859,6 +1035,7 @@ export class App {
    * unsaved state, and says so.
    */
   async saveModel(): Promise<SaveResult> {
+    if (this.viewOnly) return this.refuseSave();
     const d = this.mdoc;
     const h = this.handle;
     if (!d || !h) return 'failed';
@@ -885,7 +1062,14 @@ export class App {
    * instead, after saying so: the copy is not linked, Save model stays
    * unavailable. Cancelling changes nothing.
    */
+  /** Save is refused in view-only mode: the reason is said. */
+  private refuseSave(): SaveResult {
+    this.toast(VIEW_LOCK);
+    return 'failed';
+  }
+
   async saveModelAs(): Promise<SaveResult> {
+    if (this.viewOnly) return this.refuseSave();
     const d = this.mdoc;
     if (!d) return 'failed';
     const pick = this.fileAccess.saveFile;
@@ -1058,6 +1242,9 @@ export class App {
    * starts clean.
    */
   closeModel(): void {
+    this.dropModelFragment();
+    this.viewOnly = false;
+    this.dropViewMode();
     this.docMenu.close();
     this.cancelConnection();
     this.mdoc = null;
@@ -1188,7 +1375,7 @@ export class App {
       const on = !!keep && keep.has(ref);
       e.classList.toggle('hl', on);
       e.classList.toggle('dim', !!keep && !on);
-      e.classList.toggle('selected', !!s.state.selected && ref === s.state.selected);
+      e.classList.toggle('selected', (!!s.state.selected && ref === s.state.selected) || s.state.multi.indexOf(ref) >= 0);
       e.classList.toggle('has-error', this.errorRefs.has(ref));
       const main = !!tr && tr.main.has(ref);
       const alt = !!tr && !main && tr.alt.has(ref);
@@ -1235,6 +1422,29 @@ export class App {
       if (t.textContent !== text) t.textContent = text;
       t.classList.toggle('lease-on', !!mark);
     }
+    this.syncDocGhost();
+  }
+
+  /**
+   * The ghost link icon on the selected object that has no documentation link (screen only, never exported):
+   * only in the Edit workspace, with one object selected (not several), while editing is allowed (not view only, no simulation).
+   */
+  private syncDocGhost(): void {
+    const s = this.session;
+    const sel = s ? s.state.selected : null;
+    const show = !!s && !!sel && !s.state.multi.length && this.ws === 'edit' && !this.isViewOnly() && !this.editLock() && canHaveDoc(sel) && docRawOf(s.model, sel.indexOf('hub:') === 0 ? 'relation:' + sel.slice(4) : sel).length === 0;
+    drawGhost(this.viewport, this.doc, show ? sel : null);
+  }
+
+  /** The ghost icon was clicked: the Edit tab on that object, the first empty Documentation link field focused. */
+  private addDocLinkFor(ref: string): void {
+    if (this.editLock() || this.isViewOnly()) return;
+    this.$('tooltip').hidden = true;
+    this.showTab('edit');
+    const inp = Array.prototype.find.call(this.$('side-body').querySelectorAll('[data-doc-list] input[data-t="doc-link"]'), (i: HTMLInputElement) => i.value === '') as HTMLInputElement | undefined;
+    if (!inp) return;
+    inp.focus();
+    if (typeof inp.scrollIntoView === 'function') inp.scrollIntoView({ block: 'nearest' });
   }
 
   /** Select from the diagram, search or details links. */
@@ -1249,15 +1459,40 @@ export class App {
     const cg = ref && ref.indexOf('device:') === 0 ? collapsedGroup(ref.slice(7)) : null;
     if (cg !== null) ref = 'group:' + cg;
     this.session.select(ref);
+    this.selectionShown(!!ref, detail);
+    if (reveal && ref) this.reveal(ref);
+  }
+
+  /** The session's selection changed: the Inspector, the highlight, the lists and the commands follow it. */
+  private selectionShown(chosen: boolean, detail: SelDetail | null = null): void {
+    if (!this.session) return;
     this.editor.selectRef(this.session.state.selected);
     this.editor.setDetail(this.session.state.selected ? detail : null);
-    if (ref && this.session.state.selected && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
+    if (chosen && this.session.state.selected && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
     this.applyHighlight();
     this.renderOutline();
     this.renderSide();
     this.updateChrome();
-    if (reveal && ref) this.reveal(ref);
     if (this.simCtl) this.simCtl.selectionChanged();
+  }
+
+  /** Shift/Ctrl+click on a movable object in the diagram: it joins the selection, or leaves it. */
+  toggleSelect(ref: string): void {
+    if (!this.session) return;
+    this.session.toggleSelect(ref);
+    this.selectionShown(true);
+  }
+
+  /** The objects a selection rectangle holds: they become the selection, or (add) join it. */
+  selectRefs(refs: string[], add = false): void {
+    if (!this.session) return;
+    this.session.selectRefs(refs, add);
+    this.selectionShown(true);
+  }
+
+  /** The objects selected (several, one, or none). */
+  selection(): string[] {
+    return this.session ? this.session.selection() : [];
   }
 
   private reveal(ref: string): void {
@@ -1379,6 +1614,35 @@ export class App {
     this.applyZoom();
   }
 
+  /** the hint last given to a creating edit, for the filtered view's temporary positions (cleared by the edit's render) */
+  private placed: { view: 'physical' | 'logical'; at: { x: number; y: number } } | null = null;
+
+  /**
+   * Where a new diagram object appears: the middle of the visible diagram in the current view. For Duplicate (`anchor`:
+   * the original's id) beside the original when it is inside the visible diagram. Null while the diagram is hidden (a
+   * small window showing another region): the object is then placed by the usual rule (next to its neighbors, else
+   * in a row below everything).
+   */
+  private placeHint(anchor?: string): { view: 'physical' | 'logical'; at: { x: number; y: number } } | null {
+    this.placed = null;
+    const d = this.mdoc;
+    if (!d || !this.session) return null;
+    const box = this.svg.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    const view = this.session.state.view === 'logical' ? 'logical' : 'physical';
+    const banner = this.doc.getElementById('mode-banner');
+    const top = banner && !banner.hidden ? banner.getBoundingClientRect().height : 0;
+    let at = this.toWorld(box.left + box.width / 2, box.top + top + (box.height - top) / 2);
+    const own = anchor ? d.displayedPositions(view).get(anchor) : undefined;
+    if (own) {
+      const sx = own.x * this.zoom.k + this.zoom.tx;
+      const sy = own.y * this.zoom.k + this.zoom.ty;
+      if (sx > 0 && sx < box.width && sy > top && sy < box.height) at = { x: own.x, y: own.y };
+    }
+    this.placed = { view, at };
+    return this.placed;
+  }
+
   private toWorld(clientX: number, clientY: number): { x: number; y: number } {
     const r = this.svg.getBoundingClientRect();
     return { x: (clientX - r.left - this.zoom.tx) / this.zoom.k, y: (clientY - r.top - this.zoom.ty) / this.zoom.k };
@@ -1438,11 +1702,11 @@ export class App {
     const index = a ? a.getAttribute('data-index') : null;
     this.editor.renderOutline(box, this.selectionContext());
     applyRoving(box, this.outlineStops);
-    if (this.editLock() && this.simulation) {
+    if (this.editLock() && (this.simulation || this.viewOnly)) {
       const edits = box.querySelectorAll('[data-act="add-entity"], [data-act="dup-entity"], [data-act="del-entity"]');
       for (let i = 0; i < edits.length; i++) {
         (edits[i] as HTMLButtonElement).disabled = true;
-        edits[i].setAttribute('title', 'Editing is paused during the simulation');
+        edits[i].setAttribute('title', this.viewOnly ? VIEW_LOCK : 'Editing is paused during the simulation');
       }
     }
     if (act !== 'select' && act !== 'dup-entity' && act !== 'del-entity') return;
@@ -1467,10 +1731,12 @@ export class App {
       if (on) body.setAttribute('aria-labelledby', tabs[i].id);
     }
     if (this.tabOverflow) this.tabOverflow.layout(this.tab);
+    // several objects selected in the diagram: the Edit tab shows their card instead of a form
+    this.editor.multi = s ? s.state.multi : [];
     const focus = captureFocus(this.doc);
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
     // the notice and the read-only form only while a simulation runs
-    else if (this.tab === 'edit' && this.mdoc.lock && this.simulation) this.renderLockedEdit(body);
+    else if (this.tab === 'edit' && this.mdoc.lock && (this.simulation || this.viewOnly)) this.renderLockedEdit(body);
     else if (this.tab === 'edit') this.editor.renderInspector(body);
     else if (this.tab === 'yaml') this.renderYaml(body);
     else if (!s) mount(body, { tag: 'p', attrs: { class: 'muted' }, children: [], text: 'Nothing to show: the model has too many errors to be drawn. See Problems.' });
@@ -1496,6 +1762,11 @@ export class App {
 
   /** A notice that editing is paused, with a way out, above the Edit tab's form (read-only: every control in it is disabled). */
   private lockNotice(what: string): HTMLElement {
+    if (this.viewOnly) {
+      const allow = el(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'file.allowedit' }, ['Allow editing']);
+      allow.addEventListener('click', () => this.setViewOnly(false));
+      return el(this.doc, 'div', { class: 'lock-note', role: 'note' }, [el(this.doc, 'p', {}, [el(this.doc, 'strong', {}, ['View only.']), ` ${what}`]), allow]);
+    }
     const exit = el(this.doc, 'button', { type: 'button', class: 'primary', 'data-command': 'sim.exit' }, ['Exit simulation']);
     exit.addEventListener('click', () => void this.exitSimulation());
     return el(this.doc, 'div', { class: 'lock-note', role: 'note' }, [
@@ -1506,12 +1777,15 @@ export class App {
 
   private renderLockedEdit(body: HTMLElement): void {
     while (body.firstChild) body.removeChild(body.firstChild);
-    body.appendChild(this.lockNotice('The diagram shows a simulated state, not the model. Exit the simulation to edit; the form below is read-only, except a device’s Simulation settings.'));
-    // the documented exception: a device's Simulation section stays editable (its changes apply in the simulation at once)
-    const sim = el(this.doc, 'div', { class: 'inspector sim-live' });
-    if (this.editor.renderSimSection(sim)) body.appendChild(sim);
+    if (this.viewOnly) body.appendChild(this.lockNotice('This model was opened from a view-only link, so the form below is read-only. Allow editing lets you change it.'));
+    else {
+      body.appendChild(this.lockNotice('The diagram shows a simulated state, not the model. Exit the simulation to edit; the form below is read-only, except a device’s Simulation settings.'));
+      // the documented exception: a device's Simulation section stays editable (its changes apply in the simulation at once)
+      const sim = el(this.doc, 'div', { class: 'inspector sim-live' });
+      if (this.editor.renderSimSection(sim)) body.appendChild(sim);
+    }
     const fs = el(this.doc, 'fieldset', { class: 'locked-form', disabled: '' });
-    fs.appendChild(el(this.doc, 'legend', { class: 'sr-only' }, ['The selected object (read-only during the simulation)']));
+    fs.appendChild(el(this.doc, 'legend', { class: 'sr-only' }, [this.viewOnly ? 'The selected object (read-only: view only)' : 'The selected object (read-only during the simulation)']));
     const box = el(this.doc, 'div');
     fs.appendChild(box);
     body.appendChild(fs);
@@ -1527,11 +1801,11 @@ export class App {
     const d = this.mdoc as ModelDoc;
     const ta = el(this.doc, 'textarea', { id: 'yaml-src', spellcheck: 'false', 'aria-label': 'YAML source of the whole model', 'aria-describedby': 'yaml-sel', wrap: 'off' }) as HTMLTextAreaElement;
     ta.value = this.editor.sourceDraft !== null ? this.editor.sourceDraft : d.exportText();
-    const locked = !!d.lock && !!this.simulation;
+    const locked = !!d.lock && (!!this.simulation || this.viewOnly);
     if (locked) ta.readOnly = true;
     body.appendChild(
       el(this.doc, 'div', { class: 'yaml-tab' }, [
-        locked ? this.lockNotice('The text is read-only until you exit the simulation.') : null,
+        locked ? this.lockNotice(this.viewOnly ? 'The text is read-only.' : 'The text is read-only until you exit the simulation.') : null,
         el(this.doc, 'p', { class: 'muted small' }, [
           'The whole model as exported. Edit it and press Apply; comments and key order are kept.',
         ]),
@@ -1846,14 +2120,18 @@ export class App {
     }
   }
 
+  /** a line for the "could not open" page that replaces the one about a file (a link that can't be read) */
+  private loadErrorLead = '';
+
   private showLoadErrors(): void {
     const box = this.$('errors');
     while (box.firstChild) box.removeChild(box.firstChild);
     const n = this.loadErrors.length;
     box.appendChild(el(this.doc, 'h2', {}, [`Could not open ${this.loadErrorName || 'the file'}`]));
+    const lead = this.loadErrorLead;
     box.appendChild(
       el(this.doc, 'p', { class: 'muted' }, [
-        `${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
+        lead || `${n} error${n === 1 ? '' : 's'} found. This file cannot be edited until it is valid YAML in the supported subset. Nothing was sent anywhere — the file was only read locally.`,
       ]),
     );
     box.appendChild(this.issueList(this.loadErrors, this.sourceLines));
@@ -1871,6 +2149,7 @@ export class App {
     if (this.mdoc) return;
     this.loadErrors = [];
     this.loadErrorName = '';
+    this.loadErrorLead = '';
     this.updateChrome();
   }
 
@@ -1933,7 +2212,7 @@ export class App {
     redoBtn.disabled = !d || !d.canRedo() || d.undoLocked(true);
     // each one names its step ("Undo: Add device"; the tooltip adds the key), or says why there is nothing to do
     const stepName = (verb: 'Undo' | 'Redo', keys: string, label: string | null, locked: boolean): [string, string] => {
-      const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? `${verb}: paused during the simulation` : `${verb}: ${label}`;
+      const name = !d || !label ? `Nothing to ${verb.toLowerCase()}` : locked ? (this.viewOnly ? `${verb}: not in view only` : `${verb}: paused during the simulation`) : `${verb}: ${label}`;
       return [name, `${name} (${keys})`];
     };
     const [undoName, undoTip] = stepName('Undo', 'Ctrl+Z', d ? d.canUndo() : null, !!d && d.undoLocked());
@@ -1946,6 +2225,7 @@ export class App {
     // exporting needs a diagram: a model that could be drawn
     this.syncCommands();
     this.updateModeBanner();
+    this.updateViewPill();
     if (!s && this.findOpen) this.closeFind();
     const st = this.$('status');
     while (st.firstChild) st.removeChild(st.firstChild);
@@ -2785,6 +3065,19 @@ export class App {
       const hint = b.querySelector('.mi-hint');
       if (hint && c.keys) hint.textContent = keyLabel(c.keys, mac);
     }
+    // an entry whose submenu holds commands (Export → Design report ▸ HTML…, PDF…) is available while one of them is;
+    // otherwise it is disabled with their reason, and its submenu closes (setSubmenu never opens a disabled one)
+    const parents = this.doc.querySelectorAll('.dropdown.menu [aria-haspopup="menu"][aria-controls]');
+    for (let i = 0; i < parents.length; i++) {
+      const entry = parents[i] as HTMLButtonElement;
+      const sub = this.doc.getElementById(entry.getAttribute('aria-controls') || '');
+      const items = sub ? (Array.prototype.slice.call(sub.querySelectorAll('button')) as HTMLButtonElement[]) : [];
+      if (!items.length || !items.every((b) => b.hasAttribute('data-command'))) continue;
+      const enabled = items.filter((b) => !b.disabled);
+      entry.disabled = !enabled.length;
+      entry.title = enabled.length ? entry.getAttribute('data-title') || '' : items[0].title;
+      if (entry.disabled && entry.getAttribute('aria-expanded') === 'true') this.setSubmenu(entry, false);
+    }
   }
 
   /** The name of the model file this page may write (Save model), or null. */
@@ -3064,6 +3357,26 @@ export class App {
     }
   }
 
+  /** The header's "View only" marker with its way out (File → Allow editing). */
+  private updateViewPill(): void {
+    const pill = this.$('view-pill');
+    const on = this.isViewOnly();
+    const was = !pill.hidden;
+    pill.hidden = !on;
+    this.doc.body.toggleAttribute('data-view-only', on);
+    // File → Allow editing is in the menu only while the model is view only
+    this.$('btn-allow-edit').hidden = !on;
+    if (on) {
+      pill.title = VIEW_LOCK + ' (A convenience, not protection.)';
+      const b = this.$<HTMLButtonElement>('view-pill-edit');
+      b.disabled = false;
+    }
+    if (was !== on && this.tbFit) {
+      this.tbFit.invalidate();
+      this.tbFit.layout();
+    }
+  }
+
   /** The banner over the diagram while an analysis mode is on: a row for focus mode, a row for the path trace. */
   private updateModeBanner(): void {
     const s = this.session;
@@ -3194,7 +3507,10 @@ export class App {
   private endForNewModel(): void {
     const sim = this.simulation;
     this.simulation = null;
-    if (this.mdoc) this.mdoc.lock = '';
+    if (this.mdoc) {
+      this.mdoc.lock = '';
+      this.mdoc.readOnly = '';
+    }
     if (sim) sim.stop();
     if (this.tw) this.tw.close();
     this.resetModelResults();
@@ -3813,8 +4129,12 @@ export class App {
   /** The editing core is locked while a simulation is on. */
   private syncLock(): void {
     const d = this.mdoc;
-    if (d) d.lock = this.simulation && this.session ? SIM_LOCK : '';
+    if (d) {
+      d.lock = this.viewOnly ? VIEW_LOCK : this.simulation && this.session ? SIM_LOCK : '';
+      d.readOnly = this.viewOnly ? VIEW_LOCK : '';
+    }
     if (this.session) this.session.setSimulated(this.simFailure());
+    this.syncDocGhost();
   }
 
   /** End simulation mode: the model's own state, and editing again. */
@@ -5272,6 +5592,12 @@ export class App {
     // closing / reloading the tab with unsaved edits
     const win = doc.defaultView;
     if (win) {
+      // a "#model=" link entered in this tab (the page itself is not reloaded): opens it, asking first when there are unsaved changes
+      win.addEventListener('hashchange', () => {
+        const p = hashParams(win.location.hash);
+        const m = p.get('model');
+        if (m !== undefined) void this.openModelLink(m, p.get('view'), true, wantsViewOnly(p));
+      });
       win.addEventListener('beforeunload', (e) => {
         if (this.mdoc && this.mdoc.dirty) {
           e.preventDefault();
@@ -5658,6 +5984,11 @@ export class App {
         else this.select(null);
       }
       else if (e.key.indexOf('Arrow') === 0) {
+        // with objects selected in the diagram, the arrow keys move them (and no longer pan)
+        if (this.nudgeSelection(e)) {
+          e.preventDefault();
+          return;
+        }
         const d = 60;
         if (e.key === 'ArrowLeft') this.zoom.tx += d;
         if (e.key === 'ArrowRight') this.zoom.tx -= d;
@@ -5892,6 +6223,7 @@ export class App {
 
   private wireConnect(): void {
     const bar = this.$('connect-bar');
+    this.deviceMenu = this.makeDeviceMenu();
     const pick = this.$<HTMLSelectElement>('connect-pick');
     const go = (): void => {
       if (pick.value) this.completeConnection(pick.value);
@@ -5911,7 +6243,9 @@ export class App {
         this.cancelConnection(true);
       }
     });
-    // a right-click on a device or interface is ours; anywhere else the browser's menu stays
+    // a right-click on a device or interface is ours; anywhere else the browser's menu stays. During a connection it
+    // completes it. Otherwise a port starts one at once (the common case: a cable from this port), and a device opens
+    // its menu: Connect from here, Ports on…, Edit…
     this.svg.addEventListener('contextmenu', (e) => {
       if (!this.session) return;
       const t = (e.target as Element).closest('[data-endpoint]');
@@ -5924,35 +6258,215 @@ export class App {
       const ref = t.getAttribute('data-ref') as string;
       this.$('tooltip').hidden = true;
       if (this.conn) this.completeConnection(ref);
+      else if (ref.indexOf('device:') === 0 && this.deviceMenu) this.deviceMenu.open(ref.slice(7), (e as MouseEvent).clientX, (e as MouseEvent).clientY);
       else this.startConnection(ref);
+    });
+    // the same menu from the keyboard: Shift+F10 or the Menu key on the selected device, at the device
+    this.$('canvas-wrap').addEventListener('keydown', (e) => {
+      if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu) return;
+      const sel = this.session.state.selected;
+      if (!sel || sel.indexOf('device:') !== 0) return;
+      e.preventDefault();
+      if (this.editLock()) {
+        this.toast(this.editLock());
+        return;
+      }
+      const node = this.svg.querySelector(`[data-endpoint][data-ref="${CSS.escape(sel)}"]`);
+      const r = node ? node.getBoundingClientRect() : this.svg.getBoundingClientRect();
+      this.deviceMenu.open(sel.slice(7), r.left + Math.min(r.width, 24), r.top + Math.min(r.height, 24));
+    });
+  }
+
+  /** The right-click menu of a device (ui/device-menu.ts): its actions go through the same ModelDoc operations as the form. */
+  private deviceMenu: DeviceMenu | null = null;
+
+  private makeDeviceMenu(): DeviceMenu {
+    const dev = (id: string): { portSides?: Side[]; logicalSide?: LogicalSide } | undefined => (this.mdoc && this.mdoc.result.model ? (this.mdoc.result.model.index.devices.get(id) as { portSides?: Side[]; logicalSide?: LogicalSide } | undefined) : undefined);
+    const edges = (id: string): Side[] => {
+      const w = (dev(id) || {}).portSides;
+      return w && w.length ? SIDES.filter((x) => w.indexOf(x) >= 0) : SIDES.slice();
+    };
+    return new DeviceMenu(this.doc, {
+      view: () => (this.session && this.session.state.view === 'logical' ? 'logical' : 'physical'),
+      state: (id) => (dev(id) ? { edges: edges(id), own: (dev(id) as { logicalSide?: LogicalSide }).logicalSide || '' } : null),
+      toggleEdge: (id, edge) => {
+        const d = this.mdoc;
+        if (!d) return '';
+        const now = edges(id);
+        const on = now.indexOf(edge) >= 0 ? now.filter((x) => x !== edge) : SIDES.filter((x) => x === edge || now.indexOf(x) >= 0);
+        if (!on.length) {
+          const why = 'At least one edge must stay ticked: the ports need a place. Tick another one first.';
+          this.toast(why);
+          return why;
+        }
+        d.setPortSides(id, on.length === 4 ? null : on);
+        this.afterEdit(on.length === 4 ? `${id}: ports may sit on every edge.` : `${id}: ports only on ${on.join(', ')}.`);
+        return '';
+      },
+      setOwn: (id, side) => {
+        if (this.mdoc && this.mdoc.setLogicalSide(id, null, side)) this.afterEdit(side ? `${id} (its own port): ${side} side in the Logical view.` : `${id} (its own port): side in the Logical view is automatic.`);
+      },
+      connect: (id) => this.startConnection('device:' + id),
+      edit: (id) => {
+        this.select('device:' + id);
+        this.editor.revealPlacement();
+        this.showTab('edit');
+        const sum = this.$('side-body').querySelector('details[data-group="placement"] > summary') as HTMLElement | null;
+        if (sum) sum.focus();
+      },
+      restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
     });
   }
 
   // ------------------------------------------------------------- layout
 
   /**
-   * A node was dragged: store its new position in the document (one undo
-   * step). In a filtered view the position is temporary: it stays in the
-   * session and the document is not changed.
+   * Nodes were dragged (one, or several selected together): store their new
+   * positions in the document, all in one undo step ("Move 5 devices"). In a
+   * filtered view the positions are temporary: they stay in the session and
+   * the document is not changed. `joinSerial`: join that undo step (a burst
+   * of arrow-key nudges). Returns whether the model changed.
    */
-  private commitDrag(ref: string): void {
+  private commitDrag(refs: readonly string[], joinSerial = 0): boolean {
     const s = this.session;
     const d = this.mdoc;
-    if (!s || !d) return;
+    if (!s || !d || !refs.length) return false;
     if (s.isFiltered()) {
-      s.commitTemporary(ref);
+      s.commitTemporary(refs);
       this.render();
       this.updateChrome();
-      return;
+      return false;
     }
     const view = s.state.view;
-    const p = s.state.positions[view].get(ref);
-    if (!p) return;
-    const id = ref.slice(ref.indexOf(':') + 1);
-    const hadLayout = d.hasStoredLayout(view);
-    if (d.movePositions(view, new Map([[id, p]]), `Move ${id}`)) {
-      this.afterEdit(hadLayout ? undefined : `Positions of the ${view} view are now saved in the model (layout section). Undo with Ctrl+Z.`);
+    const updates = new Map<string, Pt>();
+    const moved: string[] = [];
+    for (const ref of refs) {
+      const p = s.state.positions[view].get(ref);
+      if (!p) continue;
+      updates.set(ref.slice(ref.indexOf(':') + 1), p);
+      moved.push(ref);
     }
+    if (!updates.size) return false;
+    const hadLayout = d.hasStoredLayout(view);
+    if (d.movePositions(view, updates, moveLabel(moved), joinSerial)) {
+      this.afterEdit(hadLayout ? undefined : `Positions of the ${view} view are now saved in the model (layout section). Undo with Ctrl+Z.`);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * What moves with the selection in the view on screen (multi-select.ts moverRefs): the selected objects the view
+   * draws, a guest's machine in its place, a group's devices for a group; each once.
+   */
+  private selectionMovers(): string[] {
+    const s = this.session;
+    if (!s) return [];
+    const drawn = this.drawnNodes();
+    return moverRefs(s.viewModel(), s.state.view, s.selection(), (r) => drawn.has(r));
+  }
+
+  /** The refs of the movable nodes the diagram draws now (devices, networks, a bus). */
+  private drawnNodes(): Set<string> {
+    const out = new Set<string>();
+    const els = this.viewport.querySelectorAll('.node[data-ref]');
+    for (let i = 0; i < els.length; i++) out.add(els[i].getAttribute('data-ref') as string);
+    return out;
+  }
+
+  /** the last arrow-key nudge: the next one within a second, of the same objects, joins its undo step */
+  private lastNudge: { key: string; serial: number; at: number } | null = null;
+
+  /**
+   * An arrow key in the diagram with a selection: move what is selected by one grid step (10), with Shift by five
+   * (50). A burst of presses (each within a second of the last, same objects, nothing else edited) is one undo
+   * step. Returns false when nothing is moved: no selection that can move here, editing is locked (view only, a
+   * simulation), another workspace, or the focus is not in the diagram; the key then pans as before.
+   */
+  private nudgeSelection(e: KeyboardEvent): boolean {
+    const s = this.session;
+    const d = this.mdoc;
+    if (!s || !d || this.ws !== 'edit' || this.simulation || this.viewOnly || this.editLock() || this.conn) return false;
+    const t = e.target as Element | null;
+    if (t && t !== this.doc.body && t !== this.doc.documentElement && !(t.closest && t.closest('#canvas-wrap'))) return false;
+    const movers = this.selectionMovers();
+    if (!movers.length) return false;
+    const step = e.shiftKey ? NUDGE_STEP * 5 : NUDGE_STEP;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    // (one layout for all of them: Session.nodeCenters)
+    const starts = s.nodeCenters(movers);
+    offsetAll(starts, dx, dy).forEach((p, r) => s.moveNode(r, p));
+    const key = s.state.view + '|' + movers.join(' ');
+    const now = Date.now();
+    const last = this.lastNudge;
+    const join = last && last.key === key && last.serial === d.undoTop() && now - last.at < 1000 ? last.serial : 0;
+    if (this.commitDrag(movers, join)) this.lastNudge = { key, serial: d.undoTop(), at: now };
+    return true;
+  }
+
+  private portMarksOf: PortDropMarks | null = null;
+  private get portMarks(): PortDropMarks {
+    if (!this.portMarksOf) this.portMarksOf = new PortDropMarks(this.viewport);
+    return this.portMarksOf;
+  }
+
+  /**
+   * A port pressed and dragged past the threshold: what is dragged, or null (then the press goes on as a pan).
+   * A cable end without an interface can't be pinned, and a locked model isn't edited: both say so.
+   */
+  private grabPort(el: Element): PortGrab | null {
+    const s = this.session;
+    const d = this.mdoc;
+    if (!s || !d) return null;
+    const ref = el.getAttribute('data-ref') || '';
+    const view = s.state.view;
+    const own = ref.indexOf('device:') === 0;
+    const device = own ? ref.slice(7) : ref.slice(6, ref.indexOf(':', 6));
+    const iface = own ? null : ref.slice(ref.indexOf(':', 6) + 1);
+    if (view === 'physical' && own) {
+      this.toast(`This cable end plugs into ${device} as a whole, with no interface: name its interface to place the port on an edge.`);
+      return null;
+    }
+    if (this.editLock()) {
+      this.toast(this.editLock());
+      return null;
+    }
+    const rect = this.viewport.querySelector(`.node[data-ref="${cssEscape('device:' + device)}"] > rect.dev-box`);
+    if (!rect) return null;
+    const num = (n: Element, k: string): number => Number(n.getAttribute(k)) || 0;
+    const box = { x: num(rect, 'x'), y: num(rect, 'y'), w: num(rect, 'width'), h: num(rect, 'height') };
+    const from = { x: num(el, 'x') + num(el, 'width') / 2, y: num(el, 'y') + num(el, 'height') / 2 };
+    return { device, iface, view, box, from, start: nearestEdge(box, from) };
+  }
+
+  /** A port was dropped: pin it to the edge (or side) it was dropped at; at the automatic one the key is removed. One undo step. */
+  private commitPortSide(g: PortGrab, at: { x: number; y: number }): void {
+    const d = this.mdoc;
+    if (!d) return;
+    const name = g.iface ? `${g.iface} of ${g.device}` : `${g.device} (its own port)`;
+    const logical = g.view === 'logical';
+    const side: string = logical ? logicalSideAt(g.box, at) : nearestEdge(g.box, at);
+    const here: string = logical ? logicalSideAt(g.box, g.from) : g.start;
+    const path = g.iface === null ? (d.deviceIndexOf(g.device) < 0 ? null : (['devices', d.deviceIndexOf(g.device)] as Path)) : d.portPathOf(g.device, g.iface);
+    if (!path) return;
+    const pinned = !!d.text(path.concat(logical ? 'logical_side' : 'side'));
+    if (side === here) {
+      this.toast(`${name} is already on the ${side} ${logical ? 'side' : 'edge'}${pinned ? '' : ' (automatic)'}.`);
+      return;
+    }
+    const auto = this.autoSideOf(g, pinned);
+    const clear = auto === side;
+    const ok = logical ? d.setLogicalSide(g.device, g.iface, clear ? null : (side as LogicalSide)) : d.setPortSide(g.device, g.iface as string, clear ? null : (side as Side));
+    if (!ok) return;
+    this.afterEdit(clear ? `Port ${name} back to automatic (the ${side} ${logical ? 'side' : 'edge'}). Undo with Ctrl+Z.` : `Port ${name} now on the ${side} ${logical ? 'side' : 'edge'}. Undo with Ctrl+Z.`);
+  }
+
+  /** The side the layout would choose for a port without its own (Session.autoPortSide); its drawn one while it has none written. */
+  private autoSideOf(g: PortGrab, pinned: boolean): string | null {
+    if (!pinned) return g.view === 'logical' ? logicalSideAt(g.box, g.from) : g.start;
+    // a pinned port: the layout says (physical); the logical view's automatic side isn't known here
+    return g.view === 'physical' && g.iface !== null && this.session ? this.session.autoPortSide(g.device, g.iface) : null;
   }
 
   /** What Auto-arrange needs of the app: the model, dialogs and toasts, the edit cycle, drawing the diagram. */
@@ -6003,7 +6517,30 @@ export class App {
   private wireCanvas(): void {
     const svg = this.svg;
     const tip = this.$('tooltip');
-    let drag: null | { mode: 'pan' | 'node'; ref: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean; id: number; detail: SelDetail | null; flight?: number | null; doc?: Element | null } = null;
+    // 'node': a node, or the selection it is in (`set`); 'group': a group's frame (its devices); 'rect': a selection rectangle
+    let drag: null | {
+      mode: 'pan' | 'node' | 'port' | 'none' | 'rect' | 'group';
+      portEl?: Element | null;
+      portTried?: boolean;
+      grab?: PortGrab | null;
+      ref: string | null;
+      sx: number;
+      sy: number;
+      ox: number;
+      oy: number;
+      moved: boolean;
+      id: number;
+      detail: SelDetail | null;
+      flight?: number | null;
+      doc?: Element | null;
+      /** Shift/Ctrl+click on a movable node: a press without moving adds it to the selection or takes it out */
+      toggle?: boolean;
+      /** what moves with the pointer (a set or a group's devices) and where each was at the press; the pointer's world position then */
+      set?: Map<string, Pt>;
+      w0?: Pt;
+      /** the selection rectangle adds to the selection (Shift+Ctrl/Cmd) */
+      add?: boolean;
+    } = null;
 
     svg.addEventListener(
       'wheel',
@@ -6021,7 +6558,7 @@ export class App {
       const active = this.doc.activeElement as HTMLElement | null;
       if (active && active !== this.doc.body && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
       // a documentation link's icon: a click opens it, or the menu of its links (read here: once the pointer is captured, the release is reported on the canvas)
-      const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
+      const docEl = (e.target as Element).closest('.doc-link[data-doc-of], .doc-ghost[data-doc-of]');
       if (docEl) {
         drag = { mode: 'pan', ref: null, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, doc: docEl };
         try {
@@ -6044,17 +6581,37 @@ export class App {
       const holder = line ? line.closest('[data-ref]') : null;
       const detail = line && holder ? { field: line.getAttribute('data-field') as string, value: line.getAttribute('data-value') || '' } : null;
       const detailRef = holder ? holder.getAttribute('data-ref') : null;
+      const editing = !this.simulation && !this.viewOnly;
+      const view = this.session.state.view;
+      const w = this.toWorld(e.clientX, e.clientY);
+      let frame: Map<string, Pt> | null = null;
       // (a bus's bar is moved like a device, in the physical view)
-      if (nodeRef && !this.simulation && (nodeRef.indexOf('device:') === 0 || nodeRef.indexOf('network:') === 0 || (nodeRef.indexOf('interconnect:') === 0 && this.session.state.view === 'physical'))) {
-        const w = this.toWorld(e.clientX, e.clientY);
-        const center = this.nodeCenter(nodeRef);
+      if (nodeRef && editing && isMovableRef(nodeRef, view)) {
+        // a node of a set of selected objects: the whole set moves with it (their centres from one layout, the pressed one's too)
+        const movers = this.session.state.multi.length ? this.selectionMovers() : [];
+        const set = movers.length >= 2 && movers.indexOf(nodeRef) >= 0 ? this.session.nodeCenters(movers) : null;
+        const center = set ? (set.get(nodeRef) as Pt) : this.nodeCenter(nodeRef);
         drag = { mode: 'node', ref: nodeRef, sx: e.clientX, sy: e.clientY, ox: center.x - w.x, oy: center.y - w.y, moved: false, id: e.pointerId, detail: detailRef === nodeRef ? detail : null };
+        if (e.shiftKey || e.ctrlKey || e.metaKey) drag.toggle = true;
+        if (set) {
+          drag.set = set;
+          drag.w0 = w;
+        }
+      } else if (editing && e.shiftKey) {
+        // Shift+drag where no object can move: a selection rectangle (with Ctrl/Cmd it adds to the selection)
+        drag = { mode: 'rect', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, add: e.ctrlKey || e.metaKey };
+      } else if (editing && !e.ctrlKey && !e.metaKey && (frame = this.frameGrip(e))) {
+        // a group's frame (its edge or its title): its devices move together; a click without moving selects as before,
+        // with the line it was on (an address attribute in the title rows: its field in the Edit tab)
+        drag = { mode: 'group', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, set: frame, w0: w };
       } else {
         drag = { mode: 'pan', ref, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null };
       }
       // a packet of the protocol simulation: the dot nearest the pointer within its hit area (read here: once the
       // pointer is captured, the release is reported on the canvas)
       drag.flight = this.simCtl ? this.simCtl.flightAt(this.toWorld(e.clientX, e.clientY), this.zoom.k) : null;
+      // a port (a cable's end or a row's): a click selects it as before; a drag past the threshold moves it to another edge
+      if (drag.mode === 'pan' && !this.simulation && !this.viewOnly) drag.portEl = (e.target as Element).closest('rect.port, rect.lport');
       try {
         svg.setPointerCapture(e.pointerId);
       } catch (err) {
@@ -6073,6 +6630,30 @@ export class App {
         drag.moved = true;
         tip.hidden = true;
         svg.classList.add('dragging');
+        if (drag.mode === 'pan' && drag.portEl && !drag.portTried) {
+          drag.portTried = true;
+          const grab = this.grabPort(drag.portEl);
+          if (grab) {
+            drag.mode = 'port';
+            drag.grab = grab;
+          }
+        }
+        if (drag.mode === 'port' && drag.grab) {
+          this.portMarks.show(drag.grab, this.toWorld(e.clientX, e.clientY));
+          return;
+        }
+        if (drag.mode === 'none') return;
+        if (drag.mode === 'rect') {
+          this.drawSelRect(spanBox({ x: drag.sx, y: drag.sy }, { x: e.clientX, y: e.clientY }));
+          return;
+        }
+        if (drag.set && drag.w0 && this.session) {
+          const w = this.toWorld(e.clientX, e.clientY);
+          const s = this.session;
+          offsetAll(drag.set, w.x - drag.w0.x, w.y - drag.w0.y).forEach((p, r) => s.moveNode(r, p));
+          this.scheduleRender();
+          return;
+        }
         if (drag.mode === 'pan') {
           this.zoom.tx = drag.ox + dx;
           this.zoom.ty = drag.oy + dy;
@@ -6093,7 +6674,21 @@ export class App {
       const d = drag;
       drag = null;
       svg.classList.remove('dragging');
+      this.portMarks.hide();
+      this.drawSelRect(null);
+      if (d.moved && d.mode === 'rect') {
+        this.selectRefs(this.nodesIn(spanBox({ x: d.sx, y: d.sy }, { x: e.clientX, y: e.clientY })), !!d.add);
+        return;
+      }
+      if (!d.moved && d.toggle && d.ref) {
+        this.toggleSelect(d.ref);
+        return;
+      }
       if (!d.moved) {
+        if (d.doc && d.doc.classList.contains('doc-ghost')) {
+          this.addDocLinkFor(d.doc.getAttribute('data-doc-of') || '');
+          return;
+        }
         if (d.doc) {
           // the links of the icon's object, from the model (never the page's copy of them): one opens, several offer a menu
           this.openDocsOf(d.doc.getAttribute('data-doc-of') || '', d.doc.getBoundingClientRect());
@@ -6115,15 +6710,116 @@ export class App {
           const r = nodeEl ? nodeEl.getAttribute('data-ref') : ref;
           this.simCtl.diagramClick(r, e.clientX, e.clientY);
         }
-      } else if (d.mode === 'node' && d.ref) this.commitDrag(d.ref);
+      } else if (d.set && (d.mode === 'node' || d.mode === 'group')) this.commitDrag(Array.from(d.set.keys()));
+      else if (d.mode === 'node' && d.ref) {
+        // an object outside a set of selected objects: it alone moves, and becomes the selection (the set ends);
+        // with no set, the selection stays as it was
+        const outside = !!this.session && this.session.state.multi.length > 0;
+        this.commitDrag([d.ref]);
+        if (outside) this.select(d.ref);
+      } else if (d.mode === 'port' && d.grab) this.commitPortSide(d.grab, this.toWorld(e.clientX, e.clientY));
     };
     svg.addEventListener('pointerup', end);
-    svg.addEventListener('pointercancel', end);
+    svg.addEventListener('pointercancel', (e) => {
+      if (drag && drag.mode === 'port') drag.mode = 'none';
+      end(e);
+    });
+    // Escape while a port is being dragged, or a selection rectangle drawn: nothing is changed
+    this.doc.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape' || !drag || (drag.mode !== 'port' && drag.mode !== 'rect')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        drag.mode = 'none';
+        drag.grab = null;
+        this.portMarks.hide();
+        this.drawSelRect(null);
+        svg.classList.remove('dragging');
+      },
+      true,
+    );
     svg.addEventListener('pointerleave', () => {
       tip.hidden = true;
       this.markAttached(null);
       if (this.simCtl) this.simCtl.pointerAt(null, this.zoom.k);
     });
+  }
+
+  /** the selection rectangle being drawn (screen only, on the canvas, never in the diagram's scene) */
+  private selRect: SVGRectElement | null = null;
+
+  /** Draw the selection rectangle (screen pixels), or remove it (null). */
+  private drawSelRect(b: { x: number; y: number; w: number; h: number } | null): void {
+    if (!b) {
+      if (this.selRect) this.selRect.remove();
+      this.selRect = null;
+      return;
+    }
+    if (!this.selRect) {
+      this.selRect = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect') as SVGRectElement;
+      this.selRect.setAttribute('class', 'sel-rect');
+      this.selRect.setAttribute('id', 'sel-rect');
+    }
+    if (this.selRect.parentNode !== this.svg) this.svg.appendChild(this.selRect);
+    const c = this.svg.getBoundingClientRect();
+    this.selRect.setAttribute('x', String(round(b.x - c.left)));
+    this.selRect.setAttribute('y', String(round(b.y - c.top)));
+    this.selRect.setAttribute('width', String(round(b.w)));
+    this.selRect.setAttribute('height', String(round(b.h)));
+  }
+
+  /** The movable objects whose boxes lie completely inside a rectangle of the screen (a guest stands for its machine). */
+  private nodesIn(rect: { x: number; y: number; w: number; h: number }): string[] {
+    const s = this.session;
+    if (!s) return [];
+    const boxes: Array<{ ref: string; box: { x: number; y: number; w: number; h: number } }> = [];
+    const els = this.viewport.querySelectorAll('.node[data-ref]');
+    for (let i = 0; i < els.length; i++) {
+      const ref = els[i].getAttribute('data-ref') as string;
+      if (!isMovableRef(ref, s.state.view)) continue;
+      const r = (els[i] as Element).getBoundingClientRect();
+      boxes.push({ ref, box: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    }
+    const drawn = this.drawnNodes();
+    return moverRefs(s.viewModel(), s.state.view, refsInBox(boxes, rect), (r) => drawn.has(r));
+  }
+
+  /**
+   * A press on a group's frame: on its title, or within FRAME_GRIP pixels inside its edge (further in, a drag pans
+   * as before). What moves when it is dragged: the group's devices, nested groups included (a guest with its host),
+   * and in the logical view the networks drawn inside the frame; each with its position at the press. Null: not
+   * on a frame, or nothing to move.
+   */
+  private frameGrip(e: PointerEvent): Map<string, Pt> | null {
+    const s = this.session;
+    if (!s) return null;
+    const t = e.target as Element;
+    const title = t.closest('g.group-label[data-ref^="group:"]');
+    const frame = title ? null : t.closest('g.group[data-ref^="group:"]');
+    const g = title || frame;
+    if (!g) return null;
+    const ref = g.getAttribute('data-ref') as string;
+    const box = this.viewport.querySelector(`g.group[data-ref="${cssEscape(ref)}"] > rect.group-box`);
+    if (!box) return null;
+    const b = box.getBoundingClientRect();
+    if (frame) {
+      const edge = Math.min(e.clientX - b.left, b.right - e.clientX, e.clientY - b.top, b.bottom - e.clientY);
+      if (edge < 0 || edge > FRAME_GRIP) return null;
+    }
+    const drawn = this.drawnNodes();
+    const refs = moverRefs(s.viewModel(), s.state.view, [ref], (r) => drawn.has(r));
+    // the logical view places a group's own networks inside its frame: they move with it
+    if (s.state.view === 'logical') {
+      const nets = this.viewport.querySelectorAll('.node[data-ref^="network:"]');
+      for (let i = 0; i < nets.length; i++) {
+        const r = nets[i].getBoundingClientRect();
+        const nref = nets[i].getAttribute('data-ref') as string;
+        if (r.left >= b.left && r.top >= b.top && r.right <= b.right && r.bottom <= b.bottom && refs.indexOf(nref) < 0) refs.push(nref);
+      }
+    }
+    if (!refs.length) return null;
+    return s.nodeCenters(refs);
   }
 
   /** Where a packet's dot is on screen (the inspector opens beside it); the pointer's spot when it is not drawn. */
@@ -6136,24 +6832,20 @@ export class App {
   }
 
   private nodeCenter(ref: string): { x: number; y: number } {
-    const s = this.session as Session;
-    const [kind, id] = splitRef(ref);
-    if (s.state.view === 'physical') {
-      const o = s.state.positions.physical.get(ref);
-      if (o) return o;
-      const b = s.physicalLayout().boxes.get(id);
-      return b ? { x: b.cx, y: b.cy } : { x: 0, y: 0 };
-    }
-    const o = s.state.positions.logical.get(ref);
-    if (o) return o;
-    const n = s.logicalLayout().nodes.get(kind + ':' + id);
-    return n ? { x: n.cx, y: n.cy } : { x: 0, y: 0 };
+    return (this.session as Session).nodeCenters([ref]).get(ref) as Pt;
   }
+
 
   private hover(e: PointerEvent): void {
     const tip = this.$('tooltip');
     const s = this.session;
     // a documentation link's icon: the URL it opens, or the URLs it offers
+    const ghost = (e.target as Element).closest('.doc-ghost');
+    if (s && ghost) {
+      this.markAttached(null);
+      this.showTip(e, ['Add a documentation link']);
+      return;
+    }
     const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
     if (s && docEl) {
       this.markAttached(null);
@@ -6178,7 +6870,7 @@ export class App {
     if (this.errorRefs.has(ref)) lines.push('⚠ has validation errors — see the Edit tab');
     if (target.classList.contains('conn-ok')) lines.push('Right-click: connect here');
     else if (target.classList.contains('conn-no')) lines.push('Can’t be connected to the first endpoint');
-    else if (target.classList.contains('conn-start')) lines.push('Right-click: start a connection (or select it and press C)');
+    else if (target.classList.contains('conn-start')) lines.push(ref.indexOf('device:') === 0 ? 'Right-click: connect, ports on… (or select it and press C)' : 'Right-click: start a connection (or select it and press C)');
     if (!lines.length) {
       tip.hidden = true;
       return;
@@ -6263,6 +6955,9 @@ export class App {
     // a connection being drawn is screen state, not part of the picture
     const line = clone.querySelector('#conn-line');
     if (line) line.remove();
+    // … nor is the ghost link icon (an invitation on the screen)
+    const ghost = clone.querySelector('#' + GHOST_ID);
+    if (ghost) ghost.remove();
     const marked = clone.querySelectorAll('.conn-start, .conn-source, .conn-ok, .conn-no, .hover-hl, .sim-tx, .sim-rx');
     for (let i = 0; i < marked.length; i++) marked[i].classList.remove('conn-start', 'conn-source', 'conn-ok', 'conn-no', 'hover-hl', 'sim-tx', 'sim-rx');
     // … and so is what the pointer is on
@@ -6462,7 +7157,149 @@ export class App {
       return false;
     }
   }
+
+  /**
+   * A page drawn for a document (the design report): a fresh Session's
+   * diagram with its legend and networks overview, as the SVG export writes
+   * it, in the Light theme whatever the window shows (a printed page is
+   * light). Drawn off screen; the window's own diagram is untouched. Also as
+   * a vector list (ui/vector-walk.ts) for the PDF.
+   */
+  private documentPicture(s: Session): { text: string; vectors: VectorPicture; width: number; height: number } {
+    const scene = s.render();
+    const st = s.state;
+    const svg = this.doc.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement;
+    svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svg.setAttribute('class', 'export');
+    const vp = this.doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    svg.appendChild(vp);
+    const root = this.doc.documentElement;
+    const theme = root.getAttribute('data-theme');
+    // the light theme's tokens and colours while the picture is made: set and restored in this one task, so nothing is painted in between
+    applyTheme(this.doc, 'light');
+    setPaint((c) => themedColor(c, 'light'));
+    try {
+      vp.appendChild(materialize(scene.root, this.doc, true));
+      const boxes = exportBoxes(s.viewModel(), st.view, st, { root: scene.root, bounds: scene.bounds, conflicts: scene.conflicts });
+      svg.appendChild(materialize(boxes.legend.root, this.doc, true));
+      svg.appendChild(materialize(boxes.networks.root, this.doc, true));
+      const b = boxes.viewBox;
+      const r = (v: number): string => String(Math.round(v * 100) / 100);
+      svg.setAttribute('viewBox', `${r(b.x)} ${r(b.y)} ${r(b.w)} ${r(b.h)}`);
+      svg.setAttribute('width', String(Math.round(b.w)));
+      svg.setAttribute('height', String(Math.round(b.h)));
+      const back = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      back.setAttribute('x', r(b.x));
+      back.setAttribute('y', r(b.y));
+      back.setAttribute('width', r(b.w));
+      back.setAttribute('height', r(b.h));
+      back.setAttribute('fill', SURFACES.light[0]);
+      svg.insertBefore(back, svg.firstChild);
+      this.withProbe(svg, () => inlineComputedStyles(svg, this.doc.defaultView as Window));
+      return { text: new XMLSerializer().serializeToString(svg), vectors: svgToVectors(svg), width: Math.round(b.w), height: Math.round(b.h) };
+    } finally {
+      if (theme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', theme);
+      setPaint((c) => themedColor(c, this.theme.theme));
+    }
+  }
+
+  /** The design report's diagrams: Physical, Logical, then each saved view (by name) as opening it shows it. */
+  reportDiagrams(): ReportDiagram[] {
+    if (!this.session) return [];
+    const model = this.session.model;
+    const out: ReportDiagram[] = [];
+    const draw = (title: string, s: Session, caption?: string, note?: string): void => {
+      try {
+        const p = this.documentPicture(s);
+        out.push({ title, caption, note, svg: p.text, vectors: p.vectors, width: p.width, height: p.height });
+      } catch (e) {
+        out.push({ title, caption, svg: null, width: 0, height: 0, note: e instanceof Error ? e.message : String(e) });
+      }
+    };
+    for (const v of ['physical', 'logical'] as View[]) {
+      const s = new Session(model);
+      s.setView(v);
+      draw(v === 'physical' ? 'Physical' : 'Logical', s, v === 'physical' ? 'Devices, cables and locations.' : 'Networks, routing and the relations between devices.');
+    }
+    for (const v of reportViews(model)) {
+      const s = new Session(model);
+      applyViewState(s, v);
+      const f = viewFocus(model, v);
+      const note = f && !s.setFocus(f.ref, f.hops, f.context) ? `its focus on ${(v.focus as { target: string }).target} can’t be shown: drawn without it` : undefined;
+      const title = `${v.view === 'logical' ? 'Logical' : 'Physical'} · ${v.name}`;
+      if (!s.shownDevices(v.view).size) out.push({ title, caption: viewCaption(v), svg: null, width: 0, height: 0, note: 'it shows no device' });
+      else draw(title, s, viewCaption(v), note);
+    }
+    return out;
+  }
+
+  /** The design report of the model on screen (ui/design-report.ts), as HTML or PDF. */
+  designReport(): { html: string; lost: string[] } | null;
+  designReport(format: 'pdf'): { pdf: Uint8Array; lost: string[] } | null;
+  designReport(format: 'html' | 'pdf' = 'html'): { html: string; lost: string[] } | { pdf: Uint8Array; lost: string[] } | null {
+    if (!this.session || !this.mdoc) return null;
+    const d = this.mdoc;
+    const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() };
+    return format === 'pdf' ? designReportPdf(input) : designReportHtml(input);
+  }
+
+  /**
+   * Export → Design report → HTML… / PDF… and the cable and port plan's
+   * exports: one standalone file each (HTML without script, PDF without
+   * anything active, or CSV), named after the model
+   * ("<model>-design-report.html"). What a file leaves out is named in the
+   * message.
+   */
+  exportDocument(kind: DocumentExport): boolean {
+    if (!this.session || !this.mdoc) return false;
+    const base = pictureBaseName(this.mdoc.fileName);
+    const what = DOCUMENT_EXPORTS[kind];
+    const name = `${base}-${what[0]}`;
+    try {
+      const model = this.session.model;
+      const version = this.appVersion();
+      let lost: string[] = [];
+      if (kind === 'report') {
+        const r = this.designReport() as { html: string; lost: string[] };
+        lost = r.lost;
+        downloadText(this.doc, r.html, name, 'text/html');
+      } else if (kind === 'report.pdf') {
+        const r = this.designReport('pdf') as { pdf: Uint8Array; lost: string[] };
+        lost = r.lost;
+        downloadBlob(this.doc, pdfBlob(r.pdf), name);
+      } else if (kind === 'cableplan') downloadText(this.doc, cablePlanHtml(model, { version }), name, 'text/html');
+      else if (kind === 'cableplan.pdf') downloadBlob(this.doc, pdfBlob(cablePlanPdf(model, { version })), name);
+      else downloadText(this.doc, kind === 'cables' ? cableListCsv(model) : portListCsv(model), name, 'text/csv');
+      const errs = this.mdoc.errors.length;
+      this.toast(`Exported “${name}”: ${what[1]}${what[2]}.` + (lost.length ? ` Not in the file: ${lost.join('; ')}.` : '') + (errs ? ` The model has ${errs} error${errs === 1 ? '' : 's'}: what they concern may be missing.` : ''));
+      return true;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      void this.dialog({
+        help: 'save', title: `Could not export ${what[1]}`,
+        body: [el(this.doc, 'p', {}, [`“${name}” was not created: ${why}.`]), el(this.doc, 'p', { class: 'muted' }, ['Nothing was downloaded.'])],
+        buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
+      });
+      return false;
+    }
+  }
 }
+
+/** The files of Export → Design report…, Cable and port plan… and the CSV lists. */
+export type DocumentExport = 'report' | 'report.pdf' | 'cableplan' | 'cableplan.pdf' | 'cables' | 'ports';
+/** Each export's file name ending, what it is, and what the message adds. */
+const DOCUMENT_EXPORTS: { [k in DocumentExport]: readonly [string, string, string] } = {
+  report: ['design-report.html', 'the design report', ', one HTML file to open in any browser or print'],
+  'report.pdf': ['design-report.pdf', 'the design report', ', one PDF file (A4) to read or print'],
+  cableplan: ['cable-plan.html', 'the cable and port plan', ', one HTML file to open in any browser or print'],
+  'cableplan.pdf': ['cable-plan.pdf', 'the cable and port plan', ', one PDF file (A4) to read or print'],
+  cables: ['cables.csv', 'the cable list', ''],
+  ports: ['ports.csv', 'the port list', ''],
+};
+
+/** A PDF file's bytes as a download. */
+const pdfBlob = (bytes: Uint8Array): Blob => new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
 
 /** Outcome of a save: written to the linked or chosen file, downloaded as a copy, cancelled, or failed (changes kept). */
 export type SaveResult = 'saved' | 'downloaded' | 'canceled' | 'failed';

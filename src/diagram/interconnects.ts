@@ -44,6 +44,23 @@ function diamond(p: PortPos, ic: string): VNode {
   return h('path', { class: 'port opaque-port', 'data-ref': `iface:${p.device}:${p.iface}`, 'data-endpoint': 'iface', 'data-interconnect': ic, d: `M${n(p.x)} ${n(p.y - r)}L${n(p.x + r)} ${n(p.y)}L${n(p.x)} ${n(p.y + r)}L${n(p.x - r)} ${n(p.y)}Z` });
 }
 
+/**
+ * A signal or power line differs from a data line by its pattern, never by
+ * colour alone (styles.css: data long dashes, signal thin short dashes,
+ * power thick dash-dot), and its label has a small mark: a wave, a bolt.
+ */
+export function classCss(ic: Interconnect): string {
+  return ic.class === 'signal' ? ' ic-signal' : ic.class === 'power' ? ' ic-power' : '';
+}
+/** The mark of a signal or power line's label, 10 px wide, centred on (x, y); null for data. */
+export function classMark(ic: Interconnect, x: number, y: number): VNode | null {
+  if (ic.class === 'signal') return h('path', { class: 'ic-mark', d: `M${n(x - 5)} ${n(y)}c1.2-4.5 2.5-4.5 3.3 0s2.1 4.5 3.3 0 1.1-2 1.4-2` });
+  if (ic.class === 'power') return h('path', { class: 'ic-mark', d: `M${n(x + 1)} ${n(y - 6)}L${n(x - 3.5)} ${n(y + 0.5)}h4.5L${n(x - 1)} ${n(y + 6)}L${n(x + 3.5)} ${n(y - 1)}h-4.5z` });
+  return null;
+}
+/** Room a label's class mark takes beside the text. */
+const MARK_W = 14;
+
 /** Where along the longest segment of a route its label goes. */
 function longest(pts: Pt[]): number {
   let seg = 0;
@@ -99,7 +116,7 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
       const ba = !!ea && !!eb && sends(eb) && receives(ea);
       const d = pathD(pts);
       out.lines.push(
-        h('g', { class: 'ic interconnect p2p', 'data-ref': ref, 'data-from': `${pa.device}:${pa.iface}` }, [
+        h('g', { class: 'ic interconnect p2p' + classCss(ic), 'data-ref': ref, 'data-from': `${pa.device}:${pa.iface}` }, [
           title,
           h('path', { class: 'hit', d }),
           h('path', { class: 'ic-line', d }),
@@ -115,12 +132,17 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
         const tw = text.length * 6.4 + 8;
         // a documentation link: its icon beside the label (room on both sides, so the text stays centred)
         const doc = docsOf(model, ref);
-        const w = tw + (doc.length ? 2 * (DOC_BADGE + 4) : 0);
+        const mark = ic.class === 'data' ? 0 : MARK_W;
+        const w = tw + mark + (doc.length ? 2 * (DOC_BADGE + 4) : 0);
         const c = placer.place(alongSegment(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80], [0, -14, 14, -28, 28, -42, 42]), w, 14);
         extra.push(centerRect(c, w, 14));
         if (placer.leaderFrom) out.labels.push(leaderLine(placer.leaderFrom, centerRect(c, w, 14), ref));
-        out.labels.push(h('text', { class: 'halo ic-label', 'data-ref': ref, x: n(c.x), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
-        if (doc.length) out.labels.push(docBadge(ref, doc, c.x + tw / 2 + 2 + DOC_BADGE / 2, c.y));
+        // (the text stays centred in the room the mark and the link icon leave, the mark on its left)
+        const tx = c.x + mark / 2;
+        out.labels.push(h('text', { class: 'halo ic-label', 'data-ref': ref, x: n(tx), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
+        const mk = classMark(ic, tx - tw / 2 - 8, c.y);
+        if (mk) out.labels.push(mk);
+        if (doc.length) out.labels.push(docBadge(ref, doc, tx + tw / 2 + 2 + DOC_BADGE / 2, c.y));
       }
       continue;
     }
@@ -129,7 +151,7 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
     if (!b) continue;
     out.bars.push(
       // (a node: it is dragged like a device, its place kept in the layout)
-      h('g', { class: 'node ic interconnect bus', 'data-ref': ref }, [
+      h('g', { class: 'node ic interconnect bus' + classCss(ic), 'data-ref': ref }, [
         title,
         h('rect', { class: 'ic-bar', x: n(b.cx - b.w / 2), y: n(b.cy - b.h / 2), width: n(b.w), height: n(b.h), rx: 4 }),
         h('text', { class: 'ic-bar-label', x: n(b.cx), y: n(b.cy + BUS_FONT / 2 - 1), 'text-anchor': 'middle', 'font-size': BUS_FONT }, interconnectLabel(ic)),
@@ -148,7 +170,7 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
       const sendOnly = sends(e) && !receives(e);
       const receiveOnly = receives(e) && !sends(e);
       out.lines.push(
-        h('g', { class: 'ic interconnect tap', 'data-ref': ref, 'data-port': `${e.device}:${e.port}` }, [
+        h('g', { class: 'ic interconnect tap' + classCss(ic), 'data-ref': ref, 'data-port': `${e.device}:${e.port}` }, [
           h('title', {}, `${e.device}:${e.port} on ${ic.id}: ${ROLE_TEXT[e.role].toLowerCase()}${e.systemController ? ', system controller' : ''}${sendOnly ? ', sends only' : receiveOnly ? ', receives only' : ''}`),
           h('path', { class: 'hit', d }),
           h('path', { class: 'ic-line ic-tap', d }),

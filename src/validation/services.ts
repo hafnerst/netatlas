@@ -38,8 +38,9 @@ export interface ServiceNodes {
   apps?: AppNodes;
 }
 
-/** A placeholder for a secret: `<name>` or `${NAME}` (never the secret itself). */
-export const SECRET_RE = /^(<[^<>\s][^<>]*>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$/;
+/** A placeholder for a secret (one definition, in the model: exports print only placeholders). */
+export { SECRET_RE } from '../model/service-registry';
+import { SECRET_RE } from '../model/service-registry';
 
 /**
  * Read a device's services by the registry. The services with readers of

@@ -31,12 +31,13 @@
  * Group boxes are never stored: they are derived from their devices.
  */
 import { CBox, Pt, segmentHitsRect, textWidth } from './geometry';
-import { LDev, LEnd, LayoutInput, cmp, physicalInput } from './input';
+import { LDev, LEnd, LayoutInput, cmp, inputPortSides, physicalInput } from './input';
+import { PortSideMap, Side } from '../model/port-sides';
 import { ChipFlow, ENTRY_MARGIN, GROUP_PAD, IFCHIP_PAD, chipFlow, chipStripH, deviceBody, groupHeader, linkLabelBox } from './sizes';
 
 export { GROUP_PAD };
 
-export type Side = 'top' | 'bottom' | 'left' | 'right';
+export type { Side };
 
 export interface PortPos {
   /** "<linkId>:a" or "<linkId>:b" */
@@ -47,6 +48,8 @@ export interface PortPos {
   /** the port's layer-2 tagging, written as a second line of its label */
   tag?: string;
   side: Side;
+  /** the edge it would sit on without its own pinned `side` (the device's port_sides still apply): its automatic edge */
+  auto: Side;
   x: number;
   y: number;
   /** outward unit normal of the side */
@@ -731,7 +734,7 @@ export function autoPhysical(full: LayoutInput): Map<string, Pt> {
     }
     return m;
   };
-  const { ports, need } = layoutPorts(input.links, boxesNow());
+  const { ports, need } = layoutPorts(input.links, boxesNow(), inputPortSides(input));
   for (const d of input.devices) {
     const s = size.get(d.id) as { w: number; h: number };
     const n = need.get(d.id);
@@ -771,7 +774,7 @@ export function physicalBoxes(full: LayoutInput, positions: Map<string, Pt>): Ma
     const p = positions.get(d.id) || { x: 0, y: 0 };
     boxes.set(d.id, { cx: p.x, cy: p.y, ...physicalBaseSize(d) });
   }
-  layoutPorts(input.links, boxes).need.forEach((n, id) => {
+  layoutPorts(input.links, boxes, inputPortSides(input)).need.forEach((n, id) => {
     const b = boxes.get(id);
     if (!b) return;
     b.w = Math.max(b.w, Math.min(MAX_PORT_W, n.w));
@@ -798,14 +801,19 @@ function portLabelWidth(iface: string | undefined, tag: string | undefined): num
  * Room a port on the left or right side needs along it: above the cable its
  * name, under it its tagging (if any). Two ports one above the other are
  * kept apart by what the upper one needs below plus what the lower one
- * needs above.
+ * needs above. A cable end without a name keeps only SIDE_BARE above: no
+ * label is drawn there, and four such ports would otherwise make the box
+ * much taller than they need (issue #164). Unnamed and untagged, a port takes
+ * 14 along the side, as on a top or bottom edge (portLabelWidth).
  */
 const SIDE_ABOVE = 16;
+const SIDE_BARE = 8;
 const SIDE_BELOW = 6;
 const SIDE_BELOW_TAGGED = 18;
 
 /**
- * Place a port for every link end on the side of its device facing the peer.
+ * Place a port for every link end on the side of its device facing the peer
+ * (see portSide: a pinned port's own edge, and a device's allowed edges, come first).
  *
  * Along a side, each port is put as close as possible to the point opposite
  * its peer's center, in the order of the peers (ties: link id), keeping a
@@ -813,15 +821,37 @@ const SIDE_BELOW_TAGGED = 18;
  * that sit on sides facing each other are moved onto one line where both
  * sides have room, which makes that cable a single straight segment.
  *
- * `need` is the size each device must have for its ports to sit where they
- * want to be (opposite their peers) with their labels; the layout grows the
- * boxes to it.
+ * `need` is the size each device must have for its ports' slots (their labels
+ * included) to fit along its sides; the layout grows the boxes to it, no
+ * further: a port whose peer lies beyond the box's span stacks at that end.
  */
-export function assignPorts(links: PortLink[], boxes: Map<string, CBox>): PortPos[] {
-  return layoutPorts(links, boxes).ports;
+export function assignPorts(links: PortLink[], boxes: Map<string, CBox>, sides: PortSideMap): PortPos[] {
+  return layoutPorts(links, boxes, sides).ports;
 }
 
-function layoutPorts(links: PortLink[], boxes: Map<string, CBox>): { ports: PortPos[]; need: Map<string, { w: number; h: number }> } {
+/** The edges in the order that decides a tie between allowed edges that face a peer equally well. */
+const TIE_ORDER: readonly Side[] = ['right', 'left', 'bottom', 'top'];
+
+/**
+ * The edge of its device a port sits on (model/port-sides.ts), given the direction (dx, dy) from its
+ * device's center to its peer's:
+ *   1. the port's own `side`, when pinned;
+ *   2. else the edge that faces the peer (`facing`, the rule without pins) when the device allows it;
+ *   3. else the allowed edge that faces the peer best: the largest dot product of its outward normal and
+ *      (dx, dy); equal products (whose signs are then equal too) go by the order right, left, bottom, top.
+ * A device that pins nothing gets `facing` unchanged, so a model without the keys is drawn as before.
+ */
+export function portSide(facing: Side, dx: number, dy: number, pinned: Side | undefined, allowed: readonly Side[] | undefined): Side {
+  if (pinned) return pinned;
+  if (!allowed || !allowed.length || allowed.indexOf(facing) >= 0) return facing;
+  const dot = (s: Side): number => (s === 'right' ? dx : s === 'left' ? -dx : s === 'bottom' ? dy : -dy);
+  // (in the tie order, so a strictly better edge replaces the one found first)
+  let best: Side | undefined;
+  for (const s of TIE_ORDER) if (allowed.indexOf(s) >= 0 && (best === undefined || dot(s) > dot(best))) best = s;
+  return best as Side;
+}
+
+function layoutPorts(links: PortLink[], boxes: Map<string, CBox>, sides: PortSideMap): { ports: PortPos[]; need: Map<string, { w: number; h: number }> } {
   const need = new Map<string, { w: number; h: number }>();
   const needs = (device: string, horiz: boolean, size: number): void => {
     let n = need.get(device);
@@ -861,8 +891,12 @@ function layoutPorts(links: PortLink[], boxes: Map<string, CBox>): { ports: Port
         dx = 0;
         dy = end === 'a' ? 1 : -1;
       }
-      const vertical = Math.abs(dy) >= 0.35 * Math.abs(dx) && Math.abs(dy) > b.h / 2;
-      const side: Side = vertical ? (dy > 0 ? 'bottom' : 'top') : dx > 0 ? 'right' : 'left';
+      const faces = Math.abs(dy) >= 0.35 * Math.abs(dx) && Math.abs(dy) > b.h / 2;
+      const facing: Side = faces ? (dy > 0 ? 'bottom' : 'top') : dx > 0 ? 'right' : 'left';
+      const ds = sides.get(me.device);
+      const auto = ds ? portSide(facing, dx, dy, undefined, ds.allowed) : facing;
+      const side = ds && me.iface !== undefined ? portSide(auto, dx, dy, ds.pinned.get(me.iface), undefined) : auto;
+      const vertical = side === 'top' || side === 'bottom';
       const p: PortPos = {
         key: l.id + ':' + end,
         linkId: l.id,
@@ -870,6 +904,7 @@ function layoutPorts(links: PortLink[], boxes: Map<string, CBox>): { ports: Port
         iface: me.iface,
         tag: me.tag,
         side,
+        auto,
         x: 0,
         y: 0,
         nx: side === 'left' ? -1 : side === 'right' ? 1 : 0,
@@ -879,10 +914,11 @@ function layoutPorts(links: PortLink[], boxes: Map<string, CBox>): { ports: Port
       if (!bySide.has(k)) bySide.set(k, []);
       const list = bySide.get(k) as Pending[];
       const w = portLabelWidth(me.iface, me.tag);
+      const above = me.iface ? SIDE_ABOVE : SIDE_BARE;
       const below = me.tag ? SIDE_BELOW_TAGGED : SIDE_BELOW;
       const e: Pending = vertical
         ? { p, peer: { x: ob.cx, y: ob.cy }, slot: w, pre: w / 2, post: w / 2, at: 0, list, lag: me.lag || '' }
-        : { p, peer: { x: ob.cx, y: ob.cy }, slot: SIDE_ABOVE + below, pre: SIDE_ABOVE, post: below, at: 0, list, lag: me.lag || '' };
+        : { p, peer: { x: ob.cx, y: ob.cy }, slot: above + below, pre: above, post: below, at: 0, list, lag: me.lag || '' };
       list.push(e);
       byKey.set(p.key, e);
       out.push(p);
@@ -913,14 +949,18 @@ function layoutPorts(links: PortLink[], boxes: Map<string, CBox>): { ports: Port
       return f.map((v, i) => (v + g[i]) / 2);
     };
     const peerAt = (e: Pending): number => (horiz ? e.peer.x : e.peer.y);
-    // The size the side should have: enough for every port to sit opposite
-    // its peer (peers far to one side count as "at that end"). Measured on a
-    // side just long enough for all slots, so it doesn't depend on the box's
-    // current size.
-    const center = (lo + hi) / 2;
-    const ideal = spread(list.map((e) => Math.max(center - total / 2 + e.slot / 2, Math.min(center + total / 2 - e.slot / 2, peerAt(e)))));
-    const reach = ideal.reduce((m, v, i) => Math.max(m, Math.abs(v - center) + list[i].slot / 2), 0);
-    needs(list[0].p.device, horiz, 2 * reach + (horiz ? 24 : 16));
+    // The size the side should have. Left and right: the compact stack of its slots plus a margin, and no more. A box
+    // is never grown so that a port can sit opposite a peer outside the box's span (issue #164): such ports stack at
+    // the end of the side nearest their peers, inside the box. (The earlier rule measured the spread of the stack when
+    // pushed from the end it clamps to, which made the box about twice as tall as the stack.)
+    // Top and bottom keep the earlier width rule: the same spread inflates a box's width too, but there the layouts
+    // (and the crossings Compact leaves in two examples) depend on it, and a wide box is not what was reported.
+    if (horiz) {
+      const center = (lo + hi) / 2;
+      const ideal = spread(list.map((e) => Math.max(center - total / 2 + e.slot / 2, Math.min(center + total / 2 - e.slot / 2, peerAt(e)))));
+      const reach = ideal.reduce((m, v, i) => Math.max(m, Math.abs(v - center) + list[i].slot / 2), 0);
+      needs(list[0].p.device, horiz, 2 * reach + 24);
+    } else needs(list[0].p.device, horiz, total + 16);
     if (total > hi - lo) {
       // more ports than the side has room for: share the side in proportion
       const scale = (hi - lo) / total;

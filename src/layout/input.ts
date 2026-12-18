@@ -27,6 +27,7 @@ import { END_LABEL_GAP, EntryText, PORT_STUB, endLabelBox, entriesSize, memberLa
 import { deviceTier } from '../model/capabilities';
 import { serviceBadgesText } from '../model/service-registry';
 import { busGroup, interconnectLabel } from '../model/interconnect';
+import { PortSideMap, Side, portSideMap } from '../model/port-sides';
 
 export interface LEnd {
   device: string;
@@ -133,6 +134,17 @@ export interface LayoutInput {
    * physical view takes them (physicalInput); the logical view never does.
    */
   opaque: { devices: LDev[]; links: LLink[] };
+  /**
+   * the edges the model pins in the physical view (model/port-sides.ts), by device (sorted): the edges
+   * its ports may use (`port_sides`; absent: all four) and each pinned port's edge (`side`), by port id.
+   * Absent when the model pins nothing, so such a model's input (and its signature) is as before.
+   */
+  portSides?: LPortSides[];
+}
+export interface LPortSides {
+  device: string;
+  allowed?: Side[];
+  pinned: Array<[string, Side]>;
 }
 
 /**
@@ -296,7 +308,31 @@ export function layoutInput(m: Model): LayoutInput {
     }),
     linkLabels: byId(m.links.map((l) => ({ id: l.id, text: linkLabelText(m, l), extra: linkLabelExtra(l) })).filter((x) => x.text !== '' || x.extra.length > 0)),
     opaque: opaqueInput(m),
+    ...portSidesInput(m),
   };
+}
+
+/** The pinned edges of the physical view as the layout input holds them (canonical: sorted); nothing when none. */
+function portSidesInput(m: Model): { portSides?: LPortSides[] } {
+  const out: LPortSides[] = [];
+  portSideMap(m).forEach((s, device) => {
+    const pinned = Array.from(s.pinned.entries()).sort((p, q) => cmp(p[0], q[0]));
+    out.push(s.allowed ? { device, allowed: s.allowed.slice(), pinned } : { device, pinned });
+  });
+  return out.length ? { portSides: out.sort((p, q) => cmp(p.device, q.device)) } : {};
+}
+
+const sideMaps = new WeakMap<LayoutInput, PortSideMap>();
+
+/** The pinned edges of a layout input, by device, as the port layout takes them (layout/physical.ts layoutPorts). */
+export function inputPortSides(input: LayoutInput): PortSideMap {
+  let m = sideMaps.get(input);
+  if (!m) {
+    m = new Map();
+    for (const s of input.portSides || []) m.set(s.device, s.allowed ? { allowed: s.allowed, pinned: new Map(s.pinned) } : { pinned: new Map(s.pinned) });
+    sideMaps.set(input, m);
+  }
+  return m;
 }
 
 /**

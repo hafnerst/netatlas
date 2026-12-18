@@ -69,6 +69,21 @@ export function docBaseProblem(raw: string): string | null {
   return null;
 }
 
+/**
+ * Whether an absolute link is a `file:` URL on another machine
+ * (`file://server/share/…`). A PDF viewer or the operating system may open a
+ * network connection to that host on a click and send the user's
+ * credentials, so the PDF prints such a link and doesn't make it clickable.
+ */
+export function isRemoteFile(href: string): boolean {
+  try {
+    const u = new URL(href);
+    return u.protocol === 'file:' && u.host !== '';
+  } catch {
+    return false;
+  }
+}
+
 /** A valid base as a folder: it always ends with "/", so "x.pdf" resolves inside it, not beside it. */
 export function normalizeDocBase(raw: string): string {
   const u = new URL(raw.trim());
@@ -90,6 +105,21 @@ export function docHref(raw: string | undefined, base?: string): string | null {
   if (docBaseProblem(base)) return null;
   const href = new URL(s, normalizeDocBase(base)).href;
   return docUrlProblem(href) ? null : href;
+}
+
+/**
+ * A link as every exported file writes it (SVG, draw.io, the documents): a relative link as it is (it
+ * stays relative, to where the file is kept), an absolute one as the parsed URL (`new URL(href).href`),
+ * never the model's text, because viewers parse `\`, user info and non-ASCII hosts differently from
+ * browsers. Null when an absolute link cannot be parsed. `href` is one `docHref` returned.
+ */
+export function docExportHref(href: string): string | null {
+  if (!isAbsoluteDoc(href)) return href;
+  try {
+    return new URL(href).href;
+  } catch {
+    return null;
+  }
 }
 
 /**

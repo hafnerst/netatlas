@@ -33,14 +33,17 @@ export async function browserVersion() {
   }
 }
 
-/** A headless browser on a pipe: send() a DevTools command; the listeners get its events. */
-function launch() {
+/**
+ * A headless browser on a pipe: send() a DevTools command; the listeners get its events. No host name
+ * resolves (the pages load nothing from a network); loopback: 127.0.0.1 does, for a test's own local server.
+ */
+function launch({ loopback = false } = {}) {
   const browser = findBrowser();
   if (!browser) throw new Error('no Chrome/Edge/Chromium found (set NETATLAS_BROWSER=/path/to/browser)');
   const profile = mkdtempSync(join(tmpdir(), 'netatlas-cdp-'));
   const proc = spawn(
     browser,
-    ['--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--hide-scrollbars', '--host-resolver-rules=MAP * ~NOTFOUND', MOUSE, `--user-data-dir=${profile}`, 'about:blank'],
+    ['--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--hide-scrollbars', `--host-resolver-rules=MAP * ~NOTFOUND${loopback ? ', EXCLUDE 127.0.0.1' : ''}`, MOUSE, `--user-data-dir=${profile}`, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] },
   );
   const toBrowser = proc.stdio[3];
@@ -104,9 +107,10 @@ function launch() {
 /**
  * A page in a headless browser, driven through the DevTools protocol (--remote-debugging-pipe).
  * observe: also record every request the page makes (page.requests), from before the first navigation.
+ * loopback: let the page reach 127.0.0.1 (a test's local server); every other host stays unresolvable.
  */
-export async function openPage(url, { width = 1440, height = 900, dark = false, observe = false, diag = true } = {}) {
-  const { send, listeners, close: quit } = launch();
+export async function openPage(url, { width = 1440, height = 900, dark = false, observe = false, diag = true, loopback = false } = {}) {
+  const { send, listeners, close: quit } = launch({ loopback });
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const cmd = (method, params) => send(method, params, sessionId);
@@ -169,8 +173,9 @@ export async function openPage(url, { width = 1440, height = 900, dark = false, 
     settle: (ms = 60) => page.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, ${ms}))))`),
     /** the bounding box of the first element matching a selector */
     rect: (sel) => page.call((sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, sel),
-    async mouse(type, x, y, button = 'none') {
-      await cmd('Input.dispatchMouseEvent', { type, x, y, button, buttons: button === 'left' ? 1 : button === 'right' ? 2 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    /** a mouse event; modifiers as for key(): 1 Alt, 2 Ctrl, 4 Meta, 8 Shift */
+    async mouse(type, x, y, button = 'none', modifiers = 0) {
+      await cmd('Input.dispatchMouseEvent', { type, x, y, button, buttons: button === 'left' ? 1 : button === 'right' ? 2 : 0, clickCount: type === 'mouseMoved' ? 0 : 1, modifiers });
     },
     async click(sel, button = 'left') {
       const r = await page.rect(sel);

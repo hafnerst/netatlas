@@ -29,6 +29,9 @@
       <button id="open" type="button" role="menuitem" data-command="file.open" title="Open a model from a YAML file on this computer (nothing is uploaded)"><span class="mi-label">Open model…</span></button>
       <button id="btn-save" type="button" role="menuitem" data-command="file.save" title="Open or create a model first" disabled><span class="mi-label">Save model</span><span class="mi-hint">Ctrl+S</span></button>
       <button id="btn-save-as" type="button" role="menuitem" data-command="file.saveAs" title="Open or create a model first" disabled><span class="mi-label">Save model as…</span><span class="mi-hint">Ctrl+Shift+S</span></button>
+      <button id="btn-copy-link" type="button" role="menuitem" data-command="file.copylink" title="Open or create a model first" disabled><span class="mi-label">Copy link to this model</span></button>
+      <button id="btn-copy-view-link" type="button" role="menuitem" data-command="file.copyviewlink" title="Open or create a model first" disabled><span class="mi-label">Copy view-only link</span></button>
+      <button id="btn-allow-edit" type="button" role="menuitem" data-command="file.allowedit" title="Only while the model is view only (opened from a view-only link)" disabled hidden><span class="mi-label">Allow editing</span></button>
       <button id="btn-close" type="button" role="menuitem" data-command="file.close" title="Close the current model and return to the start screen" disabled><span class="mi-label">Close model</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-examples" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-examples" title="Open one of the built-in example models"><span class="mi-label">Open example</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
@@ -36,12 +39,25 @@
     </div>
   </div>
   <div class="menu-wrap">
-    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture, or the whole model as a draw.io file">Export <span class="caret" aria-hidden="true">▾</span></button>
+    <button id="export-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" title="Export: save the current view as a picture, the whole model as a draw.io file, a design report or a cable and port plan (HTML or PDF)">Export <span class="caret" aria-hidden="true">▾</span></button>
     <div id="export-menu" class="dropdown menu" role="menu" aria-label="Export" hidden>
       <div class="menu-reason" role="presentation">Open or create a model first.</div>
       <button id="btn-export-png" type="button" role="menuitem" data-command="export.png" data-format="png" title="Open or create a model first" disabled><span class="mi-label">Export view as PNG…</span><span class="mi-hint">image</span></button>
       <button id="btn-export-svg" type="button" role="menuitem" data-command="export.svg" data-format="svg" title="Open or create a model first" disabled><span class="mi-label">Export view as SVG…</span><span class="mi-hint">vector drawing</span></button>
       <button id="btn-export-drawio" type="button" role="menuitem" data-command="export.drawio" title="Open or create a model first" disabled><span class="mi-label">Export as draw.io…</span><span class="mi-hint">diagrams.net file</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <button id="btn-export-report-formats" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-export-report" data-title="Save the design report as an HTML or a PDF file" title="Open or create a model first" disabled><span class="mi-label">Design report</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
+      <div id="menu-export-report" class="submenu" role="menu" aria-label="Design report" hidden>
+        <button id="btn-export-report" type="button" role="menuitem" data-command="export.report" title="Open or create a model first" disabled><span class="mi-label">HTML…</span><span class="mi-hint">any browser</span></button>
+        <button id="btn-export-report-pdf" type="button" role="menuitem" data-command="export.report.pdf" title="Open or create a model first" disabled><span class="mi-label">PDF…</span><span class="mi-hint">A4, printable</span></button>
+      </div>
+      <button id="btn-export-cableplan-formats" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-export-cableplan" data-title="Save the cable and port plan as an HTML or a PDF file" title="Open or create a model first" disabled><span class="mi-label">Cable and port plan</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
+      <div id="menu-export-cableplan" class="submenu" role="menu" aria-label="Cable and port plan" hidden>
+        <button id="btn-export-cableplan" type="button" role="menuitem" data-command="export.cableplan" title="Open or create a model first" disabled><span class="mi-label">HTML…</span><span class="mi-hint">any browser</span></button>
+        <button id="btn-export-cableplan-pdf" type="button" role="menuitem" data-command="export.cableplan.pdf" title="Open or create a model first" disabled><span class="mi-label">PDF…</span><span class="mi-hint">A4, printable</span></button>
+      </div>
+      <button id="btn-export-cables" type="button" role="menuitem" data-command="export.cables.csv" title="Open or create a model first" disabled><span class="mi-label">Cable list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
+      <button id="btn-export-ports" type="button" role="menuitem" data-command="export.ports.csv" title="Open or create a model first" disabled><span class="mi-label">Port list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
     </div>
   </div>
   <div class="menu-wrap">
@@ -107,6 +123,10 @@
     <div id="overflow-menu" class="dropdown menu overflow-panel" role="menu" aria-label="More tools" hidden></div>
   </div>
   <input id="file" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
+  <div id="view-pill" class="ws-pill view-pill" role="group" aria-label="View only" hidden>
+    <span class="wp-name">View only</span>
+    <button id="view-pill-edit" type="button" class="mini" data-command="file.allowedit">Allow editing</button>
+  </div>
   <div id="ws-pill" class="ws-pill" role="group" aria-label="Workspace" hidden>
     <span id="ws-pill-icon" class="mb-icon" aria-hidden="true"></span>
     <span id="ws-pill-name" class="wp-name"></span>
@@ -332,13 +352,16 @@
             <div><dt>Wheel</dt><dd>zoom</dd></div>
             <div><dt>Drag node</dt><dd>move</dd></div>
             <div><dt>Click</dt><dd>select</dd></div>
-            <div><dt>Right-click</dt><dd>connect</dd></div>
+            <div><dt>Shift+click</dt><dd>select several</dd></div>
+            <div><dt>Shift+drag</dt><dd>select area</dd></div>
+            <div><dt>Right-click</dt><dd>connect (a device: its menu)</dd></div>
           </dl>
         </section>
         <section class="keys-group" aria-labelledby="keys-keyboard">
           <h4 id="keys-keyboard">Keyboard</h4>
           <dl>
             <div><dt><kbd>Esc</kbd></dt><dd>clear</dd></div>
+            <div><dt><kbd>Arrows</kbd></dt><dd>pan / move selected</dd></div>
             <div><dt><kbd>/</kbd></dt><dd>find</dd></div>
             <div><dt><kbd>Ctrl+K</kbd></dt><dd>command palette</dd></div>
             <div><dt><kbd>F6</kbd></dt><dd>next panel</dd></div>

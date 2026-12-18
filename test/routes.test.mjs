@@ -73,7 +73,7 @@ test('routes are stored per device with prefix, next hop (address, interface, bo
 test('which device types may have routes: Layer 3+ (routers, switches, firewalls, …) and hosts; not IDS/IPS, clouds or untyped devices (an AP: its management address’s gateway)', () => {
   // (the types that may have a routing table in some mode or purpose: a Layer 2 switch has its default gateway, a filtering router its routes)
   // (an access point: its management address's default gateway)
-  assert.deepEqual(Cap.ROUTE_DEVICE_TYPES, ['router', 'switch', 'firewall', 'ap', 'load_balancer', 'vpn_gateway', 'security_gateway', 'server', 'vm', 'container', 'storage', 'endpoint', 'system']);
+  assert.deepEqual(Cap.ROUTE_DEVICE_TYPES, ['router', 'switch', 'firewall', 'ap', 'load_balancer', 'vpn_gateway', 'security_gateway', 'server', 'vm', 'container', 'storage', 'endpoint', 'system', 'controller', 'drive', 'actuator', 'sensor', 'detector', 'instrument', 'source', 'power', 'io_module', 'adapter', 'connection_box', 'component']);
   const role = (type, x = {}) => Cap.deviceRoutingRole({ type, ...x });
   assert.deepEqual(['router', 'firewall', 'load_balancer', 'vpn_gateway'].map((t) => role(t)), Array(4).fill('router'));
   assert.deepEqual(['server', 'vm', 'container', 'storage', 'endpoint'].map((t) => role(t)), Array(5).fill('host'));
