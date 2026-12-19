@@ -292,7 +292,7 @@ export class OneViewTask implements AnalyzeTaskModule {
   /** What breaks: the chips and the sentence (or why there is nothing yet). */
   private breaks(): HTMLElement {
     const doc = this.host.doc;
-    const sec = el(doc, 'section', { class: 'onoff-breaks', 'aria-labelledby': 'onoff-breaks-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-breaks-h' }, ['What breaks'])]);
+    const sec = el(doc, 'section', { class: 'onoff-breaks', 'aria-labelledby': 'onoff-breaks-h' }, [el(doc, 'h3', { class: 'sr-only', id: 'onoff-breaks-h' }, ['What breaks'])]);
     if (!this.off.size) {
       sec.appendChild(el(doc, 'p', { class: 'muted', 'data-onoff-empty': '' }, ['Everything is on. Turn something off to see what breaks.']));
       return sec;
