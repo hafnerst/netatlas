@@ -9,9 +9,15 @@
  *   static     the device's `routes`, in their VRF. A missing distance is
  *              taken as 1 (the usual default for static routes); a missing
  *              metric as 0. A static route is used only while its next hop
- *              resolves (see resolveRoute): a route whose next hop can't be
- *              reached is not installed, so a floating route with a higher
- *              distance takes over.
+ *              resolves (see resolveRoute) as the router itself knows it:
+ *              through an interface that is up (its exit interface, or the
+ *              one of the connected network holding `via`, or recursively).
+ *              When that interface goes down the route is withdrawn and a
+ *              floating route with a higher distance takes over; a next hop
+ *              that is silent behind an interface still up (a failed router
+ *              behind a switch) is not known to the router: the route stays
+ *              installed and its traffic is lost (analysis/static-route.ts
+ *              names the three verdicts: ok, withdrawn, blackholed).
  *   dynamic    learned over the routing adjacencies of the model (relations
  *              of OSPF, IS-IS, EIGRP, RIP and BGP): every router of a
  *              protocol's adjacencies originates its connected networks

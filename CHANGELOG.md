@@ -12,6 +12,19 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Fixed
+
+* **A static route fails over only when its own interface goes down.** The
+  failure analysis and the what-if decide a static route as its router
+  knows it, as the simulation does: it is withdrawn, and a floating route
+  takes over, when its exit interface (or the interface its next hop
+  resolves on) goes down. A next hop that fails behind a switch leaves the
+  route in use and its traffic is lost: the what-if now lists such
+  *blackholed* routes (device, VRF, prefix, next hop, why), and the path
+  tracer says the next hop does not answer instead of calling it no address
+  of the model. The texts no longer say that static routes fail with their
+  next hop.
+
 ## [0.1.10] - 2026-12-18
 
 A feature release. Models can now be **shared as links** (also view only)

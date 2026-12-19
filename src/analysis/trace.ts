@@ -615,8 +615,12 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
       const net = hop.networks[0];
       return [{ hops: before.concat(hop), end: { kind: 'delivered', device: at.device, network: net } }];
     }
-    if (!w.destInModel) return [{ hops: before.concat(hop), end: { kind: 'exits', device: at.device, gateway: formatAddr(h.gateway) } }];
-    const detail = `the next hop ${formatAddr(h.gateway)} is not an address of a device in the model`;
+    const ans = nextHopAnswer(model, at.device, h.iface, h.gateway, w.ctx);
+    if (!w.destInModel && !ans.known) return [{ hops: before.concat(hop), end: { kind: 'exits', device: at.device, gateway: formatAddr(h.gateway) } }];
+    // a next hop of the model that is silent now: a static route stays in use while its interface is up (no failover)
+    const detail = ans.known
+      ? ans.detail + (h.entry.kind === 'static' ? `; the static route stays in use while ${h.iface} is up, so the traffic is lost (no floating route takes over)` : '')
+      : `the next hop ${formatAddr(h.gateway)} is not an address of a device in the model`;
     why.stop = detail;
     return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'unresolved', detail } }];
   }
@@ -847,6 +851,34 @@ function holders(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null
 
 function up(ctx: RoutingCtx, device: string, iface: string): boolean {
   return !ctx.up || ctx.up(device, iface);
+}
+
+/**
+ * Does a next hop answer a router on the segment of one of its interfaces (the router's ARP or neighbour
+ * discovery, which is all it learns of it): an interface of another device holding the address, up and on that
+ * segment now (or a redundancy group's virtual address with an active member). `known: false` when no device of
+ * the model has the address at all (beyond the model: nothing to say). The router itself does not learn why a
+ * next hop is silent; `detail` says it for the reader.
+ */
+export function nextHopAnswer(model: Model, device: string, iface: string, gateway: IpAddr, ctx: RoutingCtx): { ok: boolean; known: boolean; detail: string } {
+  const own = model.index.interfaces.get(ifaceKey(device, iface));
+  const conn = connectedIn(model, device, ctx).filter((c) => c.iface === iface);
+  const outNet = conn.filter((c) => inPrefix(c.net, gateway)).sort((a, b) => b.net.prefix - a.net.prefix)[0] || conn[0];
+  const vlan = outNet ? vlanOfNet(model, outNet.net) : undefined;
+  const now = holders(model, gateway, ctx, device);
+  const reasons: string[] = [];
+  for (const o of now) {
+    // a tunnel's far end: its underlay decides whether the tunnel interface is up (then it answers)
+    if (own && own.type === 'tunnel') return { ok: true, known: true, detail: '' };
+    const seg = l2Segment(model, ctx, { device, iface }, { device: o.device, iface: o.iface }, vlan);
+    if (seg.kind !== 'none') return { ok: true, known: true, detail: '' };
+    reasons.push(`${o.device}:${o.iface} is not reachable from ${device}:${iface} (${seg.detail})`);
+  }
+  if (!now.length && vipHolder(model, gateway, ctx, device)) return { ok: true, known: true, detail: '' };
+  const before = holders(model, gateway, {}, device);
+  if (!now.length && !before.length && !vipHolder(model, gateway, {}, device)) return { ok: true, known: false, detail: '' };
+  for (const o of before) if (!up(ctx, o.device, o.iface)) reasons.push(`${o.device}:${o.iface} is down`);
+  return { ok: false, known: true, detail: `the next hop ${formatAddr(gateway)} does not answer on ${iface}: ${reasons.length ? reasons.join('; ') : 'no interface with the address is up'}` };
 }
 
 /**

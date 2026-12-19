@@ -15,7 +15,8 @@
 import { Model } from '../model/types';
 import { DepChange, ServiceDependency, compareDependencies, dependencyBaseline, serviceDependencies, DepState } from './dependencies';
 import { ExpectationResult, evaluateExpectation } from './expectations';
-import { FailureResult, FailureSummary, LostPair, ReachScope, SpofCandidate, failableRef, failureCondition, failureRefs, lostPairs, scopePairs, simulate, structuralImpact, summarize, Spof } from './failure';
+import { FailureResult, FailureSummary, LostPair, ReachScope, SpofCandidate, blackholedUnder, failableRef, failureCondition, failureRefs, lostPairs, scopePairs, simulate, structuralImpact, summarize, Spof } from './failure';
+import { StaticRouteVerdict } from './static-route';
 import { Coverage, ResultInfo, configuredContext, resultInfo } from './result';
 import { CapacityChange, CapacityResult, capacityAnalysis, compareCapacity } from './capacity';
 
@@ -33,6 +34,11 @@ export interface WhatIf {
   result: FailureResult | null;
   summary: FailureSummary | null;
   structural: Spof | null;
+  /**
+   * static routes in use that the condition blackholes: their interface stays up, so their router keeps them while
+   * the next hop is silent; the traffic to their prefix is lost and no floating route takes over (static-route.ts)
+   */
+  blackholed: StaticRouteVerdict[];
   deps: DepChange[];
   /** the saved expectations, before and after (`alternative`: satisfied both times, over another path or source) */
   expectations: ExpChange[];
@@ -105,7 +111,7 @@ export function whatIf(model: Model, entries: string[], opts: { deps?: ServiceDe
   // (exact: the entries are refs as picked — "device:core-a", "link:l1" — never resolved by id precedence)
   const fc = opts.exact ? exactCondition(model, entries) : failureCondition(model, entries);
   const scope = opts.exact ? `Outage of ${entries.map((e) => e.slice(e.indexOf(':') + 1)).join(', ')}` : fc.domains.length === 1 && entries.length === 1 ? `Failure domain ${fc.domains[0]}` : `Failure of ${entries.join(', ')}`;
-  const out: WhatIf = { entries: entries.slice(), refs: fc.refs, unknown: fc.unknown, domains: fc.domains, tooLarge: fc.refs.length > WHATIF_MAX, result: null, summary: null, structural: null, deps: [], expectations: [], info: resultInfo(configuredContext(scope)) };
+  const out: WhatIf = { entries: entries.slice(), refs: fc.refs, unknown: fc.unknown, domains: fc.domains, tooLarge: fc.refs.length > WHATIF_MAX, result: null, summary: null, structural: null, blackholed: [], deps: [], expectations: [], info: resultInfo(configuredContext(scope)) };
   if (out.tooLarge || !fc.refs.length) {
     out.info.limits.push(out.tooLarge ? `The condition fails ${fc.refs.length} components; at most ${WHATIF_MAX} are evaluated together.` : 'Nothing of the model fails.');
     return out;
@@ -113,6 +119,7 @@ export function whatIf(model: Model, entries: string[], opts: { deps?: ServiceDe
   const res = simulate(model, fc.refs);
   out.result = res;
   out.summary = summarize(model, res);
+  out.blackholed = blackholedUnder(model, res);
   const cand: SpofCandidate = { kind: 'device', ref: fc.refs[0], fail: fc.refs };
   out.structural = structuralImpact(model, cand, res);
   const deps = opts.deps || serviceDependencies(model);
@@ -138,7 +145,7 @@ export function whatIf(model: Model, entries: string[], opts: { deps?: ServiceDe
   }
   out.info = resultInfo(
     configuredContext(scope),
-    ['The failure propagates as the failure analysis models it: devices take their interfaces and cables down, aggregates and redundancy groups degrade or fail over, relations fail with their underlay, static routes with their next hop.', 'The baseline is the configured model with nothing failed.'],
+    ['The failure propagates as the failure analysis models it: devices take their interfaces and cables down, aggregates and redundancy groups degrade or fail over, relations fail with their underlay. A static route is withdrawn (a floating route takes over) only when its own interface goes down; while that interface is up it stays in use even when its next hop failed behind a switch, and the traffic to it is lost.', 'The baseline is the configured model with nothing failed.'],
     ['Convergence and recovery times, timers and transient loss.', 'Probabilities: a what-if is a condition, not a reliability estimate.', 'Runtime behaviour of the services (sessions, retries, caches, lease renewals in progress).', 'Capacity is the stated traffic against the stated speeds: no queues, delay or hardware limits; a spread over equal-cost paths or bundle members is not assumed.'],
     out.reach ? out.reach.coverage : undefined,
   );
