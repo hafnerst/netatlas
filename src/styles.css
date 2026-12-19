@@ -2081,32 +2081,63 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .an-hist li > button { margin: 2px 4px 0 0; }
 /* the panels' layout: one, with a large diagram. The columns have fixed widths, whatever the results or the evidence hold (their content scrolls inside them);
    the results' height is --dock-h (a share of the area; only the person's splitter changes it) */
+@media (min-width: 1001px) and (min-height: 561px) {
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
+}
+@media (min-width: 1100px) and (min-height: 561px) {
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
+}
+@media (min-width: 1500px) and (min-height: 561px) {
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+}
+/* a narrow (1000 px or less) or a short (560 px or less) window: Analyze shows one working surface at a time — On / off, Diagram,
+   What breaks or Addressing — under its tabs, so that no pane squeezes the diagram to a sliver */
+#spt-results[hidden] { display: none !important; }
+@media (max-width: 1000px), (max-height: 560px) {
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] .sim-paneltabs { grid-row: 1; grid-column: 1; display: flex; gap: 4px; flex-wrap: wrap; background: var(--panel); border-top: 0; border-bottom: 1px solid var(--border); padding: 4px 10px; }
+  body[data-workspace="analyze"][data-an-view="analyze"] .sim-paneltabs [role="tab"] { min-height: 30px; padding: 3px 14px; border-radius: 6px 6px 0 0; }
+  body[data-workspace="analyze"][data-an-view="analyze"] .sim-paneltabs [aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 650; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #canvas-wrap, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #outline, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #side, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #sim-dock { grid-row: 2; grid-column: 1; min-height: 0; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #outline, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #side { border-top: 0; border-left: 0; border-right: 0; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #spt-diagram { display: inline-block; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-setup { order: 1; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-diagram { order: 2; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-actions { order: 3; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-results { order: 4; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="diagram"]) #canvas-wrap { visibility: hidden; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="setup"]) #outline, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="actions"]) #side { display: none; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="results"]) #sim-dock { display: none; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #sim-dock { height: auto; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #dock-splitter { display: none; }
+  .an-dock-head { position: static; }
+}
 @media (min-width: 861px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
 }
 @media (min-width: 1100px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
 }
 @media (min-width: 1500px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
 }
-/* a narrow window: Analyze shows one working surface at a time — Question, Results, Evidence or Diagram — under its tabs */
-#spt-results[hidden] { display: none !important; }
+/* the path trace: a narrow window (860 px or less) shows one working surface at a time — Question, Results, Evidence or Diagram — under its tabs */
 @media (max-width: 860px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-rows: auto minmax(0, 1fr); }
-  body[data-workspace="analyze"][data-panels="on"] .sim-paneltabs { grid-row: 1; grid-column: 1; flex-wrap: wrap; border-top: 0; border-bottom: 1px solid var(--border); padding: 4px 10px; }
-  body[data-workspace="analyze"][data-panels="on"] #canvas-wrap, body[data-workspace="analyze"][data-panels="on"] #outline, body[data-workspace="analyze"][data-panels="on"] #side, body[data-workspace="analyze"][data-panels="on"] #sim-dock { grid-row: 2; grid-column: 1; min-height: 0; }
-  body[data-workspace="analyze"][data-panels="on"] #spt-diagram { display: inline-block; }
-  body[data-workspace="analyze"] #spt-setup { order: 1; }
-  body[data-workspace="analyze"] #spt-results { order: 2; }
-  body[data-workspace="analyze"] #spt-actions { order: 3; }
-  body[data-workspace="analyze"] #spt-diagram { order: 4; }
-  body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="diagram"]) #canvas-wrap { visibility: hidden; }
-  body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="setup"]) #outline, body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="actions"]) #side { display: none; }
-  body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="results"]) #sim-dock { display: none; }
-  body[data-workspace="analyze"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
-  body[data-workspace="analyze"][data-panels="on"] #sim-dock { height: auto; }
-  body[data-workspace="analyze"] #dock-splitter { display: none; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-rows: auto minmax(0, 1fr); }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] .sim-paneltabs { grid-row: 1; grid-column: 1; flex-wrap: wrap; border-top: 0; border-bottom: 1px solid var(--border); padding: 4px 10px; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #canvas-wrap, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #outline, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #side, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #sim-dock { grid-row: 2; grid-column: 1; min-height: 0; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #spt-diagram { display: inline-block; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-setup { order: 1; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-results { order: 2; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-actions { order: 3; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-diagram { order: 4; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="diagram"]) #canvas-wrap { visibility: hidden; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="setup"]) #outline, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="actions"]) #side { display: none; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="results"]) #sim-dock { display: none; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #sim-dock { height: auto; }
+  body[data-workspace="analyze"][data-an-view="communication"] #dock-splitter { display: none; }
   .an-dock-head { position: static; }
 }
 /* the diagram's marks of a workspace: an experiment's targets (dashed), its verdicts (solid, with a word in the panel), the selected step's */
@@ -2154,6 +2185,29 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .onoff-weak-name { font-weight: 600; }
 .onoff-weak-list li.is-off .onoff-weak-name { text-decoration: line-through; }
 .onoff-green { color: var(--ok); display: flex; gap: 6px; align-items: center; }
+/* How long until it notices: bars on a log scale (detect, then switch-over; never hatched), text in tokens */
+.onoff-ft progress { width: 100%; }
+.onoff-ft-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 2px 0 6px; }
+.onoff-ft-key { display: inline-block; width: 14px; height: 8px; border-radius: 2px; }
+.onoff-ft-rows { list-style: none; margin: 0; padding: 0; }
+.onoff-ft-rows li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.onoff-ft-mech { font-weight: 600; }
+.onoff-ft-track { position: relative; height: 8px; margin: 3px 0; border-radius: 2px; background: var(--border); }
+.onoff-ft-bar { position: absolute; top: 0; bottom: 0; left: 0; min-width: 2px; border-radius: 2px; }
+.onoff-ft-detect { background: var(--warn); }
+.onoff-ft-switch { background: var(--accent); }
+.onoff-ft-never { background: repeating-linear-gradient(135deg, var(--error) 0 4px, transparent 4px 8px); border: 1px solid var(--error); box-sizing: border-box; }
+.onoff-ft-track .onoff-ft-never { right: 0; }
+.onoff-ft-time { color: var(--text); overflow-wrap: anywhere; }
+.onoff-ft-rows li.is-never .onoff-ft-time { color: var(--error); }
+.onoff-ft-scale { position: relative; height: 1.4em; margin-bottom: 4px; }
+.onoff-ft-scale span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.onoff-ft-scale span:last-child { transform: translateX(-100%); }
+.onoff-ft-paths summary { cursor: pointer; }
+.onoff-ft-paths ul { margin: 4px 0; padding-left: 18px; }
+.onoff-ft-tips { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.onoff-ft-tips li { display: flex; gap: 6px; align-items: flex-start; color: var(--text); }
+.onoff-ft-tips li .icon-svg { flex: none; stroke: var(--accent); fill: none; }
 .addr-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .addr-row[data-addr-toggle] { cursor: pointer; }
 .addr-chev { display: inline-block; width: 1.2em; color: var(--accent); }

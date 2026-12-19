@@ -321,6 +321,25 @@ async function main() {
       await page.settle(100);
     }
 
+    // Analyze: How long until it notices (enterprise-campus.yaml, the cable between core and distribution off): the right pane once the measurement is done (the manual's figure "failover")
+    {
+      await page.eval(`netatlas.loadExampleNamed('enterprise-campus.yaml'), netatlas.setView('physical'), true`);
+      await page.eval("document.getElementById('toast').hidden = true");
+      await page.eval(`netatlas.openAnalyze(), netatlas.turnOff('link:l-core-dist'), true`);
+      for (let i = 0; i < 300; i++) {
+        if (await page.eval(`(() => { const s = document.getElementById('onoff-failover'); return !!s && s.getAttribute('data-ft-state') === 'done'; })()`)) break;
+        await page.settle(100);
+      }
+      await page.eval(`(() => { const d = document.querySelector('#onoff-failover .onoff-ft-paths'); if (d) d.open = false; const s = document.getElementById('onoff-failover'); if (s) s.scrollIntoView({ block: 'start' }); document.activeElement && document.activeElement.blur && document.activeElement.blur(); return true; })()`);
+      await page.mouse('mouseMoved', 700, 890);
+      await page.settle(250);
+      // (the part of the section the right pane shows, down to the tips)
+      const fr = await page.eval(`(() => { const a = document.getElementById('onoff-failover').getBoundingClientRect(), b = document.getElementById('ws-an-right').getBoundingClientRect(), t = document.querySelector('#onoff-failover .onoff-ft-tips'); const y = Math.max(a.top, b.top), y2 = Math.min(t ? t.getBoundingClientRect().bottom : a.bottom, b.bottom); return { x: a.left, y, w: a.width, h: y2 - y }; })()`);
+      await save('failover', around([fr], 6), { quality: 55 });
+      await page.eval(`netatlas.exitWorkspace().then(() => true)`);
+      await page.settle(100);
+    }
+
     // the simulation layout (enterprise-campus.yaml, a public example the manual names): core1's ARP table in the panel
     {
       await page.eval(`netatlas.loadExampleNamed('enterprise-campus.yaml'), netatlas.setView('physical'), true`);

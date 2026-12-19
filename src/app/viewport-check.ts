@@ -427,6 +427,36 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       for (const b of Array.from(doc.querySelectorAll('#an-addressing [data-addr-toggle]')) as HTMLElement[]) b.click();
       await tick();
       checkPanels('Analyze');
+      {
+        // the one view's layout by window: tabs (On / off, Diagram, What breaks, Addressing) at 1000 px wide or less or 560 px high or less, else
+        // the three panes around the diagram; either way the diagram keeps room and every pane is reachable
+        const small = (doc.defaultView as Window).matchMedia('(max-width: 1000px), (max-height: 560px)').matches;
+        const tabsBar = q('#sim-paneltabs') as HTMLElement;
+        const shownTabs = Array.from(tabsBar.querySelectorAll('[role="tab"]')).filter((t) => (t as HTMLElement).getClientRects().length > 0).map((t) => (t.textContent || '').trim()).sort();
+        const wrapBox = (): DOMRect => (q('#canvas-wrap') as HTMLElement).getBoundingClientRect();
+        const visible = (id: string): boolean => {
+          const e = q('#' + id) as HTMLElement;
+          return e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().height > 8;
+        };
+        if (small) {
+          if (shownTabs.join('|') !== 'Addressing|Diagram|On / off|What breaks') tws.push(`Analyze: the tabs are "${shownTabs.join('|')}" in a ${view.w}x${view.h} window`);
+          const panes: Array<[string, string]> = [['spt-setup', 'outline'], ['spt-diagram', 'canvas-wrap'], ['spt-actions', 'side'], ['spt-results', 'sim-dock']];
+          for (const [tab, pane] of panes) {
+            (q('#' + tab) as HTMLElement).click();
+            await tick();
+            for (const [, other] of panes) if (visible(other) !== (other === pane)) tws.push(`Analyze, ${tab}: #${other} is ${visible(other) ? 'shown' : 'hidden'}`);
+            const pr = (q('#' + pane) as HTMLElement).getBoundingClientRect();
+            if (pr.height < Math.min(100, view.h * 0.2)) tws.push(`Analyze, ${tab}: #${pane} is only ${Math.round(pr.height)}px high`);
+            checkPanels('Analyze, ' + tab);
+          }
+        } else {
+          if (shownTabs.length) tws.push(`Analyze: tabs shown in a ${view.w}x${view.h} window that fits the panes`);
+          for (const id of ['outline', 'canvas-wrap', 'side', 'sim-dock']) if (!visible(id)) tws.push(`Analyze: #${id} is not shown in a ${view.w}x${view.h} window`);
+          if (wrapBox().width < 300 || wrapBox().height < 160) tws.push(`Analyze: the diagram is ${Math.round(wrapBox().width)}x${Math.round(wrapBox().height)}`);
+        }
+        (q('#spt-setup') as HTMLElement).click();
+        await tick();
+      }
       await app.exitWorkspace();
       app.loadExampleNamed('ot-network.yaml');
       await tick();

@@ -78,6 +78,68 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     (q('#onoff-reset') as HTMLElement).click();
     await tick();
     check('Turn all back on in the banner resets everything; the focus goes to the search', app.offRefs().length === 0 && !q('#onoff-banner .onoff-banner') && doc.activeElement === q('#onoff-search'));
+    // the keyboard: one Tab stop in the list, arrows, Home / End, typing finds, Esc empties the search, the focus is kept
+    {
+      const key = (target: Element, k: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+        const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
+        target.dispatchEvent(ev);
+        return ev;
+      };
+      const stops = (): HTMLElement[] => switches().filter((s) => s.tabIndex === 0);
+      check('the switch list is one Tab stop (roving tabindex): exactly one switch (the one last used) has tabindex 0', stops().length === 1 && switches().filter((s) => s !== stops()[0]).every((s) => s.tabIndex === -1));
+      switches()[0].focus();
+      key(switches()[0], 'ArrowDown');
+      check('ArrowDown moves the focus to the next switch and it becomes the Tab stop', doc.activeElement === switches()[1] && stops().length === 1 && stops()[0] === switches()[1]);
+      key(switches()[1], 'End');
+      check('End goes to the last switch, Home to the first', doc.activeElement === switches()[switches().length - 1] && (key(doc.activeElement!, 'Home'), doc.activeElement === switches()[0]));
+      // Space on a focused switch is the switch’s own: the global Space shortcut (the selection) never fires
+      app.select('device:' + dev);
+      const before = app.offRefs().length;
+      const sp = key(switches()[0], ' ');
+      const inp = key(q('#onoff-search')!, ' ');
+      check('Space on a focused switch or in the search never reaches the global shortcut (nothing is turned off, the key is not taken)', app.offRefs().length === before && !sp.defaultPrevented && !inp.defaultPrevented);
+      app.select(null);
+      // a letter goes to the search
+      key(switches()[0], 'c');
+      await tick();
+      const search = q('#onoff-search') as HTMLInputElement;
+      check('typing a letter in the list goes to the search, which has the focus, and filters the list', doc.activeElement === search && search.value === 'c' && switches().length > 0 && switches().length < m.devices.length + m.links.length);
+      // Esc empties the search first and does not leave Analyze
+      const esc = key(search, 'Escape');
+      await tick();
+      check('Esc in the search empties it (the whole list is back) and does not leave Analyze', search.value === '' && esc.defaultPrevented && switches().length === m.devices.length + m.links.length && app.workspace() === 'analyze' && doc.activeElement === search);
+      // the focus is kept when the row is drawn again (a toggle with the keyboard, an undo)
+      switches()[2].focus();
+      const ref2 = switches()[2].getAttribute('data-onoff') as string;
+      switches()[2].click();
+      await tick();
+      check('after a toggle the focus is on the same switch (the list was drawn again) and it is the Tab stop', doc.activeElement === sw(ref2) && sw(ref2).tabIndex === 0 && sw(ref2).getAttribute('aria-checked') === 'false');
+      app.undo();
+      await tick();
+      check('Undo from the keyboard puts it back and the focus stays on that switch', app.offRefs().length === 0 && doc.activeElement === sw(ref2));
+      // the switch’s name: name, kind, state
+      const d0 = m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+      check('a switch reads “name, kind, state”; a cable “cable name, state”', sw('device:' + d0.id).getAttribute('aria-label') === `${d0.id}, ${d0.type}, on` && new RegExp('^cable [^,]+, on$').test(sw('link:' + m.links[0].id).getAttribute('aria-label') || ''), sw('device:' + d0.id).getAttribute('aria-label') || '');
+      // the live region: said when it changes, not on a render that changes nothing
+      const live = q('#onoff-live') as HTMLElement;
+      check('a polite live region exists outside the panes and says nothing while everything was always on', live.getAttribute('aria-live') === 'polite' && !!live.getAttribute('role') && live.parentElement === doc.body);
+      let writes = 0;
+      const mo = new MutationObserver((l) => (writes += l.length));
+      mo.observe(live, { childList: true, characterData: true, subtree: true });
+      app.turnOff('device:' + dev);
+      await tick();
+      const first1 = writes;
+      const heard = live.textContent || '';
+      (q('[data-onoff-chip="devices"]') as HTMLElement).click();
+      (q('[data-onoff-chip="all"]') as HTMLElement).click();
+      await tick();
+      const again = writes - first1;
+      mo.disconnect();
+      check('turning something off is announced once (the banner and the summary); a render that changes nothing is not announced again', first1 > 0 && new RegExp('1 thing off: ' + dev).test(heard) && /paths|path/.test(heard) && live.textContent === heard && again === 0, `${first1} writes, then ${again}; heard: ${heard}`);
+      app.turnAllOn();
+      await tick();
+      check('turning all back on is announced', /Everything is on/.test(live.textContent || ''));
+    }
     // weak spots
     const rows = Array.from(doc.querySelectorAll('#ws-an-right [data-weak-row]')) as HTMLElement[];
     const first = rows[0];
@@ -136,6 +198,57 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
       const ban = doc.defaultView!.getComputedStyle(q('#onoff-banner .onoff-banner') as Element);
       const num = doc.defaultView!.getComputedStyle(q('[data-onoff-count="lost"]') as Element);
       check(`${theme} theme: the switches, the banner and the counts have the theme’s colours (text not faded by opacity)`, on.color !== cs.backgroundColor && ban.backgroundColor !== 'rgba(0, 0, 0, 0)' && ban.color !== ban.backgroundColor && num.color !== cs.backgroundColor && on.opacity === '1' && num.opacity === '1');
+    }
+    app.theme.set('dark');
+    await app.exitWorkspace();
+    app.mdoc!.markSaved();
+  }
+  // ------------------------------------------------ how long until it notices: the failover timeline, measured by the simulation as a job in slices
+  {
+    const ft = (): HTMLElement | null => q('#ws-an-right #onoff-failover') as HTMLElement | null;
+    const state = (): string => (ft() ? ft()!.getAttribute('data-ft-state') || '' : '');
+    /** the measurement runs in slices of the page's time: wait for its result (bounded) */
+    const settled = async (): Promise<boolean> => {
+      for (let i = 0; i < 600 && state() !== 'done'; i++) await tick(20);
+      return state() === 'done';
+    };
+    app.loadExampleNamed('enterprise-wan.yaml');
+    await tick();
+    app.openAnalyze();
+    await tick();
+    check('How long until it notices: a section below What breaks (above Weak spots), with its empty state while nothing is off', !!ft() && state() === 'empty' && /^Nothing is off\. Turn something off to measure/.test(q('[data-ft-empty]')!.textContent || '') && !!ft()!.previousElementSibling && ft()!.previousElementSibling!.classList.contains('onoff-breaks') && !!ft()!.nextElementSibling && ft()!.nextElementSibling!.classList.contains('onoff-weak'));
+    app.turnOff('link:l-isp1-inet');
+    check('turning a cable off starts the measurement as a job: the section says so at once (a status line and a progress bar), the page is not blocked', state() === 'running' && ft()!.getAttribute('aria-busy') === 'true' && /^Measuring in the simulation/.test(q('#onoff-ft-progress')!.textContent || '') && !!q('#onoff-ft-bar'));
+    // a new set cancels the running measurement: the result is the new set's
+    app.turnOff('link:l-isp1-inet', false);
+    app.turnOff('link:l-hq-isp1');
+    const done = await settled();
+    const times = Array.from(doc.querySelectorAll('#onoff-failover [data-ft-row] [data-ft-time]')).map((x) => x.textContent || '');
+    check(
+      'the result: the mechanisms that reacted, each with a detection time measured in the simulation, bars on a log scale with a legend, the paths, and how it was measured',
+      done && times.length > 0 && times.some((t) => /^detected after \d/.test(t)) && !!q('#onoff-failover .onoff-ft-legend') && !!q('#onoff-failover .onoff-ft-track') && !!q('#onoff-failover [data-ft-paths]') && /^Measured in a simulation of the model/.test(q('#onoff-failover [data-ft-foot]')!.textContent || ''),
+      times.slice(0, 3).join(' | '),
+    );
+    check('the result is for the set now off (the earlier set’s measurement was cancelled)', app.offRefs().join() === 'link:l-hq-isp1' && ft()!.getAttribute('data-ft-off') === 'link:l-hq-isp1', ft()!.getAttribute('data-ft-off') || '');
+    // the static "never" case: the campus's access points route by a static default through a switch
+    app.loadExampleNamed('enterprise-campus.yaml');
+    await tick();
+    app.openAnalyze();
+    await tick();
+    app.turnOff('link:l-core-dist');
+    const done2 = await settled();
+    const never = q('#onoff-failover [data-ft-row="Static route blackholed"]') as HTMLElement | null;
+    check(
+      'a static route behind a switch: "never" (the router keeps the route, traffic is lost until fixed), drawn hatched, with the tip to track the next hop',
+      done2 && !!never && never.classList.contains('is-never') && /^never: /.test(never.querySelector('[data-ft-time]')!.textContent || '') && !!never.querySelector('.onoff-ft-never') && Array.from(doc.querySelectorAll('#onoff-failover [data-ft-tip]')).some((t) => /track the next hop or use a routing protocol/.test(t.textContent || '')),
+    );
+    for (const theme of ['light', 'dark'] as const) {
+      app.theme.set(theme);
+      await tick();
+      const bg = doc.defaultView!.getComputedStyle(q('#sim-dock') as Element).backgroundColor;
+      const t = doc.defaultView!.getComputedStyle(never!.querySelector('[data-ft-time]') as Element);
+      const m = doc.defaultView!.getComputedStyle(never!.querySelector('.onoff-ft-mech') as Element);
+      check(`${theme} theme: the failover rows’ text has the theme’s colours (never faded by opacity)`, t.color !== bg && m.color !== bg && t.opacity === '1' && m.opacity === '1');
     }
     app.theme.set('dark');
     await app.exitWorkspace();

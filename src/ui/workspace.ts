@@ -106,6 +106,8 @@ export const ANALYZE_TEXT: { [k in 'analyze' | 'communication']: Pick<WorkspaceT
 /** Name the panels of the Analyze workspace for the task in front (titles, the narrow layout's tabs, the splitter's label). */
 export function applyAnalyzeText(doc: Document, task: 'analyze' | 'communication'): void {
   const t = ANALYZE_TEXT[task];
+  // (the layout of the narrow window differs by task: styles.css reads it)
+  if (doc.body.getAttribute('data-an-view') !== task) doc.body.setAttribute('data-an-view', task);
   const text = (id: string, v: string): void => {
     const e = doc.getElementById(id);
     if (e && e.textContent !== v) e.textContent = v;

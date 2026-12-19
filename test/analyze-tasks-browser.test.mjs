@@ -204,7 +204,7 @@ test('(11) evidence in a narrow window: one surface at a time; selecting an item
     await page.eval(`netatlas.runCommand('analyze.open'), true`);
     await page.settle(100);
     const viewTabs = await page.eval(`Array.from(document.querySelectorAll('#sim-paneltabs [role="tab"]')).filter((t) => t.getClientRects().length).sort((a, b) => getComputedStyle(a).order - getComputedStyle(b).order).map((t) => t.textContent)`);
-    assert.deepEqual(viewTabs, ['On / off', 'Addressing', 'What breaks', 'Diagram'], 'the one view: its three panes are the tabs');
+    assert.deepEqual(viewTabs, ['On / off', 'Diagram', 'What breaks', 'Addressing'], 'the one view: its three panes and the diagram are the tabs, in this order (the path trace keeps its own order)');
     await page.eval(`netatlas.runCommand('trace.open'), true`);
     await page.settle(100);
     assert.equal(await page.eval(`document.body.getAttribute('data-panel-tab')`), 'setup', 'the question first');

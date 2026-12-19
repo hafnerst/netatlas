@@ -3807,7 +3807,7 @@ export class App {
   /** The tabs shown now (Diagram only in a narrow and short window; Analyze: Question, Results, Evidence, Diagram, one at a time). */
   private simTabs(): Array<'diagram' | 'setup' | 'actions' | 'results'> {
     const dg = this.doc.getElementById('spt-diagram') as HTMLElement;
-    if (this.ws === 'analyze') return ['setup', 'results', 'actions', 'diagram'];
+    if (this.ws === 'analyze') return this.an.task === 'analyze' ? ['setup', 'diagram', 'actions', 'results'] : ['setup', 'results', 'actions', 'diagram'];
     return dg.getClientRects().length ? ['diagram', 'setup', 'actions'] : ['setup', 'actions'];
   }
 
@@ -3833,7 +3833,9 @@ export class App {
       const min = Math.min(120, Math.round(h * 0.3));
       // Analyze: one fixed share (the diagram is the largest region); Experiments: a fair share
       const dflt = this.ws === 'analyze' ? Math.min(300, Math.max(120, Math.round(h * 0.28))) : Math.round(h * 0.38);
-      return { dflt: Math.max(min, dflt), min, max: Math.max(min, Math.round(h * 0.7)) };
+      // (Analyze: the diagram always keeps 160 px, however tall the person makes the panel in a short window)
+      const room = this.ws === 'analyze' ? Math.max(min, h - 160) : h;
+      return { dflt: Math.max(min, Math.min(dflt, room)), min, max: Math.max(min, Math.min(Math.round(h * 0.7), room)) };
     }
     const head = this.doc.querySelector('#sim-dock .sd-head') as HTMLElement | null;
     const need = this.dockNeed();
@@ -5788,7 +5790,7 @@ export class App {
       for (const c of this.commands) {
         if (!c.keys || (typing && !c.keys.whileTyping) || !matchesKey(c.keys, e)) continue;
         // (Space belongs to the control that has the focus: a button, a link, a switch; elsewhere it turns the selection off, in Analyze only)
-        if (e.key === ' ' && (this.ws !== 'analyze' || (t && t.closest && t.closest('button, a, summary, [role="switch"], [role^="menuitem"], [tabindex]:not(#canvas)')))) continue;
+        if (e.key === ' ' && (this.ws !== 'analyze' || (t && t.closest && t.closest('button, a, summary, input, select, textarea, [contenteditable], [role="switch"], [role^="menuitem"], [tabindex]:not(#canvas)')))) continue;
         e.preventDefault();
         const st = c.state(this);
         if (st.enabled) this.runCommand(c.id);

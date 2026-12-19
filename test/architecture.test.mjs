@@ -79,6 +79,7 @@ export const SIM_FACADE = {
   types: 'the records the simulation reports: events, flights, table rows',
   pacing: "the presentation's pacing of the dots",
   experiment: "the Experiments workspace's runner, a facade over Simulation of its own",
+  'failover-time': "Analyze's failover timeline, measured on a Simulation of its own through its public methods only",
   'test-plan': 'the Send test the form edits: kinds, deliveries, limits',
   params: "the registry of the model's simulation attributes, which the inspector edits",
   attrs: 'which simulation attributes an object has, which the inspector shows',
