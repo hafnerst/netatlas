@@ -29,7 +29,7 @@ of real devices.
 |---|---|
 | **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). |
-| **Analyze** | Ask a question and inspect its evidence: whether an application or service can communicate (Communication), what stops working when components are unavailable and whether the stated traffic still fits (Resilience), whether saved requirements hold and what the consistency checks find (Design review), and where addresses conflict or are allocated (Addressing). |
+| **Analyze** | Ask a question and inspect its evidence: whether an application or service can communicate (Communication), what stops working when you turn devices and cables off, and which single components are weak spots (one Analyze view with its switches), and where addresses conflict or are allocated, every network opening to its hosts (Addressing); the consistency checks are in the Problems tab. |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
 | **Share** | Save the model as YAML, open it on any other machine, copy a link that opens the model in NetAtlas, or a view-only link that opens it without editing (the model is inside the link: nothing is uploaded; view only is a convenience, not protection), and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. A **design report** (diagrams, inventory, addressing, VLANs, routing, services, security, resilience and findings) for a design review, and a **cable and port plan** (with cable and port lists as CSV) for installation and testing, each as one printable HTML file or an A4 PDF with bookmarks and vector diagrams. |
 
@@ -210,12 +210,11 @@ snapshot of a running simulation: whether a source can use an application
 or service (addresses, name resolution, path, policy and listener, each said
 apart), how each network's addresses are allocated, which cable, device or
 LAG cuts something off or takes a service away, what changes when the
-components you choose are unavailable and whether the stated traffic still
-fits, whether saved requirements hold (an isolation by the policy that
-enforces it), the path MTU, and which settings contradict each other. Each of
-its tasks — Communication, Resilience, Design review and Addressing — puts
-the question on the left, the answer and its results at the bottom and the
-evidence of what you select on the right. Every result gives its verdict
+devices and cables you turn off are unavailable, the path MTU, and which
+settings contradict each other. Each of
+its views — the one Analyze view with its switches, and the path trace — puts
+the question or the switches on the left, the answer at the bottom or on the
+right and the evidence of what you select beside it. Every result gives its verdict
 with its context, coverage and limits. It never changes the model and never
 sends anything.
 
