@@ -259,11 +259,18 @@ async function main() {
       await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(ex)}), netatlas.setView("logical"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
       await page.eval(`document.getElementById('btn-addressing').click(), document.querySelector('.addr-row[data-addr-net="corp"]').click(), true`);
+      // (the bottom panel at its largest, so that the opened network's hosts show)
+      await page.eval(`document.getElementById('dock-splitter').focus(), true`);
+      await page.key('End', 'End', 35);
+      await page.settle(150);
+      // (the network table at the top of the bottom panel: the filter and issue lines scrolled away; the other networks stay collapsed)
+      await page.eval(`(() => { const d = document.getElementById('ws-an-dock'); const t = document.querySelector('#an-addressing .addr-vrf'); d.scrollTop = t.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop - 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), true`);
       await page.settle(300);
       // Analyze: the network table at the bottom, the corp network opened to its hosts
       await save('addressing', around([await page.rect('#sim-dock')], 0), { scale: 0.58, quality: 36 });
+      await page.key('Home', 'Home', 36);
       await page.eval(`netatlas.exitWorkspace().then(() => true)`);
       await page.settle(100);
     }
