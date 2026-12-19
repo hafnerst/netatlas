@@ -2426,8 +2426,12 @@ devices:
   exit interface, in a network of that interface, unless the interface has no
   address of its own, as an unnumbered or tunnel interface), or
   **recursively** through another route of the same VRF, but **never through
-  a default route**. This is a model of static routing, not of any one
-  vendor's implementation.
+  a default route**. Under a failure (the failure analysis, the what-if, the
+  simulation) a route is withdrawn, and a floating route takes over, only
+  when the interface it resolves through goes down; a next hop that fails
+  behind a switch is not known to the router (there is no route tracking):
+  the route stays in use and its traffic is lost. This is a model of static
+  routing, not of any one vendor's implementation.
 * The **consistency checks** for routes (see [Consistency
   checks](#consistency-checks)) report a next hop that is the device's own
   address, one that is neither connected nor resolvable (or connected only

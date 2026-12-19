@@ -460,7 +460,13 @@ what the advertisements it received told it (below).
 types, summarisation of learned routes, per-VRF protocol instances,
 policy-based routing, MPLS label forwarding (traffic follows the IP path),
 and vendor specifics of static routes (tracking objects, BFD for static
-routes, resolution through a default route).
+routes, resolution through a default route). Without tracking, a static
+route is withdrawn only when its own interface goes down (its exit
+interface, or the one its next hop resolves on: a dark port, a LAG below
+its minimum links, a VLAN interface without a port carrying its VLAN); a
+next hop that fails behind a switch leaves the route in use, the traffic
+to it is lost and a floating route does not take over. The failure
+analysis, the what-if and the simulation decide this alike.
 
 ## Policy, NAT and boundaries
 
@@ -952,7 +958,9 @@ evaluated statically when asked; contextual focus.
   redundant as its `over:` list says); a LACP or MLAG relation's cables count
   side by side; a relation without `over` is affected only through its
   endpoints. A VLAN interface goes down when every port carrying its VLAN
-  does. The single points of failure fail each cable, device and LAG alone;
+  does. A static route fails over to a floating route only when its own
+  interface goes down; behind a switch a failed next hop *blackholes* it
+  (still in use, its traffic lost), and the what-if lists such routes. The single points of failure fail each cable, device and LAG alone;
   combinations are outages you choose, never enumerated. The
   measures are counted apart and never added up: none is a business
   criticality, and the requirements checked per candidate are the saved
