@@ -222,11 +222,11 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
       await tick();
     };
     const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="placement"]') as HTMLDetailsElement | null;
-    const textsOfGroups = (): string => (Array.prototype.map.call(doc.querySelectorAll('#side-body .inspector > .fgroup'), (e: Element) => e.getAttribute('data-group')) as string[]).slice(0, 2).join();
+    const textsOfGroups = (): string => (Array.prototype.map.call(doc.querySelectorAll('#side-body .inspector > .fgroup'), (e: Element) => e.getAttribute('data-group')) as string[]).slice(0, 3).join();
     const sum0 = section() ? (section()!.querySelector('summary') as HTMLElement).textContent || '' : '';
     check(
-      'a device form has a folded "Placement & ports" section right after Identity (before Interfaces): "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
-      !!section() && !section()!.open && textsOfGroups() === 'identity,placement' && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
+      'a device form has a folded "Placement & ports" section right after Identity and Notes (before Interfaces): "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
+      !!section() && !section()!.open && textsOfGroups() === 'identity,notes,placement' && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
       sum0,
     );
     await flip(boxes()[0], false);

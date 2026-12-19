@@ -2533,6 +2533,13 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 .doc-ghost:hover .ghost-box { stroke: var(--accent); stroke-dasharray: none; }
 .doc-ghost:hover .ghost-glyph { stroke: var(--accent); }
 @media (forced-colors: active) { .doc-ghost .ghost-box, .doc-ghost .ghost-glyph { stroke: CanvasText; } }
+/* the note mark (screen only, ui/note-marks.ts): a pencil beside the link icon of an object that has a note */
+.note-mark { cursor: pointer; }
+.note-mark .note-box { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; }
+.note-mark .note-glyph { fill: none; stroke: var(--muted); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.note-mark:hover .note-box, .note-mark:hover .note-glyph { stroke: var(--accent); }
+@media (forced-colors: active) { .note-mark .note-box, .note-mark .note-glyph { stroke: CanvasText; } }
+.ol-note { margin-left: 4px; color: var(--muted); font-size: 12px; flex: none; }
 .dev-menu { position: fixed; }
 .dev-menu .doc-menu-item { gap: 6px; }
 .dev-menu .dev-menu-mark { flex: none; width: 1.2em; color: var(--accent); }

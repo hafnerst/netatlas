@@ -352,43 +352,43 @@
  },
  "vme-rack.yaml physical": {
   "positions": [
-   "act 867 1770",
-   "adc 1043 1193",
+   "act 867 1792",
+   "adc 1043 1215",
    "cons 632 599",
-   "cpu1 194 1193",
-   "cpu2 769 1193",
-   "dio 1279 1193",
-   "drive-can 855 1578",
+   "cpu1 194 1215",
+   "cpu2 769 1215",
+   "dio 1279 1215",
+   "drive-can 855 1600",
    "ews 858 115",
-   "fsw 478 1193",
+   "fsw 478 1215",
    "gps 863 599",
-   "mil 1539 1193",
-   "mil-bus 1099 1578",
-   "mon 1100 1770",
-   "pump 633 1770",
-   "sens 1343 1770",
+   "mil 1539 1215",
+   "mil-bus 1099 1600",
+   "mon 1100 1792",
+   "pump 633 1792",
+   "sens 1343 1792",
    "stick 1089 599",
    "sw 858 378",
-   "valve 399 1770",
-   "vmebus 858 1376",
-   "vsw 858 917"
+   "valve 399 1792",
+   "vmebus 858 1398",
+   "vsw 858 928"
   ],
-  "scene": "8c25f2cfe450d215"
+  "scene": "cdc451029d73b332"
  },
  "vme-rack.yaml logical": {
   "positions": [
-   "adc 620 1568",
-   "cons 1168 827",
-   "cpu1 193 1156",
-   "cpu2 286 1474",
-   "crate-net 526 1227",
-   "ctrl 537 432",
-   "dio 769 981",
-   "ews 554 132",
-   "mil 859 1302",
-   "vsw 429 883"
+   "adc 618 1582",
+   "cons 1168 823",
+   "cpu1 193 1174",
+   "cpu2 285 1486",
+   "crate-net 526 1240",
+   "ctrl 539 432",
+   "dio 770 995",
+   "ews 557 132",
+   "mil 859 1315",
+   "vsw 430 890"
   ],
-  "scene": "fc02635d4050269e"
+  "scene": "457c4266653c16dc"
  },
  "addressing.yaml physical": {
   "positions": [

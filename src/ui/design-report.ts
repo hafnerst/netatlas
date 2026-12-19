@@ -434,15 +434,27 @@ function netRow(n: NetEntry, model: Model): H.Inline[] {
   ];
 }
 
+/** Does any network of the model have attributes? (the networks tables get their column only then) */
+function networkAttrs(model: Model): boolean {
+  return model.networks.some((n) => n.attrs.length > 0);
+}
+
 function addressingSection(model: Model, ov: AddressingOverview): H.DocSection {
   const parts: H.DocPart[] = [];
   if (!ov.vrfs.length && !model.networks.length) return { id: 'addressing', title: 'Addressing', body: [nothing('The model has no networks.')] };
+  const withAttrs = networkAttrs(model);
   for (const g of ov.vrfs) {
     const title = g.vrf === '' ? 'Default routing table' : `VRF ${g.vrf}`;
     parts.push({
       id: H.slug('addr', g.vrf === '' ? 'default' : 'vrf-' + g.vrf) + '-' + parts.length,
       title: `Networks: ${title}`,
-      body: H.table({ columns: [{ label: 'Prefix', nowrap: true }, 'Network', { label: 'VLAN', numeric: true }, 'Gateways and virtual addresses', 'Addresses in use', 'DHCP pools', 'Description'], rows: g.networks.map((n) => netRow(n, model)) }),
+      body: H.table({
+        columns: [{ label: 'Prefix', nowrap: true }, 'Network', { label: 'VLAN', numeric: true }, 'Gateways and virtual addresses', 'Addresses in use', 'DHCP pools', 'Description', ...(withAttrs ? ['Attributes'] : [])],
+        rows: g.networks.map((n) => {
+          const net = model.index.networks.get(n.id);
+          return withAttrs ? [...netRow(n, model), net ? attrsOf(net.attrs) : ''] : netRow(n, model);
+        }),
+      }),
     });
   }
   const scopes: H.Inline[][] = [];
@@ -549,6 +561,12 @@ function layer2Section(model: Model): H.DocSection {
 
 // ------------------------------------------------------------------ 6 routing
 
+/** A static route's name and description: both when both are written (the description on its own line). */
+function routeWords(r: { name?: string; description?: string }): H.Inline {
+  if (r.name && r.description) return [r.name, H.br(), H.span('muted', r.description)];
+  return r.name || r.description || '';
+}
+
 function routingSection(model: Model): H.DocSection {
   const parts: H.DocPart[] = [];
   const procs: H.Inline[][] = [];
@@ -600,11 +618,21 @@ function routingSection(model: Model): H.DocSection {
     }),
   });
   const routes: H.Inline[][] = [];
+  // (the Attributes column only when a route has attributes)
+  const routeAttrs = model.devices.some((d) => d.routes.some((r) => r.attrs.length > 0));
   for (const d of devicesSorted(model))
     for (const r of d.routes.slice().sort((a, b) => cmp(a.vrf || '', b.vrf || '') || cmp(a.prefix, b.prefix) || (a.distance || 1) - (b.distance || 1) || cmp(a.via || '', b.via || '') || cmp(a.iface || '', b.iface || '')))
-      routes.push([d.id, r.vrf || '', H.code(r.prefix), r.blackhole ? H.span('warn', 'discard (black hole)') : [r.via ? H.code(r.via) : '', r.via && r.iface ? ' via ' : '', r.iface || ''], r.distance !== undefined ? String(r.distance) : '', r.metric !== undefined ? String(r.metric) : '', r.name || r.description || '']);
-  parts.push({ id: 'rt-static', title: 'Static routes', body: H.table({ columns: ['Device', 'VRF', { label: 'Prefix', nowrap: true }, 'Next hop', { label: 'Distance', numeric: true }, { label: 'Metric', numeric: true }, 'Name or description'], rows: routes, empty: 'The model has no static routes.' }) });
+      routes.push([d.id, r.vrf || '', H.code(r.prefix), r.blackhole ? H.span('warn', 'discard (black hole)') : [r.via ? H.code(r.via) : '', r.via && r.iface ? ' via ' : '', r.iface || ''], r.distance !== undefined ? String(r.distance) : '', r.metric !== undefined ? String(r.metric) : '', routeWords(r), ...(routeAttrs ? [attrsOf(r.attrs)] : [])]);
+  parts.push({ id: 'rt-static', title: 'Static routes', body: H.table({ columns: ['Device', 'VRF', { label: 'Prefix', nowrap: true }, 'Next hop', { label: 'Distance', numeric: true }, { label: 'Metric', numeric: true }, 'Name or description', ...(routeAttrs ? ['Attributes'] : [])], rows: routes, empty: 'The model has no static routes.' }) });
   parts.push({ id: 'rt-policy', title: 'Routing policy', body: [H.table({ columns: ['Device', 'Protocol', 'Policy (rules in their order: the first match decides)'], rows: policies, empty: 'No routing protocol has a policy (advertisements, redistribution, filters) in the model.' })] });
+  // the protocols the model defines or restyles (its `protocols:`), with their descriptions: only when it has some
+  const own = byKey(Array.from(model.protocols.values()).filter((p) => p.custom), (p) => p.id);
+  if (own.length)
+    parts.push({
+      id: 'rt-defined',
+      title: 'Protocols the model defines',
+      body: H.table({ columns: ['Protocol', 'Id', 'Category', 'Description'], rows: own.map((p) => [p.label, H.code(p.id), p.category, p.description || '']) }),
+    });
   return { id: 'routing', title: 'Routing', body: [H.para('The routing protocols each device enables with their settings, the adjacencies the model draws, static routes and routing policy, as configured.')], parts };
 }
 

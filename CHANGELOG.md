@@ -14,7 +14,11 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+* **Notes and attributes are easier to see.** An object with a note (a `description`) shows a small pencil beside its link icon on the screen (never in an export) and a ✎ in the Objects list; hovering the pencil shows the note, clicking it opens the object's Details. Every hover text shows the first line of the note. **Find** and the Objects filter also search notes and attribute values (after the matches of a name). Details lists a guest's operating system, image, vCPUs and memory, and an opaque port's attributes (which the form now edits). The device form puts **Notes** right after **Identity**, open when there is a note; the form group **More** is now **Attributes** and says that a value with an IP, prefix or MAC is drawn on the diagram; **Kind name** is shown only for the kind Other.
+
 * **How long until it notices** (Analyze, right pane, below What breaks): for what is off, the protocol simulation measures when each mechanism detects the failure and switches over (ports, OSPF, BGP, BFD, LACP, VRRP, static routes), with bars on a log scale, the configured bound beside the measured time, a static route behind a switch as **never**, when the affected paths work again, and tips (BFD, tracking the next hop). It runs in the background in slices; a new switch starts it again.
+* **Attributes on the diagram** (`show_attrs`, a new optional top-level key): name the free attributes to draw, e.g. `show_attrs: [serial, rack_unit, length]`, and their values appear as `key value` lines on device boxes (both views) and under cable labels, in that order, in every export of the diagram too (SVG, PNG, PDF, draw.io). Set it under **Edit model settings → Attributes on the diagram**, which offers the keys the devices and cables use. Attributes that hold an address are drawn as before. **Upgrading:** 0.1.10 reports `show_attrs` as an unknown key; a file without it is unchanged.
+* **Exports show more of what the model says:** the port list CSV has the device's own attributes as `device_attr:<key>` columns; the design report has the networks' attributes, a static route's name *and* description and its attributes, and a table of the protocols the model defines with their descriptions.
 
 ### Changed
 
