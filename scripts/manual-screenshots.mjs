@@ -270,7 +270,8 @@ async function main() {
       await page.settle(300);
       // Analyze: the network table at the bottom, the corp network opened to its hosts
       await save('addressing', around([await page.rect('#sim-dock')], 0), { scale: 0.58, quality: 36 });
-      await page.key('Home', 'Home', 36);
+      // (back to the height it had: none was set before, so the default; the larger size must not leak into the pictures after it)
+      await page.eval(`netatlas.setDockHeight(null), true`);
       await page.eval(`netatlas.exitWorkspace().then(() => true)`);
       await page.settle(100);
     }
