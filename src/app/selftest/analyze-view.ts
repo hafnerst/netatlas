@@ -78,6 +78,68 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     (q('#onoff-reset') as HTMLElement).click();
     await tick();
     check('Turn all back on in the banner resets everything; the focus goes to the search', app.offRefs().length === 0 && !q('#onoff-banner .onoff-banner') && doc.activeElement === q('#onoff-search'));
+    // the keyboard: one Tab stop in the list, arrows, Home / End, typing finds, Esc empties the search, the focus is kept
+    {
+      const key = (target: Element, k: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+        const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
+        target.dispatchEvent(ev);
+        return ev;
+      };
+      const stops = (): HTMLElement[] => switches().filter((s) => s.tabIndex === 0);
+      check('the switch list is one Tab stop (roving tabindex): exactly one switch (the one last used) has tabindex 0', stops().length === 1 && switches().filter((s) => s !== stops()[0]).every((s) => s.tabIndex === -1));
+      switches()[0].focus();
+      key(switches()[0], 'ArrowDown');
+      check('ArrowDown moves the focus to the next switch and it becomes the Tab stop', doc.activeElement === switches()[1] && stops().length === 1 && stops()[0] === switches()[1]);
+      key(switches()[1], 'End');
+      check('End goes to the last switch, Home to the first', doc.activeElement === switches()[switches().length - 1] && (key(doc.activeElement!, 'Home'), doc.activeElement === switches()[0]));
+      // Space on a focused switch is the switch’s own: the global Space shortcut (the selection) never fires
+      app.select('device:' + dev);
+      const before = app.offRefs().length;
+      const sp = key(switches()[0], ' ');
+      const inp = key(q('#onoff-search')!, ' ');
+      check('Space on a focused switch or in the search never reaches the global shortcut (nothing is turned off, the key is not taken)', app.offRefs().length === before && !sp.defaultPrevented && !inp.defaultPrevented);
+      app.select(null);
+      // a letter goes to the search
+      key(switches()[0], 'c');
+      await tick();
+      const search = q('#onoff-search') as HTMLInputElement;
+      check('typing a letter in the list goes to the search, which has the focus, and filters the list', doc.activeElement === search && search.value === 'c' && switches().length > 0 && switches().length < m.devices.length + m.links.length);
+      // Esc empties the search first and does not leave Analyze
+      const esc = key(search, 'Escape');
+      await tick();
+      check('Esc in the search empties it (the whole list is back) and does not leave Analyze', search.value === '' && esc.defaultPrevented && switches().length === m.devices.length + m.links.length && app.workspace() === 'analyze' && doc.activeElement === search);
+      // the focus is kept when the row is drawn again (a toggle with the keyboard, an undo)
+      switches()[2].focus();
+      const ref2 = switches()[2].getAttribute('data-onoff') as string;
+      switches()[2].click();
+      await tick();
+      check('after a toggle the focus is on the same switch (the list was drawn again) and it is the Tab stop', doc.activeElement === sw(ref2) && sw(ref2).tabIndex === 0 && sw(ref2).getAttribute('aria-checked') === 'false');
+      app.undo();
+      await tick();
+      check('Undo from the keyboard puts it back and the focus stays on that switch', app.offRefs().length === 0 && doc.activeElement === sw(ref2));
+      // the switch’s name: name, kind, state
+      const d0 = m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+      check('a switch reads “name, kind, state”; a cable “cable name, state”', sw('device:' + d0.id).getAttribute('aria-label') === `${d0.id}, ${d0.type}, on` && new RegExp('^cable [^,]+, on$').test(sw('link:' + m.links[0].id).getAttribute('aria-label') || ''), sw('device:' + d0.id).getAttribute('aria-label') || '');
+      // the live region: said when it changes, not on a render that changes nothing
+      const live = q('#onoff-live') as HTMLElement;
+      check('a polite live region exists outside the panes and says nothing while everything was always on', live.getAttribute('aria-live') === 'polite' && !!live.getAttribute('role') && live.parentElement === doc.body);
+      let writes = 0;
+      const mo = new MutationObserver((l) => (writes += l.length));
+      mo.observe(live, { childList: true, characterData: true, subtree: true });
+      app.turnOff('device:' + dev);
+      await tick();
+      const first1 = writes;
+      const heard = live.textContent || '';
+      (q('[data-onoff-chip="devices"]') as HTMLElement).click();
+      (q('[data-onoff-chip="all"]') as HTMLElement).click();
+      await tick();
+      const again = writes - first1;
+      mo.disconnect();
+      check('turning something off is announced once (the banner and the summary); a render that changes nothing is not announced again', first1 > 0 && new RegExp('1 thing off: ' + dev).test(heard) && /paths|path/.test(heard) && live.textContent === heard && again === 0, `${first1} writes, then ${again}; heard: ${heard}`);
+      app.turnAllOn();
+      await tick();
+      check('turning all back on is announced', /Everything is on/.test(live.textContent || ''));
+    }
     // weak spots
     const rows = Array.from(doc.querySelectorAll('#ws-an-right [data-weak-row]')) as HTMLElement[];
     const first = rows[0];
