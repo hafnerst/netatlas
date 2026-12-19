@@ -24,7 +24,7 @@ export async function pathTracer(ctx: SelfTestContext): Promise<void> {
     const from = q('#trace-from') as HTMLInputElement;
     check(
       'T opens the Trace path window with its form: the selection fills From, the keyboard is in To',
-      !!from && from.value === 'muc-rtr' && doc.activeElement === q('#trace-to') && app.analyzeTask() === 'communication' && q('[data-an-task="communication"]')!.getAttribute('aria-checked') === 'true' && !!q('label[for="trace-from"]') && !!q('label[for="trace-vrf"]') && !!q('label[for="trace-back"]'),
+      !!from && from.value === 'muc-rtr' && doc.activeElement === q('#trace-to') && app.analyzeTask() === 'communication' && !q('[data-an-task]') && !!q('#an-to-view') && !!q('label[for="trace-from"]') && !!q('label[for="trace-vrf"]') && !!q('label[for="trace-back"]'),
     );
     // an end that is not in the model: the form says why, nothing is traced
     const to = q('#trace-to') as HTMLInputElement;

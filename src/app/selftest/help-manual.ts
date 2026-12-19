@@ -122,7 +122,7 @@ export async function helpManual(ctx: SelfTestContext): Promise<void> {
     click('#modal [data-value="close"]');
     await tick();
     // the workspace banners carry a Help link to their chapter
-    app.openAnalyzeOverview();
+    app.openAnalyze();
     await tick(30);
     const wsHelp = q('#ws-help-banner') as HTMLButtonElement;
     wsHelp.click();

@@ -1,0 +1,144 @@
+// Self-test section "analyze-view" (src/app/selftest.ts runs it; "#selftest=analyze-view" runs it alone).
+import { type SelfTestContext, tick } from './context';
+
+export async function analyzeView(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, click, q, check } = ctx;
+  // ------------------------------------------------ the one Analyze view: on / off, what breaks, weak spots, addressing
+  {
+    app.loadExampleNamed('enterprise-wan.yaml');
+    click('[data-view-btn="physical"]');
+    await tick();
+    const yamlBefore = app.exportText();
+    const undoBefore = app.mdoc!.canUndo();
+    const m = app.session!.model;
+    click('#analyze-btn');
+    click('#btn-analyze');
+    await tick();
+    const sw = (ref: string): HTMLElement => q(`#onoff-list [data-onoff="${ref}"]`) as HTMLElement;
+    const switches = (): HTMLElement[] => Array.from(doc.querySelectorAll('#onoff-list [role="switch"]')) as HTMLElement[];
+    check(
+      'Analyze opens one view at once, no overview page and no option list: On / off on the left, What breaks and Weak spots on the right, Addressing at the bottom; every device and cable has a switch (role switch, aria-checked) and all are on',
+      app.analyzeTask() === 'analyze' && switches().length === m.devices.length + m.links.length && switches().every((s) => s.getAttribute('aria-checked') === 'true') && !!q('#ws-an-right #onoff-breaks-h') && !!q('#ws-an-right #onoff-weak-h') && !!q('#ws-an-dock #an-addressing') && !q('[data-an-task]'),
+      `${switches().length} switches / ${m.devices.length + m.links.length}`,
+    );
+    check('nothing is off: the empty state says so, there is no banner, the chips count All, Devices, Cables and Off 0', /Everything is on\. Turn something off to see what breaks\./.test(q('#ws-an-right')!.textContent || '') && !q('#onoff-banner .onoff-banner') && (q('[data-onoff-chip="off"]')!.textContent || '') === 'Off 0' && (q('[data-onoff-chip="all"]')!.textContent || '') === `All ${m.devices.length + m.links.length}` && (q('[data-onoff-chip="devices"]')!.textContent || '') === `Devices ${m.devices.length}`);
+    // a switch
+    const dev = m.devices[0].id;
+    sw('device:' + dev).click();
+    await tick();
+    check(
+      'turning a device off: its switch is off (aria-checked false), the banner names it and says it is a what-if (the model is not changed) with Turn all back on, the diagram marks it, the focus stays on the switch',
+      sw('device:' + dev).getAttribute('aria-checked') === 'false' && /1 thing off: /.test(q('#onoff-banner')!.textContent || '') && new RegExp(dev).test(q('#onoff-banner')!.textContent || '') && /What-if only: the model is not changed\./.test(q('#onoff-banner')!.textContent || '') && !!q('#onoff-reset') && !!q(`#viewport [data-ref="device:${dev}"].an-off`) && doc.activeElement === sw('device:' + dev),
+    );
+    check('What breaks: Lost, Rerouted and Kept as counts and one sentence, from the what-if; (Off 1) in the chips', ['lost', 'rerouted', 'kept'].every((k) => !!q(`[data-onoff-count="${k}"]`)) && /^With .* off: /.test(q('#onoff-sentence')!.textContent || '') && (q('[data-onoff-chip="off"]')!.textContent || '') === 'Off 1', q('#onoff-sentence')?.textContent || '');
+    check('it is a view state: the model is unchanged, no undo step was added, the file is not marked changed', app.exportText() === yamlBefore && app.mdoc!.canUndo() === undoBefore);
+    // a second thing, several off at once
+    const link = m.links[0].id;
+    app.turnOff('link:' + link);
+    await tick();
+    check('several things can be off: the banner counts them and names the cable as a cable', /2 things off: /.test(q('#onoff-banner')!.textContent || '') && new RegExp('cable ' + link).test(q('#onoff-banner')!.textContent || '') && !!q(`#viewport [data-ref="link:${link}"].an-off`));
+    // Ctrl+Z: the last step, a view state
+    doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    await tick();
+    check('Ctrl+Z puts the cable back (the step of the view, not of the model); Ctrl+Y turns it off again', app.offRefs().join() === 'device:' + dev && app.mdoc!.canUndo() === undoBefore && (doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true })), app.offRefs().length === 2));
+    await tick();
+    // the filter and the chips
+    const search = q('#onoff-search') as HTMLInputElement;
+    search.value = dev;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    const narrowed = switches().length;
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    click('[data-onoff-chip="off"]');
+    await tick();
+    check('the search narrows the list; the Off chip lists only what is off', narrowed >= 1 && narrowed < m.devices.length + m.links.length && switches().length === 2 && switches().every((s) => s.getAttribute('aria-checked') === 'false') && q('[data-onoff-chip="off"]')!.getAttribute('aria-pressed') === 'true');
+    click('[data-onoff-chip="all"]');
+    // the diagram toggles too: a click on a device box
+    const other = m.devices[1].id;
+    const box = q(`#viewport g[data-ref="device:${other}"]`) as unknown as Element;
+    const r = box.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, button: 0, pointerId: 41, isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    box.dispatchEvent(new PointerEvent('pointerdown', at));
+    box.dispatchEvent(new PointerEvent('pointerup', at));
+    await tick();
+    check('a click on a device in the diagram turns it off (and selects it); a second click turns it on again', app.offRefs().indexOf('device:' + other) >= 0 && app.session!.state.selected === 'device:' + other && (box.dispatchEvent(new PointerEvent('pointerdown', at)), box.dispatchEvent(new PointerEvent('pointerup', at)), app.offRefs().indexOf('device:' + other) < 0));
+    // Space on the selection
+    app.select('device:' + other);
+    (q('#canvas') as unknown as HTMLElement).focus();
+    doc.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    await tick();
+    const spaced = app.offRefs().indexOf('device:' + other) >= 0;
+    // Shift+Space: everything back on
+    doc.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true, cancelable: true }));
+    await tick();
+    check('Space turns the selection off, Shift+Space turns all back on (the banner goes, the empty state is back)', spaced && app.offRefs().length === 0 && !q('#onoff-banner .onoff-banner') && /Everything is on/.test(q('#ws-an-right')!.textContent || ''));
+    app.turnOff('device:' + dev);
+    await tick();
+    (q('#onoff-reset') as HTMLElement).click();
+    await tick();
+    check('Turn all back on in the banner resets everything; the focus goes to the search', app.offRefs().length === 0 && !q('#onoff-banner .onoff-banner') && doc.activeElement === q('#onoff-search'));
+    // weak spots
+    const rows = Array.from(doc.querySelectorAll('#ws-an-right [data-weak-row]')) as HTMLElement[];
+    const first = rows[0];
+    const btn = first ? (first.querySelector('[data-weak]') as HTMLElement | null) : null;
+    check('Weak spots lists the single points of failure, most impact first, each saying what it takes down, with a Turn off', rows.length > 0 && !!btn && /Turn off/.test(btn.textContent || '') && /cuts off|down/.test(first.textContent || '') && rows.length <= 40, `${rows.length} rows`);
+    if (btn) {
+      btn.click();
+      await tick();
+      const again = q(`#ws-an-right [data-weak="${first.getAttribute('data-weak-row')}"]`) as HTMLElement;
+      check('Turn off on a weak spot flips its switch in the list (and the answer appears at once); the button now says Turn on, and the focus stays on it', app.offRefs().length >= 1 && /Turn on/.test(again.textContent || '') && !!q('#onoff-banner .onoff-banner') && !!q('[data-onoff-count="lost"]') && doc.activeElement === again && app.exportText() === yamlBefore);
+      again.click();
+      await tick();
+      check('… Turn on puts it back', app.offRefs().length === 0 && /Turn off/.test((q(`#ws-an-right [data-weak="${first.getAttribute('data-weak-row')}"]`) as HTMLElement).textContent || ''));
+    }
+    // a model without a weak spot: the green empty state
+    app.loadText(
+      'netatlas: 1\ntitle: Ring\ndevices:\n  - {id: r1, type: router, interfaces: [{id: a}, {id: b}]}\n  - {id: r2, type: router, interfaces: [{id: a}, {id: b}]}\n  - {id: r3, type: router, interfaces: [{id: a}, {id: b}]}\nlinks:\n  - {id: l1, a: "r1:b", b: "r2:a"}\n  - {id: l2, a: "r2:b", b: "r3:a"}\n  - {id: l3, a: "r3:b", b: "r1:a"}\n',
+      'ring.yaml',
+    );
+    await tick();
+    app.openAnalyze();
+    await tick();
+    check('Weak spots: a ring has none, and the section says so with a mark (the empty state, not a blank)', !!q('#ws-an-right [data-onoff-none]') && /No single device or cable takes anything down on its own\./.test(q('#ws-an-right [data-onoff-none]')!.textContent || '') && !q('#ws-an-right [data-weak-row]'));
+    // Trace path: a device's right-click menu and the key T; the one view is one click away
+    app.loadExampleNamed('enterprise-wan.yaml');
+    await tick();
+    click('#analyze-btn');
+    click('#btn-analyze');
+    await tick();
+    await app.exitWorkspace();
+    const node = q('#viewport g[data-ref="device:muc-rtr"]') as unknown as Element;
+    const nr = node.getBoundingClientRect();
+    node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: nr.left + nr.width / 2, clientY: nr.top + nr.height / 2, button: 2 }));
+    await tick();
+    const items = Array.from(doc.querySelectorAll('#dev-menu [role^="menuitem"]')).map((x) => (x.textContent || '').trim());
+    check('a device’s right-click menu offers Trace path to… (with Connect from here, the ports’ edges and Edit…)', items.indexOf('Trace path to…') > 0 && items.indexOf('Connect from here') === 0, items.join(' | '));
+    (Array.from(doc.querySelectorAll('#dev-menu [role="menuitem"]')).find((x) => /Trace path to/.test(x.textContent || '')) as HTMLElement).click();
+    await tick();
+    check('Trace path to… opens the path trace from that device, the destination still to give (its field has the focus), and a button back to the one view', app.analyzeTask() === 'communication' && (q('#trace-from') as HTMLInputElement).value === 'muc-rtr' && doc.activeElement === q('#trace-to') && !!q('#an-to-view'));
+    (q('#an-to-view') as HTMLElement).click();
+    await tick();
+    check('← Analyze returns to the one view', app.analyzeTask() === 'analyze' && !!q('#onoff-list'));
+    await app.exitWorkspace();
+    (q('#canvas') as unknown as HTMLElement).focus();
+    doc.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true }));
+    await tick();
+    check('the key T opens the path trace', app.analyzeTask() === 'communication');
+    await app.exitWorkspace();
+    // both themes: switches, banner, counts in the theme's colours
+    app.turnOff('device:muc-rtr');
+    for (const theme of ['light', 'dark'] as const) {
+      app.theme.set(theme);
+      await tick();
+      const cs = doc.defaultView!.getComputedStyle(q('#sim-dock') as Element);
+      const on = doc.defaultView!.getComputedStyle(q('#onoff-list .onoff-name') as Element);
+      const ban = doc.defaultView!.getComputedStyle(q('#onoff-banner .onoff-banner') as Element);
+      const num = doc.defaultView!.getComputedStyle(q('[data-onoff-count="lost"]') as Element);
+      check(`${theme} theme: the switches, the banner and the counts have the theme’s colours (text not faded by opacity)`, on.color !== cs.backgroundColor && ban.backgroundColor !== 'rgba(0, 0, 0, 0)' && ban.color !== ban.backgroundColor && num.color !== cs.backgroundColor && on.opacity === '1' && num.opacity === '1');
+    }
+    app.theme.set('dark');
+    await app.exitWorkspace();
+    app.mdoc!.markSaved();
+  }
+}

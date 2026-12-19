@@ -90,8 +90,6 @@ export interface TracePanelActions extends ContextBarActions {
   handoff(): void;
   /** compare the result with the simulation's matching run of it */
   compare(): void;
-  /** keep it as a saved requirement (the Design review editor, prefilled) */
-  saveExpectation(): void;
   /** prefill a send that tests the path MTU (never sends) */
   mtuTest(): void;
   /** keep it as an experiment (a send and its observation; nothing runs) */
@@ -156,12 +154,11 @@ export const NEXT_LABEL: { [k: string]: string } = {
   handoff: 'Prepare modeled test',
   compare: 'Compare matching observation',
   'mtu-test': 'Prepare MTU test',
-  'save-exp': 'Save as requirement…',
   experiment: 'Use in experiment…',
 };
 
 /** The ids the next steps' buttons keep (the keyboard and tests find them by it). */
-const NEXT_ID: { [k: string]: string } = { handoff: 'trace-handoff', compare: 'trace-compare', 'mtu-test': 'trace-mtu-test', 'save-exp': 'trace-save-exp', experiment: 'trace-experiment' };
+const NEXT_ID: { [k: string]: string } = { handoff: 'trace-handoff', compare: 'trace-compare', 'mtu-test': 'trace-mtu-test', experiment: 'trace-experiment' };
 
 /**
  * The next steps of a result, in order: Refresh when it is outdated, the
@@ -184,7 +181,6 @@ export function commNext(run: TraceRun, view: TraceViewState): EvidenceAction[] 
     if (run.mtu && run.mtu.payload) out.push({ id: 'mtu-test', label: NEXT_LABEL['mtu-test'], why: why('mtu-test') || 'A send one byte over the limit with Don’t fragment, prefilled: not sent', disabled: view.handoffBlocked });
   }
   if (run.identity && !run.check.error) {
-    out.push({ id: 'save-exp', label: NEXT_LABEL['save-exp'], why: 'Keep this communication and its expected answer with the model (Design review → Requirements)', disabled: view.locked });
     if (ho && ho.kind === 'send') out.push({ id: 'experiment', label: NEXT_LABEL.experiment, why: 'Add an experiment that sends it and observes its delivery (it runs only when you press Run)', disabled: view.locked });
   }
   return out;
@@ -631,7 +627,6 @@ export function commResults(doc: Document, model: Model, run: TraceRun, view: Tr
     else if (id === 'handoff') act.handoff();
     else if (id === 'compare') act.compare();
     else if (id === 'mtu-test') act.mtuTest();
-    else if (id === 'save-exp') act.saveExpectation();
     else if (id === 'experiment') act.experiment();
     else if (ref) act.goto(ref);
     else if (b.hasAttribute('data-an-item') && !tg.closest('[data-goto]')) act.select(b.getAttribute('data-an-item') as string);

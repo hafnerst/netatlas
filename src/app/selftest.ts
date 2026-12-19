@@ -50,6 +50,7 @@ import { ports } from './selftest/ports';
 import { deviceModel } from './selftest/device-model';
 import { servicesWifi } from './selftest/services-wifi';
 import { analyze } from './selftest/analyze';
+import { analyzeView } from './selftest/analyze-view';
 import { experiments } from './selftest/experiments';
 import { experimentTiming } from './selftest/experiment-timing';
 import { savedViews } from './selftest/saved-views';
@@ -128,6 +129,7 @@ export const SECTIONS: Section[] = [
   { name: 'device-model', model: 'cross-domain.yaml', run: deviceModel },
   { name: 'services-wifi', model: 'enterprise-campus.yaml', run: servicesWifi },
   { name: 'analyze', model: 'ot-network.yaml', run: analyze },
+  { name: 'analyze-view', model: 'enterprise-wan.yaml', run: analyzeView },
   { name: 'experiments', model: null, run: experiments },
   { name: 'experiment-timing', model: 'private-house.yaml', run: experimentTiming },
   { name: 'saved-views', model: null, run: savedViews },
