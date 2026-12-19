@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="netatlas 0.1.10">
+<meta name="generator" content="netatlas 0.1.11">
 <title>netatlas</title>
 <style id="app-style">
 /* Design tokens. Every colour of the application and of the diagram comes from
@@ -6546,7 +6546,7 @@ b.focus();
 appVersion() {
 const m = this.doc.querySelector('meta[name="generator"]');
 const v = m ? (m.getAttribute('content') || '').replace(/^netatlas\s*/, '') : '';
-return /0.1.10/.test(v) ? '' : v;
+return /0.1.11/.test(v) ? '' : v;
 }
 get lastPrefillMissed() {
 return this.comm.lastPrefillMissed;
@@ -77999,7 +77999,7 @@ id: 'demands',
 title: 'Traffic demands',
 landscape: true,
 body: [
-H.para('Each demand of the model traced over the configured paths (the path tracer that Analyze uses), with the link that decides whether it fits: the bottleneck.'),
+H.para('Each demand of the model traced over the configured paths (the path tracer of Trace path), with the link that decides whether it fits: the bottleneck.'),
 H.table({ columns: ['Demand', 'From → to', { label: 'Bandwidth', numeric: true }, 'Paths', 'Verdict', 'Bottleneck'], rows }),
 H.table({ caption: 'Links that do not certainly fit (all demands together)', columns: ['Link', 'Direction', { label: 'Speed', numeric: true }, { label: 'Load (worst case)', numeric: true }, 'Verdict', 'Demands'], rows: over, empty: 'Every link carries its demands.' }),
 H.note([STATIC_NOTE, ' ', cap.assumptions.join(' ')]),
@@ -78018,7 +78018,7 @@ id: 'resilience',
 title: 'Resilience',
 body: [
 H.heading('Single points of failure'),
-H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the structural analysis of Analyze → Resilience). The services and requirements each one breaks are checked in NetAtlas, not here.'),
+H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the weak spots of Analyze). The services and requirements each one breaks are not evaluated.'),
 H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down'], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
 H.heading('Failure domains'),
 H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
@@ -78049,7 +78049,7 @@ body: [
 H.heading('Design requirements'),
 H.table({ columns: ['Requirement', 'What it requires', { label: 'Verdict', nowrap: true }, 'Reason'], rows: reqs, empty: 'The model has no saved design requirements.' }),
 H.heading('Consistency findings'),
-H.para('What the consistency checks find in the configuration, most severe first, as Analyze → Design review shows them.'),
+H.para('What the consistency checks find in the configuration, most severe first, as the Problems tab shows them.'),
 H.table({ columns: [{ label: 'Severity', nowrap: true }, 'Class', 'Check', 'Finding', 'Concerns', 'Next step'], rows: fRows, empty: 'The consistency checks find nothing.', className: 'compact' }),
 H.heading('Problems in the model file'),
 H.table({ columns: ['Severity', 'Where', 'Problem'], rows: problems.map((is) => [sevSpan(is.severity), H.code(is.path || '(document)'), is.message]), empty: 'The model file has no errors or warnings.' }),
@@ -78078,7 +78078,7 @@ H.para(['This report is generated from the model, the configured design: ', H.st
 H.table({ caption: 'What the model leaves unknown', columns: ['What', { label: 'Count', numeric: true }], rows: counts.map(([k, n]) => [k, String(n)]) }),
 H.para('The model format has no keys for a cable’s length or connector, transceivers, rack units, hardware models or serial numbers. Where they are written as free-form attributes (attrs), this report shows them as written, under Attributes.'),
 H.para('What NetAtlas analyses and what it leaves out is listed in its documentation, docs/LIMITATIONS.md, in the NetAtlas repository.'),
-H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services and requirements each single point of failure breaks (Analyze → Resilience shows them).'),
+H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services and requirements each single point of failure breaks (NetAtlas does not evaluate them).'),
 ],
 };
 }
@@ -82777,7 +82777,7 @@ steps: [
 'Without a written `cost` on a relation, the IGPs cost a link as real devices do: OSPF 100 Mbit/s ÷ the port’s speed (at least 1), IS-IS 10, EIGRP its composite metric from bandwidth and delay; RIP counts hops. Up to 4 equal-cost paths are used (a device’s `max_paths` changes that). A written `cost` (or `distance`) wins.',
 '**Routing policy** (a collapsed line on BGP, OSPF, IS-IS, EIGRP and RIP) says what the device advertises: by default every connected network, else the prefixes under **Advertise**; a **Default route** (always, or only while it has one); what it **Redistributes**; and the ordered **Import** and **Export** rules (**+ permit rule**, **+ deny rule**; action, prefix, peer, the lengths and BGP’s local preference or prepend under **More**). The first matching rule decides; a route no rule matches is denied. OSPF and IS-IS flood what they learn: they have **Import** rules only, which decide what the router installs.',
 ],
-notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. Communication and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, Layer 3 switch or firewall has a **Network policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose; its **Rules** (first match wins: action, source, destination, protocol, port; the name, source port, interfaces and zones under **More**) filter what it forwards, statefully on a firewall unless **Stateful** says otherwise. IP protocols without ports (GRE, ESP …) are decided by rules with protocol *any* (else the default action) and tracked by their address pair and protocol number, so one protocol’s session never lets another through; an ICMP error about a session’s packet (Fragmentation Needed, Packet Too Big …) belongs to that session. Communication, Design review and the simulation decide by the same rules and name the rule that decided. Without a policy a firewall keeps its relations and allow list.'],
+notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, Layer 3 switch or firewall has a **Network policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose; its **Rules** (first match wins: action, source, destination, protocol, port; the name, source port, interfaces and zones under **More**) filter what it forwards, statefully on a firewall unless **Stateful** says otherwise. IP protocols without ports (GRE, ESP …) are decided by rules with protocol *any* (else the default action) and tracked by their address pair and protocol number, so one protocol’s session never lets another through; an ICMP error about a session’s packet (Fragmentation Needed, Packet Too Big …) belongs to that session. The path trace, the design report and the simulation decide by the same rules and name the rule that decided. Without a policy a firewall keeps its relations and allow list.'],
 figures: [['protocols', 'r3’s Protocols card: the suggestion to enable OSPF, BGP with its AS number, and Enable a protocol.']],
 },
 {
@@ -82863,7 +82863,7 @@ steps: [
 'On the **right**: the selected step. What it does or observes; **When**: after the start, or after an earlier action is *submitted* (a time never promises that a prerequisite has happened); its **target** and fields, each said when required and missing. An action that lasts — a failure, a shut interface, a power-off, flapping, a stream, an application — has **For**: it is undone after that long; an instantaneous one (a join, a send) has none. An observation states what it **expects** and its **Window**, with what each verdict means and what it reads in the simulation.',
 'What an observation can read: a delivery (a send’s, an application’s, a receiver’s multicast datagrams with **At least**, an MQTT subscriber’s publications on a **Topic**), a device’s state (operational, booting, on, off), an interface or a cable, an **address acquired** (DHCPv4, SLAAC or DHCPv6), a **neighbor resolved** (ARP or neighbor table), a **route available**, a **protocol session established** (OSPF, BGP …, with a peer), a router’s multicast membership, a **timing state** (PTP or NTP synchronized: a protocol state, not an accuracy), a communication, and the saved requirements. A state is satisfied as soon as it holds in its window — *already so* when the window opened, or *reached at* the moment the result names; traffic is counted until the window ends (what was sent is not what arrived).',
 'At the **bottom**: before a run, a short summary (start, duration, actions, observations, scope), what is still missing, and what it will do in order. **Run** plays it in the diagram with the simulation’s own dots, labels and packet inspector — only the experiment’s traffic is shown: its actions’ messages and what they need on the way (a host’s DHCP, its address resolution, router discovery, a receiver’s IGMP, the protocol it observes); the rest of the network runs, hidden. The device states show **Powered off → Booting → Operational**, the action in progress is outlined, and short lines say what the run waits for (*Booting: tv (up at t = 30 s)*, *Waiting for DHCP*, *Resolving neighbor*, *Waiting for receiver delivery*). **Pause**, the speed and **Skip to result** (the rest at once, the same result); **Stop**, **Reset results**, **Compare with the previous run**, **Copy result**.',
-'After a run: each action **submitted**, **waiting** (its device was still coming up: booting, or a guest waiting for its host — not its links: a message sent before a cable has come up finds no route, as on a real device), **timed out**, **undone** or **refused** (with why) at its time; each observation’s verdict — **Satisfied**, **Violated**, **Indeterminate**, **Unsupported** — with what was found, when, and what it read; the events and the comparison. In Communication, **Use in experiment…** adds an experiment that sends the traced communication and observes its delivery.',
+'After a run: each action **submitted**, **waiting** (its device was still coming up: booting, or a guest waiting for its host — not its links: a message sent before a cable has come up finds no route, as on a real device), **timed out**, **undone** or **refused** (with why) at its time; each observation’s verdict — **Satisfied**, **Violated**, **Indeterminate**, **Unsupported** — with what was found, when, and what it read; the events and the comparison. In the path trace, **Use in experiment…** adds an experiment that sends the traced communication and observes its delivery.',
 ],
 figures: [['experiments', 'A cold start of the private house playing in the Experiments workspace: the sequence and its start on the left, only the experiment’s traffic in the diagram, the progress, what it waits for and the verdicts so far at the bottom.']],
 notes: ['Experiments run on the shared simulation engine, on scenario time only, from their defined start: every step is an event of the simulation’s clock, so a run gives the same result played, skipped or run again. Hidden traffic still runs and never holds the run or its display back. A narrower scope runs fewer devices: what it leaves out (load on a shared link, other hosts) is not modeled, and the run says how many devices it ran. Finishing the sequence proves nothing — only observations do. Not measured: convergence time, throughput, synchronization accuracy. The format is in docs/FORMAT.md (experiments).'],
@@ -82873,7 +82873,7 @@ id: 'simulate',
 title: 'Start a protocol simulation',
 steps: [
 'Choose **Simulate → Start simulation…**. The dialog opens with the **Protocols** the model uses, all ticked, grouped by layer (*Layer 2*, *Routing*, *Tunnels and overlays*, *Multicast*, *Services*, *Traffic* …), each with how many devices or relations use it; a group says how many of its protocols are ticked (*Routing (3 of 4)*). **Select all** and **Clear** work for the whole list and for each group. The keyboard starts on the first protocol.',
-'First, the **Execution scope**: what runs. **Entire model** is the default; the other choices are those that apply now: **Selected communication** (the Communication result on screen: its evaluated paths, every alternative and the way back), **Dependency slice** (the selected device and the providers of its dependencies), **Site or group** (the selected group), **VLAN** (of the selected VLAN interface or access port) and each **Failure domain**. A scope says how many devices it runs; what was added for it to run faithfully (the routing domain its routes come from, the switches between, its DHCP and DNS servers, a gateway group’s members) and its boundary are behind an expansion. The scope is what runs, not what is drawn (the filters) or what an analysis evaluates.',
+'First, the **Execution scope**: what runs. **Entire model** is the default; the other choices are those that apply now: **Selected communication** (the path trace’s result on screen: its evaluated paths, every alternative and the way back), **Dependency slice** (the selected device and the providers of its dependencies), **Site or group** (the selected group), **VLAN** (of the selected VLAN interface or access port) and each **Failure domain**. A scope says how many devices it runs; what was added for it to run faithfully (the routing domain its routes come from, the switches between, its DHCP and DNS servers, a gateway group’s members) and its boundary are behind an expansion. The scope is what runs, not what is drawn (the filters) or what an analysis evaluates.',
 'Then **Senders**, open: which devices you want to watch (see *Choose the senders*). With devices selected in the diagram, they are chosen; otherwise every device.',
 'Below, the **Layer 1–4 parameters**, one collapsed section per layer (*Layer 2 – Data link (8)*): open one to change a value (its default and source are under it; a changed value is marked *modified*, and the collapsed section says so: *Layer 3 – Network (8) · 2 modified*; **Reset** puts it back). Usually the protocols and the senders are all you choose.',
 'Press **Start** (or `Enter`); `Esc` cancels. The protocols and the values are remembered for the next start in this browser session.',
@@ -83301,7 +83301,7 @@ steps: [
 'The link carries the model **as it is now**, with unsaved changes. The message says so when there are any.',
 'Where the browser does not allow copying (some browsers refuse it for a page opened from a file), a small window shows the link, selected, to copy by hand with `Ctrl+C`.',
 'The model that a link opens has no file: **Save model as…** asks where to write it.',
-'**File → Copy view-only link** makes the same link with `&mode=view` (an example link takes it too: `#example=<file>&mode=view`). It opens the model **view only**: a “View only” marker in the header, and every change refused with the reason: the Inspector and the YAML text, adding, deleting, renaming, undo, Auto-arrange, dragging a device or a port, and Save. You can still switch views, filter, search, focus, zoom and select (the form is read-only), use Analyze, Trace path, Communication and the simulation, export, and copy a link.',
+'**File → Copy view-only link** makes the same link with `&mode=view` (an example link takes it too: `#example=<file>&mode=view`). It opens the model **view only**: a “View only” marker in the header, and every change refused with the reason: the Inspector and the YAML text, adding, deleting, renaming, undo, Auto-arrange, dragging a device or a port, and Save. You can still switch views, filter, search, focus, zoom and select (the form is read-only), use Analyze, Trace path and the simulation, export, and copy a link.',
 '**File → Allow editing** (or the marker’s button) leaves view-only mode. Opening another model, or a link without `mode=view`, ends it too. **Copy link to this model** in a view-only window copies a normal link that opens for editing (its message says so); **Copy view-only link** keeps the mode.',
 ],
 notes: [
@@ -83389,7 +83389,7 @@ const table = (rows, withLevel) => (0, dom_1.el)(doc, 'table', { class: 'man-sup
 (0, dom_1.el)(doc, 'tbody', {}, rows.map((r) => (0, dom_1.el)(doc, 'tr', {}, [(0, dom_1.el)(doc, 'th', { scope: 'row' }, [r[0]])].concat((withLevel ? [r[1], r[2], r[3]] : [r[2], r[3]]).map((c) => (0, dom_1.el)(doc, 'td', {}, [c])))))),
 ]);
 const group = (title, body) => (0, dom_1.el)(doc, 'details', { class: 'man-support-area' }, [(0, dom_1.el)(doc, 'summary', {}, [title]), body]);
-sec.appendChild(group('Static analysis (Analyze)', table(support_catalog_1.ANALYSIS_SUPPORT.map((a) => [a.name, '', a.does, a.not]), false)));
+sec.appendChild(group('Analysis (Analyze, Trace path, the design report)', table(support_catalog_1.ANALYSIS_SUPPORT.map((a) => [a.name, '', a.does, a.not]), false)));
 const cat = (0, support_catalog_1.supportCatalog)();
 for (const area of (0, support_catalog_1.supportAreas)())
 sec.appendChild(group(area, table(cat.filter((e) => e.area === area).map((e) => [e.name, (0, support_1.supportLabel)(e.support.level), e.support.does, e.support.not]), true)));
@@ -83851,14 +83851,14 @@ const sim_profiles_1 = __req("model/sim-profiles");
 exports.ANALYSIS_SUPPORT = [
 {
 id: 'trace',
-name: 'Path tracing (Communication)',
+name: 'Path tracing (Trace path)',
 does: 'Longest-prefix forwarding over connected networks, static routes (distance, metric, recursive next hops) and the routes of enabled routing protocols’ adjacencies through the routing-policy subset (advertised prefixes, a default route, redistribution with its origin history, ordered import/export filters, BGP’s one best path: local preference, AS path, eBGP over iBGP, cost, BGP Identifier); the IGPs’ default metrics (OSPF reference bandwidth, IS-IS 10, EIGRP’s composite metric) and their equal-cost paths (up to the device’s maximum paths, 4), VRFs, VRRP / HSRP holders, tunnels with their traced underlay, the layer-2 way through VLANs and Wi-Fi networks; the filtering decision of network policies (routers, Layer 3 switches, firewalls) Security gateways and an inline IDS/IPS’s block list for a given service; NAT of container bridges.',
 not: 'the NAT service’s translations (the simulation applies them), policy-based routing, MPLS label forwarding, multicast forwarding (the simulation forwards multicast), spanning-tree blocking (the cable way is the shortest one through layer-2 devices), an IDS/IPS that has failed open (a state of the simulation).',
 },
 {
 id: 'policy',
 name: 'Network policy',
-does: 'One engine for Communication, Design review and the simulation: a router’s, Layer 3 switch’s or firewall’s ordered rules (addresses and objects, protocol, ports, interfaces and zones, an explicit default action), the rule that decided named (also for the packets of relations and tunnels through it, and IP protocols without ports by `proto: any` rules and the default action, tracked by address pair and IP protocol number); a firewall without one: its relations and allow list. A rule naming a device: that device’s addresses, checked against the device the traffic reaches (an address several devices have and no owner known: undecided, never permitted).',
+does: 'One engine for the path trace, the design report and the simulation: a router’s, Layer 3 switch’s or firewall’s ordered rules (addresses and objects, protocol, ports, interfaces and zones, an explicit default action), the rule that decided named (also for the packets of relations and tunnels through it, and IP protocols without ports by `proto: any` rules and the default action, tracked by address pair and IP protocol number); a firewall without one: its relations and allow list. A rule naming a device: that device’s addresses, checked against the device the traffic reaches (an address several devices have and no owner known: undecided, never permitted).',
 not: 'a rule by source port for a trace (the client’s port is chosen at run time: undecided; the simulation decides it per packet), a return decision statically (the simulation keeps a stateful policy’s sessions); application identification, TLS inspection, user identities, NAT rules, VLAN ACLs.',
 },
 {
@@ -83888,14 +83888,20 @@ not: 'addresses used outside the model, SLAAC interface identifiers in the confi
 {
 id: 'dependencies',
 name: 'Service dependencies',
-does: 'Only what the model configures: application peers, MQTT brokers, resolvers, DHCP (a server on the client’s broadcast domain with a scope for it, or an IPv4 relay whose way passes the path, the policy and the listener both ways), timing sources, syslog senders and AAA clients; compared under a failure; a component’s Depends on, Used by and Failure affects.',
+does: 'Only what the model configures: application peers, MQTT brokers, resolvers, DHCP (a server on the client’s broadcast domain with a scope for it, or an IPv4 relay whose way passes the path, the policy and the listener both ways), timing sources, syslog senders and AAA clients; shown by the contextual focus on an application, and the Experiments’ scope Targets and their dependencies.',
 not: 'dependencies nobody wrote down, business importance, DHCPv6 relays (DHCPv6 is served on the client’s link only), the remaining lease time of addresses already given.',
 },
 {
 id: 'failure',
-name: 'Resilience: failures, outage impact, capacity',
-does: 'Single-component failures (each cable, device and LAG alone) with separate measures: requirements no longer satisfied, configured dependencies unavailable, devices disconnected, relations unavailable; outage impact of up to 64 components you choose (devices, cables, interfaces, relations; a group by its devices; a saved failure domain as an optional shortcut), compared with the same configured architecture without the outage, what was assumed told apart from what follows from it: dependencies, every saved expectation (availability and isolation), reachability of device pairs in a scope, and the stated traffic against the stated capacity, also without a failure (cables, an aggregate’s surviving members, shared radios; overload although still carried said apart).',
-not: 'business criticality, probabilities, production availability, protocol convergence, recovery times and transient loss (Experiments), combinations beyond the condition given, a hypothetical outage on a simulation snapshot, a network or an application unavailable on its own; throughput, queues, delay and hardware forwarding limits; a spread of traffic over equal-cost paths or bundle members (both an equal split and all on one path are evaluated).',
+name: 'Failures: what breaks, weak spots, capacity',
+does: 'The devices and cables turned off together in Analyze (On / off), compared with the same configured architecture without them: the paths — ordered pairs of addressed devices, at most 600 — lost, rerouted and kept, the devices lost besides, and the static routes blackholed behind a switch (a static route fails over only when its own interface goes down). Single-component failures (each cable, device and LAG alone: the weak spots, also in the design report): the devices each one cuts off and the relations it takes down, counted apart. The stated traffic against the stated capacity in the design report (cables, an aggregate’s members, shared radios; overload although still carried said apart).',
+not: 'the services and requirements a single failure or the set turned off breaks (requirements are evaluated without a failure, in the design report and in Experiments), business criticality, probabilities, production availability, protocol convergence, recovery times and transient loss (the failover time and Experiments measure them in the simulation), combinations beyond the condition given, a hypothetical outage on a simulation snapshot, a network or an application unavailable on its own; throughput, queues, delay and hardware forwarding limits; a spread of traffic over equal-cost paths or bundle members (both an equal split and all on one path are evaluated).',
+},
+{
+id: 'failover',
+name: 'Failover time (How long until it notices)',
+does: 'Not static: for the devices and cables turned off in Analyze, a private protocol simulation of the model (its own timers) settles, the set goes off at once, and the simulation runs until it is quiet again (at most 5 minutes of simulated time and a work budget): when each mechanism detected the failure and switched over (ports, routing sessions and adjacencies such as OSPF, BGP and IS-IS, BFD, LACP, redundancy groups such as VRRP and HSRP, static routes, a blackholed one as never), with its configured bound, and when the lost and rerouted paths answered pings again (at most 24 paths).',
+not: 'real devices’ timers, hardware detection and forwarding-table programming times, a path the simulation could not probe (said as not measured, never guessed), failures that do not happen all at once, the timing of a running simulation (it always starts from the configured model).',
 },
 {
 id: 'timing',
@@ -101165,9 +101171,9 @@ __req("app/main");
 </head>
 <body data-state="empty" data-view="none" data-dirty="false">
 <header class="topbar" id="topbar">
-  <div class="brand" title="netatlas 0.1.10 — offline network architecture diagrams and editor">
+  <div class="brand" title="netatlas 0.1.11 — offline network architecture diagrams and editor">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2.6"/><circle cx="19" cy="6" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M7.4 6.8h9.2M6.3 8.3l4.4 7.4M17.7 8.3l-4.4 7.4"/></svg>
-    <span>netatlas</span><span class="version" title="netatlas version">v0.1.10</span>
+    <span>netatlas</span><span class="version" title="netatlas version">v0.1.11</span>
   </div>
   <div class="menu-wrap">
     <button id="menu-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="main-menu" title="File: new, open, save and close models; examples">File <span class="caret" aria-hidden="true">▾</span></button>

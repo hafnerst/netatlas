@@ -218,6 +218,10 @@ right and the evidence of what you select beside it. Every result gives its verd
 with its context, coverage and limits. It never changes the model and never
 sends anything.
 
+![The one Analyze view in the dark theme: the switches of every device and cable on the left with one cable off, the diagram with what is lost marked, and on the right what breaks and how long until the network notices, with two static routes that never notice](docs/img/readme-analyze.png)
+
+*Analyze on `enterprise-campus.yaml` with the cable between core and distribution turned off: four devices lost; the ports notice at once, and the access points' static default routes behind the switch never notice (the traffic is lost until someone fixes it). The weak spots and the addressing follow below.*
+
 ![Trace path in the dark theme: the question on the left, the answer and what is established at the bottom, the evidence of a hop on the right, and the path marked in the physical view of a hybrid cloud](docs/img/readme-analysis.png)
 
 *Trace path on `hybrid-cloud.yaml`: the question on the left, the answer once at the bottom with what is established (addresses, path, policy) and what a static check does not establish, a hop’s decision evidence on the right; the path marked in the diagram.*
@@ -453,7 +457,7 @@ Important boundaries:
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.10) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.11) and the
   model format version are independent.
 
 ## Development
