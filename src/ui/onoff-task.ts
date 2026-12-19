@@ -260,7 +260,7 @@ export class OneViewTask implements AnalyzeTaskModule {
       const off = this.off.has(r.ref);
       const b = el(doc, 'button', { type: 'button', role: 'switch', class: 'onoff-sw', 'data-onoff': r.ref, 'aria-checked': off ? 'false' : 'true', 'aria-label': `${r.cable ? 'cable ' : ''}${r.name}, ${off ? 'off' : 'on'}` }, [
         el(doc, 'span', { class: 'onoff-knob', 'aria-hidden': 'true' }),
-        el(doc, 'span', { class: 'onoff-name' }, [(r.cable ? 'cable ' : '') + r.name]),
+        el(doc, 'span', { class: 'onoff-name' }, [(r.cable ? 'Cable ' : '') + r.name]),
         el(doc, 'span', { class: 'muted small onoff-sub' }, [r.sub]),
         el(doc, 'span', { class: 'onoff-state', 'aria-hidden': 'true' }, [off ? 'off' : 'on']),
       ]);
@@ -345,7 +345,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     const refs = s.fail.filter((r) => switchable(model, r));
     const isOff = refs.length > 0 && refs.every((r) => this.off.has(r));
     const name = `${KIND_TEXT[s.kind]} ${nameOf(s.ref)}`;
-    const kids: Array<Node | string | null> = [el(doc, 'span', { class: 'onoff-weak-name' }, [name]), el(doc, 'span', { class: 'muted small onoff-weak-takes' }, [' ' + this.takes(s) + (s.note ? ` (${s.note})` : '')])];
+    const kids: Array<Node | string | null> = [el(doc, 'span', { class: 'onoff-weak-name' }, [name[0].toUpperCase() + name.slice(1)]), el(doc, 'span', { class: 'muted small onoff-weak-takes' }, [' ' + this.takes(s) + (s.note ? ` (${s.note})` : '')])];
     if (refs.length) {
       const b = el(doc, 'button', { type: 'button', class: 'mini', 'data-weak': s.ref, 'aria-label': `${isOff ? 'Turn on' : 'Turn off'} ${name}` }, [isOff ? 'Turn on' : 'Turn off']);
       b.addEventListener('click', () => {
