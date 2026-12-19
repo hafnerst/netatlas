@@ -2,6 +2,9 @@ netatlas: 1
 title: VME control rack
 description: "An embedded control rack, IP and non-IP side by side: a VME64x crate whose boards share the VMEbus backplane and a switched serial fabric overlaid on it (VXS: SRIO through a switch card), a VME Layer 2/3 Ethernet switch board that gives every board its IP connection over the backplane and routes the crate to the operators' LAN, a MIL-STD-1553 bus to the remote terminals in the field, a CAN bus to the drives, RS-232 console lines and a GPS receiver's NMEA line, a USB log stick, and Ethernet for the operators. Every non-IP interconnect carries illustrative data while the simulation runs (its traffic:), and the IP side its applications; Simulate → Send illustrative data sends more. The IP side never uses the non-IP interconnects."
 
+# draw each board's slot (an attribute) on its box in the diagram
+show_attrs: [slot]
+
 groups:
   - {id: lab, label: Control room, kind: room}
   - {id: rack, label: 19-inch rack, kind: rack, parent: lab}

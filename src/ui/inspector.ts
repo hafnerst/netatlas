@@ -1219,6 +1219,7 @@ export class Editor {
           this.textField(['title'], 'Title', 'top'),
           this.textField(['description'], 'Description', 'top', 'textarea'),
           this.textField(['doc_base'], 'Link base URL', 'top', 'text', undefined, 'Optional: the http:, https: or file: folder that relative links resolve against.', 'file:///srv/netdocs/'),
+          this.showAttrsField(),
         ],
         'model',
       ),
@@ -1232,6 +1233,38 @@ export class Editor {
     w.appendChild(this.group('Consistency checks', [this.checksField()], 'checks'));
     const other = this.otherProps([], 'document');
     if (other.firstChild) w.appendChild(this.group('More', [other], 'more'));
+  }
+
+  /**
+   * `show_attrs`: the attrs keys drawn on device boxes and cable labels, as
+   * chips in their order, and a choice of the keys the model's devices and
+   * cables use. A key no object has stays (it draws nothing); removing the
+   * last chip removes the key.
+   */
+  private showAttrsField(): HTMLElement {
+    const p: Path = ['show_attrs'];
+    const listed = this.listTexts(p);
+    const model = this.doc.result.model;
+    const used = new Set<string>();
+    if (model) {
+      for (const d of model.devices) for (const [k] of d.attrs) used.add(k);
+      for (const l of model.links) for (const [k] of l.attrs) used.add(k);
+    }
+    const n = this.doc.get(p);
+    const box = this.e('div', { class: 'chips-ed', 'data-show-attrs': '' });
+    const items: Array<{ id: string; path: Path }> = [];
+    if (n && n.kind === 'seq') n.items.forEach((it, j) => items.push({ id: scalarText(it) || '', path: p.concat(j) }));
+    for (const x of items) {
+      const title = used.has(x.id) ? `Drawn where a device or cable has ${x.id}` : `No device or cable has ${x.id}: it draws nothing`;
+      box.appendChild(this.e('span', { class: 'ref-chip', 'data-member': x.id, title }, [x.id, this.e('button', { type: 'button', class: 'mini', 'data-act': 'show-attr-del', 'data-p': J(x.path), title: `Stop drawing ${x.id}`, 'aria-label': `Stop drawing ${x.id}` }, ['×'])]));
+    }
+    const left = Array.from(used).filter((k) => listed.indexOf(k) < 0).sort(compareNames);
+    const sel = this.e('select', { 'data-p': J(p), 'data-t': 'show-attr-append', 'data-o': 'top', 'aria-label': 'Draw an attribute on the diagram' }) as HTMLSelectElement;
+    sel.appendChild(this.e('option', { value: '' }, [left.length ? '+ draw an attribute…' : used.size ? '(every attribute is drawn)' : '(no device or cable has attributes)']));
+    for (const k of left) sel.appendChild(this.e('option', { value: k }, [k]));
+    sel.classList.add('unset');
+    box.appendChild(sel);
+    return this.field('Attributes on the diagram', box, p, 'Optional: attrs keys (serial, rack_unit …) whose values are drawn on device boxes and cable labels. Values with an address are always drawn.');
   }
 
   /**
@@ -6067,6 +6100,11 @@ export class Editor {
         if (!val) return true;
         doc.setText(p, val);
         break;
+      case 'show-attr-append':
+        if (!val) return true;
+        doc.appendText(p, val, 'Draw an attribute on the diagram');
+        note = `${val} is drawn on the diagram where a device or cable has it.`;
+        break;
       case 'member-append':
         if (!val) return true;
         doc.appendText(p, val, 'Add member port');
@@ -6555,6 +6593,13 @@ export class Editor {
         doc.remove(p);
         this.host.changed();
         return true;
+      case 'show-attr-del': {
+        // the last key: the whole show_attrs goes (an empty list would be left otherwise)
+        const list = doc.get(p.slice(0, -1));
+        doc.remove(list && list.kind === 'seq' && list.items.length <= 1 ? p.slice(0, -1) : p, 'Stop drawing an attribute');
+        this.host.changed();
+        return true;
+      }
       case 'rule-add': {
         // (the box stays open for the rule to be filled in)
         const card = btn.closest('[data-card]');

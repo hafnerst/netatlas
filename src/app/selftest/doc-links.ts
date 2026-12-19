@@ -2,7 +2,7 @@
 import { type SelfTestContext, tick } from './context';
 
 export async function docLinks(ctx: SelfTestContext): Promise<void> {
-  const { app, doc, check, q } = ctx;
+  const { app, doc, check, q, setField } = ctx;
   // ------------------------------------------------ documentation links (doc:)
   {
     app.loadText(
@@ -335,6 +335,42 @@ export async function docLinks(ctx: SelfTestContext): Promise<void> {
     } finally {
       win.open = origOpen;
     }
+    app.mdoc!.markSaved();
+  }
+  // ------------------------------------------------ attributes on the diagram (show_attrs)
+  {
+    app.loadText(
+      [
+        'netatlas: 1',
+        'show_attrs: [serial]',
+        'devices:',
+        '  - {id: a, type: router, attrs: {serial: SN-A-0001, vendor: Acme}, interfaces: [{id: e0, ip: 10.0.0.1/24}]}',
+        '  - {id: b, type: router, interfaces: [{id: e0, ip: 10.0.0.2/24}]}',
+        'links:',
+        '  - {id: l1, a: "a:e0", b: "b:e0", speed: 1G, attrs: {length: 3 m}}',
+      ].join('\n'),
+      'show-attrs.yaml',
+      'file',
+    );
+    await tick();
+    const own = (): string => Array.prototype.map.call(doc.querySelectorAll('#viewport .dev-addr[data-ref="device:a"] text'), (t: Element) => t.textContent || '').join(' | ');
+    const cableLabel = (): string => (q('#viewport text.link-label[data-ref="link:l1"]') || { textContent: '' }).textContent || '';
+    check('show_attrs: the named attribute is drawn in the device box; the others are not', /serial SN-A-0001/.test(own()) && !/Acme/.test(own()), own());
+    app.select(null);
+    app.editor.sel = { kind: 'document', index: 0 };
+    app.showTab('edit');
+    await tick();
+    const field = q('#side-body [data-show-attrs]');
+    const offered = field ? Array.from(field.querySelectorAll('select[data-t="show-attr-append"] option')).map((o) => (o as HTMLOptionElement).value).filter((v) => !!v) : [];
+    check('… the model settings show it as a chip and offer the other keys the devices and cables use', !!field && !!field.querySelector('[data-member="serial"]') && JSON.stringify(offered) === JSON.stringify(['length', 'vendor']), JSON.stringify(offered));
+    await setField('#side-body [data-show-attrs] select[data-t="show-attr-append"]', 'length');
+    check('… choosing one writes it and the cable draws it under its label', JSON.stringify(app.mdoc!.result.model!.showAttrs) === JSON.stringify(['serial', 'length']) && /length 3 m/.test(cableLabel()), cableLabel());
+    for (const k of ['length', 'serial']) {
+      const del = q(`#side-body [data-show-attrs] [data-member="${k}"] button[data-act="show-attr-del"]`) as HTMLElement | null;
+      if (del) del.click();
+      await tick();
+    }
+    check('… removing the last chip removes show_attrs, and the box draws no attribute', !/show_attrs/.test(app.exportText()) && !/serial/.test(own()), app.exportText().slice(0, 80));
     app.mdoc!.markSaved();
   }
 }

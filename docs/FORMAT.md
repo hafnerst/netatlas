@@ -38,6 +38,7 @@ title: My network      # optional
 description: |         # optional
   Free text.
 doc_base: file:///srv/netdocs/  # optional: where relative documentation links point
+show_attrs: [serial]   # optional: attrs keys whose values are drawn on device boxes and cable labels
 protocols: [...]       # optional: define or restyle protocols
 groups: [...]
 devices: [...]
@@ -52,6 +53,20 @@ views: [...]           # optional: saved views (display state: diagram, focus, f
 checks: {...}          # optional: switch consistency checks off or change their severity
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
+
+### Changes since 0.1.10
+
+No key was removed or renamed: a file valid for 0.1.10 loads as it is, and
+still says `netatlas: 1`. Nothing needs converting.
+
+New, optional top-level key — a file without it means what it meant and is
+drawn as before:
+
+* `show_attrs`: the `attrs` keys whose values are drawn on device boxes and
+  cable labels ([Attributes on the diagram](#attributes-on-the-diagram-show_attrs)).
+
+It only changes what the diagrams show. 0.1.10 reports it as an unknown key
+(an error), so open a file that uses it with this version or a later one.
 
 ### Changes since 0.1.9
 
@@ -387,6 +402,41 @@ links:
   referrer. Whether a browser opens a `file:` link from a page that was
   itself opened from a file, or from a web server, is the browser's
   decision (see [LIMITATIONS](LIMITATIONS.md)).
+
+## Attributes on the diagram (`show_attrs`)
+
+Free-form `attrs` hold what the format has no key for: a serial number, a
+rack unit, a cable's length or connector. An attribute whose value holds an
+address (an IPv4 or IPv6 address or prefix, or a MAC) is always drawn on
+its object. Any other attribute is drawn only when the model names its key
+in `show_attrs`:
+
+```yaml
+show_attrs: [serial, rack_unit, length]   # optional, top level
+devices:
+  - id: core1
+    attrs: {serial: FDO2231X0AB, rack_unit: 12, vendor: Cisco}   # draws "serial FDO2231X0AB" and "rack_unit 12"
+links:
+  - {id: l1, a: core1:e1, b: core2:e1, attrs: {length: 3 m}}     # draws "length 3 m" under the cable's label
+```
+
+* **Where:** on a device's box, in both views, under its routing identity
+  and its address-like attributes; and under a cable's label in the Physical
+  view (with the cable labels on). Other objects (interfaces, networks,
+  groups, relations) still draw their address-like attributes only.
+* **How:** one line per key, `key value`, in the order of `show_attrs`; a
+  line longer than 48 characters wraps onto the next ones (nothing is cut).
+  The box grows to hold the lines. A key the object doesn't have draws nothing, and an
+  address-like value is drawn once, where it always is.
+* **Keys:** an attribute is named as written; a nested one as its keys
+  joined with `.` (`rack.unit` for `attrs: {rack: {unit: 12}}`). A key that
+  no object has is no error (it draws nothing). An empty key is an error, a
+  key listed twice a warning, and at most 100 keys are taken. `show_attrs:
+  []` is the same as no `show_attrs`.
+* **Everywhere the diagram goes:** SVG, PNG, PDF and draw.io files draw the
+  same lines, because they draw the same diagram.
+* In the app: nothing selected → **Edit model settings** → **Attributes on
+  the diagram**, which offers the keys the model's devices and cables use.
 
 ## `groups`
 

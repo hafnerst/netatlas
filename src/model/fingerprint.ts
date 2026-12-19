@@ -2,15 +2,15 @@
  * A model's fingerprint for freshness: what an analysis reads, as text. Two
  * models with the same fingerprint give the same analysis results, so a
  * result computed on one is up to date for the other. Positions (the
- * `layout` section), line numbers, the index and the built-in service
+ * `layout` section), what the diagram draws (`show_attrs`), line numbers, the index and the built-in service
  * registry are left out: moving a node or editing a comment does not make a
  * result outdated; changing an address, a cable, a route or a service does.
  * Pure; cached per model.
  */
 import type { Model } from './types';
 
-/** keys of the model itself that are no network facts */
-const TOP_SKIP = new Set(['layout', 'index', 'services']);
+/** keys of the model itself that are no network facts (`showAttrs`: which attrs the diagram draws) */
+const TOP_SKIP = new Set(['layout', 'index', 'services', 'showAttrs']);
 const cache = new WeakMap<Model, string>();
 
 /** A short identity of a model's fingerprint (two FNV-1a hashes, 16 hex digits): what an export names the model by. */

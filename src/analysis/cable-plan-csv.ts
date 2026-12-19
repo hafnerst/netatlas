@@ -2,7 +2,8 @@
  * The cable list and the port list as CSV (RFC 4180, CRLF), for label
  * printers, ERP and test tools. One row per cable, one per physical port;
  * a header row; a stable column order; the free-form `attrs` keys as extra
- * columns, sorted by key ("attr:<key>"). Every cell goes through
+ * columns, sorted by key ("attr:<key>"; in the port list the device's own
+ * attrs follow as "device_attr:<key>", repeated on each of its ports). Every cell goes through
  * model/csv.ts: text cells neutralise a formula, numbers stay numbers.
  * An empty cell means the model holds no value, never a success.
  * Several values in one cell are joined with ", " (never ";": a spreadsheet in a locale that separates with ";" would split the cell).
@@ -45,11 +46,15 @@ export function cableListCsvOf(plan: CablePlan): string {
 
 /** The port list of a plan. */
 export function portListCsvOf(plan: CablePlan): string {
-  const head = PORT_COLUMNS.map(T).concat(plan.portAttrKeys.map((k) => T('attr:' + k)));
+  const head = PORT_COLUMNS.map(T).concat(plan.portAttrKeys.map((k) => T('attr:' + k)), plan.deviceAttrKeys.map((k) => T('device_attr:' + k)));
   const lines = [head.join(',')];
+  // the device's own attributes, repeated on each of its ports (the plan has no device list)
+  const devAttrs = new Map<string, Array<[string, string]>>();
+  for (const s of plan.sheets) for (const d of s.devices) devAttrs.set(d.device, d.attrs);
   for (const p of plan.ports as PortRow[]) {
     const cells = [loc(p.location), T(p.device), T(p.deviceLabel), T(p.deviceType), T(p.port), T(p.portLabel), T(p.opaque ? 'yes' : 'no'), T(p.free ? 'free' : 'used'), T(p.cables.join(', ')), T(p.farEnds.join(', ')), T(p.speed), T(p.duplex), T(p.cableSpeed), T(p.mode), T(p.vlans), N(p.native), T(p.aggregate), T(p.addresses.join(', ')), N(p.mtu), T(p.management ? 'yes' : 'no'), T(p.settings.join(', ')), T(p.description)].concat(
       plan.portAttrKeys.map((k) => attrCell(p.attrs, k)),
+      plan.deviceAttrKeys.map((k) => attrCell(devAttrs.get(p.device) || [], k)),
     );
     lines.push(cells.join(','));
   }

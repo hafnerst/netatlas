@@ -1100,6 +1100,8 @@ export interface Model {
   description?: string;
   /** the base relative documentation links resolve against (`doc_base:`, model/doc-link.ts), as written */
   docBase?: string;
+  /** the attrs keys whose values are drawn on device boxes and cable labels (`show_attrs:`), in their order, as written; absent: none */
+  showAttrs?: string[];
   groups: Group[];
   devices: Device[];
   links: Link[];

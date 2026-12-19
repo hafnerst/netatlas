@@ -139,6 +139,25 @@ function build(root: YNode | null, c: Ctx): Model | null {
       docBase = undefined;
     } else docBase = docBase.trim();
   }
+  // the attrs keys drawn on device boxes and cable labels: names, in their order (a key no object has draws nothing)
+  let showAttrs: string[] | undefined;
+  const showNode = get(top, 'show_attrs');
+  if (showNode !== undefined) {
+    showAttrs = [];
+    r.list(showNode, 'show_attrs').forEach((n, i) => {
+      const path = `show_attrs[${i}]`;
+      if (i >= L.maxAttrs) {
+        if (i === L.maxAttrs) c.error(n, 'show_attrs', `too many attribute keys: the limit is ${L.maxAttrs}`);
+        return;
+      }
+      const k = isNull(n) ? '' : r.str(n, path, L.maxLabel);
+      if (k === undefined) return;
+      const key = k.trim();
+      if (!key) c.error(n, path, 'an empty attribute key: write the key of an attribute (attrs), e.g. serial');
+      else if ((showAttrs as string[]).indexOf(key) >= 0) c.warn(n, path, `"${key}" is listed twice in show_attrs`);
+      else (showAttrs as string[]).push(key);
+    });
+  }
 
   // Every top-level entity shares one id namespace, so "over:" and selections are unambiguous.
   const ids = new Map<string, { kind: string; line: number }>();
@@ -1278,6 +1297,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     title,
     description,
     docBase,
+    showAttrs,
     groups,
     devices,
     links,

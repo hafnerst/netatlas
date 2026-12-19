@@ -68,6 +68,55 @@ export function addressAttrEntries(attrs: Attrs): Array<{ key: string; line: str
     .sort((p, q) => cmp(p.key, q.key) || cmp(p.line, q.line));
 }
 
+/** A line drawn because `show_attrs` names its key is wrapped at this many characters (nothing is cut). */
+export const SHOWN_ATTR_WRAP = 48;
+
+/** `text` in lines of at most `max` characters: broken at spaces, a longer word by length; every character kept. */
+function wrapPlain(text: string, max: number): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (let word of text.split(' ')) {
+    while (word.length > max) {
+      if (cur) {
+        out.push(cur);
+        cur = '';
+      }
+      out.push(word.slice(0, max));
+      word = word.slice(max);
+    }
+    if (!cur) cur = word;
+    else if (cur.length + 1 + word.length <= max) cur += ' ' + word;
+    else {
+      out.push(cur);
+      cur = word;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/**
+ * The attrs the model's `show_attrs` names (model.showAttrs), in that order:
+ * "key value" lines (white space collapsed), a long one wrapped onto further
+ * lines of the same key (SHOWN_ATTR_WRAP; nothing is cut). An address-like
+ * value is left out (addressAttrEntries draws it already), and so is a key
+ * the object does not have. Keys are compared as attrs are flattened
+ * ("rack.unit" for `rack: {unit: 12}`).
+ */
+export function shownAttrEntries(attrs: Attrs, shown: readonly string[] | undefined): Array<{ key: string; line: string }> {
+  if (!shown || !shown.length || !attrs.length) return [];
+  const out: Array<{ key: string; line: string }> = [];
+  for (const key of shown) {
+    for (const [k, v] of attrs) {
+      if (k !== key || hasAddress(v)) continue;
+      const text = v.replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      for (const line of wrapPlain(key + ' ' + text, SHOWN_ATTR_WRAP)) out.push({ key, line });
+    }
+  }
+  return out;
+}
+
 /**
  * What a line of the diagram shows of its object's configuration: the key
  * it is written from ("ip", "vrf", "vlan", "dhcp", "mac", "source",
@@ -345,18 +394,19 @@ export function identityLines(d: Device, services: ServiceRegistry): Array<{ lin
 
 /**
  * The device's own lines in its box (both views), with the field each is
- * written from: its routing identity (identityLines), then its address-like
- * attrs.
+ * written from: its routing identity (identityLines), its address-like
+ * attrs, then the attrs the model's `show_attrs` names (shownAttrEntries).
  */
-export function deviceOwnLines(d: Device, services: ServiceRegistry): Array<{ line: string; field: LineField }> {
+export function deviceOwnLines(d: Device, services: ServiceRegistry, shown?: readonly string[]): Array<{ line: string; field: LineField }> {
   const out = identityLines(d, services);
   for (const a of addressAttrEntries(d.attrs)) out.push({ line: a.line, field: { field: 'attr', value: a.key } });
+  for (const a of shownAttrEntries(d.attrs, shown)) out.push({ line: a.line, field: { field: 'attr', value: a.key } });
   return out;
 }
 
 /** Lines of a device's own entry (drawn in its box, in both views). */
-export function deviceAddressLines(d: Device, services: ServiceRegistry): string[] {
-  return deviceOwnLines(d, services).map((x) => x.line);
+export function deviceAddressLines(d: Device, services: ServiceRegistry, shown?: readonly string[]): string[] {
+  return deviceOwnLines(d, services, shown).map((x) => x.line);
 }
 
 /**

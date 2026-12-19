@@ -152,7 +152,11 @@ test('CSV: header, one row per cable and per port, attr columns', () => {
   assert.equal(cables[1].length, cables[0].length);
   const ports = parse(C.portListCsv(m));
   assert.equal(ports.length - 1, plan.ports.length);
-  assert.equal(ports[0][ports[0].length - 1], 'attr:sfp');
+  // the port's attrs, then the device's own (device_attr:<key>, repeated on each of its ports)
+  const firstDev = ports[0].findIndex((h) => h.indexOf('device_attr:') === 0);
+  assert.equal(ports[0][firstDev - 1], 'attr:sfp');
+  assert.deepEqual(ports[0].slice(firstDev), plan.deviceAttrKeys.map((k) => 'device_attr:' + k));
+  assert.ok(plan.deviceAttrKeys.length > 0);
   const status = ports[0].indexOf('status');
   assert.deepEqual(ports.slice(1).map((r) => r[status]).filter((s) => s === 'free').length, plan.ports.filter((p) => p.free).length);
 });
