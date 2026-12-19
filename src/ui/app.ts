@@ -28,6 +28,7 @@ import { CommTask } from './comm-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
 import { GHOST_ID, canHaveDoc, drawGhost } from './doc-ghost';
+import { NOTES_ID, drawNoteMarks, noteMarksStale, noteOf } from './note-marks';
 import { docRawOf } from '../diagram/doc-badges';
 import { docOpenUrl } from '../model/doc-link';
 import { ThemeController, applyTheme, themeButtonText } from './theme';
@@ -1257,6 +1258,7 @@ export class App {
     const scene = s.render();
     this.bounds = scene.bounds;
     mount(this.viewport, scene.root, true);
+    noteMarksStale(this.viewport);
     if (this.simCtl) this.simCtl.sceneChanged();
     this.showConflicts(scene.conflicts);
     this.applyHighlight();
@@ -1388,6 +1390,7 @@ export class App {
       t.classList.toggle('lease-on', !!mark);
     }
     this.syncDocGhost();
+    drawNoteMarks(this.viewport, this.doc, this.session ? this.session.model : null);
   }
 
   /**
@@ -6389,7 +6392,7 @@ export class App {
       const active = this.doc.activeElement as HTMLElement | null;
       if (active && active !== this.doc.body && typeof active.blur === 'function' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
       // a documentation link's icon: a click opens it, or the menu of its links (read here: once the pointer is captured, the release is reported on the canvas)
-      const docEl = (e.target as Element).closest('.doc-link[data-doc-of], .doc-ghost[data-doc-of]');
+      const docEl = (e.target as Element).closest('.doc-link[data-doc-of], .doc-ghost[data-doc-of], .note-mark[data-note-of]');
       if (docEl) {
         drag = { mode: 'pan', ref: null, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, doc: docEl };
         try {
@@ -6516,6 +6519,12 @@ export class App {
         return;
       }
       if (!d.moved) {
+        if (d.doc && d.doc.classList.contains('note-mark')) {
+          // a note's mark: the object, and its note in the Details tab
+          this.select(d.doc.getAttribute('data-note-of'), false);
+          this.showTab('details');
+          return;
+        }
         if (d.doc && d.doc.classList.contains('doc-ghost')) {
           this.addDocLinkFor(d.doc.getAttribute('data-doc-of') || '');
           return;
@@ -6679,6 +6688,14 @@ export class App {
       this.showTip(e, ['Add a documentation link']);
       return;
     }
+    const noteEl = (e.target as Element).closest('.note-mark[data-note-of]');
+    if (s && noteEl) {
+      this.markAttached(null);
+      const ref = noteEl.getAttribute('data-note-of') || '';
+      const lines = noteOf(s.model, ref).split('\n').map((l) => l.trim()).filter((l) => l);
+      this.showTip(e, ['Note', ...lines.slice(0, 12)]);
+      return;
+    }
     const docEl = (e.target as Element).closest('.doc-link[data-doc-of]');
     if (s && docEl) {
       this.markAttached(null);
@@ -6791,6 +6808,9 @@ export class App {
     // … nor is the ghost link icon (an invitation on the screen)
     const ghost = clone.querySelector('#' + GHOST_ID);
     if (ghost) ghost.remove();
+    // … nor the notes' marks
+    const noteMarks = clone.querySelector('#' + NOTES_ID);
+    if (noteMarks) noteMarks.remove();
     const marked = clone.querySelectorAll('.conn-start, .conn-source, .conn-ok, .conn-no, .hover-hl, .sim-tx, .sim-rx');
     for (let i = 0; i < marked.length; i++) marked[i].classList.remove('conn-start', 'conn-source', 'conn-ok', 'conn-no', 'hover-hl', 'sim-tx', 'sim-rx');
     // … and so is what the pointer is on

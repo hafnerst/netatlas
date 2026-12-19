@@ -219,8 +219,7 @@ common slips such as `name:` or `addresses:` the key that is meant), so
 typos never silently disappear. That includes `scenarios:` and
 `risk_groups:`, which earlier development versions had: the protocol
 simulation replaces the scenarios, and a file that still has them gets them
-reported; delete them ([removed keys](#keys-and-values-that-were-removed)). Put any custom data under `attrs:`; it is shown in the
-details panel.
+reported; delete them ([removed keys](#keys-and-values-that-were-removed)). Put any custom data under `attrs:`: every value is in the Details tab, the design report and the cable and port plan, Find searches it, and a value with an IP, prefix or MAC is also drawn on the diagram.
 
 ## Configure once, derive elsewhere
 
@@ -437,7 +436,7 @@ links:
 
 A device has no `vendor`, `model` or `mgmt` key; like every key the
 format doesn't define, each is an error ("unknown key"). Such facts can be
-kept as free-form `attrs`, which are shown in the details only. A device has
+kept as free-form `attrs`: every value is in the Details tab, the design report and the cable and port plan, and one with an IP, prefix or MAC is also drawn on the diagram. A device has
 no `asn` either: the AS number is BGP's parameter (`protocols: {bgp: {asn:
 65001}}`), and `asn` on the device is reported as an unknown key that names
 where it belongs.

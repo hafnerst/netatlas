@@ -27,13 +27,18 @@ const num = (e: Element, k: string): number => Number(e.getAttribute(k)) || 0;
 export function ghostAnchor(viewport: Element, ref: string): { x: number; y: number } | null {
   const esc = (v: string): string => v.replace(/["\\]/g, '\\$&');
   const els = Array.prototype.slice.call(viewport.querySelectorAll(`[data-ref="${esc(ref)}"], [data-ref="${esc(ref.indexOf('relation:') === 0 ? 'hub:' + ref.slice(9) : ref)}"]`)) as Element[];
+  return anchorOf(els);
+}
+
+/** The anchor of an object from the elements that draw it (what ghostAnchor and the note marks share). `box`: the icon stands on a box's corner. */
+export function anchorOf(els: Element[]): { x: number; y: number; box: boolean } | null {
   for (const g of els) {
     const box = Array.prototype.find.call(g.children, (c: Element) => c.tagName.toLowerCase() === 'rect' && /\b(dev-box|net-box|group-box|ic-bar|pill-box)\b/.test(c.getAttribute('class') || '')) as Element | undefined;
-    if (box && g.tagName.toLowerCase() === 'g') return boxCorner(num(box, 'x'), num(box, 'y'), num(box, 'width'), num(box, 'height'), num(box, 'rx'));
+    if (box && g.tagName.toLowerCase() === 'g') return { ...boxCorner(num(box, 'x'), num(box, 'y'), num(box, 'width'), num(box, 'height'), num(box, 'rx')), box: true };
     const hub = Array.prototype.find.call(g.children, (c: Element) => c.tagName.toLowerCase() === 'circle' && /\bhub\b/.test(c.getAttribute('class') || '')) as Element | undefined;
     if (hub) {
       const r = num(hub, 'r');
-      return { x: num(hub, 'cx') + r * 0.71, y: num(hub, 'cy') - r * 0.71 };
+      return { x: num(hub, 'cx') + r * 0.71, y: num(hub, 'cy') - r * 0.71, box: true };
     }
   }
   // a cable's or interconnect's label: beside its first line, as the real icon is
@@ -41,13 +46,13 @@ export function ghostAnchor(viewport: Element, ref: string): { x: number; y: num
     const cls = g.getAttribute('class') || '';
     if (g.tagName.toLowerCase() === 'text' && /\b(link-label|ic-label)\b/.test(cls)) {
       const b = (g as unknown as SVGGraphicsElement).getBBox();
-      return { x: b.x + b.width + 4 + DOC_BADGE / 2, y: b.y + DOC_BADGE / 2 + 1 };
+      return { x: b.x + b.width + 4 + DOC_BADGE / 2, y: b.y + DOC_BADGE / 2 + 1, box: false };
     }
   }
   for (const g of els) {
     const hit = Array.prototype.find.call(g.children, (c: Element) => c.tagName.toLowerCase() === 'path' && /\bhit\b/.test(c.getAttribute('class') || '')) as Element | undefined;
     const mid = hit ? polylineMiddle(hit.getAttribute('d') || '') : null;
-    if (mid) return mid;
+    if (mid) return { ...mid, box: false };
   }
   return null;
 }
