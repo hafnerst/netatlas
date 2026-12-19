@@ -2093,35 +2093,62 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 /* the panels' layout: one, with a large diagram. The columns have fixed widths, whatever the results or the evidence hold (their content scrolls inside them);
    the results' height is --dock-h (a share of the area; only the person's splitter changes it) */
 @media (min-width: 1001px) and (min-height: 561px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
 }
 @media (min-width: 1100px) and (min-height: 561px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
 }
 @media (min-width: 1500px) and (min-height: 561px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
 }
 /* a narrow (1000 px or less) or a short (560 px or less) window: Analyze shows one working surface at a time — On / off, Diagram,
    What breaks or Addressing — under its tabs, so that no pane squeezes the diagram to a sliver */
 #spt-results[hidden] { display: none !important; }
 @media (max-width: 1000px), (max-height: 560px) {
-  body[data-workspace="analyze"][data-panels="on"] main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  body[data-workspace="analyze"][data-panels="on"] .sim-paneltabs { grid-row: 1; grid-column: 1; display: flex; gap: 4px; flex-wrap: wrap; background: var(--panel); border-top: 0; border-bottom: 1px solid var(--border); padding: 4px 10px; }
-  body[data-workspace="analyze"] .sim-paneltabs [role="tab"] { min-height: 30px; padding: 3px 14px; border-radius: 6px 6px 0 0; }
-  body[data-workspace="analyze"] .sim-paneltabs [aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 650; }
-  body[data-workspace="analyze"][data-panels="on"] #canvas-wrap, body[data-workspace="analyze"][data-panels="on"] #outline, body[data-workspace="analyze"][data-panels="on"] #side, body[data-workspace="analyze"][data-panels="on"] #sim-dock { grid-row: 2; grid-column: 1; min-height: 0; }
-  body[data-workspace="analyze"][data-panels="on"] #outline, body[data-workspace="analyze"][data-panels="on"] #side { border-top: 0; border-left: 0; border-right: 0; }
-  body[data-workspace="analyze"][data-panels="on"] #spt-diagram { display: inline-block; }
-  body[data-workspace="analyze"] #spt-setup { order: 1; }
-  body[data-workspace="analyze"] #spt-diagram { order: 2; }
-  body[data-workspace="analyze"] #spt-actions { order: 3; }
-  body[data-workspace="analyze"] #spt-results { order: 4; }
-  body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="diagram"]) #canvas-wrap { visibility: hidden; }
-  body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="setup"]) #outline, body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="actions"]) #side { display: none; }
-  body[data-workspace="analyze"][data-panels="on"]:not([data-panel-tab="results"]) #sim-dock { display: none; }
-  body[data-workspace="analyze"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
-  body[data-workspace="analyze"][data-panels="on"] #sim-dock { height: auto; }
-  body[data-workspace="analyze"] #dock-splitter { display: none; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] .sim-paneltabs { grid-row: 1; grid-column: 1; display: flex; gap: 4px; flex-wrap: wrap; background: var(--panel); border-top: 0; border-bottom: 1px solid var(--border); padding: 4px 10px; }
+  body[data-workspace="analyze"][data-an-view="analyze"] .sim-paneltabs [role="tab"] { min-height: 30px; padding: 3px 14px; border-radius: 6px 6px 0 0; }
+  body[data-workspace="analyze"][data-an-view="analyze"] .sim-paneltabs [aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 650; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #canvas-wrap, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #outline, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #side, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #sim-dock { grid-row: 2; grid-column: 1; min-height: 0; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #outline, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #side { border-top: 0; border-left: 0; border-right: 0; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #spt-diagram { display: inline-block; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-setup { order: 1; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-diagram { order: 2; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-actions { order: 3; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #spt-results { order: 4; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="diagram"]) #canvas-wrap { visibility: hidden; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="setup"]) #outline, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="actions"]) #side { display: none; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"]:not([data-panel-tab="results"]) #sim-dock { display: none; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
+  body[data-workspace="analyze"][data-an-view="analyze"][data-panels="on"] #sim-dock { height: auto; }
+  body[data-workspace="analyze"][data-an-view="analyze"] #dock-splitter { display: none; }
+  .an-dock-head { position: static; }
+}
+@media (min-width: 861px) {
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-columns: 200px minmax(0, 1fr) 240px; }
+}
+@media (min-width: 1100px) {
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-columns: 240px minmax(0, 1fr) 280px; }
+}
+@media (min-width: 1500px) {
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+}
+/* the path trace: a narrow window (860 px or less) shows one working surface at a time — Question, Results, Evidence or Diagram — under its tabs */
+@media (max-width: 860px) {
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] main { grid-template-rows: auto minmax(0, 1fr); }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] .sim-paneltabs { grid-row: 1; grid-column: 1; flex-wrap: wrap; border-top: 0; border-bottom: 1px solid var(--border); padding: 4px 10px; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #canvas-wrap, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #outline, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #side, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #sim-dock { grid-row: 2; grid-column: 1; min-height: 0; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #spt-diagram { display: inline-block; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-setup { order: 1; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-results { order: 2; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-actions { order: 3; }
+  body[data-workspace="analyze"][data-an-view="communication"] #spt-diagram { order: 4; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="diagram"]) #canvas-wrap { visibility: hidden; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="setup"]) #outline, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="actions"]) #side { display: none; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"]:not([data-panel-tab="results"]) #sim-dock { display: none; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"][data-panel-tab="setup"] #side, body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"][data-panel-tab="actions"] #outline { display: none; }
+  body[data-workspace="analyze"][data-an-view="communication"][data-panels="on"] #sim-dock { height: auto; }
+  body[data-workspace="analyze"][data-an-view="communication"] #dock-splitter { display: none; }
   .an-dock-head { position: static; }
 }
 /* the diagram's marks of a workspace: an experiment's targets (dashed), its verdicts (solid, with a word in the panel), the selected step's */
@@ -6133,7 +6160,7 @@ this.simCtl.sceneChanged();
 simTabs() {
 const dg = this.doc.getElementById('spt-diagram');
 if (this.ws === 'analyze')
-return ['setup', 'diagram', 'actions', 'results'];
+return this.an.task === 'analyze' ? ['setup', 'diagram', 'actions', 'results'] : ['setup', 'results', 'actions', 'diagram'];
 return dg.getClientRects().length ? ['diagram', 'setup', 'actions'] : ['setup', 'actions'];
 }
 dockBounds() {
@@ -40687,6 +40714,8 @@ communication: { left: 'Question', right: 'Evidence', bottom: 'Answer and result
 };
 function applyAnalyzeText(doc, task) {
 const t = exports.ANALYZE_TEXT[task];
+if (doc.body.getAttribute('data-an-view') !== task)
+doc.body.setAttribute('data-an-view', task);
 const text = (id, v) => {
 const e = doc.getElementById(id);
 if (e && e.textContent !== v)
