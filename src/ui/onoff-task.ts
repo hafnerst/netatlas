@@ -5,8 +5,11 @@
  *            a search, chips (All, Devices, Cables, Off n), a banner while
  *            something is off. Several things can be off at once.
  *   right    What breaks (Lost / Rerouted / Kept paths and one sentence, from
- *            analysis/onoff.ts) and Weak spots (the single points of failure,
- *            ranked, each with a Turn off / Turn on that flips its switch).
+ *            analysis/onoff.ts), How long until it notices (the failover
+ *            timeline measured by the simulation, analysis/sim/failover-time.ts,
+ *            run as a job in slices that a new off set cancels) and Weak spots
+ *            (the single points of failure, ranked, each with a Turn off /
+ *            Turn on that flips its switch).
  *   bottom   Addressing (addressing-task.ts), each network opening to its hosts.
  *
  * What is off is a view state of this page, never a model edit: it has its
@@ -15,6 +18,7 @@
  */
 import { OnOffImpact, impactSentence, onOffImpact, switchable } from '../analysis/onoff';
 import { Spof, singlePointsOfFailure } from '../analysis/failure';
+import { FailoverJob, FailoverPath, FailoverRow, FailoverTimeline, durationText } from '../analysis/sim/failover-time';
 import type { Session } from '../diagram/session';
 import type { Model } from '../model/types';
 import { AddressingPart } from './addressing-task';
@@ -46,6 +50,20 @@ const WEAK_SHOWN = 40;
 
 const KIND_TEXT: { [k in Spof['kind']]: string } = { device: 'device', cable: 'cable', lag: 'LAG', vswitch: 'virtual switch', passthrough: 'passthrough port' };
 
+/** The failover bars' log scale: from this many ms (and below: at the start) … */
+const SCALE_MIN = 10;
+/** the marks under the bars */
+const SCALE_TICKS: ReadonlyArray<[number, string]> = [
+  [100, '0.1 s'],
+  [1000, '1 s'],
+  [10000, '10 s'],
+  [60000, '1 min'],
+];
+/** what each protocol's timer waits for (the measured time depends on when the last one arrived) */
+const HEARD: { [proto: string]: string } = { OSPF: 'hello', OSPFv3: 'hello', 'IS-IS': 'hello', EIGRP: 'hello', RIP: 'update', BGP: 'keepalive', BFD: 'control packet', LACP: 'LACPDU', VRRP: 'advertisement', HSRP: 'hello', GLBP: 'hello', CARP: 'advertisement' };
+/** at most this many affected paths are listed by name */
+const PATHS_SHOWN = 30;
+
 const nameOf = (ref: string): string => ref.slice(ref.indexOf(':') + 1);
 const labelOf = (ref: string): string => (ref.indexOf('link:') === 0 ? 'cable ' : '') + nameOf(ref);
 
@@ -65,6 +83,8 @@ export class OneViewTask implements AnalyzeTaskModule {
   private future: Array<{ label: string; off: string[] }> = [];
 
   private impact: { model: Model; key: string; value: OnOffImpact } | null = null;
+  /** the failover measurement of the current off set (a job in slices; replaced, it is cancelled) */
+  private ft: { model: Model; key: string; job: FailoverJob } | null = null;
   private weakCache: { model: Model; spofs: Spof[] } | null = null;
 
   // ---- the state
@@ -171,6 +191,7 @@ export class OneViewTask implements AnalyzeTaskModule {
     this.future = [];
     this.impact = null;
     this.weakCache = null;
+    this.stopFailover();
     this.addressing.forNewModel();
   }
 
@@ -286,7 +307,7 @@ export class OneViewTask implements AnalyzeTaskModule {
 
   private right(): HTMLElement {
     const doc = this.host.doc;
-    return el(doc, 'div', { class: 'onoff-right' }, [this.breaks(), this.weakSpots()]);
+    return el(doc, 'div', { class: 'onoff-right' }, [this.breaks(), this.failover(), this.weakSpots()]);
   }
 
   /** What breaks: the chips and the sentence (or why there is nothing yet). */
@@ -307,9 +328,190 @@ export class OneViewTask implements AnalyzeTaskModule {
     ] as Array<[string, number, string]>) chips.appendChild(el(doc, 'span', { class: `onoff-count onoff-${id}`, 'data-onoff-count': id }, [el(doc, 'strong', {}, [String(n)]), ' ' + text]));
     sec.appendChild(chips);
     sec.appendChild(el(doc, 'p', { id: 'onoff-sentence', 'data-onoff-sentence': '' }, [impactSentence(imp)]));
-    const note = [`A path is an ordered pair of addressed devices (${p.total} of ${p.eligible} checked${p.omitted ? `; ${plural(p.omitted, 'device')} beyond the limit are not` : ''}).`, 'Static: no convergence or recovery time.'].join(' ');
+    const note = [`A path is an ordered pair of addressed devices (${p.total} of ${p.eligible} checked${p.omitted ? `; ${plural(p.omitted, 'device')} beyond the limit are not` : ''}).`, 'Counted without time: how long it takes is measured below.'].join(' ');
     sec.appendChild(el(doc, 'p', { class: 'muted small' }, [note]));
     return sec;
+  }
+
+  // ---- how long until it notices (the failover timeline, measured by the simulation)
+
+  /** The measurement of the current off set: the running or finished job (a new set or model cancels the old one). */
+  private failoverJob(): FailoverJob | null {
+    const s = this.host.session();
+    if (!s || !this.off.size) {
+      this.stopFailover();
+      return null;
+    }
+    const key = Array.from(this.off).sort().join('\n');
+    if (this.ft && this.ft.model === s.model && this.ft.key === key) return this.ft.job;
+    this.stopFailover();
+    const imp = this.current();
+    const job = new FailoverJob(s.model, imp.off, { pairs: imp.affected });
+    const slot = { model: s.model, key, job };
+    this.ft = slot;
+    const win = this.host.doc.defaultView;
+    if (!win) {
+      job.runAll();
+      return job;
+    }
+    const tick = (): void => {
+      if (this.ft !== slot) return;
+      // the view is gone (another workspace, the model closed): stop; showing it again starts again
+      if (!this.host.doc.getElementById('onoff-failover')) {
+        this.stopFailover();
+        return;
+      }
+      if (job.step(30)) this.redrawFailover();
+      else {
+        this.drawFailoverProgress(job);
+        win.setTimeout(tick, 0);
+      }
+    };
+    win.setTimeout(tick, 0);
+    return job;
+  }
+
+  /** Cancel the measurement (a new set, a new model, the view gone). */
+  private stopFailover(): void {
+    if (this.ft) this.ft.job.cancel();
+    this.ft = null;
+  }
+
+  private drawFailoverProgress(job: FailoverJob): void {
+    const t = this.host.doc.getElementById('onoff-ft-progress');
+    const txt = progressText(job);
+    if (t && t.textContent !== txt) t.textContent = txt;
+    const bar = this.host.doc.getElementById('onoff-ft-bar') as HTMLProgressElement | null;
+    if (bar) bar.value = job.progress.fraction;
+  }
+
+  /** Only the section (the focus elsewhere in the pane stays). */
+  private redrawFailover(): void {
+    const old = this.host.doc.getElementById('onoff-failover');
+    if (old && this.host.session()) old.replaceWith(this.failover());
+  }
+
+  /** How long until it notices: per mechanism the time to detect and to switch over, the paths, the tips. */
+  private failover(): HTMLElement {
+    const doc = this.host.doc;
+    const sec = el(doc, 'section', { class: 'onoff-ft', id: 'onoff-failover', 'aria-labelledby': 'onoff-ft-h' }, [el(doc, 'h3', { class: 'an-dock-title', id: 'onoff-ft-h' }, ['How long until it notices'])]);
+    const job = this.failoverJob();
+    if (!job) {
+      sec.setAttribute('data-ft-state', 'empty');
+      sec.appendChild(el(doc, 'p', { class: 'muted', 'data-ft-empty': '' }, ['Nothing is off. Turn something off to measure, in the simulation, how long the network takes to notice and to switch over.']));
+      return sec;
+    }
+    const r = job.result;
+    if (!r) {
+      sec.setAttribute('data-ft-state', 'running');
+      sec.setAttribute('aria-busy', 'true');
+      const bar = el(doc, 'progress', { id: 'onoff-ft-bar', max: '1', 'aria-labelledby': 'onoff-ft-progress' }) as HTMLProgressElement;
+      bar.value = job.progress.fraction;
+      sec.appendChild(el(doc, 'p', { class: 'muted small', id: 'onoff-ft-progress', role: 'status' }, [progressText(job)]));
+      sec.appendChild(bar);
+      return sec;
+    }
+    sec.setAttribute('data-ft-state', 'done');
+    sec.setAttribute('data-ft-off', r.off.join(' '));
+    if (!r.rows.length && !r.paths.length) {
+      sec.appendChild(el(doc, 'p', { class: 'muted', 'data-ft-quiet': '' }, ['Nothing had to react: the simulation saw no protocol notice anything and no path was affected.']));
+      sec.appendChild(this.ftFoot(r));
+      return sec;
+    }
+    if (r.rows.length) {
+      sec.appendChild(
+        el(doc, 'div', { class: 'onoff-ft-legend muted small', 'aria-hidden': 'true' }, [
+          el(doc, 'span', { class: 'onoff-ft-key onoff-ft-detect' }),
+          ' detected ',
+          el(doc, 'span', { class: 'onoff-ft-key onoff-ft-switch' }),
+          ' switched over ',
+          el(doc, 'span', { class: 'onoff-ft-key onoff-ft-never' }),
+          ' never (log scale)',
+        ]),
+      );
+      const ul = el(doc, 'ul', { class: 'onoff-ft-rows', 'aria-label': 'Mechanisms that reacted' });
+      for (const row of r.rows) ul.appendChild(this.ftRow(row, r.horizonMs));
+      sec.appendChild(ul);
+      sec.appendChild(this.ftScale(r.horizonMs));
+    }
+    if (r.paths.length || r.omittedPaths) sec.appendChild(this.ftPaths(r));
+    if (r.tips.length) {
+      const tips = el(doc, 'ul', { class: 'onoff-ft-tips', 'aria-label': 'Tips' });
+      for (const t of r.tips) tips.appendChild(el(doc, 'li', { 'data-ft-tip': '' }, [icon(doc, 'info'), ' ', t]));
+      sec.appendChild(tips);
+    }
+    sec.appendChild(this.ftFoot(r));
+    return sec;
+  }
+
+  /** One mechanism: its name and place, the bars, the times with the configured bound. */
+  private ftRow(row: FailoverRow, horizonMs: number): HTMLElement {
+    const doc = this.host.doc;
+    const track = el(doc, 'div', { class: 'onoff-ft-track', 'aria-hidden': 'true' });
+    if (row.never) track.appendChild(el(doc, 'span', { class: 'onoff-ft-bar onoff-ft-never' }));
+    else if (row.detectMs !== null) {
+      const d = el(doc, 'span', { class: 'onoff-ft-bar onoff-ft-detect' });
+      d.style.width = `${logPos(row.detectMs, horizonMs)}%`;
+      track.appendChild(d);
+      if (row.switchMs !== null && row.switchMs > row.detectMs) {
+        const w = el(doc, 'span', { class: 'onoff-ft-bar onoff-ft-switch' });
+        w.style.left = `${logPos(row.detectMs, horizonMs)}%`;
+        w.style.width = `${Math.max(0.5, logPos(row.switchMs, horizonMs) - logPos(row.detectMs, horizonMs))}%`;
+        track.appendChild(w);
+      }
+    }
+    return el(doc, 'li', { class: row.never ? 'is-never' : '', 'data-ft-row': row.mechanism }, [
+      el(doc, 'div', { class: 'onoff-ft-head' }, [el(doc, 'span', { class: 'onoff-ft-mech' }, [row.mechanism]), ' ', el(doc, 'span', { class: 'muted small' }, [row.where])]),
+      track,
+      el(doc, 'div', { class: 'small onoff-ft-time', 'data-ft-time': '' }, [rowTimeText(row)]),
+    ]);
+  }
+
+  /** The marks under the bars (the same log scale). */
+  private ftScale(horizonMs: number): HTMLElement {
+    const doc = this.host.doc;
+    const s = el(doc, 'div', { class: 'onoff-ft-scale muted small', 'aria-hidden': 'true' });
+    // (a mark too close to the horizon's, at the end, is left out: their texts would overlap)
+    const marks = SCALE_TICKS.filter(([ms]) => ms < horizonMs && logPos(horizonMs, horizonMs) - logPos(ms, horizonMs) >= 20).concat([[horizonMs, durationText(horizonMs)]]);
+    for (const [ms, t] of marks) {
+      const m = el(doc, 'span', {}, [t]);
+      m.style.left = `${logPos(ms, horizonMs)}%`;
+      s.appendChild(m);
+    }
+    return s;
+  }
+
+  /** The affected paths: a summary, then each by name. */
+  private ftPaths(r: FailoverTimeline): HTMLElement {
+    const doc = this.host.doc;
+    const by = (st: FailoverPath['state']): FailoverPath[] => r.paths.filter((p) => p.state === st);
+    const back = by('restored');
+    const bits: string[] = [];
+    if (back.length) {
+      const last = Math.max(...back.map((p) => p.restoredMs as number));
+      bits.push(last === 0 ? `${plural(back.length, 'path')} kept working` : `${plural(back.length, 'path')} worked again, the last after ${durationText(last)}`);
+    }
+    if (by('never').length) bits.push(`${by('never').length} never (traffic lost until it is fixed)`);
+    if (by('lost').length) bits.push(`${by('lost').length} lost`);
+    const nm = by('not-measured').length + r.omittedPaths;
+    if (nm) bits.push(`${nm} not measured${r.omittedPaths ? ` (${r.omittedPaths} more than the ${r.paths.length} probed)` : ''}`);
+    const det = el(doc, 'details', { class: 'onoff-ft-paths' }, [el(doc, 'summary', { 'data-ft-paths': '' }, [`Paths: ${bits.join('; ')}.`])]);
+    const ul = el(doc, 'ul', {});
+    for (const p of r.paths.slice(0, PATHS_SHOWN)) {
+      const t = p.state === 'restored' ? (p.restoredMs ? `worked again after ${durationText(p.restoredMs)}` : 'kept working') : p.state === 'never' ? 'never' : p.state === 'lost' ? 'lost' : 'not measured';
+      ul.appendChild(el(doc, 'li', { 'data-ft-path': p.state }, [el(doc, 'span', {}, [`${p.from} → ${p.to}: `]), el(doc, 'strong', {}, [t]), p.why && p.state !== 'restored' ? el(doc, 'span', { class: 'muted small' }, [` (${p.why})`]) : null]));
+    }
+    if (r.paths.length > PATHS_SHOWN) ul.appendChild(el(doc, 'li', { class: 'muted small' }, [`… and ${r.paths.length - PATHS_SHOWN} more`]));
+    det.appendChild(ul);
+    return det;
+  }
+
+  /** How it was measured, and how long the simulation ran. */
+  private ftFoot(r: FailoverTimeline): HTMLElement {
+    const end = r.cut === 'settled' ? `until it was quiet, ${durationText(r.endMs)} after` : r.cut === 'horizon' ? `to its horizon, ${durationText(r.endMs)} after` : `until its work budget ended, ${durationText(r.endMs)} after`;
+    return el(this.host.doc, 'p', { class: 'muted small', 'data-ft-foot': '' }, [
+      `Measured in a simulation of the model (its timers): it settles, everything that is off goes off at once, and it runs ${end}. A measured time depends on when the last hello or keepalive arrived: plan with the configured bound.`,
+    ]);
   }
 
   /** Weak spots: the single points of failure, most impact first, each with its switch. */
@@ -358,4 +560,31 @@ export class OneViewTask implements AnalyzeTaskModule {
     } else kids.push(el(doc, 'span', { class: 'muted small' }, [' (a port: turn off its device or cable)']));
     return el(doc, 'li', { class: isOff ? 'is-off' : '', 'data-weak-row': s.ref }, kids);
   }
+}
+
+/** A time on the bars' log scale, in % of the track (10 ms and less at the start, the horizon at the end). */
+function logPos(ms: number, horizonMs: number): number {
+  if (ms <= SCALE_MIN) return 0;
+  return Math.min(100, (100 * Math.log(ms / SCALE_MIN)) / Math.log(Math.max(horizonMs, SCALE_MIN * 10) / SCALE_MIN));
+}
+
+/** "Measuring in the simulation: settling the network …", "… 32 s after the failure". */
+function progressText(job: FailoverJob): string {
+  const p = job.progress;
+  if (p.phase === 'paths') return 'Measuring in the simulation: finding the paths to wait for …';
+  if (p.phase === 'settle') return 'Measuring in the simulation: the network settles before anything goes off …';
+  return `Measuring in the simulation: ${durationText(p.afterMs)} after the failure …`;
+}
+
+/** "detected after 32 s, switched over after 32.2 s (dead interval: 40 s …; up to 40 s, depending on when the last hello arrived)" */
+function rowTimeText(row: FailoverRow): string {
+  if (row.never) return 'never: the router keeps the route and the traffic is lost until someone fixes it (no tracking)';
+  if (row.detectMs === null) return row.why;
+  let t = row.detectMs === 0 ? 'detected at once' : `detected after ${durationText(row.detectMs)}`;
+  if (row.switchMs !== null && row.switchMs !== row.detectMs) t += `, switched over after ${durationText(row.switchMs)}`;
+  const heard = HEARD[row.mechanism.split(' ')[0]];
+  const bits: string[] = [];
+  if (row.timer) bits.push(row.timer);
+  if (row.boundMs !== null && row.boundMs > 0 && heard) bits.push(`up to ${durationText(row.boundMs)}, depending on when the last ${heard} arrived`);
+  return bits.length ? `${t} (${bits.join('; ')})` : t;
 }

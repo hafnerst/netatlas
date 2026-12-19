@@ -141,4 +141,55 @@ export async function analyzeView(ctx: SelfTestContext): Promise<void> {
     await app.exitWorkspace();
     app.mdoc!.markSaved();
   }
+  // ------------------------------------------------ how long until it notices: the failover timeline, measured by the simulation as a job in slices
+  {
+    const ft = (): HTMLElement | null => q('#ws-an-right #onoff-failover') as HTMLElement | null;
+    const state = (): string => (ft() ? ft()!.getAttribute('data-ft-state') || '' : '');
+    /** the measurement runs in slices of the page's time: wait for its result (bounded) */
+    const settled = async (): Promise<boolean> => {
+      for (let i = 0; i < 600 && state() !== 'done'; i++) await tick(20);
+      return state() === 'done';
+    };
+    app.loadExampleNamed('enterprise-wan.yaml');
+    await tick();
+    app.openAnalyze();
+    await tick();
+    check('How long until it notices: a section below What breaks (above Weak spots), with its empty state while nothing is off', !!ft() && state() === 'empty' && /^Nothing is off\. Turn something off to measure/.test(q('[data-ft-empty]')!.textContent || '') && !!ft()!.previousElementSibling && ft()!.previousElementSibling!.classList.contains('onoff-breaks') && !!ft()!.nextElementSibling && ft()!.nextElementSibling!.classList.contains('onoff-weak'));
+    app.turnOff('link:l-isp1-inet');
+    check('turning a cable off starts the measurement as a job: the section says so at once (a status line and a progress bar), the page is not blocked', state() === 'running' && ft()!.getAttribute('aria-busy') === 'true' && /^Measuring in the simulation/.test(q('#onoff-ft-progress')!.textContent || '') && !!q('#onoff-ft-bar'));
+    // a new set cancels the running measurement: the result is the new set's
+    app.turnOff('link:l-isp1-inet', false);
+    app.turnOff('link:l-hq-isp1');
+    const done = await settled();
+    const times = Array.from(doc.querySelectorAll('#onoff-failover [data-ft-row] [data-ft-time]')).map((x) => x.textContent || '');
+    check(
+      'the result: the mechanisms that reacted, each with a detection time measured in the simulation, bars on a log scale with a legend, the paths, and how it was measured',
+      done && times.length > 0 && times.some((t) => /^detected after \d/.test(t)) && !!q('#onoff-failover .onoff-ft-legend') && !!q('#onoff-failover .onoff-ft-track') && !!q('#onoff-failover [data-ft-paths]') && /^Measured in a simulation of the model/.test(q('#onoff-failover [data-ft-foot]')!.textContent || ''),
+      times.slice(0, 3).join(' | '),
+    );
+    check('the result is for the set now off (the earlier set’s measurement was cancelled)', app.offRefs().join() === 'link:l-hq-isp1' && ft()!.getAttribute('data-ft-off') === 'link:l-hq-isp1', ft()!.getAttribute('data-ft-off') || '');
+    // the static "never" case: the campus's access points route by a static default through a switch
+    app.loadExampleNamed('enterprise-campus.yaml');
+    await tick();
+    app.openAnalyze();
+    await tick();
+    app.turnOff('link:l-core-dist');
+    const done2 = await settled();
+    const never = q('#onoff-failover [data-ft-row="Static route blackholed"]') as HTMLElement | null;
+    check(
+      'a static route behind a switch: "never" (the router keeps the route, traffic is lost until fixed), drawn hatched, with the tip to track the next hop',
+      done2 && !!never && never.classList.contains('is-never') && /^never: /.test(never.querySelector('[data-ft-time]')!.textContent || '') && !!never.querySelector('.onoff-ft-never') && Array.from(doc.querySelectorAll('#onoff-failover [data-ft-tip]')).some((t) => /track the next hop or use a routing protocol/.test(t.textContent || '')),
+    );
+    for (const theme of ['light', 'dark'] as const) {
+      app.theme.set(theme);
+      await tick();
+      const bg = doc.defaultView!.getComputedStyle(q('#sim-dock') as Element).backgroundColor;
+      const t = doc.defaultView!.getComputedStyle(never!.querySelector('[data-ft-time]') as Element);
+      const m = doc.defaultView!.getComputedStyle(never!.querySelector('.onoff-ft-mech') as Element);
+      check(`${theme} theme: the failover rows’ text has the theme’s colours (never faded by opacity)`, t.color !== bg && m.color !== bg && t.opacity === '1' && m.opacity === '1');
+    }
+    app.theme.set('dark');
+    await app.exitWorkspace();
+    app.mdoc!.markSaved();
+  }
 }

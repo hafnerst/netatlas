@@ -40,6 +40,7 @@ import { failableRef, failureRefs, simulate } from '../failure';
 import { connectedOf } from '../routing';
 import { pathRefs, tracePath } from '../trace';
 import { StaticRouteVerdict, verdictRouteText } from '../static-route';
+import { paramDef } from './params';
 import { Simulation } from './simulation';
 import type { SimEvent } from './types';
 import type { Test } from './transport';
@@ -55,6 +56,11 @@ export interface FailoverOptions {
   maxPairs?: number;
   /** at most this many engine steps after t0 (default 400 000): the work budget */
   maxSteps?: number;
+  /**
+   * the ordered device pairs to wait for, in this order (the On / off view's lost and rerouted paths); without it,
+   * every pair of addressed devices whose way touches what is off
+   */
+  pairs?: ReadonlyArray<readonly [string, string]>;
 }
 
 export interface FailoverRow {
@@ -64,6 +70,8 @@ export interface FailoverRow {
   where: string;
   /** the timer behind it, as the simulation names it ("40 s (4 × ospf hello, default …)"), or '' */
   timer: string;
+  /** the configured bound the timer names (ms: the dead interval, the hold time …; null: none named) */
+  boundMs: number | null;
   /** ms after t0 the network noticed (null: it did not) */
   detectMs: number | null;
   /** ms after t0 the device's routing followed (null: no change of routes seen) */
@@ -98,7 +106,20 @@ export interface FailoverTimeline {
   /** the options used */
   settleMs: number;
   horizonMs: number;
+  /** what would make it faster or make it notice at all ("BFD on r1 → r2 would cut …"), at most MAX_TIPS */
+  tips: string[];
 }
+
+/** How far a job got: its phase and the simulated time (ms after t0 while it runs after the failure). */
+export interface FailoverProgress {
+  phase: 'paths' | 'settle' | 'run' | 'done';
+  /** 0 … 1 (a run that settles early jumps to 1) */
+  fraction: number;
+  /** simulated ms after t0 (the run phase), else 0 */
+  afterMs: number;
+}
+
+const MAX_TIPS = 4;
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** pings of one path in flight at once at most */
@@ -113,8 +134,10 @@ const CONTROL = new Set(['ospf', 'ospfv3', 'bgp', 'bfd', 'isis', 'eigrp', 'rip',
 const isChange = (e: SimEvent): boolean => e.kind === 'link' || (e.kind === 'state' && CONTROL.has(e.protocol)) || (e.kind === 'route' && e.what === 'routes recomputed');
 /** a session's or adjacency's state that means it is gone (BGP falls back to Idle, the others to Down or Init) */
 const DOWN_STATES = /^(Down|Idle|Init|Failed|AdminDown)$/;
-const LABEL: { [p: string]: string } = { ospf: 'OSPF', ospfv3: 'OSPFv3', bgp: 'BGP', bfd: 'BFD', isis: 'IS-IS', eigrp: 'EIGRP', rip: 'RIP', lacp: 'LACP', mlag: 'MLAG', vrrp: 'VRRP', hsrp: 'HSRP', glbp: 'GLBP', carp: 'CARP', stp: 'STP', rstp: 'RSTP', mstp: 'MSTP', ldp: 'LDP', pim: 'PIM', ike: 'IKE', ipsec: 'IPsec' };
+const LABEL: { [p: string]: string } = { ospf: 'OSPF', ospfv3: 'OSPFv3', bgp: 'BGP', bfd: 'BFD', isis: 'IS-IS', eigrp: 'EIGRP', rip: 'RIP', lacp: 'LACP', mlag: 'MLAG', vrrp: 'VRRP', hsrp: 'HSRP', glbp: 'GLBP', carp: 'CARP', stp: 'STP', rstp: 'RSTP', mstp: 'MSTP', ldp: 'LDP', pim: 'PIM', ike: 'IKE', ipsec: 'IPsec', gre: 'GRE', wireguard: 'WireGuard' };
 const label = (p: string): string => LABEL[p] || p.toUpperCase();
+/** what a protocol's peering is called: a session (BFD, BGP, IKE), a tunnel (GRE, IPsec, WireGuard), else an adjacency */
+const sessionWord = (p: string): string => (/^(bfd|bgp|ike)$/.test(p) ? 'session' : /^(gre|ipsec|wireguard)$/.test(p) ? 'tunnel' : 'adjacency');
 
 /**
  * The timer a log line names: "<timer> expired (<value>)" as the protocols log it — "dead interval: 40 s (4 × ospf
@@ -143,6 +166,45 @@ export function timerOf(detail: string): string {
   return c ? c[1] : '';
 }
 
+const UNIT: { [u: string]: number } = { ms: 1, s: 1000, min: 60000, h: 3600000 };
+
+/** The bound a timer text names: its first duration ("dead interval: 40 s (…)" → 40 000; "hold timer: 3 min" → 180 000), else null. */
+export function boundOf(timer: string): number | null {
+  const c = timer.indexOf(': ');
+  if (c < 0) return null;
+  const m = /^(\d+(?:\.\d+)?)\s?(ms|s|min|h)\b/.exec(timer.slice(c + 2));
+  return m ? Math.round(parseFloat(m[1]) * UNIT[m[2]]) : null;
+}
+
+/** A duration in a few characters: "800 ms", "32.2 s", "2 min 2 s". */
+export function durationText(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60000) return `${Math.round(ms / 100) / 10} s`;
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+}
+
+/** the protocols whose timers BFD can replace (a session that BFD tears down at once) */
+const BFD_CLIENTS = /^(OSPF|OSPFv3|IS-IS|BGP|EIGRP) (adjacency|session) down$/;
+
+/** What would make it faster, or make it notice at all: BFD where a slow timer noticed, tracking for a blackholed static route. */
+function tipsOf(rows: FailoverRow[]): string[] {
+  const out: string[] = [];
+  const bfd = (paramDef('bfd-interval').dflt as number) * (paramDef('bfd-multiplier').dflt as number);
+  const withBfd = new Set(rows.filter((r) => r.mechanism === 'BFD session down').map((r) => r.where));
+  for (const r of rows) {
+    if (!BFD_CLIENTS.test(r.mechanism) || r.boundMs === null || r.boundMs <= 2 * bfd || withBfd.has(r.where)) continue;
+    const proto = r.mechanism.split(' ')[0];
+    out.push(`BFD on ${r.where} would cut this ${proto} detection from up to ${durationText(r.boundMs)} to ${bfd < 1000 ? 'under 1 s' : 'about ' + durationText(bfd)} (BFD's default ${paramDef('bfd-multiplier').dflt} × ${durationText(paramDef('bfd-interval').dflt as number)}).`);
+  }
+  const bh = rows.filter((r) => r.never);
+  if (bh.length)
+    out.push(`A static route only notices a failure on its own port: track the next hop or use a routing protocol (${bh.slice(0, 2).map((r) => r.where).join('; ')}${bh.length > 2 ? `; ${bh.length - 2} more` : ''}).`);
+  const seen = new Set<string>();
+  const uniq = out.filter((t) => !seen.has(t) && !!seen.add(t));
+  return uniq.length > MAX_TIPS ? uniq.slice(0, MAX_TIPS - 1).concat(`… and ${uniq.length - MAX_TIPS + 1} more like these.`) : uniq;
+}
+
 interface Way {
   ok: boolean;
   refs: Set<string>;
@@ -167,15 +229,91 @@ function wayOf(model: Model, a: string, b: string, ctx?: ReturnType<typeof simul
   return { ok, refs, devices, stops, address: t.dest ? t.dest.address.replace(/\/[0-9]+$/, '') : '' };
 }
 
-/** The failover timeline of switching off `refs` (devices and cables; anything else is ignored). */
+/** The failover timeline of switching off `refs` (devices and cables; anything else is ignored), at once. */
 export function failoverTimeline(model: Model, refs: string[], opts: FailoverOptions = {}): FailoverTimeline {
+  return new FailoverJob(model, refs, opts).runAll();
+}
+
+/**
+ * The same measurement as a job in slices (the page stays responsive): `step` advances it for a slice of the page's
+ * time, `cancel` ends it with no result. Its result is the one `failoverTimeline` returns: a slice boundary never
+ * changes what the simulation does.
+ */
+export class FailoverJob {
+  readonly progress: FailoverProgress = { phase: 'paths', fraction: 0, afterMs: 0 };
+  private gen: Generator<void, FailoverTimeline, void> | null;
+  private res: FailoverTimeline | null = null;
+  private cancelled = false;
+  /** the slice now running: its page clock, its end, the work units done and allowed */
+  private clock: () => number = () => 0;
+  private deadline = Infinity;
+  private units = 0;
+  private maxUnits = Infinity;
+
+  constructor(model: Model, refs: string[], opts: FailoverOptions = {}) {
+    // (the measurement asks after each unit of work whether the slice is over)
+    this.gen = timeline(model, refs, opts, this.progress, () => ++this.units >= this.maxUnits || this.clock() > this.deadline);
+  }
+
+  /** done or cancelled */
+  get over(): boolean {
+    return this.gen === null;
+  }
+
+  /** the timeline (null while it runs, or when cancelled) */
+  get result(): FailoverTimeline | null {
+    return this.res;
+  }
+
+  get wasCancelled(): boolean {
+    return this.cancelled;
+  }
+
+  /**
+   * Advance for about `budget` ms of the page's time (`clock`) and at most `maxUnits` units of work (an engine step, a
+   * traced pair, a second of settling: a page clock can stand still, as under virtual time); true when it is over.
+   */
+  step(budget = 30, clock: () => number = () => Date.now(), maxUnits = 500): boolean {
+    if (!this.gen) return true;
+    this.clock = clock;
+    this.deadline = clock() + budget;
+    this.units = 0;
+    this.maxUnits = maxUnits;
+    const r = this.gen.next();
+    if (!r.done) return false;
+    this.res = r.value;
+    this.gen = null;
+    this.progress.phase = 'done';
+    this.progress.fraction = 1;
+    return true;
+  }
+
+  cancel(): void {
+    if (!this.gen) return;
+    this.gen.return(undefined as unknown as FailoverTimeline);
+    this.gen = null;
+    this.cancelled = true;
+  }
+
+  /** Run to the end at once. */
+  runAll(): FailoverTimeline {
+    while (!this.step(Infinity, () => 0, Infinity)) {
+      /* (each step runs until done) */
+    }
+    if (!this.res) throw new Error('the failover job was cancelled');
+    return this.res;
+  }
+}
+
+/** `pause` is asked after each unit of work: true ends the slice (the generator yields). */
+function* timeline(model: Model, refs: string[], opts: FailoverOptions, prog: FailoverProgress, pause: () => boolean): Generator<void, FailoverTimeline, void> {
   const settleMs = opts.settleMs !== undefined ? opts.settleMs : 120000;
   const horizonMs = opts.horizonMs !== undefined ? opts.horizonMs : 300000;
   const quietMs = opts.quietMs !== undefined ? opts.quietMs : 45000;
   const maxPairs = opts.maxPairs !== undefined ? opts.maxPairs : 24;
   const maxSteps = opts.maxSteps !== undefined ? opts.maxSteps : 400000;
   const off = Array.from(new Set(refs.filter((r) => (r.indexOf('device:') === 0 || r.indexOf('link:') === 0) && failableRef(model, r)))).sort(cmp);
-  const out: FailoverTimeline = { off, rows: [], paths: [], omittedPaths: 0, endMs: 0, cut: 'settled', steps: 0, settleMs, horizonMs };
+  const out: FailoverTimeline = { off, rows: [], paths: [], omittedPaths: 0, endMs: 0, cut: 'settled', steps: 0, settleMs, horizonMs, tips: [] };
   if (!off.length) return out;
   const offDevs = new Set(off.filter((r) => r.indexOf('device:') === 0).map((r) => r.slice(7)));
 
@@ -189,11 +327,22 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
   type Pending = { from: string; to: string; way: Way; target: string; expect: 'restored' | 'lost'; tests: Test[]; done: boolean; path: FailoverPath };
   const pend: Pending[] = [];
   let affected = 0;
-  for (const a of devs) {
-    for (const b of devs) {
-      if (a === b) continue;
+  // the candidates: the pairs given (their way touched what is off, as the caller found), or every ordered pair
+  const given = opts.pairs;
+  const candidates: Iterable<readonly [string, string]> = given
+    ? given
+    : (function* (): Generator<[string, string]> {
+        for (const a of devs) for (const b of devs) if (a !== b) yield [a, b];
+      })();
+  for (const [a, b] of candidates) {
+    {
+      if (given && pend.length >= maxPairs) {
+        affected++;
+        continue;
+      }
+      if (pause()) yield;
       const was = wayOf(model, a, b);
-      if (!was.ok || !Array.from(was.refs).some((r) => hit.has(r))) continue;
+      if (!given && (!was.ok || !Array.from(was.refs).some((r) => hit.has(r)))) continue;
       affected++;
       if (pend.length >= maxPairs) continue;
       const endOff = res.devices.get(a) === 'down' || res.devices.get(b) === 'down';
@@ -216,7 +365,15 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
 
   // the simulation: settle, check the baseline, switch off at t0
   const sim = new Simulation(model);
-  sim.runTo(Math.max(0, settleMs - 5000));
+  prog.phase = 'settle';
+  if (pause()) yield;
+  // (event by event, so that a slice ends soon after its time is up: the first moments of a large network are busy)
+  const quietFrom = Math.max(0, settleMs - 5000);
+  while (sim.now < quietFrom) {
+    sim.step(Math.min(1000, quietFrom - sim.now));
+    prog.fraction = (0.25 * sim.now) / settleMs;
+    if (pause()) yield;
+  }
   const sources = new Map(sim.testSources().map((s) => [s.id, s]));
   for (const p of pend) {
     if (p.path.state === 'lost') {
@@ -235,7 +392,10 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
       p.path.why = t;
     } else p.tests = [t];
   }
-  sim.runTo(settleMs);
+  while (sim.now < settleMs) {
+    sim.step(Math.min(1000, settleMs - sim.now));
+    if (pause()) yield;
+  }
   for (const p of pend) {
     if (p.done || !p.tests.length) continue;
     const t = p.tests[0];
@@ -278,7 +438,11 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
   const stale = (): Array<{ protocol: string; device: string; peer: string; relation?: string }> =>
     sim.status().filter((r) => r.up && r.peer && CONTROL.has(r.protocol) && !offDevs.has(r.device) && (offDevs.has(r.peer) || (r.relation !== undefined && res.relations.get(r.relation) === 'down')));
   probeAll();
+  prog.phase = 'run';
   for (;;) {
+    prog.afterMs = sim.now - t0;
+    prog.fraction = 0.25 + 0.75 * Math.min(1, Math.max((sim.now - t0) / horizonMs, steps / maxSteps));
+    if (pause()) yield;
     // new log lines since the last step (the log keeps its last lines: by sequence number)
     const log = sim.events();
     let i = log.length;
@@ -343,13 +507,13 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
     if (!b || b.kind !== 'ok' || v.kind === 'ok' || offDevs.has(v.device)) continue;
     if (v.kind === 'blackholed') {
       blackholed.push(v);
-      out.rows.push({ mechanism: 'Static route blackholed', where: verdictRouteText(v), timer: 'none: a static route has no tracking', detectMs: null, switchMs: null, never: true, why: v.why });
+      out.rows.push({ mechanism: 'Static route blackholed', where: verdictRouteText(v), timer: 'none: a static route has no tracking', boundMs: null, detectMs: null, switchMs: null, never: true, why: v.why });
       continue;
     }
     const iface = b.iface;
     const down = relevant.find((e) => e.kind === 'link' && e.device === v.device && iface !== undefined && (e.what === iface + ' down' || e.what === iface + ' Down'));
     const detect = down ? down.t - t0 : null;
-    out.rows.push({ mechanism: 'Static route withdrawn', where: verdictRouteText(v), timer: down ? timerOf(down.detail) || 'port down' : '', detectMs: detect, switchMs: detect !== null ? recompute(v.device, down ? down.t : t0) : null, why: v.why });
+    out.rows.push({ mechanism: 'Static route withdrawn', where: verdictRouteText(v), timer: down ? timerOf(down.detail) || 'port down' : '', boundMs: null, detectMs: detect, switchMs: detect !== null ? recompute(v.device, down ? down.t : t0) : null, why: v.why });
   }
 
   // detections in the log: carrier lost, sessions and adjacencies down, redundancy groups taking over
@@ -357,14 +521,14 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
   for (const e of relevant) {
     let row: FailoverRow | null = null;
     if (e.kind === 'link' && e.state === 'down' && /lost carrier/.test(e.detail)) {
-      row = { mechanism: 'Port down (loss of signal)', where: `${e.device}:${e.what.replace(/ down$/i, '')}`, timer: timerOf(e.detail), detectMs: e.t - t0, switchMs: recompute(e.device, e.t), why: e.detail };
+      row = { mechanism: 'Port down (loss of signal)', where: `${e.device}:${e.what.replace(/ down$/i, '')}`, timer: timerOf(e.detail), boundMs: null, detectMs: e.t - t0, switchMs: recompute(e.device, e.t), why: e.detail };
     } else if (e.kind === 'state' && e.protocol === 'lacp' && /^(Detached|Defaulted|Expired)$/.test(e.state)) {
       const m = /^LACP (\S+) member (\S+)/.exec(e.detail);
-      row = { mechanism: 'LACP member out', where: m ? `${m[1]} member ${m[2]}` : `${e.device} → ${e.peer}`, timer: timerOf(e.detail), detectMs: e.t - t0, switchMs: e.t - t0, why: e.detail };
+      row = { mechanism: 'LACP member out', where: m ? `${m[1]} member ${m[2]}` : `${e.device} → ${e.peer}`, timer: timerOf(e.detail), boundMs: null, detectMs: e.t - t0, switchMs: e.t - t0, why: e.detail };
     } else if (e.kind === 'state' && e.peer && DOWN_STATES.test(e.state)) {
-      row = { mechanism: `${label(e.protocol)} ${e.protocol === 'bfd' || e.protocol === 'bgp' || e.protocol === 'ike' ? 'session' : 'adjacency'} down`, where: `${e.device} → ${e.peer}`, timer: timerOf(e.detail), detectMs: e.t - t0, switchMs: recompute(e.device, e.t), why: e.detail };
+      row = { mechanism: `${label(e.protocol)} ${sessionWord(e.protocol)} down`, where: `${e.device} → ${e.peer}`, timer: timerOf(e.detail), boundMs: null, detectMs: e.t - t0, switchMs: recompute(e.device, e.t), why: e.detail };
     } else if (e.kind === 'state' && FHRP.indexOf(e.protocol) >= 0 && /^(Master|Active)$/.test(e.state)) {
-      row = { mechanism: `${label(e.protocol)} takeover`, where: e.device, timer: timerOf(e.detail), detectMs: e.t - t0, switchMs: e.t - t0, why: e.detail };
+      row = { mechanism: `${label(e.protocol)} takeover`, where: e.device, timer: timerOf(e.detail), boundMs: null, detectMs: e.t - t0, switchMs: e.t - t0, why: e.detail };
     }
     if (!row) continue;
     const key = row.mechanism + '|' + row.where;
@@ -377,10 +541,10 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
 
   // sessions that should notice and had not when the run ended
   for (const r of stale()) {
-    const key = `${label(r.protocol)} ${r.protocol === 'bfd' || r.protocol === 'bgp' || r.protocol === 'ike' ? 'session' : 'adjacency'} down|${r.device} → ${r.peer}`;
+    const key = `${label(r.protocol)} ${sessionWord(r.protocol)} down|${r.device} → ${r.peer}`;
     if (once.has(key)) continue;
     once.add(key);
-    out.rows.push({ mechanism: key.split('|')[0], where: `${r.device} → ${r.peer}`, timer: '', detectMs: null, switchMs: null, why: `not noticed within ${secs(out.endMs)} (${out.cut === 'budget' ? 'the work budget ended' : 'the horizon ended'})` });
+    out.rows.push({ mechanism: key.split('|')[0], where: `${r.device} → ${r.peer}`, timer: '', boundMs: null, detectMs: null, switchMs: null, why: `not noticed within ${secs(out.endMs)} (${out.cut === 'budget' ? 'the work budget ended' : 'the horizon ended'})` });
   }
   out.rows.sort((a, b) => at(a) - at(b) || cmp(a.mechanism, b.mechanism) || cmp(a.where, b.where));
 
@@ -401,11 +565,13 @@ export function failoverTimeline(model: Model, refs: string[], opts: FailoverOpt
   // whole milliseconds (the engine's times carry the cables' sub-millisecond delays)
   const r = (x: number | null): number | null => (x === null ? null : Math.round(x));
   for (const x of out.rows) {
+    x.boundMs = x.never ? null : boundOf(x.timer);
     x.detectMs = r(x.detectMs);
     x.switchMs = r(x.switchMs);
   }
   for (const x of out.paths) x.restoredMs = r(x.restoredMs);
   out.endMs = Math.round(out.endMs);
+  out.tips = tipsOf(out.rows);
   return out;
 }
 

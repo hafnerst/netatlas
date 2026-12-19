@@ -2154,6 +2154,29 @@ tr[data-an-item]:hover > * { background: var(--raised); }
 .onoff-weak-name { font-weight: 600; }
 .onoff-weak-list li.is-off .onoff-weak-name { text-decoration: line-through; }
 .onoff-green { color: var(--ok); display: flex; gap: 6px; align-items: center; }
+/* How long until it notices: bars on a log scale (detect, then switch-over; never hatched), text in tokens */
+.onoff-ft progress { width: 100%; }
+.onoff-ft-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: 2px 0 6px; }
+.onoff-ft-key { display: inline-block; width: 14px; height: 8px; border-radius: 2px; }
+.onoff-ft-rows { list-style: none; margin: 0; padding: 0; }
+.onoff-ft-rows li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.onoff-ft-mech { font-weight: 600; }
+.onoff-ft-track { position: relative; height: 8px; margin: 3px 0; border-radius: 2px; background: var(--border); }
+.onoff-ft-bar { position: absolute; top: 0; bottom: 0; left: 0; min-width: 2px; border-radius: 2px; }
+.onoff-ft-detect { background: var(--warn); }
+.onoff-ft-switch { background: var(--accent); }
+.onoff-ft-never { background: repeating-linear-gradient(135deg, var(--error) 0 4px, transparent 4px 8px); border: 1px solid var(--error); box-sizing: border-box; }
+.onoff-ft-track .onoff-ft-never { right: 0; }
+.onoff-ft-time { color: var(--text); overflow-wrap: anywhere; }
+.onoff-ft-rows li.is-never .onoff-ft-time { color: var(--error); }
+.onoff-ft-scale { position: relative; height: 1.4em; margin-bottom: 4px; }
+.onoff-ft-scale span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.onoff-ft-scale span:last-child { transform: translateX(-100%); }
+.onoff-ft-paths summary { cursor: pointer; }
+.onoff-ft-paths ul { margin: 4px 0; padding-left: 18px; }
+.onoff-ft-tips { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.onoff-ft-tips li { display: flex; gap: 6px; align-items: flex-start; color: var(--text); }
+.onoff-ft-tips li .icon-svg { flex: none; stroke: var(--accent); fill: none; }
 .addr-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .addr-row[data-addr-toggle] { cursor: pointer; }
 .addr-chev { display: inline-block; width: 1.2em; color: var(--accent); }

@@ -227,3 +227,62 @@ test('an example: enterprise-campus with its core switch core1 off', () => {
   for (const p of r.paths) assert.ok(p.why, JSON.stringify(p));
   for (const x of r.rows) assert.ok(x.never || x.detectMs === null || x.detectMs >= 0);
 });
+
+test('the configured bound each row names, and the tips: BFD where a slow timer noticed, tracking for a blackholed static route', () => {
+  assert.equal(FT.boundOf('dead interval: 40 s (4 × ospf hello, default, RFC 2328 Appendix C.3)'), 40000);
+  assert.equal(FT.boundOf('hold timer: 3 min, negotiated'), 180000);
+  assert.equal(FT.boundOf("detection time: 0.9 s: the peer's multiplier 3 × 0.3 s"), 900);
+  assert.equal(FT.boundOf('BFD session down'), null);
+  assert.deepEqual([FT.durationText(802), FT.durationText(32200), FT.durationText(122001), FT.durationText(180000)], ['802 ms', '32.2 s', '2 min 2 s', '3 min']);
+  const slow = FT.failoverTimeline(model(OSPF(false)), ['device:r2']);
+  assert.equal(row(slow, 'OSPF adjacency down', 'r1 → r2').boundMs, 40000);
+  assert.ok(slow.tips.some((t) => /^BFD on r1 → r2 would cut this OSPF detection from up to 40 s to under 1 s/.test(t)), JSON.stringify(slow.tips));
+  // with BFD on r1 → r2 the tip is gone there (r3 → r2 has none: its tip stays)
+  const fast = FT.failoverTimeline(model(OSPF(true)), ['device:r2']);
+  assert.ok(!fast.tips.some((t) => /r1 → r2/.test(t)) && fast.tips.some((t) => /^BFD on r3 → r2/.test(t)), JSON.stringify(fast.tips));
+  assert.equal(row(fast, 'BFD session down', 'r1 → r2').boundMs, 900);
+  const st = FT.failoverTimeline(model(STATIC(true)), ['device:r2']);
+  assert.equal(row(st, 'Static route blackholed', 'r1 10.5.0.0/24 via 10.0.0.2').boundMs, null);
+  assert.ok(st.tips.some((t) => /^A static route only notices a failure on its own port: track the next hop or use a routing protocol \(r1 10\.5\.0\.0\/24 via 10\.0\.0\.2\)/.test(t)), JSON.stringify(st.tips));
+});
+
+test('as a job in slices: the same timeline as at once, progress that only grows, and cancel ends it without a result', () => {
+  const m = model(OSPF(false));
+  const whole = FT.failoverTimeline(m, ['device:r2']);
+  const job = new FT.FailoverJob(m, ['device:r2']);
+  const phases = new Set();
+  let last = -1;
+  let slices = 0;
+  // a page clock that stands still (virtual time): the work units bound each step
+  while (!job.step(30, () => 0, 50)) {
+    slices++;
+    phases.add(job.progress.phase);
+    assert.ok(job.progress.fraction >= last && job.progress.fraction <= 1, `${job.progress.fraction} after ${last}`);
+    last = job.progress.fraction;
+    assert.equal(job.result, null);
+  }
+  assert.ok(slices > 20, `${slices} slices`);
+  assert.ok(phases.has('settle') && phases.has('run'));
+  assert.deepEqual(job.result, whole);
+  assert.equal(job.progress.phase, 'done');
+  // cancel: over at once, no result, and a later step does nothing
+  const c = new FT.FailoverJob(m, ['device:r2']);
+  for (let i = 0; i < 5; i++) c.step(30, () => 0, 50);
+  c.cancel();
+  assert.deepEqual([c.over, c.result, c.wasCancelled, c.step()], [true, null, true, true]);
+  assert.throws(() => c.runAll(), /cancelled/);
+});
+
+test('the pairs given (the On / off view’s lost and rerouted paths) are the ones waited for, in their order, capped', () => {
+  const OO = load('analysis/onoff.js');
+  const m = model(OSPF(false));
+  const imp = OO.onOffImpact(m, ['device:r2']);
+  // rerouted first, then lost between devices that are up, then those with an end down
+  assert.ok(imp.affected.length === imp.pairs.lost + imp.pairs.rerouted && imp.affected.length > 0, JSON.stringify(imp.affected));
+  const firstEndDown = imp.affected.findIndex(([a, b]) => a === 'r2' || b === 'r2');
+  assert.ok(firstEndDown >= imp.pairs.rerouted && imp.affected.slice(firstEndDown).every(([a, b]) => a === 'r2' || b === 'r2'), JSON.stringify(imp.affected));
+  const r = FT.failoverTimeline(m, ['device:r2'], { pairs: imp.affected, maxPairs: 3 });
+  assert.deepEqual(r.paths.map((p) => [p.from, p.to]), imp.affected.slice(0, 3));
+  assert.equal(r.omittedPaths, imp.affected.length - 3);
+  assert.ok(r.paths.every((p) => p.state === 'restored' && p.restoredMs === 32200), JSON.stringify(r.paths));
+});

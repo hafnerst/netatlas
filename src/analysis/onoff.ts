@@ -47,6 +47,11 @@ export interface OnOffImpact {
   pairs: PairCounts;
   /** the refs of the new ways the rerouted paths take (marked in the diagram) */
   newWay: Set<string>;
+  /**
+   * the rerouted paths, then the lost ones between devices that are up, then those with an end down, each in the order
+   * they were checked (the failover timeline waits for these, the first ones first)
+   */
+  affected: Array<[string, string]>;
   /** the structural impact, when something was lost (null: none) */
   structural: Spof | null;
 }
@@ -80,7 +85,7 @@ function wayOf(model: Model, a: string, b: string, ctx?: FailureResult['ctx']): 
 /** What turning off `refs` does (anything but a device or a cable is ignored). */
 export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { kind: 'entire' }): OnOffImpact {
   const off = Array.from(new Set(refs.filter((r) => switchable(model, r)))).sort(cmp);
-  const none: OnOffImpact = { off, result: null, lostDevices: [], lostRelations: [], pairs: NO_PAIRS, newWay: new Set(), structural: null };
+  const none: OnOffImpact = { off, result: null, lostDevices: [], lostRelations: [], pairs: NO_PAIRS, newWay: new Set(), affected: [], structural: null };
   if (!off.length) return none;
   const res = simulate(model, off);
   const structural = structuralImpact(model, { kind: 'device', ref: off[0], fail: off }, res);
@@ -102,6 +107,9 @@ export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { 
   });
   const counts: PairCounts = { lost: 0, rerouted: 0, kept: 0, total: 0, eligible: sp.eligible, omitted: sp.omitted.length };
   const newWay = new Set<string>();
+  const rerouted: Array<[string, string]> = [];
+  const lostPairs: Array<[string, string]> = [];
+  const endDown: Array<[string, string]> = [];
   let shown = 0;
   for (const [a, b] of sp.pairs) {
     const k = a + '\n' + b;
@@ -111,6 +119,7 @@ export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { 
     counts.total++;
     if (res.devices.get(a) === 'down' || res.devices.get(b) === 'down') {
       counts.lost++;
+      endDown.push([a, b]);
       continue;
     }
     if (!Array.from(was.refs).some((r) => hit.has(r))) {
@@ -120,15 +129,19 @@ export function onOffImpact(model: Model, refs: string[], scope: ReachScope = { 
     const now = wayOf(model, a, b, res.ctx);
     if (now.ok || now.partial) {
       counts.rerouted++;
+      rerouted.push([a, b]);
       if (shown < NEW_WAY_PAIRS) {
         shown++;
         now.refs.forEach((r) => {
           if (!was!.refs.has(r) && !hit.has(r)) newWay.add(r);
         });
       }
-    } else counts.lost++;
+    } else {
+      counts.lost++;
+      lostPairs.push([a, b]);
+    }
   }
-  return { off, result: res, lostDevices: Array.from(lost).sort(cmp), lostRelations: structural ? structural.relations.slice() : [], pairs: counts, newWay, structural };
+  return { off, result: res, lostDevices: Array.from(lost).sort(cmp), lostRelations: structural ? structural.relations.slice() : [], pairs: counts, newWay, affected: rerouted.concat(lostPairs, endDown), structural };
 }
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;

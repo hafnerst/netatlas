@@ -12,6 +12,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* **How long until it notices** (Analyze, right pane, below What breaks): for what is off, the protocol simulation measures when each mechanism detects the failure and switches over (ports, OSPF, BGP, BFD, LACP, VRRP, static routes), with bars on a log scale, the configured bound beside the measured time, a static route behind a switch as **never**, when the affected paths work again, and tips (BFD, tracking the next hop). It runs in the background in slices; a new switch starts it again.
+
 ### Changed
 
 * **Analyze is one view.** Opening **Analyze** (menu, `Shift+A`) shows everything at once: **On / off** on the left (every device and cable with a switch, a search, the chips All, Devices, Cables and Off; click a box or cable in the diagram or press `Space` on the selection to toggle it, `Shift+Space` turns all back on, `Ctrl+Z` takes the last switch back), **What breaks** (paths lost, rerouted and kept, in one sentence) and **Weak spots** (the single points of failure, most impact first, each with a **Turn off** that flips its switch) on the right, and **Addressing** at the bottom. What is off is a what-if: the model is not changed and nothing is saved. The diagram draws what is off dashed red, the devices lost besides outlined, and the new way of the rerouted paths.
