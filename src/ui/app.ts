@@ -3807,7 +3807,7 @@ export class App {
   /** The tabs shown now (Diagram only in a narrow and short window; Analyze: Question, Results, Evidence, Diagram, one at a time). */
   private simTabs(): Array<'diagram' | 'setup' | 'actions' | 'results'> {
     const dg = this.doc.getElementById('spt-diagram') as HTMLElement;
-    if (this.ws === 'analyze') return ['setup', 'diagram', 'actions', 'results'];
+    if (this.ws === 'analyze') return this.an.task === 'analyze' ? ['setup', 'diagram', 'actions', 'results'] : ['setup', 'results', 'actions', 'diagram'];
     return dg.getClientRects().length ? ['diagram', 'setup', 'actions'] : ['setup', 'actions'];
   }
 
