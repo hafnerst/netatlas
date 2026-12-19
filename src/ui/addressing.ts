@@ -1,10 +1,11 @@
 /**
- * Addressing (Analyze → Addressing, I): the networks of each VRF as a compact
- * table (nested by prefix) with use and allocation, then the issues —
- * confirmed and possible conflicts, legitimate reuse, overlaps, addresses
- * outside the declared networks — filtered by text and by issue; a network's
- * or an issue's details in the evidence panel. "Unallocated in model" is
- * never "free in the real network".
+ * Addressing (the bottom of the one Analyze view, I): the networks of each VRF
+ * as a compact table (nested by prefix) with use and allocation, then the
+ * issues — confirmed and possible conflicts, legitimate reuse, overlaps,
+ * addresses outside the declared networks — filtered by text and by issue.
+ * A network's row opens in place (collapsed by default: a chevron in front
+ * of its name, the whole row clickable, Enter and Space) to every host with
+ * its address. "Unallocated in model" is never "free in the real network".
  */
 import { AddressingOverview, NetEntry, VrfGroup, countText } from '../analysis/addressing';
 import { rangeText } from '../analysis/ipmath';
@@ -238,7 +239,7 @@ function allocCell(doc: Document, n: NetEntry): HTMLElement {
   return td;
 }
 
-function vrfTable(doc: Document, g: VrfGroup, st: AddrViewState, only: Set<string> | null, sel: string): HTMLElement | null {
+function vrfTable(doc: Document, g: VrfGroup, st: AddrViewState, only: Set<string> | null): HTMLElement | null {
   const sec = el(doc, 'section', { class: 'addr-vrf', 'data-addr-vrf': g.vrf, 'aria-labelledby': 'addr-vrf-' + (g.vrf || 'default') });
   const rows = visibleRows(g, st).filter((r) => !only || only.has(g.vrf + '|' + r.n.id));
   if (only && !rows.length) return null;
@@ -275,11 +276,7 @@ function vrfTable(doc: Document, g: VrfGroup, st: AddrViewState, only: Set<strin
       tree && n.depth ? el(doc, 'span', { class: 'addr-nest', 'aria-hidden': 'true' }, ['└ ']) : null,
       prefixRef,
       parentText ? el(doc, 'span', { class: tree ? 'sr-only' : 'addr-in muted' }, [` in ${parentText}`]) : null,
-      el(doc, 'div', {}, [
-        el(doc, 'button', { type: 'button', class: 'mini addr-toggle', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': mid, 'data-addr-toggle': key, title: open ? 'Hide the members' : 'Show the members' }, [
-          (open ? '▾ ' : '▸ ') + `${count} member${count === 1 ? '' : 's'}` + (n.nestedUsed ? ` · ${n.nestedUsed} nested` : '') + (n.pools.length ? ` · ${n.pools.length} pool${n.pools.length === 1 ? '' : 's'}` : ''),
-        ]),
-      ]),
+      el(doc, 'div', { class: 'muted small' }, [`${count} member${count === 1 ? '' : 's'}` + (n.nestedUsed ? ` · ${n.nestedUsed} nested` : '') + (n.pools.length ? ` · ${n.pools.length} pool${n.pools.length === 1 ? '' : 's'}` : '')]),
       n.otherVrfs.length ? el(doc, 'div', { class: 'muted small' }, ['also in ' + n.otherVrfs.map((v) => (v === '' ? 'the default table' : 'VRF ' + v)).join(', ')]) : null,
     ]);
     const gws = el(doc, 'td', { class: 'addr-gw' });
@@ -287,13 +284,11 @@ function vrfTable(doc: Document, g: VrfGroup, st: AddrViewState, only: Set<strin
     for (const gw of n.gateways) {
       gws.appendChild(el(doc, 'div', {}, [ref(doc, gw.refs[0], gw.text, gw.source), el(doc, 'span', { class: 'muted small' }, [` ${gw.kind === 'vip' ? 'VIP' : 'gateway'}: ${gw.source}`])]));
     }
-    const item = `net:${g.vrf}|${n.id}`;
-    const on = item === sel;
     body.appendChild(
-      el(doc, 'tr', { class: 'addr-row' + (context ? ' addr-context' : '') + (on ? ' an-selected' : ''), 'data-addr-net': n.id, 'data-an-item': item, tabindex: '0', 'aria-label': `${n.text} ${n.label}: its details`, ...(on ? { 'aria-current': 'true' } : {}) }, [
+      el(doc, 'tr', { class: 'addr-row' + (context ? ' addr-context' : ''), 'data-addr-net': n.id, 'data-addr-toggle': key, tabindex: '0', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': mid, title: open ? 'Hide the hosts' : 'Show the hosts', 'aria-label': `${n.text} ${n.label}: ${count} member${count === 1 ? '' : 's'}` }, [
         prefixCell,
         el(doc, 'td', {}, [n.vlan !== undefined ? String(n.vlan) : '']),
-        el(doc, 'td', {}, [ref(doc, 'network:' + n.id, n.label), context ? el(doc, 'span', { class: 'muted small' }, [' (holds matches)']) : null]),
+        el(doc, 'td', {}, [el(doc, 'span', { class: 'addr-chev', 'aria-hidden': 'true' }, [open ? '▾' : '▸']), ref(doc, 'network:' + n.id, n.label), context ? el(doc, 'span', { class: 'muted small' }, [' (holds matches)']) : null]),
         gws,
         el(doc, 'td', { class: 'mono' }, [usedText(n), el(doc, 'div', { class: 'muted small' }, [utilText(n)])]),
         allocCell(doc, n),
@@ -310,7 +305,7 @@ function vrfTable(doc: Document, g: VrfGroup, st: AddrViewState, only: Set<strin
   return sec;
 }
 
-function issuesSection(doc: Document, ov: AddressingOverview, st: AddrViewState, sel: string): HTMLElement {
+function issuesSection(doc: Document, ov: AddressingOverview, st: AddrViewState): HTMLElement {
   const sec = el(doc, 'section', { class: 'addr-issues', 'aria-labelledby': 'addr-issues-title' }, [el(doc, 'h3', { id: 'addr-issues-title', class: 'fgroup-title' }, ['Issues: conflicts, reuse, overlaps and addresses outside the declared networks'])]);
   const vrfTag = (v: string): string => (v === '' ? '' : ` (VRF ${v})`);
   const show = (kind: string): boolean => st.issue === 'all' || (st.issue === 'conflicts' && (kind === 'duplicates' || kind === 'reused')) || (st.issue === 'overlaps' && kind === 'overlaps') || (st.issue === 'outside' && kind === 'orphans');
@@ -320,11 +315,7 @@ function issuesSection(doc: Document, ov: AddressingOverview, st: AddrViewState,
     if (!items.length) sec.appendChild(el(doc, 'p', { class: 'muted small', 'data-addr-list': kind }, [none]));
     else sec.appendChild(el(doc, 'ul', { class: 'addr-list', 'data-addr-list': kind }, items));
   };
-  // an issue as a row of its list: its evidence on the right
-  const li = (key: string, attrs: { [k: string]: string }, kids: Array<Node | string | null>): HTMLElement => {
-    const on = key === sel;
-    return el(doc, 'li', { ...attrs, 'data-an-item': key, tabindex: '0', class: 'an-pickrow' + (on ? ' an-selected' : '') }, [...kids, ' ', el(doc, 'button', { type: 'button', class: 'mini an-pick', 'data-an-item': key, 'aria-pressed': on ? 'true' : 'false', 'aria-controls': 'an-detail' }, ['Evidence'])]);
-  };
+  const li = (_key: string, attrs: { [k: string]: string }, kids: Array<Node | string | null>): HTMLElement => el(doc, 'li', attrs, kids);
   const owners = (os: Array<{ device: string; iface: string }>): HTMLElement[] => os.map((o, k) => el(doc, 'span', {}, [k ? ', ' : '', ref(doc, `iface:${o.device}:${o.iface}`, `${o.device}:${o.iface}`)]));
   list(
     'Duplicate addresses',
@@ -354,15 +345,15 @@ function issuesSection(doc: Document, ov: AddressingOverview, st: AddrViewState,
 }
 
 /** The tables (without the controls), for the current state: the networks the issue filter keeps, then the issues it keeps. */
-export function addressingTables(doc: Document, ov: AddressingOverview, st: AddrViewState, sel = ''): HTMLElement {
+export function addressingTables(doc: Document, ov: AddressingOverview, st: AddrViewState): HTMLElement {
   const box = el(doc, 'div', { class: 'addr-tables' });
   if (!ov.vrfs.length) box.appendChild(el(doc, 'p', { class: 'muted' }, ['The model has no network. Networks are listed here with their members, use and free addresses.']));
   const only = issueNets(ov, st);
   if (st.issue !== 'outside') for (const g of ov.vrfs) {
-    const t = vrfTable(doc, g, st, only, sel);
+    const t = vrfTable(doc, g, st, only);
     if (t) box.appendChild(t);
   }
-  box.appendChild(issuesSection(doc, ov, st, sel));
+  box.appendChild(issuesSection(doc, ov, st));
   return box;
 }
 
@@ -417,48 +408,20 @@ export function addressingRequest(doc: Document, ov: AddressingOverview, st: Add
 }
 
 /** The results of Addressing (bottom): the summary, the exports and Expand all, the live status line, then the tables. */
-export function addressingResults(doc: Document, ov: AddressingOverview, st: AddrViewState, sel: string): HTMLElement {
-  const wrap = el(doc, 'div', { class: 'addr' });
+export function addressingResults(doc: Document, ov: AddressingOverview, st: AddrViewState): HTMLElement {
+  const wrap = el(doc, 'div', { class: 'addr addr-results' });
   const anyOpen = st.open.size > 0;
   wrap.appendChild(
     el(doc, 'div', { class: 'an-res-tools addr-controls' }, [
-      el(doc, 'button', { type: 'button', class: 'mini', 'data-addr-all': anyOpen ? 'close' : 'open', title: 'The members of every network in place (their details are also in the evidence panel)' }, [anyOpen ? 'Collapse all members' : 'Expand all members']),
+      el(doc, 'button', { type: 'button', class: 'mini', 'data-addr-all': anyOpen ? 'close' : 'open', title: 'Open or close every network: each lists its hosts with their addresses' }, [anyOpen ? 'Collapse all members' : 'Expand all members']),
       el(doc, 'button', { type: 'button', class: 'mini', 'data-addr-csv': 'copy', title: 'Copy the network table as CSV (comma-separated values)' }, ['Copy CSV']),
       el(doc, 'button', { type: 'button', class: 'mini', 'data-addr-csv': 'save', title: 'Save the network table as a CSV file' }, ['Save CSV']),
     ]),
   );
   wrap.appendChild(el(doc, 'p', { class: 'small', id: 'addr-summary' }, [el(doc, 'strong', {}, ['Issues: ']), issueSummary(ov)]));
   wrap.appendChild(el(doc, 'p', { id: 'addr-status', class: 'muted small', role: 'status' }, [shownText(ov, st)]));
-  wrap.appendChild(addressingTables(doc, ov, st, sel));
+  wrap.appendChild(addressingTables(doc, ov, st));
   return wrap;
-}
-
-/** The issue an item key names, and its evidence. */
-export function issueDetail(doc: Document, ov: AddressingOverview, key: string): { title: string; kind: string; explanation: Node[]; evidence: Node[]; refs: string[] } | null {
-  const m = /^issue:(dup|reuse|overlap|orphan):(\d+)$/.exec(key);
-  if (!m) return null;
-  const k = Number(m[2]);
-  const scope = (v: string): string => (v === '' ? 'the default table' : 'VRF ' + v);
-  if (m[1] === 'dup' || m[1] === 'reuse') {
-    const d = m[1] === 'dup' ? ov.duplicates[k] : ov.reused[k];
-    if (!d) return null;
-    const certainty = m[1] === 'dup' ? ((d as typeof ov.duplicates[number]).certainty === 'conflict' ? 'Confirmed conflict' : 'Possible conflict') : 'Legitimate reuse';
-    return {
-      kind: 'Addressing issue',
-      title: `${certainty}: ${d.text}`,
-      explanation: [el(doc, 'p', { class: 'small' }, [m[1] === 'dup' ? `${d.text} is configured on ${d.owners.length} interfaces in ${scope(d.vrf)}: ${d.why}.` : `${d.text} is used on ${d.owners.length} interfaces, which the model separates: ${d.why}. Not a conflict in the model.`])],
-      evidence: [el(doc, 'ul', { class: 'small' }, d.owners.map((o) => el(doc, 'li', {}, [ref(doc, `iface:${o.device}:${o.iface}`, `${o.device}:${o.iface}`)])))],
-      refs: d.owners.map((o) => `iface:${o.device}:${o.iface}`),
-    };
-  }
-  if (m[1] === 'overlap') {
-    const o = ov.overlaps[k];
-    if (!o) return null;
-    return { kind: 'Addressing issue', title: o.kind === 'same-prefix' ? 'Overlap: the same prefix twice' : 'Overlap: an interface subnet larger than its network', explanation: [el(doc, 'p', { class: 'small' }, [`${o.message} (${scope(o.vrf)}).`])], evidence: [], refs: o.refs };
-  }
-  const o = ov.orphans[k];
-  if (!o) return null;
-  return { kind: 'Addressing issue', title: `Outside the declared networks: ${o.address}`, explanation: [el(doc, 'p', { class: 'small' }, [`${o.device}:${o.iface} has ${o.address} in ${scope(o.vrf)}, and no network of the model holds it${o.loopback ? ' (a loopback)' : ''}. Declare its network to see its allocation; nothing is assumed about it.`])], evidence: [], refs: [`iface:${o.device}:${o.iface}`, 'device:' + o.device] };
 }
 
 /**
@@ -509,27 +472,4 @@ export function addressingCsv(ov: AddressingOverview, context = 'Configured mode
     }
   }
   return lines.join('\r\n') + '\r\n';
-}
-
-
-/** A network's details (the Analyze workspace's right panel): its members, its gateways, its allocation, what is unallocated. */
-export function networkDetail(doc: Document, n: NetEntry): HTMLElement {
-  const box = el(doc, 'div', { class: 'addr-detail small' });
-  const dl = el(doc, 'dl', { class: 'trace-ends' });
-  const row = (k: string, v: Array<Node | string>): void => {
-    dl.appendChild(el(doc, 'dt', {}, [k]));
-    dl.appendChild(el(doc, 'dd', {}, v));
-  };
-  if (n.vlan !== undefined) row('VLAN', [String(n.vlan)]);
-  row('Hosts', [usedText(n), ` (${utilText(n)})`]);
-  row('Allocated', [allocText(n)]);
-  row('Gateway / VIP', [n.gateways.length ? n.gateways.map((g) => `${g.text} (${g.kind === 'vip' ? 'VIP' : 'gateway'}: ${g.source})`).join('; ') : '—']);
-  row('Next unallocated', [n.nextFree || 'none']);
-  box.appendChild(dl);
-  const free = freeCell(doc, n);
-  box.appendChild(el(doc, 'h4', {}, ['Unallocated in model']));
-  box.appendChild(el(doc, 'div', {}, Array.from(free.childNodes)));
-  box.appendChild(el(doc, 'h4', {}, ['Members']));
-  box.appendChild(membersBox(doc, n));
-  return box;
 }

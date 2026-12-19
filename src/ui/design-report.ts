@@ -434,15 +434,27 @@ function netRow(n: NetEntry, model: Model): H.Inline[] {
   ];
 }
 
+/** Does any network of the model have attributes? (the networks tables get their column only then) */
+function networkAttrs(model: Model): boolean {
+  return model.networks.some((n) => n.attrs.length > 0);
+}
+
 function addressingSection(model: Model, ov: AddressingOverview): H.DocSection {
   const parts: H.DocPart[] = [];
   if (!ov.vrfs.length && !model.networks.length) return { id: 'addressing', title: 'Addressing', body: [nothing('The model has no networks.')] };
+  const withAttrs = networkAttrs(model);
   for (const g of ov.vrfs) {
     const title = g.vrf === '' ? 'Default routing table' : `VRF ${g.vrf}`;
     parts.push({
       id: H.slug('addr', g.vrf === '' ? 'default' : 'vrf-' + g.vrf) + '-' + parts.length,
       title: `Networks: ${title}`,
-      body: H.table({ columns: [{ label: 'Prefix', nowrap: true }, 'Network', { label: 'VLAN', numeric: true }, 'Gateways and virtual addresses', 'Addresses in use', 'DHCP pools', 'Description'], rows: g.networks.map((n) => netRow(n, model)) }),
+      body: H.table({
+        columns: [{ label: 'Prefix', nowrap: true }, 'Network', { label: 'VLAN', numeric: true }, 'Gateways and virtual addresses', 'Addresses in use', 'DHCP pools', 'Description', ...(withAttrs ? ['Attributes'] : [])],
+        rows: g.networks.map((n) => {
+          const net = model.index.networks.get(n.id);
+          return withAttrs ? [...netRow(n, model), net ? attrsOf(net.attrs) : ''] : netRow(n, model);
+        }),
+      }),
     });
   }
   const scopes: H.Inline[][] = [];
@@ -549,6 +561,12 @@ function layer2Section(model: Model): H.DocSection {
 
 // ------------------------------------------------------------------ 6 routing
 
+/** A static route's name and description: both when both are written (the description on its own line). */
+function routeWords(r: { name?: string; description?: string }): H.Inline {
+  if (r.name && r.description) return [r.name, H.br(), H.span('muted', r.description)];
+  return r.name || r.description || '';
+}
+
 function routingSection(model: Model): H.DocSection {
   const parts: H.DocPart[] = [];
   const procs: H.Inline[][] = [];
@@ -600,11 +618,21 @@ function routingSection(model: Model): H.DocSection {
     }),
   });
   const routes: H.Inline[][] = [];
+  // (the Attributes column only when a route has attributes)
+  const routeAttrs = model.devices.some((d) => d.routes.some((r) => r.attrs.length > 0));
   for (const d of devicesSorted(model))
     for (const r of d.routes.slice().sort((a, b) => cmp(a.vrf || '', b.vrf || '') || cmp(a.prefix, b.prefix) || (a.distance || 1) - (b.distance || 1) || cmp(a.via || '', b.via || '') || cmp(a.iface || '', b.iface || '')))
-      routes.push([d.id, r.vrf || '', H.code(r.prefix), r.blackhole ? H.span('warn', 'discard (black hole)') : [r.via ? H.code(r.via) : '', r.via && r.iface ? ' via ' : '', r.iface || ''], r.distance !== undefined ? String(r.distance) : '', r.metric !== undefined ? String(r.metric) : '', r.name || r.description || '']);
-  parts.push({ id: 'rt-static', title: 'Static routes', body: H.table({ columns: ['Device', 'VRF', { label: 'Prefix', nowrap: true }, 'Next hop', { label: 'Distance', numeric: true }, { label: 'Metric', numeric: true }, 'Name or description'], rows: routes, empty: 'The model has no static routes.' }) });
+      routes.push([d.id, r.vrf || '', H.code(r.prefix), r.blackhole ? H.span('warn', 'discard (black hole)') : [r.via ? H.code(r.via) : '', r.via && r.iface ? ' via ' : '', r.iface || ''], r.distance !== undefined ? String(r.distance) : '', r.metric !== undefined ? String(r.metric) : '', routeWords(r), ...(routeAttrs ? [attrsOf(r.attrs)] : [])]);
+  parts.push({ id: 'rt-static', title: 'Static routes', body: H.table({ columns: ['Device', 'VRF', { label: 'Prefix', nowrap: true }, 'Next hop', { label: 'Distance', numeric: true }, { label: 'Metric', numeric: true }, 'Name or description', ...(routeAttrs ? ['Attributes'] : [])], rows: routes, empty: 'The model has no static routes.' }) });
   parts.push({ id: 'rt-policy', title: 'Routing policy', body: [H.table({ columns: ['Device', 'Protocol', 'Policy (rules in their order: the first match decides)'], rows: policies, empty: 'No routing protocol has a policy (advertisements, redistribution, filters) in the model.' })] });
+  // the protocols the model defines or restyles (its `protocols:`), with their descriptions: only when it has some
+  const own = byKey(Array.from(model.protocols.values()).filter((p) => p.custom), (p) => p.id);
+  if (own.length)
+    parts.push({
+      id: 'rt-defined',
+      title: 'Protocols the model defines',
+      body: H.table({ columns: ['Protocol', 'Id', 'Category', 'Description'], rows: own.map((p) => [p.label, H.code(p.id), p.category, p.description || '']) }),
+    });
   return { id: 'routing', title: 'Routing', body: [H.para('The routing protocols each device enables with their settings, the adjacencies the model draws, static routes and routing policy, as configured.')], parts };
 }
 
@@ -825,7 +853,7 @@ function demandsSection(model: Model): H.DocSection {
     title: 'Traffic demands',
     landscape: true,
     body: [
-      H.para('Each demand of the model traced over the configured paths (the path tracer that Analyze uses), with the link that decides whether it fits: the bottleneck.'),
+      H.para('Each demand of the model traced over the configured paths (the path tracer of Trace path), with the link that decides whether it fits: the bottleneck.'),
       H.table({ columns: ['Demand', 'From → to', { label: 'Bandwidth', numeric: true }, 'Paths', 'Verdict', 'Bottleneck'], rows }),
       H.table({ caption: 'Links that do not certainly fit (all demands together)', columns: ['Link', 'Direction', { label: 'Speed', numeric: true }, { label: 'Load (worst case)', numeric: true }, 'Verdict', 'Demands'], rows: over, empty: 'Every link carries its demands.' }),
       H.note([STATIC_NOTE, ' ', cap.assumptions.join(' ')]),
@@ -847,7 +875,7 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
     title: 'Resilience',
     body: [
       H.heading('Single points of failure'),
-      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the structural analysis of Analyze → Resilience). The services and requirements each one breaks are checked in NetAtlas, not here.'),
+      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the weak spots of Analyze). The services and requirements each one breaks are not evaluated.'),
       H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down'], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
       H.heading('Failure domains'),
       H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
@@ -881,7 +909,7 @@ function requirementsSection(model: Model, run: ReturnType<typeof evaluateExpect
       H.heading('Design requirements'),
       H.table({ columns: ['Requirement', 'What it requires', { label: 'Verdict', nowrap: true }, 'Reason'], rows: reqs, empty: 'The model has no saved design requirements.' }),
       H.heading('Consistency findings'),
-      H.para('What the consistency checks find in the configuration, most severe first, as Analyze → Design review shows them.'),
+      H.para('What the consistency checks find in the configuration, most severe first, as the Problems tab shows them.'),
       H.table({ columns: [{ label: 'Severity', nowrap: true }, 'Class', 'Check', 'Finding', 'Concerns', 'Next step'], rows: fRows, empty: 'The consistency checks find nothing.', className: 'compact' }),
       H.heading('Problems in the model file'),
       H.table({ columns: ['Severity', 'Where', 'Problem'], rows: problems.map((is) => [sevSpan(is.severity), H.code(is.path || '(document)'), is.message]), empty: 'The model file has no errors or warnings.' }),
@@ -913,7 +941,7 @@ function assumptionsSection(model: Model): H.DocSection {
       H.table({ caption: 'What the model leaves unknown', columns: ['What', { label: 'Count', numeric: true }], rows: counts.map(([k, n]) => [k, String(n)]) }),
       H.para('The model format has no keys for a cable’s length or connector, transceivers, rack units, hardware models or serial numbers. Where they are written as free-form attributes (attrs), this report shows them as written, under Attributes.'),
       H.para('What NetAtlas analyses and what it leaves out is listed in its documentation, docs/LIMITATIONS.md, in the NetAtlas repository.'),
-      H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services and requirements each single point of failure breaks (Analyze → Resilience shows them).'),
+      H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services and requirements each single point of failure breaks (NetAtlas does not evaluate them).'),
     ],
   };
 }

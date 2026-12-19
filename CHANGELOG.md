@@ -5,12 +5,89 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.10) names
+Two version numbers are involved. The **application version** (0.1.11) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
+
+## [0.1.11] - 2026-12-19
+
+A feature release that makes **Analyze** simple. Analyze is now one view
+with no setup: switch devices and cables off, see what breaks and **how long
+the network takes to notice and switch over** (measured by the protocol
+simulation with the model's own timers), the weak spots, and the address
+overview with networks that open to their hosts. **Notes and attributes**
+are easier to find, and a new optional key draws chosen attributes on the
+diagram. A static route's failover is now decided as its router knows it.
+NetAtlas 0.1.11 is still one self-contained, offline HTML file
+(`dist/netatlas.html`) with no third-party code that loads nothing, and reads
+and writes YAML model format 1 (`netatlas: 1`).
+
+### Upgrading from 0.1.10
+
+Nothing to convert in a model file: a file valid for 0.1.10 is valid as it
+is and is drawn as before. Only a model that uses the new `show_attrs`
+key draws more: its device boxes grow by the lines they show. The format gains one **new,
+optional top-level key**, `show_attrs`; it is still `netatlas: 1`. 0.1.10
+reports it as an unknown key (an error), so open a file that uses it with
+this version or a later one. The Analyze screens Overview, Outage impact,
+Capacity, Requirements and Findings are gone; the model keys they used
+(`demands`, `expectations`, `failure_domains`, `experiments`) stay valid,
+are kept when a file is saved and are still read by the design report and
+Experiments. See
+[Changes since 0.1.10](docs/FORMAT.md#changes-since-0110).
+
+### Added
+
+* **Notes and attributes are easier to see.** An object with a note (a `description`) shows a small pencil beside its link icon on the screen (never in an export) and a ✎ in the Objects list; hovering the pencil shows the note, clicking it opens the object's Details. Every hover text shows the first line of the note. **Find** and the Objects filter also search notes and attribute values (after the matches of a name). Details lists a guest's operating system, image, vCPUs and memory, and an opaque port's attributes (which the form now edits). The device form puts **Notes** right after **Identity**, open when there is a note; the form group **More** is now **Attributes** and says that a value with an IP, prefix or MAC is drawn on the diagram; **Kind name** is shown only for the kind Other.
+* **How long until it notices** (Analyze, right pane, below What breaks): for what is off, the protocol simulation measures when each mechanism detects the failure and switches over (ports, OSPF, BGP, BFD, LACP, VRRP, static routes), with bars on a log scale, the configured bound beside the measured time, a static route behind a switch as **never**, when the affected paths work again, and tips (BFD, tracking the next hop). It runs in the background in slices; a new switch starts it again.
+* **Attributes on the diagram** (`show_attrs`, a new optional top-level key): name the free attributes to draw, e.g. `show_attrs: [serial, rack_unit, length]`, and their values appear as `key value` lines on device boxes (both views) and under cable labels, in that order, in every export of the diagram too (SVG, PNG, PDF, draw.io). Set it under **Edit model settings → Attributes on the diagram**, which offers the keys the devices and cables use. Attributes that hold an address are drawn as before. **Upgrading:** 0.1.10 reports `show_attrs` as an unknown key; a file without it is unchanged.
+* **Exports show more of what the model says:** the port list CSV has the device's own attributes as `device_attr:<key>` columns; the design report has the networks' attributes, a static route's name *and* description and its attributes, and a table of the protocols the model defines with their descriptions.
+
+### Changed
+
+* **Analyze is one view.** Opening **Analyze** (menu, `Shift+A`) shows everything at once: **On / off** on the left (every device and cable with a switch, a search, the chips All, Devices, Cables and Off; click a box or cable in the diagram or press `Space` on the selection to toggle it, `Shift+Space` turns all back on, `Ctrl+Z` takes the last switch back), **What breaks** (paths lost, rerouted and kept, in one sentence) and **Weak spots** (the single points of failure, most impact first, each with a **Turn off** that flips its switch) on the right, and **Addressing** at the bottom. What is off is a what-if: the model is not changed and nothing is saved. The diagram draws what is off dashed red, the devices lost besides outlined, and the new way of the rerouted paths. In a window 1000 px wide or less, or 560 px high or less, the view shows one pane at a time under the tabs **On / off**, **Diagram**, **What breaks** and **Addressing**, and the diagram keeps at least 160 px above the Addressing panel. The switch list is one Tab stop: `↑` `↓` `Home` `End` move between the switches, a letter types into the search, `Esc` empties it, and the focus stays on the switch after a toggle. A screen reader hears what is off and what breaks once, when it changes, and a switch reads “hq-fw, firewall, on”.
+* **Addressing: every network opens to its hosts.** A network is collapsed until you open it (a chevron in front of its name, the whole row clickable, `Enter` and `Space`); open, it lists every host with its address and how it is assigned. Conflicts, overlaps and the CSV stay.
+* **Trace path** leaves the Analyze menu's task list but stays: `T`, **Analyze → Trace path…**, or **Trace path to…** in a device's right-click menu (the device is the source); **← Analyze** returns to the one view. **Diagnose selected communication** (`Shift+D`) stays in the command palette.
+* The Analyze menu is **Open Analyze**, **Turn selection off**, **Turn all back on**, **Weak spots**, **Addressing** and **Trace path…**.
+
+### Removed
+
+* The Analyze screens **Overview** (with recent and pinned results), **Outage impact**, **Capacity**, **Design review: requirements** and **Findings** (the findings stay in the **Problems** tab), and **Save as requirement…** in the path trace. The model keys they used (`demands`, `expectations`, `failure_domains`, `experiments`) stay valid and are kept when a file is saved; only their screens are gone.
+
+### Fixed
+
+* **A static route fails over only when its own interface goes down.** The
+  failure analysis and the what-if decide a static route as its router
+  knows it, as the simulation does: it is withdrawn, and a floating route
+  takes over, when its exit interface (or the interface its next hop
+  resolves on) goes down. A next hop that fails behind a switch leaves the
+  route in use and its traffic is lost: the what-if now lists such
+  *blackholed* routes (device, VRF, prefix, next hop, why), and the path
+  tracer says the next hop does not answer instead of calling it no address
+  of the model. The texts no longer say that static routes fail with their
+  next hop.
+
+### Security
+
+* A model is untrusted input, and so is what the new features show of it:
+  notes in hover texts, attribute values drawn by `show_attrs` and the
+  attribute and note columns of the exports are written as text only, never
+  as markup; `show_attrs` takes at most 100 keys of at most 200 characters.
+  The pencil mark and the failover-time section are on screen only and never
+  in an export. The failover time runs in a private simulation of the page;
+  nothing is sent.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
+The failover time is the simulation's, measured with the model's timers, not
+a real network's; a path a ping cannot probe (for example through a firewall
+that drops ICMP) is shown as not measured. Analyze, the failover time and
+the weak spots cover the IP side only. See
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md#failure-analysis-dependencies-and-expectations).
 
 ## [0.1.10] - 2026-12-18
 
@@ -4165,6 +4242,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.11]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.11
 [0.1.10]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.10
 [0.1.9]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.9
 [0.1.8]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.8

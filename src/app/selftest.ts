@@ -50,6 +50,7 @@ import { ports } from './selftest/ports';
 import { deviceModel } from './selftest/device-model';
 import { servicesWifi } from './selftest/services-wifi';
 import { analyze } from './selftest/analyze';
+import { analyzeView } from './selftest/analyze-view';
 import { experiments } from './selftest/experiments';
 import { experimentTiming } from './selftest/experiment-timing';
 import { savedViews } from './selftest/saved-views';
@@ -63,6 +64,7 @@ import { collapsedGroups } from './selftest/collapsed-groups';
 import { executionScopes } from './selftest/execution-scopes';
 import { routingPolicy } from './selftest/routing-policy';
 import { docLinks } from './selftest/doc-links';
+import { notesVisible } from './selftest/notes-visible';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
 import { formAccess } from './selftest/form-access';
@@ -128,6 +130,7 @@ export const SECTIONS: Section[] = [
   { name: 'device-model', model: 'cross-domain.yaml', run: deviceModel },
   { name: 'services-wifi', model: 'enterprise-campus.yaml', run: servicesWifi },
   { name: 'analyze', model: 'ot-network.yaml', run: analyze },
+  { name: 'analyze-view', model: 'enterprise-wan.yaml', run: analyzeView },
   { name: 'experiments', model: null, run: experiments },
   { name: 'experiment-timing', model: 'private-house.yaml', run: experimentTiming },
   { name: 'saved-views', model: null, run: savedViews },
@@ -141,6 +144,7 @@ export const SECTIONS: Section[] = [
   { name: 'execution-scopes', model: null, run: executionScopes },
   { name: 'routing-policy', model: 'enterprise-wan.yaml', run: routingPolicy },
   { name: 'doc-links', model: null, run: docLinks },
+  { name: 'notes-visible', model: null, run: notesVisible },
   { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },

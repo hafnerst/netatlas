@@ -1,24 +1,21 @@
 /**
- * Analyze → Addressing (extracted from App): the networks of every VRF with
- * their members, gateways, use and unallocated space, and the conflicts,
- * reuse, overlaps and addresses outside the declared networks; its filter,
- * sort and open member lists, its CSV. It never changes the model.
+ * The Addressing part of the one Analyze view (extracted from App): the
+ * networks of every VRF with their hosts, gateways, use and unallocated
+ * space, and the conflicts, reuse, overlaps and addresses outside the
+ * declared networks; its filter, sort and open host lists, its CSV. A
+ * network's row is collapsed until it is opened. It never changes the model.
  */
 import { AddressingOverview, addressingOverview } from '../analysis/addressing';
 import { AnalysisContext, contextText } from '../analysis/result';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
 import type { Session } from '../diagram/session';
 import type { Model } from '../model/types';
-import { AddrSort, AddrViewState, addressingCsv, addressingRequest, addressingResults, allocText, issueDetail, networkDetail, newAddrViewState } from './addressing';
-import type { AnalyzeParts } from './analyze-controller';
-import type { AnalyzeTaskModule, TaskHost } from './analyze-task';
-import { contextBar } from './analysis-ui';
+import { AddrSort, AddrViewState, addressingCsv, addressingRequest, addressingResults, newAddrViewState } from './addressing';
+import type { TaskHost } from './analyze-task';
 import { el } from './dom';
-import type { EvidenceView } from './evidence';
 import { downloadText, pictureBaseName } from './files';
-import type { HistoryEntry } from './overview';
 
-/** the overview on screen, and the model and snapshot it was computed on (computed again by Refresh) */
+/** the overview on screen, and the model and snapshot it was computed on (computed again when either changed) */
 export interface AddrRun {
   model: Model;
   snap: AnalysisSnapshot | null;
@@ -27,70 +24,42 @@ export interface AddrRun {
   at: number;
 }
 
-export class AddressingTask implements AnalyzeTaskModule {
+export class AddressingPart {
   constructor(private host: TaskHost) {}
 
-  /** what Addressing shows (filter, sort, issue filter, open member lists): kept while the page is open, never saved */
+  /** what Addressing shows (filter, sort, issue filter, open host lists): kept while the page is open, never saved */
   state: AddrViewState = newAddrViewState();
-
-  /** Is Addressing in front? */
-  get isOpen(): boolean {
-    return this.host.activeTask() === 'addressing';
-  }
-
-  /**
-   * Analyze → Addressing (I): the networks of every VRF with their members,
-   * gateways, use and unallocated space, and the conflicts, reuse, overlaps
-   * and addresses outside the declared networks. Computed the first time it
-   * is opened for a model (an edit marks it outdated; Refresh computes it
-   * again). Filter, sort and the open member lists are kept. It never
-   * changes the model.
-   */
-  open(): void {
-    if (!this.host.session()) return;
-    if (!this.run) this.compute();
-    this.host.show('addressing');
-    const f = this.host.doc.getElementById('addr-filter');
-    if (f) f.focus();
-  }
 
   run: AddrRun | null = null;
 
-  private compute(): void {
+  private compute(): AddrRun {
     const s = this.host.session() as Session;
     const snap = this.host.snapshot();
     this.run = { model: s.model, snap, ov: addressingOverview(s.model, snap), context: snap ? { kind: 'snapshot', at: snap.at, scope: 'Entire architecture' } : { kind: 'model', scope: 'Entire architecture' }, at: Date.now() };
-    this.host.an().remember('addressing', '', 'The networks of every VRF and their issues', this.run.context, [], s.model, this.run, this.run.at);
+    return this.run;
   }
 
-  /** Refresh: the overview computed again (on a snapshot taken now, when one is chosen). */
-  refresh(): void {
-    if (!this.host.session()) return;
-    this.compute();
-    this.renderWindow();
-    const f = this.host.doc.getElementById('addr-filter');
-    if (f && this.host.doc.activeElement && this.host.doc.activeElement.hasAttribute('data-an-refresh')) f.focus();
+  /** The overview of the model (and snapshot) on screen: computed the first time, and again when either changed. */
+  current(): AddrRun {
+    const s = this.host.session() as Session;
+    const r = this.run;
+    return r && r.model === s.model && r.snap === this.host.snapshot() ? r : this.compute();
   }
 
-  private renderWindow(): void {
-    if (this.host.activeTask() === 'addressing' && this.host.session()) this.host.an().render();
-  }
-
-  parts(): AnalyzeParts {
+  /** The part: its summary and filter, the exports, then the tables (a network opens in place). */
+  build(): HTMLElement {
     const doc = this.host.doc;
-    if (!this.run) this.compute();
-    const run = this.run as AddrRun;
+    const run = this.current();
     const ov = run.ov;
     const st = this.state;
-    const bar = this.host.barState('addr', run.context, run.model);
-    bar.computedAt = run.at;
-    const src = this.host.snapshot() ? 'snapshot' : 'model';
-    if (src !== run.context.kind) bar.draft = `The next computation reads the ${src === 'snapshot' ? 'simulation snapshot' : 'configured model'}: Refresh answers on it; the result shown was computed on the ${run.context.kind === 'snapshot' ? 'snapshot' : 'configured model'}.`;
-    const ctxAct = { refresh: () => this.refresh(), source: (s2: 'model' | 'snapshot') => this.host.setSource(s2) };
+    const head = el(doc, 'div', { class: 'addr-head' }, [
+      el(doc, 'h3', { class: 'an-dock-title', id: 'an-addr-h' }, ['Addressing']),
+      el(doc, 'span', { class: 'muted small' }, [run.context.kind === 'snapshot' ? 'Reads a snapshot of the simulation.' : 'Reads the configured model.']),
+    ]);
     const req = addressingRequest(doc, ov, st, {
       issue: (k) => {
         st.issue = k;
-        this.host.an().render();
+        this.redraw();
         const b = this.host.doc.querySelector(`[data-addr-issue="${k}"]`) as HTMLElement | null;
         if (b) b.focus();
       },
@@ -99,11 +68,60 @@ export class AddressingTask implements AnalyzeTaskModule {
       const t = e.target as HTMLInputElement;
       if (!t.hasAttribute('data-addr-filter')) return;
       st.filter = t.value;
-      this.host.an().render('results');
+      this.redrawTables();
     });
-    const left = el(doc, 'div', { class: 'addr-window' }, [contextBar(doc, bar, ctxAct), req]);
-    const bottom = addressingResults(doc, ov, st, this.host.an().sel);
-    bottom.addEventListener('click', (e) => {
+    const results = addressingResults(doc, ov, st);
+    const wrap = el(doc, 'div', { class: 'addr-window', id: 'an-addressing' }, [head, req, results]);
+    this.wire(results, ov);
+    return wrap;
+  }
+
+  private redraw(): void {
+    const old = this.host.doc.getElementById('an-addressing');
+    if (old && this.host.session()) old.replaceWith(this.build());
+  }
+
+  /** Only the tables and their status line again (the filter's typing keeps its caret). */
+  private redrawTables(): void {
+    const doc = this.host.doc;
+    const old = doc.querySelector('#an-addressing .addr-results');
+    if (!old || !this.host.session()) return;
+    const results = addressingResults(doc, this.current().ov, this.state);
+    this.wire(results, this.current().ov);
+    old.replaceWith(results);
+  }
+
+  /** Open or close one network's hosts (its row's state, its chevron and its title follow). */
+  private toggle(row: Element): void {
+    const st = this.state;
+    const key = row.getAttribute('data-addr-toggle') as string;
+    const open = !st.open.has(key);
+    if (open) st.open.add(key);
+    else st.open.delete(key);
+    row.setAttribute('aria-expanded', open ? 'true' : 'false');
+    row.setAttribute('title', open ? 'Hide the hosts' : 'Show the hosts');
+    const chev = row.querySelector('.addr-chev');
+    if (chev) chev.textContent = open ? '▾' : '▸';
+    const more = this.host.doc.getElementById(row.getAttribute('aria-controls') as string);
+    if (more) more.hidden = !open;
+    const all = this.host.doc.querySelector('[data-addr-all]');
+    if (all) {
+      all.setAttribute('data-addr-all', st.open.size ? 'close' : 'open');
+      all.textContent = st.open.size ? 'Collapse all networks' : 'Expand all networks';
+    }
+  }
+
+  private wire(results: HTMLElement, ov: AddressingOverview): void {
+    const st = this.state;
+    results.addEventListener('keydown', (e) => {
+      const k = e as KeyboardEvent;
+      const t = k.target as Element;
+      // (the row itself: Enter and Space open and close it; a button or link inside it keeps its own keys)
+      if ((k.key !== 'Enter' && k.key !== ' ') || !t.hasAttribute('data-addr-toggle')) return;
+      k.preventDefault();
+      this.toggle(t);
+    });
+    results.addEventListener('click', (e) => {
       const t = e.target as Element;
       const go = t.closest('[data-addr-goto]');
       if (go) {
@@ -115,91 +133,50 @@ export class AddressingTask implements AnalyzeTaskModule {
         const k = sort.getAttribute('data-addr-sort') as AddrSort;
         st.desc = st.sort === k ? !st.desc : false;
         st.sort = k;
-        this.host.an().render('results');
+        this.redrawTables();
         const again = this.host.doc.querySelector(`[data-addr-sort="${k}"]`) as HTMLElement | null;
         if (again) again.focus();
-        return;
-      }
-      const tog = t.closest('[data-addr-toggle]');
-      if (tog) {
-        const key = tog.getAttribute('data-addr-toggle') as string;
-        const open = !st.open.has(key);
-        if (open) st.open.add(key);
-        else st.open.delete(key);
-        tog.setAttribute('aria-expanded', open ? 'true' : 'false');
-        tog.setAttribute('title', open ? 'Hide the members' : 'Show the members');
-        tog.textContent = tog.textContent!.replace(/^[▸▾]/, open ? '▾' : '▸');
-        const row = this.host.doc.getElementById(tog.getAttribute('aria-controls') as string);
-        if (row) row.hidden = !open;
-        const all = this.host.doc.querySelector('[data-addr-all]') as HTMLElement;
-        all.setAttribute('data-addr-all', st.open.size ? 'close' : 'open');
-        all.textContent = st.open.size ? 'Collapse all members' : 'Expand all members';
         return;
       }
       const all = t.closest('[data-addr-all]');
       if (all) {
         if (all.getAttribute('data-addr-all') === 'open') for (const g of ov.vrfs) for (const n of g.networks) st.open.add(g.vrf + '|' + n.id);
         else st.open.clear();
-        this.host.an().render('results');
-        (this.host.doc.querySelector('[data-addr-all]') as HTMLElement).focus();
+        this.redrawTables();
+        const b = this.host.doc.querySelector('[data-addr-all]') as HTMLElement | null;
+        if (b) b.focus();
         return;
       }
       const csvBtn = t.closest('[data-addr-csv]');
       if (csvBtn) {
         if (csvBtn.getAttribute('data-addr-csv') === 'save') this.saveCsv();
         else void this.host.copyText(addressingCsv(ov, this.contextLine()), 'The network table was copied as CSV.');
+        return;
       }
+      // (the whole row opens and closes it: a click on the row, not on a link or a button inside it)
+      const row = t.closest('[data-addr-toggle]');
+      if (row && !t.closest('summary, button, a')) this.toggle(row);
     });
-    // the selected network's or issue's details: on the right
-    const sel = this.host.an().sel;
-    const ctx = this.host.an().contextText(run.context, run.at);
-    let v: EvidenceView | null = null;
-    if (sel.indexOf('net:') === 0) {
-      const i = sel.indexOf('|');
-      const vrf = sel.slice(4, i);
-      const g = ov.vrfs.find((x) => x.vrf === vrf);
-      const n = g ? g.networks.find((x) => x.id === sel.slice(i + 1)) : undefined;
-      if (n) v = { kind: 'Network', title: `${n.label} — ${n.text}`, context: `${ctx} · ${vrf === '' ? 'default table' : 'VRF ' + vrf}`, explanation: [el(doc, 'p', { class: 'small' }, [`${n.members.length + n.dhcp.length + n.auto.length} member${n.members.length + n.dhcp.length + n.auto.length === 1 ? '' : 's'}; ${allocText(n)}. Unallocated in the model is not a claim that an address is free in the real network.`])], evidence: [networkDetail(doc, n)], objects: [{ ref: 'network:' + n.id, label: n.label }].concat(n.members.map((m) => ({ ref: 'device:' + m.device, label: m.device }))), next: [] };
-    } else if (sel.indexOf('issue:') === 0) {
-      const d = issueDetail(doc, ov, sel);
-      if (d) v = { kind: d.kind, title: d.title, context: ctx, explanation: d.explanation, evidence: d.evidence, objects: d.refs.map((r) => ({ ref: r, label: r.replace(/^[a-z]+:/, '') })), next: [] };
-    }
-    const e = this.host.an().evidence(v, 'Select a network (its row) or an issue to see its members, pools and reservations, allocation, unallocated ranges or its evidence.');
-    return { left, bottom, ...e };
   }
 
-  /** Save the network table as "<model>-addressing.csv", downloaded like an exported picture (Addressing's Save CSV). */
+  /** Save the network table as "<model>-addressing.csv", downloaded like an exported picture (Save CSV). */
   saveCsv(): boolean {
     const s = this.host.session();
     const d = this.host.mdoc();
     if (!s || !d) return false;
     const name = `${pictureBaseName(d.fileName)}-addressing.csv`;
-    if (!this.run) this.compute();
-    downloadText(this.host.doc, addressingCsv((this.run as AddrRun).ov, this.contextLine()), name, 'text/csv');
+    downloadText(this.host.doc, addressingCsv(this.current().ov, this.contextLine()), name, 'text/csv');
     this.host.toast(`Exported “${name}”.`);
     return true;
   }
 
-  /** The context of the overview on screen in words, for its CSV (and that it is outdated). */
+  /** The context of the overview on screen in words, for its CSV. */
   private contextLine(): string {
-    const r = this.run;
-    if (!r) return 'Configured model · Entire architecture';
-    return contextText(r.context) + (this.host.outdatedSince(r.model) ? ' (outdated)' : '') + (this.host.appVersion() ? ' · NetAtlas ' + this.host.appVersion() : '');
+    const r = this.current();
+    return contextText(r.context) + (this.host.appVersion() ? ' · NetAtlas ' + this.host.appVersion() : '');
   }
 
-  result(): unknown {
-    return this.run;
-  }
-
-  reopen(h: HistoryEntry): void {
-    this.run = h.data as AddrRun;
-  }
-
-  recordBody(h: HistoryEntry): string {
-    return addressingCsv((h.data as AddrRun).ov, contextText(h.context));
-  }
-
-  /** Another model: its result and the open member lists go (filter and sort stay). */
+  /** Another model: its result and the open host lists go (filter and sort stay). */
   forNewModel(): void {
     this.run = null;
     this.state.open.clear();

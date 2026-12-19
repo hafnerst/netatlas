@@ -75,20 +75,15 @@
     <button id="analyze-btn" type="button" class="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="analyze-menu" title="Analyze: questions about the architecture the model describes, answered with their evidence">Analyze <span class="caret" aria-hidden="true">▾</span></button>
     <div id="analyze-menu" class="dropdown menu" role="menu" aria-label="Analyze" hidden>
       <div class="menu-reason" role="presentation">Open or create a model first.</div>
-      <button id="btn-an-overview" type="button" role="menuitem" data-command="analyze.overview" title="Open or create a model first" disabled><span class="mi-label">Overview</span></button>
-      <div class="menu-title" role="presentation">Question</div>
-      <button id="btn-trace" type="button" role="menuitem" data-command="trace.open" title="Open or create a model first" disabled><span class="mi-label">Communication</span><span class="mi-hint">T</span></button>
-      <button id="btn-diagnose" type="button" role="menuitem" data-command="analyze.diagnose" title="Open or create a model first" disabled><span class="mi-label">Diagnose communication</span><span class="mi-hint">Shift+D</span></button>
-      <button id="btn-trace-exit" type="button" role="menuitem" data-command="trace.exit" title="No path is traced" disabled><span class="mi-label">Clear path trace</span><span class="mi-hint">Esc</span></button>
-      <div class="menu-title" role="presentation">Resilience</div>
-      <button id="btn-spof" type="button" role="menuitem" data-command="analyze.spof" title="Open or create a model first" disabled><span class="mi-label">Single-component failures</span></button>
-      <button id="btn-whatif" type="button" role="menuitem" data-command="analyze.outage" title="Open or create a model first" disabled><span class="mi-label">Outage impact</span></button>
-      <button id="btn-capacity" type="button" role="menuitem" data-command="analyze.capacity" title="Open or create a model first" disabled><span class="mi-label">Capacity</span></button>
-      <div class="menu-title" role="presentation">Design review</div>
-      <button id="btn-checks" type="button" role="menuitem" data-command="analyze.checks" title="Open or create a model first" disabled><span class="mi-label">Requirements</span></button>
-      <button id="btn-findings" type="button" role="menuitem" data-command="analyze.findings" title="Open or create a model first" disabled><span class="mi-label">Findings</span></button>
+      <button id="btn-analyze" type="button" role="menuitem" data-command="analyze.open" title="Open or create a model first" disabled><span class="mi-label">Open Analyze</span><span class="mi-hint">Shift+A</span></button>
+      <button id="btn-an-toggle" type="button" role="menuitem" data-command="analyze.toggle" title="Open or create a model first" disabled><span class="mi-label">Turn selection off</span><span class="mi-hint">Space</span></button>
+      <button id="btn-an-allon" type="button" role="menuitem" data-command="analyze.all-on" title="Open or create a model first" disabled><span class="mi-label">Turn all back on</span><span class="mi-hint">Shift+Space</span></button>
       <div class="menu-sep" role="separator"></div>
+      <button id="btn-weak" type="button" role="menuitem" data-command="analyze.weak" title="Open or create a model first" disabled><span class="mi-label">Weak spots</span></button>
       <button id="btn-addressing" type="button" role="menuitem" data-command="analyze.addressing" title="Open or create a model first" disabled><span class="mi-label">Addressing</span><span class="mi-hint">I</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <button id="btn-trace" type="button" role="menuitem" data-command="trace.open" title="Open or create a model first" disabled><span class="mi-label">Trace path…</span><span class="mi-hint">T</span></button>
+      <button id="btn-trace-exit" type="button" role="menuitem" data-command="trace.exit" title="No path is traced" disabled><span class="mi-label">Clear path trace</span><span class="mi-hint">Esc</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-focus" type="button" role="menuitem" data-command="focus.window" aria-haspopup="dialog" title="Open or create a model first" disabled><span class="mi-label">Focus…</span><span class="mi-hint">Shift+F</span></button>
       <button id="btn-focus-exit" type="button" role="menuitem" data-command="focus.exit" title="Focus mode is off" disabled><span class="mi-label">Exit focus</span><span class="mi-hint">Esc</span></button>

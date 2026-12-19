@@ -20,7 +20,7 @@ import { relationStyle } from '../model/protocols';
 import { endTagText, networkMembers, tagMismatch } from '../model/derive';
 import { sortedByName } from '../model/order';
 import { Device, Link, LinkEnd, Model, ifaceKey, loopbacks, relationDevices, groupKindText } from '../model/types';
-import { addressAttrEntries, addressAttrLines, deviceAddressLines, deviceEntries, orderedAddresses, routeTables } from '../model/addresses';
+import { addressAttrEntries, addressAttrLines, deviceAddressLines, shownAttrEntries, deviceEntries, orderedAddresses, routeTables } from '../model/addresses';
 import { STRAND_GAP, bindingKey, bindingOn, buildBundle, laneLabel, portSpans, relationPairs } from './bundles';
 import { cmp } from './order';
 import { END_LABEL_GAP, EntryText, PORT_STUB, endLabelBox, entriesSize, memberLabelBox, networkSubtitle, portRowH } from './sizes';
@@ -306,7 +306,7 @@ export function layoutInput(m: Model): LayoutInput {
       }
       return { a: bundle.a, b: bundle.b, labels: roots.map(laneLabel), extras: roots.map((p) => p.extra), width: bundle.width, ends };
     }),
-    linkLabels: byId(m.links.map((l) => ({ id: l.id, text: linkLabelText(m, l), extra: linkLabelExtra(l) })).filter((x) => x.text !== '' || x.extra.length > 0)),
+    linkLabels: byId(m.links.map((l) => ({ id: l.id, text: linkLabelText(m, l), extra: linkLabelExtra(l, m.showAttrs) })).filter((x) => x.text !== '' || x.extra.length > 0)),
     opaque: opaqueInput(m),
     ...portSidesInput(m),
   };
@@ -376,7 +376,7 @@ export function portLinks(m: Model): LLink[] {
  * moves nothing.
  */
 export function entryTexts(m: Model, d: Device, view: 'physical' | 'logical'): EntryText[] {
-  const own = deviceAddressLines(d, m.services);
+  const own = deviceAddressLines(d, m.services, m.showAttrs);
   const out: EntryText[] = own.length ? [{ header: '', lines: own }] : [];
   const spans = view === 'logical' ? modelPortSpans(m) : null;
   for (const e of deviceEntries(m, d, view)) {
@@ -475,14 +475,14 @@ function memberLabelSizes(m: Model, networkId: string): Array<[string, number, n
   });
 }
 
-/** Lines under a cable's label, kept whole: its cable id and its address-like attrs. */
-export function linkLabelExtra(l: Link): string[] {
-  return linkLabelExtraFields(l).map((x) => x.line);
+/** Lines under a cable's label, kept whole: its cable id, its address-like attrs and the attrs `show_attrs` names. */
+export function linkLabelExtra(l: Link, shown?: readonly string[]): string[] {
+  return linkLabelExtraFields(l, shown).map((x) => x.line);
 }
 
 /** linkLabelExtra with the field each line is written from. */
-export function linkLabelExtraFields(l: Link): Array<{ line: string; field: string; value: string }> {
-  return (l.cable ? [{ line: 'cable ' + l.cable, field: 'cable', value: '' }] : []).concat(addressAttrEntries(l.attrs).map((a) => ({ line: a.line, field: 'attr', value: a.key })));
+export function linkLabelExtraFields(l: Link, shown?: readonly string[]): Array<{ line: string; field: string; value: string }> {
+  return (l.cable ? [{ line: 'cable ' + l.cable, field: 'cable', value: '' }] : []).concat(addressAttrEntries(l.attrs).concat(shownAttrEntries(l.attrs, shown)).map((a) => ({ line: a.line, field: 'attr', value: a.key })));
 }
 
 /**

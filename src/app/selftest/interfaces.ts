@@ -222,11 +222,11 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
       await tick();
     };
     const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="placement"]') as HTMLDetailsElement | null;
-    const textsOfGroups = (): string => (Array.prototype.map.call(doc.querySelectorAll('#side-body .inspector > .fgroup'), (e: Element) => e.getAttribute('data-group')) as string[]).slice(0, 2).join();
+    const textsOfGroups = (): string => (Array.prototype.map.call(doc.querySelectorAll('#side-body .inspector > .fgroup'), (e: Element) => e.getAttribute('data-group')) as string[]).slice(0, 3).join();
     const sum0 = section() ? (section()!.querySelector('summary') as HTMLElement).textContent || '' : '';
     check(
-      'a device form has a folded "Placement & ports" section right after Identity (before Interfaces): "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
-      !!section() && !section()!.open && textsOfGroups() === 'identity,placement' && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
+      'a device form has a folded "Placement & ports" section right after Identity and Notes (before Interfaces): "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
+      !!section() && !section()!.open && textsOfGroups() === 'identity,notes,placement' && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
       sum0,
     );
     await flip(boxes()[0], false);
@@ -311,13 +311,15 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     const ev = rightClick(el('device:access'));
     await tick();
     check(
-      'a right-click on a device opens its menu (role menu: Connect from here, Ports on Top, Bottom, Left, Right, Edit…), with the first item focused and the browser’s menu suppressed; on a port it still starts a connection at once',
-      portStarts && ev.defaultPrevented && !app.connecting && !!menu() && menu()!.getAttribute('role') === 'menu' && labels() === 'Connect from here|Top|Bottom|Left|Right|Edit…' && doc.activeElement === item('Connect from here') && item('Top').getAttribute('role') === 'menuitemcheckbox' && item('Top').getAttribute('aria-checked') === 'true',
+      'a right-click on a device opens its menu (role menu: Connect from here, Trace path to…, Ports on Top, Bottom, Left, Right, Edit…), with the first item focused and the browser’s menu suppressed; on a port it still starts a connection at once',
+      portStarts && ev.defaultPrevented && !app.connecting && !!menu() && menu()!.getAttribute('role') === 'menu' && labels() === 'Connect from here|Trace path to…|Top|Bottom|Left|Right|Edit…' && doc.activeElement === item('Connect from here') && item('Top').getAttribute('role') === 'menuitemcheckbox' && item('Top').getAttribute('aria-checked') === 'true',
       [portStarts, ev.defaultPrevented, app.connecting, !!menu(), menu() && menu()!.getAttribute('role'), labels(), doc.activeElement && (doc.activeElement as Element).outerHTML.slice(0, 80), menu() && item('Top').getAttribute('role'), menu() && item('Top').getAttribute('aria-checked')].join(' ~ '),
     );
     // ArrowDown moves the focus
     menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-    const moved = doc.activeElement === item('Top');
+    const second = doc.activeElement === item('Trace path to…');
+    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    const moved = second && doc.activeElement === item('Top');
     // untick Top and Bottom: one undo step each, the menu stays open
     const before = md().canUndo();
     item('Top').click();
@@ -369,7 +371,7 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     const lab = labels();
     item('Left').click();
     await tick();
-    check('Logical view: the menu offers Own port on (Automatic, Left, Right); Left writes logical_side', lab === 'Connect from here|Automatic|Left|Right|Edit…' && (md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide === 'left', lab + ' ' + String((md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide));
+    check('Logical view: the menu offers Own port on (Automatic, Left, Right); Left writes logical_side', lab === 'Connect from here|Trace path to…|Automatic|Left|Right|Edit…' && (md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide === 'left', lab + ' ' + String((md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide));
     menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     // Connect from here starts a connection at the device; a right-click on another device completes it
     app.setView('physical');

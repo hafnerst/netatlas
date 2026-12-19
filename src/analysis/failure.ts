@@ -19,8 +19,13 @@
  *     than two devices is degraded while two of them are left;
  *   * a network loses the members whose interfaces are down: degraded, or
  *     down when none is left;
- *   * static routes whose next hop can't be reached any more fail; a route
- *     that is used now and was not before (a floating route) takes over;
+ *   * a static route is decided as its router knows it (analysis/static-route.ts):
+ *     it is withdrawn when its own interface goes down (the exit interface, or
+ *     the one of the connected network its next hop resolves on), and a route
+ *     that is used now and was not before (a floating route) takes over; while
+ *     that interface stays up the route stays in use even when the next hop
+ *     behind it failed (behind a switch): the traffic is lost, nothing takes
+ *     over (the result lists such routes as blackholed);
  *   * virtualization: a failed host takes its guests down (a container in a
  *     VM with the VM), unless a VM's host is in an HA cluster with a member
  *     left: then the VM restarts on the first of them (by id) and is
@@ -40,7 +45,8 @@ import { Interface, Model, Relation, Route, deviceInterfaces, ifaceKey, relation
 import { networkMembers, subinterfaceParent } from '../model/derive';
 import { clusterMembers, hostOf, isGuest, portGroupAttachments, portGroupOf, uplinkPorts, vethNetwork, vnicHost, vnicPortGroup, vswitchRef, isVm } from '../model/virtual';
 import { prefixText } from './ipmath';
-import { RibEntry, RoutingCtx, connectedOf, resolveEntry, ribOf, routeRef, routeText, staticEntry } from './routing';
+import { RoutingCtx, connectedOf, resolveEntry, routeRef, routeText, staticEntry } from './routing';
+import { StaticRouteVerdict, blackholedRoutes, selectedFor } from './static-route';
 import { pathRefs, portsOf, tracePath, tunnelRelation } from './trace';
 import { capabilities } from '../model/capabilities';
 
@@ -84,6 +90,31 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 function isBundle(model: Model, r: Relation): boolean {
   const base = protocolBase(model.protocols, r.protocol);
   return base === 'lacp' || base === 'mlag';
+}
+
+/** The static routes already blackholed in the configured model (per model: the baseline every failure compares with). */
+const baseBlackholed = new WeakMap<Model, Set<string>>();
+function baselineBlackholed(model: Model): Set<string> {
+  let s = baseBlackholed.get(model);
+  if (!s) baseBlackholed.set(model, (s = new Set(blackholedRoutes(model, {}).map((v) => v.ref))));
+  return s;
+}
+
+const blackholedCache = new WeakMap<FailureResult, StaticRouteVerdict[]>();
+
+/**
+ * The static routes in use whose next hop is silent under the failure while their interface is up, and was not
+ * before: installed, so the traffic to their prefix is lost and no floating route takes over (static-route.ts).
+ * Computed on demand (the single points of failure don't need it), once per result.
+ */
+export function blackholedUnder(model: Model, res: FailureResult): StaticRouteVerdict[] {
+  let out = blackholedCache.get(res);
+  if (!out) {
+    const before = baselineBlackholed(model);
+    out = res.failed.length ? blackholedRoutes(model, res.ctx).filter((v) => !before.has(v.ref)) : [];
+    blackholedCache.set(res, out);
+  }
+  return out;
 }
 
 /** Propagate the failure of `refs` (see the module comment). */
@@ -354,16 +385,6 @@ function virtualState(model: Model, i: Interface, ifState: (device: string, ifac
   return null;
 }
 
-/** The entries a table selects for exactly one prefix (the lowest distance, then metric, among the usable ones). */
-function selectedFor(model: Model, device: string, vrf: string, prefix: string, ctx: RoutingCtx | undefined): RibEntry[] {
-  const same = ribOf(model, device, vrf, ctx).filter((e) => prefixText(e.net) === prefix && (e.blackhole || resolveEntry(model, e, ctx).ok));
-  if (!same.length) return [];
-  const d = Math.min(...same.map((e) => e.distance));
-  const atD = same.filter((e) => e.distance === d);
-  const m = Math.min(...atD.map((e) => e.metric));
-  return atD.filter((e) => e.metric === m);
-}
-
 function routeStates(model: Model, ctx: RoutingCtx, why: Map<string, string>): Map<string, RouteState> {
   const out = new Map<string, RouteState>();
   for (const d of model.devices) {
@@ -379,7 +400,7 @@ function routeStates(model: Model, ctx: RoutingCtx, why: Map<string, string>): M
       if (before && !after) {
         const res = resolveEntry(model, e, ctx);
         out.set(ref, 'down');
-        why.set(ref, res.ok ? 'down' : `its next hop can't be reached: ${res.detail}`);
+        why.set(ref, res.ok ? 'down' : `withdrawn: ${res.detail}`);
         continue;
       }
       const p = prefixText(e.net);

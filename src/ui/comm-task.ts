@@ -5,7 +5,7 @@
  * running simulation (prepare, compare, path MTU test), and its exports.
  * Nothing in the model changes; nothing is sent.
  */
-import { appRunProblem, commIdentity, compareRun, expectationFields, handoffOf, runMatches, staleProblem } from '../analysis/comm-identity';
+import { appRunProblem, commIdentity, compareRun, handoffOf, runMatches, staleProblem } from '../analysis/comm-identity';
 import { CommRequest, checkCommunication } from '../analysis/communication';
 import { diagnose, diagnosisRefs } from '../analysis/diagnosis';
 import { mtuTestSizes, pathMtu } from '../analysis/mtu';
@@ -23,13 +23,11 @@ import type { Device, Model } from '../model/types';
 import type { AnalyzeParts } from './analyze-controller';
 import type { AnalyzeTaskModule, TaskHost } from './analyze-task';
 import { contextBar } from './analysis-ui';
-import { ExpectForm, newExpectForm } from './design-checks';
 import { el } from './dom';
 import { evidenceHint } from './evidence';
 import { downloadText, pictureBaseName } from './files';
-import type { HistoryEntry } from './overview';
 import type { SimController } from './sim-controller';
-import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commQuestion, commRequest, commResults, formRequest, newTraceForm, sameRequest, traceExportText } from './trace';
+import { DiagRuleView, TraceForm, TracePanelActions, TraceRun, TraceViewState, commDefaultItem, commEvidence, commRequest, commResults, formRequest, newTraceForm, sameRequest, traceExportText } from './trace';
 import type { Workspace } from './workspace';
 
 /** the check on screen, the model and snapshot it was computed on (computed again only by Trace or Refresh) */
@@ -46,8 +44,6 @@ export interface CommHost extends TaskHost {
   renderSide(): void;
   applyHighlight(): void;
   updateChrome(): void;
-  /** Design review's requirement editor, prefilled (nothing saved) */
-  setRequirementForm(f: ExpectForm): void;
   /** keep the check as an experiment (Experiments) */
   toExperiment(): Promise<boolean>;
 }
@@ -381,7 +377,6 @@ export class CommTask implements AnalyzeTaskModule {
       source: (src) => this.host.setSource(src),
       handoff: () => this.handoff(),
       compare: () => void this.compare(),
-      saveExpectation: () => this.toExpectation(),
       mtuTest: () => void this.mtuTest(),
       experiment: () => void this.host.toExperiment(),
       pick: (field, value) => {
@@ -436,10 +431,9 @@ export class CommTask implements AnalyzeTaskModule {
     this.rule = null;
     this.kept = null;
     this.run = { ...run, model: s.model, snap, request: req, at: Date.now() };
-    // a new result: its default evidence (an established blocker first), and a record of it in the session's history
+    // a new result: its default evidence (an established blocker first)
     this.host.an().sels.delete('communication');
     this.host.an().origin = null;
-    this.host.an().remember('communication', '', commQuestion(req), run.check.info.context, [], s.model, this.run, this.run.at);
     this.host.applyHighlight();
     this.renderWindow();
     this.host.updateChrome();
@@ -582,22 +576,6 @@ export class CommTask implements AnalyzeTaskModule {
     return true;
   }
 
-  /** Keep the check on screen as a saved requirement: Design review's editor with its fields prefilled (nothing entered again, nothing saved yet). */
-  toExpectation(): boolean {
-    const r = this.run;
-    if (!r || !r.identity || this.host.editLock()) return false;
-    const f = expectationFields(r.identity);
-    this.host.an().go('Communication', () => {
-      this.host.setRequirementForm({ ...newExpectForm(), expect: f.expect, from: f.from, to: f.to || '', service: f.service || '', vrf: f.vrf !== undefined ? f.vrf : '', family: f.family ? String(f.family) : '' });
-      this.host.an().editor = 'requirement';
-      this.host.show('review', 'requirements');
-      this.host.an().revealEvidence();
-    });
-    const n = this.host.doc.getElementById('dc-f-name');
-    if (n) n.focus();
-    return true;
-  }
-
   /** The check as text: its context, verdict and layers, the hops, the assumptions. */
   private exportText(): string {
     const r = this.run as CommRun;
@@ -648,9 +626,6 @@ export class CommTask implements AnalyzeTaskModule {
       case 'mtu-test':
         void this.mtuTest();
         break;
-      case 'save-exp':
-        void this.toExpectation();
-        break;
       case 'experiment':
         void this.host.toExperiment();
         break;
@@ -662,9 +637,6 @@ export class CommTask implements AnalyzeTaskModule {
           this.host.show('communication');
           this.check();
         });
-        break;
-      case 'trace':
-        an.go(an.backLabel(), () => this.checkRequirement(r));
         break;
       default:
         return false;
@@ -686,31 +658,7 @@ export class CommTask implements AnalyzeTaskModule {
     this.kept = null;
   }
 
-  reopen(h: HistoryEntry): void {
-    if (this.run && this.run !== h.data) this.exit();
-    this.run = h.data as CommRun;
-    this.kept = null;
-    this.rule = null;
-    this.form = { ...newTraceForm(), from: this.run.request.from, to: this.run.request.to || '', vrf: this.run.request.vrf !== undefined ? this.run.request.vrf : 'auto', service: this.run.request.service || '', family: this.run.request.family ? String(this.run.request.family) : '', back: !!this.run.request.back };
-  }
-
-  recordBody(h: HistoryEntry, outdated: boolean): string {
-    const s = this.host.session() as Session;
-    return traceExportText({ title: s.model.title, version: this.host.appVersion(), outdated, fingerprint: h.fingerprint }, h.data as TraceRun);
-  }
-
-  /** A requirement's communication, checked in Communication (Back returns to it). */
-  checkRequirement(id: string): void {
-    const s = this.host.session() as Session;
-    const e = s.model.expectations.find((x) => x.id === id);
-    if (!e) return;
-    this.form = { from: e.from, to: e.to || '', vrf: e.vrf !== undefined ? e.vrf : 'auto', service: e.service || '', family: e.family ? String(e.family) : '', back: false };
-    this.choice = null;
-    this.host.show('communication');
-    this.check();
-  }
-
-  /** Overview: communication from this device or interface (the destination still to give). */
+  /** Trace path from this device or interface (the destination still to give). */
   from(id: string): void {
     this.form = { ...this.form, from: id, to: '', service: '', vrf: 'auto', family: '' };
     this.choice = null;

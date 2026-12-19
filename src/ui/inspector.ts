@@ -574,8 +574,9 @@ export class Editor {
         const st = ent.id ? contextState(ctx, entityRef(kind, ent.id)) : ctx ? 'unrelated' : null;
         // A folded section shows its heading only, except for what would otherwise be lost from
         // view: the entry that is selected, and the matches of the filter.
-        if (q ? (label + ' ' + (ent.id || '')).toLowerCase().indexOf(q) < 0 : folded && !active && st !== 'selected') continue;
+        if (q ? (label + ' ' + (ent.id || '')).toLowerCase().indexOf(q) < 0 && this.entityExtra(kind, ent.index).indexOf(q) < 0 : folded && !active && st !== 'selected') continue;
         const c = counts.get(kind + '#' + ent.index) || { e: 0, w: 0 };
+        const note = !!doc.text([SECTION[kind], ent.index, 'description']);
         const attrs: { [k: string]: string } = { type: 'button', class: 'ol-item' + (active ? ' active' : '') + (st ? ' ctx-' + st : ''), 'data-act': 'select', 'data-kind': kind, 'data-index': String(ent.index), title: ent.id || '(no id)' };
         if (ent.id) attrs['data-ref'] = entityRef(kind, ent.id);
         if (st) attrs['data-ctx'] = st;
@@ -588,6 +589,8 @@ export class Editor {
               // every entry keeps the slot of the mark, so its label never moves when a selection starts or ends
               this.e('span', { class: 'ctx-mark' + (st === 'selected' ? ' sel' : st === 'related' ? ' rel' : ''), 'aria-hidden': 'true' }, [st === 'selected' ? '▸' : st === 'related' ? '•' : '']),
               this.e('span', { class: 'ol-label' }, [label]),
+              note ? this.e('span', { class: 'ol-note', 'aria-hidden': 'true', title: 'Has a note' }, ['✎']) : null,
+              note ? this.e('span', { class: 'sr-only' }, [' (has a note)']) : null,
               kind === 'device' ? this.layerTag(ent.index) : kind === 'link' ? this.linkVlanTag(ent.id) : null,
               st ? this.e('span', { class: 'sr-only' }, [st === 'selected' ? ' (selected)' : st === 'related' ? ' (directly related)' : ' (not related)']) : null,
               this.badge(c.e, c.w),
@@ -637,6 +640,16 @@ export class Editor {
       m.set(key, c);
     }
     return m;
+  }
+
+  /** What the filter finds an entry by besides its name: its note and its attributes ("key value"), lower case. */
+  private entityExtra(kind: EntityKind, index: number): string {
+    const doc = this.doc;
+    const base: Path = [SECTION[kind], index];
+    const out: string[] = [doc.text(base.concat('description')) || ''];
+    const n = doc.get(base.concat('attrs'));
+    if (n && n.kind === 'map') n.entries.forEach((_v, k) => out.push(k + ' ' + (doc.text(base.concat('attrs', k)) || '')));
+    return out.join('\n').toLowerCase();
   }
 
   entityLabel(kind: EntityKind, index: number): string {
@@ -1219,6 +1232,7 @@ export class Editor {
           this.textField(['title'], 'Title', 'top'),
           this.textField(['description'], 'Description', 'top', 'textarea'),
           this.textField(['doc_base'], 'Link base URL', 'top', 'text', undefined, 'Optional: the http:, https: or file: folder that relative links resolve against.', 'file:///srv/netdocs/'),
+          this.showAttrsField(),
         ],
         'model',
       ),
@@ -1232,6 +1246,38 @@ export class Editor {
     w.appendChild(this.group('Consistency checks', [this.checksField()], 'checks'));
     const other = this.otherProps([], 'document');
     if (other.firstChild) w.appendChild(this.group('More', [other], 'more'));
+  }
+
+  /**
+   * `show_attrs`: the attrs keys drawn on device boxes and cable labels, as
+   * chips in their order, and a choice of the keys the model's devices and
+   * cables use. A key no object has stays (it draws nothing); removing the
+   * last chip removes the key.
+   */
+  private showAttrsField(): HTMLElement {
+    const p: Path = ['show_attrs'];
+    const listed = this.listTexts(p);
+    const model = this.doc.result.model;
+    const used = new Set<string>();
+    if (model) {
+      for (const d of model.devices) for (const [k] of d.attrs) used.add(k);
+      for (const l of model.links) for (const [k] of l.attrs) used.add(k);
+    }
+    const n = this.doc.get(p);
+    const box = this.e('div', { class: 'chips-ed', 'data-show-attrs': '' });
+    const items: Array<{ id: string; path: Path }> = [];
+    if (n && n.kind === 'seq') n.items.forEach((it, j) => items.push({ id: scalarText(it) || '', path: p.concat(j) }));
+    for (const x of items) {
+      const title = used.has(x.id) ? `Drawn where a device or cable has ${x.id}` : `No device or cable has ${x.id}: it draws nothing`;
+      box.appendChild(this.e('span', { class: 'ref-chip', 'data-member': x.id, title }, [x.id, this.e('button', { type: 'button', class: 'mini', 'data-act': 'show-attr-del', 'data-p': J(x.path), title: `Stop drawing ${x.id}`, 'aria-label': `Stop drawing ${x.id}` }, ['×'])]));
+    }
+    const left = Array.from(used).filter((k) => listed.indexOf(k) < 0).sort(compareNames);
+    const sel = this.e('select', { 'data-p': J(p), 'data-t': 'show-attr-append', 'data-o': 'top', 'aria-label': 'Draw an attribute on the diagram' }) as HTMLSelectElement;
+    sel.appendChild(this.e('option', { value: '' }, [left.length ? '+ draw an attribute…' : used.size ? '(every attribute is drawn)' : '(no device or cable has attributes)']));
+    for (const k of left) sel.appendChild(this.e('option', { value: k }, [k]));
+    sel.classList.add('unset');
+    box.appendChild(sel);
+    return this.field('Attributes on the diagram', box, p, 'Optional: attrs keys (serial, rack_unit …) whose values are drawn on device boxes and cable labels. Values with an address are always drawn.');
   }
 
   /**
@@ -1433,7 +1479,14 @@ export class Editor {
     const notes = (): void => {
       const d = (doc.text(base.concat('description')) || '').split('\n')[0];
       const sum = d ? (d.length > 40 ? d.slice(0, 39) + '…' : d) : 'empty';
-      w.appendChild(this.group('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea')], 'notes', sum));
+      const grp = this.group('Notes', [this.textField(base.concat('description'), 'Description', o, 'textarea')], 'notes', sum);
+      // a note that is written is shown (a device's, where it comes early; the rest keep it folded)
+      if (kind === 'device' && d) {
+        grp.setAttribute('open', '');
+        // (not remembered as opened by the person: another device's empty note stays folded)
+        grp.setAttribute('data-auto-open', '');
+      }
+      w.appendChild(grp);
     };
     if (kind === 'device') {
       // a guest (a VM, a container): its host is its first field, its location is the host's
@@ -1441,6 +1494,8 @@ export class Editor {
       const guest = isGuest({ type: dtype });
       // essentials first (FORM-5): Identity, then Placement & ports (folded, its summary says where the device sits), Interfaces, Routing, Services, Policy; then the other folded sections
       w.appendChild(this.identityGroup(base, index, guest));
+      // the note comes right after the identity: it says what the device is for (open when there is one)
+      notes();
       // several ports at once on a device that bridges (the command keeps it in step: the model not locked)
       if (capabilities({ type: dtype, mode: doc.text(base.concat('mode')) }).l2Forward) w.appendChild(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
       // where it sits in the diagram (group, tier, the edges its ports use) is a layout choice: early, not after the protocols
@@ -1469,7 +1524,6 @@ export class Editor {
         const sim = this.simulationSection(index);
         if (sim) w.appendChild(sim);
       }
-      notes();
     } else if (kind === 'link') {
       g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
       g('Ends', [this.endpointField(base.concat('a'), 'End A', o, false), this.endPortField(base.concat('a'), 'A'), this.endpointField(base.concat('b'), 'End B', o, false), this.endPortField(base.concat('b'), 'B'), this.tagMismatchNote(index)], 'ends');
@@ -1577,7 +1631,7 @@ export class Editor {
     if (other.firstChild) extra.push(other);
     if (extra.length) {
       const set = extra.reduce((n, x) => n + x.querySelectorAll('.g-row').length, 0);
-      w.appendChild(this.group('More', extra, 'more', set ? `${set} set` : 'nothing set'));
+      w.appendChild(this.group('Attributes', extra, 'more', set ? `${set} set` : 'nothing set'));
     }
     if (kind === 'device') {
       const n = (sel: string): number => w.querySelectorAll(sel).length;
@@ -1586,7 +1640,8 @@ export class Editor {
         { label: 'Routing', sel: '[data-group="protocols"], [data-list="routes"]', count: n('[data-group="protocols"] .svc-card[data-svc]') + n('[data-list="routes"] > details.card') },
         { label: 'Services', sel: '[data-group="netservices"]', count: n('[data-group="netservices"] [data-svc-card], [data-group="netservices"] input[data-act="netsvc"]:checked') },
         { label: 'Policy', sel: '[data-group="policy"], [data-group="snooping"], [data-group="separation"]' },
-        { label: 'More', sel: '[data-group="placement"]' },
+        { label: 'Placement', sel: '[data-group="placement"]' },
+        { label: 'Attributes', sel: '[data-group="more"]' },
       ]);
     }
   }
@@ -2839,6 +2894,7 @@ export class Editor {
       const on = model && id ? model.index.portInterconnect.get(`${devName}:${id}`) : undefined;
       card.appendChild(this.e('p', { class: 'help' }, [on ? `Attached to the interconnect ${on}.` : 'On no interconnect yet: add it to an interconnect’s endpoints (Interconnects in the Objects list).']));
       card.appendChild(this.textField(p.concat('description'), 'Description', o, 'textarea'));
+      card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
       return card;
     }
     card.appendChild(this.ifTypeField(p, entry));
@@ -4607,7 +4663,7 @@ export class Editor {
       sel.value = cur;
       if (!cur) sel.classList.add('unset');
       out.push(this.field('Kind', sel, kp, 'Optional: what kind it is (some kinds have their own icon). Other: name it below.'));
-      if (cur === 'other' || doc.get(base.concat('kind_label'))) out.push(this.textField(base.concat('kind_label'), cur === 'other' ? 'Kind name *' : 'Kind name', o, 'text', undefined, 'The name of its kind (with Other).', 'e.g. Console server'));
+      if (cur === 'other') out.push(this.textField(base.concat('kind_label'), 'Kind name *', o, 'text', undefined, 'The name of its kind (with Other).', 'e.g. Console server'));
     }
     out.push(this.textField(base.concat('role'), 'Role', o, 'text', ROLES.map((r) => r.id), 'Optional: suggested or your own. Auto-arrange and Find use it.', 'core, access, spine …'));
     const modes = modesOf(type);
@@ -5800,6 +5856,8 @@ export class Editor {
     const count = n && n.kind === 'map' ? n.entries.size : 0;
     if (this.open.has(key) || this.doc.issuesAt(p).length) det.setAttribute('open', '');
     det.appendChild(this.e('summary', {}, [`${label}${count ? ' (' + count + ')' : ''}`]));
+    // what becomes of the values (so that an address that turns up on the diagram is no surprise)
+    det.appendChild(this.e('p', { class: 'help attrs-help' }, [label.indexOf('Protocol-specific') === 0 ? 'Protocol parameters. A value with an IP, prefix or MAC is drawn on the diagram.' : 'Your own data. A value with an IP, prefix or MAC is drawn on the diagram.']));
     if (n && n.kind !== 'map') {
       det.appendChild(this.e('div', { class: 'field-err' }, ['"attrs" must be a mapping of key: value pairs.']));
       det.appendChild(this.generic(p, n, 0));
@@ -6066,6 +6124,11 @@ export class Editor {
       case 'logical-type':
         if (!val) return true;
         doc.setText(p, val);
+        break;
+      case 'show-attr-append':
+        if (!val) return true;
+        doc.appendText(p, val, 'Draw an attribute on the diagram');
+        note = `${val} is drawn on the diagram where a device or cable has it.`;
         break;
       case 'member-append':
         if (!val) return true;
@@ -6555,6 +6618,13 @@ export class Editor {
         doc.remove(p);
         this.host.changed();
         return true;
+      case 'show-attr-del': {
+        // the last key: the whole show_attrs goes (an empty list would be left otherwise)
+        const list = doc.get(p.slice(0, -1));
+        doc.remove(list && list.kind === 'seq' && list.items.length <= 1 ? p.slice(0, -1) : p, 'Stop drawing an attribute');
+        this.host.changed();
+        return true;
+      }
       case 'rule-add': {
         // (the box stays open for the rule to be filled in)
         const card = btn.closest('[data-card]');
@@ -6780,7 +6850,7 @@ export class Editor {
 
   onToggle(target: HTMLElement): void {
     const key = target.getAttribute('data-card');
-    if (!key) return;
+    if (!key || target.hasAttribute('data-auto-open')) return;
     if ((target as HTMLDetailsElement).open) this.open.add(key);
     else this.open.delete(key);
   }

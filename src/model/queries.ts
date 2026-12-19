@@ -387,8 +387,10 @@ export function search(model: Model, query: string, limit = 12): SearchHit[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const hits: Array<SearchHit & { score: number }> = [];
-  const consider = (ref: string, kind: string, label: string, hay: string[]): void => {
+  const consider = (ref: string, kind: string, label: string, hay: string[], notes: string[] = []): void => {
     let best = -1;
+    // a match in a note or an attribute ranks below every match of a name (score 0)
+    if (notes.length && !hay.some((x) => x.toLowerCase().indexOf(q) >= 0) && notes.some((x) => x.toLowerCase().indexOf(q) >= 0)) best = 0;
     for (const s of hay) {
       const t = s.toLowerCase();
       const i = t.indexOf(q);
@@ -404,7 +406,7 @@ export function search(model: Model, query: string, limit = 12): SearchHit[] {
     // a switch is found (and listed) with its layer: "l3", "layer 3 switch"; every device by its type, kind, role, mode and purpose
     const sw = capabilities(d).switchFeatures;
     const layer = sw ? (d.layer3 ? ['layer 3 switch', 'l3 switch', 'l3'] : ['layer 2 switch', 'l2 switch', 'l2']) : [];
-    consider('device:' + d.id, sw ? layer[0] : 'device', d.label, [d.id, d.label, d.type, deviceTypeLabel(d.type), ...layer, ...modelWords(d), ...addrs, ...d.dnsNames.map((x) => x.name), ...serviceWords(model, d), ...virtualWords(model, d)]);
+    consider('device:' + d.id, sw ? layer[0] : 'device', d.label, [d.id, d.label, d.type, deviceTypeLabel(d.type), ...layer, ...modelWords(d), ...addrs, ...d.dnsNames.map((x) => x.name), ...serviceWords(model, d), ...virtualWords(model, d)], noteWords(d));
   }
   // the Wi-Fi networks, by SSID and VLAN ("Guest", "ssid guest", "vlan 20"): their device is what is selected
   for (const d of model.devices) {
@@ -431,15 +433,22 @@ export function search(model: Model, query: string, limit = 12): SearchHit[] {
       if (words.length) consider(`iface:${d.id}:${i.id}`, 'interface', `${d.id}:${i.id}`, words);
     }
   }
-  for (const n of model.networks) consider('network:' + n.id, 'network', n.label, [n.id, n.label, n.vlan !== undefined ? 'vlan ' + n.vlan : '', n.cidr || '']);
-  for (const r of model.relations) consider('relation:' + r.id, r.protocol, r.label || r.id, [r.id, r.protocol, r.label || '']);
+  // the notes and attributes of interfaces (a port's description, a serial in its attrs)
+  for (const d of model.devices) {
+    for (const i of deviceInterfaces(d)) {
+      const w = noteWords(i);
+      if (w.length) consider(`iface:${d.id}:${i.id}`, 'interface', `${d.id}:${i.id}`, [], w);
+    }
+  }
+  for (const n of model.networks) consider('network:' + n.id, 'network', n.label, [n.id, n.label, n.vlan !== undefined ? 'vlan ' + n.vlan : '', n.cidr || ''], noteWords(n));
+  for (const r of model.relations) consider('relation:' + r.id, r.protocol, r.label || r.id, [r.id, r.protocol, r.label || ''], noteWords(r));
   // the non-IP interconnects (the keyboard's way to them): by id, label, technology ("usb", "rs-485 bus"), protocol, connector and their ports
   for (const ic of model.interconnects) {
     const tech = ic.technology.name + (ic.technology.version ? ' ' + ic.technology.version : '');
-    consider('interconnect:' + ic.id, ic.topology === 'shared' ? 'bus / fabric (non-IP)' : 'interconnect (non-IP)', `${ic.label || ic.id} — ${tech}`, [ic.id, ic.label || '', tech, ic.technology.name, ic.protocol ? ic.protocol.name : '', ic.connector || '', ic.topology === 'shared' ? tech + ' bus' : tech + ' link', 'non-ip', 'interconnect', ...ic.endpoints.map((e) => `${e.device}:${e.port}`)]);
+    consider('interconnect:' + ic.id, ic.topology === 'shared' ? 'bus / fabric (non-IP)' : 'interconnect (non-IP)', `${ic.label || ic.id} — ${tech}`, [ic.id, ic.label || '', tech, ic.technology.name, ic.protocol ? ic.protocol.name : '', ic.connector || '', ic.topology === 'shared' ? tech + ' bus' : tech + ' link', 'non-ip', 'interconnect', ...ic.endpoints.map((e) => `${e.device}:${e.port}`)], noteWords(ic));
   }
   for (const d of model.devices) {
-    for (const r of d.routes) consider(routeRefOf(r), 'route', `${d.label}: ${r.prefix}${r.via !== undefined ? ' via ' + r.via : ''}${r.iface !== undefined ? ' dev ' + r.iface : ''}${r.blackhole ? ' blackhole' : ''}`, [r.prefix, r.via || '', r.iface || '', r.name || '', r.vrf ? 'vrf ' + r.vrf : '']);
+    for (const r of d.routes) consider(routeRefOf(r), 'route', `${d.label}: ${r.prefix}${r.via !== undefined ? ' via ' + r.via : ''}${r.iface !== undefined ? ' dev ' + r.iface : ''}${r.blackhole ? ' blackhole' : ''}`, [r.prefix, r.via || '', r.iface || '', r.name || '', r.vrf ? 'vrf ' + r.vrf : ''], noteWords(r));
   }
   const vlanQ = /^(?:vlan\s*)?([0-9]{1,4})$/.exec(q);
   // the ports (and aggregates) in a VLAN: "vlan 20" or "20" finds every port of VLAN 20; their mode words too
@@ -464,9 +473,9 @@ export function search(model: Model, query: string, limit = 12): SearchHit[] {
       const all = endVlans(model, l.a).concat(endVlans(model, l.b));
       if (all.length) hay.push('vlan ' + vlanRangesText(all));
     }
-    consider('link:' + l.id, 'link', l.label || l.id, hay);
+    consider('link:' + l.id, 'link', l.label || l.id, hay, noteWords(l));
   }
-  for (const g of model.groups) consider('group:' + g.id, g.kind || 'group', g.label, [g.id, g.label]);
+  for (const g of model.groups) consider('group:' + g.id, g.kind || 'group', g.label, [g.id, g.label], noteWords(g));
   hits.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
   return hits.slice(0, limit).map(({ ref, label, kind }) => ({ ref, label, kind }));
 }
@@ -671,6 +680,14 @@ export function serviceWords(model: Model, d: Device): string[] {
     out.push(a.id, a.name, `${d.id}/${a.id}`, p ? p.short : '', ...a.publish, ...a.subscribe);
   }
   return out.filter((x) => x !== '');
+}
+
+/** What Find finds an object by in its note and its attributes (ranked below its names): the description, each value and "key: value". */
+export function noteWords(o: { description?: string; attrs: Array<[string, string]> }): string[] {
+  const out: string[] = [];
+  if (o.description) out.push(o.description);
+  for (const [k, v] of o.attrs) out.push(v, `${k}: ${v}`, `${k} ${v}`);
+  return out;
 }
 
 /** What Find finds a device by besides its names: its kind, its role (with "role"), its mode and a System's purpose. */

@@ -43,6 +43,13 @@ const SHOTS = [
     // the question panel from its top, no focus ring on the button that ran it
     for (const e of document.querySelectorAll('#outline, #outline *')) if (e.scrollTop) e.scrollTop = 0;
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();`],
+  // Analyze, the one view: a campus with the cable between core and distribution turned off: the switches, what breaks, how long until
+  // the network notices (the static default routes behind the switch never do), and (lower in the right pane) the weak spots
+  ['readme-analyze.png', 'dark', [1680, 1000], ['#ws-an-left', '#ws-an-right'], `netatlas.loadExampleNamed('enterprise-campus.yaml'); netatlas.setView('physical'); netatlas.fit();
+    netatlas.openAnalyze(); netatlas.turnOff('link:l-core-dist');
+    for (let i = 0; i < 300; i++) { const s = document.getElementById('onoff-failover'); if (s && s.getAttribute('data-ft-state') === 'done') break; await new Promise((r) => setTimeout(r, 100)); }
+    const d = document.querySelector('#onoff-failover .onoff-ft-paths'); if (d) d.open = false;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();`],
   // a protocol simulation of the home network: the first of five pings from the laptop to the NAS on the riser cable, the Network events
   // form, the protocols' status and the event log
   ['readme-simulation.png', 'dark', [1440, 900], ['#sim-actions', '#sim-dock'], `netatlas.loadExampleNamed('private-house.yaml'); netatlas.setView('physical'); sessionStorage.clear(); localStorage.removeItem('netatlas.dockHeight');
@@ -75,8 +82,9 @@ async function main() {
       for (const sel of parts) rs.push(await page.rect(sel));
       const x0 = Math.min(...rs.map((r) => r.x));
       const y0 = Math.min(...rs.map((r) => r.y));
-      const x1 = Math.max(...rs.map((r) => r.x + r.w));
-      const y1 = Math.max(...rs.map((r) => r.y + r.h));
+      // (inside the window: a scrolling panel reports its whole content's height)
+      const x1 = Math.min(width, Math.max(...rs.map((r) => r.x + r.w)));
+      const y1 = Math.min(height, Math.max(...rs.map((r) => r.y + r.h)));
       const shot = await page.cmd('Page.captureScreenshot', { format: 'png', clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 1 } });
       writeFileSync(join(outDir, name), Buffer.from(shot.data, 'base64'));
       console.log(`wrote docs/img/${name} (${theme}, ${Math.round(x1 - x0)} × ${Math.round(y1 - y0)})`);

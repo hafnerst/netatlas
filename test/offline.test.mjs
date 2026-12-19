@@ -56,7 +56,7 @@ test('dist/netatlas.html makes no request beyond itself through its workflows, i
       // Analyze, a protocol simulation, an experiment, the PNG export, on the private house
       await page.eval(`netatlas.loadExampleNamed('private-house.yaml'), netatlas.setView('physical'), true`);
       await page.settle(60);
-      for (const id of ['analyze.checks', 'analyze.spof', 'analyze.addressing']) await page.eval(`netatlas.runCommand(${JSON.stringify(id)}), true`);
+      for (const id of ['analyze.open', 'analyze.weak', 'analyze.addressing']) await page.eval(`netatlas.runCommand(${JSON.stringify(id)}), true`);
       await page.settle(100);
       await page.eval(`netatlas.exitWorkspace().then(() => true)`);
       await page.eval(`netatlas.startProtocolSimulation(), netatlas.simController().setPlaying(false), netatlas.simController().runTo(30000), true`);

@@ -76,8 +76,12 @@ test('Trace path: the hop table’s columns; the tool windows’ commands (F6, C
   assert.equal(cmds.get('window.focus').keys.whileTyping, true, 'F6 works while typing in a field');
   // (a command that opens a dialog or a tool window says so; one that opens a task of the Analyze workspace does not)
   for (const id of ['focus.window', 'sim.start']) assert.match(cmds.get(id).label, /…$/, id);
-  for (const id of ['analyze.overview', 'analyze.addressing', 'trace.open', 'analyze.spof', 'analyze.outage', 'analyze.capacity', 'analyze.checks', 'analyze.findings']) assert.doesNotMatch(cmds.get(id).label, /…$/, id);
-  assert.deepEqual(['trace.open', 'analyze.diagnose', 'analyze.spof', 'analyze.checks', 'analyze.addressing'].map((id) => cmds.get(id).label), ['Communication', 'Diagnose selected communication', 'Resilience: single-component failures', 'Design review: requirements', 'Addressing']);
+  for (const id of ['analyze.open', 'analyze.weak', 'analyze.addressing', 'trace.open']) assert.doesNotMatch(cmds.get(id).label, /…$/, id);
+  assert.deepEqual(['trace.open', 'analyze.open', 'analyze.weak', 'analyze.addressing'].map((id) => cmds.get(id).label), ['Trace path', 'Open Analyze', 'Weak spots', 'Addressing']);
+  for (const id of ['analyze.overview', 'analyze.spof', 'analyze.outage', 'analyze.outage-selection', 'analyze.capacity', 'analyze.checks', 'analyze.findings']) assert.equal(cmds.get(id), undefined, id + ' is gone');
+  assert.equal(C.keyLabel(cmds.get('analyze.open').keys), 'Shift+A');
+  assert.equal(C.keyLabel(cmds.get('analyze.toggle').keys), 'Space');
+  assert.equal(C.keyLabel(cmds.get('analyze.all-on').keys), 'Shift+Space');
   assert.equal(C.keyLabel(cmds.get('analyze.addressing').keys), 'I');
   assert.equal(C.keyLabel(cmds.get('focus.window').keys), 'Shift+F');
   assert.equal(C.keyLabel(cmds.get('trace.open').keys), 'T');

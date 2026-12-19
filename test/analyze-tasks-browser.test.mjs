@@ -1,13 +1,11 @@
 // The Analyze workspace as investigations, with real input (headless Chrome/Edge/Chromium through the DevTools protocol;
 // skipped without one): each test is a question asked, its answer understood, its evidence inspected and a next step
-// taken — not the existence of controls. Twelve investigations: an application's communication found and checked; an
+// taken — not the existence of controls. The path trace: an application's communication found and checked; an
 // indeterminate configured-model answer; a test prepared without sending it; a matching observation attached; a policy
-// decision inspected and returned from; a multi-component failure without a hidden form; an affected dependency
-// followed into Communication and back; a policy-enforced isolation requirement created; an addressing conflict
-// investigated; tasks switched without losing a result's context; evidence opened in a narrow window; an outdated
-// pinned result reopened honestly. Then the layouts (desktop, laptop, narrow, 200 %) in both themes: no sideways page
-// scroll, the answer and its actions usable, the evidence panel naming what it describes, visible focus. These checks
-// are not a full accessibility audit.
+// decision inspected and returned from; evidence opened in a narrow window. The one view: an addressing conflict
+// found without leaving it; the path trace and the one view switched without losing a result. Then the layouts (desktop,
+// laptop, narrow, 200 %) in both themes: no sideways page scroll, the answer and its actions usable, the evidence panel
+// naming what it describes, visible focus. These checks are not a full accessibility audit.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -89,18 +87,16 @@ async function press(page, sel) {
 }
 
 // what the evidence panel says it describes, and what has the keyboard
-const EV = `(() => { const d = document.querySelector('#ws-an-right #an-detail, #ws-an-right #an-editor'); const a = document.activeElement; return { kind: d ? d.getAttribute('data-ev-kind') : null, title: (document.getElementById('an-ev-h') || document.getElementById('an-ed-h') || { textContent: '' }).textContent, ctx: (document.querySelector('#ws-an-right [data-an-ev-ctx]') || { textContent: '' }).textContent, sel: netatlas.analyzeSelection(), task: netatlas.analyzeTask(), mode: netatlas.analyzeMode(), active: a.id || a.getAttribute('data-an-item') || a.tagName, tab: document.body.getAttribute('data-panel-tab') }; })()`;
+const EV = `(() => { const d = document.querySelector('#ws-an-right #an-detail'); const a = document.activeElement; return { kind: d ? d.getAttribute('data-ev-kind') : null, title: (document.getElementById('an-ev-h') || { textContent: '' }).textContent, ctx: (document.querySelector('#ws-an-right [data-an-ev-ctx]') || { textContent: '' }).textContent, sel: netatlas.analyzeSelection(), task: netatlas.analyzeTask(), active: a.id || a.getAttribute('data-an-item') || a.tagName, tab: document.body.getAttribute('data-panel-tab') }; })()`;
 const SIM = `(() => { const c = netatlas.simController(); return JSON.stringify({ t: c ? c.sim.now : null, acts: c ? c.sim.actionCount : null, tests: c ? c.sim.tests().length : null }); })()`;
 
 test('Communication: an application’s communication found and checked; an indeterminate answer understood; a test prepared without sending; a matching observation attached; a policy decision inspected and returned from', { skip, timeout: 240000 }, async () => {
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
     await waitReady(page);
-    // (1) find an application's communication from the Overview and check it: the binding is said, the answer once
-    await page.eval(`localStorage.clear(), netatlas.loadExampleNamed('ot-network.yaml'), netatlas.runCommand('analyze.overview'), true`);
+    // (1) find an application's communication in the path trace and check it: the binding is said, the answer once
+    await page.eval(`localStorage.clear(), netatlas.loadExampleNamed('ot-network.yaml'), netatlas.runCommand('trace.open'), true`);
     await page.settle(200);
-    assert.equal(await page.eval(`netatlas.analysisHistory().length`), 0, 'opening the overview computes nothing');
-    await page.click('#ws-an-left [data-an-start-task="communication"]');
     assert.equal(await page.eval(`netatlas.analyzeTask()`), 'communication');
     const opts = await page.eval(`Array.from(document.querySelectorAll('#trace-ends option')).filter((o) => /^hmi/.test(o.value)).map((o) => o.value + ' ' + o.textContent)`);
     assert.ok(opts.some((o) => /^hmi\/poll Application/.test(o)) && opts.some((o) => /^hmi:\S+ Interface/.test(o)), 'the ends are searchable by kind: ' + opts.join(' | '));
@@ -163,128 +159,35 @@ test('Communication: an application’s communication found and checked; an inde
   }
 });
 
-test('Resilience and Design review: a multi-component failure without a hidden form; an affected dependency followed into Communication and back; a policy-enforced isolation requirement created', { skip, timeout: 240000 }, async () => {
+test('The one view: an addressing conflict found without leaving it; the path trace and the one view switched without losing a result', { skip, timeout: 240000 }, async () => {
   const page = await openPage(url, { width: 1440, height: 900 });
   try {
     await waitReady(page);
-    await page.eval(`localStorage.clear(), netatlas.loadExampleNamed('ot-network.yaml'), true`);
-    await page.settle(150);
-    // (6) Outage impact straight from the menu: components picked by search, the condition previewed, then analyzed
-    await page.click('#analyze-btn');
-    await page.click('#btn-whatif');
-    assert.deepEqual([await page.eval(`netatlas.analyzeTask()`), await page.eval(`netatlas.analyzeMode()`)], ['resilience', 'outage']);
-    assert.equal(await page.eval(`document.activeElement.id`), 'oi-search', 'the picker is where the question starts');
-    for (const id of ['edge', 'tap']) {
-      await page.type(id);
-      await page.settle(60);
-      // (Enter adds an exact id only; ↓ then Enter the highlighted match)
-      await page.key('Enter', 'Enter', 13);
-      await page.settle(80);
-    }
-    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#oi-condition [data-oi-pick]')).map((e) => e.getAttribute('data-oi-pick'))`), ['device:edge', 'device:tap']);
-    assert.match(await page.eval(`document.getElementById('oi-counts').textContent`), /^2 explicitly selected components\.$/);
-    await press(page, '#oi-go');
-    await page.settle(150);
-    const sum = await page.eval(`document.getElementById('oi-summary').textContent`);
-    assert.match(sum, /^Outage: edge, tapCompared with the same configured architecture without this outage:.*configured dependenc(y becomes|ies become) unavailable/);
-    assert.match(await page.eval(`document.querySelector('#ws-an-left .an-ctx-line').textContent`), /Hypothetical outage: edge, tap/);
-    // (7) an affected dependency: its evidence, then its communication in Communication; Back returns to it
-    const depKey = await page.eval(`document.querySelector('#ws-an-dock [data-change="unavailable"] [data-an-item^="dep:"]').getAttribute('data-an-item')`);
-    await press(page, `#ws-an-dock [data-change="unavailable"] .an-pick[data-an-item="${depKey}"]`);
-    const dep = await page.eval(EV);
-    assert.equal(dep.kind, 'Dependency');
-    assert.match(dep.ctx, /Hypothetical outage/);
-    assert.match(await page.eval(`document.querySelector('#ws-an-right [data-ev-next="communication"]').textContent`), /without the outage$/, 'the baseline check is said to be one');
-    await press(page, '#ws-an-right [data-ev-next="communication"]');
-    await page.settle(150);
-    assert.equal(await page.eval(`netatlas.analyzeTask()`), 'communication');
-    assert.ok(await page.eval(`!!netatlas.currentTrace()`), 'the dependency’s communication is checked');
-    assert.match(await page.eval(`document.getElementById('an-back').textContent`), /^← Back to Resilience/);
-    await press(page, '#an-back');
-    await page.settle(100);
-    const back = await page.eval(EV);
-    assert.deepEqual([back.task, back.mode, back.sel, back.kind], ['resilience', 'outage', depKey, 'Dependency'], 'Back: the outage, its dependency still selected');
-    // (8) a policy-enforced isolation requirement: the editor says it is one; enforcement in the primary fields
-    await page.eval(`netatlas.exitWorkspace().then(() => true)`);
-    await page.settle(80);
-    await page.eval(`netatlas.runCommand('analyze.checks'), true`);
-    await page.settle(100);
-    await page.click('#dc-add');
-    const ed = await page.eval(EV);
-    assert.deepEqual([ed.kind, ed.title, ed.active], ['editor', 'New requirement', 'dc-f-name']);
-    await page.type('Engineering kept out of the PLC by policy');
-    await page.eval(`(() => { const s = document.getElementById('dc-f-expect'); s.value = 'blocked'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await page.settle(80);
-    assert.ok(await page.eval(`!document.getElementById('dc-f-enforce').closest('.dc-adv')`), 'enforcement is a primary field');
-    await press(page, '#dc-f-enforce-policy');
-    await page.eval(`(() => { const set = (id, v) => { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; set('dc-f-from', 'eng-ws'); set('dc-f-to', 'plc/registers'); return true; })()`);
-    const before = await page.eval(`netatlas.session.model.expectations.length`);
-    await press(page, '#an-ed-save');
-    await page.settle(100);
-    const y = await page.eval(`netatlas.exportText()`);
-    assert.match(y, /name: Engineering kept out of the PLC by policy[\s\S]{0,200}enforce: policy/);
-    assert.equal(await page.eval(`netatlas.session.model.expectations.length`), before + 1);
-    assert.match(await page.eval(`document.querySelector('#ws-an-dock tr[data-exp="engineering-kept-out-of-the-plc-by-policy"]').textContent`), /Not evaluated/, 'saving evaluates nothing');
-    assert.equal(await page.eval(`netatlas.simulationOn()`), false, 'and starts no simulation');
-    await press(page, '#dc-evaluate');
-    await page.settle(150);
-    const row = await page.eval(`document.querySelector('#ws-an-dock tr[data-exp="engineering-kept-out-of-the-plc-by-policy"]').textContent`);
-    assert.match(row, /(Satisfied|Violated|Indeterminate)/);
-    assert.ok(!/Not evaluated/.test(row));
-  } finally {
-    await page.close();
-  }
-});
-
-test('Addressing and navigation: an addressing conflict investigated; tasks switched without losing a result’s context; an outdated pinned result reopened honestly', { skip, timeout: 240000 }, async () => {
-  const page = await openPage(url, { width: 1440, height: 900 });
-  try {
-    await waitReady(page);
-    // (9) a conflict: Conflicts shows it, its evidence names the owners; nothing is said free in the real network
+    // (9) a conflict: Conflicts shows it with its owners; networks are collapsed until opened; nothing is said free in the real network
     await page.eval(`localStorage.clear(), netatlas.loadText(${JSON.stringify(CONFLICT)}, 'conflict.yaml'), netatlas.runCommand('analyze.addressing'), true`);
     await page.settle(150);
+    assert.equal(await page.eval(`netatlas.analyzeTask()`), 'analyze');
+    assert.equal(await page.eval(`document.querySelector('.addr-row[data-addr-net="lan"]').getAttribute('aria-expanded')`), 'false', 'a network is collapsed by default');
     await page.click('[data-addr-issue="conflicts"]');
     assert.equal(await page.eval(`document.querySelector('[data-addr-issue="conflicts"]').getAttribute('aria-checked')`), 'true');
     assert.match(await page.eval(`document.getElementById('addr-summary').textContent`), /1 confirmed conflict/);
-    await press(page, '#ws-an-dock [data-addr-list="duplicates"] .an-pick');
-    const conf = await page.eval(EV);
-    assert.equal(conf.kind, 'Addressing issue');
-    assert.match(conf.title, /^Confirmed conflict: 10\.0\.0\.5$/);
-    assert.match(await page.eval(`document.getElementById('an-detail').textContent`), /a:e0[\s\S]*b:e0/);
+    assert.match(await page.eval(`document.querySelector('#ws-an-dock [data-addr-list="duplicates"]').textContent`), /Conflict: 10\.0\.0\.5[\s\S]*a:e0, b:e0/);
     await page.click('[data-addr-issue="all"]');
-    await press(page, '#ws-an-dock tr[data-an-item="net:|lan"] td:nth-child(2)');
-    assert.match(await page.eval(`document.getElementById('an-detail').textContent`), /Unallocated in model/);
-    // (10) a result in Communication with a hop selected; another task; back: the same result and the same hop
+    await press(page, '#ws-an-dock tr[data-addr-net="lan"] td:nth-child(2)');
+    assert.equal(await page.eval(`document.querySelector('.addr-row[data-addr-net="lan"]').getAttribute('aria-expanded')`), 'true');
+    assert.match(await page.eval(`document.getElementById('addr-m-default-lan').textContent`), /10\.0\.0\.5\/24[\s\S]*10\.0\.0\.7\/24/, 'every host with its address');
+    // (10) a result in the path trace with a hop selected; the one view; back: the same result and the same hop
     await page.eval(`netatlas.runCommand('trace.open'), netatlas.setTraceForm({ from: 'a', to: 'c' }), netatlas.runTrace(), true`);
     await page.settle(150);
     const hop = await page.eval(`document.querySelector('#ws-an-dock .why-btn[data-an-item]').getAttribute('data-an-item')`);
     await press(page, `#ws-an-dock .why-btn[data-an-item="${hop}"]`);
     assert.equal(await page.eval(`netatlas.analyzeSelection()`), hop);
     const run0 = await page.eval(`netatlas.currentTrace().check.headline`);
-    await press(page, '#ws-an-left [data-an-task="addressing"]');
-    assert.equal(await page.eval(`netatlas.analyzeTask()`), 'addressing');
-    assert.equal(await page.eval(`netatlas.analyzeSelection()`), 'net:|lan', 'Addressing kept its own selection');
-    await press(page, '#ws-an-left [data-an-task="communication"]');
-    assert.deepEqual([await page.eval(`netatlas.analyzeSelection()`), await page.eval(`netatlas.currentTrace().check.headline`)], [hop, run0], 'Communication: the same result, the same item');
-    // (12) pinned, then outdated by an edit: reopened as it was, said outdated, Refresh offered — never recomputed silently
-    await page.eval(`netatlas.runCommand('analyze.overview'), true`);
+    await press(page, '#an-to-view');
+    assert.equal(await page.eval(`netatlas.analyzeTask()`), 'analyze');
+    await page.eval(`netatlas.runCommand('trace.open'), true`);
     await page.settle(100);
-    const id = await page.eval(`netatlas.analysisHistory().find((h) => h.task === 'communication').id`);
-    await press(page, `#ws-an-dock [data-hist-act="pin"][data-hist-id="${id}"]`);
-    assert.equal(await page.eval(`netatlas.analysisHistory().find((h) => h.id === ${id}).pinned`), true);
-    await page.eval(`(() => { const d = netatlas.mdoc; d.remove(['links', d.findEntity('link', 'l3').index], 'Remove cable'); netatlas.afterEdit(); return true; })()`);
-    await page.settle(100);
-    assert.ok(await page.eval(`!!document.querySelector('#ws-an-dock [data-hist="${id}"][data-outdated][data-pinned]')`), 'the overview says the pinned result is outdated');
-    assert.match(await page.eval(`document.querySelector('#an-known [data-known="outdated"]').textContent`), /outdated/);
-    // (while the overview is in front the path is off the diagram; the result is the entry's)
-    assert.equal(await page.eval(`netatlas.currentTrace()`), null);
-    const head0 = await page.eval(`netatlas.analysisHistory().find((h) => h.id === ${id}).data.check.headline`);
-    await press(page, `#ws-an-dock [data-hist-act="open"][data-hist-id="${id}"]`);
-    await page.settle(100);
-    const re = await page.eval(`({ task: netatlas.analyzeTask(), sel: netatlas.analyzeSelection(), headline: netatlas.currentTrace().check.headline, outdated: !!document.querySelector('#ws-an-left .an-outdated [data-an-refresh]'), flags: (document.getElementById('diag-flags') || { textContent: '' }).textContent })`);
-    assert.deepEqual([re.task, re.sel, re.headline, re.outdated], ['communication', hop, head0, true], 'reopened as computed, with its selection, outdated with Refresh');
-    assert.match(re.flags, /Outdated/);
-    assert.match(await page.eval(`document.getElementById('an-back').textContent`), /Back to Overview/);
+    assert.deepEqual([await page.eval(`netatlas.analyzeSelection()`), await page.eval(`netatlas.currentTrace().check.headline`)], [hop, run0], 'the path trace: the same result, the same item');
   } finally {
     await page.close();
   }
@@ -298,6 +201,12 @@ test('(11) evidence in a narrow window: one surface at a time; selecting an item
     await page.settle(150);
     const tabs = await page.eval(`Array.from(document.querySelectorAll('#sim-paneltabs [role="tab"]')).filter((t) => t.getClientRects().length).sort((a, b) => getComputedStyle(a).order - getComputedStyle(b).order).map((t) => t.textContent)`);
     assert.deepEqual(tabs, ['Question', 'Results', 'Evidence', 'Diagram']);
+    await page.eval(`netatlas.runCommand('analyze.open'), true`);
+    await page.settle(100);
+    const viewTabs = await page.eval(`Array.from(document.querySelectorAll('#sim-paneltabs [role="tab"]')).filter((t) => t.getClientRects().length).sort((a, b) => getComputedStyle(a).order - getComputedStyle(b).order).map((t) => t.textContent)`);
+    assert.deepEqual(viewTabs, ['On / off', 'Diagram', 'What breaks', 'Addressing'], 'the one view: its three panes and the diagram are the tabs, in this order (the path trace keeps its own order)');
+    await page.eval(`netatlas.runCommand('trace.open'), true`);
+    await page.settle(100);
     assert.equal(await page.eval(`document.body.getAttribute('data-panel-tab')`), 'setup', 'the question first');
     await page.eval(`netatlas.setTraceForm({ from: 'laptop', to: 'nas' }), true`);
     await page.click('#trace-go');
@@ -329,14 +238,14 @@ test('layouts in both themes (desktop, laptop, narrow, 200 %): the answer and it
       for (const [W, H, z] of [[1440, 900, 1], [1280, 720, 1], [600, 800, 1], [1440, 900, 2]]) {
         await page.cmd('Emulation.setDeviceMetricsOverride', { width: Math.round(W / z), height: Math.round(H / z), deviceScaleFactor: z, mobile: false });
         await page.settle(100);
-        for (const run of [`netatlas.runCommand('trace.open'), netatlas.setTraceForm({ from: 'hq-fw', to: 'hq-log', service: 'udp/514' }), netatlas.runTrace()`, `netatlas.runCommand('analyze.addressing')`, `netatlas.prepareOutage(['domain:hq-rack-a']), netatlas.runOutage()`, `netatlas.runCommand('analyze.findings')`, `netatlas.runCommand('analyze.overview')`]) {
+        for (const run of [`netatlas.runCommand('trace.open'), netatlas.setTraceForm({ from: 'hq-fw', to: 'hq-log', service: 'udp/514' }), netatlas.runTrace()`, `netatlas.runCommand('analyze.addressing')`, `netatlas.runCommand('analyze.open'), netatlas.turnOff('device:hq-core1'), netatlas.turnOff('link:' + netatlas.session.model.links[0].id)`, `netatlas.runCommand('analyze.weak')`]) {
           await page.eval(`(${run}, true)`);
           await page.settle(120);
           const where = `${theme} ${W}×${H} ${z * 100}% ${run.slice(0, 40)}`;
           const narrow = await page.eval(`document.getElementById('spt-setup').getClientRects().length > 0`);
           if (narrow) await page.eval(`document.getElementById('spt-results').click(), true`);
           await page.settle(60);
-          const g = await page.eval(`(() => { const d = document.documentElement; const head = document.querySelector('#ws-an-dock .an-dock-head h3'); const dock = document.getElementById('ws-an-dock').getBoundingClientRect(); return { scroll: d.scrollWidth - d.clientWidth, head: head ? head.textContent : '', headIn: !!head && head.getBoundingClientRect().width > 0 && head.getBoundingClientRect().right <= d.clientWidth + 1, dockW: Math.round(dock.width), vw: d.clientWidth }; })()`);
+          const g = await page.eval(`(() => { const d = document.documentElement; const head = document.querySelector('#ws-an-dock .an-dock-head h3, #ws-an-dock #an-addr-h'); const dock = document.getElementById('ws-an-dock').getBoundingClientRect(); return { scroll: d.scrollWidth - d.clientWidth, head: head ? head.textContent : '', headIn: !!head && head.getBoundingClientRect().width > 0 && head.getBoundingClientRect().right <= d.clientWidth + 1, dockW: Math.round(dock.width), vw: d.clientWidth }; })()`);
           assert.ok(g.scroll <= 0 && g.headIn, `${where}: ${JSON.stringify(g)}`);
           // the first item of the results shows its evidence, which names what it describes
           const has = await page.eval(`!!document.querySelector('#ws-an-dock [data-an-item]')`);
@@ -363,7 +272,7 @@ test('layouts in both themes (desktop, laptop, narrow, 200 %): the answer and it
       assert.equal(await page.eval(`document.querySelectorAll('[data-an-layout]').length`), 0, 'no layout control');
       const box = `(() => { const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return Math.round(b.width) + 'x' + Math.round(b.height); }; return r('canvas-wrap') + ' ' + r('outline') + ' ' + r('side') + ' ' + r('sim-dock'); })()`;
       const seen = [await page.eval(box)];
-      for (const run of [`netatlas.runCommand('trace.open'), netatlas.setTraceForm({ from: 'hq-fw', to: 'hq-log', service: 'udp/514' }), netatlas.runTrace()`, `netatlas.selectAnalysisItem(document.querySelector('#ws-an-dock [data-an-item]').getAttribute('data-an-item'))`, `netatlas.runCommand('analyze.findings')`, `netatlas.analyzeBack()`]) {
+      for (const run of [`netatlas.runCommand('trace.open'), netatlas.setTraceForm({ from: 'hq-fw', to: 'hq-log', service: 'udp/514' }), netatlas.runTrace()`, `netatlas.selectAnalysisItem(document.querySelector('#ws-an-dock [data-an-item]').getAttribute('data-an-item'))`, `netatlas.runCommand('analyze.open')`, `netatlas.runCommand('trace.open')`]) {
         await page.eval(`(${run}, true)`);
         await page.settle(120);
         seen.push(await page.eval(box));

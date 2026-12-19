@@ -78,10 +78,11 @@ policy, results, the support catalog) instead of writing parallel ones.
   interface: `SimController`, `AnalyzeController`, `ExperimentsController`
   and `ArrangeController`. New behaviour of the Analyze workspace
   (selection, Back, history, evidence actions) goes in
-  `ui/analyze-controller.ts`. Each Analyze task is a module
-  (`ui/*-task.ts`) registered with AnalyzeController: a task's own logic
-  goes there, not in `app.ts`, and calls between tasks go through the host,
-  never through imports between task modules.
+  `ui/analyze-controller.ts`. Analyze has two tasks, each a module
+  registered with AnalyzeController: the one view (`ui/onoff-task.ts`, with
+  its Addressing part from `addressing-task.ts`) and the path trace
+  (`ui/comm-task.ts`). A task's own logic goes there, not in `app.ts`, and
+  the two tasks reach each other only through the host.
 * **Render paths stay cheap.** On a render or edit path, call
   `ModelDoc.arrangedWithKnown` / `layoutStatusKnown`, never `arrangedWith`
   / `layoutStatus`: the exact ones compute auto-arrangements.
@@ -98,6 +99,33 @@ policy, results, the support catalog) instead of writing parallel ones.
   change to the tree or a writer keeps it unchanged. Rewrite it
   (`UPDATE_SNAPSHOTS=1`) only for a deliberate HTML change, and check which
   hashes moved.
+* **Display-only model keys stay out of the fingerprint.** A key that only
+  changes what is drawn (such as `show_attrs`) goes into `TOP_SKIP`
+  (`model/fingerprint.ts`). Otherwise changing it marks every result
+  outdated and moves every report's fingerprint in `documents.json`.
+* **The layout input stays stable.** `layoutSignature` is the JSON of
+  `LayoutInput`: a key that changes the layout enters it as optional plain
+  data, set only when the model writes it (an always-present field
+  invalidates every stored layout; a Map serialises as `{}`). A port's edge
+  is chosen only by `portSide` in `layout/physical.ts`, through
+  `layoutPorts`: pass the same port-side map everywhere, or box sizes and
+  drawn ports disagree.
+* **One home per derived fact.** Power and signal facts of interconnects
+  come from `model/power-signal.ts`; never walk `opaque_transit` again in
+  the UI. Draw a device type with `typeGlyph`, never `deviceIcon(typeId)`:
+  some glyph names equal type ids (`controller`, `sensor`).
+* **What a new thing touches.** A device type: its picker `group`, a
+  `tier` if it is equipment-like, `node scripts/capability-matrix.mjs
+  --write`, and the type lists in `test/device-types.test.mjs`,
+  `test/routes.test.mjs` (`ROUTE_DEVICE_TYPES`) and
+  `test/type-filter.test.mjs`. A public example: `CATALOG` in
+  `scripts/gen-examples.mjs`, `EXAMPLES.length` in
+  `src/app/selftest/toolbar.ts`, both snapshots (default-arrange,
+  documents), the tables and counts in `examples/README.md` and README. A
+  File-menu entry: the ids, order and count in `test/menu.test.mjs` and
+  `src/app/selftest/toolbar.ts`. A line pattern: CSS, the legend swatch,
+  draw.io (`SWATCH_PAINT`, `icPattern`) and a self-test of the SVG's and the
+  PDF's dashes.
 * **A diagram reaches the PDF through `ui/vector-walk.ts`.** A new SVG
   element kind or effect in the diagram renderer must be added to the
   walker. Otherwise it is left out of the PDF and named in the export's
@@ -121,6 +149,27 @@ policy, results, the support catalog) instead of writing parallel ones.
   `document.activeElement`, not only what is visible.
 * A button whose `data-command` changes at runtime must read the command's
   state again; `syncCommands` doesn't run on that change.
+* **A menu entry with a submenu** (Export → Design report ▸) takes its
+  availability from its items in `App.syncCommands`: give it a
+  `data-title` and no `data-command`. A test that clicks a submenu item
+  opens the parent first (`[aria-controls="<submenu id>"]`), scrolled into
+  view in a short window.
+* **Keys belong to the focused control.** A global `Space` or `Enter`
+  shortcut (Analyze's toggle) skips a focused button, link, field or switch.
+* **Live regions sit outside redrawn panes.** A live region inside a pane
+  that is rebuilt is announced again on every redraw: keep it outside (as
+  `#onoff-live`) and write it only when its text changes.
+* **A `<details>` opened from code** fires `toggle`, which
+  `Inspector.onToggle` remembers as the person's choice: mark such opens
+  with `data-auto-open`.
+* **`afterEdit` re-selects from the editor.** Diagram selection the editor
+  does not hold (several objects) is kept explicitly, or every edit resets
+  it. A gesture on a group frame needs a grip (`frameGrip`: title or
+  edge): frames are filled, so a press inside a location lands on its frame.
+* **Screen-only overlays** in `#viewport` (a connection being drawn, the
+  link-icon ghost, the notes' marks) are removed in `App.buildExport`.
+* **A model-wide read-only reason** belongs on `ModelDoc` (`readOnly`), not
+  in a UI check; `App.syncLock` composes it with the simulation's lock.
 * **Form problems** are rendered only through `Editor.issueMsg`
   (`src/ui/inspector.ts`); `placeIssues` shows each one once, at its field,
   counted on a folded section, or in the box under the header. The
@@ -128,8 +177,8 @@ policy, results, the support catalog) instead of writing parallel ones.
 
 ## Static analysis and simulation agree
 
-Analyze, Trace path and Communication must decide a protocol fact exactly as
-the simulation does. Write each rule once and import it on both sides:
+Analyze and Trace path must decide a protocol fact exactly as the simulation
+does. Write each rule once and import it on both sides:
 
 * **Routing:** the rules live in `analysis/routing.ts` (`adjacencyRefusal`,
   `defaultCost`, `DEFAULT_MAX_PATHS` …), and `sim/` imports them. Tables
@@ -143,6 +192,21 @@ the simulation does. Write each rule once and import it on both sides:
   (`sim/service-relations.ts`) are not in `model.relations`. A fact about one,
   such as its port or transport, must travel on the relation itself
   (`service-proto`), or the simulation and `listeners.ts` disagree.
+* **Static routes** are decided as their router knows them
+  (`analysis/static-route.ts`): withdrawn only when the resolving interface
+  goes down, blackholed when the next hop is silent behind a switch
+  (`nextHopAnswer` in `trace.ts`). The failure analysis, the what-if, the
+  failover time and the simulation (`staticRouteVerdicts`) use it; never
+  decide route failover from end-to-end reachability.
+* **`simulate()` in `failure.ts` runs once per weak-spot candidate.** Put a
+  per-result extra behind an on-demand function cached per result
+  (`blackholedUnder`), and time `singlePointsOfFailure` over the examples
+  before and after.
+* **Reading the simulation's log** for "the network changed", count only
+  control protocols, cables and route recomputations (`isChange` in
+  `sim/failover-time.ts`): application and test traffic log state and route
+  lines all the time. A ping probe needs the way back too and several pings
+  in flight: one timed-out ping hides a restoration behind its timeout.
 * **Tests:** when adding either side of a decision, add a test that pairs
   the static verdict with the simulated one.
 
@@ -196,7 +260,10 @@ Never pick one side of the bundle.
   to another module, point such a test at both files instead of loosening
   it. Browser tests and the self-test also reach App members at runtime
   (`netatlas.<name>`), which TypeScript does not see: grep `test/`,
-  `scripts/` and `src/app/` before moving or renaming a member.
+  `scripts/` and `src/app/` before moving, renaming or removing a member,
+  an id or a screen. Delete a check only with its feature, and when a
+  right-click or a key changes meaning, change the self-test checks that
+  dispatch it.
 * A test of a list at the end of a run can pass on an empty list. Collect
   the items while they exist, and assert that the collection is not empty.
 * A browser test puts a value into page code with `jsLiteral`
@@ -227,6 +294,18 @@ Never pick one side of the bundle.
   local page holding `<div class="mxgraph" data-mxgraph='{"xml": …}'>` and
   draw.io's `viewer-static.min.js` in headless Chrome and take a
   screenshot; use public examples only.
+* A self-test check that reads a downloaded text awaits the download's
+  `ready`, never a number of ticks.
+* A browser test with a local HTTP server opens its page with
+  `openPage(url, { loopback: true })` (`scripts/cdp.mjs`); no other host
+  resolves.
+* A load race that parallel runs don't reproduce often shows under Chrome's
+  `Emulation.setCPUThrottlingRate`; don't load the machine with busy loops.
+* "A view switch changed nothing" in the simulation compares only gated
+  flights: `Pacer.reshow` drops delivered ungated dots by design.
+* A static file outside `src/` that copies a format
+  (`tools/netatlas-open.html`) has a test that runs its marked `<script>`
+  as it is, against the source's codec, and pins its CSP script hash.
 * Some unit tests have time budgets (e.g. `layout.test.mjs`,
   `arrange-crossings.test.mjs`) and fail on an overloaded machine. Re-run
   them alone on a quiet machine, and report the first failure honestly.
@@ -268,7 +347,20 @@ fix the code, reply in the thread, then resolve it.
   a character to one that an id could hold.
 * **An exported link is the parsed URL** (`new URL(...).href`), not the
   model's text. Viewers parse `\`, user info and non-ASCII hosts
-  differently from browsers, so the raw text can open another host.
+  differently from browsers, so the raw text can open another host. An
+  error message that quotes an address parameter also shows the parsed URL,
+  and never echoes an enum value: raw text with line breaks lets a crafted
+  link write its own text on our page.
+* **A path guard checks the text and the resolved URL**
+  (`inFolder` in `tools/netatlas-open.html`): refuse dot segments in every
+  spelling (`%2e`, `\`, `..;`, a tab inside, Unicode look-alikes after
+  NFKC), encoded separators and NUL (also double-encoded), then
+  prefix-test the parsed path. Servers decode and normalise differently.
+* **Untrusted compressed input** is inflated as a stream that stops at an
+  output cap (`model/model-link.ts`), never inflated first and checked
+  after.
+* Write invisible, bidi and control characters in source as `\u` escapes,
+  never literally: a reviewer can't see them.
 * **A job that runs after an approval re-checks** what an earlier job
   verified, such as the release tag's commit, instead of trusting the name.
 

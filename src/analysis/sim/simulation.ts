@@ -16,6 +16,7 @@ import { snoopingChoice, switchedVlans } from '../../model/snooping';
 import { deviceTypeLine } from '../../model/device-types';
 import { failableRef } from '../failure';
 import { lookup } from '../routing';
+import { StaticRouteVerdict, staticRouteVerdict } from '../static-route';
 import { formatAddr } from '../ipmath';
 import type { AnalysisSnapshot, SnapTiming } from '../snapshot';
 import { DevicePower, Engine, EngineOptions, Flap, fmtSec, subnetBroadcast } from './engine';
@@ -904,6 +905,18 @@ export class Simulation {
   /** What the diagram marks as down (cables, relations, interfaces, devices). */
   downRefs(): string[] {
     return this.engine.downRefs();
+  }
+
+  /**
+   * Each static route of the model as its router holds it now (analysis/static-route.ts, the rule the failure
+   * analysis uses): withdrawn when its interface is down, blackholed when it is installed but its next hop is silent
+   * on that segment (the router's ARP gets no answer), else ok. In the model's order of devices and routes.
+   */
+  staticRouteVerdicts(): StaticRouteVerdict[] {
+    const ctx = this.engine.analysisSnapshot(this.downRefs()).ctx;
+    const out: StaticRouteVerdict[] = [];
+    for (const d of this.model.devices) for (const r of d.routes) out.push(staticRouteVerdict(this.model, r, ctx));
+    return out;
   }
 
   /** The state now, frozen for analysis (analysis/snapshot.ts): it never changes after this call. */

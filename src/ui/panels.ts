@@ -300,7 +300,9 @@ export function detailsFor(model: Model, ref: string, status: IssueCount | null 
     kids.push(header());
     if (kind === 'iface') {
       const e = ic ? ic.endpoints.find((x) => `${x.device}:${x.port}` === id) : undefined;
+      const portAttrs = (ix.opaquePorts.get(id) as { attrs: Array<[string, string]> }).attrs;
       kids.push(kv([['interconnect', ic ? refLink('interconnect:' + ic.id, interconnectLabel(ic)) : 'none: on no interconnect'], ['role', e ? ROLE_TEXT[e.role] + (e.systemController ? ', system controller' : '') : undefined], [ic && ic.class === 'signal' ? 'direction' : 'data', e && ic && ic.class !== 'power' ? (ic.class === 'signal' ? SIGNAL_DATA_TEXT : DATA_TEXT)[e.data] : undefined], ['description', (ix.opaquePorts.get(id) as { description?: string }).description]]));
+      kids.push(attrsTable('Attributes', portAttrs));
     } else if (ic) {
       kids.push(
         kv([
@@ -334,6 +336,10 @@ export function detailsFor(model: Model, ref: string, status: IssueCount | null 
         ['VPN', d.vpn ? vpnSummary(d.vpn) : undefined],
         ['protocols', d.services.length ? d.services.map((s) => (model.services.get(s.id) || { label: s.id }).label).join(', ') : undefined],
         ...identityLines(d, model.services).map((x): [string, string] => ['identity', x.line]),
+        ['operating system', d.guestOs],
+        ['image', d.image],
+        ['virtual CPUs', d.vcpu !== undefined ? String(d.vcpu) : undefined],
+        ['memory', d.ram],
         ['description', d.description],
       ]),
     );
@@ -701,6 +707,12 @@ export function relationTitle(model: Model, id: string): string {
   return `${def.label}${r.label ? ' “' + r.label + '”' : ''}: ${pair}`;
 }
 
+/** The first line of a note, clipped for a hover text (the note in full is in the Details tab). */
+export function noteLine(text: string | undefined): string {
+  const first = (text || '').split('\n').map((l) => l.trim()).find((l) => l) || '';
+  return first.length > 80 ? first.slice(0, 79).trimEnd() + '…' : first;
+}
+
 /** Short hover text. */
 export function tooltipFor(model: Model, ref: string): string[] {
   const [kind, id] = splitRef(ref);
@@ -715,27 +727,28 @@ export function tooltipFor(model: Model, ref: string): string[] {
       `${d.interfaces.length} physical interface${d.interfaces.length === 1 ? '' : 's'}, ${cabled} cabled`,
       d.logical.length ? `${d.logical.length} logical interface${d.logical.length === 1 ? '' : 's'}` : '',
       d.routes.length ? `${d.routes.length} static route${d.routes.length === 1 ? '' : 's'}` : '',
+      noteLine(d.description),
     ].filter((s) => s);
   }
   if (kind === 'route') {
     const r = ix.routes.get(id);
     if (!r) return [];
-    return [`${r.device}: ${routeLine(r)}`, r.name || '', r.vrf ? 'VRF ' + r.vrf : '', nextHopWords(model, r)].filter((s) => s);
+    return [`${r.device}: ${routeLine(r)}`, r.name || '', r.vrf ? 'VRF ' + r.vrf : '', nextHopWords(model, r), noteLine(r.description)].filter((s) => s);
   }
   if (kind === 'interconnect') {
     const ic = ix.interconnects.get(id);
     if (!ic) return [];
-    return [interconnectLabel(ic), `${TOPOLOGY_TEXT[ic.topology]} · ${ic.class === 'data' ? ACCESS_TEXT[ic.access] : CLASS_TEXT[ic.class]}`, ic.endpoints.map((e) => `${e.device}:${e.port} (${ROLE_BADGE[e.role]})`).join(', '), 'non-IP: physical modelling only'];
+    return [interconnectLabel(ic), `${TOPOLOGY_TEXT[ic.topology]} · ${ic.class === 'data' ? ACCESS_TEXT[ic.access] : CLASS_TEXT[ic.class]}`, ic.endpoints.map((e) => `${e.device}:${e.port} (${ROLE_BADGE[e.role]})`).join(', '), 'non-IP: physical modelling only', noteLine(ic.description)].filter((s) => s);
   }
   if (kind === 'iface' && ix.opaquePorts.has(id)) {
     const on = ix.portInterconnect.get(id);
-    return [id.replace(':', ' '), 'opaque port (no network stack)', on ? 'on ' + on : 'on no interconnect'];
+    return [id.replace(':', ' '), 'opaque port (no network stack)', on ? 'on ' + on : 'on no interconnect', noteLine(ix.opaquePorts.get(id)?.description)].filter((s) => s);
   }
   if (kind === 'iface') {
     const i = ix.interfaces.get(id);
     if (!i) return [];
     const used = i.type === 'physical' ? associatedInterfaces(model, i) : [];
-    return [`${i.device} ${i.id}`, interfaceKindLabel(i.type), associationText(model, i), used.length ? 'used by ' + sortedByName(used, (x) => x).join(', ') : '', addressText(i, ', '), dnsOf(model, i).join(', '), interfaceVlanText(interfaceAddresses(model, i.device, i.id)), i.description || ''].filter((s) => s);
+    return [`${i.device} ${i.id}`, interfaceKindLabel(i.type), associationText(model, i), used.length ? 'used by ' + sortedByName(used, (x) => x).join(', ') : '', addressText(i, ', '), dnsOf(model, i).join(', '), interfaceVlanText(interfaceAddresses(model, i.device, i.id)), noteLine(i.description)].filter((s) => s);
   }
   if (kind === 'link') {
     const l = ix.links.get(id);
@@ -747,6 +760,7 @@ export function tooltipFor(model: Model, ref: string): string[] {
       tagWords(model, l.a) || tagWords(model, l.b) ? `A: ${tagWords(model, l.a) || 'no VLANs'}  |  B: ${tagWords(model, l.b) || 'no VLANs'}` : '',
       tagMismatch(model, l) ? '⚠ VLANs differ: ' + tagMismatchText(tagMismatch(model, l) as NonNullable<ReturnType<typeof tagMismatch>>) : '',
       carried ? `carries ${carried} logical relation${carried > 1 ? 's' : ''}` : '',
+      noteLine(l.description),
     ].filter((s) => s);
   }
   if (kind === 'relation' || kind === 'hub') {
@@ -754,18 +768,19 @@ export function tooltipFor(model: Model, ref: string): string[] {
     if (!r) return [];
     const lines = [relationTitle(model, id), r.category + (r.over.length ? ' · over ' + r.over.join(', ') : '')];
     for (const [k, v] of r.attrs.slice(0, 4)) lines.push(`${k}: ${v}`);
+    if (r.description) lines.push(noteLine(r.description));
     return lines;
   }
   if (kind === 'network') {
     const n = ix.networks.get(id);
     if (!n) return [];
     const count = networkMembers(model, n.id).length;
-    return [n.label, [n.vlan !== undefined ? 'VLAN ' + n.vlan : '', n.cidr || ''].filter((s) => s).join(' · '), `${count} member${count === 1 ? '' : 's'}`].filter((s) => s);
+    return [n.label, [n.vlan !== undefined ? 'VLAN ' + n.vlan : '', n.cidr || ''].filter((s) => s).join(' · '), `${count} member${count === 1 ? '' : 's'}`, noteLine(n.description)].filter((s) => s);
   }
   if (kind === 'group') {
     const g = ix.groups.get(id);
     if (!g) return [];
-    return [g.label, g.kind];
+    return [g.label, g.kind, noteLine(g.description)].filter((s) => s);
   }
   return [];
 }

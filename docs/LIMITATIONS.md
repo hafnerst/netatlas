@@ -25,8 +25,9 @@ other's back:
 
 **Simplifications.**
 
-* A result is computed once and stays as it was: after an edit it is marked
-  *Outdated* until you press **Refresh**.
+* A path trace is computed once and stays as it was: after an edit it is
+  marked *Outdated* until you press **Refresh**. The one Analyze view (what
+  breaks, weak spots, addressing) answers again after each edit.
 * A snapshot holds what the running simulation had at one moment (leases,
   SLAAC and DHCPv6 addresses with their state, what was up, each router's
   installed routes — what it had learned by its last recomputation); it is
@@ -460,7 +461,13 @@ what the advertisements it received told it (below).
 types, summarisation of learned routes, per-VRF protocol instances,
 policy-based routing, MPLS label forwarding (traffic follows the IP path),
 and vendor specifics of static routes (tracking objects, BFD for static
-routes, resolution through a default route).
+routes, resolution through a default route). Without tracking, a static
+route is withdrawn only when its own interface goes down (its exit
+interface, or the one its next hop resolves on: a dark port, a LAG below
+its minimum links, a VLAN interface without a port carrying its VLAN); a
+next hop that fails behind a switch leaves the route in use, the traffic
+to it is lost and a floating route does not take over. The failure
+analysis, the what-if and the simulation decide this alike.
 
 ## Policy, NAT and boundaries
 
@@ -905,45 +912,37 @@ and device actions) from the user.
   says how many devices of the model it ran; it does not claim the entire
   model's result.
 * **Analyze over a simulation reads a snapshot.** Entering Analyze pauses
-  a running simulation; its analyses read a frozen snapshot, never the live
-  state, and the simulation resumes when Analyze is left. The source chosen
+  a running simulation; the path trace and Addressing read a frozen
+  snapshot, never the live state (what breaks, the weak spots and the
+  failover time always read the configured model), and the simulation
+  resumes when Analyze is left. The source chosen
   for the next computation never changes a result already on screen: it
   keeps the context it was computed on until the question is asked again.
-* **Recent and pinned results are this session's.** The overview keeps the
-  last 12 results and up to 8 pinned ones, in memory only: they are not
-  saved with the model, loading another model clears them, and a pinned
-  result does not keep a simulation's records available (a packet or event
-  it names may be gone when it is followed; it is then said unavailable).
-* **Dependency exploration lists what the model configures.** A
-  component's Depends on and Used by come from the configured
-  dependencies (application peers, MQTT brokers, DNS, DHCP, timing
-  sources, syslog, AAA) and virtualization hosts; nothing is inferred from
-  traffic, names or a production network, and no business importance is
-  assumed. Failure affects is the failure analysis of that component,
-  evaluated when asked.
-* **Deferred: a service-connectivity matrix and model-revision comparison.**
-  A bounded matrix (selected applications or groups against selected
-  services, each cell a Communication check that opens it) and a static
-  comparison of equivalent questions across two model revisions (changed
-  requirements, dependencies, paths and limits; never mixed with a
-  hypothetical failure or a runtime observation) would fit the same task
-  areas; neither exists yet.
+* **A path trace is this session's.** Its result is kept in memory while
+  you work (also across leaving Analyze), not saved with the model; a
+  packet or event of a simulation it names may be gone when it is
+  followed, and is then said unavailable.
+* **Not in NetAtlas: a service-connectivity matrix and model-revision
+  comparison.** Neither a bounded matrix (applications against services,
+  each cell a path trace) nor a comparison of equivalent questions across
+  two model revisions exists.
 
 **Not supported.** Real timing jitter, vendor-specific behaviour beyond the
 parameters, CPU limits, full TCP-stack fidelity.
 
 ## Failure analysis, dependencies and expectations
 
-**Implemented.** Single-component failures (each cable, device and LAG
-alone) with separate measures — the saved requirements no longer
-satisfied, the configured dependencies unavailable, the devices
-disconnected, the relations unavailable; outage impact of up to 64
-components you choose (a saved failure domain is an optional shortcut)
-compared with the same architecture without the outage; the
-stated capacity with or without a failure; configured service
-dependencies, and a component's Depends on, Used by and Failure affects;
-saved requirements (availability, isolation, dependencies, timing)
-evaluated statically when asked; contextual focus.
+**Implemented.** In Analyze: **What breaks** for the devices and cables you
+turn off together, compared with the same configured architecture without
+them (paths lost, rerouted and kept, devices lost besides, static routes
+blackholed); **Weak spots**, the single-component failures (each cable,
+device and LAG alone) with the devices each one cuts off and the relations
+it takes down; **How long until it notices**, the failover time measured in
+the protocol simulation. In the design report: the weak spots, the stated
+capacity, and the saved requirements (availability, isolation,
+dependencies, timing) evaluated statically. Experiments observe the saved
+expectations over simulated time. The contextual focus shows an
+application's configured dependencies.
 
 **Simplifications.**
 
@@ -952,60 +951,70 @@ evaluated statically when asked; contextual focus.
   redundant as its `over:` list says); a LACP or MLAG relation's cables count
   side by side; a relation without `over` is affected only through its
   endpoints. A VLAN interface goes down when every port carrying its VLAN
-  does. The single points of failure fail each cable, device and LAG alone;
-  combinations are outages you choose, never enumerated. The
-  measures are counted apart and never added up: none is a business
-  criticality, and the requirements checked per candidate are the saved
-  ones only.
-* **Outage impact is a static comparison.** The components you choose are
-  assumed unavailable together, on the configured model, and compared with
-  the same architecture without them. It does not establish that protocols
-  converge, how long recovery takes, transient packet loss, how likely the
-  outage is or the availability of the production network; Experiments
-  answer what happens over time. *Unavailable together* is an assumption you
-  make, not shared fate the model knows: objects drawn near each other, or
-  in one group, are never assumed to share power, a duct or a rack — only a
-  failure domain someone wrote says so. A network, route, VLAN or
-  application is not made unavailable on its own (choose its device, cable
-  or interface). A hypothetical outage is never applied to a simulation
-  snapshot (it would blend two states). Device pairs are checked only in a
-  scope you choose, bounded to 1600 pairs, with the coverage said.
-* **Capacity is stated traffic against stated speeds.** An application's
-  transfer is traced between its own ends — its family, the peer
-  listener's bind interface's address (else its device's address of the
-  family), the client's address it sends from (its egress interface
-  towards the peer), as the simulation's applications pick them; a bound listener
-  whose interface is down is not carried, never rerouted to another
-  address. Demands and
-  applications with an interval (payload rates: one MQTT publication per
-  topic, each subscriber a matching publication once; a client's answers
-  at its responder's response size, assumed and said when the responder is
-  not known; a written 0 is 0) against cables and aggregates per direction
-  when full duplex (their surviving members; a single flow at most one
-  member that is up), half-duplex cables and shared radios as one medium,
-  before and after a failure. The spread over equal-cost paths or
-  bundle members is not assumed (an equal split and all on one path are
-  both evaluated). Not modeled: queues, delay, microbursts, QoS, hardware
-  forwarding performance, the throughput a protocol achieves.
-* **Device pairs** are checked by tracing between devices (each to the
-  other's first address that is up), in a chosen scope and at most 1600
-  ordered pairs, relevant endpoints first; the coverage says what was left
-  out.
+  does. A static route fails over to a floating route only when its own
+  interface goes down; behind a switch a failed next hop *blackholes* it
+  (still in use, its traffic lost), and What breaks lists such routes. The
+  weak spots fail each cable, device and LAG alone; combinations are the
+  switches you turn off, never enumerated. The measures are counted apart
+  and never added up: none is a business criticality. The services and
+  requirements a failure breaks are not evaluated (requirements are
+  evaluated without a failure).
+* **What breaks is a static comparison.** The devices and cables you turn
+  off are assumed unavailable together, on the configured model, and
+  compared with the same architecture without them. It counts paths, the
+  ordered pairs of addressed devices, each traced device to device: at most
+  600, the pairs among the first 25 addressed devices by id, the same every
+  time (the answer says how many it left out). It does not establish
+  that protocols converge, transient packet loss, how likely the outage is
+  or the availability of the production network. *Unavailable together* is
+  an assumption you make, not shared fate the model knows: objects drawn
+  near each other, or in one group, are never assumed to share power, a
+  duct or a rack. A network, route, VLAN, interface, relation or
+  application is not switched off on its own (turn off its device or
+  cable). What is off is never applied to a simulation snapshot (it would
+  blend two states).
+* **The failover time is the simulation's, not a real network's.** How
+  long until it notices runs a private simulation of the configured model
+  with its own timers: it settles, everything that is off goes off at the
+  same moment, and it runs until it is quiet again, at most 5 minutes of
+  simulated time and a work budget. Detection and switch-over are what the
+  simulation's mechanisms log (a port, a session or adjacency, BFD, LACP, a
+  redundancy group, a static route); hardware detection, forwarding-table
+  programming and vendor timers are not modeled. At most 24 affected paths
+  are probed with pings; a path it could not probe is *not measured*, never
+  guessed. An OSPF adjacency is noticed after up to its dead interval,
+  depending on when the last hello arrived: plan with the bound shown
+  beside it.
+* **Capacity is stated traffic against stated speeds** (the design
+  report). An application's transfer is traced between its own ends — its
+  family, the peer listener's bind interface's address (else its device's
+  address of the family), the client's address it sends from (its egress
+  interface towards the peer), as the simulation's applications pick them;
+  a bound listener whose interface is down is not carried, never rerouted
+  to another address. Demands and applications with an interval (payload
+  rates: one MQTT publication per topic, each subscriber a matching
+  publication once; a client's answers at its responder's response size,
+  assumed and said when the responder is not known; a written 0 is 0)
+  against cables and aggregates per direction when full duplex (a single
+  flow at most one member), half-duplex cables and shared radios as one
+  medium. The spread over equal-cost paths or bundle members is not
+  assumed (an equal split and all on one path are both evaluated). Not
+  modeled: queues, delay, microbursts, QoS, hardware forwarding
+  performance, the throughput a protocol achieves.
 * **Dependencies are what the model configures** (an application's peer, an
   MQTT client's broker, resolvers, DHCP servers, a timing source, syslog
   senders, AAA clients). A DHCP server's loss stops new assignments; leases
   already given are taken to last.
-* **Expectations.** An end the failure takes down is known to be
-  unavailable: an availability requirement is violated, an isolation
-  requirement indeterminate (no traffic originates, so no control is
-  exercised). A block that holds because no route exists is said to be one.
+* **Failure domains are documentation and a scope.** `failure_domains` are
+  listed in the design report and can be an Experiments scope; Analyze
+  does not read them.
 * **Contextual focus shows configured structure** (VLAN members, configured
   dependencies, a multicast group's configured senders and receivers, a
   timing domain's clocks); being shown together proves no path.
 
-**Not supported.** Probabilities, convergence and recovery times, business
-importance, dependencies nobody wrote down, requirements about sessions or
-timing accuracy.
+**Not supported.** Probabilities, business importance, dependencies nobody
+wrote down, requirements about sessions or timing accuracy, a requirement
+checked under a failure.
 
 ## Non-IP interconnects
 
@@ -1045,8 +1054,8 @@ with the simulation).
   affected by an interconnect. Its failure is a failure of the connection
   only: no electrical fault (a shorted bus taking everything down) is
   inferred.
-* **Not in Analyze.** Paths, outage impact, failure domains,
-  requirements and experiments cover the IP side only.
+* **Not in Analyze.** The path trace, what breaks, the weak spots, the
+  failover time, requirements and experiments cover the IP side only.
 
 ## Equipment, signals and power
 
@@ -1061,7 +1070,7 @@ report and the cable plan.
 **Simplifications.**
 
 * **No power-failure analysis.** Switching off a supply, a PDU or a breakout
-  box does not show in Outage impact, Single points of failure or the
+  box does not show in Analyze's weak spots and what-if or the
   simulation. *Powered by* is read from the model, not computed from a
   failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest
@@ -1214,8 +1223,8 @@ is neutralised so a spreadsheet does not read it as a formula.
   configuration-derived expectation, and a value the model leaves out shows
   as "—". Left out of the report: the protocol simulation and its results,
   simulation parameters, diagram positions, saved experiments' runs, the
-  services and requirements each single point of failure breaks (Analyze →
-  Resilience checks those), relation attributes, service secrets and Wi-Fi
+  services and requirements each single point of failure breaks (not
+  evaluated anywhere), relation attributes, service secrets and Wi-Fi
   passphrases. A saved view's zoom is not kept; its focus note is its
   caption. Diagrams are embedded as SVG pictures (no links inside them;
   the documentation links are listed in the appendix). The format has no
@@ -1263,7 +1272,8 @@ is neutralised so a spreadsheet does not read it as a formula.
   zoom) the Edit workspace shows one region at a time (the **Diagram ·
   Objects · Inspector** tabs). The toolbar stays on one line: as the window
   narrows, its parts move into **Arrange**, **Filters**, **⋯** and
-  **☰ Menu**. Analyze shows one surface at a time below 861 px, and the
+  **☰ Menu**. Analyze shows one pane at a time at 1000 px of width or
+  less, or 560 px of height or less, and the
   simulation layout's side panels have fixed widths and become tabs below
   860 px. At 300 % zoom on a 1080p screen only the toolbar and
   the simulation panel's controls fit.

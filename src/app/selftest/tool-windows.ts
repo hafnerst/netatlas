@@ -1,7 +1,5 @@
 // Self-test section "tool-windows" (src/app/selftest.ts runs it; "#selftest=tool-windows" runs it alone).
-import { singlePointsOfFailure } from '../../analysis/failure';
 import { ModelDoc } from '../../editor/document';
-import { spofCsv, spofRows } from '../../ui/spof';
 import { type SelfTestContext, tick } from './context';
 
 export async function toolWindows(ctx: SelfTestContext): Promise<void> {
@@ -14,8 +12,8 @@ export async function toolWindows(ctx: SelfTestContext): Promise<void> {
     const yamlBefore = app.exportText();
     const menuIds = (id: string): string[] => Array.from(doc.querySelectorAll(`#${id} [data-command]`)).map((e) => e.getAttribute('data-command') || '');
     check(
-      'Analyze holds Overview, Communication (with Diagnose communication and Clear path trace), Resilience (single-component failures, outage impact, capacity), Design review (requirements, findings), Addressing, then Focus… and Exit focus; Simulate holds Start simulation…, Experiments… and Exit simulation',
-      menuIds('analyze-menu').join(' ') === 'analyze.overview trace.open analyze.diagnose trace.exit analyze.spof analyze.outage analyze.capacity analyze.checks analyze.findings analyze.addressing focus.window focus.exit' && menuIds('simulate-menu').join(' ') === 'sim.start sim.experiments sim.exit' && Array.from(doc.querySelectorAll('#analyze-menu [data-command]')).every((e) => (e.getAttribute('data-command') === 'focus.window') === e.hasAttribute('aria-haspopup')),
+      'Analyze holds Open Analyze, Turn selection off, Turn all back on, Weak spots, Addressing, Trace path… and Clear path trace, then Focus… and Exit focus; Simulate holds Start simulation…, Experiments… and Exit simulation',
+      menuIds('analyze-menu').join(' ') === 'analyze.open analyze.toggle analyze.all-on analyze.weak analyze.addressing trace.open trace.exit focus.window focus.exit' && menuIds('simulate-menu').join(' ') === 'sim.start sim.experiments sim.exit' && Array.from(doc.querySelectorAll('#analyze-menu [data-command]')).every((e) => (e.getAttribute('data-command') === 'focus.window') === e.hasAttribute('aria-haspopup')),
       menuIds('analyze-menu').join(' ') + ' | ' + menuIds('simulate-menu').join(' '),
     );
     check('the side panel has no Analysis and no Simulation tab', !q('#side .tabs [data-tab="analysis"]') && !q('#side .tabs [data-tab="simulation"]') && doc.querySelectorAll('#side .tabs button[data-tab]').length === 6);
@@ -25,54 +23,15 @@ export async function toolWindows(ctx: SelfTestContext): Promise<void> {
     for (const key of ['x', '[', ']']) doc.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     await tick();
     check('X, [ and ] do nothing: there is no way to fail objects outside a simulation, and no scenarios', !app.simulationOn() && (q('#mode-banner') as HTMLElement).hidden && !app.commands.some((c) => /^sim\.(add|prev|next|save|templates|traffic)/.test(c.id)) && app.exportText() === yamlBefore);
-    // Single points of failure: in the Analyze workspace
+    // Analyze: the one view in the Analyze workspace
     click('#analyze-btn');
-    (q('#btn-spof') as HTMLElement).click();
+    (q('#btn-analyze') as HTMLElement).click();
     await tick();
-    const left = q('#ws-an-left') as HTMLElement;
-    const rows = (): HTMLElement[] => Array.from(doc.querySelectorAll('[data-an-root] .spof-table tbody tr')) as HTMLElement[];
     check(
-      'Analyze → Resilience: single-component failures enters the Analyze workspace: its panels named (Question, Evidence, Answer and results), the banner with Exit Analyze, Analyze marked in the menu bar; the filter has the focus; no modal dialog',
-      app.analyzeTask() === 'resilience' && app.workspace() === 'analyze' && q('#sim-setup-title')!.textContent === 'Question' && q('#sim-actions-title')!.textContent === 'Evidence' && q('#sim-dock-title')!.textContent === 'Answer and results' && !(q('#mb-ws') as HTMLElement).hidden && /Exit Analyze/.test(q('#ws-exit-banner')!.textContent || '') && q('#analyze-btn')!.getAttribute('aria-current') === 'true' && doc.activeElement === q('#spof-filter') && !(q('#modal') as HTMLDialogElement).open && q('[data-an-task="resilience"]')!.getAttribute('aria-checked') === 'true',
+      'Analyze → Open Analyze enters the Analyze workspace: its panels named (On / off, What breaks, Addressing), the banner with Exit Analyze, Analyze marked in the menu bar; the search has the focus; no modal dialog',
+      app.analyzeTask() === 'analyze' && app.workspace() === 'analyze' && q('#sim-setup-title')!.textContent === 'On / off' && q('#sim-actions-title')!.textContent === 'What breaks' && q('#sim-dock-title')!.textContent === 'Addressing' && !(q('#mb-ws') as HTMLElement).hidden && /Exit Analyze/.test(q('#ws-exit-banner')!.textContent || '') && q('#analyze-btn')!.getAttribute('aria-current') === 'true' && doc.activeElement === q('#onoff-search') && !(q('#modal') as HTMLDialogElement).open,
     );
-    // the service impact is checked in steps (the page stays usable): wait for it
-    for (let k = 0; k < 400 && !app.spofServiceDone(); k++) await tick();
-    const heads = Array.from(doc.querySelectorAll('[data-an-root] .spof-table thead th')).map((h) => (h.textContent || '').replace(/[▲▼]/g, '').trim());
-    check(
-      'what is evaluated is explained (on the left); the table at the bottom has separate measures, none summed — requirements no longer satisfied (most first), configured dependencies unavailable, devices disconnected, relations unavailable — and a status; Show in diagram on each row',
-      /failing alone/.test(left.textContent || '') && /none is a business criticality or a probability/.test(left.textContent || '') && heads.slice(0, 7).join('|') === 'Element|Type|Requirements no longer satisfied|Configured dependencies unavailable|Devices disconnected|Relations unavailable|Status' && !heads.some((h) => /Structural impact/.test(h)) && app.spofServiceDone() && rows().length > 5 && q('[data-an-root] [data-spof-sort="reqs"]')!.closest('th')!.getAttribute('aria-sort') === 'descending' && rows().every((r) => !!r.querySelector('[data-spof-show]')) && !!q('#ws-an-dock .spof-table'),
-      heads.join('|'),
-    );
-    const measure = (r: HTMLElement): number => parseInt(((r.children[2] as HTMLElement).textContent || '').replace(/^None affected.*/, '0'), 10) || 0;
-    const impacts = rows().map(measure);
-    check('the most requirements no longer satisfied first; every value explicit (a count or None affected, never a bare dash)', impacts.every((v, i) => i === 0 || impacts[i - 1] >= v) && rows().every((r) => Array.from(r.querySelectorAll('td[data-measure]')).every((c) => /^(\d|None affected|Checking|Not evaluated)/.test((c.textContent || '').trim()))), impacts.join(','));
-    (q('[data-an-root] [data-spof-sort="element"]') as HTMLElement).click();
-    await tick();
-    const names = rows().map((r) => (r.firstElementChild as HTMLElement).textContent || '');
-    check('a header sorts (aria-sort), and keeps the focus', q('[data-an-root] [data-spof-sort="element"]')!.closest('th')!.getAttribute('aria-sort') === 'ascending' && names.join('\n') === names.slice().sort((x, y) => (x.toLowerCase() < y.toLowerCase() ? -1 : x.toLowerCase() > y.toLowerCase() ? 1 : 0)).join('\n') && doc.activeElement === q('[data-an-root] [data-spof-sort="element"]'));
-    const filter = q('#spof-filter') as HTMLInputElement;
-    filter.focus();
-    filter.value = 'hq-fw';
-    filter.dispatchEvent(new Event('input', { bubbles: true }));
-    await tick();
-    check('the filter narrows the rows and says how many are shown; the focus stays in it', rows().length >= 1 && rows().length < impacts.length && rows().every((r) => /hq-fw/.test(r.textContent || '')) && / of \d+ single-component failures shown/.test(q('#spof-status')!.textContent || '') && doc.activeElement === filter);
-    (q('[data-an-root] tr[data-spof="device:hq-fw"] [data-spof-show]') as HTMLElement).click();
-    await tick();
-    check('Show in diagram selects it in the diagram; Analyze stays', app.session!.state.selected === 'device:hq-fw' && app.analyzeTask() === 'resilience');
-    (q('[data-an-root] tr[data-spof="device:hq-fw"]') as HTMLElement).click();
-    await tick();
-    check('a row selected: what its failure affects in the evidence panel (the four measures apart), the row marked, its objects in the diagram', app.analyzeSelection() === 'spof:device:hq-fw' && q('#ws-an-right #an-detail')!.getAttribute('data-ev-kind') === 'Failure impact' && /Requirements no longer satisfied[\s\S]*Configured dependencies unavailable[\s\S]*Devices disconnected[\s\S]*Relations unavailable/.test(q('#ws-an-right #an-detail')!.textContent || '') && !!q('[data-an-root] tr[data-spof="device:hq-fw"].an-selected') && !!q('#viewport [data-ref="device:hq-fw"].ws-sel'));
-    (q('[data-an-root] tr[data-spof="device:hq-fw"] [data-spof-whatif]') as HTMLElement).click();
-    await tick();
-    check('Investigate on a row: Outage impact with the same component prepared — nothing analyzed yet, the keyboard on Analyze impact; Back returns', app.analyzeMode() === 'outage' && !!q('#ws-an-left [data-oi-pick="device:hq-fw"]') && !q('#ws-an-dock #oi-summary') && doc.activeElement === q('#oi-go') && /Back to Resilience/.test((q('#an-back') || { textContent: '' }).textContent || ''));
-    (q('#oi-go') as HTMLElement).click();
-    await tick();
-    check('… Analyze impact: the comparison in the results, the outage’s component marked in the diagram, the model unchanged', /Outage: hq-fw/.test((q('#ws-an-dock #oi-summary') || { textContent: '' }).textContent || '') && !!q('#viewport [data-ref="device:hq-fw"].ws-sel') && app.exportText() === yamlBefore);
-    filter.value = '';
-    filter.dispatchEvent(new Event('input', { bubbles: true }));
-    await tick();
-    const csv = spofCsv(spofRows(app.session!.model, singlePointsOfFailure(app.session!.model)));
-    check('the table as CSV: a header and a line per structural single point', /^element,type,cuts_off,relations_down,devices_cut_off,relations_down_count,structural_impact,services_unavailable,service_impact,requirements_unsatisfied,requirements,context\n/.test(csv) && csv.trim().split('\n').length === singlePointsOfFailure(app.session!.model).length + 1);
+    check('there is no overview page and no list of options: the switches, What breaks, Weak spots and Addressing are all there at once', !!q('#ws-an-left [role="switch"]') && !!q('#ws-an-right #onoff-breaks-h') && !!q('#ws-an-right #onoff-weak-h') && !!q('#ws-an-dock #an-addressing') && !q('[data-an-task]') && !q('[data-an-mode]'));
     // F6 / Shift+F6: the focus region by region: the right panel, the bottom panel, the left panel, the diagram
     (q('#canvas') as unknown as HTMLElement).focus();
     const regionOf = (): string => (['topbar', 'outline', 'canvas-wrap', 'side', 'sim-dock', 'toolwin'].find((id) => (q('#' + id) as HTMLElement).contains(doc.activeElement)) || 'none');
@@ -97,10 +56,10 @@ export async function toolWindows(ctx: SelfTestContext): Promise<void> {
     // both themes: the workspace's panels and frame
     for (const theme of ['light', 'dark'] as const) {
       app.theme.set(theme);
-      app.openSpof();
+      app.openAnalyze();
       await tick();
       const cs = doc.defaultView!.getComputedStyle(q('#sim-dock') as Element);
-      const th = doc.defaultView!.getComputedStyle(q('[data-an-root] .spof-table th') as Element);
+      const th = doc.defaultView!.getComputedStyle(q('#onoff-list .onoff-name') as Element);
       const frame = doc.defaultView!.getComputedStyle(q('#canvas-wrap') as Element, '::after');
       check(`${theme} theme: the workspace has the theme’s panel colours, and the frame inside the diagram`, cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && th.color !== cs.backgroundColor && /inset/.test(frame.boxShadow || ''));
     }

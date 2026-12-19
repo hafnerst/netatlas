@@ -46,8 +46,18 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       assert.ok(seen, 'an IGMP query drawn');
       assert.equal(Math.round(seen.t), 2000, 'sent at its deadline (the core’s first port up after the link-up delay)');
       assert.ok(real < 60, `its dots on screen ${real.toFixed(1)} s after the start (its simulated time 2 s, after the first messages before it)`);
-      // the core's snooping badges: one per VLAN with snooping enabled, each in its startup
-      const mark = await page.eval(`(() => { const m = document.querySelector('#canvas .sim-snoop[data-device="core"] .sim-snoop-vlan[data-vlan="20"]'); return m ? { text: m.querySelector('text:not(.sim-snoop-icon)').textContent, role: m.getAttribute('data-role'), tip: m.querySelector('title').textContent } : null; })()`);
+      // the core's snooping badges: one per VLAN with snooping enabled, each in its startup. The core's three candidates (VLANs 10, 20, 30)
+      // start within a few simulated ms of each other (2000.017, .050, .057): the first query's dots can be on screen while the engine,
+      // held for a dot or cut off by a frame's work budget, has not started the last one yet ("Candidate down"). Wait for that state.
+      const STARTED = `(() => { const c = netatlas.simController(); const ms = Array.from(document.querySelectorAll('#canvas .sim-snoop[data-device="core"] .sim-snoop-vlan')); return ms.length > 0 && ms.every((m) => m.getAttribute('data-role') === 'starting') && c.queryDiagnostics().every((d) => d.next === 'scheduled'); })()`;
+      const MARK = `(() => { const m = document.querySelector('#canvas .sim-snoop[data-device="core"] .sim-snoop-vlan[data-vlan="20"]'); return m ? { text: m.querySelector('text:not(.sim-snoop-icon)').textContent, role: m.getAttribute('data-role'), tip: m.querySelector('title').textContent } : null; })()`;
+      let mark = null;
+      for (let i = 0; i < 240; i++) {
+        if (i) await wait(250);
+        mark = await page.eval(MARK);
+        if (mark && (await page.eval(STARTED))) break;
+      }
+      assert.ok(mark, 'the core’s badge');
       assert.deepEqual([mark.text, mark.role], ['VLAN 20 · Querier (startup)', 'starting']);
       assert.match(mark.tip, /^core: the IGMP querier of VLAN 20 for now, sending its startup queries from 192\.168\.20\.1/);
       assert.ok((await page.eval(`netatlas.simController().queryDiagnostics()`)).every((d) => d.next === 'scheduled'));
