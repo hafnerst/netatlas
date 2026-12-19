@@ -25,7 +25,7 @@ import { AddressingPart } from './addressing-task';
 import type { AnalyzeParts } from './analyze-controller';
 import type { AnalyzeTaskModule, TaskHost } from './analyze-task';
 import { el, icon } from './dom';
-import { findFocusKey } from './focus-key';
+import { findFocusKey, focusKey } from './focus-key';
 import { plural } from './plural';
 
 export type OnOffChip = 'all' | 'devices' | 'cables' | 'off';
@@ -70,8 +70,31 @@ const labelOf = (ref: string): string => (ref.indexOf('link:') === 0 ? 'cable ' 
 export class OneViewTask implements AnalyzeTaskModule {
   readonly addressing: AddressingPart;
 
+  /**
+   * What a screen reader hears of the banner and the What breaks summary: one polite live region that lives outside the panes
+   * (they are drawn again on every change, and a region drawn again is announced again), set only when its text changes.
+   */
+  private live: HTMLElement;
+  private said = '';
+  /** the switch that is the list's one Tab stop (roving tabindex): the one last focused */
+  private cursor = '';
+
   constructor(private host: OnOffHost) {
     this.addressing = new AddressingPart(host);
+    this.live = el(host.doc, 'div', { id: 'onoff-live', class: 'sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    host.doc.body.appendChild(this.live);
+  }
+
+  /** The text of the live region now ('' while everything is on and nothing was off before). */
+  private announce(): void {
+    let text = '';
+    if (this.off.size && this.host.session()) {
+      const names = Array.from(this.off).sort().map(labelOf);
+      text = `${plural(this.off.size, 'thing')} off: ${names.join(', ')}. What-if only, the model is not changed. ${impactSentence(this.current())}`;
+    } else if (this.said) text = 'Everything is on.';
+    if (text === this.said) return;
+    this.said = text;
+    this.live.textContent = text;
   }
 
   /** what is off (refs "device:x", "link:y"): a view state, never in the model */
@@ -179,9 +202,19 @@ export class OneViewTask implements AnalyzeTaskModule {
 
   /** The set changed: the two panes on the sides, the diagram and the commands follow (the addressing is not touched). */
   private changed(): void {
+    // (the panes are drawn again: the control that had the focus gets it back, so that a keyboard user stays where they were)
+    const doc = this.host.doc;
+    const a = doc.activeElement as HTMLElement | null;
+    const pane = a && a.closest ? (a.closest('#ws-an-left, #ws-an-right') as HTMLElement | null) : null;
+    const key = pane && a ? focusKey(a) : null;
     this.host.an().render('sides');
+    if (pane && key) {
+      const again = findFocusKey(pane, key);
+      if (again && doc.activeElement !== again) again.focus({ preventScroll: true });
+    }
     this.host.applyHighlight();
     this.host.updateChrome();
+    this.announce();
   }
 
   /** Another model: everything is on again. */
@@ -192,6 +225,9 @@ export class OneViewTask implements AnalyzeTaskModule {
     this.impact = null;
     this.weakCache = null;
     this.stopFailover();
+    this.cursor = '';
+    this.said = '';
+    this.live.textContent = '';
     this.addressing.forNewModel();
   }
 
@@ -213,15 +249,15 @@ export class OneViewTask implements AnalyzeTaskModule {
   }
 
   /** The things that can be switched, in the order of the list: devices, then cables, each by id. */
-  private items(): Array<{ ref: string; name: string; sub: string; cable: boolean }> {
+  private items(): Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> {
     const m = (this.host.session() as Session).model;
-    const out: Array<{ ref: string; name: string; sub: string; cable: boolean }> = [];
-    for (const d of m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'device:' + d.id, name: d.id, sub: d.type + (d.host ? ' on ' + d.host : ''), cable: false });
-    for (const l of m.links.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'link:' + l.id, name: l.id, sub: `${l.a.device}:${l.a.iface} ↔ ${l.b.device}:${l.b.iface}`, cable: true });
+    const out: Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> = [];
+    for (const d of m.devices.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'device:' + d.id, name: d.id, sub: d.type + (d.host ? ' on ' + d.host : ''), type: d.type, cable: false });
+    for (const l of m.links.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) out.push({ ref: 'link:' + l.id, name: l.id, sub: `${l.a.device}:${l.a.iface} ↔ ${l.b.device}:${l.b.iface}`, type: 'cable', cable: true });
     return out;
   }
 
-  private shown(): Array<{ ref: string; name: string; sub: string; cable: boolean }> {
+  private shown(): Array<{ ref: string; name: string; sub: string; type: string; cable: boolean }> {
     const q = this.filter.trim().toLowerCase();
     return this.items().filter((i) => {
       if (this.chip === 'devices' && i.cable) return false;
@@ -241,6 +277,20 @@ export class OneViewTask implements AnalyzeTaskModule {
       this.filter = search.value;
       this.redrawList();
     });
+    search.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && search.value) {
+        // (Esc empties the search first; with nothing in it, Esc is the workspace's)
+        e.preventDefault();
+        e.stopPropagation();
+        search.value = '';
+        this.filter = '';
+        this.redrawList();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const first = this.host.doc.querySelector('#onoff-list [role="switch"][tabindex="0"]') as HTMLElement | null;
+        if (first) first.focus();
+      }
+    });
     const chips = el(doc, 'div', { class: 'onoff-chips', role: 'group', 'aria-label': 'Show' });
     for (const c of CHIPS) {
       const b = el(doc, 'button', { type: 'button', class: 'mini onoff-chip' + (this.chip === c.id ? ' active' : ''), 'data-onoff-chip': c.id, 'aria-pressed': this.chip === c.id ? 'true' : 'false' }, [`${c.label} ${count(c.id)}`]);
@@ -258,7 +308,7 @@ export class OneViewTask implements AnalyzeTaskModule {
   /** The banner of a what-if: what is off, that the model is unchanged, and the way back. */
   private banner(): HTMLElement {
     const doc = this.host.doc;
-    const wrap = el(doc, 'div', { class: 'onoff-banner-slot', id: 'onoff-banner', role: 'status' });
+    const wrap = el(doc, 'div', { class: 'onoff-banner-slot', id: 'onoff-banner' });
     if (!this.off.size) return wrap;
     const names = Array.from(this.off).sort().map(labelOf);
     const what = names.length <= 4 ? names.join(', ') : `${names.slice(0, 4).join(', ')} and ${names.length - 4} more`;
@@ -277,22 +327,61 @@ export class OneViewTask implements AnalyzeTaskModule {
     const rows = this.shown();
     const ul = el(doc, 'ul', { class: 'onoff-list', id: 'onoff-list', 'aria-label': 'Devices and cables' });
     if (!rows.length) ul.appendChild(el(doc, 'li', { class: 'muted small' }, [this.chip === 'off' && !this.off.size ? 'Nothing is off.' : 'Nothing matches.']));
+    // (one Tab stop: the switch last focused, else the first; the arrow keys move between the switches)
+    const stop = rows.some((r) => r.ref === this.cursor) ? this.cursor : rows.length ? rows[0].ref : '';
     for (const r of rows) {
       const off = this.off.has(r.ref);
-      const b = el(doc, 'button', { type: 'button', role: 'switch', class: 'onoff-sw', 'data-onoff': r.ref, 'aria-checked': off ? 'false' : 'true', 'aria-label': `${r.cable ? 'cable ' : ''}${r.name}, ${off ? 'off' : 'on'}` }, [
+      const b = el(doc, 'button', { type: 'button', role: 'switch', class: 'onoff-sw', 'data-onoff': r.ref, tabindex: r.ref === stop ? '0' : '-1', 'aria-checked': off ? 'false' : 'true', 'aria-label': r.cable ? `cable ${r.name}, ${off ? 'off' : 'on'}` : `${r.name}, ${r.type}, ${off ? 'off' : 'on'}` }, [
         el(doc, 'span', { class: 'onoff-knob', 'aria-hidden': 'true' }),
         el(doc, 'span', { class: 'onoff-name' }, [(r.cable ? 'Cable ' : '') + r.name]),
         el(doc, 'span', { class: 'muted small onoff-sub' }, [r.sub]),
         el(doc, 'span', { class: 'onoff-state', 'aria-hidden': 'true' }, [off ? 'off' : 'on']),
       ]);
       b.addEventListener('click', () => this.toggleFromList(r.ref));
+      b.addEventListener('focus', () => {
+        this.cursor = r.ref;
+        const all = ul.querySelectorAll('[role="switch"]');
+        for (let i = 0; i < all.length; i++) (all[i] as HTMLElement).tabIndex = all[i] === b ? 0 : -1;
+      });
       ul.appendChild(el(doc, 'li', { class: off ? 'is-off' : '' }, [b]));
     }
+    ul.addEventListener('keydown', (e) => this.listKey(e, ul));
     return ul;
+  }
+
+  /** Arrows, Home and End move between the switches; a letter goes to the search (Space and Enter toggle: they are the button's own). */
+  private listKey(e: KeyboardEvent, ul: HTMLElement): void {
+    const t = e.target as HTMLElement;
+    if (e.ctrlKey || e.metaKey || e.altKey || !t.hasAttribute('data-onoff')) return;
+    const all = Array.from(ul.querySelectorAll('[role="switch"]')) as HTMLElement[];
+    const i = all.indexOf(t);
+    let to = -1;
+    if (e.key === 'ArrowDown') to = Math.min(all.length - 1, i + 1);
+    else if (e.key === 'ArrowUp') to = Math.max(0, i - 1);
+    else if (e.key === 'Home') to = 0;
+    else if (e.key === 'End') to = all.length - 1;
+    if (to >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      all[to].focus();
+      return;
+    }
+    if (e.key.length === 1 && e.key !== ' ') {
+      const search = this.host.doc.getElementById('onoff-search') as HTMLInputElement | null;
+      if (!search) return;
+      // (typing finds: the letter starts or goes on with the search)
+      e.preventDefault();
+      e.stopPropagation();
+      search.focus();
+      search.value += e.key;
+      this.filter = search.value;
+      this.redrawList();
+    }
   }
 
   /** A switch of the list: the panes follow and the focus stays on it. */
   private toggleFromList(ref: string): void {
+    this.cursor = ref;
     this.toggle(ref);
     const left = this.host.doc.getElementById('ws-an-left');
     const t = left ? findFocusKey(left, { attr: 'data-onoff', value: ref }) : null;
