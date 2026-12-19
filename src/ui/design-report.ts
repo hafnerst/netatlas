@@ -853,7 +853,7 @@ function demandsSection(model: Model): H.DocSection {
     title: 'Traffic demands',
     landscape: true,
     body: [
-      H.para('Each demand of the model traced over the configured paths (the path tracer that Analyze uses), with the link that decides whether it fits: the bottleneck.'),
+      H.para('Each demand of the model traced over the configured paths (the path tracer of Trace path), with the link that decides whether it fits: the bottleneck.'),
       H.table({ columns: ['Demand', 'From → to', { label: 'Bandwidth', numeric: true }, 'Paths', 'Verdict', 'Bottleneck'], rows }),
       H.table({ caption: 'Links that do not certainly fit (all demands together)', columns: ['Link', 'Direction', { label: 'Speed', numeric: true }, { label: 'Load (worst case)', numeric: true }, 'Verdict', 'Demands'], rows: over, empty: 'Every link carries its demands.' }),
       H.note([STATIC_NOTE, ' ', cap.assumptions.join(' ')]),
@@ -875,7 +875,7 @@ function resilienceSection(model: Model, spofs: ReturnType<typeof singlePointsOf
     title: 'Resilience',
     body: [
       H.heading('Single points of failure'),
-      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the structural analysis of Analyze → Resilience). The services and requirements each one breaks are checked in NetAtlas, not here.'),
+      H.para('Each device, cable, aggregate or virtual switch whose failure alone cuts devices off from the rest of the network or takes relations down (the weak spots of Analyze). The services and requirements each one breaks are not evaluated.'),
       H.table({ columns: ['Element', 'Type', 'Cuts off', 'Relations down'], rows, empty: model.devices.length ? 'No single device, cable or aggregate cuts anything off.' : 'The model has no devices.' }),
       H.heading('Failure domains'),
       H.table({ columns: ['Domain', 'Kind', 'Members', 'Description'], rows: doms, empty: 'The model defines no failure domains.' }),
@@ -909,7 +909,7 @@ function requirementsSection(model: Model, run: ReturnType<typeof evaluateExpect
       H.heading('Design requirements'),
       H.table({ columns: ['Requirement', 'What it requires', { label: 'Verdict', nowrap: true }, 'Reason'], rows: reqs, empty: 'The model has no saved design requirements.' }),
       H.heading('Consistency findings'),
-      H.para('What the consistency checks find in the configuration, most severe first, as Analyze → Design review shows them.'),
+      H.para('What the consistency checks find in the configuration, most severe first, as the Problems tab shows them.'),
       H.table({ columns: [{ label: 'Severity', nowrap: true }, 'Class', 'Check', 'Finding', 'Concerns', 'Next step'], rows: fRows, empty: 'The consistency checks find nothing.', className: 'compact' }),
       H.heading('Problems in the model file'),
       H.table({ columns: ['Severity', 'Where', 'Problem'], rows: problems.map((is) => [sevSpan(is.severity), H.code(is.path || '(document)'), is.message]), empty: 'The model file has no errors or warnings.' }),
@@ -941,7 +941,7 @@ function assumptionsSection(model: Model): H.DocSection {
       H.table({ caption: 'What the model leaves unknown', columns: ['What', { label: 'Count', numeric: true }], rows: counts.map(([k, n]) => [k, String(n)]) }),
       H.para('The model format has no keys for a cable’s length or connector, transceivers, rack units, hardware models or serial numbers. Where they are written as free-form attributes (attrs), this report shows them as written, under Attributes.'),
       H.para('What NetAtlas analyses and what it leaves out is listed in its documentation, docs/LIMITATIONS.md, in the NetAtlas repository.'),
-      H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services and requirements each single point of failure breaks (Analyze → Resilience shows them).'),
+      H.para('Not in this report: the protocol simulation and its results, the simulation’s timing parameters, the diagrams’ positions, and the services and requirements each single point of failure breaks (NetAtlas does not evaluate them).'),
     ],
   };
 }
