@@ -965,7 +965,7 @@ evaluated statically when asked; contextual focus.
   measures are counted apart and never added up: none is a business
   criticality, and the requirements checked per candidate are the saved
   ones only.
-* **Outage impact is a static comparison.** The components you choose are
+* **What-if (Analyze) is a static comparison.** The devices and cables you turn off are
   assumed unavailable together, on the configured model, and compared with
   the same architecture without them. It does not establish that protocols
   converge, how long recovery takes, transient packet loss, how likely the
@@ -1069,7 +1069,7 @@ report and the cable plan.
 **Simplifications.**
 
 * **No power-failure analysis.** Switching off a supply, a PDU or a breakout
-  box does not show in Outage impact, Single points of failure or the
+  box does not show in Analyze's weak spots and what-if or the
   simulation. *Powered by* is read from the model, not computed from a
   failure.
 * **Long power and signal lists are cut.** A port lists its 32 nearest

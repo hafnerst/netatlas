@@ -89,7 +89,7 @@ test('Shift+F with real keys: Focus, a view aid of every workspace, in its tool 
     await page.key('F', 'KeyF', 70, 8);
     await page.settle(150);
     const a = await st();
-    assert.deepEqual([a.ws, a.win, a.on, await page.eval(`netatlas.analyzeTask()`)], ['analyze', 'focus', true, 'addressing']);
+    assert.deepEqual([a.ws, a.win, a.on, await page.eval(`netatlas.analyzeTask()`)], ['analyze', 'focus', true, 'analyze']);
   } finally {
     await page.close();
   }
@@ -102,7 +102,7 @@ test('the workspaces in narrow windows and at 200 % zoom: the panels as tabs und
     for (const [W, H, z] of [[800, 760, 1], [600, 700, 1], [1440, 900, 2], [1100, 800, 2]]) {
       await page.cmd('Emulation.setDeviceMetricsOverride', { width: Math.round(W / z), height: Math.round(H / z), deviceScaleFactor: z, mobile: false });
       await page.settle(120);
-      for (const enter of [`netatlas.runCommand('analyze.checks')`, `netatlas.runCommand('analyze.spof')`, `netatlas.enterExperiments()`]) {
+      for (const enter of [`netatlas.runCommand('analyze.open')`, `netatlas.runCommand('analyze.weak')`, `netatlas.enterExperiments()`]) {
         await page.eval(`Promise.resolve(${enter}).then(() => true)`);
         await page.settle(150);
         const where = `${W}px ${z * 100}% ${enter}`;

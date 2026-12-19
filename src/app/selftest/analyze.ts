@@ -4,7 +4,7 @@ import { type SelfTestContext, tick } from './context';
 
 export async function analyze(ctx: SelfTestContext): Promise<void> {
   const { app, doc, click, q, check } = ctx;
-  // ------------------------------------------------ Analyze as architecture validation: verdicts, layers, evidence, snapshots, design checks, what if, contextual focus
+  // ------------------------------------------------ Analyze as architecture validation: verdicts, layers, evidence, snapshots, contextual focus
   {
     app.loadExampleNamed('ot-network.yaml');
     click('[data-view-btn="physical"]');
@@ -64,92 +64,6 @@ export async function analyze(ctx: SelfTestContext): Promise<void> {
     app.closeToolWindow();
     await tick();
     check('… and the complete diagram is back', !app.session!.state.focus && app.session!.shownDevices().size === app.session!.model.devices.length);
-    // Design checks: add an expectation with the form (one undo step), evaluate it statically
-    app.openDesignChecks();
-    await tick();
-    check('Analyze → Design review: requirements: the example’s saved requirements, not evaluated until Evaluate (nothing runs on its own); Findings is the other mode; Evaluate has the focus', app.analyzeTask() === 'review' && app.analyzeMode() === 'requirements' && /^3 saved requirements, not evaluated yet.$/.test(q('#dc-status')!.textContent || '') && doc.activeElement === q('#dc-evaluate') && !!q('[data-an-mode="findings"]') && !app.simulationOn());
-    (q('#dc-add') as HTMLElement).click();
-    await tick();
-    const setF = (id: string, v: string): void => {
-      const i = q('#' + id) as HTMLInputElement;
-      i.value = v;
-      i.dispatchEvent(new Event('input', { bubbles: true }));
-    };
-    check('Add requirement: an editor in the right panel that says it is one (its title, Save and Cancel), the basic fields (name, outcome, source, destination, failure condition) with the rest collapsed under Advanced; the name has the focus', doc.activeElement === q('#dc-f-name') && /^New requirement$/.test(q('#an-ed-h')!.textContent || '') && !!q('#ws-an-right #an-editor #an-ed-save') && !!q('#an-ed-cancel') && !!q('#dc-f-expect') && !!q('#dc-f-from') && !!q('#dc-f-to') && !!q('#dc-f-failure') && !(q(':is(#toolwin, [data-an-root]) .dc-adv') as HTMLDetailsElement).open);
-    setF('dc-f-name', 'Polling the PLC');
-    setF('dc-f-from', 'hmi/poll');
-    (q('#an-ed-save') as HTMLElement).click();
-    await tick();
-    const rowE0 = q(':is(#toolwin, [data-an-root]) tr[data-exp="polling-the-plc"]') as HTMLElement | null;
-    check('saved with the model (one undo step), not evaluated on its own: its row says Not evaluated, the editor is closed', (/expectations:\n {2}- \{?id: polling-the-plc/.test(app.exportText()) || /id: polling-the-plc/.test(app.exportText())) && !!rowE0 && /Not evaluated/.test(rowE0.textContent || '') && !q('#an-editor'), app.exportText().slice(app.exportText().indexOf('expectations:'), app.exportText().indexOf('expectations:') + 160));
-    (q('#dc-evaluate') as HTMLElement).click();
-    await tick();
-    const rowE = q(':is(#toolwin, [data-an-root]) tr[data-exp="polling-the-plc"]') as HTMLElement | null;
-    check('… Evaluate: its row has the verdict chip (a mark and words), the requirement, the reason', !!rowE && /Satisfied/.test(rowE.textContent || '') && /hmi\/poll → its configured peer/.test(rowE.textContent || '') && /Reachable within scope/.test(rowE.textContent || ''));
-    app.undo();
-    await tick();
-    check('undo removes it again', app.exportText() === yamlBefore);
-    // a blocked expectation: its enforcement under Advanced, the boundary only when a boundary is chosen
-    (q('#dc-add') as HTMLElement).click();
-    await tick();
-    const expSel = q('#dc-f-expect') as HTMLSelectElement;
-    expSel.value = 'blocked';
-    expSel.dispatchEvent(new Event('change', { bubbles: true }));
-    await tick();
-    check('an isolation requirement: how it is enforced is in the primary fields, not under Advanced — no communication possible (the default), a modeled policy must deny it, a specified boundary must deny it; no boundary field until one is asked for', !!q('#dc-f-enforce') && !q('#dc-f-enforce')!.closest('.dc-adv') && (q('#dc-f-enforce-unreachable') as HTMLInputElement).checked && !!q('#dc-f-enforce-policy') && !!q('#dc-f-enforce-boundary') && !q('#dc-f-boundary') && doc.activeElement === q('#dc-f-expect'));
-    const enfB = q('#dc-f-enforce-boundary') as HTMLInputElement;
-    enfB.click();
-    await tick();
-    check('… A specified boundary must deny it shows the boundary field, with its help', !!q('#dc-f-boundary') && /selected enforcement boundary must deny/.test(q('#dc-f-enforce-help')!.textContent || '') && (q('#dc-f-enforce-boundary') as HTMLInputElement).checked);
-    setF('dc-f-name', 'IT kept out at the gateway');
-    setF('dc-f-from', 'eng-ws');
-    setF('dc-f-to', 'plc/registers');
-    (q('#an-ed-save') as HTMLElement).click();
-    await tick();
-    check('… without the boundary the editor says what is missing, and the boundary field has the focus', /Give the boundary/.test(q('#an-ed-error')!.textContent || '') && doc.activeElement === q('#dc-f-boundary'));
-    setF('dc-f-boundary', 'pgw');
-    (q('#an-ed-save') as HTMLElement).click();
-    await tick();
-    (q('#dc-evaluate') as HTMLElement).click();
-    await tick();
-    const rowB = q(':is(#toolwin, [data-an-root]) tr[data-exp="it-kept-out-at-the-gateway"]') as HTMLElement | null;
-    check('… saved with enforce and boundary, evaluated: violated, with the reason (the path reaches the PLC)', /enforce: boundary/.test(app.exportText()) && /boundary: pgw/.test(app.exportText()) && !!rowB && /\(denied at pgw\)/.test(rowB.textContent || '') && rowB.classList.contains('v-violated') && /Reachable: 1 of 1 evaluated path reaches plc/.test(rowB.textContent || ''), rowB ? rowB.textContent || '' : 'no row');
-    app.undo();
-    await tick();
-    check('… undo removes it', app.exportText() === yamlBefore);
-    app.closeToolWindow();
-    await tick();
-    // Single points of failure: a failure domain added in the window, then what if it fails
-    app.openSpof();
-    for (let k = 0; k < 400 && !app.spofServiceDone(); k++) await tick();
-    check('the service and requirement impact of every candidate is checked; the coverage line says so', /Service and requirement impact: Checked all \d+ candidates, against \d+ configured dependenc/.test(q('#spof-progress')!.textContent || ''), q('#spof-progress')!.textContent || '');
-    // failure domains: an explicit editor (Outage impact → Edit failure domains…), not part of every question
-    app.openResilience('outage');
-    await tick();
-    (q('#dom-config') as HTMLElement).click();
-    await tick();
-    check('Edit failure domains… opens an editor in the right panel that says it is one; nothing is evaluated by it', /^Failure domains$/.test(q('#an-ed-h')!.textContent || '') && !!q('#ws-an-right #an-editor #dom-add'));
-    (q('#dom-add') as HTMLElement).click();
-    await tick();
-    setF('dom-f-label', 'Edge shelf');
-    setF('dom-f-members', 'edge');
-    (q('#an-ed-save') as HTMLElement).click();
-    await tick();
-    check('a failure domain is added by its explicit members (one undo step)', app.session!.model.failureDomains.length === 2 && app.session!.model.failureDomains[1].id === 'edge-shelf' && app.session!.model.failureDomains[1].members.join() === 'edge' && /id: edge-shelf/.test(app.exportText()));
-    const sel = q('#oi-set') as HTMLSelectElement;
-    sel.value = 'domain:cell-cabinet';
-    (q('#oi-set-add') as HTMLElement).click();
-    await tick();
-    check('a saved failure set is an optional shortcut: its components are added and shown, each said to come from the set', ['device:tap', 'device:cell-sw', 'device:edge'].every((r) => !!q(`#ws-an-left [data-oi-pick="${r}"]`)) && /3 from the saved failure set Cell cabinet/.test(q('#oi-counts')!.textContent || '') && /does not change the saved failure set/.test(q('#oi-condition')!.textContent || ''), q('#oi-condition')!.textContent || '');
-    (q('#oi-go') as HTMLElement).click();
-    await tick();
-    check('… capacity: the applications with an interval are the stated traffic, evaluated (what the outage leaves without a path is said: not carried)', /^Capacity under the outage: \d+ demands?: \d+ fit.*\d+ not carried$/.test(q('#oi-capacity summary')!.textContent || ''), q('#oi-capacity summary') ? q('#oi-capacity summary')!.textContent || '' : 'no capacity group');
-    check('Outage impact of the set: the comparison with the same baseline says which dependencies become unavailable (the MQTT clients lose their broker), with the context (a hypothetical outage on the configured model)', /Outage: cell-sw, edge, tap/.test(q('#oi-summary')!.textContent || '') && /configured dependenc(y becomes|ies become) unavailable/.test(q('#oi-summary')!.textContent || '') && !!q('[data-an-root] .wi-group[data-change="unavailable"]') && /Outage of cell-sw, edge, tap/.test(q('#ws-an-left .an-ctx-line')!.textContent || '') && /Hypothetical outage: cell-sw, edge, tap/.test(q('#ws-an-left .an-ctx-line')!.textContent || ''), q('#oi-summary')!.textContent || '');
-    app.undo();
-    await tick();
-    check('undo removes the domain; the outage result is marked outdated, not computed again', app.exportText() === yamlBefore && !!q('#ws-an-left .an-outdated') && /Outage: cell-sw, edge, tap/.test(q('#oi-summary')!.textContent || ''));
-    app.closeToolWindow();
-    await tick();
     // a snapshot: the guest's address from its lease, the policy's decision
     app.loadExampleNamed('private-house.yaml');
     await tick();
@@ -211,15 +125,10 @@ export async function analyze(ctx: SelfTestContext): Promise<void> {
       const dev = (ref.getAttribute('data-diag-ref') || '').split(':')[1];
       return app.session!.state.selected === 'device:' + dev && ctl.sim.now === now && ctl.sim.actions().length === before && ctl.sim.tests().length === tests && app.exportText() === y;
     })());
-    check('while the simulation runs the model is locked: Save as expectation… says so', (q('#trace-save-exp') as HTMLButtonElement).disabled && !app.traceToExpectation());
     app.exitSimulation();
     await tick();
     app.redrawTrace();
     await tick();
-    check('Save as requirement… opens Design review’s editor with the fields of the check, nothing saved yet; Back returns to Communication', !(q('#trace-save-exp') as HTMLButtonElement).disabled && app.traceToExpectation() && app.analyzeTask() === 'review' && /^New requirement$/.test(q('#an-ed-h')!.textContent || '') && (q('#dc-f-from') as HTMLInputElement).value === 'guest-phone' && (q('#dc-f-to') as HTMLInputElement).value === 'core' && (q('#dc-f-service') as HTMLInputElement).value === 'tcp/22' && (q('#dc-f-expect') as HTMLSelectElement).value === 'blocked' && app.session!.model.expectations.length === 4 && /Back to Communication/.test((q('#an-back') || { textContent: '' }).textContent || ''));
-    (q('#an-ed-cancel') as HTMLElement).click();
-    await tick();
-    check('Cancel leaves the editor: the model unchanged, the requirements again', !q('#an-editor') && app.session!.model.expectations.length === 4 && !!q('#dc-status'));
     app.exitTrace();
     app.closeToolWindow();
     await tick();

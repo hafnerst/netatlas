@@ -46,7 +46,7 @@ networks: [...]
 relations: [...]
 demands: [...]         # optional: traffic demands (traced; never change the network)
 failure_domains: [...] # optional: components assumed to fail together (saved outage sets)
-expectations: [...]    # optional: saved design requirements (checked by Analyze → Design review)
+expectations: [...]    # optional: saved design requirements (read by the design report and by Experiments' observations)
 experiments: [...]     # optional: saved, repeatable simulation experiments (Simulate → Experiments)
 views: [...]           # optional: saved views (display state: diagram, focus, filters, zoom)
 checks: {...}          # optional: switch consistency checks off or change their severity
@@ -2904,7 +2904,7 @@ A redundancy group's virtual address is not a relation attribute: it is the
 `virtual_ip` of each member interface's group (`protocols: {vrrp: {group:
 10, virtual_ip: 10.10.10.1}}`), compared with the interface's subnets.
 
-**Parameters the path tracer reads.** The path tracer (**Analyze → Communication**, see *Check a communication* in Help → User Manual)
+**Parameters the path tracer reads.** The path tracer (**Analyze → Trace path…**, see *Trace a path and check a communication* in Help → User Manual)
 learns routes over the relations of the routing protocols (`ospf`, `isis`,
 `eigrp`, `rip`, `bgp` and their aliases) and reads a few more keys, each a
 single value or per device:
@@ -3086,8 +3086,8 @@ demands:
 traced from its source to its destination like Trace path; the traffic
 animation shows equal-cost paths sharing it equally.
 
-**Capacity.** Analyze → Resilience (capacity, and outage impact) compares the
-stated traffic with the stated capacity before and after the failure: the
+**Capacity.** The design report and Experiments compare the
+stated traffic with the stated capacity before and after a failure: the
 demands, and the applications with an `interval` (their sizes, written or
 the profile's defaults; payload rates). A resource is counted once: a cable
 (its `speed`; VLANs and tunnels riding it share it), an aggregate (the
@@ -3110,10 +3110,9 @@ Optional. Components that fail together: a rack, a room or site, shared
 power, a shared conduit, a shared provider. Membership is explicit: a
 group of the diagram is never a failure domain by itself (it may stay
 purely organizational), only one written here is. A failure domain is
-analysis data: Analyze → Resilience → **Outage impact** offers it as an
-optional shortcut (**Add saved failure set…** adds its components to the
-outage condition; none is needed to use it), and a saved expectation can
-name it as its failure condition. It is a what-if
+analysis data: a saved expectation can name it as its failure condition,
+and the design report lists it. Analyze has no screen for it (turn the
+devices and cables off one by one in the one view). It is a what-if
 condition, never a probability, and a file means the same network with or
 without it.
 
@@ -3138,7 +3137,7 @@ already another object's are **errors**. At most 500 failure domains.
 ## `expectations` (saved design requirements)
 
 Optional. Requirements kept with the model and checked statically by
-Analyze → **Design review** (requirements): a communication that must be available or
+the design report and Experiments: a communication that must be available or
 blocked (also under a failure condition), a configured dependency that must
 be viable, a timing-source path that must exist. An expectation is analysis
 data: evaluating it never sends anything and never starts the simulation,

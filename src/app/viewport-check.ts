@@ -420,18 +420,13 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       for (const d of Array.from(doc.querySelectorAll('[data-an-root] details')) as HTMLDetailsElement[]) d.open = true;
       await tick();
       checkPanels('Trace path');
-      app.openSpof();
-      for (let k = 0; k < 400 && !app.spofServiceDone(); k++) await tick();
-      app.prepareOutage(['device:hq-core1']);
-      app.runOutage();
+      // the one view with things off: the banner, What breaks and the Weak spots at their longest, an opened network
+      app.openAnalyze();
+      app.turnOff('device:hq-core1');
+      app.turnOff('link:' + (app.session as { model: { links: Array<{ id: string }> } }).model.links[0].id);
+      for (const b of Array.from(doc.querySelectorAll('#an-addressing [data-addr-toggle]')) as HTMLElement[]) b.click();
       await tick();
-      checkPanels('Single points of failure');
-      app.openDesignChecks();
-      app.refreshDesignChecks();
-      await tick();
-      for (const d of Array.from(doc.querySelectorAll('[data-an-root] details')) as HTMLDetailsElement[]) d.open = true;
-      await tick();
-      checkPanels('Design checks');
+      checkPanels('Analyze');
       await app.exitWorkspace();
       app.loadExampleNamed('ot-network.yaml');
       await tick();

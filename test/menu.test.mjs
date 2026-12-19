@@ -491,19 +491,22 @@ test('Help → License names the license of LICENSE and package.json, and embeds
   }
 });
 
-test('Analyze menu: between Find and Simulate, built like the others: the task areas in order (Overview, Communication, Resilience, Design review, Addressing), then Focus — a view aid in a window; entries that open the workspace do not announce a dialog', () => {
+test('Analyze menu: between Find and Simulate, built like the others: Open Analyze, Turn selection off, Turn all back on, Weak spots, Addressing, Trace path…, then Focus — a view aid in a window; entries that open the workspace do not announce a dialog', () => {
   const header = /<header class="topbar"[^>]*>([\s\S]*?)<\/header>/.exec(html)[1];
   const order = [...header.matchAll(/<button id="([a-z-]+-btn)" type="button" class="menu-btn"/g)].map((m) => m[1]);
   assert.deepEqual(order.slice(0, 6), ['menu-btn', 'export-btn', 'find-btn', 'analyze-btn', 'simulate-btn', 'help-btn']);
   const whole = /<div id="analyze-menu" class="dropdown menu" role="menu" aria-label="Analyze" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
-  assert.deepEqual([...whole.matchAll(/data-command="([^"]+)"/g)].map((m) => m[1]), ['analyze.overview', 'trace.open', 'analyze.diagnose', 'trace.exit', 'analyze.spof', 'analyze.outage', 'analyze.capacity', 'analyze.checks', 'analyze.findings', 'analyze.addressing', 'focus.window', 'focus.exit']);
+  assert.deepEqual([...whole.matchAll(/data-command="([^"]+)"/g)].map((m) => m[1]), ['analyze.open', 'analyze.toggle', 'analyze.all-on', 'analyze.weak', 'analyze.addressing', 'trace.open', 'trace.exit', 'focus.window', 'focus.exit']);
+  assert.match(whole, /<button id="btn-analyze" type="button" role="menuitem" data-command="analyze\.open"[^>]*><span class="mi-label">Open Analyze<\/span><span class="mi-hint">Shift\+A<\/span><\/button>/);
+  assert.match(whole, /<button id="btn-an-toggle" type="button" role="menuitem" data-command="analyze\.toggle"[^>]*><span class="mi-label">Turn selection off<\/span><span class="mi-hint">Space<\/span>/);
+  assert.match(whole, /<button id="btn-an-allon" type="button" role="menuitem" data-command="analyze\.all-on"[^>]*><span class="mi-label">Turn all back on<\/span><span class="mi-hint">Shift\+Space<\/span>/);
   assert.match(whole, /<button id="btn-addressing" type="button" role="menuitem" data-command="analyze\.addressing" title="Open or create a model first" disabled><span class="mi-label">Addressing<\/span><span class="mi-hint">I<\/span><\/button>/);
-  assert.match(whole, /<button id="btn-trace" type="button" role="menuitem" data-command="trace\.open"[^>]*><span class="mi-label">Communication<\/span><span class="mi-hint">T<\/span>/);
-  assert.match(whole, /<button id="btn-diagnose" type="button" role="menuitem" data-command="analyze\.diagnose"[^>]*><span class="mi-label">Diagnose communication<\/span><span class="mi-hint">Shift\+D<\/span>/);
+  assert.match(whole, /<button id="btn-trace" type="button" role="menuitem" data-command="trace\.open"[^>]*><span class="mi-label">Trace path…<\/span><span class="mi-hint">T<\/span>/);
   assert.match(whole, /<button id="btn-trace-exit" type="button" role="menuitem" data-command="trace\.exit"[^>]*><span class="mi-label">Clear path trace<\/span>/);
-  assert.match(whole, /<button id="btn-spof" type="button" role="menuitem" data-command="analyze\.spof" title="Open or create a model first" disabled><span class="mi-label">Single-component failures<\/span><\/button>/);
-  // the groups carry their headings (Question, Resilience, Design review), so the entries drop the repeated prefixes; the palette keeps the full wording
-  assert.deepEqual([...whole.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), ['Question', 'Resilience', 'Design review']);
+  assert.match(whole, /<button id="btn-weak" type="button" role="menuitem" data-command="analyze\.weak"[^>]*><span class="mi-label">Weak spots<\/span><\/button>/);
+  // no overview page, no resilience or design-review entries: the one view holds them
+  assert.doesNotMatch(whole, /analyze\.(overview|spof|outage|capacity|checks|findings|diagnose)/);
+  assert.deepEqual([...whole.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), []);
   // focus mode: a tool window of every workspace (a dialog), and its exit
   assert.match(header, /<button id="btn-focus" type="button" role="menuitem" data-command="focus\.window" aria-haspopup="dialog"[^>]*><span class="mi-label">Focus…<\/span><span class="mi-hint">Shift\+F<\/span>/);
   assert.match(header, /<button id="btn-focus-exit" type="button" role="menuitem" data-command="focus\.exit"[^>]*><span class="mi-label">Exit focus<\/span>/);
@@ -521,7 +524,8 @@ test('Analyze menu: between Find and Simulate, built like the others: the task a
   assert.match(sim, /<button id="btn-sim-start" type="button" role="menuitem" data-command="sim\.start" aria-haspopup="dialog"[^>]*><span class="mi-label">Start simulation…<\/span>/);
   assert.match(sim, /<button id="btn-sim-exit" type="button" role="menuitem" data-command="sim\.exit"[^>]*><span class="mi-label">Exit simulation<\/span>/);
   const cmds = readFileSync(join(root, 'src', 'ui', 'commands.ts'), 'utf8');
-  assert.match(cmds, /id: 'analyze\.spof',\s+label: 'Resilience: single-component failures',\s+menuLabel: 'Single-component failures',\s+group: 'Analyze',/);
+  assert.match(cmds, /id: 'analyze\.open',\s+label: 'Open Analyze',\s+group: 'Analyze',[\s\S]{0,200}keys: \{ combos: \[\{ key: 'A', shift: true \}\] \},/);
+  assert.match(cmds, /id: 'analyze\.weak',\s+label: 'Weak spots',\s+group: 'Analyze',/);
   assert.doesNotMatch(cmds, /id: 'sim\.spof'/);
   assert.match(cmds, /id: 'analyze\.addressing',[\s\S]{0,120}keys: \{ combos: \[\{ key: 'i' \}\] \},[\s\S]{0,400}state: \(app\) => needDevices\(app,/);
 });

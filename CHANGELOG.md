@@ -12,6 +12,17 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Changed
+
+* **Analyze is one view.** Opening **Analyze** (menu, `Shift+A`) shows everything at once: **On / off** on the left (every device and cable with a switch, a search, the chips All, Devices, Cables and Off; click a box or cable in the diagram or press `Space` on the selection to toggle it, `Shift+Space` turns all back on, `Ctrl+Z` takes the last switch back), **What breaks** (paths lost, rerouted and kept, in one sentence) and **Weak spots** (the single points of failure, most impact first, each with a **Turn off** that flips its switch) on the right, and **Addressing** at the bottom. What is off is a what-if: the model is not changed and nothing is saved. The diagram draws what is off dashed red, the devices lost besides outlined, and the new way of the rerouted paths.
+* **Addressing: every network opens to its hosts.** A network is collapsed until you open it (a chevron in front of its name, the whole row clickable, `Enter` and `Space`); open, it lists every host with its address and how it is assigned. Conflicts, overlaps and the CSV stay.
+* **Trace path** leaves the Analyze menu's task list but stays: `T`, **Analyze → Trace path…**, or **Trace path to…** in a device's right-click menu (the device is the source); **← Analyze** returns to the one view. **Diagnose selected communication** (`Shift+D`) stays in the command palette.
+* The Analyze menu is **Open Analyze**, **Turn selection off**, **Turn all back on**, **Weak spots**, **Addressing** and **Trace path…**.
+
+### Removed
+
+* The Analyze screens **Overview** (with recent and pinned results), **Outage impact**, **Capacity**, **Design review: requirements** and **Findings** (the findings stay in the **Problems** tab), and **Save as requirement…** in the path trace. The model keys they used (`demands`, `expectations`, `failure_domains`, `experiments`) stay valid and are kept when a file is saved; only their screens are gone.
+
 ### Fixed
 
 * **A static route fails over only when its own interface goes down.** The

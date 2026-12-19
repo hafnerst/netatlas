@@ -69,7 +69,7 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
 
   // ---- FORM-11: the marks are inline icons, not font glyphs
   {
-    app.openAnalyzeOverview();
+    app.openAnalyze();
     await tick(40);
     const mark = q('#ws-icon svg.icon-svg') && q('#sim-badge-mark svg.icon-svg');
     await app.exitWorkspace();
@@ -86,7 +86,7 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
     await tick(40);
     const card = q('#empty-card') as HTMLElement;
     const shown = !card.hidden && rect(card).width > 0;
-    const an = app.command('analyze.overview')!.state(app);
+    const an = app.command('analyze.open')!.state(app);
     const sim = app.command('sim.start')!.state(app);
     check('a model with no device shows the card in the diagram; Analyze and Simulate give the reason', shown && !an.enabled && an.reason === 'Add at least one device first' && !sim.enabled && sim.reason === 'Add at least one device first', `${shown} ${an.reason} ${sim.reason}`);
     click('#ec-add');
@@ -153,7 +153,7 @@ export async function uxGeneral(ctx: SelfTestContext): Promise<void> {
     const item = q('#ws-an-dock [data-an-item]') as HTMLElement | null;
     if (item) app.selectAnalysisItem(item.getAttribute('data-an-item') as string);
     await note();
-    app.runCommand('analyze.findings');
+    app.runCommand('analyze.open');
     await note();
     app.analyzeBack();
     await note();

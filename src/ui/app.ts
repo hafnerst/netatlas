@@ -23,10 +23,8 @@ import { AnalyzeController, AnalyzeHost } from './analyze-controller';
 import { ExpSlot, ExperimentsController, ExperimentsHost } from './experiments-controller';
 import { ArrangeController, ArrangeHost } from './arrange-controller';
 import { TaskHost } from './analyze-task';
-import { AddressingTask } from './addressing-task';
-import { ReviewTask } from './review-task';
+import { OneViewTask } from './onoff-task';
 import { CommTask } from './comm-task';
-import { ResilienceTask } from './resilience-task';
 import { findFocusKey, focusKey } from './focus-key';
 import { DocEntry, DocMenu, docEntriesOf, docTipLines, linkDocIcons } from './doc-links';
 import { GHOST_ID, canHaveDoc, drawGhost } from './doc-ghost';
@@ -75,15 +73,12 @@ import { applyViewState, viewFocus } from '../diagram/saved-view';
 import { ExpRunResult, ExperimentRunner } from '../analysis/sim/experiment';
 import { ExpSelection } from './experiments';
 import { resetDurationDrafts } from './duration-input';
-import { AnalyzeTask, ResilienceMode, ReviewMode, WORKSPACES, Workspace, applyPanels, inWorkspacePanel } from './workspace';
+import { AnalyzeTask, WORKSPACES, Workspace, applyAnalyzeText, applyPanels, inWorkspacePanel } from './workspace';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
 import { AnalysisContext, simTimeText, verdictText } from '../analysis/result';
 import { modelFingerprint } from '../model/fingerprint';
 import { ContextBarState } from './analysis-ui';
-import { HistoryEntry } from './overview';
-import { ExpectationRun } from '../analysis/expectations';
 import { FailureResult, failureRefs } from '../analysis/failure';
-import { OutageRun } from './outage';
 import { focusWindowBody } from './focus-window';
 import { ToolWindowOpts, ToolWindows } from './toolwindow';
 import { SimulationMode } from './simulation-mode';
@@ -159,10 +154,8 @@ export class App {
   /** Auto-arrange in the toolbar (ui/arrange-controller.ts) */
   private readonly arr: ArrangeController;
   /** the Analyze tasks (ui/*-task.ts) */
-  private readonly addr: AddressingTask;
-  private readonly review: ReviewTask;
+  private readonly onoff: OneViewTask;
   private readonly comm: CommTask;
-  private readonly res: ResilienceTask;
   private $: <T extends Element = HTMLElement>(id: string) => T;
   private svg: SVGSVGElement;
   private viewport: SVGGElement;
@@ -200,17 +193,11 @@ export class App {
     this.ex = new ExperimentsController(this.experimentsHost());
     this.arr = new ArrangeController(this.arrangeHost());
     const tasks = this.taskHost();
-    this.addr = new AddressingTask(tasks);
-    this.review = new ReviewTask({
+    this.onoff = new OneViewTask({
       ...tasks,
-      editLock: () => this.editLock(),
-      refusedEdit: (e) => this.refusedEdit(e),
-      afterEdit: (note) => this.afterEdit(note),
-      dialog: (opts) => this.dialog(opts),
-      cancelEditor: () => this.cancelEditor(),
-      gotoIssue: (n) => this.gotoIssue(n),
-      exportOut: (kind, base, what, text, csv) => this.exportOut(kind, base, what, text, csv),
-      traceExpectation: (id) => this.traceExpectation(id),
+      replacePanel: (id, content) => this.replacePanel(id, content),
+      applyHighlight: () => this.applyHighlight(),
+      updateChrome: () => this.updateChrome(),
     });
     this.comm = new CommTask({
       ...tasks,
@@ -221,35 +208,10 @@ export class App {
       renderSide: () => this.renderSide(),
       applyHighlight: () => this.applyHighlight(),
       updateChrome: () => this.updateChrome(),
-      setRequirementForm: (f) => {
-        this.review.form = f;
-      },
       toExperiment: () => this.traceToExperiment(),
     });
-    this.res = new ResilienceTask({
-      ...tasks,
-      inAnalyze: () => this.ws === 'analyze',
-      editLock: () => this.editLock(),
-      refusedEdit: (e) => this.refusedEdit(e),
-      afterEdit: (note) => this.afterEdit(note),
-      dialog: (opts) => this.dialog(opts),
-      exportOut: (kind, base, what, text, csv) => this.exportOut(kind, base, what, text, csv),
-      applyHighlight: () => this.applyHighlight(),
-      replacePanel: (id, content) => this.replacePanel(id, content),
-      renderSide: () => this.renderSide(),
-      renderOutline: () => this.renderOutline(),
-      guarded: (run) => this.guarded(run),
-      cancelEditor: () => this.cancelEditor(),
-      openExperiment: (id) => {
-        if (id) this.ex.sel = { exp: id, list: null, index: -1 };
-        return this.enterExperiments();
-      },
-    });
-    // (in this order: an Inspect next id is asked of each in turn, and each id is one task's)
+    this.an.register('analyze', this.onoff);
     this.an.register('communication', this.comm);
-    this.an.register('resilience', this.res);
-    this.an.register('review', this.review);
-    this.an.register('addressing', this.addr);
     this.$ = <T extends Element = HTMLElement>(id: string): T => {
       const e = doc.getElementById(id);
       if (!e) throw new Error('missing element #' + id);
@@ -551,10 +513,6 @@ export class App {
       if (!this.session) this.showWorkspace('edit');
       else {
         this.renderWorkspace();
-        if (this.ws === 'analyze' && this.an.task === 'resilience' && this.an.modes.resilience === 'single') {
-          const j = this.res.spofJobNow();
-          if (!j.running && j.next < j.cands.length && !j.cancelled) this.res.stepSpofJob();
-        }
         this.applyHighlight();
       }
     }
@@ -936,6 +894,8 @@ export class App {
   }
 
   undo(): void {
+    // in the one Analyze view, what was turned off is taken back first (a view state: no step of the model)
+    if (this.ws === 'analyze' && this.an.task === 'analyze' && this.onoff.undo()) return;
     const serial = this.mdoc ? this.mdoc.undoTop() : 0;
     const step = this.mdoc ? this.mdoc.canUndo() : null;
     if (this.mdoc && this.mdoc.undo()) {
@@ -947,6 +907,7 @@ export class App {
     this.syncLock();
   }
   redo(): void {
+    if (this.ws === 'analyze' && this.an.task === 'analyze' && this.onoff.redo()) return;
     const step = this.mdoc ? this.mdoc.canRedo() : null;
     if (this.mdoc && this.mdoc.redo()) this.afterEdit(stepNote('Redone', step));
     this.syncLock();
@@ -1364,6 +1325,7 @@ export class App {
     // a workspace's marks: an experiment's targets and verdicts, an analysis's subjects
     const wsm = this.ws === 'experiments' ? this.ex.marks() : this.ws === 'analyze' ? this.an.marks() : null;
     this.svg.classList.toggle('has-ws-marks', !!wsm && wsm.size > 0);
+    this.svg.classList.toggle('has-an-marks', !!wsm && Array.from(wsm.values()).some((v) => /\ban-(off|lost|new)\b/.test(v)));
     this.svg.classList.toggle('has-selection', !!keep);
     this.svg.classList.toggle('has-trace', !!tr);
     this.svg.classList.toggle('has-sim', !!failed);
@@ -1397,6 +1359,9 @@ export class App {
       e.classList.toggle('ws-bad', wm.indexOf('ws-bad') >= 0);
       e.classList.toggle('ws-sel', wm.indexOf('ws-sel') >= 0);
       e.classList.toggle('ws-act', wm.indexOf('ws-act') >= 0);
+      e.classList.toggle('an-off', wm.indexOf('an-off') >= 0);
+      e.classList.toggle('an-lost', wm.indexOf('an-lost') >= 0);
+      e.classList.toggle('an-new', wm.indexOf('an-new') >= 0);
       e.classList.toggle('bc-on', !!dom && dom.has(ref));
       e.classList.toggle('bc-off', !!dom && !dom.has(ref) && (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0 || ref.indexOf('relation:') === 0 || ref.indexOf('network:') === 0));
     }
@@ -3529,15 +3494,9 @@ export class App {
     // the duration controls' units and unwritten drafts were the old model's
     resetDurationDrafts();
     // the report's background work and its result
-    this.res.forNewModel();
-    // the evaluations and what was selected in them
-    this.review.forNewModel();
-    this.an.editor = null;
-    this.an.history = [];
-    this.an.explore = null;
+    this.onoff.forNewModel();
     this.an.backStack = [];
     this.an.savedView = null;
-    this.addr.forNewModel();
     // the trace's ends named the old model's objects (its options, as the VRF choice, are kept)
     this.comm.form = { ...this.comm.form, from: '', to: '', service: '' };
     this.an.sels.clear();
@@ -4226,92 +4185,6 @@ export class App {
     }
   }
 
-  // ------------------------------------------------------------ Resilience
-
-  /** Stop the check where it is (the coverage says how far it got). */
-  stopSpofJob(): boolean {
-    return this.res.stopSpofJob();
-  }
-
-  /** Is the check done (for tests)? */
-  spofServiceDone(): boolean {
-    return this.res.spofServiceDone();
-  }
-
-  /**
-   * Analyze → Resilience: single-component failures: the table of the model
-   * as written (sort, filter, Show, Scenario, CSV and text), the service and
-   * requirement impact checked progressively. Nothing changes mode.
-   */
-  openSpof(): void {
-    this.res.openSpof();
-  }
-
-  /**
-   * Prepare components in Outage impact (from the diagram selection, a
-   * single-component failure, a dependency's provider): added when the
-   * condition is empty or has them already; otherwise offered, to add or to
-   * start a new condition with — an existing condition is never replaced
-   * silently. Nothing is evaluated, edited or started.
-   */
-  prepareOutage(refs: string[]): boolean {
-    return this.res.prepareOutage(refs);
-  }
-
-  /** Is the diagram selection something Outage impact takes (a device, cable, interface, relation, or a group with devices)? */
-  outageSelectable(): boolean {
-    return this.res.outageSelectable();
-  }
-
-  /** Analyze outage impact…: the diagram selection prepared in Outage impact (not analyzed until asked). */
-  outageFromSelection(): boolean {
-    return this.res.outageFromSelection();
-  }
-
-  /**
-   * Analyze impact: the condition in the form, compared with the same
-   * configured architecture without it (exact refs; bounded; the result is
-   * frozen with the model it was computed on). Device pairs, when asked,
-   * are traced in slices with Stop. A condition that can't be evaluated —
-   * empty, naming what is no longer in the model, over the limit — is
-   * refused with why; nothing is cut off silently.
-   */
-  runOutage(): OutageRun | null {
-    return this.res.runOutage();
-  }
-
-  /** Prepare an experiment from the outage: its components failed 10 s after the start (one undo step; nothing runs). For recovery and transient behaviour over time. */
-  async outageToExperiment(): Promise<boolean> {
-    return this.res.outageToExperiment();
-  }
-
-  /** Evaluate the stated demands against the stated capacity: in the configured model, and under Capacity's failure condition when one is given. */
-  runCapacity(): boolean {
-    return this.res.runCapacity();
-  }
-
-  /** Configure failure domains…: the editor in the right panel (nothing is evaluated by it). */
-  openDomainsEditor(): void {
-    this.res.openDomainsEditor();
-  }
-
-  /** Cancel the editor shown: a form being filled in goes (the model is unchanged); the editor closes. */
-  private cancelEditor(): void {
-    if (this.an.editor === 'domains' && this.res.domForm) {
-      this.res.domForm = null;
-      this.an.render('results');
-      const b = this.doc.getElementById('dom-add');
-      if (b) b.focus();
-      return;
-    }
-    const was = this.an.editor;
-    this.an.editor = null;
-    if (was === 'requirement') this.review.form = null;
-    this.an.render('results');
-    const b = this.doc.getElementById(was === 'domains' ? 'dom-config' : 'dc-add');
-    if (b) b.focus();
-  }
-
   /** An edit that the lock refused (a safety net: the controls that edit are disabled during a simulation). */
   private refusedEdit(e: unknown): void {
     if (!(e instanceof EditLocked)) throw e;
@@ -4408,7 +4281,7 @@ export class App {
     this.comm.open();
   }
 
-  /** Analyze → Diagnose communication… (Shift+D): see CommTask.diagnoseSelection. */
+  /** Diagnose communication (Shift+D; not in the menu): see CommTask.diagnoseSelection. */
   diagnoseSelection(): void {
     this.comm.diagnoseSelection();
   }
@@ -4451,11 +4324,6 @@ export class App {
   /** The check beside what the simulation recorded of the same communication (CommTask.compare). */
   compareTrace(): boolean {
     return this.comm.compare();
-  }
-
-  /** Keep the check on screen as a saved requirement: Design review's editor with its fields prefilled (nothing entered again, nothing saved yet). */
-  traceToExpectation(): boolean {
-    return this.comm.toExpectation();
   }
 
   /** The check as text, on the clipboard (where the browser refuses: as a text file). */
@@ -4626,38 +4494,11 @@ export class App {
     } else if (opener && this.doc.contains(opener) && !opener.closest('[role="menu"]')) opener.focus();
   }
 
-  // ------------------------------------------------------------ Addressing
-
-  /** Is Addressing in front? */
-  get addressingOpen(): boolean {
-    return this.addr.isOpen;
-  }
-
-  /** Analyze → Addressing (I): see AddressingTask.open. */
-  openAddressing(): void {
-    this.addr.open();
-  }
-
-  /** Refresh: the overview computed again (on a snapshot taken now, when one is chosen). */
-  refreshAddressing(): void {
-    this.addr.refresh();
-  }
+  // ------------------------------------------------------------ the one view's exports
 
   /** Save the network table as "<model>-addressing.csv", downloaded like an exported picture (Addressing's Save CSV). */
   saveAddressingCsv(): boolean {
-    return this.addr.saveCsv();
-  }
-
-  /** An export of a result (kind: csv- or text-, then copy or save): on the clipboard, or downloaded as "<base>.csv" / ".txt". */
-  private exportOut(kind: string, base: string, what: string, text: () => string, csv?: () => string): void {
-    const isCsv = kind.indexOf('csv') === 0 && !!csv;
-    const body = isCsv ? (csv as () => string)() : text();
-    if (/copy$/.test(kind)) void this.copyText(body, `${what} ${/s$/.test(what) ? 'were' : 'was'} copied as ${isCsv ? 'CSV' : 'text'}.`);
-    else {
-      const name = base + (isCsv ? '.csv' : '.txt');
-      downloadText(this.doc, body, name, isCsv ? 'text/csv' : 'text/plain');
-      this.toast(`Exported “${name}”.`);
-    }
+    return this.onoff.addressing.saveCsv();
   }
 
   /** Put text on the clipboard; where the browser refuses, say so (or save it as a file, when `orSave` is given). */
@@ -4671,28 +4512,6 @@ export class App {
       if (orSave) orSave();
       else this.toast('The browser did not allow copying to the clipboard here; use Save CSV instead.');
     }
-  }
-
-  // ------------------------------------------------------------ Design review
-
-  /** Analyze → Design review: requirements (ReviewTask.open). */
-  openDesignChecks(): void {
-    this.review.open();
-  }
-
-  /** Evaluate the saved requirements now (on a snapshot of a running simulation, when one is chosen). */
-  refreshDesignChecks(): ExpectationRun | null {
-    return this.review.refresh();
-  }
-
-  /** Edit a saved requirement: its editor in the right panel (nothing is saved until Save changes). */
-  editRequirement(id: string): void {
-    this.review.edit(id);
-  }
-
-  /** A requirement's communication, checked in Communication (Back returns to it). */
-  private traceExpectation(id: string): void {
-    this.comm.checkRequirement(id);
   }
 
   // ------------------------------------------------------------ bulk port edits
@@ -5040,7 +4859,7 @@ export class App {
       an: () => self.an,
       session: () => self.session,
       mdoc: () => self.mdoc,
-      show: (task, mode) => self.showAnalyze(task, mode),
+      show: (task) => self.showAnalyze(task),
       activeTask: () => self.analyzeTask(),
       snapshot: () => self.analysisSnapshot(),
       barState: (id, context, model, noSnapshot) => self.barState(id, context, model, noSnapshot),
@@ -5061,30 +4880,14 @@ export class App {
       session: () => self.session,
       mdoc: () => self.mdoc,
       inAnalyze: () => self.ws === 'analyze',
-      show: (task, mode) => self.showAnalyze(task, mode),
-      evaluatedRequirements: () => self.review.evaluated(),
-      communicationFrom: (id) => self.comm.from(id),
-      addressingAt: (id) => {
-        self.openAddressing();
-        const run = self.addr.run;
-        const g = run ? run.ov.vrfs.find((x) => x.networks.some((n) => n.id === id)) : undefined;
-        if (g) self.an.selectItem(`net:${g.vrf}|${id}`);
-      },
-      diagnoseSelection: () => self.diagnoseSelection(),
-      prepareOutage: (refs) => void self.prepareOutage(refs),
-      openResilience: (mode) => self.openResilience(mode),
-      openReview: (mode) => self.openReview(mode),
+      show: (task) => self.showAnalyze(task),
       runCommand: (id) => self.runCommand(id),
       readsSnapshot: () => !!self.simulation && self.anSource === 'snapshot',
-      simulating: () => !!self.simulation,
-      outdatedSince: (m) => self.outdatedSince(m),
-      appVersion: () => self.appVersion(),
       refName: (ref) => self.refName(ref),
       select: (ref, reveal) => self.select(ref, reveal),
       toast: (t) => self.toast(t),
       replacePanel: (id, content) => self.replacePanel(id, content),
       simPanelTab: (tab, focus) => self.simPanelTab(tab, focus),
-      cancelEditor: () => self.cancelEditor(),
       applyHighlight: () => self.applyHighlight(),
       updateModeBanner: () => self.updateModeBanner(),
       updateChrome: () => self.updateChrome(),
@@ -5107,19 +4910,9 @@ export class App {
     return this.an.activeTask();
   }
 
-  /** The mode of the task in front ('' for a task without modes). */
-  analyzeMode(): string {
-    return this.an.mode();
-  }
-
   /** The item the task in front shows the evidence of: the one chosen, else the task's default (Communication: see commDefaultItem). */
   analyzeSelection(): string {
     return this.an.selection();
-  }
-
-  /** The session's recent and pinned results (tests). */
-  analysisHistory(): ReadonlyArray<HistoryEntry> {
-    return this.an.history;
   }
 
   /** Select a result item of the task in front (see AnalyzeController.selectItem). */
@@ -5137,39 +4930,73 @@ export class App {
     return this.an.back();
   }
 
-  /** A history action: reopen, pin, unpin, save its record. */
-  historyAction(kind: 'open' | 'pin' | 'unpin' | 'export' | 'forget', id: number): boolean {
-    return this.an.historyAction(kind, id);
-  }
-
-  /** Explore a component's dependencies (null: stop exploring). Nothing is evaluated until Evaluate its failure. */
-  exploreComponent(ref: string | null): void {
-    this.an.exploreComponent(ref);
-  }
-
-  /** Analyze → Overview: where an investigation starts (nothing is computed on opening). */
-  openAnalyzeOverview(): void {
-    this.showAnalyze('overview');
-    const f = this.doc.querySelector('#ws-an-left [data-an-start-task]') as HTMLElement | null;
+  /** Analyze (A): the one view: what is on, what breaks, the weak spots, the addressing. */
+  openAnalyze(): void {
+    this.showAnalyze('analyze');
+    if (this.an.narrow()) this.simPanelTab('setup', false);
+    const f = this.doc.getElementById('onoff-search');
     if (f) f.focus();
   }
 
-  /** Analyze → Resilience in one of its modes (Single-component failures starts its progressive check). */
-  openResilience(mode: ResilienceMode): void {
-    if (mode === 'single') return this.openSpof();
-    if (!this.session) return;
-    this.showAnalyze('resilience', mode);
-    const first = this.doc.querySelector(mode === 'outage' ? '#oi-search' : '#cap-go') as HTMLElement | null;
-    if (first) first.focus();
+  /** Analyze → Weak spots: the one view, at its list of single points of failure. */
+  openWeakSpots(): void {
+    this.showAnalyze('analyze');
+    const h = this.doc.getElementById('onoff-weak-h');
+    if (h) {
+      if (this.an.narrow()) this.simPanelTab('actions', false);
+      h.setAttribute('tabindex', '-1');
+      h.focus();
+    }
   }
 
-  /** Analyze → Design review in one of its modes. */
-  openReview(mode: ReviewMode): void {
-    if (mode === 'requirements') return this.openDesignChecks();
-    if (!this.session) return;
-    this.showAnalyze('review', 'findings');
-    const f = this.doc.getElementById('dc-find-cls');
-    if (f) f.focus();
+  /** Analyze → Addressing (I): the one view, at its networks. */
+  openAddressing(): void {
+    this.showAnalyze('analyze');
+    const h = this.doc.getElementById('an-addr-h');
+    if (h) {
+      if (this.an.narrow()) this.simPanelTab('results', false);
+      h.setAttribute('tabindex', '-1');
+      h.focus();
+    }
+  }
+
+  /** What Undo and Redo take back in the one view ('' none): the steps of turning things off and on. */
+  onOffSteps(): { undo: string; redo: string } {
+    const here = this.ws === 'analyze' && this.an.task === 'analyze';
+    return { undo: here ? this.onoff.canUndo() : '', redo: here ? this.onoff.canRedo() : '' };
+  }
+
+  /** What is off in the one view (tests, commands): the refs. */
+  offRefs(): string[] {
+    return Array.from(this.onoff.off).sort();
+  }
+
+  /** Turn a device or cable off or on in the one view (a what-if: the model is unchanged). */
+  turnOff(ref: string, off = true): boolean {
+    this.showAnalyze('analyze');
+    return this.onoff.set(ref, off);
+  }
+
+  /** Is the selection a device or a cable (what Space can turn off)? */
+  selectionSwitchable(): boolean {
+    const sel = this.session ? this.session.state.selected : null;
+    return !!sel && (sel.indexOf('device:') === 0 || sel.indexOf('link:') === 0);
+  }
+
+  /** Turn the selection off or on (Space): a device or a cable; false when the selection is neither. */
+  toggleSelectionOff(): boolean {
+    const sel = this.session ? this.session.state.selected : null;
+    if (!sel || this.ws !== 'analyze' || this.an.task !== 'analyze') return false;
+    if (!this.onoff.toggle(sel)) {
+      this.toast('Select a device or a cable to turn it off.');
+      return false;
+    }
+    return true;
+  }
+
+  /** Turn all back on (Shift+Space). */
+  turnAllOn(): boolean {
+    return this.onoff.reset();
   }
 
   /**
@@ -5179,7 +5006,7 @@ export class App {
    * experiment goes on. Entering changes nothing in the model and computes
    * nothing; each task keeps its question, its result and its selection.
    */
-  private showAnalyze(task: AnalyzeTask, mode?: ResilienceMode | ReviewMode): void {
+  private showAnalyze(task: AnalyzeTask): void {
     if (!this.session) return;
     const before = this.ws === 'analyze' ? this.an.key() : '';
     if (this.ws === 'analyze' && this.an.task !== task) this.an.leaveTask(this.an.task);
@@ -5189,17 +5016,13 @@ export class App {
       // (a tool window over the workspace goes; Focus, a view aid of every workspace, stays)
       if (this.toolWindow() && this.toolWindow() !== 'focus') this.closeToolWindow();
     }
-    if (mode && task === 'resilience') {
-      if (this.an.modes.resilience === 'single' && mode !== 'single') this.res.pauseSpofJob();
-      this.an.modes.resilience = mode as ResilienceMode;
-    }
-    if (mode && task === 'review') this.an.modes.review = mode as ReviewMode;
     this.an.task = task;
     // back to Communication: the result left there, as it was (marked outdated when the model changed since; never recomputed)
     if (task === 'communication') this.comm.enter();
     const switched = before !== this.an.key();
     if (this.ws !== 'analyze') this.showWorkspace('analyze');
     else this.an.render();
+    applyAnalyzeText(this.doc, task);
     if (switched) this.an.origin = null;
     this.updateModeBanner();
   }
@@ -5964,6 +5787,8 @@ export class App {
       // the shortcuts of the command registry (the same the menus and the palette show)
       for (const c of this.commands) {
         if (!c.keys || (typing && !c.keys.whileTyping) || !matchesKey(c.keys, e)) continue;
+        // (Space belongs to the control that has the focus: a button, a link, a switch; elsewhere it turns the selection off, in Analyze only)
+        if (e.key === ' ' && (this.ws !== 'analyze' || (t && t.closest && t.closest('button, a, summary, [role="switch"], [role^="menuitem"], [tabindex]:not(#canvas)')))) continue;
         e.preventDefault();
         const st = c.state(this);
         if (st.enabled) this.runCommand(c.id);
@@ -6307,6 +6132,10 @@ export class App {
         if (this.mdoc && this.mdoc.setLogicalSide(id, null, side)) this.afterEdit(side ? `${id} (its own port): ${side} side in the Logical view.` : `${id} (its own port): side in the Logical view is automatic.`);
       },
       connect: (id) => this.startConnection('device:' + id),
+      tracePath: (id) => {
+        this.select('device:' + id);
+        this.comm.from(id);
+      },
       edit: (id) => {
         this.select('device:' + id);
         this.editor.revealPlacement();
@@ -6704,6 +6533,8 @@ export class App {
         const target = (e.target as Element).closest('[data-ref]');
         const ref = target ? target.getAttribute('data-ref') : d.ref;
         this.select(ref && ref.indexOf('hub:') === 0 ? 'relation:' + ref.slice(4) : ref, false, ref === d.ref ? d.detail : null);
+        // in Analyze, a device or a cable clicked in the diagram is turned off or on (a what-if; Space does the same to the selection)
+        if (ref && this.ws === 'analyze' && this.an.task === 'analyze' && (ref.indexOf('device:') === 0 || ref.indexOf('link:') === 0)) this.onoff.toggle(ref);
         // during the protocol simulation: Fail this link / Restore link, Show ARP table … at that spot
         if (this.simCtl) {
           const nodeEl = (e.target as Element).closest('.node, g.cable, g.rel, g.hub-rel');

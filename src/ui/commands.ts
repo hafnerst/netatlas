@@ -70,7 +70,7 @@ export function isMac(win: Window | null): boolean {
 export function keyLabel(k: KeySpec | undefined, mac = false): string {
   if (!k) return '';
   const one = (c: KeyCombo): string => {
-    const key = c.key.length === 1 ? c.key.toUpperCase() : c.key;
+    const key = c.key === ' ' ? 'Space' : c.key.length === 1 ? c.key.toUpperCase() : c.key;
     return (c.mod ? (mac ? 'Cmd+' : 'Ctrl+') : '') + (c.shift ? 'Shift+' : '') + key;
   };
   return one(k.combos[0]);
@@ -206,18 +206,53 @@ export function buildCommands(): Command[] {
     },
     // ------------------------------------------------------------- Analyze
     {
-      id: 'analyze.overview',
-      label: 'Analyze overview',
-      menuLabel: 'Overview',
+      id: 'analyze.open',
+      label: 'Open Analyze',
       group: 'Analyze',
       mode: true,
-      keywords: 'start questions landing summary requirements findings recent pinned results history dependencies impact component',
-      state: (app) => needDevices(app, 'Where to start: the questions Analyze answers, what is known about this model (nothing is computed on opening), the selection’s dependencies, recent and pinned results'),
-      run: (app) => app.openAnalyzeOverview(),
+      keys: { combos: [{ key: 'A', shift: true }] },
+      keywords: 'analyze on off what if turn off outage impact failure weak spots single points of failure what breaks addressing overview',
+      state: (app) => needDevices(app, 'Turn devices and cables off and see what breaks; the weak spots; the addressing (Shift+A)'),
+      run: (app) => app.openAnalyze(),
+    },
+    {
+      id: 'analyze.toggle',
+      label: 'Turn selection off or on',
+      menuLabel: 'Turn selection off',
+      group: 'Analyze',
+      keys: { combos: [{ key: ' ', shift: false }] },
+      keyFallback: () => true,
+      keywords: 'switch what if off on outage fail device cable space',
+      state: (app) => {
+        if (!app.session) return off(NO_MODEL);
+        if (app.workspace() !== 'analyze' || app.analyzeTask() !== 'analyze') return off('Open Analyze first (Shift+A), then select a device or a cable');
+        return several(app) || (app.selectionSwitchable() ? on('Turn the selected device or cable off, or back on: a what-if only, the model is not changed (Space)') : off('Select a device or a cable'));
+      },
+      run: (app) => void app.toggleSelectionOff(),
+    },
+    {
+      id: 'analyze.all-on',
+      label: 'Turn all back on',
+      group: 'Analyze',
+      keys: { combos: [{ key: ' ', shift: true }] },
+      keyFallback: () => true,
+      keywords: 'reset what if off on restore everything',
+      state: (app) => (app.workspace() === 'analyze' && app.offRefs().length ? on('Turn everything that is off back on (Shift+Space)') : off(app.session ? 'Nothing is off' : NO_MODEL)),
+      run: (app) => void app.turnAllOn(),
+    },
+    {
+      id: 'analyze.weak',
+      label: 'Weak spots',
+      group: 'Analyze',
+      mode: true,
+      keywords: 'spof single points of failure redundancy partition resilience n-1',
+      state: (app) => needDevices(app, 'The devices and cables whose loss alone cuts something off, most first, each with a Turn off'),
+      run: (app) => app.openWeakSpots(),
     },
     {
       id: 'trace.open',
-      label: 'Communication',
+      label: 'Trace path',
+      menuLabel: 'Trace path…',
       group: 'Analyze',
       mode: true,
       keys: { combos: [{ key: 't' }] },
@@ -228,12 +263,11 @@ export function buildCommands(): Command[] {
     {
       id: 'analyze.diagnose',
       label: 'Diagnose selected communication',
-      menuLabel: 'Diagnose communication',
       group: 'Analyze',
       mode: true,
       keys: { combos: [{ key: 'D', shift: true }] },
-      keywords: 'diagnosis why blocked explain evidence troubleshoot reachability cause selection',
-      state: (app) => several(app) || needDevices(app, 'The communication of the selection, checked at once in Communication: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
+      keywords: 'diagnosis why blocked explain evidence troubleshoot reachability cause selection trace path',
+      state: (app) => several(app) || needDevices(app, 'The communication of the selection, checked at once in the path trace: a device (its one client application to its peer), an interface, or a relation between its ends (Shift+D)'),
       run: (app) => app.diagnoseSelection(),
     },
     {
@@ -253,64 +287,6 @@ export function buildCommands(): Command[] {
       keywords: 'leave end clear remove path exit trace',
       state: (app) => (app.currentTrace() ? on('Remove the communication result and its path from the diagram (Esc in the diagram)') : off('No path is traced')),
       run: (app) => app.exitTrace(),
-    },
-    {
-      id: 'analyze.spof',
-      label: 'Resilience: single-component failures',
-      menuLabel: 'Single-component failures',
-      group: 'Analyze',
-      mode: true,
-      keywords: 'spof single points of failure redundancy partition resilience n-1 csv',
-      state: (app) => needDevices(app, 'Each cable, device and LAG failing alone: the requirements no longer satisfied, the configured dependencies unavailable, the devices disconnected and the relations down'),
-      run: (app) => app.openSpof(),
-    },
-    {
-      id: 'analyze.outage',
-      label: 'Resilience: outage impact',
-      menuLabel: 'Outage impact',
-      group: 'Analyze',
-      mode: true,
-      keywords: 'outage impact what if unavailable maintenance failure scenario failure domain rack room power several components n-2 combined',
-      state: (app) => needDevices(app, 'Choose components to make unavailable and compare the modeled consequences with the architecture without this outage: what stops working, what survives through an alternative, what cannot be established. Nothing in the model is changed'),
-      run: (app) => app.openResilience('outage'),
-    },
-    {
-      id: 'analyze.outage-selection',
-      label: 'Analyze outage impact of the selection…',
-      group: 'Analyze',
-      keywords: 'outage impact selection what if it fails unavailable this component',
-      state: (app) => (!app.session ? off(NO_MODEL) : several(app) || (app.outageSelectable() ? on('Prepares the selected device, cable, interface, relation or group in Resilience → Outage impact; nothing is analyzed until you ask') : off('Select a device, cable, interface, relation or group in the diagram'))),
-      run: (app) => void app.outageFromSelection(),
-    },
-    {
-      id: 'analyze.capacity',
-      label: 'Resilience: capacity',
-      menuLabel: 'Capacity',
-      group: 'Analyze',
-      mode: true,
-      keywords: 'capacity demand bandwidth load overload link speed traffic bounds',
-      state: (app) => needDevices(app, 'The stated demands against the stated capacity of the cables, aggregates and radios on their way, with or without a failure condition (not measured throughput)'),
-      run: (app) => app.openResilience('capacity'),
-    },
-    {
-      id: 'analyze.checks',
-      label: 'Design review: requirements',
-      menuLabel: 'Requirements',
-      group: 'Analyze',
-      mode: true,
-      keywords: 'design checks expectations requirements policy blocked available isolation evaluate',
-      state: (app) => needDevices(app, 'The requirements saved with the model, evaluated statically when you ask: available, blocked (and how it must be enforced), viable dependencies, timing sources'),
-      run: (app) => app.openDesignChecks(),
-    },
-    {
-      id: 'analyze.findings',
-      label: 'Design review: findings',
-      menuLabel: 'Findings',
-      group: 'Analyze',
-      mode: true,
-      keywords: 'consistency findings problems validation warnings design review checks risks contradictions missing',
-      state: (app) => needDevices(app, 'What the consistency checks find in the model, by category, severity and object, with each finding’s consequence and next step'),
-      run: (app) => app.openReview('findings'),
     },
     {
       id: 'analyze.addressing',
@@ -600,6 +576,8 @@ export function buildCommands(): Command[] {
       group: 'Edit',
       keys: { combos: [{ key: 'z', mod: true, shift: false }] },
       state: (app) => {
+        const v = app.onOffSteps().undo;
+        if (v) return on(`Undo: ${v} (Ctrl+Z)`);
         const u = app.mdoc ? app.mdoc.canUndo() : '';
         if (u && app.mdoc && app.mdoc.undoLocked()) return off(`Editing is paused during the simulation: “${u}” can be undone after it`);
         return u ? on(`Undo: ${u} (Ctrl+Z)`) : off(app.mdoc ? 'Nothing to undo' : NO_MODEL);
@@ -612,6 +590,8 @@ export function buildCommands(): Command[] {
       group: 'Edit',
       keys: { combos: [{ key: 'y', mod: true }, { key: 'z', mod: true, shift: true }] },
       state: (app) => {
+        const v = app.onOffSteps().redo;
+        if (v) return on(`Redo: ${v} (Ctrl+Y)`);
         const r = app.mdoc ? app.mdoc.canRedo() : '';
         if (r && app.mdoc && app.mdoc.undoLocked(true)) return off(`Editing is paused during the simulation: “${r}” can be redone after it`);
         return r ? on(`Redo: ${r} (Ctrl+Y)`) : off(app.mdoc ? 'Nothing to redo' : NO_MODEL);

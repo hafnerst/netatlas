@@ -3,48 +3,35 @@ import { ModelDoc } from '../../editor/document';
 import { type SelfTestContext, tick } from './context';
 
 export async function modelReplacement(ctx: SelfTestContext): Promise<void> {
-  const { app, doc, q, check } = ctx;
+  const { app, q, check } = ctx;
   // ---- model replacement: nothing of the old model's results, selections or pending work survives
   {
     app.loadExampleNamed('ot-network.yaml');
     await tick();
-    app.openDesignChecks();
-    app.refreshDesignChecks();
+    app.openAnalyze();
     await tick();
-    const a = q('#dc-status')!.textContent || '';
-    app.openSpof();
+    app.turnOff('device:cell-sw');
     await tick();
+    const a = app.offRefs().join();
     const genA = app.modelGeneration();
-    const running = !app.spofServiceDone();
-    app.runCommand('analyze.checks');
-    await tick();
     await app.enterExperiments();
     app.runExperimentNow('cabinet-outage');
     await app.exitWorkspace();
-    app.runCommand('analyze.checks');
+    app.openAnalyze();
     await tick();
     app.loadExampleNamed('timing-ptp.yaml');
     await tick();
-    const b = q('#dc-status')!.textContent || '';
-    const rows = Array.from(doc.querySelectorAll('[data-an-root] tr[data-exp]')).map((r) => r.getAttribute('data-exp')).join(',');
-    check('another model loaded with Design review in front: its own saved requirements, not evaluated yet (never model A’s verdicts); Analyze stays, bound to it; nothing ran on its own; the session’s history was model A’s and is cleared', /^3 requirements: 2 satisfied, 1 violated/.test(a) && /^4 saved requirements, not evaluated yet\./.test(b) && rows === 'plc-time,plc-time-gm-a,rt-ntp,rt-ntp-gm-a' && app.analyzeTask() === 'review' && !app.simulationOn() && app.analysisHistory().length === 0, `${a} → ${b} [${rows}]`);
-    check('… the old model’s experiment runs, selections and pending work are gone (a new model generation; the report’s job is the new model’s or none)', app.modelGeneration() > genA && app.experimentRuns('cabinet-outage').length === 0 && app.analyzeSelection() === '' && app.experimentRunning() === null);
-    void running;
-    // the consistency findings are the new model's own
-    app.openReview('findings');
-    await tick();
-    const findings = q('#dc-find-h') ? (q('#dc-find-h')!.closest('section') as HTMLElement).textContent || '' : '';
-    check('… and its consistency findings are its own (refreshed with the model)', !!q('#dc-find-h') && !/eng-ws|plc\/registers/.test(findings));
-    app.openDesignChecks();
-    await tick();
-    // an ordinary edit is not a replacement: the result stays, marked outdated
-    app.refreshDesignChecks();
+    check('another model loaded with Analyze in front: everything is on again (never model A’s what-if); Analyze stays, bound to the new model, its switches are its own', a === 'device:cell-sw' && app.offRefs().length === 0 && app.analyzeTask() === 'analyze' && app.workspace() === 'analyze' && !q('#onoff-banner .onoff-banner') && !!q('#onoff-list [data-onoff="device:gm-a"]') && !q('#onoff-list [data-onoff="device:cell-sw"]') && /Everything is on/.test(q('#ws-an-right')!.textContent || ''));
+    check('… the old model’s experiment runs, selections and pending work are gone (a new model generation)', app.modelGeneration() > genA && app.experimentRuns('cabinet-outage').length === 0 && app.analyzeSelection() === '' && app.experimentRunning() === null);
+    // an ordinary edit is not a replacement: what is off stays off, its result follows the edit
+    app.turnOff('link:' + app.session!.model.links[0].id);
     await tick();
     const md = app.mdoc as ModelDoc;
-    md.remove(['links', md.findEntity('link', 'l-drv')!.index], 'Remove cable');
+    const was = app.offRefs().length;
+    md.remove(['links', md.findEntity('link', app.session!.model.links[1].id)!.index], 'Remove cable');
     (app as unknown as { afterEdit(n?: string): void }).afterEdit();
     await tick();
-    check('an ordinary edit keeps the evaluation, marked outdated (Refresh computes it again), never cleared', /4 requirements/.test(q('#dc-status')!.textContent || '') && !!q('[data-an-root] .an-outdated'));
+    check('an ordinary edit keeps what is off, and the answer follows the model', was === 1 && app.offRefs().length === 1 && !!q('#onoff-banner .onoff-banner'));
     app.undo();
     await app.exitWorkspace();
     md.markSaved();

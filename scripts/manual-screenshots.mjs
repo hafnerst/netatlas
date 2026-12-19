@@ -253,17 +253,25 @@ async function main() {
       await save('port-vlans', { x: side.x, y, w: side.w, h: Math.min(box.y + box.h + 8, side.y + side.h) - y }, { quality: 70 });
     }
 
-    // Addressing of the addressing example, with one network's details in the evidence panel
+    // Addressing of the addressing example, with one network opened to its hosts
     {
       const ex = 'addressing.yaml';
       await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(ex)}), netatlas.setView("logical"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
-      await page.eval(`document.getElementById('btn-addressing').click(), netatlas.selectAnalysisItem('net:|corp', false), true`);
+      await page.eval(`document.getElementById('btn-addressing').click(), document.querySelector('.addr-row[data-addr-net="corp"]').click(), true`);
+      // (the bottom panel at its largest, so that the opened network's hosts show)
+      await page.eval(`document.getElementById('dock-splitter').focus(), true`);
+      await page.key('End', 'End', 35);
+      await page.settle(150);
+      // (the network table at the top of the bottom panel: the filter and issue lines scrolled away; the other networks stay collapsed)
+      await page.eval(`(() => { const d = document.getElementById('ws-an-dock'); const t = document.querySelector('#an-addressing .addr-vrf'); d.scrollTop = t.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop - 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), true`);
       await page.settle(300);
-      // Analyze: the network table at the bottom, the selected network's members on the right
-      await save('addressing', around([await page.rect('#sim-dock'), await page.rect('#side')], 0), { scale: 0.58, quality: 36 });
+      // Analyze: the network table at the bottom, the corp network opened to its hosts
+      await save('addressing', around([await page.rect('#sim-dock')], 0), { scale: 0.58, quality: 36 });
+      // (back to the height it had: none was set before, so the default; the larger size must not leak into the pictures after it)
+      await page.eval(`netatlas.setDockHeight(null), true`);
       await page.eval(`netatlas.exitWorkspace().then(() => true)`);
       await page.settle(100);
     }
@@ -300,19 +308,15 @@ async function main() {
       await page.settle(100);
     }
 
-    // Resilience: single-component failures of the enterprise WAN, the firewall's evidence on the right
+    // Analyze: the one view of the enterprise WAN with the firewall turned off: the switches, what breaks, the weak spots, the addressing (the manual's figure "spof")
     {
       await page.eval('netatlas.loadExample(0), netatlas.setView("physical"), true');
       await page.eval("document.getElementById('toast').hidden = true");
-      await page.eval(`netatlas.openSpof(), true`);
+      await page.eval(`netatlas.openAnalyze(), netatlas.turnOff('device:hq-fw'), true`);
       await page.mouse('mouseMoved', 700, 890);
-      // the impact is checked in steps: the picture shows it done
-      for (let k = 0; k < 200 && !(await page.eval('netatlas.spofServiceDone()')); k++) await page.settle(100);
-      await page.eval(`netatlas.selectAnalysisItem('spof:device:hq-fw', false), true`);
-      // (no focus ring on the filter box that opening the task focused)
       await page.eval(`document.activeElement && document.activeElement.blur && document.activeElement.blur(), true`);
       await page.settle(250);
-      await save('spof', around([await page.rect('#sim-dock'), await page.rect('#side')], 0), { scale: 0.55, quality: 30 });
+      await save('spof', await page.rect('main'), { scale: 0.5, quality: 32 });
       await page.eval(`netatlas.exitWorkspace().then(() => true)`);
       await page.settle(100);
     }

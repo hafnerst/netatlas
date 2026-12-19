@@ -1,12 +1,11 @@
 /**
- * What the Analyze tasks (Communication, Resilience, Design review,
- * Addressing) share: the interface AnalyzeController asks a task through,
- * and what every task needs of the app.
+ * What the Analyze tasks (the one view, the path trace) share: the
+ * interface AnalyzeController asks a task through, and what every task needs
+ * of the app.
  *
- * Each task is a module of its own (comm-task.ts, resilience-task.ts,
- * review-task.ts, addressing-task.ts): its question, its result, its
- * panels and its actions. App builds them and registers them with the
- * controller.
+ * Each task is a module of its own (onoff-task.ts, comm-task.ts): its
+ * question, its result, its panels and its actions. App builds them and
+ * registers them with the controller.
  */
 import type { AnalysisContext } from '../analysis/result';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
@@ -15,19 +14,14 @@ import type { ModelDoc } from '../editor/document';
 import type { Model } from '../model/types';
 import type { AnalyzeController, AnalyzeParts } from './analyze-controller';
 import type { ContextBarState } from './analysis-ui';
-import type { HistoryEntry } from './overview';
-import type { AnalyzeTask, ResilienceMode, ReviewMode } from './workspace';
+import type { AnalyzeTask } from './workspace';
 
 /** One task of the Analyze workspace, as AnalyzeController asks it. */
 export interface AnalyzeTaskModule {
   /** its three panels, in the mode in front */
   parts(): AnalyzeParts;
-  /** the result it shows (its history entry follows it; null: none) */
-  result(): unknown;
-  /** a history entry's result put back (before the task is shown) */
-  reopen(h: HistoryEntry): void;
-  /** a history entry's answer as text, for its offline record */
-  recordBody(h: HistoryEntry, outdated: boolean): string;
+  /** what it marks in the diagram: ref → classes (an-off, an-lost, an-new) */
+  marks?(): Map<string, string>;
   /** the item it shows when none is chosen ('' none) */
   defaultItem?(): string;
   /** its actions of the evidence's Inspect next (false: not one of its) */
@@ -44,7 +38,7 @@ export interface TaskHost {
   session(): Session | null;
   mdoc(): ModelDoc | null;
   /** enter Analyze with a task (or switch to it there) */
-  show(task: AnalyzeTask, mode?: ResilienceMode | ReviewMode): void;
+  show(task: AnalyzeTask): void;
   /** the task in front ('' when Analyze is not) */
   activeTask(): AnalyzeTask | '';
   /** the snapshot a new analysis uses (null: the configured model) */
