@@ -24,21 +24,22 @@ export interface AnalysisSupport {
 }
 
 /**
- * The static analyses (Analyze, the consistency checks): what each
- * evaluates from the configured model or a simulation snapshot, and what
- * only the simulation (or nothing in NetAtlas) establishes.
+ * The analyses (Analyze, Trace path, the design report): what each
+ * evaluates from the configured model or a simulation snapshot (the failover
+ * time: from a private simulation of the configured model), and what only
+ * the simulation (or nothing in NetAtlas) establishes.
  */
 export const ANALYSIS_SUPPORT: readonly AnalysisSupport[] = [
   {
     id: 'trace',
-    name: 'Path tracing (Communication)',
+    name: 'Path tracing (Trace path)',
     does: 'Longest-prefix forwarding over connected networks, static routes (distance, metric, recursive next hops) and the routes of enabled routing protocols’ adjacencies through the routing-policy subset (advertised prefixes, a default route, redistribution with its origin history, ordered import/export filters, BGP’s one best path: local preference, AS path, eBGP over iBGP, cost, BGP Identifier); the IGPs’ default metrics (OSPF reference bandwidth, IS-IS 10, EIGRP’s composite metric) and their equal-cost paths (up to the device’s maximum paths, 4), VRFs, VRRP / HSRP holders, tunnels with their traced underlay, the layer-2 way through VLANs and Wi-Fi networks; the filtering decision of network policies (routers, Layer 3 switches, firewalls) Security gateways and an inline IDS/IPS’s block list for a given service; NAT of container bridges.',
     not: 'the NAT service’s translations (the simulation applies them), policy-based routing, MPLS label forwarding, multicast forwarding (the simulation forwards multicast), spanning-tree blocking (the cable way is the shortest one through layer-2 devices), an IDS/IPS that has failed open (a state of the simulation).',
   },
   {
     id: 'policy',
     name: 'Network policy',
-    does: 'One engine for Communication, Design review and the simulation: a router’s, Layer 3 switch’s or firewall’s ordered rules (addresses and objects, protocol, ports, interfaces and zones, an explicit default action), the rule that decided named (also for the packets of relations and tunnels through it, and IP protocols without ports by `proto: any` rules and the default action, tracked by address pair and IP protocol number); a firewall without one: its relations and allow list. A rule naming a device: that device’s addresses, checked against the device the traffic reaches (an address several devices have and no owner known: undecided, never permitted).',
+    does: 'One engine for the path trace, the design report and the simulation: a router’s, Layer 3 switch’s or firewall’s ordered rules (addresses and objects, protocol, ports, interfaces and zones, an explicit default action), the rule that decided named (also for the packets of relations and tunnels through it, and IP protocols without ports by `proto: any` rules and the default action, tracked by address pair and IP protocol number); a firewall without one: its relations and allow list. A rule naming a device: that device’s addresses, checked against the device the traffic reaches (an address several devices have and no owner known: undecided, never permitted).',
     not: 'a rule by source port for a trace (the client’s port is chosen at run time: undecided; the simulation decides it per packet), a return decision statically (the simulation keeps a stateful policy’s sessions); application identification, TLS inspection, user identities, NAT rules, VLAN ACLs.',
   },
   {
@@ -68,14 +69,20 @@ export const ANALYSIS_SUPPORT: readonly AnalysisSupport[] = [
   {
     id: 'dependencies',
     name: 'Service dependencies',
-    does: 'Only what the model configures: application peers, MQTT brokers, resolvers, DHCP (a server on the client’s broadcast domain with a scope for it, or an IPv4 relay whose way passes the path, the policy and the listener both ways), timing sources, syslog senders and AAA clients; compared under a failure; a component’s Depends on, Used by and Failure affects.',
+    does: 'Only what the model configures: application peers, MQTT brokers, resolvers, DHCP (a server on the client’s broadcast domain with a scope for it, or an IPv4 relay whose way passes the path, the policy and the listener both ways), timing sources, syslog senders and AAA clients; shown by the contextual focus on an application, and the Experiments’ scope Targets and their dependencies.',
     not: 'dependencies nobody wrote down, business importance, DHCPv6 relays (DHCPv6 is served on the client’s link only), the remaining lease time of addresses already given.',
   },
   {
     id: 'failure',
-    name: 'Resilience: failures, outage impact, capacity',
-    does: 'Single-component failures (each cable, device and LAG alone) with separate measures: requirements no longer satisfied, configured dependencies unavailable, devices disconnected, relations unavailable; outage impact of up to 64 components you choose (devices, cables, interfaces, relations; a group by its devices; a saved failure domain as an optional shortcut), compared with the same configured architecture without the outage, what was assumed told apart from what follows from it: dependencies, every saved expectation (availability and isolation), reachability of device pairs in a scope, and the stated traffic against the stated capacity, also without a failure (cables, an aggregate’s surviving members, shared radios; overload although still carried said apart).',
-    not: 'business criticality, probabilities, production availability, protocol convergence, recovery times and transient loss (Experiments), combinations beyond the condition given, a hypothetical outage on a simulation snapshot, a network or an application unavailable on its own; throughput, queues, delay and hardware forwarding limits; a spread of traffic over equal-cost paths or bundle members (both an equal split and all on one path are evaluated).',
+    name: 'Failures: what breaks, weak spots, capacity',
+    does: 'The devices and cables turned off together in Analyze (On / off), compared with the same configured architecture without them: the paths — ordered pairs of addressed devices, at most 600 — lost, rerouted and kept, the devices lost besides, and the static routes blackholed behind a switch (a static route fails over only when its own interface goes down). Single-component failures (each cable, device and LAG alone: the weak spots, also in the design report): the devices each one cuts off and the relations it takes down, counted apart. The stated traffic against the stated capacity in the design report (cables, an aggregate’s members, shared radios; overload although still carried said apart).',
+    not: 'the services and requirements a single failure or the set turned off breaks (requirements are evaluated without a failure, in the design report and in Experiments), business criticality, probabilities, production availability, protocol convergence, recovery times and transient loss (the failover time and Experiments measure them in the simulation), combinations beyond the condition given, a hypothetical outage on a simulation snapshot, a network or an application unavailable on its own; throughput, queues, delay and hardware forwarding limits; a spread of traffic over equal-cost paths or bundle members (both an equal split and all on one path are evaluated).',
+  },
+  {
+    id: 'failover',
+    name: 'Failover time (How long until it notices)',
+    does: 'Not static: for the devices and cables turned off in Analyze, a private protocol simulation of the model (its own timers) settles, the set goes off at once, and the simulation runs until it is quiet again (at most 5 minutes of simulated time and a work budget): when each mechanism detected the failure and switched over (ports, routing sessions and adjacencies such as OSPF, BGP and IS-IS, BFD, LACP, redundancy groups such as VRRP and HSRP, static routes, a blackholed one as never), with its configured bound, and when the lost and rerouted paths answered pings again (at most 24 paths).',
+    not: 'real devices’ timers, hardware detection and forwarding-table programming times, a path the simulation could not probe (said as not measured, never guessed), failures that do not happen all at once, the timing of a running simulation (it always starts from the configured model).',
   },
   {
     id: 'timing',

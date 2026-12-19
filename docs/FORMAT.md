@@ -234,7 +234,7 @@ common slips such as `name:` or `addresses:` the key that is meant), so
 typos never silently disappear. That includes `scenarios:` and
 `risk_groups:`, which earlier development versions had: the protocol
 simulation replaces the scenarios, and a file that still has them gets them
-reported; delete them ([removed keys](#keys-and-values-that-were-removed)). Put any custom data under `attrs:`: every value is in the Details tab, the design report and the cable and port plan, Find searches it, and a value with an IP, prefix or MAC is also drawn on the diagram.
+reported; delete them ([removed keys](#keys-and-values-that-were-removed)). Put any custom data under `attrs:`: every value is in the Details tab, the design report and the cable and port plan, Find and the Objects filter search it, a value with an IP, prefix or MAC is also drawn on the diagram, and so is any key that [`show_attrs`](#attributes-on-the-diagram-show_attrs) names (on device boxes and cable labels).
 
 ## Configure once, derive elsewhere
 
@@ -716,7 +716,7 @@ not above high, with or without spaces around the dash (`8000-8080`,
 
 **A bad part** is a part that is no port or range (`web`), a number outside
 1–65535 (`70000`, `0`) or a reversed range (`90-80`). A bad part matches
-nothing, in the static analysis (Analyze, Trace path, Communication) and in
+nothing, in the static analysis (Analyze and Trace path) and in
 the simulation alike; the other parts of its list still match. A range with
 one bad end (`100-70000`) is bad as a whole: it does not match the ports
 below the bad end. What validation says about it:
@@ -3135,8 +3135,8 @@ demands:
 traced from its source to its destination like Trace path; the traffic
 animation shows equal-cost paths sharing it equally.
 
-**Capacity.** The design report and Experiments compare the
-stated traffic with the stated capacity before and after a failure: the
+**Capacity.** The design report compares the stated traffic with the
+stated capacity of the configured model (no failure applied): the
 demands, and the applications with an `interval` (their sizes, written or
 the profile's defaults; payload rates). A resource is counted once: a cable
 (its `speed`; VLANs and tunnels riding it share it), an aggregate (the
@@ -3160,7 +3160,8 @@ power, a shared conduit, a shared provider. Membership is explicit: a
 group of the diagram is never a failure domain by itself (it may stay
 purely organizational), only one written here is. A failure domain is
 analysis data: a saved expectation can name it as its failure condition,
-and the design report lists it. Analyze has no screen for it (turn the
+an experiment can take it as its scope, and the design report lists it.
+Analyze has no screen for it (turn the
 devices and cables off one by one in the one view). It is a what-if
 condition, never a probability, and a file means the same network with or
 without it.

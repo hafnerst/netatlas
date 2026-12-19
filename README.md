@@ -28,8 +28,8 @@ of real devices.
 | Area | What you can do |
 |---|---|
 | **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
-| **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). |
-| **Analyze** | Ask a question and inspect its evidence: whether an application or service can communicate (Communication), what stops working when you turn devices and cables off, and which single components are weak spots (one Analyze view with its switches), and where addresses conflict or are allocated, every network opening to its hosts (Addressing); the consistency checks are in the Problems tab. |
+| **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
+| **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots, and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate and shows the evidence of each hop; the consistency checks are in the Problems tab. |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
 | **Share** | Save the model as YAML, open it on any other machine, copy a link that opens the model in NetAtlas, or a view-only link that opens it without editing (the model is inside the link: nothing is uploaded; view only is a convenience, not protection), and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. A **design report** (diagrams, inventory, addressing, VLANs, routing, services, security, resilience and findings) for a design review, and a **cable and port plan** (with cable and port lists as CSV) for installation and testing, each as one printable HTML file or an A4 PDF with bookmarks and vector diagrams. |
 
@@ -119,8 +119,8 @@ What this does **not** establish: enumeration, addressing, arbitration,
 collisions, framing, timing, bandwidth, acknowledgements or replies of the
 technology or its protocol, what an adapter does when it converts between technologies, or any
 electrical behaviour. The data has no content, and its size is only a
-label. Analyze (paths, outage impact, requirements) and the experiments
-cover the IP side only. Details are in
+label. Analyze (what breaks, weak spots, failover time), the path trace and
+the experiments cover the IP side only. Details are in
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md#non-ip-interconnects) and
 [docs/FORMAT.md](docs/FORMAT.md).
 
@@ -198,7 +198,7 @@ hardware would:
 | Level | What it is | What it establishes |
 |---|---|---|
 | **Model and visualize** | What you draw and write: devices, connections, configuration | What the architecture *is meant to be*, with its contradictions found by validation and the consistency checks. A drawn connection is not proof that anything communicates over it. |
-| **Analyze** | Static evaluation of the configured model or of a frozen simulation snapshot | Whether the configuration *allows* a communication (addresses, names, path, policy, listener, each said apart), what an outage takes away, whether requirements hold. Static feasibility is not proof that an application completes. |
+| **Analyze** | Static evaluation of the configured model or of a frozen simulation snapshot | Whether the configuration *allows* a communication (addresses, names, path, policy, listener, each said apart), what turning devices and cables off takes away, which single components are weak spots. Static feasibility is not proof that an application completes. |
 | **Simulate** | Supported exchanges played over simulated time | What *that modeled exchange* observed: its messages, tables and outcome. Not what other exchanges, real implementations or real timing would do. An illustrative non-IP transfer is not proof that the real protocol would complete. |
 
 Behaviour NetAtlas does not support is reported as a limitation. It is not
@@ -218,9 +218,13 @@ right and the evidence of what you select beside it. Every result gives its verd
 with its context, coverage and limits. It never changes the model and never
 sends anything.
 
-![Analyze → Communication in the dark theme: the question on the left, the answer and what is established at the bottom, the evidence of a hop on the right, and the path marked in the physical view of a hybrid cloud](docs/img/readme-analysis.png)
+![The one Analyze view in the dark theme: the switches of every device and cable on the left with one cable off, the diagram with what is lost marked, and on the right what breaks and how long until the network notices, with two static routes that never notice](docs/img/readme-analyze.png)
 
-*Analyze → Communication on `hybrid-cloud.yaml`: the question on the left, the answer once at the bottom with what is established (addresses, path, policy) and what a static check does not establish, a hop’s decision evidence on the right; the path marked in the diagram.*
+*Analyze on `enterprise-campus.yaml` with the cable between core and distribution turned off: four devices lost; the ports notice at once, and the access points' static default routes behind the switch never notice (the traffic is lost until someone fixes it). The weak spots and the addressing follow below.*
+
+![Trace path in the dark theme: the question on the left, the answer and what is established at the bottom, the evidence of a hop on the right, and the path marked in the physical view of a hybrid cloud](docs/img/readme-analysis.png)
+
+*Trace path on `hybrid-cloud.yaml`: the question on the left, the answer once at the bottom with what is established (addresses, path, policy) and what a static check does not establish, a hop’s decision evidence on the right; the path marked in the diagram.*
 
 **Simulation** runs the architecture over time. The network starts like a
 freshly booted one, and you can watch protocol exchanges, adjacencies and
@@ -309,8 +313,8 @@ places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |
 |---|---|---|---|
-| [`enterprise-wan.yaml`](examples/enterprise-wan.yaml) (IP) | HQ and two branches: IPsec, GRE and OSPF over internet uplinks, eBGP to two ISPs, VRRP, LACP, a WireGuard backup | Analyze → Communication from `hq-fw` to `hq-log` (two equal-cost paths); Resilience → Outage impact of `hq-core1`; start the simulation and watch the tunnels and adjacencies come up | Routing databases are abstracted; timing is modeled, not measured |
-| [`ot-network.yaml`](examples/ot-network.yaml) (IP, industrial) | A PLC, HMI, MQTT broker, protocol gateway, TAP and passive IDS in an OT cell next to the IT side | Communication from `hmi/poll` to the PLC; the broker's outage takes the MQTT clients' dependencies; the saved experiment *Telemetry and polling while the cell cabinet is down* | Modbus TCP and other industrial protocols are application labels over TCP/UDP: their contents are not modeled |
+| [`enterprise-wan.yaml`](examples/enterprise-wan.yaml) (IP) | HQ and two branches: IPsec, GRE and OSPF over internet uplinks, eBGP to two ISPs, VRRP, LACP, a WireGuard backup | Trace path (`T`) from `hq-fw` to `hq-log` (two equal-cost paths); in Analyze (`Shift+A`), turn `hq-core1` off and see what breaks and how long until OSPF and VRRP notice; start the simulation and watch the tunnels and adjacencies come up | Routing databases are abstracted; timing is modeled, not measured |
+| [`ot-network.yaml`](examples/ot-network.yaml) (IP, industrial) | A PLC, HMI, MQTT broker, protocol gateway, TAP and passive IDS in an OT cell next to the IT side | Trace path from `hmi/poll` to the PLC; turn the broker off in Analyze and see which paths are lost; the saved experiment *Telemetry and polling while the cell cabinet is down* | Modbus TCP and other industrial protocols are application labels over TCP/UDP: their contents are not modeled |
 | [`vme-rack.yaml`](examples/vme-rack.yaml) (non-IP and mixed) | A VME64x crate: boards on a shared VMEbus backplane, an SRIO fabric through a switch card (`opaque_transit`), a MIL-STD-1553 bus, a CAN bus, RS-232 and USB, next to the Ethernet side that a VME switch board gives every board | Filter the physical view to IP or non-IP; start the simulation and watch the interconnects' own illustrative traffic; **Send illustrative data** from the 1553 bus controller; fail an interconnect or a port and see where data stops; the IP side's telemetry polls | Interconnects carry illustrative data only (no bus protocol, arbitration or timing), and the IP side never uses them |
 
 ### Open a model from a web server
@@ -453,7 +457,7 @@ Important boundaries:
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.10) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.11) and the
   model format version are independent.
 
 ## Development

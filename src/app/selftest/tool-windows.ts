@@ -12,7 +12,7 @@ export async function toolWindows(ctx: SelfTestContext): Promise<void> {
     const yamlBefore = app.exportText();
     const menuIds = (id: string): string[] => Array.from(doc.querySelectorAll(`#${id} [data-command]`)).map((e) => e.getAttribute('data-command') || '');
     check(
-      'Analyze holds Overview, Communication (with Diagnose communication and Clear path trace), Resilience (single-component failures, outage impact, capacity), Design review (requirements, findings), Addressing, then Focus… and Exit focus; Simulate holds Start simulation…, Experiments… and Exit simulation',
+      'Analyze holds Open Analyze, Turn selection off, Turn all back on, Weak spots, Addressing, Trace path… and Clear path trace, then Focus… and Exit focus; Simulate holds Start simulation…, Experiments… and Exit simulation',
       menuIds('analyze-menu').join(' ') === 'analyze.open analyze.toggle analyze.all-on analyze.weak analyze.addressing trace.open trace.exit focus.window focus.exit' && menuIds('simulate-menu').join(' ') === 'sim.start sim.experiments sim.exit' && Array.from(doc.querySelectorAll('#analyze-menu [data-command]')).every((e) => (e.getAttribute('data-command') === 'focus.window') === e.hasAttribute('aria-haspopup')),
       menuIds('analyze-menu').join(' ') + ' | ' + menuIds('simulate-menu').join(' '),
     );
