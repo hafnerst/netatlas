@@ -17163,6 +17163,7 @@ exports.traceEndText = traceEndText;
 exports.parseService = parseService;
 exports.tracePath = tracePath;
 exports.returnRequest = returnRequest;
+exports.nextHopAnswer = nextHopAnswer;
 exports.vipHolder = vipHolder;
 exports.portsOf = portsOf;
 exports.tunnelRelation = tunnelRelation;
@@ -17563,9 +17564,12 @@ if (!h.gateway) {
 const net = hop.networks[0];
 return [{ hops: before.concat(hop), end: { kind: 'delivered', device: at.device, network: net } }];
 }
-if (!w.destInModel)
+const ans = nextHopAnswer(model, at.device, h.iface, h.gateway, w.ctx);
+if (!w.destInModel && !ans.known)
 return [{ hops: before.concat(hop), end: { kind: 'exits', device: at.device, gateway: (0, ipmath_1.formatAddr)(h.gateway) } }];
-const detail = `the next hop ${(0, ipmath_1.formatAddr)(h.gateway)} is not an address of a device in the model`;
+const detail = ans.known
+? ans.detail + (h.entry.kind === 'static' ? `; the static route stays in use while ${h.iface} is up, so the traffic is lost (no floating route takes over)` : '')
+: `the next hop ${(0, ipmath_1.formatAddr)(h.gateway)} is not an address of a device in the model`;
 why.stop = detail;
 return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'unresolved', detail } }];
 }
@@ -17794,6 +17798,31 @@ return out.sort((x, y) => cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface)
 }
 function up(ctx, device, iface) {
 return !ctx.up || ctx.up(device, iface);
+}
+function nextHopAnswer(model, device, iface, gateway, ctx) {
+const own = model.index.interfaces.get((0, types_1.ifaceKey)(device, iface));
+const conn = (0, routing_1.connectedIn)(model, device, ctx).filter((c) => c.iface === iface);
+const outNet = conn.filter((c) => (0, ipmath_1.inPrefix)(c.net, gateway)).sort((a, b) => b.net.prefix - a.net.prefix)[0] || conn[0];
+const vlan = outNet ? vlanOfNet(model, outNet.net) : undefined;
+const now = holders(model, gateway, ctx, device);
+const reasons = [];
+for (const o of now) {
+if (own && own.type === 'tunnel')
+return { ok: true, known: true, detail: '' };
+const seg = l2Segment(model, ctx, { device, iface }, { device: o.device, iface: o.iface }, vlan);
+if (seg.kind !== 'none')
+return { ok: true, known: true, detail: '' };
+reasons.push(`${o.device}:${o.iface} is not reachable from ${device}:${iface} (${seg.detail})`);
+}
+if (!now.length && vipHolder(model, gateway, ctx, device))
+return { ok: true, known: true, detail: '' };
+const before = holders(model, gateway, {}, device);
+if (!now.length && !before.length && !vipHolder(model, gateway, {}, device))
+return { ok: true, known: false, detail: '' };
+for (const o of before)
+if (!up(ctx, o.device, o.iface))
+reasons.push(`${o.device}:${o.iface} is down`);
+return { ok: false, known: true, detail: `the next hop ${(0, ipmath_1.formatAddr)(gateway)} does not answer on ${iface}: ${reasons.length ? reasons.join('; ') : 'no interface with the address is up'}` };
 }
 function vipHolder(model, a, ctx, except) {
 const own = (g) => (0, routing_1.connectedOf)(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
@@ -40557,7 +40586,7 @@ return Array.from(s).sort();
 function whatIf(model, entries, opts = {}) {
 const fc = opts.exact ? exactCondition(model, entries) : (0, failure_1.failureCondition)(model, entries);
 const scope = opts.exact ? `Outage of ${entries.map((e) => e.slice(e.indexOf(':') + 1)).join(', ')}` : fc.domains.length === 1 && entries.length === 1 ? `Failure domain ${fc.domains[0]}` : `Failure of ${entries.join(', ')}`;
-const out = { entries: entries.slice(), refs: fc.refs, unknown: fc.unknown, domains: fc.domains, tooLarge: fc.refs.length > exports.WHATIF_MAX, result: null, summary: null, structural: null, deps: [], expectations: [], info: (0, result_1.resultInfo)((0, result_1.configuredContext)(scope)) };
+const out = { entries: entries.slice(), refs: fc.refs, unknown: fc.unknown, domains: fc.domains, tooLarge: fc.refs.length > exports.WHATIF_MAX, result: null, summary: null, structural: null, blackholed: [], deps: [], expectations: [], info: (0, result_1.resultInfo)((0, result_1.configuredContext)(scope)) };
 if (out.tooLarge || !fc.refs.length) {
 out.info.limits.push(out.tooLarge ? `The condition fails ${fc.refs.length} components; at most ${exports.WHATIF_MAX} are evaluated together.` : 'Nothing of the model fails.');
 return out;
@@ -40565,6 +40594,7 @@ return out;
 const res = (0, failure_1.simulate)(model, fc.refs);
 out.result = res;
 out.summary = (0, failure_1.summarize)(model, res);
+out.blackholed = (0, failure_1.blackholedUnder)(model, res);
 const cand = { kind: 'device', ref: fc.refs[0], fail: fc.refs };
 out.structural = (0, failure_1.structuralImpact)(model, cand, res);
 const deps = opts.deps || (0, dependencies_1.serviceDependencies)(model);
@@ -40586,7 +40616,7 @@ const sp = (0, failure_1.scopePairs)(model, opts.reach, relevantDevices(model, d
 const pairs = (0, failure_1.lostPairs)(model, res, sp.pairs);
 out.reach = { pairs, coverage: { checked: sp.pairs.length, eligible: sp.eligible, unit: 'device pairs', truncated: sp.omitted.length > 0, omitted: sp.omitted.length ? `${sp.omitted.length} device${sp.omitted.length === 1 ? '' : 's'} beyond the limit (${sp.omitted.slice(0, 6).join(', ')}${sp.omitted.length > 6 ? ' …' : ''})` : undefined } };
 }
-out.info = (0, result_1.resultInfo)((0, result_1.configuredContext)(scope), ['The failure propagates as the failure analysis models it: devices take their interfaces and cables down, aggregates and redundancy groups degrade or fail over, relations fail with their underlay, static routes with their next hop.', 'The baseline is the configured model with nothing failed.'], ['Convergence and recovery times, timers and transient loss.', 'Probabilities: a what-if is a condition, not a reliability estimate.', 'Runtime behaviour of the services (sessions, retries, caches, lease renewals in progress).', 'Capacity is the stated traffic against the stated speeds: no queues, delay or hardware limits; a spread over equal-cost paths or bundle members is not assumed.'], out.reach ? out.reach.coverage : undefined);
+out.info = (0, result_1.resultInfo)((0, result_1.configuredContext)(scope), ['The failure propagates as the failure analysis models it: devices take their interfaces and cables down, aggregates and redundancy groups degrade or fail over, relations fail with their underlay. A static route is withdrawn (a floating route takes over) only when its own interface goes down; while that interface is up it stays in use even when its next hop failed behind a switch, and the traffic to it is lost.', 'The baseline is the configured model with nothing failed.'], ['Convergence and recovery times, timers and transient loss.', 'Probabilities: a what-if is a condition, not a reliability estimate.', 'Runtime behaviour of the services (sessions, retries, caches, lease renewals in progress).', 'Capacity is the stated traffic against the stated speeds: no queues, delay or hardware limits; a spread over equal-cost paths or bundle members is not assumed.'], out.reach ? out.reach.coverage : undefined);
 return out;
 }
 function exactCondition(model, refs) {
@@ -40890,6 +40920,7 @@ __defs["analysis/failure"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.REACH_MAX_PAIRS = void 0;
 exports.failableRef = failableRef;
+exports.blackholedUnder = blackholedUnder;
 exports.simulate = simulate;
 exports.failureRefs = failureRefs;
 exports.summarize = summarize;
@@ -40914,6 +40945,7 @@ const derive_1 = __req("model/derive");
 const virtual_1 = __req("model/virtual");
 const ipmath_1 = __req("analysis/ipmath");
 const routing_1 = __req("analysis/routing");
+const static_route_1 = __req("analysis/static-route");
 const trace_1 = __req("analysis/trace");
 const capabilities_1 = __req("model/capabilities");
 function failableRef(model, ref) {
@@ -40934,6 +40966,23 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function isBundle(model, r) {
 const base = (0, protocols_1.protocolBase)(model.protocols, r.protocol);
 return base === 'lacp' || base === 'mlag';
+}
+const baseBlackholed = new WeakMap();
+function baselineBlackholed(model) {
+let s = baseBlackholed.get(model);
+if (!s)
+baseBlackholed.set(model, (s = new Set((0, static_route_1.blackholedRoutes)(model, {}).map((v) => v.ref))));
+return s;
+}
+const blackholedCache = new WeakMap();
+function blackholedUnder(model, res) {
+let out = blackholedCache.get(res);
+if (!out) {
+const before = baselineBlackholed(model);
+out = res.failed.length ? (0, static_route_1.blackholedRoutes)(model, res.ctx).filter((v) => !before.has(v.ref)) : [];
+blackholedCache.set(res, out);
+}
+return out;
 }
 function simulate(model, refs) {
 const failed = Array.from(new Set(refs.filter((r) => failableRef(model, r)))).sort(cmp);
@@ -41232,15 +41281,6 @@ return st === 'up' ? { st: 'up', why: '' } : { st, why: `its vNIC ${p} is ${st}`
 }
 return null;
 }
-function selectedFor(model, device, vrf, prefix, ctx) {
-const same = (0, routing_1.ribOf)(model, device, vrf, ctx).filter((e) => (0, ipmath_1.prefixText)(e.net) === prefix && (e.blackhole || (0, routing_1.resolveEntry)(model, e, ctx).ok));
-if (!same.length)
-return [];
-const d = Math.min(...same.map((e) => e.distance));
-const atD = same.filter((e) => e.distance === d);
-const m = Math.min(...atD.map((e) => e.metric));
-return atD.filter((e) => e.metric === m);
-}
 function routeStates(model, ctx, why) {
 const out = new Map();
 for (const d of model.devices) {
@@ -41256,11 +41296,11 @@ const after = r.blackhole ? !(ctx.up && e.iface !== undefined && !ctx.up(r.devic
 if (before && !after) {
 const res = (0, routing_1.resolveEntry)(model, e, ctx);
 out.set(ref, 'down');
-why.set(ref, res.ok ? 'down' : `its next hop can't be reached: ${res.detail}`);
+why.set(ref, res.ok ? 'down' : `withdrawn: ${res.detail}`);
 continue;
 }
 const p = (0, ipmath_1.prefixText)(e.net);
-const inUse = (c) => selectedFor(model, r.device, e.vrf, p, c).some((x) => x.route === r);
+const inUse = (c) => (0, static_route_1.selectedFor)(model, r.device, e.vrf, p, c).some((x) => x.route === r);
 if (!inUse(undefined) && inUse(ctx)) {
 out.set(ref, 'takeover');
 why.set(ref, `takes over ${p}: the routes used before failed`);
@@ -41688,6 +41728,75 @@ const r = model.index.routes.get(id);
 return r ? `${(0, routing_1.routeText)(r)} (${r.device})` : id;
 }
 return id;
+}
+
+};
+__defs["analysis/static-route"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.staticRouteVerdict = staticRouteVerdict;
+exports.selectedFor = selectedFor;
+exports.blackholedRoutes = blackholedRoutes;
+exports.verdictRouteText = verdictRouteText;
+const ipmath_1 = __req("analysis/ipmath");
+const routing_1 = __req("analysis/routing");
+const trace_1 = __req("analysis/trace");
+function staticRouteVerdict(model, r, ctx = {}) {
+const e = (0, routing_1.staticEntry)(r);
+const base = { ref: (0, routing_1.routeRef)(r), device: r.device, vrf: e ? e.vrf : '', prefix: e ? (0, ipmath_1.prefixText)(e.net) : '', via: e && e.via ? (0, ipmath_1.formatAddr)(e.via) : undefined };
+if (!e)
+return { ...base, kind: 'withdrawn', why: 'the route cannot be read' };
+return entryVerdict(model, e, ctx, base);
+}
+function entryVerdict(model, e, ctx, base) {
+const at = (ctx.at && ctx.at(e.device)) || ctx;
+if (e.blackhole) {
+const dark = e.iface !== undefined && at.up && !at.up(e.device, e.iface);
+return dark ? { ...base, kind: 'withdrawn', why: `its interface ${e.iface} is down` } : { ...base, kind: 'ok', why: '' };
+}
+const res = (0, routing_1.resolveEntry)(model, e, at);
+if (!res.ok)
+return { ...base, kind: 'withdrawn', why: res.detail };
+const iface = res.hops[0] ? res.hops[0].iface : undefined;
+const gws = res.hops.filter((h) => h.gateway);
+if (!gws.length)
+return { ...base, iface, kind: 'ok', why: '' };
+const silent = [];
+for (const h of gws) {
+const a = (0, trace_1.nextHopAnswer)(model, e.device, h.iface, h.gateway, ctx);
+if (a.ok)
+return { ...base, iface: h.iface, kind: 'ok', why: '' };
+silent.push(a.detail);
+}
+return { ...base, iface, kind: 'blackholed', why: `${silent.join('; ')}; ${iface} is up, so ${e.device} keeps the route and drops the traffic (no floating route takes over)` };
+}
+function selectedFor(model, device, vrf, prefix, ctx) {
+const same = (0, routing_1.ribOf)(model, device, vrf, ctx).filter((e) => (0, ipmath_1.prefixText)(e.net) === prefix && (e.blackhole || (0, routing_1.resolveEntry)(model, e, ctx).ok));
+if (!same.length)
+return [];
+const d = Math.min(...same.map((e) => e.distance));
+const atD = same.filter((e) => e.distance === d);
+const m = Math.min(...atD.map((e) => e.metric));
+return atD.filter((e) => e.metric === m);
+}
+function blackholedRoutes(model, ctx) {
+const out = [];
+for (const d of model.devices) {
+for (const r of d.routes) {
+const v = staticRouteVerdict(model, r, ctx);
+if (v.kind !== 'blackholed')
+continue;
+const at = (ctx.at && ctx.at(r.device)) || ctx;
+if (!selectedFor(model, r.device, v.vrf, v.prefix, at).some((x) => x.route === r))
+continue;
+out.push(v);
+}
+}
+const c = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+return out.sort((a, b) => c(a.device, b.device) || c(a.vrf, b.vrf) || c(a.prefix, b.prefix) || c(a.ref, b.ref));
+}
+function verdictRouteText(v) {
+return `${v.device} ${v.prefix}${v.via ? ' via ' + v.via : ''}${v.vrf ? ' in ' + (0, routing_1.vrfName)(v.vrf) : ''}`;
 }
 
 };
@@ -45625,6 +45734,7 @@ const snooping_1 = __req("model/snooping");
 const device_types_1 = __req("model/device-types");
 const failure_1 = __req("analysis/failure");
 const routing_1 = __req("analysis/routing");
+const static_route_1 = __req("analysis/static-route");
 const ipmath_1 = __req("analysis/ipmath");
 const engine_1 = __req("analysis/sim/engine");
 const proto_other_1 = __req("analysis/sim/proto-other");
@@ -46286,6 +46396,14 @@ return m ? m.mac : undefined;
 }
 downRefs() {
 return this.engine.downRefs();
+}
+staticRouteVerdicts() {
+const ctx = this.engine.analysisSnapshot(this.downRefs()).ctx;
+const out = [];
+for (const d of this.model.devices)
+for (const r of d.routes)
+out.push((0, static_route_1.staticRouteVerdict)(this.model, r, ctx));
+return out;
 }
 snapshot() {
 const s = this.engine.analysisSnapshot(this.downRefs());
@@ -84422,7 +84540,7 @@ figures: [
 id: 'routes',
 title: 'Static routes and port VLANs',
 steps: [
-'Select a router (or a host) and open the **Edit** tab. Under **Static routes**, **+ Route** adds a route: enter the **Destination prefix** and the **Next-hop address**, or pick an **Exit interface**, or switch **Blackhole** on. A higher **Administrative distance** makes a floating backup; **⧉** duplicates a route.',
+'Select a router (or a host) and open the **Edit** tab. Under **Static routes**, **+ Route** adds a route: enter the **Destination prefix** and the **Next-hop address**, or pick an **Exit interface**, or switch **Blackhole** on. A higher **Administrative distance** makes a floating backup; **⧉** duplicates a route. A floating backup takes over only when the better route\'s own interface goes down: a next hop that fails behind a switch leaves the route in use (a static route has no tracking), and its traffic is lost.',
 'In the **Logical** view each device shows its routes as a route table in its box, one line per route. A dotted line with an arrow leads from a route to the interface its next hop belongs to. The **Routes** switch in **Filters** hides them; nothing moves.',
 'Select a port: its **VLANs** say what it carries. One VLAN makes an **access port**, several a **trunk**. Type a VLAN or a range (`30-39`) and press `Enter` or a comma; while you type, the model\'s VLANs are offered with their names (`↑` `↓`, `Enter`). `Backspace` in the empty field removes the last one, **×** any one.',
 'A trunk has a **Native VLAN** (untagged; *None*: every VLAN tagged). A Layer 3 switch\'s port can be a **Routed port** instead. The mode is written beside the field: *Access · VLAN 10*, *Trunk · 10, 20 (native 10)*, *Routed*.',
