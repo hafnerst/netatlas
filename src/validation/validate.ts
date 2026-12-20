@@ -11,6 +11,7 @@ import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceM
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
 import { YMap, YNode, YSeq, YamlError, YamlLimits, parseYaml } from '../yaml/parse';
 import { FORMAT_VERSION, SCHEMA, formerNow } from '../yaml/schema';
+import { readParts } from './cable-parts';
 import { readDemands } from './demands';
 import { readExpectations, readFailureDomains } from './expectations';
 import { readMulticast } from './multicast';
@@ -867,6 +868,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   // -------------------------------------------------------------- links
   const links: Link[] = [];
   const linkNodes = new Map<string, YMap>();
+  const icNodes = new Map<string, YMap>();
   /** "<link id>.a" / ".b" -> the node of that end */
   const endNodes = new Map<string, YNode>();
   const ifaceLink = new Map<string, string>();
@@ -941,6 +943,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       direction: directionField(r, c, m, lpath, 'from end a to end b'),
       simulation: readLinkSimulation(r, c, get(m, 'simulation'), lpath + '.simulation'),
       wirelessNetwork: r.field(m, 'wireless_network', lpath, 200),
+      parts: readParts(r, c, get(m, 'parts'), lpath + '.parts', 'link'),
       description: r.field(m, 'description', lpath, L.maxDescription),
       doc: r.doc(m, lpath),
       attrs: r.attrs(get(m, 'attrs'), lpath + '.attrs'),
@@ -1167,7 +1170,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   }
 
   // ------------------------------------------------------- interconnects
-  const interconnects = readInterconnects(r, c, capped(r.list(get(top, 'interconnects'), 'interconnects'), L.maxLinks, 'interconnects', 'interconnects'), claim, deviceMap, opaquePorts);
+  const interconnects = readInterconnects(r, c, capped(r.list(get(top, 'interconnects'), 'interconnects'), L.maxLinks, 'interconnects', 'interconnects'), claim, deviceMap, opaquePorts, icNodes);
 
   // ------------------------------------------------------------- layout
   // Presentation only: problems here are warnings and the entry is ignored,
@@ -1408,6 +1411,9 @@ function build(root: YNode | null, c: Ctx): Model | null {
             field = field.slice(dot + 1);
           }
         }
+      } else if (kind === 'interconnect') {
+        const n = icNodes.get(id);
+        if (n) base = { node: n, path: `interconnects.${id}` };
       } else if (kind === 'network') {
         const n = netNodes.get(id);
         if (n) base = { node: n, path: `networks.${id}` };
@@ -2113,7 +2119,7 @@ function readOpaqueTransit(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Devic
  * attached to one interconnect at most, with a role and a data direction.
  * What may move where is checked here as far as the model alone says it.
  */
-function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string, kind: string, m: YMap, path: string) => boolean, deviceMap: Map<string, Device>, opaquePorts: Map<string, OpaquePort>): Interconnect[] {
+function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string, kind: string, m: YMap, path: string) => boolean, deviceMap: Map<string, Device>, opaquePorts: Map<string, OpaquePort>, icNodes: Map<string, YMap>): Interconnect[] {
   const out: Interconnect[] = [];
   const attached = new Map<string, string>();
   const L = c.limits;
@@ -2257,6 +2263,11 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       if (!senders.length || !receivers.length || (senders.length === 1 && receivers.length === 1 && senders[0] === receivers[0])) c.warn(m, ipath, `no data can move on interconnect "${id}": ${!senders.length ? 'no endpoint sends' : 'no other endpoint receives'}`);
       if (access === 'controller_target' && !endpoints.some((e) => e.role === 'controller' || e.role === 'controller_target')) c.warn(m, ipath, `interconnect "${id}" has controller_target access but no controller: nothing can initiate a transfer`);
     }
+    // the cable's passive parts: a point-to-point cable's, from its first endpoint to its second
+    icNodes.set(id, m);
+    let parts: ReturnType<typeof readParts>;
+    if (topology === 'shared' && !isNull(get(m, 'parts'))) c.error(get(m, 'parts') as YNode, ipath + '.parts', 'parts describe a point-to-point cable: a shared interconnect (a bus) has none — delete "parts"');
+    else parts = readParts(r, c, get(m, 'parts'), ipath + '.parts', 'interconnect');
     // illustrative data that runs with the simulation: started on this interconnect, to recipients anywhere on the opaque side
     const traffic: IcTraffic[] = [];
     r.list(klass === 'data' ? get(m, 'traffic') : undefined, ipath + '.traffic').forEach((tn, k) => {
@@ -2307,6 +2318,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       access,
       endpoints,
       traffic,
+      parts,
       label: r.field(m, 'label', ipath, L.maxLabel),
       description: r.field(m, 'description', ipath, L.maxDescription),
       doc: r.doc(m, ipath),

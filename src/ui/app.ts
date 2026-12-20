@@ -14,6 +14,7 @@ import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
+import { CableMenu } from './cable-menu';
 import { DeviceMenu } from './device-menu';
 import { DeviceViewDialog } from './device-view-dialog';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
@@ -1393,6 +1394,14 @@ export class App {
     }
     this.syncDocGhost();
     drawNoteMarks(this.viewport, this.doc, this.session ? this.session.model : null);
+    this.markPart();
+  }
+
+  /** The part of a cable chosen in the Edit form's Parts chain: its pill, tick or stretch in the diagram is highlighted (a lighter mark than the cable's own). */
+  private markPart(): void {
+    const ps = this.tab === 'edit' ? this.editor.selectedPart() : null;
+    const els = this.viewport.querySelectorAll('[data-part]');
+    for (let i = 0; i < els.length; i++) els[i].classList.toggle('part-sel', !!ps && els[i].getAttribute('data-ref') === ps.ref && els[i].getAttribute('data-part') === String(ps.i));
   }
 
   /**
@@ -1707,8 +1716,10 @@ export class App {
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
     // the notice and the read-only form only while a simulation runs
     else if (this.tab === 'edit' && this.mdoc.lock && (this.simulation || this.viewOnly)) this.renderLockedEdit(body);
-    else if (this.tab === 'edit') this.editor.renderInspector(body);
-    else if (this.tab === 'yaml') this.renderYaml(body);
+    else if (this.tab === 'edit') {
+      this.editor.renderInspector(body);
+      this.markPart();
+    } else if (this.tab === 'yaml') this.renderYaml(body);
     else if (!s) mount(body, { tag: 'p', attrs: { class: 'muted' }, children: [], text: 'Nothing to show: the model has too many errors to be drawn. See Problems.' });
     else if (this.tab === 'details') {
       if (s.state.selected) mount(body, detailsFor(s.model, s.state.selected, this.issueCount(s.state.selected)));
@@ -6058,6 +6069,7 @@ export class App {
   private wireConnect(): void {
     const bar = this.$('connect-bar');
     this.deviceMenu = this.makeDeviceMenu();
+    this.cableMenu = this.makeCableMenu();
     const pick = this.$<HTMLSelectElement>('connect-pick');
     const go = (): void => {
       if (pick.value) this.completeConnection(pick.value);
@@ -6083,12 +6095,21 @@ export class App {
     this.svg.addEventListener('contextmenu', (e) => {
       if (!this.session) return;
       const t = (e.target as Element).closest('[data-endpoint]');
-      if (!t) return;
+      // a cable (not a port or a device): its menu, Insert media converter…
+      const cab = t ? null : (e.target as Element).closest('g.cable[data-ref^="link:"]');
+      if (!t && !(cab && this.cableMenu && !this.conn)) return;
       e.preventDefault();
       if (this.editLock()) {
         this.toast(this.editLock());
         return;
       }
+      if (!t && cab && this.cableMenu) {
+        this.$('tooltip').hidden = true;
+        this.select(cab.getAttribute('data-ref'), false);
+        this.cableMenu.open((cab.getAttribute('data-ref') as string).slice(5), (e as MouseEvent).clientX, (e as MouseEvent).clientY);
+        return;
+      }
+      if (!t) return;
       const ref = t.getAttribute('data-ref') as string;
       this.$('tooltip').hidden = true;
       if (this.conn) this.completeConnection(ref);
@@ -6099,6 +6120,17 @@ export class App {
     this.$('canvas-wrap').addEventListener('keydown', (e) => {
       if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu) return;
       const sel = this.session.state.selected;
+      if (sel && sel.indexOf('link:') === 0 && this.cableMenu && this.session.state.view === 'physical') {
+        e.preventDefault();
+        if (this.editLock()) {
+          this.toast(this.editLock());
+          return;
+        }
+        const g = this.svg.querySelector(`g.cable[data-ref="${CSS.escape(sel)}"]`);
+        const r = g ? g.getBoundingClientRect() : this.svg.getBoundingClientRect();
+        this.cableMenu.open(sel.slice(5), r.left + r.width / 2, r.top + r.height / 2);
+        return;
+      }
       if (!sel || sel.indexOf('device:') !== 0) return;
       e.preventDefault();
       if (this.editLock()) {
@@ -6113,6 +6145,55 @@ export class App {
 
   /** The right-click menu of a device (ui/device-menu.ts): its actions go through the same ModelDoc operations as the form. */
   private deviceMenu: DeviceMenu | null = null;
+  private cableMenu: CableMenu | null = null;
+
+  /** The right-click menu of a cable: Insert media converter… (a small dialog, then one undo step) and Edit parts…. */
+  private makeCableMenu(): CableMenu {
+    return new CableMenu(this.doc, {
+      insertConverter: (id) => void this.insertConverterDialog(id),
+      editParts: (id) => {
+        this.select('link:' + id);
+        this.showTab('edit');
+        const b = this.$('side-body').querySelector('[data-group="parts"] button, [data-group="parts"] select') as HTMLElement | null;
+        if (b) b.focus();
+      },
+      restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
+    });
+  }
+
+  /** Cable → Insert media converter…: end, fibre and one or a pair; ModelDoc.insertMediaConverter does it as one undo step. */
+  async insertConverterDialog(linkId: string): Promise<void> {
+    const d = this.mdoc;
+    const model = d && d.result.model;
+    const link = model ? model.index.links.get(linkId) : undefined;
+    if (!d || !link) return;
+    const name = (e: { device: string; iface?: string }): string => (e.iface ? `${e.device}:${e.iface}` : e.device);
+    const mk = (id: string, label: string, opts: Array<[string, string]>): { row: HTMLElement; sel: HTMLSelectElement } => {
+      const sel = el(this.doc, 'select', { id }, opts.map(([v, t]) => el(this.doc, 'option', { value: v }, [t]))) as HTMLSelectElement;
+      return { row: el(this.doc, 'div', { class: 'field' }, [el(this.doc, 'label', { for: id }, [label]), sel]), sel };
+    };
+    const pair = mk('mc-count', 'How many', [['pair', 'A pair: one at each end, the fibre between'], ['one', 'One, at the end below']]);
+    const end = mk('mc-end', 'Which end (for one)', [['a', `End A: ${name(link.a)}`], ['b', `End B: ${name(link.b)}`]]);
+    const fibre = mk('mc-fibre', 'Fibre', [['mm', 'Multimode (MM)'], ['sm', 'Single-mode (SM)']]);
+    const body = ['Put media converters on the cable ' + linkId + ': a converter at the end of the copper, the fibre segment and, with a pair, the converter at the other end. Edit their names, lengths and speeds under Parts.', pair.row, end.row, fibre.row];
+    const a = await this.dialog({ help: 'edit', title: 'Insert media converter', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Insert', value: 'ok', kind: 'primary' }], focus: '#mc-count' });
+    if (a !== 'ok') return;
+    const now = this.mdoc;
+    if (!now || now !== d) return;
+    const owner = now.entityPath('link', (now.findEntity('link', linkId) || { index: -1 }).index);
+    const before = new Set(now.partEntries(owner).map((p) => p.label));
+    const isPair = pair.sel.value === 'pair';
+    let n = 0;
+    try {
+      n = now.insertMediaConverter(linkId, end.sel.value === 'b' ? 'b' : 'a', fibre.sel.value === 'sm' ? 'sm' : 'mm', isPair);
+    } catch (err) {
+      this.toast(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    if (!n) return;
+    const added = now.partEntries(owner).map((p) => p.label).filter((l) => l && !before.has(l));
+    this.afterEdit(`${isPair ? 'Media converter pair' : 'Media converter'} inserted on ${linkId} (${added.join(', ')}): ${fibre.sel.value.toUpperCase()} fibre. One undo step.`);
+  }
 
   private makeDeviceMenu(): DeviceMenu {
     const dev = (id: string): { portSides?: Side[]; logicalSide?: LogicalSide } | undefined => (this.mdoc && this.mdoc.result.model ? (this.mdoc.result.model.index.devices.get(id) as { portSides?: Side[]; logicalSide?: LogicalSide } | undefined) : undefined);

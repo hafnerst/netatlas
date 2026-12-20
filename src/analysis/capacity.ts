@@ -35,7 +35,8 @@
  * flows. Pure and deterministic.
  */
 import { APP_DEFAULTS, AppInstance, appFamily, appProfile, parsePeer, topicMatches } from '../model/applications';
-import { bpsText, parseSpeed } from '../model/speed';
+import { bpsText } from '../model/speed';
+import { effectiveLinkBps } from '../model/cable-parts';
 import { Model } from '../model/types';
 import { RoutingCtx } from './routing';
 import { Path, Trace, TraceRequest, tracePath } from './trace';
@@ -211,10 +212,7 @@ function demandRequest(model: Model, d: CapDemand, ctx: RoutingCtx): TraceReques
 function linkSpeed(model: Model, id: string): number | null {
   const l = model.index.links.get(id);
   if (!l) return null;
-  const own = parseSpeed(l.speed);
-  if (own !== null) return own;
-  const ends = [parseSpeed(l.a.speed), parseSpeed(l.b.speed)].filter((x): x is number => x !== null);
-  return ends.length ? Math.min(...ends) : null;
+  return effectiveLinkBps(l);
 }
 
 /**

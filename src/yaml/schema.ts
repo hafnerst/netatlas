@@ -102,13 +102,15 @@ export const SCHEMA = {
   netPolicy: ['default', 'stateful', 'zones', 'rules'],
   policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
   policyZone: ['name', 'interfaces'],
-  link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'description', 'doc', 'attrs'],
+  link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'parts', 'description', 'doc', 'attrs'],
+  /** a passive part of a cable: an entry of `parts` of a link or an interconnect (model/cable-parts.ts); exactly one of the four kind keys */
+  cablePart: ['connector', 'segment', 'adapter', 'converter', 'label', 'length', 'speed', 'description', 'attrs'],
   /** one end of a link written as a mapping */
   linkEnd: ['device', 'interface', 'speed', 'duplex'],
   network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
   relation: ['id', 'protocol', 'category', 'label', 'endpoints', 'over', 'direction', 'simulation', 'description', 'doc', 'attrs'],
   /** a non-IP physical interconnect (`interconnects:`, model/interconnect.ts): data, a signal or power (`class`) */
-  interconnect: ['id', 'label', 'class', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'description', 'doc', 'attrs'],
+  interconnect: ['id', 'label', 'class', 'topology', 'technology', 'protocol', 'connector', 'access', 'endpoints', 'traffic', 'parts', 'description', 'doc', 'attrs'],
   /** an interconnect's technology, or the protocol it carries */
   icTechnology: ['name', 'version'],
   /** an attachment of a port to an interconnect: an entry of its `endpoints` */

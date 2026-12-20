@@ -66,6 +66,7 @@ import { executionScopes } from './selftest/execution-scopes';
 import { routingPolicy } from './selftest/routing-policy';
 import { docLinks } from './selftest/doc-links';
 import { notesVisible } from './selftest/notes-visible';
+import { cableParts } from './selftest/cable-parts';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
 import { formAccess } from './selftest/form-access';
@@ -147,6 +148,7 @@ export const SECTIONS: Section[] = [
   { name: 'doc-links', model: null, run: docLinks },
   { name: 'notes-visible', model: null, run: notesVisible },
   { name: 'device-view', model: null, run: deviceView },
+  { name: 'cable-parts', model: null, run: cableParts },
   { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },

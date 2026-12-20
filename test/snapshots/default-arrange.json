@@ -209,7 +209,7 @@
    "stage-x 2072 770",
    "stage-y 1550 770"
   ],
-  "scene": "bae5373a7f9d141d"
+  "scene": "d349895765fcd5ac"
  },
  "lab-setup.yaml logical": {
   "positions": [
@@ -373,7 +373,7 @@
    "vmebus 858 1398",
    "vsw 858 928"
   ],
-  "scene": "cdc451029d73b332"
+  "scene": "8a8e6c43c071ee71"
  },
  "vme-rack.yaml logical": {
   "positions": [
@@ -481,26 +481,26 @@
  },
  "consistency-checks.yaml physical": {
   "positions": [
-   "ct-host 1048 987",
-   "dhcp-pc 144 306",
-   "dhcp-r 257 71",
-   "dhcp1 404 306",
-   "hv-a 726 1070",
-   "hv-b 1415 525",
-   "mc-r1 602 75",
-   "mc-r2 828 75",
+   "ct-host 1058 987",
+   "dhcp-pc 154 306",
+   "dhcp-r 267 71",
+   "dhcp1 414 306",
+   "hv-a 736 1070",
+   "hv-b 1435 525",
+   "mc-r1 612 75",
+   "mc-r2 838 75",
    "mc-r3 75 506",
    "mc-r4 301 506",
-   "mc-rx 1621 517",
-   "mc-src 715 307",
-   "r1 1310 221",
-   "r2 1056 221",
-   "r3 1560 221",
+   "mc-rx 1641 517",
+   "mc-src 725 307",
+   "r1 1320 221",
+   "r2 1066 221",
+   "r3 1570 221",
    "sw1 525 659",
    "sw2 957 659",
-   "sw3 1183 659"
+   "sw3 1203 659"
   ],
-  "scene": "80e741a47d2ac521"
+  "scene": "d148d0e29e5b8b4b"
  },
  "consistency-checks.yaml logical": {
   "positions": [
