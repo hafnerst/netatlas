@@ -19350,6 +19350,12 @@ exports.splitField = splitField;
 exports.channels = channels;
 exports.splitRefusal = splitRefusal;
 exports.channelStretches = channelStretches;
+exports.partText = partText;
+exports.partsLine = partsLine;
+exports.splitName = splitName;
+exports.totalLengthM = totalLengthM;
+exports.metresText = metresText;
+exports.allParts = allParts;
 const speed_1 = __req("model/speed");
 exports.PART_KINDS = ['connector', 'segment', 'adapter', 'converter'];
 exports.MAX_PARTS = 24;
@@ -19509,6 +19515,39 @@ return stretches(ch.parts, base);
 const trunk = stretches(ch.parts.slice(0, ch.trunk), base);
 const leg = stretches(ch.parts.slice(ch.trunk), trunk[trunk.length - 1].medium).map((x) => ({ ...x, from: x.from + ch.trunk, to: x.to + ch.trunk }));
 return trunk.concat(leg);
+}
+function partText(p) {
+if (p.kind === 'connector')
+return partName(p);
+if (p.kind === 'segment')
+return [p.label || p.text, p.length].filter((x) => x).join(' ');
+return `${p.kind} ${partName(p)}`;
+}
+function partsLine(parts) {
+return parts.map(partText).join(' · ');
+}
+function splitName(s) {
+return s.label || s.text;
+}
+function totalLengthM(parts) {
+let sum = 0;
+let any = false;
+for (const p of parts) {
+if (p.kind !== 'segment')
+continue;
+const l = lengthM(p.length);
+if (l === null)
+return null;
+sum += l;
+any = true;
+}
+return any ? sum : null;
+}
+function metresText(m) {
+return `${Math.round(m * 1000) / 1000} m`;
+}
+function allParts(c) {
+return partsOf(c).concat(...(c.split ? c.split.legs.map((g) => g.parts || []) : []));
 }
 
 };
@@ -40756,6 +40795,7 @@ exports.portsText = portsText;
 const addresses_1 = __req("model/addresses");
 const device_types_1 = __req("model/device-types");
 const ip_1 = __req("model/ip");
+const cable_parts_1 = __req("model/cable-parts");
 const order_1 = __req("model/order");
 const virtual_1 = __req("model/virtual");
 const types_1 = __req("model/types");
@@ -40848,6 +40888,35 @@ function cableText(l) {
 const m = l.medium && l.medium.toLowerCase() !== 'unspecified' ? l.medium : '';
 return [m, l.speed || ''].filter((x) => !!x).join(' ');
 }
+function stepsText(steps) {
+return steps.map((x) => ('part' in x ? (0, cable_parts_1.partText)(x.part) : `split ${(0, cable_parts_1.splitName)(x.split)}`)).join(' · ');
+}
+function stepNames(steps) {
+const named = steps.filter((x) => !('part' in x) || x.part.kind === 'converter' || x.part.kind === 'adapter');
+return named.length ? named.map((x) => ('part' in x ? (0, cable_parts_1.partName)(x.part) : (0, cable_parts_1.splitName)(x.split))) : steps.map((x) => ('part' in x ? (0, cable_parts_1.partText)(x.part) : ''));
+}
+function linkSteps(l, d) {
+const steps = (0, cable_parts_1.partsOf)(l).map((part) => ({ part }));
+return l.b.device === d.id && l.a.device !== d.id ? steps.reverse() : steps;
+}
+function channelSteps(ic, ch) {
+const steps = ch.parts.map((part) => ({ part }));
+if (ic.split && ch.leg >= 0)
+steps.splice(ch.trunk, 0, { split: ic.split });
+return steps;
+}
+function viaOf(runs) {
+const withParts = runs.filter((r) => r.steps.length);
+const names = [];
+for (const r of withParts)
+for (const x of stepNames(r.steps))
+if (x && names.indexOf(x) < 0)
+names.push(x);
+return {
+via: names.length ? 'via ' + names.join(', ') : '',
+partsText: withParts.map((r) => (runs.length > 1 ? `${r.id}: ` : '') + stepsText(r.steps)),
+};
+}
 function physicalNeighbours(model, d) {
 const by = new Map();
 const linkIds = Array.from(model.index.links.keys()).sort(order_1.compareNames);
@@ -40894,12 +40963,14 @@ far: fAgg || pairs[0].far,
 count: e.ends.length,
 carries: media,
 refs: idx.map((i) => 'link:' + e.links[i].id),
+...viaOf(idx.map((i) => ({ id: e.links[i].id, steps: linkSteps(e.links[i], d) }))),
 side: sideOf(nearIface ? nearIface.side : undefined),
 order: portOrder(d, first.near),
 });
 }
 const icIds = Array.from(model.index.interconnects.keys()).sort(order_1.compareNames);
 const icBy = new Map();
+const legs = [];
 for (const id of icIds) {
 const ic = model.index.interconnects.get(id);
 if (!ic)
@@ -40907,49 +40978,79 @@ continue;
 const mine = ic.endpoints.filter((x) => x.device === d.id);
 if (!mine.length)
 continue;
-const near = mine[0].port;
-for (const x of ic.endpoints) {
-if (x.device === d.id)
-continue;
-const key = x.device;
 const tech = ic.technology.name;
-const have = icBy.get(key);
-if (have) {
-if (have.refs.indexOf('interconnect:' + id) < 0) {
-have.refs.push('interconnect:' + id);
-have.count++;
-have.pairs.push({ near, far: x.port });
-if (have.carries.indexOf(tech) < 0)
-have.carries = have.carries.concat([tech]).sort(order_1.compareNames);
-}
+const address = { addresses: [], shown: [], note: tech ? `${tech} (no IP)` : 'no IP' };
+const reach = [];
+const chs = (0, cable_parts_1.channels)(ic);
+if (chs.length) {
+const first = ic.endpoints[0];
+for (const ch of chs) {
+const end = ic.endpoints.find((x) => (0, cable_parts_1.endKey)(x) === ch.end);
+if (!first || !end)
 continue;
+const steps = channelSteps(ic, ch);
+const g = ic.split && ch.leg >= 0 ? ic.split.legs[ch.leg] : undefined;
+const leg = g ? g.label || `leg to ${g.end}` : undefined;
+if (first.device === d.id && end.device !== d.id)
+reach.push({ near: first.port, far: end, steps, leg });
+else if (end.device === d.id && first.device !== d.id)
+reach.push({ near: end.port, far: first, steps: steps.slice().reverse(), leg });
 }
-const fd = model.index.devices.get(x.device);
-icBy.set(key, {
-...who(fd, x.device),
-address: { addresses: [], shown: [], note: tech ? `${tech} (no IP)` : 'no IP' },
-pairs: [{ near, far: x.port }],
-near,
-far: x.port,
+}
+else
+for (const x of ic.endpoints)
+if (x.device !== d.id)
+reach.push({ near: mine[0].port, far: x, steps: [] });
+for (const r of reach) {
+const fd = model.index.devices.get(r.far.device);
+const line = {
+...who(fd, r.far.device),
+address,
+pairs: [{ near: r.near, far: r.far.port }],
+near: r.near,
+far: r.far.port,
 count: 1,
 carries: [tech],
 refs: ['interconnect:' + id],
-order: portOrder(d, near),
-});
+via: '',
+partsText: [],
+order: portOrder(d, r.near),
+};
+if (r.leg !== undefined) {
+legs.push({ ...line, ...viaOf([{ id, steps: r.steps }]), leg: r.leg });
+continue;
+}
+const have = icBy.get(r.far.device);
+if (!have) {
+icBy.set(r.far.device, { ...line, runs: [{ id, steps: r.steps }] });
+continue;
+}
+if (have.refs.indexOf('interconnect:' + id) >= 0)
+continue;
+have.refs.push('interconnect:' + id);
+have.count++;
+have.pairs.push({ near: r.near, far: r.far.port });
+have.runs.push({ id, steps: r.steps });
+if (have.carries.indexOf(tech) < 0)
+have.carries = have.carries.concat([tech]).sort(order_1.compareNames);
 }
 }
-for (const n of icBy.values()) {
+for (const n of icBy.values())
+Object.assign(n, viaOf(n.runs));
+for (const { runs, ...n } of icBy.values()) {
 const cabled = out.find((x) => x.device === n.device);
 if (cabled) {
+const lines = cabled.refs.map((ref) => ({ id: ref.slice(5), steps: linkSteps(model.index.links.get(ref.slice(5)), d) }));
 cabled.refs = cabled.refs.concat(n.refs);
 cabled.carries = cabled.carries.concat(n.carries.filter((c) => cabled.carries.indexOf(c) < 0));
 cabled.count += n.count;
 cabled.pairs = cabled.pairs.concat(n.pairs);
+Object.assign(cabled, viaOf(lines.concat(runs)));
 }
 else
 out.push(n);
 }
-return out.sort(byPort);
+return out.concat(legs).sort(byPort);
 }
 function sessionAddress(model, d, peer, iface) {
 if (!peer)
@@ -41027,6 +41128,8 @@ far,
 count: 1,
 carries: [proto],
 refs: ['relation:' + id],
+via: '',
+partsText: [],
 side: sideOf(nearIface ? nearIface.logicalSide : d.logicalSide),
 order: portOrder(d, mine.iface),
 });
@@ -41094,10 +41197,11 @@ kept[maxLines - 1] = kept[maxLines - 1].replace(/\s*\S?$/, '') + '…';
 return { lines: kept, size, full: text };
 }
 const blockH = (b) => b.lines.length * (0, text_1.lineHeight)(b.size);
-function text(cls, b, x, top, anchor) {
+function text(cls, b, x, top, anchor, hover) {
 const lh = (0, text_1.lineHeight)(b.size);
 const base = lh / 2 + b.size * 0.35;
-const title = b.full ? (0, scene_1.h)('title', {}, b.full) : null;
+const tip = hover || b.full;
+const title = tip ? (0, scene_1.h)('title', {}, tip) : null;
 const ta = anchor === 'end' ? 'end' : undefined;
 if (b.lines.length === 1)
 return (0, scene_1.h)('text', { class: cls, x, y: top + base, 'text-anchor': ta }, title ? [title, (0, scene_1.h)('tspan', {}, b.lines[0])] : b.lines[0]);
@@ -41108,12 +41212,18 @@ const tw = w - PAD - 28 - PAD;
 const name = block(n.name, NAME, tw, 3);
 const sub = block((0, device_types_1.deviceTypeLine)(n), SMALL, tw, 2);
 const addr = block((0, device_neighbours_1.addressText)(n.address), SMALL, tw, 3);
-const lbl = inner ? block(lineLabel(n).join(' · '), SMALL, tw, 3) : undefined;
+const lbl = inner ? block(lineLabel(n).join(' · '), SMALL, tw, 4) : undefined;
 const hgt = PAD + blockH(name) + blockH(sub) + 2 + blockH(addr) + (lbl ? 2 + blockH(lbl) : 0) + PAD;
 return { n, name, sub, addr, inner: lbl, w, h: Math.max(hgt, 52) };
 }
 function lineLabel(n) {
-return n.carries.length ? [(0, device_neighbours_1.portsText)(n), n.carries.join(', ')] : [(0, device_neighbours_1.portsText)(n)];
+return [(0, device_neighbours_1.portsText)(n), n.carries.join(', '), viaText(n)].filter((x) => !!x);
+}
+function viaText(n) {
+return [n.leg || '', n.via].filter((x) => !!x).join(' · ');
+}
+function partsHover(n) {
+return n.partsText.length ? n.partsText.join('\n') : undefined;
 }
 function cardName(n) {
 return `${n.name}, ${(0, device_types_1.deviceTypeLine)(n)}, ${(0, device_neighbours_1.addressText)(n.address)}, ${lineLabel(n).join(', ')}: show its device view`;
@@ -41130,7 +41240,7 @@ top += blockH(c.sub) + 2;
 parts.push(text('dv-addr' + (n.address.shown.length ? ' addr' : ''), c.addr, tx, top));
 top += blockH(c.addr) + 2;
 if (c.inner)
-parts.push(text('dv-line-label', c.inner, tx, top));
+parts.push(text('dv-line-label', c.inner, tx, top, undefined, partsHover(n)));
 return (0, scene_1.h)('g', { class: 'dv-card', tabindex: '0', role: 'button', 'data-device': n.device, 'data-refs': n.refs.join(' '), 'aria-label': cardName(n) }, parts);
 }
 function centre(f, w) {
@@ -41159,18 +41269,30 @@ top += Math.max(blockH(r.key), blockH(r.value)) + 4;
 }
 return (0, scene_1.h)('g', { class: 'dv-centre', 'data-device': f.device }, parts.concat(rows));
 }
+function underRun(n) {
+const via = viaText(n);
+return {
+carries: n.carries.length ? block(n.carries.join(', '), SMALL, RUN - 10, 2) : undefined,
+via: via ? block(via, SMALL, RUN - 10, 3) : undefined,
+};
+}
 function runLabel(n, x, y, anchor) {
-const lbl = lineLabel(n);
-const ports = block(lbl[0], SMALL, RUN - 10);
+const ports = block((0, device_neighbours_1.portsText)(n), SMALL, RUN - 10);
 const parts = [text('dv-line-label', ports, x, y - 3 - blockH(ports), anchor)];
-if (lbl[1])
-parts.push(text('dv-line-label dv-carries', block(lbl[1], SMALL, RUN - 10, 2), x, y + 3, anchor));
+const u = underRun(n);
+let top = y + 3;
+if (u.carries) {
+parts.push(text('dv-line-label dv-carries', u.carries, x, top, anchor));
+top += blockH(u.carries);
+}
+if (u.via)
+parts.push(text('dv-line-label dv-via', u.via, x, top, anchor, partsHover(n)));
 return (0, scene_1.h)('g', {}, parts);
 }
 function band(c) {
-const lbl = lineLabel(c.n);
-const above = blockH(block(lbl[0], SMALL, RUN - 10)) + 3;
-const below = lbl[1] ? blockH(block(lbl[1], SMALL, RUN - 10, 2)) + 3 : 0;
+const above = blockH(block((0, device_neighbours_1.portsText)(c.n), SMALL, RUN - 10)) + 3;
+const u = underRun(c.n);
+const below = (u.carries ? blockH(u.carries) : 0) + (u.via ? blockH(u.via) : 0) + (u.carries || u.via ? 3 : 0);
 return Math.max(c.h, 2 * Math.max(above, below) + 6);
 }
 function columns(ns) {
@@ -41857,7 +41979,7 @@ notes: [
 'The **Problems** tab lists every error and warning; click one to go to the object.',
 'A device, cable, network, group, relation or interconnect can have **documentation links** (**Documentation link** at the top of its **Identity** section, never folded: each an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). **+ Add link** adds another row, **×** removes one; an empty row offers the links already used in the model (the most used first): type to filter, pick one with the arrow keys and `Enter`. **Open ↗** beside a link, or **Open documentation** in the form\'s header, opens it in a new tab. The diagram shows a small link icon on the object, drawn as two stacked boxes when it has several links: point at the icon to see the URLs, click it to open the link, or, with several, to choose one from a menu (arrow keys, `Enter`, `Esc`). **Open documentation link of selection** in the command palette does the same.',
 'An object that has a **note** (a description) shows a small pencil **✎** beside the place of its link icon, on the screen only (never in an export), and a ✎ in its Objects-list row. Hover the pencil to read the note; click it to select the object and open its **Details**. Hovering the object itself shows the note\'s first line. In a **device**\'s form the **Notes** section comes right after **Identity**, open when there is a note. **Attributes** (formerly *More*) holds your own data: a value with an IP, prefix or MAC is drawn on the diagram, every value is in **Details**, the design report and the cable and port plan, and Find searches them.',
-'A **cable** (a link, or a point-to-point interconnect) can have **Parts** — passive things on the cable from end A to end B: **connectors**, **cable segments** (a medium and a length), **adapters** and **media converters**. The **Parts** section of its form shows them as a chain *A — part — part — B*: **+** between two parts adds one (Connector, Cable segment, Adapter or Media converter), a click on a part opens its small form, **Replace with…** changes its kind and **Remove** takes it out. In the diagram, converters and adapters are small pills (**⇄ mc-a**) on the cable, connectors ticks, and each stretch between converters has the colour and line pattern of its own medium; a click on one selects that part in the chain, and a part chosen in the chain is highlighted in the diagram. **Right-click a cable → Insert media converter…** puts a converter pair (or one converter) and the fibre between them on a copper cable in one step: end, multimode or single-mode, one or a pair; Undo takes it back at once. A point-to-point interconnect’s cable can **divide** (a Y cable, a breakout): **+** at the end of its chain also offers **Split**, which asks for the port of a second leg. The cable is then drawn as a trunk to a small **fork** block and a line to each leg’s end; the **Parts** section shows the trunk, the split and one chain per leg (**Add leg**, **Remove leg**, **Remove split**, which asks which leg the cable keeps), and a click on a leg, its parts or the fork selects it there. Data moves only between the first endpoint and each leg’s end, never from leg to leg. Cables without parts are drawn as before. The exports do not show parts or splits yet.',
+'A **cable** (a link, or a point-to-point interconnect) can have **Parts** — passive things on the cable from end A to end B: **connectors**, **cable segments** (a medium and a length), **adapters** and **media converters**. The **Parts** section of its form shows them as a chain *A — part — part — B*: **+** between two parts adds one (Connector, Cable segment, Adapter or Media converter), a click on a part opens its small form, **Replace with…** changes its kind and **Remove** takes it out. In the diagram, converters and adapters are small pills (**⇄ mc-a**) on the cable, connectors ticks, and each stretch between converters has the colour and line pattern of its own medium; a click on one selects that part in the chain, and a part chosen in the chain is highlighted in the diagram. **Right-click a cable → Insert media converter…** puts a converter pair (or one converter) and the fibre between them on a copper cable in one step: end, multimode or single-mode, one or a pair; Undo takes it back at once. A point-to-point interconnect’s cable can **divide** (a Y cable, a breakout): **+** at the end of its chain also offers **Split**, which asks for the port of a second leg. The cable is then drawn as a trunk to a small **fork** block and a line to each leg’s end; the **Parts** section shows the trunk, the split and one chain per leg (**Add leg**, **Remove leg**, **Remove split**, which asks which leg the cable keeps), and a click on a leg, its parts or the fork selects it there. Data moves only between the first endpoint and each leg’s end, never from leg to leg. Cables without parts are drawn as before. The **Device view** names a cable’s parts on its line from the device outward (*via mc-a, mc-b*; all of them in its tooltip), and a split cable reaches one neighbour per leg from its trunk end, but only the trunk end from a leg’s end. **Export as draw.io…** draws the parts and the fork as the diagram does, each with its tooltip; the cable and port plan and the design report list them.',
 'To find the way to add a link: select an object that has none, and a faint dashed link icon appears at its corner (*Add a documentation link*). A click on it opens the **Edit** tab with the first link field ready. The icon is only an invitation on the screen: it is not in any export, and not shown in a view-only model or during a simulation.',
 'To give relative links one folder, set the **Link base URL**: **Edit** tab with nothing selected → **Edit model settings** → **Link base URL**, e.g. `file:///srv/netdocs/` or, on Windows, `file:///C:/myfolder/` (for `C:\\myfolder\\`: the drive letter, forward slashes, three slashes after `file:`; a `\\\\server\\share\\` folder is `file://server/share/`). A link `runbooks/a.pdf` then means `file:///C:/myfolder/runbooks/a.pdf`.',
 'To put a free attribute on the diagram, name its key under **Edit model settings** → **Attributes on the diagram** (it offers the keys your devices and cables use; the model keeps them in `show_attrs`). A device draws `serial FDO2231X0AB` in its box, in both views, and a cable `length 3 m` under its label (with cable labels on), in the order you chose; a long value wraps, the box grows, and the exports draw the same. An attribute that holds an address is always drawn; a key an object lacks draws nothing. Changing it never makes an analysis result outdated.',
@@ -80845,6 +80967,7 @@ exports.reportViews = reportViews;
 exports.viewCaption = viewCaption;
 const interconnect_1 = __req("model/interconnect");
 const addressing_1 = __req("analysis/addressing");
+const cable_parts_1 = __req("model/cable-parts");
 const capacity_1 = __req("analysis/capacity");
 const expectations_1 = __req("analysis/expectations");
 const failure_1 = __req("analysis/failure");
@@ -81495,6 +81618,19 @@ const pim = devicesSorted(model).filter((d) => d.services.some((s) => s.id === '
 const ics = byKey(model.interconnects, (x) => x.id);
 const classes = ics.some((c) => c.class !== 'data');
 const power = ics.filter((c) => c.class === 'power');
+const withParts = ics.some((c) => (0, cable_parts_1.partsOf)(c).length || c.split);
+const partsCell = (c) => {
+if (!c.split)
+return (0, cable_parts_1.partsLine)((0, cable_parts_1.partsOf)(c));
+const s = c.split;
+return H.join([
+(0, cable_parts_1.partsOf)(c).length ? 'trunk: ' + (0, cable_parts_1.partsLine)((0, cable_parts_1.partsOf)(c)) : 'trunk: no parts',
+`split: ${(0, cable_parts_1.splitName)(s)}`,
+...s.legs.map((g, j) => `leg ${j + 1} to ${g.end}${g.label ? ' (' + g.label + ')' : ''}${(g.parts || []).length ? ': ' + (0, cable_parts_1.partsLine)(g.parts || []) : ''}`),
+], H.br());
+};
+const linksWithParts = byKey(model.links.filter((l) => (0, cable_parts_1.partsOf)(l).length), (x) => x.id);
+const lenCell = (m) => (m === null ? '' : (0, cable_parts_1.metresText)(m));
 return {
 id: 'multicast',
 title: 'Multicast and non-IP interconnects',
@@ -81504,10 +81640,17 @@ H.table({ columns: ['Interface', 'Joins (groups)', 'Sends (streams)'], rows, emp
 pim.length ? H.para(['PIM is enabled on ', pim.map((d) => d.id).join(', '), '; its rendezvous points are under Routing.']) : null,
 H.heading('Non-IP interconnects'),
 H.table({
-columns: ['Interconnect', ...(classes ? ['Class'] : []), 'Technology', 'Protocol', 'Topology', 'Connector', classes ? 'Attachments (device:port, role, direction)' : 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
-rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, ...(classes ? [interconnect_1.CLASS_TEXT[c.class]] : []), `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}${c.class === 'power' ? '' : c.class === 'signal' ? ', ' + interconnect_1.SIGNAL_DATA_TEXT[e.data].toLowerCase() : ', ' + e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
+columns: ['Interconnect', ...(classes ? ['Class'] : []), 'Technology', 'Protocol', 'Topology', 'Connector', ...(withParts ? ['Parts'] : []), classes ? 'Attachments (device:port, role, direction)' : 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
+rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, ...(classes ? [interconnect_1.CLASS_TEXT[c.class]] : []), `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', ...(withParts ? [partsCell(c)] : []), H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}${c.class === 'power' ? '' : c.class === 'signal' ? ', ' + interconnect_1.SIGNAL_DATA_TEXT[e.data].toLowerCase() : ', ' + e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
 empty: 'The model has no non-IP interconnects.',
 }),
+...(linksWithParts.length
+? [H.table({
+caption: 'Cables with passive parts (from end A to end B)',
+columns: ['Cable', 'Ends', 'Parts', { label: 'Length', numeric: true }],
+rows: linksWithParts.map((l) => [l.cable || l.id, `${l.a.iface !== undefined ? ifName(l.a.device, l.a.iface) : l.a.device} – ${l.b.iface !== undefined ? ifName(l.b.device, l.b.iface) : l.b.device}`, (0, cable_parts_1.partsLine)((0, cable_parts_1.partsOf)(l)), lenCell((0, cable_parts_1.totalLengthM)((0, cable_parts_1.partsOf)(l)))]),
+})]
+: []),
 ...(power.length
 ? [H.table({
 caption: 'Power: supplies and the loads they feed',
@@ -84507,6 +84650,7 @@ exports.cablePlanPdf = cablePlanPdf;
 const html_doc_1 = __req("model/html-doc");
 const fingerprint_1 = __req("model/fingerprint");
 const pdf_doc_1 = __req("model/pdf-doc");
+const cable_parts_1 = __req("model/cable-parts");
 const cable_plan_1 = __req("analysis/cable-plan");
 const loc = (p) => (0, cable_plan_1.locationText)(p);
 function endCell(e) {
@@ -84570,18 +84714,31 @@ id: 'bom',
 title: sectionTitle(2, 'Bill of materials'),
 body: [
 (0, html_doc_1.table)({ caption: 'Cables by medium and speed', columns: ['Medium', 'Speed', { label: 'Count', numeric: true }], rows: plan.bom.cables.map((c) => [c.medium, c.speed, c.count]), empty: 'No cables.', className: 'compact' }),
+...(plan.bom.parts.length
+? [(0, html_doc_1.table)({
+caption: 'Cable parts (connectors, segments, adapters, converters and splits on all cables)',
+columns: ['Part', 'Text', { label: 'Count', numeric: true }, { label: 'Total length', numeric: true }],
+rows: plan.bom.parts.map((p) => [p.kind, p.text, p.count, p.lengthM === null ? (p.unmeasured ? `no length (${p.unmeasured})` : '') : (0, cable_parts_1.metresText)(p.lengthM) + (p.unmeasured ? ` + ${p.unmeasured} without a length` : '')]),
+className: 'compact',
+})]
+: []),
 (0, html_doc_1.table)({ caption: 'Devices by type', columns: ['Type', { label: 'Count', numeric: true }], rows: plan.bom.devicesByType.map((c) => [c.type, c.count]), empty: 'No devices.', className: 'compact' }),
 (0, html_doc_1.table)({ caption: 'Devices by location', columns: ['Location', { label: 'Count', numeric: true }], rows: plan.bom.devicesByLocation.map((c) => [loc(c.location), c.count]), empty: 'No devices.', className: 'compact' }),
 (0, html_doc_1.table)({ caption: 'Ports per device', columns: ['Device', { label: 'Used', numeric: true }, { label: 'Free', numeric: true }], rows: plan.bom.ports.map((p) => [`${p.device}${p.label && p.label !== p.device ? ' (' + p.label + ')' : ''}`, p.used, p.free]), empty: 'No devices.', className: 'compact' }),
 ],
 };
+const legCell = (g) => [endCell(g.end), g.label ? [(0, html_doc_1.br)(), (0, html_doc_1.em)(g.label)] : '', g.via ? [(0, html_doc_1.br)(), 'via ' + g.via] : '', g.description ? [(0, html_doc_1.br)(), (0, html_doc_1.small)(g.description)] : ''];
 const cableRows = (c) => [
 (0, html_doc_1.strong)(c.cableId),
 [c.kind === 'interconnect' ? (c.class === 'signal' || c.class === 'power' ? c.class + ' interconnect' : 'interconnect') : '', c.label].filter((x) => x).join(' · '),
+[
 (0, html_doc_1.join)([c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology], ' · '),
+c.via ? [(0, html_doc_1.br)(), (c.legs.length ? 'trunk: ' : 'via ') + c.via] : '',
+c.split ? [(0, html_doc_1.br)(), 'split: ' + c.split] : '',
+],
 endCell(c.a),
-endCell(c.b),
-[(0, html_doc_1.code)(c.labelA), (0, html_doc_1.br)(), (0, html_doc_1.code)(c.labelB), c.more.length ? [(0, html_doc_1.br)(), 'also: ' + c.more.join(', ')] : ''],
+c.legs.length ? (0, html_doc_1.join)(c.legs.map(legCell), (0, html_doc_1.br)()) : endCell(c.b),
+c.legs.length ? [(0, html_doc_1.code)(c.labelA), ...c.legs.map((g) => [(0, html_doc_1.br)(), (0, html_doc_1.code)(g.labelText)])] : [(0, html_doc_1.code)(c.labelA), (0, html_doc_1.br)(), (0, html_doc_1.code)(c.labelB), c.more.length ? [(0, html_doc_1.br)(), 'also: ' + c.more.join(', ')] : ''],
 moreCell(c.attrs, c.description, c.doc, base, c.findings.length ? [(0, html_doc_1.list)(c.findings.map((f) => (0, html_doc_1.span)('warn', f)))] : []),
 ];
 const cables = {
@@ -84699,6 +84856,7 @@ exports.buildCablePlan = buildCablePlan;
 const types_1 = __req("model/types");
 const interconnect_1 = __req("model/interconnect");
 const order_1 = __req("model/order");
+const cable_parts_1 = __req("model/cable-parts");
 const doc_tree_1 = __req("model/doc-tree");
 const derive_1 = __req("model/derive");
 const ip_1 = __req("model/ip");
@@ -84862,6 +85020,10 @@ doc: l.doc ? l.doc.slice() : [],
 findings: byRef.get('link:' + l.id) || [],
 labelA: `${id} ${endName(a)} → ${endName(b)}`,
 labelB: `${id} ${endName(b)} → ${endName(a)}`,
+via: (0, cable_parts_1.partsLine)((0, cable_parts_1.partsOf)(l)),
+lengthM: (0, cable_parts_1.totalLengthM)((0, cable_parts_1.partsOf)(l)),
+split: '',
+legs: [],
 });
 }
 for (const ic of model.interconnects) {
@@ -84873,6 +85035,23 @@ const tech = [ic.technology.name + (ic.technology.version ? ' ' + ic.technology.
 .concat(ic.protocol ? ['protocol ' + ic.protocol.name + (ic.protocol.version ? ' ' + ic.protocol.version : '')] : [])
 .concat(ic.connector ? ['connector ' + ic.connector] : [])
 .join(', ');
+const split = ic.split;
+const chans = split ? (0, cable_parts_1.channels)(ic) : [];
+const legs = split
+? split.legs.map((g, j) => {
+const e = ic.endpoints.find((x) => (0, cable_parts_1.endKey)(x) === g.end);
+const end = e ? endOf({ device: e.device, iface: e.port }) : empty;
+return {
+end,
+label: g.label || '',
+description: g.description || '',
+via: (0, cable_parts_1.partsLine)(g.parts || []),
+channelVia: (0, cable_parts_1.partsLine)(chans[j].parts),
+lengthM: (0, cable_parts_1.totalLengthM)(chans[j].parts),
+labelText: `${ic.id} ${endName(end)} → ${endName(a)}`,
+};
+})
+: [];
 cables.push({
 kind: 'interconnect',
 class: ic.class,
@@ -84888,14 +85067,18 @@ technology: tech,
 cls: ic.class,
 endRoles: ic.class === 'data' ? [] : ic.endpoints.map((e) => (e.role === 'monitor' ? 'Monitor' : ic.class === 'power' ? interconnect_1.ROLE_TEXT[e.role] : interconnect_1.SIGNAL_DATA_TEXT[e.data])),
 a,
-b,
-more: ends.slice(2).map(endName),
+b: split ? empty : b,
+more: split ? [] : ends.slice(2).map(endName),
 attrs: sortAttrs(ic.attrs),
 description: ic.description || '',
 doc: ic.doc ? ic.doc.slice() : [],
 findings: byRef.get('interconnect:' + ic.id) || [],
-labelA: `${ic.id} ${endName(a)} → ${endName(b)}`,
-labelB: `${ic.id} ${endName(b)} → ${endName(a)}`,
+labelA: split ? `${ic.id} ${endName(a)} → ${legs.map((g) => endName(g.end)).join(', ')}` : `${ic.id} ${endName(a)} → ${endName(b)}`,
+labelB: split ? '' : `${ic.id} ${endName(b)} → ${endName(a)}`,
+via: (0, cable_parts_1.partsLine)((0, cable_parts_1.partsOf)(ic)),
+lengthM: (0, cable_parts_1.totalLengthM)((0, cable_parts_1.partsOf)(ic)),
+split: split ? (0, cable_parts_1.splitName)(split) : '',
+legs,
 });
 }
 cables.sort((x, y) => cmpLocation(x.a.location, y.a.location) ||
@@ -84930,9 +85113,10 @@ duplex = e.duplex;
 if (ics !== undefined) {
 const ic = model.index.interconnects.get(ics);
 cablesHere.push(ics);
-if (ic)
+const mine = ic ? ic.endpoints.find((x) => x.device === d.id && x.port === i.id) : undefined;
+if (ic && mine)
 for (const e of ic.endpoints)
-if (!(e.device === d.id && e.port === i.id))
+if (e !== mine && (0, cable_parts_1.splitRefusal)(ic, mine, e) === null)
 far.push(`${e.device}:${e.port}`);
 }
 const l2 = opaque ? undefined : (0, derive_1.portL2)(model, d.id, i.id);
@@ -85036,6 +85220,30 @@ const e = cableCount.get(k) || { medium: c.medium, speed: c.speed, count: 0 };
 e.count++;
 cableCount.set(k, e);
 }
+const partCount = new Map();
+const KIND_ORDER = ['Connector', 'Cable segment', 'Adapter', 'Media converter', 'Split'];
+const countPart = (kind, rawText, len) => {
+const text = kind === cable_parts_1.PART_KIND_TEXT.segment ? rawText.trim().toLowerCase() : rawText;
+const k = kind + '\u0000' + text;
+const e = partCount.get(k) || { kind, text, count: 0, lengthM: null, unmeasured: 0 };
+e.count++;
+if (len === undefined) {
+}
+else if (len === null)
+e.unmeasured++;
+else
+e.lengthM = (e.lengthM || 0) + len;
+partCount.set(k, e);
+};
+for (const l of model.links)
+for (const p of (0, cable_parts_1.partsOf)(l))
+countPart(cable_parts_1.PART_KIND_TEXT[p.kind], p.text, p.kind === 'segment' ? (0, cable_parts_1.lengthM)(p.length) : undefined);
+for (const ic of model.interconnects) {
+for (const p of (0, cable_parts_1.allParts)(ic))
+countPart(cable_parts_1.PART_KIND_TEXT[p.kind], p.text, p.kind === 'segment' ? (0, cable_parts_1.lengthM)(p.length) : undefined);
+if (ic.split)
+countPart('Split', ic.split.text, undefined);
+}
 const typeCount = new Map();
 const locCount = new Map();
 for (const d of devices) {
@@ -85048,6 +85256,7 @@ locCount.set(k, e);
 }
 const bom = {
 cables: Array.from(cableCount.values()).sort((x, y) => (0, order_1.compareNames)(x.medium, y.medium) || (0, order_1.compareNames)(x.speed, y.speed)),
+parts: Array.from(partCount.values()).sort((x, y) => KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) || (0, order_1.compareNames)(x.text, y.text)),
 ports: sheets.reduce((acc, s) => acc.concat(s.devices.map((d) => ({ device: d.device, label: d.label, used: d.used, free: d.free }))), []),
 devicesByType: Array.from(typeCount.entries())
 .map(([type, count]) => ({ type, count }))
@@ -85064,7 +85273,12 @@ for (const c of cables) {
 const where = `${c.cableId} (${endName(c.a)} ↔ ${endName(c.b)})`;
 if (c.kind === 'interconnect') {
 const what = c.class === 'power' ? 'Power line' : c.class === 'signal' ? 'Signal line' : 'Interconnect';
-add('link', `${what} ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}`);
+if (c.legs.length) {
+for (const g of c.legs)
+add('link', `${what} ${c.cableId} (${endName(c.a)} ↔ ${endName(g.end)}): the attachments are connected`, `${c.technology || 'technology not stated'}${g.channelVia ? '; via ' + g.channelVia : ''}`);
+}
+else
+add('link', `${what} ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}${c.via ? '; via ' + c.via : ''}`);
 if (c.class === 'power')
 add('link', `Power line ${c.cableId}: the supply is present at the load`, c.technology || 'technology not stated');
 else if (c.class === 'signal')
@@ -85073,7 +85287,7 @@ continue;
 }
 const sp = c.a.speed || c.b.speed || c.speed;
 const dx = c.a.duplex || c.b.duplex;
-add('link', `Cable ${where}: link up at both ends`, `${sp ? sp : 'speed not set in the model'}${dx ? ', ' + dx + ' duplex' : ', duplex not set in the model'}`);
+add('link', `Cable ${where}: link up at both ends`, `${sp ? sp : 'speed not set in the model'}${dx ? ', ' + dx + ' duplex' : ', duplex not set in the model'}${c.via ? '; via ' + c.via : ''}`);
 for (const [e, o] of [[c.a, c.b], [c.b, c.a]]) {
 if (e.port === '' || o.port === '')
 continue;
@@ -85706,17 +85920,24 @@ return [loc(e.location), T(e.device), T(e.deviceLabel), T(e.deviceType), T(e.por
 const END_HEAD = ['location', 'device', 'device_label', 'device_type', 'port', 'port_speed', 'port_duplex', 'aggregate', 'mode', 'vlans', 'native_vlan', 'addresses'];
 exports.CABLE_COLUMNS = ['cable_id', 'cable_id_source', 'entry_id', 'kind', 'label', 'medium', 'speed', 'direction', 'wireless_network', 'technology']
 .concat(END_HEAD.map((h) => 'a_' + h), END_HEAD.map((h) => 'b_' + h))
-.concat(['further_ends', 'label_a', 'label_b', 'findings', 'description', 'documentation']);
+.concat(['further_ends', 'label_a', 'label_b', 'findings', 'description', 'documentation', 'via', 'length_m', 'split', 'leg', 'leg_label']);
 exports.PORT_COLUMNS = ['location', 'device', 'device_label', 'device_type', 'port', 'port_label', 'non_ip', 'status', 'cable_id', 'far_end', 'port_speed', 'port_duplex', 'cable_speed', 'mode', 'vlans', 'native_vlan', 'aggregate', 'addresses', 'mtu', 'management', 'settings', 'description'];
 function cableListCsvOf(plan) {
 const head = exports.CABLE_COLUMNS.map(T).concat(plan.cableAttrKeys.map((k) => T('attr:' + k)));
 const lines = [head.join(',')];
+const num = (m) => (m === null ? '' : (0, csv_1.csvNumber)(Math.round(m * 1000) / 1000));
 for (const c of plan.cables) {
+const ways = c.legs.length
+? c.legs.map((g, j) => ({ b: g.end, labelB: g.labelText, via: g.channelVia, len: g.lengthM, leg: String(j + 1), legLabel: g.label }))
+: [{ b: c.b, labelB: c.labelB, via: c.via, len: c.lengthM, leg: '', legLabel: '' }];
+for (const w of ways) {
 const cells = [T(c.cableId), T(c.cableIdSource), T(c.id), T(c.kind), T(c.label), T(c.medium), T(c.speed), T(c.direction), T(c.wirelessNetwork), T(c.technology)]
-.concat(endCells(c.a), endCells(c.b))
-.concat([T(c.more.join(', ')), T(c.labelA), T(c.labelB), T(c.findings.join(', ')), T(c.description), T(c.doc.join(', '))])
+.concat(endCells(c.a), endCells(w.b))
+.concat([T(c.more.join(', ')), T(c.legs.length ? `${c.cableId} ${c.a.device}:${c.a.port || cable_plan_1.NONE} → ${w.b.device}:${w.b.port || cable_plan_1.NONE}` : c.labelA), T(w.labelB), T(c.findings.join(', ')), T(c.description), T(c.doc.join(', '))])
+.concat([T(w.via), num(w.len), T(c.split), N(w.leg), T(w.legLabel)])
 .concat(plan.cableAttrKeys.map((k) => attrCell(c.attrs, k)));
 lines.push(cells.join(','));
+}
 }
 return lines.join('\r\n') + '\r\n';
 }
@@ -96106,6 +96327,7 @@ function ownerDevice(ref) {
 const m = /^(?:device|iface|vswitch|cnet|portgroup|route):([^:]+)/.exec(ref);
 return m ? m[1] : null;
 }
+const LINE_PARTS = ['cable-line', 'cable-arrow', 'ic-line', 'ic-arrow', 'hit', 'ic-track'];
 const RANK = { group: 0, node: 1, row: 2, port: 3, deco: 4, text: 5, edge: 6, label: 7, doc: 8 };
 class PageWriter {
 constructor(input, page) {
@@ -96438,8 +96660,49 @@ const route = this.page.routes && this.page.routes.get(id);
 const pts = route && route.length >= 2 ? route.map((p) => ({ x: p.x, y: p.y })) : pathPoints(line.attrs.d);
 const arrow = this.lineOf(n, 'cable-arrow');
 const e = this.edge(ref, ref, pts, this.strokeStyle(line, C.text, 2) + 'endSize=10;', 'cables', true, arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
-if (e)
+if (!e)
+return;
 this.connect(e);
+this.cableParts(n, e, ref, 'cables');
+}
+cableParts(n, owner, ref, layer) {
+const pts = owner.points;
+const tipOf = (g) => {
+const t = g.children.find((c) => c.tag === 'title');
+return t && t.text ? [['netatlas_ref', ref], ['tooltip', t.text]] : [['netatlas_ref', ref]];
+};
+for (const g of n.children) {
+const part = g.attrs['data-part'] || '';
+if ((0, scene_1.hasClass)(g, 'part-stretch')) {
+const line = this.lineOf(g, 'part-line');
+if (!line)
+continue;
+const e = this.edge(`${ref}:part:${part}`, '', pathPoints(line.attrs.d), this.strokeStyle(line, C.text, 2), layer, false);
+if (e)
+e.data = tipOf(g);
+}
+else if ((0, scene_1.hasClass)(g, 'part-pill')) {
+const box = g.children.find((c) => (0, scene_1.hasClass)(c, 'part-box'));
+const r = box ? rectOf(box) : null;
+const t = g.children.find((c) => (0, scene_1.hasClass)(c, 'part-text'));
+if (!r || !t)
+continue;
+const centre = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+this.add({ id: `${owner.id}:part:${part}`, parent: owner.id, kind: 'vertex', value: t.text || '', style: `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;align=center;verticalAlign=middle;fontSize=9;fontColor=${C.text};fontFamily=${FONT};labelBorderColor=${C.text};labelBackgroundColor=${C.pill};spacing=1;spacingLeft=3;spacingRight=3;`, data: tipOf(g), along: placeAlong(pts, centre), abs: r, rank: RANK.label });
+}
+else if ((0, scene_1.hasClass)(g, 'part-connector')) {
+const tick = this.lineOf(g, 'part-tick');
+const tp = tick ? pathPoints(tick.attrs.d) : [];
+if (tp.length < 2)
+continue;
+const centre = { x: (tp[0].x + tp[1].x) / 2, y: (tp[0].y + tp[1].y) / 2 };
+const across = Math.abs(tp[1].y - tp[0].y) >= Math.abs(tp[1].x - tp[0].x) ? '\u2503' : '\u2501';
+const r = { x: centre.x - 7, y: centre.y - 7, w: 14, h: 14 };
+this.add({ id: `${owner.id}:part:${part}`, parent: owner.id, kind: 'vertex', value: across, style: `text;html=0;resizable=0;connectable=0;align=center;verticalAlign=middle;spacing=0;fontSize=14;fontStyle=1;fontColor=${C.text};fontFamily=${FONT};`, data: tipOf(g), along: placeAlong(pts, centre), abs: r, rank: RANK.label });
+}
+else if (g.tag !== 'title' && !LINE_PARTS.some((c) => (0, scene_1.hasClass)(g, c)))
+this.lost.add('a drawing on a line (' + (g.attrs['class'] || g.tag) + ')');
+}
 }
 relation(n, layer) {
 const ref = n.attrs['data-ref'] || '';
@@ -96699,6 +96962,7 @@ return;
 if ((0, scene_1.hasClass)(n, 'tap') && title && title.text)
 e.data = [['netatlas_ref', ref], ['tooltip', title.text]];
 this.connect(e);
+this.cableParts(n, e, ref, 'interconnects');
 }
 simpleLine(n, layer, stroke, width) {
 const ref = n.attrs['data-ref'] || '';
