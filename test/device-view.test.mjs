@@ -116,6 +116,13 @@ test('physical neighbours: an aggregate and parallel cables to one neighbour are
   assert.deepEqual(acc.pairs, [{ near: 'e3', far: 'up' }, { near: 'e4', far: 'up2' }]);
   assert.equal(ns.length, 5, 'one neighbour per device');
   assert.equal(byName(ns, 'pc').side, 'left', 'a port with side: left asks for the left column');
+  // what the line carries: a known medium and the speed, never "unspecified"
+  assert.deepEqual(acc.carries, [], 'no medium and no speed written: nothing');
+  const typed = model(BASE.replace('{id: l3, a: core:e3, b: acc:up}', '{id: l3, a: core:e3, b: acc:up, medium: fiber, speed: 10G}').replace('{id: l5, a: core:e5, b: pc:eth0}', '{id: l5, a: core:e5, b: pc:eth0, speed: 1G}'));
+  const tn = N.physicalNeighbours(typed, typed.index.devices.get('core'));
+  assert.deepEqual(byName(tn, 'acc').carries, ['fiber 10G']);
+  assert.deepEqual(byName(tn, 'pc').carries, ['1G']);
+  for (const n of tn) assert.ok(!n.carries.some((c) => /unspecified/.test(c)), n.device);
 });
 
 test('logical neighbours: the relations, the protocol on the line, the peer’s session address', () => {

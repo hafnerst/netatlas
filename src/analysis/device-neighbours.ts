@@ -66,7 +66,7 @@ export interface Neighbour {
   far: string;
   /** how many cables or relations the line stands for (×n when more than one) */
   count: number;
-  /** Logical: the protocols of the relations (their labels, sorted); Physical: the media / the interconnect's technology */
+  /** Logical: the protocols of the relations (their labels, sorted); Physical: the cables' known media and speeds ("fiber 10G"; an unspecified medium is left out) and the interconnects' technologies */
   carries: string[];
   /** what the line is built from ("link:x", "relation:y", "interconnect:z"), in order */
   refs: string[];
@@ -182,6 +182,12 @@ function byPort(a: Neighbour, b: Neighbour): number {
   return a.order - b.order || compareNames(a.name, b.name) || compareNames(a.device, b.device);
 }
 
+/** What a cable's line says it is: its medium (none when it is unspecified) and its speed, as written ("fiber 10G"). */
+function cableText(l: Link): string {
+  const m = l.medium && l.medium.toLowerCase() !== 'unspecified' ? l.medium : '';
+  return [m, l.speed || ''].filter((x) => !!x).join(' ');
+}
+
 /** The device's physical neighbours: its cables' far devices and the devices on its interconnects. */
 export function physicalNeighbours(model: Model, d: Device): Neighbour[] {
   const by = new Map<string, { links: Link[]; ends: Array<{ near: string | undefined; far: string | undefined }> }>();
@@ -220,7 +226,7 @@ export function physicalNeighbours(model: Model, d: Device): Neighbour[] {
       }
     }
     const nearIface = first.near !== undefined ? model.index.interfaces.get(ifaceKey(d.id, first.near)) : undefined;
-    const media = Array.from(new Set(idx.map((i) => e.links[i].medium).filter((m) => !!m))).sort(compareNames);
+    const media = Array.from(new Set(idx.map((i) => cableText(e.links[i])).filter((m) => !!m))).sort(compareNames);
     out.push({
       ...who(fd, far),
       address,

@@ -926,9 +926,10 @@ dialog#modal.help-manual { max-width: 980px; width: calc(100% - 24px); height: c
 dialog#modal.help-manual .modal-inner { height: 100%; max-height: none; padding: 14px 16px 12px; }
 dialog#modal.help-manual .modal-body { max-height: none; display: flex; flex-direction: column; }
 dialog#modal.help-dialog .modal-btns { margin-top: 10px; }
-/* the Device view (ui/device-view-dialog.ts): as large as the window; the drawing scrolls inside it */
-dialog#modal.dv-dialog { max-width: 1140px; width: calc(100% - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
-dialog#modal.dv-dialog .modal-inner { height: 100%; max-height: none; padding: 14px 16px 12px; }
+/* the Device view (ui/device-view-dialog.ts): as wide as the window allows, as tall as its drawing */
+dialog#modal.dv-dialog { max-width: 1140px; width: calc(100% - 24px); }
+/* as tall as its drawing, up to the window (dialog#modal's max-height); then the drawing scrolls inside it */
+dialog#modal.dv-dialog .modal-inner { padding: 14px 16px 12px; }
 dialog#modal.dv-dialog .modal-body { max-height: none; display: flex; flex-direction: column; }
 dialog#modal.dv-dialog .modal-btns { margin-top: 10px; }
 .dv-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; }
@@ -937,7 +938,7 @@ dialog#modal.dv-dialog .modal-btns { margin-top: 10px; }
 .dv-switch button:first-child { border-radius: 6px 0 0 6px; }
 .dv-switch button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 .dv-switch button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
-.dv-pane { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
+.dv-pane { flex: 0 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
 /* a short window (a zoomed page): the bar and the drawing scroll together, so the drawing is never squeezed to a strip */
 @media (max-height: 480px) {
   dialog#modal.dv-dialog .modal-inner { padding: 8px 10px 8px; }

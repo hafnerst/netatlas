@@ -816,6 +816,10 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
           const pane = q('#dv-pane') as HTMLElement;
           if (pane.scrollWidth > pane.clientWidth + 1) why.push(`the drawing is wider than the dialog (${pane.scrollWidth} > ${pane.clientWidth})`);
           if (pane.clientHeight < 60) why.push(`the drawing has no room (${pane.clientHeight} px high)`);
+          // the pop-up fits its drawing: no empty space under it (it scrolls only when the window is shorter)
+          const drawn = pane.querySelector('svg');
+          const dh = drawn ? drawn.getBoundingClientRect().height : 0;
+          if (drawn && pane.clientHeight > dh + 4) why.push(`empty space under the drawing (${pane.clientHeight} px for ${Math.round(dh)})`);
           if (!pane.querySelector('.dv-card')) why.push('no neighbour card');
         }
         state(`Device view of ${busiest.id} open`, why);
