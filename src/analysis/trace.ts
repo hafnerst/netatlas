@@ -35,6 +35,7 @@
  * not modelled. Results are sorted by values, never by the order of the
  * file.
  */
+import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { lookupProtocol, protocolBase } from '../model/protocols';
@@ -686,13 +687,20 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
       const inside = (seg.notes || []).find((n) => n.indexOf('inside ') === 0);
       why.l2 =
         (vlan !== undefined ? `VLAN ${vlan}: ` : '') +
-        (inside && !seg.links.length ? inside : `${seg.devices.length ? 'through ' + seg.devices.join(', ') : 'a direct cable'}${seg.links.length ? ` (cable${seg.links.length > 1 ? 's' : ''} ${seg.links.join(', ')})` : ''}`) +
+        (inside && !seg.links.length ? inside : `${seg.devices.length ? 'through ' + seg.devices.join(', ') : 'a direct cable'}${seg.links.length ? ` (cable${seg.links.length > 1 ? 's' : ''} ${seg.links.map((id) => cableWithParts(model, id)).join(', ')})` : ''}`) +
         ` to ${next.device}:${next.iface}`;
     }
     for (const r of seg.virtual || []) if (hop.virtual.indexOf(r) < 0) hop.virtual.push(r);
     for (const n of seg.notes || []) hop.notes.push(n);
   }
   return walk(w, { device: next.device, vrf: next.vrf, ingress: next.iface, inAddr: next.address }, before.concat(hop), seen);
+}
+
+/** A cable's id with its passive parts on a hop: "l-cam via mc-a, mc-b: passive" (no extra hop: they pass the traffic on as it is). */
+function cableWithParts(model: Model, id: string): string {
+  const l = model.index.links.get(id);
+  const p = l ? passiveText(partsOf(l)) : '';
+  return p ? `${id} ${p}` : id;
 }
 
 /** What a table entry is, in words. */

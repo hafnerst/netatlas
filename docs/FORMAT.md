@@ -54,6 +54,21 @@ checks: {...}          # optional: switch consistency checks off or change their
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
 
+### Changes since 0.1.11
+
+No key was removed or renamed: a file valid for 0.1.11 loads as it is, and
+still says `netatlas: 1`. Nothing needs converting.
+
+New, optional key of a `links` entry and of a point-to-point `interconnects`
+entry — a file without it means what it meant and is drawn as before:
+
+* `parts`: the passive parts of the cable — connectors, cable segments,
+  adapters and media converters, from end `a` to end `b`
+  ([Parts on a cable](#parts-on-a-cable-parts)).
+
+0.1.11 reports it as an unknown key (an error), so open a file that uses it
+with this version or a later one.
+
 ### Changes since 0.1.10
 
 No key was removed or renamed: a file valid for 0.1.10 loads as it is, and
@@ -2512,6 +2527,7 @@ devices:
 | `speed` | | e.g. `1G`, `10G`, `100G`, `250M`. **The only place the speed of the connection is configured**; it sets the line width. |
 | `direction` | | `unidirectional`: traffic only from end `a` to end `b` (simplex fibre, a data diode, a TAP or SPAN feed), drawn with an arrow at end `b`; the path tracer and the simulated traffic never use it the other way. `bidirectional` is the default and is not written. Anything else is an error. |
 | `simulation` | | The cable's settings for the [protocol simulation](#simulation-parameters-and-device-attributes): `latency` (its propagation delay; a bare number is in ms, or `250us`, `2ms`), `loss` (the share of frames lost, in percent). Flapping is not a cable's: a port flaps (its `simulation: {flapping: "on"}`, or Interface actions → Start flapping) and its cable follows; `flapping` here is an unknown key that says so. Configured here, they take precedence over everything else. |
+| `parts` | | The cable's passive parts, from end `a` to end `b`: connectors, cable segments, adapters, media converters ([Parts on a cable](#parts-on-a-cable-parts)). |
 | `wireless_network` | wireless connections at a radio: yes | The Wi-Fi network (its `id`) of the end with Wireless access the connection is associated with: it takes that network's VLAN. An error on any other link. |
 | `doc` | | Its [documentation links](#documentation-links-doc-doc_base): a list of `http:`, `https:` or `file:` URLs, or one (a cable plan, a circuit's contract) |
 | `label`, `cable` (cable/circuit id), `description`, `attrs` | | |
@@ -2526,6 +2542,90 @@ A link can't connect a port to itself.
 A link is the physical connection: one cable (or radio path) between two
 ports. `cable` is only its label or circuit id. There is no separate cable
 object, so `medium` and `speed` exist exactly once per connection.
+
+### Parts on a cable (`parts`)
+
+A cable is not always one piece of wire: a media converter at each end of a
+fibre run, an extension lead, a DB9 to USB adapter. These **passive parts
+belong to their cable and are never devices** (they have no ports, no
+address, nothing to configure). `parts` lists them in order, from end `a` to
+end `b` of a link, from the first endpoint to the second of a point-to-point
+interconnect:
+
+```yaml
+links:
+  - id: l-cam
+    a: "sw1:ge6"
+    b: "cam1:eth0"
+    medium: copper          # the cable's medium from end a, until a converter/segment changes it
+    speed: 100M
+    parts:
+      - {converter: "RJ45 / FO MM", label: mc-a, speed: 100M}
+      - {segment: fiber-mm, length: 450m}
+      - {converter: "FO MM / RJ45", label: mc-b}
+interconnects:
+  - id: gps-serial
+    topology: point_to_point
+    technology: {name: RS-232}
+    endpoints: [{port: "gps:com1", data: send}, {port: "ctl:com1", data: receive}]
+    parts:
+      - {connector: DB9}
+      - {segment: "extension 1 m"}
+      - {adapter: "RS-232 / USB", label: FTDI}
+      - {connector: USB-A}
+```
+
+Each part is a mapping with **exactly one** kind key, whose value is free
+text, and optional keys:
+
+| Key | Description |
+|---|---|
+| `connector` | A connector: `RJ45`, `DB9`, `LC`. |
+| `segment` | A piece of cable; the value is **its medium**, in the same vocabulary as a link's `medium` (`copper`, `fiber-mm`, `fiber-sm`; any text is allowed). |
+| `adapter` | An adapter that changes the plug or the signalling: `RS-232 / USB`. |
+| `converter` | A (media) converter: `RJ45 / FO MM`. Write its two sides separated by one `/`, the side facing end `a` first. |
+| `label` | A short name shown on the cable (`mc-a`). |
+| `length` | A segment's length with its unit: `450m`, `1.2km`, `30cm`, `10ft`. Another text is kept, with a warning, and counts for nothing. Only on a segment. |
+| `speed` | A converter's or adapter's speed: `100M`, `1G`. Only on a converter or an adapter. |
+| `description`, `attrs` | |
+
+Rules: a part without a kind key, with two, with an unknown key, an empty
+kind value, `length` on anything but a segment or `speed` on anything but a
+converter or adapter is an error; at most 24 parts. `parts` on a `shared`
+interconnect is an error (a bus is not one cable). `split` (a cable that
+branches) is reserved for interconnects, not yet supported, and an error.
+
+**The medium along the cable.** Converters cut the cable into *stretches*:
+
+1. The first stretch is in the link's `medium` (an interconnect has none:
+   "unspecified"), unless it holds a `segment`: then the medium of the
+   first segment in it.
+2. A stretch after a converter is in the medium of the first `segment` in it.
+3. A stretch after a converter without a segment of its own is back in the
+   link's medium when that converter closes a pair (the 2nd, 4th …), and
+   "unspecified" otherwise: what a lone converter's far side is, nothing says.
+
+Further segments of one stretch belong to it (their lengths add up). A
+cable without converters is one stretch.
+
+**What the parts change.** Analysis and the simulation read the cable as one
+connection:
+
+* *Speed.* A cable's speed is its own `speed` (else the smaller of its ports')
+  but no more than the slowest `speed` of a converter or adapter on it:
+  capacity analysis, the routing costs and the simulation use that one value.
+* *Delay.* In the simulation the lengths of the segments add propagation delay
+  (about 5 µs per km) when the cable has no `simulation: {latency}` of its
+  own; an explicit latency always wins.
+* *Path trace.* A hop that crosses the cable names its converters and
+  adapters ("via mc-a, mc-b: passive"). They add no hop: they pass the
+  traffic on as it is.
+* *Checks* (warnings; text that says nothing is never a finding):
+  `part-fibre-mismatch`, `part-converters-adjacent`, `part-speed-limit`
+  ([Consistency checks](#consistency-checks)).
+
+The cable plan, the design report and the diagram exports do not list parts
+yet.
 
 ### Port settings on a link end
 
@@ -2642,6 +2742,7 @@ interconnects:
 | `access` | | `peer` (the default): every participant may send its own data. `controller_target`: controllers initiate every transfer with targets (Master / Slave). |
 | `endpoints` | yes | The attachments: `{port: device:port, role, data, system_controller}`. `port` names an opaque port; a port is attached to one interconnect only. |
 | `traffic` | | Illustrative data it carries while the simulation runs ([below](#illustrative-data-on-interconnects)): a list of `{initiator, from, to, interval, count, size}`. |
+| `parts` | | A `point_to_point` interconnect's passive parts, from its first endpoint to its second ([Parts on a cable](#parts-on-a-cable-parts)). An error on a `shared` one. |
 | `doc` | | Its [documentation links](#documentation-links-doc-doc_base): a list of `http:`, `https:` or `file:` URLs, or one |
 | `label`, `description`, `attrs` | | |
 
@@ -4408,6 +4509,9 @@ VLANs is routed, not "access in VLAN 1").
 | `link-mtu-mismatch` | warning | different MTUs at the two ends of a cable | interfaces: `mtu`; links |
 | `tunnel-mtu` | warning | a tunnel interface whose MTU plus the encapsulation overhead (table below) is larger than the MTU of its underlay; the message names the overhead assumed and the largest MTU that fits | tunnel interfaces: `mtu`, `source`; the MTU of the source interface, else of the device's ports on the links in `over`; the tunnel relations bound to it and the tunnels they ride on |
 | `link-speed-mismatch` | warning | port speeds that differ between the ends, or from the link's speed | links: `speed`, `a`/`b` `speed` |
+| `part-fibre-mismatch` | warning | a converter side that is multimode (`MM`, `multimode`, `OM3`) facing a segment that is single-mode (`SM`, `single-mode`, `OS2`), or the other way round; only where both are recognisable | links, interconnects: `parts` (`converter` sides, `segment`) |
+| `part-converters-adjacent` | warning | two converters on a cable with no segment between them | links, interconnects: `parts` |
+| `part-speed-limit` | warning | a converter or adapter whose `speed` is below the cable's (or its ports') speed: "limited to 100M by mc-a" | links: `parts` (`speed`), `speed`, `a`/`b` `speed` |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |
 | `lag-peer-devices` | error | an aggregate whose member links end on several devices, which no `mlag` (or `vpc`) relation pairs | virtual interfaces: `members`; links; `mlag` relations |

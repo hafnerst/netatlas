@@ -311,6 +311,11 @@ interconnects:
     endpoints:
       - {port: "gps:com1", data: send}
       - {port: "cpu2:com2", data: receive}
+    # the receiver sits at the window: a 10 m extension between two DB-9 connectors (passive parts of this cable)
+    parts:
+      - {connector: DB-9}
+      - {segment: "extension lead", length: 10m}
+      - {connector: DB-9}
     traffic:
       - {initiator: "gps:com1", to: "cpu2:com2", interval: 1s, size: 82}
   # USB: the CPU is the host (controller), the stick a device (target)

@@ -94,6 +94,7 @@ import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, StpCo
 import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef } from './params';
 import { ArpRow, ArpType, Cast, DropCause, Flight, Headers, L4, MacRow, McDecision, McPort, Msg, NdState, NetEvent, PacketRecord, Pkt, Quote, SimEvent, SnoopResult, TableTimer, Track, Transition, WaitRecord } from './types';
 import { parseSpeed } from '../../model/speed';
+import { partsDelayMs, partsOf, partsSpeedLimit } from '../../model/cable-parts';
 import { inspectionBlock } from '../inspection';
 import { capabilities } from '../../model/capabilities';
 import { SeparationSim } from './separation';
@@ -1894,9 +1895,9 @@ export class Engine {
   // ------------------------------------------------------------ layer 1: latency, speed, loss
 
   /** A cable's value of a Layer 1 parameter: configured on the cable, else the larger of its two devices' own, else the simulation's. */
-  private cableParam(link: string, key: 'link-latency' | 'loss', configured?: number): Resolved {
+  private cableParam(link: string, key: 'link-latency' | 'loss', configured?: number, where = ''): Resolved {
     const l = this.net.links.get(link) as Link;
-    if (configured !== undefined) return this.params.get(key, undefined, { value: configured, where: 'cable ' + link });
+    if (configured !== undefined) return this.params.get(key, undefined, { value: configured, where: where || 'cable ' + link });
     let best: Resolved | null = null;
     for (const d of [l.a.device, l.b.device]) {
       const r = this.params.get(key, d);
@@ -1908,7 +1909,10 @@ export class Engine {
   /** The propagation delay of a cable (ms) and where it comes from. */
   latency(link: string): Resolved {
     const l = this.net.links.get(link) as Link;
-    return this.cableParam(link, 'link-latency', l.simulation ? l.simulation.latency : undefined);
+    // (an explicit latency wins; else the lengths of the cable's segments add the propagation delay, about 5 µs per km)
+    if (l.simulation && l.simulation.latency !== undefined) return this.cableParam(link, 'link-latency', l.simulation.latency);
+    const delay = partsDelayMs(partsOf(l));
+    return this.cableParam(link, 'link-latency', delay, `cable ${link}: the lengths of its segments`);
   }
 
   /** The packet loss of a cable (percent). */
@@ -1920,7 +1924,10 @@ export class Engine {
   /** A cable's speed (bit/s): the link's own, else an end's, else the simulation's default speed. */
   speed(link: string): Resolved {
     const l = this.net.links.get(link) as Link;
-    const own = parseSpeed(l.speed) || parseSpeed(l.a.speed) || parseSpeed(l.b.speed);
+    let own = parseSpeed(l.speed) || parseSpeed(l.a.speed) || parseSpeed(l.b.speed);
+    // (no faster than the slowest converter or adapter on the cable)
+    const lim = partsSpeedLimit(partsOf(l));
+    if (lim) own = own ? Math.min(own, lim.bps) : lim.bps;
     return this.params.get('default-speed', undefined, own ? { value: own, where: 'cable ' + link } : null);
   }
 

@@ -12,6 +12,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* **Passive parts on a cable (`parts`).** A link or a point-to-point interconnect can list the passive parts of its cable from end to end — connectors, cable segments (with a medium and a length), adapters and media converters — which belong to the cable and are never devices. Analysis reads the cable as one connection: its speed is no more than its slowest converter or adapter, segment lengths add propagation delay (about 5 µs per km) unless the cable has its own latency, a traced hop names the converters it passes ("via mc-a, mc-b: passive"), and three warnings catch multimode meeting single-mode fibre at a converter, two converters with no segment between them and a part slower than its cable. The editor's operations (add, change, replace and remove a part, insert a media converter pair in one undo step) and the `lab-setup` and `vme-rack` examples use it; the diagram and the exports do not show parts yet. Format addition under `netatlas: 1` ([FORMAT.md](docs/FORMAT.md#parts-on-a-cable-parts)); 0.1.11 reports `parts` as an unknown key.
+
 ### Changed
 
 * **A device's group has its own section.** The device form's **Group / location** is a section of its own right after Identity and Notes, always open. Below it, the folded **Port placement** holds the tier, **Ports on** and **Logical view: own port on**; its summary names those and it opens on its own only when a port edge is set.

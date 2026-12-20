@@ -199,7 +199,15 @@ devices:
 
 links:
   - {id: l-pc, a: "lab-sw:p1", b: "pc:eth0"}
-  - {id: l-mc, a: "lab-sw:p2", b: "mc:eth0"}
+  # the motion controller sits on the optical table, 80 m from the desk: a media converter at each end of a multimode
+  # fibre run (passive parts of this cable, not devices: the Physical view draws them on the line)
+  - id: l-mc
+    a: "lab-sw:p2"
+    b: "mc:eth0"
+    parts:
+      - {converter: "RJ45 / FO MM", label: mc-a, speed: 1G}
+      - {segment: fiber-mm, length: 80m}
+      - {converter: "FO MM / RJ45", label: mc-b}
 
 networks:
   - {id: lab-net, label: Lab LAN, cidr: 192.168.10.0/24, vlan: 10}

@@ -108,6 +108,7 @@ devices:
       - p6
       - p7
       - p8
+      - {id: p9, vlans: 1}
     logical_interfaces:
       - {id: Po1, type: virtual, members: [p5, p6], vlans: [10, 20]}   # its members take its VLANs
       # lag-lacp-passive: LACP passive on both ends (here and sw2's Po2)
@@ -125,6 +126,7 @@ devices:
       - {id: p6, vlans: [10, 30]}
       - p7
       - p8
+      - {id: p9, vlans: 1}
     logical_interfaces:
       - {id: Po2, type: virtual, members: [p7, p8], vlans: [10], simulation: {lacp_mode: passive}}
   # multicast: no RP for the sparse-mode group (multicast-no-rp); mc-rx's subnet has no querier (multicast-no-querier);
@@ -260,6 +262,18 @@ links:
   - {id: t6, a: "sw1:p6", b: "sw2:p6"}
   - {id: t7, a: "sw1:p7", b: "sw2:p7"}
   - {id: t8, a: "sw1:p8", b: "sw2:p8"}
+  # part-fibre-mismatch (a multimode converter side on single-mode fibre), part-converters-adjacent (mc-b, mc-c),
+  # part-speed-limit (the 100M converter on a 1G cable)
+  - id: t9
+    a: "sw1:p9"
+    b: "sw2:p9"
+    medium: copper
+    speed: 1G
+    parts:
+      - {converter: "RJ45 / FO MM", label: mc-a, speed: 100M}
+      - {segment: fiber-sm, length: 2km}
+      - {converter: "FO SM / FO MM", label: mc-b}
+      - {converter: "FO MM / RJ45", label: mc-c}
 
   - {id: l-mc-src, a: "mc-src:eth0", b: "mc-r1:e0"}
   - {id: l-mc-r1-r2, a: "mc-r1:e1", b: "mc-r2:e0"}

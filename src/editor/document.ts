@@ -26,6 +26,8 @@ import { PARAMS } from '../analysis/sim/params';
 import { APP_PARAMS } from '../model/applications';
 import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
+import { PART_KINDS, partName } from '../model/cable-parts';
+import type { PartKind } from '../model/types';
 import { flowText } from '../yaml/write';
 import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, mapNode, nullNode, numNode, seqNode, strNode } from '../yaml/parse';
 import { stringifyYaml } from '../yaml/write';
@@ -880,6 +882,8 @@ export class ModelDoc {
     if (path.length === 3 && path[0] === 'interconnects' && (path[2] === 'technology' || path[2] === 'protocol')) return 'icTechnology';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'interconnects' && path[2] === 'endpoints') return 'icEndpoint';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'interconnects' && path[2] === 'traffic') return 'icTraffic';
+    // a cable's passive part (parts of a link or an interconnect)
+    if (path.length === 4 && typeof path[3] === 'number' && (path[0] === 'links' || path[0] === 'interconnects') && path[2] === 'parts') return 'cablePart';
     // a server's services: services, its dhcp and dns, a scope and its reservations, a zone and its records
     if (path[0] === 'devices' && path[2] === 'services') {
       const rest = path.slice(3).map((x) => (typeof x === 'number' ? '#' : x)).join('/');
@@ -2412,6 +2416,139 @@ export class ModelDoc {
       const s = this.get(['experiments']);
       if (s && s.kind === 'seq' && !s.items.length) this.removeAt(['experiments']);
     }, { layout: false });
+  }
+
+  // ------------------------------------------------- a cable's passive parts
+  // `parts:` of a link or an interconnect (model/cable-parts.ts). `owner` is the cable's path
+  // (entityPath('link' | 'interconnect', index)). Each operation is one undo step; the list goes
+  // when its last part does.
+
+  /** The cable's parts as written: each part's kind, text and its other keys (label, length, speed, description). */
+  partEntries(owner: Path): Array<{ kind: PartKind; text: string; label: string; length: string; speed: string; description: string }> {
+    const s = this.get([...owner, 'parts']);
+    if (!s || s.kind !== 'seq') return [];
+    const out: Array<{ kind: PartKind; text: string; label: string; length: string; speed: string; description: string }> = [];
+    for (const n of s.items) {
+      if (n.kind !== 'map') continue;
+      const kind = PART_KINDS.find((k) => n.entries.has(k));
+      if (!kind) continue;
+      const v = (k: string): string => {
+        const e = n.entries.get(k);
+        return e && e.value.kind === 'scalar' ? scalarText(e.value) || '' : '';
+      };
+      out.push({ kind, text: v(kind), label: v('label'), length: v('length'), speed: v('speed'), description: v('description') });
+    }
+    return out;
+  }
+
+  /** The part's map node (null: no such part). */
+  private partNode(owner: Path, index: number): YMap | null {
+    const n = this.get([...owner, 'parts', index]);
+    return n && n.kind === 'map' ? n : null;
+  }
+
+  private newPart(kind: PartKind, text: string, fields: { label?: string; length?: string; speed?: string } = {}): YMap {
+    const e: Array<[string, YNode]> = [[kind, strNode(text)]];
+    if (fields.label) e.push(['label', strNode(fields.label)]);
+    if (fields.length && kind === 'segment') e.push(['length', strNode(fields.length)]);
+    if (fields.speed && (kind === 'converter' || kind === 'adapter')) e.push(['speed', strNode(fields.speed)]);
+    return mapNode(e, true);
+  }
+
+  /** Add a part at `index` (none: at the end, towards end b); returns its index. */
+  addPart(owner: Path, index: number | null, kind: PartKind, text: string, fields: { label?: string; length?: string; speed?: string } = {}): number {
+    return this.change('Add ' + kind, () => {
+      const seq = this.ensureSeq([...owner, 'parts'], false, this.orderFor(owner));
+      const at = index === null || index > seq.items.length ? seq.items.length : Math.max(0, index);
+      seq.items.splice(at, 0, this.newPart(kind, text, fields));
+      return at;
+    }, { layout: false });
+  }
+
+  /** Set one field of a part: its `text` (the kind key's value), `label`, `length`, `speed` or `description`; an empty value removes the key (a part always keeps its text). */
+  updatePart(owner: Path, index: number, field: 'text' | 'label' | 'length' | 'speed' | 'description', value: string): boolean {
+    const n = this.partNode(owner, index);
+    const kind = n ? PART_KINDS.find((k) => (n as YMap).entries.has(k)) : undefined;
+    if (!n || !kind) return false;
+    if (field === 'text' && value === '') return false;
+    if ((field === 'length' && kind !== 'segment') || (field === 'speed' && kind !== 'converter' && kind !== 'adapter')) return false;
+    const key = field === 'text' ? kind : field;
+    this.change(`Edit ${kind} ${field === 'text' ? 'text' : field}`, () => {
+      if (value === '') n.entries.delete(key);
+      else setKey(n, key, strNode(value), KEY_ORDER.cablePart);
+    }, { layout: false });
+    return true;
+  }
+
+  /** Remove a part; the `parts` list goes with the last one. */
+  removePart(owner: Path, index: number): void {
+    const n = this.partNode(owner, index);
+    if (!n) return;
+    const kind = PART_KINDS.find((k) => n.entries.has(k));
+    this.change('Remove ' + (kind || 'part'), () => {
+      this.removeAt([...owner, 'parts', index]);
+      const s = this.get([...owner, 'parts']);
+      if (s && s.kind === 'seq' && !s.items.length) this.removeAt([...owner, 'parts']);
+    }, { layout: false });
+  }
+
+  /**
+   * Replace a part by another kind (a connector by an adapter …): the kind key changes in place, so
+   * label, description and attrs stay; `text` changes only when given. A `length` is kept only by a segment, a
+   * `speed` only by a converter or an adapter.
+   */
+  replacePartKind(owner: Path, index: number, kind: PartKind, text?: string): boolean {
+    const n = this.partNode(owner, index);
+    const old = n ? PART_KINDS.find((k) => (n as YMap).entries.has(k)) : undefined;
+    if (!n || !old) return false;
+    this.change(`Make the ${old} a ${kind}`, () => {
+      if (old !== kind) this.renameKey([...owner, 'parts', index], old, kind);
+      if (text !== undefined && text !== '') setKey(n, kind, strNode(text), KEY_ORDER.cablePart);
+      if (kind !== 'segment') n.entries.delete('length');
+      if (kind !== 'converter' && kind !== 'adapter') n.entries.delete('speed');
+    }, { layout: false });
+    return true;
+  }
+
+  /**
+   * Put a media converter on a link at one end (`end`: a — the parts start with it, or b — they end with it), for
+   * multimode or single-mode fibre, with the fibre segment after it (end a) or before it (end b); with `pair` a
+   * converter at each end and the fibre between them. One undo step; labels mc-a, mc-b … unused so far. Returns
+   * the number of parts added (0: no such link).
+   */
+  insertMediaConverter(linkId: string, end: 'a' | 'b', fibre: 'mm' | 'sm', pair: boolean): number {
+    const e = this.findEntity('link', linkId);
+    if (!e) return 0;
+    const owner = this.entityPath('link', e.index);
+    const F = fibre.toUpperCase();
+    const used = new Set(this.partEntries(owner).map((p) => p.label));
+    const next = (): string => {
+      for (let i = 0; i < 26; i++) {
+        const l = 'mc-' + String.fromCharCode(97 + i);
+        if (!used.has(l)) {
+          used.add(l);
+          return l;
+        }
+      }
+      return 'mc';
+    };
+    const copper = (text: string, label: string): YMap => this.newPart('converter', text, { label });
+    const fibreSeg = (): YMap => this.newPart('segment', fibre === 'mm' ? 'fiber-mm' : 'fiber-sm');
+    const near = copper(`RJ45 / FO ${F}`, next());
+    const far = copper(`FO ${F} / RJ45`, next());
+    const added: YMap[] = pair ? [near, fibreSeg(), far] : end === 'a' ? [near, fibreSeg()] : [fibreSeg(), far];
+    return this.change(`Insert media converter on ${linkId}`, () => {
+      const seq = this.ensureSeq([...owner, 'parts'], false, this.orderFor(owner));
+      if (end === 'a' || pair) seq.items.unshift(...added);
+      else seq.items.push(...added);
+      return added.length;
+    }, { layout: false });
+  }
+
+  /** The part's name in words (its label, else its text): for toasts and the chain. */
+  partLabel(owner: Path, index: number): string {
+    const p = this.partEntries(owner)[index];
+    return p ? partName({ kind: p.kind, text: p.text, label: p.label || undefined, attrs: [], line: 0 }) : '';
   }
 
   /** Append an empty value, group or list to a list. */
