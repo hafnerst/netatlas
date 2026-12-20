@@ -114,3 +114,19 @@ test('the Legend tab and the SVG legend show the same entries', () => {
     }
   }
 });
+
+test('cable parts in the legend: the kinds the model has, drawn with the diagram’s own marks; none for a model without parts', () => {
+  const m = model(example('lab-setup.yaml'));
+  const sec = legend.legendOf(m, 'physical').sections.find((s) => s.title === 'Cable parts');
+  assert.ok(sec, 'lab-setup has a Cable parts section');
+  assert.deepEqual(sec.items.map((i) => i.label.split(':')[0]), ['Media converter or adapter on a cable', 'Connector', 'Cable segment', 'Split of a cable (a Y cable)']);
+  const classes = sec.items.map((i) => scene.findAll({ tag: 'g', attrs: {}, children: i.swatch }, (n) => /part-(pill|tick|tag-text|line)|ic-bar/.test((n.attrs && n.attrs.class) || '')).length);
+  assert.ok(classes.every((n) => n > 0), 'each swatch uses the classes of the diagram’s marks');
+  // none in the logical view, and none for a model without parts
+  assert.ok(!legend.legendOf(m, 'logical').sections.some((s) => s.title === 'Cable parts'));
+  for (const f of exampleNames) {
+    const x = model(example(f));
+    const has = x.links.some((l) => l.parts && l.parts.length) || x.interconnects.some((i) => (i.parts && i.parts.length) || i.split);
+    assert.equal(legend.legendOf(x, 'physical').sections.some((s) => s.title === 'Cable parts'), has, f);
+  }
+});

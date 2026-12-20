@@ -208,9 +208,9 @@ function stepsText(steps: readonly Step[]): string {
   return steps.map((x) => ('part' in x ? partText(x.part) : `split ${splitName(x.split)}`)).join(' · ');
 }
 
-/** The names a line shows in short: converters, adapters and a split; when it has none of them, the parts' own words. */
+/** The names a line shows in short: converters, adapters, a split and any connector or segment that has a label; when it has none of them, the parts' own words. */
 function stepNames(steps: readonly Step[]): string[] {
-  const named = steps.filter((x) => !('part' in x) || x.part.kind === 'converter' || x.part.kind === 'adapter');
+  const named = steps.filter((x) => !('part' in x) || x.part.kind === 'converter' || x.part.kind === 'adapter' || !!x.part.label);
   return named.length ? named.map((x) => ('part' in x ? partName(x.part) : splitName(x.split))) : steps.map((x) => ('part' in x ? partText(x.part) : ''));
 }
 

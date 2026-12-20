@@ -571,6 +571,10 @@ button.ref:hover { text-decoration: underline; }
 .part-box { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; }
 .part-adapter .part-box { stroke-dasharray: 3 2; }
 .part-text { font-size: 9.5px; font-weight: 600; fill: var(--text); }
+.part-tag-box { fill: var(--panel); stroke: none; }
+.part-tag-text { font-size: 9px; font-weight: 600; fill: var(--text); }
+.part-mark.part-sel .part-tag-box { stroke: var(--sel); stroke-width: 1.6; }
+.part-mark:hover .part-tag-box { stroke: var(--accent); stroke-width: 1; }
 .part-tick { fill: none; stroke: var(--muted); stroke-width: 3; stroke-linecap: butt; }
 .part-mark { cursor: pointer; }
 .part-mark:hover .part-box, .part-mark:hover .part-tick { stroke: var(--accent); }

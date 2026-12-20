@@ -48,7 +48,8 @@ test('lab-setup: the console Y cable is drawn as a fork, a trunk and two legs, w
   assert.deepEqual(legs.map((l) => l.attrs['data-port']).sort(), ['pc:com1', 'pc:usb3']);
   assert.equal(all(root, (n) => cls(n, 'split-trunk')).length, 1);
   const fields = all(root, (n) => cls(n, 'part-mark') && /console-y/.test(n.attrs['data-ref'] || '')).map((m) => m.attrs['data-field']).sort();
-  assert.deepEqual(fields, ['parts.0', 'parts.2.legs.0.parts.0', 'parts.2.legs.1.parts.0', 'parts.2.legs.1.parts.1']);
+  // (the trunk's labelled connector J1: its tick and its tag, both of part 0)
+  assert.deepEqual(fields, ['parts.0', 'parts.0', 'parts.2.legs.0.parts.0', 'parts.2.legs.1.parts.0', 'parts.2.legs.1.parts.1']);
 });
 
 test('drawParts with a leg scope names the fields of the leg’s parts and keeps its marks clear of what it is told to avoid', () => {

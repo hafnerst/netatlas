@@ -847,6 +847,14 @@ class PageWriter {
         if (!r || !t) continue;
         const centre = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
         this.add({ id: `${owner.id}:part:${part}`, parent: owner.id, kind: 'vertex', value: t.text || '', style: `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;align=center;verticalAlign=middle;fontSize=9;fontColor=${C.text};fontFamily=${FONT};labelBorderColor=${C.text};labelBackgroundColor=${C.pill};spacing=1;spacingLeft=3;spacingRight=3;`, data: tipOf(g), along: placeAlong(pts, centre), abs: r, rank: RANK.label });
+      } else if (hasClass(g, 'part-tag')) {
+        // a labelled connector's or segment's label: a small text beside the cable, with the panel colour behind it
+        const box = g.children.find((c) => hasClass(c, 'part-tag-box'));
+        const r = box ? rectOf(box) : null;
+        const t = g.children.find((c) => hasClass(c, 'part-tag-text'));
+        if (!r || !t) continue;
+        const centre = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+        this.add({ id: `${owner.id}:part:${part}:tag`, parent: owner.id, kind: 'vertex', value: t.text || '', style: `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;align=center;verticalAlign=middle;fontSize=9;fontColor=${C.text};fontFamily=${FONT};labelBackgroundColor=${C.pill};spacing=1;spacingLeft=2;spacingRight=2;`, data: tipOf(g), along: placeAlong(pts, centre), abs: r, rank: RANK.label });
       } else if (hasClass(g, 'part-connector')) {
         const tick = this.lineOf(g, 'part-tick');
         const tp = tick ? pathPoints(tick.attrs.d) : [];

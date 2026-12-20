@@ -41,7 +41,8 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
   check('the model of the test opens', !!app.session && app.session.model.links.length === 3, res.errors.map((e) => e.message).join('; '));
   app.setView('physical');
   await tick(30);
-  const marks = (ref: string): Element[] => Array.from(doc.querySelectorAll(`#viewport [data-ref="${ref}"] .part-mark`));
+  // (the marks of a part: its pill or tick; a label's tag beside it is counted apart, `tags`)
+  const marks = (ref: string): Element[] => Array.from(doc.querySelectorAll(`#viewport [data-ref="${ref}"] .part-mark:not(.part-tag)`));
   const kinds = (ref: string): string => marks(ref).map((e) => (/part-(converter|adapter|connector)/.exec(e.getAttribute('class') || '') || ['', '?'])[1]).join();
   check('converters are pills and connectors ticks on the line, in order from end A; a cable without parts has none', kinds('link:l-cam') === 'converter,converter' && kinds('link:l-tick') === 'connector,converter,converter' && marks('link:l-plain').length === 0, kinds('link:l-cam') + ' | ' + kinds('link:l-tick'));
   const pill = marks('link:l-cam')[0];
@@ -51,15 +52,17 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
   check('the fibre stretch is drawn in its own medium, over the copper line', !!stretch && stretch.getAttribute('stroke') !== base.getAttribute('stroke'), `${stretch && stretch.getAttribute('stroke')} / ${base.getAttribute('stroke')}`);
   const near = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const labels = Array.from(doc.querySelectorAll('#viewport .link-label, #viewport .ic-label')).map((e) => e.getBoundingClientRect());
-  const allMarks = Array.from(doc.querySelectorAll('#viewport .part-mark')).map((e) => e.getBoundingClientRect());
+  const markEls = Array.from(doc.querySelectorAll('#viewport .part-mark'));
+  const allMarks = markEls.map((e) => e.getBoundingClientRect());
+  const ownOf = (e: Element): string => (e.getAttribute('data-ref') || '') + '#' + (e.getAttribute('data-part') || '');
   const ports = Array.from(doc.querySelectorAll('#viewport .port')).map((e) => e.getBoundingClientRect());
   const clash: string[] = [];
   allMarks.forEach((m, i) => {
     labels.forEach((l, j) => near(m, l) && clash.push(`mark${i}/label${j}`));
     ports.forEach((p, j) => near(m, p) && clash.push(`mark${i}/port${j}`));
-    allMarks.forEach((n, j) => j > i && near(m, n) && clash.push(`mark${i}/mark${j}`));
+    allMarks.forEach((n, j) => j > i && ownOf(markEls[i]) !== ownOf(markEls[j]) && near(m, n) && clash.push(`mark${i}/mark${j}`));
   });
-  check('pills and ticks overlap no label, no port and no other mark', allMarks.length === 7 && !clash.length, `${allMarks.length} marks; ${clash.join(' ')}`);
+  check('pills and ticks overlap no label, no port and no other mark', markEls.filter((e) => !e.classList.contains('part-tag')).length === 7 && !clash.length, `${allMarks.length} marks; ${clash.join(' ')}`);
   check('the interconnect draws its connector and adapter too', kinds('interconnect:gps-serial') === 'connector,adapter', kinds('interconnect:gps-serial'));
   check('a picture export carries the pills and the stretches', /part-pill/.test(app.exportSvg()) && /part-stretch/.test(app.exportSvg()), '');
 
@@ -171,4 +174,23 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
   app.select('interconnect:gps-serial');
   await tick(20);
   check('a point-to-point interconnect’s form has Parts', chain().length === 3, String(chain().length));
+
+  // ---- a configured label is always drawn (a link's and an interconnect's), clear of the other marks; the legend lists the parts
+  app.loadExampleNamed('lab-setup.yaml');
+  await tick(30);
+  const tagsOf = (ref: string): string[] => Array.from(doc.querySelectorAll(`#viewport .part-tag[data-ref="${ref}"] .part-tag-text`)).map((e) => e.textContent || '');
+  check('lab-setup: the link l-mc draws its connector’s, converters’ (glyph pills) and segment’s label, the interconnect console-y its connector’s', tagsOf('link:l-mc').sort().join('|') === 'J2|mc-a|mc-b|patch-1 · 80m' && tagsOf('interconnect:console-y').join('|') === 'J1', tagsOf('link:l-mc').join('|') + ' / ' + tagsOf('interconnect:console-y').join('|'));
+  const drawn = Array.from(doc.querySelectorAll('#viewport .part-mark text, #viewport .fork .ic-bar-label')).map((e) => e.textContent || '');
+  const missing = ['mc-a', 'mc-b', 'J2', 'patch-1 · 80m', 'J1', 'FTDI', 'y1'].filter((t) => !drawn.some((d) => d === t || d === '⇄ ' + t));
+  check('every configured label of lab-setup is drawn (a glyph-only pill carries its label as a tag): mc-a, mc-b, J2, patch-1 · 80m, J1, FTDI, y1', missing.length === 0, 'missing ' + missing.join(', ') + ' of ' + drawn.join('|'));
+  const boxes = Array.from(doc.querySelectorAll('#viewport .part-mark')).map((m) => (m as unknown as SVGGraphicsElement).getBoundingClientRect());
+  const over = boxes.some((a, i) => boxes.some((b, j) => j > i && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5));
+  check('…no part mark or tag overlaps another', boxes.length > 0 && !over, String(boxes.length));
+  click(q('[data-tab="legend"]') as Element);
+  await tick();
+  const legendText = (q('#side-body') as Element).textContent || '';
+  check('the Legend lists the cable parts: converter or adapter, connector, segment and the split', /Cable parts/.test(legendText) && /Media converter or adapter/.test(legendText) && /Connector: a tick/.test(legendText) && /Cable segment/.test(legendText) && /Split of a cable/.test(legendText), legendText.slice(0, 200));
+  app.loadExampleNamed('private-house.yaml');
+  await tick(30);
+  check('a model without parts has no Cable parts in its Legend', !/Cable parts/.test((q('#side-body') as Element).textContent || ''), '');
 }

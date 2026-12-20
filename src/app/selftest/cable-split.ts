@@ -62,12 +62,14 @@ export async function cableSplit(ctx: SelfTestContext): Promise<void> {
   };
   const legAt = (key: string): Element | undefined => legs.find((l) => l.getAttribute('data-port') === key);
   check('each leg’s line starts at its own port, and the trunk’s at the first endpoint’s', !!legAt('plc:com1') && atPort(legAt('plc:com1') as Element, 'plc:com1') && !!legAt('pc:usb0') && atPort(legAt('pc:usb0') as Element, 'pc:usb0') && atPort(trunk[0], 'srv:console'), `${ports.size} ports`);
-  const mk = (): string[] => all(`#viewport [data-ref="${ref}"] .part-mark`).map((m) => m.getAttribute('data-field') || '');
+  const mk = (): string[] => all(`#viewport [data-ref="${ref}"] .part-mark:not(.part-tag)`).map((m) => m.getAttribute('data-field') || '');
   check('parts are drawn on the trunk and on each leg, with their own fields', mk().sort().join() === 'parts.0,parts.2.legs.0.parts.0,parts.2.legs.1.parts.0,parts.2.legs.1.parts.1', mk().join());
-  const marks = all('#viewport .part-mark').map((m) => m.getBoundingClientRect());
+  const markEls = all('#viewport .part-mark');
+  const marks = markEls.map((m) => m.getBoundingClientRect());
+  const ownOf = (e: Element): string => (e.getAttribute('data-ref') || '') + '#' + (e.getAttribute('data-part') || '');
   const labels = all('#viewport .ic-label, #viewport .port-label').map((e) => e.getBoundingClientRect());
   const hit = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  check('no mark overlaps a label or another mark', !marks.some((m, i) => labels.some((l) => hit(m, l)) || marks.some((n, j) => j > i && hit(m, n))), '');
+  check('no mark overlaps a label or another mark', !marks.some((m, i) => labels.some((l) => hit(m, l)) || marks.some((n, j) => j > i && ownOf(markEls[i]) !== ownOf(markEls[j]) && hit(m, n))), '');
   check('a picture export carries the fork and the legs', /class="[^"]*fork/.test(app.exportSvg()) && /split-leg/.test(app.exportSvg()), '');
 
   // ---- the chain
