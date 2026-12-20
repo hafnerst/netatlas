@@ -517,6 +517,11 @@ test('automated contrast check of the rendered application, both themes: panels,
       await page.click('#btn-license');
       await look('License');
       await page.key('Escape', 'Escape', 27);
+      // the Device view: its drawing (the centre's facts, the cards, the lines' labels) on its own surface
+      await page.eval(`netatlas.loadExampleNamed('datacenter-evpn.yaml'), netatlas.setView('logical'), netatlas.openDeviceView('leaf1'), true`);
+      assert.ok(await page.eval(`!!document.querySelector('#modal[open].dv-dialog #dv-pane .dv-card')`), `${theme}: the Device view is open`);
+      await look('the Device view');
+      await page.key('Escape', 'Escape', 27);
       // the other de-emphasised states (A11Y-5): a selection in the logical view, a path trace, a simulation with a
       // device powered off (information, not background) and a highlighted broadcast domain
       await page.eval(`window.__dimmedSeen = 0, netatlas.loadExampleNamed('enterprise-wan.yaml'), netatlas.setView('logical'), netatlas.fit(), netatlas.select('device:hq-rtr1'), true`);

@@ -12,6 +12,10 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+### Added
+
+* **Device view.** One device in a pop-up over the diagram, in the middle, with everything the model says about it (type, label, role, group, management address, router ID, notes, documentation links and every attribute), and its neighbours around it as compact cards: their type and the address they have on that connection (*L2 only* without one). Each line names both ports, with `×n` for parallel cables or an aggregate. **Physical** shows the cables and interconnects, **Logical** the relations with their protocols and the peer's session address. A card puts that device in the middle, **← Back** returns, **Show in diagram** selects it, and **Save picture ▾** saves the drawing as a PNG or SVG (as the view's picture export does, named `<model>-<device>-<view>`). Open it with `V`, **Device view…** in a device's right-click menu or the command palette, or the Device view icon at the top of the device's Edit tab. It is read-only.
+
 ### Changed
 
 * **A device's group has its own section.** The device form's **Group / location** is a section of its own right after Identity and Notes, always open. Below it, the folded **Port placement** holds the tier, **Ports on** and **Logical view: own port on**; its summary names those and it opens on its own only when a port edge is set.
