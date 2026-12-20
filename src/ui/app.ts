@@ -15,6 +15,7 @@ import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpo
 import { Device, Endpoint, Model } from '../model/types';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
 import { DeviceMenu } from './device-menu';
+import { DeviceViewDialog } from './device-view-dialog';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
 import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, hashParams, linkBase, wantsViewOnly } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
@@ -232,6 +233,7 @@ export class App {
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
       openDoc: (href) => this.openDocLink(href),
+      deviceView: (id) => this.openDeviceView(id),
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
@@ -6141,6 +6143,7 @@ export class App {
         this.select('device:' + id);
         this.comm.from(id);
       },
+      deviceView: (id) => this.openDeviceView(id),
       edit: (id) => {
         this.select('device:' + id);
         this.editor.revealPlacement();
@@ -6150,6 +6153,41 @@ export class App {
       },
       restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
     });
+  }
+
+  /** The Device view (ui/device-view-dialog.ts): a read-only pop-up of one device and its neighbours. */
+  private deviceViewDlg: DeviceViewDialog | null = null;
+
+  /** The device the Device view would open on: `device`, else the one selected alone; '' when there is none. */
+  deviceViewTarget(device?: string): string {
+    const m = this.mdoc && this.mdoc.result.model ? this.mdoc.result.model : this.session ? this.session.model : null;
+    const s = this.session;
+    const sel = s && !s.state.multi.length ? s.state.selected : null;
+    const id = device !== undefined ? device : sel && sel.indexOf('device:') === 0 ? sel.slice(7) : '';
+    return m && id && m.index.devices.has(id) ? id : '';
+  }
+
+  /** Open the Device view on `device` (else the selected device), in the view on screen. */
+  openDeviceView(device?: string): void {
+    const id = this.deviceViewTarget(device);
+    if (!id || !this.session) return;
+    if (this.deviceMenu) this.deviceMenu.close(false);
+    if (!this.deviceViewDlg)
+      this.deviceViewDlg = new DeviceViewDialog(this.doc, {
+        model: () => (this.mdoc && this.mdoc.result.model ? this.mdoc.result.model : this.session ? this.session.model : null),
+        view: () => (this.session && this.session.state.view === 'logical' ? 'logical' : 'physical'),
+        showInDiagram: (d) => {
+          this.select('device:' + d, true);
+          (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
+        },
+        restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
+      });
+    void this.deviceViewDlg.open(id);
+  }
+
+  /** The Device view while it is open: the device in the middle, its view and history (for the self-test). */
+  get deviceViewState(): { device: string; view: 'physical' | 'logical'; history: string[] } | null {
+    return this.deviceViewDlg ? this.deviceViewDlg.state : null;
   }
 
   // ------------------------------------------------------------- layout

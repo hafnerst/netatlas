@@ -27,6 +27,7 @@ import { vlanPorts } from './selftest/vlan-ports';
 import { virtualization } from './selftest/virtualization';
 import { inputHelpers } from './selftest/input-helpers';
 import { toolWindows } from './selftest/tool-windows';
+import { deviceView } from './selftest/device-view';
 import { protocolSimulation } from './selftest/protocol-simulation';
 import { dhcpDns } from './selftest/dhcp-dns';
 import { viewer } from './selftest/viewer';
@@ -145,6 +146,7 @@ export const SECTIONS: Section[] = [
   { name: 'routing-policy', model: 'enterprise-wan.yaml', run: routingPolicy },
   { name: 'doc-links', model: null, run: docLinks },
   { name: 'notes-visible', model: null, run: notesVisible },
+  { name: 'device-view', model: null, run: deviceView },
   { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },

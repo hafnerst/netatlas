@@ -102,6 +102,8 @@ export interface EditorHost {
   openDoc?(href: string): boolean;
   /** offer an object's several documentation links in a menu beside `anchor` (`resolve`: the links, from the model, again at each choice) */
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
+  /** open the Device view of a device (a read-only pop-up of it and its neighbours) */
+  deviceView?(device: string): void;
   /** how the model's file is saved, in words (for the model settings) */
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
@@ -1459,6 +1461,18 @@ export class Editor {
     const issues = doc.issuesAt(base);
     const head = this.entityHead(kind, index);
     const actions = this.entityActions(kind, index);
+    // a device's Device view, one click away from its form (a read-only pop-up; nothing is edited): an icon with its
+    // name and tooltip, so Duplicate and Delete keep their words in the header's one row
+    const devId = kind === 'device' ? doc.entities(kind)[index]?.id : undefined;
+    if (devId && this.host.deviceView) {
+      actions.insertBefore(
+        this.e('button', { type: 'button', class: 'icon-btn icon-only', 'data-act': 'device-view', 'data-kind': kind, 'data-index': String(index), 'aria-label': `Device view of ${devId}`, title: 'Device view: this device with its connections and their addresses, in a pop-up (V)' }, [
+          icon(this.d, 'device-view') as unknown as Node,
+          this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, ['Device view']),
+        ]),
+        actions.firstChild,
+      );
+    }
     // a documentation link is one click away from the header (the field itself is in Identity)
     if (kind !== 'protocol') {
       const open = this.docOpenAction(base.concat('doc'), `${kind} ${doc.entities(kind)[index]?.id || '(no id)'}`);
@@ -6443,6 +6457,11 @@ export class Editor {
         const def = deviceParamByYaml(k);
         doc.setSimAttrAt(p, k, undefined);
         this.host.changed(`${btn.getAttribute('data-name') || ''}: ${def ? def.label : k} is inherited again.`);
+        return true;
+      }
+      case 'device-view': {
+        const id = doc.entities('device')[index]?.id;
+        if (id && this.host.deviceView) this.host.deviceView(id);
         return true;
       }
       case 'draft-create':

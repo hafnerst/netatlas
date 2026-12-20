@@ -353,6 +353,22 @@ export function buildCommands(): Command[] {
       },
     },
     {
+      id: 'view.device',
+      label: 'Device view…',
+      group: 'View',
+      keys: { combos: [{ key: 'v' }] },
+      keywords: 'device details neighbours neighbors connections cables relations ports addresses popup pop-up single one device centre center',
+      state: (app) => {
+        const s = app.session;
+        if (!s) return off(NO_MODEL);
+        if (several(app)) return several(app) as CommandState;
+        const id = app.deviceViewTarget();
+        if (!id) return off('Select a device first: the Device view shows it with its connections');
+        return on(`Show ${app.refName('device:' + id)} with its connections and their addresses, in a pop-up (V)`);
+      },
+      run: (app) => app.openDeviceView(),
+    },
+    {
       id: 'focus.more',
       label: 'Focus: one hop more',
       group: 'Analyze',
