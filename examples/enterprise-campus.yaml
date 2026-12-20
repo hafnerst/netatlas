@@ -1,4 +1,4 @@
-# netatlas example: a three-tier campus with controller-managed Wi-Fi and
+# NetAtlas example: a three-tier campus with controller-managed Wi-Fi and
 # the services that run it.
 #
 # Three tiers by role: the core (a Layer 3 switch that routes the VLANs),

@@ -1,4 +1,4 @@
-# netatlas example: one access point, three Wi-Fi networks, one uplink.
+# NetAtlas example: one access point, three Wi-Fi networks, one uplink.
 #
 # ap1 has one radio and one Ethernet uplink. Its Wireless access has three
 # Wi-Fi networks — Staff, Guest and IoT — and bridges each to its own VLAN

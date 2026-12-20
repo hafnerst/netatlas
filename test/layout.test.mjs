@@ -124,7 +124,7 @@ test('fields that do not affect geometry do not change the layout', () => {
     // an address replaced by one just as long (addresses are drawn in full, so their length takes room)
     .replace(/ip: 198\.51\.100\.2\/30/, 'ip: 198.51.100.6/30')
     .replace('encryption: aes-256-gcm', 'encryption: chacha20')
-    .replace('# netatlas example: enterprise WAN', '# a different comment');
+    .replace('# NetAtlas example: enterprise WAN', '# a different comment');
   assert.equal(layoutSignature(layoutInput(docOf(text).result.model)), layoutSignature(base));
   // a longer address needs more room in its device's box: the layout input says so
   const longer = read('enterprise-wan.yaml').replace(/ip: 198\.51\.100\.2\/30/, 'ip: 198.51.100.66/30');
@@ -171,7 +171,7 @@ test('the arranged example file is exactly load -> arrange -> export of its sour
   const d = docOf(read('metro-ring.yaml'));
   d.arrange(['physical', 'logical']);
   const expected = readFixture('metro-ring-arranged.yaml').replace(/\r\n/g, '\n');
-  const header = expected.slice(0, expected.indexOf('# netatlas example: metro ring'));
+  const header = expected.slice(0, expected.indexOf('# NetAtlas example: metro ring'));
   assert.equal(header + d.exportText(), expected);
 });
 

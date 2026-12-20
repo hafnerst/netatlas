@@ -1,4 +1,4 @@
-# netatlas example: time synchronization with PTP in an industrial network.
+# NetAtlas example: time synchronization with PTP in an industrial network.
 #
 # Two production cells share one PTP domain (domain 0), the Default delay
 # request-response profile of IEEE 1588-2008 over UDP/IPv4: Announce, Sync,

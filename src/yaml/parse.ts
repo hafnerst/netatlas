@@ -1,5 +1,5 @@
 /**
- * netatlas YAML subset parser.
+ * NetAtlas YAML subset parser.
  *
  * This is deliberately NOT a complete YAML implementation. It parses a
  * documented, safe subset (see docs/YAML-SUBSET.md) and rejects everything

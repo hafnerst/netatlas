@@ -1,4 +1,4 @@
-# netatlas example: restricted separation by packet filtering, both ways it
+# NetAtlas example: restricted separation by packet filtering, both ways it
 # can be built.
 #
 # fbr is a Security gateway that is a filtering bridge: Office and Lab

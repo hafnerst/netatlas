@@ -1,4 +1,4 @@
-# netatlas example: an OT cell behind a protocol gateway, watched through a
+# NetAtlas example: an OT cell behind a protocol gateway, watched through a
 # TAP.
 #
 # The engineering workstation on the IT side reaches the cell's PLC through

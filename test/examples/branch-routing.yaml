@@ -1,4 +1,4 @@
-# netatlas example: static routing and VLANs at a dual-homed branch.
+# NetAtlas example: static routing and VLANs at a dual-homed branch.
 #
 # * The branch router has two uplinks. Its default route goes to ISP A; a
 #   floating default (distance 250) to ISP B takes over when ISP A's next hop

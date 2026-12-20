@@ -1,4 +1,4 @@
-# netatlas example: every kind of address in one small network.
+# NetAtlas example: every kind of address in one small network.
 # A core router with many interfaces: dual-stack and secondary addresses,
 # VLAN subinterfaces with VRRP / HSRP virtual addresses, an aggregate,
 # loopbacks, GRE and IPsec tunnels with their endpoints, long IPv6 addresses,

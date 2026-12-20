@@ -1,4 +1,4 @@
-# netatlas example: VLANs on ports, and VLAN interfaces bound to their bridge ports.
+# NetAtlas example: VLANs on ports, and VLAN interfaces bound to their bridge ports.
 #
 # * acc1 is a Layer 2 access switch: ports Gi1/0/1-10 are access ports in
 #   VLAN 10 (users), Gi1/0/11-20 in VLAN 20 (staff); its uplink Gi1/0/48 is

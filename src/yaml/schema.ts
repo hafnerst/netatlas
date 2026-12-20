@@ -1,5 +1,5 @@
 /**
- * The netatlas YAML format: which keys each kind of mapping may contain, in
+ * The NetAtlas YAML format: which keys each kind of mapping may contain, in
  * canonical order. This is the single definition used by
  *   - validation (unknown keys are errors),
  *   - the editing core (new keys are inserted in this order),

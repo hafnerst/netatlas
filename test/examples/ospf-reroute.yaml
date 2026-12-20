@@ -1,4 +1,4 @@
-# netatlas example: OSPF costs, VRRP and a one-way TAP cable
+# NetAtlas example: OSPF costs, VRRP and a one-way TAP cable
 #
 # Two sites and a small OSPF core. West has a VRRP pair (w1 active, w2
 # standby) for the users and a camera VLAN that only w1 routes. The OSPF

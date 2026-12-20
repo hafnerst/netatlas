@@ -1,4 +1,4 @@
-# netatlas example: enterprise WAN
+# NetAtlas example: enterprise WAN
 #
 # Headquarters with redundant edge routers and two branches. The same physical
 # internet uplinks carry several logical layers:

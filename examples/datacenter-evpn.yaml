@@ -1,11 +1,11 @@
-# netatlas example: data-center fabric
+# NetAtlas example: data-center fabric
 #
 # A two-spine / four-leaf fabric. The physical view shows racks and cabling;
 # the logical view shows the eBGP underlay, the EVPN control plane, VXLAN
 # data-plane tunnels (one multipoint VNI), MLAG, and a user-defined protocol
 # ("srv6") that is not built in.
 #
-# Note: YAML anchors/aliases are NOT supported by netatlas, so repeated
+# Note: YAML anchors/aliases are NOT supported by NetAtlas, so repeated
 # interface lists are written out in full.
 netatlas: 1
 title: Data center — spine/leaf fabric with EVPN/VXLAN

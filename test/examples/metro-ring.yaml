@@ -1,4 +1,4 @@
-# netatlas example: metro ring (for Auto-arrange)
+# NetAtlas example: metro ring (for Auto-arrange)
 #
 # Six PE routers in three POPs on a fibre ring, each with IPv4/IPv6
 # loopbacks used as router IDs and as iBGP / RSVP-TE endpoints. The logical

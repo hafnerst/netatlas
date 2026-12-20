@@ -21,6 +21,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+* **The name is written NetAtlas** in the web app (window title, header, tooltips, the "not valid NetAtlas YAML" message, the page's `generator` meta), the documents, the code comments and the examples' header comments. The format key `netatlas: 1`, the file names, `window.netatlas` and the `NETATLAS_*` variables keep the lower case, and a page or script that reads the generator meta still accepts the old spelling.
 * **A device's group has its own section.** The device form's **Group / location** is a section of its own right after Identity and Notes, always open. Below it, the folded **Port placement** holds the tier, **Ports on** and **Logical view: own port on**; its summary names those and it opens on its own only when a port edge is set.
 * **The release size budget is 6 MiB** (was 5.5 MiB), decided by the maintainer for cable parts: parts and splits brought `dist/netatlas.html` to 99.5 % of the old budget before their exports.
 

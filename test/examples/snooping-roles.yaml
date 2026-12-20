@@ -1,4 +1,4 @@
-# netatlas example (internal, for the tests): a snooping switch's role in
+# NetAtlas example (internal, for the tests): a snooping switch's role in
 # each of its four VLANs, all different.
 #
 # sw-a snoops IGMP / MLD in VLANs 10, 20, 30 and 40:

@@ -1,4 +1,4 @@
-# netatlas example: a small network with a mistake for every consistency check.
+# NetAtlas example: a small network with a mistake for every consistency check.
 #
 # The file itself is valid (no format errors). The Problems tab lists what the
 # checks find, each with its check id; click one to go to the object. Every

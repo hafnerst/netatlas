@@ -1,4 +1,4 @@
-# netatlas example: long and multi-line labels, nodes of different sizes
+# NetAtlas example: long and multi-line labels, nodes of different sizes
 #
 # A test case for diagram sizing and Auto-arrange: device labels with explicit
 # line breaks, a very long label, a long word without spaces, several cables
