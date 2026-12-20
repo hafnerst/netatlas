@@ -252,3 +252,49 @@ export function channelStretches(ch: Pick<Channel, 'leg' | 'parts' | 'trunk'>, b
   const leg = stretches(ch.parts.slice(ch.trunk), trunk[trunk.length - 1].medium).map((x) => ({ ...x, from: x.from + ch.trunk, to: x.to + ch.trunk }));
   return trunk.concat(leg);
 }
+
+// ------------------------------------------------------------------ the parts in words (the cable plan, the design report)
+
+/**
+ * One part in a few words: a connector by its name, a segment as medium and length ("fiber-mm 80 m"), an adapter
+ * or a converter by its kind and name ("converter mc-a"). Plain ASCII-safe words, so the PDF prints them as they are.
+ */
+export function partText(p: CablePart): string {
+  if (p.kind === 'connector') return partName(p);
+  if (p.kind === 'segment') return [p.label || p.text, p.length].filter((x) => x).join(' ');
+  return `${p.kind} ${partName(p)}`;
+}
+
+/** A run of parts as one line: "RJ45 · converter mc-a · fiber-mm 80 m · converter mc-b" ('' when none). */
+export function partsLine(parts: readonly CablePart[]): string {
+  return parts.map(partText).join(' · ');
+}
+
+/** The split in words: "Y, RJ45 / 2 x RS-232" or its label. */
+export function splitName(s: Pick<CableSplit, 'text' | 'label'>): string {
+  return s.label || s.text;
+}
+
+/** The segments' total length on a run of parts, in metres; null when it has no segment or one without a length. */
+export function totalLengthM(parts: readonly CablePart[]): number | null {
+  let sum = 0;
+  let any = false;
+  for (const p of parts) {
+    if (p.kind !== 'segment') continue;
+    const l = lengthM(p.length);
+    if (l === null) return null;
+    sum += l;
+    any = true;
+  }
+  return any ? sum : null;
+}
+
+/** A length in metres as text without float noise: "80 m", "1.25 m", "1500 m". */
+export function metresText(m: number): string {
+  return `${Math.round(m * 1000) / 1000} m`;
+}
+
+/** What one cable physically holds, each part once: the trunk, then every leg's parts (not per channel). */
+export function allParts(c: Pick<Interconnect, 'parts' | 'split'>): CablePart[] {
+  return partsOf(c).concat(...(c.split ? c.split.legs.map((g) => g.parts || []) : []));
+}
