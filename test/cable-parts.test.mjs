@@ -258,6 +258,6 @@ links:
   assert.equal(d.insertMediaConverter('l', 'b', 'sm', false), 2);
   assert.deepEqual(d.partEntries(owner).map((p) => [p.kind, p.text, p.label]), [['segment', 'fiber-sm', ''], ['converter', 'FO SM / RJ45', 'mc-b']]);
   assert.equal(d.insertMediaConverter('l', 'a', 'sm', false), 2);
-  assert.deepEqual(d.partEntries(owner).map((p) => p.label), ['mc-a'.replace('mc-a', 'mc-a'), '', '', 'mc-b'].map((x, i) => (i === 0 ? d.partEntries(owner)[0].label : x)));
+  assert.deepEqual(d.partEntries(owner).map((p) => [p.kind, p.text, p.label]), [['converter', 'RJ45 / FO SM', 'mc-a'], ['segment', 'fiber-sm', ''], ['segment', 'fiber-sm', ''], ['converter', 'FO SM / RJ45', 'mc-b']]);
   assert.equal(d.insertMediaConverter('nope', 'a', 'mm', true), 0);
 });
