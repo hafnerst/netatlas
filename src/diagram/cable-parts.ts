@@ -21,13 +21,35 @@ const MAX_CHARS = 14;
 export interface PartsDraw {
   /** the stretches' lines (over the cable's own line) */
   lines: VNode[];
-  /** pills and ticks */
+  /** pills, ticks and the tags of labelled connectors and segments */
   marks: VNode[];
   /** where the marks are: labels keep clear of them */
   rects: Rect[];
   /** true when the marks were left out because no place on the cable was clear of `avoid` (the stretches are still drawn) */
   omitted: boolean;
 }
+
+/** a label's tag: its text beside a connector or on a segment's stretch (small text, kept clear of the marks and port labels) */
+const TAG_H = 12;
+const TAG_CHARS = 16;
+const TAG_GAP = 8;
+const tagText = (p: CablePart): string => {
+  const t = [p.label, p.kind === 'segment' ? p.length : ''].filter((x) => !!x).join(' · ');
+  return t.length > TAG_CHARS + 6 ? t.slice(0, TAG_CHARS + 5) + '…' : t;
+};
+const tagW = (t: string): number => Math.ceil(t.length * 5.4) + 6;
+/** the tag's box beside the line at `c` (line direction ux, uy), on side +1 (above a level line, right of an upright one) or -1 */
+function tagBox(c: Pt, ux: number, uy: number, w: number, side: number): Rect {
+  const nx = uy * side;
+  const ny = -ux * side;
+  if (Math.abs(nx) > Math.abs(ny)) return { x: c.x + Math.sign(nx) * (w / 2 + TAG_GAP) - w / 2, y: c.y - TAG_H / 2, w, h: TAG_H };
+  return { x: c.x - w / 2, y: c.y + Math.sign(ny) * (TAG_H / 2 + TAG_GAP) - TAG_H / 2, w, h: TAG_H };
+}
+const union = (a: Rect, b: Rect): Rect => {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
 
 const hits = (a: Rect, b: Rect, pad: number): boolean => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
@@ -41,6 +63,16 @@ export interface PartsScope {
 export const TRUNK: PartsScope = { field: (i) => 'parts.' + i, id: (i) => String(i) };
 /** The scope of leg `j` of the split at index `s` of the trunk's parts. */
 export const legScope = (s: number, j: number): PartsScope => ({ field: (k) => `parts.${s}.legs.${j}.parts.${k}`, id: (k) => `${s}.legs.${j}.parts.${k}` });
+
+/** The tag of a labelled connector or segment: a small text (with a plain box behind it) in `box`; its place is taken. */
+function tagMark(ref: string, scope: PartsScope, i: number, p: CablePart, box: Rect, taken: Rect[]): VNode {
+  taken.push(box);
+  return h('g', { class: 'part-mark part-tag', 'data-ref': ref, 'data-part': scope.id(i), 'data-field': scope.field(i) }, [
+    h('title', {}, partTitle(p)),
+    h('rect', { class: 'part-tag-box', x: box.x, y: box.y, width: box.w, height: box.h, rx: 3 }),
+    h('text', { class: 'part-tag-text', x: box.x + box.w / 2, y: box.y + box.h / 2 + 3.2, 'text-anchor': 'middle' }, tagText(p)),
+  ]);
+}
 
 /** The point at `dist` along the polyline, and the unit direction there. */
 function pointAt(pts: readonly Pt[], dist: number): { p: Pt; ux: number; uy: number } {
@@ -103,7 +135,8 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
   }
   // where each mark goes: its even place over the middle, or the nearest place along the line that is clear of `avoid`
   // (port labels, other marks) and keeps the order; no such place: first the glyphs alone, then no marks at all
-  const spots = (go: boolean, f: number): number[] | null => {
+  const sides: number[] = [];
+  const spots = (go: boolean, f: number, withTags: boolean): number[] | null => {
     const lo = ((1 - f) / 2) * total;
     const span = f * total;
     const wanted: number[] = parts.map((_, i) => lo + (span * (i + 0.5)) / n);
@@ -123,9 +156,21 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
           if (d < 8 || d > total - 8 || d <= prev) continue;
           const c = pointAt(pts, d).p;
           const r = { x: c.x - w / 2, y: c.y - hh / 2, w, h: hh };
-          if (avoid.some((a) => hits(r, a, 1)) || placed.some((a) => hits(r, a, 2))) continue;
+          const clear = (q: Rect): boolean => !avoid.some((a) => hits(q, a, 1)) && !placed.some((a) => hits(q, a, 2));
+          if (!clear(r)) continue;
+          let box = r;
+          sides[i] = 0;
+          // a labelled connector carries its label beside the tick, on the side that is free (none: the next place)
+          if (parts[i].kind === 'connector' && parts[i].label && withTags) {
+            const { ux, uy } = pointAt(pts, d);
+            const tw = tagW(tagText(parts[i]));
+            const side = [1, -1].find((sd) => clear(tagBox(c, ux, uy, tw, sd)));
+            if (!side) continue;
+            sides[i] = side;
+            box = union(r, tagBox(c, ux, uy, tw, side));
+          }
           found = d;
-          placed.push(r);
+          placed.push(box);
           break;
         }
       }
@@ -135,10 +180,17 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
     }
     return res;
   };
-  let pos = spots(glyphOnly, frac);
+  const wide = Math.min(0.92, Math.max(0.64, (n * (widest(true) + 6)) / total));
+  let withTags = true;
+  let pos = spots(glyphOnly, frac, true);
   if (!pos && !glyphOnly) {
     glyphOnly = true;
-    pos = spots(true, Math.min(0.92, Math.max(0.64, (n * (widest(true) + 6)) / total)));
+    pos = spots(true, wide, true);
+  }
+  if (!pos) {
+    // no room beside the ticks: they keep their place without their labels
+    withTags = false;
+    pos = spots(true, wide, false);
   }
   if (!pos) {
     out.omitted = true;
@@ -165,6 +217,7 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
       ]),
     );
   }
+  const noTag = new Set<number>();
   for (let i = 0; i < n && !out.omitted; i++) {
     const p = parts[i];
     if (p.kind === 'segment') continue;
@@ -180,6 +233,8 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
         ]),
       );
       out.rects.push({ x: c.x - 7, y: c.y - 7, w: 14, h: 14 });
+      if (p.label && withTags && sides[i]) out.marks.push(tagMark(ref, scope, i, p, tagBox(c, ux, uy, tagW(tagText(p)), sides[i]), out.rects));
+      else if (p.label) noTag.add(i);
       continue;
     }
     const text = glyphOnly ? '⇄' : '⇄ ' + names[i];
@@ -193,5 +248,67 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
     );
     out.rects.push({ x: c.x - w / 2, y: c.y - PILL_H / 2, w, h: PILL_H });
   }
+  // a labelled segment: its label (and length) as a tag at the middle of its stretch, on the free side, moved along the
+  // stretch to the nearest free place
+  for (const s of st) {
+    if (out.omitted) break;
+    const segs: number[] = [];
+    for (let i = s.from; i < Math.min(s.to, n); i++) if (parts[i].kind === 'segment' && parts[i].label) segs.push(i);
+    const a = s.from === 0 ? 0 : at(s.from - 1);
+    const b = s.to >= n ? total : at(s.to);
+    segs.forEach((i, k) => {
+      const tw = tagW(tagText(parts[i]));
+      const mid = a + ((b - a) * (k + 0.5)) / segs.length;
+      let done = false;
+      for (let j = 0; j <= (b - a) / 2 && !done; j += 2) {
+        for (const d of j === 0 ? [mid] : [mid + j, mid - j]) {
+          if (d < a + 4 || d > b - 4) continue;
+          const { p: c, ux, uy } = pointAt(pts, d);
+          for (const side of [1, -1]) {
+            const box = tagBox(c, ux, uy, tw, side);
+            if (avoid.some((r) => hits(box, r, 1)) || out.rects.some((r) => hits(box, r, 2))) continue;
+            out.marks.push(tagMark(ref, scope, i, parts[i], box, out.rects));
+            done = true;
+            break;
+          }
+          if (done) break;
+        }
+      }
+      if (!done) noTag.add(i);
+    });
+  }
+  // the tooltip of a part whose label has no room says so
+  if (noTag.size) {
+    const note = (g: VNode): void => {
+      const t = g.children.find((c) => c.tag === 'title');
+      if (t) t.text = (t.text || '') + ' (its label is left out: no room on the cable)';
+    };
+    for (const g of out.lines.concat(out.marks)) {
+      const i = Array.from(noTag).find((k) => g.attrs['data-part'] === scope.id(k));
+      if (i !== undefined) note(g);
+    }
+  }
   return out;
+}
+
+/**
+ * The legend's swatches of the parts, made of the same classes and shapes as the diagram's marks (a 44 × 22 box with the
+ * cable's line at y = 15): a pill, a tick with its label's tag, a stretch in a medium's own style, and the split's fork.
+ */
+export const PART_LINE = 'M3 15H41';
+export function partSwatch(kind: 'pill' | 'connector' | 'segment' | 'fork', medium = 'fiber'): VNode[] {
+  const base = h('path', { d: PART_LINE, stroke: '#868e96', 'stroke-width': 2, fill: 'none' });
+  if (kind === 'pill')
+    return [base, h('g', { class: 'part-mark part-pill' }, [h('rect', { class: 'part-box', x: 12, y: 8, width: 20, height: PILL_H, rx: PILL_H / 2 }), h('text', { class: 'part-text', x: 22, y: 8 + 10.5, 'text-anchor': 'middle' }, '⇄')])];
+  if (kind === 'connector')
+    return [
+      base,
+      h('g', { class: 'part-mark part-connector' }, [h('path', { class: 'part-tick', d: 'M12 9V21' })]),
+      h('g', { class: 'part-mark part-tag' }, [h('rect', { class: 'part-tag-box', x: 16, y: 0, width: 22, height: TAG_H, rx: 3 }), h('text', { class: 'part-tag-text', x: 27, y: 9.2, 'text-anchor': 'middle' }, 'J1')]),
+    ];
+  if (kind === 'segment') {
+    const ms = partMediumStyle(medium) || mediumStyle(medium);
+    return [base, h('path', { class: 'part-line', d: PART_LINE, stroke: ms.color, 'stroke-width': 2.6, 'stroke-dasharray': ms.dash, fill: 'none' }), h('g', { class: 'part-mark part-tag' }, [h('rect', { class: 'part-tag-box', x: 6, y: 0, width: 32, height: TAG_H, rx: 3 }), h('text', { class: 'part-tag-text', x: 22, y: 9.2, 'text-anchor': 'middle' }, 'patch-1')])];
+  }
+  return [base, h('g', { class: 'ic interconnect bus fork' }, [h('rect', { class: 'ic-bar', x: 11, y: 8, width: 22, height: 14, rx: 4 }), h('text', { class: 'ic-bar-label', x: 22, y: 18.5, 'text-anchor': 'middle', 'font-size': 9 }, 'y1')])];
 }

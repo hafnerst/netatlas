@@ -171,4 +171,20 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
   app.select('interconnect:gps-serial');
   await tick(20);
   check('a point-to-point interconnect’s form has Parts', chain().length === 3, String(chain().length));
+
+  // ---- a configured label is always drawn (a link's and an interconnect's), clear of the other marks; the legend lists the parts
+  app.loadExampleNamed('lab-setup.yaml');
+  await tick(30);
+  const tagsOf = (ref: string): string[] => Array.from(doc.querySelectorAll(`#viewport .part-tag[data-ref="${ref}"] .part-tag-text`)).map((e) => e.textContent || '');
+  check('lab-setup: the link l-mc draws its connector’s and its segment’s label, the interconnect console-y its connector’s', tagsOf('link:l-mc').sort().join('|') === 'J2|patch-1 · 80m' && tagsOf('interconnect:console-y').join('|') === 'J1', tagsOf('link:l-mc').join('|') + ' / ' + tagsOf('interconnect:console-y').join('|'));
+  const boxes = Array.from(doc.querySelectorAll('#viewport .part-mark')).map((m) => (m as unknown as SVGGraphicsElement).getBoundingClientRect());
+  const over = boxes.some((a, i) => boxes.some((b, j) => j > i && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5));
+  check('…no part mark or tag overlaps another', boxes.length > 0 && !over, String(boxes.length));
+  click(q('[data-tab="legend"]') as Element);
+  await tick();
+  const legendText = (q('#side-body') as Element).textContent || '';
+  check('the Legend lists the cable parts: converter or adapter, connector, segment and the split', /Cable parts/.test(legendText) && /Media converter or adapter/.test(legendText) && /Connector: a tick/.test(legendText) && /Cable segment/.test(legendText) && /Split of a cable/.test(legendText), legendText.slice(0, 200));
+  app.loadExampleNamed('private-house.yaml');
+  await tick(30);
+  check('a model without parts has no Cable parts in its Legend', !/Cable parts/.test((q('#side-body') as Element).textContent || ''), '');
 }

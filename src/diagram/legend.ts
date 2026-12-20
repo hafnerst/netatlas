@@ -13,6 +13,8 @@ import { isGuest } from '../model/virtual';
 import { compareNames } from '../model/order';
 import { deviceIcon, iconName, layerBadge, glyphFor, typeGlyph } from './icons';
 import { VNode, h } from './scene';
+import { partSwatch } from './cable-parts';
+import { allParts } from '../model/cable-parts';
 import { View } from './session';
 import { NETWORK_COLOR, groupKindStyle, mediumStyle, speedWidth } from './style';
 import { capabilities } from '../model/capabilities';
@@ -148,6 +150,8 @@ export function legendOf(model: Model, view: View, byName = false): Legend {
       items.push({ swatch: [h('text', { x: 22, y: 13, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700 }, 'C T M')], label: 'Role on it: Controller, Target, C/T both, Peer, Monitor (* system controller)' + (model.interconnects.some((x) => x.class === 'power') ? '; Supply, Load' : '') });
       sections.push({ title: 'Non-IP interconnects', items, note: model.interconnects.some((x) => x.class !== 'data') ? 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along data interconnects only, never along signals or power.' : 'Physical modelling only: no protocol of these is simulated; illustrative data can be sent along them.' });
     }
+    const parts = partItems(model);
+    if (parts.length) sections.push({ title: 'Cable parts', items: parts });
     const groups = groupSection(model, byName);
     if (groups) sections.push(groups);
     return {
@@ -203,6 +207,18 @@ export function legendOf(model: Model, view: View, byName = false): Legend {
   const groups = groupSection(model, byName);
   if (groups) sections.push(groups);
   return { sections };
+}
+
+/** What the cables' passive parts look like, for the kinds this model has (the swatches are the diagram's own marks). */
+function partItems(model: Model): LegendItem[] {
+  const parts = model.links.flatMap((l) => allParts(l)).concat(model.interconnects.flatMap((x) => allParts(x)));
+  const kinds = new Set(parts.map((p) => p.kind));
+  const items: LegendItem[] = [];
+  if (kinds.has('converter') || kinds.has('adapter')) items.push({ swatch: partSwatch('pill'), swatchH: 22, label: 'Media converter or adapter on a cable: ⇄ and its label (dashed edge: adapter)' });
+  if (kinds.has('connector')) items.push({ swatch: partSwatch('connector'), swatchH: 22, label: 'Connector: a tick across the cable, its label beside it' });
+  if (kinds.has('segment')) items.push({ swatch: partSwatch('segment'), swatchH: 22, label: 'Cable segment: its own medium’s colour and pattern, its label (and length) beside it' });
+  if (model.interconnects.some((x) => !!x.split)) items.push({ swatch: partSwatch('fork'), swatchH: 22, label: 'Split of a cable (a Y cable): the trunk ends in the fork, one leg to each end' });
+  return items;
 }
 
 /** The kinds of groups / locations: their frames are drawn in both views. */

@@ -218,6 +218,8 @@ test('a split cable: from the trunk end one line per leg with its label and part
   assert.deepEqual(fromSrv.map((n) => n.refs), [['link:l-fibre'], ['interconnect:console-y']]);
 });
 
+const plain_ = (y) => y.replace(/      - \{converter[^\n]*\n/g, '').replace('{connector: RJ45}', '{connector: RJ45, label: J1}').replace('{segment: fiber-mm, length: 80m}', '{segment: fiber-mm, length: 80m, label: patch-1}');
+
 test('a cable with parts: named from the device outward, in short (converters by name) and in full', () => {
   const m = model(SPLIT);
   const link = (from) => N.physicalNeighbours(m, m.index.devices.get(from)).find((n) => n.refs[0] === 'link:l-fibre');
@@ -229,6 +231,9 @@ test('a cable with parts: named from the device outward, in short (converters by
   // only connectors and segments: the parts themselves; none: nothing
   const plain = model(SPLIT.replace(/      - \{converter[^\n]*\n/g, ''));
   assert.equal(N.physicalNeighbours(plain, plain.index.devices.get('pc')).find((n) => n.refs[0] === 'link:l-fibre').via, 'via RJ45, fiber-mm 80m');
+  // a labelled connector or segment is named by its label, an unlabelled one as before
+  const named = model(plain_(SPLIT));
+  assert.equal(N.physicalNeighbours(named, named.index.devices.get('pc')).find((n) => n.refs[0] === 'link:l-fibre').via, 'via J1, patch-1');
   const none = model(BASE);
   for (const n of N.physicalNeighbours(none, none.index.devices.get('core'))) assert.deepEqual([n.via, n.partsText, n.leg], ['', [], undefined]);
   for (const n of N.logicalNeighbours(none, none.index.devices.get('core'))) assert.deepEqual([n.via, n.partsText], ['', []]);

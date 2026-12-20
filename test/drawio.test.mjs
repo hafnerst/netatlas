@@ -360,16 +360,23 @@ test('cable parts and a split: the fork as a box, each leg an edge to its end, e
   const marks = (edge) => kids(edge).filter((c) => /:part:/.test(c.id)).map((c) => [c.data.label, c.data.tooltip]);
   assert.deepEqual(marks('p:interconnect:console-y:tap:pc:usb3'), [['⇄ FTDI', 'Adapter: RS-232 / USB · label FTDI'], ['\u2503', 'Connector: USB-A']]);
   assert.deepEqual(marks('p:interconnect:console-y:tap:pc:com1'), [['\u2503', 'Connector: DB9']]);
-  assert.deepEqual(marks('p:interconnect:console-y:tap:mc:console'), [['\u2503', 'Connector: RJ45']]);
+  // (a labelled connector: its tick and, beside it, its label as a text of its own)
+  assert.deepEqual(marks('p:interconnect:console-y:tap:mc:console'), [['\u2503', 'Connector: RJ45 · label J1'], ['J1', 'Connector: RJ45 · label J1']]);
   // the link's converters (glyphs on a short cable, as on screen) and its fibre stretch in the fibre colour and dashes
   const link = phys.find((c) => c.data && c.data.netatlas_ref === 'link:l-mc' && c.cell.attrs.edge === '1' && !/:part:/.test(c.id));
-  assert.deepEqual(marks(link.id).map((x) => x[1]), ['Media converter: RJ45 / FO MM · label mc-a · 1G', 'Media converter: FO MM / RJ45 · label mc-b']);
-  const stretch = phys.find((c) => c.id === 'p:link:l-mc:part:1');
+  assert.deepEqual(marks(link.id).map((x) => x.join(' = ')), [
+    '\u2501 = Connector: RJ45 · label J2',
+    'J2 = Connector: RJ45 · label J2',
+    '⇄ = Media converter: RJ45 / FO MM · label mc-a · 1G',
+    'patch-1 · 80m = Cable segment: fiber-mm · label patch-1 · 80m',
+    '⇄ = Media converter: FO MM / RJ45 · label mc-b',
+  ]);
+  const stretch = phys.find((c) => c.id === 'p:link:l-mc:part:2');
   assert.equal(stretch.cell.attrs.edge, '1');
   assert.equal(stretch.cell.attrs.parent, link.cell.attrs.parent, 'on the cable’s layer');
   // (fibre's colour in its light form, as every line of the file; its dashes)
   assert.match(stretch.cell.attrs.style, /strokeColor=#dc7200;.*dashPattern=12 4;/);
-  assert.equal(stretch.data.tooltip, 'Cable segment: fiber-mm · 80m');
+  assert.equal(stretch.data.tooltip, 'Cable segment: fiber-mm · label patch-1 · 80m');
   // nothing of it left out
   assert.deepEqual(fileOf(m).lost, []);
 });
