@@ -42,7 +42,7 @@ test('a cable without parts has no part nodes, and its scene is the same whateve
 
 test('converters and adapters are pills, connectors ticks, a segment a stretch in its own medium; all on the cable, in order from end a', () => {
   const root = scene(YAML('[{connector: LC}, {converter: "RJ45 / FO MM", label: mc-a}, {segment: fiber-mm, length: 450m}, {converter: "FO MM / RJ45", label: mc-b}]'), false); // (no port labels: the default cable is short, and labels keep their place)
-  const marks = all(root, (n) => cls(n, 'part-mark'));
+  const marks = all(root, (n) => cls(n, 'part-mark') && !cls(n, 'part-tag'));
   assert.deepEqual(marks.map((m) => m.attrs['data-part']), ['0', '1', '3']);
   assert.deepEqual(marks.map((m) => (cls(m, 'part-connector') ? 'tick' : 'pill')), ['tick', 'pill', 'pill']);
   assert.ok(marks.every((m) => m.attrs['data-ref'] === 'link:l1' && /^parts\.\d$/.test(m.attrs['data-field'])), 'a click names the cable and the part');
@@ -65,12 +65,16 @@ test('drawParts: the marks stay inside the cable, apart from each other, and shr
     { kind: 'segment', text: 'fiber-mm', attrs: [], line: 0 },
     { kind: 'converter', text: 'FO MM / RJ45', label: 'media-converter-b', attrs: [], line: 0 },
   ];
-  const rects = (len) => drawParts('link:x', parts, [{ x: 0, y: 0 }, { x: len, y: 0 }], 'copper', 2).rects;
+  const draw = (len) => drawParts('link:x', parts, [{ x: 0, y: 0 }, { x: len, y: 0 }], 'copper', 2);
+  // (the pills' boxes; a pill shrunk to its glyph carries its label as a tag beside it, so the label is never dropped)
+  const rects = (len) => all({ children: draw(len).marks, attrs: {} }, (n) => cls(n, 'part-box')).map((b) => ({ x: +b.attrs.x, y: +b.attrs.y, w: +b.attrs.width, h: +b.attrs.height }));
+  const texts = (len) => all({ children: draw(len).marks, attrs: {} }, (n) => n.tag === 'text').map((n) => n.text);
   for (const len of [1000, 160, 90]) {
     const r = rects(len);
     assert.equal(r.length, 2);
     assert.ok(r.every((x) => x.x >= 0 && x.x + x.w <= len), `inside the cable (${len})`);
     assert.ok(r[0].x + r[0].w <= r[1].x, `apart (${len})`);
+    for (const l of ['media-converter-a', 'media-converter-b']) assert.ok(texts(len).some((t) => t.indexOf(l.slice(0, 13)) >= 0), `${l} is drawn (${len}): ${texts(len).join('|')}`);
   }
   assert.ok(rects(90)[0].w < rects(1000)[0].w, 'a short cable shows the glyph only');
   assert.equal(drawParts('link:x', parts, [{ x: 0, y: 0 }, { x: 10, y: 0 }], 'copper', 2).marks.length, 0, 'a cable too short to hold marks draws none');
@@ -126,7 +130,7 @@ test('a configured label is always drawn: a labelled connector and segment get a
   };
   // lab-setup: the link l-mc (a connector, converters and a segment, all labelled) and the interconnect console-y
   const root = scene(fs.readFileSync(new URL('../examples/lab-setup.yaml', import.meta.url), 'utf8'), true);
-  check(root, 'link:l-mc', ['J2', 'patch-1 · 80m']);
+  check(root, 'link:l-mc', ['J2', 'mc-a', 'mc-b', 'patch-1 · 80m']);
   check(root, 'interconnect:console-y', ['J1']);
   // on a long link all four kinds are labelled and none overlaps another
   const pd = drawParts('link:x', [{ kind: 'connector', text: 'LC', label: 'J1' }, { kind: 'adapter', text: 'LC / SC', label: 'ad-1' }, { kind: 'segment', text: 'fiber-mm', label: 'patch', length: '5m' }, { kind: 'converter', text: 'SC / RJ45', label: 'mc' }], [{ x: 0, y: 0 }, { x: 600, y: 0 }], 'fiber', 2);
@@ -134,6 +138,6 @@ test('a configured label is always drawn: a labelled connector and segment get a
   assert.deepEqual(txt.sort(), ['J1', 'patch · 5m', '⇄ ad-1', '⇄ mc'].sort());
   for (let i = 0; i < pd.rects.length; i++) for (let j = i + 1; j < pd.rects.length; j++) assert.ok(!hit(pd.rects[i], pd.rects[j]));
   // none of them without a label
-  const bare = scene(YAML('[{connector: LC}, {segment: fiber-mm, length: 80m}, {converter: "RJ45 / FO MM", label: mc-a}]'), false);
+  const bare = scene(YAML('[{connector: LC}, {segment: fiber-mm, length: 80m}, {converter: "RJ45 / FO MM"}]'), false);
   assert.equal(all(bare, (n) => cls(n, 'part-tag')).length, 0);
 });

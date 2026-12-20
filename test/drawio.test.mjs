@@ -368,8 +368,10 @@ test('cable parts and a split: the fork as a box, each leg an edge to its end, e
     '\u2501 = Connector: RJ45 · label J2',
     'J2 = Connector: RJ45 · label J2',
     '⇄ = Media converter: RJ45 / FO MM · label mc-a · 1G',
+    'mc-a = Media converter: RJ45 / FO MM · label mc-a · 1G',
     'patch-1 · 80m = Cable segment: fiber-mm · label patch-1 · 80m',
     '⇄ = Media converter: FO MM / RJ45 · label mc-b',
+    'mc-b = Media converter: FO MM / RJ45 · label mc-b',
   ]);
   const stretch = phys.find((c) => c.id === 'p:link:l-mc:part:2');
   assert.equal(stretch.cell.attrs.edge, '1');

@@ -32,7 +32,7 @@ export interface PartsDraw {
 /** a label's tag: its text beside a connector or on a segment's stretch (small text, kept clear of the marks and port labels) */
 const TAG_H = 12;
 const TAG_CHARS = 16;
-const TAG_GAP = 8;
+const TAG_GAP = 10;
 const tagText = (p: CablePart): string => {
   const t = [p.label, p.kind === 'segment' ? p.length : ''].filter((x) => !!x).join(' · ');
   return t.length > TAG_CHARS + 6 ? t.slice(0, TAG_CHARS + 5) + '…' : t;
@@ -45,11 +45,6 @@ function tagBox(c: Pt, ux: number, uy: number, w: number, side: number): Rect {
   if (Math.abs(nx) > Math.abs(ny)) return { x: c.x + Math.sign(nx) * (w / 2 + TAG_GAP) - w / 2, y: c.y - TAG_H / 2, w, h: TAG_H };
   return { x: c.x - w / 2, y: c.y + Math.sign(ny) * (TAG_H / 2 + TAG_GAP) - TAG_H / 2, w, h: TAG_H };
 }
-const union = (a: Rect, b: Rect): Rect => {
-  const x = Math.min(a.x, b.x);
-  const y = Math.min(a.y, b.y);
-  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
-};
 
 const hits = (a: Rect, b: Rect, pad: number): boolean => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
@@ -158,19 +153,20 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
           const r = { x: c.x - w / 2, y: c.y - hh / 2, w, h: hh };
           const clear = (q: Rect): boolean => !avoid.some((a) => hits(q, a, 1)) && !placed.some((a) => hits(q, a, 2));
           if (!clear(r)) continue;
-          let box = r;
+          let tagRect: Rect | null = null;
           sides[i] = 0;
-          // a labelled connector carries its label beside the tick, on the side that is free (none: the next place)
-          if (parts[i].kind === 'connector' && parts[i].label && withTags) {
+          // a labelled connector carries its label beside the tick, and a pill shrunk to its glyph beside the glyph, on the side that is free (none: the next place)
+          if (parts[i].label && withTags && (parts[i].kind === 'connector' || go)) {
             const { ux, uy } = pointAt(pts, d);
             const tw = tagW(tagText(parts[i]));
             const side = [1, -1].find((sd) => clear(tagBox(c, ux, uy, tw, sd)));
             if (!side) continue;
             sides[i] = side;
-            box = union(r, tagBox(c, ux, uy, tw, side));
+            tagRect = tagBox(c, ux, uy, tw, side);
           }
           found = d;
-          placed.push(box);
+          placed.push(r);
+          if (tagRect) placed.push(tagRect);
           break;
         }
       }
@@ -247,6 +243,11 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
       ]),
     );
     out.rects.push({ x: c.x - w / 2, y: c.y - PILL_H / 2, w, h: PILL_H });
+    // a pill shrunk to its glyph keeps its configured label as a tag beside it
+    if (glyphOnly && p.label) {
+      if (withTags && sides[i]) out.marks.push(tagMark(ref, scope, i, p, tagBox(c, ux, uy, tagW(tagText(p)), sides[i]), out.rects));
+      else noTag.add(i);
+    }
   }
   // a labelled segment: its label (and length) as a tag at the middle of its stretch, on the free side, moved along the
   // stretch to the nearest free place
