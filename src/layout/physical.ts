@@ -120,6 +120,7 @@ interface Block {
  */
 export function physicalBaseSize(d: LDev): { w: number; h: number } {
   // a bus's bar: as wide as its label and its taps need, thin
+  if (d.fork) return { w: Math.max(48, Math.ceil(textWidth(d.label, BUS_FONT)) + 24), h: BUS_H };
   if (d.bus !== undefined) return { w: Math.max(BASE_W, Math.ceil(textWidth(d.label, BUS_FONT)) + 40, 56 * d.bus), h: BUS_H };
   const b = deviceBody(d.label, d.sub, BASE_W, BASE_H);
   // a host's interior (its virtual switches, container networks and guests) sits under its name

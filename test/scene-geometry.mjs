@@ -90,8 +90,10 @@ export function geometry(root) {
       .map((s) => s.trim().split(' ').map(Number))
       .map(([x, y]) => ({ x, y }));
   const cables = all(root, (n) => has(n, 'cable')).map((g) => ({ ref: g.attrs['data-ref'], straight: has(g, 'straight'), pts: path(g.children.find((c) => has(c, 'cable-line'))) }));
+  // the interconnects' lines: a point-to-point line, a bus's tap, a split's trunk and legs (their `ic-line`)
+  const icLines = all(root, (n) => has(n, 'ic') && !has(n, 'bus') && n.children.some((c) => has(c, 'ic-line'))).map((g) => ({ ref: g.attrs['data-ref'] + (g.attrs['data-port'] ? '~' + g.attrs['data-port'] : ''), pts: path(g.children.find((c) => has(c, 'ic-line'))) }));
   const rels = all(root, (n) => has(n, 'rel') && !has(n, 'hub-rel')).map((g) => ({ ref: g.attrs['data-ref'], pts: path(g.children.find((c) => has(c, 'hit'))) }));
-  return { devices, networks, groups, pills, chips, entries, texts, linkLabels: label('link-label'), memberLabels: label('member-label'), portLabels: label('port-label'), cables, rels };
+  return { devices, networks, groups, pills, chips, entries, texts, linkLabels: label('link-label'), memberLabels: label('member-label'), portLabels: label('port-label'), cables, icLines, rels };
 }
 
 /** Does segment a->b pass through rectangle r? */
@@ -141,7 +143,7 @@ export function problems(root) {
   for (const f of floating) for (const n of nodes) if (overlap(f.rect, n.box, 1)) out.push(`${f.what} covers ${n.ref}`);
   for (let i = 0; i < floating.length; i++) for (let j = i + 1; j < floating.length; j++) if (overlap(floating[i].rect, floating[j].rect, 1)) out.push(`${floating[i].what} overlaps ${floating[j].what}`);
   // cables: not through a device that is not one of their ends (checked between the stubs)
-  for (const c of g.cables) {
+  for (const c of g.cables.concat(g.icLines)) {
     for (let k = 0; k + 1 < c.pts.length; k++) {
       for (const d of g.devices) {
         const shrunk = { x: d.box.x + 2, y: d.box.y + 2, w: d.box.w - 4, h: d.box.h - 4 };

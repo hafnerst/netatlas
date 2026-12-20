@@ -65,6 +65,11 @@ entry — a file without it means what it meant and is drawn as before:
 * `parts`: the passive parts of the cable — connectors, cable segments,
   adapters and media converters, from end `a` to end `b`
   ([Parts on a cable](#parts-on-a-cable-parts)).
+* On a point-to-point interconnect, the last entry of `parts` may be a
+  `split` with its `legs`: one cable that divides (a Y cable, a breakout)
+  between the first endpoint and two to eight other endpoints
+  ([Splits](#splits-a-cable-that-divides)). Such an interconnect has one
+  endpoint plus one per leg instead of exactly two.
 
 0.1.11 reports it as an unknown key (an error), so open a file that uses it
 with this version or a later one.
@@ -2591,9 +2596,11 @@ text, and optional keys:
 
 Rules: a part without a kind key, with two, with an unknown key, an empty
 kind value, `length` on anything but a segment or `speed` on anything but a
-converter or adapter is an error; at most 24 parts. `parts` on a `shared`
-interconnect is an error (a bus is not one cable). `split` (a cable that
-branches) is reserved for interconnects, not yet supported, and an error.
+converter or adapter is an error; at most 24 parts (on a split cable, the
+trunk and all legs together). `parts` on a `shared` interconnect is an error
+(a bus is not one cable). A `split` (a cable that divides) is only on a
+point-to-point interconnect ([Splits](#splits-a-cable-that-divides)), and an
+error on a link.
 
 **The medium along the cable.** Converters cut the cable into *stretches*:
 
@@ -2626,6 +2633,84 @@ connection:
 
 The cable plan, the design report and the diagram exports do not list parts
 yet.
+
+#### Splits: a cable that divides
+
+A point-to-point interconnect may be one cable that divides: a console cable
+with an RJ45 plug on one end and two RS-232 legs on the other, one of them
+through an RS-232 / USB adapter. The **trunk** is the interconnect's `parts`
+from its first endpoint, ending in a `split`; each of its **legs** goes to one
+other endpoint, with parts of its own (a PCI serial card is not a part: it is
+the device's opaque port the leg ends on).
+
+```yaml
+interconnects:
+  - id: console-y
+    topology: point_to_point
+    technology: {name: RS-232}
+    endpoints:                       # every port stays listed here, with its role and data
+      - {port: "srv:console"}        # the first endpoint is the trunk's end
+      - {port: "plc:com1"}
+      - {port: "pc:usb0", data: receive}
+    parts:
+      - {connector: RJ45}
+      - {segment: "flat cable", length: 2m}
+      - split: "Y, RJ45 / 2 x RS-232"   # always the last part of the trunk
+        label: y1
+        legs:                        # two to eight
+          - end: "plc:com1"          # one endpoint's port, never the first
+            parts: [{connector: DB9}]
+          - end: "pc:usb0"
+            label: to the PC
+            parts:
+              - {adapter: "RS-232 / USB", label: FTDI}
+              - {connector: USB-A}
+```
+
+| Key of a split | Description |
+|---|---|
+| `split` | Its kind, as text (`Y, RJ45 / 2 x RS-232`). Required. |
+| `legs` | Two to eight legs. Required. |
+| `label`, `description`, `attrs` | |
+
+| Key of a leg | Description |
+|---|---|
+| `end` | The `device:port` of the endpoint the leg ends at. Required; not the first endpoint, and each endpoint once. |
+| `parts` | The leg's passive parts, from the split to its end (the same parts, with the same rules, as on the trunk, but no split). |
+| `label`, `description` | |
+
+Why `end` names a port and the role and data stay in `endpoints`: every
+port stays in one list, so the rules for endpoints (an opaque port, attached
+once, its role, direction and class), `traffic` and the drawing keep one
+source.
+
+Rules (errors unless said otherwise):
+
+* A `split` is only on a `point_to_point` interconnect (on a link it is an
+  error: a link has two ends), at most one, and it is the **last** entry of
+  the trunk's `parts`. A leg holds no split.
+* With a split an interconnect has **one endpoint plus one per leg**
+  (instead of exactly two). Each leg's `end` names a different endpoint,
+  never the first, and every endpoint but the first is the end of exactly
+  one leg; a misspelled port gets a suggestion.
+* **Channels.** Data moves between the first endpoint and each leg's end,
+  **never from one leg to another** (it is one cable, not a bus). A `traffic`
+  entry between two leg ends is an error ("the legs of split y1 are not
+  joined"); Send illustrative data between two legs is refused with the same
+  words, in the static route search and in the simulation alike. The warning
+  "no data can move" is judged per channel (the first endpoint and one leg's
+  end).
+* **The medium along the cable.** The trunk's stretches are as above; a split
+  is a stretch boundary like a converter, but keeps the medium: each leg
+  continues from the medium the trunk ended in, until its own first segment
+  says otherwise. The checks (`part-fibre-mismatch`,
+  `part-converters-adjacent`) run per channel, trunk then leg; a finding on
+  a trunk part is made once, and its field points at the part: `parts.<i>`,
+  or `parts.<s>.legs.<j>.parts.<k>` on a leg (`s` is the number of trunk
+  parts: the split's own index).
+* The cable plan, the design report, the draw.io and PDF exports and the
+  Device view ignore the split for now: they list its endpoints as they list
+  any interconnect's.
 
 ### Port settings on a link end
 
@@ -2735,12 +2820,12 @@ interconnects:
 |---|---|---|
 | `id` | yes | Unique among all the model's ids. |
 | `class` | | What it carries: `data` (the default, not written), `signal` or `power` ([below](#signal-and-power-class)). |
-| `topology` | yes | `point_to_point`: exactly two ports. `shared`: one medium with two or more attachments (a bus, a backplane), drawn as a bar with a tap per attachment. |
+| `topology` | yes | `point_to_point`: exactly two ports (one plus one per leg when its cable [divides](#splits-a-cable-that-divides)). `shared`: one medium with two or more attachments (a bus, a backplane), drawn as a bar with a tap per attachment. |
 | `technology` | yes | `{name, version}`: what the connection is, as text (`USB` `2.0`, `RS-485`, `CAN FD`, `VME` `VME64x`, `SRIO` `3.1`). The editor suggests common names; any text is accepted and nothing is derived from it. |
 | `protocol` | | `{name, version}`: the application protocol over it (`SCPI`, `Modbus RTU`, `NMEA 0183`), as text. Shown, never simulated. |
 | `connector` | | The connector, as text (`USB-B`, `DB9`, `M12`). |
 | `access` | | `peer` (the default): every participant may send its own data. `controller_target`: controllers initiate every transfer with targets (Master / Slave). |
-| `endpoints` | yes | The attachments: `{port: device:port, role, data, system_controller}`. `port` names an opaque port; a port is attached to one interconnect only. |
+| `endpoints` | yes | The attachments: `{port: device:port, role, data, system_controller}`. `port` names an opaque port; a port is attached to one interconnect only. With a [split](#splits-a-cable-that-divides): the first, then one per leg. |
 | `traffic` | | Illustrative data it carries while the simulation runs ([below](#illustrative-data-on-interconnects)): a list of `{initiator, from, to, interval, count, size}`. |
 | `parts` | | A `point_to_point` interconnect's passive parts, from its first endpoint to its second ([Parts on a cable](#parts-on-a-cable-parts)). An error on a `shared` one. |
 | `doc` | | Its [documentation links](#documentation-links-doc-doc_base): a list of `http:`, `https:` or `file:` URLs, or one |
@@ -2758,8 +2843,9 @@ Rules (errors unless said otherwise):
 
 * An endpoint names an opaque port of a known device; a network port, an
   unknown port or a port attached twice is an error with a suggestion.
-* A `point_to_point` interconnect has exactly two endpoints; a `shared`
-  one two or more.
+* A `point_to_point` interconnect has exactly two endpoints (with a
+  [split](#splits-a-cable-that-divides): the first and one per leg); a
+  `shared` one two or more.
 * A role must fit the access: `peer` only with `peer` access; `controller`,
   `target` and `controller_target` only with `controller_target`.
 * Warnings: no endpoint can send, or none other receives (no data can

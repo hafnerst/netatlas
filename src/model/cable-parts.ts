@@ -7,11 +7,11 @@
  * converter: "RJ45 / FO MM"). They are listed from end a to end b of a link,
  * from the first endpoint to the second of an interconnect.
  */
-import { CablePart, Interconnect, Link, LinkEnd, PartKind } from './types';
+import { CablePart, CableLeg, CableSplit, IcAttachment, Interconnect, Link, LinkEnd, PartKind } from './types';
 import { parseSpeed } from './speed';
 
 export const PART_KINDS: readonly PartKind[] = ['connector', 'segment', 'adapter', 'converter'];
-/** at most this many parts on one cable */
+/** at most this many parts on one cable (the trunk and all legs together) */
 export const MAX_PARTS = 24;
 /** the propagation delay of a signal in fibre or copper, ms per km (about 5 µs/km) */
 export const DELAY_MS_PER_KM = 0.005;
@@ -175,4 +175,80 @@ export function partsDelayMs(parts: readonly CablePart[]): number | undefined {
 export function passiveText(parts: readonly CablePart[]): string {
   const names = parts.filter((p) => p.kind === 'converter' || p.kind === 'adapter').map(partName);
   return names.length ? `via ${names.join(', ')}: passive` : '';
+}
+
+// ------------------------------------------------------------------ splits
+
+/** at most this many legs on one split (and at least two) */
+export const MIN_LEGS = 2;
+export const MAX_LEGS = 8;
+
+/** The interconnect's split, when its cable divides. */
+export function splitOf(ic: Pick<Interconnect, 'split'>): CableSplit | undefined {
+  return ic.split;
+}
+
+/** The key of an endpoint, "device:port". */
+export const endKey = (e: Pick<IcAttachment, 'device' | 'port'>): string => `${e.device}:${e.port}`;
+
+/** A split's field in a finding or an editor path: `parts.<s>`, where s is the number of trunk parts (the split comes after them). */
+export function splitField(ic: Pick<Interconnect, 'parts'>): string {
+  return `parts.${partsOf(ic).length}`;
+}
+
+/**
+ * One way through a cable: the data channel between the first endpoint and one other. A cable without a split has
+ * one (`leg` -1: all its parts, to the second endpoint); with a split, one per leg (the trunk, then the leg's parts).
+ * `fields` names where each part of `parts` is written (`parts.2`, `parts.4.legs.1.parts.0`), for findings.
+ */
+export interface Channel {
+  /** the leg's index, -1 for a cable without a split */
+  leg: number;
+  /** the endpoint at the far end, "device:port" ('' when a cable has none to name) */
+  end: string;
+  parts: CablePart[];
+  /** how many of `parts` are the trunk (the rest are the leg's) */
+  trunk: number;
+  fields: string[];
+}
+
+/** The channels of an interconnect, in the order of its legs; none for a shared one (a bus has no parts) or one the split does not fit. */
+export function channels(ic: Pick<Interconnect, 'topology' | 'endpoints' | 'parts' | 'split'>): Channel[] {
+  if (ic.topology !== 'point_to_point') return [];
+  const trunk = partsOf(ic);
+  const tf = trunk.map((_, i) => `parts.${i}`);
+  if (!ic.split) return [{ leg: -1, end: ic.endpoints[1] ? endKey(ic.endpoints[1]) : '', parts: trunk, trunk: trunk.length, fields: tf }];
+  const s = trunk.length;
+  return ic.split.legs.map((g: CableLeg, j) => {
+    const lp = g.parts || [];
+    return { leg: j, end: g.end, parts: trunk.concat(lp), trunk: s, fields: tf.concat(lp.map((_, k) => `parts.${s}.legs.${j}.parts.${k}`)) };
+  });
+}
+
+/**
+ * Whether data may move between two attachments of one cable: null, or why not. The one channel rule of the static
+ * analysis and the simulation (model/interconnect.ts hopRule): with a split, data moves only between the first
+ * endpoint and a leg's end, never from one leg to another (it is a cable, not a bus).
+ */
+export function splitRefusal(ic: Pick<Interconnect, 'id' | 'split' | 'endpoints'>, a: IcAttachment, b: IcAttachment): string | null {
+  if (!ic.split || ic.endpoints.length < 2) return null;
+  const first = ic.endpoints[0];
+  if (a === first || b === first) return null;
+  const ka = endKey(a);
+  const kb = endKey(b);
+  if (first && ka === endKey(first)) return null;
+  if (first && kb === endKey(first)) return null;
+  return `the legs of split ${ic.split.label || ic.id} are not joined (${ka} and ${kb} are on different legs of one cable)`;
+}
+
+/**
+ * A channel's stretches over its `parts` (indexes of `ch.parts`): the trunk's, then the leg's. A split is a stretch
+ * boundary like a converter but keeps the medium: the leg's first stretch is in its first segment's medium, else in
+ * the medium the trunk ended in.
+ */
+export function channelStretches(ch: Pick<Channel, 'leg' | 'parts' | 'trunk'>, base: string): Stretch[] {
+  if (ch.leg < 0) return stretches(ch.parts, base);
+  const trunk = stretches(ch.parts.slice(0, ch.trunk), base);
+  const leg = stretches(ch.parts.slice(ch.trunk), trunk[trunk.length - 1].medium).map((x) => ({ ...x, from: x.from + ch.trunk, to: x.to + ch.trunk }));
+  return trunk.concat(leg);
 }

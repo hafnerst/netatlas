@@ -11,7 +11,8 @@ import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceM
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
 import { YMap, YNode, YSeq, YamlError, YamlLimits, parseYaml } from '../yaml/parse';
 import { FORMAT_VERSION, SCHEMA, formerNow } from '../yaml/schema';
-import { readParts } from './cable-parts';
+import { readParts, readSplit } from './cable-parts';
+import type { PartsBudget } from './cable-parts';
 import { readDemands } from './demands';
 import { readExpectations, readFailureDomains } from './expectations';
 import { readMulticast } from './multicast';
@@ -1236,13 +1237,13 @@ function build(root: YNode | null, c: Ctx): Model | null {
             const name = id.slice(k + 1);
             return !!owner && !!owner.containerEngine && owner.containerEngine.networks.some((n) => n.name === name && !!n.subnet && (n.driver === 'bridge' || n.driver === 'overlay'));
           };
-          // (in the physical view also a shared interconnect's bar: a bus is placed like a device)
+          // (in the physical view also a shared interconnect's bar, and the fork of a cable with a split: placed like a device)
           const known =
             view === 'physical'
-              ? deviceMap.has(id) || interconnects.some((x) => x.id === id && x.topology === 'shared')
+              ? deviceMap.has(id) || interconnects.some((x) => x.id === id && (x.topology === 'shared' || !!x.split))
               : deviceMap.has(id) || networkMap.has(id) || (relationMap.has(id) && relationDevices(relationMap.get(id) as Relation).length >= 3) || cnet();
           if (!known) {
-            const what = view === 'physical' ? 'device or shared interconnect' : 'device, network or multipoint relation';
+            const what = view === 'physical' ? 'device, shared interconnect or split cable' : 'device, network or multipoint relation';
             c.warn(e.value, p, `position for "${id}", which is not a ${what} in this model; it is ignored`, { key: id, line: pe.keyLine });
             return;
           }
@@ -2245,29 +2246,47 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       }
       endpoints.push({ device, port, role, data, systemController: sc === true, line: em.line });
     });
-    if (topology === 'point_to_point' && endpoints.length !== 2 && !isNull(epNode)) c.error(epNode as YNode, ipath + '.endpoints', `a point_to_point interconnect joins exactly two ports (here ${endpoints.length}); several on one medium are topology: shared`);
-    if (topology === 'shared' && endpoints.length < 2 && !isNull(epNode)) c.error(epNode as YNode, ipath + '.endpoints', 'a shared interconnect has two or more attachments');
-    if (endpoints.length >= 2 && klass === 'signal') {
-      const outputs = endpoints.filter(sends);
-      const inputs = endpoints.filter((e) => e.role !== 'monitor' && receives(e));
-      if (!outputs.length) c.warn(m, ipath, `signal "${id}" has no output: no endpoint sends it (data: send or both)`);
-      else if (!inputs.some((e) => outputs.length > 1 || e !== outputs[0])) c.warn(m, ipath, `signal "${id}" has no input other than a monitor: no endpoint receives it (data: receive or both)`);
-    }
-    if (endpoints.length >= 2 && klass === 'power') {
-      if (!endpoints.some((e) => e.role === 'supply')) c.warn(m, ipath, `power line "${id}" has no supply: no endpoint has role: supply`);
-      if (!endpoints.some((e) => e.role === 'load')) c.warn(m, ipath, `power line "${id}" has no load: no endpoint has role: load`);
-    }
-    if (endpoints.length >= 2 && klass === 'data') {
-      const senders = endpoints.filter(sends);
-      const receivers = endpoints.filter(receives);
-      if (!senders.length || !receivers.length || (senders.length === 1 && receivers.length === 1 && senders[0] === receivers[0])) c.warn(m, ipath, `no data can move on interconnect "${id}": ${!senders.length ? 'no endpoint sends' : 'no other endpoint receives'}`);
-      if (access === 'controller_target' && !endpoints.some((e) => e.role === 'controller' || e.role === 'controller_target')) c.warn(m, ipath, `interconnect "${id}" has controller_target access but no controller: nothing can initiate a transfer`);
-    }
-    // the cable's passive parts: a point-to-point cable's, from its first endpoint to its second
+    // the cable's passive parts: a point-to-point cable's, from its first endpoint to its second (or to its split: its
+    // legs go to the other endpoints)
     icNodes.set(id, m);
     let parts: ReturnType<typeof readParts>;
+    let split: Interconnect['split'];
     if (topology === 'shared' && !isNull(get(m, 'parts'))) c.error(get(m, 'parts') as YNode, ipath + '.parts', 'parts describe a point-to-point cable: a shared interconnect (a bus) has none — delete "parts"');
-    else parts = readParts(r, c, get(m, 'parts'), ipath + '.parts', 'interconnect');
+    else {
+      const budget: PartsBudget = { used: 0 };
+      parts = readParts(r, c, get(m, 'parts'), ipath + '.parts', 'interconnect', budget);
+      if (budget.split) split = readSplit(r, c, budget, endpoints);
+    }
+    const legCount = split ? split.legs.length : 0;
+    if (topology === 'point_to_point' && !isNull(epNode) && endpoints.length !== (split ? 1 + legCount : 2))
+      c.error(epNode as YNode, ipath + '.endpoints', split ? `a split with ${legCount} legs joins ${1 + legCount} ports: the first and one per leg (here ${endpoints.length})` : `a point_to_point interconnect joins exactly two ports (here ${endpoints.length}); several on one medium are topology: shared (or one cable that divides: a split in its parts)`);
+    if (topology === 'shared' && endpoints.length < 2 && !isNull(epNode)) c.error(epNode as YNode, ipath + '.endpoints', 'a shared interconnect has two or more attachments');
+    // what moves is judged per channel: the whole cable, or with a split the first endpoint and one leg's end (never leg to leg)
+    const sets: Array<{ eps: IcAttachment[]; where: string }> = [];
+    if (split && endpoints.length >= 2) {
+      for (const g of split.legs) {
+        const far = endpoints.find((e) => `${e.device}:${e.port}` === g.end);
+        if (far && far !== endpoints[0]) sets.push({ eps: [endpoints[0], far], where: ` on the leg to ${g.end}` });
+      }
+    } else if (endpoints.length >= 2) sets.push({ eps: endpoints, where: '' });
+    for (const { eps, where } of sets) {
+      if (klass === 'signal') {
+        const outputs = eps.filter(sends);
+        const inputs = eps.filter((e) => e.role !== 'monitor' && receives(e));
+        if (!outputs.length) c.warn(m, ipath, `signal "${id}" has no output${where}: no endpoint sends it (data: send or both)`);
+        else if (!inputs.some((e) => outputs.length > 1 || e !== outputs[0])) c.warn(m, ipath, `signal "${id}" has no input other than a monitor${where}: no endpoint receives it (data: receive or both)`);
+      }
+      if (klass === 'power') {
+        if (!eps.some((e) => e.role === 'supply')) c.warn(m, ipath, `power line "${id}" has no supply${where}: no endpoint has role: supply`);
+        if (!eps.some((e) => e.role === 'load')) c.warn(m, ipath, `power line "${id}" has no load${where}: no endpoint has role: load`);
+      }
+      if (klass === 'data') {
+        const senders = eps.filter(sends);
+        const receivers = eps.filter(receives);
+        if (!senders.length || !receivers.length || (senders.length === 1 && receivers.length === 1 && senders[0] === receivers[0])) c.warn(m, ipath, `no data can move on interconnect "${id}"${where}: ${!senders.length ? 'no endpoint sends' : 'no other endpoint receives'}`);
+        if (access === 'controller_target' && !eps.some((e) => e.role === 'controller' || e.role === 'controller_target')) c.warn(m, ipath, `interconnect "${id}" has controller_target access but no controller${where}: nothing can initiate a transfer`);
+      }
+    }
     // illustrative data that runs with the simulation: started on this interconnect, to recipients anywhere on the opaque side
     const traffic: IcTraffic[] = [];
     r.list(klass === 'data' ? get(m, 'traffic') : undefined, ipath + '.traffic').forEach((tn, k) => {
@@ -2293,6 +2312,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
           if (key === undefined) return;
           if (!opaquePorts.has(key)) c.error(pn, `${tpath}.to`, `"${key}" is no opaque port of the model: a recipient is "device:port" of an opaque port`);
           else if (key === from) c.error(pn, `${tpath}.to`, `"${key}" is the data source itself`);
+          else if (split && key !== endpoints[0].device + ':' + endpoints[0].port && from !== endpoints[0].device + ':' + endpoints[0].port && endpoints.some((e) => `${e.device}:${e.port}` === key) && endpoints.some((e) => `${e.device}:${e.port}` === from)) c.error(pn, `${tpath}.to`, `the legs of split ${split.label || id} are not joined: "${from}" and "${key}" are on different legs (data moves between the first endpoint and a leg's end)`);
           else if (to.indexOf(key) < 0) to.push(key);
         });
       const iText = r.field(tm, 'interval', tpath, 20);
@@ -2319,6 +2339,7 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
       endpoints,
       traffic,
       parts,
+      ...(split ? { split } : {}),
       label: r.field(m, 'label', ipath, L.maxLabel),
       description: r.field(m, 'description', ipath, L.maxDescription),
       doc: r.doc(m, ipath),

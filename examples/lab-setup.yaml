@@ -44,6 +44,8 @@ devices:
       - {id: usb0, stack: opaque, label: USB to DAQ}
       - {id: usb1, stack: opaque, label: USB to scope}
       - {id: usb2, stack: opaque, label: USB to GPIB adapter}
+      - {id: com1, stack: opaque, label: COM1 (RS-232)}
+      - {id: usb3, stack: opaque, label: USB to console adapter}
   - id: lab-sw
     type: switch
     label: Lab switch
@@ -67,6 +69,7 @@ devices:
       - {id: lim1, stack: opaque, label: limit 1}
       - {id: lim2, stack: opaque, label: limit 2}
       - {id: trig, stack: opaque, label: trigger out}
+      - {id: console, stack: opaque, label: service console (RJ45)}
       - {id: pwr, stack: opaque, label: 24 V in}
   - id: drv-x
     type: drive
@@ -236,6 +239,29 @@ interconnects:
     protocol: {name: SCPI}
     connector: IEEE-488
     endpoints: [{port: "gpib-adapter:gpib"}, {port: "dmm:gpib"}]
+  # the controller's service console: one cable that divides into two RS-232 legs (a Y cable), one of them through an RS-232/USB adapter
+  - id: console-y
+    label: Service console
+    topology: point_to_point
+    technology: {name: RS-232}
+    endpoints:
+      - {port: "mc:console"}
+      - {port: "pc:com1"}
+      - {port: "pc:usb3"}
+    parts:
+      - {connector: RJ45}
+      - {segment: flat cable, length: 2m}
+      - split: "Y, RJ45 / 2 x RS-232"
+        label: y1
+        legs:
+          - end: "pc:com1"
+            label: to COM1
+            parts: [{connector: DB9}]
+          - end: "pc:usb3"
+            label: to USB
+            parts:
+              - {adapter: "RS-232 / USB", label: FTDI}
+              - {connector: USB-A}
 
   # signals: step/direction from the controller to the drives, motor phases to the stages
   - id: sig-step-x
@@ -332,6 +358,7 @@ layout:
     pc: [0, 0]
     scope: [380, 0]
     lab-sw: [0, 330]
+    console-y: [300, 440]
     daq: [-1140, 560]
     mc: [0, 560]
     drv-x: [-760, 880]

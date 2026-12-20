@@ -26,7 +26,7 @@ import { PARAMS } from '../analysis/sim/params';
 import { APP_PARAMS } from '../model/applications';
 import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
-import { PART_KINDS, partName } from '../model/cable-parts';
+import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, partName } from '../model/cable-parts';
 import type { PartKind } from '../model/types';
 import { flowText } from '../yaml/write';
 import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, mapNode, nullNode, numNode, seqNode, strNode } from '../yaml/parse';
@@ -884,6 +884,9 @@ export class ModelDoc {
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'interconnects' && path[2] === 'traffic') return 'icTraffic';
     // a cable's passive part (parts of a link or an interconnect)
     if (path.length === 4 && typeof path[3] === 'number' && (path[0] === 'links' || path[0] === 'interconnects') && path[2] === 'parts') return 'cablePart';
+    // a split's leg and a leg's part (interconnects.<i>.parts.<s>.legs.<j>[.parts.<k>])
+    if (path.length === 6 && path[0] === 'interconnects' && path[2] === 'parts' && path[4] === 'legs' && typeof path[5] === 'number') return 'cableLeg';
+    if (path.length === 8 && path[0] === 'interconnects' && path[2] === 'parts' && path[4] === 'legs' && path[6] === 'parts' && typeof path[7] === 'number') return 'cablePart';
     // a server's services: services, its dhcp and dns, a scope and its reservations, a zone and its records
     if (path[0] === 'devices' && path[2] === 'services') {
       const rest = path.slice(3).map((x) => (typeof x === 'number' ? '#' : x)).join('/');
@@ -2459,7 +2462,9 @@ export class ModelDoc {
   addPart(owner: Path, index: number | null, kind: PartKind, text: string, fields: { label?: string; length?: string; speed?: string } = {}): number {
     return this.change('Add ' + kind, () => {
       const seq = this.ensureSeq([...owner, 'parts'], false, this.orderFor(owner));
-      const at = index === null || index > seq.items.length ? seq.items.length : Math.max(0, index);
+      // (a trunk's split stays its last entry: a part goes before it)
+      const room = this.isSplitNode(seq.items[seq.items.length - 1]) ? seq.items.length - 1 : seq.items.length;
+      const at = index === null || index > room ? room : Math.max(0, index);
       seq.items.splice(at, 0, this.newPart(kind, text, fields));
       return at;
     }, { layout: false });
@@ -2485,7 +2490,8 @@ export class ModelDoc {
     const n = this.partNode(owner, index);
     if (!n) return;
     const kind = PART_KINDS.find((k) => n.entries.has(k));
-    this.change('Remove ' + (kind || 'part'), () => {
+    if (!kind) return;
+    this.change('Remove ' + kind, () => {
       this.removeAt([...owner, 'parts', index]);
       const s = this.get([...owner, 'parts']);
       if (s && s.kind === 'seq' && !s.items.length) this.removeAt([...owner, 'parts']);
@@ -2549,6 +2555,186 @@ export class ModelDoc {
   partLabel(owner: Path, index: number): string {
     const p = this.partEntries(owner)[index];
     return p ? partName({ kind: p.kind, text: p.text, label: p.label || undefined, attrs: [], line: 0 }) : '';
+  }
+
+  // ------------------------------------------------- the split of an interconnect's cable
+  // `split:` is the last entry of an interconnect's `parts` (model/cable-parts.ts): a trunk from the first endpoint, then
+  // legs, each to one other endpoint. `ic` is the interconnect's path. The part operations above take a leg as their
+  // `owner` (legPath): a leg has its own `parts`. Each operation is one undo step.
+
+  private isSplitNode(n: YNode | undefined): n is YMap {
+    return !!n && n.kind === 'map' && n.entries.has('split');
+  }
+
+  /** The path of the split (the last entry of the interconnect's parts), or null. */
+  splitPath(ic: Path): Path | null {
+    const s = this.get([...ic, 'parts']);
+    return s && s.kind === 'seq' && this.isSplitNode(s.items[s.items.length - 1]) ? [...ic, 'parts', s.items.length - 1] : null;
+  }
+
+  /** A leg's path, to use as the `owner` of the part operations (null: no such leg). */
+  legPath(ic: Path, leg: number): Path | null {
+    const sp = this.splitPath(ic);
+    const legs = sp ? this.get([...sp, 'legs']) : undefined;
+    return sp && legs && legs.kind === 'seq' && leg >= 0 && leg < legs.items.length ? [...sp, 'legs', leg] : null;
+  }
+
+  /** The split as written: its text, label, description, and each leg's end, label, description and number of parts; null when there is none. */
+  splitEntry(ic: Path): { index: number; text: string; label: string; description: string; legs: Array<{ end: string; label: string; description: string; parts: number }> } | null {
+    const sp = this.splitPath(ic);
+    if (!sp) return null;
+    const v = (n: YNode | undefined, k: string): string => {
+      const e = n && n.kind === 'map' ? n.entries.get(k) : undefined;
+      return e && e.value.kind === 'scalar' ? scalarText(e.value) || '' : '';
+    };
+    const m = this.get(sp);
+    const legs = this.get([...sp, 'legs']);
+    return {
+      index: sp[sp.length - 1] as number,
+      text: v(m, 'split'),
+      label: v(m, 'label'),
+      description: v(m, 'description'),
+      legs: legs && legs.kind === 'seq' ? legs.items.map((g) => {
+        const ps = g.kind === 'map' ? g.entries.get('parts') : undefined;
+        return { end: v(g, 'end'), label: v(g, 'label'), description: v(g, 'description'), parts: ps && ps.value.kind === 'seq' ? ps.value.items.length : 0 };
+      }) : [],
+    };
+  }
+
+  private endpointKeys(ic: Path): string[] {
+    const eps = this.get([...ic, 'endpoints']);
+    if (!eps || eps.kind !== 'seq') return [];
+    return eps.items.map((e) => {
+      const p = e.kind === 'map' ? e.entries.get('port') : undefined;
+      return p ? scalarText(p.value) || '' : '';
+    });
+  }
+
+  private pushEndpoint(ic: Path, port: string, role?: string): void {
+    const eps = this.ensureSeq([...ic, 'endpoints'], false, this.orderFor(ic));
+    eps.items.push(mapNode(role ? [['port', strNode(port)], ['role', strNode(role)]] : [['port', strNode(port)]], true));
+  }
+
+  private newLeg(end: string): YMap {
+    return mapNode([['end', strNode(end)]], true);
+  }
+
+  /**
+   * Make the interconnect's cable divide: a split with its kind text ("Y, RJ45 / 2 x RS-232") as the last part, and a leg
+   * to each of `legEnds` ("device:port" of an opaque port; an endpoint that is not on the interconnect yet is added, with
+   * no role, so a controller_target interconnect needs one set). Without `legEnds`: a leg to each endpoint after the
+   * first. Needs a point-to-point interconnect with no split, two to eight legs and room for the part limit. Returns
+   * null when done, else why not (for a toast).
+   */
+  addSplit(ic: Path, text: string, legEnds?: string[], roles: { [end: string]: string } = {}): string | null {
+    const m = this.get(ic);
+    if (!m || m.kind !== 'map') return 'no such interconnect';
+    if (this.text([...ic, 'topology']) !== 'point_to_point') return 'only a point-to-point interconnect has a split';
+    if (this.splitPath(ic)) return 'the cable has a split already';
+    if (!text.trim()) return 'a split needs its kind text';
+    const have = this.endpointKeys(ic);
+    const ends = legEnds ? legEnds.filter((e, i, a) => e && a.indexOf(e) === i && e !== have[0]) : have.slice(1);
+    if (ends.length < MIN_LEGS) return `a split has at least ${MIN_LEGS} legs: it needs ${MIN_LEGS} ports besides the first one`;
+    if (ends.length > MAX_LEGS) return `a split has at most ${MAX_LEGS} legs`;
+    if (this.partEntries(ic).length >= MAX_PARTS) return `a cable has at most ${MAX_PARTS} parts`;
+    this.change('Add split', () => {
+      for (const e of ends) if (have.indexOf(e) < 0) this.pushEndpoint(ic, e, roles[e]);
+      const seq = this.ensureSeq([...ic, 'parts'], false, this.orderFor(ic));
+      seq.items.push(mapNode([['split', strNode(text.trim())], ['legs', seqNode(ends.map((e) => this.newLeg(e)), false)]], false));
+    }, { layout: false });
+    return null;
+  }
+
+  /** Add a leg to an endpoint that is not on the interconnect yet (the endpoint is added too, with `role` if given). Null when done, else why not. */
+  addLeg(ic: Path, end: string, role?: string): string | null {
+    const sp = this.splitPath(ic);
+    const legs = sp ? this.get([...sp, 'legs']) : undefined;
+    if (!sp || !legs || legs.kind !== 'seq') return 'the cable has no split';
+    if (!end) return 'a leg needs the port it ends at';
+    if (this.endpointKeys(ic).indexOf(end) >= 0) return `${end} is an endpoint already`;
+    if (legs.items.length >= MAX_LEGS) return `a split has at most ${MAX_LEGS} legs`;
+    this.change('Add leg', () => {
+      this.pushEndpoint(ic, end, role);
+      legs.items.push(this.newLeg(end));
+    }, { layout: false });
+    return null;
+  }
+
+  /** Remove a leg and the endpoint it ends at (its parts go with it). A split keeps two legs: null when done, else why not. */
+  removeLeg(ic: Path, leg: number): string | null {
+    const sp = this.splitPath(ic);
+    const legs = sp ? this.get([...sp, 'legs']) : undefined;
+    if (!sp || !legs || legs.kind !== 'seq' || leg < 0 || leg >= legs.items.length) return 'no such leg';
+    if (legs.items.length <= MIN_LEGS) return `a split keeps at least ${MIN_LEGS} legs: remove the split instead`;
+    const g = legs.items[leg];
+    const end = g.kind === 'map' && g.entries.get('end') ? scalarText((g.entries.get('end') as { value: YNode }).value) : undefined;
+    this.change('Remove leg', () => {
+      legs.items.splice(leg, 1);
+      const eps = this.get([...ic, 'endpoints']);
+      if (eps && eps.kind === 'seq' && end !== undefined) {
+        const at = this.endpointKeys(ic).indexOf(end);
+        if (at > 0) eps.items.splice(at, 1);
+      }
+    }, { layout: false });
+    return null;
+  }
+
+  /**
+   * Take the split away: the cable runs on, from the first endpoint to the one leg kept (`keep`, its index; default the
+   * first), with that leg's parts after the trunk's; the other legs go with their parts and their endpoints. Traffic
+   * that names a removed port is left, for the problem list to show. Returns the endpoints removed, or null when the
+   * cable has no split.
+   */
+  removeSplit(ic: Path, keep = 0): string[] | null {
+    const sp = this.splitPath(ic);
+    const legs = sp ? this.get([...sp, 'legs']) : undefined;
+    if (!sp || !legs || legs.kind !== 'seq') return null;
+    const at = keep >= 0 && keep < legs.items.length ? keep : 0;
+    const endOf = (g: YNode): string => {
+      const e = g.kind === 'map' ? g.entries.get('end') : undefined;
+      return e ? scalarText(e.value) || '' : '';
+    };
+    const gone = legs.items.filter((_, j) => j !== at).map(endOf);
+    this.change('Remove split', () => {
+      const kept = legs.items[at];
+      const lp = kept.kind === 'map' ? kept.entries.get('parts') : undefined;
+      const seq = this.get([...ic, 'parts']) as YSeq;
+      seq.items.pop();
+      if (lp && lp.value.kind === 'seq') seq.items.push(...lp.value.items);
+      if (!seq.items.length) this.removeAt([...ic, 'parts']);
+      const eps = this.get([...ic, 'endpoints']);
+      if (eps && eps.kind === 'seq') {
+        const keys = this.endpointKeys(ic);
+        eps.items = eps.items.filter((_, i) => i === 0 || gone.indexOf(keys[i]) < 0);
+      }
+    }, { layout: false });
+    return gone;
+  }
+
+  /** Set the split's `text` (its kind), `label` or `description`; an empty value removes the key (the text stays: false). */
+  updateSplit(ic: Path, field: 'text' | 'label' | 'description', value: string): boolean {
+    const sp = this.splitPath(ic);
+    const n = sp ? this.get(sp) : undefined;
+    if (!sp || !n || n.kind !== 'map') return false;
+    if (field === 'text' && value === '') return false;
+    const key = field === 'text' ? 'split' : field;
+    this.change(`Edit split ${field}`, () => {
+      if (value === '') n.entries.delete(key);
+      else setKey(n, key, strNode(value), KEY_ORDER.cableSplit);
+    }, { layout: false });
+    return true;
+  }
+
+  /** Set a leg's `label` or `description`; an empty value removes the key. */
+  updateLeg(ic: Path, leg: number, field: 'label' | 'description', value: string): boolean {
+    const lp = this.legPath(ic, leg);
+    const n = lp ? this.get(lp) : undefined;
+    if (!lp || !n || n.kind !== 'map') return false;
+    this.change(`Edit leg ${field}`, () => {
+      if (value === '') n.entries.delete(field);
+      else setKey(n, field, strNode(value), KEY_ORDER.cableLeg);
+    }, { layout: false });
+    return true;
   }
 
   /** Append an empty value, group or list to a list. */
@@ -2795,6 +2981,18 @@ export class ModelDoc {
             const inf = c < 0 ? undefined : t.slice(c + 1);
             if (dev === id && (iface === undefined || inf === iface)) out.push(['interconnects', i, 'endpoints', k, 'port']);
           });
+          // a split's legs name the endpoint they end at
+          const pl = ent.kind === 'map' ? ent.entries.get('parts') : undefined;
+          const sp = pl && pl.value.kind === 'seq' ? pl.value.items[pl.value.items.length - 1] : undefined;
+          const legs = sp && sp.kind === 'map' ? sp.entries.get('legs') : undefined;
+          if (legs && legs.value.kind === 'seq')
+            legs.value.items.forEach((g, j) => {
+              const en = g.kind === 'map' ? g.entries.get('end') : undefined;
+              const t = en ? scalarText(en.value) : undefined;
+              if (t === undefined) return;
+              const c = t.indexOf(':');
+              if ((c < 0 ? t : t.slice(0, c)) === id && (iface === undefined || (c >= 0 && t.slice(c + 1) === iface))) out.push(['interconnects', i, 'parts', (pl as { value: YSeq }).value.items.length - 1, 'legs', j, 'end']);
+            });
           // its traffic: the initiator, the data source, each recipient ("device:port"; a recipient may be on another interconnect)
           const tr = ent.kind === 'map' ? ent.entries.get('traffic') : undefined;
           if (!tr || tr.value.kind !== 'seq') return;
@@ -3078,7 +3276,7 @@ export class ModelDoc {
       } else if (p[0] === 'devices' && p[2] === 'opaque_transit') {
         // a transit group's port: a bare id of the same device
         nt = newIf !== undefined ? newIf : t;
-      } else if (/^(a|b|destination|port)$/.test(String(last)) || p[p.length - 2] === 'endpoints' || (p[0] === 'interconnects' && p[2] === 'traffic')) {
+      } else if (/^(a|b|destination|port)$/.test(String(last)) || p[p.length - 2] === 'endpoints' || (p[0] === 'interconnects' && (p[2] === 'traffic' || last === 'end'))) {
         const c = t.indexOf(':');
         const dev = c < 0 ? t : t.slice(0, c);
         const inf = c < 0 ? undefined : t.slice(c + 1);

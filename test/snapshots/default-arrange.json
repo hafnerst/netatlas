@@ -189,6 +189,7 @@
  "lab-setup.yaml physical": {
   "positions": [
    "box 1369 535",
+   "console-y 1044 342",
    "daq 516 535",
    "dmm 149 987",
    "drv-r 791 535",
@@ -199,25 +200,25 @@
    "laser 1673 934",
    "ls-x 1811 770",
    "ls-y 2333 770",
-   "mc 1238 342",
+   "mc 1309 342",
    "pc 437 797",
    "pd 1013 770",
    "psu 1949 535",
    "scope 721 987",
-   "sig-trigger 1184 1175",
+   "sig-trigger 1208 1175",
    "stage-r 1279 770",
    "stage-x 2072 770",
    "stage-y 1550 770"
   ],
-  "scene": "d349895765fcd5ac"
+  "scene": "f84d4ede901b520e"
  },
  "lab-setup.yaml logical": {
   "positions": [
-   "lab-net 394 322",
-   "mc 700 165",
-   "pc 122 508"
+   "lab-net 373 285",
+   "mc 738 165",
+   "pc 122 472"
   ],
-  "scene": "dccb75525b3b4030"
+  "scene": "e150e2b72df21cd8"
  },
  "ot-network.yaml physical": {
   "positions": [

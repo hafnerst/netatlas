@@ -103,6 +103,9 @@ export const SCHEMA = {
   policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
   policyZone: ['name', 'interfaces'],
   link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'parts', 'description', 'doc', 'attrs'],
+  /** the split that ends a point-to-point interconnect's `parts` (model/cable-parts.ts), and one of its legs */
+  cableSplit: ['split', 'label', 'description', 'attrs', 'legs'],
+  cableLeg: ['end', 'label', 'description', 'parts'],
   /** a passive part of a cable: an entry of `parts` of a link or an interconnect (model/cable-parts.ts); exactly one of the four kind keys */
   cablePart: ['connector', 'segment', 'adapter', 'converter', 'label', 'length', 'speed', 'description', 'attrs'],
   /** one end of a link written as a mapping */

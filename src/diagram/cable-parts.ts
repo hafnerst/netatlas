@@ -31,6 +31,17 @@ export interface PartsDraw {
 
 const hits = (a: Rect, b: Rect, pad: number): boolean => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
+/** Where a list of parts is: a trunk (the cable's own `parts`) or a leg of its split; it names each part's `data-part` and `data-field`. */
+export interface PartsScope {
+  /** the part's `data-field`, e.g. "parts.2" or "parts.3.legs.0.parts.1" */
+  field(i: number): string;
+  /** the part's `data-part`: the same without the leading "parts." of the trunk */
+  id(i: number): string;
+}
+export const TRUNK: PartsScope = { field: (i) => 'parts.' + i, id: (i) => String(i) };
+/** The scope of leg `j` of the split at index `s` of the trunk's parts. */
+export const legScope = (s: number, j: number): PartsScope => ({ field: (k) => `parts.${s}.legs.${j}.parts.${k}`, id: (k) => `${s}.legs.${j}.parts.${k}` });
+
 /** The point at `dist` along the polyline, and the unit direction there. */
 function pointAt(pts: readonly Pt[], dist: number): { p: Pt; ux: number; uy: number } {
   let left = dist;
@@ -73,7 +84,7 @@ export function partTitle(p: CablePart): string {
  * interconnect has none: its lines are drawn by its own style, and only a stretch that names a medium is drawn over it).
  * Parts are spread evenly over the middle of the cable, in order, so the first one is nearest end a.
  */
-export function drawParts(ref: string, parts: readonly CablePart[], pts: readonly Pt[], baseMedium: string, lineWidth: number, avoid: readonly Rect[] = []): PartsDraw {
+export function drawParts(ref: string, parts: readonly CablePart[], pts: readonly Pt[], baseMedium: string, lineWidth: number, avoid: readonly Rect[] = [], scope: PartsScope = TRUNK): PartsDraw {
   const out: PartsDraw = { lines: [], marks: [], rects: [], omitted: false };
   if (!parts.length || pts.length < 2) return out;
   let total = 0;
@@ -147,7 +158,7 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
     if (!ms) continue;
     const d = pathOf(slice(pts, a, b));
     out.lines.push(
-      h('g', { class: 'part-stretch medium-' + ms.key.replace(/[^a-z0-9]+/gi, '-'), 'data-ref': ref, 'data-part': String(first), 'data-field': 'parts.' + first }, [
+      h('g', { class: 'part-stretch medium-' + ms.key.replace(/[^a-z0-9]+/gi, '-'), 'data-ref': ref, 'data-part': scope.id(first), 'data-field': scope.field(first) }, [
         h('title', {}, partTitle(parts[first]) + (out.omitted ? ' (its marks are left out: no room on the cable)' : '')),
         h('path', { class: 'part-hit', d }),
         h('path', { class: 'part-line', d, stroke: ms.color, 'stroke-width': lineWidth, 'stroke-dasharray': ms.dash }),
@@ -158,7 +169,7 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
     const p = parts[i];
     if (p.kind === 'segment') continue;
     const { p: c, ux, uy } = pointAt(pts, at(i));
-    const common = { 'data-ref': ref, 'data-part': String(i), 'data-field': 'parts.' + i };
+    const common = { 'data-ref': ref, 'data-part': scope.id(i), 'data-field': scope.field(i) };
     if (p.kind === 'connector') {
       const r = 6;
       out.marks.push(

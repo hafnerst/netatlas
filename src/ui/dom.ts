@@ -74,6 +74,8 @@ const ICONS: { [name: string]: string } = {
   external: 'M14 4h6v6 M20 4l-9 9 M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5',
   // one device in the middle with its neighbours on both sides (the Device view)
   'device-view': 'M9 8h6v8H9z M2.5 4.5h4v4h-4z M2.5 15.5h4v4h-4z M17.5 4.5h4v4h-4z M17.5 15.5h4v4h-4z M6.5 6.5L9 10 M6.5 17.5L9 14 M17.5 6.5L15 10 M17.5 17.5L15 14',
+  // a cable that divides: one line in, two out (a split's fork; '⑂' is missing from common fonts)
+  split: 'M3 12h7 M10 12l10-7 M10 12l10 7 M10 10.5v3',
 };
 
 /** A small decorative icon as a VNode; the control it sits in carries the accessible name. */
@@ -82,7 +84,7 @@ export function iconNode(name: string): VNode {
 }
 
 /** The icon names of ICONS, for callers that keep one in data (the workspaces). */
-export type IconName = 'duplicate' | 'delete' | 'ok' | 'warning' | 'error' | 'info' | 'simulation' | 'experiments' | 'analyze' | 'trace' | 'filter' | 'external' | 'device-view';
+export type IconName = 'duplicate' | 'delete' | 'ok' | 'warning' | 'error' | 'info' | 'simulation' | 'experiments' | 'analyze' | 'trace' | 'filter' | 'external' | 'device-view' | 'split';
 
 /** A small decorative icon; the control it sits in carries the accessible name. */
 export function icon(doc: Document, name: string): Element {

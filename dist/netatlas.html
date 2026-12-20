@@ -588,6 +588,8 @@ button.ref:hover { text-decoration: underline; }
 .part-mark.part-sel .part-box, .part-mark.part-sel .part-tick, .part-stretch.part-sel .part-line { stroke: var(--sel); }
 .part-mark.part-sel .part-box { stroke-width: 2.4; }
 .part-mark.part-sel .part-tick { stroke-width: 4; }
+/* a split: the selected leg's line and the selected fork */
+.ic.tap.part-sel .ic-line, .ic.fork.part-sel .ic-bar { stroke: var(--sel); stroke-width: 3; }
 .link:hover .cable-line { filter: drop-shadow(0 0 2px var(--accent)); }
 .port { stroke: var(--dev-fill); stroke-width: 1.2; cursor: pointer; }
 .halo { paint-order: stroke; stroke: var(--halo); stroke-width: 3.5px; stroke-linejoin: round; }
@@ -2615,13 +2617,18 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 /* a cable's Parts in the Edit form: a chain end — part — part — end that wraps, the selected part highlighted */
 .parts-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
 .pc-end { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
-.pc-endtag { font-weight: 700; color: var(--text); }
+.pc-endtag { font-weight: 700; color: var(--text); margin-right: 0.35em; }
+.pc-glyph .icon-svg, .pc-fork .icon-svg { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; }
 .pc-part { display: inline-flex; align-items: baseline; max-width: 100%; border: 1px solid var(--frame); border-radius: 12px; background: var(--panel); color: var(--text); padding: 2px 9px; min-height: 26px; overflow-wrap: anywhere; text-align: left; }
 .pc-part.pc-adapter { border-style: dashed; }
 .pc-part.pc-connector { border-radius: 4px; }
 .pc-part.on { border-color: var(--sel); box-shadow: 0 0 0 2px var(--accent-soft); font-weight: 600; }
 .pc-part.has-issue .pc-warn { color: var(--warn); }
 .pc-len { color: var(--muted); font-size: 11px; }
+.pc-part.pc-split, .pc-part.pc-leg-end { border-radius: 4px; }
+.pc-fork { font-size: 15px; color: var(--muted); }
+.parts-chain + .parts-chain { padding-left: 14px; border-left: 2px solid var(--frame); }
+.parts-split-add .field { margin-bottom: 6px; }
 .pc-plus { border: 1px dashed var(--frame); border-radius: 50%; background: transparent; color: var(--muted); width: 24px; height: 24px; padding: 0; line-height: 1; font-size: 16px; font-weight: 600; }
 .pc-plus:hover, .pc-plus.on, .pc-plus:focus-visible { border-color: var(--accent); color: var(--accent); }
 .parts-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
@@ -4134,7 +4141,7 @@ markPart() {
 const ps = this.tab === 'edit' ? this.editor.selectedPart() : null;
 const els = this.viewport.querySelectorAll('[data-part]');
 for (let i = 0; i < els.length; i++)
-els[i].classList.toggle('part-sel', !!ps && els[i].getAttribute('data-ref') === ps.ref && els[i].getAttribute('data-part') === String(ps.i));
+els[i].classList.toggle('part-sel', !!ps && els[i].getAttribute('data-ref') === ps.ref && els[i].getAttribute('data-part') === ps.id);
 }
 syncDocGhost() {
 const s = this.session;
@@ -13317,6 +13324,10 @@ if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'interconnec
 return 'icTraffic';
 if (path.length === 4 && typeof path[3] === 'number' && (path[0] === 'links' || path[0] === 'interconnects') && path[2] === 'parts')
 return 'cablePart';
+if (path.length === 6 && path[0] === 'interconnects' && path[2] === 'parts' && path[4] === 'legs' && typeof path[5] === 'number')
+return 'cableLeg';
+if (path.length === 8 && path[0] === 'interconnects' && path[2] === 'parts' && path[4] === 'legs' && path[6] === 'parts' && typeof path[7] === 'number')
+return 'cablePart';
 if (path[0] === 'devices' && path[2] === 'services') {
 const rest = path.slice(3).map((x) => (typeof x === 'number' ? '#' : x)).join('/');
 const kinds = {
@@ -14719,7 +14730,8 @@ return (0, parse_1.mapNode)(e, true);
 addPart(owner, index, kind, text, fields = {}) {
 return this.change('Add ' + kind, () => {
 const seq = this.ensureSeq([...owner, 'parts'], false, this.orderFor(owner));
-const at = index === null || index > seq.items.length ? seq.items.length : Math.max(0, index);
+const room = this.isSplitNode(seq.items[seq.items.length - 1]) ? seq.items.length - 1 : seq.items.length;
+const at = index === null || index > room ? room : Math.max(0, index);
 seq.items.splice(at, 0, this.newPart(kind, text, fields));
 return at;
 }, { layout: false });
@@ -14747,7 +14759,9 @@ const n = this.partNode(owner, index);
 if (!n)
 return;
 const kind = cable_parts_1.PART_KINDS.find((k) => n.entries.has(k));
-this.change('Remove ' + (kind || 'part'), () => {
+if (!kind)
+return;
+this.change('Remove ' + kind, () => {
 this.removeAt([...owner, 'parts', index]);
 const s = this.get([...owner, 'parts']);
 if (s && s.kind === 'seq' && !s.items.length)
@@ -14805,6 +14819,176 @@ return added.length;
 partLabel(owner, index) {
 const p = this.partEntries(owner)[index];
 return p ? (0, cable_parts_1.partName)({ kind: p.kind, text: p.text, label: p.label || undefined, attrs: [], line: 0 }) : '';
+}
+isSplitNode(n) {
+return !!n && n.kind === 'map' && n.entries.has('split');
+}
+splitPath(ic) {
+const s = this.get([...ic, 'parts']);
+return s && s.kind === 'seq' && this.isSplitNode(s.items[s.items.length - 1]) ? [...ic, 'parts', s.items.length - 1] : null;
+}
+legPath(ic, leg) {
+const sp = this.splitPath(ic);
+const legs = sp ? this.get([...sp, 'legs']) : undefined;
+return sp && legs && legs.kind === 'seq' && leg >= 0 && leg < legs.items.length ? [...sp, 'legs', leg] : null;
+}
+splitEntry(ic) {
+const sp = this.splitPath(ic);
+if (!sp)
+return null;
+const v = (n, k) => {
+const e = n && n.kind === 'map' ? n.entries.get(k) : undefined;
+return e && e.value.kind === 'scalar' ? (0, validate_1.scalarText)(e.value) || '' : '';
+};
+const m = this.get(sp);
+const legs = this.get([...sp, 'legs']);
+return {
+index: sp[sp.length - 1],
+text: v(m, 'split'),
+label: v(m, 'label'),
+description: v(m, 'description'),
+legs: legs && legs.kind === 'seq' ? legs.items.map((g) => {
+const ps = g.kind === 'map' ? g.entries.get('parts') : undefined;
+return { end: v(g, 'end'), label: v(g, 'label'), description: v(g, 'description'), parts: ps && ps.value.kind === 'seq' ? ps.value.items.length : 0 };
+}) : [],
+};
+}
+endpointKeys(ic) {
+const eps = this.get([...ic, 'endpoints']);
+if (!eps || eps.kind !== 'seq')
+return [];
+return eps.items.map((e) => {
+const p = e.kind === 'map' ? e.entries.get('port') : undefined;
+return p ? (0, validate_1.scalarText)(p.value) || '' : '';
+});
+}
+pushEndpoint(ic, port, role) {
+const eps = this.ensureSeq([...ic, 'endpoints'], false, this.orderFor(ic));
+eps.items.push((0, parse_1.mapNode)(role ? [['port', (0, parse_1.strNode)(port)], ['role', (0, parse_1.strNode)(role)]] : [['port', (0, parse_1.strNode)(port)]], true));
+}
+newLeg(end) {
+return (0, parse_1.mapNode)([['end', (0, parse_1.strNode)(end)]], true);
+}
+addSplit(ic, text, legEnds, roles = {}) {
+const m = this.get(ic);
+if (!m || m.kind !== 'map')
+return 'no such interconnect';
+if (this.text([...ic, 'topology']) !== 'point_to_point')
+return 'only a point-to-point interconnect has a split';
+if (this.splitPath(ic))
+return 'the cable has a split already';
+if (!text.trim())
+return 'a split needs its kind text';
+const have = this.endpointKeys(ic);
+const ends = legEnds ? legEnds.filter((e, i, a) => e && a.indexOf(e) === i && e !== have[0]) : have.slice(1);
+if (ends.length < cable_parts_1.MIN_LEGS)
+return `a split has at least ${cable_parts_1.MIN_LEGS} legs: it needs ${cable_parts_1.MIN_LEGS} ports besides the first one`;
+if (ends.length > cable_parts_1.MAX_LEGS)
+return `a split has at most ${cable_parts_1.MAX_LEGS} legs`;
+if (this.partEntries(ic).length >= cable_parts_1.MAX_PARTS)
+return `a cable has at most ${cable_parts_1.MAX_PARTS} parts`;
+this.change('Add split', () => {
+for (const e of ends)
+if (have.indexOf(e) < 0)
+this.pushEndpoint(ic, e, roles[e]);
+const seq = this.ensureSeq([...ic, 'parts'], false, this.orderFor(ic));
+seq.items.push((0, parse_1.mapNode)([['split', (0, parse_1.strNode)(text.trim())], ['legs', (0, parse_1.seqNode)(ends.map((e) => this.newLeg(e)), false)]], false));
+}, { layout: false });
+return null;
+}
+addLeg(ic, end, role) {
+const sp = this.splitPath(ic);
+const legs = sp ? this.get([...sp, 'legs']) : undefined;
+if (!sp || !legs || legs.kind !== 'seq')
+return 'the cable has no split';
+if (!end)
+return 'a leg needs the port it ends at';
+if (this.endpointKeys(ic).indexOf(end) >= 0)
+return `${end} is an endpoint already`;
+if (legs.items.length >= cable_parts_1.MAX_LEGS)
+return `a split has at most ${cable_parts_1.MAX_LEGS} legs`;
+this.change('Add leg', () => {
+this.pushEndpoint(ic, end, role);
+legs.items.push(this.newLeg(end));
+}, { layout: false });
+return null;
+}
+removeLeg(ic, leg) {
+const sp = this.splitPath(ic);
+const legs = sp ? this.get([...sp, 'legs']) : undefined;
+if (!sp || !legs || legs.kind !== 'seq' || leg < 0 || leg >= legs.items.length)
+return 'no such leg';
+if (legs.items.length <= cable_parts_1.MIN_LEGS)
+return `a split keeps at least ${cable_parts_1.MIN_LEGS} legs: remove the split instead`;
+const g = legs.items[leg];
+const end = g.kind === 'map' && g.entries.get('end') ? (0, validate_1.scalarText)(g.entries.get('end').value) : undefined;
+this.change('Remove leg', () => {
+legs.items.splice(leg, 1);
+const eps = this.get([...ic, 'endpoints']);
+if (eps && eps.kind === 'seq' && end !== undefined) {
+const at = this.endpointKeys(ic).indexOf(end);
+if (at > 0)
+eps.items.splice(at, 1);
+}
+}, { layout: false });
+return null;
+}
+removeSplit(ic, keep = 0) {
+const sp = this.splitPath(ic);
+const legs = sp ? this.get([...sp, 'legs']) : undefined;
+if (!sp || !legs || legs.kind !== 'seq')
+return null;
+const at = keep >= 0 && keep < legs.items.length ? keep : 0;
+const endOf = (g) => {
+const e = g.kind === 'map' ? g.entries.get('end') : undefined;
+return e ? (0, validate_1.scalarText)(e.value) || '' : '';
+};
+const gone = legs.items.filter((_, j) => j !== at).map(endOf);
+this.change('Remove split', () => {
+const kept = legs.items[at];
+const lp = kept.kind === 'map' ? kept.entries.get('parts') : undefined;
+const seq = this.get([...ic, 'parts']);
+seq.items.pop();
+if (lp && lp.value.kind === 'seq')
+seq.items.push(...lp.value.items);
+if (!seq.items.length)
+this.removeAt([...ic, 'parts']);
+const eps = this.get([...ic, 'endpoints']);
+if (eps && eps.kind === 'seq') {
+const keys = this.endpointKeys(ic);
+eps.items = eps.items.filter((_, i) => i === 0 || gone.indexOf(keys[i]) < 0);
+}
+}, { layout: false });
+return gone;
+}
+updateSplit(ic, field, value) {
+const sp = this.splitPath(ic);
+const n = sp ? this.get(sp) : undefined;
+if (!sp || !n || n.kind !== 'map')
+return false;
+if (field === 'text' && value === '')
+return false;
+const key = field === 'text' ? 'split' : field;
+this.change(`Edit split ${field}`, () => {
+if (value === '')
+n.entries.delete(key);
+else
+(0, tree_1.setKey)(n, key, (0, parse_1.strNode)(value), exports.KEY_ORDER.cableSplit);
+}, { layout: false });
+return true;
+}
+updateLeg(ic, leg, field, value) {
+const lp = this.legPath(ic, leg);
+const n = lp ? this.get(lp) : undefined;
+if (!lp || !n || n.kind !== 'map')
+return false;
+this.change(`Edit leg ${field}`, () => {
+if (value === '')
+n.entries.delete(field);
+else
+(0, tree_1.setKey)(n, field, (0, parse_1.strNode)(value), exports.KEY_ORDER.cableLeg);
+}, { layout: false });
+return true;
 }
 pushItem(listPath, kind) {
 this.change('Add item', () => {
@@ -15046,6 +15230,19 @@ const dev = c < 0 ? t : t.slice(0, c);
 const inf = c < 0 ? undefined : t.slice(c + 1);
 if (dev === id && (iface === undefined || inf === iface))
 out.push(['interconnects', i, 'endpoints', k, 'port']);
+});
+const pl = ent.kind === 'map' ? ent.entries.get('parts') : undefined;
+const sp = pl && pl.value.kind === 'seq' ? pl.value.items[pl.value.items.length - 1] : undefined;
+const legs = sp && sp.kind === 'map' ? sp.entries.get('legs') : undefined;
+if (legs && legs.value.kind === 'seq')
+legs.value.items.forEach((g, j) => {
+const en = g.kind === 'map' ? g.entries.get('end') : undefined;
+const t = en ? (0, validate_1.scalarText)(en.value) : undefined;
+if (t === undefined)
+return;
+const c = t.indexOf(':');
+if ((c < 0 ? t : t.slice(0, c)) === id && (iface === undefined || (c >= 0 && t.slice(c + 1) === iface)))
+out.push(['interconnects', i, 'parts', pl.value.items.length - 1, 'legs', j, 'end']);
 });
 const tr = ent.kind === 'map' ? ent.entries.get('traffic') : undefined;
 if (!tr || tr.value.kind !== 'seq')
@@ -15383,7 +15580,7 @@ nt = s > 0 ? newId + t.slice(s) : newId;
 else if (p[0] === 'devices' && p[2] === 'opaque_transit') {
 nt = newIf !== undefined ? newIf : t;
 }
-else if (/^(a|b|destination|port)$/.test(String(last)) || p[p.length - 2] === 'endpoints' || (p[0] === 'interconnects' && p[2] === 'traffic')) {
+else if (/^(a|b|destination|port)$/.test(String(last)) || p[p.length - 2] === 'endpoints' || (p[0] === 'interconnects' && (p[2] === 'traffic' || last === 'end'))) {
 const c = t.indexOf(':');
 const dev = c < 0 ? t : t.slice(0, c);
 const inf = c < 0 ? undefined : t.slice(c + 1);
@@ -19136,7 +19333,7 @@ hop.notes.push(`${rule.type === 'pat' ? 'PAT' : 'SNAT'}: source ${(0, ipmath_1.f
 __defs["model/cable-parts"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PART_KIND_TEXT = exports.DELAY_MS_PER_KM = exports.MAX_PARTS = exports.PART_KINDS = void 0;
+exports.endKey = exports.MAX_LEGS = exports.MIN_LEGS = exports.PART_KIND_TEXT = exports.DELAY_MS_PER_KM = exports.MAX_PARTS = exports.PART_KINDS = void 0;
 exports.partsOf = partsOf;
 exports.partName = partName;
 exports.lengthM = lengthM;
@@ -19148,6 +19345,11 @@ exports.linkBaseSpeed = linkBaseSpeed;
 exports.effectiveLinkBps = effectiveLinkBps;
 exports.partsDelayMs = partsDelayMs;
 exports.passiveText = passiveText;
+exports.splitOf = splitOf;
+exports.splitField = splitField;
+exports.channels = channels;
+exports.splitRefusal = splitRefusal;
+exports.channelStretches = channelStretches;
 const speed_1 = __req("model/speed");
 exports.PART_KINDS = ['connector', 'segment', 'adapter', 'converter'];
 exports.MAX_PARTS = 24;
@@ -19263,6 +19465,50 @@ return any ? (m / 1000) * exports.DELAY_MS_PER_KM : undefined;
 function passiveText(parts) {
 const names = parts.filter((p) => p.kind === 'converter' || p.kind === 'adapter').map(partName);
 return names.length ? `via ${names.join(', ')}: passive` : '';
+}
+exports.MIN_LEGS = 2;
+exports.MAX_LEGS = 8;
+function splitOf(ic) {
+return ic.split;
+}
+const endKey = (e) => `${e.device}:${e.port}`;
+exports.endKey = endKey;
+function splitField(ic) {
+return `parts.${partsOf(ic).length}`;
+}
+function channels(ic) {
+if (ic.topology !== 'point_to_point')
+return [];
+const trunk = partsOf(ic);
+const tf = trunk.map((_, i) => `parts.${i}`);
+if (!ic.split)
+return [{ leg: -1, end: ic.endpoints[1] ? (0, exports.endKey)(ic.endpoints[1]) : '', parts: trunk, trunk: trunk.length, fields: tf }];
+const s = trunk.length;
+return ic.split.legs.map((g, j) => {
+const lp = g.parts || [];
+return { leg: j, end: g.end, parts: trunk.concat(lp), trunk: s, fields: tf.concat(lp.map((_, k) => `parts.${s}.legs.${j}.parts.${k}`)) };
+});
+}
+function splitRefusal(ic, a, b) {
+if (!ic.split || ic.endpoints.length < 2)
+return null;
+const first = ic.endpoints[0];
+if (a === first || b === first)
+return null;
+const ka = (0, exports.endKey)(a);
+const kb = (0, exports.endKey)(b);
+if (first && ka === (0, exports.endKey)(first))
+return null;
+if (first && kb === (0, exports.endKey)(first))
+return null;
+return `the legs of split ${ic.split.label || ic.id} are not joined (${ka} and ${kb} are on different legs of one cable)`;
+}
+function channelStretches(ch, base) {
+if (ch.leg < 0)
+return stretches(ch.parts, base);
+const trunk = stretches(ch.parts.slice(0, ch.trunk), base);
+const leg = stretches(ch.parts.slice(ch.trunk), trunk[trunk.length - 1].medium).map((x) => ({ ...x, from: x.from + ch.trunk, to: x.to + ch.trunk }));
+return trunk.concat(leg);
 }
 
 };
@@ -22994,6 +23240,8 @@ netPolicy: ['default', 'stateful', 'zones', 'rules'],
 policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
 policyZone: ['name', 'interfaces'],
 link: ['id', 'a', 'b', 'medium', 'speed', 'label', 'cable', 'direction', 'wireless_network', 'simulation', 'parts', 'description', 'doc', 'attrs'],
+cableSplit: ['split', 'label', 'description', 'attrs', 'legs'],
+cableLeg: ['end', 'label', 'description', 'parts'],
 cablePart: ['connector', 'segment', 'adapter', 'converter', 'label', 'length', 'speed', 'description', 'attrs'],
 linkEnd: ['device', 'interface', 'speed', 'duplex'],
 network: ['id', 'label', 'cidr', 'vlan', 'simulation', 'description', 'doc', 'attrs'],
@@ -23722,6 +23970,7 @@ exports.cmp = void 0;
 exports.defaultTier = defaultTier;
 exports.deviceSub = deviceSub;
 exports.physicalInput = physicalInput;
+exports.forkLabel = forkLabel;
 exports.layoutInput = layoutInput;
 exports.inputPortSides = inputPortSides;
 exports.aggregateOf = aggregateOf;
@@ -23788,16 +24037,16 @@ return d ? (d.tier !== undefined ? d.tier : defaultTier(d.type, d)) : 6;
 };
 for (const ic of byId(m.interconnects)) {
 const eps = ic.endpoints.slice().sort((p, q) => (0, order_2.cmp)(p.device + ':' + p.port, q.device + ':' + q.port));
-if (ic.topology === 'point_to_point') {
+if (ic.topology === 'point_to_point' && !ic.split) {
 if (eps.length === 2)
 links.push({ id: ic.id, a: { device: eps[0].device, iface: eps[0].port }, b: { device: eps[1].device, iface: eps[1].port } });
 continue;
 }
 devices.push({
 id: ic.id,
-label: (0, interconnect_1.interconnectLabel)(ic),
+label: ic.split ? forkLabel(ic.split) : (0, interconnect_1.interconnectLabel)(ic),
 sub: '',
-tier: Math.min(9, Math.max(...eps.map((e) => tierOf(e.device))) + 1),
+tier: ic.split ? tierOf(ic.endpoints[0].device) : Math.min(9, Math.max(...eps.map((e) => tierOf(e.device))) + 1),
 group: (0, interconnect_1.busGroup)(m.index, ic),
 loopbacks: 0,
 physList: [0, 0],
@@ -23808,12 +24057,17 @@ reach: 0,
 spare: [],
 logical: [],
 interior: [0, 0],
-bus: eps.length,
+bus: ic.split ? 1 : eps.length,
+...(ic.split ? { fork: true } : {}),
 });
 for (const e of eps)
 links.push({ id: `${ic.id}~${e.device}:${e.port}`, a: { device: e.device, iface: e.port }, b: { device: ic.id } });
 }
 return { devices, links };
+}
+function forkLabel(s) {
+const t = (s.label || s.text.split(/[,/]/)[0]).trim() || 'split';
+return t.length > 12 ? t.slice(0, 11) + '…' : t;
 }
 const physCache = new WeakMap();
 function layoutInput(m) {
@@ -25350,6 +25604,7 @@ exports.hopRule = hopRule;
 exports.attachmentOf = attachmentOf;
 exports.opaqueRoute = opaqueRoute;
 exports.scopedTraffic = scopedTraffic;
+const cable_parts_1 = __req("model/cable-parts");
 exports.IC_CLASSES = ['data', 'signal', 'power'];
 exports.IC_TOPOLOGIES = ['point_to_point', 'shared'];
 exports.IC_ACCESS = ['peer', 'controller_target'];
@@ -25410,6 +25665,8 @@ const arrow = ic.topology === 'point_to_point' ? p2pArrow(ic) : '';
 return (ic.label ? ic.label : technologyText(ic)) + (arrow ? ' ' + arrow : '');
 }
 function busGroup(index, ic) {
+if (ic.split && ic.endpoints.length)
+return (index.devices.get(ic.endpoints[0].device) || { group: undefined }).group || null;
 const gs = Array.from(new Set(ic.endpoints.map((e) => (index.devices.get(e.device) || { group: undefined }).group || '')));
 return gs.length === 1 && gs[0] ? gs[0] : null;
 }
@@ -25456,6 +25713,9 @@ function hopRule(ic, from, to, initiator) {
 const name = (a) => `${a.device}:${a.port}`;
 if (from === to)
 return `${name(from)} is both the source and the recipient`;
+const legs = (0, cable_parts_1.splitRefusal)(ic, from, to);
+if (legs)
+return legs;
 if (from.role === 'monitor')
 return `${name(from)} is a monitor on ${ic.id}: it only receives`;
 if (!sends(from))
@@ -26404,6 +26664,8 @@ const MAX_PORT_H = 800;
 exports.PORT_LABEL_GAP = 7;
 exports.TAG_LINE = 12;
 function physicalBaseSize(d) {
+if (d.fork)
+return { w: Math.max(48, Math.ceil((0, geometry_1.textWidth)(d.label, exports.BUS_FONT)) + 24), h: exports.BUS_H };
 if (d.bus !== undefined)
 return { w: Math.max(BASE_W, Math.ceil((0, geometry_1.textWidth)(d.label, exports.BUS_FONT)) + 40, 56 * d.bus), h: exports.BUS_H };
 const b = (0, sizes_1.deviceBody)(d.label, d.sub, BASE_W, BASE_H);
@@ -29550,10 +29812,10 @@ const name = id.slice(k + 1);
 return !!owner && !!owner.containerEngine && owner.containerEngine.networks.some((n) => n.name === name && !!n.subnet && (n.driver === 'bridge' || n.driver === 'overlay'));
 };
 const known = view === 'physical'
-? deviceMap.has(id) || interconnects.some((x) => x.id === id && x.topology === 'shared')
+? deviceMap.has(id) || interconnects.some((x) => x.id === id && (x.topology === 'shared' || !!x.split))
 : deviceMap.has(id) || networkMap.has(id) || (relationMap.has(id) && (0, types_1.relationDevices)(relationMap.get(id)).length >= 3) || cnet();
 if (!known) {
-const what = view === 'physical' ? 'device or shared interconnect' : 'device, network or multipoint relation';
+const what = view === 'physical' ? 'device, shared interconnect or split cable' : 'device, network or multipoint relation';
 c.warn(e.value, p, `position for "${id}", which is not a ${what} in this model; it is ignored`, { key: id, line: pe.keyLine });
 return;
 }
@@ -30574,38 +30836,56 @@ data = dt;
 }
 endpoints.push({ device, port, role, data, systemController: sc === true, line: em.line });
 });
-if (topology === 'point_to_point' && endpoints.length !== 2 && !(0, reader_1.isNull)(epNode))
-c.error(epNode, ipath + '.endpoints', `a point_to_point interconnect joins exactly two ports (here ${endpoints.length}); several on one medium are topology: shared`);
-if (topology === 'shared' && endpoints.length < 2 && !(0, reader_1.isNull)(epNode))
-c.error(epNode, ipath + '.endpoints', 'a shared interconnect has two or more attachments');
-if (endpoints.length >= 2 && klass === 'signal') {
-const outputs = endpoints.filter(interconnect_1.sends);
-const inputs = endpoints.filter((e) => e.role !== 'monitor' && (0, interconnect_1.receives)(e));
-if (!outputs.length)
-c.warn(m, ipath, `signal "${id}" has no output: no endpoint sends it (data: send or both)`);
-else if (!inputs.some((e) => outputs.length > 1 || e !== outputs[0]))
-c.warn(m, ipath, `signal "${id}" has no input other than a monitor: no endpoint receives it (data: receive or both)`);
-}
-if (endpoints.length >= 2 && klass === 'power') {
-if (!endpoints.some((e) => e.role === 'supply'))
-c.warn(m, ipath, `power line "${id}" has no supply: no endpoint has role: supply`);
-if (!endpoints.some((e) => e.role === 'load'))
-c.warn(m, ipath, `power line "${id}" has no load: no endpoint has role: load`);
-}
-if (endpoints.length >= 2 && klass === 'data') {
-const senders = endpoints.filter(interconnect_1.sends);
-const receivers = endpoints.filter(interconnect_1.receives);
-if (!senders.length || !receivers.length || (senders.length === 1 && receivers.length === 1 && senders[0] === receivers[0]))
-c.warn(m, ipath, `no data can move on interconnect "${id}": ${!senders.length ? 'no endpoint sends' : 'no other endpoint receives'}`);
-if (access === 'controller_target' && !endpoints.some((e) => e.role === 'controller' || e.role === 'controller_target'))
-c.warn(m, ipath, `interconnect "${id}" has controller_target access but no controller: nothing can initiate a transfer`);
-}
 icNodes.set(id, m);
 let parts;
+let split;
 if (topology === 'shared' && !(0, reader_1.isNull)((0, reader_1.get)(m, 'parts')))
 c.error((0, reader_1.get)(m, 'parts'), ipath + '.parts', 'parts describe a point-to-point cable: a shared interconnect (a bus) has none — delete "parts"');
-else
-parts = (0, cable_parts_1.readParts)(r, c, (0, reader_1.get)(m, 'parts'), ipath + '.parts', 'interconnect');
+else {
+const budget = { used: 0 };
+parts = (0, cable_parts_1.readParts)(r, c, (0, reader_1.get)(m, 'parts'), ipath + '.parts', 'interconnect', budget);
+if (budget.split)
+split = (0, cable_parts_1.readSplit)(r, c, budget, endpoints);
+}
+const legCount = split ? split.legs.length : 0;
+if (topology === 'point_to_point' && !(0, reader_1.isNull)(epNode) && endpoints.length !== (split ? 1 + legCount : 2))
+c.error(epNode, ipath + '.endpoints', split ? `a split with ${legCount} legs joins ${1 + legCount} ports: the first and one per leg (here ${endpoints.length})` : `a point_to_point interconnect joins exactly two ports (here ${endpoints.length}); several on one medium are topology: shared (or one cable that divides: a split in its parts)`);
+if (topology === 'shared' && endpoints.length < 2 && !(0, reader_1.isNull)(epNode))
+c.error(epNode, ipath + '.endpoints', 'a shared interconnect has two or more attachments');
+const sets = [];
+if (split && endpoints.length >= 2) {
+for (const g of split.legs) {
+const far = endpoints.find((e) => `${e.device}:${e.port}` === g.end);
+if (far && far !== endpoints[0])
+sets.push({ eps: [endpoints[0], far], where: ` on the leg to ${g.end}` });
+}
+}
+else if (endpoints.length >= 2)
+sets.push({ eps: endpoints, where: '' });
+for (const { eps, where } of sets) {
+if (klass === 'signal') {
+const outputs = eps.filter(interconnect_1.sends);
+const inputs = eps.filter((e) => e.role !== 'monitor' && (0, interconnect_1.receives)(e));
+if (!outputs.length)
+c.warn(m, ipath, `signal "${id}" has no output${where}: no endpoint sends it (data: send or both)`);
+else if (!inputs.some((e) => outputs.length > 1 || e !== outputs[0]))
+c.warn(m, ipath, `signal "${id}" has no input other than a monitor${where}: no endpoint receives it (data: receive or both)`);
+}
+if (klass === 'power') {
+if (!eps.some((e) => e.role === 'supply'))
+c.warn(m, ipath, `power line "${id}" has no supply${where}: no endpoint has role: supply`);
+if (!eps.some((e) => e.role === 'load'))
+c.warn(m, ipath, `power line "${id}" has no load${where}: no endpoint has role: load`);
+}
+if (klass === 'data') {
+const senders = eps.filter(interconnect_1.sends);
+const receivers = eps.filter(interconnect_1.receives);
+if (!senders.length || !receivers.length || (senders.length === 1 && receivers.length === 1 && senders[0] === receivers[0]))
+c.warn(m, ipath, `no data can move on interconnect "${id}"${where}: ${!senders.length ? 'no endpoint sends' : 'no other endpoint receives'}`);
+if (access === 'controller_target' && !eps.some((e) => e.role === 'controller' || e.role === 'controller_target'))
+c.warn(m, ipath, `interconnect "${id}" has controller_target access but no controller${where}: nothing can initiate a transfer`);
+}
+}
 const traffic = [];
 r.list(klass === 'data' ? (0, reader_1.get)(m, 'traffic') : undefined, ipath + '.traffic').forEach((tn, k) => {
 const tpath = `${ipath}.traffic[${k}]`;
@@ -30638,6 +30918,8 @@ if (!opaquePorts.has(key))
 c.error(pn, `${tpath}.to`, `"${key}" is no opaque port of the model: a recipient is "device:port" of an opaque port`);
 else if (key === from)
 c.error(pn, `${tpath}.to`, `"${key}" is the data source itself`);
+else if (split && key !== endpoints[0].device + ':' + endpoints[0].port && from !== endpoints[0].device + ':' + endpoints[0].port && endpoints.some((e) => `${e.device}:${e.port}` === key) && endpoints.some((e) => `${e.device}:${e.port}` === from))
+c.error(pn, `${tpath}.to`, `the legs of split ${split.label || id} are not joined: "${from}" and "${key}" are on different legs (data moves between the first endpoint and a leg's end)`);
 else if (to.indexOf(key) < 0)
 to.push(key);
 });
@@ -30669,6 +30951,7 @@ access,
 endpoints,
 traffic,
 parts,
+...(split ? { split } : {}),
 label: r.field(m, 'label', ipath, L.maxLabel),
 description: r.field(m, 'description', ipath, L.maxDescription),
 doc: r.doc(m, ipath),
@@ -32872,9 +33155,16 @@ for (const l of model.links)
 if ((0, cable_parts_1.partsOf)(l).length)
 out.push({ kind: 'link', c: l });
 for (const ic of model.interconnects)
-if ((0, cable_parts_1.partsOf)(ic).length)
+if ((0, cable_parts_1.partsOf)(ic).length || ic.split)
 out.push({ kind: 'interconnect', c: ic });
 return out;
+}
+function ways(x) {
+if (x.kind === 'link') {
+const parts = (0, cable_parts_1.partsOf)(x.c);
+return [{ leg: -1, end: '', parts, trunk: parts.length, fields: parts.map((_, i) => `parts.${i}`) }];
+}
+return (0, cable_parts_1.channels)(x.c);
 }
 const named = (p) => (p.label ? `${p.label} (${p.text})` : p.text);
 const refOf = (x) => `${x.kind}:${x.c.id}`;
@@ -32889,16 +33179,18 @@ title: 'Multimode and single-mode fibre meet at a converter',
 reads: 'parts: converter text (the side before and after "/"), segment text',
 run(model, emit) {
 for (const x of cables(model)) {
-const parts = (0, cable_parts_1.partsOf)(x.c);
-const st = (0, cable_parts_1.stretches)(parts, baseMedium(x));
-let k = 0;
+for (const w of ways(x)) {
+const parts = w.parts;
+const trunk = w.trunk;
+const st = (0, cable_parts_1.channelStretches)(w, baseMedium(x));
 parts.forEach((p, i) => {
 if (p.kind !== 'converter')
 return;
 const sides = (0, cable_parts_1.converterSides)(p.text);
-const before = st[k];
-const after = st[k + 1];
-k++;
+const before = st.find((s) => s.to === i);
+const after = st.find((s) => s.from === i + 1);
+if (w.leg > 0 && i < trunk)
+return;
 if (!sides || !before || !after)
 return;
 const pairs = [
@@ -32909,9 +33201,10 @@ for (const [side, medium, where] of pairs) {
 const want = (0, cable_parts_1.fibreKind)(side);
 const have = (0, cable_parts_1.fibreKind)(medium);
 if (want && have && want !== have)
-emit({ message: `${nameOf(x)}: converter ${named(p)} is ${kindWord(want)} on that side, the segment ${where} it is ${kindWord(have)} (${medium})`, refs: [refOf(x)], at: { ref: refOf(x), field: `parts.${i}` } });
+emit({ message: `${nameOf(x)}: converter ${named(p)} is ${kindWord(want)} on that side, the segment ${where} it is ${kindWord(have)} (${medium})`, refs: [refOf(x)], at: { ref: refOf(x), field: w.fields[i] } });
 }
 });
+}
 }
 },
 },
@@ -32922,17 +33215,20 @@ title: 'Two converters with no cable segment between them',
 reads: 'parts: converter, segment',
 run(model, emit) {
 for (const x of cables(model)) {
-const parts = (0, cable_parts_1.partsOf)(x.c);
+for (const w of ways(x)) {
+const parts = w.parts;
+const trunk = w.trunk;
 let prev = -1;
 parts.forEach((p, i) => {
 if (p.kind === 'segment')
 prev = -1;
 if (p.kind !== 'converter')
 return;
-if (prev >= 0)
-emit({ message: `${nameOf(x)}: converters ${(0, cable_parts_1.partName)(parts[prev])} and ${(0, cable_parts_1.partName)(p)} have no cable segment between them`, refs: [refOf(x)], at: { ref: refOf(x), field: `parts.${i}` } });
+if (prev >= 0 && !(w.leg > 0 && i < trunk))
+emit({ message: `${nameOf(x)}: converters ${(0, cable_parts_1.partName)(parts[prev])} and ${(0, cable_parts_1.partName)(p)} have no cable segment between them`, refs: [refOf(x)], at: { ref: refOf(x), field: w.fields[i] } });
 prev = i;
 });
+}
 }
 },
 },
@@ -35514,35 +35810,49 @@ __defs["validation/cable-parts"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.readParts = readParts;
+exports.readSplit = readSplit;
 const cable_parts_1 = __req("model/cable-parts");
 const speed_1 = __req("model/speed");
 const schema_1 = __req("yaml/schema");
 const reader_1 = __req("validation/reader");
-function readParts(r, c, node, path, owner) {
+function readParts(r, c, node, path, owner, budget = { used: 0 }) {
 if ((0, reader_1.isNull)(node))
 return undefined;
 const L = c.limits;
 const out = [];
-r.list(node, path).forEach((n, i) => {
+const items = r.list(node, path);
+items.forEach((n, i) => {
 const ppath = `${path}[${i}]`;
-if (i >= cable_parts_1.MAX_PARTS) {
-if (i === cable_parts_1.MAX_PARTS)
-c.error(n, path, `a cable has at most ${cable_parts_1.MAX_PARTS} parts`);
+const m0 = r.map(n, ppath);
+if (!m0)
+return;
+const m = m0;
+const split = (0, reader_1.get)(m, 'split');
+if (split !== undefined) {
+if (owner === 'link')
+c.error(split, ppath + '.split', 'a split is only on interconnects (a link has two ends)');
+else if (owner === 'leg')
+c.error(split, ppath + '.split', 'a leg holds no split (a split is on the trunk, and there is one)');
+else if (i !== items.length - 1)
+c.error(split, ppath + '.split', 'a split is the last part of the trunk, and there is one: what comes after it goes in a leg’s "parts"');
+else
+budget.split = { node: m, path: ppath };
 return;
 }
-const m = r.map(n, ppath);
-if (!m)
+if (budget.used >= cable_parts_1.MAX_PARTS) {
+if (budget.used === cable_parts_1.MAX_PARTS) {
+budget.used++;
+c.error(n, path, `a cable has at most ${cable_parts_1.MAX_PARTS} parts (its trunk and all its legs together)`);
+}
 return;
-const split = (0, reader_1.get)(m, 'split');
-if (split !== undefined)
-c.error(split, ppath + '.split', owner === 'link' ? 'a split is only on interconnects, and not yet supported' : 'a split is not yet supported (a cable’s parts go from one end to the other)');
-r.keys(m, schema_1.SCHEMA.cablePart.concat(split !== undefined ? ['split'] : []), ppath, ' (custom data belongs under "attrs:")');
+}
+r.keys(m, schema_1.SCHEMA.cablePart, ppath, ' (custom data belongs under "attrs:")');
 const kinds = cable_parts_1.PART_KINDS.filter((k) => !(0, reader_1.isNull)((0, reader_1.get)(m, k)) || m.entries.has(k));
 if (kinds.length !== 1) {
-if (split === undefined || kinds.length > 1)
 c.error(m, ppath, kinds.length ? `a part has exactly one of ${cable_parts_1.PART_KINDS.join(', ')}, not ${kinds.join(' and ')}` : `a part needs one of ${cable_parts_1.PART_KINDS.join(', ')} (its kind, with its name: {converter: "RJ45 / FO MM"})`);
 return;
 }
+budget.used++;
 const kind = kinds[0];
 const text = r.field(m, kind, ppath, 80);
 if (text === undefined || !text.trim()) {
@@ -35575,6 +35885,70 @@ line: m.line,
 });
 });
 return out.length ? out : undefined;
+}
+function readSplit(r, c, budget, endpoints) {
+const at = budget.split;
+if (!at)
+return undefined;
+const m = at.node;
+const path = at.path;
+const L = c.limits;
+r.keys(m, schema_1.SCHEMA.cableSplit, path, ' (custom data belongs under "attrs:")');
+const text = r.field(m, 'split', path, 80);
+if (text === undefined || !text.trim())
+c.error(m, path + '.split', 'split needs its text (its kind: "Y, RJ45 / 2 x RS-232")', { key: 'split' });
+const legsNode = (0, reader_1.get)(m, 'legs');
+if ((0, reader_1.isNull)(legsNode)) {
+c.error(m, path, `a split needs its "legs" (${cable_parts_1.MIN_LEGS} to ${cable_parts_1.MAX_LEGS}, each {end: device:port, parts: [...]})`, { key: 'legs' });
+return undefined;
+}
+const keys = endpoints.map(cable_parts_1.endKey);
+const first = keys[0];
+const legs = [];
+const named = new Set();
+const items = r.list(legsNode, path + '.legs');
+if (items.length > cable_parts_1.MAX_LEGS)
+c.error(legsNode, path + '.legs', `a split has at most ${cable_parts_1.MAX_LEGS} legs (here ${items.length})`);
+items.slice(0, cable_parts_1.MAX_LEGS).forEach((n, j) => {
+const lpath = `${path}.legs[${j}]`;
+const lm = r.map(n, lpath);
+if (!lm)
+return;
+r.keys(lm, schema_1.SCHEMA.cableLeg, lpath, ' (custom data belongs under "attrs:")');
+const end = r.reqStr(lm, 'end', lpath, 200);
+if (end === undefined)
+return;
+const en = (0, reader_1.get)(lm, 'end');
+if (keys.indexOf(end) < 0)
+c.error(en, lpath + '.end', `"${end}" is not an endpoint of this interconnect: a leg ends at one of its endpoints` + (0, reader_1.suggest)(end, keys.slice(1)));
+else if (end === first)
+c.error(en, lpath + '.end', `"${end}" is the first endpoint, where the trunk starts: a leg ends at another one`);
+else if (named.has(end))
+c.error(en, lpath + '.end', `"${end}" is the end of an earlier leg: each endpoint has one leg`);
+else
+named.add(end);
+const parts = readParts(r, c, (0, reader_1.get)(lm, 'parts'), lpath + '.parts', 'leg', budget);
+legs.push({
+end,
+label: r.field(lm, 'label', lpath, L.maxLabel),
+description: r.field(lm, 'description', lpath, L.maxDescription),
+...(parts ? { parts } : {}),
+line: lm.line,
+});
+});
+if (items.length < cable_parts_1.MIN_LEGS)
+c.error(legsNode, path + '.legs', `a split has at least ${cable_parts_1.MIN_LEGS} legs (here ${items.length}): with one, write the cable without a split`);
+for (const k of keys.slice(1))
+if (!named.has(k) && items.length >= cable_parts_1.MIN_LEGS)
+c.error(legsNode, path + '.legs', `endpoint "${k}" is on no leg: every endpoint but the first ("${first}") is the end of one leg`);
+return {
+text: (text || '').trim(),
+label: r.field(m, 'label', path, L.maxLabel),
+description: r.field(m, 'description', path, L.maxDescription),
+attrs: r.attrs((0, reader_1.get)(m, 'attrs'), path + '.attrs'),
+legs,
+line: m.line,
+};
 }
 
 };
@@ -39911,6 +40285,7 @@ trace: 'M4 12h13 M13 7l5 5-5 5',
 filter: 'M3.5 5h17l-6.5 8v6l-4-2v-4z',
 external: 'M14 4h6v6 M20 4l-9 9 M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5',
 'device-view': 'M9 8h6v8H9z M2.5 4.5h4v4h-4z M2.5 15.5h4v4h-4z M17.5 4.5h4v4h-4z M17.5 15.5h4v4h-4z M6.5 6.5L9 10 M6.5 17.5L9 14 M17.5 6.5L15 10 M17.5 17.5L15 14',
+split: 'M3 12h7 M10 12l10-7 M10 12l10 7 M10 10.5v3',
 };
 function iconNode(name) {
 return (0, scene_1.h)('svg', { class: 'icon-svg', viewBox: '0 0 24 24', width: 15, height: 15, 'aria-hidden': 'true', focusable: 'false' }, [(0, scene_1.h)('path', { d: ICONS[name] || '' })]);
@@ -41482,7 +41857,7 @@ notes: [
 'The **Problems** tab lists every error and warning; click one to go to the object.',
 'A device, cable, network, group, relation or interconnect can have **documentation links** (**Documentation link** at the top of its **Identity** section, never folded: each an `http:`, `https:` or `file:` URL, or a path relative to the model\'s **Link base URL** in its settings). **+ Add link** adds another row, **×** removes one; an empty row offers the links already used in the model (the most used first): type to filter, pick one with the arrow keys and `Enter`. **Open ↗** beside a link, or **Open documentation** in the form\'s header, opens it in a new tab. The diagram shows a small link icon on the object, drawn as two stacked boxes when it has several links: point at the icon to see the URLs, click it to open the link, or, with several, to choose one from a menu (arrow keys, `Enter`, `Esc`). **Open documentation link of selection** in the command palette does the same.',
 'An object that has a **note** (a description) shows a small pencil **✎** beside the place of its link icon, on the screen only (never in an export), and a ✎ in its Objects-list row. Hover the pencil to read the note; click it to select the object and open its **Details**. Hovering the object itself shows the note\'s first line. In a **device**\'s form the **Notes** section comes right after **Identity**, open when there is a note. **Attributes** (formerly *More*) holds your own data: a value with an IP, prefix or MAC is drawn on the diagram, every value is in **Details**, the design report and the cable and port plan, and Find searches them.',
-'A **cable** (a link, or a point-to-point interconnect) can have **Parts** — passive things on the cable from end A to end B: **connectors**, **cable segments** (a medium and a length), **adapters** and **media converters**. The **Parts** section of its form shows them as a chain *A — part — part — B*: **+** between two parts adds one (Connector, Cable segment, Adapter or Media converter), a click on a part opens its small form, **Replace with…** changes its kind and **Remove** takes it out. In the diagram, converters and adapters are small pills (**⇄ mc-a**) on the cable, connectors ticks, and each stretch between converters has the colour and line pattern of its own medium; a click on one selects that part in the chain, and a part chosen in the chain is highlighted in the diagram. **Right-click a cable → Insert media converter…** puts a converter pair (or one converter) and the fibre between them on a copper cable in one step: end, multimode or single-mode, one or a pair; Undo takes it back at once. Cables without parts are drawn as before. The exports do not show parts yet.',
+'A **cable** (a link, or a point-to-point interconnect) can have **Parts** — passive things on the cable from end A to end B: **connectors**, **cable segments** (a medium and a length), **adapters** and **media converters**. The **Parts** section of its form shows them as a chain *A — part — part — B*: **+** between two parts adds one (Connector, Cable segment, Adapter or Media converter), a click on a part opens its small form, **Replace with…** changes its kind and **Remove** takes it out. In the diagram, converters and adapters are small pills (**⇄ mc-a**) on the cable, connectors ticks, and each stretch between converters has the colour and line pattern of its own medium; a click on one selects that part in the chain, and a part chosen in the chain is highlighted in the diagram. **Right-click a cable → Insert media converter…** puts a converter pair (or one converter) and the fibre between them on a copper cable in one step: end, multimode or single-mode, one or a pair; Undo takes it back at once. A point-to-point interconnect’s cable can **divide** (a Y cable, a breakout): **+** at the end of its chain also offers **Split**, which asks for the port of a second leg. The cable is then drawn as a trunk to a small **fork** block and a line to each leg’s end; the **Parts** section shows the trunk, the split and one chain per leg (**Add leg**, **Remove leg**, **Remove split**, which asks which leg the cable keeps), and a click on a leg, its parts or the fork selects it there. Data moves only between the first endpoint and each leg’s end, never from leg to leg. Cables without parts are drawn as before. The exports do not show parts or splits yet.',
 'To find the way to add a link: select an object that has none, and a faint dashed link icon appears at its corner (*Add a documentation link*). A click on it opens the **Edit** tab with the first link field ready. The icon is only an invitation on the screen: it is not in any export, and not shown in a view-only model or during a simulation.',
 'To give relative links one folder, set the **Link base URL**: **Edit** tab with nothing selected → **Edit model settings** → **Link base URL**, e.g. `file:///srv/netdocs/` or, on Windows, `file:///C:/myfolder/` (for `C:\\myfolder\\`: the drive letter, forward slashes, three slashes after `file:`; a `\\\\server\\share\\` folder is `file://server/share/`). A link `runbooks/a.pdf` then means `file:///C:/myfolder/runbooks/a.pdf`.',
 'To put a free attribute on the diagram, name its key under **Edit model settings** → **Attributes on the diagram** (it offers the keys your devices and cables use; the model keeps them in `show_attrs`). A device draws `serial FDO2231X0AB` in its box, in both views, and a cable `length 3 m` under its label (with cable labels on), in the order you chose; a long value wraps, the box grows, and the exports draw the same. An attribute that holds an address is always drawn; a key an object lacks draws nothing. Changing it never makes an analysis result outdated.',
@@ -41492,6 +41867,7 @@ notes: [
 figures: [
 ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, the section index (Interfaces, Routing, Services, Policy, Group, Port placement, Attributes), Identity with the Documentation link, Notes folded, then Group / location, always open.'],
 ['cable-parts', 'The Parts of lab-setup’s cable to the motion controller: a media converter, 80 m of multimode fibre, a converter back to RJ45; the first converter, clicked in the diagram, selected with its form.'],
+['cable-split', 'A split cable in lab-setup: the console Y-cable from the motion controller (RJ45, 2 m flat cable) splits at y1 into a DB9 leg and a leg through an RS-232/USB adapter to the PC; the adapter, clicked in the diagram, selected with its form.'],
 ['device-view', 'The Device view of core1 in enterprise-campus.yaml: its facts in the middle, its neighbours with their kind and address, the two ports on each line.'],
 ['quick-actions', 'Duplicate and Delete on the row under the pointer in the object list.'],
 ['edit-mark', 'An address clicked in the diagram: the Edit tab marks that address of the interface.'],
@@ -42352,9 +42728,14 @@ exports.MANUAL_IMAGES = {
 "height": 440
 },
 "cable-parts": {
-"src": "data:image/webp;base64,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",
+"src": "data:image/webp;base64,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",
 "width": 459,
 "height": 438
+},
+"cable-split": {
+"src": "data:image/webp;base64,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",
+"width": 459,
+"height": 472
 },
 "checks": {
 "src": "data:image/webp;base64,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",
@@ -85634,7 +86015,9 @@ this.undoBack = new Map();
 this.fresh = null;
 this.partFromDiagram = null;
 this.partSel = null;
+this.splitSel = null;
 this.partAdd = null;
+this.splitAdd = null;
 this.simOutside = false;
 this.multi = [];
 this.shownIssues = new Map();
@@ -85889,19 +86272,31 @@ this.open.add(J(path));
 setDetail(d) {
 this.detail = d ? { ...d, path: null, count: -1 } : null;
 const m = d ? /^parts\.(\d+)(\.|$)/.exec(d.field) : null;
-this.partFromDiagram = m ? Number(m[1]) : null;
+this.partFromDiagram = m && d ? d.field : null;
 }
 selectedPart() {
 const s = this.sel;
 const ref = this.selectedRef();
-if (!s || !ref || !this.partSel || (s.kind !== 'link' && s.kind !== 'interconnect'))
+if (!s || !ref || (s.kind !== 'link' && s.kind !== 'interconnect'))
 return null;
-return this.partSel.owner === J([document_1.SECTION[s.kind], s.index]) ? { ref, i: this.partSel.i } : null;
+const cable = J([document_1.SECTION[s.kind], s.index]);
+if (this.splitSel && this.splitSel.cable === cable) {
+const sp = this.doc.splitEntry([document_1.SECTION[s.kind], s.index]);
+return sp ? { ref, id: this.splitSel.leg < 0 ? String(sp.index) : `${sp.index}.legs.${this.splitSel.leg}` } : null;
+}
+if (!this.partSel)
+return null;
+const o = P(this.partSel.owner);
+if (J(o.slice(0, 2)) !== cable)
+return null;
+return { ref, id: o.length > 2 ? `${o[3]}.legs.${o[5]}.parts.${this.partSel.i}` : String(this.partSel.i) };
 }
 selectEntity(kind, index) {
 this.leaveDraft(kind);
 this.detail = null;
 this.partSel = null;
+this.splitSel = null;
+this.splitAdd = null;
 this.partAdd = null;
 this.sel = { kind, index };
 this.host.selected(this.sel);
@@ -88545,8 +88940,10 @@ if (kind === 'interconnect' && doc.text(base.concat('topology')) !== 'point_to_p
 return null;
 const model = doc.result.model;
 const id = doc.text(base.concat('id')) || '';
-const owner = J(base);
+const cable = J(base);
 const parts = doc.partEntries(base);
+const split = kind === 'interconnect' ? doc.splitEntry(base) : null;
+const endTexts = kind === 'interconnect' ? this.listTextsAt(base.concat('endpoints'), 'port') : [];
 const ends = (() => {
 if (!model)
 return ['end A', 'end B'];
@@ -88558,66 +88955,235 @@ const ic = model.interconnects.find((x) => x.id === id);
 const e = ic ? ic.endpoints : [];
 return e.length >= 2 ? [`${e[0].device}:${e[0].port}`, `${e[1].device}:${e[1].port}`] : ['end A', 'end B'];
 })();
-let sel = -1;
 if (this.partFromDiagram !== null) {
-sel = this.partFromDiagram;
-this.partSel = { owner, i: sel };
+const f = this.partFromDiagram;
 this.partFromDiagram = null;
+const leg = /^parts\.(\d+)\.legs\.(\d+)\.parts\.(\d+)/.exec(f);
+const legOnly = /^parts\.(\d+)\.legs\.(\d+)(\.|$)/.exec(f);
+const top = /^parts\.(\d+)(\.|$)/.exec(f);
+const lp = (j) => doc.legPath(base, j);
+if (split && leg && lp(Number(leg[2]))) {
+this.partSel = { owner: J(lp(Number(leg[2]))), i: Number(leg[3]) };
+this.splitSel = null;
 }
-else if (this.partSel && this.partSel.owner === owner)
-sel = this.partSel.i;
-if (sel >= parts.length)
-sel = parts.length - 1;
-const bad = (i) => doc.issuesAt(base.concat('parts', i));
-if (sel < 0)
-sel = parts.findIndex((_, i) => bad(i).length > 0);
-if (sel >= 0)
-this.partSel = { owner, i: sel };
-else if (this.partSel && this.partSel.owner === owner)
+else if (split && legOnly) {
+this.splitSel = { cable, leg: Number(legOnly[2]) };
 this.partSel = null;
-const adding = this.partAdd && this.partAdd.owner === owner ? this.partAdd.at : -1;
+}
+else if (split && top && Number(top[1]) === split.index) {
+this.splitSel = { cable, leg: -1 };
+this.partSel = null;
+}
+else if (top) {
+this.partSel = { owner: cable, i: Number(top[1]) };
+this.splitSel = null;
+}
+}
+const mine = (o) => J(P(o).slice(0, 2)) === cable;
+if (this.splitSel && this.splitSel.cable === cable && split && this.splitSel.leg >= split.legs.length)
+this.splitSel = { cable, leg: -1 };
+else if (this.splitSel && (!split || this.splitSel.cable !== cable))
+this.splitSel = null;
+if (this.partSel && mine(this.partSel.owner)) {
+const have = doc.partEntries(P(this.partSel.owner)).length;
+if (!have)
+this.partSel = null;
+else if (this.partSel.i >= have)
+this.partSel = { owner: this.partSel.owner, i: have - 1 };
+}
+const legPaths = split ? split.legs.map((_, j) => doc.legPath(base, j)) : [];
+const bad = (path) => doc.issuesAt(path);
+if (!this.splitSel && !(this.partSel && mine(this.partSel.owner))) {
+const t = parts.findIndex((_, i) => bad(base.concat('parts', i)).length > 0);
+if (t >= 0)
+this.partSel = { owner: cable, i: t };
+else if (split && bad(base.concat('parts', split.index)).length > 0)
+this.splitSel = { cable, leg: -1 };
+else if (split) {
+for (let j = 0; j < legPaths.length && !this.partSel && !this.splitSel; j++) {
+const lpth = legPaths[j];
+if (!lpth)
+continue;
+const k = doc.partEntries(lpth).findIndex((_, q) => bad(lpth.concat('parts', q)).length > 0);
+if (k >= 0)
+this.partSel = { owner: J(lpth), i: k };
+else if (bad(lpth).length > 0)
+this.splitSel = { cable, leg: j };
+}
+}
+}
+const adding = this.partAdd && mine(this.partAdd.owner) ? this.partAdd : null;
 const o = kind;
-const plus = (at) => {
-const where = at === 0 ? 'at the start, next to ' + ends[0] : at >= parts.length ? 'at the end, next to ' + ends[1] : `before part ${at + 1}`;
-return this.e('button', { type: 'button', class: 'pc-plus' + (adding === at ? ' on' : ''), 'data-act': 'part-add-open', 'data-index': String(at), 'data-p': J(base), 'aria-expanded': adding === at ? 'true' : 'false', 'aria-label': `Add a part ${where}`, title: `Add a part ${where}` }, ['+']);
-};
 const glyph = { connector: '▏', segment: '━', adapter: '⇄', converter: '⇄' };
-const chain = [this.e('span', { class: 'pc-end', title: ends[0] }, [this.e('span', { class: 'pc-endtag' }, ['A ']), ends[0]]), plus(0)];
-parts.forEach((x, i) => {
+const plus = (owner, count, at, a, b) => {
+const on = !!adding && adding.owner === J(owner) && adding.at === at;
+const where = at === 0 ? 'at the start, next to ' + a : at >= count ? 'at the end, next to ' + b : `before part ${at + 1}`;
+return this.e('button', { type: 'button', class: 'pc-plus' + (on ? ' on' : ''), 'data-act': 'part-add-open', 'data-index': String(at), 'data-p': J(owner), 'aria-expanded': on ? 'true' : 'false', 'aria-label': `Add a part ${where}`, title: `Add a part ${where}` }, ['+']);
+};
+const row = (owner, list, head, tail, a, b, aria) => {
+const chosen = this.partSel && this.partSel.owner === J(owner) ? this.partSel.i : -1;
+const chain = [...head, plus(owner, list.length, 0, a, b)];
+list.forEach((x, i) => {
 const name = x.label || x.text;
-const flags = bad(i);
-const b = this.e('button', { type: 'button', class: `pc-part pc-${x.kind}` + (i === sel ? ' on' : '') + (flags.length ? ' has-issue' : ''), 'data-act': 'part-pick', 'data-index': String(i), 'data-p': J(base), 'aria-pressed': i === sel ? 'true' : 'false', title: `${cable_parts_1.PART_KIND_TEXT[x.kind]}: ${x.text}${x.length ? ' · ' + x.length : ''}${x.speed ? ' · ' + x.speed : ''}` }, [
+const flags = bad(owner.concat('parts', i));
+chain.push(this.e('button', { type: 'button', class: `pc-part pc-${x.kind}` + (i === chosen ? ' on' : '') + (flags.length ? ' has-issue' : ''), 'data-act': 'part-pick', 'data-index': String(i), 'data-p': J(owner), 'aria-pressed': i === chosen ? 'true' : 'false', title: `${cable_parts_1.PART_KIND_TEXT[x.kind]}: ${x.text}${x.length ? ' · ' + x.length : ''}${x.speed ? ' · ' + x.speed : ''}` }, [
 this.e('span', { class: 'pc-glyph', 'aria-hidden': 'true' }, [glyph[x.kind] + ' ']),
 this.e('span', { class: 'pc-name' }, [name]),
 x.length ? this.e('span', { class: 'pc-len' }, [' ' + x.length]) : null,
 flags.length ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
-this.e('span', { class: 'sr-only' }, [`, ${cable_parts_1.PART_KIND_TEXT[x.kind].toLowerCase()}, part ${i + 1} of ${parts.length}${flags.length ? ', has a problem' : ''}`]),
-]);
-chain.push(b, plus(i + 1));
+this.e('span', { class: 'sr-only' }, [`, ${cable_parts_1.PART_KIND_TEXT[x.kind].toLowerCase()}, part ${i + 1} of ${list.length}${flags.length ? ', has a problem' : ''}`]),
+]), plus(owner, list.length, i + 1, a, b));
 });
-chain.push(this.e('span', { class: 'pc-end', title: ends[1] }, [this.e('span', { class: 'pc-endtag' }, ['B ']), ends[1]]));
-const kids = [
-this.e('p', { class: 'help' }, [kind === 'link' ? 'Passive parts on the cable, from end A to end B: connectors, cable segments, adapters and media converters. They are not devices.' : 'Passive parts on the cable, from the first endpoint to the second: connectors, segments, adapters.']),
-this.e('div', { class: 'parts-chain', role: 'group', 'aria-label': `Parts of ${id}, from ${ends[0]} to ${ends[1]}` }, chain),
-];
-if (adding >= 0) {
-const room = parts.length < cable_parts_1.MAX_PARTS;
+chain.push(...tail);
+return this.e('div', { class: 'parts-chain', role: 'group', 'aria-label': aria }, chain);
+};
+const endEl = (tag, text) => this.e('span', { class: 'pc-end', title: text }, [this.e('span', { class: 'pc-endtag' }, [tag]), text]);
+const kids = [];
+if (!split) {
+kids.push(this.e('p', { class: 'help' }, [kind === 'link' ? 'Passive parts on the cable, from end A to end B: connectors, cable segments, adapters and media converters. They are not devices.' : 'Passive parts on the cable, from the first endpoint to the second: connectors, segments, adapters. A split divides it into legs, one to each further port.']), row(base, parts, [endEl('A ', ends[0])], [endEl('B ', ends[1])], ends[0], ends[1], `Parts of ${id}, from ${ends[0]} to ${ends[1]}`));
+}
+else {
+const forkBad = bad(base.concat('parts', split.index)).length > 0;
+const forkOn = !!this.splitSel && this.splitSel.leg < 0;
+const fork = this.e('button', { type: 'button', class: 'pc-part pc-split' + (forkOn ? ' on' : '') + (forkBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': '-1', 'data-p': cable, 'aria-pressed': forkOn ? 'true' : 'false', title: `Split: ${split.text}` }, [
+this.e('span', { class: 'pc-glyph', 'aria-hidden': 'true' }, [(0, dom_1.icon)(this.d, 'split')]),
+this.e('span', { class: 'pc-name' }, [split.label || split.text]),
+forkBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
+this.e('span', { class: 'sr-only' }, [`, split into ${split.legs.length} legs${forkBad ? ', has a problem' : ''}`]),
+]);
+const first = endTexts[0] || ends[0];
+kids.push(this.e('p', { class: 'help' }, ['This cable divides: a trunk from the first endpoint, then a leg to each other endpoint. Data moves between the first endpoint and each leg’s end, never from leg to leg.']), row(base, parts, [endEl('Trunk ', first)], [fork], first, 'the split', `Trunk of ${id}, from ${first} to the split`));
+split.legs.forEach((g, j) => {
+const lpth = legPaths[j];
+if (!lpth)
+return;
+const legOn = !!this.splitSel && this.splitSel.leg === j;
+const legBad = bad(lpth).length > 0;
+const endBtn = this.e('button', { type: 'button', class: 'pc-part pc-leg-end' + (legOn ? ' on' : '') + (legBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': String(j), 'data-p': cable, 'aria-pressed': legOn ? 'true' : 'false', title: `Leg ${j + 1}, to ${g.end}${g.label ? ' (' + g.label + ')' : ''}` }, [
+this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1} `]),
+g.label ? g.label + ' · ' + g.end : g.end,
+legBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
+]);
+kids.push(row(lpth, doc.partEntries(lpth), [this.e('span', { class: 'pc-end pc-fork', 'aria-hidden': 'true' }, [(0, dom_1.icon)(this.d, 'split')])], [endBtn], 'the split', g.end, `Leg ${j + 1} of ${id}, from the split to ${g.end}`));
+});
+}
+if (adding) {
+const owner = P(adding.owner);
+const list = doc.partEntries(owner);
+const room = this.partsLeft(base) > 0;
 const choices = cable_parts_1.PART_KINDS.map((k) => {
-const b = this.e('button', { type: 'button', class: 'mini', 'data-act': 'part-add', 'data-kind': k, 'data-index': String(adding), 'data-p': J(base) }, [cable_parts_1.PART_KIND_TEXT[k]]);
+const b = this.e('button', { type: 'button', class: 'mini', 'data-act': 'part-add', 'data-kind': k, 'data-index': String(adding.at), 'data-p': adding.owner }, [cable_parts_1.PART_KIND_TEXT[k]]);
 if (!room)
 b.disabled = true;
 return b;
 });
+if (kind === 'interconnect' && !split && adding.owner === cable && adding.at >= list.length) {
+const b = this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-add-open', 'data-p': cable, title: 'The cable divides into legs, one to each further port (a Y cable)' }, ['Split']);
+if (!room)
+b.disabled = true;
+choices.push(b);
+}
 kids.push(this.e('div', { class: 'parts-add', role: 'group', 'aria-label': 'Add a part' }, [this.e('span', { class: 'muted' }, [room ? 'Add: ' : `At most ${cable_parts_1.MAX_PARTS} parts. `]), ...choices]));
 }
-if (sel >= 0)
-kids.push(this.partForm(base, o, parts, sel));
-else if (!parts.length)
+if (this.splitAdd && this.splitAdd.cable === cable)
+kids.push(this.splitAddForm(base, split, endTexts));
+const showSplit = !!this.splitSel && !!split;
+if (showSplit && split && this.splitSel)
+kids.push(this.splitForm(base, split, this.splitSel.leg));
+else if (this.partSel && mine(this.partSel.owner)) {
+const owner = P(this.partSel.owner);
+kids.push(this.partForm(owner, o, doc.partEntries(owner), this.partSel.i));
+}
+else if (!parts.length && !split)
 kids.push(this.e('p', { class: 'muted small' }, ['No parts: the cable runs from end A to end B in one piece. + adds one; right-click the cable → Insert media converter… adds a converter pair.']));
-const g = this.group('Parts', kids, 'parts', parts.length ? (0, plural_1.plural)(parts.length, 'part') : 'none');
-if (parts.length || adding >= 0)
+const total = parts.length + (split ? split.legs.reduce((n, g) => n + g.parts, 0) : 0);
+const sum = split ? `${(0, plural_1.plural)(total, 'part')} · split in ${split.legs.length}` : parts.length ? (0, plural_1.plural)(parts.length, 'part') : 'none';
+const g = this.group('Parts', kids, 'parts', sum);
+if (total || split || adding || this.splitAdd)
 g.setAttribute('open', '');
 return g;
+}
+disabledIf(b, off) {
+if (off)
+b.disabled = true;
+return b;
+}
+partsLeft(base) {
+const doc = this.doc;
+const sp = doc.splitEntry(base);
+return cable_parts_1.MAX_PARTS - doc.partEntries(base).length - (sp ? sp.legs.reduce((n, g) => n + g.parts, 0) : 0);
+}
+freeOpaquePorts() {
+const model = this.doc.result.model;
+const free = [];
+if (model)
+for (const d of model.devices)
+for (const op of d.opaquePorts)
+if (!model.index.portInterconnect.has(`${d.id}:${op.id}`))
+free.push(`${d.id}:${op.id}`);
+return free;
+}
+roleChoices(base) {
+const cls = this.icClassOf(base);
+const controller = cls === 'data' && this.doc.text(base.concat('access')) === 'controller_target';
+if (!controller && cls === 'data')
+return [];
+const roles = cls === 'data' ? ['controller', 'target', 'controller_target', 'monitor'] : interconnect_1.CLASS_ROLES[cls];
+return roles.map((r) => [r, interconnect_1.ROLE_TEXT[r]]);
+}
+splitAddForm(base, split, endTexts) {
+const adding = split ? 'leg' : 'split';
+const free = this.freeOpaquePorts();
+const roles = this.roleChoices(base);
+const sel = this.e('select', { 'data-t': 'split-draft', 'data-f': 'port', 'aria-label': 'Port of the new leg' });
+sel.appendChild(this.e('option', { value: '' }, ['Select an opaque port']));
+for (const f of free)
+sel.appendChild(this.e('option', { value: f }, [f]));
+const role = this.e('select', { 'data-t': 'split-draft', 'data-f': 'role', 'aria-label': 'Role of the new endpoint' });
+role.appendChild(this.e('option', { value: '' }, [roles.length ? 'Select role' : 'Peer']));
+for (const [v, l] of roles)
+role.appendChild(this.e('option', { value: v }, [l]));
+const text = this.e('input', { type: 'text', 'data-t': 'split-draft', 'data-f': 'text', value: 'Y', 'aria-label': 'Kind of the split', placeholder: 'Y, RJ45 / 2 x RS-232' });
+const fields = [];
+if (adding === 'split') {
+fields.push(this.e('div', { class: 'field' }, [this.e('label', {}, ['Split (kind) *']), text, this.e('div', { class: 'help' }, ['What it is, e.g. “Y, RJ45 / 2 x RS-232”.'])]));
+fields.push(this.e('p', { class: 'muted small' }, [endTexts.length >= 2 ? `Leg 1 goes to ${endTexts[1]} (its endpoint now). Choose the port of leg 2:` : 'Choose the port of the second leg:']));
+}
+else
+fields.push(this.e('p', { class: 'muted small' }, ['Choose the port the new leg ends at:']));
+fields.push(this.e('div', { class: 'field' }, [this.e('label', {}, ['Port of the new leg *']), sel, free.length ? null : this.e('div', { class: 'help' }, ['No free opaque port: set a port’s stack to Opaque on its device first.'])]));
+if (roles.length)
+fields.push(this.e('div', { class: 'field' }, [this.e('label', {}, ['Role of that endpoint *']), role]));
+const go = this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-add', 'data-p': J(base), 'data-what': adding }, [adding === 'split' ? 'Add split' : 'Add leg']);
+const no = this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-cancel', 'data-p': J(base) }, ['Cancel']);
+fields.push(this.e('div', { class: 'parts-form-head' }, [go, no]));
+return this.e('div', { class: 'parts-form parts-split-add', role: 'group', 'aria-label': adding === 'split' ? 'Add a split' : 'Add a leg' }, fields);
+}
+splitForm(base, split, leg) {
+const doc = this.doc;
+const cable = J(base);
+const isLeg = leg >= 0;
+const at = isLeg ? doc.legPath(base, leg) : doc.splitPath(base);
+const common = { 'data-t': 'split-field', 'data-p': cable, 'data-leg': String(leg) };
+const input = (f, path, value, extra = {}) => this.input(path, 'split-field', value, { ...common, 'data-f': f, 'data-o': 'interconnect', ...extra });
+const fields = [];
+if (!isLeg) {
+fields.push(this.e('div', { class: 'parts-form-head' }, [
+this.e('strong', {}, [`Split into ${split.legs.length} legs`]),
+this.disabledIf(this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-add-leg', 'data-p': cable, title: 'Add a leg to another opaque port' }, ['Add leg']), split.legs.length >= cable_parts_1.MAX_LEGS),
+]), this.field('Split (kind) *', input('text', at.concat('split'), split.text), at.concat('split'), 'What divides the cable, e.g. “Y, RJ45 / 2 x RS-232”.'), this.field('Label', input('label', at.concat('label'), split.label), at.concat('label'), 'A short name shown on the fork in the diagram, e.g. y1.'), this.field('Description', input('description', at.concat('description'), split.description), at.concat('description')), this.attrsField(at.concat('attrs'), 'Attributes (attrs)', 'interconnect'));
+const keep = this.e('select', { 'data-t': 'split-keep', 'aria-label': 'The leg the cable keeps when the split is removed' });
+split.legs.forEach((g, j) => keep.appendChild(this.e('option', { value: String(j) }, [`Keep leg ${j + 1}: ${g.end}`])));
+fields.push(this.e('div', { class: 'parts-form-head' }, [keep, this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'split-remove', 'data-p': cable, title: 'The cable runs on to the leg kept; the other legs and their ports go off the cable' }, ['Remove split'])]));
+}
+else {
+const g = split.legs[leg];
+fields.push(this.e('div', { class: 'parts-form-head' }, [
+this.e('strong', {}, [`Leg ${leg + 1}, to ${g.end}`]),
+this.disabledIf(this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'leg-remove', 'data-p': cable, 'data-leg': String(leg), title: split.legs.length <= cable_parts_1.MIN_LEGS ? 'A split keeps two legs: remove the split instead' : 'Remove this leg and its endpoint', 'aria-label': `Remove leg ${leg + 1}, to ${g.end}` }, ['Remove leg']), split.legs.length <= cable_parts_1.MIN_LEGS),
+]), this.field('Label', input('label', at.concat('label'), g.label), at.concat('label'), 'A short name for this leg, e.g. to the PC.'), this.field('Description', input('description', at.concat('description'), g.description), at.concat('description')), this.e('p', { class: 'muted small' }, [`It ends at ${g.end}: change the port in Endpoints (the leg follows a rename), its role and data are set there too.`]));
+}
+return this.e('div', { class: 'parts-form', role: 'group', 'aria-label': isLeg ? `Leg ${leg + 1}` : 'Split' }, fields);
 }
 partForm(base, o, parts, i) {
 const x = parts[i];
@@ -90078,20 +90644,29 @@ if (!on || on === self)
 free.push(k);
 }
 const box = this.e('div', { class: 'ic-endpoints' });
+const split = doc.splitEntry(base);
 const n = doc.get(ep);
 const count = n && n.kind === 'seq' ? n.items.length : 0;
 for (let j = 0; j < count; j++) {
 const ip = ep.concat(j);
 const port = doc.text(ip.concat('port')) || '';
+const legNo = split ? split.legs.findIndex((g) => g.end === port) : -1;
+const why = split ? (j === 0 ? 'the trunk end of the split' : legNo >= 0 ? `the end of leg ${legNo + 1} of the split` : '') : '';
+const del = this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: why ? `Cannot be removed: it is ${why}. ${j === 0 ? 'Remove the split first.' : 'Remove the leg in Parts.'}` : 'Remove this endpoint', 'aria-label': `Remove endpoint ${j + 1}` }, ['×']);
+if (why)
+del.disabled = true;
 box.appendChild(this.e('div', { class: 'svc-card ic-endpoint', role: 'group', 'aria-label': `Endpoint ${j + 1}${port ? ': ' + port : ''}` }, [
-this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [port || `Endpoint ${j + 1}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this endpoint', 'aria-label': `Remove endpoint ${j + 1}` }, ['×'])]),
+this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [port || `Endpoint ${j + 1}`]), why ? this.e('span', { class: 'muted small' }, [` ${j === 0 ? 'trunk' : 'leg ' + (legNo + 1)}`]) : null, del]),
 this.field('Port *', this.selectEl(ip.concat('port'), 'text', 'icEndpoint', free.filter((x) => x === port || !this.listTextsAt(ep, 'port').includes(x)), port, 'Select an opaque port', { 'aria-label': `Endpoint ${j + 1}: port` }), ip.concat('port'), free.length ? undefined : 'No free opaque port: set a port\'s stack to Opaque on its device first.'),
 this.field(access === 'peer' && cls !== 'power' ? 'Role' : 'Role *', this.labelledSelect(ip.concat('role'), 'icEndpoint', roles.map((r) => [r, interconnect_1.ROLE_TEXT[r]]), access === 'peer' && cls !== 'power' ? interconnect_1.ROLE_TEXT.peer : 'Select role'), ip.concat('role'), cls === 'power' ? 'Supply feeds the line, load takes from it. A load may have two supplies (redundancy).' : cls === 'signal' ? 'A monitor only listens (a scope probe).' : 'On this interconnect only. A target is not receive-only: a controller may read from it.'),
 cls === 'power' ? null : cls === 'signal' ? this.field('Direction', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', interconnect_1.SIGNAL_DATA_TEXT.send], ['receive', interconnect_1.SIGNAL_DATA_TEXT.receive]], interconnect_1.SIGNAL_DATA_TEXT.both), ip.concat('data'), 'What this port does with the signal: an output sends it, an input receives it.') : this.field('Data', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', interconnect_1.DATA_TEXT.send], ['receive', interconnect_1.DATA_TEXT.receive]], interconnect_1.DATA_TEXT.both), ip.concat('data'), 'What this port does with data here. Both is not full duplex, and no reply is made because of it.'),
 access === 'controller_target' ? this.field('System controller', this.selectEl(ip.concat('system_controller'), 'yesno', 'icEndpoint', ['true'], doc.text(ip.concat('system_controller')) || '', 'no'), ip.concat('system_controller'), 'Descriptive (an arbiter, a slot-1 controller): no arbitration is simulated.') : null,
 ]));
 }
-box.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(ep), 'data-what': 'endpoint' }, ['+ Add endpoint'])]));
+const addEp = this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(ep), 'data-what': 'endpoint', title: split ? 'A cable with a split gets its endpoints from its legs: add a leg in Parts' : 'Add an endpoint' }, ['+ Add endpoint']);
+if (split)
+addEp.disabled = true;
+box.appendChild(this.e('div', { class: 'field' }, [addEp, split ? this.e('span', { class: 'muted small' }, [' Add a leg in Parts instead.']) : null]));
 return box;
 }
 icClassOf(base) {
@@ -91062,6 +91637,19 @@ let made = null;
 switch (t) {
 case 'sim-attr':
 return this.simAttrChange(target, doc, trimmed);
+case 'split-draft':
+case 'split-keep':
+return true;
+case 'split-field': {
+const f = target.getAttribute('data-f');
+const j = Number(target.getAttribute('data-leg'));
+const cable = P(target.getAttribute('data-p'));
+const ok = j < 0 ? doc.updateSplit(cable, f, trimmed) : doc.updateLeg(cable, j, f, trimmed);
+if (!ok)
+this.host.toast('The split needs its kind: it cannot be empty.');
+this.host.changed();
+return true;
+}
 case 'part-field':
 case 'part-replace': {
 const owner = P(target.getAttribute('data-owner'));
@@ -91430,6 +92018,7 @@ return true;
 }
 case 'part-pick': {
 this.partSel = { owner: J(p), i: index };
+this.splitSel = null;
 this.host.changed('select');
 return true;
 }
@@ -91445,6 +92034,7 @@ const base = doc.text(p.concat('medium')) || '';
 const text = k === 'connector' ? 'RJ45' : k === 'segment' ? base || 'copper' : k === 'adapter' ? 'adapter' : 'RJ45 / FO MM';
 const at = doc.addPart(p, index, k, text);
 this.partSel = { owner: J(p), i: at };
+this.splitSel = null;
 this.partAdd = null;
 this.didCreate(p.concat('parts', at), `${cable_parts_1.PART_KIND_TEXT[k]} added to ${doc.text(p.concat('id')) || 'the cable'} as part ${at + 1}: name it.`, btn, { sel: this.sel || undefined });
 return true;
@@ -91455,6 +92045,94 @@ doc.removePart(p, index);
 const left = doc.partEntries(p).length;
 this.partSel = left ? { owner: J(p), i: Math.min(index, left - 1) } : null;
 this.host.changed(`Part ${index + 1}${name ? ' (' + name + ')' : ''} removed.`);
+return true;
+}
+case 'split-pick': {
+this.splitSel = { cable: J(p), leg: Number(btn.getAttribute('data-leg')) };
+this.partSel = null;
+this.host.changed('select');
+return true;
+}
+case 'split-add-open':
+case 'split-add-leg': {
+this.splitAdd = { cable: J(p), what: act === 'split-add-open' ? 'split' : 'leg' };
+this.partAdd = null;
+this.host.changed('select');
+return true;
+}
+case 'split-cancel': {
+this.splitAdd = null;
+this.host.changed('select');
+return true;
+}
+case 'split-add': {
+const form = btn.closest('.parts-split-add');
+const val = (f) => {
+const c = form.querySelector(`[data-f="${f}"]`);
+return c ? c.value.trim() : '';
+};
+const port = val('port');
+const role = val('role');
+const what = btn.getAttribute('data-what');
+const needRole = this.roleChoices(p).length > 0;
+if (!port) {
+this.host.toast('Choose the port the new leg ends at first.');
+return true;
+}
+if (needRole && !role) {
+this.host.toast('Choose the role of the new endpoint first: this interconnect needs one for every port.');
+return true;
+}
+let refused;
+if (what === 'split') {
+const second = this.listTextsAt(p.concat('endpoints'), 'port')[1];
+refused = doc.addSplit(p, val('text') || 'Y', second ? [second, port] : undefined, role ? { [port]: role } : {});
+}
+else
+refused = doc.addLeg(p, port, role || undefined);
+if (refused) {
+this.host.toast(`Not added: ${refused}.`);
+return true;
+}
+this.splitAdd = null;
+const sp = doc.splitEntry(p);
+const cable = doc.text(p.concat('id')) || 'the cable';
+if (what === 'split' && sp) {
+this.splitSel = { cable: J(p), leg: -1 };
+this.partSel = null;
+this.didCreate(doc.splitPath(p), `${cable} divides now: ${sp.legs.length} legs. Name the split, then add parts to the trunk and the legs.`, btn, { sel: this.sel || undefined });
+}
+else if (sp) {
+this.splitSel = { cable: J(p), leg: sp.legs.length - 1 };
+this.partSel = null;
+this.didCreate(doc.legPath(p, sp.legs.length - 1), `Leg ${sp.legs.length} added to ${cable}, ending at ${port}.`, btn, { sel: this.sel || undefined });
+}
+return true;
+}
+case 'leg-remove': {
+const j = Number(btn.getAttribute('data-leg'));
+const sp = doc.splitEntry(p);
+const end = sp && sp.legs[j] ? sp.legs[j].end : '';
+const refused = doc.removeLeg(p, j);
+if (refused) {
+this.host.toast(`Not removed: ${refused}.`);
+return true;
+}
+this.splitSel = { cable: J(p), leg: -1 };
+this.host.changed(`Leg ${j + 1} (to ${end}) removed, and ${end} is no longer an endpoint of ${doc.text(p.concat('id')) || 'the cable'}.`);
+return true;
+}
+case 'split-remove': {
+const sel = btn.parentElement ? btn.parentElement.querySelector('[data-t="split-keep"]') : null;
+const keep = sel ? Number(sel.value) || 0 : 0;
+const sp = doc.splitEntry(p);
+const kept = sp && sp.legs[keep] ? sp.legs[keep].end : '';
+const gone = doc.removeSplit(p, keep);
+if (!gone)
+return true;
+this.splitSel = null;
+this.partSel = null;
+this.host.changed(`Split removed: ${doc.text(p.concat('id')) || 'the cable'} runs on to ${kept}${gone.length ? '; no longer endpoints: ' + gone.join(', ') : ''}. Ctrl+Z brings it back.`);
 return true;
 }
 case 'add-guest': {
@@ -94736,7 +95414,7 @@ exports.EXAMPLES = [
 },
 {
 "name": "lab-setup.yaml",
-"text": "# A motion test bench: the electronic system around a laser experiment.\n# A PC and a motion controller share a small Ethernet network. Everything\n# else is not IP: USB to the PC (an oscilloscope, a DAQ unit, a USB-GPIB\n# adapter to an old multimeter), step/direction and motor-phase signals\n# between the controller, three stepper drives and the stages, limit\n# switches, a photodiode, a TTL trigger to the laser (probed by the scope),\n# and a 24 V DC supply that reaches the drives and the controller through a\n# breakout box.\n#\n# Open a device and look at \"Powered by\" (the supply, through the breakout\n# box), \"Supplies\" and its signal inputs and outputs. Lines differ by class:\n# data (plain), signal (thin, dashed) and power (thick).\n#\n# The physical view's positions are stored (the layout section: top-down\n# from the PC and instruments to the stages and sensors, with right-angle\n# lines), so it reads as the bench is built; the logical view is arranged\n# automatically.\n#\n# Not modelled here: the laser's, the scope's and the PC's own mains\n# supplies. Nothing electrical is checked (voltages, currents, impedance).\nnetatlas: 1\ntitle: Lab setup — a motion test bench\ndescription: |\n  A PC and a motion controller on Ethernet; three stepper drives moving an\n  XY stage and a rotation stage; limit switches; a photodiode read by a DAQ\n  unit; an oscilloscope probing the laser trigger; a 24 V DC supply through\n  a breakout box; a USB-GPIB adapter to an old multimeter.\ndoc_base: file:///srv/lab/docs/\n\ngroups:\n  - {id: lab, label: Optics lab, kind: room}\n  - {id: rack, label: Control rack, kind: rack, parent: lab}\n  - {id: table, label: Optical table, kind: zone, parent: lab}\n  - {id: desk, label: Desk, kind: zone, parent: lab}\n\ndevices:\n  # the IP side: the PC and the controller on one small switch\n  - id: pc\n    type: endpoint\n    label: Control PC\n    group: desk\n    interfaces:\n      - {id: eth0, ip: 192.168.10.10/24}\n      - {id: usb0, stack: opaque, label: USB to DAQ}\n      - {id: usb1, stack: opaque, label: USB to scope}\n      - {id: usb2, stack: opaque, label: USB to GPIB adapter}\n  - id: lab-sw\n    type: switch\n    label: Lab switch\n    group: rack\n    igmp_mld_snooping: {10: disabled}\n    interfaces: [{id: p1, vlans: 10}, {id: p2, vlans: 10}]\n\n  # the control rack\n  - id: mc\n    type: controller\n    kind: motion\n    label: Motion controller\n    group: rack\n    description: Three-axis stepper motion controller with a TTL trigger output.\n    doc: [manuals/motion-controller.pdf]\n    interfaces:\n      - {id: eth0, ip: 192.168.10.20/24}\n      - {id: ax1, stack: opaque, label: axis 1 step/dir}\n      - {id: ax2, stack: opaque, label: axis 2 step/dir}\n      - {id: ax3, stack: opaque, label: axis 3 step/dir}\n      - {id: lim1, stack: opaque, label: limit 1}\n      - {id: lim2, stack: opaque, label: limit 2}\n      - {id: trig, stack: opaque, label: trigger out}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-x\n    type: drive\n    kind: stepper\n    label: X stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-y\n    type: drive\n    kind: stepper\n    label: Y stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-r\n    type: drive\n    kind: stepper\n    label: Rotation stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: psu\n    type: power\n    kind: power_supply\n    label: Lab power supply 24 V\n    group: rack\n    doc: [manuals/psu.pdf]\n    interfaces: [{id: out1, stack: opaque, label: 24 V DC out}]\n  - id: box\n    type: connection_box\n    kind: breakout\n    label: Power breakout box\n    group: rack\n    description: Distributes the 24 V DC supply to the drives and the controller.\n    interfaces:\n      - {id: in, stack: opaque, label: 24 V in}\n      - {id: o1, stack: opaque, label: to controller}\n      - {id: o2, stack: opaque, label: to X drive}\n      - {id: o3, stack: opaque, label: to Y drive}\n      - {id: o4, stack: opaque, label: to rotation drive}\n    opaque_transit:\n      - {ports: [in, o1, o2, o3, o4]}\n  - id: daq\n    type: io_module\n    kind: analog_io\n    label: DAQ unit\n    group: rack\n    interfaces:\n      - {id: ai0, stack: opaque, label: analog in 0}\n      - {id: usb, stack: opaque, label: USB}\n\n  # the optical table\n  - id: stage-x\n    type: actuator\n    kind: linear_stage\n    label: X stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-y\n    type: actuator\n    kind: linear_stage\n    label: Y stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-r\n    type: actuator\n    kind: rotation_stage\n    label: Rotation stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: ls-x\n    type: sensor\n    kind: limit_switch\n    label: X limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: ls-y\n    type: sensor\n    kind: limit_switch\n    label: Y limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: pd\n    type: detector\n    kind: photodiode\n    label: Photodiode\n    group: table\n    doc: [datasheets/photodiode.pdf]\n    interfaces: [{id: out, stack: opaque, label: signal}]\n  - id: laser\n    type: source\n    kind: laser\n    label: Pulsed laser\n    group: table\n    interfaces: [{id: trig-in, stack: opaque, label: TTL trigger in}]\n  - id: scope\n    type: instrument\n    kind: oscilloscope\n    label: Oscilloscope\n    group: desk\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: ch1, stack: opaque, label: probe (trigger)}\n\n  # an old instrument on GPIB, reached through a USB-GPIB adapter\n  - id: gpib-adapter\n    type: adapter\n    kind: usb_gpib\n    label: USB-GPIB adapter\n    group: desk\n    description: Converts the PC's USB to the GPIB bus (one data path).\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: gpib, stack: opaque, label: GPIB}\n    opaque_transit:\n      - {ports: [usb, gpib]}\n  - id: dmm\n    type: instrument\n    kind: multimeter\n    label: Legacy multimeter\n    group: desk\n    interfaces: [{id: gpib, stack: opaque, label: GPIB}]\n\nlinks:\n  - {id: l-pc, a: \"lab-sw:p1\", b: \"pc:eth0\"}\n  # the motion controller sits on the optical table, 80 m from the desk: a media converter at each end of a multimode\n  # fibre run (passive parts of this cable, not devices: the Physical view draws them on the line)\n  - id: l-mc\n    a: \"lab-sw:p2\"\n    b: \"mc:eth0\"\n    parts:\n      - {converter: \"RJ45 / FO MM\", label: mc-a, speed: 1G}\n      - {segment: fiber-mm, length: 80m}\n      - {converter: \"FO MM / RJ45\", label: mc-b}\n\nnetworks:\n  - {id: lab-net, label: Lab LAN, cidr: 192.168.10.0/24, vlan: 10}\n\ninterconnects:\n  # data: USB and GPIB\n  - id: usb-daq\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb0\"}, {port: \"daq:usb\"}]\n  - id: usb-scope\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    protocol: {name: SCPI}\n    endpoints: [{port: \"pc:usb1\"}, {port: \"scope:usb\"}]\n  - id: usb-gpib\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb2\"}, {port: \"gpib-adapter:usb\"}]\n  - id: gpib-bus\n    topology: point_to_point\n    technology: {name: GPIB}\n    protocol: {name: SCPI}\n    connector: IEEE-488\n    endpoints: [{port: \"gpib-adapter:gpib\"}, {port: \"dmm:gpib\"}]\n\n  # signals: step/direction from the controller to the drives, motor phases to the stages\n  - id: sig-step-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax1\", data: send}, {port: \"drv-x:step\", data: receive}]\n  - id: sig-step-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax2\", data: send}, {port: \"drv-y:step\", data: receive}]\n  - id: sig-step-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax3\", data: send}, {port: \"drv-r:step\", data: receive}]\n  - id: sig-motor-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-x:motor\", data: send}, {port: \"stage-x:phases\", data: receive}]\n  - id: sig-motor-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-y:motor\", data: send}, {port: \"stage-y:phases\", data: receive}]\n  - id: sig-motor-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-r:motor\", data: send}, {port: \"stage-r:phases\", data: receive}]\n  # limit switches are inputs of the controller\n  - id: sig-lim-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-x:out\", data: send}, {port: \"mc:lim1\", data: receive}]\n  - id: sig-lim-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-y:out\", data: send}, {port: \"mc:lim2\", data: receive}]\n  # the photodiode's analog signal to the DAQ unit\n  - id: sig-photo\n    class: signal\n    topology: point_to_point\n    technology: {name: Analog 0–10 V}\n    connector: BNC\n    endpoints: [{port: \"pd:out\", data: send}, {port: \"daq:ai0\", data: receive}]\n  # the TTL trigger to the laser, probed by the scope\n  - id: sig-trigger\n    class: signal\n    topology: shared\n    technology: {name: TTL trigger}\n    connector: BNC\n    endpoints: [{port: \"mc:trig\", data: send}, {port: \"laser:trig-in\", data: receive}, {port: \"scope:ch1\", role: monitor}]\n\n  # power: the supply, the breakout box, then the controller and the drives\n  - id: pwr-in\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"psu:out1\", role: supply}, {port: \"box:in\", role: load}]\n  - id: pwr-mc\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o1\", role: supply}, {port: \"mc:pwr\", role: load}]\n  - id: pwr-x\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o2\", role: supply}, {port: \"drv-x:pwr\", role: load}]\n  - id: pwr-y\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o3\", role: supply}, {port: \"drv-y:pwr\", role: load}]\n  - id: pwr-r\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o4\", role: supply}, {port: \"drv-r:pwr\", role: load}]\n\nlayout:\n  routing: {physical: orthogonal}\n  physical:\n    dmm: [-760, 0]\n    gpib-adapter: [-380, 0]\n    pc: [0, 0]\n    scope: [380, 0]\n    lab-sw: [0, 330]\n    daq: [-1140, 560]\n    mc: [0, 560]\n    drv-x: [-760, 880]\n    drv-y: [-380, 880]\n    drv-r: [0, 880]\n    box: [760, 880]\n    psu: [1140, 880]\n    pd: [-1140, 1300]\n    stage-x: [-760, 1300]\n    stage-y: [-380, 1300]\n    stage-r: [0, 1300]\n    laser: [380, 1300]\n    ls-x: [-760, 1520]\n    ls-y: [-380, 1520]\n    sig-trigger: [380, 760]\n"
+"text": "# A motion test bench: the electronic system around a laser experiment.\n# A PC and a motion controller share a small Ethernet network. Everything\n# else is not IP: USB to the PC (an oscilloscope, a DAQ unit, a USB-GPIB\n# adapter to an old multimeter), step/direction and motor-phase signals\n# between the controller, three stepper drives and the stages, limit\n# switches, a photodiode, a TTL trigger to the laser (probed by the scope),\n# and a 24 V DC supply that reaches the drives and the controller through a\n# breakout box.\n#\n# Open a device and look at \"Powered by\" (the supply, through the breakout\n# box), \"Supplies\" and its signal inputs and outputs. Lines differ by class:\n# data (plain), signal (thin, dashed) and power (thick).\n#\n# The physical view's positions are stored (the layout section: top-down\n# from the PC and instruments to the stages and sensors, with right-angle\n# lines), so it reads as the bench is built; the logical view is arranged\n# automatically.\n#\n# Not modelled here: the laser's, the scope's and the PC's own mains\n# supplies. Nothing electrical is checked (voltages, currents, impedance).\nnetatlas: 1\ntitle: Lab setup — a motion test bench\ndescription: |\n  A PC and a motion controller on Ethernet; three stepper drives moving an\n  XY stage and a rotation stage; limit switches; a photodiode read by a DAQ\n  unit; an oscilloscope probing the laser trigger; a 24 V DC supply through\n  a breakout box; a USB-GPIB adapter to an old multimeter.\ndoc_base: file:///srv/lab/docs/\n\ngroups:\n  - {id: lab, label: Optics lab, kind: room}\n  - {id: rack, label: Control rack, kind: rack, parent: lab}\n  - {id: table, label: Optical table, kind: zone, parent: lab}\n  - {id: desk, label: Desk, kind: zone, parent: lab}\n\ndevices:\n  # the IP side: the PC and the controller on one small switch\n  - id: pc\n    type: endpoint\n    label: Control PC\n    group: desk\n    interfaces:\n      - {id: eth0, ip: 192.168.10.10/24}\n      - {id: usb0, stack: opaque, label: USB to DAQ}\n      - {id: usb1, stack: opaque, label: USB to scope}\n      - {id: usb2, stack: opaque, label: USB to GPIB adapter}\n      - {id: com1, stack: opaque, label: COM1 (RS-232)}\n      - {id: usb3, stack: opaque, label: USB to console adapter}\n  - id: lab-sw\n    type: switch\n    label: Lab switch\n    group: rack\n    igmp_mld_snooping: {10: disabled}\n    interfaces: [{id: p1, vlans: 10}, {id: p2, vlans: 10}]\n\n  # the control rack\n  - id: mc\n    type: controller\n    kind: motion\n    label: Motion controller\n    group: rack\n    description: Three-axis stepper motion controller with a TTL trigger output.\n    doc: [manuals/motion-controller.pdf]\n    interfaces:\n      - {id: eth0, ip: 192.168.10.20/24}\n      - {id: ax1, stack: opaque, label: axis 1 step/dir}\n      - {id: ax2, stack: opaque, label: axis 2 step/dir}\n      - {id: ax3, stack: opaque, label: axis 3 step/dir}\n      - {id: lim1, stack: opaque, label: limit 1}\n      - {id: lim2, stack: opaque, label: limit 2}\n      - {id: trig, stack: opaque, label: trigger out}\n      - {id: console, stack: opaque, label: service console (RJ45)}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-x\n    type: drive\n    kind: stepper\n    label: X stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-y\n    type: drive\n    kind: stepper\n    label: Y stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-r\n    type: drive\n    kind: stepper\n    label: Rotation stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: psu\n    type: power\n    kind: power_supply\n    label: Lab power supply 24 V\n    group: rack\n    doc: [manuals/psu.pdf]\n    interfaces: [{id: out1, stack: opaque, label: 24 V DC out}]\n  - id: box\n    type: connection_box\n    kind: breakout\n    label: Power breakout box\n    group: rack\n    description: Distributes the 24 V DC supply to the drives and the controller.\n    interfaces:\n      - {id: in, stack: opaque, label: 24 V in}\n      - {id: o1, stack: opaque, label: to controller}\n      - {id: o2, stack: opaque, label: to X drive}\n      - {id: o3, stack: opaque, label: to Y drive}\n      - {id: o4, stack: opaque, label: to rotation drive}\n    opaque_transit:\n      - {ports: [in, o1, o2, o3, o4]}\n  - id: daq\n    type: io_module\n    kind: analog_io\n    label: DAQ unit\n    group: rack\n    interfaces:\n      - {id: ai0, stack: opaque, label: analog in 0}\n      - {id: usb, stack: opaque, label: USB}\n\n  # the optical table\n  - id: stage-x\n    type: actuator\n    kind: linear_stage\n    label: X stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-y\n    type: actuator\n    kind: linear_stage\n    label: Y stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-r\n    type: actuator\n    kind: rotation_stage\n    label: Rotation stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: ls-x\n    type: sensor\n    kind: limit_switch\n    label: X limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: ls-y\n    type: sensor\n    kind: limit_switch\n    label: Y limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: pd\n    type: detector\n    kind: photodiode\n    label: Photodiode\n    group: table\n    doc: [datasheets/photodiode.pdf]\n    interfaces: [{id: out, stack: opaque, label: signal}]\n  - id: laser\n    type: source\n    kind: laser\n    label: Pulsed laser\n    group: table\n    interfaces: [{id: trig-in, stack: opaque, label: TTL trigger in}]\n  - id: scope\n    type: instrument\n    kind: oscilloscope\n    label: Oscilloscope\n    group: desk\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: ch1, stack: opaque, label: probe (trigger)}\n\n  # an old instrument on GPIB, reached through a USB-GPIB adapter\n  - id: gpib-adapter\n    type: adapter\n    kind: usb_gpib\n    label: USB-GPIB adapter\n    group: desk\n    description: Converts the PC's USB to the GPIB bus (one data path).\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: gpib, stack: opaque, label: GPIB}\n    opaque_transit:\n      - {ports: [usb, gpib]}\n  - id: dmm\n    type: instrument\n    kind: multimeter\n    label: Legacy multimeter\n    group: desk\n    interfaces: [{id: gpib, stack: opaque, label: GPIB}]\n\nlinks:\n  - {id: l-pc, a: \"lab-sw:p1\", b: \"pc:eth0\"}\n  # the motion controller sits on the optical table, 80 m from the desk: a media converter at each end of a multimode\n  # fibre run (passive parts of this cable, not devices: the Physical view draws them on the line)\n  - id: l-mc\n    a: \"lab-sw:p2\"\n    b: \"mc:eth0\"\n    parts:\n      - {converter: \"RJ45 / FO MM\", label: mc-a, speed: 1G}\n      - {segment: fiber-mm, length: 80m}\n      - {converter: \"FO MM / RJ45\", label: mc-b}\n\nnetworks:\n  - {id: lab-net, label: Lab LAN, cidr: 192.168.10.0/24, vlan: 10}\n\ninterconnects:\n  # data: USB and GPIB\n  - id: usb-daq\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb0\"}, {port: \"daq:usb\"}]\n  - id: usb-scope\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    protocol: {name: SCPI}\n    endpoints: [{port: \"pc:usb1\"}, {port: \"scope:usb\"}]\n  - id: usb-gpib\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb2\"}, {port: \"gpib-adapter:usb\"}]\n  - id: gpib-bus\n    topology: point_to_point\n    technology: {name: GPIB}\n    protocol: {name: SCPI}\n    connector: IEEE-488\n    endpoints: [{port: \"gpib-adapter:gpib\"}, {port: \"dmm:gpib\"}]\n  # the controller's service console: one cable that divides into two RS-232 legs (a Y cable), one of them through an RS-232/USB adapter\n  - id: console-y\n    label: Service console\n    topology: point_to_point\n    technology: {name: RS-232}\n    endpoints:\n      - {port: \"mc:console\"}\n      - {port: \"pc:com1\"}\n      - {port: \"pc:usb3\"}\n    parts:\n      - {connector: RJ45}\n      - {segment: flat cable, length: 2m}\n      - split: \"Y, RJ45 / 2 x RS-232\"\n        label: y1\n        legs:\n          - end: \"pc:com1\"\n            label: to COM1\n            parts: [{connector: DB9}]\n          - end: \"pc:usb3\"\n            label: to USB\n            parts:\n              - {adapter: \"RS-232 / USB\", label: FTDI}\n              - {connector: USB-A}\n\n  # signals: step/direction from the controller to the drives, motor phases to the stages\n  - id: sig-step-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax1\", data: send}, {port: \"drv-x:step\", data: receive}]\n  - id: sig-step-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax2\", data: send}, {port: \"drv-y:step\", data: receive}]\n  - id: sig-step-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax3\", data: send}, {port: \"drv-r:step\", data: receive}]\n  - id: sig-motor-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-x:motor\", data: send}, {port: \"stage-x:phases\", data: receive}]\n  - id: sig-motor-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-y:motor\", data: send}, {port: \"stage-y:phases\", data: receive}]\n  - id: sig-motor-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-r:motor\", data: send}, {port: \"stage-r:phases\", data: receive}]\n  # limit switches are inputs of the controller\n  - id: sig-lim-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-x:out\", data: send}, {port: \"mc:lim1\", data: receive}]\n  - id: sig-lim-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-y:out\", data: send}, {port: \"mc:lim2\", data: receive}]\n  # the photodiode's analog signal to the DAQ unit\n  - id: sig-photo\n    class: signal\n    topology: point_to_point\n    technology: {name: Analog 0–10 V}\n    connector: BNC\n    endpoints: [{port: \"pd:out\", data: send}, {port: \"daq:ai0\", data: receive}]\n  # the TTL trigger to the laser, probed by the scope\n  - id: sig-trigger\n    class: signal\n    topology: shared\n    technology: {name: TTL trigger}\n    connector: BNC\n    endpoints: [{port: \"mc:trig\", data: send}, {port: \"laser:trig-in\", data: receive}, {port: \"scope:ch1\", role: monitor}]\n\n  # power: the supply, the breakout box, then the controller and the drives\n  - id: pwr-in\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"psu:out1\", role: supply}, {port: \"box:in\", role: load}]\n  - id: pwr-mc\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o1\", role: supply}, {port: \"mc:pwr\", role: load}]\n  - id: pwr-x\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o2\", role: supply}, {port: \"drv-x:pwr\", role: load}]\n  - id: pwr-y\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o3\", role: supply}, {port: \"drv-y:pwr\", role: load}]\n  - id: pwr-r\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o4\", role: supply}, {port: \"drv-r:pwr\", role: load}]\n\nlayout:\n  routing: {physical: orthogonal}\n  physical:\n    dmm: [-760, 0]\n    gpib-adapter: [-380, 0]\n    pc: [0, 0]\n    scope: [380, 0]\n    lab-sw: [0, 330]\n    console-y: [300, 440]\n    daq: [-1140, 560]\n    mc: [0, 560]\n    drv-x: [-760, 880]\n    drv-y: [-380, 880]\n    drv-r: [0, 880]\n    box: [760, 880]\n    psu: [1140, 880]\n    pd: [-1140, 1300]\n    stage-x: [-760, 1300]\n    stage-y: [-380, 1300]\n    stage-r: [0, 1300]\n    laser: [380, 1300]\n    ls-x: [-760, 1520]\n    ls-y: [-380, 1520]\n    sig-trigger: [380, 760]\n"
 }
 ];
 
@@ -100015,6 +100693,8 @@ exports.interconnectTitle = interconnectTitle;
 exports.interconnectNodes = interconnectNodes;
 const physical_1 = __req("layout/physical");
 const cable_parts_1 = __req("diagram/cable-parts");
+const cable_parts_2 = __req("model/cable-parts");
+const input_1 = __req("layout/input");
 const interconnect_1 = __req("model/interconnect");
 const labels_1 = __req("diagram/labels");
 const scene_1 = __req("diagram/scene");
@@ -100065,6 +100745,70 @@ if (ic.connector)
 parts.push(`connector ${ic.connector}`);
 return `${ic.id}: ${parts.join(', ')} — non-IP, ${ic.topology === 'shared' ? 'shared medium' : 'point to point'}`;
 }
+function drawSplit(model, ic, boxes, port, route, placer, showLabels, extra, out) {
+const split = ic.split;
+const ref = 'interconnect:' + ic.id;
+const b = boxes.get(ic.id);
+if (!split || !b)
+return;
+const s = (ic.parts || []).length;
+const field = 'parts.' + s;
+const what = [split.text, split.label].filter((x) => x).join(' · ');
+out.bars.push((0, scene_1.h)('g', { class: 'node ic interconnect bus fork' + classCss(ic), 'data-ref': ref, 'data-part': String(s), 'data-field': field }, [
+(0, scene_1.h)('title', {}, `Split: ${what}`),
+(0, scene_1.h)('rect', { class: 'ic-bar', x: n(b.cx - b.w / 2), y: n(b.cy - b.h / 2), width: n(b.w), height: n(b.h), rx: 4 }),
+(0, scene_1.h)('text', { class: 'ic-bar-label', x: n(b.cx), y: n(b.cy + physical_1.BUS_FONT / 2 - 1), 'text-anchor': 'middle', 'font-size': physical_1.BUS_FONT }, (0, input_1.forkLabel)(split)),
+]));
+let trunk = null;
+ic.endpoints.forEach((e, j) => {
+const key = (0, cable_parts_2.endKey)(e);
+const id = `${ic.id}~${key}`;
+const pa = port(id + ':a');
+const pts = route(id);
+if (!pa || !pts || pts.length < 2)
+return;
+const leg = j === 0 ? -1 : split.legs.findIndex((l) => l.end === key);
+const d = pathD(pts);
+const list = leg < 0 ? ic.parts || [] : split.legs[leg].parts || [];
+const along = leg < 0 ? pts : pts.slice().reverse();
+const pd = list.length ? (0, cable_parts_1.drawParts)(ref, list, along, 'unspecified', 2, extra, leg < 0 ? cable_parts_1.TRUNK : (0, cable_parts_1.legScope)(s, leg)) : null;
+if (pd)
+for (const r of pd.rects) {
+placer.block(r);
+extra.push(r);
+}
+if (leg < 0)
+trunk = pts;
+const legText = leg < 0 ? '' : [`leg to ${key}`, split.legs[leg].label].filter((x) => x).join(' · ');
+const attrs = { class: 'ic interconnect tap split-' + (leg < 0 ? 'trunk' : 'leg') + classCss(ic), 'data-ref': ref, 'data-port': key };
+if (leg >= 0) {
+attrs['data-part'] = `${s}.legs.${leg}`;
+attrs['data-field'] = `parts.${s}.legs.${leg}`;
+}
+out.lines.push((0, scene_1.h)('g', attrs, [(0, scene_1.h)('title', {}, leg < 0 ? `${key}: trunk of ${ic.id}` : legText), (0, scene_1.h)('path', { class: 'hit', d }), (0, scene_1.h)('path', { class: 'ic-line ic-tap', d }), ...(pd ? pd.lines : []), ...(pd ? pd.marks : [])]));
+out.ports.push(diamond(pa, ic.id));
+});
+if (showLabels && trunk) {
+const pts = trunk;
+const seg = longest(pts);
+const text = (0, interconnect_1.interconnectLabel)(ic);
+const tw = text.length * 6.4 + 8;
+const doc = (0, doc_badges_1.docsOf)(model, ref);
+const mark = ic.class === 'data' ? 0 : MARK_W;
+const w = tw + mark + (doc.length ? 2 * (doc_badges_1.DOC_BADGE + 4) : 0);
+const c = placer.place((0, labels_1.alongSegment)(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80], [0, -14, 14, -28, 28, -42, 42]), w, 14);
+extra.push((0, labels_1.centerRect)(c, w, 14));
+if (placer.leaderFrom)
+out.labels.push((0, labels_1.leaderLine)(placer.leaderFrom, (0, labels_1.centerRect)(c, w, 14), ref));
+const tx = c.x + mark / 2;
+out.labels.push((0, scene_1.h)('text', { class: 'halo ic-label', 'data-ref': ref, x: n(tx), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
+const mk = classMark(ic, tx - tw / 2 - 8, c.y);
+if (mk)
+out.labels.push(mk);
+if (doc.length)
+out.labels.push((0, doc_badges_1.docBadge)(ref, doc, tx + tw / 2 + 2 + doc_badges_1.DOC_BADGE / 2, c.y));
+}
+}
 function interconnectNodes(model, boxes, port, route, placer, showLabels, extra) {
 const out = { lines: [], bars: [], ports: [], labels: [] };
 const sorted = model.interconnects.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -100072,6 +100816,10 @@ const attachment = (ic, p) => ic.endpoints.find((e) => e.device === p.device && 
 for (const ic of sorted) {
 const ref = 'interconnect:' + ic.id;
 const title = (0, scene_1.h)('title', {}, interconnectTitle(ic));
+if (ic.topology === 'point_to_point' && ic.split) {
+drawSplit(model, ic, boxes, port, route, placer, showLabels, extra, out);
+continue;
+}
 if (ic.topology === 'point_to_point') {
 const pa = port(ic.id + ':a');
 const pb = port(ic.id + ':b');
@@ -100174,6 +100922,7 @@ return out;
 __defs["diagram/cable-parts"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.legScope = exports.TRUNK = void 0;
 exports.partTitle = partTitle;
 exports.drawParts = drawParts;
 const cable_parts_1 = __req("model/cable-parts");
@@ -100183,6 +100932,9 @@ const PILL_H = 14;
 const CHAR_W = 5.6;
 const MAX_CHARS = 14;
 const hits = (a, b, pad) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+exports.TRUNK = { field: (i) => 'parts.' + i, id: (i) => String(i) };
+const legScope = (s, j) => ({ field: (k) => `parts.${s}.legs.${j}.parts.${k}`, id: (k) => `${s}.legs.${j}.parts.${k}` });
+exports.legScope = legScope;
 function pointAt(pts, dist) {
 let left = dist;
 for (let i = 0; i + 1 < pts.length; i++) {
@@ -100214,7 +100966,7 @@ function partTitle(p) {
 const kind = p.kind === 'segment' ? 'Cable segment' : p.kind === 'converter' ? 'Media converter' : p.kind === 'adapter' ? 'Adapter' : 'Connector';
 return [kind + ': ' + p.text, p.label ? 'label ' + p.label : '', p.length ? p.length : '', p.speed ? p.speed : ''].filter((x) => x).join(' · ');
 }
-function drawParts(ref, parts, pts, baseMedium, lineWidth, avoid = []) {
+function drawParts(ref, parts, pts, baseMedium, lineWidth, avoid = [], scope = exports.TRUNK) {
 const out = { lines: [], marks: [], rects: [], omitted: false };
 if (!parts.length || pts.length < 2)
 return out;
@@ -100289,7 +101041,7 @@ const ms = (0, style_1.partMediumStyle)(s.medium) || (baseMedium === 'unspecifie
 if (!ms)
 continue;
 const d = pathOf(slice(pts, a, b));
-out.lines.push((0, scene_1.h)('g', { class: 'part-stretch medium-' + ms.key.replace(/[^a-z0-9]+/gi, '-'), 'data-ref': ref, 'data-part': String(first), 'data-field': 'parts.' + first }, [
+out.lines.push((0, scene_1.h)('g', { class: 'part-stretch medium-' + ms.key.replace(/[^a-z0-9]+/gi, '-'), 'data-ref': ref, 'data-part': scope.id(first), 'data-field': scope.field(first) }, [
 (0, scene_1.h)('title', {}, partTitle(parts[first]) + (out.omitted ? ' (its marks are left out: no room on the cable)' : '')),
 (0, scene_1.h)('path', { class: 'part-hit', d }),
 (0, scene_1.h)('path', { class: 'part-line', d, stroke: ms.color, 'stroke-width': lineWidth, 'stroke-dasharray': ms.dash }),
@@ -100300,7 +101052,7 @@ const p = parts[i];
 if (p.kind === 'segment')
 continue;
 const { p: c, ux, uy } = pointAt(pts, at(i));
-const common = { 'data-ref': ref, 'data-part': String(i), 'data-field': 'parts.' + i };
+const common = { 'data-ref': ref, 'data-part': scope.id(i), 'data-field': scope.field(i) };
 if (p.kind === 'connector') {
 const r = 6;
 out.marks.push((0, scene_1.h)('g', { class: 'part-mark part-connector', ...common }, [
