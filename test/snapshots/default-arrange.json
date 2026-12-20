@@ -209,7 +209,7 @@
    "stage-x 2072 770",
    "stage-y 1550 770"
   ],
-  "scene": "bae5373a7f9d141d"
+  "scene": "51d29a3e4416741d"
  },
  "lab-setup.yaml logical": {
   "positions": [
@@ -373,7 +373,7 @@
    "vmebus 858 1398",
    "vsw 858 928"
   ],
-  "scene": "cdc451029d73b332"
+  "scene": "8a8e6c43c071ee71"
  },
  "vme-rack.yaml logical": {
   "positions": [
@@ -500,7 +500,7 @@
    "sw2 922 676",
    "sw3 1148 676"
   ],
-  "scene": "c31177cd32498c20"
+  "scene": "cc7f4e8252a4f1f8"
  },
  "consistency-checks.yaml logical": {
   "positions": [

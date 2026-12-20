@@ -18,6 +18,7 @@
 import { CBox, Pt, Rect } from '../layout/geometry';
 import { BUS_FONT } from '../layout/physical';
 import { PortPos } from '../layout/physical';
+import { drawParts } from './cable-parts';
 import { ROLE_BADGE, ROLE_TEXT, interconnectLabel, receives, sends, technologyText } from '../model/interconnect';
 import { IcAttachment, Interconnect, Model } from '../model/types';
 import { LabelPlacer, alongSegment, centerRect, leaderLine } from './labels';
@@ -115,6 +116,9 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
       const ab = !!ea && !!eb && sends(ea) && receives(eb);
       const ba = !!ea && !!eb && sends(eb) && receives(ea);
       const d = pathD(pts);
+      // its parts (connectors, adapters …): the marks are in the way of labels
+      const pd = ic.parts && ic.parts.length ? drawParts(ref, ic.parts, pts, 'unspecified', 2) : null;
+      if (pd) for (const r of pd.rects) { placer.block(r); extra.push(r); }
       out.lines.push(
         h('g', { class: 'ic interconnect p2p' + classCss(ic), 'data-ref': ref, 'data-from': `${pa.device}:${pa.iface}` }, [
           title,
@@ -123,6 +127,8 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
           // (one way: an arrowhead where the data arrives)
           ab && !ba ? arrow(pts[pts.length - 1], pts[pts.length - 2]) : null,
           ba && !ab ? arrow(pts[0], pts[1]) : null,
+          ...(pd ? pd.lines : []),
+          ...(pd ? pd.marks : []),
         ]),
       );
       for (const p of [pa, pb]) out.ports.push(diamond(p, ic.id));

@@ -31,7 +31,8 @@ import { SelectionContext, contextState } from '../model/queries';
 import { DEVICE_TYPES, TYPE_GROUPS, isDeviceType, deviceTypeInText, kindsOf, modesOf, purposeDef, hasPurpose, ROLES, SYSTEM_PURPOSES } from '../model/device-types';
 import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
-import { Endpoint, IcClass, IcRole, endpointText } from '../model/types';
+import { Endpoint, IcClass, IcRole, PartKind, endpointText } from '../model/types';
+import { MAX_PARTS, PART_KINDS, PART_KIND_TEXT } from '../model/cable-parts';
 import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
 import { MAX_DOCS, docHref, docListsOf, docSuggestions } from '../model/doc-link';
@@ -482,11 +483,30 @@ export class Editor {
   /** The field of the selected object that the selection was made on (null: the object as a whole). */
   setDetail(d: SelDetail | null): void {
     this.detail = d ? { ...d, path: null, count: -1 } : null;
+    // a part of the cable clicked in the diagram ("parts.2", "parts.2.speed"): the Parts chain selects it
+    const m = d ? /^parts\.(\d+)(\.|$)/.exec(d.field) : null;
+    this.partFromDiagram = m ? Number(m[1]) : null;
+  }
+
+  /** A part chosen by a click in the diagram, taken by the next Parts section drawn. */
+  private partFromDiagram: number | null = null;
+  /** the selected part of the open cable (owner: its path as JSON), and where the "add a part" choices are open */
+  private partSel: { owner: string; i: number } | null = null;
+  private partAdd: { owner: string; at: number } | null = null;
+
+  /** The selected part of the selected cable, for the diagram's lighter highlight (null: none). */
+  selectedPart(): { ref: string; i: number } | null {
+    const s = this.sel;
+    const ref = this.selectedRef();
+    if (!s || !ref || !this.partSel || (s.kind !== 'link' && s.kind !== 'interconnect')) return null;
+    return this.partSel.owner === J([SECTION[s.kind], s.index]) ? { ref, i: this.partSel.i } : null;
   }
 
   private selectEntity(kind: EntityKind | 'document', index: number): void {
     this.leaveDraft(kind);
     this.detail = null;
+    this.partSel = null;
+    this.partAdd = null;
     this.sel = { kind, index };
     this.host.selected(this.sel);
   }
@@ -962,6 +982,8 @@ export class Editor {
       d.count = items.length;
       return near(this.byPath(wrap, 'input', 'data-p', path), '.list-row');
     }
+    const pm = /^parts\.(\d+)(\.|$)/.exec(d.field);
+    if (pm) return wrap.querySelector(`[data-act="part-pick"][data-index="${pm[1]}"]`) as HTMLElement | null;
     if (d.field === 'attr') return near(this.byPath(wrap, 'input.g-key', 'data-p', J(scope.concat('attrs')), (e) => e.getAttribute('data-k') === d.value), '.g-row');
     if (d.field === 'dhcp') return near(this.byPath(wrap, 'button.dhcp-switch', 'data-p', J(scope)), '.field');
     // a field inside a block ("protocols.bgp.asn")
@@ -1535,6 +1557,8 @@ export class Editor {
         this.directionField(base.concat('direction'), true),
         this.wifiNetworkField(base),
       ], 'cable');
+      const lparts = this.partsGroup(base, 'link');
+      if (lparts) w.appendChild(lparts);
       notes();
     } else if (kind === 'network') {
       g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
@@ -1586,6 +1610,8 @@ export class Editor {
         cls === 'data' ? this.field('Access', this.labelledSelect(base.concat('access'), o, [['controller_target', ACCESS_TEXT.controller_target]], ACCESS_TEXT.peer), base.concat('access'), 'Controllers initiate transfers with targets (several controllers are allowed; no arbitration is simulated), or all participants are peers.') : null,
       ], 'technology');
       g('Endpoints', [this.icEndpoints(base)], 'endpoints');
+      const iparts = this.partsGroup(base, 'interconnect');
+      if (iparts) w.appendChild(iparts);
       // the protocol it carries and its connector: optional, folded until they are used
       const more = !!doc.get(base.concat('protocol')) || !!doc.get(base.concat('connector'));
       const det = this.e('details', { class: 'fgroup ic-more', 'data-group': 'ic-more' }, [
@@ -3388,6 +3414,112 @@ export class Editor {
   /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
     this.open.add('grp|placement');
+  }
+
+  /**
+   * A cable's Parts (a link's or a point-to-point interconnect's, from end a to end b): a chain
+   * end — part — part — end with a ＋ between and at both ends of it, the selected part highlighted and only its form
+   * below the chain. ＋ opens the four kinds; the part's kind select ("Replace with…") and Remove edit the chain.
+   * Every change is one ModelDoc operation (one undo step). A cable without parts shows only its ends and one ＋.
+   */
+  private partsGroup(base: Path, kind: 'link' | 'interconnect'): HTMLElement | null {
+    const doc = this.doc;
+    if (kind === 'interconnect' && doc.text(base.concat('topology')) !== 'point_to_point') return null;
+    const model = doc.result.model;
+    const id = doc.text(base.concat('id')) || '';
+    const owner = J(base);
+    const parts = doc.partEntries(base);
+    const ends = ((): [string, string] => {
+      if (!model) return ['end A', 'end B'];
+      if (kind === 'link') {
+        const l = model.index.links.get(id);
+        return l ? [endpointText(l.a), endpointText(l.b)] : ['end A', 'end B'];
+      }
+      const ic = model.interconnects.find((x) => x.id === id);
+      const e = ic ? ic.endpoints : [];
+      return e.length >= 2 ? [`${e[0].device}:${e[0].port}`, `${e[1].device}:${e[1].port}`] : ['end A', 'end B'];
+    })();
+    // the selected part: chosen in the diagram or the chain; else the first with a problem; none stays closed
+    let sel = -1;
+    if (this.partFromDiagram !== null) {
+      sel = this.partFromDiagram;
+      this.partSel = { owner, i: sel };
+      this.partFromDiagram = null;
+    } else if (this.partSel && this.partSel.owner === owner) sel = this.partSel.i;
+    if (sel >= parts.length) sel = parts.length - 1;
+    const bad = (i: number): Issue[] => doc.issuesAt(base.concat('parts', i));
+    if (sel < 0) sel = parts.findIndex((_, i) => bad(i).length > 0);
+    if (sel >= 0) this.partSel = { owner, i: sel };
+    else if (this.partSel && this.partSel.owner === owner) this.partSel = null;
+    const adding = this.partAdd && this.partAdd.owner === owner ? this.partAdd.at : -1;
+    const o = kind;
+    const plus = (at: number): HTMLElement => {
+      const where = at === 0 ? 'at the start, next to ' + ends[0] : at >= parts.length ? 'at the end, next to ' + ends[1] : `before part ${at + 1}`;
+      return this.e('button', { type: 'button', class: 'pc-plus' + (adding === at ? ' on' : ''), 'data-act': 'part-add-open', 'data-index': String(at), 'data-p': J(base), 'aria-expanded': adding === at ? 'true' : 'false', 'aria-label': `Add a part ${where}`, title: `Add a part ${where}` }, ['＋']);
+    };
+    const glyph: { [k in PartKind]: string } = { connector: '▏', segment: '━', adapter: '⇄', converter: '⇄' };
+    const chain: HTMLElement[] = [this.e('span', { class: 'pc-end', title: ends[0] }, [this.e('span', { class: 'pc-endtag' }, ['A ']), ends[0]]), plus(0)];
+    parts.forEach((x, i) => {
+      const name = x.label || x.text;
+      const flags = bad(i);
+      const b = this.e('button', { type: 'button', class: `pc-part pc-${x.kind}` + (i === sel ? ' on' : '') + (flags.length ? ' has-issue' : ''), 'data-act': 'part-pick', 'data-index': String(i), 'data-p': J(base), 'aria-pressed': i === sel ? 'true' : 'false', title: `${PART_KIND_TEXT[x.kind]}: ${x.text}${x.length ? ' · ' + x.length : ''}${x.speed ? ' · ' + x.speed : ''}` }, [
+        this.e('span', { class: 'pc-glyph', 'aria-hidden': 'true' }, [glyph[x.kind] + ' ']),
+        this.e('span', { class: 'pc-name' }, [name]),
+        x.length ? this.e('span', { class: 'pc-len' }, [' ' + x.length]) : null,
+        flags.length ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
+        this.e('span', { class: 'sr-only' }, [`, ${PART_KIND_TEXT[x.kind].toLowerCase()}, part ${i + 1} of ${parts.length}${flags.length ? ', has a problem' : ''}`]),
+      ]);
+      chain.push(b, plus(i + 1));
+    });
+    chain.push(this.e('span', { class: 'pc-end', title: ends[1] }, [this.e('span', { class: 'pc-endtag' }, ['B ']), ends[1]]));
+    const kids: HTMLElement[] = [
+      this.e('p', { class: 'help' }, [kind === 'link' ? 'Passive parts on the cable, from end A to end B: connectors, cable segments, adapters and media converters. They are not devices.' : 'Passive parts on the cable, from the first endpoint to the second: connectors, segments, adapters.']),
+      this.e('div', { class: 'parts-chain', role: 'group', 'aria-label': `Parts of ${id}, from ${ends[0]} to ${ends[1]}` }, chain),
+    ];
+    if (adding >= 0) {
+      const room = parts.length < MAX_PARTS;
+      const choices = PART_KINDS.map((k) => {
+        const b = this.e('button', { type: 'button', class: 'mini', 'data-act': 'part-add', 'data-kind': k, 'data-index': String(adding), 'data-p': J(base) }, [PART_KIND_TEXT[k]]);
+        if (!room) (b as HTMLButtonElement).disabled = true;
+        return b;
+      });
+      kids.push(this.e('div', { class: 'parts-add', role: 'group', 'aria-label': 'Add a part' }, [this.e('span', { class: 'muted' }, [room ? 'Add: ' : `At most ${MAX_PARTS} parts. `]), ...choices]));
+    }
+    if (sel >= 0) kids.push(this.partForm(base, o, parts, sel));
+    else if (!parts.length) kids.push(this.e('p', { class: 'muted small' }, ['No parts: the cable runs from end A to end B in one piece. ＋ adds one; right-click the cable → Insert media converter… adds a converter pair.']));
+    const g = this.group('Parts', kids, 'parts', parts.length ? plural(parts.length, 'part') : 'none');
+    if (parts.length || adding >= 0) g.setAttribute('open', '');
+    return g;
+  }
+
+  /** The form of one selected part: its kind ("Replace with…" and Remove), then the fields of its kind. */
+  private partForm(base: Path, o: string, parts: Array<{ kind: PartKind; text: string; label: string; length: string; speed: string; description: string }>, i: number): HTMLElement {
+    const x = parts[i];
+    const pp = base.concat('parts', i);
+    const owner = J(base);
+    const common = { 'data-t': 'part-field', 'data-owner': owner, 'data-index': String(i) };
+    const input = (f: string, path: Path, value: string, extra: { [k: string]: string } = {}): HTMLInputElement => this.input(path, 'part-field', value, { ...common, 'data-f': f, ...extra });
+    const textLabel = x.kind === 'segment' ? 'Medium' : x.kind === 'converter' ? 'Converter (side toward A / side toward B)' : x.kind === 'adapter' ? 'Adapter' : 'Connector';
+    const textHelp = x.kind === 'segment' ? 'The medium of this stretch, e.g. fiber-mm, fiber-sm, copper. It changes the line’s colour from here.' : x.kind === 'converter' ? 'Written like "RJ45 / FO MM": the side facing end A, then the side facing end B.' : x.kind === 'adapter' ? 'e.g. RS-232 / USB.' : 'e.g. DB9, RJ45, USB-A.';
+    const replace = this.e('select', { 'data-t': 'part-replace', 'data-owner': owner, 'data-index': String(i), 'aria-label': `Replace part ${i + 1} with another kind` }) as HTMLSelectElement;
+    replace.appendChild(this.e('option', { value: '' }, ['Replace with…']));
+    for (const k of PART_KINDS) if (k !== x.kind) replace.appendChild(this.e('option', { value: k }, [PART_KIND_TEXT[k]]));
+    replace.value = '';
+    const head = this.e('div', { class: 'parts-form-head' }, [
+      this.e('strong', {}, [`${PART_KIND_TEXT[x.kind]} ${i + 1} of ${parts.length}`]),
+      replace,
+      this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'part-remove', 'data-index': String(i), 'data-p': J(base), title: 'Remove this part', 'aria-label': `Remove part ${i + 1}, ${x.label || x.text}` }, ['Remove']),
+    ]);
+    const fields: HTMLElement[] = [
+      head,
+      this.field(textLabel, input('text', pp.concat(x.kind), x.text, { 'data-o': o }), pp, textHelp),
+      this.field('Label', input('label', pp.concat('label'), x.label, { 'data-o': o }), pp.concat('label'), 'A short name shown on the diagram, e.g. mc-a.'),
+    ];
+    if (x.kind === 'segment') fields.push(this.field('Length', input('length', pp.concat('length'), x.length, { 'data-o': o, placeholder: '450m' }), pp.concat('length'), 'e.g. 450m, 1.2km. Adds propagation delay in the simulation when the cable has no latency of its own.'));
+    if (x.kind === 'converter' || x.kind === 'adapter') fields.push(this.field('Speed', input('speed', pp.concat('speed'), x.speed, { 'data-o': o, placeholder: '100M' }), pp.concat('speed'), 'The cable is limited to the slowest part’s speed.'));
+    fields.push(this.field('Description', input('description', pp.concat('description'), x.description, { 'data-o': o }), pp.concat('description')));
+    fields.push(this.attrsField(pp.concat('attrs'), 'Attributes (attrs)', o));
+    return this.e('div', { class: 'parts-form', role: 'group', 'aria-label': `${PART_KIND_TEXT[x.kind]} ${i + 1}: ${x.label || x.text}` }, fields);
   }
 
   /**
@@ -5996,6 +6128,23 @@ export class Editor {
     switch (t) {
       case 'sim-attr':
         return this.simAttrChange(target, doc, trimmed);
+      case 'part-field':
+      case 'part-replace': {
+        const owner = P(target.getAttribute('data-owner'));
+        const at = Number(target.getAttribute('data-index'));
+        if (t === 'part-replace') {
+          if (!val) return true;
+          const kind = val as PartKind;
+          if (!doc.replacePartKind(owner, at, kind)) this.host.toast('That part cannot be replaced.');
+          else note = `Part ${at + 1} is now a ${PART_KIND_TEXT[kind].toLowerCase()}.`;
+          this.host.changed(note);
+          return true;
+        }
+        const f = (target.getAttribute('data-f') || 'text') as 'text' | 'label' | 'length' | 'speed' | 'description';
+        if (!doc.updatePart(owner, at, f, trimmed)) this.host.toast(f === 'text' ? 'A part needs its name: it cannot be empty.' : 'That value does not belong on this kind of part.');
+        this.host.changed();
+        return true;
+      }
       case 'add-service': {
         if (!val) return true;
         const di = Number(target.getAttribute('data-index'));
@@ -6325,6 +6474,36 @@ export class Editor {
         doc.setNetService(index, id, box.checked);
         if (box.checked) this.open.add(J(['devices', index, 'services', id]));
         this.host.changed(`${this.devName(index)}: ${name} ${box.checked ? 'on: fill in what it still needs' : 'off'}.`);
+        return true;
+      }
+      case 'part-pick': {
+        this.partSel = { owner: J(p), i: index };
+        this.host.changed('select');
+        return true;
+      }
+      case 'part-add-open': {
+        const same = !!this.partAdd && this.partAdd.owner === J(p) && this.partAdd.at === index;
+        this.partAdd = same ? null : { owner: J(p), at: index };
+        this.host.changed('select');
+        // the choices come right after the chain: the first of them takes the focus
+        return true;
+      }
+      case 'part-add': {
+        const k = btn.getAttribute('data-kind') as PartKind;
+        const base = doc.text(p.concat('medium')) || '';
+        const text = k === 'connector' ? 'RJ45' : k === 'segment' ? base || 'copper' : k === 'adapter' ? 'adapter' : 'RJ45 / FO MM';
+        const at = doc.addPart(p, index, k, text);
+        this.partSel = { owner: J(p), i: at };
+        this.partAdd = null;
+        this.didCreate(p.concat('parts', at), `${PART_KIND_TEXT[k]} added to ${doc.text(p.concat('id')) || 'the cable'} as part ${at + 1}: name it.`, btn, { sel: this.sel || undefined });
+        return true;
+      }
+      case 'part-remove': {
+        const name = doc.partLabel(p, index);
+        doc.removePart(p, index);
+        const left = doc.partEntries(p).length;
+        this.partSel = left ? { owner: J(p), i: Math.min(index, left - 1) } : null;
+        this.host.changed(`Part ${index + 1}${name ? ' (' + name + ')' : ''} removed.`);
         return true;
       }
       case 'add-guest': {

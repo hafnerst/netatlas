@@ -565,6 +565,18 @@ button.ref:hover { text-decoration: underline; }
 /* the Structured arrangement routes with right angles: sharp corners, never rounded */
 .orthogonal .cable-line, .orthogonal .rel-line, .orthogonal .tube-outer, .orthogonal .tube-inner, .orthogonal .member, .orthogonal .nh-line, .orthogonal .hit { stroke-linejoin: miter; }
 .link { cursor: pointer; }
+/* the parts of a cable: a stretch in its own medium over the line, pills for converters and adapters, ticks for connectors */
+.part-line { fill: none; stroke-linejoin: round; pointer-events: none; }
+.part-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.part-box { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; }
+.part-adapter .part-box { stroke-dasharray: 3 2; }
+.part-text { font-size: 9.5px; font-weight: 600; fill: var(--text); }
+.part-tick { fill: none; stroke: var(--muted); stroke-width: 3; stroke-linecap: butt; }
+.part-mark { cursor: pointer; }
+.part-mark:hover .part-box, .part-mark:hover .part-tick { stroke: var(--accent); }
+.part-mark.part-sel .part-box, .part-mark.part-sel .part-tick, .part-stretch.part-sel .part-line { stroke: var(--sel); }
+.part-mark.part-sel .part-box { stroke-width: 2.4; }
+.part-mark.part-sel .part-tick { stroke-width: 4; }
 .link:hover .cable-line { filter: drop-shadow(0 0 2px var(--accent)); }
 .port { stroke: var(--dev-fill); stroke-width: 1.2; cursor: pointer; }
 .halo { paint-order: stroke; stroke: var(--halo); stroke-width: 3.5px; stroke-linejoin: round; }
@@ -2546,3 +2558,21 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 .dev-menu .dev-menu-head { margin-top: 4px; border-top: 1px solid var(--frame); padding-top: 6px; }
 .dev-menu .dev-menu-msg { font-size: 12px; color: var(--warn); padding: 4px 8px; max-width: 260px; }
 .dev-menu .doc-menu-item[aria-checked="true"] .doc-menu-name { font-weight: 600; }
+
+/* a cable's Parts in the Edit form: a chain end — part — part — end that wraps, the selected part highlighted */
+.parts-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
+.pc-end { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
+.pc-endtag { font-weight: 700; color: var(--text); }
+.pc-part { display: inline-flex; align-items: baseline; max-width: 100%; border: 1px solid var(--frame); border-radius: 12px; background: var(--panel); color: var(--text); padding: 2px 9px; min-height: 26px; overflow-wrap: anywhere; text-align: left; }
+.pc-part.pc-adapter { border-style: dashed; }
+.pc-part.pc-connector { border-radius: 4px; }
+.pc-part.on { border-color: var(--sel); box-shadow: 0 0 0 2px var(--accent-soft); font-weight: 600; }
+.pc-part.has-issue .pc-warn { color: var(--warn); }
+.pc-len { color: var(--muted); font-size: 11px; }
+.pc-plus { border: 1px dashed var(--frame); border-radius: 50%; background: transparent; color: var(--muted); width: 24px; height: 24px; padding: 0; line-height: 1; }
+.pc-plus:hover, .pc-plus.on, .pc-plus:focus-visible { border-color: var(--accent); color: var(--accent); }
+.parts-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
+.parts-form { border-top: 1px solid var(--frame); padding-top: 6px; margin-top: 4px; }
+.parts-form-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.parts-form-head select { max-width: 100%; }
+@media (forced-colors: active) { .pc-part.on { outline: 2px solid Highlight; } }
