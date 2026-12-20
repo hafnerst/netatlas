@@ -3431,9 +3431,9 @@ export class Editor {
 
   /**
    * A cable's Parts (a link's or a point-to-point interconnect's, from end a to end b): a chain
-   * end — part — part — end with a ＋ between and at both ends of it, the selected part highlighted and only its form
-   * below the chain. ＋ opens the four kinds; the part's kind select ("Replace with…") and Remove edit the chain.
-   * Every change is one ModelDoc operation (one undo step). A cable without parts shows only its ends and one ＋.
+   * end — part — part — end with a + between and at both ends of it, the selected part highlighted and only its form
+   * below the chain. + opens the four kinds; the part's kind select ("Replace with…") and Remove edit the chain.
+   * Every change is one ModelDoc operation (one undo step). A cable without parts shows only its ends and one +.
    */
   private partsGroup(base: Path, kind: 'link' | 'interconnect'): HTMLElement | null {
     const doc = this.doc;
@@ -3468,7 +3468,7 @@ export class Editor {
     const o = kind;
     const plus = (at: number): HTMLElement => {
       const where = at === 0 ? 'at the start, next to ' + ends[0] : at >= parts.length ? 'at the end, next to ' + ends[1] : `before part ${at + 1}`;
-      return this.e('button', { type: 'button', class: 'pc-plus' + (adding === at ? ' on' : ''), 'data-act': 'part-add-open', 'data-index': String(at), 'data-p': J(base), 'aria-expanded': adding === at ? 'true' : 'false', 'aria-label': `Add a part ${where}`, title: `Add a part ${where}` }, ['＋']);
+      return this.e('button', { type: 'button', class: 'pc-plus' + (adding === at ? ' on' : ''), 'data-act': 'part-add-open', 'data-index': String(at), 'data-p': J(base), 'aria-expanded': adding === at ? 'true' : 'false', 'aria-label': `Add a part ${where}`, title: `Add a part ${where}` }, ['+']);
     };
     const glyph: { [k in PartKind]: string } = { connector: '▏', segment: '━', adapter: '⇄', converter: '⇄' };
     const chain: HTMLElement[] = [this.e('span', { class: 'pc-end', title: ends[0] }, [this.e('span', { class: 'pc-endtag' }, ['A ']), ends[0]]), plus(0)];
@@ -3499,7 +3499,7 @@ export class Editor {
       kids.push(this.e('div', { class: 'parts-add', role: 'group', 'aria-label': 'Add a part' }, [this.e('span', { class: 'muted' }, [room ? 'Add: ' : `At most ${MAX_PARTS} parts. `]), ...choices]));
     }
     if (sel >= 0) kids.push(this.partForm(base, o, parts, sel));
-    else if (!parts.length) kids.push(this.e('p', { class: 'muted small' }, ['No parts: the cable runs from end A to end B in one piece. ＋ adds one; right-click the cable → Insert media converter… adds a converter pair.']));
+    else if (!parts.length) kids.push(this.e('p', { class: 'muted small' }, ['No parts: the cable runs from end A to end B in one piece. + adds one; right-click the cable → Insert media converter… adds a converter pair.']));
     const g = this.group('Parts', kids, 'parts', parts.length ? plural(parts.length, 'part') : 'none');
     if (parts.length || adding >= 0) g.setAttribute('open', '');
     return g;

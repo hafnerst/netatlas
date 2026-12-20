@@ -99,7 +99,7 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
   await tick(20);
   check('choosing the segment in the chain shows its length field and marks its stretch in the diagram', (body().querySelector('.parts-form [data-f="length"]') as HTMLInputElement).value === '450m' && !!q('#viewport .part-stretch.part-sel'), on());
   // keyboard: the chain buttons are real buttons in the tab order
-  check('the chain’s buttons are buttons with names (the ＋ says where it adds)', Array.from(body().querySelectorAll('.parts-chain button')).every((b) => (b as HTMLElement).tabIndex >= 0 && !!(b.getAttribute('aria-label') || b.textContent)) && /Add a part at the start/.test((body().querySelector('.pc-plus') as Element).getAttribute('aria-label') || ''), '');
+  check('the chain’s buttons are buttons with names (the + says where it adds)', Array.from(body().querySelectorAll('.parts-chain button')).every((b) => (b as HTMLElement).tabIndex >= 0 && !!(b.getAttribute('aria-label') || b.textContent)) && /Add a part at the start/.test((body().querySelector('.pc-plus') as Element).getAttribute('aria-label') || ''), '');
 
   // ---- editing: text, length, add, replace, remove: each one undo step
   const edit = async (sel: string, v: string): Promise<void> => {
@@ -116,7 +116,7 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
   const before = app.exportText();
   click(body().querySelectorAll('.pc-plus')[3] as HTMLElement);
   await tick(20);
-  check('＋ at the end offers the four kinds', Array.from(body().querySelectorAll('.parts-add button')).map((b) => b.textContent).join('|') === 'Connector|Cable segment|Adapter|Media converter', '');
+  check('+ at the end offers the four kinds', Array.from(body().querySelectorAll('.parts-add button')).map((b) => b.textContent).join('|') === 'Connector|Cable segment|Adapter|Media converter', '');
   click(body().querySelector('.parts-add [data-kind="connector"]') as HTMLElement);
   await tick(20);
   check('adding a connector at the end appends it, selects it and puts the cursor in its name', /connector: RJ45\b/.test(app.exportText()) && chain().length === 4 && on() === '3' && doc.activeElement === body().querySelector('.parts-form [data-f="text"]'), `${chain().length} ${on()} ${doc.activeElement && (doc.activeElement as HTMLElement).tagName}`);
