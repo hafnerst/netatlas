@@ -12,10 +12,11 @@
  * of the test plan are empty for writing in on paper.
  */
 import { Model } from '../model/types';
-import { DocSection, DocSpec, Inline, br, docLink, htmlDocument, join, list, note, pairs, para, ref, small, span, strong, table, block, code } from '../model/html-doc';
+import { DocSection, DocSpec, Inline, br, docLink, em, htmlDocument, join, list, note, pairs, para, ref, small, span, strong, table, block, code } from '../model/html-doc';
 import { fingerprintId } from '../model/fingerprint';
 import { pdfDocument } from '../model/pdf-doc';
-import { CablePlan, CableRow, PlanEnd, PortRow, buildCablePlan, locationText } from './cable-plan';
+import { metresText } from '../model/cable-parts';
+import { CablePlan, CableRow, PlanEnd, PlanLeg, PortRow, buildCablePlan, locationText } from './cable-plan';
 
 export interface CablePlanMeta {
   /** NetAtlas's version, as shown in the app */
@@ -92,19 +93,32 @@ export function cablePlanSpec(model: Model, plan: CablePlan, meta: CablePlanMeta
     title: sectionTitle(2, 'Bill of materials'),
     body: [
       table({ caption: 'Cables by medium and speed', columns: ['Medium', 'Speed', { label: 'Count', numeric: true }], rows: plan.bom.cables.map((c) => [c.medium, c.speed, c.count]), empty: 'No cables.', className: 'compact' }),
+      ...(plan.bom.parts.length
+        ? [table({
+            caption: 'Cable parts (connectors, segments, adapters, converters and splits on all cables)',
+            columns: ['Part', 'Text', { label: 'Count', numeric: true }, { label: 'Total length', numeric: true }],
+            rows: plan.bom.parts.map((p) => [p.kind, p.text, p.count, p.lengthM === null ? (p.unmeasured ? `no length (${p.unmeasured})` : '') : metresText(p.lengthM) + (p.unmeasured ? ` + ${p.unmeasured} without a length` : '')]),
+            className: 'compact',
+          })]
+        : []),
       table({ caption: 'Devices by type', columns: ['Type', { label: 'Count', numeric: true }], rows: plan.bom.devicesByType.map((c) => [c.type, c.count]), empty: 'No devices.', className: 'compact' }),
       table({ caption: 'Devices by location', columns: ['Location', { label: 'Count', numeric: true }], rows: plan.bom.devicesByLocation.map((c) => [loc(c.location), c.count]), empty: 'No devices.', className: 'compact' }),
       table({ caption: 'Ports per device', columns: ['Device', { label: 'Used', numeric: true }, { label: 'Free', numeric: true }], rows: plan.bom.ports.map((p) => [`${p.device}${p.label && p.label !== p.device ? ' (' + p.label + ')' : ''}`, p.used, p.free]), empty: 'No devices.', className: 'compact' }),
     ],
   };
 
+  const legCell = (g: PlanLeg): Inline => [endCell(g.end), g.label ? [br(), em(g.label)] : '', g.via ? [br(), 'via ' + g.via] : '', g.description ? [br(), small(g.description)] : ''];
   const cableRows = (c: CableRow): Inline[] => [
     strong(c.cableId),
     [c.kind === 'interconnect' ? (c.class === 'signal' || c.class === 'power' ? c.class + ' interconnect' : 'interconnect') : '', c.label].filter((x) => x).join(' · '),
-    join([c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology], ' · '),
+    [
+      join([c.medium, c.speed, c.direction !== 'both ways' ? c.direction : '', c.wirelessNetwork ? 'Wi-Fi ' + c.wirelessNetwork : '', c.technology], ' · '),
+      c.via ? [br(), (c.legs.length ? 'trunk: ' : 'via ') + c.via] : '',
+      c.split ? [br(), 'split: ' + c.split] : '',
+    ],
     endCell(c.a),
-    endCell(c.b),
-    [code(c.labelA), br(), code(c.labelB), c.more.length ? [br(), 'also: ' + c.more.join(', ')] : ''],
+    c.legs.length ? join(c.legs.map(legCell), br()) : endCell(c.b),
+    c.legs.length ? [code(c.labelA), ...c.legs.map((g) => [br(), code(g.labelText)])] : [code(c.labelA), br(), code(c.labelB), c.more.length ? [br(), 'also: ' + c.more.join(', ')] : ''],
     moreCell(c.attrs, c.description, c.doc, base, c.findings.length ? [list(c.findings.map((f) => span('warn', f)))] : []),
   ];
   const cables: DocSection = {
