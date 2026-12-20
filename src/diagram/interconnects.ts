@@ -18,7 +18,9 @@
 import { CBox, Pt, Rect } from '../layout/geometry';
 import { BUS_FONT } from '../layout/physical';
 import { PortPos } from '../layout/physical';
-import { drawParts } from './cable-parts';
+import { TRUNK, drawParts, legScope } from './cable-parts';
+import { endKey } from '../model/cable-parts';
+import { forkLabel } from '../layout/input';
 import { ROLE_BADGE, ROLE_TEXT, interconnectLabel, receives, sends, technologyText } from '../model/interconnect';
 import { IcAttachment, Interconnect, Model } from '../model/types';
 import { LabelPlacer, alongSegment, centerRect, leaderLine } from './labels';
@@ -95,6 +97,69 @@ export function interconnectTitle(ic: Interconnect): string {
 }
 
 /**
+ * A cable with a split: the trunk from the first endpoint to the fork (a small block, laid out like a bus), then one line to each
+ * leg's end. Parts sit on the trunk and on each leg as on a plain cable (the legs' marks run from the fork to the leg's end).
+ * The fork and the legs carry their fields (`parts.<s>`, `parts.<s>.legs.<j>`), so a click selects them in the Parts chain.
+ */
+function drawSplit(model: Model, ic: Interconnect, boxes: Map<string, CBox>, port: (key: string) => PortPos | undefined, route: (id: string) => Pt[] | undefined, placer: LabelPlacer, showLabels: boolean, extra: Rect[], out: InterconnectDraw): void {
+  const split = ic.split;
+  const ref = 'interconnect:' + ic.id;
+  const b = boxes.get(ic.id);
+  if (!split || !b) return;
+  const s = (ic.parts || []).length;
+  const field = 'parts.' + s;
+  const what = [split.text, split.label].filter((x) => x).join(' · ');
+  out.bars.push(
+    h('g', { class: 'node ic interconnect bus fork' + classCss(ic), 'data-ref': ref, 'data-part': String(s), 'data-field': field }, [
+      h('title', {}, `Split: ${what}`),
+      h('rect', { class: 'ic-bar', x: n(b.cx - b.w / 2), y: n(b.cy - b.h / 2), width: n(b.w), height: n(b.h), rx: 4 }),
+      h('text', { class: 'ic-bar-label', x: n(b.cx), y: n(b.cy + BUS_FONT / 2 - 1), 'text-anchor': 'middle', 'font-size': BUS_FONT }, forkLabel(split)),
+    ]),
+  );
+  let trunk: Pt[] | null = null;
+  ic.endpoints.forEach((e, j) => {
+    const key = endKey(e);
+    const id = `${ic.id}~${key}`;
+    const pa = port(id + ':a');
+    const pts = route(id);
+    if (!pa || !pts || pts.length < 2) return;
+    const leg = j === 0 ? -1 : split.legs.findIndex((l) => l.end === key);
+    const d = pathD(pts);
+    const list = leg < 0 ? ic.parts || [] : split.legs[leg].parts || [];
+    // (a leg's parts run from the fork to its end: the tap's route runs the other way)
+    const along = leg < 0 ? pts : pts.slice().reverse();
+    const pd = list.length ? drawParts(ref, list, along, 'unspecified', 2, extra, leg < 0 ? TRUNK : legScope(s, leg)) : null;
+    if (pd) for (const r of pd.rects) { placer.block(r); extra.push(r); }
+    if (leg < 0) trunk = pts;
+    const legText = leg < 0 ? '' : [`leg to ${key}`, split.legs[leg].label].filter((x) => x).join(' · ');
+    const attrs: { [k: string]: string } = { class: 'ic interconnect tap split-' + (leg < 0 ? 'trunk' : 'leg') + classCss(ic), 'data-ref': ref, 'data-port': key };
+    if (leg >= 0) {
+      attrs['data-part'] = `${s}.legs.${leg}`;
+      attrs['data-field'] = `parts.${s}.legs.${leg}`;
+    }
+    out.lines.push(h('g', attrs, [h('title', {}, leg < 0 ? `${key}: trunk of ${ic.id}` : legText), h('path', { class: 'hit', d }), h('path', { class: 'ic-line ic-tap', d }), ...(pd ? pd.lines : []), ...(pd ? pd.marks : [])]));
+    out.ports.push(diamond(pa, ic.id));
+  });
+  if (showLabels && trunk) {
+    const pts = trunk as Pt[];
+    const seg = longest(pts);
+    const text = interconnectLabel(ic);
+    const tw = text.length * 6.4 + 8;
+    const doc = docsOf(model, ref);
+    const mark = ic.class === 'data' ? 0 : MARK_W;
+    const w = tw + mark + (doc.length ? 2 * (DOC_BADGE + 4) : 0);
+    const c = placer.place(alongSegment(pts[seg], pts[seg + 1], 0.5, [0, -26, 26, -52, 52, -80, 80], [0, -14, 14, -28, 28, -42, 42]), w, 14);
+    extra.push(centerRect(c, w, 14));
+    if (placer.leaderFrom) out.labels.push(leaderLine(placer.leaderFrom, centerRect(c, w, 14), ref));
+    const tx = c.x + mark / 2;
+    out.labels.push(h('text', { class: 'halo ic-label', 'data-ref': ref, x: n(tx), y: n(c.y + 4), 'text-anchor': 'middle' }, text));
+    const mk = classMark(ic, tx - tw / 2 - 8, c.y);
+    if (mk) out.labels.push(mk);
+    if (doc.length) out.labels.push(docBadge(ref, doc, tx + tw / 2 + 2 + DOC_BADGE / 2, c.y));
+  }
+}
+
+/**
  * Draw the interconnects of a model: `route(id)` gives each connection's
  * route (from its port at end a to end b: a p2p line's first end, a tap's
  * port), `port(key)` the placed ports ("<connection id>:a" / ":b").
@@ -106,6 +171,10 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
   for (const ic of sorted) {
     const ref = 'interconnect:' + ic.id;
     const title = h('title', {}, interconnectTitle(ic));
+    if (ic.topology === 'point_to_point' && ic.split) {
+      drawSplit(model, ic, boxes, port, route, placer, showLabels, extra, out);
+      continue;
+    }
     if (ic.topology === 'point_to_point') {
       const pa = port(ic.id + ':a');
       const pb = port(ic.id + ':b');

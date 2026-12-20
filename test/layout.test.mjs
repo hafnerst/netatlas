@@ -40,7 +40,13 @@ function shuffleTree(node, seed) {
     if (n.kind === 'seq') {
       // endpoint order of unidirectional relations is meaningful
       const oneWay = parentKey === 'endpoints' && owner && owner.entries.get('direction') && owner.entries.get('direction').value.value === 'unidirectional';
-      if (!oneWay) perm(n.items);
+      // a cable with a split: its first endpoint is the trunk's end (the others may be in any order), and the split is the last part
+      const splits = (m) => !!m && m.kind === 'map' && m.entries.has('parts') && m.entries.get('parts').value.kind === 'seq' && m.entries.get('parts').value.items.some((x) => x.kind === 'map' && x.entries.has('split'));
+      if (parentKey === 'endpoints' && splits(owner)) {
+        const rest = n.items.slice(1);
+        perm(rest);
+        n.items.splice(1, rest.length, ...rest);
+      } else if (!(parentKey === 'parts' && n.items.some((x) => x.kind === 'map' && x.entries.has('split'))) && !oneWay) perm(n.items);
       n.items.forEach((it) => walk(it, null, null));
     } else if (n.kind === 'map') {
       const e = Array.from(n.entries.entries());

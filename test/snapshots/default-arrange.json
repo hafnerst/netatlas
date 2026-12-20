@@ -189,6 +189,7 @@
  "lab-setup.yaml physical": {
   "positions": [
    "box 1369 535",
+   "console-y 739 1175",
    "daq 516 535",
    "dmm 149 987",
    "drv-r 791 535",
@@ -197,19 +198,19 @@
    "gpib-adapter 435 987",
    "lab-sw 1238 139",
    "laser 1673 934",
-   "ls-x 1811 770",
-   "ls-y 2333 770",
+   "ls-x 2333 770",
+   "ls-y 1811 770",
    "mc 1238 342",
    "pc 437 797",
    "pd 1013 770",
    "psu 1949 535",
    "scope 721 987",
-   "sig-trigger 1184 1175",
+   "sig-trigger 1193 1175",
    "stage-r 1279 770",
    "stage-x 2072 770",
    "stage-y 1550 770"
   ],
-  "scene": "d349895765fcd5ac"
+  "scene": "6196413759d5b0ba"
  },
  "lab-setup.yaml logical": {
   "positions": [

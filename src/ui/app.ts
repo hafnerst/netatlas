@@ -1401,7 +1401,7 @@ export class App {
   private markPart(): void {
     const ps = this.tab === 'edit' ? this.editor.selectedPart() : null;
     const els = this.viewport.querySelectorAll('[data-part]');
-    for (let i = 0; i < els.length; i++) els[i].classList.toggle('part-sel', !!ps && els[i].getAttribute('data-ref') === ps.ref && els[i].getAttribute('data-part') === String(ps.i));
+    for (let i = 0; i < els.length; i++) els[i].classList.toggle('part-sel', !!ps && els[i].getAttribute('data-ref') === ps.ref && els[i].getAttribute('data-part') === ps.id);
   }
 
   /**

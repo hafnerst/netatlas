@@ -577,6 +577,8 @@ button.ref:hover { text-decoration: underline; }
 .part-mark.part-sel .part-box, .part-mark.part-sel .part-tick, .part-stretch.part-sel .part-line { stroke: var(--sel); }
 .part-mark.part-sel .part-box { stroke-width: 2.4; }
 .part-mark.part-sel .part-tick { stroke-width: 4; }
+/* a split: the selected leg's line and the selected fork */
+.ic.tap.part-sel .ic-line, .ic.fork.part-sel .ic-bar { stroke: var(--sel); stroke-width: 3; }
 .link:hover .cable-line { filter: drop-shadow(0 0 2px var(--accent)); }
 .port { stroke: var(--dev-fill); stroke-width: 1.2; cursor: pointer; }
 .halo { paint-order: stroke; stroke: var(--halo); stroke-width: 3.5px; stroke-linejoin: round; }
@@ -2611,6 +2613,10 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 .pc-part.on { border-color: var(--sel); box-shadow: 0 0 0 2px var(--accent-soft); font-weight: 600; }
 .pc-part.has-issue .pc-warn { color: var(--warn); }
 .pc-len { color: var(--muted); font-size: 11px; }
+.pc-part.pc-split, .pc-part.pc-leg-end { border-radius: 4px; }
+.pc-fork { font-size: 15px; color: var(--muted); }
+.parts-chain + .parts-chain { padding-left: 14px; border-left: 2px solid var(--frame); }
+.parts-split-add .field { margin-bottom: 6px; }
 .pc-plus { border: 1px dashed var(--frame); border-radius: 50%; background: transparent; color: var(--muted); width: 24px; height: 24px; padding: 0; line-height: 1; font-size: 16px; font-weight: 600; }
 .pc-plus:hover, .pc-plus.on, .pc-plus:focus-visible { border-color: var(--accent); color: var(--accent); }
 .parts-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }

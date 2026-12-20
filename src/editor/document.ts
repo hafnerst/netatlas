@@ -2610,9 +2610,9 @@ export class ModelDoc {
     });
   }
 
-  private pushEndpoint(ic: Path, port: string): void {
+  private pushEndpoint(ic: Path, port: string, role?: string): void {
     const eps = this.ensureSeq([...ic, 'endpoints'], false, this.orderFor(ic));
-    eps.items.push(mapNode([['port', strNode(port)]], true));
+    eps.items.push(mapNode(role ? [['port', strNode(port)], ['role', strNode(role)]] : [['port', strNode(port)]], true));
   }
 
   private newLeg(end: string): YMap {
@@ -2626,7 +2626,7 @@ export class ModelDoc {
    * first. Needs a point-to-point interconnect with no split, two to eight legs and room for the part limit. Returns
    * null when done, else why not (for a toast).
    */
-  addSplit(ic: Path, text: string, legEnds?: string[]): string | null {
+  addSplit(ic: Path, text: string, legEnds?: string[], roles: { [end: string]: string } = {}): string | null {
     const m = this.get(ic);
     if (!m || m.kind !== 'map') return 'no such interconnect';
     if (this.text([...ic, 'topology']) !== 'point_to_point') return 'only a point-to-point interconnect has a split';
@@ -2638,15 +2638,15 @@ export class ModelDoc {
     if (ends.length > MAX_LEGS) return `a split has at most ${MAX_LEGS} legs`;
     if (this.partEntries(ic).length >= MAX_PARTS) return `a cable has at most ${MAX_PARTS} parts`;
     this.change('Add split', () => {
-      for (const e of ends) if (have.indexOf(e) < 0) this.pushEndpoint(ic, e);
+      for (const e of ends) if (have.indexOf(e) < 0) this.pushEndpoint(ic, e, roles[e]);
       const seq = this.ensureSeq([...ic, 'parts'], false, this.orderFor(ic));
       seq.items.push(mapNode([['split', strNode(text.trim())], ['legs', seqNode(ends.map((e) => this.newLeg(e)), false)]], false));
     }, { layout: false });
     return null;
   }
 
-  /** Add a leg to an endpoint that is not on the interconnect yet (the endpoint is added too, with no role). Null when done, else why not. */
-  addLeg(ic: Path, end: string): string | null {
+  /** Add a leg to an endpoint that is not on the interconnect yet (the endpoint is added too, with `role` if given). Null when done, else why not. */
+  addLeg(ic: Path, end: string, role?: string): string | null {
     const sp = this.splitPath(ic);
     const legs = sp ? this.get([...sp, 'legs']) : undefined;
     if (!sp || !legs || legs.kind !== 'seq') return 'the cable has no split';
@@ -2654,7 +2654,7 @@ export class ModelDoc {
     if (this.endpointKeys(ic).indexOf(end) >= 0) return `${end} is an endpoint already`;
     if (legs.items.length >= MAX_LEGS) return `a split has at most ${MAX_LEGS} legs`;
     this.change('Add leg', () => {
-      this.pushEndpoint(ic, end);
+      this.pushEndpoint(ic, end, role);
       legs.items.push(this.newLeg(end));
     }, { layout: false });
     return null;
