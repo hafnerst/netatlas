@@ -222,7 +222,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
           await tick();
         }
         // the right-click menu of a device: on screen at this size; Edit… brings the Inspector to the front with
-        // "Placement & ports" open and focused
+        // "Port placement" open and focused
         app.showRegion('diagram');
         app.setView('physical');
         await tick();
@@ -240,7 +240,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
             if (edit2) edit2.click();
             await tick();
             const sum = q('#side-body details[data-group="placement"] > summary') as HTMLElement | null;
-            if (app.region() !== 'inspector' || !sum || doc.activeElement !== sum || !(sum.parentElement as HTMLDetailsElement).open) why.push(`Edit… of the device menu: ${app.region()} in front, "Placement & ports" ${sum ? 'found' : 'missing'}, focus on ${doc.activeElement ? (doc.activeElement as HTMLElement).tagName : 'nothing'}`);
+            if (app.region() !== 'inspector' || !sum || doc.activeElement !== sum || !(sum.parentElement as HTMLDetailsElement).open) why.push(`Edit… of the device menu: ${app.region()} in front, "Port placement" ${sum ? 'found' : 'missing'}, focus on ${doc.activeElement ? (doc.activeElement as HTMLElement).tagName : 'nothing'}`);
           }
         }
         app.mdoc && app.mdoc.markSaved();
