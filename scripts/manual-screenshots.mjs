@@ -292,6 +292,12 @@ async function main() {
       await save('palette', around([await page.rect('#modal')], 6), { quality: 55 });
       await page.key('Escape', 'Escape', 27);
       await page.settle(100);
+      // the Device view (a pop-up) of the campus core switch, physical view
+      await page.eval(`document.getElementById('focus-exit').click(), netatlas.closeToolWindow(), netatlas.loadExampleNamed('enterprise-campus.yaml'), netatlas.setView('physical'), netatlas.openDeviceView('core1'), true`);
+      await page.settle(300);
+      await save('device-view', around([await page.rect('#modal')], 4), { scale: 0.7, quality: 40 });
+      await page.key('Escape', 'Escape', 27);
+      await page.settle(100);
       await page.eval(`document.getElementById('focus-exit').click(), netatlas.closeToolWindow(), true`);
       await page.settle(100);
     }
