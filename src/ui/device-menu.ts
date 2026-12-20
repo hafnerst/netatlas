@@ -1,6 +1,6 @@
 /**
  * The menu of a right-click on a device in the diagram: Connect from here, Trace path to…, the edges its ports sit on (Physical view) or
- * its own port's side (Logical view), and Edit… (the device form's "Placement & ports", unfolded). It is real DOM outside
+ * its own port's side (Logical view), and Edit… (the device form's "Port placement", unfolded). It is real DOM outside
  * the diagram (never in the SVG, so no export carries it): role="menu", arrow keys move, Enter and Space act, Esc and a
  * click outside close it and the focus returns to the diagram. A toggle keeps the menu open, so two edges can be
  * unticked one after the other; each is one undo step through the same ModelDoc operation as the form.

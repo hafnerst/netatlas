@@ -1492,14 +1492,15 @@ export class Editor {
       // a guest (a VM, a container): its host is its first field, its location is the host's
       const dtype = doc.text(base.concat('type')) || '';
       const guest = isGuest({ type: dtype });
-      // essentials first (FORM-5): Identity, then Placement & ports (folded, its summary says where the device sits), Interfaces, Routing, Services, Policy; then the other folded sections
+      // essentials first (FORM-5): Identity, Notes, Group (always shown), Port placement (folded: tier and edges), Interfaces, Routing, Services, Policy; then the other folded sections
       w.appendChild(this.identityGroup(base, index, guest));
       // the note comes right after the identity: it says what the device is for (open when there is one)
       notes();
       // several ports at once on a device that bridges (the command keeps it in step: the model not locked)
       if (capabilities({ type: dtype, mode: doc.text(base.concat('mode')) }).l2Forward) w.appendChild(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
-      // where it sits in the diagram (group, tier, the edges its ports use) is a layout choice: early, not after the protocols
-      w.appendChild(this.placementGroup(base, guest, o));
+      // where it sits in the diagram (its group; then tier and the edges its ports use) is a layout choice: early, not after the protocols
+      w.appendChild(this.locationGroup(base, guest, o));
+      w.appendChild(this.placementGroup(base, o));
       this.renderInterfaces(w, index);
       const protos = this.protocolsGroup(base, index);
       if (protos) w.appendChild(protos);
@@ -1640,7 +1641,8 @@ export class Editor {
         { label: 'Routing', sel: '[data-group="protocols"], [data-list="routes"]', count: n('[data-group="protocols"] .svc-card[data-svc]') + n('[data-list="routes"] > details.card') },
         { label: 'Services', sel: '[data-group="netservices"]', count: n('[data-group="netservices"] [data-svc-card], [data-group="netservices"] input[data-act="netsvc"]:checked') },
         { label: 'Policy', sel: '[data-group="policy"], [data-group="snooping"], [data-group="separation"]' },
-        { label: 'Placement', sel: '[data-group="placement"]' },
+        { label: 'Group', sel: '[data-group="location"]' },
+        { label: 'Port placement', sel: '[data-group="placement"]' },
         { label: 'Attributes', sel: '[data-group="more"]' },
       ]);
     }
@@ -3383,17 +3385,26 @@ export class Editor {
     return ok.length && ok.length === written.length && new Set(written).size === written.length ? ok : SIDES.slice();
   }
 
-  /** Opens the device form's "Placement & ports" section the next time the form is drawn (the right-click menu's Edit…). */
+  /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
     this.open.add('grp|placement');
   }
 
   /**
-   * The folded "Placement & ports" section of a device: its group and tier, the edges its ports may sit on in the Physical
-   * view and its own port's side in the Logical view. The summary names all of it; the section opens on its own only for
-   * the two port keys (group and tier show in the summary and are written in most models).
+   * A device's "Group / location": its own section, never folded (a plain titled card, like the Identity's fields), because
+   * where a device sits is the first thing to know about it. A guest without a group of its own shows its host's.
    */
-  private placementGroup(base: Path, guest: boolean, o: EntityKind): HTMLElement {
+  private locationGroup(base: Path, guest: boolean, o: EntityKind): HTMLElement {
+    const doc = this.doc;
+    return this.group('Group / location', [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group'))], 'location');
+  }
+
+  /**
+   * The folded "Port placement" section of a device: its tier, the edges its ports may sit on in the Physical view and its
+   * own port's side in the Logical view. The summary names all of it; the section opens on its own only for the two port
+   * keys (the tier shows in the summary and is written in most models). data-group stays "placement".
+   */
+  private placementGroup(base: Path, o: EntityKind): HTMLElement {
     const doc = this.doc;
     const dev = doc.text(base.concat('id')) || '';
     const allowed = this.allowedSides(base);
@@ -3414,12 +3425,11 @@ export class Editor {
     sel.value = cur;
     if (!cur) sel.classList.add('unset');
     const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
-    const grp = doc.text(base.concat('group'));
     const tier = doc.text(base.concat('tier'));
-    const sum = `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+    const sum = `tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
     const g = this.group(
-      'Placement & ports',
-      [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own],
+      'Port placement',
+      [this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own],
       'placement',
       sum,
     );
