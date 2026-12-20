@@ -39,6 +39,7 @@
  */
 import { Device, IcAccess, IcAttachment, IcClass, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort } from './types';
 import { Support } from './support';
+import { splitRefusal } from './cable-parts';
 
 export const IC_CLASSES: readonly IcClass[] = ['data', 'signal', 'power'];
 export const IC_TOPOLOGIES: readonly IcTopology[] = ['point_to_point', 'shared'];
@@ -185,6 +186,8 @@ export function keptInterconnects(interconnects: Interconnect[], keep: (device: 
 export function hopRule(ic: Interconnect, from: IcAttachment, to: IcAttachment, initiator: IcAttachment): string | null {
   const name = (a: IcAttachment): string => `${a.device}:${a.port}`;
   if (from === to) return `${name(from)} is both the source and the recipient`;
+  const legs = splitRefusal(ic, from, to);
+  if (legs) return legs;
   if (from.role === 'monitor') return `${name(from)} is a monitor on ${ic.id}: it only receives`;
   if (!sends(from)) return `${name(from)} only receives on ${ic.id}`;
   if (!receives(to)) return `${name(to)} only sends on ${ic.id}`;

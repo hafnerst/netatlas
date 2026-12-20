@@ -4,7 +4,7 @@
  * is recognisable: where the text says nothing the check is silent.
  */
 import { CablePart, Interconnect, Link, Model } from '../model/types';
-import { converterSides, fibreKind, linkBaseSpeed, partName, partsOf, partsSpeedLimit, stretches } from '../model/cable-parts';
+import { Channel, channelStretches, channels, converterSides, fibreKind, linkBaseSpeed, partName, partsOf, partsSpeedLimit } from '../model/cable-parts';
 import { CheckDef } from './checks';
 
 type Cable = { kind: 'link'; c: Link } | { kind: 'interconnect'; c: Interconnect };
@@ -13,8 +13,21 @@ type Cable = { kind: 'link'; c: Link } | { kind: 'interconnect'; c: Interconnect
 function cables(model: Model): Cable[] {
   const out: Cable[] = [];
   for (const l of model.links) if (partsOf(l).length) out.push({ kind: 'link', c: l });
-  for (const ic of model.interconnects) if (partsOf(ic).length) out.push({ kind: 'interconnect', c: ic });
+  for (const ic of model.interconnects) if (partsOf(ic).length || ic.split) out.push({ kind: 'interconnect', c: ic });
   return out;
+}
+
+/**
+ * The ways through a cable, each with the field of every part: a link's parts, an interconnect's trunk and a leg
+ * (channels()). The trunk is in every channel: a finding on a trunk part is made once (on the first), and one on a
+ * leg's part with its own.
+ */
+function ways(x: Cable): Channel[] {
+  if (x.kind === 'link') {
+    const parts = partsOf(x.c);
+    return [{ leg: -1, end: '', parts, trunk: parts.length, fields: parts.map((_, i) => `parts.${i}`) }];
+  }
+  return channels(x.c);
 }
 
 /** a part named by its label, with its text after it ("mc-a (RJ45 / FO MM)"); by its text alone without one */
@@ -32,28 +45,30 @@ export const PART_CHECKS: CheckDef[] = [
     reads: 'parts: converter text (the side before and after "/"), segment text',
     run(model, emit) {
       for (const x of cables(model)) {
-        const parts = partsOf(x.c);
-        const st = stretches(parts, baseMedium(x));
-        // a converter is the boundary between st[k] (the stretch before it) and st[k + 1]
-        let k = 0;
-        parts.forEach((p: CablePart, i) => {
-          if (p.kind !== 'converter') return;
-          const sides = converterSides(p.text);
-          const before = st[k];
-          const after = st[k + 1];
-          k++;
-          if (!sides || !before || !after) return;
-          const pairs: Array<[string, string, string]> = [
-            [sides.a, before.medium, 'before'],
-            [sides.b, after.medium, 'after'],
-          ];
-          for (const [side, medium, where] of pairs) {
-            const want = fibreKind(side);
-            const have = fibreKind(medium);
-            if (want && have && want !== have)
-              emit({ message: `${nameOf(x)}: converter ${named(p)} is ${kindWord(want)} on that side, the segment ${where} it is ${kindWord(have)} (${medium})`, refs: [refOf(x)], at: { ref: refOf(x), field: `parts.${i}` } });
-          }
-        });
+        for (const w of ways(x)) {
+          const parts = w.parts;
+          const trunk = w.trunk;
+          const st = channelStretches(w, baseMedium(x));
+          // a converter is the boundary between the stretch that ends at it and the one that starts after it
+          parts.forEach((p: CablePart, i) => {
+            if (p.kind !== 'converter') return;
+            const sides = converterSides(p.text);
+            const before = st.find((s) => s.to === i);
+            const after = st.find((s) => s.from === i + 1);
+            if (w.leg > 0 && i < trunk) return;
+            if (!sides || !before || !after) return;
+            const pairs: Array<[string, string, string]> = [
+              [sides.a, before.medium, 'before'],
+              [sides.b, after.medium, 'after'],
+            ];
+            for (const [side, medium, where] of pairs) {
+              const want = fibreKind(side);
+              const have = fibreKind(medium);
+              if (want && have && want !== have)
+                emit({ message: `${nameOf(x)}: converter ${named(p)} is ${kindWord(want)} on that side, the segment ${where} it is ${kindWord(have)} (${medium})`, refs: [refOf(x)], at: { ref: refOf(x), field: w.fields[i] } });
+            }
+          });
+        }
       }
     },
   },
@@ -64,14 +79,17 @@ export const PART_CHECKS: CheckDef[] = [
     reads: 'parts: converter, segment',
     run(model, emit) {
       for (const x of cables(model)) {
-        const parts = partsOf(x.c);
-        let prev = -1;
-        parts.forEach((p: CablePart, i) => {
-          if (p.kind === 'segment') prev = -1;
-          if (p.kind !== 'converter') return;
-          if (prev >= 0) emit({ message: `${nameOf(x)}: converters ${partName(parts[prev])} and ${partName(p)} have no cable segment between them`, refs: [refOf(x)], at: { ref: refOf(x), field: `parts.${i}` } });
-          prev = i;
-        });
+        for (const w of ways(x)) {
+          const parts = w.parts;
+          const trunk = w.trunk;
+          let prev = -1;
+          parts.forEach((p: CablePart, i) => {
+            if (p.kind === 'segment') prev = -1;
+            if (p.kind !== 'converter') return;
+            if (prev >= 0 && !(w.leg > 0 && i < trunk)) emit({ message: `${nameOf(x)}: converters ${partName(parts[prev])} and ${partName(p)} have no cable segment between them`, refs: [refOf(x)], at: { ref: refOf(x), field: w.fields[i] } });
+            prev = i;
+          });
+        }
       }
     },
   },

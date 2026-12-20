@@ -62,7 +62,7 @@ test('the format: parts of a link are read in order, with every key; none writte
   ]);
 });
 
-test('the format: an interconnect takes parts; a shared one does not; split is not supported yet; each problem says what to do', () => {
+test('the format: an interconnect takes parts; a shared one does not; a split is for an interconnect’s trunk (cable-split.test.mjs); each problem says what to do', () => {
   const ok = load1(IC(`    parts:
       - {connector: DB9}
       - {segment: "extension 1 m"}
@@ -73,10 +73,8 @@ test('the format: an interconnect takes parts; a shared one does not; split is n
   assert.deepEqual(ok.model.interconnects[0].parts.map((p) => p.kind), ['connector', 'segment', 'adapter', 'connector']);
   const shared = errs(IC('    parts:\n      - {connector: DB9}\n', 'shared'));
   assert.ok(shared.some((m) => /parts describe a point-to-point cable/.test(m)), shared.join('|'));
-  const split = errs(IC('    parts:\n      - {split: x}\n'));
-  assert.ok(split.some((m) => /a split is not yet supported/.test(m)), split.join('|'));
   const lsplit = errs(withParts('    parts:\n      - {split: x}\n'));
-  assert.ok(lsplit.some((m) => /only on interconnects, and not yet supported/.test(m)), lsplit.join('|'));
+  assert.ok(lsplit.some((m) => /a split is only on interconnects/.test(m)), lsplit.join('|'));
 });
 
 test('the format: exactly one kind key; unknown keys with a suggestion; length for a segment, speed for a converter or adapter', () => {
