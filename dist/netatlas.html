@@ -804,7 +804,6 @@ details[open] > summary > .fold-issues { display: none; }
 button.icon-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px; border-radius: 6px; line-height: 1.2; }
 /* an action shown by its icon alone (its name is its aria-label, its words its tooltip) */
 button.icon-btn.icon-only { padding: 3px 6px; }
-button.icon-btn.icon-only .ib-label { display: none; }
 button.icon-btn.danger:hover:not(:disabled) { background: var(--error); border-color: var(--error); color: var(--panel); }
 /* a narrow panel: the actions keep their icon, name (aria-label) and tooltip, and give up their text */
 @container (max-width: 300px) {
@@ -6069,7 +6068,7 @@ buttons: [
 ready: (dlg) => {
 startBtn = dlg.querySelector('.modal-btns [data-value="start"]');
 startBtn.disabled = !editor.valid();
-dlg.addEventListener('keydown', (e) => {
+dlg.querySelector('.modal-inner').addEventListener('keydown', (e) => {
 const ke = e;
 const t = ke.target;
 if (ke.key !== 'Enter' || ke.isComposing || ke.shiftKey || ke.ctrlKey || ke.altKey || ke.metaKey || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
@@ -85960,7 +85959,6 @@ const devId = kind === 'device' ? (_a = doc.entities(kind)[index]) === null || _
 if (devId && this.host.deviceView) {
 actions.insertBefore(this.e('button', { type: 'button', class: 'icon-btn icon-only', 'data-act': 'device-view', 'data-kind': kind, 'data-index': String(index), 'aria-label': `Device view of ${devId}`, title: 'Device view: this device with its connections and their addresses, in a pop-up (V)' }, [
 (0, dom_1.icon)(this.d, 'device-view'),
-this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, ['Device view']),
 ]), actions.firstChild);
 }
 if (kind !== 'protocol') {
