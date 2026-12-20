@@ -99736,7 +99736,7 @@ for (const { l } of byId) {
 const pts = routes.get(l.id);
 if (!pts || !l.parts || !l.parts.length)
 continue;
-const pd = (0, cable_parts_1.drawParts)('link:' + l.id, l.parts, pts, l.medium, (0, style_1.speedWidth)(l.speed));
+const pd = (0, cable_parts_1.drawParts)('link:' + l.id, l.parts, pts, l.medium, (0, style_1.speedWidth)(l.speed), extra);
 partDraws.set(l.id, pd);
 for (const r of pd.rects) {
 placer.block(r);
@@ -100083,7 +100083,7 @@ const eb = attachment(ic, pb);
 const ab = !!ea && !!eb && (0, interconnect_1.sends)(ea) && (0, interconnect_1.receives)(eb);
 const ba = !!ea && !!eb && (0, interconnect_1.sends)(eb) && (0, interconnect_1.receives)(ea);
 const d = pathD(pts);
-const pd = ic.parts && ic.parts.length ? (0, cable_parts_1.drawParts)(ref, ic.parts, pts, 'unspecified', 2) : null;
+const pd = ic.parts && ic.parts.length ? (0, cable_parts_1.drawParts)(ref, ic.parts, pts, 'unspecified', 2, extra) : null;
 if (pd)
 for (const r of pd.rects) {
 placer.block(r);
@@ -100182,6 +100182,7 @@ const style_1 = __req("diagram/style");
 const PILL_H = 14;
 const CHAR_W = 5.6;
 const MAX_CHARS = 14;
+const hits = (a, b, pad) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 function pointAt(pts, dist) {
 let left = dist;
 for (let i = 0; i + 1 < pts.length; i++) {
@@ -100213,8 +100214,8 @@ function partTitle(p) {
 const kind = p.kind === 'segment' ? 'Cable segment' : p.kind === 'converter' ? 'Media converter' : p.kind === 'adapter' ? 'Adapter' : 'Connector';
 return [kind + ': ' + p.text, p.label ? 'label ' + p.label : '', p.length ? p.length : '', p.speed ? p.speed : ''].filter((x) => x).join(' · ');
 }
-function drawParts(ref, parts, pts, baseMedium, lineWidth) {
-const out = { lines: [], marks: [], rects: [] };
+function drawParts(ref, parts, pts, baseMedium, lineWidth, avoid = []) {
+const out = { lines: [], marks: [], rects: [], omitted: false };
 if (!parts.length || pts.length < 2)
 return out;
 let total = 0;
@@ -100232,9 +100233,51 @@ if (n * (widest(false) + 6) > frac * total) {
 glyphOnly = true;
 frac = Math.min(0.92, Math.max(0.64, (n * (widest(true) + 6)) / total));
 }
-const lo = ((1 - frac) / 2) * total;
-const span = frac * total;
-const at = (i) => lo + (span * (i + 0.5)) / n;
+const spots = (go, f) => {
+const lo = ((1 - f) / 2) * total;
+const span = f * total;
+const wanted = parts.map((_, i) => lo + (span * (i + 0.5)) / n);
+const placed = [];
+const res = [];
+let prev = -1;
+for (let i = 0; i < n; i++) {
+if (parts[i].kind === 'segment') {
+res.push(wanted[i]);
+continue;
+}
+const w = pillW(i, go);
+const hh = parts[i].kind === 'connector' ? 14 : PILL_H;
+let found = -1;
+for (let k = 0; k <= total / 2 && found < 0; k++) {
+for (const d of k === 0 ? [wanted[i]] : [wanted[i] + k * 2, wanted[i] - k * 2]) {
+if (d < 8 || d > total - 8 || d <= prev)
+continue;
+const c = pointAt(pts, d).p;
+const r = { x: c.x - w / 2, y: c.y - hh / 2, w, h: hh };
+if (avoid.some((a) => hits(r, a, 1)) || placed.some((a) => hits(r, a, 2)))
+continue;
+found = d;
+placed.push(r);
+break;
+}
+}
+if (found < 0)
+return null;
+res.push(found);
+prev = found;
+}
+return res;
+};
+let pos = spots(glyphOnly, frac);
+if (!pos && !glyphOnly) {
+glyphOnly = true;
+pos = spots(true, Math.min(0.92, Math.max(0.64, (n * (widest(true) + 6)) / total)));
+}
+if (!pos) {
+out.omitted = true;
+pos = parts.map((_, i) => ((1 - 0.64) / 2) * total + (0.64 * total * (i + 0.5)) / n);
+}
+const at = (i) => pos[i];
 const st = (0, cable_parts_1.stretches)(parts, baseMedium);
 for (const s of st) {
 const first = parts.findIndex((p, i) => i >= s.from && i < s.to && p.kind === 'segment');
@@ -100247,12 +100290,12 @@ if (!ms)
 continue;
 const d = pathOf(slice(pts, a, b));
 out.lines.push((0, scene_1.h)('g', { class: 'part-stretch medium-' + ms.key.replace(/[^a-z0-9]+/gi, '-'), 'data-ref': ref, 'data-part': String(first), 'data-field': 'parts.' + first }, [
-(0, scene_1.h)('title', {}, partTitle(parts[first])),
+(0, scene_1.h)('title', {}, partTitle(parts[first]) + (out.omitted ? ' (its marks are left out: no room on the cable)' : '')),
 (0, scene_1.h)('path', { class: 'part-hit', d }),
 (0, scene_1.h)('path', { class: 'part-line', d, stroke: ms.color, 'stroke-width': lineWidth, 'stroke-dasharray': ms.dash }),
 ]));
 }
-for (let i = 0; i < n; i++) {
+for (let i = 0; i < n && !out.omitted; i++) {
 const p = parts[i];
 if (p.kind === 'segment')
 continue;
