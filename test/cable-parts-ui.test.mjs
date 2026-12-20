@@ -28,9 +28,10 @@ const YAML = (parts) =>
     ...(parts ? ['    parts: ' + parts] : []),
     '',
   ].join('\n');
-const scene = (text) => {
+const scene = (text, labels = true) => {
   const s = new state.Session(model(text));
   s.setView('physical');
+  s.state.showLabels = labels;
   return s.render().root;
 };
 
@@ -40,7 +41,7 @@ test('a cable without parts has no part nodes, and its scene is the same whateve
 });
 
 test('converters and adapters are pills, connectors ticks, a segment a stretch in its own medium; all on the cable, in order from end a', () => {
-  const root = scene(YAML('[{connector: LC}, {converter: "RJ45 / FO MM", label: mc-a}, {segment: fiber-mm, length: 450m}, {converter: "FO MM / RJ45", label: mc-b}]'));
+  const root = scene(YAML('[{connector: LC}, {converter: "RJ45 / FO MM", label: mc-a}, {segment: fiber-mm, length: 450m}, {converter: "FO MM / RJ45", label: mc-b}]'), false); // (no port labels: the default cable is short, and labels keep their place)
   const marks = all(root, (n) => cls(n, 'part-mark'));
   assert.deepEqual(marks.map((m) => m.attrs['data-part']), ['0', '1', '3']);
   assert.deepEqual(marks.map((m) => (cls(m, 'part-connector') ? 'tick' : 'pill')), ['tick', 'pill', 'pill']);
@@ -84,4 +85,28 @@ test('a medium a part names is drawn as the built-in medium when it says fibre o
   const seg = [{ kind: 'segment', text: 'extension lead', attrs: [], line: 0 }, { kind: 'connector', text: 'DB9', attrs: [], line: 0 }];
   assert.equal(drawParts('interconnect:i', seg, pts, 'unspecified', 2).lines.length, 0);
   assert.equal(drawParts('link:l', seg, pts, 'copper', 2).lines.length, 1, 'a link keeps a colour of its own for an unknown medium');
+});
+
+test('drawParts keeps its marks off the rectangles it is told to avoid (port labels); where none fits it leaves the marks out and still draws the stretches', () => {
+  const parts = [
+    { kind: 'converter', text: 'RJ45 / FO MM', label: 'mc-a', attrs: [], line: 0 },
+    { kind: 'segment', text: 'fiber-mm', attrs: [], line: 0 },
+    { kind: 'converter', text: 'FO MM / RJ45', label: 'mc-b', attrs: [], line: 0 },
+  ];
+  const line = [{ x: 0, y: 0 }, { x: 300, y: 0 }];
+  const free = drawParts('link:x', parts, line, 'copper', 2);
+  // a label next to each end, as a port's name sits above the line beside its end
+  const avoid = [{ x: 0, y: -12, w: 90, h: 12 }, { x: 210, y: -12, w: 90, h: 12 }];
+  const d = drawParts('link:x', parts, line, 'copper', 2, avoid);
+  assert.equal(d.omitted, false);
+  assert.equal(d.rects.length, 2);
+  for (const r of d.rects) for (const a of avoid) assert.ok(r.x >= a.x + a.w || r.x + r.w <= a.x || r.y >= a.y + a.h || r.y + r.h <= a.y, 'a mark is clear of a label');
+  assert.ok(d.rects[0].x + d.rects[0].w <= d.rects[1].x, 'still in order and apart');
+  assert.deepEqual(free.rects.length, 2);
+  // no room anywhere: all in the way
+  const wall = drawParts('link:x', parts, line, 'copper', 2, [{ x: -5, y: -10, w: 310, h: 20 }]);
+  assert.equal(wall.omitted, true);
+  assert.equal(wall.marks.length, 0);
+  assert.equal(wall.rects.length, 0);
+  assert.equal(wall.lines.length, 1, 'the fibre stretch is still drawn');
 });

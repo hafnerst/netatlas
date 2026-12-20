@@ -108,7 +108,6 @@ devices:
       - p6
       - p7
       - p8
-      - {id: p9, vlans: 1}
     logical_interfaces:
       - {id: Po1, type: virtual, members: [p5, p6], vlans: [10, 20]}   # its members take its VLANs
       # lag-lacp-passive: LACP passive on both ends (here and sw2's Po2)
@@ -187,6 +186,7 @@ devices:
     interfaces:
       - {id: q1, vlans: 10}
       - {id: q2, vlans: 10}
+      - {id: q3, vlans: 1}
   - id: hv-a
     type: server
     services:
@@ -265,7 +265,7 @@ links:
   # part-fibre-mismatch (a multimode converter side on single-mode fibre), part-converters-adjacent (mc-b, mc-c),
   # part-speed-limit (the 100M converter on a 1G cable)
   - id: t9
-    a: "sw1:p9"
+    a: "sw3:q3"
     b: "sw2:p9"
     medium: copper
     speed: 1G

@@ -209,7 +209,7 @@
    "stage-x 2072 770",
    "stage-y 1550 770"
   ],
-  "scene": "51d29a3e4416741d"
+  "scene": "d349895765fcd5ac"
  },
  "lab-setup.yaml logical": {
   "positions": [
@@ -481,26 +481,26 @@
  },
  "consistency-checks.yaml physical": {
   "positions": [
-   "ct-host 1014 1021",
-   "dhcp-pc 110 306",
-   "dhcp-r 223 71",
-   "dhcp1 370 306",
-   "hv-a 692 1104",
-   "hv-b 1380 525",
-   "mc-r1 568 75",
-   "mc-r2 794 75",
-   "mc-r3 1750 47",
-   "mc-r4 1976 47",
-   "mc-rx 1586 517",
-   "mc-src 681 307",
-   "r1 1276 221",
-   "r2 1022 221",
-   "r3 1526 221",
-   "sw1 491 676",
-   "sw2 922 676",
-   "sw3 1148 676"
+   "ct-host 1058 987",
+   "dhcp-pc 154 306",
+   "dhcp-r 267 71",
+   "dhcp1 414 306",
+   "hv-a 736 1070",
+   "hv-b 1435 525",
+   "mc-r1 612 75",
+   "mc-r2 838 75",
+   "mc-r3 75 506",
+   "mc-r4 301 506",
+   "mc-rx 1641 517",
+   "mc-src 725 307",
+   "r1 1320 221",
+   "r2 1066 221",
+   "r3 1570 221",
+   "sw1 525 659",
+   "sw2 957 659",
+   "sw3 1203 659"
   ],
-  "scene": "cc7f4e8252a4f1f8"
+  "scene": "d148d0e29e5b8b4b"
  },
  "consistency-checks.yaml logical": {
   "positions": [

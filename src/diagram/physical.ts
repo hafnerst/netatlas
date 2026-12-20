@@ -529,7 +529,7 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
   for (const { l } of byId) {
     const pts = routes.get(l.id);
     if (!pts || !l.parts || !l.parts.length) continue;
-    const pd = drawParts('link:' + l.id, l.parts, pts, l.medium, speedWidth(l.speed));
+    const pd = drawParts('link:' + l.id, l.parts, pts, l.medium, speedWidth(l.speed), extra);
     partDraws.set(l.id, pd);
     for (const r of pd.rects) {
       placer.block(r);

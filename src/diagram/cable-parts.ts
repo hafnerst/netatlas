@@ -25,7 +25,11 @@ export interface PartsDraw {
   marks: VNode[];
   /** where the marks are: labels keep clear of them */
   rects: Rect[];
+  /** true when the marks were left out because no place on the cable was clear of `avoid` (the stretches are still drawn) */
+  omitted: boolean;
 }
+
+const hits = (a: Rect, b: Rect, pad: number): boolean => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
 /** The point at `dist` along the polyline, and the unit direction there. */
 function pointAt(pts: readonly Pt[], dist: number): { p: Pt; ux: number; uy: number } {
@@ -69,8 +73,8 @@ export function partTitle(p: CablePart): string {
  * interconnect has none: its lines are drawn by its own style, and only a stretch that names a medium is drawn over it).
  * Parts are spread evenly over the middle of the cable, in order, so the first one is nearest end a.
  */
-export function drawParts(ref: string, parts: readonly CablePart[], pts: readonly Pt[], baseMedium: string, lineWidth: number): PartsDraw {
-  const out: PartsDraw = { lines: [], marks: [], rects: [] };
+export function drawParts(ref: string, parts: readonly CablePart[], pts: readonly Pt[], baseMedium: string, lineWidth: number, avoid: readonly Rect[] = []): PartsDraw {
+  const out: PartsDraw = { lines: [], marks: [], rects: [], omitted: false };
   if (!parts.length || pts.length < 2) return out;
   let total = 0;
   for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
@@ -86,9 +90,50 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
     glyphOnly = true;
     frac = Math.min(0.92, Math.max(0.64, (n * (widest(true) + 6)) / total));
   }
-  const lo = ((1 - frac) / 2) * total;
-  const span = frac * total;
-  const at = (i: number): number => lo + (span * (i + 0.5)) / n;
+  // where each mark goes: its even place over the middle, or the nearest place along the line that is clear of `avoid`
+  // (port labels, other marks) and keeps the order; no such place: first the glyphs alone, then no marks at all
+  const spots = (go: boolean, f: number): number[] | null => {
+    const lo = ((1 - f) / 2) * total;
+    const span = f * total;
+    const wanted: number[] = parts.map((_, i) => lo + (span * (i + 0.5)) / n);
+    const placed: Rect[] = [];
+    const res: number[] = [];
+    let prev = -1;
+    for (let i = 0; i < n; i++) {
+      if (parts[i].kind === 'segment') {
+        res.push(wanted[i]);
+        continue;
+      }
+      const w = pillW(i, go);
+      const hh = parts[i].kind === 'connector' ? 14 : PILL_H;
+      let found = -1;
+      for (let k = 0; k <= total / 2 && found < 0; k++) {
+        for (const d of k === 0 ? [wanted[i]] : [wanted[i] + k * 2, wanted[i] - k * 2]) {
+          if (d < 8 || d > total - 8 || d <= prev) continue;
+          const c = pointAt(pts, d).p;
+          const r = { x: c.x - w / 2, y: c.y - hh / 2, w, h: hh };
+          if (avoid.some((a) => hits(r, a, 1)) || placed.some((a) => hits(r, a, 2))) continue;
+          found = d;
+          placed.push(r);
+          break;
+        }
+      }
+      if (found < 0) return null;
+      res.push(found);
+      prev = found;
+    }
+    return res;
+  };
+  let pos = spots(glyphOnly, frac);
+  if (!pos && !glyphOnly) {
+    glyphOnly = true;
+    pos = spots(true, Math.min(0.92, Math.max(0.64, (n * (widest(true) + 6)) / total)));
+  }
+  if (!pos) {
+    out.omitted = true;
+    pos = parts.map((_, i) => ((1 - 0.64) / 2) * total + (0.64 * total * (i + 0.5)) / n);
+  }
+  const at = (i: number): number => (pos as number[])[i];
   // stretches: from the converter before (or end a) to the converter after (or end b), in the medium of the stretch
   const st = stretches(parts, baseMedium);
   for (const s of st) {
@@ -103,13 +148,13 @@ export function drawParts(ref: string, parts: readonly CablePart[], pts: readonl
     const d = pathOf(slice(pts, a, b));
     out.lines.push(
       h('g', { class: 'part-stretch medium-' + ms.key.replace(/[^a-z0-9]+/gi, '-'), 'data-ref': ref, 'data-part': String(first), 'data-field': 'parts.' + first }, [
-        h('title', {}, partTitle(parts[first])),
+        h('title', {}, partTitle(parts[first]) + (out.omitted ? ' (its marks are left out: no room on the cable)' : '')),
         h('path', { class: 'part-hit', d }),
         h('path', { class: 'part-line', d, stroke: ms.color, 'stroke-width': lineWidth, 'stroke-dasharray': ms.dash }),
       ]),
     );
   }
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n && !out.omitted; i++) {
     const p = parts[i];
     if (p.kind === 'segment') continue;
     const { p: c, ux, uy } = pointAt(pts, at(i));

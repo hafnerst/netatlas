@@ -117,7 +117,7 @@ export function interconnectNodes(model: Model, boxes: Map<string, CBox>, port: 
       const ba = !!ea && !!eb && sends(eb) && receives(ea);
       const d = pathD(pts);
       // its parts (connectors, adapters …): the marks are in the way of labels
-      const pd = ic.parts && ic.parts.length ? drawParts(ref, ic.parts, pts, 'unspecified', 2) : null;
+      const pd = ic.parts && ic.parts.length ? drawParts(ref, ic.parts, pts, 'unspecified', 2, extra) : null;
       if (pd) for (const r of pd.rects) { placer.block(r); extra.push(r); }
       out.lines.push(
         h('g', { class: 'ic interconnect p2p' + classCss(ic), 'data-ref': ref, 'data-from': `${pa.device}:${pa.iface}` }, [
