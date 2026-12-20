@@ -2,7 +2,8 @@
 // the trunk and each leg a line to it with their parts; a cable without a split is laid out and drawn as before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model, example, state } from './helpers.mjs';
+import { load, model, example, state, validate } from './helpers.mjs';
+import { geometry, problems } from './scene-geometry.mjs';
 
 const { layoutInput } = load('layout/input.js');
 const { drawParts, legScope, TRUNK } = load('diagram/cable-parts.js');
@@ -56,4 +57,17 @@ test('drawParts with a leg scope names the fields of the leg’s parts and keeps
   assert.deepEqual(d.marks.map((m) => m.attrs['data-field']), ['parts.3.legs.1.parts.0', 'parts.3.legs.1.parts.1']);
   assert.deepEqual(d.marks.map((m) => m.attrs['data-part']), ['3.legs.1.parts.0', '3.legs.1.parts.1']);
   assert.deepEqual(drawParts('interconnect:x', parts, line, 'unspecified', 2, [], TRUNK).marks.map((m) => m.attrs['data-field']), ['parts.0', 'parts.1']);
+});
+
+test('the lab-setup Y cable: its fork keeps its saved position (no "ignored" warning), and no line of it runs through a device (the readability checks now measure interconnect lines too)', () => {
+  const text = example('lab-setup.yaml');
+  const r = validate.loadModel(text);
+  assert.ok(!r.warnings.some((w) => /console-y/.test(w.message)), r.warnings.map((w) => w.message).join('; '));
+  const root = scene(text).root;
+  const g = geometry(root);
+  assert.equal(g.icLines.filter((l) => /console-y/.test(l.ref)).length, 3, 'the check sees the trunk and both legs');
+  assert.deepEqual(problems(root).filter((x) => /console-y/.test(x)), []);
+  const fork = all(root, (n) => cls(n, 'fork'))[0];
+  const bar = all(fork, (n) => n.tag === 'rect')[0].attrs;
+  assert.deepEqual([Number(bar.x) + Number(bar.width) / 2, Number(bar.y) + Number(bar.height) / 2], [300, 440]);
 });
