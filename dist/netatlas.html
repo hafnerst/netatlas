@@ -24047,7 +24047,7 @@ id: ic.id,
 label: ic.split ? forkLabel(ic.split) : (0, interconnect_1.interconnectLabel)(ic),
 sub: '',
 tier: ic.split ? tierOf(ic.endpoints[0].device) : Math.min(9, Math.max(...eps.map((e) => tierOf(e.device))) + 1),
-group: ic.split ? (m.index.devices.get(ic.endpoints[0].device) || { group: null }).group || null : (0, interconnect_1.busGroup)(m.index, ic),
+group: (0, interconnect_1.busGroup)(m.index, ic),
 loopbacks: 0,
 physList: [0, 0],
 logList: [0, 0],
@@ -25665,6 +25665,8 @@ const arrow = ic.topology === 'point_to_point' ? p2pArrow(ic) : '';
 return (ic.label ? ic.label : technologyText(ic)) + (arrow ? ' ' + arrow : '');
 }
 function busGroup(index, ic) {
+if (ic.split && ic.endpoints.length)
+return (index.devices.get(ic.endpoints[0].device) || { group: undefined }).group || null;
 const gs = Array.from(new Set(ic.endpoints.map((e) => (index.devices.get(e.device) || { group: undefined }).group || '')));
 return gs.length === 1 && gs[0] ? gs[0] : null;
 }
@@ -89058,7 +89060,7 @@ return;
 const legOn = !!this.splitSel && this.splitSel.leg === j;
 const legBad = bad(lpth).length > 0;
 const endBtn = this.e('button', { type: 'button', class: 'pc-part pc-leg-end' + (legOn ? ' on' : '') + (legBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': String(j), 'data-p': cable, 'aria-pressed': legOn ? 'true' : 'false', title: `Leg ${j + 1}, to ${g.end}${g.label ? ' (' + g.label + ')' : ''}` }, [
-this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1}`]),
+this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1} `]),
 g.label ? g.label + ' · ' + g.end : g.end,
 legBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
 ]);
