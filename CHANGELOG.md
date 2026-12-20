@@ -22,6 +22,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 ### Changed
 
 * **A device's group has its own section.** The device form's **Group / location** is a section of its own right after Identity and Notes, always open. Below it, the folded **Port placement** holds the tier, **Ports on** and **Logical view: own port on**; its summary names those and it opens on its own only when a port edge is set.
+* **The release size budget is 6 MiB** (was 5.5 MiB), decided by the maintainer for cable parts: parts and splits brought `dist/netatlas.html` to 99.5 % of the old budget before their exports.
 
 ## [0.1.11] - 2026-12-19
 
