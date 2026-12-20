@@ -803,6 +803,8 @@ details[open] > summary > .fold-issues { display: none; }
 .insp-actions { display: flex; gap: 4px; margin-left: auto; flex: none; }
 .icon-svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
 button.icon-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px; border-radius: 6px; line-height: 1.2; }
+/* an action shown by its icon alone (its name is its aria-label, its words its tooltip) */
+button.icon-btn.icon-only { padding: 3px 6px; }
 button.icon-btn.danger:hover:not(:disabled) { background: var(--error); border-color: var(--error); color: var(--panel); }
 /* a narrow panel: the actions keep their icon, name (aria-label) and tooltip, and give up their text */
 @container (max-width: 300px) {
@@ -935,6 +937,46 @@ dialog#modal.help-manual { max-width: 980px; width: calc(100% - 24px); height: c
 dialog#modal.help-manual .modal-inner { height: 100%; max-height: none; padding: 14px 16px 12px; }
 dialog#modal.help-manual .modal-body { max-height: none; display: flex; flex-direction: column; }
 dialog#modal.help-dialog .modal-btns { margin-top: 10px; }
+/* the Device view (ui/device-view-dialog.ts): as wide as the window allows, as tall as its drawing */
+dialog#modal.dv-dialog { max-width: 1140px; width: calc(100% - 24px); }
+/* as tall as its drawing, up to the window (dialog#modal's max-height); then the drawing scrolls inside it */
+dialog#modal.dv-dialog .modal-inner { padding: 14px 16px 12px; }
+dialog#modal.dv-dialog .modal-body { max-height: none; display: flex; flex-direction: column; }
+dialog#modal.dv-dialog .modal-btns { margin-top: 10px; }
+.dv-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; }
+.dv-switch { display: inline-flex; }
+.dv-switch button { border-radius: 0; }
+.dv-switch button:first-child { border-radius: 6px 0 0 6px; }
+.dv-switch button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.dv-switch button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+/* Save picture ▾ in the footer: its menu opens upwards, above the button */
+.dv-save { position: relative; display: inline-block; }
+.dv-save-menu { top: auto; bottom: 100%; left: 0; margin: 0 0 4px; min-width: 200px; }
+.dv-save-menu[hidden] { display: none; }
+.dv-pane { flex: 0 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
+/* a short window (a zoomed page): the bar and the drawing scroll together, so the drawing is never squeezed to a strip */
+@media (max-height: 480px) {
+  dialog#modal.dv-dialog .modal-inner { padding: 8px 10px 8px; }
+  dialog#modal.dv-dialog .modal-body { overflow: auto; }
+  dialog#modal.dv-dialog .modal-btns { margin-top: 6px; }
+  .dv-pane { flex: none; overflow-x: auto; overflow-y: visible; }
+}
+.dv-svg { display: block; }
+.dv-svg text { fill: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.dv-svg text.addr { font-family: var(--font-mono); }
+.dv-svg .dv-title { font-size: 15px; font-weight: 700; }
+.dv-svg .dv-sub, .dv-svg .dv-key, .dv-svg .dv-line-label, .dv-svg .dv-none { fill: var(--muted); }
+.dv-svg .dv-sub, .dv-svg .dv-addr, .dv-svg .dv-line-label { font-size: 10.5px; }
+.dv-svg .dv-key { font-size: 11px; }
+.dv-svg .dv-value { font-size: 12px; }
+.dv-svg .dv-name { font-size: 12.5px; font-weight: 600; }
+.dv-svg .dv-none { font-size: 12px; }
+.dv-svg .dv-line { fill: none; stroke: var(--member); stroke-width: 1.6; }
+.dv-svg .dv-port { fill: var(--dev-fill); stroke: var(--text); stroke-width: 1; }
+.dv-card { cursor: pointer; outline: none; }
+.dv-card-box { fill: var(--dev-fill); stroke: var(--dev-stroke); stroke-width: 1.3; }
+.dv-card:hover .dv-card-box { stroke: var(--accent); stroke-width: 2; }
+.dv-card:focus .dv-card-box { stroke: var(--sel); stroke-width: 3; }
 /* Analyze → Addressing overview: as large as the window; its tables scroll inside the dialog (sideways inside each table) */
 .addr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 4px; }
 .addr-controls input[type="search"] { flex: 1 1 220px; min-width: 0; max-width: 420px; }

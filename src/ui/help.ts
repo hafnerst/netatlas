@@ -128,6 +128,7 @@ const MANUAL: Section[] = [
       '**+ Add** next to a section of the object list adds a device, network, group or protocol (a new device starts at its **Type**). A new device, network or group appears in the middle of the diagram as you see it now, or at the nearest free spot beside it, and **Duplicate** puts the copy next to the original when that is in view (else in the middle): the view does not move. Whatever you add (also an interface, a route, an address …) is selected, scrolled into view, and the cursor is in its first field with the proposed text selected: just type. `Ctrl+Z` right away takes it back. On **Links** and **Relations**, **+ Add** opens a draft, as Connect does: nothing is written until both ends (and a relation’s protocol) are chosen and you press **Create physical link** or **Create relation**.',
       'A form starts with what is used most: a device’s **Identity** and **Interfaces**. Rarely used sections are folded to a one-line summary (a click opens one), and the chips of the section index under the header jump to each part. A field’s hint shows while you use the field or when it has an error, or with its **ⓘ** button; **Show all field hints** shows them all. An empty field shows its default (*10 (default)*). A problem is shown once: at its field, or as a count on the folded section that holds it (a click opens it), or in the list under the header.',
       '**Duplicate** copies an object under a new ID; **Delete** asks first and can be undone. Both are at the top of the Edit tab, and on the row under the pointer in the object list (also on the focused row, and on the selected row of a touch screen).',
+      'To see one device with what it connects to, open its **Device view**: press `V` with the device selected, choose **Device view…** in its right-click menu or the command palette, or press the Device view icon at the top of its Edit tab (beside **Duplicate**). A pop-up shows the device in the middle with everything the model says about it (type, label, role, group, management address, router ID, notes, documentation links and every attribute), and each neighbour as a small card with its type and the address it has on that connection (*L2 only* when it has none). The line names both ports, with `×2` for parallel cables or an aggregate. **Physical** shows the cables, **Logical** the relations with their protocols and the peer’s session address. Click a card (or `Enter` on it) to put that device in the middle; **← Back** returns. **Show in diagram** closes the pop-up and selects the device; `Esc` closes it. **Save picture ▾** beside it saves the drawing as a PNG or SVG, in the theme on screen like **Export view as…**, named after the model, the device and the view (`campus-core1-physical.png`). Nothing in the model changes.',
     ],
     notes: [
       'The Edit tab marks what is selected with **▸ Selected** and a bar on the left: the object\'s header, the selected interface\'s card, or, when you clicked a line of the diagram such as an address, VLAN or VRF, that very field. It scrolls there if needed.',
@@ -142,7 +143,8 @@ const MANUAL: Section[] = [
       'Drag the grip on the side panel\'s left edge to make it wider or narrower (double-click resets it), or focus it with `Tab` and use `←` and `→`. The width is remembered in this browser.',
     ],
     figures: [
-      ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, the section index (Interfaces, Routing, Services, Policy, More), Identity with the Documentation link, then the interfaces with their rows folded.'],
+      ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, the section index (Interfaces, Routing, Services, Policy, Group, Port placement, Attributes), Identity with the Documentation link, Notes folded, then Group / location, always open.'],
+      ['device-view', 'The Device view of core1 in enterprise-campus.yaml: its facts in the middle, its neighbours with their kind and address, the two ports on each line.'],
       ['quick-actions', 'Duplicate and Delete on the row under the pointer in the object list.'],
       ['edit-mark', 'An address clicked in the diagram: the Edit tab marks that address of the interface.'],
     ],
@@ -785,7 +787,8 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+S / Ctrl+Shift+S', 'Save model / Save model as'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
   ['C', 'Connect the selected object'],
-  ['Shift+F10 / Menu', 'The selected device’s menu in the diagram: Connect from here, Ports on…, Edit…'],
+  ['Shift+F10 / Menu', 'The selected device’s menu in the diagram: Connect from here, Device view…, Ports on…, Edit…'],
+  ['V', 'Device view of the selected device: it and its neighbours, in a pop-up'],
   ['I', 'Analyze → Addressing'],
   ['Ctrl+K', 'Command palette (Cmd+K on a Mac)'],
   ['Shift+F', 'Focus on the selection, in the Focus window (Esc in the diagram exits)'],
@@ -930,7 +933,7 @@ export function manualBody(doc: Document): HTMLElement {
   const keys = el(doc, 'section', { class: 'man-sec', id: 'man-keys', 'aria-labelledby': 'man-h-keys' });
   keys.appendChild(el(doc, 'h3', { id: 'man-h-keys', tabindex: '-1' }, ['Keyboard shortcuts']));
   keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['They work while the focus is not in a text field.']));
-  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect (on a device: a menu with Connect from here, Ports on… and Edit…). A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
+  keys.appendChild(el(doc, 'p', { class: 'man-note' }, ['With the mouse: drag the background to pan, turn the wheel to zoom, drag an object to move it, click to select, right-click to connect (on a device: a menu with Connect from here, Device view…, Ports on… and Edit…). A small card, **Mouse & keyboard**, under the right panel repeats this; it stays folded until you open it.'].flatMap((t) => rich(doc, t))));
   keys.appendChild(
     el(doc, 'table', { class: 'man-keys' }, [
       el(
