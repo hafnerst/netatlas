@@ -126,8 +126,12 @@ export function interconnectLabel(ic: Interconnect): string {
   return (ic.label ? ic.label : technologyText(ic)) + (arrow ? ' ' + arrow : '');
 }
 
-/** The group a bus's bar is drawn in: its participants' group when they all share one, else none. */
+/**
+ * The group a bus's bar is drawn in: its participants' group when they all share one, else none. The fork of a cable with a
+ * split belongs to its trunk end's group (the first endpoint's), whatever the legs' groups are.
+ */
 export function busGroup(index: { devices: Map<string, Device> }, ic: Interconnect): string | null {
+  if (ic.split && ic.endpoints.length) return (index.devices.get(ic.endpoints[0].device) || { group: undefined }).group || null;
   const gs = Array.from(new Set(ic.endpoints.map((e) => (index.devices.get(e.device) || { group: undefined }).group || '')));
   return gs.length === 1 && gs[0] ? gs[0] : null;
 }

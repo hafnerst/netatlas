@@ -6,6 +6,7 @@ import { load, model, example, state, validate } from './helpers.mjs';
 import { geometry, problems } from './scene-geometry.mjs';
 
 const { layoutInput } = load('layout/input.js');
+const { busGroup } = load('model/interconnect.js');
 const { drawParts, legScope, TRUNK } = load('diagram/cable-parts.js');
 
 const all = (n, f, out = []) => {
@@ -70,4 +71,13 @@ test('the lab-setup Y cable: its fork keeps its saved position (no "ignored" war
   const fork = all(root, (n) => cls(n, 'fork'))[0];
   const bar = all(fork, (n) => n.tag === 'rect')[0].attrs;
   assert.deepEqual([Number(bar.x) + Number(bar.width) / 2, Number(bar.y) + Number(bar.height) / 2], [300, 440]);
+});
+
+test('the fork of a split cable belongs to its trunk end’s group (one rule for the layout, the group frames and the checks), whatever the legs’ groups', () => {
+  const m = model(example('lab-setup.yaml'));
+  const ic = m.index.interconnects.get('console-y');
+  assert.equal(m.index.devices.get('mc').group, 'rack');
+  assert.equal(m.index.devices.get('pc').group, 'desk');
+  assert.equal(busGroup(m.index, ic), 'rack');
+  assert.equal(layoutInput(m).opaque.devices.find((d) => d.fork).group, 'rack');
 });

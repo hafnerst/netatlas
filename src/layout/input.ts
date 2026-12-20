@@ -221,7 +221,7 @@ function opaqueInput(m: Model): LayoutInput['opaque'] {
       sub: '',
       // (a bus below its participants; a split's fork in the row of the trunk end and its group: the trunk is short, and the legs go around what lies between)
       tier: ic.split ? tierOf(ic.endpoints[0].device) : Math.min(9, Math.max(...eps.map((e) => tierOf(e.device))) + 1),
-      group: ic.split ? (m.index.devices.get(ic.endpoints[0].device) || { group: null }).group || null : busGroup(m.index, ic),
+      group: busGroup(m.index, ic),
       loopbacks: 0,
       physList: [0, 0],
       logList: [0, 0],
