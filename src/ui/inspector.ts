@@ -1468,7 +1468,6 @@ export class Editor {
       actions.insertBefore(
         this.e('button', { type: 'button', class: 'icon-btn icon-only', 'data-act': 'device-view', 'data-kind': kind, 'data-index': String(index), 'aria-label': `Device view of ${devId}`, title: 'Device view: this device with its connections and their addresses, in a pop-up (V)' }, [
           icon(this.d, 'device-view') as unknown as Node,
-          this.e('span', { class: 'ib-label', 'aria-hidden': 'true' }, ['Device view']),
         ]),
         actions.firstChild,
       );

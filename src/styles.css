@@ -793,7 +793,6 @@ details[open] > summary > .fold-issues { display: none; }
 button.icon-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px; border-radius: 6px; line-height: 1.2; }
 /* an action shown by its icon alone (its name is its aria-label, its words its tooltip) */
 button.icon-btn.icon-only { padding: 3px 6px; }
-button.icon-btn.icon-only .ib-label { display: none; }
 button.icon-btn.danger:hover:not(:disabled) { background: var(--error); border-color: var(--error); color: var(--panel); }
 /* a narrow panel: the actions keep their icon, name (aria-label) and tooltip, and give up their text */
 @container (max-width: 300px) {

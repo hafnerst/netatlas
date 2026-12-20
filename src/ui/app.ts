@@ -3660,8 +3660,10 @@ export class App {
       ready: (dlg) => {
         startBtn = dlg.querySelector('.modal-btns [data-value="start"]') as HTMLButtonElement;
         startBtn.disabled = !editor.valid();
-        // Enter starts (from anywhere but a button, which Enter presses, or a list box): a field being typed in is taken first
-        dlg.addEventListener('keydown', (e) => {
+        // Enter starts (from anywhere but a button, which Enter presses, or a list box): a field being typed in is taken first.
+        // (On the dialog's content, never on the shared <dialog>: that element outlives this dialog, and a listener left
+        // on it pressed this dialog's Start, closing whatever dialog was open later at an Enter.)
+        (dlg.querySelector('.modal-inner') as HTMLElement).addEventListener('keydown', (e) => {
           const ke = e as KeyboardEvent;
           const t = ke.target as HTMLElement;
           if (ke.key !== 'Enter' || ke.isComposing || ke.shiftKey || ke.ctrlKey || ke.altKey || ke.metaKey || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return;

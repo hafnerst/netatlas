@@ -38,6 +38,13 @@ export async function deviceView(ctx: SelfTestContext): Promise<void> {
   const canvas = q('#canvas') as unknown as HTMLElement;
   const cmd = app.commands.find((c) => c.id === 'view.device');
 
+  // a dialog shown before (Start simulation…, cancelled) leaves nothing on the shared <dialog> that acts later: in a
+  // full run its Enter listener once pressed its old Start and closed the Device view at an Enter on a card
+  const started = app.openStartDialog();
+  await tick();
+  dlg().dispatchEvent(new Event('cancel', { cancelable: true }));
+  check('(setup) the Start simulation dialog opened and was cancelled; nothing started', (await started) === false && !dlg().open);
+
   // the command's state: off with a reason without a selected device
   app.select(null);
   await tick();
@@ -66,7 +73,7 @@ export async function deviceView(ctx: SelfTestContext): Promise<void> {
   cb!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   await tick();
   const st2 = app.deviceViewState;
-  check('Enter on a neighbour’s card puts it in the middle (the title says so); the card of the device left has the focus', !!st2 && st2.device === 'b' && st2.history.join() === 'a' && /Device view: b/.test((q('#modal-title') as HTMLElement).textContent || '') && doc.activeElement === card('a'), JSON.stringify(st2));
+  check('Enter on a neighbour’s card puts it in the middle (the title says so), the pop-up stays open, and the card of the device left has the focus', !!st2 && st2.device === 'b' && st2.history.join() === 'a' && isOpen() && /Device view: b/.test((q('#modal-title') as HTMLElement).textContent || '') && doc.activeElement === card('a'), JSON.stringify(st2));
   const back = q('#modal .dv-back') as HTMLButtonElement;
   check('Back is available after a re-centre', !!back && !back.disabled);
   back.click();
