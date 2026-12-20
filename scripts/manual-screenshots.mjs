@@ -308,6 +308,14 @@ async function main() {
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(300);
       await save('cable-parts', around([await page.rect('#side-body [data-group="parts"]')], 4), { quality: 50 });
+      // a split cable: lab-setup's console Y-cable, its leg with the RS-232/USB adapter clicked in the diagram
+      await page.eval(`netatlas.select('interconnect:console-y', true), true`);
+      await page.settle(200);
+      await page.eval(`(() => { const m = document.querySelector('#canvas [data-ref="interconnect:console-y"][data-field="parts.2.legs.1.parts.0"]'); const b = m.querySelector('.part-box') || m; const r = b.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, pointerId: 41, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); return true; })()`);
+      await page.eval(`document.querySelector('#side-body [data-group="parts"]').scrollIntoView({ block: 'center' }), true`);
+      await page.mouse('mouseMoved', 700, 890);
+      await page.settle(300);
+      await save('cable-split', around([await page.rect('#side-body [data-group="parts"]')], 4), { quality: 50 });
       await page.eval(`document.getElementById('focus-exit').click(), netatlas.closeToolWindow(), true`);
       await page.settle(100);
     }

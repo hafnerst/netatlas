@@ -2606,7 +2606,8 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 /* a cable's Parts in the Edit form: a chain end — part — part — end that wraps, the selected part highlighted */
 .parts-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
 .pc-end { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
-.pc-endtag { font-weight: 700; color: var(--text); }
+.pc-endtag { font-weight: 700; color: var(--text); margin-right: 0.35em; }
+.pc-glyph .icon-svg, .pc-fork .icon-svg { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; }
 .pc-part { display: inline-flex; align-items: baseline; max-width: 100%; border: 1px solid var(--frame); border-radius: 12px; background: var(--panel); color: var(--text); padding: 2px 9px; min-height: 26px; overflow-wrap: anywhere; text-align: left; }
 .pc-part.pc-adapter { border-style: dashed; }
 .pc-part.pc-connector { border-radius: 4px; }

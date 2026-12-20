@@ -145,6 +145,7 @@ const MANUAL: Section[] = [
     figures: [
       ['edit', 'The Edit tab of a device: the header with Duplicate and Delete, the section index (Interfaces, Routing, Services, Policy, Group, Port placement, Attributes), Identity with the Documentation link, Notes folded, then Group / location, always open.'],
       ['cable-parts', 'The Parts of lab-setup’s cable to the motion controller: a media converter, 80 m of multimode fibre, a converter back to RJ45; the first converter, clicked in the diagram, selected with its form.'],
+      ['cable-split', 'A split cable in lab-setup: the console Y-cable from the motion controller (RJ45, 2 m flat cable) splits at y1 into a DB9 leg and a leg through an RS-232/USB adapter to the PC; the adapter, clicked in the diagram, selected with its form.'],
       ['device-view', 'The Device view of core1 in enterprise-campus.yaml: its facts in the middle, its neighbours with their kind and address, the two ports on each line.'],
       ['quick-actions', 'Duplicate and Delete on the row under the pointer in the object list.'],
       ['edit-mark', 'An address clicked in the diagram: the Edit tab marks that address of the interface.'],

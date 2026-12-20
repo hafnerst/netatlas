@@ -3558,7 +3558,7 @@ export class Editor {
       const forkBad = bad(base.concat('parts', split.index)).length > 0;
       const forkOn = !!this.splitSel && this.splitSel.leg < 0;
       const fork = this.e('button', { type: 'button', class: 'pc-part pc-split' + (forkOn ? ' on' : '') + (forkBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': '-1', 'data-p': cable, 'aria-pressed': forkOn ? 'true' : 'false', title: `Split: ${split.text}` }, [
-        this.e('span', { class: 'pc-glyph', 'aria-hidden': 'true' }, ['⑂ ']),
+        this.e('span', { class: 'pc-glyph', 'aria-hidden': 'true' }, [icon(this.d, 'split') as unknown as Node]),
         this.e('span', { class: 'pc-name' }, [split.label || split.text]),
         forkBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
         this.e('span', { class: 'sr-only' }, [`, split into ${split.legs.length} legs${forkBad ? ', has a problem' : ''}`]),
@@ -3574,11 +3574,11 @@ export class Editor {
         const legOn = !!this.splitSel && this.splitSel.leg === j;
         const legBad = bad(lpth).length > 0;
         const endBtn = this.e('button', { type: 'button', class: 'pc-part pc-leg-end' + (legOn ? ' on' : '') + (legBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': String(j), 'data-p': cable, 'aria-pressed': legOn ? 'true' : 'false', title: `Leg ${j + 1}, to ${g.end}${g.label ? ' (' + g.label + ')' : ''}` }, [
-          this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1} `]),
+          this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1}`]),
           g.label ? g.label + ' · ' + g.end : g.end,
           legBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
         ]);
-        kids.push(row(lpth, doc.partEntries(lpth), [this.e('span', { class: 'pc-end pc-fork', 'aria-hidden': 'true' }, ['⑂'])], [endBtn], 'the split', g.end, `Leg ${j + 1} of ${id}, from the split to ${g.end}`));
+        kids.push(row(lpth, doc.partEntries(lpth), [this.e('span', { class: 'pc-end pc-fork', 'aria-hidden': 'true' }, [icon(this.d, 'split') as unknown as Node])], [endBtn], 'the split', g.end, `Leg ${j + 1} of ${id}, from the split to ${g.end}`));
       });
     }
     if (adding) {
