@@ -3574,7 +3574,7 @@ export class Editor {
         const legOn = !!this.splitSel && this.splitSel.leg === j;
         const legBad = bad(lpth).length > 0;
         const endBtn = this.e('button', { type: 'button', class: 'pc-part pc-leg-end' + (legOn ? ' on' : '') + (legBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': String(j), 'data-p': cable, 'aria-pressed': legOn ? 'true' : 'false', title: `Leg ${j + 1}, to ${g.end}${g.label ? ' (' + g.label + ')' : ''}` }, [
-          this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1}`]),
+          this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1} `]),
           g.label ? g.label + ' · ' + g.end : g.end,
           legBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
         ]);
