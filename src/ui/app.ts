@@ -7,7 +7,7 @@
  */
 import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
 import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, Path, ifaceSchemaKind } from '../editor/document';
-import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
+import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeFileNamePart, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
 import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } from '../diagram/multi-select';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
@@ -6183,6 +6183,7 @@ export class App {
           (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
         },
         restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
+        savePicture: (drawn, d, view, format) => this.saveDeviceViewPicture(drawn, d, view, format),
       });
     void this.deviceViewDlg.open(id);
   }
@@ -6898,6 +6899,32 @@ export class App {
       clone.appendChild(t);
       b = { x: b.x, y: b.y - NOTE_H, w: b.w, h: b.h + NOTE_H };
     }
+    clone.removeAttribute('data-conflicts');
+    const cls = ('export ' + (this.svg.getAttribute('class') || '')).replace(/\bconnecting\b|\bdragging\b/g, '').replace(/\s+/g, ' ').trim();
+    return this.standalonePicture(clone, b, cls, {
+      before: () => {
+        if (!this.simulation) return;
+        const frame = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        frame.setAttribute('class', 'export-sim-frame');
+        frame.setAttribute('x', String(round(b.x + 3)));
+        frame.setAttribute('y', String(round(b.y + 3)));
+        frame.setAttribute('width', String(round(b.w - 6)));
+        frame.setAttribute('height', String(round(b.h - 6)));
+        clone.appendChild(frame);
+      },
+      // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon; several: listed in its title)
+      after: () => {
+        if (this.session) linkDocIcons(clone, this.doc, this.session.model);
+      },
+    });
+  }
+
+  /**
+   * Make `clone` (an SVG drawn by the page) a standalone picture of the box `b`, as every picture export writes it:
+   * its size and class, the theme in effect with resolved colours (inlineComputedStyles, while it is in the document)
+   * and an explicit, opaque background. `before` runs before the styles are resolved, `after` after.
+   */
+  private standalonePicture(clone: SVGSVGElement, b: { x: number; y: number; w: number; h: number }, cls: string, hooks: { before?: () => void; after?: () => void } = {}): { text: string; width: number; height: number; background: string } {
     clone.setAttribute('viewBox', `${round(b.x)} ${round(b.y)} ${round(b.w)} ${round(b.h)}`);
     clone.setAttribute('width', String(Math.round(b.w)));
     clone.setAttribute('height', String(Math.round(b.h)));
@@ -6905,8 +6932,7 @@ export class App {
     clone.removeAttribute('id');
     clone.removeAttribute('role');
     clone.removeAttribute('aria-label');
-    clone.removeAttribute('data-conflicts');
-    clone.setAttribute('class', ('export ' + (this.svg.getAttribute('class') || '')).replace(/\bconnecting\b|\bdragging\b/g, '').replace(/\s+/g, ' ').trim());
+    clone.setAttribute('class', cls);
     // the picture is drawn in the theme in effect, with resolved colours and an explicit background
     const bg = this.exportBackground();
     clone.setAttribute('data-theme', this.theme.theme);
@@ -6917,21 +6943,60 @@ export class App {
     back.setAttribute('width', String(round(b.w)));
     back.setAttribute('height', String(round(b.h)));
     clone.insertBefore(back, clone.firstChild);
-    if (this.simulation) {
-      const frame = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      frame.setAttribute('class', 'export-sim-frame');
-      frame.setAttribute('x', String(round(b.x + 3)));
-      frame.setAttribute('y', String(round(b.y + 3)));
-      frame.setAttribute('width', String(round(b.w - 6)));
-      frame.setAttribute('height', String(round(b.h - 6)));
-      clone.appendChild(frame);
-    }
+    if (hooks.before) hooks.before();
     this.withProbe(clone, () => inlineComputedStyles(clone, this.doc.defaultView as Window));
-    // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon; several: listed in its title)
-    if (this.session) linkDocIcons(clone, this.doc, this.session.model);
+    if (hooks.after) hooks.after();
     back.setAttribute('fill', bg);
     back.removeAttribute('stroke');
     return { text: new XMLSerializer().serializeToString(clone), width: Math.round(b.w), height: Math.round(b.h), background: bg };
+  }
+
+  /**
+   * The Device view's drawing (the pop-up's SVG) as a standalone picture, made as the view's picture export makes
+   * its own: the theme in effect, resolved colours, an opaque background. Screen state (the keyboard stops, a
+   * focused card) is left out.
+   */
+  deviceViewPicture(drawn: SVGSVGElement): { text: string; width: number; height: number; background: string } {
+    const clone = drawn.cloneNode(true) as SVGSVGElement;
+    const w = Number(drawn.getAttribute('width')) || 0;
+    const h = Number(drawn.getAttribute('height')) || 0;
+    const stops = clone.querySelectorAll('[tabindex]');
+    for (let i = 0; i < stops.length; i++) {
+      stops[i].removeAttribute('tabindex');
+      stops[i].removeAttribute('role');
+    }
+    return this.standalonePicture(clone, { x: 0, y: 0, w, h }, 'export dv-svg');
+  }
+
+  /** Name of the Device view's picture: "<model>-<device>-<view>.png" (the device id made safe as the model's name is). */
+  deviceViewPictureName(device: string, view: 'physical' | 'logical', format: 'png' | 'svg'): string {
+    return `${pictureBaseName(this.mdoc ? this.mdoc.fileName : '')}-${safeFileNamePart(device)}-${view}.${format}`;
+  }
+
+  /** Save the Device view's drawing as a PNG or SVG (the pop-up's Save picture menu); a failure is said in a toast (the pop-up stays). */
+  async saveDeviceViewPicture(drawn: SVGSVGElement, device: string, view: 'physical' | 'logical', format: 'png' | 'svg'): Promise<boolean> {
+    const name = this.deviceViewPictureName(device, view, format);
+    return this.downloadPicture(name, format, () => this.deviceViewPicture(drawn), (why) => this.toast(`“${name}” was not created: ${why}. Nothing was downloaded.`));
+  }
+
+  /** Download a picture as SVG or PNG (svgToPng: the same resolved colours) and say so; `failed` reports why it could not be made. */
+  private async downloadPicture(name: string, format: 'png' | 'svg', make: () => { text: string; width: number; height: number; background: string }, failed: (why: string) => void): Promise<boolean> {
+    try {
+      if (format === 'svg') {
+        downloadText(this.doc, make().text, name, 'image/svg+xml');
+        this.toast(`Exported “${name}”.`);
+      } else {
+        const pic = make();
+        const png = await svgToPng(this.doc, pic.text, pic.width, pic.height, pic.background);
+        downloadBlob(this.doc, png.blob, name);
+        const reduced = png.scale < 1.999 ? `, drawn at ${Math.round(png.scale * 100)} % because of its size` : '';
+        this.toast(`Exported “${name}” (${png.width} × ${png.height} pixels${reduced}).`);
+      }
+      return true;
+    } catch (e) {
+      failed(e instanceof Error ? e.message : String(e));
+      return false;
+    }
   }
 
   /** The diagram's background colour in the theme in effect, as #rrggbb (opaque). */
@@ -6981,19 +7046,7 @@ export class App {
   async exportView(format: 'png' | 'svg'): Promise<boolean> {
     if (!this.session || !this.mdoc) return false;
     const name = this.exportName(format);
-    try {
-      if (format === 'svg') {
-        downloadText(this.doc, this.exportSvg(), name, 'image/svg+xml');
-        this.toast(`Exported “${name}”.`);
-      } else {
-        const png = await this.exportPng();
-        downloadBlob(this.doc, png.blob, name);
-        const reduced = png.scale < 1.999 ? `, drawn at ${Math.round(png.scale * 100)} % because of its size` : '';
-        this.toast(`Exported “${name}” (${png.width} × ${png.height} pixels${reduced}).`);
-      }
-      return true;
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
+    return this.downloadPicture(name, format, () => this.buildExport(), (why) => {
       void this.dialog({
         help: 'save', title: `Could not export the view as ${format.toUpperCase()}`,
         body: [
@@ -7002,8 +7055,7 @@ export class App {
         ],
         buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
       });
-      return false;
-    }
+    });
   }
 
   downloadSvg(): void {

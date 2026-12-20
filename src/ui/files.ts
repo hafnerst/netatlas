@@ -135,7 +135,12 @@ export function downloadBlob(doc: Document, blob: Blob, name: string): void {
 
 /** Base name of exported pictures: the model's file name without its extension, safe as a file name. */
 export function pictureBaseName(fileName: string): string {
-  return (fileName.replace(/\.[^.]*$/, '') || 'netatlas').replace(/[\\/:*?"<>|]+/g, '_');
+  return safeFileNamePart(fileName.replace(/\.[^.]*$/, '') || 'netatlas');
+}
+
+/** A part of a download's name without the characters a file name may not hold (as pictureBaseName). */
+export function safeFileNamePart(s: string): string {
+  return s.replace(/[\\/:*?"<>|]+/g, '_');
 }
 
 /** PNG exports are drawn at twice the diagram's size (sharp text), unless the picture would become too large. */

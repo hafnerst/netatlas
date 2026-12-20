@@ -2,7 +2,7 @@
 import { type SelfTestContext, tick } from './context';
 
 export async function deviceView(ctx: SelfTestContext): Promise<void> {
-  const { app, doc, check, q, click } = ctx;
+  const { app, doc, check, q, click, downloads, pictures } = ctx;
   // ------------------------------------------------ the Device view: one device and its neighbours, in a pop-up
   const res = app.loadText(
     [
@@ -89,6 +89,42 @@ export async function deviceView(ctx: SelfTestContext): Promise<void> {
   check('Logical shows the relations: the BGP peer with its session address, no card for the switch it has no relation with', !!st4 && st4.view === 'logical' && !!lb && /10\.0\.0\.2\/24/.test(lb.textContent || '') && /BGP/.test((q('#dv-pane') as HTMLElement).textContent || '') && !card('c'));
   check('… and the switch shows which is on (aria-pressed)', (q('#modal .dv-mode[data-mode="logical"]') as HTMLElement).getAttribute('aria-pressed') === 'true' && (q('#modal .dv-mode[data-mode="physical"]') as HTMLElement).getAttribute('aria-pressed') === 'false');
   check('the diagram behind it keeps its view and selection', app.session.state.view === 'physical' && app.session.state.selected === 'device:a');
+
+  // Save picture ▾ (footer): a keyboard menu, PNG and SVG through the view's picture export
+  const saveBtn = q('#modal .dv-save-btn') as HTMLButtonElement | null;
+  const saveMenu = (): HTMLElement | null => q('#dv-save-menu') as HTMLElement | null;
+  check('the footer has Save picture ▾ beside Show in diagram, a menu button', !!saveBtn && saveBtn.getAttribute('aria-haspopup') === 'menu' && saveBtn.getAttribute('aria-expanded') === 'false' && saveBtn.nextElementSibling === saveMenu() && (saveBtn.parentElement as HTMLElement).nextElementSibling === q('#modal [data-value="show"]'));
+  saveBtn!.click();
+  await tick();
+  const items = (): HTMLElement[] => Array.from(doc.querySelectorAll('#dv-save-menu [role="menuitem"]')) as HTMLElement[];
+  check('it opens a menu of PNG and SVG with the focus on PNG', !saveMenu()!.hidden && saveBtn!.getAttribute('aria-expanded') === 'true' && items().map((x) => x.getAttribute('data-format')).join() === 'png,svg' && doc.activeElement === items()[0]);
+  saveMenu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  const onSvg = doc.activeElement === items()[1];
+  saveMenu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await tick();
+  check('↓ moves to SVG; Esc closes the menu (not the pop-up) and the focus returns to the button', onSvg && saveMenu()!.hidden && isOpen() && doc.activeElement === saveBtn && saveBtn!.getAttribute('aria-expanded') === 'false');
+  const saveAs = async (format: 'png' | 'svg'): Promise<{ name: string; text: string } | undefined> => {
+    const had = downloads.length;
+    saveBtn!.click();
+    await tick();
+    const item = items().find((x) => x.getAttribute('data-format') === format);
+    if (item) item.click();
+    // (the download is awaited, as the picture export's own checks do: a PNG is encoded asynchronously)
+    for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
+    const d = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+    if (d) await d.ready;
+    return d;
+  };
+  const png = await saveAs('png');
+  const pngBlob = png ? pictures.get(png.name) : undefined;
+  check('PNG downloads “<model>-<device>-<view>.png”, a PNG image; the pop-up stays open', !!png && png.name === 'device-view-a-logical.png' && !!pngBlob && pngBlob.type === 'image/png' && pngBlob.size > 1000 && isOpen(), png ? png.name : 'no download');
+  const svg = await saveAs('svg');
+  const svgText = svg ? svg.text : '';
+  check(
+    'SVG downloads “device-view-a-logical.svg”: a standalone picture with the device in the middle (its name and facts), a neighbour’s card and the line’s protocol, in the theme’s resolved colours on its own background',
+    !!svg && svg.name === 'device-view-a-logical.svg' && /^<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(svgText) && /Edge router/.test(svgText) && /SN-4711/.test(svgText) && /class="dv-card"[^>]*data-device="b"/.test(svgText) && /BGP/.test(svgText) && /export-background/.test(svgText) && /data-theme="(dark|light)"/.test(svgText) && / fill="#[0-9a-f]{6}"/i.test(svgText) && !/tabindex/.test(svgText),
+    svg ? svg.name + ' ' + svgText.length : 'no download',
+  );
 
   // Esc closes it; the focus returns to where it was
   dlg().dispatchEvent(new Event('cancel', { cancelable: true }));

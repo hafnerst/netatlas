@@ -937,6 +937,10 @@ dialog#modal.dv-dialog .modal-btns { margin-top: 10px; }
 .dv-switch button:first-child { border-radius: 6px 0 0 6px; }
 .dv-switch button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 .dv-switch button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+/* Save picture ▾ in the footer: its menu opens upwards, above the button */
+.dv-save { position: relative; display: inline-block; }
+.dv-save-menu { top: auto; bottom: 100%; left: 0; margin: 0 0 4px; min-width: 200px; }
+.dv-save-menu[hidden] { display: none; }
 .dv-pane { flex: 0 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
 /* a short window (a zoomed page): the bar and the drawing scroll together, so the drawing is never squeezed to a strip */
 @media (max-height: 480px) {

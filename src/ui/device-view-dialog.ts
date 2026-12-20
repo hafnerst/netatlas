@@ -6,7 +6,8 @@
  * It is the page's modal dialog (ui/dialogs.ts showDialog): the focus stays in it, Esc and × close it, and the
  * focus returns to where it was. Read-only: nothing of the model, the diagram's selection, view or saved views
  * changes while it is open. A neighbour's card (a click, Enter or Space) puts that device in the middle; Back
- * returns along a history kept in the pop-up. "Show in diagram" closes it and selects the device in the middle.
+ * returns along a history kept in the pop-up. "Show in diagram" closes it and selects the device in the middle;
+ * "Save picture ▾" saves the drawing as a PNG or SVG through the main picture export's path (App).
  */
 import { deviceViewFacts } from '../analysis/device-neighbours';
 import { NARROW, deviceViewScene } from '../diagram/device-view';
@@ -26,6 +27,8 @@ export interface DeviceViewHost {
   showInDiagram(device: string): void;
   /** put the focus back on the diagram, when what had it is gone */
   restoreFocus(): void;
+  /** save the drawing (the pop-up's SVG) as a picture of `device` in `view` (the main export's path) */
+  savePicture(drawn: SVGSVGElement, device: string, view: DeviceViewMode, format: 'png' | 'svg'): Promise<boolean>;
 }
 
 export class DeviceViewDialog {
@@ -38,6 +41,11 @@ export class DeviceViewDialog {
   private live: HTMLElement | null = null;
   private narrow: boolean | null = null;
   private open_ = false;
+  private saveBtn: HTMLButtonElement | null = null;
+  private saveMenu: HTMLElement | null = null;
+  private readonly outside = (e: Event): void => {
+    if (this.saveMenu && !this.saveMenu.hidden && !this.saveMenu.contains(e.target as Node) && e.target !== this.saveBtn) this.closeSave(false);
+  };
 
   constructor(
     private readonly doc: Document,
@@ -103,11 +111,19 @@ export class DeviceViewDialog {
         className: 'dv-dialog',
         closeButton: true,
         focus: '.dv-mode[aria-pressed="true"]',
-        ready: () => this.render(),
+        ready: (dlg) => {
+          // Save picture ▾ in the footer, beside Show in diagram
+          const show = dlg.querySelector('.modal-btns [data-value="show"]');
+          if (show && show.parentNode) show.parentNode.insertBefore(this.saveControl(), show);
+          this.render();
+        },
       });
     } finally {
+      this.closeSave(false);
       this.open_ = false;
       this.pane = null;
+      this.saveBtn = null;
+      this.saveMenu = null;
       if (win) win.removeEventListener('resize', resized);
     }
     if (value === 'show') this.host.showInDiagram(this.device);
@@ -182,6 +198,67 @@ export class DeviceViewDialog {
       else if (pressed) pressed.focus();
     }
     this.say(this.title());
+  }
+
+  /**
+   * The footer's "Save picture ▾": a menu button with PNG and SVG (the pattern of the senders picker's menus: role
+   * menu, ↑ ↓ move, Esc closes it and the focus returns to the button, Tab or a click outside closes it).
+   */
+  private saveControl(): HTMLElement {
+    const d = this.doc;
+    const btn = el(d, 'button', { type: 'button', class: 'dv-save-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'dv-save-menu', title: 'Save this drawing as a picture: PNG or SVG' }, ['Save picture ▾']) as HTMLButtonElement;
+    const menu = el(d, 'div', { class: 'dropdown menu dv-save-menu', id: 'dv-save-menu', role: 'menu', 'aria-label': 'Save picture', hidden: '' });
+    for (const [format, label, hint] of [['png', 'PNG', 'an image'], ['svg', 'SVG', 'a vector drawing']] as Array<['png' | 'svg', string, string]>) {
+      const item = el(d, 'button', { type: 'button', role: 'menuitem', class: 'dv-save-item', 'data-format': format }, [el(d, 'span', {}, [label]), el(d, 'span', { class: 'mi-hint' }, [hint])]);
+      item.addEventListener('click', () => {
+        this.closeSave(true);
+        void this.save(format);
+      });
+      menu.appendChild(item);
+    }
+    btn.addEventListener('click', () => (menu.hidden ? this.openSave() : this.closeSave(true)));
+    menu.addEventListener('keydown', (e) => {
+      const items = Array.from(menu.querySelectorAll('button')) as HTMLElement[];
+      const i = items.indexOf(this.doc.activeElement as HTMLElement);
+      if (e.key === 'Escape') {
+        // (the menu's own Esc: the pop-up stays)
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeSave(true);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+      } else if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        items[e.key === 'Home' ? 0 : items.length - 1].focus();
+      } else if (e.key === 'Tab') this.closeSave(false);
+    });
+    this.saveBtn = btn;
+    this.saveMenu = menu;
+    return el(d, 'span', { class: 'dv-save' }, [btn, menu]);
+  }
+
+  private openSave(): void {
+    if (!this.saveMenu || !this.saveBtn) return;
+    this.saveMenu.hidden = false;
+    this.saveBtn.setAttribute('aria-expanded', 'true');
+    // (listened for while it is open only)
+    this.doc.addEventListener('pointerdown', this.outside, true);
+    (this.saveMenu.querySelector('button') as HTMLElement).focus();
+  }
+
+  private closeSave(focusButton: boolean): void {
+    this.doc.removeEventListener('pointerdown', this.outside, true);
+    if (!this.saveMenu || !this.saveBtn) return;
+    this.saveMenu.hidden = true;
+    this.saveBtn.setAttribute('aria-expanded', 'false');
+    if (focusButton) this.saveBtn.focus();
+  }
+
+  /** Save the drawing on screen (the device in the middle, in the view shown) as a picture. */
+  private save(format: 'png' | 'svg'): Promise<boolean> {
+    const drawn = this.pane ? (this.pane.querySelector('svg') as SVGSVGElement | null) : null;
+    return drawn ? this.host.savePicture(drawn, this.device, this.mode, format) : Promise.resolve(false);
   }
 
   private setMode(m: DeviceViewMode): void {
