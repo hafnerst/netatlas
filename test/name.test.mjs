@@ -11,12 +11,43 @@ import { root } from './helpers.mjs';
 const PROSE = /(?<![\w./\-#@$:\\])netatlas(?![\w\-/@])(?!\s*:\s*\d)(?!\.\w)/g;
 const prose = (text) => Array.from(text.matchAll(PROSE), (m) => text.slice(Math.max(0, m.index - 30), m.index + 30).replace(/\s+/g, ' '));
 
+/**
+ * The page's text a person reads, and its tags, from our own index.html: a scan, not a sanitizer. Tags are cut at
+ * "<" … ">", and the contents of script and style elements (any letter case) are skipped up to their closing tag.
+ */
+function splitMarkup(html) {
+  const lower = html.toLowerCase();
+  const tags = [];
+  let text = '';
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) {
+      text += html.slice(i);
+      break;
+    }
+    text += html.slice(i, lt) + ' ';
+    const gt = html.indexOf('>', lt);
+    if (gt < 0) break;
+    const tag = html.slice(lt, gt + 1);
+    tags.push(tag);
+    i = gt + 1;
+    const name = /^<([a-z]+)/i.exec(tag);
+    const raw = name && ['script', 'style'].includes(name[1].toLowerCase()) ? name[1].toLowerCase() : '';
+    if (raw) {
+      const end = lower.indexOf('</' + raw, i);
+      i = end < 0 ? html.length : end;
+    }
+  }
+  return { text, tags };
+}
+
 test('the page: the title, the header brand and the tooltips say NetAtlas', () => {
   const html = readFileSync(join(root, 'src', 'index.html'), 'utf8');
-  const visible = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, '');
-  const titles = Array.from(visible.matchAll(/\btitle="([^"]*)"/g), (m) => m[1]).join('\n');
+  const { text: shown, tags } = splitMarkup(html);
+  const titles = tags.flatMap((t) => Array.from(t.matchAll(/\btitle="([^"]*)"/gi), (m) => m[1])).join('\n');
   assert.ok(titles.includes('NetAtlas'), 'the header has tooltips with the name');
-  const text = visible.replace(/<[^>]*>/g, ' ') + '\n' + titles;
+  const text = shown + '\n' + titles;
   assert.deepEqual(prose(text), []);
   assert.match(html, /<title>NetAtlas<\/title>/);
   assert.match(html, /<span>NetAtlas<\/span>/);
