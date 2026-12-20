@@ -52,9 +52,45 @@ export function anchorOf(els: Element[]): { x: number; y: number; box: boolean }
   for (const g of els) {
     const hit = Array.prototype.find.call(g.children, (c: Element) => c.tagName.toLowerCase() === 'path' && /\bhit\b/.test(c.getAttribute('class') || '')) as Element | undefined;
     const mid = hit ? polylineMiddle(hit.getAttribute('d') || '') : null;
-    if (mid) return { ...mid, box: false };
+    if (mid) return { ...clearOfParts(g, mid, hit!.getAttribute('d') || ''), box: false };
   }
   return null;
+}
+
+/**
+ * The place for an icon at `mid` on a cable: where it is when nothing of the cable's parts (pills, ticks) is there, else
+ * beside the line, the first place on either side that no part's mark covers, so it never reads as one more part.
+ */
+function clearOfParts(g: Element, mid: { x: number; y: number }, d: string): { x: number; y: number } {
+  const marks = Array.prototype.slice.call(g.querySelectorAll('.part-mark')) as SVGGraphicsElement[];
+  if (!marks.length) return mid;
+  const boxes = marks.map((m) => m.getBBox());
+  const s = DOC_BADGE;
+  const free = (p: { x: number; y: number }): boolean => boxes.every((b) => p.x + s / 2 + 3 <= b.x || p.x - s / 2 - 3 >= b.x + b.width || p.y + s / 2 + 3 <= b.y || p.y - s / 2 - 3 >= b.y + b.height);
+  const nums = (d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+  // the direction of the segment the point is on (the nearest one); the icon steps off it at right angles
+  let ux = 1;
+  let uy = 0;
+  let best = Infinity;
+  for (let i = 0; i + 3 < nums.length; i += 2) {
+    const ax = nums[i], ay = nums[i + 1], bx = nums[i + 2], by = nums[i + 3];
+    const len = Math.hypot(bx - ax, by - ay);
+    if (!len) continue;
+    const t = Math.max(0, Math.min(1, ((mid.x - ax) * (bx - ax) + (mid.y - ay) * (by - ay)) / (len * len)));
+    const dist = Math.hypot(ax + (bx - ax) * t - mid.x, ay + (by - ay) * t - mid.y);
+    if (dist < best) {
+      best = dist;
+      ux = (bx - ax) / len;
+      uy = (by - ay) / len;
+    }
+  }
+  const nx = -uy;
+  const ny = ux;
+  for (const step of [s / 2 + 9, -(s / 2 + 9), s / 2 + 22, -(s / 2 + 22)]) {
+    const c = { x: mid.x + nx * step, y: mid.y + ny * step };
+    if (free(c)) return c;
+  }
+  return { x: mid.x + nx * (s / 2 + 9), y: mid.y + ny * (s / 2 + 9) };
 }
 
 /** Draw (or move, or remove: `ref` null) the ghost icon of `ref` as the last child of the viewport. */

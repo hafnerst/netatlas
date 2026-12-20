@@ -18,6 +18,8 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
     '    b: "cam1:eth0"',
     '    medium: copper',
     '    speed: 100M',
+    '    label: camera uplink',
+    '    doc: [manuals/mc.pdf]',
     '    parts:',
     '      - {converter: "RJ45 / FO MM", label: mc-a, speed: 100M}',
     '      - {segment: fiber-mm, length: 450m}',
@@ -60,6 +62,22 @@ export async function cableParts(ctx: SelfTestContext): Promise<void> {
   check('pills and ticks overlap no label, no port and no other mark', allMarks.length === 7 && !clash.length, `${allMarks.length} marks; ${clash.join(' ')}`);
   check('the interconnect draws its connector and adapter too', kinds('interconnect:gps-serial') === 'connector,adapter', kinds('interconnect:gps-serial'));
   check('a picture export carries the pills and the stretches', /part-pill/.test(app.exportSvg()) && /part-stretch/.test(app.exportSvg()), '');
+
+  // the documentation link icon of a cable with parts keeps clear of their marks: the real one (beside the label) and the ghost (a selected cable without one)
+  const rectOf = (e: Element): DOMRect => e.getBoundingClientRect();
+  const realDoc = q('#viewport [data-ref="link:l-cam"].doc-link, #viewport .doc-link[data-doc-of="link:l-cam"]') as Element | null;
+  check('the documentation icon of a cable with parts and a label is beside the label, clear of every pill, tick and stretch', !!realDoc && !Array.from(doc.querySelectorAll('#viewport [data-ref="link:l-cam"] .part-mark')).some((m) => near(rectOf(realDoc), rectOf(m))), realDoc ? '' : 'no icon');
+  for (const id of ['l-plain', 'l-tick', 'gps-serial']) {
+    const ref = (id === 'gps-serial' ? 'interconnect:' : 'link:') + id;
+    app.select(ref);
+    await tick(20);
+    const ghost = q('#doc-ghost') as Element | null;
+    const pm = Array.from(doc.querySelectorAll(`#viewport [data-ref="${ref}"] .part-mark`));
+    const ghostOk = !!ghost && !pm.some((m) => near(rectOf(ghost), rectOf(m)));
+    check(`the ghost link icon of the selected ${ref} (no label: on the line) keeps clear of its ${pm.length} part marks`, ghostOk, ghost ? pm.map((m) => JSON.stringify(rectOf(m))).join(' ') + ' ghost ' + JSON.stringify(rectOf(ghost)) : 'no ghost');
+  }
+  app.select(null);
+  await tick(10);
 
   // ---- selecting a part: the diagram click, then the chain
   const clickPart = (el: Element): void => {
