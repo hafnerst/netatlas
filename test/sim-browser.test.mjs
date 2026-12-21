@@ -434,7 +434,7 @@ test('Layers 3 and 4 on screen: a log message opens the packet inspector (keyboa
     assert.ok(await page.eval(`Array.from(document.querySelectorAll('#sim-status-table tbody tr')).some((r) => r.getAttribute('data-state') === 'LISTEN')`));
     await page.eval(`netatlas.simController().showTable('fw', 'fw1'), true`);
     await page.settle(100);
-    assert.match(await page.eval(`document.querySelector('#sim-status-table .st-timers').textContent`), /Default action.*Reject/);
+    assert.match(await page.eval(`document.querySelector('#sim-status-table .st-timers').textContent`), /Deny action.*Reject/);
     assert.equal(await page.eval(`netatlas.session.state.selected`), 'device:fw1', 'the table’s device is selected');
   } finally {
     await page.close();
