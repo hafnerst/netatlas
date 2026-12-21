@@ -42,6 +42,10 @@ import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
+import { openRulesetEditor } from './ruleset-editor';
+import { MATRIX_SPEC, NAT_SPEC } from '../model/grid-columns';
+import { GridRow } from '../model/grid-draft';
+import { RulesetKind, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
@@ -3000,6 +3004,99 @@ export class App {
     } finally {
       if (row) row.classList.remove('acting');
     }
+  }
+
+  /**
+   * A hidden entry point of the ruleset editor (PR 4 wires the Inspector's "Configure entries…" to it): the device's
+   * `communication_matrix` or `nat_rules` in the full-window editor. Resolves 'applied', 'cancelled' or a reason it did not open.
+   */
+  async openRulesetEditor(feature: RulesetKind, deviceId: string): Promise<string> {
+    const md = this.mdoc;
+    const model = this.session ? this.session.model : null;
+    if (!md || !model) return 'no model';
+    const di = model.devices.findIndex((d) => d.id === deviceId);
+    if (di < 0) return 'no such device';
+    const dev = model.devices[di];
+    const spec = feature === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
+    const path = ['devices', di, feature];
+    const ids = (kind: RulesetKind, i: number): string[] => md.rowsAt(['devices', i, kind]).map((r) => (r.find(([k]) => k === 'id') || ['', ''])[1]).filter((x) => x);
+    const elsewhere: string[] = [];
+    model.devices.forEach((_d, i) => {
+      for (const k of ['communication_matrix', 'nat_rules'] as RulesetKind[]) if (!(i === di && k === feature)) elsewhere.push(...ids(k, i));
+    });
+    const own = md.rowsAt(path);
+    // a row with no id, or the second row with one id, gets a new one in the draft (the editor shows it as a change)
+    const seen = new Set<string>();
+    const missing = own.filter((r) => {
+      const id = (r.find(([k]) => k === 'id') || ['', ''])[1];
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        return false;
+      }
+      return true;
+    }).length;
+    const fresh = nextIds(feature, elsewhere.concat(Array.from(seen)), missing);
+    const used = new Set<string>();
+    let f = 0;
+    const rows: GridRow[] = own.map((r) => {
+      let id = (r.find(([k]) => k === 'id') || ['', ''])[1];
+      if (!id || used.has(id)) id = fresh[f++];
+      used.add(id);
+      const cells: { [c: string]: string } = {};
+      for (const [k, v] of r) if (k !== 'id') cells[k] = v;
+      return { id, cells };
+    });
+    const colIds = spec.columns.map((c) => c.id);
+    const toEntries = (r: GridRow): Array<[string, string]> => {
+      const out: Array<[string, string]> = [['id', r.id]];
+      for (const c of colIds) if (c !== 'id' && r.cells[c]) out.push([c, r.cells[c]]);
+      for (const k of Object.keys(r.cells)) if (colIds.indexOf(k) < 0) out.push([k, r.cells[k]]);
+      return out;
+    };
+    const ifaces = dev.interfaces.concat(dev.logical);
+    const state = feature === 'communication_matrix' ? (dev.policy ? 'policy present' : 'no policy block') : 'NAT';
+    const version = md.version;
+    const suggest = (col: { kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
+      const f2 = filter.trim().toLowerCase();
+      const all: Array<{ value: string; detail?: string }> = [{ value: 'ANY', detail: 'any' }];
+      if (col.kind === 'host') {
+        for (const d of model.devices) all.push({ value: d.id, detail: 'Device' });
+        for (const n of model.networks) all.push({ value: n.id, detail: 'Network' + (n.cidr ? ' · ' + n.cidr : '') });
+      }
+      for (const i of ifaces) all.push({ value: i.id, detail: 'Interface' });
+      for (const z of dev.policy ? dev.policy.zones : []) all.push({ value: z.name, detail: 'Zone' });
+      return all.filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
+    };
+    const res = await openRulesetEditor({
+      doc: this.doc,
+      spec,
+      device: dev.id,
+      stateText: state,
+      rows,
+      elsewhere,
+      ctx: {
+        device: dev.id,
+        interfaces: ifaces.map((i) => i.id),
+        physical: dev.interfaces.map((i) => i.id),
+        zones: dev.policy ? dev.policy.zones.map((z) => z.name) : [],
+        groups: [],
+        host: (t) => {
+          if (model.index.devices.has(t)) return { kind: 'device' };
+          const n = model.networks.find((x) => x.id === t);
+          return n ? { kind: 'network', cidr: n.cidr } : null;
+        },
+      },
+      readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+      version,
+      currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
+      suggest: suggest as never,
+      apply: (out, label) => {
+        md.replaceRows(path, out.map(toEntries), label);
+        this.afterEdit();
+      },
+      dialog: (o) => this.dialog(o),
+    });
+    return res;
   }
 
   toast(msg: string): void {
