@@ -1,0 +1,471 @@
+/**
+ * The configuration of one device as a standalone document (docs/DEVICE-CONFIG.md):
+ * what the model states about the device, and nothing else. DOM-free and
+ * YAML-free: it builds a small ordered tree (`DcObj`); the editor layer writes
+ * it with the YAML writer (editor/device-config-yaml.ts).
+ *
+ * The rules of the export:
+ *   - Explicit values only. A key the model does not state is absent, never
+ *     filled from a default; absent is not empty and not disabled. Defaults of
+ *     the registries (`ParamDef.dflt`, `paramDefault`, the simulation's) are
+ *     never read here.
+ *   - Not exported at all: labels, descriptions, `attrs`, documentation links,
+ *     kind and role, layout, `simulation` blocks, anything learned or observed,
+ *     and secrets (a secret is never printed, only reported as present).
+ *   - Other devices appear only as names or addresses, never as objects.
+ *   - Deterministic: the same model gives the same bytes, whatever the order of
+ *     the file. What the format treats as ordered (the rows of a ruleset, once
+ *     they exist) keeps its authored order; every other list is sorted.
+ *   - What cannot be represented is listed (`notRepresented`, also written into
+ *     the document). What could change the device's resulting policy if it were
+ *     left out BLOCKS the export (`blockers`): no document is made.
+ * The features block (the ACL / firewall and NAT rows) comes from a
+ * `FeatureProvider`: the default one only blocks a device that has the legacy
+ * rule keys, because they cannot be exported yet.
+ */
+import { compareAddr, comparePrefix } from './ipmath';
+import { relParam } from './routing';
+import { vlanIds, vlanRangesText } from '../model/derive';
+import { parsePrefix } from '../model/ip';
+import { compareNames } from '../model/order';
+import { SERVICES, SvcDef, SvcParam, SvcValues } from '../model/service-registry';
+import { ParamDef, ServiceDef, paramsAt } from '../model/services';
+import { autoIpv6 } from '../model/ipv6';
+import type { Device, Interface, Model, Route, ServiceConfig } from '../model/types';
+
+/** The version of the document format (`schema_version`). */
+export const DEVICE_CONFIG_VERSION = 1;
+const VLAN_MAX = 4094;
+
+/** A value of the exported tree: text, a whole number, a flag, a list, or an ordered mapping. */
+export type DcValue = string | number | boolean | DcValue[] | DcObj;
+/** An ordered mapping: its entries are written in this order. */
+export interface DcObj {
+  entries: Array<[string, DcValue]>;
+}
+
+/** One finding: what it is about, and why it matters. */
+export interface DcFinding {
+  /** what: "interfaces.Gi0/1.ipv6_ra", "services.dhcp" … */
+  what: string;
+  why: string;
+}
+
+export interface DeviceConfigResult {
+  device: string;
+  /** the document; null when the export is blocked */
+  config: DcObj | null;
+  /** what blocks the export: leaving it out could change the device's resulting policy */
+  blockers: DcFinding[];
+  /** what the document does not carry (also in it, under `not_represented`) */
+  notRepresented: DcFinding[];
+}
+
+/** What a feature provider adds: the features block, and its own findings. */
+export interface FeatureBlock {
+  /** entries added to the document, after the services and before `not_represented` */
+  entries: Array<[string, DcValue]>;
+  blockers: DcFinding[];
+  notRepresented: DcFinding[];
+}
+
+/** Writes the features of a device (the ACL / firewall and NAT rows). The rulesets plug in here. */
+export type FeatureProvider = (model: Model, dev: Device) => FeatureBlock;
+
+export interface DeviceConfigOptions {
+  /** the validation errors that touch this device, as sentences: any of them blocks the export */
+  errors?: string[];
+  features?: FeatureProvider;
+}
+
+/** An ordered mapping from entries; an entry whose value is undefined is left out. */
+export function obj(entries: Array<[string, DcValue | undefined]>): DcObj {
+  return { entries: entries.filter((e): e is [string, DcValue] => e[1] !== undefined) };
+}
+
+const isObj = (v: DcValue): v is DcObj => typeof v === 'object' && !Array.isArray(v);
+
+/** The rule keys of before the rulesets: they cannot be exported yet, so a device that has one is not exported. */
+export const legacyFeatures: FeatureProvider = (_model, dev) => {
+  const blockers: DcFinding[] = [];
+  const why = 'the ACL, firewall and NAT rules are exported with the rulesets, which this version does not have yet; leaving them out could change the device’s policy';
+  if (dev.policy) blockers.push({ what: 'policy', why });
+  const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
+  if (nat) blockers.push({ what: 'services.nat', why });
+  const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
+  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why });
+  if (dev.separation && dev.separation.rules.length) blockers.push({ what: 'services.separation.rules', why });
+  if (dev.simulation && dev.simulation.has('fw-allow')) blockers.push({ what: 'simulation.allow', why: 'a firewall’s allow list acts as policy; ' + why });
+  return { entries: [], blockers, notRepresented: [] };
+};
+
+const text = (s: string | undefined): DcValue | undefined => (s === undefined || s === '' ? undefined : s);
+
+/** A value read from a service (as the registry's reader left it) as a tree value. */
+function plain(v: unknown): DcValue | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return v;
+  if (Array.isArray(v)) return v.map((x) => plain(x)).filter((x): x is DcValue => x !== undefined);
+  return String(v);
+}
+
+function vlanItems(ids: number[]): DcValue[] {
+  return vlanRangesText(ids)
+    .split(',')
+    .filter((x) => x)
+    .map((x) => (x.indexOf('-') < 0 ? Number(x) : x));
+}
+
+/** The configured port speed and duplex: written on the cable's end that is this interface, never the cable's own speed. */
+function endSettings(model: Model, dev: string, iface: string): { speed?: string; duplex?: string } {
+  for (const l of model.links) {
+    for (const e of [l.a, l.b]) if (e.device === dev && e.iface === iface && (e.speed !== undefined || e.duplex !== undefined)) return { speed: e.speed, duplex: e.duplex };
+  }
+  return {};
+}
+
+/** The parent of a subinterface: `Gi0/0.100` is a virtual interface on `Gi0/0` (docs/FORMAT.md, subinterfaces). */
+function parentOf(dev: Device, i: Interface): string | undefined {
+  if (i.type !== 'virtual' || i.members.length) return undefined;
+  const m = /^(.+)\.([0-9]+)$/.exec(i.id);
+  return m && dev.interfaces.some((p) => p.id === m[1]) ? m[1] : undefined;
+}
+
+function interfaceEntry(model: Model, dev: Device, i: Interface, physical: boolean, defs: Map<string, ServiceDef>, notRep: DcFinding[]): DcObj {
+  const at = (k: string): string => `interfaces.${i.id}.${k}`;
+  const set = physical ? endSettings(model, dev.id, i.id) : {};
+  const ifaceProtocols: Array<[string, DcValue]> = [];
+  for (const s of i.services.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const def = defs.get(s.id);
+    if (!def) {
+      notRep.push({ what: at('protocols.' + s.id), why: 'a protocol of the model’s own definition has no registry here' });
+      continue;
+    }
+    ifaceProtocols.push([s.id, serviceValues(s, paramsAt(def, 'interface'))]);
+  }
+  if (i.ra) notRep.push({ what: at('ipv6_ra'), why: 'router advertisements are not part of the document yet' });
+  const e: Array<[string, DcValue | undefined]> = [
+    ['id', i.id],
+    ['type', physical ? 'physical' : i.type],
+    ['parent', parentOf(dev, i)],
+    ['admin_state', i.adminState],
+    ['mtu', i.mtu],
+    ['speed', text(set.speed)],
+    ['duplex', text(set.duplex)],
+    ['vrf', text(i.vrf)],
+    ['ipv4', i.dhcp ? 'dhcp' : undefined],
+    ['addresses', i.addresses.length ? i.addresses.slice() : undefined],
+    ['ipv6', i.ipv6 && autoIpv6(i.ipv6) ? i.ipv6 : undefined],
+    ['dhcp_relay', i.dhcpRelay && i.dhcpRelay.length ? i.dhcpRelay.slice() : undefined],
+    ['vlans', i.vlans.length ? vlanItems(vlanIds(i.vlans)) : undefined],
+    ['native', i.native],
+    ['routed', i.routed === true ? true : undefined],
+    ['vlan', i.vlan],
+    ['members', i.members.length ? i.members.slice().sort(compareNames) : undefined],
+    ['min_links', i.minLinks],
+    ['source', i.source ? i.source.text : undefined],
+    ['destination', i.destination ? i.destination.text : undefined],
+    ['protocols', ifaceProtocols.length ? obj(ifaceProtocols) : undefined],
+  ];
+  return obj(e);
+}
+
+/** The parameters of a service as written, in the registry's order (never a default). */
+function serviceValues(s: ServiceConfig, defs: ParamDef[]): DcObj {
+  const e: Array<[string, DcValue | undefined]> = [];
+  for (const p of defs) {
+    const v = s.values.get(p.key);
+    if (v !== undefined) e.push([p.key, isIntParam(p) && /^-?[0-9]+$/.test(v) ? Number(v) : v]);
+  }
+  return obj(e);
+}
+
+const isIntParam = (p: ParamDef): boolean => p.type === 'int';
+
+/** The bindings of a protocol on this device: the relations of the protocol that name one of its interfaces, with the endpoint settings they write. */
+function bindings(model: Model, dev: Device, def: ServiceDef, notRep: DcFinding[]): DcValue[] {
+  const params = paramsAt(def, 'endpoint');
+  const byIface = new Map<string, Map<string, string>>();
+  for (const r of model.relations) {
+    if (r.protocol !== def.id) continue;
+    for (const ep of r.endpoints) {
+      if (ep.device !== dev.id) continue;
+      if (!ep.iface) {
+        notRep.push({ what: `protocols.${def.id}.relation.${r.id}`, why: 'the relation names the device, not one of its interfaces: no binding to write' });
+        continue;
+      }
+      const cur = byIface.get(ep.iface) || new Map<string, string>();
+      for (const p of params) {
+        const v = relParam(r, p.key, dev.id);
+        if (v === undefined) continue;
+        const prev = cur.get(p.key);
+        if (prev !== undefined && prev !== v) notRep.push({ what: `protocols.${def.id}.interfaces.${ep.iface}.${p.key}`, why: `two relations write different values (${prev}, ${v}); neither is exported` });
+        else cur.set(p.key, v);
+      }
+      byIface.set(ep.iface, cur);
+    }
+  }
+  const out: DcValue[] = [];
+  for (const id of Array.from(byIface.keys()).sort(compareNames)) {
+    const vals = byIface.get(id) as Map<string, string>;
+    const e: Array<[string, DcValue | undefined]> = [['id', id]];
+    for (const p of params) {
+      const v = vals.get(p.key);
+      if (v !== undefined) e.push([p.key, isIntParam(p) && /^-?[0-9]+$/.test(v) ? Number(v) : v]);
+    }
+    out.push(obj(e));
+  }
+  return out;
+}
+
+function routeEntry(r: Route): DcObj {
+  return obj([
+    ['prefix', r.prefix],
+    ['via', r.via],
+    ['interface', r.iface],
+    ['blackhole', r.blackhole ? true : undefined],
+    ['distance', r.distance],
+    ['metric', r.metric],
+    ['vrf', text(r.vrf)],
+    ['name', text(r.name)],
+  ]);
+}
+
+function compareRoutes(a: Route, b: Route): number {
+  const va = a.vrf || '';
+  const vb = b.vrf || '';
+  if (va !== vb) return va < vb ? -1 : 1;
+  const pa = parsePrefix(a.prefix);
+  const pb = parsePrefix(b.prefix);
+  if (pa && pb) {
+    const c = pa.version !== pb.version ? pa.version - pb.version : comparePrefix(pa, pb);
+    if (c) return c;
+  } else if (a.prefix !== b.prefix) return a.prefix < b.prefix ? -1 : 1;
+  const d = (a.distance === undefined ? 0 : a.distance) - (b.distance === undefined ? 0 : b.distance);
+  if (a.distance !== b.distance) return a.distance === undefined ? -1 : b.distance === undefined ? 1 : d;
+  const va2 = a.via || '';
+  const vb2 = b.via || '';
+  const pv = parsePrefix(va2, false);
+  const pw = parsePrefix(vb2, false);
+  if (pv && pw && pv.version === pw.version) {
+    const c = compareAddr(pv, pw);
+    if (c) return c;
+  } else if (va2 !== vb2) return va2 < vb2 ? -1 : 1;
+  const ia = a.iface || '';
+  const ib = b.iface || '';
+  if (ia !== ib) return compareNames(ia, ib);
+  if (a.metric !== b.metric) return (a.metric === undefined ? -1 : b.metric === undefined ? 1 : a.metric - b.metric);
+  return (a.name || '') < (b.name || '') ? -1 : (a.name || '') > (b.name || '') ? 1 : 0;
+}
+
+/** A generic registry service (`services.<id>`): its parameters and lists as written, secrets never. */
+function genericService(def: SvcDef, inst: { values: SvcValues; lists: { [k: string]: Array<{ [k: string]: unknown }> } }, notRep: DcFinding[]): DcObj {
+  const e: Array<[string, DcValue | undefined]> = [];
+  const param = (p: SvcParam, values: SvcValues, where: string): [string, DcValue] | null => {
+    const v = values[p.key];
+    if (v === undefined) return null;
+    if (p.type === 'secret') {
+      notRep.push({ what: where + '.' + p.key, why: 'a secret is set; it is never exported' });
+      return null;
+    }
+    const x = plain(v);
+    return x === undefined ? null : [p.key, x];
+  };
+  for (const p of def.params) {
+    const x = param(p, inst.values, 'services.' + def.id);
+    if (x) e.push(x);
+  }
+  for (const l of def.lists || []) {
+    const rows = inst.lists[l.key];
+    if (!rows) continue;
+    e.push([l.key, rows.map((row) => obj(l.params.map((p) => param(p, row, `services.${def.id}.${l.key}`)).filter((x): x is [string, DcValue] => !!x)))]);
+  }
+  return obj(e);
+}
+
+/** DHCP scopes and DNS settings of a server (custom services of their own). */
+function netServices(model: Model, dev: Device, out: Array<[string, DcValue]>): void {
+  const ns = dev.netServices;
+  if (!ns) return;
+  if (ns.dhcp) {
+    const scopes = ns.dhcp.scopes.map((sc) => {
+      const net = sc.network ? model.index.networks.get(sc.network) : undefined;
+      return {
+        key: (net && net.cidr) || sc.network || sc.range || '',
+        v: obj([
+          ['network', net && net.cidr ? net.cidr : undefined],
+          ['range', sc.range],
+          ['gateway', sc.gateway],
+          ['dns', sc.dns.length ? sc.dns.slice() : undefined],
+          ['lease_seconds', sc.lease !== undefined ? Math.round(sc.lease / 1000) : undefined],
+          ['exclude', sc.exclude.length ? sc.exclude.slice() : undefined],
+          ['reservations', sc.reservations.length ? sc.reservations.slice().sort((a, b) => (a.mac < b.mac ? -1 : a.mac > b.mac ? 1 : 0)).map((r) => obj([['mac', r.mac], ['ip', r.ip]])) : undefined],
+          ['domain', sc.domain],
+        ]),
+      };
+    });
+    scopes.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    out.push(['dhcp', obj([['scopes', scopes.map((s) => s.v)]])]);
+  }
+  if (ns.dns) {
+    out.push([
+      'dns',
+      obj([
+        ['listen', ns.dns.listen],
+        ['forwarders', ns.dns.forwarders.length ? ns.dns.forwarders.slice() : undefined],
+        ['reverse_zones', ns.dns.reverse.length ? ns.dns.reverse.slice().sort() : undefined],
+        [
+          'zones',
+          ns.dns.zones.length
+            ? ns.dns.zones
+                .slice()
+                .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+                .map((z) => obj([['name', z.name], ['records', z.records.map((r) => obj([['name', r.name], ['type', r.type], ['value', r.value]]))]]))
+            : undefined,
+        ],
+      ]),
+    ]);
+  }
+}
+
+/** The routing services of the device (`protocols`): enabled ones with their parameters and their bindings from the relations. */
+function protocolsBlock(model: Model, dev: Device, notRep: DcFinding[]): DcObj | undefined {
+  if (!dev.services.length) return undefined;
+  const items: Array<[string, DcValue]> = [];
+  for (const s of dev.services.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const def = model.services.get(s.id);
+    if (!def || !def.builtin) {
+      notRep.push({ what: 'protocols.' + s.id, why: 'a protocol defined in the model itself: its parameters are free-form and not exported' });
+      continue;
+    }
+    const e: Array<[string, DcValue | undefined]> = [];
+    const v = serviceValues(s, paramsAt(def, 'device'));
+    for (const x of v.entries) e.push([x[0], x[1]]);
+    if (s.routerId) e.push(['router_id', s.routerId.text]);
+    const b = def.sessions ? bindings(model, dev, def, notRep) : [];
+    if (b.length) e.push(['interfaces', b]);
+    if (s.policy) notRep.push({ what: 'protocols.' + s.id + '.policy', why: 'route policy lists (advertise, redistribute, import and export filters) are not part of the document' });
+    items.push([s.id, obj(e)]);
+  }
+  return items.length ? obj(items) : undefined;
+}
+
+/** The device's configuration as a tree, or why it cannot be made. */
+export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceConfigOptions = {}): DeviceConfigResult {
+  const dev = model.index.devices.get(deviceId);
+  if (!dev) return { device: deviceId, config: null, blockers: [{ what: 'device', why: `"${deviceId}" is not a device of the model` }], notRepresented: [] };
+  const blockers: DcFinding[] = [];
+  const notRep: DcFinding[] = [];
+  for (const e of (opts.errors || []).slice(0, 10)) blockers.push({ what: 'model', why: 'the model has an error on this device: ' + e });
+
+  // references the document writes must resolve (a dangling one would be written as if it were configuration)
+  const ifaceIds = new Set<string>(dev.interfaces.map((i) => i.id).concat(dev.logical.map((i) => i.id)));
+  if (dev.routerId && !dev.routerId.address) blockers.push({ what: 'router_id', why: `"${dev.routerId.text}" does not resolve to an address` });
+  for (const r of dev.routes) if (r.iface !== undefined && !ifaceIds.has(r.iface)) blockers.push({ what: `routes.${r.prefix}.interface`, why: `"${r.iface}" is no interface of the device` });
+  for (const i of dev.logical) for (const m of i.members) if (!ifaceIds.has(m)) blockers.push({ what: `interfaces.${i.id}.members`, why: `"${m}" is no interface of the device` });
+
+  const feat = (opts.features || legacyFeatures)(model, dev);
+  blockers.push(...feat.blockers);
+  notRep.push(...feat.notRepresented);
+
+  const physical = dev.interfaces.slice().sort((a, b) => compareNames(a.id, b.id));
+  const logical = dev.logical.filter((i) => i.type !== 'bridge' && i.derived === undefined).sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : compareNames(a.id, b.id)));
+  for (const i of dev.logical) if (i.type === 'vnic' || i.type === 'veth' || i.type === 'bridge') notRep.push({ what: `interfaces.${i.id}`, why: `a ${i.type} interface belongs to virtualization, which is not part of the document` });
+  const exported = logical.filter((i) => i.type !== 'vnic' && i.type !== 'veth');
+  const defs = model.services;
+  const interfaces = physical.map((i) => interfaceEntry(model, dev, i, true, defs, notRep)).concat(exported.map((i) => interfaceEntry(model, dev, i, false, defs, notRep)));
+
+  const vlanSet = new Set<number>();
+  for (const i of physical.concat(exported)) {
+    for (const v of vlanIds(i.vlans)) vlanSet.add(v);
+    if (i.vlan !== undefined) vlanSet.add(i.vlan);
+    if (i.native !== undefined) vlanSet.add(i.native);
+  }
+  const vlans = Array.from(vlanSet).filter((v) => v >= 1 && v <= VLAN_MAX).sort((a, b) => a - b);
+
+  const vrfSet = new Set<string>();
+  for (const i of physical.concat(exported)) if (i.vrf) vrfSet.add(i.vrf);
+  for (const r of dev.routes) if (r.vrf) vrfSet.add(r.vrf);
+
+  const routes = dev.routes.slice().sort(compareRoutes).map(routeEntry);
+
+  // services of the registry (generic ones), then the DHCP and DNS servers
+  const svc: Array<[string, DcValue]> = [];
+  const apps = dev.appServices;
+  if (apps) {
+    for (const def of SERVICES) {
+      const inst = apps.get(def.id);
+      if (!inst || def.id === 'nat' || def.id === 'inspection' || def.id === 'separation') continue;
+      if (def.custom) {
+        notRep.push({ what: 'services.' + def.id, why: `${def.label} has its own structure, which the document does not carry yet` });
+        continue;
+      }
+      svc.push([def.id, genericService(def, inst, notRep)]);
+    }
+  }
+  netServices(model, dev, svc);
+  if (dev.vpn) notRep.push({ what: 'services.vpn', why: 'a VPN gateway’s tunnels and protected networks are not part of the document yet' });
+  if (dev.wireless) notRep.push({ what: 'services.wireless', why: 'Wi-Fi networks are not part of the document yet (a passphrase is a secret and is never exported)' });
+  if (dev.hypervisor) notRep.push({ what: 'services.hypervisor', why: 'virtualization is not part of the document' });
+  if (dev.containerEngine) notRep.push({ what: 'services.container_engine', why: 'virtualization is not part of the document' });
+  if (dev.applications && dev.applications.length) notRep.push({ what: 'services.applications', why: 'application instances are traffic of the model, not device configuration' });
+  if (dev.dnsNames.length) notRep.push({ what: 'dns_names', why: 'the names of the device’s interfaces are DNS records, not part of the document' });
+  if (dev.management.length) notRep.push({ what: 'management', why: 'management interfaces are not part of the document yet' });
+  if (dev.portPairs.length) notRep.push({ what: 'port_pairs', why: 'inline port pairs are not part of the document yet' });
+
+  const protocols = protocolsBlock(model, dev, notRep);
+  const snoop = dev.snooping && dev.snooping.length ? dev.snooping.map((s) => obj([['vlans', s.from === s.to ? String(s.from) : `${s.from}-${s.to}`], ['enabled', s.enabled]])) : undefined;
+
+  const list = (f: DcFinding[]): DcFinding[] => {
+    const seen = new Set<string>();
+    return f
+      .filter((x) => (seen.has(x.what + '\n' + x.why) ? false : (seen.add(x.what + '\n' + x.why), true)))
+      .sort((a, b) => (a.what < b.what ? -1 : a.what > b.what ? 1 : a.why < b.why ? -1 : a.why > b.why ? 1 : 0));
+  };
+  const notRepresented = list(notRep);
+  const sortedBlockers = list(blockers);
+  if (sortedBlockers.length) return { device: dev.id, config: null, blockers: sortedBlockers, notRepresented };
+
+  const top: Array<[string, DcValue | undefined]> = [
+    ['schema_version', DEVICE_CONFIG_VERSION],
+    ['id', dev.id],
+    ['hostname', dev.hostname],
+    ['type', dev.type],
+    ['mode', dev.mode],
+    ['router_id', dev.routerId ? dev.routerId.text : undefined],
+    ['vrfs', vrfSet.size ? Array.from(vrfSet).sort() : undefined],
+    ['vlans', vlans.length ? vlanItems(vlans) : undefined],
+    ['interfaces', interfaces.length ? interfaces : undefined],
+    ['routes', routes.length ? routes : undefined],
+    ['igmp_mld_snooping', snoop],
+    ['dns_servers', dev.dnsServers && dev.dnsServers.length ? dev.dnsServers.slice() : undefined],
+    ['protocols', protocols],
+    ['services', svc.length ? obj(svc) : undefined],
+  ];
+  for (const e of feat.entries) top.push(e);
+  top.push(['not_represented', notRepresented.length ? notRepresented.map((f) => obj([['what', f.what], ['why', f.why]])) : undefined]);
+  return { device: dev.id, config: obj(top), blockers: [], notRepresented };
+}
+
+/** A tree value as plain JavaScript (for tests and diffs): mappings become objects in entry order. */
+export function dcPlain(v: DcValue): unknown {
+  if (isObj(v)) return Object.fromEntries(v.entries.map(([k, x]) => [k, dcPlain(x)]));
+  if (Array.isArray(v)) return v.map(dcPlain);
+  return v;
+}
+
+/**
+ * The messages of the errors that are about one device: an issue's path starts with `devices.<id>` (a device id may
+ * contain dots, so the longest device id that fits the path owns it).
+ */
+export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: string; message: string }>, deviceIds: readonly string[], id: string): string[] {
+  const owner = (path: string): string | null => {
+    let best: string | null = null;
+    for (const d of deviceIds) {
+      const p = 'devices.' + d;
+      if ((path === p || path.indexOf(p + '.') === 0 || path.indexOf(p + '[') === 0) && (best === null || d.length > best.length)) best = d;
+    }
+    return best;
+  };
+  return issues.filter((x) => x.severity === 'error' && owner(x.path) === id).map((x) => `${x.path}: ${x.message}`);
+}
