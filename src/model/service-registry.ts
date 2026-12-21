@@ -67,6 +67,8 @@ export interface SvcList {
   /** what one entry is called ("rule", "network") */
   item: string;
   required?: boolean;
+  /** an earlier form, still read (for its conversion) but no longer edited: what replaced it */
+  legacy?: string;
   params: SvcParam[];
 }
 
@@ -237,11 +239,12 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     id: 'nat',
     label: 'NAT',
     badge: 'NAT',
-    help: 'Translates addresses between its inside and outside interfaces.',
-    support: { level: 'modeled', does: 'PAT, source NAT and destination NAT (port forwarding) between its inside and outside interfaces, with the translations for the replies.', not: 'ALGs, hairpinning, port-block allocation.' },
+    help: 'Translates addresses between its inside and outside interfaces, by the device’s NAT rules.',
+    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of TCP and UDP between its inside and outside interfaces, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ICMP and other protocols, ALGs, hairpinning, port-block allocation.' },
     types: ['router', 'switch', 'firewall', 'load_balancer', 'vpn_gateway', 'vm', 'system'],
     needs: (c) => (!c.l3Forward ? 'NAT is a Layer 3 forwarder’s: it routes nothing' : null),
     params: [
+      { key: 'enabled', label: 'Enabled', type: 'bool', help: 'Yes: its NAT rules are applied; no: nothing is translated (the rules are kept); empty: not stated, not simulated.' },
       { key: 'inside', label: 'Inside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the private side.' },
       { key: 'outside', label: 'Outside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the public side.' },
     ],
@@ -250,7 +253,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
         key: 'rules',
         label: 'Rules',
         item: 'rule',
-        required: true,
+        legacy: 'the device’s nat_rules',
         params: [
           { key: 'type', label: 'Type', type: 'enum', required: true, options: [{ id: 'pat', label: 'PAT (source, many to one)' }, { id: 'snat', label: 'Source NAT' }, { id: 'dnat', label: 'Destination NAT (port forward)' }], help: 'What it translates.' },
           { key: 'source', label: 'Source', type: 'prefix', required: (v) => v.type !== 'dnat', when: (v) => v.type !== 'dnat', help: 'The inside addresses it translates (a prefix or any).', placeholder: '192.168.1.0/24' },

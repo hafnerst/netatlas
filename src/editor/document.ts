@@ -27,6 +27,7 @@ import { APP_PARAMS } from '../model/applications';
 import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, partName } from '../model/cable-parts';
+import { RULESET_KINDS, RulesetKind, nextId, parseRowId } from '../model/ruleset';
 import type { PartKind } from '../model/types';
 import { flowText } from '../yaml/write';
 import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, mapNode, nullNode, numNode, seqNode, strNode } from '../yaml/parse';
@@ -876,6 +877,10 @@ export class ModelDoc {
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'observe') return 'expObserve';
     if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'rules') return 'policyRule';
     if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'zones') return 'policyZone';
+    if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'filter_groups') return 'filterGroup';
+    if (path.length === 7 && typeof path[6] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'filter_groups' && path[5] === 'bind') return 'filterBind';
+    if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'communication_matrix') return 'cmRow';
+    if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'nat_rules') return 'natRow';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'port_pairs') return 'portPair';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'devices' && path[2] === 'opaque_transit') return 'opaqueTransit';
     // an interconnect's technology or protocol, an endpoint
@@ -2192,11 +2197,93 @@ export class ModelDoc {
     });
   }
 
-  /** A device's network policy, started with the default action chosen (`policy: {default: …}`); one undo step. */
-  addNetPolicy(devIndex: number, def: 'permit' | 'deny'): void {
-    this.change('Add network policy', () => {
-      this.setAt(['devices', devIndex, 'policy'], mapNode([['default', strNode(def)]]), this.orderFor(['devices', devIndex]));
+  /**
+   * A device's ACL / firewall policy, started with the default action chosen: enabled, that default action and one
+   * filter group `all` bound inbound on every interface (`policy: {enabled: true, default_action: …, filter_groups: …}`);
+   * one undo step.
+   */
+  addNetPolicy(devIndex: number, def: 'allow' | 'deny'): void {
+    this.change('Add policy', () => {
+      const group = mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true);
+      this.setAt(['devices', devIndex, 'policy'], mapNode([['enabled', boolNode(true)], ['default_action', strNode(def)], ['filter_groups', seqNode([group])]]), this.orderFor(['devices', devIndex]));
     });
+  }
+
+  /** Every ruleset row id written in the model (communication_matrix and nat_rules of every device). */
+  rulesetIds(): string[] {
+    const out: string[] = [];
+    const devs = this.root.entries.get('devices');
+    if (devs && devs.value.kind === 'seq')
+      for (const dn of devs.value.items) {
+        if (dn.kind !== 'map') continue;
+        for (const rs of RULESET_KINDS) {
+          const rl = dn.entries.get(rs);
+          if (rl && rl.value.kind === 'seq') for (const rn of rl.value.items) {
+            const v = rn.kind === 'map' ? rn.entries.get('id') : undefined;
+            const t = v ? scalarText(v.value) : undefined;
+            if (t) out.push(t);
+          }
+        }
+      }
+    return out;
+  }
+
+  /** Add a row at the end of a device's ruleset with a new id (nothing else is chosen for the user); returns its index. One undo step. */
+  addRulesetRow(devIndex: number, kind: RulesetKind): number {
+    return this.change(kind === 'communication_matrix' ? 'Add communication matrix row' : 'Add NAT rule', () => {
+      const id = nextId(kind, this.rulesetIds());
+      const list = this.ensureSeq(['devices', devIndex, kind], false, KEY_ORDER.device);
+      list.items.push(mapNode([['id', strNode(id)]], true));
+      return list.items.length - 1;
+    });
+  }
+
+  /** Give every row without an id, and every row whose id another row has too, a new one (in the model's order). One undo step; returns how many. */
+  assignRulesetIds(): number {
+    const devs = this.root.entries.get('devices');
+    if (!devs || devs.value.kind !== 'seq') return 0;
+    const todo: Array<{ path: Path; kind: RulesetKind }> = [];
+    const seen = new Set<string>();
+    devs.value.items.forEach((dn, di) => {
+      if (dn.kind !== 'map') return;
+      for (const rs of RULESET_KINDS) {
+        const rl = dn.entries.get(rs);
+        if (rl && rl.value.kind === 'seq') rl.value.items.forEach((rn, k) => {
+          const v = rn.kind === 'map' ? rn.entries.get('id') : undefined;
+          const t = v ? scalarText(v.value) : undefined;
+          const p = t ? parseRowId(t) : null;
+          if (!t || !p || p.kind !== rs || seen.has(t)) todo.push({ path: ['devices', di, rs, k], kind: rs });
+          else seen.add(t);
+        });
+      }
+    });
+    if (!todo.length) return 0;
+    this.change('Assign missing ids', () => {
+      const ids = Array.from(seen);
+      for (const t of todo) {
+        const id = nextId(t.kind, ids);
+        ids.push(id);
+        const n = this.get(t.path);
+        if (n && n.kind === 'map') setKey(n, 'id', strNode(id), KEY_ORDER[t.kind === 'communication_matrix' ? 'cmRow' : 'natRow']);
+      }
+    });
+    return todo.length;
+  }
+
+  /** A copied device's rows get new ids (ids are unique in the model). */
+  private reIdRows(copy: YNode): void {
+    if (copy.kind !== 'map') return;
+    const ids = this.rulesetIds();
+    for (const rs of RULESET_KINDS) {
+      const rl = copy.entries.get(rs);
+      if (!rl || rl.value.kind !== 'seq') continue;
+      for (const rn of rl.value.items) {
+        if (rn.kind !== 'map') continue;
+        const id = nextId(rs, ids);
+        ids.push(id);
+        setKey(rn, 'id', strNode(id), KEY_ORDER[rs === 'communication_matrix' ? 'cmRow' : 'natRow']);
+      }
+    }
   }
 
   /** Add an experiment (its name and duration; actions and observations are added to it after); returns its index. One undo step. */
@@ -2883,6 +2970,7 @@ export class ModelDoc {
         const old = scalarText((copy.entries.get('id') as { value: YNode }).value) || kind;
         setKey(copy, 'id', strNode(this.uniqueId(old)));
       }
+      if (kind === 'device') this.reIdRows(copy);
       const seq = this.section(kind) as YSeq;
       seq.items.splice(index + 1, 0, copy);
       return index + 1;
@@ -3129,13 +3217,25 @@ export class ModelDoc {
       return t === `${id}:${iface}`;
     };
     if ((kind === 'device' || kind === 'link' || kind === 'relation' || kind === 'group') && iface === undefined) scalarRefs('failure_domains', 'members', (t) => t === id);
+    // a ruleset row's relation (the relation it serves)
+    if (kind === 'relation') {
+      const devs = this.root.entries.get('devices');
+      if (devs && devs.value.kind === 'seq')
+        devs.value.items.forEach((dn, di) => {
+          for (const rs of ['communication_matrix', 'nat_rules']) {
+            const rl = dn.kind === 'map' ? dn.entries.get(rs) : undefined;
+            if (rl && rl.value.kind === 'seq') rl.value.items.forEach((rn, k) => {
+              const v = rn.kind === 'map' ? rn.entries.get('relation') : undefined;
+              if (v && scalarText(v.value) === id) out.push(['devices', di, rs, k, 'relation']);
+            });
+          }
+        });
+    }
     // a network policy: a rule's source and destination (a device, device:interface, a network), its in and out, a zone's interfaces (its own device's)
     if (kind === 'device' || kind === 'network') {
       const devs = this.root.entries.get('devices');
       if (devs && devs.value.kind === 'seq') {
         devs.value.items.forEach((dn, di) => {
-          const pol = dn.kind === 'map' ? dn.entries.get('policy') : undefined;
-          if (!pol || pol.value.kind !== 'map') return;
           const own = dn.kind === 'map' && scalarText((dn.entries.get('id') || { value: nullNode() }).value) === id;
           const scan = (n: YNode | undefined, p: Path, match: (t: string) => boolean): void => {
             if (!n) return;
@@ -3145,6 +3245,25 @@ export class ModelDoc {
             } else if (n.kind === 'seq') n.items.forEach((x, k) => scan(x, p.concat(k), match));
           };
           const obj = (t: string): boolean => (kind === 'network' ? t === id : iface === undefined ? t === id || t.split(':')[0] === id : t === `${id}:${iface}`);
+          // the rulesets' rows: s-host and d-host name an object (kept as a link); ingress, egress, network-interface an interface of their own device
+          for (const rs of ['communication_matrix', 'nat_rules']) {
+            const rl = dn.kind === 'map' ? dn.entries.get(rs) : undefined;
+            if (!rl || rl.value.kind !== 'seq') continue;
+            rl.value.items.forEach((rn, k) => {
+              if (rn.kind !== 'map') return;
+              for (const key of ['s-host', 'd-host']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, rs, k, key], obj);
+              if (kind === 'device' && own && iface !== undefined) for (const key of ['ingress', 'egress', 'network-interface']) scan((rn.entries.get(key) || { value: undefined }).value, ['devices', di, rs, k, key], (t) => t === iface);
+            });
+          }
+          const pol = dn.kind === 'map' ? dn.entries.get('policy') : undefined;
+          if (!pol || pol.value.kind !== 'map') return;
+          // a filter group's bindings: an interface of its own device
+          const fg = pol.value.entries.get('filter_groups');
+          if (kind === 'device' && own && iface !== undefined && fg && fg.value.kind === 'seq')
+            fg.value.items.forEach((gn, k) => {
+              const bl = gn.kind === 'map' ? gn.entries.get('bind') : undefined;
+              if (bl && bl.value.kind === 'seq') bl.value.items.forEach((bn, j) => bn.kind === 'map' && scan((bn.entries.get('at') || { value: undefined }).value, ['devices', di, 'policy', 'filter_groups', k, 'bind', j, 'at'], (t) => t === iface));
+            });
           const rules = pol.value.entries.get('rules');
           if (rules && rules.value.kind === 'seq') {
             rules.value.items.forEach((rn, k) => {
@@ -3242,9 +3361,10 @@ export class ModelDoc {
       const last = p[p.length - 1];
       const inExpectation = (p[0] === 'expectations' && (last === 'from' || last === 'to' || last === 'boundary' || p[p.length - 2] === 'failure' || last === 'failure')) || (p[0] === 'experiments' && (last === 'target' || last === 'to'));
       // a network policy: an object (device, device:interface, network) in source or destination; an interface of its own device in in, out or a zone
-      const inPolicy = p[0] === 'devices' && p[2] === 'policy';
+      const inPolicy = p[0] === 'devices' && (p[2] === 'policy' || p[2] === 'communication_matrix' || p[2] === 'nat_rules');
       const polKey = inPolicy ? String(typeof last === 'number' ? p[p.length - 2] : last) : '';
-      if (inPolicy && (polKey === 'source' || polKey === 'destination')) {
+      if (inPolicy && polKey === 'relation') nt = newId;
+      else if (inPolicy && (polKey === 'source' || polKey === 'destination' || polKey === 's-host' || polKey === 'd-host')) {
         const c = t.indexOf(':');
         if (c < 0) nt = t === oldId ? newId : t;
         else nt = (t.slice(0, c) === oldId ? newId : t.slice(0, c)) + ':' + (oldIf !== undefined && t.slice(c + 1) === oldIf ? (newIf as string) : t.slice(c + 1));

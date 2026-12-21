@@ -46,7 +46,8 @@ import { VirtualGateway, virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { inspectionBlock, inspectionList } from './inspection';
-import { PolicyFlow, PolicyUnknown, configuredIds, ctxIds, policyDecision, policyKind, relationTransport, undecided } from './policy';
+import { PolicyFlow, PolicyUnknown, policyDecision, policyKind, relationTransport, undecided } from './policy';
+import { dnatFor, natOf, snatFor } from './nat';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
 import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE } from '../model/device-types';
@@ -402,8 +403,24 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
       delete out.dest.iface;
     }
   }
-  // a protocol break: a transfer to one of its listening ports ends there, and the gateway starts the second leg itself
   const main = out.paths[0];
+  // a port forward: the NAT device's DNAT row (analysis/nat.ts, the simulation's) sends it on to the inside address — traced as a second leg from there
+  if (main && main.end.kind === 'reached' && svc && (svc.proto === 'tcp' || svc.proto === 'udp') && svc.port !== undefined) {
+    const nat = natOf(model, main.end.device);
+    const r = nat ? dnatFor(nat, walkDest, svc.proto, svc.port) : null;
+    if (r && r.translationIp) {
+      const toPort = r.translationPort !== undefined ? r.translationPort : svc.port;
+      const note = `DNAT at ${main.end.device} (${r.id}): ${formatAddr(walkDest)}:${svc.port} → ${formatAddr(r.translationIp)}:${toPort}. The translated packet is traced on from ${main.end.device} (its policy on that hop is evaluated in the simulation)`;
+      main.hops[main.hops.length - 1].notes.push(note);
+      main.hops[main.hops.length - 1].nat = 'dnat';
+      if (depthOf(req) < 2) {
+        const leg2 = tracePath(model, { from: main.end.device, to: formatAddr(r.translationIp), service: `${svc.proto}/${toPort}`, _depth: depthOf(req) + 1 } as TraceRequest, ctx);
+        out.legs = [{ note, trace: leg2 }];
+      }
+      return out;
+    }
+  }
+  // a protocol break: a transfer to one of its listening ports ends there, and the gateway starts the second leg itself
   if (main && main.end.kind === 'reached' && main.end.iface !== undefined && svc && svc.proto !== 'icmp' && srcAddr) {
     const g = model.index.devices.get(main.end.device);
     const at = g ? profileAt(g, main.end.iface, svc.proto, svc.port as number) : undefined;
@@ -1209,16 +1226,7 @@ function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: 
  */
 function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[]): string | null {
   if (!policyKind(w.model, dev)) return null;
-  // (the owner of an address: the traced end's device when it holds it, else its one holder; several and no traced end: not known)
-  const owner = (a: IpAddr | undefined, end: string | undefined): string | null => {
-    if (!a) return null;
-    const h = holders(w.model, a, w.ctx, null);
-    const devs = h.map((x) => x.device).filter((x, k, all) => all.indexOf(x) === k);
-    return end !== undefined && devs.indexOf(end) >= 0 ? end : devs.length === 1 ? devs[0] : null;
-  };
-  // (a device spec's addresses: what the routing context has acquired — a snapshot's, the simulation's leases — else the configured model's, its runtime ones unknown)
-  const ids = w.ctx.leases ? ctxIds(w.model, w.ctx) : configuredIds(w.model, w.ctx);
-  const flow: PolicyFlow = { src: w.src, dst: w.dest, proto: w.svc ? (w.svc.proto as PolicyFlow['proto']) : 'other', srcDev: owner(w.src, w.srcDev), dstDev: owner(w.dest, w.dnat ? undefined : w.destDev), inIface, outIface, ids };
+  const flow: PolicyFlow = { src: w.src, dst: w.dest, proto: w.svc ? (w.svc.proto as PolicyFlow['proto']) : 'other', inIface, outIface };
   if (w.svc && w.svc.proto !== 'icmp') flow.dport = w.svc.port;
   const d = policyDecision(w.model, dev, flow, !!w.svc || !!w.outer);
   if (!d) return null;
@@ -1226,8 +1234,10 @@ function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: st
   if (undecided(d) && w.und) w.und.push({ device: dev.id, by: d.undecidedBy as PolicyUnknown, text: d.text });
   if (undecided(d) || d.permit) {
     notes.push(d.text);
+    for (const l of d.logged || []) notes.push(l);
     return null;
   }
+  for (const l of d.logged || []) notes.push(l);
   return d.text;
 }
 
@@ -1256,7 +1266,7 @@ function inspectionDenied(w: Walk, dev: Device, notes: string[]): string | null 
 function forwardDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[]): string | null {
   const c = capabilities(dev);
   if (c.securityGateway) return policyDenied(w, dev, inIface, outIface, notes);
-  // a network policy: a router's or Layer 3 switch's `policy:`, a firewall's (explicit, or its relations and allow list), as the simulation applies it
+  // a policy: a router's, Layer 3 switch's or firewall's communication matrix (or not evaluated), as the simulation applies it
   const np = networkPolicyDenied(w, dev, inIface, outIface, notes);
   if (np) return np;
   if (c.vpnOnlyTransit && dev.vpn) {
@@ -1851,7 +1861,7 @@ export function traceText(t: Trace, back?: Trace | null): string {
     else desc(back);
   }
   lines.push('');
-  lines.push('Model-based approximation: computed from the routes and adjacencies in the model, not a simulation of the protocols. A written network policy (a router’s, a Layer 3 switch’s or a firewall’s), a firewall’s implicit policy (the relations through it and its allow list, by the service you give), a Security gateway’s policy, a VPN gateway’s tunnels and paired ports are considered; NAT for container bridges (SNAT out of the host, DNAT to published ports) and the NAT service’s source translation (PAT, SNAT; not its port forwarding).');
+  lines.push('Model-based approximation: computed from the routes and adjacencies in the model, not a simulation of the protocols. The communication matrices of enabled policies (a router’s, a Layer 3 switch’s or a firewall’s, by the service you give; a policy not stated is not evaluated), a Security gateway’s policy, a VPN gateway’s tunnels and paired ports are considered; NAT for container bridges (SNAT out of the host, DNAT to published ports) and the NAT rows (source translation noted, a port forward traced on).');
   return lines.join('\n');
 }
 
@@ -1871,16 +1881,16 @@ function cmpStr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** A NAT service translating the walk's source on its way from an inside to an outside interface: said in the hop. */
+/** A NAT row translating the walk's source on its way from its interface out of an outside one (analysis/nat.ts, the simulation's rows): said in the hop. */
 function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: Hop): void {
-  const n = dev.appServices ? dev.appServices.get('nat') : undefined;
-  if (!n || !w.src) return;
-  const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
-  if (list(n.values.inside).indexOf(inIface) < 0 || list(n.values.outside).indexOf(outIface) < 0) return;
-  const src = w.src;
-  const rule = (n.lists.rules || []).find((r) => (r.type === 'pat' || r.type === 'snat') && (r.source === 'any' || (typeof r.source === 'string' && ((p) => !!p && p.version === src.version && inPrefix(p, src))(parsePrefix(r.source, false)))));
-  if (!rule) return;
-  const to = typeof rule.to === 'string' ? rule.to : hop.outAddr || 'its outside address';
+  const nat = natOf(w.model, dev.id);
+  if (!nat || !w.src) return;
+  // (a row is TCP or UDP: with a service, that one's; without one, the first that translates TCP or UDP, said so)
+  if (w.svc && w.svc.proto !== 'tcp' && w.svc.proto !== 'udp') return;
+  const protos = w.svc ? [w.svc.proto] : ['tcp', 'udp'];
+  let rule = null;
+  for (const p of protos) if (!rule) rule = snatFor(nat, inIface, outIface, w.src, p);
+  if (!rule || !rule.translationIp) return;
   hop.nat = 'snat';
-  hop.notes.push(`${rule.type === 'pat' ? 'PAT' : 'SNAT'}: source ${formatAddr(src)} → ${to} (${dev.id}'s NAT, ${inIface} → ${outIface})`);
+  hop.notes.push(`${rule.natNet ? 'PAT' : 'SNAT'}: source ${formatAddr(w.src)} → ${formatAddr(rule.translationIp)} (${dev.id}'s NAT, ${inIface} → ${outIface}: ${rule.id}${w.svc ? '' : `, ${(rule.proto || '').toUpperCase()}`})`);
 }

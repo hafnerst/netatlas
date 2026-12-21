@@ -26,10 +26,11 @@
 #
 # The core routes inside each VRF only: traffic between the zones, and to
 # the Internet, leaves it through the zone's transit VLAN (110, 120, 130) on
-# the one trunk to the DSL router, whose policy decides. The policy is the
-# relations through it: each zone's devices may open HTTPS to the Internet
-# (the web server), nothing else crosses between zones (default action:
-# drop). So Guest and IoT reach the Internet but neither Internal nor each
+# the one trunk to the DSL router, whose policy decides. Its communication
+# matrix lets each zone's devices open HTTPS to the Internet (the web
+# server, one row per zone), and nothing else crosses between zones (default
+# action: deny). Its NAT rules translate each zone's TCP and UDP to the
+# public address (PAT: a SNAT row whose s-host names the zone's network). So Guest and IoT reach the Internet but neither Internal nor each
 # other, and IoT can't open anything in Internal (the NAS). Management
 # (VLAN 99: the access points, the distribution switch) is routed with
 # Internal only.
@@ -139,10 +140,9 @@ devices:
     group: basement
     services:
       nat:
+        enabled: true
         inside: [lan.110, lan.120, lan.130]
         outside: [wan]
-        rules:
-          - {type: pat, source: 192.168.0.0/16}
       dns:
         zones:
           - {name: home.arpa}
@@ -160,6 +160,67 @@ devices:
       - {prefix: 192.168.99.0/24, via: 10.0.10.2, name: management}
       - {prefix: 192.168.20.0/24, via: 10.0.20.2, name: IoT}
       - {prefix: 192.168.30.0/24, via: 10.0.30.2, name: Guest}
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: all, bind: [{at: ANY, dir: in}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: internal
+        s-ip: 192.168.10.0/24
+        s-port: ANY
+        d-host: web
+        d-ip: 203.0.113.80/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.110
+        egress: wan
+        description: internal opens HTTPS to the Internet
+        filter-group: all
+        source: the house's zone plan
+        relation: web-internal
+      - id: cm-2
+        s-host: iot
+        s-ip: 192.168.20.0/24
+        s-port: ANY
+        d-host: web
+        d-ip: 203.0.113.80/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.120
+        egress: wan
+        description: iot opens HTTPS to the Internet
+        filter-group: all
+        source: the house's zone plan
+        relation: web-iot
+      - id: cm-3
+        s-host: guest
+        s-ip: 192.168.30.0/24
+        s-port: ANY
+        d-host: web
+        d-ip: 203.0.113.80/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: lan.130
+        egress: wan
+        description: guest opens HTTPS to the Internet
+        filter-group: all
+        source: the house's zone plan
+        relation: web-guest
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: internal, d-host: ANY, translation-ip: 203.0.113.10, p-type: TCP, network-interface: lan.110}
+      - {id: nat-2, nat-type: SNAT, s-host: internal, d-host: ANY, translation-ip: 203.0.113.10, p-type: UDP, network-interface: lan.110}
+      - {id: nat-3, nat-type: SNAT, s-host: iot, d-host: ANY, translation-ip: 203.0.113.10, p-type: TCP, network-interface: lan.120}
+      - {id: nat-4, nat-type: SNAT, s-host: iot, d-host: ANY, translation-ip: 203.0.113.10, p-type: UDP, network-interface: lan.120}
+      - {id: nat-5, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: 203.0.113.10, p-type: TCP, network-interface: lan.130}
+      - {id: nat-6, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: 203.0.113.10, p-type: UDP, network-interface: lan.130}
   - id: core
     label: core (Layer 3 switch)
     type: switch

@@ -526,7 +526,7 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
         if (said.indexOf(line) < 0) said.push(line);
       }
     });
-    // (what a filtering device could not decide, as recorded: a service, a source, or which device an address is)
+    // (what a filtering device could not decide, as recorded: a service, a source, a source port, or nothing input gives: not evaluated)
     for (const h of p.hops) for (const u of h.why && h.why.policyUndecided ? h.why.policyUndecided : []) {
       unknown = true;
       filters.add(u.device);
@@ -539,11 +539,18 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
   }
   if (!filters.size) return { id: 'policy', verdict: 'satisfied', text: 'No modeled policy on the path', detail: [], refs: [] };
   // undecided is never permitted: indeterminate, saying what it lacks
-  if (unknown && lacks.indexOf('identity') >= 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by which device an address is (one taken at runtime, or one several devices have): not established here — analyze a simulation snapshot, or name the address`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
+  // not evaluated (a policy not stated, a row that can't be evaluated): no input decides it — reached is not allowed
+  if (unknown && lacks.indexOf('not-evaluated') >= 0) {
+    const ne: string[] = [];
+    for (const p of t.paths) for (const h of p.hops) for (const u of h.why && h.why.policyUndecided ? h.why.policyUndecided : []) if (u.by === 'not-evaluated' && ne.indexOf(u.device) < 0) ne.push(u.device);
+    return { id: 'policy', verdict: 'indeterminate', text: `The policy of ${ne.join(', ')} is not evaluated: reaching the destination does not show that it is allowed`, detail: said, refs: ne.map((x) => 'device:' + x) };
+  }
   if (unknown && lacks.indexOf('source') >= 0 && lacks.indexOf('service') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the source address: give a source to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   if (unknown && lacks.indexOf('source-port') >= 0 && lacks.indexOf('service') < 0 && lacks.indexOf('source') < 0) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} decide${filters.size === 1 ? 's' : ''} by the client's source port, which it chooses at run time: not established by a static check — the simulation decides it per packet`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
   if (unknown || (!svc && filters.size)) return { id: 'policy', verdict: 'indeterminate', text: `${Array.from(filters).join(', ')} filter${filters.size === 1 ? 's' : ''} by service: give a service (or an application) to evaluate the decision`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
-  return { id: 'policy', verdict: 'satisfied', text: `Permitted by ${Array.from(filters).join(', ')}`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
+  // INSPECT: passed for further inspection by the device, which is not simulated — said with the verdict
+  const inspected = said.filter((x) => x.indexOf('for further inspection') >= 0).map((x) => x.slice(0, x.indexOf(':')));
+  return { id: 'policy', verdict: 'satisfied', text: `Permitted by ${Array.from(filters).join(', ')}${inspected.length ? ` (${inspected.join(', ')}: passed for further inspection by the device, not simulated — reached is not allowed)` : ''}`, detail: said, refs: Array.from(filters).map((x) => 'device:' + x) };
 }
 
 /** The listener layer: does the reached device take the port on the address the traffic arrives at? */

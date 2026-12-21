@@ -50,7 +50,7 @@
  * session timeouts. Pure and deterministic.
  */
 import { IpAddr, parseAddress } from '../../model/ip';
-import { PolicyDecision, policyDecision, undecided, policyStateful } from '../policy';
+import { PolicyDecision, PolicyFlow, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
@@ -61,7 +61,7 @@ import { isLinkLocal6 } from './engine';
 import { L3Iface } from '../net';
 import { Seg, StreamMark, TcpStream, initialSeq, segSpace, segmentLabel, tcpFlagsText, tcpHeaderLen } from './tcp';
 import { Resolved, Target, durationText, ifaceRef, parseTargets, relRef, resolvedText, paramDef } from './params';
-import { PortRule, parsePorts, portsMatch } from '../ports';
+import { PortRule, portsMatch } from '../ports';
 import { Multicast } from './multicast';
 import { NetServicesSim } from './netsvc';
 import { dnsNameKey, dnsNameProblem } from '../../model/dns';
@@ -2464,23 +2464,20 @@ export class Transport {
   }
 
   private filter(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null): boolean {
+    void via;
     const l4 = pkt.l4;
     const dd = this.P.m.index.devices.get(dev);
-    const written = !!(dd && dd.policy);
-    // without a written policy the model's relations (and its demands) are the firewall's implicit policy, and protocols
-    // without ports (and IGMP) pass. A written rule base decides every IP packet it forwards — the relations' and the
-    // tunnels' too, as in the path tracer and the communication check; one without ports (GRE, ESP, IGMP …) as 'other':
-    // the rules with `proto: any` by its addresses, interfaces and zones, else the default action. Only what is scoped to
-    // the link (224.0.0.0/24, ff02::/16, IPv6 link-local) is exempt — routers never forward it; a transparent firewall
-    // passes that control traffic
-    if (!written && (pkt.msg.relation || pkt.rides.length || !l4 || l4.proto === 'other' || l4.proto === 'igmp')) return true;
-    if (pkt.msg.protocol === 'demand' || (written && linkScoped(pkt.dst))) return true;
+    if (!dd) return true;
+    // (analysis/policy.ts decides, as for the path tracer: none — it filters nothing; unstated — passed, not evaluated)
+    const kind = policyKind(this.P.m, dd);
+    if (!kind) return true;
+    // only what is scoped to the link (224.0.0.0/24, ff02::/16, IPv6 link-local) is exempt — routers never forward it; a transparent
+    // firewall passes that control traffic. A protocol without ports (GRE, ESP, IGMP …) is decided by its protocol number
+    if (pkt.msg.protocol === 'demand' || linkScoped(pkt.dst)) return true;
     const proto: 'tcp' | 'udp' | 'icmp' | 'other' = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
     const tab = this.fwTable(dev);
     // (a written policy says whether it is stateful; a firewall's sessions otherwise; a router's policy is stateless)
-    const stateful = dd ? policyStateful(dd, capabilities(dd).firewallPolicy && this.e.params.get('fw-stateful', dev).value === 'on') : false;
-    // traffic between the endpoints of a service relation on its port (a test of it, and its answers) is the relation's
-    const rel = this.relationFor(pkt);
+    const stateful = kind === 'explicit' && policyStateful(dd, capabilities(dd).firewallPolicy && this.e.params.get('fw-stateful', dev).value === 'on');
     const sp = !l4 || proto === 'other' ? 0 : proto === 'icmp' ? l4.echoId || 0 : l4.sport || 0;
     const dp = !l4 || proto === 'other' ? 0 : proto === 'icmp' ? l4.echoId || 0 : l4.dport || 0;
     // (what the log calls a packet without ports: its IP protocol)
@@ -2525,95 +2522,70 @@ export class Transport {
     }
     const opening = proto !== 'tcp' || (flags.indexOf('SYN') >= 0 && flags.indexOf('ACK') < 0);
     const echoReq = proto !== 'icmp' || (!!l4 && (l4.icmpType === 8 || l4.icmpType === 128));
-    // a written network policy: its rules decide each packet (analysis/policy.ts, the engine the path tracer uses)
-    if (dd && dd.policy) {
-      // (a device or interface named by a rule: its effective addresses now — leases, SLAAC — and the source's owner its
-      // sender when the address is the sender's own, so an address two VRFs both have is told apart)
-      const addrs = (x: string): Array<{ iface: string; addr: IpAddr }> => this.e.effectiveAddrs(x);
-      const ids = { addrs, holders: (a: IpAddr) => Array.from(this.e.net.devices.keys()).filter((x) => addrs(x).some((y) => compareAddr(y.addr, a) === 0)) };
-      // (the owners: the source its sender when the address is the sender's own, the destination the device this traffic goes
-      // to — followed from here in its VRF, segment by segment; an address two VRFs have is the one it reaches, never both)
-      const sender = pkt.msg.sender;
-      const srcDev = sender && addrs(sender).some((x) => compareAddr(x.addr, pkt.src) === 0) ? sender : this.e.ownerSeenFrom(dev, from.vrf, pkt.src, from.id);
-      const dstDev = this.e.ownerSeenFrom(dev, to.vrf, pkt.dst, to.id, via);
-      const ports = !!l4 && (proto === 'tcp' || proto === 'udp');
-      const d = policyDecision(this.P.m, dd as Device, { src: pkt.src, dst: pkt.dst, proto, sport: ports ? l4.sport : undefined, dport: ports ? l4.dport : undefined, srcDev, dstDev, inIface: from.id, outIface: to.id, ids }) as PolicyDecision;
-      const logProto = proto === 'other' ? pkt.msg.protocol : proto;
-      // (still undecided — which device an address is can't be told: no rule is applied as if it were known; the packet stops, said)
-      if (undecided(d)) {
-        this.e.note('drop', logProto, dev, '', 'dropped', '', `${dev} drops ${pkt.msg.label}: ${d.text}`, this.e.now, undefined, { cause: this.e.causeOf({ kind: 'policy', policy: { device: dev, action: 'undecided', byDefault: d.byDefault, text: d.text } }, pkt) });
-        return false;
-      }
-      // (stateful: only what opens a flow is decided by the rules; the rest belongs to a session or is dropped)
-      if (d.permit && (!stateful || (opening && echoReq))) {
-        if (stateful) {
-          const flow = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
-          // (an IP protocol without ports: tracked by its address pair, as Linux conntrack's generic protocol is — with UDP's timeout)
-          const s: FwSession = { key: fwd, proto, flow, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule: d.ruleText || 'default permit', timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'icmp' ? 'fw-icmp' : 'fw-udp' };
-          tab.set(fwd, s);
-          this.e.note('table', logProto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${s.rule}, in ${from.id})`);
-        }
-        return true;
-      }
-      const what0 = proto === 'other' || !l4 ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${proto === 'icmp' ? (pkt.dst.version === 4 ? 'ICMP' : 'ICMPv6') + ' ' + (l4.icmpName || '') : proto.toUpperCase() + ' ' + formatAddr(pkt.src) + ':' + l4.sport + ' → ' + formatAddr(pkt.dst) + ':' + l4.dport}`;
-      const why0 = d.permit ? 'it belongs to no session it knows (a stateful policy)' : d.text.replace(/^\S+ denies [^:]*: /, '');
-      const fwAct = capabilities(dd).firewallPolicy ? this.e.params.get('fw-action', dev) : null;
-      const reject = !!fwAct && fwAct.value === 'reject';
-      // (the decision as recorded: the written rule that denied it, or the default; permitted but not of a session it knows)
-      const decided = this.e.causeOf({ kind: 'policy', policy: { device: dev, action: reject ? 'reject' : 'deny', rule: d.permit ? undefined : d.rule, ruleText: d.permit ? 'no session (stateful)' : d.ruleText, byDefault: !d.permit && d.byDefault, text: why0 } }, pkt);
-      this.e.note('drop', logProto, dev, '', reject ? 'rejected' : 'dropped', '', `${dev} ${reject ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}`, this.e.now, undefined, { cause: decided });
-      if (reject) {
-        if (proto === 'tcp') {
-          this.rstFor(dev, pkt, `rejected by ${dev}`, pkt.dst, { reason: 'policy', cause: decided });
-        } else this.e.icmpError(dev, pkt, 'admin', { from, cause: decided });
-      }
+    const ports = !!l4 && (proto === 'tcp' || proto === 'udp');
+    const flow: PolicyFlow = { src: pkt.src, dst: pkt.dst, proto, inIface: from.id, outIface: to.id };
+    if (l4 && l4.num !== undefined) flow.num = l4.num;
+    if (ports) {
+      flow.sport = l4.sport;
+      flow.dport = l4.dport;
+    }
+    if (l4 && proto === 'icmp') {
+      if (l4.icmpType !== undefined) flow.icmpType = l4.icmpType;
+      if (l4.icmpCode !== undefined) flow.icmpCode = l4.icmpCode;
+    }
+    const d = policyDecision(this.P.m, dd as Device, flow) as PolicyDecision;
+    const logProto = proto === 'other' ? pkt.msg.protocol : proto;
+    const what0 = proto === 'other' || !l4 ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${proto === 'icmp' ? (pkt.dst.version === 4 ? 'ICMP' : 'ICMPv6') + ' ' + (l4.icmpName || '') : proto.toUpperCase() + ' ' + formatAddr(pkt.src) + ':' + l4.sport + ' → ' + formatAddr(pkt.dst) + ':' + l4.dport}`;
+    // the rows that log it (LOG_ONLY, the _LOG actions)
+    for (const line of d.logged || []) this.e.note('table', logProto, dev, '', 'logged', '', `${line}: ${what0} (${pkt.msg.label})`);
+    // not evaluated (no policy stated, a row that can't be evaluated) and INSPECT: passed and marked — reached is not allowed;
+    // a stateful policy keeps the flow's session as for a permit, so its replies are the flow's too
+    const unevaluated = notEvaluated(d) || !!d.inspect;
+    if (unevaluated) this.markUnevaluated(dev, pkt, what0, d.text, logProto);
+    if (notEvaluated(d) && !stateful) return true;
+    // (still undecided otherwise — nothing the simulation lacks; kept safe: the packet stops, said)
+    if (undecided(d) && !unevaluated) {
+      this.e.note('drop', logProto, dev, '', 'dropped', '', `${dev} drops ${pkt.msg.label}: ${d.text}`, this.e.now, undefined, { cause: this.e.causeOf({ kind: 'policy', policy: { device: dev, action: 'undecided', byDefault: d.byDefault, text: d.text } }, pkt) });
       return false;
     }
-    // (the implicit policy: only TCP, UDP and ICMP reach here)
-    if (!l4 || proto === 'other') return true;
-    const allow = parsePorts(String(this.e.params.get('fw-allow', dev).value) || 'none');
-    const rules = 'list' in allow ? allow.list : [];
-    const port = proto === 'icmp' ? 0 : (l4.dport as number);
-    if (rel && (!stateful || !opening)) return true;
-    if ((rel || portsMatch(rules, proto, port)) && (!stateful || (opening && echoReq))) {
-      const rule = rel ? `relation ${rel}` : `allow ${proto === 'icmp' ? 'icmp' : proto + '/' + port}`;
+    // (stateful: only what opens a flow is decided by the rows; the rest belongs to a session or is dropped)
+    if (unevaluated && stateful && !(opening && echoReq)) return true;
+    if (d.permit && (!stateful || (opening && echoReq))) {
       if (stateful) {
-        const s: FwSession = { key: fwd, proto, flow: `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule, timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'udp' ? 'fw-udp' : 'fw-icmp' };
+        const flowText = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
+        // (an IP protocol without ports: tracked by its address pair, as Linux conntrack's generic protocol is — with UDP's timeout)
+        const s: FwSession = { key: fwd, proto, flow: flowText, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule: d.ruleId || (notEvaluated(d) ? 'not evaluated' : 'default allow'), timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'icmp' ? 'fw-icmp' : 'fw-udp' };
         tab.set(fwd, s);
-        this.e.note('table', proto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${rule}, in ${from.id})`);
+        this.e.note('table', logProto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${s.rule}, in ${from.id})`);
       }
       return true;
     }
-    // stateless: the answer of a permitted service passes by its source port
-    if (!stateful && proto !== 'icmp' && portsMatch(rules, proto, l4.sport as number)) return true;
-    if (!stateful && proto === 'icmp' && portsMatch(rules, 'icmp', 0)) return true;
-    const action = this.e.params.get('fw-action', dev);
-    const what = `${proto === 'icmp' ? (pkt.dst.version === 4 ? 'ICMP' : 'ICMPv6') + ' ' + (l4.icmpName || '') : proto.toUpperCase() + ' ' + formatAddr(pkt.src) + ':' + l4.sport + ' → ' + formatAddr(pkt.dst) + ':' + l4.dport}`;
-    const why = stateful && !opening ? 'it belongs to no session it knows' : 'no relation of the model and no allow entry permits it';
-    const decided = this.e.causeOf({ kind: 'policy', policy: { device: dev, action: action.value === 'reject' ? 'reject' : 'deny', ruleText: stateful && !opening ? 'no session (stateful)' : 'implicit policy: relations and allow list', byDefault: true, text: why } }, pkt);
-    this.e.note('drop', proto, dev, '', action.value === 'reject' ? 'rejected' : 'dropped', '', `${dev} ${action.value === 'reject' ? 'rejects' : 'drops'} ${what} (${pkt.msg.label}): ${why} (default action ${resolvedText(action)})`, this.e.now, undefined, { cause: decided });
-    if (action.value !== 'reject') return false;
-    if (proto === 'tcp') {
-      this.rstFor(dev, pkt, `rejected by ${dev}`, pkt.dst, { reason: 'policy', cause: decided });
-    } else this.e.icmpError(dev, pkt, 'admin', { from, cause: decided });
+    const why0 = d.permit ? 'it belongs to no session it knows (a stateful policy)' : d.text.replace(/^\S+ (denies|rejects) [^:]*: /, '');
+    // a denying row says drop or reject itself; the default action is answered as the firewall's deny_action says
+    const fwAct = capabilities(dd).firewallPolicy ? this.e.params.get('fw-action', dev) : null;
+    const reject = d.permit ? !!fwAct && fwAct.value === 'reject' : d.byDefault ? !!fwAct && fwAct.value === 'reject' : !!d.reject;
+    // (the decision as recorded: the row that denied it, or the default; permitted but not of a session it knows)
+    const decided = this.e.causeOf({ kind: 'policy', policy: { device: dev, action: reject ? 'reject' : 'deny', rule: d.permit ? undefined : d.ruleId, ruleText: d.permit ? 'no session (stateful)' : d.ruleText, byDefault: !d.permit && d.byDefault, text: why0 } }, pkt);
+    this.e.note('drop', logProto, dev, '', reject ? 'rejected' : 'dropped', '', `${dev} ${reject ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}`, this.e.now, undefined, { cause: decided });
+    if (reject) {
+      if (proto === 'tcp') {
+        this.rstFor(dev, pkt, `rejected by ${dev}`, pkt.dst, { reason: 'policy', cause: decided });
+      } else this.e.icmpError(dev, pkt, 'admin', { from, cause: decided });
+    }
     return false;
   }
 
-  /** The service relation a packet belongs to: between its two ends' devices (either way), on the relation's port. */
-  private relationFor(pkt: Pkt): string | null {
-    const l4 = pkt.l4;
-    if (!l4 || (l4.proto !== 'tcp' && l4.proto !== 'udp')) return null;
-    const a = this.e.ownerOf(pkt.src);
-    const b = this.e.ownerOf(pkt.dst);
-    if (!a || !b) return null;
-    for (const r of this.P.m.relations.slice().sort((x, y) => cmp(x.id, y.id))) {
-      const devs = relationDevices(r);
-      if (devs.indexOf(a) < 0 || devs.indexOf(b) < 0) continue;
-      const t = profileTransport(relationProfile(this.P.m, r).proto);
-      if (t.proto !== l4.proto) continue;
-      if (t.ports.indexOf(l4.dport as number) >= 0 || t.ports.indexOf(l4.sport as number) >= 0) return r.id;
-    }
-    return null;
+  /** flows a device passed unevaluated, said once each */
+  private unevalSaid = new Set<string>();
+
+  /** A packet a device passes without evaluating its policy: marked on the message, said once per device and flow. */
+  markUnevaluated(dev: string, pkt: Pkt, what: string, why: string, logProto: string): void {
+    const marks = pkt.msg.unevaluated || [];
+    if (marks.indexOf(dev) < 0) pkt.msg.unevaluated = marks.concat(dev);
+    const k = `${dev}|${what}`;
+    if (this.unevalSaid.has(k)) return;
+    if (this.unevalSaid.size < 10000) this.unevalSaid.add(k);
+    this.e.note('route', logProto, dev, '', 'not evaluated', '', `${dev} forwards ${what} (${pkt.msg.label}) unevaluated: ${why}`);
   }
 
   private fwTimeout(dev: string, s: FwSession): number {

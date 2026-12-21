@@ -60,7 +60,7 @@ test('a policy-denied destination: the Guest phone can send its test; it ends wh
   assert.equal(typeof t, 'object');
   s.runTo(16000);
   assert.equal(t.ok, false);
-  assert.match(t.result, /^no answer within 5 s \(default\) \(timed out\); the last of its packets was dropped at dsl-router: dsl-router drops TCP 192\.168\.30\.\d+:\d+ → 192\.168\.10\.20:445 .*no relation of the model and no allow entry permits it/);
+  assert.match(t.result, /^no answer within 5 s \(default\) \(timed out\); the last of its packets was dropped at dsl-router: dsl-router drops TCP 192\.168\.30\.\d+:\d+ → 192\.168\.10\.20:445 .*no row decides \(its default action, deny\)/);
   // an unreachable address is a different outcome: the DSL router's own test leaves the model at its next hop
   const u = s.sendTest({ from: 'dsl-router', to: '198.18.0.1', kind: 'icmp' });
   s.runTo(23000);

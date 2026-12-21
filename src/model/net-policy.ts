@@ -1,78 +1,163 @@
 /**
- * A device's network policy (`policy:`): one ordered Layer 3/4 rule base for
- * routers (an ACL), Layer 3 switches and firewalls, evaluated by one engine
- * (analysis/policy.ts) for the path tracer, the communication checks and
- * the simulation:
+ * A device's ACL / firewall feature (`policy:`) and its communication matrix
+ * (`communication_matrix:`, the rows of model/ruleset.ts), evaluated by one
+ * engine (analysis/policy.ts) for the path tracer, the communication checks
+ * and the simulation:
  *
- *   default   the explicit default action (permit or deny): required;
- *   stateful  replies of a permitted flow pass back without a rule of their
- *             own (a firewall's sessions); stateless, each direction needs
- *             its rule. Without it: a firewall is stateful (its
- *             `fw-stateful` simulation attribute), anything else stateless;
- *   zones     named sets of the device's interfaces, for rules by zone;
- *   rules     first match wins: action, and optionally source and
- *             destination (prefixes, addresses, devices, networks,
- *             device:interface, `any`), proto (tcp, udp, icmp, any), sport
- *             and dport (ports and ranges: "443", "8000-8080", "80,443"),
- *             in and out (interfaces), from_zone and to_zone.
+ *   enabled         true: evaluated; false: the device filters nothing (its
+ *                   rows are kept); omitted: not stated — its traffic is not
+ *                   evaluated;
+ *   default_action  allow (a denylist) or deny (an allowlist): what no row
+ *                   decides; required, never defaulted;
+ *   stateful        replies of a flow a row opened pass back by its session;
+ *                   omitted: a firewall's sessions, anything else stateless;
+ *   zones           named sets of the device's interfaces;
+ *   filter_groups   named rule groups, each bound to interfaces or zones in a
+ *                   direction (in, out): a row applies where its group is
+ *                   bound.
  *
- * A firewall without a `policy:` keeps its implicit policy (the relations
- * through it and its `allow` list, default deny), evaluated by the same
- * engine. A Security gateway's Domain separation stays its own (it has no
- * `policy:`). Not modeled: application identification, TLS inspection,
- * user identities, time ranges, NAT rules (the NAT service's), vendor rule
- * syntax. Pure types.
+ * The rows are compiled here into `PolicyRule`s: each matching field parsed
+ * once, or left out with its reason in `gaps` (an empty or invalid field, an
+ * unknown reference, a migration item to review) — the engine then never
+ * skips such a row it might match: it leaves the decision not evaluated.
+ * Pure types and compilation.
  */
 
+import { IpPrefix, parsePrefix } from './ip';
 import { portInList, portListProblem } from './port-spec';
+import { ACTIONS, DIRS, P_TYPES, PortsCell, RulesetRow, applies, cellText, isAny, isEmptyCell, matchingGaps, parseCidrCell, parseEnum, parseIcmpCell, parsePortsCell } from './ruleset';
 
-/** The keys of a policy, of a rule and of a zone, in the order they are written. */
-export const POLICY_KEYS: readonly string[] = ['default', 'stateful', 'zones', 'rules'];
-export const POLICY_RULE_KEYS: readonly string[] = ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'];
-export const POLICY_ZONE_KEYS: readonly string[] = ['name', 'interfaces'];
-export const POLICY_PROTOS: readonly string[] = ['any', 'tcp', 'udp', 'icmp'];
+export const POLICY_KEYS: readonly string[] = ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups'];
 
+export interface FilterGroup {
+  name: string;
+  /** where the group applies: an interface, a zone or ANY, in a direction */
+  bind: Array<{ at: string; dir: 'in' | 'out' }>;
+}
+
+/** One row of the communication matrix as the engine reads it. */
 export interface PolicyRule {
-  name?: string;
-  action: 'permit' | 'deny';
-  /** prefixes, addresses, device ids, network ids, device:interface, any (none: any) */
-  source: string[];
-  destination: string[];
-  proto: 'any' | 'tcp' | 'udp' | 'icmp';
-  /** port specs ("443", "8000-8080", "80,443"); none: any */
-  sport?: string;
-  dport?: string;
-  /** the device's interfaces it comes in at, leaves by (none: any) */
-  in: string[];
-  out: string[];
-  fromZone?: string;
-  toZone?: string;
+  /** its id (cm-<n>) */
+  id: string;
+  /** the row as written (or as the converter made it) */
+  row: RulesetRow;
+  /** absent when the field is a gap */
+  src?: IpPrefix | 'any';
+  dst?: IpPrefix | 'any';
+  /** null: the field doesn't apply to the protocol */
+  sport?: PortsCell | null;
+  dport?: PortsCell | null;
+  ptype?: string;
+  icmpType?: number | 'any' | null;
+  icmpCode?: number | 'any' | null;
+  dir?: 'UNI' | 'BI' | 'MC' | 'BC';
+  action?: string;
+  ingress?: string;
+  egress?: string;
+  group?: string;
+  /** why it can't be evaluated as written ([]: it can) */
+  gaps: string[];
+  /** made from the earlier form (`policy.rules`): that rule's number */
+  legacy?: number;
   line: number;
 }
 
 export interface NetPolicy {
-  default: 'permit' | 'deny';
+  /** as written; undefined: not stated */
+  enabled?: boolean;
+  /** as written (or from the earlier `default`); undefined: missing (an error) */
+  defaultAction?: 'allow' | 'deny';
   /** written: as written; none: a firewall's sessions, else stateless */
   stateful?: boolean;
   zones: Array<{ name: string; interfaces: string[] }>;
+  filterGroups: FilterGroup[];
+  /** the communication matrix in order, compiled */
   rules: PolicyRule[];
+  /** written in the earlier form (policy.default / policy.rules), read through model/ruleset-migrate.ts */
+  legacy?: boolean;
   line: number;
 }
 
-/** Does a port spec ("443", "8000-8080", "80,443") hold a port? A bad part matches nothing. */
+/** Does a port spec of the earlier rules ("443", "8000-8080", "80,443") hold a port? A bad part matches nothing. */
 export function portInSpec(spec: string, port: number): boolean {
   return portInList(spec, port);
 }
 
-/** What is wrong with a port spec, or null. */
+/** What is wrong with a port spec of the earlier rules, or null. */
 export function portSpecProblem(spec: string): string | null {
   return portListProblem(spec);
 }
 
-/** A rule in words: "permit tcp 10.1.0.0/16 → web dport 443 (in lan)". */
+function cidr(raw: string | undefined): IpPrefix | 'any' | undefined {
+  if (isEmptyCell(raw)) return undefined;
+  const c = parseCidrCell(raw as string);
+  if ('problem' in c) return undefined;
+  if (c.any) return 'any';
+  return parsePrefix(c.text) || undefined;
+}
+
+function ports(raw: string | undefined): PortsCell | undefined {
+  if (isEmptyCell(raw)) return undefined;
+  const c = parsePortsCell(raw as string);
+  return 'problem' in c ? undefined : c;
+}
+
+function icmp(raw: string | undefined): number | 'any' | undefined {
+  if (isEmptyCell(raw)) return undefined;
+  const c = parseIcmpCell(raw as string);
+  return 'problem' in c ? undefined : 'any' in c ? 'any' : c.value;
+}
+
+/**
+ * A row compiled for the engine. `refGaps`: the reasons its references don't hold (model/ruleset.ts refProblems'
+ * errors, an unknown group), added to its own gaps.
+ */
+export function compileRule(row: RulesetRow, line: number, refGaps: string[] = [], legacy?: number): PolicyRule {
+  const r: PolicyRule = { id: cellText(row.id), row, gaps: matchingGaps('communication_matrix', row).concat(refGaps), line };
+  if (legacy !== undefined) r.legacy = legacy;
+  const s = cidr(row['s-ip']);
+  if (s) r.src = s;
+  const d = cidr(row['d-ip']);
+  if (d) r.dst = d;
+  const p = parseEnum(P_TYPES, row['p-type'] || '');
+  if (p) r.ptype = p;
+  if (!applies('communication_matrix', 's-port', row)) {
+    r.sport = null;
+    r.dport = null;
+  } else {
+    const sp = ports(row['s-port']);
+    if (sp) r.sport = sp;
+    const dp = ports(row['d-port']);
+    if (dp) r.dport = dp;
+  }
+  if (!applies('communication_matrix', 'p-option-type', row)) {
+    r.icmpType = null;
+    r.icmpCode = null;
+  } else {
+    const t = icmp(row['p-option-type']);
+    if (t !== undefined) r.icmpType = t;
+    const c = icmp(row['p-option-code']);
+    if (c !== undefined) r.icmpCode = c;
+  }
+  const dir = parseEnum(DIRS, row.dir || '');
+  if (dir) r.dir = dir as PolicyRule['dir'];
+  const a = parseEnum(ACTIONS, row.action || '');
+  if (a) r.action = a;
+  for (const k of ['ingress', 'egress'] as const) {
+    const v = row[k];
+    if (!isEmptyCell(v)) r[k] = isAny(v) ? 'ANY' : cellText(v);
+  }
+  if (!isEmptyCell(row['filter-group'])) r.group = cellText(row['filter-group']);
+  return r;
+}
+
+/** A row in words: "cm-3: ACCEPT TCP 10.1.0.0/16 → 10.50.0.10/32 dport 443 (UNI, in outside, group web)". */
 export function policyRuleText(r: PolicyRule): string {
-  const ends = `${r.source.length ? r.source.join(', ') : 'any'} → ${r.destination.length ? r.destination.join(', ') : 'any'}`;
-  const ports = [r.sport ? 'sport ' + r.sport : '', r.dport ? 'dport ' + r.dport : ''].filter((x) => x).join(' ');
-  const where = [r.in.length ? 'in ' + r.in.join(',') : '', r.out.length ? 'out ' + r.out.join(',') : '', r.fromZone ? 'from zone ' + r.fromZone : '', r.toZone ? 'to zone ' + r.toZone : ''].filter((x) => x).join(', ');
-  return `${r.name ? r.name + ': ' : ''}${r.action} ${r.proto === 'any' ? '' : r.proto + ' '}${ends}${ports ? ' ' + ports : ''}${where ? ` (${where})` : ''}`;
+  const w = r.row;
+  const v = (k: string): string => (isEmptyCell(w[k]) ? '(empty)' : cellText(w[k]));
+  const ptype = parseEnum(P_TYPES, w['p-type'] || '') || v('p-type');
+  const portsText = r.sport === null ? '' : `${isAny(w['s-port']) ? '' : ' sport ' + v('s-port')}${isAny(w['d-port']) ? '' : ' dport ' + v('d-port')}`;
+  const icmpText = r.icmpType === null || r.icmpType === undefined ? '' : ` type ${v('p-option-type')} code ${v('p-option-code')}`;
+  const where = [`${parseEnum(DIRS, w.dir || '') || v('dir')}`, isAny(w.ingress) ? '' : 'in ' + v('ingress'), isAny(w.egress) ? '' : 'out ' + v('egress'), 'group ' + v('filter-group')].filter((x) => !!x).join(', ');
+  return `${r.id || '(no id)'}: ${parseEnum(ACTIONS, w.action || '') || v('action')} ${ptype} ${v('s-ip')} → ${v('d-ip')}${portsText}${icmpText} (${where})`;
 }

@@ -41,6 +41,8 @@ export interface Msg {
   conv?: string;
   /** a TCP segment's flags as a label gives them ("[S,A]", tcp.ts), from its header */
   flags?: string;
+  /** the devices that passed it without evaluating their policy (analysis/policy.ts not-evaluated, or INSPECT): reached is not allowed */
+  unevaluated?: string[];
 }
 
 /** The transport header of a packet (ICMP counts here too): what the inspector, firewalls and the transport layer read. */
@@ -310,7 +312,7 @@ export interface DropCause {
   /** neighbor: the next hop's address that could not be resolved */
   neighbor?: string;
   /** policy: the device whose rules decided, the rule (1-based, as the decision numbers it), its text, the default */
-  policy?: { device: string; action: 'deny' | 'reject' | 'undecided'; rule?: number; ruleText?: string; byDefault: boolean; text: string };
+  policy?: { device: string; action: 'deny' | 'reject' | 'undecided'; /** the deciding row's id (cm-<n>) */ rule?: string; ruleText?: string; byDefault: boolean; text: string };
 }
 
 /**

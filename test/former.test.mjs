@@ -29,6 +29,7 @@ const FILES = {
   'relEndpoint key address': { text: H + DEV() + 'relations:\n  - id: r\n    protocol: ospf\n    endpoints: [{device: a, interface: e0, address: 10.0.0.1}, b:e0]\n', key: 'address', now: 'attrs' },
   'relEndpoint key attrs': { text: H + DEV() + 'relations:\n  - id: r\n    protocol: ospf\n    endpoints: [{device: a, interface: e0, attrs: {x: 1}}, b:e0]\n', key: 'attrs', now: 'attrs' },
   'deviceType value separation_gateway': { text: H + 'devices:\n  - id: a\n    type: separation_gateway\n', value: 'separation_gateway', now: 'security_gateway' },
+  'simulation key default_action': { text: H + 'devices:\n  - id: a\n    type: firewall\n    simulation: {default_action: reject}\n', key: 'default_action', now: 'deny_action', sim: true },
 };
 
 test('every entry of FORMER has a file, and each file’s error names the replacement', () => {
@@ -37,7 +38,7 @@ test('every entry of FORMER has a file, and each file’s error names the replac
   for (const f of FORMER) assert.match(f.since, /^0\.1\.\d+$/, `${f.old}: the release`);
   for (const [name, c] of Object.entries(FILES)) {
     const all = msgs(c.text);
-    const re = c.key ? new RegExp(`^unknown key "${c.key}" \\(`) : new RegExp(`^unknown device type "${c.value}" \\(`);
+    const re = c.sim ? new RegExp(`^unknown simulation attribute "${c.key}" \\(`) : c.key ? new RegExp(`^unknown key "${c.key}" \\(`) : new RegExp(`^unknown device type "${c.value}" \\(`);
     const hit = all.filter((m) => re.test(m));
     assert.ok(hit.length >= 1, `${name}: ${all.join(' | ')}`);
     assert.ok(hit[0].includes(c.now), `${name}: ${hit[0]}`);

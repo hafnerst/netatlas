@@ -74,6 +74,9 @@ devices:
     logical_interfaces:
       - {id: tunnel.10, type: tunnel, source: ethernet1/1, destination: br-rtr:GigabitEthernet0/0/0}
       - {id: tunnel.20, type: tunnel, source: ethernet1/1}
+    policy:
+      enabled: true
+      default_action: deny
   - id: srv
     label: s
     type: server
