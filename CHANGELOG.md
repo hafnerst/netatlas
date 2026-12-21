@@ -5,18 +5,44 @@ All notable changes to NetAtlas are listed here. The format follows
 [semantic versioning](https://semver.org/). While the version is 0.x, minor
 releases may still change behaviour.
 
-Two version numbers are involved. The **application version** (0.1.11) names
+Two version numbers are involved. The **application version** (0.1.12) names
 a NetAtlas release and is shown next to the logo. The **model format
 version** (`netatlas: 1`) names the YAML format a model file is written in;
 it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-21
+
+A feature release about **cables and devices**. A cable can now list its
+**passive parts** from end to end — connectors, segments with their own
+medium and length, adapters and media converters — and a point-to-point
+interconnect can **split** into legs, such as a console Y cable. Parts are
+drawn on the cable with their labels, edited in the form, counted in the
+bill of materials and shown in every document and export. The new
+**Device view** shows one device with everything the model says about it
+and its neighbours around it. NetAtlas 0.1.12 is still one self-contained,
+offline HTML file (`dist/netatlas.html`) with no third-party code that loads
+nothing, and reads and writes YAML model format 1 (`netatlas: 1`).
+
+### Upgrading from 0.1.11
+
+Nothing to convert in a model file: a file valid for 0.1.11 is valid as it
+is and is drawn as before. The format gains one **new, optional key** on
+links and interconnects, `parts`, whose last part on a point-to-point
+interconnect may be a `split`; it is still `netatlas: 1`. 0.1.11 reports
+`parts` as an unknown key (an error), so open a file that uses it with this
+version or a later one. The **cable list CSV** has five new columns (`via`,
+`length_m`, `split`, `leg`, `leg_label`) before the attribute columns, and a
+split cable takes one row per leg: a script that reads the columns by header
+keeps working, one that reads them by position must be updated. See
+[Changes since 0.1.11](docs/FORMAT.md#changes-since-0111).
+
 ### Added
 
 * **Device view.** One device in a pop-up over the diagram, in the middle, with everything the model says about it (type, label, role, group, management address, router ID, notes, documentation links and every attribute), and its neighbours around it as compact cards: their type and the address they have on that connection (*L2 only* without one). Each line names both ports, with `×n` for parallel cables or an aggregate. **Physical** shows the cables and interconnects, **Logical** the relations with their protocols and the peer's session address. A card puts that device in the middle, **← Back** returns, **Show in diagram** selects it, and **Save picture ▾** saves the drawing as a PNG or SVG (as the view's picture export does, named `<model>-<device>-<view>`). Open it with `V`, **Device view…** in a device's right-click menu or the command palette, or the Device view icon at the top of the device's Edit tab. It is read-only.
-* **Passive parts on a cable (`parts`).** A link or a point-to-point interconnect can list the passive parts of its cable from end to end — connectors, cable segments (with a medium and a length), adapters and media converters — which belong to the cable and are never devices. Analysis reads the cable as one connection: its speed is no more than its slowest converter or adapter, segment lengths add propagation delay (about 5 µs per km) unless the cable has its own latency, a traced hop names the converters it passes ("via mc-a, mc-b: passive"), and three warnings catch multimode meeting single-mode fibre at a converter, two converters with no segment between them and a part slower than its cable. The `lab-setup` and `vme-rack` examples use it. Format addition under `netatlas: 1` ([FORMAT.md](docs/FORMAT.md#parts-on-a-cable-parts)); 0.1.11 reports `parts` as an unknown key. In the Physical view, converters and adapters are pills (⇄ label) on the cable, connectors ticks and each stretch is drawn in its own medium; the Edit form's **Parts** section edits the chain (add, replace, remove, one undo step each), a click on a part in the diagram selects it there, and right-click a cable → **Insert media converter…** adds one converter or a pair with the fibre between them in one undo step. The exports other than the diagram picture, and the Device view, do not show parts yet.
-* **A cable that divides (`split`).** A point-to-point interconnect's `parts` can end in a `split` with two to eight `legs`, each to one other endpoint with parts of its own: a Y cable, a breakout, a console cable with two RS-232 legs (one through an RS-232 / USB adapter). The endpoints stay in one list (one plus one per leg); data moves between the first endpoint and each leg's end, never from one leg to another — in the route search and the simulation alike, and a `traffic` entry between two legs is an error. The three part checks run per channel, and the `lab-setup` example has a console Y cable. Format addition under `netatlas: 1` ([FORMAT.md](docs/FORMAT.md#splits-a-cable-that-divides)); 0.1.11 reports `split` as an unknown key. In the Physical view the cable is drawn as a trunk from the first endpoint to a small **fork** block (laid out like a bus) and one line to each leg's end, with the parts of the trunk and of every leg on their own line; the Edit form's **Parts** section shows the trunk's chain, the split as a fork and one chain per leg, where **+** at the trunk's end offers **Split**, **Add leg** takes a free opaque port (and the role, when the interconnect's access needs one), and **Remove leg** and **Remove split** (choose the leg the cable keeps) are one undo step each. The exports and the Device view do not show a split yet.
+* **Passive parts on a cable (`parts`).** A link or a point-to-point interconnect can list the passive parts of its cable from end to end — connectors, cable segments (with a medium and a length), adapters and media converters — which belong to the cable and are never devices. Analysis reads the cable as one connection: its speed is no more than its slowest converter or adapter, segment lengths add propagation delay (about 5 µs per km) unless the cable has its own latency, a traced hop names the converters it passes ("via mc-a, mc-b: passive"), and three warnings catch multimode meeting single-mode fibre at a converter, two converters with no segment between them and a part slower than its cable. The `lab-setup` and `vme-rack` examples use it. Format addition under `netatlas: 1` ([FORMAT.md](docs/FORMAT.md#parts-on-a-cable-parts)); 0.1.11 reports `parts` as an unknown key. In the Physical view, converters and adapters are pills (⇄ label) on the cable, connectors ticks and each stretch is drawn in its own medium; the Edit form's **Parts** section edits the chain (add, replace, remove, one undo step each), a click on a part in the diagram selects it there, and right-click a cable → **Insert media converter…** adds one converter or a pair with the fibre between them in one undo step.
+* **A cable that divides (`split`).** A point-to-point interconnect's `parts` can end in a `split` with two to eight `legs`, each to one other endpoint with parts of its own: a Y cable, a breakout, a console cable with two RS-232 legs (one through an RS-232 / USB adapter). The endpoints stay in one list (one plus one per leg); data moves between the first endpoint and each leg's end, never from one leg to another — in the route search and the simulation alike, and a `traffic` entry between two legs is an error. The three part checks run per channel, and the `lab-setup` example has a console Y cable. Format addition under `netatlas: 1` ([FORMAT.md](docs/FORMAT.md#splits-a-cable-that-divides)); 0.1.11 reports `split` as an unknown key. In the Physical view the cable is drawn as a trunk from the first endpoint to a small **fork** block (laid out like a bus) and one line to each leg's end, with the parts of the trunk and of every leg on their own line; the Edit form's **Parts** section shows the trunk's chain, the split as a fork and one chain per leg, where **+** at the trunk's end offers **Split**, **Add leg** takes a free opaque port (and the role, when the interconnect's access needs one), and **Remove leg** and **Remove split** (choose the leg the cable keeps) are one undo step each.
 * **Cable parts in the documents and the views.** The cable and port plan says what is on each cable ("RJ45 · converter mc-a · fiber-mm 80m · converter mc-b"); a split cable shows its trunk and one entry per leg (its end, label, parts and label text) instead of "further ends", its test lines go per leg and a port's far ends follow the channels. The bill of materials counts the parts by kind and text, with segment lengths added in metres. The cable list CSV gets `via`, `length_m` (a number), `split`, `leg` and `leg_label` columns, one row per leg of a split. The design report lists the parts of interconnects and the cables that have parts, and the PDF follows. The new CSV columns come before the attribute columns, so a reader that takes the columns by position rather than by header must be updated. A model without parts keeps its documents as they were. The Device view names a cable's parts on its line (in short; all of them in its tooltip) and follows a split cable leg by leg; Export as draw.io draws the parts and the fork as the diagram does, each part with its tooltip.
 
 ### Changed
@@ -25,6 +51,28 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 * **A device's group has its own section.** The device form's **Group / location** is a section of its own right after Identity and Notes, always open. Below it, the folded **Port placement** holds the tier, **Ports on** and **Logical view: own port on**; its summary names those and it opens on its own only when a port edge is set.
 * **A part's label is always shown.** A connector or a cable segment with a `label` now carries it in the Physical view (the connector's beside its tick, the segment's — with its length — beside its stretch), on links and interconnects alike, kept clear of port labels and the other marks (and left out, with the tooltip saying so, when the cable has no room). Export as draw.io writes the labels as texts of the cable, the Device view names a labelled connector or segment by its label, and the Legend lists the cable parts a model has (converter or adapter, connector, segment, split), also in the exported SVG.
 * **The release size budget is 6 MiB** (was 5.5 MiB), decided by the maintainer for cable parts: parts and splits brought `dist/netatlas.html` to 99.5 % of the old budget before their exports.
+
+### Security
+
+* A model is untrusted input, and so is what it puts on a cable. A part's
+  text and label are written only as text: on the diagram, in the Edit form,
+  the Device view and the Legend; in the cable and port plan and the design
+  report (HTML and PDF), where invisible, bidi and unsupported characters
+  are shown as visible marks; in the cable list CSV, whose new cells are
+  neutralized like the others; and in draw.io, whose part tooltips are
+  escaped for HTML. The Device view's **Save picture** copies the drawn
+  scene with the same filtering as the view's picture export. Nothing is
+  sent.
+
+### Known limitations
+
+As in [0.1.5](https://github.com/hafnerst/netatlas/blob/main/CHANGELOG.md#015---2026-10-31).
+Of a cable's parts, only a converter's or adapter's speed and a segment's
+length count for the network: there is no loss or power budget, no
+maximum length and no connector fit, and the speed cap applies to links
+only. The legs of a split are never joined to each other. In draw.io, a
+stretch's coloured line is not attached to the ports and part labels are
+not rotated. See [docs/LIMITATIONS.md](docs/LIMITATIONS.md#cable-parts).
 
 ## [0.1.11] - 2026-12-19
 
@@ -4256,6 +4304,7 @@ First release: a usable initial version, not a complete one.
     and Safari are covered by the manual `#selftest` check.
 * See the README's "Limitations" section for details.
 
+[0.1.12]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.12
 [0.1.11]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.11
 [0.1.10]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.10
 [0.1.9]: https://github.com/hafnerst/netatlas/releases/tag/v0.1.9

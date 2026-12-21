@@ -27,11 +27,11 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
-| **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
+| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
+| **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, open the **Device view** of one device with everything it connects to, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
 | **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots, and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate and shows the evidence of each hop; the consistency checks are in the Problems tab. |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
-| **Share** | Save the model as YAML, open it on any other machine, copy a link that opens the model in NetAtlas, or a view-only link that opens it without editing (the model is inside the link: nothing is uploaded; view only is a convenience, not protection), and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. A **design report** (diagrams, inventory, addressing, VLANs, routing, services, security, resilience and findings) for a design review, and a **cable and port plan** (with cable and port lists as CSV) for installation and testing, each as one printable HTML file or an A4 PDF with bookmarks and vector diagrams. |
+| **Share** | Save the model as YAML, open it on any other machine, copy a link that opens the model in NetAtlas, or a view-only link that opens it without editing (the model is inside the link: nothing is uploaded; view only is a convenience, not protection), and export either view as a PNG or SVG picture in the light or dark theme, or the whole model as a draw.io file to edit in diagrams.net: a page for each view and each saved view, every page with its legend. A **design report** (diagrams, inventory, addressing, VLANs, routing, services, security, resilience and findings) for a design review, and a **cable and port plan** (with the parts on each cable, a bill of materials, and cable and port lists as CSV) for installation and testing, each as one printable HTML file or an A4 PDF with bookmarks and vector diagrams. |
 
 It is meant for anyone who designs, documents, reviews or teaches networks:
 
@@ -142,6 +142,15 @@ drive and its details say it is *powered by* that supply. The model is
 documentation with structural checks: signals are not simulated, nothing
 electrical is checked, and a power failure is not analyzed
 ([limitations](docs/LIMITATIONS.md#equipment-signals-and-power)).
+
+A cable, IP or not, can list its **passive parts**: connectors, cable
+segments, adapters and media converters. In `lab-setup.yaml` the
+controller's Ethernet cable runs over a media converter on each end of 80 m
+of multimode fibre, and its console cable divides into two RS-232 legs, one
+through an RS-232 / USB adapter. The parts are drawn on the cable, named in
+the Device view and listed in the cable and port plan with a bill of
+materials. For the network only a converter's speed and a segment's length
+count ([limitations](docs/LIMITATIONS.md#cable-parts)).
 
 ### Devices with both
 
@@ -289,8 +298,9 @@ tools.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or
    **Load example** for one of the twelve built-in examples.
 4. **Explore, analyze or simulate**: switch between **Physical** and
-   **Logical** in the toolbar, select objects to edit them, and use the
-   **Analyze** and **Simulate** menus.
+   **Logical** in the toolbar, select objects to edit them, press `V` for
+   a device's **Device view**, and use the **Analyze** and **Simulate**
+   menus.
 5. **Save, share or export**: **File → Save model as…** writes the model as YAML;
    **File → Copy link to this model** copies a link that opens it (the
    whole model is inside the link);
@@ -457,7 +467,7 @@ Important boundaries:
   and until NetAtlas is in production its changes are made within that
   version without backward compatibility: a file written for an earlier
   release may need changes (listed in [docs/FORMAT.md](docs/FORMAT.md) and
-  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.11) and the
+  [CHANGELOG.md](CHANGELOG.md)). The application version (0.1.12) and the
   model format version are independent.
 
 ## Development
