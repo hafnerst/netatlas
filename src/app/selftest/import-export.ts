@@ -31,7 +31,7 @@ export async function importExport(ctx: SelfTestContext): Promise<void> {
     check('import → edit → export → reload keeps the edits', back.valid && bm.index.devices.get('hq-edge-a')!.description === 'Primary edge router' && bm.index.devices.get('hq-edge-a')!.logical.map((l) => l.id).join() === 'lo0,st0.10,lo1' && bm.index.interfaces.get('hq-edge-a:lo1')!.addresses[0] === '2001:db8:0:ff::1/128' &&
       bm.index.interfaces.get('hq-edge-a:st0.10')!.source!.iface === 'ge-0/0/0' && bm.index.interfaces.get('hq-edge-a:st0.10')!.destination!.device === 'muc-rtr');
     check('attributes not shown in diagrams survive the round trip', /serial: JN11AB22CD/.test(edited.text) && /contract: \{id: C-77, expires: 2027-01-31\}/.test(edited.text) && /cipher: GCM-AES-XPN-256/.test(edited.text));
-    check('comments of the imported file are kept', /# --- Munich: IPsec carries GRE carries OSPF/.test(edited.text) && /^# netatlas example: enterprise WAN/.test(edited.text));
+    check('comments of the imported file are kept', /# --- Munich: IPsec carries GRE carries OSPF/.test(edited.text) && /^# NetAtlas example: enterprise WAN/.test(edited.text));
   } else check('import → edit → export → reload keeps the edits', false, 'no download captured');
 
   // unsaved-change guards

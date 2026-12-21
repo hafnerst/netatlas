@@ -14,6 +14,9 @@ export async function editDetails(ctx: SelfTestContext): Promise<void> {
     const editGroups = textsOf('#side-body .inspector > .fgroup > .fgroup-title, #side-body .inspector > .fgroup > summary > .fgroup-title').join('|');
     const editHead = !!q('#side-body .insp-head .badge') && !!q('#side-body .insp-head .ih-status');
     const buttons = textsOf('#side-body .insp-actions .ib-label').join('|');
+    // the Device view action is an icon alone: named by its aria-label, its words in its tooltip
+    const dvIcon = q('#side-body .insp-actions [data-act="device-view"]');
+    const dvOk = !!dvIcon && dvIcon.getAttribute('aria-label') === 'Device view of hq-rtr1' && /Device view/.test(dvIcon.getAttribute('title') || '') && !!dvIcon.querySelector('svg') && !(dvIcon.textContent || '').trim();
     click('[data-tab="details"]');
     await tick();
     const detGroups = textsOf('#side-body .fgroup > .fgroup-title').join('|');
@@ -25,9 +28,9 @@ export async function editDetails(ctx: SelfTestContext): Promise<void> {
       return `${cs.borderTopStyle} ${cs.borderTopLeftRadius}`;
     };
     check(
-      'Edit and Details share the object header and present their content in the same titled cards (Edit, essentials first: Identity, Notes, Placement & ports, Protocols, Services, Network policy, then Simulation with its count; Details: Overview and its sections); Duplicate and Delete keep their names',
-      editHead && detHead && /^Identity\|Notes\|Placement & ports\|Protocols \(routing services\)\|Services\|Network policy\|Simulation \(\d+\)/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
-      editGroups + ' // ' + detGroups,
+      'Edit and Details share the object header and present their content in the same titled cards (Edit, essentials first: Identity, Notes, Group / location, Port placement, Protocols, Services, Network policy, then Simulation with its count; Details: Overview and its sections); Duplicate and Delete keep their names, the Device view icon is named by its aria-label',
+      editHead && detHead && /^Identity\|Notes\|Group \/ location\|Port placement\|Protocols \(routing services\)\|Services\|Network policy\|Simulation \(\d+\)/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && dvOk && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
+      editGroups + ' // ' + detGroups + ' // ' + buttons + (dvOk ? '' : ' // Device view icon not named'),
     );
     click('[data-tab="legend"]');
   }

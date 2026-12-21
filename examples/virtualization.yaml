@@ -1,4 +1,4 @@
-# netatlas example: virtualization — hypervisors and a container host, their
+# NetAtlas example: virtualization — hypervisors and a container host, their
 # guests and virtual networking.
 #
 # * hv1 and hv2 are servers with the Hypervisor service (VMware ESXi) in the

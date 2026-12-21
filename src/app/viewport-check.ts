@@ -222,7 +222,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
           await tick();
         }
         // the right-click menu of a device: on screen at this size; Edit… brings the Inspector to the front with
-        // "Placement & ports" open and focused
+        // "Port placement" open and focused
         app.showRegion('diagram');
         app.setView('physical');
         await tick();
@@ -240,7 +240,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
             if (edit2) edit2.click();
             await tick();
             const sum = q('#side-body details[data-group="placement"] > summary') as HTMLElement | null;
-            if (app.region() !== 'inspector' || !sum || doc.activeElement !== sum || !(sum.parentElement as HTMLDetailsElement).open) why.push(`Edit… of the device menu: ${app.region()} in front, "Placement & ports" ${sum ? 'found' : 'missing'}, focus on ${doc.activeElement ? (doc.activeElement as HTMLElement).tagName : 'nothing'}`);
+            if (app.region() !== 'inspector' || !sum || doc.activeElement !== sum || !(sum.parentElement as HTMLDetailsElement).open) why.push(`Edit… of the device menu: ${app.region()} in front, "Port placement" ${sum ? 'found' : 'missing'}, focus on ${doc.activeElement ? (doc.activeElement as HTMLElement).tagName : 'nothing'}`);
           }
         }
         app.mdoc && app.mdoc.markSaved();
@@ -792,6 +792,41 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
     state('Help → License open with the full text', helpDialog('.license-text'));
     click('#modal .modal-x');
     await tick();
+
+    // the Device view of the busiest device: inside the window, ×, Show in diagram and Close reachable; its drawing
+    // scrolls inside it and is never wider than it (the cards stack in one column in a narrow window)
+    if (app.session) {
+      const m = app.session.model;
+      const busiest = m.devices.map((d) => ({ id: d.id, n: m.links.filter((l) => l.a.device === d.id || l.b.device === d.id).length })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1))[0];
+      if (busiest) {
+        app.openDeviceView(busiest.id);
+        await tick(20);
+        const why: string[] = [];
+        const d = q('#modal[open].dv-dialog');
+        if (!d) why.push('no Device view');
+        else {
+          const r = d.getBoundingClientRect();
+          if (r.left < -0.5 || r.top < -0.5 || r.right > vw() + 0.5 || r.bottom > vh() + 0.5) why.push(`the dialog leaves the window (${Math.round(r.left)},${Math.round(r.top)} – ${Math.round(r.right)},${Math.round(r.bottom)})`);
+          for (const sel of ['#modal .modal-x', '#modal [data-value="show"]', '#modal [data-value="cancel"]', '#modal .dv-mode[data-mode="logical"]']) {
+            const b = q(sel);
+            const br = b ? b.getBoundingClientRect() : null;
+            const hit = br ? doc.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2) : null;
+            if (!b || !br || br.width < 1 || br.top < -0.5 || br.bottom > vh() + 0.5 || br.right > vw() + 0.5 || !hit || !b.contains(hit)) why.push(`${sel} cannot be reached`);
+          }
+          const pane = q('#dv-pane') as HTMLElement;
+          if (pane.scrollWidth > pane.clientWidth + 1) why.push(`the drawing is wider than the dialog (${pane.scrollWidth} > ${pane.clientWidth})`);
+          if (pane.clientHeight < 60) why.push(`the drawing has no room (${pane.clientHeight} px high)`);
+          // the pop-up fits its drawing: no empty space under it (it scrolls only when the window is shorter)
+          const drawn = pane.querySelector('svg');
+          const dh = drawn ? drawn.getBoundingClientRect().height : 0;
+          if (drawn && pane.clientHeight > dh + 4) why.push(`empty space under the drawing (${pane.clientHeight} px for ${Math.round(dh)})`);
+          if (!pane.querySelector('.dv-card')) why.push('no neighbour card');
+        }
+        state(`Device view of ${busiest.id} open`, why);
+        (q('#modal') as HTMLElement).dispatchEvent(new Event('cancel', { cancelable: true }));
+        await tick();
+      }
+    }
 
     // the diagram filters stay on one row; what does not fit is in the Filters drop-down, which says what is off
     for (const view of ['logical', 'physical']) {

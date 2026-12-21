@@ -29,6 +29,7 @@
  */
 import { CLASS_TEXT as IC_CLASS_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { AddressingOverview, NetEntry, addressingOverview, countText } from '../analysis/addressing';
+import { metresText, partsLine, partsOf, splitName, totalLengthM } from '../model/cable-parts';
 import { capacityAnalysis } from '../analysis/capacity';
 import type { Finding } from '../analysis/checks';
 import { evaluateExpectations } from '../analysis/expectations';
@@ -810,6 +811,19 @@ function multicastSection(model: Model): H.DocSection {
   // the class column and the power summary only when a model has a signal or power interconnect (a data-only model's report stays as it was)
   const classes = ics.some((c) => c.class !== 'data');
   const power = ics.filter((c) => c.class === 'power');
+  // the parts columns and tables only when a cable has parts or a split (a model without them keeps its report as it was)
+  const withParts = ics.some((c) => partsOf(c).length || c.split);
+  const partsCell = (c: Model['interconnects'][number]): H.Inline => {
+    if (!c.split) return partsLine(partsOf(c));
+    const s = c.split;
+    return H.join([
+      partsOf(c).length ? 'trunk: ' + partsLine(partsOf(c)) : 'trunk: no parts',
+      `split: ${splitName(s)}`,
+      ...s.legs.map((g, j) => `leg ${j + 1} to ${g.end}${g.label ? ' (' + g.label + ')' : ''}${(g.parts || []).length ? ': ' + partsLine(g.parts || []) : ''}`),
+    ], H.br());
+  };
+  const linksWithParts = byKey(model.links.filter((l) => partsOf(l).length), (x) => x.id);
+  const lenCell = (m: number | null): string => (m === null ? '' : metresText(m));
   return {
     id: 'multicast',
     title: 'Multicast and non-IP interconnects',
@@ -819,10 +833,17 @@ function multicastSection(model: Model): H.DocSection {
       pim.length ? H.para(['PIM is enabled on ', pim.map((d) => d.id).join(', '), '; its rendezvous points are under Routing.']) : null,
       H.heading('Non-IP interconnects'),
       H.table({
-        columns: ['Interconnect', ...(classes ? ['Class'] : []), 'Technology', 'Protocol', 'Topology', 'Connector', classes ? 'Attachments (device:port, role, direction)' : 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
-        rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, ...(classes ? [IC_CLASS_TEXT[c.class]] : []), `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}${c.class === 'power' ? '' : c.class === 'signal' ? ', ' + SIGNAL_DATA_TEXT[e.data].toLowerCase() : ', ' + e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
+        columns: ['Interconnect', ...(classes ? ['Class'] : []), 'Technology', 'Protocol', 'Topology', 'Connector', ...(withParts ? ['Parts'] : []), classes ? 'Attachments (device:port, role, direction)' : 'Attachments (device:port, role, data)', 'Description', 'Attributes'],
+        rows: ics.map((c) => [c.label ? [c.label, ' ', H.span('muted', `(${c.id})`)] : c.id, ...(classes ? [IC_CLASS_TEXT[c.class]] : []), `${c.technology.name}${c.technology.version ? ' ' + c.technology.version : ''}`, c.protocol ? `${c.protocol.name}${c.protocol.version ? ' ' + c.protocol.version : ''}` : '', c.topology.replace(/_/g, ' '), c.connector || '', ...(withParts ? [partsCell(c)] : []), H.join(byKey(c.endpoints, (e) => e.device + ':' + e.port).map((e) => `${ifName(e.device, e.port)} (${e.role.replace(/_/g, ' ')}${c.class === 'power' ? '' : c.class === 'signal' ? ', ' + SIGNAL_DATA_TEXT[e.data].toLowerCase() : ', ' + e.data})`), H.br()), c.description || '', attrsOf(c.attrs)]),
         empty: 'The model has no non-IP interconnects.',
       }),
+      ...(linksWithParts.length
+        ? [H.table({
+            caption: 'Cables with passive parts (from end A to end B)',
+            columns: ['Cable', 'Ends', 'Parts', { label: 'Length', numeric: true }],
+            rows: linksWithParts.map((l) => [l.cable || l.id, `${l.a.iface !== undefined ? ifName(l.a.device, l.a.iface) : l.a.device} – ${l.b.iface !== undefined ? ifName(l.b.device, l.b.iface) : l.b.device}`, partsLine(partsOf(l)), lenCell(totalLengthM(partsOf(l)))]),
+          })]
+        : []),
       ...(power.length
         ? [H.table({
             caption: 'Power: supplies and the loads they feed',

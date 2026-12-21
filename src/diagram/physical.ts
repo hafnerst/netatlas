@@ -32,6 +32,7 @@ import { hostInterior } from '../layout/virtual';
 import { Lanes, SepRoute, addLanes, newLanes, orthoRoute, separate, simplify } from '../layout/orthogonal';
 import { externalWires, interiorNodes } from './virtual';
 import { groupKindStyle, mediumStyle, speedWidth } from './style';
+import { drawParts } from './cable-parts';
 import { capabilities } from '../model/capabilities';
 import { serviceBadgesText, serviceListText } from '../model/service-registry';
 
@@ -523,6 +524,18 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
   routes.forEach((pts) => {
     for (let k = 0; k + 1 < pts.length; k++) placer.blockLine(pts[k], pts[k + 1], 2);
   });
+  // the cables' parts (converters, adapters, connectors): their marks are in the way of every label, so all are laid first
+  const partDraws = new Map<string, ReturnType<typeof drawParts>>();
+  for (const { l } of byId) {
+    const pts = routes.get(l.id);
+    if (!pts || !l.parts || !l.parts.length) continue;
+    const pd = drawParts('link:' + l.id, l.parts, pts, l.medium, speedWidth(l.speed), extra);
+    partDraws.set(l.id, pd);
+    for (const r of pd.rects) {
+      placer.block(r);
+      extra.push(r);
+    }
+  }
   for (const { l } of byId) {
     const pts = routes.get(l.id) as Pt[];
     // the longest segment carries the label
@@ -536,6 +549,7 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
       }
     }
     const out: VNode[] = [];
+    const pd = partDraws.get(l.id);
     const mismatch = !!linkTagNote(model, l);
     const text = opts.showLabels ? linkLabelText(model, l) : '';
     const lineFields = opts.showLabels ? linkLabelExtraFields(l, model.showAttrs) : [];
@@ -570,7 +584,9 @@ export function renderPhysical(model: Model, layout: PhysicalLayout, opts: ViewO
       h('g', { class: `link cable medium-${cssToken(ms.key)}${mismatch ? ' net-mismatch' : ''}${pts.length === 2 ? ' straight' : ''}${oneWay ? ' one-way' : ''}`, 'data-ref': 'link:' + l.id }, [
         h('path', { class: 'hit', d }),
         h('path', { class: 'cable-line', d, stroke: ms.color, 'stroke-width': speedWidth(l.speed), 'stroke-dasharray': ms.dash }),
+        ...(pd ? pd.lines : []),
         oneWay ? cableArrow(pts[pts.length - 1], pts[pts.length - 2], ms.color) : null,
+        ...(pd ? pd.marks : []),
       ]),
     ]);
   }

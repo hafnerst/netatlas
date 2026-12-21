@@ -30,7 +30,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** The modules only the test build may contain: the internal examples and fixtures, the full self-test, the viewport check. */
 export const TEST_ONLY = ['generated/test-examples', 'app/selftest', 'app/viewport-check', 'app/main-test'];
 /** The largest dist/netatlas.html that passes (bytes). Measured history and reasons: test/build.test.mjs. */
-export const SIZE_BUDGET = 5.5 * 1024 * 1024;
+export const SIZE_BUDGET = 6 * 1024 * 1024;
 
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -73,7 +73,7 @@ export function inspectRelease(html, { version, internal = [], budget = SIZE_BUD
   if (!csp) problems.push('has no Content-Security-Policy');
   else for (const d of ["default-src 'none'", "connect-src 'none'"]) if (!csp[1].includes(d)) problems.push(`its Content-Security-Policy lacks ${d}`);
   if (html.includes('__VERSION__')) problems.push('has an unreplaced __VERSION__');
-  const gen = /<meta name="generator" content="netatlas ([^"]*)">/.exec(html);
+  const gen = /<meta name="generator" content="(?:NetAtlas|netatlas) ([^"]*)">/.exec(html);
   if (version && (!gen || gen[1] !== version)) problems.push(`says version ${gen ? gen[1] : '(none)'}, not ${version}`);
   const size = Buffer.byteLength(html);
   if (size > budget) problems.push(`is ${size} bytes, over the budget of ${budget} bytes (scripts/release-check.mjs SIZE_BUDGET)`);

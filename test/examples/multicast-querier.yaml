@@ -1,4 +1,4 @@
-# netatlas example (internal, for the tests): the IGMP querier election and
+# NetAtlas example (internal, for the tests): the IGMP querier election and
 # a group's members coming and going.
 #
 # LAN A (VLAN 10, 10.5.0.0/24): two multicast routers, q1 (10.5.0.1) and q2

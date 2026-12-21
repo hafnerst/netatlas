@@ -30,9 +30,9 @@
   "cablePlan": "6047569da66e2421de836f2429d9ab65"
  },
  "lab-setup.yaml": {
-  "report": "fc9f21a44e71bc895f3fc5e2986ee100",
-  "withDiagrams": "df4dea2eaa1ca1bc9c02b3c7e43cfe97",
-  "cablePlan": "1d8dcfefb02bb008ddf3f228c4945776"
+  "report": "11e9f0c6f3ad6b6d5c4cf1f09ecfad54",
+  "withDiagrams": "9a072b12df5c0a5c5779b41386a28b26",
+  "cablePlan": "61821272c29765bfd20aae594994669a"
  },
  "ot-network.yaml": {
   "report": "815e607264b06358097641f9992e70fe",
@@ -55,8 +55,8 @@
   "cablePlan": "64d77103c5ecc2eaf528a268d95ab440"
  },
  "vme-rack.yaml": {
-  "report": "e3b8d0804e029d6ea4c9aaf1ebb7287b",
-  "withDiagrams": "88ef00ee5e53cccb6606de605e2a3ae2",
-  "cablePlan": "99730e61f1c12cba90bb05f2a4316652"
+  "report": "54799a158a024b05fa8bd403921289b9",
+  "withDiagrams": "c6ab591b2a9da30ffe16e862fb77ddca",
+  "cablePlan": "8ce10a4a605c61cd1b551a40c0a86eb6"
  }
 }

@@ -1,6 +1,6 @@
 # Supported YAML subset
 
-netatlas contains its own small YAML parser (`src/yaml/parse.ts`), because
+NetAtlas contains its own small YAML parser (`src/yaml/parse.ts`), because
 third-party libraries aren't allowed and full YAML is large and has features
 that are unsafe on untrusted input. The parser supports a **documented subset**
 and **rejects everything else with an explicit, line-numbered error**. It never
@@ -39,7 +39,7 @@ multi-line JSON is rejected.)
 | everything else, including `yes`, `no`, `on`, `off`, `10.0.0.1`, `1.2.3`, `65000:100` | string |
 
 YAML 1.1 booleans (`yes`/`no`/`on`/`off`) are **strings**, so the "Norway
-problem" can't happen. netatlas also keeps the original text of every scalar,
+problem" can't happen. NetAtlas also keeps the original text of every scalar,
 so values like `area: 0.0.0.1`, `key: 010` or `peer-as: 65001` show up exactly as
 written, and `off` in `checks: {duplicate-mac: off}` is the word "off".
 

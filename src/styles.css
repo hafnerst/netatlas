@@ -565,6 +565,24 @@ button.ref:hover { text-decoration: underline; }
 /* the Structured arrangement routes with right angles: sharp corners, never rounded */
 .orthogonal .cable-line, .orthogonal .rel-line, .orthogonal .tube-outer, .orthogonal .tube-inner, .orthogonal .member, .orthogonal .nh-line, .orthogonal .hit { stroke-linejoin: miter; }
 .link { cursor: pointer; }
+/* the parts of a cable: a stretch in its own medium over the line, pills for converters and adapters, ticks for connectors */
+.part-line { fill: none; stroke-linejoin: round; pointer-events: none; }
+.part-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.part-box { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; }
+.part-adapter .part-box { stroke-dasharray: 3 2; }
+.part-text { font-size: 9.5px; font-weight: 600; fill: var(--text); }
+.part-tag-box { fill: var(--panel); stroke: none; }
+.part-tag-text { font-size: 9px; font-weight: 600; fill: var(--text); }
+.part-mark.part-sel .part-tag-box { stroke: var(--sel); stroke-width: 1.6; }
+.part-mark:hover .part-tag-box { stroke: var(--accent); stroke-width: 1; }
+.part-tick { fill: none; stroke: var(--muted); stroke-width: 3; stroke-linecap: butt; }
+.part-mark { cursor: pointer; }
+.part-mark:hover .part-box, .part-mark:hover .part-tick { stroke: var(--accent); }
+.part-mark.part-sel .part-box, .part-mark.part-sel .part-tick, .part-stretch.part-sel .part-line { stroke: var(--sel); }
+.part-mark.part-sel .part-box { stroke-width: 2.4; }
+.part-mark.part-sel .part-tick { stroke-width: 4; }
+/* a split: the selected leg's line and the selected fork */
+.ic.tap.part-sel .ic-line, .ic.fork.part-sel .ic-bar { stroke: var(--sel); stroke-width: 3; }
 .link:hover .cable-line { filter: drop-shadow(0 0 2px var(--accent)); }
 .port { stroke: var(--dev-fill); stroke-width: 1.2; cursor: pointer; }
 .halo { paint-order: stroke; stroke: var(--halo); stroke-width: 3.5px; stroke-linejoin: round; }
@@ -791,6 +809,8 @@ details[open] > summary > .fold-issues { display: none; }
 .insp-actions { display: flex; gap: 4px; margin-left: auto; flex: none; }
 .icon-svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
 button.icon-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px; border-radius: 6px; line-height: 1.2; }
+/* an action shown by its icon alone (its name is its aria-label, its words its tooltip) */
+button.icon-btn.icon-only { padding: 3px 6px; }
 button.icon-btn.danger:hover:not(:disabled) { background: var(--error); border-color: var(--error); color: var(--panel); }
 /* a narrow panel: the actions keep their icon, name (aria-label) and tooltip, and give up their text */
 @container (max-width: 300px) {
@@ -923,6 +943,46 @@ dialog#modal.help-manual { max-width: 980px; width: calc(100% - 24px); height: c
 dialog#modal.help-manual .modal-inner { height: 100%; max-height: none; padding: 14px 16px 12px; }
 dialog#modal.help-manual .modal-body { max-height: none; display: flex; flex-direction: column; }
 dialog#modal.help-dialog .modal-btns { margin-top: 10px; }
+/* the Device view (ui/device-view-dialog.ts): as wide as the window allows, as tall as its drawing */
+dialog#modal.dv-dialog { max-width: 1140px; width: calc(100% - 24px); }
+/* as tall as its drawing, up to the window (dialog#modal's max-height); then the drawing scrolls inside it */
+dialog#modal.dv-dialog .modal-inner { padding: 14px 16px 12px; }
+dialog#modal.dv-dialog .modal-body { max-height: none; display: flex; flex-direction: column; }
+dialog#modal.dv-dialog .modal-btns { margin-top: 10px; }
+.dv-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; }
+.dv-switch { display: inline-flex; }
+.dv-switch button { border-radius: 0; }
+.dv-switch button:first-child { border-radius: 6px 0 0 6px; }
+.dv-switch button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.dv-switch button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+/* Save picture ▾ in the footer: its menu opens upwards, above the button */
+.dv-save { position: relative; display: inline-block; }
+.dv-save-menu { top: auto; bottom: 100%; left: 0; margin: 0 0 4px; min-width: 200px; }
+.dv-save-menu[hidden] { display: none; }
+.dv-pane { flex: 0 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
+/* a short window (a zoomed page): the bar and the drawing scroll together, so the drawing is never squeezed to a strip */
+@media (max-height: 480px) {
+  dialog#modal.dv-dialog .modal-inner { padding: 8px 10px 8px; }
+  dialog#modal.dv-dialog .modal-body { overflow: auto; }
+  dialog#modal.dv-dialog .modal-btns { margin-top: 6px; }
+  .dv-pane { flex: none; overflow-x: auto; overflow-y: visible; }
+}
+.dv-svg { display: block; }
+.dv-svg text { fill: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.dv-svg text.addr { font-family: var(--font-mono); }
+.dv-svg .dv-title { font-size: 15px; font-weight: 700; }
+.dv-svg .dv-sub, .dv-svg .dv-key, .dv-svg .dv-line-label, .dv-svg .dv-none { fill: var(--muted); }
+.dv-svg .dv-sub, .dv-svg .dv-addr, .dv-svg .dv-line-label { font-size: 10.5px; }
+.dv-svg .dv-key { font-size: 11px; }
+.dv-svg .dv-value { font-size: 12px; }
+.dv-svg .dv-name { font-size: 12.5px; font-weight: 600; }
+.dv-svg .dv-none { font-size: 12px; }
+.dv-svg .dv-line { fill: none; stroke: var(--member); stroke-width: 1.6; }
+.dv-svg .dv-port { fill: var(--dev-fill); stroke: var(--text); stroke-width: 1; }
+.dv-card { cursor: pointer; outline: none; }
+.dv-card-box { fill: var(--dev-fill); stroke: var(--dev-stroke); stroke-width: 1.3; }
+.dv-card:hover .dv-card-box { stroke: var(--accent); stroke-width: 2; }
+.dv-card:focus .dv-card-box { stroke: var(--sel); stroke-width: 3; }
 /* Analyze → Addressing overview: as large as the window; its tables scroll inside the dialog (sideways inside each table) */
 .addr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 4px; }
 .addr-controls input[type="search"] { flex: 1 1 220px; min-width: 0; max-width: 420px; }
@@ -2546,3 +2606,26 @@ body[data-regions="one"][data-state="loaded"]:not([data-panels]):not([data-regio
 .dev-menu .dev-menu-head { margin-top: 4px; border-top: 1px solid var(--frame); padding-top: 6px; }
 .dev-menu .dev-menu-msg { font-size: 12px; color: var(--warn); padding: 4px 8px; max-width: 260px; }
 .dev-menu .doc-menu-item[aria-checked="true"] .doc-menu-name { font-weight: 600; }
+
+/* a cable's Parts in the Edit form: a chain end — part — part — end that wraps, the selected part highlighted */
+.parts-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
+.pc-end { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
+.pc-endtag { font-weight: 700; color: var(--text); margin-right: 0.35em; }
+.pc-glyph .icon-svg, .pc-fork .icon-svg { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; }
+.pc-part { display: inline-flex; align-items: baseline; max-width: 100%; border: 1px solid var(--frame); border-radius: 12px; background: var(--panel); color: var(--text); padding: 2px 9px; min-height: 26px; overflow-wrap: anywhere; text-align: left; }
+.pc-part.pc-adapter { border-style: dashed; }
+.pc-part.pc-connector { border-radius: 4px; }
+.pc-part.on { border-color: var(--sel); box-shadow: 0 0 0 2px var(--accent-soft); font-weight: 600; }
+.pc-part.has-issue .pc-warn { color: var(--warn); }
+.pc-len { color: var(--muted); font-size: 11px; }
+.pc-part.pc-split, .pc-part.pc-leg-end { border-radius: 4px; }
+.pc-fork { font-size: 15px; color: var(--muted); }
+.parts-chain + .parts-chain { padding-left: 14px; border-left: 2px solid var(--frame); }
+.parts-split-add .field { margin-bottom: 6px; }
+.pc-plus { border: 1px dashed var(--frame); border-radius: 50%; background: transparent; color: var(--muted); width: 24px; height: 24px; padding: 0; line-height: 1; font-size: 16px; font-weight: 600; }
+.pc-plus:hover, .pc-plus.on, .pc-plus:focus-visible { border-color: var(--accent); color: var(--accent); }
+.parts-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
+.parts-form { border-top: 1px solid var(--frame); padding-top: 6px; margin-top: 4px; }
+.parts-form-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.parts-form-head select { max-width: 100%; }
+@media (forced-colors: active) { .pc-part.on { outline: 2px solid Highlight; } }

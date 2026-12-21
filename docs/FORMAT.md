@@ -1,4 +1,4 @@
-# netatlas YAML format (version 1)
+# NetAtlas YAML format (version 1)
 
 This document is the contract of **NetAtlas YAML model format version 1**,
 the only model format NetAtlas supports. Every file declares it with
@@ -14,7 +14,7 @@ release reads and writes model format 1.
 > that are gone are reported as errors that say what to write instead (see
 > [Keys and values that were removed](#keys-and-values-that-were-removed)).
 
-A netatlas file describes **one** network architecture. It separates two
+A NetAtlas file describes **one** network architecture. It separates two
 things that are often mixed up in diagrams:
 
 | Concept | Section | Drawn in | Meaning |
@@ -53,6 +53,26 @@ views: [...]           # optional: saved views (display state: diagram, focus, f
 checks: {...}          # optional: switch consistency checks off or change their severity
 layout: {...}          # optional: diagram positions and routing (written by NetAtlas)
 ```
+
+### Changes since 0.1.11
+
+No key was removed or renamed: a file valid for 0.1.11 loads as it is, and
+still says `netatlas: 1`. Nothing needs converting.
+
+New, optional key of a `links` entry and of a point-to-point `interconnects`
+entry — a file without it means what it meant and is drawn as before:
+
+* `parts`: the passive parts of the cable — connectors, cable segments,
+  adapters and media converters, from end `a` to end `b`
+  ([Parts on a cable](#parts-on-a-cable-parts)).
+* On a point-to-point interconnect, the last entry of `parts` may be a
+  `split` with its `legs`: one cable that divides (a Y cable, a breakout)
+  between the first endpoint and two to eight other endpoints
+  ([Splits](#splits-a-cable-that-divides)). Such an interconnect has one
+  endpoint plus one per leg instead of exactly two.
+
+0.1.11 reports it as an unknown key (an error), so open a file that uses it
+with this version or a later one.
 
 ### Changes since 0.1.10
 
@@ -1387,7 +1407,7 @@ no `vlan` key (it has `vlans`, the VLANs it carries):
 * speed and medium belong to the cable and are set on the [link](#links-physical-cabling-only);
   what a port is *set to* (its speed and duplex) is a setting of the link end
   (see [Port settings on a link end](#port-settings-on-a-link-end));
-* the VLAN of an address is derived. For each address, netatlas looks up the
+* the VLAN of an address is derived. For each address, NetAtlas looks up the
   networks whose prefix contains it and shows that network's `vlan`:
 
 | The address lies in … | Derived VLAN shown |
@@ -1588,7 +1608,7 @@ runs of digits by their value (`eth2` before `eth10`). Ids that are equal in
 that comparison are ordered by their exact spelling, and identical ids
 (possible only in a draft with errors) keep the order of the file. This is
 display only: the order of the lists in the YAML file means nothing to
-netatlas, is never changed by viewing or editing an entry, and new entries
+NetAtlas, is never changed by viewing or editing an entry, and new entries
 are appended to the end of their list.
 
 ### Loopbacks
@@ -2512,6 +2532,7 @@ devices:
 | `speed` | | e.g. `1G`, `10G`, `100G`, `250M`. **The only place the speed of the connection is configured**; it sets the line width. |
 | `direction` | | `unidirectional`: traffic only from end `a` to end `b` (simplex fibre, a data diode, a TAP or SPAN feed), drawn with an arrow at end `b`; the path tracer and the simulated traffic never use it the other way. `bidirectional` is the default and is not written. Anything else is an error. |
 | `simulation` | | The cable's settings for the [protocol simulation](#simulation-parameters-and-device-attributes): `latency` (its propagation delay; a bare number is in ms, or `250us`, `2ms`), `loss` (the share of frames lost, in percent). Flapping is not a cable's: a port flaps (its `simulation: {flapping: "on"}`, or Interface actions → Start flapping) and its cable follows; `flapping` here is an unknown key that says so. Configured here, they take precedence over everything else. |
+| `parts` | | The cable's passive parts, from end `a` to end `b`: connectors, cable segments, adapters, media converters ([Parts on a cable](#parts-on-a-cable-parts)). |
 | `wireless_network` | wireless connections at a radio: yes | The Wi-Fi network (its `id`) of the end with Wireless access the connection is associated with: it takes that network's VLAN. An error on any other link. |
 | `doc` | | Its [documentation links](#documentation-links-doc-doc_base): a list of `http:`, `https:` or `file:` URLs, or one (a cable plan, a circuit's contract) |
 | `label`, `cable` (cable/circuit id), `description`, `attrs` | | |
@@ -2526,6 +2547,181 @@ A link can't connect a port to itself.
 A link is the physical connection: one cable (or radio path) between two
 ports. `cable` is only its label or circuit id. There is no separate cable
 object, so `medium` and `speed` exist exactly once per connection.
+
+### Parts on a cable (`parts`)
+
+A cable is not always one piece of wire: a media converter at each end of a
+fibre run, an extension lead, a DB9 to USB adapter. These **passive parts
+belong to their cable and are never devices** (they have no ports, no
+address, nothing to configure). `parts` lists them in order, from end `a` to
+end `b` of a link, from the first endpoint to the second of a point-to-point
+interconnect:
+
+```yaml
+links:
+  - id: l-cam
+    a: "sw1:ge6"
+    b: "cam1:eth0"
+    medium: copper          # the cable's medium from end a, until a converter/segment changes it
+    speed: 100M
+    parts:
+      - {converter: "RJ45 / FO MM", label: mc-a, speed: 100M}
+      - {segment: fiber-mm, length: 450m}
+      - {converter: "FO MM / RJ45", label: mc-b}
+interconnects:
+  - id: gps-serial
+    topology: point_to_point
+    technology: {name: RS-232}
+    endpoints: [{port: "gps:com1", data: send}, {port: "ctl:com1", data: receive}]
+    parts:
+      - {connector: DB9}
+      - {segment: "extension 1 m"}
+      - {adapter: "RS-232 / USB", label: FTDI}
+      - {connector: USB-A}
+```
+
+Each part is a mapping with **exactly one** kind key, whose value is free
+text, and optional keys:
+
+| Key | Description |
+|---|---|
+| `connector` | A connector: `RJ45`, `DB9`, `LC`. |
+| `segment` | A piece of cable; the value is **its medium**, in the same vocabulary as a link's `medium` (`copper`, `fiber-mm`, `fiber-sm`; any text is allowed). |
+| `adapter` | An adapter that changes the plug or the signalling: `RS-232 / USB`. |
+| `converter` | A (media) converter: `RJ45 / FO MM`. Write its two sides separated by one `/`, the side facing end `a` first. |
+| `label` | A short name shown on the cable (`mc-a`). |
+| `length` | A segment's length with its unit: `450m`, `1.2km`, `30cm`, `10ft`. Another text is kept, with a warning, and counts for nothing. Only on a segment. |
+| `speed` | A converter's or adapter's speed: `100M`, `1G`. Only on a converter or an adapter. |
+| `description`, `attrs` | |
+
+Rules: a part without a kind key, with two, with an unknown key, an empty
+kind value, `length` on anything but a segment or `speed` on anything but a
+converter or adapter is an error; at most 24 parts (on a split cable, the
+trunk and all legs together). `parts` on a `shared` interconnect is an error
+(a bus is not one cable). A `split` (a cable that divides) is only on a
+point-to-point interconnect ([Splits](#splits-a-cable-that-divides)), and an
+error on a link.
+
+**The medium along the cable.** Converters cut the cable into *stretches*:
+
+1. The first stretch is in the link's `medium` (an interconnect has none:
+   "unspecified"), unless it holds a `segment`: then the medium of the
+   first segment in it.
+2. A stretch after a converter is in the medium of the first `segment` in it.
+3. A stretch after a converter without a segment of its own is back in the
+   link's medium when that converter closes a pair (the 2nd, 4th …), and
+   "unspecified" otherwise: what a lone converter's far side is, nothing says.
+
+Further segments of one stretch belong to it (their lengths add up). A
+cable without converters is one stretch.
+
+**What the parts change.** Analysis and the simulation read the cable as one
+connection:
+
+* *Speed.* A cable's speed is its own `speed` (else the smaller of its ports')
+  but no more than the slowest `speed` of a converter or adapter on it:
+  capacity analysis, the routing costs and the simulation use that one value.
+* *Delay.* In the simulation the lengths of the segments add propagation delay
+  (about 5 µs per km) when the cable has no `simulation: {latency}` of its
+  own; an explicit latency always wins.
+* *Path trace.* A hop that crosses the cable names its converters and
+  adapters ("via mc-a, mc-b: passive"). They add no hop: they pass the
+  traffic on as it is.
+* *Checks* (warnings; text that says nothing is never a finding):
+  `part-fibre-mismatch`, `part-converters-adjacent`, `part-speed-limit`
+  ([Consistency checks](#consistency-checks)).
+
+**Where the parts are shown.** The physical view draws them on the cable
+(converters and adapters as pills, connectors as ticks, each stretch in its
+own medium, a connector's or segment's `label` beside it), and so do the
+picture exports and Export as draw.io; the Legend lists the kinds a model
+has. The Device view names them on a neighbour's line (*via mc-a, mc-b*;
+all of them in its tooltip). The cable and port plan says what is on each
+cable, counts the parts in its bill of materials and writes them to the
+cable list CSV (`via`, `length_m`); the design report lists them.
+
+#### Splits: a cable that divides
+
+A point-to-point interconnect may be one cable that divides: a console cable
+with an RJ45 plug on one end and two RS-232 legs on the other, one of them
+through an RS-232 / USB adapter. The **trunk** is the interconnect's `parts`
+from its first endpoint, ending in a `split`; each of its **legs** goes to one
+other endpoint, with parts of its own (a PCI serial card is not a part: it is
+the device's opaque port the leg ends on).
+
+```yaml
+interconnects:
+  - id: console-y
+    topology: point_to_point
+    technology: {name: RS-232}
+    endpoints:                       # every port stays listed here, with its role and data
+      - {port: "srv:console"}        # the first endpoint is the trunk's end
+      - {port: "plc:com1"}
+      - {port: "pc:usb0", data: receive}
+    parts:
+      - {connector: RJ45}
+      - {segment: "flat cable", length: 2m}
+      - split: "Y, RJ45 / 2 x RS-232"   # always the last part of the trunk
+        label: y1
+        legs:                        # two to eight
+          - end: "plc:com1"          # one endpoint's port, never the first
+            parts: [{connector: DB9}]
+          - end: "pc:usb0"
+            label: to the PC
+            parts:
+              - {adapter: "RS-232 / USB", label: FTDI}
+              - {connector: USB-A}
+```
+
+| Key of a split | Description |
+|---|---|
+| `split` | Its kind, as text (`Y, RJ45 / 2 x RS-232`). Required. |
+| `legs` | Two to eight legs. Required. |
+| `label`, `description`, `attrs` | |
+
+| Key of a leg | Description |
+|---|---|
+| `end` | The `device:port` of the endpoint the leg ends at. Required; not the first endpoint, and each endpoint once. |
+| `parts` | The leg's passive parts, from the split to its end (the same parts, with the same rules, as on the trunk, but no split). |
+| `label`, `description` | |
+
+Why `end` names a port and the role and data stay in `endpoints`: every
+port stays in one list, so the rules for endpoints (an opaque port, attached
+once, its role, direction and class), `traffic` and the drawing keep one
+source.
+
+Rules (errors unless said otherwise):
+
+* A `split` is only on a `point_to_point` interconnect (on a link it is an
+  error: a link has two ends), at most one, and it is the **last** entry of
+  the trunk's `parts`. A leg holds no split.
+* With a split an interconnect has **one endpoint plus one per leg**
+  (instead of exactly two). Each leg's `end` names a different endpoint,
+  never the first, and every endpoint but the first is the end of exactly
+  one leg; a misspelled port gets a suggestion.
+* **Channels.** Data moves between the first endpoint and each leg's end,
+  **never from one leg to another** (it is one cable, not a bus). A `traffic`
+  entry between two leg ends is an error ("the legs of split y1 are not
+  joined"); Send illustrative data between two legs is refused with the same
+  words, in the static route search and in the simulation alike. The warning
+  "no data can move" is judged per channel (the first endpoint and one leg's
+  end).
+* **The medium along the cable.** The trunk's stretches are as above; a split
+  is a stretch boundary like a converter, but keeps the medium: each leg
+  continues from the medium the trunk ended in, until its own first segment
+  says otherwise. The checks (`part-fibre-mismatch`,
+  `part-converters-adjacent`) run per channel, trunk then leg; a finding on
+  a trunk part is made once, and its field points at the part: `parts.<i>`,
+  or `parts.<s>.legs.<j>.parts.<k>` on a leg (`s` is the number of trunk
+  parts: the split's own index).
+* **Where a split is shown.** The physical view draws the trunk to a small
+  fork and one line to each leg's end, and Export as draw.io does the same.
+  The cable and port plan shows the trunk and one entry per leg (its end,
+  label and parts), with test lines per leg and one row per leg in the cable
+  list CSV (`split`, `leg`, `leg_label`); the design report lists the split
+  and its legs with the interconnect. The Device view follows the
+  channels: from the first endpoint one neighbour per leg, from a leg's end
+  only the first endpoint.
 
 ### Port settings on a link end
 
@@ -2635,13 +2831,14 @@ interconnects:
 |---|---|---|
 | `id` | yes | Unique among all the model's ids. |
 | `class` | | What it carries: `data` (the default, not written), `signal` or `power` ([below](#signal-and-power-class)). |
-| `topology` | yes | `point_to_point`: exactly two ports. `shared`: one medium with two or more attachments (a bus, a backplane), drawn as a bar with a tap per attachment. |
+| `topology` | yes | `point_to_point`: exactly two ports (one plus one per leg when its cable [divides](#splits-a-cable-that-divides)). `shared`: one medium with two or more attachments (a bus, a backplane), drawn as a bar with a tap per attachment. |
 | `technology` | yes | `{name, version}`: what the connection is, as text (`USB` `2.0`, `RS-485`, `CAN FD`, `VME` `VME64x`, `SRIO` `3.1`). The editor suggests common names; any text is accepted and nothing is derived from it. |
 | `protocol` | | `{name, version}`: the application protocol over it (`SCPI`, `Modbus RTU`, `NMEA 0183`), as text. Shown, never simulated. |
 | `connector` | | The connector, as text (`USB-B`, `DB9`, `M12`). |
 | `access` | | `peer` (the default): every participant may send its own data. `controller_target`: controllers initiate every transfer with targets (Master / Slave). |
-| `endpoints` | yes | The attachments: `{port: device:port, role, data, system_controller}`. `port` names an opaque port; a port is attached to one interconnect only. |
+| `endpoints` | yes | The attachments: `{port: device:port, role, data, system_controller}`. `port` names an opaque port; a port is attached to one interconnect only. With a [split](#splits-a-cable-that-divides): the first, then one per leg. |
 | `traffic` | | Illustrative data it carries while the simulation runs ([below](#illustrative-data-on-interconnects)): a list of `{initiator, from, to, interval, count, size}`. |
+| `parts` | | A `point_to_point` interconnect's passive parts, from its first endpoint to its second ([Parts on a cable](#parts-on-a-cable-parts)). An error on a `shared` one. |
 | `doc` | | Its [documentation links](#documentation-links-doc-doc_base): a list of `http:`, `https:` or `file:` URLs, or one |
 | `label`, `description`, `attrs` | | |
 
@@ -2657,8 +2854,9 @@ Rules (errors unless said otherwise):
 
 * An endpoint names an opaque port of a known device; a network port, an
   unknown port or a port attached twice is an error with a suggestion.
-* A `point_to_point` interconnect has exactly two endpoints; a `shared`
-  one two or more.
+* A `point_to_point` interconnect has exactly two endpoints (with a
+  [split](#splits-a-cable-that-divides): the first and one per leg); a
+  `shared` one two or more.
 * A role must fit the access: `peer` only with `peer` access; `controller`,
   `target` and `controller_target` only with `controller_target`.
 * Warnings: no endpoint can send, or none other receives (no data can
@@ -4408,6 +4606,9 @@ VLANs is routed, not "access in VLAN 1").
 | `link-mtu-mismatch` | warning | different MTUs at the two ends of a cable | interfaces: `mtu`; links |
 | `tunnel-mtu` | warning | a tunnel interface whose MTU plus the encapsulation overhead (table below) is larger than the MTU of its underlay; the message names the overhead assumed and the largest MTU that fits | tunnel interfaces: `mtu`, `source`; the MTU of the source interface, else of the device's ports on the links in `over`; the tunnel relations bound to it and the tunnels they ride on |
 | `link-speed-mismatch` | warning | port speeds that differ between the ends, or from the link's speed | links: `speed`, `a`/`b` `speed` |
+| `part-fibre-mismatch` | warning | a converter side that is multimode (`MM`, `multimode`, `OM3`) facing a segment that is single-mode (`SM`, `single-mode`, `OS2`), or the other way round; only where both are recognisable | links, interconnects: `parts` (`converter` sides, `segment`) |
+| `part-converters-adjacent` | warning | two converters on a cable with no segment between them | links, interconnects: `parts` |
+| `part-speed-limit` | warning | a converter or adapter whose `speed` is below the cable's (or its ports') speed: "limited to 100M by mc-a" | links: `parts` (`speed`), `speed`, `a`/`b` `speed` |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |
 | `lag-peer-devices` | error | an aggregate whose member links end on several devices, which no `mlag` (or `vpc`) relation pairs | virtual interfaces: `members`; links; `mlag` relations |

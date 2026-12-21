@@ -1,4 +1,4 @@
-# netatlas example: the protocol simulation (Simulate → Start simulation…)
+# NetAtlas example: the protocol simulation (Simulate → Start simulation…)
 #
 # A campus, a ring of three routers and a branch behind the internet, with
 # the main protocols at work from a freshly booted network:

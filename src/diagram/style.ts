@@ -31,6 +31,19 @@ export function mediumStyle(medium: string): MediumStyle {
   return { key: m, label: medium, color: hashColor('medium:' + m) };
 }
 
+/**
+ * The style of a medium a part names ("fiber-mm", "OM3 fibre", "Cat6 patch"): a fibre or copper wording of its own is the
+ * built-in fibre / copper style, so a stretch looks like the cable it belongs to; null when nothing here knows it.
+ */
+export function partMediumStyle(text: string): MediumStyle | null {
+  const t = text.toLowerCase();
+  const known = MEDIA.find(([names]) => names.indexOf(t) >= 0);
+  if (known) return known[1];
+  if (/fib(er|re)|\bfo\b|optical|\bom[1-5]\b|\bos[12]\b|single-?mode|multi-?mode/.test(t)) return MEDIA[0][1];
+  if (/copper|\bcat ?[3-8]\b|\brj45\b|\butp\b/.test(t)) return MEDIA[1][1];
+  return null;
+}
+
 export { parseSpeed };
 
 export function speedWidth(speed: string | undefined): number {

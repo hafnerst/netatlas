@@ -7,14 +7,16 @@
  */
 import { IPV6_PLACEHOLDER, LEASE_PLACEHOLDER } from '../model/addresses';
 import { ENTITY_KINDS, EditLocked, EntityKind, ModelDoc, Origin, Path, ifaceSchemaKind } from '../editor/document';
-import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeYamlFileName, svgToPng, writeFile } from './files';
+import { FileAccess, PngPicture, WritableFile, detectFileAccess, downloadBlob, downloadText, exportFileName, isCancel, isWritable, pictureBaseName, readTextFile, safeFileNamePart, safeYamlFileName, svgToPng, writeFile } from './files';
 import { Pt } from '../layout/geometry';
 import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } from '../diagram/multi-select';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
 import { Device, Endpoint, Model } from '../model/types';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
+import { CableMenu } from './cable-menu';
 import { DeviceMenu } from './device-menu';
+import { DeviceViewDialog } from './device-view-dialog';
 import { PortDropMarks, PortGrab, logicalSideAt, nearestEdge } from './port-drag';
 import { MODEL_LINK_WARN_LENGTH, decodeModelLink, encodeModelLink, hashParams, linkBase, wantsViewOnly } from '../model/model-link';
 import { el, icon, materialize, mount, setPaint } from './dom';
@@ -232,6 +234,7 @@ export class App {
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
       openDoc: (href) => this.openDocLink(href),
+      deviceView: (id) => this.openDeviceView(id),
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
@@ -469,7 +472,7 @@ export class App {
     if (!this.mdoc) this.tab = 'problems';
     if (this.mdoc) {
       const body: Array<Node | string> = [
-        `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
+        `“${name}” was not opened because it is not valid NetAtlas YAML. Your current model is unchanged.`,
         this.issueList(errors, lines),
       ];
       void this.dialog({ help: 'open', title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
@@ -1391,6 +1394,14 @@ export class App {
     }
     this.syncDocGhost();
     drawNoteMarks(this.viewport, this.doc, this.session ? this.session.model : null);
+    this.markPart();
+  }
+
+  /** The part of a cable chosen in the Edit form's Parts chain: its pill, tick or stretch in the diagram is highlighted (a lighter mark than the cable's own). */
+  private markPart(): void {
+    const ps = this.tab === 'edit' ? this.editor.selectedPart() : null;
+    const els = this.viewport.querySelectorAll('[data-part]');
+    for (let i = 0; i < els.length; i++) els[i].classList.toggle('part-sel', !!ps && els[i].getAttribute('data-ref') === ps.ref && els[i].getAttribute('data-part') === ps.id);
   }
 
   /**
@@ -1705,8 +1716,10 @@ export class App {
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
     // the notice and the read-only form only while a simulation runs
     else if (this.tab === 'edit' && this.mdoc.lock && (this.simulation || this.viewOnly)) this.renderLockedEdit(body);
-    else if (this.tab === 'edit') this.editor.renderInspector(body);
-    else if (this.tab === 'yaml') this.renderYaml(body);
+    else if (this.tab === 'edit') {
+      this.editor.renderInspector(body);
+      this.markPart();
+    } else if (this.tab === 'yaml') this.renderYaml(body);
     else if (!s) mount(body, { tag: 'p', attrs: { class: 'muted' }, children: [], text: 'Nothing to show: the model has too many errors to be drawn. See Problems.' });
     else if (this.tab === 'details') {
       if (s.state.selected) mount(body, detailsFor(s.model, s.state.selected, this.issueCount(s.state.selected)));
@@ -2230,10 +2243,10 @@ export class App {
         rest.appendChild(typeof p === 'string' ? this.doc.createTextNode(p) : p);
       });
       rest.title = rest.textContent || '';
-      this.doc.title = `${d.dirty ? '● ' : ''}${m ? m.title : d.fileName} — netatlas`;
+      this.doc.title = `${d.dirty ? '● ' : ''}${m ? m.title : d.fileName} — NetAtlas`;
     } else {
       st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${plural(this.loadErrors.length, 'error')}` : 'No model open · everything runs locally in this page';
-      this.doc.title = 'netatlas';
+      this.doc.title = 'NetAtlas';
     }
     this.announceStatus();
     // the diagram filters need a drawn model: on the start screen they are greyed out and show their defaults
@@ -3658,8 +3671,10 @@ export class App {
       ready: (dlg) => {
         startBtn = dlg.querySelector('.modal-btns [data-value="start"]') as HTMLButtonElement;
         startBtn.disabled = !editor.valid();
-        // Enter starts (from anywhere but a button, which Enter presses, or a list box): a field being typed in is taken first
-        dlg.addEventListener('keydown', (e) => {
+        // Enter starts (from anywhere but a button, which Enter presses, or a list box): a field being typed in is taken first.
+        // (On the dialog's content, never on the shared <dialog>: that element outlives this dialog, and a listener left
+        // on it pressed this dialog's Start, closing whatever dialog was open later at an Enter.)
+        (dlg.querySelector('.modal-inner') as HTMLElement).addEventListener('keydown', (e) => {
           const ke = e as KeyboardEvent;
           const t = ke.target as HTMLElement;
           if (ke.key !== 'Enter' || ke.isComposing || ke.shiftKey || ke.ctrlKey || ke.altKey || ke.metaKey || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return;
@@ -4255,7 +4270,7 @@ export class App {
   /** The application's version, as the page says it ("0.1.3"). */
   appVersion(): string {
     const m = this.doc.querySelector('meta[name="generator"]');
-    const v = m ? (m.getAttribute('content') || '').replace(/^netatlas\s*/, '') : '';
+    const v = m ? (m.getAttribute('content') || '').replace(/^(?:NetAtlas|netatlas)\s*/, '') : '';
     return /__VERSION__/.test(v) ? '' : v;
   }
 
@@ -6054,6 +6069,7 @@ export class App {
   private wireConnect(): void {
     const bar = this.$('connect-bar');
     this.deviceMenu = this.makeDeviceMenu();
+    this.cableMenu = this.makeCableMenu();
     const pick = this.$<HTMLSelectElement>('connect-pick');
     const go = (): void => {
       if (pick.value) this.completeConnection(pick.value);
@@ -6079,12 +6095,21 @@ export class App {
     this.svg.addEventListener('contextmenu', (e) => {
       if (!this.session) return;
       const t = (e.target as Element).closest('[data-endpoint]');
-      if (!t) return;
+      // a cable (not a port or a device): its menu, Insert media converter…
+      const cab = t ? null : (e.target as Element).closest('g.cable[data-ref^="link:"]');
+      if (!t && !(cab && this.cableMenu && !this.conn)) return;
       e.preventDefault();
       if (this.editLock()) {
         this.toast(this.editLock());
         return;
       }
+      if (!t && cab && this.cableMenu) {
+        this.$('tooltip').hidden = true;
+        this.select(cab.getAttribute('data-ref'), false);
+        this.cableMenu.open((cab.getAttribute('data-ref') as string).slice(5), (e as MouseEvent).clientX, (e as MouseEvent).clientY);
+        return;
+      }
+      if (!t) return;
       const ref = t.getAttribute('data-ref') as string;
       this.$('tooltip').hidden = true;
       if (this.conn) this.completeConnection(ref);
@@ -6095,6 +6120,17 @@ export class App {
     this.$('canvas-wrap').addEventListener('keydown', (e) => {
       if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) || !this.session || this.conn || !this.deviceMenu) return;
       const sel = this.session.state.selected;
+      if (sel && sel.indexOf('link:') === 0 && this.cableMenu && this.session.state.view === 'physical') {
+        e.preventDefault();
+        if (this.editLock()) {
+          this.toast(this.editLock());
+          return;
+        }
+        const g = this.svg.querySelector(`g.cable[data-ref="${CSS.escape(sel)}"]`);
+        const r = g ? g.getBoundingClientRect() : this.svg.getBoundingClientRect();
+        this.cableMenu.open(sel.slice(5), r.left + r.width / 2, r.top + r.height / 2);
+        return;
+      }
       if (!sel || sel.indexOf('device:') !== 0) return;
       e.preventDefault();
       if (this.editLock()) {
@@ -6109,6 +6145,55 @@ export class App {
 
   /** The right-click menu of a device (ui/device-menu.ts): its actions go through the same ModelDoc operations as the form. */
   private deviceMenu: DeviceMenu | null = null;
+  private cableMenu: CableMenu | null = null;
+
+  /** The right-click menu of a cable: Insert media converter… (a small dialog, then one undo step) and Edit parts…. */
+  private makeCableMenu(): CableMenu {
+    return new CableMenu(this.doc, {
+      insertConverter: (id) => void this.insertConverterDialog(id),
+      editParts: (id) => {
+        this.select('link:' + id);
+        this.showTab('edit');
+        const b = this.$('side-body').querySelector('[data-group="parts"] button, [data-group="parts"] select') as HTMLElement | null;
+        if (b) b.focus();
+      },
+      restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
+    });
+  }
+
+  /** Cable → Insert media converter…: end, fibre and one or a pair; ModelDoc.insertMediaConverter does it as one undo step. */
+  async insertConverterDialog(linkId: string): Promise<void> {
+    const d = this.mdoc;
+    const model = d && d.result.model;
+    const link = model ? model.index.links.get(linkId) : undefined;
+    if (!d || !link) return;
+    const name = (e: { device: string; iface?: string }): string => (e.iface ? `${e.device}:${e.iface}` : e.device);
+    const mk = (id: string, label: string, opts: Array<[string, string]>): { row: HTMLElement; sel: HTMLSelectElement } => {
+      const sel = el(this.doc, 'select', { id }, opts.map(([v, t]) => el(this.doc, 'option', { value: v }, [t]))) as HTMLSelectElement;
+      return { row: el(this.doc, 'div', { class: 'field' }, [el(this.doc, 'label', { for: id }, [label]), sel]), sel };
+    };
+    const pair = mk('mc-count', 'How many', [['pair', 'A pair: one at each end, the fibre between'], ['one', 'One, at the end below']]);
+    const end = mk('mc-end', 'Which end (for one)', [['a', `End A: ${name(link.a)}`], ['b', `End B: ${name(link.b)}`]]);
+    const fibre = mk('mc-fibre', 'Fibre', [['mm', 'Multimode (MM)'], ['sm', 'Single-mode (SM)']]);
+    const body = ['Put media converters on the cable ' + linkId + ': a converter at the end of the copper, the fibre segment and, with a pair, the converter at the other end. Edit their names, lengths and speeds under Parts.', pair.row, end.row, fibre.row];
+    const a = await this.dialog({ help: 'edit', title: 'Insert media converter', body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Insert', value: 'ok', kind: 'primary' }], focus: '#mc-count' });
+    if (a !== 'ok') return;
+    const now = this.mdoc;
+    if (!now || now !== d) return;
+    const owner = now.entityPath('link', (now.findEntity('link', linkId) || { index: -1 }).index);
+    const before = new Set(now.partEntries(owner).map((p) => p.label));
+    const isPair = pair.sel.value === 'pair';
+    let n = 0;
+    try {
+      n = now.insertMediaConverter(linkId, end.sel.value === 'b' ? 'b' : 'a', fibre.sel.value === 'sm' ? 'sm' : 'mm', isPair);
+    } catch (err) {
+      this.toast(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    if (!n) return;
+    const added = now.partEntries(owner).map((p) => p.label).filter((l) => l && !before.has(l));
+    this.afterEdit(`${isPair ? 'Media converter pair' : 'Media converter'} inserted on ${linkId} (${added.join(', ')}): ${fibre.sel.value.toUpperCase()} fibre. One undo step.`);
+  }
 
   private makeDeviceMenu(): DeviceMenu {
     const dev = (id: string): { portSides?: Side[]; logicalSide?: LogicalSide } | undefined => (this.mdoc && this.mdoc.result.model ? (this.mdoc.result.model.index.devices.get(id) as { portSides?: Side[]; logicalSide?: LogicalSide } | undefined) : undefined);
@@ -6141,6 +6226,7 @@ export class App {
         this.select('device:' + id);
         this.comm.from(id);
       },
+      deviceView: (id) => this.openDeviceView(id),
       edit: (id) => {
         this.select('device:' + id);
         this.editor.revealPlacement();
@@ -6150,6 +6236,42 @@ export class App {
       },
       restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
     });
+  }
+
+  /** The Device view (ui/device-view-dialog.ts): a read-only pop-up of one device and its neighbours. */
+  private deviceViewDlg: DeviceViewDialog | null = null;
+
+  /** The device the Device view would open on: `device`, else the one selected alone; '' when there is none. */
+  deviceViewTarget(device?: string): string {
+    const m = this.mdoc && this.mdoc.result.model ? this.mdoc.result.model : this.session ? this.session.model : null;
+    const s = this.session;
+    const sel = s && !s.state.multi.length ? s.state.selected : null;
+    const id = device !== undefined ? device : sel && sel.indexOf('device:') === 0 ? sel.slice(7) : '';
+    return m && id && m.index.devices.has(id) ? id : '';
+  }
+
+  /** Open the Device view on `device` (else the selected device), in the view on screen. */
+  openDeviceView(device?: string): void {
+    const id = this.deviceViewTarget(device);
+    if (!id || !this.session) return;
+    if (this.deviceMenu) this.deviceMenu.close(false);
+    if (!this.deviceViewDlg)
+      this.deviceViewDlg = new DeviceViewDialog(this.doc, {
+        model: () => (this.mdoc && this.mdoc.result.model ? this.mdoc.result.model : this.session ? this.session.model : null),
+        view: () => (this.session && this.session.state.view === 'logical' ? 'logical' : 'physical'),
+        showInDiagram: (d) => {
+          this.select('device:' + d, true);
+          (this.doc.getElementById('canvas') as unknown as HTMLElement).focus();
+        },
+        restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
+        savePicture: (drawn, d, view, format) => this.saveDeviceViewPicture(drawn, d, view, format),
+      });
+    void this.deviceViewDlg.open(id);
+  }
+
+  /** The Device view while it is open: the device in the middle, its view and history (for the self-test). */
+  get deviceViewState(): { device: string; view: 'physical' | 'logical'; history: string[] } | null {
+    return this.deviceViewDlg ? this.deviceViewDlg.state : null;
   }
 
   // ------------------------------------------------------------- layout
@@ -6858,6 +6980,32 @@ export class App {
       clone.appendChild(t);
       b = { x: b.x, y: b.y - NOTE_H, w: b.w, h: b.h + NOTE_H };
     }
+    clone.removeAttribute('data-conflicts');
+    const cls = ('export ' + (this.svg.getAttribute('class') || '')).replace(/\bconnecting\b|\bdragging\b/g, '').replace(/\s+/g, ' ').trim();
+    return this.standalonePicture(clone, b, cls, {
+      before: () => {
+        if (!this.simulation) return;
+        const frame = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        frame.setAttribute('class', 'export-sim-frame');
+        frame.setAttribute('x', String(round(b.x + 3)));
+        frame.setAttribute('y', String(round(b.y + 3)));
+        frame.setAttribute('width', String(round(b.w - 6)));
+        frame.setAttribute('height', String(round(b.h - 6)));
+        clone.appendChild(frame);
+      },
+      // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon; several: listed in its title)
+      after: () => {
+        if (this.session) linkDocIcons(clone, this.doc, this.session.model);
+      },
+    });
+  }
+
+  /**
+   * Make `clone` (an SVG drawn by the page) a standalone picture of the box `b`, as every picture export writes it:
+   * its size and class, the theme in effect with resolved colours (inlineComputedStyles, while it is in the document)
+   * and an explicit, opaque background. `before` runs before the styles are resolved, `after` after.
+   */
+  private standalonePicture(clone: SVGSVGElement, b: { x: number; y: number; w: number; h: number }, cls: string, hooks: { before?: () => void; after?: () => void } = {}): { text: string; width: number; height: number; background: string } {
     clone.setAttribute('viewBox', `${round(b.x)} ${round(b.y)} ${round(b.w)} ${round(b.h)}`);
     clone.setAttribute('width', String(Math.round(b.w)));
     clone.setAttribute('height', String(Math.round(b.h)));
@@ -6865,8 +7013,7 @@ export class App {
     clone.removeAttribute('id');
     clone.removeAttribute('role');
     clone.removeAttribute('aria-label');
-    clone.removeAttribute('data-conflicts');
-    clone.setAttribute('class', ('export ' + (this.svg.getAttribute('class') || '')).replace(/\bconnecting\b|\bdragging\b/g, '').replace(/\s+/g, ' ').trim());
+    clone.setAttribute('class', cls);
     // the picture is drawn in the theme in effect, with resolved colours and an explicit background
     const bg = this.exportBackground();
     clone.setAttribute('data-theme', this.theme.theme);
@@ -6877,21 +7024,60 @@ export class App {
     back.setAttribute('width', String(round(b.w)));
     back.setAttribute('height', String(round(b.h)));
     clone.insertBefore(back, clone.firstChild);
-    if (this.simulation) {
-      const frame = this.doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      frame.setAttribute('class', 'export-sim-frame');
-      frame.setAttribute('x', String(round(b.x + 3)));
-      frame.setAttribute('y', String(round(b.y + 3)));
-      frame.setAttribute('width', String(round(b.w - 6)));
-      frame.setAttribute('height', String(round(b.h - 6)));
-      clone.appendChild(frame);
-    }
+    if (hooks.before) hooks.before();
     this.withProbe(clone, () => inlineComputedStyles(clone, this.doc.defaultView as Window));
-    // a documentation link's icon is a hyperlink in the file (an allowed URL only; anything else stays a plain icon; several: listed in its title)
-    if (this.session) linkDocIcons(clone, this.doc, this.session.model);
+    if (hooks.after) hooks.after();
     back.setAttribute('fill', bg);
     back.removeAttribute('stroke');
     return { text: new XMLSerializer().serializeToString(clone), width: Math.round(b.w), height: Math.round(b.h), background: bg };
+  }
+
+  /**
+   * The Device view's drawing (the pop-up's SVG) as a standalone picture, made as the view's picture export makes
+   * its own: the theme in effect, resolved colours, an opaque background. Screen state (the keyboard stops, a
+   * focused card) is left out.
+   */
+  deviceViewPicture(drawn: SVGSVGElement): { text: string; width: number; height: number; background: string } {
+    const clone = drawn.cloneNode(true) as SVGSVGElement;
+    const w = Number(drawn.getAttribute('width')) || 0;
+    const h = Number(drawn.getAttribute('height')) || 0;
+    const stops = clone.querySelectorAll('[tabindex]');
+    for (let i = 0; i < stops.length; i++) {
+      stops[i].removeAttribute('tabindex');
+      stops[i].removeAttribute('role');
+    }
+    return this.standalonePicture(clone, { x: 0, y: 0, w, h }, 'export dv-svg');
+  }
+
+  /** Name of the Device view's picture: "<model>-<device>-<view>.png" (the device id made safe as the model's name is). */
+  deviceViewPictureName(device: string, view: 'physical' | 'logical', format: 'png' | 'svg'): string {
+    return `${pictureBaseName(this.mdoc ? this.mdoc.fileName : '')}-${safeFileNamePart(device)}-${view}.${format}`;
+  }
+
+  /** Save the Device view's drawing as a PNG or SVG (the pop-up's Save picture menu); a failure is said in a toast (the pop-up stays). */
+  async saveDeviceViewPicture(drawn: SVGSVGElement, device: string, view: 'physical' | 'logical', format: 'png' | 'svg'): Promise<boolean> {
+    const name = this.deviceViewPictureName(device, view, format);
+    return this.downloadPicture(name, format, () => this.deviceViewPicture(drawn), (why) => this.toast(`“${name}” was not created: ${why}. Nothing was downloaded.`));
+  }
+
+  /** Download a picture as SVG or PNG (svgToPng: the same resolved colours) and say so; `failed` reports why it could not be made. */
+  private async downloadPicture(name: string, format: 'png' | 'svg', make: () => { text: string; width: number; height: number; background: string }, failed: (why: string) => void): Promise<boolean> {
+    try {
+      if (format === 'svg') {
+        downloadText(this.doc, make().text, name, 'image/svg+xml');
+        this.toast(`Exported “${name}”.`);
+      } else {
+        const pic = make();
+        const png = await svgToPng(this.doc, pic.text, pic.width, pic.height, pic.background);
+        downloadBlob(this.doc, png.blob, name);
+        const reduced = png.scale < 1.999 ? `, drawn at ${Math.round(png.scale * 100)} % because of its size` : '';
+        this.toast(`Exported “${name}” (${png.width} × ${png.height} pixels${reduced}).`);
+      }
+      return true;
+    } catch (e) {
+      failed(e instanceof Error ? e.message : String(e));
+      return false;
+    }
   }
 
   /** The diagram's background colour in the theme in effect, as #rrggbb (opaque). */
@@ -6941,19 +7127,7 @@ export class App {
   async exportView(format: 'png' | 'svg'): Promise<boolean> {
     if (!this.session || !this.mdoc) return false;
     const name = this.exportName(format);
-    try {
-      if (format === 'svg') {
-        downloadText(this.doc, this.exportSvg(), name, 'image/svg+xml');
-        this.toast(`Exported “${name}”.`);
-      } else {
-        const png = await this.exportPng();
-        downloadBlob(this.doc, png.blob, name);
-        const reduced = png.scale < 1.999 ? `, drawn at ${Math.round(png.scale * 100)} % because of its size` : '';
-        this.toast(`Exported “${name}” (${png.width} × ${png.height} pixels${reduced}).`);
-      }
-      return true;
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
+    return this.downloadPicture(name, format, () => this.buildExport(), (why) => {
       void this.dialog({
         help: 'save', title: `Could not export the view as ${format.toUpperCase()}`,
         body: [
@@ -6962,8 +7136,7 @@ export class App {
         ],
         buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }],
       });
-      return false;
-    }
+    });
   }
 
   downloadSvg(): void {

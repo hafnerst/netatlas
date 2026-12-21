@@ -1,4 +1,4 @@
-# netatlas example: a WAN over an MPLS service, and a dedicated VPN gateway.
+# NetAtlas example: a WAN over an MPLS service, and a dedicated VPN gateway.
 #
 # Branch 1 reaches HQ over the provider's MPLS service, a Cloud of the kind
 # MPLS / VPN service: an external network whose internals are not modelled.

@@ -31,7 +31,8 @@ import { SelectionContext, contextState } from '../model/queries';
 import { DEVICE_TYPES, TYPE_GROUPS, isDeviceType, deviceTypeInText, kindsOf, modesOf, purposeDef, hasPurpose, ROLES, SYSTEM_PURPOSES } from '../model/device-types';
 import { ID_RE, Issue, PROTO_RE, scalarText } from '../validation/validate';
 import { duplicateRelation, endpointName, pairProblem } from '../model/connect';
-import { Endpoint, IcClass, IcRole, endpointText } from '../model/types';
+import { Endpoint, IcClass, IcRole, PartKind, endpointText } from '../model/types';
+import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, PART_KIND_TEXT } from '../model/cable-parts';
 import { BUILTIN_SERVICES, ParamDef, ROUTER_ID_KEY, ServiceDef, paramApplies, paramDefault, paramsAt } from '../model/services';
 import { parsePrefix } from '../model/ip';
 import { MAX_DOCS, docHref, docListsOf, docSuggestions } from '../model/doc-link';
@@ -102,6 +103,8 @@ export interface EditorHost {
   openDoc?(href: string): boolean;
   /** offer an object's several documentation links in a menu beside `anchor` (`resolve`: the links, from the model, again at each choice) */
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
+  /** open the Device view of a device (a read-only pop-up of it and its neighbours) */
+  deviceView?(device: string): void;
   /** how the model's file is saved, in words (for the model settings) */
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
@@ -482,11 +485,45 @@ export class Editor {
   /** The field of the selected object that the selection was made on (null: the object as a whole). */
   setDetail(d: SelDetail | null): void {
     this.detail = d ? { ...d, path: null, count: -1 } : null;
+    // a part of the cable clicked in the diagram ("parts.2", "parts.2.speed", "parts.3.legs.0.parts.1"): the Parts chain selects it
+    const m = d ? /^parts\.(\d+)(\.|$)/.exec(d.field) : null;
+    this.partFromDiagram = m && d ? d.field : null;
+  }
+
+  /** The field of a part (or the split, or a leg) chosen by a click in the diagram, taken by the next Parts section drawn. */
+  private partFromDiagram: string | null = null;
+  /** the selected part: the list it is in (its owner: the cable's path, or a leg's, as JSON) and its index */
+  private partSel: { owner: string; i: number } | null = null;
+  /** the selected split (leg -1: the fork itself) of an interconnect (its path as JSON): its form is shown instead of a part's */
+  private splitSel: { cable: string; leg: number } | null = null;
+  private partAdd: { owner: string; at: number } | null = null;
+  /** the open "Add a split" / "Add a leg" forms (the cable's path as JSON) */
+  private splitAdd: { cable: string; what: 'split' | 'leg' } | null = null;
+
+  /** The selected part of the selected cable, for the diagram's lighter highlight: its `data-part` (null: none). */
+  selectedPart(): { ref: string; id: string } | null {
+    const s = this.sel;
+    const ref = this.selectedRef();
+    if (!s || !ref || (s.kind !== 'link' && s.kind !== 'interconnect')) return null;
+    const cable = J([SECTION[s.kind], s.index]);
+    if (this.splitSel && this.splitSel.cable === cable) {
+      const sp = this.doc.splitEntry([SECTION[s.kind], s.index]);
+      return sp ? { ref, id: this.splitSel.leg < 0 ? String(sp.index) : `${sp.index}.legs.${this.splitSel.leg}` } : null;
+    }
+    if (!this.partSel) return null;
+    const o = P(this.partSel.owner);
+    if (J(o.slice(0, 2)) !== cable) return null;
+    // (a leg's part: "<split>.legs.<j>.parts.<k>")
+    return { ref, id: o.length > 2 ? `${o[3]}.legs.${o[5]}.parts.${this.partSel.i}` : String(this.partSel.i) };
   }
 
   private selectEntity(kind: EntityKind | 'document', index: number): void {
     this.leaveDraft(kind);
     this.detail = null;
+    this.partSel = null;
+    this.splitSel = null;
+    this.splitAdd = null;
+    this.partAdd = null;
     this.sel = { kind, index };
     this.host.selected(this.sel);
   }
@@ -962,6 +999,8 @@ export class Editor {
       d.count = items.length;
       return near(this.byPath(wrap, 'input', 'data-p', path), '.list-row');
     }
+    const pm = /^parts\.(\d+)(\.|$)/.exec(d.field);
+    if (pm) return wrap.querySelector(`[data-act="part-pick"][data-index="${pm[1]}"]`) as HTMLElement | null;
     if (d.field === 'attr') return near(this.byPath(wrap, 'input.g-key', 'data-p', J(scope.concat('attrs')), (e) => e.getAttribute('data-k') === d.value), '.g-row');
     if (d.field === 'dhcp') return near(this.byPath(wrap, 'button.dhcp-switch', 'data-p', J(scope)), '.field');
     // a field inside a block ("protocols.bgp.asn")
@@ -1459,6 +1498,17 @@ export class Editor {
     const issues = doc.issuesAt(base);
     const head = this.entityHead(kind, index);
     const actions = this.entityActions(kind, index);
+    // a device's Device view, one click away from its form (a read-only pop-up; nothing is edited): an icon with its
+    // name and tooltip, so Duplicate and Delete keep their words in the header's one row
+    const devId = kind === 'device' ? doc.entities(kind)[index]?.id : undefined;
+    if (devId && this.host.deviceView) {
+      actions.insertBefore(
+        this.e('button', { type: 'button', class: 'icon-btn icon-only', 'data-act': 'device-view', 'data-kind': kind, 'data-index': String(index), 'aria-label': `Device view of ${devId}`, title: 'Device view: this device with its connections and their addresses, in a pop-up (V)' }, [
+          icon(this.d, 'device-view') as unknown as Node,
+        ]),
+        actions.firstChild,
+      );
+    }
     // a documentation link is one click away from the header (the field itself is in Identity)
     if (kind !== 'protocol') {
       const open = this.docOpenAction(base.concat('doc'), `${kind} ${doc.entities(kind)[index]?.id || '(no id)'}`);
@@ -1492,14 +1542,15 @@ export class Editor {
       // a guest (a VM, a container): its host is its first field, its location is the host's
       const dtype = doc.text(base.concat('type')) || '';
       const guest = isGuest({ type: dtype });
-      // essentials first (FORM-5): Identity, then Placement & ports (folded, its summary says where the device sits), Interfaces, Routing, Services, Policy; then the other folded sections
+      // essentials first (FORM-5): Identity, Notes, Group (always shown), Port placement (folded: tier and edges), Interfaces, Routing, Services, Policy; then the other folded sections
       w.appendChild(this.identityGroup(base, index, guest));
       // the note comes right after the identity: it says what the device is for (open when there is one)
       notes();
       // several ports at once on a device that bridges (the command keeps it in step: the model not locked)
       if (capabilities({ type: dtype, mode: doc.text(base.concat('mode')) }).l2Forward) w.appendChild(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
-      // where it sits in the diagram (group, tier, the edges its ports use) is a layout choice: early, not after the protocols
-      w.appendChild(this.placementGroup(base, guest, o));
+      // where it sits in the diagram (its group; then tier and the edges its ports use) is a layout choice: early, not after the protocols
+      w.appendChild(this.locationGroup(base, guest, o));
+      w.appendChild(this.placementGroup(base, o));
       this.renderInterfaces(w, index);
       const protos = this.protocolsGroup(base, index);
       if (protos) w.appendChild(protos);
@@ -1534,6 +1585,8 @@ export class Editor {
         this.directionField(base.concat('direction'), true),
         this.wifiNetworkField(base),
       ], 'cable');
+      const lparts = this.partsGroup(base, 'link');
+      if (lparts) w.appendChild(lparts);
       notes();
     } else if (kind === 'network') {
       g('Identity', [this.idField(base, kind), this.textField(base.concat('label'), 'Label', o), this.docField(base, o)], 'identity');
@@ -1585,6 +1638,8 @@ export class Editor {
         cls === 'data' ? this.field('Access', this.labelledSelect(base.concat('access'), o, [['controller_target', ACCESS_TEXT.controller_target]], ACCESS_TEXT.peer), base.concat('access'), 'Controllers initiate transfers with targets (several controllers are allowed; no arbitration is simulated), or all participants are peers.') : null,
       ], 'technology');
       g('Endpoints', [this.icEndpoints(base)], 'endpoints');
+      const iparts = this.partsGroup(base, 'interconnect');
+      if (iparts) w.appendChild(iparts);
       // the protocol it carries and its connector: optional, folded until they are used
       const more = !!doc.get(base.concat('protocol')) || !!doc.get(base.concat('connector'));
       const det = this.e('details', { class: 'fgroup ic-more', 'data-group': 'ic-more' }, [
@@ -1640,7 +1695,8 @@ export class Editor {
         { label: 'Routing', sel: '[data-group="protocols"], [data-list="routes"]', count: n('[data-group="protocols"] .svc-card[data-svc]') + n('[data-list="routes"] > details.card') },
         { label: 'Services', sel: '[data-group="netservices"]', count: n('[data-group="netservices"] [data-svc-card], [data-group="netservices"] input[data-act="netsvc"]:checked') },
         { label: 'Policy', sel: '[data-group="policy"], [data-group="snooping"], [data-group="separation"]' },
-        { label: 'Placement', sel: '[data-group="placement"]' },
+        { label: 'Group', sel: '[data-group="location"]' },
+        { label: 'Port placement', sel: '[data-group="placement"]' },
         { label: 'Attributes', sel: '[data-group="more"]' },
       ]);
     }
@@ -3383,17 +3439,319 @@ export class Editor {
     return ok.length && ok.length === written.length && new Set(written).size === written.length ? ok : SIDES.slice();
   }
 
-  /** Opens the device form's "Placement & ports" section the next time the form is drawn (the right-click menu's Edit…). */
+  /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
     this.open.add('grp|placement');
   }
 
   /**
-   * The folded "Placement & ports" section of a device: its group and tier, the edges its ports may sit on in the Physical
-   * view and its own port's side in the Logical view. The summary names all of it; the section opens on its own only for
-   * the two port keys (group and tier show in the summary and are written in most models).
+   * A cable's Parts (a link's or a point-to-point interconnect's, from end a to end b): a chain
+   * end — part — part — end with a + between and at both ends of it, the selected part highlighted and only its form
+   * below the chain. + opens the four kinds; the part's kind select ("Replace with…") and Remove edit the chain.
+   * Every change is one ModelDoc operation (one undo step). A cable without parts shows only its ends and one +.
+   * An interconnect's cable can end in a split: the trunk's chain ends in a fork button, and one chain per leg follows
+   * (fork — parts — leg end). The selected part's form, or the split's or a leg's, comes below the chains.
    */
-  private placementGroup(base: Path, guest: boolean, o: EntityKind): HTMLElement {
+  private partsGroup(base: Path, kind: 'link' | 'interconnect'): HTMLElement | null {
+    const doc = this.doc;
+    if (kind === 'interconnect' && doc.text(base.concat('topology')) !== 'point_to_point') return null;
+    const model = doc.result.model;
+    const id = doc.text(base.concat('id')) || '';
+    const cable = J(base);
+    const parts = doc.partEntries(base);
+    const split = kind === 'interconnect' ? doc.splitEntry(base) : null;
+    const endTexts = kind === 'interconnect' ? this.listTextsAt(base.concat('endpoints'), 'port') : [];
+    const ends = ((): [string, string] => {
+      if (!model) return ['end A', 'end B'];
+      if (kind === 'link') {
+        const l = model.index.links.get(id);
+        return l ? [endpointText(l.a), endpointText(l.b)] : ['end A', 'end B'];
+      }
+      const ic = model.interconnects.find((x) => x.id === id);
+      const e = ic ? ic.endpoints : [];
+      return e.length >= 2 ? [`${e[0].device}:${e[0].port}`, `${e[1].device}:${e[1].port}`] : ['end A', 'end B'];
+    })();
+    // a part, the split or a leg chosen by a click in the diagram
+    if (this.partFromDiagram !== null) {
+      const f = this.partFromDiagram;
+      this.partFromDiagram = null;
+      const leg = /^parts\.(\d+)\.legs\.(\d+)\.parts\.(\d+)/.exec(f);
+      const legOnly = /^parts\.(\d+)\.legs\.(\d+)(\.|$)/.exec(f);
+      const top = /^parts\.(\d+)(\.|$)/.exec(f);
+      const lp = (j: number): Path | null => doc.legPath(base, j);
+      if (split && leg && lp(Number(leg[2]))) {
+        this.partSel = { owner: J(lp(Number(leg[2])) as Path), i: Number(leg[3]) };
+        this.splitSel = null;
+      } else if (split && legOnly) {
+        this.splitSel = { cable, leg: Number(legOnly[2]) };
+        this.partSel = null;
+      } else if (split && top && Number(top[1]) === split.index) {
+        this.splitSel = { cable, leg: -1 };
+        this.partSel = null;
+      } else if (top) {
+        this.partSel = { owner: cable, i: Number(top[1]) };
+        this.splitSel = null;
+      }
+    }
+    const mine = (o: string): boolean => J(P(o).slice(0, 2)) === cable;
+    if (this.splitSel && this.splitSel.cable === cable && split && this.splitSel.leg >= split.legs.length) this.splitSel = { cable, leg: -1 };
+    else if (this.splitSel && (!split || this.splitSel.cable !== cable)) this.splitSel = null;
+    if (this.partSel && mine(this.partSel.owner)) {
+      const have = doc.partEntries(P(this.partSel.owner)).length;
+      if (!have) this.partSel = null;
+      else if (this.partSel.i >= have) this.partSel = { owner: this.partSel.owner, i: have - 1 };
+    }
+    const legPaths: Array<Path | null> = split ? split.legs.map((_, j) => doc.legPath(base, j)) : [];
+    const bad = (path: Path): Issue[] => doc.issuesAt(path);
+    // nothing chosen: the first part with a problem (the trunk, the split, then the legs); none stays closed
+    if (!this.splitSel && !(this.partSel && mine(this.partSel.owner))) {
+      const t = parts.findIndex((_, i) => bad(base.concat('parts', i)).length > 0);
+      if (t >= 0) this.partSel = { owner: cable, i: t };
+      else if (split && bad(base.concat('parts', split.index)).length > 0) this.splitSel = { cable, leg: -1 };
+      else if (split) {
+        for (let j = 0; j < legPaths.length && !this.partSel && !this.splitSel; j++) {
+          const lpth = legPaths[j];
+          if (!lpth) continue;
+          const k = doc.partEntries(lpth).findIndex((_, q) => bad(lpth.concat('parts', q)).length > 0);
+          if (k >= 0) this.partSel = { owner: J(lpth), i: k };
+          else if (bad(lpth).length > 0) this.splitSel = { cable, leg: j };
+        }
+      }
+    }
+    const adding = this.partAdd && mine(this.partAdd.owner) ? this.partAdd : null;
+    const o = kind;
+    const glyph: { [k in PartKind]: string } = { connector: '▏', segment: '━', adapter: '⇄', converter: '⇄' };
+    const plus = (owner: Path, count: number, at: number, a: string, b: string): HTMLElement => {
+      const on = !!adding && adding.owner === J(owner) && adding.at === at;
+      const where = at === 0 ? 'at the start, next to ' + a : at >= count ? 'at the end, next to ' + b : `before part ${at + 1}`;
+      return this.e('button', { type: 'button', class: 'pc-plus' + (on ? ' on' : ''), 'data-act': 'part-add-open', 'data-index': String(at), 'data-p': J(owner), 'aria-expanded': on ? 'true' : 'false', 'aria-label': `Add a part ${where}`, title: `Add a part ${where}` }, ['+']);
+    };
+    /** one chain: head, the parts of `owner` with a + around each, tail */
+    const row = (owner: Path, list: ReturnType<ModelDoc['partEntries']>, head: HTMLElement[], tail: HTMLElement[], a: string, b: string, aria: string): HTMLElement => {
+      const chosen = this.partSel && this.partSel.owner === J(owner) ? this.partSel.i : -1;
+      const chain: HTMLElement[] = [...head, plus(owner, list.length, 0, a, b)];
+      list.forEach((x, i) => {
+        const name = x.label || x.text;
+        const flags = bad(owner.concat('parts', i));
+        chain.push(
+          this.e('button', { type: 'button', class: `pc-part pc-${x.kind}` + (i === chosen ? ' on' : '') + (flags.length ? ' has-issue' : ''), 'data-act': 'part-pick', 'data-index': String(i), 'data-p': J(owner), 'aria-pressed': i === chosen ? 'true' : 'false', title: `${PART_KIND_TEXT[x.kind]}: ${x.text}${x.length ? ' · ' + x.length : ''}${x.speed ? ' · ' + x.speed : ''}` }, [
+            this.e('span', { class: 'pc-glyph', 'aria-hidden': 'true' }, [glyph[x.kind] + ' ']),
+            this.e('span', { class: 'pc-name' }, [name]),
+            x.length ? this.e('span', { class: 'pc-len' }, [' ' + x.length]) : null,
+            flags.length ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
+            this.e('span', { class: 'sr-only' }, [`, ${PART_KIND_TEXT[x.kind].toLowerCase()}, part ${i + 1} of ${list.length}${flags.length ? ', has a problem' : ''}`]),
+          ]),
+          plus(owner, list.length, i + 1, a, b),
+        );
+      });
+      chain.push(...tail);
+      return this.e('div', { class: 'parts-chain', role: 'group', 'aria-label': aria }, chain);
+    };
+    const endEl = (tag: string, text: string): HTMLElement => this.e('span', { class: 'pc-end', title: text }, [this.e('span', { class: 'pc-endtag' }, [tag]), text]);
+    const kids: HTMLElement[] = [];
+    if (!split) {
+      kids.push(
+        this.e('p', { class: 'help' }, [kind === 'link' ? 'Passive parts on the cable, from end A to end B: connectors, cable segments, adapters and media converters. They are not devices.' : 'Passive parts on the cable, from the first endpoint to the second: connectors, segments, adapters. A split divides it into legs, one to each further port.']),
+        row(base, parts, [endEl('A ', ends[0])], [endEl('B ', ends[1])], ends[0], ends[1], `Parts of ${id}, from ${ends[0]} to ${ends[1]}`),
+      );
+    } else {
+      const forkBad = bad(base.concat('parts', split.index)).length > 0;
+      const forkOn = !!this.splitSel && this.splitSel.leg < 0;
+      const fork = this.e('button', { type: 'button', class: 'pc-part pc-split' + (forkOn ? ' on' : '') + (forkBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': '-1', 'data-p': cable, 'aria-pressed': forkOn ? 'true' : 'false', title: `Split: ${split.text}` }, [
+        this.e('span', { class: 'pc-glyph', 'aria-hidden': 'true' }, [icon(this.d, 'split') as unknown as Node]),
+        this.e('span', { class: 'pc-name' }, [split.label || split.text]),
+        forkBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
+        this.e('span', { class: 'sr-only' }, [`, split into ${split.legs.length} legs${forkBad ? ', has a problem' : ''}`]),
+      ]);
+      const first = endTexts[0] || ends[0];
+      kids.push(
+        this.e('p', { class: 'help' }, ['This cable divides: a trunk from the first endpoint, then a leg to each other endpoint. Data moves between the first endpoint and each leg’s end, never from leg to leg.']),
+        row(base, parts, [endEl('Trunk ', first)], [fork], first, 'the split', `Trunk of ${id}, from ${first} to the split`),
+      );
+      split.legs.forEach((g, j) => {
+        const lpth = legPaths[j];
+        if (!lpth) return;
+        const legOn = !!this.splitSel && this.splitSel.leg === j;
+        const legBad = bad(lpth).length > 0;
+        const endBtn = this.e('button', { type: 'button', class: 'pc-part pc-leg-end' + (legOn ? ' on' : '') + (legBad ? ' has-issue' : ''), 'data-act': 'split-pick', 'data-leg': String(j), 'data-p': cable, 'aria-pressed': legOn ? 'true' : 'false', title: `Leg ${j + 1}, to ${g.end}${g.label ? ' (' + g.label + ')' : ''}` }, [
+          this.e('span', { class: 'pc-endtag' }, [`Leg ${j + 1} `]),
+          g.label ? g.label + ' · ' + g.end : g.end,
+          legBad ? this.e('span', { class: 'pc-warn', 'aria-hidden': 'true' }, [' ⚠']) : null,
+        ]);
+        kids.push(row(lpth, doc.partEntries(lpth), [this.e('span', { class: 'pc-end pc-fork', 'aria-hidden': 'true' }, [icon(this.d, 'split') as unknown as Node])], [endBtn], 'the split', g.end, `Leg ${j + 1} of ${id}, from the split to ${g.end}`));
+      });
+    }
+    if (adding) {
+      const owner = P(adding.owner);
+      const list = doc.partEntries(owner);
+      const room = this.partsLeft(base) > 0;
+      const choices = PART_KINDS.map((k) => {
+        const b = this.e('button', { type: 'button', class: 'mini', 'data-act': 'part-add', 'data-kind': k, 'data-index': String(adding.at), 'data-p': adding.owner }, [PART_KIND_TEXT[k]]);
+        if (!room) (b as HTMLButtonElement).disabled = true;
+        return b;
+      });
+      // a fifth kind at the trunk's end of a point-to-point interconnect: the split
+      if (kind === 'interconnect' && !split && adding.owner === cable && adding.at >= list.length) {
+        const b = this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-add-open', 'data-p': cable, title: 'The cable divides into legs, one to each further port (a Y cable)' }, ['Split']);
+        if (!room) (b as HTMLButtonElement).disabled = true;
+        choices.push(b);
+      }
+      kids.push(this.e('div', { class: 'parts-add', role: 'group', 'aria-label': 'Add a part' }, [this.e('span', { class: 'muted' }, [room ? 'Add: ' : `At most ${MAX_PARTS} parts. `]), ...choices]));
+    }
+    if (this.splitAdd && this.splitAdd.cable === cable) kids.push(this.splitAddForm(base, split, endTexts));
+    const showSplit = !!this.splitSel && !!split;
+    if (showSplit && split && this.splitSel) kids.push(this.splitForm(base, split, this.splitSel.leg));
+    else if (this.partSel && mine(this.partSel.owner)) {
+      const owner = P(this.partSel.owner);
+      kids.push(this.partForm(owner, o, doc.partEntries(owner), this.partSel.i));
+    } else if (!parts.length && !split) kids.push(this.e('p', { class: 'muted small' }, ['No parts: the cable runs from end A to end B in one piece. + adds one; right-click the cable → Insert media converter… adds a converter pair.']));
+    const total = parts.length + (split ? split.legs.reduce((n, g) => n + g.parts, 0) : 0);
+    const sum = split ? `${plural(total, 'part')} · split in ${split.legs.length}` : parts.length ? plural(parts.length, 'part') : 'none';
+    const g = this.group('Parts', kids, 'parts', sum);
+    if (total || split || adding || this.splitAdd) g.setAttribute('open', '');
+    return g;
+  }
+
+  private disabledIf(b: HTMLElement, off: boolean): HTMLElement {
+    if (off) (b as HTMLButtonElement).disabled = true;
+    return b;
+  }
+
+  /** How many more parts the cable may take (the limit counts the trunk and every leg). */
+  private partsLeft(base: Path): number {
+    const doc = this.doc;
+    const sp = doc.splitEntry(base);
+    return MAX_PARTS - doc.partEntries(base).length - (sp ? sp.legs.reduce((n, g) => n + g.parts, 0) : 0);
+  }
+
+  /** The opaque ports of the model that no interconnect uses (the endpoints' picker), as "device:port". */
+  private freeOpaquePorts(): string[] {
+    const model = this.doc.result.model;
+    const free: string[] = [];
+    if (model) for (const d of model.devices) for (const op of d.opaquePorts) if (!model.index.portInterconnect.has(`${d.id}:${op.id}`)) free.push(`${d.id}:${op.id}`);
+    return free;
+  }
+
+  /** What a new endpoint of this interconnect may be (its role choices), or none to choose from when the roles are the peers' (the default). */
+  private roleChoices(base: Path): Array<[string, string]> {
+    const cls = this.icClassOf(base);
+    const controller = cls === 'data' && this.doc.text(base.concat('access')) === 'controller_target';
+    if (!controller && cls === 'data') return [];
+    const roles: readonly IcRole[] = cls === 'data' ? (['controller', 'target', 'controller_target', 'monitor'] as const) : CLASS_ROLES[cls];
+    return roles.map((r) => [r, ROLE_TEXT[r]] as [string, string]);
+  }
+
+  /**
+   * The form that makes a cable divide (a Y cable): the kind text, the port of the new leg (the second endpoint is the other
+   * leg) and its role when the interconnect's access needs one. One undo step when "Add split" is pressed.
+   */
+  private splitAddForm(base: Path, split: ReturnType<ModelDoc['splitEntry']>, endTexts: string[]): HTMLElement {
+    const adding = split ? 'leg' : 'split';
+    const free = this.freeOpaquePorts();
+    const roles = this.roleChoices(base);
+    const sel = this.e('select', { 'data-t': 'split-draft', 'data-f': 'port', 'aria-label': 'Port of the new leg' }) as HTMLSelectElement;
+    sel.appendChild(this.e('option', { value: '' }, ['Select an opaque port']));
+    for (const f of free) sel.appendChild(this.e('option', { value: f }, [f]));
+    const role = this.e('select', { 'data-t': 'split-draft', 'data-f': 'role', 'aria-label': 'Role of the new endpoint' }) as HTMLSelectElement;
+    role.appendChild(this.e('option', { value: '' }, [roles.length ? 'Select role' : 'Peer']));
+    for (const [v, l] of roles) role.appendChild(this.e('option', { value: v }, [l]));
+    const text = this.e('input', { type: 'text', 'data-t': 'split-draft', 'data-f': 'text', value: 'Y', 'aria-label': 'Kind of the split', placeholder: 'Y, RJ45 / 2 x RS-232' }) as HTMLInputElement;
+    const fields: HTMLElement[] = [];
+    if (adding === 'split') {
+      fields.push(this.e('div', { class: 'field' }, [this.e('label', {}, ['Split (kind) *']), text, this.e('div', { class: 'help' }, ['What it is, e.g. “Y, RJ45 / 2 x RS-232”.'])]));
+      fields.push(this.e('p', { class: 'muted small' }, [endTexts.length >= 2 ? `Leg 1 goes to ${endTexts[1]} (its endpoint now). Choose the port of leg 2:` : 'Choose the port of the second leg:']));
+    } else fields.push(this.e('p', { class: 'muted small' }, ['Choose the port the new leg ends at:']));
+    fields.push(this.e('div', { class: 'field' }, [this.e('label', {}, ['Port of the new leg *']), sel, free.length ? null : this.e('div', { class: 'help' }, ['No free opaque port: set a port’s stack to Opaque on its device first.'])]));
+    if (roles.length) fields.push(this.e('div', { class: 'field' }, [this.e('label', {}, ['Role of that endpoint *']), role]));
+    const go = this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-add', 'data-p': J(base), 'data-what': adding }, [adding === 'split' ? 'Add split' : 'Add leg']);
+    const no = this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-cancel', 'data-p': J(base) }, ['Cancel']);
+    fields.push(this.e('div', { class: 'parts-form-head' }, [go, no]));
+    return this.e('div', { class: 'parts-form parts-split-add', role: 'group', 'aria-label': adding === 'split' ? 'Add a split' : 'Add a leg' }, fields);
+  }
+
+  /** The form of the selected split (leg < 0) or leg: its kind, label and description; Add leg and Remove split, or Remove leg. */
+  private splitForm(base: Path, split: NonNullable<ReturnType<ModelDoc['splitEntry']>>, leg: number): HTMLElement {
+    const doc = this.doc;
+    const cable = J(base);
+    const isLeg = leg >= 0;
+    const at = isLeg ? (doc.legPath(base, leg) as Path) : (doc.splitPath(base) as Path);
+    const common = { 'data-t': 'split-field', 'data-p': cable, 'data-leg': String(leg) };
+    const input = (f: string, path: Path, value: string, extra: { [k: string]: string } = {}): HTMLInputElement => this.input(path, 'split-field', value, { ...common, 'data-f': f, 'data-o': 'interconnect', ...extra });
+    const fields: HTMLElement[] = [];
+    if (!isLeg) {
+      fields.push(
+        this.e('div', { class: 'parts-form-head' }, [
+          this.e('strong', {}, [`Split into ${split.legs.length} legs`]),
+          this.disabledIf(this.e('button', { type: 'button', class: 'mini', 'data-act': 'split-add-leg', 'data-p': cable, title: 'Add a leg to another opaque port' }, ['Add leg']), split.legs.length >= MAX_LEGS),
+        ]),
+        this.field('Split (kind) *', input('text', at.concat('split'), split.text), at.concat('split'), 'What divides the cable, e.g. “Y, RJ45 / 2 x RS-232”.'),
+        this.field('Label', input('label', at.concat('label'), split.label), at.concat('label'), 'A short name shown on the fork in the diagram, e.g. y1.'),
+        this.field('Description', input('description', at.concat('description'), split.description), at.concat('description')),
+        this.attrsField(at.concat('attrs'), 'Attributes (attrs)', 'interconnect'),
+      );
+      const keep = this.e('select', { 'data-t': 'split-keep', 'aria-label': 'The leg the cable keeps when the split is removed' }) as HTMLSelectElement;
+      split.legs.forEach((g, j) => keep.appendChild(this.e('option', { value: String(j) }, [`Keep leg ${j + 1}: ${g.end}`])));
+      fields.push(this.e('div', { class: 'parts-form-head' }, [keep, this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'split-remove', 'data-p': cable, title: 'The cable runs on to the leg kept; the other legs and their ports go off the cable' }, ['Remove split'])]));
+    } else {
+      const g = split.legs[leg];
+      fields.push(
+        this.e('div', { class: 'parts-form-head' }, [
+          this.e('strong', {}, [`Leg ${leg + 1}, to ${g.end}`]),
+          this.disabledIf(this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'leg-remove', 'data-p': cable, 'data-leg': String(leg), title: split.legs.length <= MIN_LEGS ? 'A split keeps two legs: remove the split instead' : 'Remove this leg and its endpoint', 'aria-label': `Remove leg ${leg + 1}, to ${g.end}` }, ['Remove leg']), split.legs.length <= MIN_LEGS),
+        ]),
+        this.field('Label', input('label', at.concat('label'), g.label), at.concat('label'), 'A short name for this leg, e.g. to the PC.'),
+        this.field('Description', input('description', at.concat('description'), g.description), at.concat('description')),
+        this.e('p', { class: 'muted small' }, [`It ends at ${g.end}: change the port in Endpoints (the leg follows a rename), its role and data are set there too.`]),
+      );
+    }
+    return this.e('div', { class: 'parts-form', role: 'group', 'aria-label': isLeg ? `Leg ${leg + 1}` : 'Split' }, fields);
+  }
+
+  /** The form of one selected part: its kind ("Replace with…" and Remove), then the fields of its kind. */
+  private partForm(base: Path, o: string, parts: Array<{ kind: PartKind; text: string; label: string; length: string; speed: string; description: string }>, i: number): HTMLElement {
+    const x = parts[i];
+    const pp = base.concat('parts', i);
+    const owner = J(base);
+    const common = { 'data-t': 'part-field', 'data-owner': owner, 'data-index': String(i) };
+    const input = (f: string, path: Path, value: string, extra: { [k: string]: string } = {}): HTMLInputElement => this.input(path, 'part-field', value, { ...common, 'data-f': f, ...extra });
+    const textLabel = x.kind === 'segment' ? 'Medium' : x.kind === 'converter' ? 'Converter (side toward A / side toward B)' : x.kind === 'adapter' ? 'Adapter' : 'Connector';
+    const textHelp = x.kind === 'segment' ? 'The medium of this stretch, e.g. fiber-mm, fiber-sm, copper. It changes the line’s colour from here.' : x.kind === 'converter' ? 'Written like "RJ45 / FO MM": the side facing end A, then the side facing end B.' : x.kind === 'adapter' ? 'e.g. RS-232 / USB.' : 'e.g. DB9, RJ45, USB-A.';
+    const replace = this.e('select', { 'data-t': 'part-replace', 'data-owner': owner, 'data-index': String(i), 'aria-label': `Replace part ${i + 1} with another kind` }) as HTMLSelectElement;
+    replace.appendChild(this.e('option', { value: '' }, ['Replace with…']));
+    for (const k of PART_KINDS) if (k !== x.kind) replace.appendChild(this.e('option', { value: k }, [PART_KIND_TEXT[k]]));
+    replace.value = '';
+    const head = this.e('div', { class: 'parts-form-head' }, [
+      this.e('strong', {}, [`${PART_KIND_TEXT[x.kind]} ${i + 1} of ${parts.length}`]),
+      replace,
+      this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'part-remove', 'data-index': String(i), 'data-p': J(base), title: 'Remove this part', 'aria-label': `Remove part ${i + 1}, ${x.label || x.text}` }, ['Remove']),
+    ]);
+    const fields: HTMLElement[] = [
+      head,
+      this.field(textLabel, input('text', pp.concat(x.kind), x.text, { 'data-o': o }), pp, textHelp),
+      this.field('Label', input('label', pp.concat('label'), x.label, { 'data-o': o }), pp.concat('label'), 'A short name shown on the diagram, e.g. mc-a.'),
+    ];
+    if (x.kind === 'segment') fields.push(this.field('Length', input('length', pp.concat('length'), x.length, { 'data-o': o, placeholder: '450m' }), pp.concat('length'), 'e.g. 450m, 1.2km. Adds propagation delay in the simulation when the cable has no latency of its own.'));
+    if (x.kind === 'converter' || x.kind === 'adapter') fields.push(this.field('Speed', input('speed', pp.concat('speed'), x.speed, { 'data-o': o, placeholder: '100M' }), pp.concat('speed'), 'The cable is limited to the slowest part’s speed.'));
+    fields.push(this.field('Description', input('description', pp.concat('description'), x.description, { 'data-o': o }), pp.concat('description')));
+    fields.push(this.attrsField(pp.concat('attrs'), 'Attributes (attrs)', o));
+    return this.e('div', { class: 'parts-form', role: 'group', 'aria-label': `${PART_KIND_TEXT[x.kind]} ${i + 1}: ${x.label || x.text}` }, fields);
+  }
+
+  /**
+   * A device's "Group / location": its own section, never folded (a plain titled card, like the Identity's fields), because
+   * where a device sits is the first thing to know about it. A guest without a group of its own shows its host's.
+   */
+  private locationGroup(base: Path, guest: boolean, o: EntityKind): HTMLElement {
+    const doc = this.doc;
+    return this.group('Group / location', [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group'))], 'location');
+  }
+
+  /**
+   * The folded "Port placement" section of a device: its tier, the edges its ports may sit on in the Physical view and its
+   * own port's side in the Logical view. The summary names all of it; the section opens on its own only for the two port
+   * keys (the tier shows in the summary and is written in most models). data-group stays "placement".
+   */
+  private placementGroup(base: Path, o: EntityKind): HTMLElement {
     const doc = this.doc;
     const dev = doc.text(base.concat('id')) || '';
     const allowed = this.allowedSides(base);
@@ -3414,12 +3772,11 @@ export class Editor {
     sel.value = cur;
     if (!cur) sel.classList.add('unset');
     const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
-    const grp = doc.text(base.concat('group'));
     const tier = doc.text(base.concat('tier'));
-    const sum = `${grp || (guest ? 'its host’s location' : 'no group')} · tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+    const sum = `tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
     const g = this.group(
-      'Placement & ports',
-      [guest && !doc.get(base.concat('group')) ? this.guestLocationField(base) : this.refField(base.concat('group'), 'Group / location', o, this.ids('group')), this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own],
+      'Port placement',
+      [this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own],
       'placement',
       sum,
     );
@@ -4868,14 +5225,20 @@ export class Editor {
       if (!on || on === self) free.push(k);
     }
     const box = this.e('div', { class: 'ic-endpoints' });
+    // a cable with a split: every endpoint is the trunk's end or a leg's (Parts adds and removes them with their legs)
+    const split = doc.splitEntry(base);
     const n = doc.get(ep);
     const count = n && n.kind === 'seq' ? n.items.length : 0;
     for (let j = 0; j < count; j++) {
       const ip = ep.concat(j);
       const port = doc.text(ip.concat('port')) || '';
+      const legNo = split ? split.legs.findIndex((g) => g.end === port) : -1;
+      const why = split ? (j === 0 ? 'the trunk end of the split' : legNo >= 0 ? `the end of leg ${legNo + 1} of the split` : '') : '';
+      const del = this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: why ? `Cannot be removed: it is ${why}. ${j === 0 ? 'Remove the split first.' : 'Remove the leg in Parts.'}` : 'Remove this endpoint', 'aria-label': `Remove endpoint ${j + 1}` }, ['×']);
+      if (why) (del as HTMLButtonElement).disabled = true;
       box.appendChild(
         this.e('div', { class: 'svc-card ic-endpoint', role: 'group', 'aria-label': `Endpoint ${j + 1}${port ? ': ' + port : ''}` }, [
-          this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [port || `Endpoint ${j + 1}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: 'Remove this endpoint', 'aria-label': `Remove endpoint ${j + 1}` }, ['×'])]),
+          this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [port || `Endpoint ${j + 1}`]), why ? this.e('span', { class: 'muted small' }, [` ${j === 0 ? 'trunk' : 'leg ' + (legNo + 1)}`]) : null, del]),
           this.field('Port *', this.selectEl(ip.concat('port'), 'text', 'icEndpoint', free.filter((x) => x === port || !this.listTextsAt(ep, 'port').includes(x)), port, 'Select an opaque port', { 'aria-label': `Endpoint ${j + 1}: port` }), ip.concat('port'), free.length ? undefined : 'No free opaque port: set a port\'s stack to Opaque on its device first.'),
           this.field(access === 'peer' && cls !== 'power' ? 'Role' : 'Role *', this.labelledSelect(ip.concat('role'), 'icEndpoint', roles.map((r) => [r, ROLE_TEXT[r]] as [string, string]), access === 'peer' && cls !== 'power' ? ROLE_TEXT.peer : 'Select role'), ip.concat('role'), cls === 'power' ? 'Supply feeds the line, load takes from it. A load may have two supplies (redundancy).' : cls === 'signal' ? 'A monitor only listens (a scope probe).' : 'On this interconnect only. A target is not receive-only: a controller may read from it.'),
           cls === 'power' ? null : cls === 'signal' ? this.field('Direction', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', SIGNAL_DATA_TEXT.send], ['receive', SIGNAL_DATA_TEXT.receive]], SIGNAL_DATA_TEXT.both), ip.concat('data'), 'What this port does with the signal: an output sends it, an input receives it.') : this.field('Data', this.labelledSelect(ip.concat('data'), 'icEndpoint', [['send', DATA_TEXT.send], ['receive', DATA_TEXT.receive]], DATA_TEXT.both), ip.concat('data'), 'What this port does with data here. Both is not full duplex, and no reply is made because of it.'),
@@ -4883,7 +5246,9 @@ export class Editor {
         ]),
       );
     }
-    box.appendChild(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(ep), 'data-what': 'endpoint' }, ['+ Add endpoint'])]));
+    const addEp = this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(ep), 'data-what': 'endpoint', title: split ? 'A cable with a split gets its endpoints from its legs: add a leg in Parts' : 'Add an endpoint' }, ['+ Add endpoint']);
+    if (split) (addEp as HTMLButtonElement).disabled = true;
+    box.appendChild(this.e('div', { class: 'field' }, [addEp, split ? this.e('span', { class: 'muted small' }, [' Add a leg in Parts instead.']) : null]));
     return box;
   }
 
@@ -5986,6 +6351,36 @@ export class Editor {
     switch (t) {
       case 'sim-attr':
         return this.simAttrChange(target, doc, trimmed);
+      case 'split-draft':
+      case 'split-keep':
+        // (the "Add a split" form is read when Add is pressed; nothing is written before)
+        return true;
+      case 'split-field': {
+        const f = target.getAttribute('data-f') as 'text' | 'label' | 'description';
+        const j = Number(target.getAttribute('data-leg'));
+        const cable = P(target.getAttribute('data-p'));
+        const ok = j < 0 ? doc.updateSplit(cable, f, trimmed) : doc.updateLeg(cable, j, f as 'label' | 'description', trimmed);
+        if (!ok) this.host.toast('The split needs its kind: it cannot be empty.');
+        this.host.changed();
+        return true;
+      }
+      case 'part-field':
+      case 'part-replace': {
+        const owner = P(target.getAttribute('data-owner'));
+        const at = Number(target.getAttribute('data-index'));
+        if (t === 'part-replace') {
+          if (!val) return true;
+          const kind = val as PartKind;
+          if (!doc.replacePartKind(owner, at, kind)) this.host.toast('That part cannot be replaced.');
+          else note = `Part ${at + 1} is now a ${PART_KIND_TEXT[kind].toLowerCase()}.`;
+          this.host.changed(note);
+          return true;
+        }
+        const f = (target.getAttribute('data-f') || 'text') as 'text' | 'label' | 'length' | 'speed' | 'description';
+        if (!doc.updatePart(owner, at, f, trimmed)) this.host.toast(f === 'text' ? 'A part needs its name: it cannot be empty.' : 'That value does not belong on this kind of part.');
+        this.host.changed();
+        return true;
+      }
       case 'add-service': {
         if (!val) return true;
         const di = Number(target.getAttribute('data-index'));
@@ -6317,6 +6712,123 @@ export class Editor {
         this.host.changed(`${this.devName(index)}: ${name} ${box.checked ? 'on: fill in what it still needs' : 'off'}.`);
         return true;
       }
+      case 'part-pick': {
+        this.partSel = { owner: J(p), i: index };
+        this.splitSel = null;
+        this.host.changed('select');
+        return true;
+      }
+      case 'part-add-open': {
+        const same = !!this.partAdd && this.partAdd.owner === J(p) && this.partAdd.at === index;
+        this.partAdd = same ? null : { owner: J(p), at: index };
+        this.host.changed('select');
+        // the choices come right after the chain: the first of them takes the focus
+        return true;
+      }
+      case 'part-add': {
+        const k = btn.getAttribute('data-kind') as PartKind;
+        const base = doc.text(p.concat('medium')) || '';
+        const text = k === 'connector' ? 'RJ45' : k === 'segment' ? base || 'copper' : k === 'adapter' ? 'adapter' : 'RJ45 / FO MM';
+        const at = doc.addPart(p, index, k, text);
+        this.partSel = { owner: J(p), i: at };
+        this.splitSel = null;
+        this.partAdd = null;
+        this.didCreate(p.concat('parts', at), `${PART_KIND_TEXT[k]} added to ${doc.text(p.concat('id')) || 'the cable'} as part ${at + 1}: name it.`, btn, { sel: this.sel || undefined });
+        return true;
+      }
+      case 'part-remove': {
+        const name = doc.partLabel(p, index);
+        doc.removePart(p, index);
+        const left = doc.partEntries(p).length;
+        this.partSel = left ? { owner: J(p), i: Math.min(index, left - 1) } : null;
+        this.host.changed(`Part ${index + 1}${name ? ' (' + name + ')' : ''} removed.`);
+        return true;
+      }
+      case 'split-pick': {
+        this.splitSel = { cable: J(p), leg: Number(btn.getAttribute('data-leg')) };
+        this.partSel = null;
+        this.host.changed('select');
+        return true;
+      }
+      case 'split-add-open':
+      case 'split-add-leg': {
+        // the "Add a split" form (a cable without a split: the fifth kind) or the "Add a leg" form (the split's form)
+        this.splitAdd = { cable: J(p), what: act === 'split-add-open' ? 'split' : 'leg' };
+        this.partAdd = null;
+        this.host.changed('select');
+        return true;
+      }
+      case 'split-cancel': {
+        this.splitAdd = null;
+        this.host.changed('select');
+        return true;
+      }
+      case 'split-add': {
+        const form = btn.closest('.parts-split-add') as HTMLElement;
+        const val = (f: string): string => {
+          const c = form.querySelector(`[data-f="${f}"]`) as HTMLInputElement | HTMLSelectElement | null;
+          return c ? c.value.trim() : '';
+        };
+        const port = val('port');
+        const role = val('role');
+        const what = btn.getAttribute('data-what');
+        const needRole = this.roleChoices(p).length > 0;
+        if (!port) {
+          this.host.toast('Choose the port the new leg ends at first.');
+          return true;
+        }
+        if (needRole && !role) {
+          this.host.toast('Choose the role of the new endpoint first: this interconnect needs one for every port.');
+          return true;
+        }
+        let refused: string | null;
+        if (what === 'split') {
+          const second = this.listTextsAt(p.concat('endpoints'), 'port')[1];
+          refused = doc.addSplit(p, val('text') || 'Y', second ? [second, port] : undefined, role ? { [port]: role } : {});
+        } else refused = doc.addLeg(p, port, role || undefined);
+        if (refused) {
+          this.host.toast(`Not added: ${refused}.`);
+          return true;
+        }
+        this.splitAdd = null;
+        const sp = doc.splitEntry(p);
+        const cable = doc.text(p.concat('id')) || 'the cable';
+        if (what === 'split' && sp) {
+          this.splitSel = { cable: J(p), leg: -1 };
+          this.partSel = null;
+          this.didCreate(doc.splitPath(p) as Path, `${cable} divides now: ${sp.legs.length} legs. Name the split, then add parts to the trunk and the legs.`, btn, { sel: this.sel || undefined });
+        } else if (sp) {
+          this.splitSel = { cable: J(p), leg: sp.legs.length - 1 };
+          this.partSel = null;
+          this.didCreate(doc.legPath(p, sp.legs.length - 1) as Path, `Leg ${sp.legs.length} added to ${cable}, ending at ${port}.`, btn, { sel: this.sel || undefined });
+        }
+        return true;
+      }
+      case 'leg-remove': {
+        const j = Number(btn.getAttribute('data-leg'));
+        const sp = doc.splitEntry(p);
+        const end = sp && sp.legs[j] ? sp.legs[j].end : '';
+        const refused = doc.removeLeg(p, j);
+        if (refused) {
+          this.host.toast(`Not removed: ${refused}.`);
+          return true;
+        }
+        this.splitSel = { cable: J(p), leg: -1 };
+        this.host.changed(`Leg ${j + 1} (to ${end}) removed, and ${end} is no longer an endpoint of ${doc.text(p.concat('id')) || 'the cable'}.`);
+        return true;
+      }
+      case 'split-remove': {
+        const sel = btn.parentElement ? (btn.parentElement.querySelector('[data-t="split-keep"]') as HTMLSelectElement | null) : null;
+        const keep = sel ? Number(sel.value) || 0 : 0;
+        const sp = doc.splitEntry(p);
+        const kept = sp && sp.legs[keep] ? sp.legs[keep].end : '';
+        const gone = doc.removeSplit(p, keep);
+        if (!gone) return true;
+        this.splitSel = null;
+        this.partSel = null;
+        this.host.changed(`Split removed: ${doc.text(p.concat('id')) || 'the cable'} runs on to ${kept}${gone.length ? '; no longer endpoints: ' + gone.join(', ') : ''}. Ctrl+Z brings it back.`);
+        return true;
+      }
       case 'add-guest': {
         const t = (btn.getAttribute('data-type') || 'vm') as 'vm' | 'container';
         const i = doc.addGuest(index, t);
@@ -6433,6 +6945,11 @@ export class Editor {
         const def = deviceParamByYaml(k);
         doc.setSimAttrAt(p, k, undefined);
         this.host.changed(`${btn.getAttribute('data-name') || ''}: ${def ? def.label : k} is inherited again.`);
+        return true;
+      }
+      case 'device-view': {
+        const id = doc.entities('device')[index]?.id;
+        if (id && this.host.deviceView) this.host.deviceView(id);
         return true;
       }
       case 'draft-create':

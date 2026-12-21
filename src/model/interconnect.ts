@@ -39,6 +39,7 @@
  */
 import { Device, IcAccess, IcAttachment, IcClass, IcData, IcRole, IcTopology, IcTraffic, Interconnect, OpaquePort } from './types';
 import { Support } from './support';
+import { splitRefusal } from './cable-parts';
 
 export const IC_CLASSES: readonly IcClass[] = ['data', 'signal', 'power'];
 export const IC_TOPOLOGIES: readonly IcTopology[] = ['point_to_point', 'shared'];
@@ -125,8 +126,12 @@ export function interconnectLabel(ic: Interconnect): string {
   return (ic.label ? ic.label : technologyText(ic)) + (arrow ? ' ' + arrow : '');
 }
 
-/** The group a bus's bar is drawn in: its participants' group when they all share one, else none. */
+/**
+ * The group a bus's bar is drawn in: its participants' group when they all share one, else none. The fork of a cable with a
+ * split belongs to its trunk end's group (the first endpoint's), whatever the legs' groups are.
+ */
 export function busGroup(index: { devices: Map<string, Device> }, ic: Interconnect): string | null {
+  if (ic.split && ic.endpoints.length) return (index.devices.get(ic.endpoints[0].device) || { group: undefined }).group || null;
   const gs = Array.from(new Set(ic.endpoints.map((e) => (index.devices.get(e.device) || { group: undefined }).group || '')));
   return gs.length === 1 && gs[0] ? gs[0] : null;
 }
@@ -185,6 +190,8 @@ export function keptInterconnects(interconnects: Interconnect[], keep: (device: 
 export function hopRule(ic: Interconnect, from: IcAttachment, to: IcAttachment, initiator: IcAttachment): string | null {
   const name = (a: IcAttachment): string => `${a.device}:${a.port}`;
   if (from === to) return `${name(from)} is both the source and the recipient`;
+  const legs = splitRefusal(ic, from, to);
+  if (legs) return legs;
   if (from.role === 'monitor') return `${name(from)} is a monitor on ${ic.id}: it only receives`;
   if (!sends(from)) return `${name(from)} only receives on ${ic.id}`;
   if (!receives(to)) return `${name(to)} only sends on ${ic.id}`;

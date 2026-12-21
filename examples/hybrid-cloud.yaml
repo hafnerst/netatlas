@@ -1,4 +1,4 @@
-# netatlas example: hybrid cloud — a data centre joined to two public clouds.
+# NetAtlas example: hybrid cloud — a data centre joined to two public clouds.
 #
 # The groups of a public cloud have their own kinds: a cloud region
 # (cloud_region), and the virtual networks in it, a VPC or a VNet, each with

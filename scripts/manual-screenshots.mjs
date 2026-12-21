@@ -292,6 +292,30 @@ async function main() {
       await save('palette', around([await page.rect('#modal')], 6), { quality: 55 });
       await page.key('Escape', 'Escape', 27);
       await page.settle(100);
+      // the Device view (a pop-up) of the campus core switch, physical view
+      await page.eval(`document.getElementById('focus-exit').click(), netatlas.closeToolWindow(), netatlas.loadExampleNamed('enterprise-campus.yaml'), netatlas.setView('physical'), netatlas.openDeviceView('core1'), true`);
+      await page.settle(300);
+      await save('device-view', around([await page.rect('#modal')], 4), { scale: 0.7, quality: 40 });
+      await page.key('Escape', 'Escape', 27);
+      await page.settle(100);
+      // a cable's Parts: lab-setup's media converter cable (connector J2 first), the first converter clicked in the diagram
+      await page.eval(`netatlas.loadExampleNamed('lab-setup.yaml'), netatlas.setView('physical'), netatlas.select('link:l-mc', true), true`);
+      await page.click('[data-tab="edit"]');
+      await page.settle(200);
+      await page.eval(`(() => { const m = document.querySelector('#canvas [data-ref="link:l-mc"][data-part="1"]'); const b = m.querySelector('.part-box') || m; const r = b.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, pointerId: 41, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); return true; })()`);
+      // (the Parts section is below the fold of the form: scroll it into the window, or the clip is empty)
+      await page.eval(`document.querySelector('#side-body [data-group="parts"]').scrollIntoView({ block: 'center' }), true`);
+      await page.mouse('mouseMoved', 700, 890);
+      await page.settle(300);
+      await save('cable-parts', around([await page.rect('#side-body [data-group="parts"]')], 4), { quality: 50 });
+      // a split cable: lab-setup's console Y-cable, its leg with the RS-232/USB adapter clicked in the diagram
+      await page.eval(`netatlas.select('interconnect:console-y', true), true`);
+      await page.settle(200);
+      await page.eval(`(() => { const m = document.querySelector('#canvas [data-ref="interconnect:console-y"][data-field="parts.2.legs.1.parts.0"]'); const b = m.querySelector('.part-box') || m; const r = b.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, pointerId: 41, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); return true; })()`);
+      await page.eval(`document.querySelector('#side-body [data-group="parts"]').scrollIntoView({ block: 'center' }), true`);
+      await page.mouse('mouseMoved', 700, 890);
+      await page.settle(300);
+      await save('cable-split', around([await page.rect('#side-body [data-group="parts"]')], 4), { quality: 50 });
       await page.eval(`document.getElementById('focus-exit').click(), netatlas.closeToolWindow(), true`);
       await page.settle(100);
     }

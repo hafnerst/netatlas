@@ -1057,6 +1057,50 @@ with the simulation).
 * **Not in Analyze.** The path trace, what breaks, the weak spots, the
   failover time, requirements and experiments cover the IP side only.
 
+## Cable parts
+
+**Implemented.** Passive parts on a link or a point-to-point interconnect
+(`parts`: connectors, cable segments with a medium and a length, adapters,
+media converters) and a split of an interconnect's cable into two to eight
+legs; their editing in the Parts section and **Insert media converter…**;
+their drawing in the physical view, the picture and draw.io exports and the
+Legend; the Device view; the cable and port plan (its bill of materials and
+CSV) and the design report; three warnings (`part-fibre-mismatch`,
+`part-converters-adjacent`, `part-speed-limit`).
+
+**Simplifications.**
+
+* **Documentation, with two effects on the network.** A cable is still one
+  connection for analysis and the simulation. Only two facts of its parts
+  count: the slowest converter's or adapter's `speed` caps a link's speed,
+  and the segments' lengths add propagation delay (about 5 µs per km) when
+  the link has no latency of its own. Path trace names the converters and
+  adapters a hop crosses but adds no hop. No loss, optical or power budget,
+  attenuation, maximum length, wavelength, or connector fit is evaluated;
+  `part-fibre-mismatch` only compares multimode with single-mode.
+* **Links only for the speed.** The speed cap and `part-speed-limit` apply
+  to links. An interconnect's parts carry their `speed` as text: non-IP
+  data is illustrative and has no speed.
+* **The cable plan's speed** is the speed written on the cable or its ports;
+  its test line does not lower it to a converter's limit (the warning does).
+* **A split's legs are never joined.** Data moves between the first
+  endpoint and each leg's end; a split is only on a point-to-point
+  interconnect, never on a link, and holds no further split.
+* **A converter is not turned around.** Its text names the side facing end
+  `a` first; the Device view, seen from end `b`, still shows it as written
+  ("RJ45 / FO MM").
+* **Two legs to one device** appear as two neighbours in the Device view,
+  one per leg.
+* **Room on the line.** A short cable shows its pills as a glyph only, and a
+  cable's marks or a part's label that do not fit are left out (a tooltip
+  says so). A stretch of an unspecified medium, and on an interconnect one
+  of an unknown medium, is not drawn in a style of its own.
+* **draw.io.** A stretch's coloured line is drawn over the cable but not
+  attached to its ports: moving a device in draw.io moves the cable and the
+  marks, not the stretch. draw.io does not rotate a label on a line, so a
+  connector's tick is upright or flat, whichever is nearer to across the
+  line.
+
 ## Equipment, signals and power
 
 **Implemented.** Twelve equipment device types (Controller, Drive, Actuator,

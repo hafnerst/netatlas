@@ -1,4 +1,4 @@
-# netatlas example: a private house on three floors with Wi-Fi on every floor.
+# NetAtlas example: a private house on three floors with Wi-Fi on every floor.
 #
 # The floors are groups inside the house: the Basement, the First floor
 # (above the basement) and the Second floor (above the basement, the top).

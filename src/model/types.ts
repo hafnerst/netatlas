@@ -298,6 +298,10 @@ export interface Interconnect {
   endpoints: IcAttachment[];
   /** illustrative transfers that run with the simulation (`traffic:`), started by one of its attachments */
   traffic: IcTraffic[];
+  /** a point-to-point cable's passive parts, from its first endpoint to its second (`parts:`); absent when there are none (never empty) */
+  parts?: CablePart[];
+  /** where the cable divides, when it does (`split:`, the last entry of `parts:`): `parts` is then the trunk before it, `endpoints` the first end and one per leg */
+  split?: CableSplit;
   label?: string;
   description?: string;
   /** its documentation links (`doc:`, model/doc-link.ts), in their order, without duplicates: each an http:, https: or file: URL as written, absolute or relative to the model's `doc_base`; absent when there is none (never empty) */
@@ -880,6 +884,57 @@ export interface LinkEnd extends Endpoint {
   duplex?: Duplex;
 }
 
+/** What a passive part of a cable is (`parts:` on a link or an interconnect, model/cable-parts.ts). */
+export type PartKind = 'connector' | 'segment' | 'adapter' | 'converter';
+
+/**
+ * A passive part that belongs to its cable and is no device: a connector, a
+ * cable segment, an adapter or a (media) converter. Written as a mapping with
+ * exactly one kind key whose value is `text`.
+ */
+export interface CablePart {
+  kind: PartKind;
+  /** the kind key's value: a connector's or an adapter's or a converter's name ("RJ45 / FO MM"), a segment's medium ("fiber-mm") */
+  text: string;
+  label?: string;
+  /** a segment's length as written ("450m", "1.2km") */
+  length?: string;
+  /** a converter's or an adapter's speed as written ("100M") */
+  speed?: string;
+  description?: string;
+  attrs: Attrs;
+  line: number;
+}
+
+/**
+ * One leg of a cable's split: it runs from the split to one endpoint of the interconnect (`end`, "device:port";
+ * never the first endpoint, which is the trunk's end), through its own passive parts.
+ */
+export interface CableLeg {
+  end: string;
+  label?: string;
+  description?: string;
+  /** the leg's parts, from the split to its end; absent when there are none (never empty) */
+  parts?: CablePart[];
+  line: number;
+}
+
+/**
+ * Where a point-to-point interconnect's cable divides (`split:` as the last entry of its `parts`): a Y cable, a
+ * breakout. The trunk is the interconnect's `parts` before it, from its first endpoint; each leg goes to one other
+ * endpoint. Data moves between the first endpoint and each leg's end, never between two legs.
+ */
+export interface CableSplit {
+  /** its kind as text ("Y, RJ45 / 2 x RS-232") */
+  text: string;
+  label?: string;
+  description?: string;
+  attrs: Attrs;
+  /** two or more, in order */
+  legs: CableLeg[];
+  line: number;
+}
+
 export interface Link {
   id: string;
   a: LinkEnd;
@@ -899,6 +954,8 @@ export interface Link {
   simulation?: LinkSimulation;
   /** a wireless connection: the Wi-Fi network (of the end with Wireless access) it is associated with, by its id */
   wirelessNetwork?: string;
+  /** its passive parts, from end a to end b (`parts:`); absent when there are none (never empty) */
+  parts?: CablePart[];
   description?: string;
   /** its documentation links (`doc:`, model/doc-link.ts), in their order, without duplicates: each an http:, https: or file: URL as written, absolute or relative to the model's `doc_base`; absent when there is none (never empty) */
   doc?: string[];

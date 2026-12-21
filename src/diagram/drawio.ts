@@ -483,6 +483,9 @@ function ownerDevice(ref: string): string | null {
   return m ? m[1] : null;
 }
 
+/** What a cable's or an interconnect's group holds besides its parts: its line, the arrowhead, the wide hit area, the invisible track. */
+const LINE_PARTS = ['cable-line', 'cable-arrow', 'ic-line', 'ic-arrow', 'hit', 'ic-track'];
+
 const RANK = { group: 0, node: 1, row: 2, port: 3, deco: 4, text: 5, edge: 6, label: 7, doc: 8 };
 
 // ------------------------------------------------------------------- a page
@@ -812,7 +815,58 @@ class PageWriter {
     const pts = route && route.length >= 2 ? route.map((p) => ({ x: p.x, y: p.y })) : pathPoints(line.attrs.d);
     const arrow = this.lineOf(n, 'cable-arrow');
     const e = this.edge(ref, ref, pts, this.strokeStyle(line, C.text, 2) + 'endSize=10;', 'cables', true, arrow ? pathPoints(arrow.attrs.d)[0] : undefined);
-    if (e) this.connect(e);
+    if (!e) return;
+    this.connect(e);
+    this.cableParts(n, e, ref, 'cables');
+  }
+
+  /**
+   * A cable's passive parts as the screen draws them (diagram/cable-parts.ts drawParts, the same scene): each stretch
+   * in its medium as a line over the cable's own, each converter or adapter as a boxed label on the cable ("⇄ mc-a")
+   * and each connector as a tick across it. The marks are the cable's children, so they move with it; each part has
+   * its own tooltip. Marks the screen left out (no room on the cable) are left out here too. Anything else drawn in
+   * the line's group that the writer does not know is named in the export's message (`lost`), never dropped silently.
+   */
+  private cableParts(n: VNode, owner: Cell, ref: string, layer: string): void {
+    const pts = owner.points as Array<{ x: number; y: number }>;
+    const tipOf = (g: VNode): Array<[string, string]> => {
+      const t = g.children.find((c) => c.tag === 'title');
+      return t && t.text ? [['netatlas_ref', ref], ['tooltip', t.text]] : [['netatlas_ref', ref]];
+    };
+    for (const g of n.children) {
+      const part = g.attrs['data-part'] || '';
+      if (hasClass(g, 'part-stretch')) {
+        const line = this.lineOf(g, 'part-line');
+        if (!line) continue;
+        const e = this.edge(`${ref}:part:${part}`, '', pathPoints(line.attrs.d), this.strokeStyle(line, C.text, 2), layer, false);
+        if (e) e.data = tipOf(g);
+      } else if (hasClass(g, 'part-pill')) {
+        const box = g.children.find((c) => hasClass(c, 'part-box'));
+        const r = box ? rectOf(box) : null;
+        const t = g.children.find((c) => hasClass(c, 'part-text'));
+        if (!r || !t) continue;
+        const centre = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+        this.add({ id: `${owner.id}:part:${part}`, parent: owner.id, kind: 'vertex', value: t.text || '', style: `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;align=center;verticalAlign=middle;fontSize=9;fontColor=${C.text};fontFamily=${FONT};labelBorderColor=${C.text};labelBackgroundColor=${C.pill};spacing=1;spacingLeft=3;spacingRight=3;`, data: tipOf(g), along: placeAlong(pts, centre), abs: r, rank: RANK.label });
+      } else if (hasClass(g, 'part-tag')) {
+        // a labelled connector's or segment's label: a small text beside the cable, with the panel colour behind it
+        const box = g.children.find((c) => hasClass(c, 'part-tag-box'));
+        const r = box ? rectOf(box) : null;
+        const t = g.children.find((c) => hasClass(c, 'part-tag-text'));
+        if (!r || !t) continue;
+        const centre = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+        this.add({ id: `${owner.id}:part:${part}:tag`, parent: owner.id, kind: 'vertex', value: t.text || '', style: `text;html=0;whiteSpace=nowrap;resizable=0;connectable=0;align=center;verticalAlign=middle;fontSize=9;fontColor=${C.text};fontFamily=${FONT};labelBackgroundColor=${C.pill};spacing=1;spacingLeft=2;spacingRight=2;`, data: tipOf(g), along: placeAlong(pts, centre), abs: r, rank: RANK.label });
+      } else if (hasClass(g, 'part-connector')) {
+        const tick = this.lineOf(g, 'part-tick');
+        const tp = tick ? pathPoints(tick.attrs.d) : [];
+        if (tp.length < 2) continue;
+        const centre = { x: (tp[0].x + tp[1].x) / 2, y: (tp[0].y + tp[1].y) / 2 };
+        // a bar across the cable: an upright heavy bar on a level stretch, a level one on an upright stretch (draw.io
+        // does not turn an edge's label, and it leaves a lone "|" out)
+        const across = Math.abs(tp[1].y - tp[0].y) >= Math.abs(tp[1].x - tp[0].x) ? '\u2503' : '\u2501';
+        const r = { x: centre.x - 7, y: centre.y - 7, w: 14, h: 14 };
+        this.add({ id: `${owner.id}:part:${part}`, parent: owner.id, kind: 'vertex', value: across, style: `text;html=0;resizable=0;connectable=0;align=center;verticalAlign=middle;spacing=0;fontSize=14;fontStyle=1;fontColor=${C.text};fontFamily=${FONT};`, data: tipOf(g), along: placeAlong(pts, centre), abs: r, rank: RANK.label });
+      } else if (g.tag !== 'title' && !LINE_PARTS.some((c) => hasClass(g, c))) this.lost.add('a drawing on a line (' + (g.attrs['class'] || g.tag) + ')');
+    }
   }
 
   private relation(n: VNode, layer: string): void {
@@ -1041,6 +1095,7 @@ class PageWriter {
     if (!e) return;
     if (hasClass(n, 'tap') && title && title.text) e.data = [['netatlas_ref', ref], ['tooltip', title.text]];
     this.connect(e);
+    this.cableParts(n, e, ref, 'interconnects');
   }
 
   private simpleLine(n: VNode, layer: string, stroke: string, width: number): void {

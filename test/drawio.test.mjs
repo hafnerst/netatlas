@@ -4,7 +4,8 @@
 // every object of the model in it, cables fixed to their ports, untrusted
 // text escaped and never in a style, documentation links only as
 // model/doc-link.ts allows them, and byte-identical output for the same model
-// (also with its lists reversed). Golden files pin two public examples; update
+// (also with its lists reversed), and cable parts and splits drawn as the screen draws
+// them. Golden files pin two public examples; update
 // them with UPDATE_SNAPSHOTS=1 only for a deliberate change.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -341,6 +342,59 @@ relations:
   assert.ok(!text.includes(']]>') && !text.includes('\u2028') && !text.includes('a<b'));
   // the tooltip: escaped for HTML, then for XML
   assert.ok(text.includes('a&amp;lt;b&amp;gt;&amp;amp;c&quot;d&apos;e;f=g]]&amp;gt;h&#x2028;i\ufffdj\ufffdk\ufffdl'));
+});
+
+test('cable parts and a split: the fork as a box, each leg an edge to its end, every mark a child of its cable, as the screen draws them', () => {
+  const m = modelOf('lab-setup.yaml');
+  const pages = checkStructure(fileOf(m).text);
+  const phys = pages[0].cells;
+  const byId = new Map(phys.map((c) => [c.id, c]));
+  const kids = (id) => phys.filter((c) => c.cell.attrs.parent === id);
+  // the fork: a box of the interconnect, its split in its tooltip; the trunk and the legs: edges, one per end
+  const fork = phys.find((c) => c.id === 'p:interconnect:console-y:box');
+  assert.ok(fork && fork.data.label === 'y1' && /\nSplit: Y, RJ45 \/ 2 x RS-232 · y1$/.test(fork.data.tooltip), fork && JSON.stringify(fork.data));
+  const taps = phys.filter((c) => c.cell.attrs.edge === '1' && /^p:interconnect:console-y:tap:/.test(c.id));
+  assert.deepEqual(taps.map((c) => c.id).sort(), ['p:interconnect:console-y:tap:mc:console', 'p:interconnect:console-y:tap:pc:com1', 'p:interconnect:console-y:tap:pc:usb3']);
+  assert.equal(byId.get('p:interconnect:console-y:tap:pc:usb3').data.tooltip, 'leg to pc:usb3 · to USB');
+  // the marks: on the edge that carries them (they move with it), each with its part's tooltip
+  const marks = (edge) => kids(edge).filter((c) => /:part:/.test(c.id)).map((c) => [c.data.label, c.data.tooltip]);
+  assert.deepEqual(marks('p:interconnect:console-y:tap:pc:usb3'), [['⇄ FTDI', 'Adapter: RS-232 / USB · label FTDI'], ['\u2503', 'Connector: USB-A']]);
+  assert.deepEqual(marks('p:interconnect:console-y:tap:pc:com1'), [['\u2503', 'Connector: DB9']]);
+  // (a labelled connector: its tick and, beside it, its label as a text of its own)
+  assert.deepEqual(marks('p:interconnect:console-y:tap:mc:console'), [['\u2503', 'Connector: RJ45 · label J1'], ['J1', 'Connector: RJ45 · label J1']]);
+  // the link's converters (glyphs on a short cable, as on screen) and its fibre stretch in the fibre colour and dashes
+  const link = phys.find((c) => c.data && c.data.netatlas_ref === 'link:l-mc' && c.cell.attrs.edge === '1' && !/:part:/.test(c.id));
+  assert.deepEqual(marks(link.id).map((x) => x.join(' = ')), [
+    '\u2501 = Connector: RJ45 · label J2',
+    'J2 = Connector: RJ45 · label J2',
+    '⇄ = Media converter: RJ45 / FO MM · label mc-a · 1G',
+    'mc-a = Media converter: RJ45 / FO MM · label mc-a · 1G',
+    'patch-1 · 80m = Cable segment: fiber-mm · label patch-1 · 80m',
+    '⇄ = Media converter: FO MM / RJ45 · label mc-b',
+    'mc-b = Media converter: FO MM / RJ45 · label mc-b',
+  ]);
+  const stretch = phys.find((c) => c.id === 'p:link:l-mc:part:2');
+  assert.equal(stretch.cell.attrs.edge, '1');
+  assert.equal(stretch.cell.attrs.parent, link.cell.attrs.parent, 'on the cable’s layer');
+  // (fibre's colour in its light form, as every line of the file; its dashes)
+  assert.match(stretch.cell.attrs.style, /strokeColor=#dc7200;.*dashPattern=12 4;/);
+  assert.equal(stretch.data.tooltip, 'Cable segment: fiber-mm · label patch-1 · 80m');
+  // nothing of it left out
+  assert.deepEqual(fileOf(m).lost, []);
+});
+
+test('cable parts: a part’s text is untrusted — plain text in its label, escaped for HTML in its tooltip, never in a style', () => {
+  const m = modelOf('lab-setup.yaml');
+  const ic = m.interconnects.find((x) => x.id === 'console-y');
+  ic.split.legs[1].parts[0].label = HOSTILE;
+  ic.split.legs[1].parts[0].text = HOSTILE;
+  const text = fileOf(m).text;
+  const cells = checkStructure(text).flatMap((p) => p.cells);
+  const mark = cells.find((c) => c.id === 'p:interconnect:console-y:tap:pc:usb3:part:2.legs.1.parts.0');
+  assert.ok(mark.data.label.startsWith('⇄ a<b>&c'), mark.data.label);
+  assert.ok(mark.data.tooltip.startsWith('Adapter: a&lt;b&gt;&amp;c'), mark.data.tooltip);
+  assert.doesNotMatch(mark.cell.attrs.style, /[<>"']|f=g/);
+  assert.ok(!text.includes('a<b'));
 });
 
 test('documentation links: only through doc-link.ts; one is the object’s link, several are one link cell each; a javascript: or data: link never', () => {

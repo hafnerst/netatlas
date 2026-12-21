@@ -61,7 +61,7 @@
  * that is not up has no connected networks and can't be an exit.
  */
 import { compareRoutes, routeLine } from '../model/addresses';
-import { parseSpeed } from '../model/speed';
+import { effectiveLinkBps } from '../model/cable-parts';
 import { deviceRoutingRole } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { normalizeProtocol, protocolBase } from '../model/protocols';
@@ -1037,10 +1037,7 @@ export function ifaceBps(model: Model, device: string, iface: string | undefined
   }
   const l = model.links.find((x) => (x.a.device === device && x.a.iface === iface) || (x.b.device === device && x.b.iface === iface));
   if (!l) return null;
-  const own = parseSpeed(l.speed);
-  if (own !== null) return own;
-  const ends = [parseSpeed(l.a.speed), parseSpeed(l.b.speed)].filter((x): x is number => x !== null);
-  return ends.length ? Math.min(...ends) : null;
+  return effectiveLinkBps(l);
 }
 
 /** OSPF's reference bandwidth (100 Mbit/s, the default of Cisco IOS and Junos): an interface's cost is it ÷ the bandwidth, at least 1. */

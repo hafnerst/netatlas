@@ -70,6 +70,8 @@ export interface LDev {
   interior: [number, number];
   /** a shared interconnect's bar in the physical view (a bus: its spine), with its number of attachments; never a device */
   bus?: number;
+  /** a bus that is the fork of a cable's split: a small block, not a spine */
+  fork?: true;
 }
 export interface LGroup {
   id: string;
@@ -208,15 +210,17 @@ function opaqueInput(m: Model): LayoutInput['opaque'] {
   };
   for (const ic of byId(m.interconnects)) {
     const eps = ic.endpoints.slice().sort((p, q) => cmp(p.device + ':' + p.port, q.device + ':' + q.port));
-    if (ic.topology === 'point_to_point') {
+    // (a cable with a split is laid out like a bus: the fork is a small node, the trunk and every leg a connection to it)
+    if (ic.topology === 'point_to_point' && !ic.split) {
       if (eps.length === 2) links.push({ id: ic.id, a: { device: eps[0].device, iface: eps[0].port }, b: { device: eps[1].device, iface: eps[1].port } });
       continue;
     }
     devices.push({
       id: ic.id,
-      label: interconnectLabel(ic),
+      label: ic.split ? forkLabel(ic.split) : interconnectLabel(ic),
       sub: '',
-      tier: Math.min(9, Math.max(...eps.map((e) => tierOf(e.device))) + 1),
+      // (a bus below its participants; a split's fork in the row of the trunk end and its group: the trunk is short, and the legs go around what lies between)
+      tier: ic.split ? tierOf(ic.endpoints[0].device) : Math.min(9, Math.max(...eps.map((e) => tierOf(e.device))) + 1),
       group: busGroup(m.index, ic),
       loopbacks: 0,
       physList: [0, 0],
@@ -227,11 +231,18 @@ function opaqueInput(m: Model): LayoutInput['opaque'] {
       spare: [],
       logical: [],
       interior: [0, 0],
-      bus: eps.length,
+      bus: ic.split ? 1 : eps.length,
+      ...(ic.split ? { fork: true as const } : {}),
     });
     for (const e of eps) links.push({ id: `${ic.id}~${e.device}:${e.port}`, a: { device: e.device, iface: e.port }, b: { device: ic.id } });
   }
   return { devices, links };
+}
+
+/** The short text on a split's fork in the diagram: its label, else its kind's first words. */
+export function forkLabel(s: { label?: string; text: string }): string {
+  const t = (s.label || s.text.split(/[,/]/)[0]).trim() || 'split';
+  return t.length > 12 ? t.slice(0, 11) + '…' : t;
 }
 
 const physCache = new WeakMap<LayoutInput, LayoutInput>();

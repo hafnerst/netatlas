@@ -11,7 +11,7 @@
 import { Model } from '../model/types';
 import { csvNumber, csvText } from '../model/csv';
 import { markInvisible } from '../model/html-doc';
-import { CablePlan, CableRow, PlanEnd, PortRow, buildCablePlan, locationText } from './cable-plan';
+import { CablePlan, CableRow, PlanEnd, PortRow, NONE, buildCablePlan, locationText } from './cable-plan';
 
 /** A text cell: invisible and reordering characters are shown as ⟨U+XXXX⟩ (as in the HTML plan), then neutralised and quoted. */
 const T = (s: string): string => csvText(markInvisible(s));
@@ -26,7 +26,7 @@ const END_HEAD = ['location', 'device', 'device_label', 'device_type', 'port', '
 
 export const CABLE_COLUMNS = ['cable_id', 'cable_id_source', 'entry_id', 'kind', 'label', 'medium', 'speed', 'direction', 'wireless_network', 'technology']
   .concat(END_HEAD.map((h) => 'a_' + h), END_HEAD.map((h) => 'b_' + h))
-  .concat(['further_ends', 'label_a', 'label_b', 'findings', 'description', 'documentation']);
+  .concat(['further_ends', 'label_a', 'label_b', 'findings', 'description', 'documentation', 'via', 'length_m', 'split', 'leg', 'leg_label']);
 
 export const PORT_COLUMNS = ['location', 'device', 'device_label', 'device_type', 'port', 'port_label', 'non_ip', 'status', 'cable_id', 'far_end', 'port_speed', 'port_duplex', 'cable_speed', 'mode', 'vlans', 'native_vlan', 'aggregate', 'addresses', 'mtu', 'management', 'settings', 'description'];
 
@@ -34,12 +34,20 @@ export const PORT_COLUMNS = ['location', 'device', 'device_label', 'device_type'
 export function cableListCsvOf(plan: CablePlan): string {
   const head = CABLE_COLUMNS.map(T).concat(plan.cableAttrKeys.map((k) => T('attr:' + k)));
   const lines = [head.join(',')];
+  const num = (m: number | null): string => (m === null ? '' : csvNumber(Math.round(m * 1000) / 1000));
   for (const c of plan.cables as CableRow[]) {
-    const cells = [T(c.cableId), T(c.cableIdSource), T(c.id), T(c.kind), T(c.label), T(c.medium), T(c.speed), T(c.direction), T(c.wirelessNetwork), T(c.technology)]
-      .concat(endCells(c.a), endCells(c.b))
-      .concat([T(c.more.join(', ')), T(c.labelA), T(c.labelB), T(c.findings.join(', ')), T(c.description), T(c.doc.join(', '))])
-      .concat(plan.cableAttrKeys.map((k) => attrCell(c.attrs, k)));
-    lines.push(cells.join(','));
+    // a split cable is one row per leg: each is a whole way from the trunk end to a leg's end (its parts: the trunk's, then the leg's)
+    const ways: Array<{ b: PlanEnd; labelB: string; via: string; len: number | null; leg: string; legLabel: string }> = c.legs.length
+      ? c.legs.map((g, j) => ({ b: g.end, labelB: g.labelText, via: g.channelVia, len: g.lengthM, leg: String(j + 1), legLabel: g.label }))
+      : [{ b: c.b, labelB: c.labelB, via: c.via, len: c.lengthM, leg: '', legLabel: '' }];
+    for (const w of ways) {
+      const cells = [T(c.cableId), T(c.cableIdSource), T(c.id), T(c.kind), T(c.label), T(c.medium), T(c.speed), T(c.direction), T(c.wirelessNetwork), T(c.technology)]
+        .concat(endCells(c.a), endCells(w.b))
+        .concat([T(c.more.join(', ')), T(c.legs.length ? `${c.cableId} ${c.a.device}:${c.a.port || NONE} → ${w.b.device}:${w.b.port || NONE}` : c.labelA), T(w.labelB), T(c.findings.join(', ')), T(c.description), T(c.doc.join(', '))])
+        .concat([T(w.via), num(w.len), T(c.split), N(w.leg), T(w.legLabel)])
+        .concat(plan.cableAttrKeys.map((k) => attrCell(c.attrs, k)));
+      lines.push(cells.join(','));
+    }
   }
   return lines.join('\r\n') + '\r\n';
 }

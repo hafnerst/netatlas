@@ -219,6 +219,8 @@ export async function openPage(url, { width = 1440, height = 900, dark = false, 
       const y = Math.max(0, Math.floor(clip.y));
       const w = Math.min(width - x, Math.ceil(clip.w));
       const h = Math.min(height - y, Math.ceil(clip.h));
+      // an empty clip (e.g. an element below the window) makes Chrome never answer: fail instead of hanging
+      if (!(w > 0 && h > 0)) throw new Error(`empty screenshot clip ${JSON.stringify(clip)} in a ${width}x${height} page`);
       const r = await cmd('Page.captureScreenshot', { format: 'webp', quality, clip: { x, y, width: w, height: h, scale } });
       return Buffer.from(r.data, 'base64');
     },
