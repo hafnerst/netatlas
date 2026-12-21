@@ -99,6 +99,10 @@ policy, results, the support catalog) instead of writing parallel ones.
   change to the tree or a writer keeps it unchanged. Rewrite it
   (`UPDATE_SNAPSHOTS=1`) only for a deliberate HTML change, and check which
   hashes moved.
+  An optional node goes in with a conditional spread: a `null` in a
+  `body` array writes an empty line and moves every pinned hash. A new
+  model key moves the fingerprint, so the report hashes of the examples
+  that use it move even when their HTML shows nothing new.
 * **Display-only model keys stay out of the fingerprint.** A key that only
   changes what is drawn (such as `show_attrs`) goes into `TOP_SKIP`
   (`model/fingerprint.ts`). Otherwise changing it marks every result
@@ -175,6 +179,22 @@ policy, results, the support catalog) instead of writing parallel ones.
   counted on a folded section, or in the box under the header. The
   self-test section `form-issues` checks this.
 
+* **The name is NetAtlas** in prose, the page and messages. Identifiers
+  keep `netatlas` (file names, `netatlas: 1`, the page API, `NETATLAS_*`,
+  storage keys). `test/name.test.mjs` guards the page, the docs and the
+  examples' comments.
+* **Glyphs:** Chrome's bundled fonts have no ＋ (U+FF0B) or ⑂ (U+2442); they
+  draw as empty boxes. Use ASCII or a line icon from `ICONS` in
+  `ui/dom.ts`. A flex item drops a trailing space: keep the space in the
+  text (the accessible name) and add the visible gap with a CSS margin.
+* **Opening part of a form from the diagram:** give the element `data-ref`
+  of the object plus `data-field`; `setDetail` / `detailElement` select it,
+  no new ref kind needed.
+* **Dialogs:** a `showDialog` `ready` callback attaches listeners to the
+  dialog's content, never to the shared `#modal` element, which outlives
+  every dialog. A `<details>` opened from code fires `toggle`, which the
+  Inspector remembers as the person's choice: mark it `data-auto-open`.
+
 ## Static analysis and simulation agree
 
 Analyze and Trace path must decide a protocol fact exactly as the simulation
@@ -209,6 +229,11 @@ does. Write each rule once and import it on both sides:
   in flight: one timed-out ping hides a restoration behind its timeout.
 * **Tests:** when adding either side of a decision, add a test that pairs
   the static verdict with the simulated one.
+* **A cable's data channels are decided once:** `splitRefusal`
+  (`model/cable-parts.ts`) is read by `hopRule`, so the route search, the
+  simulation and validation agree that a split joins trunk and leg, never
+  leg and leg. A new rule about which ends of an interconnect are joined
+  goes there, not into `sim/opaque.ts`.
 
 ## Generated files
 
@@ -294,6 +319,20 @@ Never pick one side of the bundle.
   local page holding `<div class="mxgraph" data-mxgraph='{"xml": …}'>` and
   draw.io's `viewer-static.min.js` in headless Chrome and take a
   screenshot; use public examples only.
+  An edge's child label ignores `rotation`, and the viewer draws no lone
+  `|`: use `┃` or `━` by the line's direction. Anything drawn inside a
+  line's group must be known to `cableParts` or `LINE_PARTS`
+  (`diagram/drawio.ts`), or the export reports it as lost.
+* **A cable that leaves one port in several lines** is laid out as a fork
+  node, like a bus (`opaqueInput` in `layout/input.ts`), never as several
+  layout links on one interface: `assignPorts` gives each link end its own
+  slot.
+* **Self-test clicks:** a `<g tabindex="0" role="button">` has no
+  `.click()`; dispatch `new MouseEvent('click', {bubbles: true})`.
+* **Manual pictures** are embedded in the build (help assets): retake them
+  after a build, then build again before committing, or `check:dist`
+  fails. A shot of an element below the window throws (empty clip):
+  scroll it into view first.
 * A self-test check that reads a downloaded text awaits the download's
   `ready`, never a number of ticks.
 * A browser test with a local HTTP server opens its page with
@@ -328,6 +367,9 @@ fix the code, reply in the thread, then resolve it.
   V8 retries it from every position. Trim with a loop or apply the length
   limit first, and add a test with a limit-sized input
   (`test/yaml.test.mjs` has one).
+* **Tests are scanned too.** CodeQL flags regex HTML stripping
+  (`/<script…/`, `/<[^>]*>/g`) even in a test: read markup with a small
+  scanner (`splitMarkup` in `test/name.test.mjs`) instead.
 * **CSV exports** use `csvText` / `csvNumber` from `src/model/csv.ts`,
   which neutralize formula cells. Never join model text into a CSV by hand,
   and choose number or text by the value's type, not by how it looks.
