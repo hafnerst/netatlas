@@ -2631,8 +2631,14 @@ connection:
   `part-fibre-mismatch`, `part-converters-adjacent`, `part-speed-limit`
   ([Consistency checks](#consistency-checks)).
 
-The cable plan, the design report and the diagram exports do not list parts
-yet.
+**Where the parts are shown.** The physical view draws them on the cable
+(converters and adapters as pills, connectors as ticks, each stretch in its
+own medium, a connector's or segment's `label` beside it), and so do the
+picture exports and Export as draw.io; the Legend lists the kinds a model
+has. The Device view names them on a neighbour's line (*via mc-a, mc-b*;
+all of them in its tooltip). The cable and port plan says what is on each
+cable, counts the parts in its bill of materials and writes them to the
+cable list CSV (`via`, `length_m`); the design report lists them.
 
 #### Splits: a cable that divides
 
@@ -2708,9 +2714,14 @@ Rules (errors unless said otherwise):
   a trunk part is made once, and its field points at the part: `parts.<i>`,
   or `parts.<s>.legs.<j>.parts.<k>` on a leg (`s` is the number of trunk
   parts: the split's own index).
-* The cable plan, the design report, the draw.io and PDF exports and the
-  Device view ignore the split for now: they list its endpoints as they list
-  any interconnect's.
+* **Where a split is shown.** The physical view draws the trunk to a small
+  fork and one line to each leg's end, and Export as draw.io does the same.
+  The cable and port plan shows the trunk and one entry per leg (its end,
+  label and parts), with test lines per leg and one row per leg in the cable
+  list CSV (`split`, `leg`, `leg_label`); the design report lists the split
+  and its legs with the interconnect. The Device view follows the
+  channels: from the first endpoint one neighbour per leg, from a leg's end
+  only the first endpoint.
 
 ### Port settings on a link end
 
