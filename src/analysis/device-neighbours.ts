@@ -4,7 +4,10 @@
  *
  *   Physical  the device's cables (`links`), one connection per neighbouring device: parallel cables and the
  *             members of an aggregate (LAG) to the same neighbour are one connection with their count. The
- *             interconnects its opaque ports are attached to, each other device on them a neighbour.
+ *             interconnects its opaque ports are attached to, each other device on them a neighbour. A cable
+ *             that divides (a split) is followed through its channels (model/cable-parts.ts `channels`): from
+ *             its trunk end, one neighbour per leg; from a leg's end, the trunk end only (legs are not joined).
+ *             A line names the passive parts on its cable (`parts:`), from the device outward.
  *   Logical   the relations the device is an endpoint of (BGP, OSPF, VRRP, an application …), one connection per
  *             peer device, carrying the protocols of all its relations with that peer.
  *
@@ -23,9 +26,10 @@
 import { orderedAddresses } from '../model/addresses';
 import { deviceTypeLine, roleLabel } from '../model/device-types';
 import { parseAddress, parsePrefix, prefixContains } from '../model/ip';
+import { Channel, channels, endKey, partName, partText, partsOf, splitName } from '../model/cable-parts';
 import { compareNames } from '../model/order';
 import { hostOf } from '../model/virtual';
-import { Device, Interface, Link, Model, ifaceKey } from '../model/types';
+import { CablePart, CableSplit, Device, Interconnect, Interface, Link, Model, ifaceKey } from '../model/types';
 
 /** One line of the centre device's facts: what it is (`label`) and its value as written. */
 export interface DeviceFact {
@@ -70,6 +74,14 @@ export interface Neighbour {
   carries: string[];
   /** what the line is built from ("link:x", "relation:y", "interconnect:z"), in order */
   refs: string[];
+  /** Physical: the passive parts on its cables in short, from the device outward ("via mc-a, mc-b": converters,
+   *  adapters and a split by name; else the parts themselves, "via RJ45"); '' when none has parts */
+  via: string;
+  /** Physical: each cable's parts in full, from the device outward ("RJ45 · converter mc-a · fiber-mm 80m"), one
+   *  per cable that has any, its id first when the line stands for several */
+  partsText: string[];
+  /** Physical, a split cable: the leg the line runs over (its label, else "leg to pc:com1") */
+  leg?: string;
   /** the column the near port asks for (its `side:` / `logical_side:` left or right), when it does */
   side?: 'left' | 'right';
   /** the near port's place among the device's ports (file order), for a stable order */
@@ -188,6 +200,44 @@ function cableText(l: Link): string {
   return [m, l.speed || ''].filter((x) => !!x).join(' ');
 }
 
+/** A cable's parts in order, with its split (where the trunk ends and a leg begins) as a step of its own. */
+type Step = { part: CablePart } | { split: CableSplit };
+
+/** A run of steps in full words: "RJ45 · converter mc-a · split y1 · DB9". */
+function stepsText(steps: readonly Step[]): string {
+  return steps.map((x) => ('part' in x ? partText(x.part) : `split ${splitName(x.split)}`)).join(' · ');
+}
+
+/** The names a line shows in short: converters, adapters, a split and any connector or segment that has a label; when it has none of them, the parts' own words. */
+function stepNames(steps: readonly Step[]): string[] {
+  const named = steps.filter((x) => !('part' in x) || x.part.kind === 'converter' || x.part.kind === 'adapter' || !!x.part.label);
+  return named.length ? named.map((x) => ('part' in x ? partName(x.part) : splitName(x.split))) : steps.map((x) => ('part' in x ? partText(x.part) : ''));
+}
+
+/** A link's parts from the device's end outward (they are written from end a to end b). */
+function linkSteps(l: Link, d: Device): Step[] {
+  const steps: Step[] = partsOf(l).map((part) => ({ part }));
+  return l.b.device === d.id && l.a.device !== d.id ? steps.reverse() : steps;
+}
+
+/** A channel's steps from its first endpoint to its leg's end: the trunk, the split, the leg. */
+function channelSteps(ic: Interconnect, ch: Channel): Step[] {
+  const steps: Step[] = ch.parts.map((part) => ({ part }));
+  if (ic.split && ch.leg >= 0) steps.splice(ch.trunk, 0, { split: ic.split });
+  return steps;
+}
+
+/** The line's parts in short and in full, over the cables it stands for (`runs`: each one's id and steps). */
+function viaOf(runs: Array<{ id: string; steps: Step[] }>): Pick<Neighbour, 'via' | 'partsText'> {
+  const withParts = runs.filter((r) => r.steps.length);
+  const names: string[] = [];
+  for (const r of withParts) for (const x of stepNames(r.steps)) if (x && names.indexOf(x) < 0) names.push(x);
+  return {
+    via: names.length ? 'via ' + names.join(', ') : '',
+    partsText: withParts.map((r) => (runs.length > 1 ? `${r.id}: ` : '') + stepsText(r.steps)),
+  };
+}
+
 /** The device's physical neighbours: its cables' far devices and the devices on its interconnects. */
 export function physicalNeighbours(model: Model, d: Device): Neighbour[] {
   const by = new Map<string, { links: Link[]; ends: Array<{ near: string | undefined; far: string | undefined }> }>();
@@ -236,58 +286,85 @@ export function physicalNeighbours(model: Model, d: Device): Neighbour[] {
       count: e.ends.length,
       carries: media,
       refs: idx.map((i) => 'link:' + e.links[i].id),
+      ...viaOf(idx.map((i) => ({ id: e.links[i].id, steps: linkSteps(e.links[i], d) }))),
       side: sideOf(nearIface ? nearIface.side : undefined),
       order: portOrder(d, first.near),
     });
   }
-  // interconnects: every other device attached to one the device is attached to
+  // interconnects: every other device attached to one the device is attached to; a point-to-point one through its
+  // channels (a split: the trunk end reaches each leg's end, a leg's end only the trunk end), each split leg a line of its own
   const icIds = Array.from(model.index.interconnects.keys()).sort(compareNames);
-  const icBy = new Map<string, Neighbour>();
+  const icBy = new Map<string, Neighbour & { runs: Array<{ id: string; steps: Step[] }> }>();
+  const legs: Neighbour[] = [];
   for (const id of icIds) {
     const ic = model.index.interconnects.get(id);
     if (!ic) continue;
     const mine = ic.endpoints.filter((x) => x.device === d.id);
     if (!mine.length) continue;
-    const near = mine[0].port;
-    for (const x of ic.endpoints) {
-      if (x.device === d.id) continue;
-      const key = x.device;
-      const tech = ic.technology.name;
-      const have = icBy.get(key);
-      if (have) {
-        if (have.refs.indexOf('interconnect:' + id) < 0) {
-          have.refs.push('interconnect:' + id);
-          have.count++;
-          have.pairs.push({ near, far: x.port });
-          if (have.carries.indexOf(tech) < 0) have.carries = have.carries.concat([tech]).sort(compareNames);
-        }
-        continue;
+    const tech = ic.technology.name;
+    const address: NeighbourAddress = { addresses: [], shown: [], note: tech ? `${tech} (no IP)` : 'no IP' };
+    // the pairs (near endpoint, far endpoint) and the steps between them, from the near end
+    const reach: Array<{ near: string; far: { device: string; port: string }; steps: Step[]; leg?: string }> = [];
+    const chs = channels(ic);
+    if (chs.length) {
+      const first = ic.endpoints[0];
+      for (const ch of chs) {
+        const end = ic.endpoints.find((x) => endKey(x) === ch.end);
+        if (!first || !end) continue;
+        const steps = channelSteps(ic, ch);
+        const g = ic.split && ch.leg >= 0 ? ic.split.legs[ch.leg] : undefined;
+        const leg = g ? g.label || `leg to ${g.end}` : undefined;
+        if (first.device === d.id && end.device !== d.id) reach.push({ near: first.port, far: end, steps, leg });
+        else if (end.device === d.id && first.device !== d.id) reach.push({ near: end.port, far: first, steps: steps.slice().reverse(), leg });
       }
-      const fd = model.index.devices.get(x.device);
-      icBy.set(key, {
-        ...who(fd, x.device),
-        address: { addresses: [], shown: [], note: tech ? `${tech} (no IP)` : 'no IP' },
-        pairs: [{ near, far: x.port }],
-        near,
-        far: x.port,
+    } else for (const x of ic.endpoints) if (x.device !== d.id) reach.push({ near: mine[0].port, far: x, steps: [] });
+    for (const r of reach) {
+      const fd = model.index.devices.get(r.far.device);
+      const line: Neighbour = {
+        ...who(fd, r.far.device),
+        address,
+        pairs: [{ near: r.near, far: r.far.port }],
+        near: r.near,
+        far: r.far.port,
         count: 1,
         carries: [tech],
         refs: ['interconnect:' + id],
-        order: portOrder(d, near),
-      });
+        via: '',
+        partsText: [],
+        order: portOrder(d, r.near),
+      };
+      if (r.leg !== undefined) {
+        // a leg is a line of its own: its own end, parts and label (two legs to one device are two lines)
+        legs.push({ ...line, ...viaOf([{ id, steps: r.steps }]), leg: r.leg });
+        continue;
+      }
+      const have = icBy.get(r.far.device);
+      if (!have) {
+        icBy.set(r.far.device, { ...line, runs: [{ id, steps: r.steps }] });
+        continue;
+      }
+      if (have.refs.indexOf('interconnect:' + id) >= 0) continue;
+      have.refs.push('interconnect:' + id);
+      have.count++;
+      have.pairs.push({ near: r.near, far: r.far.port });
+      have.runs.push({ id, steps: r.steps });
+      if (have.carries.indexOf(tech) < 0) have.carries = have.carries.concat([tech]).sort(compareNames);
     }
   }
-  for (const n of icBy.values()) {
+  for (const n of icBy.values()) Object.assign(n, viaOf(n.runs));
+  for (const { runs, ...n } of icBy.values()) {
     // a device reached by a cable and an interconnect: one card each would repeat it, so the cable's card says both
     const cabled = out.find((x) => x.device === n.device);
     if (cabled) {
+      const lines = cabled.refs.map((ref) => ({ id: ref.slice(5), steps: linkSteps(model.index.links.get(ref.slice(5)) as Link, d) }));
       cabled.refs = cabled.refs.concat(n.refs);
       cabled.carries = cabled.carries.concat(n.carries.filter((c) => cabled.carries.indexOf(c) < 0));
       cabled.count += n.count;
       cabled.pairs = cabled.pairs.concat(n.pairs);
+      Object.assign(cabled, viaOf(lines.concat(runs)));
     } else out.push(n);
   }
-  return out.sort(byPort);
+  return out.concat(legs).sort(byPort);
 }
 
 /** The peer's address on a subnet the device has an address in, else its router ID's address. */
@@ -358,6 +435,8 @@ export function logicalNeighbours(model: Model, d: Device): Neighbour[] {
         count: 1,
         carries: [proto],
         refs: ['relation:' + id],
+        via: '',
+        partsText: [],
         side: sideOf(nearIface ? nearIface.logicalSide : d.logicalSide),
         order: portOrder(d, mine.iface),
       });

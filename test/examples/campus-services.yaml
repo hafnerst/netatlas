@@ -1,4 +1,4 @@
-# netatlas example: DHCP and DNS on a campus, with per-port spanning tree.
+# NetAtlas example: DHCP and DNS on a campus, with per-port spanning tree.
 #
 # srv is the campus's DHCP and DNS server (services:). Its scopes lease
 # addresses to the clients of two VLANs: pc1 and lap1 are in VLAN 10 with

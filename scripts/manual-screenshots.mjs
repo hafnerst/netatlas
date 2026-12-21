@@ -298,11 +298,11 @@ async function main() {
       await save('device-view', around([await page.rect('#modal')], 4), { scale: 0.7, quality: 40 });
       await page.key('Escape', 'Escape', 27);
       await page.settle(100);
-      // a cable's Parts: lab-setup's media converter cable, the first converter clicked in the diagram
+      // a cable's Parts: lab-setup's media converter cable (connector J2 first), the first converter clicked in the diagram
       await page.eval(`netatlas.loadExampleNamed('lab-setup.yaml'), netatlas.setView('physical'), netatlas.select('link:l-mc', true), true`);
       await page.click('[data-tab="edit"]');
       await page.settle(200);
-      await page.eval(`(() => { const m = document.querySelector('#canvas [data-ref="link:l-mc"][data-part="0"]'); const b = m.querySelector('.part-box') || m; const r = b.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, pointerId: 41, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); return true; })()`);
+      await page.eval(`(() => { const m = document.querySelector('#canvas [data-ref="link:l-mc"][data-part="1"]'); const b = m.querySelector('.part-box') || m; const r = b.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, pointerId: 41, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); return true; })()`);
       // (the Parts section is below the fold of the form: scroll it into the window, or the clip is empty)
       await page.eval(`document.querySelector('#side-body [data-group="parts"]').scrollIntoView({ block: 'center' }), true`);
       await page.mouse('mouseMoved', 700, 890);

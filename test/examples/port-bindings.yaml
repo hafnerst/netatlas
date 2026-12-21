@@ -1,4 +1,4 @@
-# netatlas example: relations and links bound to the interfaces they belong to
+# NetAtlas example: relations and links bound to the interfaces they belong to
 #
 # A stress test for ports: every relation is drawn from the port of the
 # interface it references (the row of that interface in its device's box),

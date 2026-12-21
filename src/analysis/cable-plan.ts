@@ -21,6 +21,7 @@
 import { Device, IcClass, Interface, Link, LinkEnd, Model, OpaquePort, ifaceKey } from '../model/types';
 import { ROLE_TEXT, SIGNAL_DATA_TEXT } from '../model/interconnect';
 import { compareNames } from '../model/order';
+import { PART_KIND_TEXT, allParts, channels, endKey, lengthM, partsLine, partsOf, splitName, splitRefusal, totalLengthM } from '../model/cable-parts';
 import { INVISIBLE } from '../model/doc-tree';
 import { lagOf, portL2, vlanRangesShown, endL2 } from '../model/derive';
 import { parseAddress, parsePrefix, prefixContains } from '../model/ip';
@@ -52,6 +53,23 @@ export interface PlanEnd {
   /** a trunk's native VLAN ('' when none) */
   native: string;
   addresses: string[];
+}
+
+/** One leg of a split cable: where it ends, and the parts on it. */
+export interface PlanLeg {
+  /** the leg's far end */
+  end: PlanEnd;
+  /** the leg's own label ('' when none) */
+  label: string;
+  description: string;
+  /** the parts on the leg itself, as one line ('' when none) */
+  via: string;
+  /** the whole way from the trunk end to this end: the trunk's parts, then the leg's */
+  channelVia: string;
+  /** the segments' total length on that way in metres (null: no segment, or one without a length) */
+  lengthM: number | null;
+  /** the label text for this end: `<cable> <end> → <trunk end>` */
+  labelText: string;
 }
 
 export interface CableRow {
@@ -87,9 +105,17 @@ export interface CableRow {
   doc: string[];
   /** the consistency findings that name this cable, as text (check id: message) */
   findings: string[];
-  /** the label text for each end: `<cable> <devA>:<portA> → <devB>:<portB>`, the far end first for end B */
+  /** the label text for each end: `<cable> <devA>:<portA> → <devB>:<portB>`, the far end first for end B (a split cable: A names every leg's end, B is empty: each leg has its own `labelText`) */
   labelA: string;
   labelB: string;
+  /** what is on the cable, as one line: "RJ45 · converter mc-a · fiber-mm 80 m" (a split cable: the trunk's parts only); '' when none */
+  via: string;
+  /** the segments' total length in metres (a split cable: the trunk's; null: no segment, or one without a length) */
+  lengthM: number | null;
+  /** a split cable's split in words ('' for one that does not divide) */
+  split: string;
+  /** a split cable's legs, in order; empty for one that does not divide */
+  legs: PlanLeg[];
 }
 
 export interface PortRow {
@@ -158,8 +184,23 @@ export interface BuildSheet {
   devices: SheetDevice[];
 }
 
+/** One line of the bill of materials for parts: a kind and text counted over every cable. */
+export interface PartCount {
+  /** "Connector", "Cable segment", "Adapter", "Media converter" or "Split" */
+  kind: string;
+  /** the part's text; a segment's medium, lower case */
+  text: string;
+  count: number;
+  /** a segment's total length in metres, counting only the segments that have one (null: none has) */
+  lengthM: number | null;
+  /** how many of the segments have no length */
+  unmeasured: number;
+}
+
 export interface Bom {
   cables: Array<{ medium: string; speed: string; count: number }>;
+  /** the passive parts of all cables, by kind and text; empty when no cable has one */
+  parts: PartCount[];
   ports: Array<{ device: string; label: string; used: number; free: number }>;
   devicesByType: Array<{ type: string; count: number }>;
   devicesByLocation: Array<{ location: string[]; count: number }>;
@@ -360,6 +401,10 @@ export function buildCablePlan(model: Model): CablePlan {
       findings: byRef.get('link:' + l.id) || [],
       labelA: `${id} ${endName(a)} → ${endName(b)}`,
       labelB: `${id} ${endName(b)} → ${endName(a)}`,
+      via: partsLine(partsOf(l)),
+      lengthM: totalLengthM(partsOf(l)),
+      split: '',
+      legs: [],
     });
   }
   for (const ic of model.interconnects) {
@@ -371,6 +416,23 @@ export function buildCablePlan(model: Model): CablePlan {
       .concat(ic.protocol ? ['protocol ' + ic.protocol.name + (ic.protocol.version ? ' ' + ic.protocol.version : '')] : [])
       .concat(ic.connector ? ['connector ' + ic.connector] : [])
       .join(', ');
+    const split = ic.split;
+    const chans = split ? channels(ic) : [];
+    const legs: PlanLeg[] = split
+      ? split.legs.map((g, j) => {
+          const e = ic.endpoints.find((x) => endKey(x) === g.end);
+          const end = e ? endOf({ device: e.device, iface: e.port }) : empty;
+          return {
+            end,
+            label: g.label || '',
+            description: g.description || '',
+            via: partsLine(g.parts || []),
+            channelVia: partsLine(chans[j].parts),
+            lengthM: totalLengthM(chans[j].parts),
+            labelText: `${ic.id} ${endName(end)} → ${endName(a)}`,
+          };
+        })
+      : [];
     cables.push({
       kind: 'interconnect',
       class: ic.class,
@@ -386,14 +448,18 @@ export function buildCablePlan(model: Model): CablePlan {
       cls: ic.class,
       endRoles: ic.class === 'data' ? [] : ic.endpoints.map((e) => (e.role === 'monitor' ? 'Monitor' : ic.class === 'power' ? ROLE_TEXT[e.role] : SIGNAL_DATA_TEXT[e.data])),
       a,
-      b,
-      more: ends.slice(2).map(endName),
+      b: split ? empty : b,
+      more: split ? [] : ends.slice(2).map(endName),
       attrs: sortAttrs(ic.attrs),
       description: ic.description || '',
       doc: ic.doc ? ic.doc.slice() : [],
       findings: byRef.get('interconnect:' + ic.id) || [],
-      labelA: `${ic.id} ${endName(a)} → ${endName(b)}`,
-      labelB: `${ic.id} ${endName(b)} → ${endName(a)}`,
+      labelA: split ? `${ic.id} ${endName(a)} → ${legs.map((g) => endName(g.end)).join(', ')}` : `${ic.id} ${endName(a)} → ${endName(b)}`,
+      labelB: split ? '' : `${ic.id} ${endName(b)} → ${endName(a)}`,
+      via: partsLine(partsOf(ic)),
+      lengthM: totalLengthM(partsOf(ic)),
+      split: split ? splitName(split) : '',
+      legs,
     });
   }
   cables.sort(
@@ -430,7 +496,9 @@ export function buildCablePlan(model: Model): CablePlan {
     if (ics !== undefined) {
       const ic = model.index.interconnects.get(ics);
       cablesHere.push(ics);
-      if (ic) for (const e of ic.endpoints) if (!(e.device === d.id && e.port === i.id)) far.push(`${e.device}:${e.port}`);
+      // a split cable joins the first endpoint with each leg's end, never two legs: a port's far ends are the ones it is joined with
+      const mine = ic ? ic.endpoints.find((x) => x.device === d.id && x.port === i.id) : undefined;
+      if (ic && mine) for (const e of ic.endpoints) if (e !== mine && splitRefusal(ic, mine, e) === null) far.push(`${e.device}:${e.port}`);
     }
     const l2 = opaque ? undefined : portL2(model, d.id, i.id);
     const phys = opaque ? undefined : (i as Interface);
@@ -526,6 +594,24 @@ export function buildCablePlan(model: Model): CablePlan {
     e.count++;
     cableCount.set(k, e);
   }
+  const partCount = new Map<string, PartCount>();
+  const KIND_ORDER = ['Connector', 'Cable segment', 'Adapter', 'Media converter', 'Split'];
+  const countPart = (kind: string, rawText: string, len: number | null | undefined): void => {
+    const text = kind === PART_KIND_TEXT.segment ? rawText.trim().toLowerCase() : rawText;
+    const k = kind + '\u0000' + text;
+    const e = partCount.get(k) || { kind, text, count: 0, lengthM: null, unmeasured: 0 };
+    e.count++;
+    if (len === undefined) {
+      // not a segment: no length to add
+    } else if (len === null) e.unmeasured++;
+    else e.lengthM = (e.lengthM || 0) + len;
+    partCount.set(k, e);
+  };
+  for (const l of model.links) for (const p of partsOf(l)) countPart(PART_KIND_TEXT[p.kind], p.text, p.kind === 'segment' ? lengthM(p.length) : undefined);
+  for (const ic of model.interconnects) {
+    for (const p of allParts(ic)) countPart(PART_KIND_TEXT[p.kind], p.text, p.kind === 'segment' ? lengthM(p.length) : undefined);
+    if (ic.split) countPart('Split', ic.split.text, undefined);
+  }
   const typeCount = new Map<string, number>();
   const locCount = new Map<string, { location: string[]; count: number }>();
   for (const d of devices) {
@@ -538,6 +624,7 @@ export function buildCablePlan(model: Model): CablePlan {
   }
   const bom: Bom = {
     cables: Array.from(cableCount.values()).sort((x, y) => compareNames(x.medium, y.medium) || compareNames(x.speed, y.speed)),
+    parts: Array.from(partCount.values()).sort((x, y) => KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) || compareNames(x.text, y.text)),
     ports: sheets.reduce((acc, s) => acc.concat(s.devices.map((d) => ({ device: d.device, label: d.label, used: d.used, free: d.free }))), [] as Bom['ports']),
     devicesByType: Array.from(typeCount.entries())
       .map(([type, count]) => ({ type, count }))
@@ -556,7 +643,10 @@ export function buildCablePlan(model: Model): CablePlan {
     const where = `${c.cableId} (${endName(c.a)} ↔ ${endName(c.b)})`;
     if (c.kind === 'interconnect') {
       const what = c.class === 'power' ? 'Power line' : c.class === 'signal' ? 'Signal line' : 'Interconnect';
-      add('link', `${what} ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}`);
+      if (c.legs.length) {
+        // a split cable: one line per leg, each a way from the trunk end to the leg's end
+        for (const g of c.legs) add('link', `${what} ${c.cableId} (${endName(c.a)} ↔ ${endName(g.end)}): the attachments are connected`, `${c.technology || 'technology not stated'}${g.channelVia ? '; via ' + g.channelVia : ''}`);
+      } else add('link', `${what} ${where}: the attachments are connected`, `${c.technology || 'technology not stated'}${c.more.length ? '; also ' + c.more.join(', ') : ''}${c.via ? '; via ' + c.via : ''}`);
       // (what an installer measures: the physical line, not something NetAtlas checks)
       if (c.class === 'power') add('link', `Power line ${c.cableId}: the supply is present at the load`, c.technology || 'technology not stated');
       else if (c.class === 'signal') add('link', `Signal line ${c.cableId}: the signal arrives at its input`, c.technology || 'technology not stated');
@@ -564,7 +654,7 @@ export function buildCablePlan(model: Model): CablePlan {
     }
     const sp = c.a.speed || c.b.speed || c.speed;
     const dx = c.a.duplex || c.b.duplex;
-    add('link', `Cable ${where}: link up at both ends`, `${sp ? sp : 'speed not set in the model'}${dx ? ', ' + dx + ' duplex' : ', duplex not set in the model'}`);
+    add('link', `Cable ${where}: link up at both ends`, `${sp ? sp : 'speed not set in the model'}${dx ? ', ' + dx + ' duplex' : ', duplex not set in the model'}${c.via ? '; via ' + c.via : ''}`);
     for (const [e, o] of [[c.a, c.b], [c.b, c.a]] as Array<[PlanEnd, PlanEnd]>) {
       if (e.port === '' || o.port === '') continue;
       add('neighbor', `Cable ${c.cableId}: neighbor seen at ${endName(e)} (LLDP or CDP)`, `${o.device}${o.deviceLabel ? ' (' + o.deviceLabel + ')' : ''}, port ${o.port}`);

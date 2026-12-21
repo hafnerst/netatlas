@@ -162,6 +162,105 @@ test('interconnects: every other device on one is a neighbour, without an IP add
   assert.ok(bus.some((n) => n.refs.every((r) => r.startsWith('interconnect:'))));
 });
 
+// a Y cable (cable-split.test.mjs): the trunk from srv to the fork, a leg to plc and one to pc; and a cable with converters
+const SPLIT = `netatlas: 1
+devices:
+  - {id: srv, type: endpoint, interfaces: [{id: console, stack: opaque}, {id: eth0}]}
+  - {id: plc, type: endpoint, interfaces: [{id: com1, stack: opaque}]}
+  - {id: pc, type: endpoint, interfaces: [{id: usb0, stack: opaque}, {id: eth0}]}
+links:
+  - id: l-fibre
+    a: "pc:eth0"
+    b: "srv:eth0"
+    parts:
+      - {connector: RJ45}
+      - {converter: "RJ45 / FO MM", label: mc-a}
+      - {segment: fiber-mm, length: 80m}
+      - {converter: "FO MM / RJ45", label: mc-b}
+interconnects:
+  - id: console-y
+    topology: point_to_point
+    technology: {name: RS-232}
+    endpoints:
+      - {port: "srv:console"}
+      - {port: "plc:com1"}
+      - {port: "pc:usb0"}
+    parts:
+      - {connector: RJ45}
+      - {segment: "flat cable", length: 2m}
+      - split: "Y, RJ45 / 2 x RS-232"
+        label: y1
+        legs:
+          - end: "plc:com1"
+            parts: [{connector: DB9}]
+          - end: "pc:usb0"
+            label: to the PC
+            parts:
+              - {adapter: "RS-232 / USB", label: FTDI}
+              - {connector: USB-A}
+`;
+
+test('a split cable: from the trunk end one line per leg with its label and parts; from a leg end the trunk end only', () => {
+  const m = model(SPLIT);
+  const line = (n) => [n.device, N.portsText(n), n.leg || '', n.via, n.partsText.join(' | ')];
+  const ic = (dev) => N.physicalNeighbours(m, m.index.devices.get(dev)).filter((n) => n.refs.indexOf('interconnect:console-y') >= 0).map(line);
+  // (two lines from one port: by name)
+  assert.deepEqual(ic('srv'), [
+    ['pc', 'console → usb0', 'to the PC', 'via y1, FTDI', 'RJ45 · flat cable 2m · split y1 · adapter FTDI · USB-A'],
+    ['plc', 'console → com1', 'leg to plc:com1', 'via y1', 'RJ45 · flat cable 2m · split y1 · DB9'],
+  ]);
+  // a leg's end reaches the trunk end over its own leg (its parts from its end), never the other leg's end
+  assert.deepEqual(ic('plc'), [['srv', 'com1 → console', 'leg to plc:com1', 'via y1', 'DB9 · split y1 · flat cable 2m · RJ45']]);
+  assert.deepEqual(ic('pc'), [['srv', 'usb0 → console', 'to the PC', 'via FTDI, y1', 'USB-A · adapter FTDI · split y1 · flat cable 2m · RJ45']]);
+  assert.ok(!N.physicalNeighbours(m, m.index.devices.get('plc')).some((n) => n.device === 'pc'), 'leg to leg is not joined');
+  // a leg is a line of its own: it is not folded into the card of a device also reached by a cable
+  const fromSrv = N.physicalNeighbours(m, m.index.devices.get('srv')).filter((n) => n.device === 'pc');
+  assert.deepEqual(fromSrv.map((n) => n.refs), [['link:l-fibre'], ['interconnect:console-y']]);
+});
+
+const plain_ = (y) => y.replace(/      - \{converter[^\n]*\n/g, '').replace('{connector: RJ45}', '{connector: RJ45, label: J1}').replace('{segment: fiber-mm, length: 80m}', '{segment: fiber-mm, length: 80m, label: patch-1}');
+
+test('a cable with parts: named from the device outward, in short (converters by name) and in full', () => {
+  const m = model(SPLIT);
+  const link = (from) => N.physicalNeighbours(m, m.index.devices.get(from)).find((n) => n.refs[0] === 'link:l-fibre');
+  // written from end a (pc) to end b (srv)
+  assert.equal(link('pc').via, 'via mc-a, mc-b');
+  assert.deepEqual(link('pc').partsText, ['RJ45 · converter mc-a · fiber-mm 80m · converter mc-b']);
+  assert.equal(link('srv').via, 'via mc-b, mc-a');
+  assert.deepEqual(link('srv').partsText, ['converter mc-b · fiber-mm 80m · converter mc-a · RJ45']);
+  // only connectors and segments: the parts themselves; none: nothing
+  const plain = model(SPLIT.replace(/      - \{converter[^\n]*\n/g, ''));
+  assert.equal(N.physicalNeighbours(plain, plain.index.devices.get('pc')).find((n) => n.refs[0] === 'link:l-fibre').via, 'via RJ45, fiber-mm 80m');
+  // a labelled connector or segment is named by its label, an unlabelled one as before
+  const named = model(plain_(SPLIT));
+  assert.equal(N.physicalNeighbours(named, named.index.devices.get('pc')).find((n) => n.refs[0] === 'link:l-fibre').via, 'via J1, patch-1');
+  const none = model(BASE);
+  for (const n of N.physicalNeighbours(none, none.index.devices.get('core'))) assert.deepEqual([n.via, n.partsText, n.leg], ['', [], undefined]);
+  for (const n of N.logicalNeighbours(none, none.index.devices.get('core'))) assert.deepEqual([n.via, n.partsText], ['', []]);
+});
+
+test('the drawing: a line names its leg and parts in short under it, the full parts as its hover; narrow, in the card', () => {
+  const m = model(SPLIT);
+  for (const width of [1100, 600]) {
+    const f = N.deviceViewFacts(m, 'srv', 'physical');
+    const { root } = V.deviceViewScene(f, 'physical', width);
+    // (wrapped to the room it has)
+    const text = S.textOf(root).replace(/\s+/g, ' ');
+    assert.match(text, /to the PC · via y1, FTDI/, `${width}`);
+    assert.match(text, /leg to plc:com1 · via y1/, `${width}`);
+    const titles = [];
+    const walk = (n) => {
+      if (n && n.tag === 'title') titles.push(S.textOf(n).trim());
+      for (const c of (n && n.children) || []) walk(c);
+    };
+    walk(root);
+    assert.ok(titles.indexOf('RJ45 · flat cable 2m · split y1 · adapter FTDI · USB-A') >= 0, titles.join(' | '));
+    assert.ok(titles.indexOf('converter mc-b · fiber-mm 80m · converter mc-a · RJ45') >= 0, titles.join(' | '));
+    // two cards for pc (the cable and the leg), each a button
+    assert.equal(cls(root, 'dv-card').filter((c) => c.attrs['data-device'] === 'pc').length, 2);
+  }
+});
+
 test('deterministic: the same order whatever the order of the file', () => {
   const m1 = model(BASE);
   const lines = BASE.split('\n');

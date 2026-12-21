@@ -472,7 +472,7 @@ export class App {
     if (!this.mdoc) this.tab = 'problems';
     if (this.mdoc) {
       const body: Array<Node | string> = [
-        `“${name}” was not opened because it is not valid netatlas YAML. Your current model is unchanged.`,
+        `“${name}” was not opened because it is not valid NetAtlas YAML. Your current model is unchanged.`,
         this.issueList(errors, lines),
       ];
       void this.dialog({ help: 'open', title: 'Could not open the file', body, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
@@ -2243,10 +2243,10 @@ export class App {
         rest.appendChild(typeof p === 'string' ? this.doc.createTextNode(p) : p);
       });
       rest.title = rest.textContent || '';
-      this.doc.title = `${d.dirty ? '● ' : ''}${m ? m.title : d.fileName} — netatlas`;
+      this.doc.title = `${d.dirty ? '● ' : ''}${m ? m.title : d.fileName} — NetAtlas`;
     } else {
       st.textContent = this.loadErrors.length ? `${this.loadErrorName}: ${plural(this.loadErrors.length, 'error')}` : 'No model open · everything runs locally in this page';
-      this.doc.title = 'netatlas';
+      this.doc.title = 'NetAtlas';
     }
     this.announceStatus();
     // the diagram filters need a drawn model: on the start screen they are greyed out and show their defaults
@@ -4270,7 +4270,7 @@ export class App {
   /** The application's version, as the page says it ("0.1.3"). */
   appVersion(): string {
     const m = this.doc.querySelector('meta[name="generator"]');
-    const v = m ? (m.getAttribute('content') || '').replace(/^netatlas\s*/, '') : '';
+    const v = m ? (m.getAttribute('content') || '').replace(/^(?:NetAtlas|netatlas)\s*/, '') : '';
     return /__VERSION__/.test(v) ? '' : v;
   }
 

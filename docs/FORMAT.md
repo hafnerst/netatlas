@@ -1,4 +1,4 @@
-# netatlas YAML format (version 1)
+# NetAtlas YAML format (version 1)
 
 This document is the contract of **NetAtlas YAML model format version 1**,
 the only model format NetAtlas supports. Every file declares it with
@@ -14,7 +14,7 @@ release reads and writes model format 1.
 > that are gone are reported as errors that say what to write instead (see
 > [Keys and values that were removed](#keys-and-values-that-were-removed)).
 
-A netatlas file describes **one** network architecture. It separates two
+A NetAtlas file describes **one** network architecture. It separates two
 things that are often mixed up in diagrams:
 
 | Concept | Section | Drawn in | Meaning |
@@ -1407,7 +1407,7 @@ no `vlan` key (it has `vlans`, the VLANs it carries):
 * speed and medium belong to the cable and are set on the [link](#links-physical-cabling-only);
   what a port is *set to* (its speed and duplex) is a setting of the link end
   (see [Port settings on a link end](#port-settings-on-a-link-end));
-* the VLAN of an address is derived. For each address, netatlas looks up the
+* the VLAN of an address is derived. For each address, NetAtlas looks up the
   networks whose prefix contains it and shows that network's `vlan`:
 
 | The address lies in … | Derived VLAN shown |
@@ -1608,7 +1608,7 @@ runs of digits by their value (`eth2` before `eth10`). Ids that are equal in
 that comparison are ordered by their exact spelling, and identical ids
 (possible only in a draft with errors) keep the order of the file. This is
 display only: the order of the lists in the YAML file means nothing to
-netatlas, is never changed by viewing or editing an entry, and new entries
+NetAtlas, is never changed by viewing or editing an entry, and new entries
 are appended to the end of their list.
 
 ### Loopbacks

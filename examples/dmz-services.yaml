@@ -1,4 +1,4 @@
-# netatlas example: a DMZ with its services, and a VPN on a firewall.
+# NetAtlas example: a DMZ with its services, and a VPN on a firewall.
 #
 # The firewall fw runs services of its own: a site-to-site IPsec VPN to the
 # branch router (the VPN gateway is a service here, as it is on the branch

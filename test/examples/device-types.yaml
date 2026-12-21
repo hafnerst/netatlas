@@ -1,4 +1,4 @@
-# netatlas example: every device type
+# NetAtlas example: every device type
 #
 # A small campus that uses each of the 15 device types once or more:
 # cloud, router, vpn_gateway, firewall, ids_ips, load_balancer,

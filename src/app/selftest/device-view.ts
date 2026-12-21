@@ -183,4 +183,82 @@ export async function deviceView(ctx: SelfTestContext): Promise<void> {
   check('Show in diagram closes it and selects the device that was in the middle (a click on a card had re-centred it)', !isOpen() && app.session.state.selected === 'device:b');
 
   check('nothing in the model changed: the YAML is the same, no undo step', app.exportText() === yamlBefore && app.mdoc!.canUndo() === undoBefore);
+
+  // ------------------------------------------------ a cable's parts and a split cable, from both of its sides
+  const res2 = app.loadText(
+    [
+      'netatlas: 1',
+      'devices:',
+      '  - {id: srv, type: endpoint, interfaces: [{id: console, stack: opaque}, {id: eth0}]}',
+      '  - {id: plc, type: endpoint, interfaces: [{id: com1, stack: opaque}]}',
+      '  - {id: pc, type: endpoint, interfaces: [{id: usb0, stack: opaque}, {id: eth0}]}',
+      'links:',
+      '  - id: l-fibre',
+      '    a: "pc:eth0"',
+      '    b: "srv:eth0"',
+      '    parts:',
+      '      - {converter: "RJ45 / FO MM", label: mc-a}',
+      '      - {segment: fiber-mm, length: 80m}',
+      '      - {converter: "FO MM / RJ45", label: mc-b}',
+      'interconnects:',
+      '  - id: console-y',
+      '    topology: point_to_point',
+      '    technology: {name: RS-232}',
+      '    endpoints: [{port: "srv:console"}, {port: "plc:com1"}, {port: "pc:usb0"}]',
+      '    parts:',
+      '      - {connector: RJ45}',
+      '      - split: "Y, RJ45 / 2 x RS-232"',
+      '        label: y1',
+      '        legs:',
+      '          - {end: "plc:com1", label: to the PLC, parts: [{connector: DB9}]}',
+      '          - end: "pc:usb0"',
+      '            label: to the PC',
+      '            parts: [{adapter: "RS-232 / USB", label: FTDI}]',
+      '',
+    ].join('\n'),
+    'device-view-parts.yaml',
+    'file',
+  );
+  check('(setup) the model with cable parts and a split opens', !!app.session && app.session.model.devices.length === 3, res2.errors.map((e) => e.message).join('; '));
+  if (!app.session) return;
+  app.setView('physical');
+  await tick(30);
+  const partsYaml = app.exportText();
+  // the pane's texts, a wrapped one's lines joined by a space (its hover left out)
+  const flat = (): string =>
+    Array.from(doc.querySelectorAll('#dv-pane text'))
+      .map((t) => {
+        const lines = Array.from(t.querySelectorAll('tspan'));
+        return lines.length ? lines.map((x) => x.textContent || '').join(' ') : t.textContent || '';
+      })
+      .join(' | ');
+  const hovers = (): string[] => Array.from(doc.querySelectorAll('#dv-pane title')).map((t) => (t.textContent || '').trim());
+  app.openDeviceView('srv');
+  await tick();
+  const fromTrunk = Array.from(doc.querySelectorAll('#dv-pane .dv-card')).map((c) => c.getAttribute('data-device'));
+  check(
+    'the trunk end of a split cable: one line per leg, each with its leg’s label and its parts in short (the fork, the adapter)',
+    isOpen() && fromTrunk.filter((x) => x === 'plc').length === 1 && fromTrunk.filter((x) => x === 'pc').length === 2 && /to the PLC · via y1/.test(flat()) && /to the PC · via y1, FTDI/.test(flat()),
+    `${fromTrunk.join()} | ${flat()}`,
+  );
+  check('a cable with converters names them on its line, from the device outward; the full parts are its hover', /via mc-b, mc-a/.test(flat()) && hovers().indexOf('converter mc-b · fiber-mm 80m · converter mc-a') >= 0 && hovers().indexOf('RJ45 · split y1 · adapter FTDI') >= 0, hovers().join(' | '));
+  // re-centre on a leg's end: it reaches the trunk end only, never the other leg's end
+  const toPlc = card('plc');
+  if (toPlc) toPlc.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  await tick();
+  const fromLeg = Array.from(doc.querySelectorAll('#dv-pane .dv-card')).map((c) => c.getAttribute('data-device'));
+  check('a leg’s end of a split cable reaches the trunk end over its own leg, never the other leg’s end', !!app.deviceViewState && app.deviceViewState.device === 'plc' && fromLeg.join() === 'srv' && /to the PLC · via y1/.test(flat()) && hovers().indexOf('DB9 · split y1 · RJ45') >= 0, `${fromLeg.join()} | ${flat()}`);
+  // Save picture takes the parts with it
+  const had = downloads.length;
+  (q('#modal .dv-save') as HTMLButtonElement).click();
+  await tick();
+  (q('#dv-save-menu [data-format="svg"]') as HTMLElement).click();
+  for (let n = 0; n < 1500 && downloads.length === had; n++) await tick(10);
+  const partsSvg = downloads.length > had ? downloads[downloads.length - 1] : undefined;
+  if (partsSvg) await partsSvg.ready;
+  const partsText = partsSvg ? partsSvg.text : '';
+  check('its saved SVG has the leg and the parts too', !!partsSvg && partsSvg.name === 'device-view-parts-plc-physical.svg' && /to the PLC/.test(partsText) && /DB9 · split y1 · RJ45/.test(partsText), partsSvg ? partsSvg.name : 'no download');
+  click('#modal .modal-x');
+  await tick();
+  check('(the parts) nothing in the model changed', !isOpen() && app.exportText() === partsYaml);
 }

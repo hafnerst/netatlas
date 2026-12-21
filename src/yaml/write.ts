@@ -1,5 +1,5 @@
 /**
- * Serializer for the netatlas YAML subset: the inverse of yaml.ts.
+ * Serializer for the NetAtlas YAML subset: the inverse of yaml.ts.
  *
  * Guarantees (checked by the tests):
  *   parse(stringify(tree)) has the same data as `tree` (keys, order, values,

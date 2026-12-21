@@ -73,7 +73,7 @@ export function inspectRelease(html, { version, internal = [], budget = SIZE_BUD
   if (!csp) problems.push('has no Content-Security-Policy');
   else for (const d of ["default-src 'none'", "connect-src 'none'"]) if (!csp[1].includes(d)) problems.push(`its Content-Security-Policy lacks ${d}`);
   if (html.includes('__VERSION__')) problems.push('has an unreplaced __VERSION__');
-  const gen = /<meta name="generator" content="netatlas ([^"]*)">/.exec(html);
+  const gen = /<meta name="generator" content="(?:NetAtlas|netatlas) ([^"]*)">/.exec(html);
   if (version && (!gen || gen[1] !== version)) problems.push(`says version ${gen ? gen[1] : '(none)'}, not ${version}`);
   const size = Buffer.byteLength(html);
   if (size > budget) problems.push(`is ${size} bytes, over the budget of ${budget} bytes (scripts/release-check.mjs SIZE_BUDGET)`);

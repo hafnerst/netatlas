@@ -1,4 +1,4 @@
-# netatlas example: a home network behind a CPE router with Wi-Fi.
+# NetAtlas example: a home network behind a CPE router with Wi-Fi.
 #
 # cpe is a router of the kind CPE / modem router. Its services: a DHCP
 # server with a scope per network, a DNS forwarder, NAT (PAT from the three

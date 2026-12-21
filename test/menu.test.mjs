@@ -17,7 +17,7 @@ test('toolbar: logo and version, then File, Export, Find, Help, undo/redo, views
   const at = order.map((x) => header.indexOf(x));
   assert.ok(at.every((p) => p >= 0), JSON.stringify(at));
   assert.deepEqual(at, at.slice().sort((p, q) => p - q), 'in this order');
-  assert.match(header, /<span>netatlas<\/span><span class="version"[^>]*>v__VERSION__<\/span>/);
+  assert.match(header, /<span>NetAtlas<\/span><span class="version"[^>]*>v__VERSION__<\/span>/);
   // these stay direct controls: none of them is inside the menu
   for (const id of ['btn-undo', 'btn-redo', 'arrange-group', 'btn-arrange-default', 'btn-arrange-compact', 'btn-arrange-structured']) assert.ok(!menu.includes(`id="${id}"`), id);
   // Find is not in the toolbar any more: it opens from the Find menu (or "/") as a bar over the diagram

@@ -208,8 +208,9 @@ links:
     a: "lab-sw:p2"
     b: "mc:eth0"
     parts:
+      - {connector: RJ45, label: J2}
       - {converter: "RJ45 / FO MM", label: mc-a, speed: 1G}
-      - {segment: fiber-mm, length: 80m}
+      - {segment: fiber-mm, length: 80m, label: patch-1}
       - {converter: "FO MM / RJ45", label: mc-b}
 
 networks:
@@ -249,7 +250,7 @@ interconnects:
       - {port: "pc:com1"}
       - {port: "pc:usb3"}
     parts:
-      - {connector: RJ45}
+      - {connector: RJ45, label: J1}
       - {segment: flat cable, length: 2m}
       - split: "Y, RJ45 / 2 x RS-232"
         label: y1

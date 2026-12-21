@@ -5,7 +5,8 @@
  * Wide (`width` ≥ NARROW, about 950 px): the cards stand in a left and a right column. A neighbour whose near port asks for a
  * side (`side:` / `logical_side:` left or right) goes there; the rest fill the shorter column in port order. Each
  * line runs from the device's own edge to its card and ends in a straight run that carries its label (the two
- * ports, ×n, and the protocols or media), so the labels never sit on another line. The anchors on the device's
+ * ports, ×n, and the protocols or media; then a split leg's label and the cable's parts in short, "via mc-a", their
+ * full text in its hover), so the labels never sit on another line. The anchors on the device's
  * edge keep the cards' order, so no two lines of a column cross.
  * Narrow: the device on top, the cards under it in one column, each joined to one spine; the label goes into
  * the card.
@@ -65,10 +66,11 @@ function block(text: string, size: number, maxW: number, maxLines = Infinity): B
 const blockH = (b: Block): number => b.lines.length * lineHeight(b.size);
 
 /** A text block whose first baseline sits in the first line box from `top`; with its full text as a hover when cut. */
-function text(cls: string, b: Block, x: number, top: number, anchor?: 'start' | 'end'): VNode {
+function text(cls: string, b: Block, x: number, top: number, anchor?: 'start' | 'end', hover?: string): VNode {
   const lh = lineHeight(b.size);
   const base = lh / 2 + b.size * 0.35;
-  const title = b.full ? h('title', {}, b.full) : null;
+  const tip = hover || b.full;
+  const title = tip ? h('title', {}, tip) : null;
   const ta = anchor === 'end' ? 'end' : undefined;
   if (b.lines.length === 1) return h('text', { class: cls, x, y: top + base, 'text-anchor': ta }, title ? [title, h('tspan', {}, b.lines[0])] : b.lines[0]);
   return h('text', { class: cls, x, y: top + base, 'text-anchor': ta }, [title].concat(b.lines.map((l, i) => h('tspan', { x, y: top + i * lineHeight(b.size) + base }, l))));
@@ -90,14 +92,24 @@ function card(n: Neighbour, w: number, inner: boolean): Card {
   const name = block(n.name, NAME, tw, 3);
   const sub = block(deviceTypeLine(n), SMALL, tw, 2);
   const addr = block(addressText(n.address), SMALL, tw, 3);
-  const lbl = inner ? block(lineLabel(n).join(' · '), SMALL, tw, 3) : undefined;
+  const lbl = inner ? block(lineLabel(n).join(' · '), SMALL, tw, 4) : undefined;
   const hgt = PAD + blockH(name) + blockH(sub) + 2 + blockH(addr) + (lbl ? 2 + blockH(lbl) : 0) + PAD;
   return { n, name, sub, addr, inner: lbl, w, h: Math.max(hgt, 52) };
 }
 
-/** A line's label: its ports (×n), then what it carries. */
+/** A line's label: its ports (×n), then what it carries, then its split leg and parts in short (each part left out when empty). */
 function lineLabel(n: Neighbour): string[] {
-  return n.carries.length ? [portsText(n), n.carries.join(', ')] : [portsText(n)];
+  return [portsText(n), n.carries.join(', '), viaText(n)].filter((x) => !!x);
+}
+
+/** The leg and the parts of a line in short: "to COM1 · via y1, FTDI" ('' when it has neither). */
+function viaText(n: Neighbour): string {
+  return [n.leg || '', n.via].filter((x) => !!x).join(' · ');
+}
+
+/** The hover of a line's parts: each cable's parts in full, one per line. */
+function partsHover(n: Neighbour): string | undefined {
+  return n.partsText.length ? n.partsText.join('\n') : undefined;
 }
 
 /** The accessible name of a card: what it shows, and what Enter does. */
@@ -116,7 +128,7 @@ function cardNode(c: Card, x: number, y: number): VNode {
   top += blockH(c.sub) + 2;
   parts.push(text('dv-addr' + (n.address.shown.length ? ' addr' : ''), c.addr, tx, top));
   top += blockH(c.addr) + 2;
-  if (c.inner) parts.push(text('dv-line-label', c.inner, tx, top));
+  if (c.inner) parts.push(text('dv-line-label', c.inner, tx, top, undefined, partsHover(n)));
   return h('g', { class: 'dv-card', tabindex: '0', role: 'button', 'data-device': n.device, 'data-refs': n.refs.join(' '), 'aria-label': cardName(n) }, parts);
 }
 
@@ -155,20 +167,34 @@ function centreNode(f: DeviceViewFacts, c: Centre, x: number, y: number): VNode 
   return h('g', { class: 'dv-centre', 'data-device': f.device }, parts.concat(rows));
 }
 
-/** The label of a line on its straight run, ports above the line and what it carries under it. */
+/** The blocks under a line's run: what it carries, then its leg and parts in short. */
+function underRun(n: Neighbour): { carries?: Block; via?: Block } {
+  const via = viaText(n);
+  return {
+    carries: n.carries.length ? block(n.carries.join(', '), SMALL, RUN - 10, 2) : undefined,
+    via: via ? block(via, SMALL, RUN - 10, 3) : undefined,
+  };
+}
+
+/** The label of a line on its straight run: ports above the line; what it carries, its leg and its parts under it. */
 function runLabel(n: Neighbour, x: number, y: number, anchor: 'start' | 'end'): VNode {
-  const lbl = lineLabel(n);
-  const ports = block(lbl[0], SMALL, RUN - 10);
+  const ports = block(portsText(n), SMALL, RUN - 10);
   const parts = [text('dv-line-label', ports, x, y - 3 - blockH(ports), anchor)];
-  if (lbl[1]) parts.push(text('dv-line-label dv-carries', block(lbl[1], SMALL, RUN - 10, 2), x, y + 3, anchor));
+  const u = underRun(n);
+  let top = y + 3;
+  if (u.carries) {
+    parts.push(text('dv-line-label dv-carries', u.carries, x, top, anchor));
+    top += blockH(u.carries);
+  }
+  if (u.via) parts.push(text('dv-line-label dv-via', u.via, x, top, anchor, partsHover(n)));
   return h('g', {}, parts);
 }
 
 /** The vertical room a card needs in its column: the card, or its line's label if that is taller. */
 function band(c: Card): number {
-  const lbl = lineLabel(c.n);
-  const above = blockH(block(lbl[0], SMALL, RUN - 10)) + 3;
-  const below = lbl[1] ? blockH(block(lbl[1], SMALL, RUN - 10, 2)) + 3 : 0;
+  const above = blockH(block(portsText(c.n), SMALL, RUN - 10)) + 3;
+  const u = underRun(c.n);
+  const below = (u.carries ? blockH(u.carries) : 0) + (u.via ? blockH(u.via) : 0) + (u.carries || u.via ? 3 : 0);
   return Math.max(c.h, 2 * Math.max(above, below) + 6);
 }
 

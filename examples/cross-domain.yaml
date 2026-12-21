@@ -1,4 +1,4 @@
-# netatlas example: a cross-domain boundary with a protocol break.
+# NetAtlas example: a cross-domain boundary with a protocol break.
 #
 # cdg is a Security gateway between two domains, Red and Black (the names
 # are only labels: NetAtlas reads no classification, trust or direction
