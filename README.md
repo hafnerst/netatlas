@@ -27,7 +27,7 @@ of real devices.
 
 | Area | What you can do |
 |---|---|
-| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
+| **Model** | Build devices (27 types, from routers and switches to PLCs and VMs, and twelve for equipment: controllers, drives, stages, sensors, detectors, instruments, power supplies, adapters …) with their interfaces, addresses, VLANs, routes, services and applications; cables, IP networks, relations such as routing sessions and tunnels, non-IP interconnects (USB, serial lines, buses, backplanes, fabrics) between non-IP ports, signal and power connections with their roles and what powers a device, the passive parts of a cable (connectors, cable segments, adapters, media converters) and a cable that divides into legs (a Y cable, a breakout), and locations from sites down to racks; give routers, switches and firewalls their configuration (management, users and roles with secret references only, logging, SNMP, security, Layer 2 and Layer 3 settings, rulesets and routing-protocol authentication), shared through device and port profiles, and export one device's configuration as YAML; link each device, cable, network, group, relation or interconnect to its own documentation (one link or several). |
 | **Visualize** | Switch between the physical and the logical view, find and filter objects (also IP or non-IP connections, by name, note or attribute value), focus on a neighbourhood, open the **Device view** of one device with everything it connects to, and arrange a view automatically (Default, Compact or Structured). Objects with a note show a pencil to read it, and the attributes you name (`show_attrs`) are drawn on device boxes and cable labels. |
 | **Analyze** | One Analyze view: turn devices and cables off and see what breaks (paths lost, rerouted and kept) and how long until the network notices and fails over (measured in the protocol simulation), which single components are weak spots, and where addresses conflict or are allocated, every network opening to its hosts (Addressing). **Trace path** asks whether an application or service can communicate and shows the evidence of each hop; the consistency checks are in the Problems tab. |
 | **Simulate** | Start a protocol simulation, follow its messages and tables, send packets, join multicast groups, start streams and applications, send illustrative data over non-IP interconnects, and fail, shut or power off parts of the network; build repeatable experiments with explicit observations. |
@@ -464,7 +464,9 @@ file with an error, or a formula in a cell, imports nothing.
   with every device type and its capabilities;
   [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md): the YAML that is supported.
   [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md): the file *Export device
-  configuration…* writes for one device.
+  configuration…* writes for one device (its settings after the profiles,
+  users, roles, rulesets and what is not stated). FORMAT.md's *Device
+  settings* lists every setting and whether the simulation uses it.
 - [examples/README.md](examples/README.md): the built-in examples.
 - [docs/SUPPORT.md](docs/SUPPORT.md): what each protocol, service, analysis
   and non-IP interconnect implements and leaves out (generated from the
@@ -484,6 +486,9 @@ Important boundaries:
   accuracy of real time synchronization.
 - Analysis and checks read the model, not device configurations: they find
   contradictions in what is written down.
+- Most device settings are configuration only: they are validated and
+  exported, not simulated (FORMAT.md's settings table says which are). The
+  export is NetAtlas's own YAML, not a vendor's command syntax.
 - Large models work, but drawing and simulating them gets slower as they grow.
 - NetAtlas is still evolving. The model format is version 1 (`netatlas: 1`),
   and until NetAtlas is in production its changes are made within that

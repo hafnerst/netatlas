@@ -333,7 +333,10 @@ what the advertisements it received told it (below).
   (off by default, as carp(4)), then at once for a strictly higher
   priority. Not modelled: a priority-0 advertisement on shutdown
   (an interface or device that goes down simply stops advertising),
-  learned advertisement intervals, authentication; GLBP is one virtual
+  learned advertisement intervals, HSRP's and CARP's authentication (VRRP
+  members that authenticate differently, compared by mode, key reference
+  and key ID, discard each other's advertisements and each becomes
+  master); GLBP is one virtual
   forwarder (no load sharing); HSRP version 2's hop limit in IPv6 (255)
   is assumed.
 * **EIGRP**: the init Update is reliable (sent again every 5 s until
@@ -452,6 +455,14 @@ what the advertisements it received told it (below).
   areas, costs and timers are per relation end; one router ID per protocol.
   A router ID or AS number is never invented. Duplicate router IDs are
   looked for within the devices one protocol's relations join.
+* **Routing-protocol authentication is compared, not computed.** OSPF,
+  IS-IS, BGP (with GTSM) and VRRP authentication is a mode, a key's
+  *reference* and a key ID on each end: an adjacency comes up when they are
+  the same text on both ends, otherwise it is refused ("authentication
+  mismatch") in Trace path and the simulation alike. No key is read, no
+  digest is computed, no key chain rolls over, and two references to the
+  same secret under different names count as a mismatch. GTSM is checked as
+  agreement of both ends, not by the packets' TTL.
 * **Static routes.** Routes resolve directly or recursively, never through a
   default route. A device of type access point, IDS/IPS or cloud, or
   without a type, can't have routes; a gateway is a static default route.
@@ -508,7 +519,8 @@ it.
 * **A router's or Layer 3 switch's policy filters what it routes**, not
   what it bridges within a VLAN; it is stateless unless written stateful.
   A **Layer 2 switch's** policy filters the IP packets it bridges, port to
-  port (no per-VLAN ACLs: a row names ports, zones or ANY); it is stateless
+  port, or per VLAN and per port through its filter groups' `kind`; it is
+  stateless
   unless written stateful, and its REJECT drops (no reset or ICMP error from
   a switch without an address on the way).
 * **Rows match addresses.** `s-ip` and `d-ip` decide; `s-host` and `d-host`
@@ -535,6 +547,21 @@ it.
   cable, in a frame addressed to the far end's interface: no tunnel, no
   rewriting, no copy (the original is not forwarded). A far end that is a
   switch, or has no address on that cable, takes nothing.
+* **Filter-group kinds** (`global`, `vlan`, `port`, `forward`, `input` /
+  `control-plane`, `output`) decide by where the packet is and which way it
+  goes: one pass per packet, the groups that fit its kind of traffic and
+  binding, in the matrix's order. A binding is matched by its text against
+  the device's ports, interfaces, zones and VLANs: one that names nothing
+  matches nothing. An `input` group filters what reaches the device's own
+  addresses, the routing protocols it runs too; no control-plane rate
+  limiting (CoPP policing) is modelled.
+* **IPv6 extension headers are not evaluated by Trace path or the checks.**
+  A row with `p-type: IPV6` and a `p-option-type` (an extension header's
+  Next Header number) is undecided there ("decides by an IPv6 extension
+  header"), never allowed. The simulation decides it per packet, but its
+  own packets carry no extension header except a fragment's (44): a row
+  for a hop-by-hop, routing, destination-options, AH or ESP header matches
+  no simulated packet.
 * **Planning fields are not enforced.** `priority` is not the order (the
   row order is); `bandwith` and `max-latency` are never applied.
 * **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
@@ -602,7 +629,7 @@ static path MTU alike, which then calls its limit an estimate
 
 **Not supported.** Application identification, TLS inspection, user
 identities, time ranges,
-VLAN ACLs, vendor rule syntax, NAT ALGs and port-block allocation; the
+control-plane policing (rate limits), vendor rule syntax, NAT ALGs and port-block allocation; the
 contents of what a Security gateway transfers.
 
 ## Multicast
@@ -1161,6 +1188,19 @@ helpers and the command palette.
   multi-chassis aggregate is accepted when an `mlag`/`vpc` relation includes
   its peers. A VRF mismatch is reported only where both interfaces name a
   VRF.
+* **Device settings are mostly configuration only.** Of the 91 settings
+  the simulation uses 15 (FORMAT.md's *Device settings* table says which):
+  directed broadcasts, proxy ARP, ICMP redirects and unreachables,
+  gratuitous ARP sent and accepted, the spanning-tree mode, bridge priority
+  (also per VLAN), PortFast, BPDU guard, root guard, the number of ECMP
+  paths, a port's admin state and MTU. The others (management access, AAA,
+  users and roles, logging, NTP, SNMP, discovery, crypto, port security,
+  802.1X, storm control …) are validated, compared and exported, never
+  simulated: no login is checked, no role's permissions are enforced, no
+  log or SNMP message is sent because of them. A secret reference is never
+  resolved. Custom settings and `x-<vendor>` passthrough are exported as
+  written; passthrough is not validated. The device export is NetAtlas's
+  own YAML, not a vendor's configuration syntax.
 * **Relations name only their underlay.** A network a relation carries (a
   VNI, the customer networks of an L3VPN) and endpoint roles go into the
   relation's `attrs`.
