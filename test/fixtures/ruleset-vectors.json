@@ -2317,7 +2317,7 @@
   "value": "8",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2325,7 +2325,7 @@
   "value": "ANY",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2341,7 +2341,7 @@
   "value": "8",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2349,7 +2349,7 @@
   "value": "ANY",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2365,7 +2365,7 @@
   "value": "8",
   "ptype": "IPV4",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2373,7 +2373,7 @@
   "value": "ANY",
   "ptype": "IPV4",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2389,7 +2389,7 @@
   "value": "8",
   "ptype": "SCTP",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2397,7 +2397,7 @@
   "value": "ANY",
   "ptype": "SCTP",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2413,7 +2413,7 @@
   "value": "8",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2421,7 +2421,7 @@
   "value": "ANY",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+  "expect": "E|p-option-type applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2693,7 +2693,7 @@
   "value": "8",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2701,7 +2701,7 @@
   "value": "ANY",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2717,7 +2717,7 @@
   "value": "8",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2725,7 +2725,7 @@
   "value": "ANY",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2741,7 +2741,7 @@
   "value": "8",
   "ptype": "IPV4",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2749,7 +2749,7 @@
   "value": "ANY",
   "ptype": "IPV4",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2765,7 +2765,7 @@
   "value": "8",
   "ptype": "SCTP",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2773,7 +2773,7 @@
   "value": "ANY",
   "ptype": "SCTP",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2789,7 +2789,7 @@
   "value": "8",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
  },
  {
   "kind": "communication_matrix",
@@ -2797,7 +2797,869 @@
   "value": "ANY",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "43",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "44",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "60",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-type: 256 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "-1",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-type: \"-1\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-type: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": " 43 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "43",
+  "ptype": "ipv6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "ipv6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: 256 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": "E|p-option-code: 256 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": " 43 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "043",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "44",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "0x2b",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 1 ",
+  "ptype": "IPV6",
+  "nattype": "",
+  "optype": "x",
+  "expect": "E|p-option-code applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "TCP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "8",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "8",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "8",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "TCP",
+  "nattype": "",
+  "optype": "8",
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "",
+  "optype": "8",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "",
+  "nattype": "",
+  "optype": "8",
+  "expect": "E|p-option-code applies only to ICMP and IPV6 (an extension header): leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "optype": "8",
+  "expect": ""
  },
  {
   "kind": "communication_matrix",

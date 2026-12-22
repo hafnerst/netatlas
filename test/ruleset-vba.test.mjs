@@ -75,7 +75,7 @@ test('the VBA rules agree with the TypeScript rules on every vector (the pure VB
     const diffs = [];
     for (const v of fixture) {
       if (v.kind !== kind && v.kind !== 'any') continue;
-      const got = v.column === 'netatlas-id' ? vba.NA_IdCheck(v.value) : vba.NA_Check(v.column, v.value, v.ptype, v.nattype);
+      const got = v.column === 'netatlas-id' ? vba.NA_IdCheck(v.value) : vba.NA_Check(v.column, v.value, v.ptype, v.nattype, v.optype || '');
       n++;
       if (got !== v.expect) diffs.push(`${v.column} [${v.value.slice(0, 30)}] ${v.ptype}/${v.nattype}: want [${v.expect}] got [${got}]`);
     }
@@ -206,7 +206,7 @@ test('the self-check module carries every vector of the sheet, in order, and the
     assert.ok(src.includes(`For i = 1 To ${mine.length}`));
     assert.equal((src.match(/^        Case \d+$/gm) || []).length, mine.length);
     assert.ok(src.includes('Public Sub NetAtlasSelfCheck()'));
-    assert.ok(src.includes('NetAtlasChecks.NA_Check(col, val, ptype, nattype)'));
+    assert.ok(src.includes('NetAtlasChecks.NA_Check(col, val, ptype, nattype, optype)'));
   }
 });
 
