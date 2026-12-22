@@ -17,7 +17,8 @@
  *
  * DOM-free.
  */
-import { COLUMNS, Column, parseRowId, RULESET_KINDS, RowProblem, rowCanonical, rowProblems, RulesetKind, RulesetRow } from './ruleset';
+import { cellText, COLUMNS, Column, parseRowId, RULESET_KINDS, RowProblem, rowCanonical, rowProblems, RulesetKind, RulesetRow } from './ruleset';
+import { Device } from './types';
 import { csvFile, csvRoundTrips, CSV_LIMITS, parseCsv } from './rules-csv';
 import { ID_COLUMN, idCell, IdCellRead, isIdHeader, parseIdCell, parseScopeHeader, rowHash, scopeHeader, ScopeRead } from './sheet-ids';
 import { Cell, cellRef, readXlsx, XLSX_LIMITS } from './xlsx-read';
@@ -40,7 +41,21 @@ export const HEADER_VARIANTS: { readonly [spelling: string]: string } = {
   'max latency': 'max-latency',
 };
 
-/** The table of an export: the header and the cells, or why it can't be exported (a row without an id). */
+/**
+ * A device's ruleset as an export (Device.commMatrix / natRules, as written, in order), or why it can't be
+ * exported yet: earlier rule forms not converted (ruleset-migrate: the converter writes them as rows first).
+ * `only`: the row ids of a selection (in the device's order).
+ */
+export function rulesetExportOf(dev: Device, kind: RulesetKind, only?: readonly string[]): RulesetExport | { error: string } {
+  const rows = (kind === 'communication_matrix' ? dev.commMatrix : dev.natRules) || [];
+  const legacy = dev.legacy ? (kind === 'communication_matrix' ? dev.legacy.cm : dev.legacy.nat) : [];
+  if (legacy.length) return { error: `${dev.id}'s ${kind} is still in an earlier form (${legacy.map((m) => m.from).join(', ')}): convert it to rows first.` };
+  if (!only) return { kind, device: dev.id, rows: rows.slice() };
+  const want = new Set(only);
+  return { kind, device: dev.id, rows: rows.filter((r) => want.has(cellText(r.id))), selectionOf: rows.length };
+}
+
+/** The table of an export: the header and the cells, or why it can't be exported (a row without an id, an id twice). */
 export function rulesetTable(e: RulesetExport): { header: string[]; rows: string[][] } | { error: string } {
   const cols = COLUMNS[e.kind];
   const header = cols.map((c) => c.id);
@@ -51,6 +66,7 @@ export function rulesetTable(e: RulesetExport): { header: string[]; rows: string
   for (let k = 0; k < e.rows.length; k++) {
     const r = e.rows[k];
     if (!r.id) return { error: `Row ${k + 1} of ${e.device}'s ${e.kind} has no id: assign the missing ids first.` };
+    if (e.rows.findIndex((x) => x.id === r.id) !== k) return { error: `The id ${r.id} is used twice in ${e.device}'s ${e.kind}: assign new ids first.` };
     const line = cols.map((c) => (r[c.id] === undefined ? '' : String(r[c.id])));
     line.push(idCell(r.id, rowHash(rowCanonical(e.kind, r))));
     rows.push(line);
