@@ -709,7 +709,7 @@
   "value": "65536",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"65536\" is no port (1–65535)"
+  "expect": "E|s-port: \"65536\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -717,7 +717,7 @@
   "value": "0",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"0\" is no port (1–65535)"
+  "expect": "E|s-port: \"0\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -733,7 +733,7 @@
   "value": "-1",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"-1\" is no port (1–65535)"
+  "expect": "E|s-port: \"-1\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -741,7 +741,7 @@
   "value": "1.5",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"1.5\" is no port (1–65535)"
+  "expect": "E|s-port: \"1.5\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -749,7 +749,7 @@
   "value": "08",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"08\" is no port (1–65535)"
+  "expect": "E|s-port: \"08\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -757,7 +757,7 @@
   "value": "00",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"00\" is no port (1–65535)"
+  "expect": "E|s-port: \"00\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -765,7 +765,7 @@
   "value": "0443",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"0443\" is no port (1–65535)"
+  "expect": "E|s-port: \"0443\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -773,7 +773,7 @@
   "value": "+80",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"+80\" is no port (1–65535)"
+  "expect": "E|s-port: \"+80\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -805,7 +805,7 @@
   "value": "80-",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"80-\" is no range of ports 1–65535"
+  "expect": "E|s-port: \"80-\" is no range of ports 1\u201365535"
  },
  {
   "kind": "communication_matrix",
@@ -813,7 +813,7 @@
   "value": "-80",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"-80\" is no port (1–65535)"
+  "expect": "E|s-port: \"-80\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -837,7 +837,7 @@
   "value": "80-443-8080",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"80-443-8080\" is no range of ports 1–65535"
+  "expect": "E|s-port: \"80-443-8080\" is no range of ports 1\u201365535"
  },
  {
   "kind": "communication_matrix",
@@ -869,7 +869,7 @@
   "value": "abc",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"abc\" is no port (1–65535)"
+  "expect": "E|s-port: \"abc\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -877,7 +877,7 @@
   "value": "1e3",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"1e3\" is no port (1–65535)"
+  "expect": "E|s-port: \"1e3\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -885,7 +885,7 @@
   "value": "0x50",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"0x50\" is no port (1–65535)"
+  "expect": "E|s-port: \"0x50\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -901,7 +901,7 @@
   "value": "80 443",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"80 443\" is no port (1–65535)"
+  "expect": "E|s-port: \"80 443\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -917,7 +917,7 @@
   "value": "123456",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|s-port: \"123456\" is no port (1–65535)"
+  "expect": "E|s-port: \"123456\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1013,7 +1013,7 @@
   "value": "65536",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|s-port: \"65536\" is no port (1–65535)"
+  "expect": "E|s-port: \"65536\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1021,7 +1021,7 @@
   "value": "0",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|s-port: \"0\" is no port (1–65535)"
+  "expect": "E|s-port: \"0\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1037,7 +1037,7 @@
   "value": "-1",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|s-port: \"-1\" is no port (1–65535)"
+  "expect": "E|s-port: \"-1\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1413,7 +1413,7 @@
   "value": "65536",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"65536\" is no port (1–65535)"
+  "expect": "E|d-port: \"65536\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1421,7 +1421,7 @@
   "value": "0",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"0\" is no port (1–65535)"
+  "expect": "E|d-port: \"0\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1437,7 +1437,7 @@
   "value": "-1",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"-1\" is no port (1–65535)"
+  "expect": "E|d-port: \"-1\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1445,7 +1445,7 @@
   "value": "1.5",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"1.5\" is no port (1–65535)"
+  "expect": "E|d-port: \"1.5\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1453,7 +1453,7 @@
   "value": "08",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"08\" is no port (1–65535)"
+  "expect": "E|d-port: \"08\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1461,7 +1461,7 @@
   "value": "00",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"00\" is no port (1–65535)"
+  "expect": "E|d-port: \"00\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1469,7 +1469,7 @@
   "value": "0443",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"0443\" is no port (1–65535)"
+  "expect": "E|d-port: \"0443\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1477,7 +1477,7 @@
   "value": "+80",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"+80\" is no port (1–65535)"
+  "expect": "E|d-port: \"+80\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1509,7 +1509,7 @@
   "value": "80-",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"80-\" is no range of ports 1–65535"
+  "expect": "E|d-port: \"80-\" is no range of ports 1\u201365535"
  },
  {
   "kind": "communication_matrix",
@@ -1517,7 +1517,7 @@
   "value": "-80",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"-80\" is no port (1–65535)"
+  "expect": "E|d-port: \"-80\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1541,7 +1541,7 @@
   "value": "80-443-8080",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"80-443-8080\" is no range of ports 1–65535"
+  "expect": "E|d-port: \"80-443-8080\" is no range of ports 1\u201365535"
  },
  {
   "kind": "communication_matrix",
@@ -1573,7 +1573,7 @@
   "value": "abc",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"abc\" is no port (1–65535)"
+  "expect": "E|d-port: \"abc\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1581,7 +1581,7 @@
   "value": "1e3",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"1e3\" is no port (1–65535)"
+  "expect": "E|d-port: \"1e3\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1589,7 +1589,7 @@
   "value": "0x50",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"0x50\" is no port (1–65535)"
+  "expect": "E|d-port: \"0x50\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1605,7 +1605,7 @@
   "value": "80 443",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"80 443\" is no port (1–65535)"
+  "expect": "E|d-port: \"80 443\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1621,7 +1621,7 @@
   "value": "123456",
   "ptype": "TCP",
   "nattype": "",
-  "expect": "E|d-port: \"123456\" is no port (1–65535)"
+  "expect": "E|d-port: \"123456\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1717,7 +1717,7 @@
   "value": "65536",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|d-port: \"65536\" is no port (1–65535)"
+  "expect": "E|d-port: \"65536\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1725,7 +1725,7 @@
   "value": "0",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|d-port: \"0\" is no port (1–65535)"
+  "expect": "E|d-port: \"0\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -1741,7 +1741,7 @@
   "value": "-1",
   "ptype": "UDP",
   "nattype": "",
-  "expect": "E|d-port: \"-1\" is no port (1–65535)"
+  "expect": "E|d-port: \"-1\" is no port (1\u201365535)"
  },
  {
   "kind": "communication_matrix",
@@ -2109,7 +2109,7 @@
   "value": "1000",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-type: \"1000\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"1000\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2117,7 +2117,7 @@
   "value": "08",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-type: \"08\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"08\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2125,7 +2125,7 @@
   "value": "-1",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-type: \"-1\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"-1\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2133,7 +2133,7 @@
   "value": "1.5",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-type: \"1.5\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2141,7 +2141,7 @@
   "value": "x",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-type: \"x\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"x\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2173,7 +2173,7 @@
   "value": "00",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-type: \"00\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"00\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2237,7 +2237,7 @@
   "value": "1000",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-type: \"1000\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"1000\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2245,7 +2245,7 @@
   "value": "08",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-type: \"08\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"08\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2253,7 +2253,7 @@
   "value": "-1",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-type: \"-1\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"-1\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2261,7 +2261,7 @@
   "value": "1.5",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-type: \"1.5\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2269,7 +2269,7 @@
   "value": "x",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-type: \"x\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"x\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2301,7 +2301,7 @@
   "value": "00",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-type: \"00\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-type: \"00\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2485,7 +2485,7 @@
   "value": "1000",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-code: \"1000\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"1000\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2493,7 +2493,7 @@
   "value": "08",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-code: \"08\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"08\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2501,7 +2501,7 @@
   "value": "-1",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-code: \"-1\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"-1\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2509,7 +2509,7 @@
   "value": "1.5",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-code: \"1.5\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2517,7 +2517,7 @@
   "value": "x",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2549,7 +2549,7 @@
   "value": "00",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": "E|p-option-code: \"00\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"00\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2613,7 +2613,7 @@
   "value": "1000",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-code: \"1000\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"1000\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2621,7 +2621,7 @@
   "value": "08",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-code: \"08\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"08\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2629,7 +2629,7 @@
   "value": "-1",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-code: \"-1\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"-1\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2637,7 +2637,7 @@
   "value": "1.5",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-code: \"1.5\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2645,7 +2645,7 @@
   "value": "x",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -2677,7 +2677,7 @@
   "value": "00",
   "ptype": "icmp",
   "nattype": "",
-  "expect": "E|p-option-code: \"00\" is no ICMP value (ANY or 0–255)"
+  "expect": "E|p-option-code: \"00\" is no ICMP value (ANY or 0\u2013255)"
  },
  {
   "kind": "communication_matrix",
@@ -3045,7 +3045,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
  },
  {
   "kind": "communication_matrix",
@@ -3181,7 +3181,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|dir: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\" is not one of UNI, BI, MC, BC"
+  "expect": "E|dir: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of UNI, BI, MC, BC"
  },
  {
   "kind": "communication_matrix",
@@ -3397,7 +3397,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|action: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+  "expect": "E|action: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
  },
  {
   "kind": "communication_matrix",
@@ -3414,6 +3414,102 @@
   "ptype": "",
   "nattype": "",
   "expect": "W|action is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "\u0131nspect",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"\u0131nspect\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "deny_red\u0131rect",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"deny_red\u0131rect\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "ACCEPT\u212a",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"ACCEPT\u212a\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "\u017fctp",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"\u017fctp\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "\u0131pv4",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"\u0131pv4\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ESP\u017f",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"ESP\u017f\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "\u0430ny",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"\u0430ny\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "ANY\u0131",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"ANY\u0131\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "\u0430ny",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"\u0430ny\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "\u0430ny",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"\u0430ny\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "\u017fnat",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"\u017fnat\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "dnat\u0131",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"dnat\u0131\" is not one of DNAT, SNAT"
  },
  {
   "kind": "communication_matrix",
@@ -3565,7 +3661,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|priority: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+  "expect": "E|priority: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
  },
  {
   "kind": "communication_matrix",
@@ -3621,7 +3717,7 @@
   "value": "-1",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"-1\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"-1\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3629,7 +3725,7 @@
   "value": "+1",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"+1\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"+1\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3637,7 +3733,7 @@
   "value": "1e3",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"1e3\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"1e3\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3645,7 +3741,7 @@
   "value": "1,5",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"1,5\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"1,5\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3653,7 +3749,7 @@
   "value": "5 Mbit",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"5 Mbit\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"5 Mbit\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3661,7 +3757,7 @@
   "value": ".5",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \".5\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \".5\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3669,7 +3765,7 @@
   "value": "5.",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"5.\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"5.\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3677,7 +3773,7 @@
   "value": "1.2.3",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"1.2.3\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"1.2.3\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3693,7 +3789,7 @@
   "value": "123456789012345678901",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"1234567890123456…\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"1234567890123456\u2026\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3709,7 +3805,7 @@
   "value": "abc",
   "ptype": "",
   "nattype": "",
-  "expect": "E|bandwith: \"abc\" is no number ≥ 0 (without a unit)"
+  "expect": "E|bandwith: \"abc\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3773,7 +3869,7 @@
   "value": "-1",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"-1\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"-1\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3781,7 +3877,7 @@
   "value": "+1",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"+1\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"+1\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3789,7 +3885,7 @@
   "value": "1e3",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"1e3\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"1e3\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3797,7 +3893,7 @@
   "value": "1,5",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"1,5\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"1,5\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3805,7 +3901,7 @@
   "value": "5 Mbit",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"5 Mbit\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"5 Mbit\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3813,7 +3909,7 @@
   "value": ".5",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \".5\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \".5\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3821,7 +3917,7 @@
   "value": "5.",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"5.\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"5.\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3829,7 +3925,7 @@
   "value": "1.2.3",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"1.2.3\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"1.2.3\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3845,7 +3941,7 @@
   "value": "123456789012345678901",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"1234567890123456…\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"1234567890123456\u2026\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -3861,7 +3957,7 @@
   "value": "abc",
   "ptype": "",
   "nattype": "",
-  "expect": "E|max-latency: \"abc\" is no number ≥ 0 (without a unit)"
+  "expect": "E|max-latency: \"abc\" is no number \u2265 0 (without a unit)"
  },
  {
   "kind": "communication_matrix",
@@ -4277,7 +4373,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\" is not one of DNAT, SNAT"
+  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of DNAT, SNAT"
  },
  {
   "kind": "nat_rules",
@@ -5245,7 +5341,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP"
  },
  {
   "kind": "nat_rules",
@@ -5309,7 +5405,7 @@
   "value": "0",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"0\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"0\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5317,7 +5413,7 @@
   "value": "65536",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"65536\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"65536\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5325,7 +5421,7 @@
   "value": "08",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"08\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"08\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5333,7 +5429,7 @@
   "value": "ANY",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"ANY\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"ANY\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5341,7 +5437,7 @@
   "value": "80,443",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"80,443\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"80,443\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5349,7 +5445,7 @@
   "value": "80-90",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"80-90\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"80-90\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5357,7 +5453,7 @@
   "value": "-1",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"-1\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"-1\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5365,7 +5461,7 @@
   "value": "1.5",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"1.5\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"1.5\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5381,7 +5477,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"xxxxxxxxxxxxxxxx…\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5389,7 +5485,7 @@
   "value": "123456",
   "ptype": "",
   "nattype": "",
-  "expect": "E|nat-port: \"123456\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"123456\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5437,7 +5533,7 @@
   "value": "0",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"0\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"0\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5445,7 +5541,7 @@
   "value": "65536",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"65536\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"65536\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5453,7 +5549,7 @@
   "value": "08",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"08\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"08\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5461,7 +5557,7 @@
   "value": "ANY",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"ANY\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"ANY\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5469,7 +5565,7 @@
   "value": "80,443",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"80,443\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"80,443\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5477,7 +5573,7 @@
   "value": "80-90",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"80-90\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"80-90\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5485,7 +5581,7 @@
   "value": "-1",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"-1\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"-1\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5493,7 +5589,7 @@
   "value": "1.5",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"1.5\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"1.5\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5509,7 +5605,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"xxxxxxxxxxxxxxxx…\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5517,7 +5613,7 @@
   "value": "123456",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|nat-port: \"123456\" is no port (one number 1–65535)"
+  "expect": "E|nat-port: \"123456\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5693,7 +5789,7 @@
   "value": "0",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"0\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"0\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5701,7 +5797,7 @@
   "value": "65536",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"65536\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"65536\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5709,7 +5805,7 @@
   "value": "08",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"08\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"08\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5717,7 +5813,7 @@
   "value": "ANY",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"ANY\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"ANY\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5725,7 +5821,7 @@
   "value": "80,443",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"80,443\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"80,443\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5733,7 +5829,7 @@
   "value": "80-90",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"80-90\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"80-90\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5741,7 +5837,7 @@
   "value": "-1",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"-1\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"-1\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5749,7 +5845,7 @@
   "value": "1.5",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"1.5\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"1.5\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5765,7 +5861,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"xxxxxxxxxxxxxxxx…\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5773,7 +5869,7 @@
   "value": "123456",
   "ptype": "",
   "nattype": "",
-  "expect": "E|translation-port: \"123456\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"123456\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5821,7 +5917,7 @@
   "value": "0",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"0\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"0\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5829,7 +5925,7 @@
   "value": "65536",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"65536\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"65536\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5837,7 +5933,7 @@
   "value": "08",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"08\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"08\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5845,7 +5941,7 @@
   "value": "ANY",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"ANY\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"ANY\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5853,7 +5949,7 @@
   "value": "80,443",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"80,443\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"80,443\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5861,7 +5957,7 @@
   "value": "80-90",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"80-90\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"80-90\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5869,7 +5965,7 @@
   "value": "-1",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"-1\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"-1\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5877,7 +5973,7 @@
   "value": "1.5",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"1.5\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"1.5\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5893,7 +5989,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"xxxxxxxxxxxxxxxx…\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",
@@ -5901,7 +5997,7 @@
   "value": "123456",
   "ptype": "",
   "nattype": "DNAT",
-  "expect": "E|translation-port: \"123456\" is no port (one number 1–65535)"
+  "expect": "E|translation-port: \"123456\" is no port (one number 1\u201365535)"
  },
  {
   "kind": "nat_rules",

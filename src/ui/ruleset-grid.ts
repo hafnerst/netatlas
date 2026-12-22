@@ -15,7 +15,7 @@
  */
 import { GridColumn } from '../model/grid-columns';
 import { GridRow, cellOf } from '../model/grid-draft';
-import { RowProblem } from '../model/ruleset';
+import { asciiUpper, RowProblem } from '../model/ruleset';
 import { el } from './dom';
 import { Suggest, Suggestion } from './suggest';
 
@@ -421,7 +421,7 @@ export class RulesetGrid {
       const sel = el(d, 'select', { class: 'rs-field', 'aria-label': `${col.id} of ${row.id}` }, [el(d, 'option', { value: '' }, ['(empty)'])].concat(col.values.map((v) => el(d, 'option', { value: v }, [v])))) as HTMLSelectElement;
       sel.value = current;
       if (initial !== undefined) {
-        const m = col.values.find((v) => v.toUpperCase().indexOf(initial.toUpperCase()) === 0);
+        const m = col.values.find((v) => v.indexOf(asciiUpper(initial)) === 0);
         if (m) sel.value = m;
       }
       field = sel;
