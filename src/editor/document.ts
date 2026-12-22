@@ -2173,7 +2173,7 @@ export class ModelDoc {
         const cur = this.get(listPath);
         const seq = seqNode(items, false);
         if (cur) keepTrivia(cur, seq);
-        this.setAt(listPath, seq, order);
+        this.setAt(listPath, seq, order || this.orderFor(listPath.slice(0, -1)));
       },
       { layout: false },
     );

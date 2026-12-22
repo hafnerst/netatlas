@@ -237,6 +237,7 @@ export class App {
       placeHint: (anchor) => this.placeHint(anchor),
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
+      openRulesets: (kind, device) => void this.openRulesetEditor(kind, device),
       openDoc: (href) => this.openDocLink(href),
       deviceView: (id) => this.openDeviceView(id),
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
@@ -3019,12 +3020,14 @@ export class App {
     const dev = model.devices[di];
     const spec = feature === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
     const path = ['devices', di, feature];
-    const ids = (kind: RulesetKind, i: number): string[] => md.rowsAt(['devices', i, kind]).map((r) => (r.find(([k]) => k === 'id') || ['', ''])[1]).filter((x) => x);
-    const elsewhere: string[] = [];
-    model.devices.forEach((_d, i) => {
-      for (const k of ['communication_matrix', 'nat_rules'] as RulesetKind[]) if (!(i === di && k === feature)) elsewhere.push(...ids(k, i));
-    });
     const own = md.rowsAt(path);
+    // the ids written elsewhere in the model (ids are unique per model): all of them, less this list's own
+    const mine = own.map((r) => (r.find(([k]) => k === 'id') || ['', ''])[1]).filter((x) => x);
+    const elsewhere = md.rulesetIds().slice();
+    for (const id of mine) {
+      const at = elsewhere.indexOf(id);
+      if (at >= 0) elsewhere.splice(at, 1);
+    }
     // a row with no id, or the second row with one id, gets a new one in the draft (the editor shows it as a change)
     const seen = new Set<string>();
     const missing = own.filter((r) => {
@@ -3054,7 +3057,8 @@ export class App {
       return out;
     };
     const ifaces = dev.interfaces.concat(dev.logical);
-    const state = feature === 'communication_matrix' ? (dev.policy ? 'policy present' : 'no policy block') : 'NAT';
+    const pol = dev.policy;
+    const state = feature === 'communication_matrix' ? (!pol ? 'no policy written: not evaluated' : pol.enabled === undefined ? 'enabled not stated: not evaluated' : pol.enabled ? 'enabled' : 'disabled (rows kept, not in effect)') : dev.appServices && dev.appServices.get('nat') ? 'NAT service present' : 'no NAT service: not simulated';
     const version = md.version;
     const suggest = (col: { kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
       const f2 = filter.trim().toLowerCase();
@@ -3078,8 +3082,8 @@ export class App {
         device: dev.id,
         interfaces: ifaces.map((i) => i.id),
         physical: dev.interfaces.map((i) => i.id),
-        zones: dev.policy ? dev.policy.zones.map((z) => z.name) : [],
-        groups: [],
+        zones: pol ? pol.zones.map((z) => z.name) : [],
+        groups: pol ? pol.filterGroups.map((g) => g.name) : [],
         host: (t) => {
           if (model.index.devices.has(t)) return { kind: 'device' };
           const n = model.networks.find((x) => x.id === t);
