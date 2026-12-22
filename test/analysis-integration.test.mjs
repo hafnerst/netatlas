@@ -13,6 +13,19 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
+/** A firewall's policy permitting services from anywhere to anywhere ("tcp/443, udp/67"), at a device key's indentation (4 spaces). */
+const ALLOW = (list) =>
+  'policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix:' +
+  list
+    .split(/[,\s]+/)
+    .filter((x) => x)
+    .map((x, k) => {
+      const [p, port] = x.split('/');
+      const f = [['id', `cm-${k + 1}`], ['s-host', 'ANY'], ['s-ip', 'ANY'], ['s-port', 'ANY'], ['d-host', 'ANY'], ['d-ip', 'ANY'], ['d-port', `"${port}"`], ['p-type', p.toUpperCase()], ['dir', 'UNI'], ['action', 'ACCEPT'], ['ingress', 'ANY'], ['egress', 'ANY'], ['description', x], ['filter-group', 'all'], ['source', 'test']];
+      return f.map(([key, v], j) => `\n      ${j === 0 ? '- ' : '  '}${key}: ${v}`).join('');
+    })
+    .join('');
+
 const SC = load('analysis/scope.js');
 const D = load('analysis/dependencies.js');
 const A = load('analysis/addressing.js');
@@ -166,7 +179,7 @@ devices:
     routes: [{prefix: 10.9.0.0/24, via: 10.0.1.2}]
   - id: fw
     type: firewall
-    simulation: {allow: "tcp/443"}
+    ${ALLOW('tcp/443')}
     interfaces: [{id: a, ip: 10.0.1.2/30}, {id: b, ip: 10.9.0.2/24}]
     routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]
   - id: r2
@@ -230,7 +243,7 @@ test('DHCP: a relay path that a policy denies is no provider; a second relay is 
 });
 
 test('DHCP: a failed first relay does not hide a working one, and the change says it is an alternative', () => {
-  const m = model(relays.replace('simulation: {allow: "tcp/443"}', 'simulation: {allow: "tcp/443, udp/67"}'));
+  const m = model(relays.replace(ALLOW('tcp/443'), ALLOW('tcp/443, udp/67')));
   const deps = D.serviceDependencies(m);
   const base = D.dependencyBaseline(m, deps);
   assert.match(base.get('dhcp:c:eth0').text, /relay r1:lan/, 'the first relay serves it in the configured model');
@@ -260,7 +273,7 @@ devices:
       - {prefix: 10.9.0.0/24, via: 10.0.2.2, distance: 200}
   - id: fw
     type: firewall
-    simulation: {allow: "tcp/443"}
+    ${ALLOW('tcp/443')}
     interfaces: [{id: a, ip: 10.0.1.2/30}, {id: b, ip: 10.9.0.2/24}]
     routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]
   - id: r2
@@ -528,7 +541,7 @@ test('enforcement: denied by policy needs an evaluated policy’s denial; a miss
 
 test('enforcement: a missing listener proves no isolation; a policy that permits and a later stop is no denial; partial ECMP is no isolation', () => {
   // the firewall permits TCP 8080 to the server, which listens on nothing there
-  const open = model(withExp(guardOnly.replace('simulation: {allow: "tcp/443"}', 'simulation: {allow: "tcp/443, tcp/8080"}').replace('      - {prefix: 10.9.0.0/24, via: 10.0.1.2}', '      - {prefix: 10.9.0.0/24, via: 10.0.1.2}\n      - {prefix: 10.50.0.0/16, via: 10.0.1.2}').replace('    routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]\n  - id: r2', '    routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}, {prefix: 10.50.0.0/16, via: 10.9.0.3}]\n  - id: r2'), [
+  const open = model(withExp(guardOnly.replace(ALLOW('tcp/443'), ALLOW('tcp/443, tcp/8080')).replace('      - {prefix: 10.9.0.0/24, via: 10.0.1.2}', '      - {prefix: 10.9.0.0/24, via: 10.0.1.2}\n      - {prefix: 10.50.0.0/16, via: 10.0.1.2}').replace('    routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]\n  - id: r2', '    routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}, {prefix: 10.50.0.0/16, via: 10.9.0.3}]\n  - id: r2'), [
     '{id: alt, name: No 8080, expect: blocked, from: pc, to: srv, service: tcp/8080, enforce: policy}',
     '{id: other, name: No HTTPS beyond the server network, expect: blocked, from: pc, to: 10.50.0.5, service: tcp/443, enforce: policy}',
   ]));
@@ -1032,33 +1045,35 @@ links:
 networks:
   - {id: users, cidr: 10.1.0.0/24}
 `;
-const sshAcl = acl(`    policy:
-      default: permit
-      rules:
-        - {name: admin ssh, action: permit, source: pc2, destination: srv, proto: tcp, dport: 22}
-        - {action: deny, source: users, destination: srv, proto: tcp, dport: "22"}`);
+/** A row of the communication matrix in block style at a device's rows' indentation. */
+const ROWY = (f) => Object.entries(f).map(([k, v], j) => `      ${j === 0 ? '- ' : '  '}${k}: ${v}`).join('\n');
+const POL = (def, more = '') => `    policy:\n      enabled: true\n      default_action: ${def}${more}\n      filter_groups:\n        - {name: all, bind: [{at: ANY, dir: in}]}`;
+const sshAcl = acl(`${POL('allow')}
+    communication_matrix:
+${ROWY({ id: 'cm-1', 's-host': 'pc2', 's-ip': '10.1.0.20/32', 's-port': 'ANY', 'd-host': 'srv', 'd-ip': '10.9.0.10/32', 'd-port': '"22"', 'p-type': 'TCP', dir: 'UNI', action: 'ACCEPT', ingress: 'ANY', egress: 'ANY', description: 'admin ssh', 'filter-group': 'all', source: 'test' })}
+${ROWY({ id: 'cm-2', 's-host': 'users', 's-ip': '10.1.0.0/24', 's-port': 'ANY', 'd-host': 'srv', 'd-ip': '10.9.0.10/32', 'd-port': '"22"', 'p-type': 'TCP', dir: 'UNI', action: 'DENY', ingress: 'ANY', egress: 'ANY', description: 'no ssh', 'filter-group': 'all', source: 'test' })}`);
 
-test('network policy: a router ACL in order (first match wins, an explicit default); the tracer names the rule', () => {
+test('network policy: a router ACL in order (first match wins, an explicit default); the tracer names the row', () => {
   const m = model(sshAcl);
   const ssh = C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/22' });
   assert.equal(ssh.verdict, 'violated');
-  assert.match(ssh.layers.find((l) => l.id === 'policy').text, /^Denied at r1: r1 denies tcp\/22 from pc to srv: rule 2 \(deny tcp users → srv dport 22\)/);
+  assert.match(ssh.layers.find((l) => l.id === 'policy').text, /^Denied at r1: r1 denies tcp\/22: cm-2: DENY TCP 10\.1\.0\.0\/24 → 10\.9\.0\.10\/32 dport 22 \(UNI, group all\)/);
   const admin = C.checkCommunication(m, { from: 'pc2', to: 'srv', service: 'tcp/22' });
   assert.equal(admin.verdict, 'satisfied');
-  assert.match(admin.layers.find((l) => l.id === 'policy').detail.join(), /r1 permits tcp\/22 from pc2 to srv: rule 1 \(admin ssh: permit tcp pc2 → srv dport 22\)/);
+  assert.match(admin.layers.find((l) => l.id === 'policy').detail.join(), /r1 permits tcp\/22: cm-1: ACCEPT TCP 10\.1\.0\.20\/32 → 10\.9\.0\.10\/32 dport 22/);
   const https = C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/443' });
   assert.equal(https.verdict, 'satisfied');
-  assert.match(https.layers.find((l) => l.id === 'policy').detail.join(), /no rule matches \(its default action, permit\)/);
+  assert.match(https.layers.find((l) => l.id === 'policy').detail.join(), /no row decides \(its default action, allow\)/);
   // without a service the decision is said to depend on it, never guessed
   const any = C.checkCommunication(m, { from: 'pc', to: 'srv' });
   assert.equal(any.layers.find((l) => l.id === 'policy').verdict, 'indeterminate');
-  // an enforcement requirement is met by the ACL's denial, named with its rule
+  // an enforcement requirement is met by the ACL's denial, named with its row
   const e = E.evaluateExpectation(m, { id: 'x', name: 'x', expect: 'blocked', from: 'pc', to: 'srv', service: 'tcp/22', enforce: 'policy', failure: [], line: 0 });
   assert.equal(e.verdict, 'satisfied');
-  assert.match(e.reason, /Denied by policy on the evaluated path: r1 — r1 denies tcp\/22 from pc to srv: rule 2/);
+  assert.match(e.reason, /Denied by policy on the evaluated path: r1 — r1 denies tcp\/22: cm-2/);
 });
 
-test('network policy: the simulation applies the same rules (one engine)', () => {
+test('network policy: the simulation applies the same rows (one engine)', () => {
   const m = model(sshAcl);
   const s = new S.Simulation(m);
   s.runTo(15000);
@@ -1066,25 +1081,21 @@ test('network policy: the simulation applies the same rules (one engine)', () =>
   s.runTo(40000);
   const denied = s.testRuns()[0].tests[0];
   assert.equal(denied.ok, false);
-  assert.ok(s.events().some((x) => x.kind === 'drop' && /^r1 drops TCP 10\.1\.0\.10:\d+ → 10\.9\.0\.10:22 .*rule 2 \(deny tcp users → srv dport 22\)/.test(x.detail)), 'the drop names the rule');
+  assert.ok(s.events().some((x) => x.kind === 'drop' && /^r1 drops TCP 10\.1\.0\.10:\d+ → 10\.9\.0\.10:22 .*cm-2: DENY TCP 10\.1\.0\.0\/24 → 10\.9\.0\.10\/32 dport 22/.test(x.detail)), 'the drop names the row');
   s.sendPlan({ delivery: 'unicast', from: 'pc2', to: 'srv', toIface: 'eth0', toAddr: '10.9.0.10', kind: 'tcp', port: 22 });
   s.runTo(60000);
-  assert.equal(s.testRuns()[0].tests[0].ok, true, 'rule 1 permits pc2; the router is stateless and its default permits the answers');
+  assert.equal(s.testRuns()[0].tests[0].ok, true, 'cm-1 permits pc2; the router is stateless and its default allows the answers');
 });
 
-test('network policy: zones and a stateful firewall; stateless, the return direction needs its own rule', () => {
-  const fwPolicy = (stateful) => acl(`    policy:
-      default: deny${stateful === undefined ? '' : '\n      stateful: ' + stateful}
-      zones:
-        - {name: inside, interfaces: [lan]}
-        - {name: outside, interfaces: wan}
-      rules:
-        - {action: permit, from_zone: inside, to_zone: outside, proto: tcp, dport: 443}`).replace('  - id: r1\n    type: router', '  - id: r1\n    type: firewall');
+test('network policy: zones and a stateful firewall; stateless, the return direction needs its own row', () => {
+  const fwPolicy = (stateful) => acl(`${POL('deny', stateful === undefined ? '' : '\n      stateful: ' + stateful).replace('      filter_groups:', '      zones:\n        - {name: inside, interfaces: [lan]}\n        - {name: outside, interfaces: wan}\n      filter_groups:')}
+    communication_matrix:
+${ROWY({ id: 'cm-1', 's-host': 'ANY', 's-ip': 'ANY', 's-port': 'ANY', 'd-host': 'ANY', 'd-ip': 'ANY', 'd-port': '"443"', 'p-type': 'TCP', dir: 'UNI', action: 'ACCEPT', ingress: 'inside', egress: 'outside', description: 'web out', 'filter-group': 'all', source: 'test' })}`).replace('  - id: r1\n    type: router', '  - id: r1\n    type: firewall');
   const m = model(fwPolicy());
   const there = C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/443' });
   assert.equal(there.verdict, 'satisfied');
   const back = C.checkCommunication(m, { from: 'srv', to: 'pc', service: 'tcp/443' });
-  assert.equal(back.verdict, 'violated', 'statically each direction is decided by the rules: outside → inside is not permitted');
+  assert.equal(back.verdict, 'violated', 'statically each direction is decided by the rows: outside → inside is not permitted');
   // the simulation: a firewall's sessions let the answers back; stateless they are dropped
   const run = (mm) => {
     const s = new S.Simulation(mm);
@@ -1095,35 +1106,45 @@ test('network policy: zones and a stateful firewall; stateless, the return direc
   };
   assert.equal(run(m).ok, true, 'stateful (a firewall’s sessions): the answer belongs to the session');
   const stateless = run(model(fwPolicy(false)));
-  assert.equal(stateless.ok, false, 'stateless: the answer from outside to inside matches no rule');
+  assert.equal(stateless.ok, false, 'stateless: the answer from outside to inside matches no row');
   assert.equal(PO.policyStateful(model(fwPolicy(false)).devices.find((d) => d.id === 'r1'), true), false);
 });
 
 test('network policy: validation and renames', () => {
   const errs = (policy) => validate.loadModel(acl(policy)).errors.map((e) => e.message).join(' | ');
-  assert.match(errs('    policy:\n      rules: [{action: deny}]'), /a policy needs its default action: permit or deny/);
-  assert.match(errs('    policy:\n      default: deny\n      rules: [{action: permit, proto: icmp, dport: 8}]'), /dport goes with tcp or udp/);
-  assert.match(errs('    policy:\n      default: deny\n      rules: [{action: permit, in: ge-9}]'), /"r1" has no interface "ge-9"/);
-  assert.match(errs('    policy:\n      default: deny\n      rules: [{action: permit, source: nowhere}]'), /"nowhere" is no prefix, address, device, network or device:interface/);
-  assert.match(errs('    policy:\n      default: deny\n      rules: [{action: permit, from_zone: dmz}]'), /the policy defines no zone "dmz"/);
-  assert.match(errs('    policy:\n      default: deny\n      rules: [{action: permit, proto: tcp, dport: 70000}]'), /out of 1–65535/);
-  const sw = validate.loadModel(acl('').replace("    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]", "    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]\n    policy: {default: deny}"));
-  assert.match(sw.errors.map((e) => e.message).join(), /"sw" forwards no IP: a network policy applies on a router, a Layer 3 switch or a firewall/);
+  assert.match(errs('    policy:\n      enabled: true'), /a policy needs its default action: default_action: allow \(a denylist\) or deny/);
+  const row = (f) => `${POL('deny')}\n    communication_matrix:\n${ROWY({ id: 'cm-1', 's-host': 'ANY', 's-ip': 'ANY', 's-port': 'ANY', 'd-host': 'ANY', 'd-ip': 'ANY', 'd-port': 'ANY', 'p-type': 'TCP', dir: 'UNI', action: 'ACCEPT', ingress: 'ANY', egress: 'ANY', description: 'x', 'filter-group': 'all', source: 'x', ...f })}`;
+  assert.equal(errs(row({})), '');
+  assert.match(errs(row({ 'p-type': 'ICMP', 'p-option-type': '8', 'p-option-code': 'ANY', 'd-port': '"443"' })), /d-port applies only to TCP, UDP and SCTP/);
+  assert.match(errs(row({ ingress: 'ge-9' })), /ingress: "ge-9" is no interface or zone of r1/);
+  assert.match(errs(row({ 'filter-group': 'dmz' })), /r1 has no filter group "dmz"/);
+  assert.match(errs(row({ 'd-port': '70000' })), /"70000" is no port/);
+  assert.match(errs(row({ 's-ip': '10.1.0.10' })), /a bare address: write 10\.1\.0\.10\/32/);
+  assert.match(errs(row({ id: 'x1' })), /"x1" is no communication matrix id/);
+  const sw = validate.loadModel(acl('').replace("    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]", "    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]\n    policy: {enabled: true, default_action: deny}"));
+  assert.match(sw.errors.map((e) => e.message).join(), /"sw" forwards no IP: rules apply on a router, a Layer 3 switch or a firewall/);
   const ED = load('editor/document.js');
-  const d = ED.ModelDoc.fromText(sshAcl.replace('rules:', 'zones: [{name: in, interfaces: [lan]}]\n      rules:'), 'x.yaml', 'file').doc;
+  const d = ED.ModelDoc.fromText(sshAcl.replace('      filter_groups:', '      zones: [{name: in, interfaces: [lan]}]\n      filter_groups:'), 'x.yaml', 'file').doc;
   d.renameEntity('device', d.findEntity('device', 'srv').index, 'server1');
   d.renameEntity('device', d.findEntity('device', 'pc2').index, 'admin-pc');
   const r1i = d.findEntity('device', 'r1').index;
   d.renameInterface(['devices', r1i, 'interfaces', 0], 'lan0');
-  const pol = d.result.model.devices.find((x) => x.id === 'r1').policy;
-  assert.deepEqual(pol.rules.map((r) => [r.source, r.destination]), [[['admin-pc'], ['server1']], [['users'], ['server1']]]);
-  assert.deepEqual(pol.zones[0].interfaces, ['lan0']);
-  // the editor starts a policy with the default chosen, and writes a short list as text
+  const r1 = d.result.model.devices.find((x) => x.id === 'r1');
+  assert.deepEqual(r1.commMatrix.map((r) => [r['s-host'], r['d-host']]), [['admin-pc', 'server1'], ['users', 'server1']], 'host references follow the renames; addresses stay');
+  assert.deepEqual(r1.policy.zones[0].interfaces, ['lan0']);
+  // the editor starts a policy with the default chosen; a new row gets the next id of the model and nothing else
   const d2 = ED.ModelDoc.fromText(acl(''), 'y.yaml', 'file').doc;
-  d2.addNetPolicy(d2.findEntity('device', 'r1').index, 'deny');
-  d2.addRule(['devices', d2.findEntity('device', 'r1').index, 'policy', 'rules'], 'permit');
-  d2.setTextList(['devices', d2.findEntity('device', 'r1').index, 'policy', 'rules', 0, 'source'], 'pc, pc2');
-  assert.match(d2.exportText(), /policy:\n\s+default: deny\n\s+rules:\n\s+- \{action: permit, source: \[pc, pc2\]\}/);
+  const i2 = d2.findEntity('device', 'r1').index;
+  d2.addNetPolicy(i2, 'deny');
+  d2.addRulesetRow(i2, 'communication_matrix');
+  d2.addRulesetRow(i2, 'nat_rules');
+  assert.match(d2.exportText(), /policy:\n\s+enabled: true\n\s+default_action: deny\n\s+filter_groups:\n\s+- \{name: all, bind: \[\{at: ANY, dir: in\}\]\}\n\s+communication_matrix:\n\s+- \{id: cm-1\}\n\s+nat_rules:\n\s+- \{id: nat-1\}/);
+  // a duplicated device's rows get new ids (unique in the model); undo is one step each
+  const before = d2.exportText();
+  d2.duplicateEntity('device', i2);
+  assert.match(d2.exportText(), /communication_matrix:\n\s+- \{id: cm-2\}\n\s+nat_rules:\n\s+- \{id: nat-2\}/);
+  d2.undo();
+  assert.equal(d2.exportText(), before);
 });
 
 // ------------------------------------------------------------------ capacity
@@ -1263,7 +1284,7 @@ test('experiments: Stop ends a run where it is (what was not reached is said); r
 test('experiments: a baseline and a changed run compared (the model changed: a policy denies HTTPS)', () => {
   const m = model(withExperiment);
   const base = new EX.ExperimentRunner(m, m.experiments[0], FPR.modelFingerprint(m)).runAll();
-  const changed = model(withExperiment.replace('simulation: {allow: "tcp/443"}', 'simulation: {allow: "tcp/8443"}'));
+  const changed = model(withExperiment.replace(ALLOW('tcp/443'), ALLOW('tcp/8443')));
   const now = new EX.ExperimentRunner(changed, changed.experiments[0], FPR.modelFingerprint(changed)).runAll();
   const c = EX.compareRuns(base, now);
   assert.equal(c.modelChanged, true);

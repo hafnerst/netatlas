@@ -63,6 +63,7 @@
  */
 import { IpAddr, parseAddress } from '../../model/ip';
 import { relationDevices } from '../../model/types';
+import { PolicyFlow, notEvaluated, policyDecision, policyKind } from '../policy';
 import { compareAddr, formatAddr } from '../ipmath';
 import { lookup } from '../routing';
 import { tunnelRelation } from '../trace';
@@ -1754,6 +1755,33 @@ export class Multicast {
     this.e.recordMc(f, { dev, t: this.e.now, layer: 'l3', vlan: 0, group: formatAddr(pkt.dst), ingress: l3.id, mode: this.mcRouter(dev) ? 'Layer 3 multicast routing (PIM)' : 'Layer 3: it routes no multicast', ports, text });
   }
 
+  /**
+   * A firewall's decision on routed multicast, dropped (and said) when denied: with an enabled policy its rows decide
+   * (analysis/policy.ts; multicast_passthrough is not used), else its multicast passthrough setting as before.
+   */
+  private fwMcDenied(dev: string, l3: L3Iface, pkt: Pkt): boolean {
+    const g = formatAddr(pkt.dst);
+    const s = formatAddr(pkt.src);
+    const d = this.P.m.index.devices.get(dev);
+    if (d && policyKind(this.P.m, d) === 'explicit') {
+      const l4 = pkt.l4;
+      const proto = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
+      const flow: PolicyFlow = { src: pkt.src, dst: pkt.dst, proto, inIface: l3.id };
+      if (l4 && l4.num !== undefined) flow.num = l4.num;
+      if (l4 && (proto === 'tcp' || proto === 'udp')) {
+        flow.sport = l4.sport;
+        flow.dport = l4.dport;
+      }
+      const dec = policyDecision(this.P.m, d, flow);
+      if (!dec || dec.permit || notEvaluated(dec)) return false;
+      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${dec.text}`);
+      return true;
+    }
+    if (this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) === 'on') return false;
+    this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
+    return true;
+  }
+
   mroute(dev: string, l3: L3Iface, pkt: Pkt): boolean {
     if (!isMulticastIp(pkt.dst) || isLinkLocalGroup(pkt.dst)) return false;
     if (pkt.msg.protocol === 'igmp' || pkt.msg.protocol === 'pim') return false;
@@ -1763,14 +1791,11 @@ export class Multicast {
     if (!this.mcRouter(dev)) {
       // a group its own interface joined as a host (a PTP port): it takes it, and routes it nowhere (no note: nothing is lost)
       if (this.isMember(dev, l3.id, g)) return true;
-      if (sd.caps.firewallPolicy && this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) !== 'on') this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
+      if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt)) return true;
       else this.dropL3(`nopim|${dev}|${g}`, dev, l3, pkt, `${dev} routes no multicast (it runs no PIM): ${pkt.msg.label} stays on ${l3.id}`);
       return true;
     }
-    if (sd.caps.firewallPolicy && this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) !== 'on') {
-      this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
-      return true;
-    }
+    if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt)) return true;
     if (pkt.ttl <= 1) {
       this.dropL3(`ttl1|${dev}|${s}|${g}`, dev, l3, pkt, `${dev} does not route ${pkt.msg.label} from ${s}: its TTL is 1`);
       return true;

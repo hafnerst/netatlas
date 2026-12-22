@@ -276,8 +276,8 @@ export const PARAMS: readonly ParamDef[] = [
   // firewalls
   P({
     key: 'fw-action',
-    yaml: 'default_action',
-    label: 'Default action',
+    yaml: 'deny_action',
+    label: 'Deny action',
     layer: 0,
     kind: 'enum',
     dflt: 'drop',
@@ -286,10 +286,10 @@ export const PARAMS: readonly ParamDef[] = [
       { value: 'reject', label: 'Reject (TCP RST, else ICMP administratively prohibited)' },
     ],
     source: 'the implicit deny of PAN-OS and Cisco ASA (silent)',
-    help: 'What happens to traffic its policy does not permit.',
+    help: 'How it answers what its default action denies (a row says DENY or REJECT).',
     device: ['firewall'],
   }),
-  P({ key: 'fw-allow', yaml: 'allow', label: 'Also permits', layer: 0, kind: 'list', list: 'ports', dflt: '', zero: 'nothing more', source: 'none: the model’s relations through it are its policy', help: 'Further traffic it permits: tcp/22, udp/53, icmp, any.', device: ['firewall'] }),
+  P({ key: 'fw-allow', yaml: 'allow', label: 'Allow list (earlier form)', layer: 0, kind: 'list', list: 'ports', dflt: '', zero: 'nothing', source: 'the earlier form of a firewall’s policy: rewrite it as communication-matrix rows', help: 'Earlier form: permits nothing now; convert it into communication-matrix rows.', device: ['firewall'] }),
   P({ key: 'fw-stateful', yaml: 'stateful', label: 'Stateful', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'every current firewall', help: 'On: replies pass by its session table; off: each packet is checked alone.', device: ['firewall'] }),
   P({ key: 'fw-tcp', yaml: 'tcp_session_timeout', label: 'TCP session timeout', layer: 0, kind: 'duration', base: 's', dflt: 3600 * S, min: S, max: 604800 * S, source: 'PAN-OS (3600 s)', help: 'An established TCP session idle this long is removed.', device: ['firewall'] }),
   P({ key: 'fw-half-open', yaml: 'tcp_handshake_timeout', label: 'TCP handshake timeout', layer: 0, kind: 'duration', base: 's', dflt: 5 * S, min: S, max: 3600 * S, source: 'PAN-OS tcp-init (5 s)', help: 'A half-open session (SYN without the handshake done) is removed after it.', device: ['firewall'] }),

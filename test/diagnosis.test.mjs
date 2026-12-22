@@ -171,7 +171,7 @@ links:
   - {id: l2, a: "fw:out", b: "srv:eth0"}
 `;
 
-test('a written policy denies: the rule (by number) and the packet are linked in the runtime cause and the static layer agrees', () => {
+test('a written policy denies: the row (by its id) and the packet are linked in the runtime cause and the static layer agrees', () => {
   const m = model(FW('        - {action: permit, proto: tcp, dport: 443}\n        - {action: deny, proto: tcp, dport: 80}'));
   const { run, d, c } = workflow(m, { from: 'pc', to: 'srv', service: 'tcp/80' });
   assert.equal(c.verdict, 'violated', c.headline);
@@ -179,13 +179,13 @@ test('a written policy denies: the rule (by number) and the packet are linked in
   const cause = t.outcome.drop && t.outcome.drop.cause;
   assert.ok(cause && cause.kind === 'policy', JSON.stringify(t.outcome) + ' ' + t.result);
   assert.equal(cause.policy.device, 'fw');
-  assert.equal(cause.policy.rule, 2, 'rule 2 (deny tcp/80), 1-based');
+  assert.equal(cause.policy.rule, 'cm-2', 'the row (deny tcp/80) by its id');
   assert.equal(cause.policy.byDefault, false);
   assert.ok(t.pktIds.indexOf(cause.pkt) >= 0, 'the denied packet is one of the test’s');
   assert.match(cause.flow, /^10\.0\.1\.10 → 10\.0\.2\.10 TCP \(6\) \d+ → 80$/);
   assert.equal(d.state, 'blocked');
-  assert.ok(d.blockers[0].refs.some((r) => r.ref === 'policy:fw:2'), JSON.stringify(d.blockers[0]));
-  assert.ok(d.next.some((x) => x.id === 'goto' && x.ref === 'policy:fw:2'));
+  assert.ok(d.blockers[0].refs.some((r) => r.ref === 'policy:fw:cm-2'), JSON.stringify(d.blockers[0]));
+  assert.ok(d.next.some((x) => x.id === 'goto' && x.ref === 'policy:fw:cm-2'));
   // the default action: no rule number, the default named
   const m2 = model(FW('        - {action: permit, proto: tcp, dport: 443}', 'deny'));
   const w2 = workflow(m2, { from: 'pc', to: 'srv', service: 'tcp/80' });
@@ -323,15 +323,15 @@ relations:
   const cause = t.outcome.drop && t.outcome.drop.cause;
   assert.ok(cause && cause.kind === 'policy', JSON.stringify(t.outcome));
   assert.equal(cause.policy.device, 'fw');
-  assert.equal(cause.policy.rule, 1);
+  assert.equal(cause.policy.rule, 'cm-1');
   assert.equal(cause.flow, '192.0.2.1 → 198.51.100.2 IP-in-IP (4) carrying 10.1.0.10 → 10.2.0.10', 'the outer header that was decided on, and what it carried');
   const c = C.checkCommunication(m, { from: 'ha', to: 'hb' });
   const d = D.diagnose({ check: c, context: configured, runtime: s.runEvidence(run) });
   // (the outer packet carried its own: every attempt it made was dropped there — the decisive cause, with both packets linked)
   assert.equal(d.blockers[0].rel, 'cause');
-  assert.match(d.blockers[0].text, /^It timed out: its packet was dropped — fw denied it 192\.0\.2\.1 → 198\.51\.100\.2 IP-in-IP \(4\) carrying 10\.1\.0\.10 → 10\.2\.0\.10 .*rule 1/);
+  assert.match(d.blockers[0].text, /^It timed out: its packet was dropped — fw denied it 192\.0\.2\.1 → 198\.51\.100\.2 IP-in-IP \(4\) carrying 10\.1\.0\.10 → 10\.2\.0\.10 .*cm-1: DENY IPV4/);
   const refs = d.blockers[0].refs.map((r) => r.ref);
-  assert.ok(refs.indexOf(`packet:${s.exec}:${cause.pkt}`) >= 0 && refs.indexOf(`packet:${s.exec}:${t.pktIds[0]}`) >= 0 && refs.indexOf('policy:fw:1') >= 0, refs.join(' '));
+  assert.ok(refs.indexOf(`packet:${s.exec}:${cause.pkt}`) >= 0 && refs.indexOf(`packet:${s.exec}:${t.pktIds[0]}`) >= 0 && refs.indexOf('policy:fw:cm-1') >= 0, refs.join(' '));
   assert.equal(d.state, 'blocked');
 });
 

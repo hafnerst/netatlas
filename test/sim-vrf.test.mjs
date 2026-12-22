@@ -142,17 +142,21 @@ devices:
     type: router
     services:
       nat:
+        enabled: true
         inside: [g0]
         outside: [g1]
-        rules:
-          - {type: pat, source: 10.0.0.0/24}
     interfaces: [{id: g0, ip: 10.0.0.1/24}, {id: g1, ip: 198.51.100.1/24}]
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: 198.51.100.1, p-type: TCP, network-interface: g0}
+      - {id: nat-2, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: 198.51.100.1, p-type: UDP, network-interface: g0}
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 198.51.100.10/24}], simulation: {listening: udp/53}}
 links:
   - {id: a, a: "h1:eth0", b: "sw:p1"}
   - {id: b, a: "h2:eth0", b: "sw:p2"}
   - {id: c, a: "sw:p3", b: "n:g0"}
   - {id: d, a: "n:g1", b: "srv:eth0"}
+networks:
+  - {id: lan, cidr: 10.0.0.0/24}
 `;
 
 test('PAT: two inside hosts with the same source port to the same server get two translations; each answer goes back to its own host', () => {
@@ -174,20 +178,16 @@ test('PAT: two inside hosts with the same source port to the same server get two
   assert.deepEqual(back, ['10.0.0.11', '10.0.0.12']);
 });
 
-test('PAT and ICMP: two inside hosts pinging one server at once are two translations (by echo identifier); each reply goes to its own host', () => {
+test('PAT and ICMP: the NAT rows translate TCP and UDP only — an echo leaves with its inside source (said once), so the server can’t answer it', () => {
   const s = sim(PAT);
   s.runTo(3000);
   const a = s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'icmp' });
-  const b = s.sendTest({ from: 'h2', to: '198.51.100.10', kind: 'icmp' });
-  s.runTo(s.now + 3000);
-  assert.equal(a.ok, true, a.result);
-  assert.equal(b.ok, true, b.result);
-  // the echoes as they left the NAT: two identifiers, never one shared translation
-  const replies = s.events().filter((e) => e.device === 'n' && e.what === 'NAT reply').map((e) => /→ (10\.0\.0\.1[12])/.exec(e.detail)[1]).sort();
-  assert.deepEqual(replies, ['10.0.0.11', '10.0.0.12']);
-  // the server saw two different identifiers from the NAT's address
-  const ids = new Set(s.engine.flights.filter((f) => f.view === 'physical' && f.track.ref === 'link:d' && f.hdr && f.hdr.l4 && f.hdr.l4.icmpType === 8).map((f) => `${f.hdr.l3[0].src}#${f.hdr.l4.echoId}`));
-  assert.equal(ids.size, 2, Array.from(ids).join(' '));
+  s.runTo(s.now + 6000);
+  assert.equal(a.ok, false, a.result);
+  assert.equal(s.events().filter((e) => e.device === 'n' && e.what === 'PAT').length, 0);
+  // the echo left untranslated: its source is h1's inside address on the outside cable
+  const src = new Set(s.engine.flights.filter((f) => f.view === 'physical' && f.track.ref === 'link:d' && f.hdr && f.hdr.l4 && f.hdr.l4.icmpType === 8).map((f) => f.hdr.l3[0].src));
+  assert.deepEqual(Array.from(src), ['10.0.0.11']);
 });
 
 // (the narrow link is between two routers behind the NAT, its MTU the same at both ends: a cable whose ends differ drops

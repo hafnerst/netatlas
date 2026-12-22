@@ -65,7 +65,7 @@ export interface Capabilities {
   needsPortPairs: boolean;
   /** may have management interfaces kept out of the data path */
   managementInterfaces: boolean;
-  /** a firewall's policy (default action, sessions, allow list) */
+  /** a firewall's policy (its communication matrix, sessions; without one: not evaluated) */
   firewallPolicy: boolean;
   /** an IDS/IPS's inspection (latency, fail open / closed) */
   inspection: boolean;

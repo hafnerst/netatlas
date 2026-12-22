@@ -261,12 +261,33 @@ devices:
     type: firewall
     group: dmz
     router_id: 10.0.35.2
-    simulation: {default_action: reject, allow: tcp/443}
+    simulation: {deny_action: reject}
     protocols:
       ospf: {}
     interfaces:
       - {id: outside, ip: 10.0.35.2/30}
       - {id: dmz, ip: 10.50.0.1/24}
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: all, bind: [{at: ANY, dir: in}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: web
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: HTTPS to the DMZ
+        filter-group: all
+        source: lab design
   - id: web
     label: DMZ web server
     type: server

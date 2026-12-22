@@ -22,21 +22,22 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     app.undo();
     await tick();
     check('… undo removes it (one step)', app.exportText() === before);
-    // a network policy: none on the router until its default action is chosen
-    const np = q('#side-body .np-box') as HTMLDetailsElement | null;
-    check('a network policy is one collapsed line too: none written, it forwards everything it routes', !!np && !np.open && /^Network policy · none: it forwards everything it routes$/.test(np.querySelector('summary')!.textContent || ''), np ? np.querySelector('summary')!.textContent || '' : 'no box');
+    // an ACL / firewall policy: none on the router until its default action is chosen
+    const np = q('#side-body .np-box[data-np]') as HTMLDetailsElement | null;
+    check('an ACL / firewall policy is one collapsed line too: none written, it forwards everything it routes', !!np && !np.open && /^ACL \/ firewall policy · none: it forwards everything it routes$/.test(np.querySelector('summary')!.textContent || ''), np ? np.querySelector('summary')!.textContent || '' : 'no box');
     const start = q('#side-body .np-box select[data-t="np-add"]') as HTMLSelectElement;
     start.value = 'deny';
     start.dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
-    check('… choosing its default action starts it (policy: {default: deny}), the box stays open with its rule table', /policy:\n\s+default: deny/.test(app.exportText()) && (q('#side-body .np-box') as HTMLDetailsElement).open && !!q('#side-body .np-box [data-rules="policy"] [data-act="rule-add"][data-v="permit"]'));
-    (q('#side-body .np-box [data-act="rule-add"][data-v="permit"]') as HTMLElement).click();
+    check('… choosing its default action starts it (enabled, default_action: deny, one filter group), the box stays open with its communication matrix', /policy:\n\s+enabled: true\n\s+default_action: deny\n\s+filter_groups:/.test(app.exportText()) && (q('#side-body .np-box[data-np]') as HTMLDetailsElement).open && !!q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-add"]'));
+    (q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-add"]') as HTMLElement).click();
     await tick();
-    const src = q('#side-body .np-box .rule-table tbody tr input[data-t="csv"]') as HTMLInputElement;
-    src.value = 'hq-core1, hq-core2';
-    src.dispatchEvent(new Event('change', { bubbles: true }));
+    const sip = q('#side-body .np-box [data-rules="communication_matrix"] .rule-table tbody tr input[aria-label^="s-ip of cm-"]') as HTMLInputElement | null;
+    check('… a row gets its id (cm-<n>, the next in the model) and nothing else; its fields say what they mean', !!sip && /communication_matrix:\n\s+- \{id: cm-\d+\}/.test(app.exportText()) && /Source address range/.test(sip.title), app.exportText().slice(app.exportText().indexOf('communication_matrix:'), app.exportText().indexOf('communication_matrix:') + 80));
+    (sip as HTMLInputElement).value = '10.0.0.0/24';
+    (sip as HTMLInputElement).dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
-    check('… a rule: action, source (a short list as text), in order', /rules:\n\s+- \{action: permit, source: \[hq-core1, hq-core2\]\}/.test(app.exportText()), app.exportText().slice(app.exportText().indexOf('policy:'), app.exportText().indexOf('policy:') + 120));
+    check('… a cell is written under its contract id', /- \{id: cm-\d+, s-ip: 10\.0\.0\.0\/24\}/.test(app.exportText()), app.exportText().slice(app.exportText().indexOf('communication_matrix:'), app.exportText().indexOf('communication_matrix:') + 120));
     app.undo();
     app.undo();
     app.undo();

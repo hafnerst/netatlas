@@ -471,80 +471,74 @@ analysis, the what-if and the simulation decide this alike.
 
 ## Policy, NAT and boundaries
 
-**Implemented.** One network-policy engine for the path tracer, the
-communication checks and the simulation: a router's, Layer 3 switch's or
-firewall's ordered Layer 3/4 rules (`policy:`: addresses and objects,
-protocol, ports, interfaces and zones, an explicit default action,
-stateful or stateless), and, without one, a firewall's implicit policy (its
-relations and allow list). Besides it: a Security gateway's domain
-separation (filtering bridge, filtering router, protocol break), a VPN
-gateway's tunnels and an inline IDS/IPS's inspection (its block list, for the service of a trace; see below). NAT: the NAT service (PAT, source NAT, port forwarding) and a
-load balancer's source NAT in the simulation; container bridges' NAT (SNAT
-to the host's address, DNAT for published ports) in both. A translation the
-simulation made expires when idle: TCP 2 h 4 min once its handshake completed,
-4 min before that and after a FIN or RST (RFC 5382), UDP 5 min (RFC
-4787), an ICMP echo 60 s (RFC 5508), other IP protocols 10 min; a packet in
-either direction refreshes it.
+**Implemented.** One policy engine for the path tracer, the communication
+checks and the simulation: a router's, Layer 3 switch's or firewall's
+communication matrix (`communication_matrix`, ordered rows with stable
+ids, evaluated when its `policy:` is enabled: addresses, ports, protocol,
+ingress, egress, filter groups, UNI / BI, an explicit default action,
+stateful or stateless). Besides it: a Security gateway's domain separation
+(filtering bridge, filtering router, protocol break), a VPN gateway's
+tunnels and an inline IDS/IPS's inspection (its block list, for the service
+of a trace; see below). NAT: the device's NAT rows (SNAT, PAT, port
+forwarding of TCP and UDP) in the simulation, noted (source) and traced on
+(port forward) by the path tracer; a load balancer's source NAT in the
+simulation; container bridges' NAT (SNAT to the host's address, DNAT for
+published ports) in both. A translation the simulation made expires when
+idle: TCP 2 h 4 min once its handshake completed, 4 min before that and
+after a FIN or RST (RFC 5382), UDP 5 min (RFC 4787), an ICMP echo 60 s (RFC
+5508), other IP protocols 10 min; a packet in either direction refreshes
+it.
 
 **Simplifications.**
 
 * **Static analysis decides one direction.** The path tracer evaluates the
-  rules for the service given (without one, a decision that depends on it
+  rows for the service given (without one, a decision that depends on it
   is said, not guessed); a stateful return decision is the simulation's,
-  never claimed statically. A firewall without a written policy keeps its
-  implicit one: the model's relations through it (each permits its
-  protocol's port between its devices, both ways) and its `allow` list (a
-  service from anywhere to anywhere), default deny. A written rule base
-  decides the packets of relations and tunnels through it too, in the
-  simulation as in the path tracer — and IP protocols without ports (GRE,
-  ESP, IGMP …): rules with `proto: any` by their addresses, interfaces and
-  zones, else the default action; a stateful policy tracks them by their
+  never claimed statically. The rows decide the packets of relations and
+  tunnels through the device too, in the simulation as in the path tracer
+  — and IP protocols without ports by their protocol number (GRE, ESP,
+  IGMP …) or IPV4 / IPV6 rows; a stateful policy tracks them by their
   address pair and IP protocol number (Linux conntrack's generic
   tracking), so one protocol's session never permits another's (GRE keys
   and ESP SPIs are not tracked); an ICMP error about a session's packet
-  (an echo by its identifier) belongs to it. Exempt only what is
-  scoped to the link (224.0.0.0/24, ff02::/16, fe80::/10). The path tracer
-  applies the rules to a tunnel's outer packet (its source, protocol and,
-  over UDP, port); a denial there stops the tunnel.
+  (an echo by its identifier) belongs to it. Exempt only what is scoped to
+  the link (224.0.0.0/24, ff02::/16, fe80::/10). The path tracer applies
+  the rows to a tunnel's outer packet (its source, protocol and, over UDP,
+  port); a denial there stops the tunnel.
 * **A router's policy filters what it routes**, not what it bridges within
   a VLAN (no VLAN ACLs); it is stateless unless written stateful.
-* **A rule's device or interface is its effective addresses.** In the
-  simulation and a snapshot: its written addresses that are usable and
-  what DHCP, SLAAC or DHCPv6 gave it (an expired lease none); where the
-  owner of an address is known, only that device — so an address two VRFs
-  both have is not one identity. The owner comes from the forwarding
-  context: in the path tracer the traced ends, and among several holders
-  of a next hop or a destination the one on the segment the hop reaches;
-  in the simulation the packet's sender for its own source, and for a
-  destination the device the firewall's routes lead to, segment by
-  segment — each next hop continued in the VRF of the interface it was
-  reached on, a device on the way the owner only when it has the address
-  in the VRF walked (as forwarding decides), every equal-cost next hop
-  followed (the packet's own next hop first — its gateway, not only its
-  interface): next hops leading to different owners give none. An address several devices have and no owner known (only the
-  address given): the rule decides nothing — never every holder. In the
-  configured model a device that takes its address at runtime is not
-  known: a rule naming it, for an address nobody is known to have,
-  decides nothing (analyze a snapshot).
-* **Unknown is not permitted.** A decision that lacks the source, the
-  service or a runtime identity is undecided: the communication check's
-  policy layer is indeterminate and says what it lacks (an expectation
-  keeps it), never "Permitted"; the simulation drops a packet whose
-  decision can't be made and says why. A rule a known protocol or port
-  can't match is no reason for an undecided decision; an earlier undecided
-  rule still stops the evaluation (first match). A rule by **source port**
-  (`sport`) is undecided for a trace and a communication check, which have
-  no source port (the client picks it at run time): the policy layer is
-  indeterminate and says so, never denied or permitted by skipping the
-  rule. Only TCP and UDP flows wait for it, and a rule that another
-  condition (protocol, destination port, address) can't match is not
-  undecided. The simulation decides it per packet.
-* **NAT is one translation per flow** — TCP and UDP by their ports, an ICMP
-  echo by its identifier; an ICMP error about a translated packet goes back
-  to the inside host with its quoted header translated back (PMTUD through
-  NAT) — (no port exhaustion, no hairpin NAT);
-  the path tracer names a container's published ports without checking the
-  port numbers, and does not apply the NAT service (the simulation does).
+* **Rows match addresses.** `s-ip` and `d-ip` decide; `s-host` and `d-host`
+  are names (a model reference is renamed with its object and checked
+  against its addresses, never matched). A host that takes its address at
+  runtime is matched by the range its row writes; two devices with the same
+  address (in two VRFs) are told apart only by `ingress` and `egress`.
+* **Not evaluated is not permitted.** A firewall without a policy, a policy
+  that doesn't state `enabled` (or has no default action), a row with an
+  empty or invalid matching field or an unknown reference, a DENY_REDIRECT
+  row: the decision is not evaluated. The simulation passes the traffic,
+  marks it and says so in the log; the communication check's policy layer
+  is indeterminate ("reached does not show that it is allowed"), never
+  "Permitted". INSPECT passes and is marked the same way: the further
+  inspection is not simulated. A row that a known address, protocol or
+  port can't match is skipped; one that might match stops the evaluation
+  (first match). A decision that lacks the source or the service is
+  undecided and says what it lacks. A row by **source port** (`s-port`) is
+  undecided for a trace and a communication check, which have no source
+  port (the client picks it at run time); the simulation decides it per
+  packet. LOG_ONLY and the _LOG actions write a log line in the
+  simulation; nothing else is logged.
+* **Planning fields are not enforced.** `priority` is not the order (the
+  row order is); `bandwith` and `max-latency` are never applied.
+* **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
+  row translates TCP or UDP only; ICMP and other protocols leave
+  untranslated); an ICMP error about a translated packet goes back to the
+  inside host with its quoted header translated back (PMTUD through NAT) —
+  (no port exhaustion, no hairpin NAT); a NAT row with an empty or invalid
+  field, or a NAT service without `enabled`, is not simulated, and the log
+  says so. A DNAT row's `network-interface` is not checked. The path tracer
+  names a container's published ports without checking the port numbers;
+  it traces a NAT row's port forward on from the NAT device as a second
+  leg, whose first hop's policy the simulation decides.
 * **An IDS/IPS's inspection** matches protocols and destination ports (TCP,
   UDP, ICMP); inline it blocks, passively it alerts. The path trace and the
   communication check apply the block list of an inline (or pass-through)
@@ -599,7 +593,7 @@ static path MTU alike, which then calls its limit an estimate
 (indeterminate).
 
 **Not supported.** Application identification, TLS inspection, user
-identities, time ranges, NAT rules in a policy (the NAT service translates),
+identities, time ranges, DENY_REDIRECT (not evaluated yet),
 VLAN ACLs, vendor rule syntax, NAT ALGs and port-block allocation; the
 contents of what a Security gateway transfers.
 
