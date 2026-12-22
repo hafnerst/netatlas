@@ -787,7 +787,7 @@ export function settingsTableMarkdown(): string {
         return t.kind;
     }
   };
-  const esc = (s: string): string => s.replace(/\|/g, '\\|');
+  const esc = (s: string): string => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
   const head = '| id | scope | applies to | value | meaning | example | simulated |\n|---|---|---|---|---|---|---|';
   const rows = SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.map((c) => CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
   return [head].concat(rows).join('\n');
