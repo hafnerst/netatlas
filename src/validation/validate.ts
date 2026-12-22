@@ -15,6 +15,7 @@ import { readParts, readSplit } from './cable-parts';
 import type { PartsBudget } from './cable-parts';
 import { readDemands } from './demands';
 import { readExpectations, readFailureDomains } from './expectations';
+import { readDeviceSettings, readSettingsTop, withVendorKeys } from './settings';
 import { readMulticast } from './multicast';
 import { SimBlock, checkObjectBlocks, readDeviceSimulation, readLinkSimulation, readSimBlock } from './simulation';
 import { NetServiceNodes, checkNetServices, readAddressList, readNetServices } from './netservices';
@@ -339,7 +340,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const path = `devices[${i}]`;
     const m = r.map(n, path);
     if (!m) return;
-    r.keys(m, DEVICE_KEYS, path, ATTRS_HINT, {}, 'device');
+    r.keys(m, withVendorKeys(m, DEVICE_KEYS), path, ATTRS_HINT, {}, 'device');
     const id = r.id(m, path);
     if (!id) return;
     const dpath = `devices.${id}`;
@@ -449,7 +450,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         im = { kind: 'map', entries: new Map([['id', { key: 'id', keyLine: inode.line, value: inode }]]), line: inode.line, col: inode.col };
       } else im = r.map(inode, ipath);
       if (!im) return null;
-      r.keys(im, SCHEMA[where], ipath, ATTRS_HINT, {}, 'interface');
+      r.keys(im, withVendorKeys(im, SCHEMA[where]), ipath, ATTRS_HINT, {}, 'interface');
       const iid = r.id(im, ipath, IFACE_RE, 'interface id');
       if (!iid) return null;
       const key = ifaceKey(id, iid);
@@ -1317,11 +1318,17 @@ function build(root: YNode | null, c: Ctx): Model | null {
     checks: checkSettings,
     demands: [],
     failureDomains: [],
+    configProfiles: [],
+    portProfiles: [],
+    customSettings: [],
+    roles: [],
     expectations: [],
     experiments: [],
     views: [],
     index,
   };
+  readSettingsTop(r, c, top, model);
+  readDeviceSettings(r, c, top, model);
   model.demands = readDemands(r, c, top, model);
   model.failureDomains = readFailureDomains(r, c, top, model);
   model.expectations = readExpectations(r, c, top, model, model.failureDomains);

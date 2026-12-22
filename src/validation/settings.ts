@@ -1,0 +1,484 @@
+/**
+ * The device settings of a model (model/settings-catalog.ts, docs/FORMAT.md "Device settings"): the top-level
+ * `config_profiles:`, `port_profiles:`, `custom_settings:` and `roles:`, and on devices and interfaces their
+ * `profiles:`, `settings:`, `users:` and `x-<vendor>:` blocks. Every value is checked by the catalog
+ * (`checkValue`): its type, range and grammar; a setting that doesn't apply to the device's class, or to the scope it
+ * is written at, is an error; a secret is a reference only (a literal is an error and is not kept). Cross-checks: a
+ * user's role exists, a device with users has an administrator, SSH with no user and no AAA, PortFast on a port
+ * cabled to a switch or router, the management interface and VRF. Maps keyed by model text are read into `Map`s.
+ * Profiles are a flat list: a profile never lists profiles.
+ */
+import { Device, Interface, Model, deviceInterfaces } from '../model/types';
+import {
+  AUTH_METHODS,
+  BUILTIN_ROLES,
+  CATEGORIES,
+  CLASS_LABEL,
+  CustomRole,
+  CustomSettingDef,
+  LocalUser,
+  PERMISSION_IDS,
+  SETTINGS,
+  SETTINGS_CLASSES,
+  SETTINGS_LIMITS,
+  SettingScope,
+  SettingValue,
+  SettingValues,
+  SettingsClass,
+  SettingsProfile,
+  VENDOR_KEY,
+  checkValue,
+  effectiveSettings,
+  effectiveUsers,
+  isSecretRef,
+  roleOf,
+  settingOf,
+  settingsClass,
+  textProblems,
+} from '../model/settings-catalog';
+import { YMap, YNode } from '../yaml/parse';
+import { SCHEMA } from '../yaml/schema';
+import { Ctx, ID_RE, Reader, get, isNull, suggest } from './reader';
+
+/** A YAML node as plain data: scalars, arrays, and Maps for mappings (never objects: keys are model text). */
+export function plain(n: YNode | undefined): unknown {
+  if (!n) return undefined;
+  if (n.kind === 'scalar') return n.value === null && !n.quoted ? undefined : n.quoted ? String(n.value) : n.value;
+  if (n.kind === 'seq') return n.items.map(plain);
+  const m = new Map<string, unknown>();
+  n.entries.forEach((e, k) => m.set(k, plain(e.value)));
+  return m;
+}
+
+/** The keys a place allows, with the x-<vendor> keys it writes. */
+export function withVendorKeys(m: YMap, allowed: string[]): string[] {
+  const extra: string[] = [];
+  m.entries.forEach((_, k) => {
+    if (VENDOR_KEY.test(k)) extra.push(k);
+  });
+  return extra.length ? allowed.concat(extra) : allowed;
+}
+
+/** The x-<vendor> blocks of a mapping: each a mapping of keys to scalars, as written (never validated, capped). */
+function readVendor(r: Reader, c: Ctx, m: YMap, path: string): Map<string, Map<string, string>> | undefined {
+  let out: Map<string, Map<string, string>> | undefined;
+  let count = 0;
+  m.entries.forEach((e, k) => {
+    if (!VENDOR_KEY.test(k)) return;
+    const vm = r.map(e.value, `${path}.${k}`);
+    if (!vm) return;
+    const block = new Map<string, string>();
+    let size = 0;
+    vm.entries.forEach((ve, vk) => {
+      const vpath = `${path}.${k}.${vk}`;
+      if (ve.value.kind !== 'scalar') {
+        c.error(ve.value, vpath, 'a passthrough value is one scalar (text, a number, true or false)', { key: vk, line: ve.keyLine });
+        return;
+      }
+      const v = ve.value.value === null ? '' : String(ve.value.value);
+      if (v.length > SETTINGS_LIMITS.passthroughValue) {
+        c.error(ve.value, vpath, `is ${v.length} characters long: at most ${SETTINGS_LIMITS.passthroughValue}`);
+        return;
+      }
+      const bad = textProblems(v, SETTINGS_LIMITS.passthroughValue, true).find((p) => p.severity === 'error');
+      if (bad) {
+        c.error(ve.value, vpath, bad.message);
+        return;
+      }
+      size += vk.length + v.length;
+      if (++count > SETTINGS_LIMITS.passthrough) {
+        if (count === SETTINGS_LIMITS.passthrough + 1) c.error(ve.value, vpath, `too many passthrough entries: at most ${SETTINGS_LIMITS.passthrough}`);
+        return;
+      }
+      block.set(vk, v);
+    });
+    if (size > SETTINGS_LIMITS.passthroughBlock) {
+      c.error(vm, `${path}.${k}`, `is ${size} characters: at most ${SETTINGS_LIMITS.passthroughBlock} per vendor block`);
+      return;
+    }
+    if (!out) out = new Map();
+    out.set(k, block);
+  });
+  return out;
+}
+
+/** What a place may hold: the scopes, and the device class (null: any class, as a profile). */
+interface Place {
+  scopes: readonly SettingScope[];
+  cls: SettingsClass | null;
+  /** in words, for messages ("the port profile user-port", "switch sw1") */
+  what: string;
+  /** the interface's own keys that hold a catalog setting (`home`) */
+  homes: boolean;
+}
+
+/** `settings:` — a mapping of categories, each a mapping of names to values. */
+function readValues(r: Reader, c: Ctx, n: YNode | undefined, path: string, place: Place, custom: readonly CustomSettingDef[]): SettingValues | undefined {
+  if (isNull(n)) return undefined;
+  const m = r.map(n, path);
+  if (!m) return undefined;
+  const out: SettingValues = new Map();
+  const cats = CATEGORIES.map((x) => x.id as string);
+  m.entries.forEach((ce, cat) => {
+    const cpath = `${path}.${cat}`;
+    if (cats.indexOf(cat) < 0) {
+      c.error(m, cpath, `unknown settings category "${cat}"${suggest(cat, cats, 12)}`, { key: cat, line: ce.keyLine });
+      return;
+    }
+    const cm = r.map(ce.value, cpath);
+    if (!cm) return;
+    cm.entries.forEach((e, name) => {
+      const id = `${cat}.${name}`;
+      const spath = `${path}.${id}`;
+      const at = { key: name, line: e.keyLine };
+      const def = settingOf(id, custom);
+      if (!def) {
+        const names = SETTINGS.filter((s) => s.category === cat).map((s) => s.id.slice(cat.length + 1)).concat(custom.filter((s) => s.id.indexOf(cat + '.') === 0).map((s) => s.id.slice(cat.length + 1)));
+        c.error(cm, spath, `unknown setting "${id}"${cat === 'custom' ? ' (define it under custom_settings)' : suggest(name, names, 12)}`, at);
+        return;
+      }
+      if (def.home) {
+        c.error(cm, spath, `${id} is written as the ${def.scope === 'interface' ? 'interface' : 'device'}’s own "${def.home}" key, not under settings`, at);
+        return;
+      }
+      if (place.scopes.indexOf(def.scope) < 0) {
+        c.error(cm, spath, `${id} is a ${def.scope} setting: ${place.what} holds ${place.scopes.join(' and ')} settings only`, at);
+        return;
+      }
+      if (place.cls && def.applies.indexOf(place.cls) < 0) {
+        c.error(cm, spath, `${id} does not apply to ${place.what} (it applies to ${def.applies.join(', ')})`, at);
+        return;
+      }
+      if (out.size >= SETTINGS_LIMITS.settings) {
+        if (out.size === SETTINGS_LIMITS.settings) c.error(cm, spath, `too many settings: at most ${SETTINGS_LIMITS.settings}`, at);
+        return;
+      }
+      const v = plain(e.value);
+      if (v === undefined) {
+        c.error(e.value, spath, `${id} has no value: write one, or delete the key (not stated)`);
+        return;
+      }
+      const res = checkValue(def, v);
+      for (const p of res.problems) (p.severity === 'error' ? c.error : c.warn).call(c, e.value, spath, `${id} ${p.message}`);
+      if (res.value !== undefined && !res.problems.some((p) => p.severity === 'error')) out.set(id, res.value as SettingValue);
+    });
+  });
+  return out.size ? out : undefined;
+}
+
+/** A list of ids, each defined (`known`), none twice, at most `max`. */
+function idList(r: Reader, c: Ctx, n: YNode | undefined, path: string, known: (id: string) => boolean, what: string, max: number): string[] | undefined {
+  if (isNull(n)) return undefined;
+  const out: string[] = [];
+  r.list(n, path, true).forEach((it, k) => {
+    const v = r.str(it, `${path}[${k}]`, 64);
+    if (v === undefined) return;
+    if (!known(v)) c.error(it, path, `"${v}" is no ${what} of the model`);
+    else if (out.indexOf(v) >= 0) c.error(it, path, `"${v}" is listed twice`);
+    else if (out.length >= max) c.error(it, path, `too many profiles: at most ${max}`);
+    else out.push(v);
+  });
+  return out.length ? out : undefined;
+}
+
+/** `users:` of a device or a device profile. */
+function readUsers(r: Reader, c: Ctx, n: YNode | undefined, path: string, roleKnown: (id: string) => boolean): LocalUser[] | undefined {
+  if (isNull(n)) return undefined;
+  const out: LocalUser[] = [];
+  const items = r.list(n, path);
+  if (items.length > SETTINGS_LIMITS.users) c.error(items[SETTINGS_LIMITS.users], path, `too many users: at most ${SETTINGS_LIMITS.users}`);
+  items.slice(0, SETTINGS_LIMITS.users).forEach((it, k) => {
+    const upath = `${path}[${k}]`;
+    const m = r.map(it, upath);
+    if (!m) return;
+    r.keys(m, SCHEMA.localUser, upath);
+    const name = r.reqStr(m, 'name', upath, 64);
+    if (name === undefined) return;
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,63}$/.test(name)) {
+      c.error(get(m, 'name') as YNode, upath + '.name', `"${name}" is no user name: letters, digits, "_", ".", "@" and "-"`);
+      return;
+    }
+    if (out.some((u) => u.name === name)) c.error(get(m, 'name') as YNode, upath + '.name', `the user "${name}" is listed twice`);
+    const role = r.reqStr(m, 'role', upath, 64);
+    if (role !== undefined && !roleKnown(role)) c.error(get(m, 'role') as YNode, upath + '.role', `"${role}" is no role: ${BUILTIN_ROLES.map((x) => x.id).join(', ')} or one of roles:`);
+    const auth = r.field(m, 'auth', upath, 20) || 'password';
+    if ((AUTH_METHODS as readonly string[]).indexOf(auth) < 0) c.error(get(m, 'auth') as YNode, upath + '.auth', `"${auth}" is no authentication method: ${AUTH_METHODS.join(', ')}`);
+    const sn = get(m, 'secret');
+    let secret: string | undefined;
+    if (!isNull(sn)) {
+      const s = sn && sn.kind === 'scalar' && sn.value !== null ? String(sn.value) : undefined;
+      if (s === undefined || !isSecretRef(s.trim())) c.error(sn as YNode, upath + '.secret', 'the secret must be a secret reference (vault:<path>, env:<name> …), never the password or key itself: a literal is not stored or exported');
+      else secret = s.trim();
+    } else if (auth !== 'aaa') c.warn(m, upath + '.secret', `the user "${name}" has no secret reference: its ${auth === 'ssh-key' ? 'key' : 'password'} is not stated`, { key: 'secret' });
+    if (auth === 'aaa' && secret) c.warn(sn as YNode, upath + '.secret', 'a user authenticated by AAA has no local secret: the reference is not used');
+    if (role === undefined || !roleKnown(role)) return;
+    const u: LocalUser = { name, role, auth: auth as LocalUser['auth'] };
+    if (secret) u.secret = secret;
+    out.push(u);
+  });
+  return out.length ? out : undefined;
+}
+
+function readProfiles(r: Reader, c: Ctx, top: YMap, key: 'config_profiles' | 'port_profiles', custom: readonly CustomSettingDef[], roleKnown: (id: string) => boolean): SettingsProfile[] {
+  const out: SettingsProfile[] = [];
+  const items = r.list(get(top, key), key);
+  if (items.length > SETTINGS_LIMITS.profiles) c.error(items[SETTINGS_LIMITS.profiles], key, `too many profiles: at most ${SETTINGS_LIMITS.profiles}`);
+  const port = key === 'port_profiles';
+  items.slice(0, SETTINGS_LIMITS.profiles).forEach((n, i) => {
+    const path = `${key}[${i}]`;
+    const m = r.map(n, path);
+    if (!m) return;
+    r.keys(m, withVendorKeys(m, port ? SCHEMA.portProfile : SCHEMA.configProfile), path, '', { profiles: 'profiles are a flat list: list both on the device or port instead' });
+    const id = r.id(m, path, ID_RE, 'profile id');
+    if (!id) return;
+    const ppath = `${key}.${id}`;
+    if (out.some((p) => p.id === id)) {
+      c.error(get(m, 'id') as YNode, ppath + '.id', `duplicate profile id "${id}"`);
+      return;
+    }
+    const p: SettingsProfile = { id, settings: new Map() };
+    const label = r.field(m, 'label', ppath, 200);
+    if (label !== undefined) p.label = label;
+    const desc = r.field(m, 'description', ppath, 2000);
+    if (desc !== undefined) p.description = desc;
+    const vals = readValues(r, c, get(m, 'settings'), ppath + '.settings', { scopes: port ? ['interface'] : ['device', 'vlan', 'interface'], cls: null, what: `the ${port ? 'port profile' : 'profile'} ${id}`, homes: false }, custom);
+    if (vals) p.settings = vals;
+    if (!port) {
+      const users = readUsers(r, c, get(m, 'users'), ppath + '.users', roleKnown);
+      if (users) p.users = users;
+    }
+    const v = readVendor(r, c, m, ppath);
+    if (v) p.vendor = v;
+    out.push(p);
+  });
+  return out;
+}
+
+function readCustomSettings(r: Reader, c: Ctx, top: YMap): CustomSettingDef[] {
+  const out: CustomSettingDef[] = [];
+  const items = r.list(get(top, 'custom_settings'), 'custom_settings');
+  if (items.length > SETTINGS_LIMITS.customSettings) c.error(items[SETTINGS_LIMITS.customSettings], 'custom_settings', `too many custom settings: at most ${SETTINGS_LIMITS.customSettings}`);
+  items.slice(0, SETTINGS_LIMITS.customSettings).forEach((n, i) => {
+    const path = `custom_settings[${i}]`;
+    const m = r.map(n, path);
+    if (!m) return;
+    r.keys(m, SCHEMA.customSetting, path);
+    const name = r.reqStr(m, 'id', path, 41);
+    if (name === undefined) return;
+    if (!/^[a-z][a-z0-9_]{0,40}$/.test(name)) {
+      c.error(get(m, 'id') as YNode, path + '.id', `"${name}" is no setting name: lower-case letters, digits and "_", starting with a letter (it becomes custom.${name})`);
+      return;
+    }
+    const id = 'custom.' + name;
+    const cpath = 'custom_settings.' + name;
+    if (out.some((x) => x.id === id)) {
+      c.error(get(m, 'id') as YNode, cpath + '.id', `duplicate custom setting "${name}"`);
+      return;
+    }
+    const label = r.field(m, 'label', cpath, 200) || name;
+    const scope = r.field(m, 'scope', cpath, 20) || 'device';
+    if (scope !== 'device' && scope !== 'interface') {
+      c.error(get(m, 'scope') as YNode, cpath + '.scope', `"${scope}" is no scope: device or interface`);
+      return;
+    }
+    const type = r.reqStr(m, 'type', cpath, 20);
+    let t: CustomSettingDef['type'];
+    if (type === 'bool') t = { kind: 'bool' };
+    else if (type === 'text') t = { kind: 'text', text: 'line', max: SETTINGS_LIMITS.line };
+    else if (type === 'number') {
+      const min = r.int(get(m, 'min'), cpath + '.min', 0, 2147483647, 'minimum');
+      const max = r.int(get(m, 'max'), cpath + '.max', 0, 2147483647, 'maximum');
+      t = { kind: 'number', min: min === undefined ? 0 : min, max: max === undefined ? 2147483647 : max };
+      if (t.min > t.max) c.error(m, cpath + '.min', `min ${t.min} is above max ${t.max}`);
+    } else if (type === 'enum') {
+      const values: string[] = [];
+      r.list(get(m, 'values'), cpath + '.values').forEach((it, k) => {
+        const v = r.str(it, `${cpath}.values[${k}]`, 64);
+        if (v !== undefined && v.trim() && values.indexOf(v.trim()) < 0) values.push(v.trim());
+      });
+      if (!values.length) {
+        c.error(m, cpath + '.values', 'an enum setting needs its values', { key: 'values' });
+        return;
+      }
+      t = { kind: 'enum', values };
+    } else {
+      if (type !== undefined) c.error(get(m, 'type') as YNode, cpath + '.type', `"${type}" is no custom setting type: bool, enum, number or text`);
+      return;
+    }
+    const applies: SettingsClass[] = [];
+    r.list(get(m, 'applies'), cpath + '.applies', true).forEach((it, k) => {
+      const v = r.str(it, `${cpath}.applies[${k}]`, 20);
+      if (v === undefined) return;
+      if ((SETTINGS_CLASSES as readonly string[]).indexOf(v) < 0) c.error(it, cpath + '.applies', `"${v}" is no device class: ${SETTINGS_CLASSES.join(', ')}`);
+      else if (applies.indexOf(v as SettingsClass) < 0) applies.push(v as SettingsClass);
+    });
+    const d: CustomSettingDef = { id, label, scope, type: t, applies };
+    const desc = r.field(m, 'description', cpath, 2000);
+    if (desc !== undefined) d.description = desc;
+    out.push(d);
+  });
+  return out;
+}
+
+function readRoles(r: Reader, c: Ctx, top: YMap): CustomRole[] {
+  const out: CustomRole[] = [];
+  const items = r.list(get(top, 'roles'), 'roles');
+  if (items.length > SETTINGS_LIMITS.roles) c.error(items[SETTINGS_LIMITS.roles], 'roles', `too many roles: at most ${SETTINGS_LIMITS.roles}`);
+  items.slice(0, SETTINGS_LIMITS.roles).forEach((n, i) => {
+    const path = `roles[${i}]`;
+    const m = r.map(n, path);
+    if (!m) return;
+    r.keys(m, SCHEMA.role, path);
+    const id = r.id(m, path, ID_RE, 'role id');
+    if (!id) return;
+    const rpath = 'roles.' + id;
+    if (BUILTIN_ROLES.some((b) => b.id === id)) {
+      c.error(get(m, 'id') as YNode, rpath + '.id', `"${id}" is a built-in role: give a custom role an id of its own (base: ${id} starts from it)`);
+      return;
+    }
+    if (out.some((x) => x.id === id)) {
+      c.error(get(m, 'id') as YNode, rpath + '.id', `duplicate role id "${id}"`);
+      return;
+    }
+    const role: CustomRole = { id, add: [], remove: [], hints: new Map() };
+    const label = r.field(m, 'label', rpath, 200);
+    if (label !== undefined) role.label = label;
+    const desc = r.field(m, 'description', rpath, 2000);
+    if (desc !== undefined) role.description = desc;
+    const base = r.field(m, 'base', rpath, 64);
+    if (base !== undefined) {
+      if (!BUILTIN_ROLES.some((b) => b.id === base)) c.error(get(m, 'base') as YNode, rpath + '.base', `"${base}" is no built-in role: ${BUILTIN_ROLES.map((b) => b.id).join(', ')}`);
+      else role.base = base;
+    }
+    for (const k of ['add', 'remove'] as const) {
+      r.list(get(m, k), `${rpath}.${k}`, true).forEach((it, j) => {
+        const v = r.str(it, `${rpath}.${k}[${j}]`, 64);
+        if (v === undefined) return;
+        if ((PERMISSION_IDS as readonly string[]).indexOf(v) < 0) c.error(it, `${rpath}.${k}`, `"${v}" is no permission${suggest(v, PERMISSION_IDS, 12)}`);
+        else if (role[k].indexOf(v) < 0) role[k].push(v);
+      });
+    }
+    const both = role.add.filter((p) => role.remove.indexOf(p) >= 0);
+    if (both.length) c.error(m, rpath, `${both.join(', ')} is both added and removed`);
+    const hn = get(m, 'vendor_hints');
+    if (!isNull(hn)) {
+      const hm = r.map(hn, rpath + '.vendor_hints');
+      if (hm)
+        hm.entries.forEach((e, k) => {
+          if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(k)) {
+            c.error(hm, `${rpath}.vendor_hints.${k}`, `"${k}" is no vendor name: lower-case letters, digits and "-" (cisco-ios, junos)`, { key: k, line: e.keyLine });
+            return;
+          }
+          const v = r.str(e.value, `${rpath}.vendor_hints.${k}`, 255);
+          if (v === undefined) return;
+          const bad = textProblems(v, 255).find((p) => p.severity === 'error');
+          if (bad) c.error(e.value, `${rpath}.vendor_hints.${k}`, bad.message);
+          else role.hints.set(k, v);
+        });
+    }
+    if (!role.base && !role.add.length) c.warn(m, rpath, `the role "${id}" has no permissions: give it a base or permissions to add`);
+    out.push(role);
+  });
+  return out;
+}
+
+/** The model's own setting definitions and profiles (top level); read before the devices' settings. */
+export function readSettingsTop(r: Reader, c: Ctx, top: YMap, model: Model): void {
+  model.customSettings = readCustomSettings(r, c, top);
+  model.roles = readRoles(r, c, top);
+  const roleKnown = (id: string): boolean => !!roleOf(id, model.roles);
+  model.configProfiles = readProfiles(r, c, top, 'config_profiles', model.customSettings, roleKnown);
+  model.portProfiles = readProfiles(r, c, top, 'port_profiles', model.customSettings, roleKnown);
+}
+
+/** The settings keys of one interface (`profiles`, `settings`, x-<vendor>). */
+function readIfaceSettings(r: Reader, c: Ctx, m: YMap, path: string, model: Model, dev: Device, iface: Interface): void {
+  const cls = settingsClass(dev);
+  const what = `${dev.id}:${iface.id}`;
+  const pn = get(m, 'profiles');
+  const sn = get(m, 'settings');
+  if (!cls && (!isNull(pn) || !isNull(sn))) {
+    c.error((pn || sn) as YNode, path + '.settings', `${dev.id} is no router or switch: the settings catalog applies to routers and switches only`);
+    return;
+  }
+  const profiles = idList(r, c, pn, path + '.profiles', (id) => model.portProfiles.some((p) => p.id === id), 'port profile', SETTINGS_LIMITS.profilesPerObject);
+  if (profiles) iface.profiles = profiles;
+  const vals = readValues(r, c, sn, path + '.settings', { scopes: ['interface'], cls, what, homes: true }, model.customSettings);
+  if (vals) iface.settings = vals;
+  const v = readVendor(r, c, m, path);
+  if (v) iface.vendor = v;
+}
+
+/**
+ * The devices' and interfaces' settings keys, after the model is built (profiles, roles and custom settings are
+ * known); then the cross-checks.
+ */
+export function readDeviceSettings(r: Reader, c: Ctx, top: YMap, model: Model): void {
+  const roleKnown = (id: string): boolean => !!roleOf(id, model.roles);
+  r.list(get(top, 'devices'), 'devices').forEach((n, i) => {
+    if (n.kind !== 'map') return;
+    const idn = get(n, 'id');
+    const id = idn && idn.kind === 'scalar' && idn.value !== null ? String(idn.value) : '';
+    const dev = model.index.devices.get(id);
+    if (!dev) return;
+    const path = `devices.${id}`;
+    const cls = settingsClass(dev);
+    const pn = get(n, 'profiles');
+    const sn = get(n, 'settings');
+    const un = get(n, 'users');
+    if (!cls) {
+      if (!isNull(pn) || !isNull(sn) || !isNull(un)) c.error((pn || sn || un) as YNode, path, `${id} is no router or switch: profiles, settings and users apply to routers and switches only`);
+    } else {
+      const profiles = idList(r, c, pn, path + '.profiles', (x) => model.configProfiles.some((p) => p.id === x), 'device profile', SETTINGS_LIMITS.profilesPerObject);
+      if (profiles) dev.profiles = profiles;
+      const vals = readValues(r, c, sn, path + '.settings', { scopes: ['device', 'vlan', 'interface'], cls, what: `${CLASS_LABEL[cls].toLowerCase().replace('layer', 'Layer')} ${id}`, homes: false }, model.customSettings);
+      if (vals) dev.settings = vals;
+      const users = readUsers(r, c, un, path + '.users', roleKnown);
+      if (users) dev.users = users;
+    }
+    const v = readVendor(r, c, n, path);
+    if (v) dev.vendor = v;
+    for (const key of ['interfaces', 'logical_interfaces']) {
+      const list = get(n, key);
+      if (!list || list.kind !== 'seq') continue;
+      list.items.forEach((inode, k) => {
+        if (inode.kind !== 'map') return;
+        const iid = get(inode, 'id');
+        const ifid = iid && iid.kind === 'scalar' && iid.value !== null ? String(iid.value) : '';
+        const iface = deviceInterfaces(dev).find((x) => x.id === ifid);
+        if (iface) readIfaceSettings(r, c, inode, `${path}.${key}[${k}]`, model, dev, iface);
+      });
+    }
+    void i;
+    if (cls) crossChecks(c, n, path, model, dev);
+  });
+}
+
+/** Warnings and errors that need the effective values. */
+function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): void {
+  const eff = effectiveSettings(model, dev);
+  const users = effectiveUsers(model, dev);
+  const at = (get(n, 'settings') || get(n, 'profiles') || n) as YNode;
+  if (users.length && !users.some((u) => {
+    const role = roleOf(u.user.role, model.roles);
+    return !!role && role.permissions.indexOf('users.manage') >= 0;
+  }))
+    c.warn((get(n, 'users') || at) as YNode, path + '.users', `${dev.id} has local users but none may manage users (an admin or security-admin): nobody could change them`);
+  const ssh = eff.get('management.ssh');
+  if (ssh && ssh.value === true && !users.length && !eff.has('aaa.servers')) c.warn(at, path + '.settings', `${dev.id} accepts SSH but has no local user and no AAA server: nobody can log in`);
+  const mi = eff.get('management.interface');
+  if (mi && !deviceInterfaces(dev).some((x) => x.id === mi.value)) c.error(at, path + '.settings', `management.interface: "${String(mi.value)}" is no interface of ${dev.id}`);
+  const mv = eff.get('management.vrf');
+  if (mv && !deviceInterfaces(dev).some((x) => x.vrf === mv.value)) c.warn(at, path + '.settings', `management.vrf: no interface of ${dev.id} is in the VRF "${String(mv.value)}"`);
+  // PortFast on a port cabled to a switch or a router (an uplink): a loop is not blocked at once
+  for (const iface of dev.interfaces) {
+    const pf = effectiveSettings(model, dev, iface.id).get('l2.portfast');
+    if (!pf || pf.value !== true) continue;
+    const link = model.links.find((l) => (l.a.device === dev.id && l.a.iface === iface.id) || (l.b.device === dev.id && l.b.iface === iface.id));
+    if (!link) continue;
+    const far = link.a.device === dev.id && link.a.iface === iface.id ? link.b.device : link.a.device;
+    const fd = model.index.devices.get(far);
+    const fc = fd ? settingsClass(fd) : null;
+    if (fc) c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${CLASS_LABEL[fc].toLowerCase().replace('layer', 'Layer')} ${far}: an uplink is no edge port`);
+  }
+}

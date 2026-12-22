@@ -1,4 +1,5 @@
 /** Validated, typed network model produced from the YAML input. */
+import type { CustomRole, CustomSettingDef, LocalUser, SettingValues, SettingsProfile } from './settings-catalog';
 import type { ServiceRegistry } from './services';
 import type { RoutingPolicy } from './routing-policy';
 import type { NetPolicy } from './net-policy';
@@ -210,6 +211,12 @@ export interface Interface {
   description?: string;
   attrs: Attrs;
   line: number;
+  /** its port profiles (`profiles:`), in order: a later one wins, the port's own settings over all */
+  profiles?: string[];
+  /** its own interface-scope setting values (`settings:`), by catalog id */
+  settings?: SettingValues;
+  /** x-<vendor> passthrough blocks, as written */
+  vendor?: Map<string, Map<string, string>>;
 }
 
 /** A port without a network stack (`stack: opaque`): USB, serial, a bus or backplane port. Nothing but its id and descriptions. */
@@ -375,6 +382,14 @@ export interface Device {
   policy?: NetPolicy;
   /** its communication matrix as written (`communication_matrix:`, model/ruleset.ts), in order */
   commMatrix?: RulesetRow[];
+  /** its device profiles (`profiles:`, model/settings-catalog.ts), in order: a later one wins, the device's own settings over all */
+  profiles?: string[];
+  /** its own setting values (`settings:`), by catalog id; absent when none are written */
+  settings?: SettingValues;
+  /** its local users (`users:`), each with a role and a secret reference only */
+  users?: LocalUser[];
+  /** x-<vendor> passthrough blocks (`x-cisco-ios:` …), as written, never validated */
+  vendor?: Map<string, Map<string, string>>;
   /** its NAT rules as written (`nat_rules:`), in order */
   natRules?: RulesetRow[];
   /**
@@ -1188,6 +1203,11 @@ export interface Model {
   demands: Demand[];
   /** shared-failure domains (analysis data: what-if conditions) */
   failureDomains: FailureDomain[];
+  /** device profiles (`config_profiles:`), port profiles (`port_profiles:`), custom settings and custom roles (model/settings-catalog.ts) */
+  configProfiles: SettingsProfile[];
+  portProfiles: SettingsProfile[];
+  customSettings: CustomSettingDef[];
+  roles: CustomRole[];
   /** saved architecture expectations (analysis data: checked, never change the network objects) */
   expectations: Expectation[];
   /** saved experiments (`experiments:`, model/experiments.ts) */
