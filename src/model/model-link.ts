@@ -93,8 +93,11 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
  */
 const INFLATE_SLICE = 1024;
 
-/** The inflated bytes, or null when the output passes `cap` (the stream is stopped there); throws on a bad stream. */
-async function inflate(bytes: Uint8Array, cap: number): Promise<Uint8Array | null> {
+/**
+ * The inflated bytes, or null when the output passes `cap` (the stream is stopped there); throws on a bad stream.
+ * Also the zip reader's inflate (model/zip.ts): a workbook is untrusted input as a link is.
+ */
+export async function inflate(bytes: Uint8Array, cap: number): Promise<Uint8Array | null> {
   const ds = new DecompressionStream('deflate-raw');
   const w = ds.writable.getWriter();
   let stopped = false;

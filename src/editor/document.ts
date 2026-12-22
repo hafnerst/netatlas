@@ -2137,6 +2137,54 @@ export class ModelDoc {
   }
 
   /**
+   * The rows of an ordered list of maps (a ruleset) as written: each row's keys and their scalar text, in file order
+   * (a nested value is left out). No list: no rows.
+   */
+  rowsAt(listPath: Path): Array<Array<[string, string]>> {
+    const n = this.get(listPath);
+    if (!n || n.kind !== 'seq') return [];
+    return n.items.map((it) => {
+      const out: Array<[string, string]> = [];
+      if (it.kind === 'map') it.entries.forEach((e, k) => {
+        const t = scalarText(e.value);
+        if (t !== undefined) out.push([k, t]);
+      });
+      return out;
+    });
+  }
+
+  /**
+   * Write a whole ordered list of maps (a ruleset) as ONE undo step with `label`: the list is replaced by new rows (flow
+   * maps, empty cells left out), so a bulk edit, a move or an import is one step however many rows it touches. The
+   * public operations each make a step of their own (`change()` does not nest), so a bulk operation writes with this one.
+   * With no rows the key is removed. `order` is the key order of the owner map when the key is new.
+   */
+  replaceRows(listPath: Path, rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>, label: string, order?: string[]): void {
+    this.replaceRowLists([{ path: listPath, rows, order }], label);
+  }
+
+  /** Several whole lists (a device's matrix and its NAT rules) in ONE undo step: the hosts view changes both. */
+  replaceRowLists(lists: ReadonlyArray<{ path: Path; rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>; order?: string[] }>, label: string): void {
+    this.change(
+      label,
+      () => {
+        for (const { path: listPath, rows, order } of lists) {
+          if (!rows.length) {
+            this.removeAt(listPath);
+            continue;
+          }
+          const items = rows.map((r) => mapNode(r.filter(([, v]) => v !== '').map(([k, v]) => [k, strNode(v)] as [string, YNode]), true));
+          const cur = this.get(listPath);
+          const seq = seqNode(items, false);
+          if (cur) keepTrivia(cur, seq);
+          this.setAt(listPath, seq, order || this.orderFor(listPath.slice(0, -1)));
+        }
+      },
+      { layout: false },
+    );
+  }
+
+  /**
    * A short list written as comma-separated text (a policy rule's sources,
    * its interfaces): one item stays a scalar, several a flow list, none
    * removes the key. One undo step.

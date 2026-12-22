@@ -29,6 +29,22 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   Every field has an explanation (the editor's tooltips, FORMAT.md's
   legend). An empty field is never ANY: it is a warning, and the row is not
   evaluated until it is filled in.
+- **The ruleset editor.** A device's ACL / firewall policy card shows each
+  ruleset as one line (rows and problems) and **Configure entries…** opens
+  the rows in a full-window editor: a windowed table that stays fast with
+  thousands of rows, keyboard navigation, editing in place (drop-downs for
+  the closed lists, suggestions for hosts and interfaces), multi-cell paste
+  from a spreadsheet (cells are only ever text), search, column filters and
+  sorting as views that never change the evaluation order, insert,
+  duplicate, move up and down and move to a position, and delete, move and
+  bulk edit with the rows they touch (selected, filtered or all) counted and
+  previewed first. Errors and empty fields are marked in the cell, **Next
+  problem** jumps to them, **Legend** explains every field. The editor works
+  on a draft: nothing reaches the model before **Apply**, which is one undo
+  step; Cancel or Esc leaves it as it was. During a simulation or in a
+  view-only link it opens read-only. A trace or diagnosis that names the
+  deciding row opens the editor on that row.
+- **Hosts in the ruleset editor.** "Hosts…" lists the hosts the matrix and the NAT rules of a device name, with their addresses kept apart by kind (source or destination, public NAT address, translation target) and shape (exact, prefix, ANY). "Rename host" changes names only and "Change address" changes address cells only; each is previewed first, goes into the draft as one step over both rulesets and is one undo step after Apply. A name is never merged with another by label or address alone, a label with several addresses is shown as a conflict, and host cells that hold an address get proposed device names to tick. The review of changes is a shared plan view (added, changed, removed, moved, unchanged, in conflict, with before → after).
 - **The communication matrix is evaluated** by the one policy engine of
   Trace path, the checks and the simulation: addresses, ports, protocol
   (TCP, UDP, ICMP type and code, IPV4 / IPV6 for every protocol of that

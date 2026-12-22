@@ -47,6 +47,12 @@ import { deviceConfigDialog } from './device-config-dialog';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
+import { openRulesetEditor } from './ruleset-editor';
+import { exchangePanel } from './ruleset-exchange';
+import { MATRIX_SPEC, NAT_SPEC, RulesetSpec } from '../model/grid-columns';
+import { addressOwners, hostRefOf, rulesetCtx } from '../model/ruleset-ctx';
+import { GridRow } from '../model/grid-draft';
+import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
@@ -212,7 +218,12 @@ export class App {
       editLock: () => this.editLock(),
       simCtl: () => this.simCtl,
       workspace: () => this.workspace(),
-      revealPolicy: (dev, rule) => this.editor.revealPolicy(dev, rule),
+      revealPolicy: (dev, rule) => {
+        const ok = this.editor.revealPolicy(dev, rule);
+        // a decision by a row: the ruleset editor opens on that row (the default action stays in the Inspector card)
+        if (ok && rule !== 'default') void this.openRulesetEditor(rule.indexOf('nat-') === 0 ? 'nat_rules' : 'communication_matrix', dev, rule);
+        return ok;
+      },
       renderSide: () => this.renderSide(),
       applyHighlight: () => this.applyHighlight(),
       updateChrome: () => this.updateChrome(),
@@ -238,6 +249,7 @@ export class App {
       placeHint: (anchor) => this.placeHint(anchor),
       dialog: (o) => this.dialog(o),
       toast: (m) => this.toast(m),
+      openRulesets: (kind, device) => void this.openRulesetEditor(kind, device),
       openDoc: (href) => this.openDocLink(href),
       deviceView: (id) => this.openDeviceView(id),
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
@@ -3019,6 +3031,129 @@ export class App {
     } finally {
       if (row) row.classList.remove('acting');
     }
+  }
+
+  /**
+   * A hidden entry point of the ruleset editor (PR 4 wires the Inspector's "Configure entries…" to it): the device's
+   * `communication_matrix` or `nat_rules` in the full-window editor. Resolves 'applied', 'cancelled' or a reason it did not open.
+   */
+  async openRulesetEditor(feature: RulesetKind, deviceId: string, focusId?: string): Promise<string> {
+    const md = this.mdoc;
+    const model = this.session ? this.session.model : null;
+    if (!md || !model) return 'no model';
+    const di = model.devices.findIndex((d) => d.id === deviceId);
+    if (di < 0) return 'no such device';
+    const dev = model.devices[di];
+    const spec = feature === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
+    const path = ['devices', di, feature];
+    const elsewhere = md.rulesetIds().slice();
+    // the rows of one list as the draft takes them; a row with no id, or the second row with one id, gets a new one in the draft
+    // (the editor shows it as a change); the list's own ids leave `elsewhere` (ids are unique per model, so the others' stay)
+    const draftRows = (kind: RulesetKind, fix: boolean): GridRow[] => {
+      const lp = ['devices', di, kind];
+      const own = md.rowsAt(lp);
+      const idOf = (r: Array<[string, string]>): string => (r.find(([k]) => k === 'id') || ['', ''])[1];
+      if (fix) for (const id of own.map(idOf).filter((x) => x)) {
+        const at = elsewhere.indexOf(id);
+        if (at >= 0) elsewhere.splice(at, 1);
+      }
+      const seen = new Set<string>();
+      const missing = own.filter((r) => {
+        const id = idOf(r);
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          return false;
+        }
+        return true;
+      }).length;
+      const fresh = nextIds(kind, md.rulesetIds().concat(Array.from(seen)), missing);
+      const used = new Set<string>();
+      let f = 0;
+      return own.map((r) => {
+        let id = idOf(r);
+        if (!id || used.has(id)) id = fresh[f++];
+        used.add(id);
+        const cells: { [c: string]: string } = {};
+        for (const [k, v] of r) if (k !== 'id') cells[k] = v;
+        return { id, cells };
+      });
+    };
+    const rows = draftRows(feature, true);
+    const otherKind: RulesetKind = feature === 'nat_rules' ? 'communication_matrix' : 'nat_rules';
+    const otherRows = draftRows(otherKind, false);
+    const otherPath = ['devices', di, otherKind];
+    const otherSpec = otherKind === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
+    const toEntriesOf = (sp: RulesetSpec) => (r: GridRow): Array<[string, string]> => {
+      const ids = sp.columns.map((c) => c.id);
+      const out: Array<[string, string]> = [['id', r.id]];
+      for (const c of ids) if (c !== 'id' && r.cells[c]) out.push([c, r.cells[c]]);
+      for (const k of Object.keys(r.cells)) if (ids.indexOf(k) < 0) out.push([k, r.cells[k]]);
+      return out;
+    };
+    const toEntries = toEntriesOf(spec);
+    const ifaces = dev.interfaces.concat(dev.logical);
+    const pol = dev.policy;
+    const state = feature === 'communication_matrix' ? (!pol ? 'no policy written: not evaluated' : pol.enabled === undefined ? 'enabled not stated: not evaluated' : pol.enabled ? 'enabled' : 'disabled (rows kept, not in effect)') : dev.appServices && dev.appServices.get('nat') ? 'NAT service present' : 'no NAT service: not simulated';
+    const version = md.version;
+    const suggest = (col: { kind: string }, filter: string): Array<{ value: string; detail?: string }> => {
+      const f2 = filter.trim().toLowerCase();
+      const all: Array<{ value: string; detail?: string }> = [{ value: 'ANY', detail: 'any' }];
+      if (col.kind === 'host') {
+        for (const d of model.devices) all.push({ value: d.id, detail: 'Device' });
+        for (const n of model.networks) all.push({ value: n.id, detail: 'Network' + (n.cidr ? ' · ' + n.cidr : '') });
+      }
+      for (const i of ifaces) all.push({ value: i.id, detail: 'Interface' });
+      for (const z of dev.policy ? dev.policy.zones : []) all.push({ value: z.name, detail: 'Zone' });
+      return all.filter((x) => !f2 || x.value.toLowerCase().indexOf(f2) >= 0);
+    };
+    const res = await openRulesetEditor({
+      doc: this.doc,
+      spec,
+      device: dev.id,
+      stateText: state,
+      rows,
+      focusId,
+      elsewhere,
+      ctx: rulesetCtx(model, dev),
+      other: otherRows.length ? { spec: otherSpec, rows: otherRows } : undefined,
+      hosts: { ref: (t) => hostRefOf(model, t), owners: addressOwners(model) },
+      readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+      version,
+      currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
+      suggest: suggest as never,
+      apply: (out, label, twin) => {
+        const lists = [{ path, rows: out.map(toEntries) }];
+        if (twin) lists.push({ path: otherPath, rows: twin.map(toEntriesOf(otherSpec)) });
+        md.replaceRowLists(lists, label);
+        this.afterEdit();
+      },
+      dialog: (o) => this.dialog(o),
+      // Export… / Import… (src/ui/ruleset-exchange.ts): the model's rows, an import written as one undo step
+      exchange: {
+        panel: (which, selectedIds, close) =>
+          exchangePanel(
+            {
+              doc: this.doc,
+              kind: feature,
+              device: dev.id,
+              rows: () => md.rowsAt(path).map((r) => Object.fromEntries(r) as RulesetRow),
+              readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+              write: (out, label) => {
+                const ids = columnIds(feature);
+                md.replaceRows(path, out.map((r) => [['id', r.id || ''] as [string, string]].concat(ids.filter((c) => r[c]).map((c) => [c, String(r[c])] as [string, string]), Object.keys(r).filter((k) => k !== 'id' && ids.indexOf(k) < 0 && r[k]).map((k) => [k, String(r[k])] as [string, string]))), label);
+                this.afterEdit();
+              },
+              newIds: (n) => nextIds(feature, md.rulesetIds(), n),
+            },
+            which,
+            selectedIds,
+            close,
+          ),
+      },
+    });
+    // an import wrote new rows into the model: the editor opens again over them
+    if (res === 'reload') return this.openRulesetEditor(feature, deviceId);
+    return res;
   }
 
   toast(msg: string): void {

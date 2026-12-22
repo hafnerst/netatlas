@@ -50,3 +50,19 @@ export function rulesetCtx(model: Model, dev: Device): RulesetDeviceCtx {
   };
 }
 
+
+/** The devices of the model that hold an address (written on an interface), for naming a bare address in a row. */
+export function addressOwners(model: Model): (address: string) => string[] {
+  const by = new Map<string, string[]>();
+  for (const dv of model.devices) {
+    for (const i of deviceInterfaces(dv)) {
+      for (const t of i.addresses) {
+        const a = t.split('/')[0];
+        if (!parseAddress(a)) continue;
+        const list = by.get(a) || by.set(a, []).get(a)!;
+        if (list.indexOf(dv.id) < 0) list.push(dv.id);
+      }
+    }
+  }
+  return (address) => (by.get(address.split('/')[0]) || []).slice();
+}
