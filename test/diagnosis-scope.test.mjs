@@ -6,7 +6,7 @@
 // session's silence is "because its packets were dropped" only when each of its messages has its own recorded drop.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model, withClock } from './helpers.mjs';
+import { load, model, withClock, rowPolicy } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
 const C = load('analysis/communication.js');
@@ -367,7 +367,7 @@ test('MQTT retention keeps records still open: a publication waiting for its PUB
 // ------------------------------------------------------------------ prerequisites: recorded identity, not a first path or a count
 
 // h1 — r1 ==(gre, gre2: two tunnels through fw)== r2 — h2; fw lets only r1's packets through, so neither tunnel comes up
-const TWO = `netatlas: 1
+const TWOF = (rows) => `netatlas: 1
 title: two tunnels
 devices:
   - {id: h1, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
@@ -379,12 +379,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
-    policy:
-      default: deny
-      stateful: false
-      rules:
-        - {action: permit, source: r1, destination: r2}
-  - id: r2
+${rowPolicy('deny', rows, ', stateful: false')}  - id: r2
     type: router
     interfaces: [{id: wan, ip: 203.0.113.1/30}, {id: lan, ip: 10.2.0.1/24}]
     logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.2/30, source: wan, destination: 198.51.100.1}, {id: tun1, type: tunnel, ip: 172.16.1.2/30, source: wan, destination: 198.51.100.1}]
@@ -399,6 +394,7 @@ relations:
   - {id: gre, protocol: gre, endpoints: ["r1:tun0", "r2:tun0"], attrs: {key: 1}}
   - {id: gre2, protocol: gre, endpoints: ["r1:tun1", "r2:tun1"], attrs: {key: 2}}
 `;
+const TWO = TWOF([{ 's-host': 'r1', 's-ip': '198.51.100.1/32', 'd-host': 'r2', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }]);
 
 const chainText = (d) => d.chain.map((l) => `[${l.rel}] ${l.text}`).join('\n');
 
@@ -484,7 +480,7 @@ test('a session’s silence by identity: each message with a drop of its own is 
 });
 
 test('the real session that went down: its silence is the cause only with every message of the interval dropped, said by identity', () => {
-  const m = model(TWO.replace('        - {action: permit, source: r1, destination: r2}', '        - {action: permit, source: r1, destination: r2}\n        - {action: permit, source: r2, destination: r1}'));
+  const m = model(TWOF([{ 's-host': 'r1', 's-ip': '198.51.100.1/32', 'd-host': 'r2', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }, { 's-host': 'r2', 's-ip': '203.0.113.1/32', 'd-host': 'r1', 'd-ip': '198.51.100.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }]));
   const s = new S.Simulation(m);
   s.runTo(30000);
   assert.equal(s.sessions('r1', 'gre')[0].state, 'Up');

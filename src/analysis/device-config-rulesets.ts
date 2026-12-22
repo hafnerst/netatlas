@@ -1,0 +1,155 @@
+/**
+ * The features block of a device configuration: the ACL / firewall feature
+ * (`policy`), the NAT feature and the two rulesets, from the rulesets contract
+ * (model/ruleset.ts). It is a FeatureProvider's core (analysis/device-config.ts),
+ * pure over a small input, so it does not depend on how the model stores the
+ * rows: the adapter from a Model builds `RulesetFeatureInput` for one device.
+ *
+ * What it writes: a feature's state (`enabled`, never defaulted), its settings,
+ * and every row of both rulesets in AUTHORED ORDER (order is the rules'
+ * meaning; they are never sorted), each cell in the contract's spelling; an
+ * empty cell is left out (empty is not ANY). What it never does: evaluate,
+ * reorder, merge or repair a row.
+ *
+ * It BLOCKS the export (leaving it out could change the policy) when:
+ *   - a feature the device has does not state `enabled`;
+ *   - an ACL / firewall feature has no `default_action`;
+ *   - rows exist but their feature does not (nobody owns them);
+ *   - a row has an error (bad grammar, a reference that does not resolve,
+ *     DENY_REDIRECT without a physical egress, a missing or wrong id);
+ *   - an id is used twice.
+ * It only REPORTS (not_represented): a row with an empty field that should be
+ * filled in (not evaluated), host bits in a prefix, and a row the simulation
+ * does not take (`matchingGaps`).
+ */
+import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
+import { rulesetCtx } from '../model/ruleset-ctx';
+import type { Device, Model } from '../model/types';
+import type { DcFinding, DcObj, DcValue, FeatureBlock } from './device-config';
+
+export interface RulesetFeatureInput {
+  /** the ACL / firewall feature, when the device has one */
+  policy?: {
+    enabled?: boolean;
+    defaultAction?: string;
+    stateful?: boolean;
+    zones: ReadonlyArray<{ name: string; interfaces: readonly string[] }>;
+    filterGroups: ReadonlyArray<{ name: string; bind: ReadonlyArray<{ at: string; dir: string }> }>;
+  };
+  /** the NAT feature, when the device has one */
+  nat?: { enabled?: boolean; inside: readonly string[]; outside: readonly string[] };
+  rows: { [k in RulesetKind]: readonly RulesetRow[] };
+  /** every row id of the whole model, with repeats: an id is unique per model */
+  allIds: Iterable<string>;
+  ctx: RulesetDeviceCtx;
+}
+
+const pairs = (e: Array<[string, DcValue | undefined]>): DcObj => ({ entries: e.filter((x): x is [string, DcValue] => x[1] !== undefined) });
+
+function rowObj(kind: RulesetKind, row: RulesetRow): DcObj {
+  const e: Array<[string, DcValue | undefined]> = [['id', row.id]];
+  for (const c of COLUMNS[kind]) {
+    const t = cellText(row[c.id]);
+    if (t !== '') e.push([c.id, canonicalCell(kind, c.id, t)]);
+  }
+  return pairs(e);
+}
+
+/** The features block of one device. */
+export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
+  const blockers: DcFinding[] = [];
+  const notRepresented: DcFinding[] = [];
+  const entries: Array<[string, DcValue]> = [];
+  const cm = input.rows.communication_matrix;
+  const nat = input.rows.nat_rules;
+
+  const counts = new Map<string, number>();
+  for (const id of input.allIds) counts.set(id, (counts.get(id) || 0) + 1);
+
+  // the features: their state is never defaulted
+  const p = input.policy;
+  if (p) {
+    if (p.enabled === undefined) blockers.push({ what: 'policy.enabled', why: 'the ACL / firewall feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
+    if (p.defaultAction === undefined) blockers.push({ what: 'policy.default_action', why: 'the ACL / firewall feature has no default action (allow or deny); none is ever assumed' });
+    entries.push([
+      'policy',
+      pairs([
+        ['enabled', p.enabled],
+        ['default_action', p.defaultAction],
+        ['stateful', p.stateful],
+        ['zones', p.zones.length ? p.zones.map((z) => pairs([['name', z.name], ['interfaces', z.interfaces.slice().sort()]])) : undefined],
+        ['filter_groups', p.filterGroups.length ? p.filterGroups.map((g) => pairs([['name', g.name], ['bind', g.bind.map((b) => pairs([['at', b.at], ['dir', b.dir]]))]])) : undefined],
+      ]),
+    ]);
+  } else if (cm.length) blockers.push({ what: 'communication_matrix', why: 'the device has communication matrix rows but no ACL / firewall feature that owns them' });
+  const n = input.nat;
+  if (n) {
+    if (n.enabled === undefined) blockers.push({ what: 'nat.enabled', why: 'the NAT feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
+    entries.push(['nat', pairs([['enabled', n.enabled], ['inside', n.inside.length ? n.inside.slice().sort() : undefined], ['outside', n.outside.length ? n.outside.slice().sort() : undefined]])]);
+  } else if (nat.length) blockers.push({ what: 'nat_rules', why: 'the device has NAT rows but no NAT feature that owns them' });
+
+  // the rows
+  for (const kind of ['communication_matrix', 'nat_rules'] as RulesetKind[]) {
+    const rows = input.rows[kind];
+    for (const row of rows) {
+      const id = cellText(row.id);
+      const at = (col: string): string => `${kind}.${id || '(no id)'}.${col}`;
+      for (const pr of allProblems(kind, row, input.ctx)) {
+        if (pr.severity === 'error') blockers.push({ what: at(pr.column), why: pr.message });
+        else notRepresented.push({ what: at(pr.column), why: `${pr.message} (the row is exported as written; empty is never ANY)` });
+      }
+      if (kind === 'communication_matrix' && parseEnum(ACTIONS, row.action || '') === 'DENY_REDIRECT' && cellText(row.egress) === '') blockers.push({ what: at('egress'), why: 'DENY_REDIRECT needs its target: a physical port of the device in egress' });
+      if (id !== '' && (counts.get(id) || 0) > 1) blockers.push({ what: `${kind}.${id}.id`, why: `the id "${id}" is used by more than one row; an id is unique in the model` });
+      for (const g of matchingGaps(kind, row)) notRepresented.push({ what: at('row'), why: `${kind === 'nat_rules' ? 'not simulated' : 'not evaluated'}: ${g}` });
+    }
+    if (rows.length) entries.push([kind, rows.map((r) => rowObj(kind, r))]);
+  }
+  return { entries, blockers, notRepresented };
+}
+
+/** Does a row's address cell pin one of the host's addresses (its address part equals one of them)? Then the name is no longer ambiguous. */
+function pinned(cell: string | undefined, addresses: readonly string[]): boolean {
+  const a = cellText(cell).split('/')[0];
+  return addresses.some((x) => x.split('/')[0] === a);
+}
+
+/**
+ * The features block of a device from the model: the rows as written, the state and settings of the ACL / firewall and
+ * NAT features, and what blocks. Blocks besides the rows' own (see rulesetFeatures):
+ *   - a host name in a row that stands for several addresses, when the row's address does not pin one of them (the name
+ *     would not say which address the row means);
+ *   - what the document cannot carry yet and that acts as policy: the inspection's `block` list and a Security gateway's
+ *     separation rules.
+ */
+export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
+  const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
+  const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
+  const allIds: string[] = [];
+  for (const d of model.devices) for (const r of (d.commMatrix || []).concat(d.natRules || [])) if (r.id) allIds.push(r.id);
+  const pol = dev.policy;
+  const ctx = rulesetCtx(model, dev);
+  const out = rulesetFeatures({
+    policy: pol ? { enabled: pol.enabled, defaultAction: pol.defaultAction, stateful: pol.stateful, zones: pol.zones, filterGroups: pol.filterGroups } : undefined,
+    nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, inside: list(nat.values.inside), outside: list(nat.values.outside) } : undefined,
+    rows: { communication_matrix: dev.commMatrix || [], nat_rules: dev.natRules || [] },
+    allIds,
+    ctx,
+  });
+  const blockers = out.blockers.slice();
+  const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
+  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
+  if (dev.separation && dev.separation.rules.length) blockers.push({ what: 'services.separation.rules', why: 'a Security gateway’s transfer rules act as policy and have no rows yet: the document cannot carry them' });
+  // a host name that stands for several addresses
+  for (const [kind, rows] of [['communication_matrix', dev.commMatrix || []], ['nat_rules', dev.natRules || []]] as Array<[RulesetKind, RulesetRow[]]>) {
+    for (const row of rows) {
+      for (const [host, ip] of kind === 'communication_matrix' ? [['s-host', 's-ip'], ['d-host', 'd-ip']] : [['s-host', 'nat-ip'], ['d-host', 'translation-ip']]) {
+        const t = cellText(row[host]);
+        const ref = t !== '' && ctx.host ? ctx.host(t) : null;
+        if (ref && ref.addresses && ref.addresses.length > 1 && !pinned(row[ip], ref.addresses)) {
+          blockers.push({ what: `${kind}.${cellText(row.id) || '(no id)'}.${host}`, why: `"${t}" stands for ${ref.addresses.length} addresses and ${ip} names none of them: the file would not say which one the row means` });
+        }
+      }
+    }
+  }
+  return { entries: out.entries, blockers, notRepresented: out.notRepresented };
+}

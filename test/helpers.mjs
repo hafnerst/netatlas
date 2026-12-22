@@ -81,3 +81,19 @@ export function withClock(s) {
  * end a script or a line there. Use it for every value put into page code.
  */
 export const jsLiteral = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+
+/**
+ * A communication-matrix row for a fixture, every field written: addresses and ports ANY, UNI, ingress and egress ANY,
+ * the group `all`, unless `f` says otherwise (`null` leaves a field out). Ports are left out for a protocol that has
+ * none; an ICMP row gets ANY type and code. Flow style, at a device's rows' indentation.
+ */
+export function cmRow(f) {
+  const ports = ['TCP', 'UDP', 'SCTP'].includes(f['p-type']);
+  const r = { id: 'cm-1', 's-host': 'ANY', 's-ip': 'ANY', ...(ports ? { 's-port': 'ANY' } : {}), 'd-host': 'ANY', 'd-ip': 'ANY', ...(ports ? { 'd-port': 'ANY' } : {}), ...(f['p-type'] === 'ICMP' ? { 'p-option-type': 'ANY', 'p-option-code': 'ANY' } : {}), dir: 'UNI', ingress: 'ANY', egress: 'ANY', description: 'test', 'filter-group': 'all', source: 'test', ...f };
+  return '      - {' + Object.entries(r).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k}: ${/^[0-9][0-9,-]*$/.test(String(v)) ? JSON.stringify(String(v)) : v}`).join(', ') + '}';
+}
+
+/** A device's enabled policy with its rows (cmRow objects, ids cm-1, cm-2 … by position), at a device key's indentation. */
+export function rowPolicy(defaultAction, rows = [], extra = '') {
+  return `    policy: {enabled: true, default_action: ${defaultAction}${extra}, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n` + (rows.length ? '    communication_matrix:\n' + rows.map((f, k) => cmRow({ id: `cm-${k + 1}`, ...f })).join('\n') + '\n' : '');
+}

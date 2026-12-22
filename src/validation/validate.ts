@@ -367,6 +367,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const dev: Device = {
       id,
       label: r.field(m, 'label', dpath, L.maxLabel) || id,
+      hostname: readHostname(r, c, m, dpath),
       type: dtype,
       layer3: l3Type && layer3 === true ? true : undefined,
       simulation: undefined,
@@ -592,6 +593,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
         vrf: r.field(im, 'vrf', ipath, 100),
         mac: r.field(im, 'mac', ipath, 40),
         mtu: r.int(get(im, 'mtu'), ipath + '.mtu', 68, 65535, 'MTU'),
+        adminState: readAdminState(r, c, im, ipath),
         vlans: [],
         members: [],
         services: [],
@@ -776,6 +778,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     }
     devices.push(dev);
   });
+  checkHostnames(c, devices, devNodes);
   const deviceMap = new Map(devices.map((d) => [d.id, d] as [string, Device]));
   // guests and their hosts, virtual switches, container networks (the bridge networks' interfaces are added to their hosts)
   checkVirtual(c, { devices, devIndex: deviceMap, interfaces, ifaceNodes, ifacePaths, devNodes, virt: virtNodes });
@@ -2365,4 +2368,41 @@ function readInterconnects(r: Reader, c: Ctx, items: YNode[], claim: (id: string
     }
   }
   return out;
+}
+
+/** A hostname (`hostname:`): DNS labels of letters, digits and hyphens (no leading or trailing hyphen), dots between them, 253 characters at most. */
+export const HOSTNAME_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+
+/** A device's `hostname` as written (an error and none when it is not a DNS-style name). */
+function readHostname(r: Reader, c: Ctx, m: YMap, dpath: string): string | undefined {
+  const t = r.field(m, 'hostname', dpath, 253);
+  if (t === undefined) return undefined;
+  const v = t.trim();
+  if (!HOSTNAME_RE.test(v)) {
+    c.error(get(m, 'hostname') as YNode, dpath + '.hostname', `"${v}" is no hostname: use letters, digits and hyphens, with dots between its labels (each at most 63 characters, none starting or ending with a hyphen)`);
+    return undefined;
+  }
+  return v;
+}
+
+/** An interface's `admin_state`: up or down; anything else is an error and none (never read as up). */
+function readAdminState(r: Reader, c: Ctx, im: YMap, ipath: string): 'up' | 'down' | undefined {
+  const v = r.field(im, 'admin_state', ipath, 10);
+  if (v === undefined) return undefined;
+  if (v === 'up' || v === 'down') return v;
+  c.error(get(im, 'admin_state') as YNode, ipath + '.admin_state', `"${v}" is no administrative state: use up or down (not written: not stated)`);
+  return undefined;
+}
+
+/** Two devices with the same hostname (compared without case) are a warning on the later one: a hostname names one device. */
+function checkHostnames(c: Ctx, devices: Device[], devNodes: Map<string, { node: YMap; path: string }>): void {
+  const seen = new Map<string, string>();
+  for (const d of devices) {
+    if (d.hostname === undefined) continue;
+    const k = d.hostname.toLowerCase();
+    const first = seen.get(k);
+    const n = devNodes.get(d.id);
+    if (first !== undefined && n) c.warn(get(n.node, 'hostname') as YNode, n.path + '.hostname', `hostname "${d.hostname}" is also the hostname of "${first}"; a hostname names one device`);
+    else seen.set(k, d.id);
+  }
 }

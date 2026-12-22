@@ -10,9 +10,14 @@
   "cablePlan": "e6583ac30bd98dbc40fc2d196f920b4b"
  },
  "dmz-services.yaml": {
-  "report": "c69472e6ab81c9f088818ca81baf7ae9",
-  "withDiagrams": "6ae02509e32cf375281a2638d2e7b6d4",
+  "report": "20fa5ec308fe27b4d5df2a67037778e3",
+  "withDiagrams": "175e1a6b5ff894ae18a8d21c291861ec",
   "cablePlan": "3ea489d40eb211d172acdc3fb693f2ba"
+ },
+ "edge-router.yaml": {
+  "report": "9741eb0d0d90c4b5738db92657f4fd59",
+  "withDiagrams": "f46c755125084a14d117aa0fefb8ff57",
+  "cablePlan": "139ef2a8674895b6b0091691884375eb"
  },
  "enterprise-campus.yaml": {
   "report": "c06e3af0c1cb89df69c8128c150da303",
@@ -40,8 +45,8 @@
   "cablePlan": "37b477bc96e0ddb41636e7f312ab7760"
  },
  "private-house.yaml": {
-  "report": "080518ab4dff17d2171ef78a9287492e",
-  "withDiagrams": "b8a4dd617709c732446b585e3adb570e",
+  "report": "e845d6eb041dc9131802602811cf1799",
+  "withDiagrams": "8ff7555ebf4e86786fb5cbd737aa14c0",
   "cablePlan": "7fc629853494bc3124de2f0f1e51ea2f"
  },
  "timing-ptp.yaml": {

@@ -1,0 +1,24 @@
+# NetAtlas example: the smallest access switch, for the device configuration
+# export. It states only what it has: two VLANs on its ports. No hostname, no
+# administrative state, no MTU, no routing, no services and no policy are
+# written, so none of them is in the exported file: absent is not empty and
+# not disabled.
+netatlas: 1
+title: Minimal access switch
+networks:
+  - {id: v10, cidr: 10.9.10.0/24, vlan: 10}
+  - {id: v20, cidr: 10.9.20.0/24, vlan: 20}
+devices:
+  - id: acc1
+    type: switch
+    igmp_mld_snooping: {10: disabled, 20: disabled}
+    interfaces:
+      - {id: Gi1/0/1, vlans: [10]}
+      - {id: Gi1/0/2, vlans: [20]}
+      - {id: Gi1/0/48, vlans: [10, 20]}
+  - id: pc1
+    type: endpoint
+    interfaces:
+      - {id: eth0}
+links:
+  - {id: l1, a: {device: acc1, interface: Gi1/0/1, speed: 1G, duplex: auto}, b: {device: pc1, interface: eth0}, medium: copper}

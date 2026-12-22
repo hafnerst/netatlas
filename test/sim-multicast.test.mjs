@@ -392,6 +392,38 @@ test('dense mode: the first packets flood to every PIM neighbour; a router witho
   assert.equal(status(s, 'rxa member of 239.1.1.1').state, 'Receiving');
 });
 
+test('a firewall routing multicast and its policy (static ↔ simulation): no policy, passthrough on — passed and marked “not evaluated”; an enabled policy decides by its rows (DENY drops it, a row with an empty field passes it, marked); the same decision statically', () => {
+  const PO = load('analysis/policy.js');
+  const fwNet = (r2) => NET({ r2 }).replace('  - id: r2\n    type: router', '  - id: r2\n    type: firewall').replace('{id: g0, ip: 10.0.12.2/30}', '{id: g0, ip: 10.0.12.2/30, simulation: {multicast_passthrough: "on"}}');
+  const flow = { src: { version: 4, bytes: [10, 1, 0, 10] }, dst: { version: 4, bytes: [239, 1, 1, 1] }, proto: 'udp', dport: 5004, inIface: 'g0' };
+  const marked = (s) => ev(s, (e) => e.device === 'r2' && e.what === 'not evaluated' && /routes multicast for 239\.1\.1\.1 from 10\.1\.0\.10 .* unevaluated: r2 has no policy written/.test(e.detail)).length;
+  // no policy: its passthrough lets the stream through — not evaluated, marked once per source and group
+  const none = fwNet('');
+  const s = sim(none);
+  s.runTo(30000);
+  assert.equal(status(s, 'rxa member of 239.1.1.1').state, 'Receiving');
+  assert.equal(marked(s), 1);
+  const m0 = model(none);
+  assert.ok(PO.notEvaluated(PO.policyDecision(m0, m0.index.devices.get('r2'), flow)), 'statically: not evaluated');
+  // an enabled policy: a DENY row for the group drops the stream (passthrough not used); statically denied too
+  const pol = (row) => `\n    policy: {enabled: true, default_action: allow, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n    communication_matrix:\n      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: group, d-ip: 239.1.1.1/32, ${row}, p-type: UDP, dir: MC, action: DENY, ingress: ANY, egress: ANY, description: no stream, filter-group: all, source: test}`;
+  const deny = fwNet(pol('d-port: ANY'));
+  const d = sim(deny);
+  d.runTo(30000);
+  assert.notEqual(status(d, 'rxa member of 239.1.1.1').state, 'Receiving');
+  assert.ok(ev(d, (e) => e.device === 'r2' && /r2 drops multicast for 239\.1\.1\.1 from 10\.1\.0\.10: r2 denies udp\/5004: cm-1/.test(e.detail)).length >= 1);
+  const md = model(deny);
+  assert.equal(PO.policyDecision(md, md.index.devices.get('r2'), flow).permit, false);
+  // the same row with its port empty: not evaluated — passed and marked, never skipped to the default
+  const gap = fwNet(pol('d-port: ""'));
+  const g = sim(gap);
+  g.runTo(30000);
+  assert.equal(status(g, 'rxa member of 239.1.1.1').state, 'Receiving');
+  assert.ok(ev(g, (e) => e.device === 'r2' && e.what === 'not evaluated' && /can't evaluate cm-1/.test(e.detail)).length === 1);
+  const mg = model(gap);
+  assert.ok(PO.notEvaluated(PO.policyDecision(mg, mg.index.devices.get('r2'), flow)));
+});
+
 test('never routed: link-local groups and TTL 1; a router without PIM routes no multicast; a firewall only with passthrough; a cloud (a Layer 3 hop) passes no link-local Hellos', () => {
   const ttl = sim(NET({ src: '\n    simulation: {ttl: 1}' }));
   ttl.runTo(20000);

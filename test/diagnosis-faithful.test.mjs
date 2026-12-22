@@ -5,7 +5,7 @@
 // packets. The assertions read structured fields; changing a record's words never changes a classification.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model } from './helpers.mjs';
+import { load, model, rowPolicy } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
 const C = load('analysis/communication.js');
@@ -86,7 +86,7 @@ test('completion, outcome and cause certainty are answered apart — structured,
 
 // ------------------------------------------------------------------ the last recorded drop is not the cause by itself
 
-const FWREJ = (rules, srv = '') => `netatlas: 1
+const FWREJ = (rows, srv = '') => `netatlas: 1
 title: firewall
 devices:
   - {id: pc, type: endpoint, interfaces: [{id: eth0, ip: 10.0.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]}
@@ -94,11 +94,7 @@ devices:
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
     simulation: {deny_action: reject}
-    policy:
-      default: permit
-      rules:
-${rules}
-  - id: srv
+${rowPolicy('allow', rows)}  - id: srv
     type: server
     interfaces: [{id: eth0, ip: 10.0.2.10/24}]
     routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}]
@@ -109,7 +105,7 @@ links:
 `;
 
 test('a firewall’s RST while a listener exists: the rejecting device and its rule, never “nothing listens”', () => {
-  const m = model(FWREJ('        - {action: deny, proto: tcp, dport: 80}'));
+  const m = model(FWREJ([{ 'p-type': 'TCP', 'd-port': '80', action: 'REJECT' }]));
   const s = new S.Simulation(m);
   s.runTo(5000);
   const run = s.sendPlan({ delivery: 'unicast', from: 'pc', kind: 'tcp', port: 80, to: 'srv', toIface: 'eth0', toAddr: '10.0.2.10' });
@@ -130,7 +126,7 @@ test('a firewall’s RST while a listener exists: the rejecting device and its r
 });
 
 test('a closed port’s own RST: said as its sender recorded it (the port is closed there), by the destination itself', () => {
-  const m = model(FWREJ('        - {action: deny, proto: udp, dport: 9}'));
+  const m = model(FWREJ([{ 'p-type': 'UDP', 'd-port': '9', action: 'REJECT' }]));
   const s = new S.Simulation(m);
   s.runTo(5000);
   const run = s.sendPlan({ delivery: 'unicast', from: 'pc', kind: 'tcp', port: 81, to: 'srv', toIface: 'eth0', toAddr: '10.0.2.10' });
@@ -142,7 +138,7 @@ test('a closed port’s own RST: said as its sender recorded it (the port is clo
 });
 
 test('one lost attempt, then a different final failure: the rejection decides, the loss is contributing — not the cause', () => {
-  const m = model(FWREJ('        - {action: deny, proto: tcp, dport: 80}'));
+  const m = model(FWREJ([{ 'p-type': 'TCP', 'd-port': '80', action: 'REJECT' }]));
   const s = new S.Simulation(m);
   s.runTo(5000);
   // the first SYN is lost on pc's cable; the retransmitted one reaches fw and is rejected
@@ -194,7 +190,7 @@ test('a timeout whose drops cover only some attempts: they are contributing, the
 });
 
 test('identical structured evidence with different words: the same classification', () => {
-  const m = model(FWREJ('        - {action: deny, proto: tcp, dport: 80}'));
+  const m = model(FWREJ([{ 'p-type': 'TCP', 'd-port': '80', action: 'REJECT' }]));
   const s = new S.Simulation(m);
   s.runTo(5000);
   const run = s.sendPlan({ delivery: 'unicast', from: 'pc', kind: 'tcp', port: 80, to: 'srv', toIface: 'eth0', toAddr: '10.0.2.10', count: 2, interval: 1 });
@@ -286,7 +282,8 @@ test('a series with two different causes and one answer: both causes kept, count
 
 // ------------------------------------------------------------------ the prerequisite chain: a tunnel down, its keepalives denied
 
-const GRE = `netatlas: 1
+const GRE_ROWS = (rows) => rowPolicy('deny', rows, ', stateful: false');
+const GRE = (rows = [{ 's-host': 'r1', 's-ip': '198.51.100.1/32', 'd-host': 'r2', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }]) => `netatlas: 1
 title: gre through a firewall
 devices:
   - {id: h1, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
@@ -298,12 +295,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
-    policy:
-      default: deny
-      stateful: false
-      rules:
-        - {action: permit, source: r1, destination: r2}
-  - id: r2
+${GRE_ROWS(rows)}  - id: r2
     type: router
     interfaces: [{id: wan, ip: 203.0.113.1/30}, {id: lan, ip: 10.2.0.1/24}]
     logical_interfaces: [{id: tun0, type: tunnel, ip: 172.16.0.2/30, source: wan, destination: 198.51.100.1}]
@@ -319,7 +311,7 @@ relations:
 `;
 
 test('GRE down because its keepalives’ answers are denied: the send’s tunnel-down drop → the tunnel never up → the denied answers, linked by records', () => {
-  const m = model(GRE);
+  const m = model(GRE());
   const s = new S.Simulation(m);
   s.runTo(40000);
   assert.equal(s.sessions('r1', 'gre')[0].state, 'Down');
@@ -345,7 +337,7 @@ test('GRE down because its keepalives’ answers are denied: the send’s tunnel
 
 test('a session that went down: the recorded transition, then its silence — the peer’s packets dropped in that interval', () => {
   // the firewall first permits both ways (GRE up), then the answers are denied: the keepalive's dead timer takes it down
-  const m = model(GRE.replace('        - {action: permit, source: r1, destination: r2}', '        - {action: permit, source: r1, destination: r2}\n        - {action: permit, source: r2, destination: r1}'));
+  const m = model(GRE([{ 's-host': 'r1', 's-ip': '198.51.100.1/32', 'd-host': 'r2', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }, { 's-host': 'r2', 's-ip': '203.0.113.1/32', 'd-host': 'r1', 'd-ip': '198.51.100.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }]));
   const s = new S.Simulation(m);
   s.runTo(30000);
   assert.equal(s.sessions('r1', 'gre')[0].state, 'Up');

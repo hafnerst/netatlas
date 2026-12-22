@@ -3,15 +3,7 @@ import type { ServiceRegistry } from './services';
 import type { RoutingPolicy } from './routing-policy';
 import type { NetPolicy } from './net-policy';
 import type { RulesetRow } from './ruleset';
-import type { MigrationItem } from './ruleset-migrate';
 
-/** A device's rules in an earlier form, as model/ruleset-migrate.ts converted them. */
-export interface LegacyRulesets {
-  /** policy.rules and a firewall's simulation.allow, as communication-matrix rows */
-  cm: MigrationItem[];
-  /** the NAT service's rules, as NAT rows */
-  nat: MigrationItem[];
-}
 import type { Experiment } from './experiments';
 import type { SavedView } from './views';
 import type { AppInstance } from './applications';
@@ -162,6 +154,8 @@ export interface Interface {
   mac?: string;
   /** configured MTU in bytes (68–65535), when written */
   mtu?: number;
+  /** the interface's administrative state (`admin_state:`), when written; not written: not stated (never "up") */
+  adminState?: 'up' | 'down';
   /** the interface's settings of services its device enables (a VRRP group …), by service id */
   services: ServiceConfig[];
   /** the multicast groups the device joins on this interface and the streams it sends from it (the protocol simulation) */
@@ -345,6 +339,8 @@ export interface MulticastConfig {
 export interface Device {
   id: string;
   label: string;
+  /** the name the device calls itself (`hostname:`, a DNS-style name), when written; the display `label` is no hostname */
+  hostname?: string;
   type: string;
   /**
    * Its kind within the type (`kind:`, model/device-types.ts): a kind id of
@@ -381,8 +377,6 @@ export interface Device {
   commMatrix?: RulesetRow[];
   /** its NAT rules as written (`nat_rules:`), in order */
   natRules?: RulesetRow[];
-  /** the earlier rule forms it is written in, converted (model/ruleset-migrate.ts): read, not written */
-  legacy?: LegacyRulesets;
   /**
    * A switch that routes (`layer3: true`): a Layer 3 switch with the full
    * Layer 3+ feature set. Without it a switch is a Layer 2 switch: it

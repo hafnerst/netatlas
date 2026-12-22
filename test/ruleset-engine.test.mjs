@@ -2,7 +2,7 @@
 // decided alike by the static check (Trace path, the communication check) and the simulation — pair tests — and what is
 // not evaluated (DENY_REDIRECT, an empty matching field, a policy not stated) passed and marked in the simulation,
 // indeterminate statically, never skipped. Also the NAT rows (analysis/nat.ts) for both sides, the validation of the
-// rulesets and the converter of the earlier forms (model/ruleset-migrate.ts).
+// rulesets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, model, validate } from './helpers.mjs';
@@ -226,12 +226,12 @@ networks:
   assert.ok(gap.events().some((e) => e.device === 'gw' && e.what === 'NAT not simulated' && /nat-1: p-type is empty/.test(e.detail)));
 });
 
-test('validation: ids unique in the model, both forms on one device, a zone named like an interface, enabled not written, multicast passthrough under an enabled policy', () => {
+test('validation: ids unique in the model, the earlier rules key refused beside rows, a zone named like an interface, enabled not written, multicast passthrough under an enabled policy', () => {
   const ws = (t) => validate.loadModel(t);
   const dup = ws(NET([ROW(), ROW()]));
   assert.ok(dup.errors.some((e) => /id "cm-1" is used twice/.test(e.message)));
   const both = ws(NET([ROW()], 'enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}], rules: [{action: permit}]'));
-  assert.ok(both.errors.some((e) => /two rule bases/.test(e.message)), both.errors.map((e) => e.message).join(' | '));
+  assert.ok(both.errors.some((e) => /unknown key "rules" \(the rules are rows of the device's communication_matrix/.test(e.message)), both.errors.map((e) => e.message).join(' | '));
   const zone = ws(NET([ROW()], 'enabled: true, default_action: deny, zones: [{name: in, interfaces: [in]}], filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]'));
   assert.ok(zone.errors.some((e) => /zone "in" has the name of an interface/.test(e.message)));
   const noEn = ws(NET([ROW()], 'default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]'));
@@ -245,23 +245,10 @@ test('validation: ids unique in the model, both forms on one device, a zone name
   assert.ok(ws(NET([ROW({ action: 'DENY_REDIRECT', egress: 'ANY' })])).errors.some((e) => /DENY_REDIRECT sends the traffic out of a physical port/.test(e.message)));
 });
 
-test('the earlier forms: read through the converter — exact items behave as before, review items are not evaluated, one warning per block; Assign missing ids', () => {
-  const old = NET([], 'default: deny, rules: [{action: permit, destination: 10.0.2.10, proto: tcp, dport: 443}, {action: permit, destination: [srv, 10.0.3.0/24], proto: udp, dport: "53,80-90"}]');
-  const r = validate.loadModel(old);
-  assert.deepEqual(r.errors, []);
-  assert.ok(r.warnings.some((w) => /written in the earlier form \(default, rules\): it is still evaluated.*\(exact: 2\)/.test(w.message)), r.warnings.map((w) => w.message).join(' | '));
-  const fw = r.model.index.devices.get('fw');
-  // rule 2: two destinations × a port list mixed with a range (split) — consecutive rows, the same first match
-  assert.deepEqual(fw.legacy.cm.map((x) => [x.status, x.rows.length]), [['exact', 1], ['exact', 4]]);
-  assert.deepEqual(fw.legacy.cm[1].rows.map((x) => `${x['d-ip']} ${x['d-port']}`), ['10.0.2.10/32 53', '10.0.2.10/32 80-90', '10.0.3.0/24 53', '10.0.3.0/24 80-90']);
-  assert.deepEqual(fw.policy.rules.map((x) => x.id), ['cm-1', 'cm-2', 'cm-3', 'cm-4', 'cm-5']);
-  const p = pair(old);
-  assert.deepEqual([p.verdict, p.ok], ['satisfied', true]);
-  // a device that takes its address by DHCP can't be named by a row: a review item, not evaluated
-  const dhcp = NET([], 'default: deny, rules: [{action: permit, source: pc, proto: tcp, dport: 443}]').replace('interfaces: [{id: eth0, ip: 10.0.1.10/24}]', 'interfaces: [{id: eth0, ipv4: dhcp}]');
-  const rd = validate.loadModel(dhcp);
-  assert.equal(rd.model.index.devices.get('fw').legacy.cm[0].status, 'review');
-  assert.match(rd.model.index.devices.get('fw').legacy.cm[0].why, /pc takes an address at runtime/);
+test('the rule forms of 0.1.12 are refused, naming what to write instead; Assign missing ids', () => {
+  const old = validate.loadModel(NET([], 'default: deny, rules: [{action: permit, destination: 10.0.2.10, proto: tcp, dport: 443}]')).errors.map((e) => e.message).join(' | ');
+  assert.match(old, /unknown key "default" \(write default_action: allow or deny/);
+  assert.match(old, /unknown key "rules" \(the rules are rows of the device's communication_matrix/);
   // Assign missing ids: rows without ids or with duplicates get the next free ones, one undo step
   const d = D.ModelDoc.fromText(NET([ROW({ id: null }), ROW(), ROW()]), 'x.yaml', 'file').doc;
   const before = d.exportText();

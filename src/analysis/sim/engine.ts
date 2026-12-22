@@ -99,6 +99,7 @@ import { inspectionBlock } from '../inspection';
 import { capabilities } from '../../model/capabilities';
 import { SeparationSim } from './separation';
 import { domainOf, otherDomain } from '../separation';
+import { filtersBridged, policyKind } from '../policy';
 import { dnatFor, natNotSimulated, natOf, snatFor, NatFeature } from '../nat';
 
 /** A packet's fragments that have not all arrived within this are dropped (Linux ipfrag_time 30 s). */
@@ -2421,9 +2422,13 @@ export class Engine {
         if (cp && to.indexOf(cp) < 0) to = to.concat([cp]);
       }
     }
+    // a Layer 2 switch's policy: each IP packet it bridges, from its ingress port to each egress port (analysis/policy.ts, as Trace path)
+    const l2acl = from !== null && !wire && !!frame.ip && filtersBridged(sd.dev) && !!policyKind(this.model, sd.dev) && !!this.protocols && !!this.protocols.filter;
+    const portOf = (id: string): L3Iface => ({ device: sd.id, id, kind: 'routed', addrs: [], vrf: '', vlan, ports: [id], mac: '', macSimulated: true });
     for (const bp of to) {
       const c = carries(bp.vlans, vlan);
       if (!c || this.blocked(sd.id, bp.id, vlan) || this.tunneledNet(sd, bp.id)) continue;
+      if (l2acl && this.protocols && this.protocols.filter && frame.ip && !this.protocols.filter(sd.id, frame.ip, portOf(from as string), portOf(bp.id))) continue;
       const up = bp.members.filter((m) => this.portUp(sd.id, m) && this.memberReady(sd.id, m) && this.cabledOrBoundary(sd.id, m));
       if (!up.length) continue;
       const m = up.length === 1 ? up[0] : up[hashIndex(frame.src + frame.dst, up.length)];

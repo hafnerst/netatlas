@@ -12,6 +12,10 @@
  * model on every render, are read-only, and are never written to the file.
  */
 import { RulesetKind, columnOf, parseEnum } from '../model/ruleset';
+import { proposeRelationRows } from '../analysis/relation-rows';
+import { filtersBridged } from '../analysis/policy';
+import type { RoutingCtx } from '../analysis/routing';
+import { askPropose } from './propose-ui';
 import { DocMap, DocNode, ENTITY_KINDS, EntityKind, IfaceEntry, KEY_ORDER, ModelDoc, Path, RouteEntry, SECTION, kindOfSection, DeviceModelKey } from '../editor/document';
 import { LINK_STATE, POLICY_PROTOCOLS, REDISTRIBUTE_SOURCES, ROUTE_POLICY_KEYS } from '../model/routing-policy';
 import { BlockTarget } from '../editor/yaml-block';
@@ -110,6 +114,11 @@ export interface EditorHost {
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
   simParams?(): { [key: string]: ParamValue };
+  /**
+   * The routing context Propose rows from relations… traces in: one with the addresses hosts take at runtime (a
+   * private simulation of the model, settled), and how it was made in words; null: the configured model's only.
+   */
+  proposalCtx?(): { ctx: RoutingCtx; text: string } | null;
 }
 
 /**
@@ -1720,7 +1729,8 @@ export class Editor {
     const ta = label.querySelector('textarea');
     if (ta) ta.rows = Math.min(8, Math.max(1, ta.value.split('\n').length));
     const cols = this.e('div', { class: 'id-cols' }, [this.typeField(base.concat('type'), o), kindF, this.idField(base, 'device'), roleF]);
-    const wide = [label, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x): x is HTMLElement => !!x);
+    const hostname = this.textField(base.concat('hostname'), 'Hostname', o, 'text', undefined, 'Empty: not stated. The name it calls itself, not its label.');
+    const wide = [label, hostname, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x): x is HTMLElement => !!x);
     return this.group('Identity', [guest ? this.hostField(base, index) : null, cols, ...wide], 'identity');
   }
 
@@ -2165,18 +2175,18 @@ export class Editor {
    * forwards IP: none yet — a choice of the default action starts one (nothing is chosen for the user); with one:
    * enabled, the default action, statefulness, zones, filter groups, and the communication matrix as a compact
    * table (id, action, source, destination, protocol, destination port, direction; the other fields behind "More"),
-   * then the NAT rules the same way. Each row can be moved and deleted; rows in the earlier form are listed, not
-   * edited (rewritten as rows, or converted by a later action). The full editor is the rulesets grid.
+   * then the NAT rules the same way. Each row can be moved and deleted. A firewall without a policy offers Propose
+   * rows from relations…. The full editor is the rulesets grid.
    */
   private netPolicyGroup(devIndex: number, d: Device): HTMLElement | null {
     const caps = capabilities(d);
-    if (caps.securityGateway || (deviceRoutingRole(d) !== 'router' && !caps.firewallPolicy)) return null;
+    if (caps.securityGateway || (deviceRoutingRole(d) !== 'router' && !caps.firewallPolicy && !caps.switchFeatures)) return null;
     const pp: Path = ['devices', devIndex, 'policy'];
     const pol = d.policy;
     const key = `np:${d.id}`;
     const rows = d.commMatrix ? d.commMatrix.length : 0;
-    const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
-    const summary = `${state}${rows ? ` · ${rows} row${rows === 1 ? '' : 's'}` : ''}${pol && pol.legacy ? ' · earlier form' : ''}`;
+    const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : filtersBridged(d) ? 'none: it forwards everything it bridges' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
+    const summary = `${state}${rows ? ` · ${rows} row${rows === 1 ? '' : 's'}` : ''}`;
     const box = this.e('details', { class: 'rp-box np-box', 'data-card': key, 'data-np': d.id }, [this.e('summary', {}, [`ACL / firewall policy · ${summary}`])]);
     if (this.open.has(key) || this.doc.issuesAt(pp).length || this.doc.issuesAt(['devices', devIndex, 'communication_matrix']).length) box.setAttribute('open', '');
     if (!pol && !this.doc.get(pp)) {
@@ -2185,7 +2195,12 @@ export class Editor {
     } else {
       box.appendChild(this.field('Enabled', this.selectEl(pp.concat('enabled'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('enabled')) || '', 'not stated'), pp.concat('enabled'), 'No: it filters nothing (the rows are kept). Not stated: not evaluated.'));
       box.appendChild(this.field('Default action', this.selectEl(pp.concat('default_action'), 'text', '', ['allow', 'deny'], this.doc.text(pp.concat('default_action')) || '', 'Select…'), pp.concat('default_action'), 'What no row decides gets.'));
-      box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
+      if (filtersBridged(d)) {
+        // a Layer 2 switch: a toggle, off by default (stateless unless stateful: true is written)
+        const on = this.doc.text(pp.concat('stateful')) === 'true';
+        const tg = this.e('button', { type: 'button', class: 'mini dhcp-switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'data-act': 'pol-stateful', 'data-p': J(pp.concat('stateful')), title: on ? 'Turn sessions off: each packet is checked alone (the default)' : 'Turn sessions on: replies of permitted flows pass back by their session' }, ['Stateful ', this.e('span', { class: 'dhcp-state' }, [on ? 'on' : 'off'])]);
+        box.appendChild(this.field('Stateful', tg, pp.concat('stateful'), 'Off (the default): each packet is checked alone, a reply needs its own row. On: replies pass by their session.'));
+      } else box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
       // zones: name and interfaces, one row each
       const zn = this.doc.get(pp.concat('zones'));
       const zones = zn && zn.kind === 'seq' ? zn.items : [];
@@ -2217,12 +2232,8 @@ export class Editor {
       gbox.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp.concat('filter_groups')), 'data-what': 'filter group' }, ['+ filter group'])]));
       box.appendChild(gbox);
     }
-    // rules in the earlier form: listed, not edited
-    if (d.legacy && d.legacy.cm.length) {
-      const lbox = this.e('div', { class: 'rule-ed', 'data-np-legacy': '' }, [this.e('div', { class: 'rule-title' }, ['Earlier form (read and converted in memory; rewrite it as rows to edit it)'])]);
-      for (const it of d.legacy.cm) lbox.appendChild(this.e('p', { class: 'help' }, [`${it.from}: ${it.was} — ${it.status === 'exact' ? `exact, ${it.rows.length} row${it.rows.length === 1 ? '' : 's'}` : `to review: ${it.why}`}`]));
-      box.appendChild(lbox);
-    }
+    // a firewall without a policy: the rows its relations would need, proposed for review
+    if (!pol && (caps.firewallPolicy || filtersBridged(d))) box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review and tick' }, ['Propose rows from relations…'])]));
     box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
     if (pol) box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
     const out = [box];
@@ -2231,11 +2242,10 @@ export class Editor {
       const nat = this.doc.get(['devices', devIndex, 'nat_rules']);
       const n = nat && nat.kind === 'seq' ? nat.items.length : 0;
       const hasSvc = !!(d.appServices && d.appServices.get('nat'));
-      if (n || hasSvc || (d.legacy && d.legacy.nat.length)) {
+      if (n || hasSvc) {
         const nk = `nat:${d.id}`;
         const nbox = this.e('details', { class: 'rp-box np-box', 'data-card': nk, 'data-nat': d.id }, [this.e('summary', {}, [`NAT rules · ${n} row${n === 1 ? '' : 's'}${hasSvc ? '' : ' · no NAT service: not simulated'}`])]);
         if (this.open.has(nk) || this.doc.issuesAt(['devices', devIndex, 'nat_rules']).length) nbox.setAttribute('open', '');
-        if (d.legacy && d.legacy.nat.length) for (const it of d.legacy.nat) nbox.appendChild(this.e('p', { class: 'help' }, [`Earlier form ${it.from}: ${it.was} — ${it.status === 'exact' ? 'exact' : `to review: ${it.why}`}`]));
         nbox.appendChild(this.rowsTable(devIndex, 'nat_rules', d.id, ['nat-type', 'nat-ip', 'translation-ip', 'p-type', 'nat-port', 'translation-port', 'network-interface'], ['s-host', 'd-host', 'Comment', 'relation']));
         out.push(nbox);
       }
@@ -3064,6 +3074,7 @@ export class Editor {
     if (!loop && kind !== 'tunnel') moreKids.push(this.ipv6Field(p, o));
     const raCard = this.raCard(devIndex, p, o, id || '');
     if (raCard) moreKids.push(raCard);
+    moreKids.push(this.enumField(p.concat('admin_state'), 'Admin state', o, ['up', 'down'], '(not stated)'));
     moreKids.push(this.vrfField(p.concat('vrf'), owner, 'The VRF this interface is assigned to, if any.'));
     const model = doc.result.model;
     const live = model && devName && id ? model.index.interfaces.get(devName + ':' + id) : undefined;
@@ -3078,7 +3089,7 @@ export class Editor {
       const srvs = this.serviceAddrs('dhcp');
       moreKids.push(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', owner));
     }
-    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
+    const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay'];
     const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
     const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
     more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));
@@ -4190,11 +4201,6 @@ export class Editor {
       const lp = p.concat(l.key);
       const ln = doc.get(lp);
       const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
-      // an earlier form: read and converted, no longer edited here
-      if (l.legacy) {
-        if (n) card.appendChild(this.e('p', { class: 'help', 'data-legacy-list': l.key }, [`${n} ${l.item}${n === 1 ? '' : 's'} in the earlier form (${l.key}): replaced by ${l.legacy}.`]));
-        continue;
-      }
       for (let j = 0; j < n; j++) {
         const ip = lp.concat(j);
         // a list item (a NAT rule …): folded to a summary row of its values, like a scope or an interface
@@ -4203,7 +4209,7 @@ export class Editor {
         const sub = this.e('details', { class: 'card svc-item', 'data-card': sk }, [
           this.e('summary', {}, [this.e('span', { class: 'card-title' }, [[`${l.item.charAt(0).toUpperCase() + l.item.slice(1)} ${j + 1}`].concat(vals).join(' · ')]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: `Delete this ${l.item}`, 'aria-label': `Delete ${l.item} ${j + 1}` }, ['×'])]),
         ]);
-        for (const prm of l.params) sub.appendChild(this.svcParamField(ip, prm, l.key === 'rules' ? 'natRule' : order, devIndex));
+        for (const prm of l.params) sub.appendChild(this.svcParamField(ip, prm, order, devIndex));
         if (this.open.has(sk) || doc.issuesAt(ip, true).length) sub.setAttribute('open', '');
         card.appendChild(sub);
       }
@@ -7384,6 +7390,27 @@ export class Editor {
         const kind = btn.getAttribute('data-v') as RulesetKind;
         doc.addRulesetRow(Number(p[1]), kind);
         this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
+        return true;
+      }
+      case 'pol-stateful': {
+        // a switch's Stateful toggle: on writes stateful: true, off removes the key (stateless is a switch's default)
+        const on = doc.text(p) === 'true';
+        doc.setYesNo(p, on ? '' : 'true');
+        this.host.changed(on ? 'Stateful off: each packet is checked alone.' : 'Stateful on: replies pass by their session.');
+        return true;
+      }
+      case 'rs-propose': {
+        const m = doc.result.model;
+        const dev = btn.getAttribute('data-dev') as string;
+        if (!m || !m.index.devices.has(dev)) return true;
+        const c = this.host.proposalCtx ? this.host.proposalCtx() : null;
+        const r = proposeRelationRows(m, dev, c ? c.ctx : {});
+        const devIndex = Number(p[1]);
+        void askPropose(this.d, (o) => this.host.dialog(o), dev, r.proposals, r.untraced, c ? c.text : 'Traced in the configured model.').then((rows) => {
+          if (!rows) return;
+          const n = this.doc.addProposedRows(devIndex, rows);
+          this.host.changed(n ? `${n} row${n === 1 ? '' : 's'} added to ${dev}'s communication matrix (each with its relation).` : 'No row was ticked: nothing added.');
+        });
         return true;
       }
       case 'rs-ids': {

@@ -1,0 +1,306 @@
+# NetAtlas example: a branch edge router with everything a device
+# configuration has.
+#
+# edge1 is the router: a WAN port to the provider, a routed LAN port that
+# tags two VLANs (router-on-a-stick, with a VRRP address shared with edge2),
+# a link to edge2 that runs OSPF, a DMZ port, a loopback, static routes, an
+# NTP client service and a DHCP relay for the staff VLAN. It also carries
+# the ACL / firewall policy (zones, filter groups, an ordered communication
+# matrix) and the NAT feature (source NAT for the LAN, a port forward to the
+# web server).
+#
+# Right-click edge1 → Export device configuration… writes everything the
+# model states about it as a standalone YAML file (docs/DEVICE-CONFIG.md):
+# the ports with their MTU, administrative state, speed and duplex, the
+# addresses and VLANs, the routes, OSPF and VRRP with their interface
+# bindings, the services, and both rulesets in the order they are written.
+# Labels, attributes and secrets are not in it.
+#
+# The rules are not a simulation of the firewall's every case: Analyze and
+# the simulation evaluate the fields they understand and say what they do
+# not (docs/FORMAT.md, "Rulesets").
+netatlas: 1
+title: Branch edge router
+description: A branch office with one edge router, its VRRP peer, a switch, a web server and a provider; the router's ACL / firewall rules and NAT rules are in the model.
+networks:
+  - {id: lan10, label: Staff LAN, cidr: 10.1.10.0/24, vlan: 10}
+  - {id: lan20, label: Guest LAN, cidr: 10.1.20.0/24, vlan: 20}
+  - {id: dmz, label: DMZ, cidr: 10.1.30.0/24}
+devices:
+  - id: isp
+    label: Provider
+    type: router
+    interfaces:
+      - {id: Gi0/0, ip: 198.51.100.1/30}
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 192.0.2.1/32}
+  - id: edge1
+    label: Edge router 1
+    hostname: edge1.example.net
+    type: router
+    role: border
+    router_id: lo0
+    protocols:
+      ospf: {process: 1}
+      vrrp: {}
+    interfaces:
+      - {id: Gi0/0, ip: 198.51.100.2/30, mtu: 1500, admin_state: up}
+      - {id: Gi0/1, admin_state: up}
+      - {id: Gi0/2, ip: 10.0.0.1/30, admin_state: up}
+      - {id: Gi0/3, ip: 10.1.30.1/24, admin_state: up}
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.0.1/32}
+      - id: Gi0/1.10
+        type: virtual
+        vlan: 10
+        ip: 10.1.10.2/24
+        dhcp_relay: [10.1.30.10]
+        protocols:
+          vrrp: {group: 10, virtual_ip: 10.1.10.1, priority: 110}
+      - id: Gi0/1.20
+        type: virtual
+        vlan: 20
+        ip: 10.1.20.1/24
+    routes:
+      - {prefix: 0.0.0.0/0, via: 198.51.100.1, distance: 5, name: provider}
+      - {prefix: 192.0.2.0/24, via: 198.51.100.1}
+      - {prefix: 203.0.113.0/24, blackhole: true, name: unused space}
+    services:
+      ntp:
+        upstreams: [192.0.2.123]
+      nat:
+        enabled: true
+        inside: [Gi0/1.10, Gi0/1.20]
+        outside: [Gi0/0]
+    policy:
+      enabled: true
+      default_action: deny
+      stateful: true
+      zones:
+        - {name: inside, interfaces: [Gi0/1.10, Gi0/1.20]}
+        - {name: wan, interfaces: [Gi0/0]}
+      filter_groups:
+        - {name: from-lan, bind: [{at: inside, dir: in}]}
+        - {name: from-wan, bind: [{at: wan, dir: in}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: lan10
+        s-ip: 10.1.10.0/24
+        s-port: ANY
+        d-host: web1
+        d-ip: 10.1.30.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT_LOG
+        ingress: Gi0/1.10
+        egress: Gi0/3
+        description: staff reach the intranet
+        filter-group: from-lan
+        source: branch network plan
+      - id: cm-2
+        s-host: lan10
+        s-ip: 10.1.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: 80,443
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: Gi0/1.10
+        egress: Gi0/0
+        description: staff browse the internet
+        filter-group: from-lan
+        source: branch network plan
+      - id: cm-3
+        s-host: lan10
+        s-ip: 10.1.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: LOG_ONLY
+        ingress: Gi0/1.10
+        egress: ANY
+        description: log every DNS query of the staff, then let the next row decide
+        filter-group: from-lan
+        source: branch network plan
+      - id: cm-4
+        s-host: lan10
+        s-ip: 10.1.10.0/24
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "53"
+        p-type: UDP
+        dir: UNI
+        action: ACCEPT
+        ingress: Gi0/1.10
+        egress: ANY
+        description: staff use name resolution
+        filter-group: from-lan
+        source: branch network plan
+      - id: cm-5
+        s-host: lan10
+        s-ip: 10.1.10.0/24
+        d-host: lan20
+        d-ip: 10.1.20.0/24
+        p-type: ICMP
+        p-option-type: "8"
+        p-option-code: "0"
+        dir: BI
+        action: ACCEPT
+        ingress: Gi0/1.10
+        egress: Gi0/1.20
+        description: ping between the staff and the guest LAN, either way
+        filter-group: from-lan
+        source: branch network plan
+      - id: cm-6
+        s-host: lan20
+        s-ip: 10.1.20.0/24
+        d-host: lan10
+        d-ip: 10.1.10.0/24
+        p-type: IPV4
+        dir: UNI
+        action: DENY_LOG
+        ingress: Gi0/1.20
+        egress: Gi0/1.10
+        description: guests stay out of the staff LAN
+        filter-group: from-lan
+        source: branch network plan
+      - id: cm-7
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "23"
+        p-type: TCP
+        dir: UNI
+        action: REJECT_LOG
+        ingress: inside
+        egress: ANY
+        description: nobody uses telnet
+        filter-group: from-lan
+        source: branch security rules
+      - id: cm-8
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: web1
+        d-ip: 10.1.30.10/32
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: Gi0/0
+        egress: Gi0/3
+        description: the published web server
+        filter-group: from-wan
+        source: branch network plan
+    nat_rules:
+      - id: nat-1
+        nat-type: SNAT
+        s-host: lan10
+        d-host: ANY
+        translation-ip: 198.51.100.2
+        p-type: TCP
+        network-interface: Gi0/1.10
+        Comment: the staff LAN behind the WAN address, TCP
+      - id: nat-2
+        nat-type: SNAT
+        s-host: lan10
+        d-host: ANY
+        translation-ip: 198.51.100.2
+        p-type: UDP
+        network-interface: Gi0/1.10
+        Comment: the staff LAN behind the WAN address, UDP
+      - id: nat-3
+        nat-type: DNAT
+        s-host: ANY
+        d-host: web1
+        nat-ip: 198.51.100.2
+        translation-ip: 10.1.30.10
+        p-type: TCP
+        nat-port: 443
+        translation-port: 443
+        network-interface: Gi0/3
+        Comment: the published web server
+  - id: edge2
+    label: Edge router 2
+    type: router
+    router_id: lo0
+    protocols:
+      ospf: {process: 1}
+      vrrp: {}
+    interfaces:
+      - {id: Gi0/1}
+      - {id: Gi0/2, ip: 10.0.0.2/30}
+    logical_interfaces:
+      - {id: lo0, type: loopback, ip: 10.255.0.2/32}
+      - id: Gi0/1.10
+        type: virtual
+        vlan: 10
+        ip: 10.1.10.3/24
+        protocols:
+          vrrp: {group: 10, virtual_ip: 10.1.10.1, priority: 90}
+      - {id: Gi0/1.20, type: virtual, vlan: 20, ip: 10.1.20.2/24}
+  - id: sw1
+    label: Access switch
+    type: switch
+    igmp_mld_snooping: {10: disabled, 20: disabled}
+    interfaces:
+      - {id: Gi1/0/1, vlans: [10, 20]}
+      - {id: Gi1/0/2, vlans: [10, 20]}
+      - {id: Gi1/0/3, vlans: [10]}
+      - {id: Gi1/0/4, vlans: [20]}
+  - id: pc1
+    label: Staff PC
+    type: endpoint
+    interfaces:
+      - {id: eth0, ip: 10.1.10.50/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.1.10.1}
+  - id: guest1
+    label: Guest laptop
+    type: endpoint
+    interfaces:
+      - {id: wlan0, ip: 10.1.20.50/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.1.20.1}
+  - id: web1
+    label: Web server
+    type: server
+    services:
+      dhcp:
+        scopes:
+          - {network: lan10, range: 10.1.10.100-10.1.10.199, gateway: 10.1.10.1, dns: [10.1.30.10]}
+    interfaces:
+      - {id: eth0, ip: 10.1.30.10/24}
+    routes:
+      - {prefix: 0.0.0.0/0, via: 10.1.30.1}
+links:
+  - id: l-wan
+    a: {device: edge1, interface: Gi0/0, speed: 1G, duplex: full}
+    b: {device: isp, interface: Gi0/0}
+    medium: fiber-sm
+    speed: 1G
+  - id: l-lan
+    a: {device: edge1, interface: Gi0/1, speed: 1G, duplex: full}
+    b: {device: sw1, interface: Gi1/0/1}
+    medium: copper
+    speed: 1G
+  - {id: l-lan2, a: {device: edge2, interface: Gi0/1}, b: {device: sw1, interface: Gi1/0/2}, medium: copper, speed: 1G}
+  - {id: l-core, a: {device: edge1, interface: Gi0/2}, b: {device: edge2, interface: Gi0/2}, medium: copper, speed: 1G}
+  - id: l-dmz
+    a: {device: edge1, interface: Gi0/3, speed: 1G, duplex: full}
+    b: {device: web1, interface: eth0}
+    medium: copper
+    speed: 1G
+  - {id: l-pc, a: {device: sw1, interface: Gi1/0/3}, b: {device: pc1, interface: eth0}, medium: copper, speed: 1G}
+  - {id: l-guest, a: {device: sw1, interface: Gi1/0/4}, b: {device: guest1, interface: wlan0}, medium: copper, speed: 1G}
+relations:
+  - {id: ospf-core, protocol: ospf, label: OSPF area 0, endpoints: ["edge1:Gi0/2", "edge2:Gi0/2"], attrs: {area: 0}}

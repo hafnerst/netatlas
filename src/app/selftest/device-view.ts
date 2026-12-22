@@ -148,6 +148,20 @@ export async function deviceView(ctx: SelfTestContext): Promise<void> {
   await tick();
   check('× closes it; the focus is on the diagram', !isOpen() && doc.activeElement === canvas);
 
+  // Export device configuration…: the device's right-click menu opens a dialog that says what the file carries
+  node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: nr.left + nr.width / 2, clientY: nr.top + nr.height / 2, button: 2 }));
+  await tick();
+  const exp = Array.from(doc.querySelectorAll('#dev-menu [role="menuitem"]')).find((x) => /Export device configuration/.test(x.textContent || '')) as HTMLElement | undefined;
+  check('the device’s right-click menu offers Export device configuration…', !!exp);
+  if (exp) exp.click();
+  await tick();
+  const dcText = (q('#modal') as HTMLElement).textContent || '';
+  check('… which opens its dialog (ready or blocked, never both) with Download only when nothing blocks', dlg().open && /Export device configuration: a/.test(dcText) && !!q('#dc-ready') !== !!q('#dc-blocked') && !!q('#modal [data-value="download"]') === !!q('#dc-ready'), dcText.slice(0, 160));
+  check('… and it carries no free-form attribute of the device (SN-4711 is one)', !/SN-4711/.test(dcText));
+  click('#modal [data-value="cancel"]');
+  await tick();
+  check('Close ends it without a file', !dlg().open);
+
   // the command palette
   app.setView('physical');
   await tick(30);

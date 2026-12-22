@@ -210,6 +210,9 @@ loads one file per row.
 | a relation | `network` | 0.1.2 | the network goes into `over` |
 | a relation's endpoint | `role`, `address`, `attrs` | 0.1.2 | nothing: an endpoint is a device or `device:interface`; other data goes in the relation's `attrs` |
 | a firewall's `simulation` | `default_action` | 0.1.13 | `deny_action` (drop or reject: how it answers what its policy denies); `default_action` is now the policy's allow or deny |
+| a firewall's `simulation` | `allow` | 0.1.13 | a policy (`enabled`, `default_action`) with a `communication_matrix` row per permitted service |
+| a device's `policy` | `default`, `rules` | 0.1.13 | `default_action: allow \| deny`; the rules as rows of the device's `communication_matrix` ([Rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)) |
+| the NAT service (`services.nat`) | `rules` | 0.1.13 | rows of the device's `nat_rules` |
 
 An interface end is written `device:interface`; `device.interface` is an
 unknown device, and the error says to use the colon.
@@ -476,6 +479,7 @@ links:
 |---|---|---|
 | `id` | yes | |
 | `label` | | Display name. Drawn in full: long labels wrap, and line breaks in the label are kept. |
+| `hostname` | | Optional: the name the device calls itself, as a DNS-style name (letters, digits and hyphens, dots between labels; 253 characters, each label 63 at most). It is not the `label` (display text) and is never taken from it or from the `id`. Not written: no hostname is stated, and the [device configuration export](DEVICE-CONFIG.md) says so. Two devices with one hostname give a warning. |
 | `type` | | One of the [device types](#device-types) below, written exactly as listed (lower case). Any other value is an error. Without a type the device gets a generic icon. |
 | `kind`, `kind_label` | | Optional (required on a Component): what kind of its type it is ([kinds](#kinds)), e.g. `kind: ngfw` on a firewall, `kind: plc` on an endpoint. Every type offers `other`, which needs its name in `kind_label` ("Fiber modem"). Some kinds have an icon of their own. |
 | `role` | | Optional: its role in the network, one of the [suggested roles](#roles) (`core`, `access`, `spine`, `leaf`, `border` …) or a name of your own. Auto-arrange puts a known role in its row; Find and the command palette find devices by role. |
@@ -733,7 +737,7 @@ not above high, with or without spaces around the dash (`8000-8080`,
 |---|---|---|
 | a network policy's `sport` and `dport` | a comma-separated list: `"443"`, `"80, 443"`, `"8000-8080"` | with `proto: tcp` or `udp` |
 | a domain-separation rule's `ports` | the same list, or `any` | with `protocol: tcp` or `udp` |
-| the simulation attributes `listening` and a firewall's `allow` | entries with a transport, comma- or space-separated: `tcp/443`, `udp/5000-5010`, `icmp`, `any`, or `none` | the transport is written before a slash; no spaces inside an entry |
+| the simulation attribute `listening` | entries with a transport, comma- or space-separated: `tcp/443`, `udp/5000-5010`, `icmp`, `any`, or `none` | the transport is written before a slash; no spaces inside an entry |
 
 **A bad part** is a part that is no port or range (`web`), a number outside
 1–65535 (`70000`, `0`) or a reversed range (`90-80`). A bad part matches
@@ -747,12 +751,12 @@ below the bad end. What validation says about it:
 * a separation rule's `ports`: a part that is no port or range is an
   **error** (as before); a number outside 1–65535 or a reversed range is a
   **warning** that names the rule and the part, and the file still loads;
-* `listening` and `allow`: an **error** that names the entry (as before).
+* `listening`: an **error** that names the entry (as before).
 
 ### Rulesets: the ACL / firewall policy and the NAT rules
 
-A router, a Layer 3 switch or a firewall carries its filter rules and its
-NAT rules in the model, as two ordered lists of its own beside the feature
+A router, a switch (Layer 2 or Layer 3) or a firewall carries its filter
+rules, and a device that routes its NAT rules, in the model, as two ordered lists of its own beside the feature
 blocks: `communication_matrix` (ACL and firewall rules) and `nat_rules`.
 The feature blocks say whether the feature is on and how it is bound:
 `policy:` for the ACL / firewall, `services.nat` for NAT. Disabling a
@@ -886,7 +890,15 @@ routed multicast is decided by its rows when its policy is enabled (its
 to the link (224.0.0.0/24, ff02::/16, fe80::/10) is not decided by the
 rows, and an ICMP error about a session's packet belongs to that session.
 A router's or Layer 3 switch's policy applies to what it routes; a
-transparent firewall's to what it bridges.
+transparent firewall's to what it bridges. A **Layer 2 switch's** policy
+decides the IP packets it bridges between its ports: its ports (or zones
+of them, or ANY) are the rows' `ingress` and `egress`, and a filter group
+binds to ports. Non-IP frames (ARP, STP, LLDP …) are not decided by the
+rows. A switch is stateless unless `stateful: true` is written (the
+Inspector's *Stateful* toggle), so a UNI row's answers need a row of their
+own, or `dir: BI`. A REJECT on a Layer 2 switch drops (it has no address on
+the way to answer from: the simulation says so). `nat_rules` on a Layer 2
+switch are an error: it translates nothing.
 
 **NAT rules.** `services.nat` gives `enabled`, `inside` and `outside`. A
 `SNAT` row translates traffic that comes in on its `network-interface` and
@@ -900,20 +912,34 @@ outside these semantics (an empty or invalid field) is not simulated, and
 the simulation says so. Only TCP and UDP are translated. Trace path notes
 the source translation and traces a port forward on from the NAT device.
 
-**The earlier form.** Files written for 0.1.12 and earlier keep working:
-`policy.default` (permit / deny), `policy.rules`, a firewall's
-`simulation.allow` and the NAT service's `rules` are read through one
-converter (`src/model/ruleset-migrate.ts`) into rows, with one warning per
-block. What converts exactly behaves as before; what can't (a rule naming a
-device that takes its address at runtime, an interface and a zone on one
-side, a NAT rule of every protocol, an address the rows can't name) is not
-evaluated until it is converted. An earlier and a new form on one device is
-an error. Incompatibilities: a firewall without a `policy:` no longer
-permits the traffic of the model's relations through it and its `allow`
-list (it is not evaluated); a source NAT rule translated every protocol, a
-NAT row translates TCP or UDP; the firewall's simulation attribute
-`default_action` (drop / reject) is now `deny_action`. The earlier keys
-become errors one release after the Convert action ships.
+**Rules written for 0.1.12.** The rule forms of 0.1.12 are removed keys
+(see the table above): `policy.default`, `policy.rules`, a firewall's
+`simulation.allow` and the NAT service's `rules` are errors that name what
+to write instead. Rewrite them by hand: `default: permit | deny` is
+`default_action: allow | deny`; each rule is a row of the device's
+`communication_matrix` (its addresses as `s-ip` / `d-ip` CIDRs, `proto` as
+`p-type`, `dport` as `d-port`, `in` / `out` / zones as `ingress` /
+`egress`, `permit` / `deny` as `ACCEPT` / `DENY`, the rows in a filter
+group); an allow list is a policy (enabled, default deny) with a row per
+service; a NAT rule is a row of `nat_rules` (PAT: a SNAT row whose `s-host`
+names the inside network, one per protocol and inside interface; a port
+forward: a DNAT row). Incompatibilities: a firewall without a `policy:` no
+longer permits the traffic of the model's relations through it (it is not
+evaluated: *Propose rows from relations…* below proposes rows for that
+traffic); a NAT row translates TCP or UDP only; the firewall's simulation
+attribute `default_action` (drop / reject) is now `deny_action`.
+
+**Propose rows from relations…** (Edit → a firewall without a policy → its
+*ACL / firewall policy* card) proposes the rows that would permit what the
+model's relations carry through the device: one BI row per pair of a
+relation's devices whose traced path crosses it, with the relation's
+ports, the device's interfaces on the way and `relation:`. A host that
+takes its address at runtime is traced in a private simulation of the model
+(60 s, deterministic; nothing of it is kept) and named by its network, to
+review; a pair that can't be traced is listed, never guessed. The ticked
+rows are added — the device gets a policy (enabled, default deny) — in one
+undo step. Nothing is added by itself: drawing a relation never creates a
+row.
 
 ### Device types
 
@@ -1475,6 +1501,7 @@ devices:
 | `ip` | the manually configured addresses: one address or a list, `ip: 10.0.0.1/30` or `ip: [192.0.2.1/24, 2001:db8::1/64]`. Addresses that aren't valid IPv4/IPv6 addresses give a *warning* and are shown as written (on a loopback they are an error); for `ip: dhcp` the warning says to write `ipv4: dhcp` instead (on a loopback: to write its address). **The addresses decide which networks the device belongs to.** |
 | `vrf` | name of the VRF the interface is assigned to (free text, display only). Membership in a network is decided by the address alone. |
 | `vlans`, `native`, `routed` | a port's (or an aggregate's) VLANs: see [Port VLANs](#port-vlans-access-trunk-routed). |
+| `admin_state` | `up` or `down`: the interface's administrative state (shut down or not), on a physical or a logical interface. Not written: **not stated**, which is neither `up` nor `down`: nothing is derived from cabling, and the analysis and the simulation ignore it (the simulation has its own interface events). Read by the [device configuration export](DEVICE-CONFIG.md). |
 | `mtu` | the interface's MTU in bytes, a whole number from 68 to 65535: the largest IP packet it sends, and receives from its cable. Omitted: not modelled (no MTU is assumed, so nothing is compared; the simulation sends with its default MTU). On a tunnel interface: the largest inner packet it takes (omitted: what its underlay leaves room for). Read by the [consistency checks](#consistency-checks) `link-mtu-mismatch` and `tunnel-mtu`, the path MTU and the simulation. |
 | `multicast` | the groups the device joins on the interface and the streams it sends from it, for the protocol simulation. See [Multicast](#multicast). |
 | `dhcp_relay` | the **DHCP relay** (helper addresses) of a routed interface with an address: `dhcp_relay: [10.10.10.10]`. It forwards the DHCP broadcasts of its subnet to these servers. See [DHCP](#dhcp). |
@@ -3903,7 +3930,6 @@ a list of `VLAN: value` pairs, ranges allowed.
 | `respond_to_broadcast_ping` | Respond to broadcast ping | Off | `on`, `off` | Linux icmp_echo_ignore_broadcasts (RFC 1122 §3.2.2.6 allows ignoring them) | devices with an address |  |
 | `icmp_rate_limit` | ICMP error rate limit (ms) | 500 ms | 0 s – 1 min | Cisco IOS ip icmp rate-limit unreachable (500 ms); RFC 1812 §4.3.2.8 | devices with an address |  |
 | `deny_action` | Deny action | Drop | `drop`, `reject` | the implicit deny of PAN-OS and Cisco ASA (silent) | firewalls |  |
-| `allow` | Allow list (earlier form) | empty: nothing | a list: `tcp/443`, `udp/53`, `tcp/8000-8080`, `icmp`, `any`; `none` | the earlier form of a firewall’s policy: rewrite it as communication-matrix rows | firewalls |  |
 | `stateful` | Stateful | On | `on`, `off` | every current firewall | firewalls |  |
 | `tcp_session_timeout` | TCP session timeout (s) | 1 h | 1 s – 168 h | PAN-OS (3600 s) | firewalls |  |
 | `tcp_handshake_timeout` | TCP handshake timeout (s) | 5 s | 1 s – 1 h | PAN-OS tcp-init (5 s) | firewalls |  |
@@ -4011,7 +4037,7 @@ which the RFC allows.
 |---|---|
 | Router (`router`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `spt_switchover` |
 | Switch (`switch`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `mac_aging`, `stp_mode`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `mac_table_size`, `stp_hello`, `stp_forward_delay`, `stp_max_age`, `bridge_priority`, `bridge_priority_vlans`, `stp_edge`, `stp_bpdu_guard`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `spt_switchover`, `router_port_aging` |
-| Firewall (`firewall`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `ha_failover`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `deny_action`, `allow`, `stateful`, `tcp_session_timeout`, `tcp_handshake_timeout`, `udp_session_timeout`, `icmp_session_timeout`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `spt_switchover` |
+| Firewall (`firewall`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `ha_failover`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `deny_action`, `stateful`, `tcp_session_timeout`, `tcp_handshake_timeout`, `udp_session_timeout`, `icmp_session_timeout`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `spt_switchover` |
 | Access point (`ap`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `association_time`, `client_idle_timeout`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `igmp_version`, `unsolicited_report_interval` |
 | Load balancer (`load_balancer`) | `arp_timeout`, `arp_retransmit`, `arp_retries`, `ndp_reachable_time`, `ttl`, `icmp_errors`, `igmp_query_interval`, `spf_delay`, `tcp_syn_retries`, `tcp_keepalive`, `closed_port_reply`, `boot_time`, `max_paths`, `respond_to_ping`, `respond_to_broadcast_ping`, `icmp_rate_limit`, `listening`, `igmp_version`, `unsolicited_report_interval`, `igmp_querier`, `igmp_max_response`, `igmp_robustness`, `last_member_query_interval`, `spt_switchover` |
 | IDS/IPS (`ids_ips`) | `boot_time`, `fail_mode`, `inspection_latency` |

@@ -296,7 +296,7 @@ tools.
 2. **Open it** in a current Chrome, Edge, Firefox or Safari: double-click it or
    drag it into a browser window.
 3. **Start a model**: **New model**, **Open model…** for a YAML file, or
-   **Load example** for one of the twelve built-in examples.
+   **Load example** for one of the thirteen built-in examples.
 4. **Explore, analyze or simulate**: switch between **Physical** and
    **Logical** in the toolbar, select objects to edit them, press `V` for
    a device's **Device view**, and use the **Analyze** and **Simulate**
@@ -318,7 +318,7 @@ part of the HTML file and works offline.
 
 ### Choose an example
 
-All twelve are listed in [examples/README.md](examples/README.md). Three good
+All thirteen are listed in [examples/README.md](examples/README.md). Three good
 places to start:
 
 | Example | What it demonstrates | What you can inspect or try | Modeling boundary |
@@ -443,6 +443,8 @@ for example `python3 -m http.server 8000`, and open
 - [docs/FORMAT.md](docs/FORMAT.md): the YAML model format and its rules,
   with every device type and its capabilities;
   [docs/YAML-SUBSET.md](docs/YAML-SUBSET.md): the YAML that is supported.
+  [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md): the file *Export device
+  configuration…* writes for one device.
 - [examples/README.md](examples/README.md): the built-in examples.
 - [docs/SUPPORT.md](docs/SUPPORT.md): what each protocol, service, analysis
   and non-IP interconnect implements and leaves out (generated from the

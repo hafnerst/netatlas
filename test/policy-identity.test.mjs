@@ -1,43 +1,14 @@
-// The policy engine through routed topologies, with rules in the earlier form (read through
-// model/ruleset-migrate.ts, so these also pin that exact conversions behave as before): a
-// relation's packets, IP protocols without ports and their sessions, related ICMP errors,
-// tunnels carried in UDP and their underlay alternatives — static and simulation alike.
-// (Device identity across VRFs went with device references in rules: rows match addresses.)
+// The policy engine through routed topologies, with communication-matrix rows: a relation's
+// packets, IP protocols without ports and their sessions, related ICMP errors, tunnels carried
+// in UDP and their underlay alternatives — static and simulation alike. (Rows match addresses:
+// a tunnel's ends by their outer addresses.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model } from './helpers.mjs';
+import { load, model, rowPolicy } from './helpers.mjs';
 
 const C = load('analysis/communication.js');
 const S = load('analysis/sim/simulation.js');
-const PO = load('analysis/policy.js');
-const E = load('analysis/expectations.js');
-const IP = load('model/ip.js');
 
-// a firewall with two VRFs whose servers have the same address: srvR (red) and srvB (blue) are both 10.8.0.10; the clients differ
-const DUP = (rules, def = 'deny') => `netatlas: 1
-title: duplicate destinations
-devices:
-  - {id: hostR, type: endpoint, interfaces: [{id: eth0, ip: 10.9.0.5/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}
-  - {id: hostB, type: endpoint, interfaces: [{id: eth0, ip: 10.7.0.5/24}], routes: [{prefix: 0.0.0.0/0, via: 10.7.0.1}]}
-  - {id: srvR, type: server, simulation: {listening: "tcp/80"}, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.1}]}
-  - {id: srvB, type: server, simulation: {listening: "tcp/80"}, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.254}]}
-  - id: fw
-    type: firewall
-    interfaces:
-      - {id: r-in, ip: 10.9.0.1/24, vrf: red}
-      - {id: r-out, ip: 10.8.0.1/24, vrf: red}
-      - {id: b-in, ip: 10.7.0.1/24, vrf: blue}
-      - {id: b-out, ip: 10.8.0.254/24, vrf: blue}
-    policy:
-      default: ${def}
-      rules:
-${rules}
-links:
-  - {id: a, a: "hostR:eth0", b: "fw:r-in"}
-  - {id: b, a: "hostB:eth0", b: "fw:b-in"}
-  - {id: c, a: "fw:r-out", b: "srvR:eth0"}
-  - {id: d, a: "fw:b-out", b: "srvB:eth0"}
-`;
 
 const check = (m, from, to, svc = 'tcp/80', snap = null) => C.checkCommunication(m, { from, to, service: svc }, snap);
 const layer = (c, id) => c.layers.find((l) => l.id === id);
@@ -50,37 +21,6 @@ function tcp(s, from, to) {
 }
 
 
-// pc takes its address by DHCP behind fw; st and srv are on the other side; the fw's rules name pc
-const UNK = (rules, def = 'permit') => `netatlas: 1
-title: undecided
-devices:
-  - {id: pc, type: endpoint, interfaces: [{id: eth0, ipv4: dhcp}]}
-  - id: dsrv
-    type: server
-    services:
-      dhcp:
-        scopes: [{network: lan, range: 10.1.0.100-10.1.0.199, gateway: 10.1.0.1, dns: [10.1.0.5]}]
-    interfaces: [{id: eth0, ip: 10.1.0.5/24}]
-    routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]
-  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
-  - id: fw
-    type: firewall
-    interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: wan, ip: 10.9.0.1/24}]
-    policy:
-      default: ${def}
-      rules:
-${rules}
-  - {id: st, type: server, simulation: {listening: "tcp/80, udp/53"}, interfaces: [{id: eth0, ip: 10.9.0.20/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}
-links:
-  - {id: l1, a: "pc:eth0", b: "sw:p1"}
-  - {id: l2, a: "dsrv:eth0", b: "sw:p2"}
-  - {id: l3, a: "fw:lan", b: "sw:p3"}
-  - {id: l4, a: "fw:wan", b: "st:eth0"}
-networks:
-  - {id: lan, cidr: 10.1.0.0/24}
-expectations:
-  - {id: x, name: st reaches the pool, expect: available, from: st, to: 10.1.0.150, service: tcp/80}
-`;
 
 
 function c0(c) {
@@ -90,68 +30,8 @@ function c0(c) {
 
 // ------------------------------------------------------------------ the owner across several hops (Engine.ownerSeenFrom)
 
-// the firewall's next hop is a router that reuses 10.0.0.2 (and 10.8.0.1) in red and in blue; srvR and srvB beyond it share
-// 10.8.0.10 — the router's interfaces listed red first or blue first
-const MH = (order, rule = '        - {action: permit, destination: srvR, proto: tcp, dport: 80}') => `netatlas: 1
-title: multihop duplicates
-devices:
-  - {id: hostR, type: endpoint, interfaces: [{id: eth0, ip: 10.9.0.5/24}], routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]}
-  - {id: hostB, type: endpoint, interfaces: [{id: eth0, ip: 10.7.0.5/24}], routes: [{prefix: 0.0.0.0/0, via: 10.7.0.1}]}
-  - {id: srvR, type: server, simulation: {listening: "tcp/80"}, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.1}]}
-  - {id: srvB, type: server, simulation: {listening: "tcp/80"}, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.1}]}
-  - id: fw
-    type: firewall
-    interfaces:
-      - {id: r-in, ip: 10.9.0.1/24, vrf: red}
-      - {id: r-out, ip: 10.0.0.1/30, vrf: red}
-      - {id: b-in, ip: 10.7.0.1/24, vrf: blue}
-      - {id: b-out, ip: 10.0.0.1/30, vrf: blue}
-    routes: [{prefix: 10.8.0.0/24, via: 10.0.0.2, vrf: red}, {prefix: 10.8.0.0/24, via: 10.0.0.2, vrf: blue}]
-    policy:
-      default: deny
-      rules:
-${rule}
-  - id: dr
-    type: router
-    interfaces:
-${(order === 'red-first' ? ['red', 'blue'] : ['blue', 'red']).map((v) => `      - {id: ${v}-in, ip: 10.0.0.2/30, vrf: ${v}}\n      - {id: ${v}-out, ip: 10.8.0.1/24, vrf: ${v}}`).join('\n')}
-    routes: [{prefix: 10.9.0.0/24, via: 10.0.0.1, vrf: red}, {prefix: 10.7.0.0/24, via: 10.0.0.1, vrf: blue}]
-links:
-  - {id: a, a: "hostR:eth0", b: "fw:r-in"}
-  - {id: b, a: "hostB:eth0", b: "fw:b-in"}
-  - {id: c, a: "fw:r-out", b: "dr:red-in"}
-  - {id: d, a: "fw:b-out", b: "dr:blue-in"}
-  - {id: e, a: "dr:red-out", b: "srvR:eth0"}
-  - {id: f, a: "dr:blue-out", b: "srvB:eth0"}
-`;
 
 
-// equal-cost next hops from the firewall: through dr1 and dr2 to one LAN (srvB alone has 10.8.0.10 there), or to two LANs
-// where srvB and srvX both have it
-const ECMP = (split) => `netatlas: 1
-title: ecmp owners
-devices:
-  - {id: hostB, type: endpoint, interfaces: [{id: eth0, ip: 10.7.0.5/24}], routes: [{prefix: 0.0.0.0/0, via: 10.7.0.1}]}
-  - {id: srvB, type: server, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.2}]}
-${split ? '  - {id: srvX, type: server, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.3}]}\n' : ''}  - id: fw
-    type: firewall
-    interfaces:
-      - {id: b-in, ip: 10.7.0.1/24}
-      - {id: o1, ip: 10.0.1.1/30}
-      - {id: o2, ip: 10.0.2.1/30}
-    routes: [{prefix: 10.8.0.0/24, via: 10.0.1.2}, {prefix: 10.8.0.0/24, via: 10.0.2.2}]
-    policy: {default: permit, rules: []}
-  - {id: dr1, type: router, interfaces: [{id: in, ip: 10.0.1.2/30}, {id: out, ip: 10.8.0.2/24}], routes: [{prefix: 10.7.0.0/24, via: 10.0.1.1}]}
-  - {id: dr2, type: router, interfaces: [{id: in, ip: 10.0.2.2/30}, {id: out, ip: 10.8.0.3/24}], routes: [{prefix: 10.7.0.0/24, via: 10.0.2.1}]}
-  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
-${split ? '  - {id: sw2, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]}\n' : ''}links:
-  - {id: a, a: "hostB:eth0", b: "fw:b-in"}
-  - {id: c1, a: "fw:o1", b: "dr1:in"}
-  - {id: c2, a: "fw:o2", b: "dr2:in"}
-  - {id: s1, a: "dr1:out", b: "sw:p1"}
-  - {id: s3, a: "srvB:eth0", b: "sw:p3"}
-${split ? '  - {id: s2, a: "dr2:out", b: "sw2:p1"}\n  - {id: s4, a: "srvX:eth0", b: "sw2:p2"}' : '  - {id: s2, a: "dr2:out", b: "sw:p2"}'}
-`;
 
 
 // ------------------------------------------------------------------ a written rule base and the relations through it
@@ -164,24 +44,20 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: 10.1.0.1/24}, {id: out, ip: 10.2.0.254/24}]
-    policy:
-      default: permit
-      rules:
-        - {action: ${action}, destination: 10.2.0.1/32, proto: udp, dport: 123}
-  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.2.0.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.254}]}
+${rowPolicy('allow', [{ 'd-ip': '10.2.0.1/32', 'p-type': 'UDP', 'd-port': '123', action }])}  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.2.0.1/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.254}]}
 links:
   - {id: a, a: "cl:eth0", b: "fw:in"}
   - {id: b, a: "fw:out", b: "srv:eth0"}
 relations:
   - {id: n, protocol: ntp, endpoints: ["cl", "srv"]}
 `;
-  const m = model(T('deny'));
+  const m = model(T('DENY'));
   assert.equal(layer(check(m, 'cl', '10.2.0.1', 'udp/123'), 'policy').verdict, 'violated');
   const s = new S.Simulation(m);
   s.runTo(150000);
   assert.ok(s.events().some((e) => e.kind === 'drop' && e.device === 'fw' && /10\.2\.0\.1:123.*cm-1/.test(e.detail)), 'the firewall drops the relation’s requests by its rule (converted to cm-1)');
   assert.equal(s.events().filter((e) => e.kind === 'message' && e.what === 'Server response').length, 0);
-  const p = new S.Simulation(model(T('permit')));
+  const p = new S.Simulation(model(T('ACCEPT')));
   p.runTo(150000);
   assert.ok(p.events().filter((e) => e.kind === 'message' && e.what === 'Server response').length >= 2);
 });
@@ -189,68 +65,14 @@ relations:
 
 // ------------------------------------------------------------------ the owner is local in the routing context walked; the packet's own next hop
 
-// the firewall forwards in blue to r (its blue interface); r has 10.8.0.10 on a red loopback and routes it in blue to srvB
-const VRFLO = (rule, def = 'deny', o = {}) => `netatlas: 1
-title: owner local in another VRF
-devices:
-  - {id: hostB, type: endpoint, interfaces: [{id: eth0, ip: 10.7.0.5/24}], routes: [{prefix: 0.0.0.0/0, via: 10.7.0.1}]}
-  - {id: srvB, type: server, simulation: {listening: "tcp/80"}, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.1}]}
-  - id: fw
-    type: firewall
-    interfaces:
-      - {id: b-in, ip: 10.7.0.1/24}
-      - {id: b-out, ip: 10.0.0.1/30}
-    routes: [{prefix: 10.8.0.0/24, via: 10.0.0.2}]
-    policy:
-      default: ${def}
-      rules:
-${rule}
-  - id: r
-    type: router
-    interfaces:
-      - {id: blue-in, ip: 10.0.0.2/30}
-      - {id: blue-out, ip: 10.8.0.1/24}
-    logical_interfaces: [{id: ${o.loName || 'lo-red'}, type: loopback, ip: 10.8.0.10/32, vrf: red}]
-    routes: [{prefix: 10.7.0.0/24, via: 10.0.0.1}]
-links:
-  - {id: a, a: "hostB:eth0", b: "fw:b-in"}
-  - {id: c, a: "fw:b-out", b: "r:blue-in"}
-  - {id: f, a: "r:blue-out", b: "srvB:eth0"}
-`;
 
 
-// two equal-cost gateways on one LAN behind the firewall's one interface: dr1 leads to srvB, dr2 to srvX, both 10.8.0.10
-const SHARED = `netatlas: 1
-title: two gateways on one LAN
-devices:
-  - {id: hostB, type: endpoint, interfaces: [{id: eth0, ip: 10.7.0.5/24}], routes: [{prefix: 0.0.0.0/0, via: 10.7.0.1}]}
-  - {id: srvB, type: server, simulation: {listening: "tcp/80"}, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.1}]}
-  - {id: srvX, type: server, simulation: {listening: "tcp/80"}, interfaces: [{id: eth0, ip: 10.8.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.8.0.1}]}
-  - id: fw
-    type: firewall
-    interfaces: [{id: b-in, ip: 10.7.0.1/24}, {id: o1, ip: 10.0.1.1/24}]
-    routes: [{prefix: 10.8.0.0/24, via: 10.0.1.2}, {prefix: 10.8.0.0/24, via: 10.0.1.3}]
-    policy:
-      default: deny
-      rules:
-        - {action: permit, destination: srvB, proto: tcp, dport: 80}
-  - {id: dr1, type: router, interfaces: [{id: in, ip: 10.0.1.2/24}, {id: out, ip: 10.8.0.1/24}], routes: [{prefix: 10.7.0.0/24, via: 10.0.1.1}]}
-  - {id: dr2, type: router, interfaces: [{id: in, ip: 10.0.1.3/24}, {id: out, ip: 10.8.0.1/24}], routes: [{prefix: 10.7.0.0/24, via: 10.0.1.1}]}
-  - {id: sw, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]}
-links:
-  - {id: a, a: "hostB:eth0", b: "fw:b-in"}
-  - {id: s1, a: "fw:o1", b: "sw:p1"}
-  - {id: s2, a: "dr1:in", b: "sw:p2"}
-  - {id: s3, a: "dr2:in", b: "sw:p3"}
-  - {id: x1, a: "dr1:out", b: "srvB:eth0"}
-  - {id: x2, a: "dr2:out", b: "srvX:eth0"}
-`;
 
 
 // ------------------------------------------------------------------ a written rule base and IP protocols without ports (GRE …)
 
 // a GRE tunnel between r1 and r2 whose outer packets cross the firewall; h1 and h2 talk through the tunnel
-const GRE = (rules, def = 'deny') => `netatlas: 1
+const GRE = (rows, def = 'deny') => `netatlas: 1
 title: gre through a firewall
 devices:
   - id: r1
@@ -266,10 +88,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
-    policy:
-      default: ${def}
-      rules:${rules ? '\n' + rules : ' []'}
-  - {id: h1, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+${rowPolicy(def, rows)}  - {id: h1, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
   - {id: h2, type: endpoint, interfaces: [{id: eth0, ip: 10.2.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
 links:
   - {id: l1, a: "r1:wan", b: "fw:a"}
@@ -290,7 +109,7 @@ test('a written rule base decides an IP protocol without ports too: default deny
     return { m, s, t, c: check(m, 'h1', 'h2', 'icmp') };
   };
   // default deny, no rules
-  let r = run('');
+  let r = run([]);
   const drop = r.s.events().find((e) => e.kind === 'drop' && e.device === 'fw' && /GRE Keepalive/.test(e.detail));
   assert.ok(drop, 'the firewall decided the outer packet');
   assert.match(drop.detail, /drops IP protocol 47 198\.51\.100\.1 → 203\.0\.113\.1 \(GRE Keepalive\): no row decides \(its default action, deny\)/);
@@ -299,14 +118,14 @@ test('a written rule base decides an IP protocol without ports too: default deny
   assert.equal(r.c.verdict, 'violated', r.c.headline);
   assert.match(r.c.trace.paths[0].end.detail, /the tunnel's outer packet \(198\.51\.100\.1 → 203\.0\.113\.1\) is denied/);
   // permitted by address, proto any — one direction written, the answers by the session
-  r = run('        - {action: permit, source: 198.51.100.1, destination: 203.0.113.1, proto: any}');
+  r = run([{ 's-ip': '198.51.100.1/32', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }]);
   assert.ok(r.s.events().some((e) => e.kind === 'table' && e.device === 'fw' && /opens a session IP protocol 47 198\.51\.100\.1 → 203\.0\.113\.1 \(cm-1/.test(e.detail)));
   assert.equal(r.s.sessions('r1', 'gre')[0].state, 'Up');
   assert.equal(r.t.ok, true, r.t.result);
   assert.equal(r.c.verdict, 'satisfied', r.c.headline);
   assert.ok(r.s.sessionTable('fw').some((x) => x.proto === 'other' && /^IP protocol 47 198\.51\.100\.1 → 203\.0\.113\.1$/.test(x.flow)), JSON.stringify(r.s.sessionTable('fw')));
   // a tcp rule says nothing about GRE: still the default
-  r = run('        - {action: permit, source: 198.51.100.1, destination: 203.0.113.1, proto: tcp}');
+  r = run([{ 's-ip': '198.51.100.1/32', 'd-ip': '203.0.113.1/32', 'p-type': 'TCP', action: 'ACCEPT' }]);
   assert.equal(r.s.sessions('r1', 'gre')[0].state, 'Down');
   assert.equal(r.t.ok, false);
   assert.equal(r.c.verdict, 'violated', r.c.headline);
@@ -315,7 +134,7 @@ test('a written rule base decides an IP protocol without ports too: default deny
 // ------------------------------------------------------------------ portless protocols keep their identity in a stateful policy
 
 // r1 and r2 through fw: a GRE tunnel (tun0) and an IP-in-IP tunnel (tun1) between the same outer addresses
-const TWO = (rules, ipip, o = {}) => `netatlas: 1
+const TWO = (rows, ipip, o = {}) => `netatlas: 1
 title: two portless protocols between one address pair
 devices:
   - id: r1
@@ -331,18 +150,15 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
-    policy:
-      default: deny${o.stateless ? '\n      stateful: false' : ''}
-      rules:
-${rules}
-links:
+${rowPolicy('deny', rows, o.stateless ? ', stateful: false' : '')}links:
   - {id: l1, a: "r1:wan", b: "fw:a"}
   - {id: l2, a: "fw:b", b: "r2:wan"}
 relations:
   - {id: gre, protocol: gre, endpoints: ["r1:tun0", "r2:tun0"]}
   - ${ipip}
 `;
-const R1R2 = '        - {action: permit, source: r1, destination: r2}';
+const R1R2 = [{ 's-host': 'r1', 's-ip': '198.51.100.1/32', 'd-host': 'r2', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }];
+const R2R1 = [{ 's-host': 'r2', 's-ip': '203.0.113.1/32', 'd-host': 'r1', 'd-ip': '198.51.100.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }];
 const fwDrops = (s, re) => s.events().filter((e) => e.kind === 'drop' && e.device === 'fw' && re.test(e.detail));
 
 test('a stateful policy keeps portless IP protocols apart: a GRE session r1 → r2 (permitted, proto any) lets GRE’s answers back but not IP-in-IP from r2 between the same two addresses — that is decided by the rules (no rule: the default deny); IP-in-IP r1 → r2 opens a session of its own, and its own answers pass by it', () => {
@@ -371,7 +187,7 @@ test('a stateless policy decides each portless packet by the rules: GRE’s answ
   assert.ok(fwDrops(s, /drops IP protocol 47 203\.0\.113\.1 → 198\.51\.100\.1 \(GRE Keepalive reply\): no row decides/).length > 0, 'GRE’s answers: no rule');
   assert.ok(fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1 .*no row decides/).length > 0);
   assert.equal(s.sessions('r1', 'gre')[0].state, 'Down');
-  s = new S.Simulation(model(TWO(R1R2 + '\n        - {action: permit, source: r2, destination: r1}', '{id: ipip, protocol: ipip, direction: unidirectional, endpoints: ["r2:tun1", "r1:tun1"]}', { stateless: true })));
+  s = new S.Simulation(model(TWO(R1R2.concat(R2R1), '{id: ipip, protocol: ipip, direction: unidirectional, endpoints: ["r2:tun1", "r1:tun1"]}', { stateless: true })));
   s.runTo(30000);
   assert.equal(fwDrops(s, /IP protocol/).length, 0);
   assert.equal(s.sessions('r1', 'gre')[0].state, 'Up');
@@ -393,11 +209,7 @@ devices:
       - {id: rb, ip: 203.0.113.2/30, vrf: red}
       - {id: ba, ip: 198.51.100.2/30, vrf: blue}
       - {id: bb, ip: 203.0.113.2/30, vrf: blue}
-    policy:
-      default: deny
-      rules:
-        - {action: permit, source: 198.51.100.1, destination: 203.0.113.1}
-links:
+${rowPolicy('deny', [{ 's-ip': '198.51.100.1/32', 'd-ip': '203.0.113.1/32', 'p-type': 'IPV4', action: 'ACCEPT' }])}links:
   - {id: l1, a: "r1:wan", b: "fw:ra"}
   - {id: l2, a: "fw:rb", b: "r2:wan"}
   - {id: l3, a: "r3:wan", b: "fw:ba"}
@@ -427,12 +239,7 @@ devices:
     type: firewall
     interfaces: [{id: in, ip: ${v6 ? '2001:db8:1::1/64' : '10.1.0.1/24'}}, {id: out, ip: ${v6 ? '2001:db8:2::1/64' : '10.2.0.1/24'}}]
     routes: [{prefix: ${v6 ? '2001:db8:3::/64' : '10.3.0.0/24'}, via: ${v6 ? '2001:db8:2::2' : '10.2.0.2'}}]
-    policy:
-      default: deny
-      rules:
-        - {action: permit, source: h1, proto: icmp}
-        - {action: permit, source: h1, proto: udp, dport: 9999}
-  - {id: r, type: router, interfaces: [{id: a, ip: ${v6 ? '2001:db8:2::2/64' : '10.2.0.2/24'}}, {id: b, ip: ${v6 ? '2001:db8:3::1/64' : '10.3.0.1/24'}, mtu: 1280}], routes: [{prefix: ${v6 ? '2001:db8:1::/64' : '10.1.0.0/24'}, via: ${v6 ? '2001:db8:2::1' : '10.2.0.1'}}]}
+${rowPolicy('deny', [{ 's-host': 'h1', 's-ip': v6 ? '"2001:db8:1::10/128"' : '10.1.0.10/32', 'p-type': 'ICMP', action: 'ACCEPT' }, { 's-host': 'h1', 's-ip': v6 ? '"2001:db8:1::10/128"' : '10.1.0.10/32', 'p-type': 'UDP', 'd-port': '9999', action: 'ACCEPT' }])}  - {id: r, type: router, interfaces: [{id: a, ip: ${v6 ? '2001:db8:2::2/64' : '10.2.0.2/24'}}, {id: b, ip: ${v6 ? '2001:db8:3::1/64' : '10.3.0.1/24'}, mtu: 1280}], routes: [{prefix: ${v6 ? '2001:db8:1::/64' : '10.1.0.0/24'}, via: ${v6 ? '2001:db8:2::1' : '10.2.0.1'}}]}
   - {id: h2, type: endpoint, interfaces: [{id: eth0, ip: ${v6 ? '2001:db8:3::10/64' : '10.3.0.10/24'}, mtu: 1280}], routes: [{prefix: ${v6 ? '::/0' : '0.0.0.0/0'}, via: ${v6 ? '2001:db8:3::1' : '10.3.0.1'}}]}
 links:
   - {id: l1, a: "h1:eth0", b: "fw:in"}
@@ -466,7 +273,7 @@ test('related ICMP errors through a stateful default-deny firewall: an IPv4 Frag
 // ------------------------------------------------------------------ a tunnel carried in UDP through a written policy
 
 // r1 and r2 through fw (default deny), the tunnel's relation of the protocol given; the source and destination forms vary
-const UDPTUN = (proto, rules, o = {}) => `netatlas: 1
+const UDPTUN = (proto, rows, o = {}) => `netatlas: 1
 title: a UDP tunnel through a firewall
 devices:
   - id: r1
@@ -482,11 +289,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: a, ip: 198.51.100.2/30}, {id: b, ip: 203.0.113.2/30}]
-    policy:
-      default: deny
-      rules:
-${rules}
-  - {id: h1, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
+${rowPolicy('deny', rows)}  - {id: h1, type: endpoint, interfaces: [{id: eth0, ip: 10.1.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.1.0.1}]}
   - {id: h2, type: endpoint, interfaces: [{id: eth0, ip: 10.2.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.2.0.1}]}
 links:
   - {id: l1, a: "r1:wan", b: "fw:a"}
@@ -496,7 +299,11 @@ links:
 relations:
   - {id: t, protocol: ${proto}, endpoints: ["r1:tun0", "r2:tun0"]}
 `;
-const both = (port, src = 'r1', dst = 'r2') => `        - {action: permit, source: ${src}, destination: ${dst}, proto: udp, dport: ${port}}\n        - {action: permit, source: ${dst}, destination: ${src}, proto: udp, dport: ${port}}`;
+/** UDP to a port both ways between the two tunnel ends (r1's wan 198.51.100.1, r2's 203.0.113.1) */
+const both = (port) => [
+  { 's-host': 'r1', 's-ip': '198.51.100.1/32', 'd-host': 'r2', 'd-ip': '203.0.113.1/32', 'p-type': 'UDP', 'd-port': String(port), action: 'ACCEPT' },
+  { 's-host': 'r2', 's-ip': '203.0.113.1/32', 'd-host': 'r1', 'd-ip': '198.51.100.1/32', 'p-type': 'UDP', 'd-port': String(port), action: 'ACCEPT' },
+];
 const ping = (s) => {
   const t = s.sendTest({ from: 'h1', to: '10.2.0.10', kind: 'icmp' });
   s.runTo(s.now + 5000);
@@ -528,7 +335,7 @@ test('a tunnel carried in UDP (WireGuard 51820, VXLAN 4789) through a default-de
 });
 
 test('the tunnel’s source written as an address and its destination as a device: the outer packet is from that address to the far end’s tunnel source, in the simulation and the path tracer — a rule naming the addresses decides it', () => {
-  const rules = both(51820, '198.51.100.1', '203.0.113.1');
+  const rules = both(51820);
   for (const o of [{ src: '198.51.100.1' }, { dst: 'r2' }, { src: '198.51.100.1', dst: 'r2' }]) {
     const m = model(UDPTUN('wireguard', rules, o));
     const s = new S.Simulation(m);
@@ -557,13 +364,11 @@ devices:
     type: firewall
     interfaces: [{id: i, ip: 10.0.1.2/30, mtu: 1500}, {id: o, ip: 10.0.3.1/30, mtu: 1500}]
     routes: [{prefix: 192.0.2.2/32, via: 10.0.3.2}, {prefix: 192.0.2.1/32, via: 10.0.1.1}]
-    policy: {default: ${denyA ? 'deny' : 'permit'}, rules: []}
-  - id: fwB
+${rowPolicy(denyA ? 'deny' : 'allow')}  - id: fwB
     type: firewall
     interfaces: [{id: i, ip: 10.0.2.2/30, mtu: 1500}, {id: o, ip: 10.0.4.1/30, mtu: 1500}]
     routes: [{prefix: 192.0.2.2/32, via: 10.0.4.2}, {prefix: 192.0.2.1/32, via: 10.0.2.1}]
-    policy: {default: ${denyA || o.both ? 'permit' : 'deny'}, rules: []}
-  - id: r2
+${rowPolicy(denyA || o.both ? 'allow' : 'deny')}  - id: r2
     type: router
     interfaces: [{id: a, ip: 10.0.3.2/30, mtu: 1500}, {id: b, ip: 10.0.4.2/30, mtu: ${o.mtuB || 1500}}, {id: lan, ip: 10.2.0.1/24, mtu: 1500}]
     logical_interfaces: [{id: lo0, type: loopback, ip: 192.0.2.2/32}, {id: tun0, type: tunnel, ip: 172.16.0.2/30, source: lo0, destination: 192.0.2.1}]

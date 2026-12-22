@@ -135,7 +135,7 @@ export function suggest(name: string, candidates: Iterable<string>, listIfFew = 
 }
 
 /** Where an unknown key is: the kinds of mapping that have removed keys (FORMER) or common slips (ALIASES). */
-export type KeyScope = 'top' | 'device' | 'interface' | 'group' | 'link' | 'linkEnd' | 'network' | 'relation' | 'relEndpoint';
+export type KeyScope = 'top' | 'device' | 'interface' | 'group' | 'link' | 'linkEnd' | 'network' | 'relation' | 'relEndpoint' | 'policy' | 'nat';
 
 /**
  * Slips with a known meaning: a key that other formats or the other sections use for what NetAtlas
@@ -203,8 +203,8 @@ export function scalarText(n: YNode): string | undefined {
   return n.quoted ? String(n.value) : n.raw;
 }
 
-/** An unknown key's message lists the place's keys up to this many (an interface has 21: its keys stay listed). */
-const KNOWN_LISTED = 21;
+/** An unknown key's message lists the place's keys up to this many (an interface has 22: its keys stay listed). */
+const KNOWN_LISTED = 22;
 
 export class Reader {
   constructor(private readonly c: Ctx) {}

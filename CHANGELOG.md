@@ -47,6 +47,16 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   policy** card (add, move, delete; the full editor comes later), and
   *Assign missing ids* gives rows their ids. A diagnosis names the deciding
   row by its id.
+- **Export device configuration…** (a device's right-click menu): the configuration of one device as a standalone YAML file (`schema_version: 1`, [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md)): interfaces with MTU, port speed and duplex (from the cable end), addresses and VLANs, VRFs, static routes, routing protocols with their parameters and interface bindings, and the services' parameters. With the rulesets it writes the ACL / firewall and NAT features with their state, and every row of `communication_matrix` and `nat_rules` in the order it was written; a disabled feature keeps its rules with `enabled: false`. It refuses (and says why) when leaving something out could change what the device allows: a feature that does not say whether it is enabled, no default action, a row with an error, a host name that stands for several addresses. Only values the model states, deterministic, never labels, attributes or secrets; a dialog names what the file leaves out and what blocks it.
+- The new public example **edge-router** (a branch edge router with VRRP, OSPF, NTP, a DHCP relay, an ACL / firewall policy and NAT) is the model for the device configuration export.
+- Two optional keys: a device's `hostname` and an interface's `admin_state` (`up` or `down`), in the Edit form and in [docs/FORMAT.md](docs/FORMAT.md). Neither changes the analysis or the simulation.
+
+- **ACL rules on Layer 2 switches.** A switch that routes nothing may hold
+  a policy and a communication matrix: its rows decide the IP packets it
+  bridges, its ports (or zones, or ANY) as ingress and egress, in Trace
+  path, the checks and the simulation alike. Non-IP frames pass. A
+  switch's *Stateful* toggle is off by default. NAT rules stay refused on
+  an L2 switch. Propose rows from relations… works for an L2 switch too.
 
 ### Changed
 
@@ -60,20 +70,27 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Upgrading from 0.1.12
 
-- Files written for 0.1.12 still open. A device's earlier `policy.default`
-  and `policy.rules`, a firewall's `simulation.allow` and the NAT service's
-  `rules` are read through one converter, with one warning per block; what
-  converts exactly behaves as before, what can't (a rule that names a device
-  taking its address by DHCP or SLAAC, an interface and a zone on one side,
-  a NAT rule of every protocol) is not evaluated until it is rewritten as
-  rows. An earlier and a new form on one device is an error. A Convert
-  action comes in a later release; until then rewrite the rules as rows
-  (FORMAT.md, *Rulesets*, shows the mapping).
-- A firewall that relied on the relations through it or its allow list:
-  add `policy: {enabled: true, default_action: deny}` and a row per
-  permitted flow.
+- **The rule forms of 0.1.12 are refused** (there is no conversion): a
+  device's `policy.default` and `policy.rules`, a firewall's
+  `simulation.allow` and the NAT service's `rules` are errors that name
+  what to write instead. Rewrite them by hand (FORMAT.md, *Rulesets* and
+  its table of removed keys):
+  - `default: permit | deny` → `default_action: allow | deny`, and
+    `enabled: true`;
+  - each rule → a `communication_matrix` row: `source` / `destination` as
+    `s-ip` / `d-ip` CIDRs (one row per address or network), `proto` as
+    `p-type`, `sport` / `dport` as `s-port` / `d-port`, `in` / `out` or
+    zones as `ingress` / `egress`, `permit` / `deny` as `ACCEPT` / `DENY`,
+    each row in a filter group;
+  - an allow list → a policy (enabled, default deny) with a row per
+    service;
+  - a NAT rule → `nat_rules` rows: PAT as a SNAT row whose `s-host` names
+    the inside network, per protocol (TCP, UDP) and inside interface; a
+    port forward as a DNAT row.
+- A firewall that relied on the relations through it: **Propose rows from
+  relations…** in its ACL / firewall policy card proposes the rows.
 - Source NAT rules translated every protocol; a NAT row translates TCP or
-  UDP: write one row per protocol (ICMP is no longer translated).
+  UDP (ICMP is no longer translated).
 - Write `deny_action` instead of a firewall's `simulation.default_action`
   (the file reports the old name with the new one).
 - The examples private-house, dmz-services, enterprise-campus and
