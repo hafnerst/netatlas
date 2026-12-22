@@ -78,7 +78,7 @@ test('interfaces are stored once under their device, as physical and logical; ze
   assert.deepEqual(none.errors, []);
   assert.deepEqual(none.model.devices.map((x) => [x.interfaces.length, x.logical.length]), [[0, 0], [1, 0], [0, 1]]);
   // the lists of a device come last; its policy and its two rulesets after them (their rows name its interfaces)
-  assert.deepEqual(SCHEMA.device.slice(-8), ['interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy', 'communication_matrix', 'nat_rules']);
+  assert.deepEqual(SCHEMA.device.slice(-11), ['interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy', 'communication_matrix', 'nat_rules', 'profiles', 'settings', 'users']);
 });
 
 test('a physical interface has no type; a logical interface has one of loopback, virtual, tunnel, vnic, veth', () => {
@@ -87,7 +87,7 @@ test('a physical interface has no type; a logical interface has one of loopback,
   for (const t of ['physical', 'loopback', 'virtual', 'tunnel', 'svi']) {
     const m = messages(`netatlas: 1\ndevices:\n  - id: a\n    interfaces:\n      - {id: e0, type: ${t}}\n`);
     assert.equal(m.length, 1, t);
-    assert.match(m[0], /^unknown key "type" \(known: id, label, admin_state, stack, vlans, native, routed, ipv4, ip, ipv6, ipv6_ra, vrf, mac, mtu, dhcp_relay, protocols, multicast, simulation, side, logical_side, description, attrs\)/, t);
+    assert.match(m[0], /^unknown key "type" \(known: id, label, admin_state, stack, vlans, native, routed, ipv4, ip, ipv6, ipv6_ra, vrf, mac, mtu, dhcp_relay, protocols, multicast, simulation, side, logical_side, description, attrs, profiles, settings\)/, t);
   }
   const logical = (body) => messages(`netatlas: 1\ndevices:\n  - id: a\n    logical_interfaces:\n      - {id: x0${body}}\n`);
   assert.deepEqual(logical(', type: virtual'), []);

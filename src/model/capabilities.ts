@@ -66,7 +66,7 @@ export interface Capabilities {
   /** may have management interfaces kept out of the data path */
   managementInterfaces: boolean;
   /** the device class of the settings catalog (model/settings-catalog.ts): a router, a Layer 3 or a Layer 2 switch; null: no catalog settings */
-  settingsClass: 'l2switch' | 'l3switch' | 'router' | null;
+  settingsClass: 'l2switch' | 'l3switch' | 'router' | 'firewall' | null;
   /** a firewall's policy (its communication matrix, sessions; without one: not evaluated) */
   firewallPolicy: boolean;
   /** an IDS/IPS's inspection (latency, fail open / closed) */
@@ -166,8 +166,8 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
       return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true, settingsClass: 'l3switch' } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true, settingsClass: 'l2switch' };
     case 'firewall':
       return mode === 'transparent'
-        ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true }
-        : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true };
+        ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true, settingsClass: 'firewall' }
+        : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true, settingsClass: 'firewall' };
     case 'access_point':
       // (its management address may have its default gateway, as a Layer 2 switch's may: it routes nothing)
       return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true };
