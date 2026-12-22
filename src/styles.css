@@ -1073,7 +1073,7 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .rule-more > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
 .rule-mini { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
 .rule-mini input { width: 5em; }
-.rule-add { display: flex; gap: 6px; margin-top: 4px; }
+.rule-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .tf-pair { display: flex; gap: 6px; min-width: 0; }
 .tf-pair > select { flex: 1 1 auto; min-width: 0; }
 .trace-compare { margin-top: 8px; }
@@ -2745,3 +2745,5 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-exchange-plan { display: flex; flex-direction: column; gap: 6px; }
 .rs-exchange .rs-readonly { margin: 0; color: var(--warn); font-size: 12px; }
 .rs-exchange input[type="file"] { max-width: 100%; font-size: 12px; }
+.list-row.np-group-row { flex-wrap: wrap; }
+.list-row.np-group-row > input, .list-row.np-group-row > select { min-width: 0; flex: 1 1 90px; }

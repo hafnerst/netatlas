@@ -2221,7 +2221,7 @@ export class Editor {
         const gp = pp.concat('filter_groups', k);
         const bn = this.doc.get(gp.concat('bind'));
         const binds = bn && bn.kind === 'seq' ? bn.items : [];
-        const row = this.e('div', { class: 'list-row' }, [this.input(gp.concat('name'), 'text', this.doc.text(gp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of filter group ${k + 1}` })]);
+        const row = this.e('div', { class: 'list-row np-group-row' }, [this.input(gp.concat('name'), 'text', this.doc.text(gp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of filter group ${k + 1}` })]);
         binds.forEach((_b, j) => {
           const bp = gp.concat('bind', j);
           row.appendChild(this.input(bp.concat('at'), 'text', this.doc.text(bp.concat('at')) || '', { placeholder: 'interface, zone or ANY', 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: where` }));

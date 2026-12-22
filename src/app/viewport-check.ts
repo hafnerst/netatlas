@@ -292,7 +292,15 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         if (r.left < side.left - 0.5 || r.right > side.right + 0.5) why.push(`"${(els[i].textContent || els[i].getAttribute('aria-label') || '').trim().slice(0, 24)}" leaves the panel sideways (${Math.round(r.left)}–${Math.round(r.right)} of ${Math.round(side.left)}–${Math.round(side.right)})`);
       }
       const sb = q('#side-body') as HTMLElement;
-      if (sb.scrollWidth > sb.clientWidth + 1) why.push(`the Edit tab scrolls sideways (${sb.scrollWidth} > ${sb.clientWidth})`);
+      if (sb.scrollWidth > sb.clientWidth + 1) {
+        // name the widest parts that stick out, so a failure says where
+        const out: string[] = [];
+        sb.querySelectorAll('*').forEach((e) => {
+          const r = (e as HTMLElement).getBoundingClientRect();
+          if (r.width > 0 && r.right > side.right + 1 && out.length < 4) out.push(`${e.tagName.toLowerCase()}${(e as HTMLElement).className ? '.' + String((e as HTMLElement).className).split(' ')[0] : ''}${(e as HTMLElement).getAttribute('data-act') ? '[' + (e as HTMLElement).getAttribute('data-act') + ']' : ''} in ${e.parentElement ? e.parentElement.className : ''} → ${Math.round(r.right - side.right)}px`);
+        });
+        why.push(`the Edit tab scrolls sideways (${sb.scrollWidth} > ${sb.clientWidth}): ${out.join(', ')}`);
+      }
       state('a device’s Protocols section and its suggestions fit the panel', why.concat(problems()));
       // an interface with its input helpers and the VRF combobox, open
       app.loadExampleNamed('addressing.yaml');
