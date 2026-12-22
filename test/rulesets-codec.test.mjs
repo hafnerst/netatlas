@@ -928,7 +928,7 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   const sip = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 's-ip'));
   assert.ok(formulas.includes(`AND(COUNTA($A2:$${W.colName(RS.CM_COLUMNS.length - 1)}2)>0,LEN(TRIM(${sip}2))=0)`), 'a required field left empty on a used row');
   const pot = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'p-option-type'));
-  assert.ok(formulas.includes(`AND(LEN(TRIM(${pot}2))>0,NOT(UPPER(TRIM($${pt}2))="ICMP"))`), 'an ICMP option on another protocol');
+  assert.ok(formulas.includes(`AND(LEN(TRIM(${pot}2))>0,NOT(OR(UPPER(TRIM($${pt}2))="ICMP",UPPER(TRIM($${pt}2))="IPV6")))`), 'an option on a protocol other than ICMP and IPV6');
   const pr = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'priority'));
   assert.ok(!formulas.some((f) => f.startsWith(`AND(COUNTA`) && f.includes(`LEN(TRIM(${pr}2))=0`)), 'priority may stay empty');
   for (const f of formulas) assert.ok(!/[\u0080-￿]/.test(f) && !ROWS.some((r) => Object.values(r).some((v) => v.length > 3 && f.includes(v))), 'no model text in a formula');
@@ -1061,4 +1061,122 @@ test('the exchange panel\'s pure parts: file names, formats, a marked selection,
   assert.match(rp.rows[1].note, /line 4 · has errors · s-ip: a bare address/);
   assert.equal(rp.counts.removed, 0);
   assert.deepEqual(plan.missing, ['cm-7']);
+});
+
+/**
+ * A small evaluator of the conditional-formatting formulas `sheetWarnings` writes (the functions and operators it
+ * uses), on one row given as values by column letter, so the workbook's warnings can be paired with the contract.
+ */
+function evalSheetFormula(formula, cells, lists) {
+  let i = 0;
+  const peek = () => formula[i];
+  const eat = (s) => {
+    if (formula.startsWith(s, i)) {
+      i += s.length;
+      return true;
+    }
+    return false;
+  };
+  const ref = () => {
+    const m = /^\$?([A-Z]{1,3})\$?2(?::\$?([A-Z]{1,3})\$?2)?/.exec(formula.slice(i));
+    if (!m) return null;
+    i += m[0].length;
+    return m[2] ? { range: [m[1], m[2]] } : { cell: m[1] };
+  };
+  const colIx = (c) => [...c].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const value = (v) => (v && v.cell !== undefined ? cells[v.cell] ?? '' : v);
+  const args = () => {
+    const out = [];
+    assert.ok(eat('('));
+    if (eat(')')) return out;
+    do out.push(expr());
+    while (eat(','));
+    assert.ok(eat(')'), formula.slice(i));
+    return out;
+  };
+  const prim = () => {
+    if (eat('"')) {
+      const j = formula.indexOf('"', i);
+      const s = formula.slice(i, j);
+      i = j + 1;
+      return s;
+    }
+    const num = /^[0-9]+/.exec(formula.slice(i));
+    if (num) {
+      i += num[0].length;
+      return Number(num[0]);
+    }
+    const fn = /^[A-Z]+(?=\()/.exec(formula.slice(i));
+    if (fn) {
+      i += fn[0].length;
+      const a = args();
+      const t = (k) => String(value(a[k]));
+      switch (fn[0]) {
+        case 'AND': return a.map(value).every(Boolean);
+        case 'OR': return a.map(value).some(Boolean);
+        case 'NOT': return !value(a[0]);
+        case 'LEN': return t(0).length;
+        case 'TRIM': return t(0).trim().replace(/ +/g, ' ');
+        case 'UPPER': return t(0).toUpperCase();
+        case 'COUNTA': {
+          const [a0, a1] = a[0].range;
+          return Object.entries(cells).filter(([c, v]) => colIx(c) >= colIx(a0) && colIx(c) <= colIx(a1) && v !== '').length;
+        }
+        case 'COUNTIF': return (lists[a[0]] || []).filter((x) => x.toUpperCase() === t(1).toUpperCase()).length;
+        default: throw new Error('function ' + fn[0]);
+      }
+    }
+    const name = /^NA_[A-Za-z0-9_]+/.exec(formula.slice(i));
+    if (name) {
+      i += name[0].length;
+      return name[0];
+    }
+    const r = ref();
+    assert.ok(r, 'unreadable at ' + formula.slice(i));
+    return r;
+  };
+  const expr = () => {
+    const a = prim();
+    for (const op of ['<>', '>', '=']) {
+      if (eat(op)) {
+        const l = value(a);
+        const r = value(prim());
+        return op === '=' ? String(l) === String(r) : op === '>' ? Number(l) > Number(r) : String(l) !== String(r);
+      }
+    }
+    return a;
+  };
+  const v = value(expr());
+  assert.equal(i, formula.length, 'formula read to its end: ' + formula);
+  void peek;
+  return v;
+}
+
+test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the code only with 43) agree with the contract', () => {
+  const kind = 'communication_matrix';
+  const cols = RS.COLUMNS[kind];
+  const letter = (id) => W.colName(cols.findIndex((c) => c.id === id));
+  const warnings = S.sheetWarnings(kind, 10);
+  const lists = Object.fromEntries(cols.filter((c) => c.kind === 'enum').map((c) => [S.definesName(c.id), [...c.values]]));
+  const base = { 's-host': 'web', 's-ip': '10.0.0.0/24', 's-port': 'ANY', 'd-host': 'db', 'd-ip': '10.0.1.5/32', 'd-port': 'ANY', dir: 'UNI', action: 'ACCEPT', ingress: 'inside', egress: 'outside', priority: '', bandwith: '', 'max-latency': '', Comment: '' };
+  let pairs = 0;
+  for (const p of ['ICMP', 'icmp', 'IPV6', 'TCP', 'UDP', 'IPV4']) {
+    for (const t of ['', '8', '43', '0', 'ANY']) {
+      for (const code of ['', '0', '4', 'ANY']) {
+        const row = { ...base, 'p-type': p, 'p-option-type': t, 'p-option-code': code };
+        for (const c of cols) if (row[c.id] === undefined) row[c.id] = '';
+        // ports: TCP/UDP need them filled; ANY is valid
+        const cells = Object.fromEntries(cols.map((c) => [letter(c.id), row[c.id]]));
+        const problems = RS.rowProblems(kind, row);
+        for (const id of ['p-option-type', 'p-option-code']) {
+          const x = letter(id);
+          const flagged = warnings.filter((w) => w.sqref.startsWith(x + '2:')).some((w) => evalSheetFormula(w.formula, cells, lists));
+          const contract = problems.some((pr) => pr.column === id);
+          assert.equal(flagged, contract, `${id} with p-type ${p}, p-option-type "${t}", p-option-code "${code}": workbook ${flagged}, contract ${contract} (${problems.filter((pr) => pr.column === id).map((pr) => pr.message).join('; ')})`);
+          pairs++;
+        }
+      }
+    }
+  }
+  assert.equal(pairs, 6 * 5 * 4 * 2);
 });

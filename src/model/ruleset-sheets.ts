@@ -109,15 +109,24 @@ export function sheetWarnings(kind: RulesetKind, lastRow: number): SheetWarning[
     };
     // where the field applies (ruleset.ts applies): a formula, or null for always
     let applies: string | null = null;
+    // an empty cell that is no gap (ruleset.ts optionalEmpty), and a value harmless where the field doesn't apply
+    let optionalEmpty: string | null = null;
+    let harmless: string | null = null;
     if (kind === 'communication_matrix') {
       const p = at('p-type');
-      if (c.id === 'p-option-type' || c.id === 'p-option-code') applies = is(p, 'ICMP');
+      // ICMP: type and code; IPV6: an extension header's Next Header, and with 43 the routing header's type
+      if (c.id === 'p-option-type') applies = `OR(${is(p, 'ICMP')},${is(p, 'IPV6')})`;
+      if (c.id === 'p-option-code') {
+        applies = `OR(${is(p, 'ICMP')},AND(${is(p, 'IPV6')},TRIM($${at('p-option-type')}2)="43"))`;
+        harmless = `AND(${is(p, 'IPV6')},${is(x, 'ANY')})`;
+      }
+      if (c.id === 'p-option-type' || c.id === 'p-option-code') optionalEmpty = is(p, 'IPV6');
       if (c.id === 's-port' || c.id === 'd-port') applies = `OR(LEN(TRIM($${p}2))=0,COUNTIF(${definesName('p-type')},TRIM($${p}2))=0,${is(p, 'TCP')},${is(p, 'UDP')},${is(p, 'SCTP')})`;
     } else if (c.id === 'nat-port' || c.id === 'translation-port') applies = `NOT(${is(at('nat-type'), 'SNAT')})`;
     // an SNAT's nat-ip may stay empty (a PAT, decided against the model on import): no formula warning then
     const emptyOk = kind === 'nat_rules' && c.id === 'nat-ip' ? `NOT(${is(at('nat-type'), 'SNAT')})` : null;
-    if (c.empty === 'warn') add(`AND(${[filled, blank(x)].concat(applies ? [applies] : [], emptyOk ? [emptyOk] : []).join(',')})`);
-    if (applies) add(`AND(${some(x)},NOT(${applies}))`);
+    if (c.empty === 'warn') add(`AND(${[filled, blank(x)].concat(applies ? [applies] : [], emptyOk ? [emptyOk] : [], optionalEmpty ? [`NOT(${optionalEmpty})`] : []).join(',')})`);
+    if (applies) add(`AND(${[some(x), `NOT(${applies})`].concat(harmless ? [`NOT(${harmless})`] : []).join(',')})`);
     if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}2))=0)`);
   }
   return out;
