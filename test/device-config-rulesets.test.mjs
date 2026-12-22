@@ -135,7 +135,10 @@ test('the minimal access switch states only its ports: nothing absent is written
   const r = cfg(SWITCH(), 'acc1');
   assert.deepEqual(r.blockers, []);
   const c = plain(r);
-  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'interfaces', 'igmp_mld_snooping']);
+  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'interfaces', 'igmp_mld_snooping', 'not_stated']);
+  // what nobody wrote is listed by category, never written as a value (decision 3)
+  assert.ok(Object.keys(c.not_stated).length > 5 && Object.values(c.not_stated).every((x) => Array.isArray(x) && x.length > 0));
+  assert.ok(!('settings' in c) && c.not_stated.l2.includes('stp_mode') && !('security' in c.not_stated), 'Layer 3 security does not apply to a Layer 2 switch');
   assert.deepEqual(c.interfaces[0], { id: 'Gi1/0/1', type: 'physical', speed: '1G', duplex: 'auto', vlans: [10] }, 'port speed and duplex from the cable end');
   assert.deepEqual(c.interfaces[2], { id: 'Gi1/0/48', type: 'physical', vlans: [10, 20] });
   assert.equal(JSON.stringify(c).includes('hostname'), false);

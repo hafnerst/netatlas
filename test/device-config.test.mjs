@@ -75,7 +75,7 @@ test('the document: schema_version, id, hostname, type, interfaces in natural or
   const r = cfg(NET, 'r1');
   assert.deepEqual(r.blockers, []);
   const c = plain(r);
-  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'hostname', 'type', 'router_id', 'vrfs', 'interfaces', 'routes', 'protocols', 'not_represented'].filter((k) => k in c));
+  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'hostname', 'type', 'router_id', 'vrfs', 'interfaces', 'routes', 'protocols', 'not_stated', 'not_represented'].filter((k) => k in c));
   assert.equal(c.schema_version, 1);
   assert.equal(c.hostname, 'r1.lab');
   assert.equal(c.router_id, 'lo0');

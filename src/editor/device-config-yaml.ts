@@ -16,7 +16,15 @@ function node(v: DcValue): YNode {
     const flat = v.every((x) => typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean');
     return seqNode(v.map(node), flat);
   }
-  return mapNode(v.entries.map(([k, x]): [string, YNode] => [k, node(x)]));
+  const notes = v.notes;
+  const m = mapNode(v.entries.map(([k, x]): [string, YNode] => [k, node(x)]));
+  // a note is a comment after the entry's value (its origin); a mapping holding one is written as a block
+  if (notes)
+    for (const [k, n] of notes) {
+      const e = m.entries.get(k);
+      if (e) e.value.comment = '# ' + n.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
+    }
+  return m;
 }
 
 /** The document's text: one trailing newline, no timestamp, the same model the same bytes. */

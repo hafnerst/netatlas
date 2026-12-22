@@ -1,0 +1,119 @@
+/**
+ * The device settings in the device configuration export (docs/DEVICE-CONFIG.md, decision 10 of the device-settings
+ * plan; schema_version 1): the effective values after the profiles (model/settings-catalog.ts effectiveSettings), so
+ * a generator never resolves inheritance — the device's `settings` by category, each interface's `settings`, the
+ * local `users` (a secret only as its reference), the `roles` they use with their permissions and vendor hints, the
+ * x-<vendor> `passthrough` (as written, never validated) and `not_stated`: per category, the settings nobody wrote
+ * (never filled with a default). With `origins`, every value carries where it comes from as a comment.
+ */
+import { CATEGORIES, EffectiveValue, SettingValue, SettingsDevice, SettingsModel, coverage, effectiveSettings, effectiveUsers, originText, roleOf, settingsClass } from '../model/settings-catalog';
+import type { Device, Interface, Model } from '../model/types';
+import { deviceInterfaces } from '../model/types';
+import type { DcObj, DcValue } from './device-config';
+
+const o = (entries: Array<[string, DcValue]>, notes?: Map<string, string>): DcObj => (notes && notes.size ? { entries, notes } : { entries });
+
+/** A setting's value as a tree value (table rows as mappings in column order, a VLAN map as a mapping). */
+export function settingDc(v: SettingValue): DcValue {
+  if (typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string') return v;
+  if (v instanceof Map) return o(Array.from(v, ([k, x]) => [k, x] as [string, DcValue]));
+  if (v.length && v[0] instanceof Map) return (v as Array<Map<string, string | number | boolean>>).map((r) => o(Array.from(r, ([k, x]) => [k, x] as [string, DcValue])));
+  return (v as string[]).slice();
+}
+
+/** Effective values grouped by category, in catalog order (`settings:` of the device or of an interface). */
+function byCategory(eff: Map<string, EffectiveValue>, origins: boolean): DcObj | undefined {
+  const cats: Array<[string, DcValue]> = [];
+  for (const c of CATEGORIES) {
+    const entries: Array<[string, DcValue]> = [];
+    const notes = new Map<string, string>();
+    for (const [id, ev] of eff) {
+      if (ev.origin.kind === 'field' || id.slice(0, id.indexOf('.')) !== c.id) continue;
+      const name = id.slice(id.indexOf('.') + 1);
+      entries.push([name, settingDc(ev.value)]);
+      if (origins) notes.set(name, originText(ev.origin));
+    }
+    if (entries.length) cats.push([c.id, o(entries, notes)]);
+  }
+  return cats.length ? o(cats) : undefined;
+}
+
+/** x-<vendor> blocks merged: the profiles' in order, then the object's own; a later key replaces an earlier one. */
+function passthrough(blocks: Array<Map<string, Map<string, string>> | undefined>): DcObj | undefined {
+  const out = new Map<string, Map<string, string>>();
+  for (const b of blocks) {
+    if (!b) continue;
+    for (const [vendor, kv] of b) {
+      const m = out.get(vendor) || new Map<string, string>();
+      for (const [k, v] of kv) m.set(k, v);
+      out.set(vendor, m);
+    }
+  }
+  if (!out.size) return undefined;
+  const vendors = Array.from(out.keys()).sort();
+  return o(
+    vendors.map((v) => [v, o(Array.from(out.get(v) as Map<string, string>, ([k, x]) => [k, x] as [string, DcValue]))] as [string, DcValue]),
+    new Map(vendors.map((v) => [v, 'not validated: written as the model has it'] as [string, string])),
+  );
+}
+
+export interface SettingsBlock {
+  /** top-level entries: settings, users, roles, passthrough, not_stated (only what has content) */
+  entries: Array<[string, DcValue]>;
+  /** per interface id: the entries its interface object gains (settings, passthrough) */
+  interfaces: Map<string, Array<[string, DcValue]>>;
+}
+
+/** The settings sections of one device (none for a device the catalog doesn't apply to). */
+export function deviceSettingsBlock(model: Model, dev: Device, origins = false): SettingsBlock {
+  const out: SettingsBlock = { entries: [], interfaces: new Map() };
+  const cls = settingsClass(dev);
+  const sm = model as unknown as SettingsModel;
+  const sd: SettingsDevice = { ...(dev as unknown as SettingsDevice), interfaces: deviceInterfaces(dev) as unknown as SettingsDevice['interfaces'] };
+  const profiles = (dev.profiles || []).map((id) => model.configProfiles.find((p) => p.id === id)).filter((p) => !!p);
+  if (cls) {
+    const s = byCategory(effectiveSettings(sm, sd), origins);
+    if (s) out.entries.push(['settings', s]);
+    const users = effectiveUsers(sm, sd).sort((a, b) => (a.user.name < b.user.name ? -1 : a.user.name > b.user.name ? 1 : 0));
+    if (users.length) {
+      out.entries.push([
+        'users',
+        users.map((u) => {
+          const e: Array<[string, DcValue]> = [['name', u.user.name], ['role', u.user.role], ['auth', u.user.auth]];
+          if (u.user.secret) e.push(['secret', u.user.secret]);
+          return o(e, origins ? new Map([['name', originText(u.origin)]]) : undefined);
+        }),
+      ]);
+      const roleIds = Array.from(new Set(users.map((u) => u.user.role))).sort();
+      const roles: DcValue[] = [];
+      for (const id of roleIds) {
+        const r = roleOf(id, model.roles);
+        if (!r) continue;
+        const e: Array<[string, DcValue]> = [['id', r.id], ['builtin', r.builtin], ['permissions', r.permissions.slice()]];
+        const hints = Array.from(r.hints.keys()).sort();
+        if (hints.length) e.push(['vendor_hints', o(hints.map((h) => [h, r.hints.get(h) as string] as [string, DcValue]))]);
+        roles.push(o(e));
+      }
+      if (roles.length) out.entries.push(['roles', roles]);
+    }
+  }
+  const pt = passthrough(profiles.map((p) => p && p.vendor).concat([dev.vendor]));
+  if (pt) out.entries.push(['passthrough', pt]);
+  if (cls) {
+    const missing = coverage(sm, sd).filter((c) => c.state !== 'stated');
+    // by category, the names nobody wrote (never a default: decision 3)
+    if (missing.length) out.entries.push(['not_stated', o(missing.map((c) => [c.category, c.missing.map((id) => id.slice(id.indexOf('.') + 1))] as [string, DcValue]))]);
+  }
+  for (const i of deviceInterfaces(dev) as Interface[]) {
+    const e: Array<[string, DcValue]> = [];
+    if (cls) {
+      const s = byCategory(effectiveSettings(sm, sd, i.id), origins);
+      if (s) e.push(['settings', s]);
+    }
+    const pp = (i.profiles || []).map((id) => model.portProfiles.find((p) => p.id === id)).map((p) => p && p.vendor);
+    const ipt = passthrough(pp.concat([i.vendor]));
+    if (ipt) e.push(['passthrough', ipt]);
+    if (e.length) out.interfaces.set(i.id, e);
+  }
+  return out;
+}

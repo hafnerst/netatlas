@@ -400,6 +400,46 @@ nat_rules:
     translation-port: "443"
     network-interface: Gi0/3
     Comment: the published web server
+not_stated:
+  system: [domain_name, timezone, contact, location]
+  management:
+    - banner_pre_login
+    - banner_post_login
+    - ssh
+    - ssh_version
+    - ssh_timeout
+    - telnet
+    - http
+    - https
+    - vrf
+    - interface
+    - allowed_networks
+    - console_timeout
+    - vty_timeout
+    - session_limit
+    - ssh_auth_retries
+    - aux_port
+    - tcp_keepalives
+    - enable_secret
+  users: [password_min_length, password_complexity, password_hash, lockout_attempts, lockout_time]
+  aaa: [servers, authentication_order, accounting]
+  logging: [ntp_servers, ntp_key, syslog_servers, source_interface, config_changes, login_events, syslog_severity, buffer_size, timestamps]
+  snmp: [enabled, version, communities, v3_users, allowed_networks, trap_receivers]
+  discovery: [lldp, cdp]
+  crypto: [fips_mode, ssh_host_key_type, ssh_ciphers, ssh_kex, ssh_macs, tls_min_version]
+  security:
+    - directed_broadcast
+    - proxy_arp
+    - icmp_redirects
+    - icmp_unreachables
+    - source_routing
+    - urpf
+    - icmp_mask_reply
+    - ip_options
+    - ipv6_rh0_drop
+    - gratuitous_arp_send
+    - gratuitous_arp_accept
+  l3: [ip_routing, ipv6_unicast_routing, ecmp_max_paths]
 ```
 
 The minimal access switch, `acc1` of `test/examples/access-switch-minimal.yaml`: it states only its ports, so nothing else is in the file. No hostname, no administrative state, no protocols, no policy: absent is not empty and not disabled.
@@ -426,4 +466,51 @@ igmp_mld_snooping:
     enabled: false
   - vlans: "20"
     enabled: false
+not_stated:
+  system: [domain_name, timezone, contact, location]
+  management:
+    - banner_pre_login
+    - banner_post_login
+    - ssh
+    - ssh_version
+    - ssh_timeout
+    - telnet
+    - http
+    - https
+    - vrf
+    - interface
+    - allowed_networks
+    - console_timeout
+    - vty_timeout
+    - session_limit
+    - ssh_auth_retries
+    - tcp_keepalives
+    - enable_secret
+  users: [password_min_length, password_complexity, password_hash, lockout_attempts, lockout_time]
+  aaa: [servers, authentication_order, accounting]
+  logging: [ntp_servers, ntp_key, syslog_servers, source_interface, config_changes, login_events, syslog_severity, buffer_size, timestamps]
+  snmp: [enabled, version, communities, v3_users, allowed_networks, trap_receivers]
+  discovery: [lldp, cdp]
+  crypto: [fips_mode, ssh_host_key_type, ssh_ciphers, ssh_kex, ssh_macs, tls_min_version]
+  l2:
+    - stp_mode
+    - stp_priority
+    - stp_vlan_priority
+    - portfast
+    - bpdu_guard
+    - root_guard
+    - loop_guard
+    - port_auth
+    - port_security_max_macs
+    - port_security_violation
+    - storm_control
+    - ip_source_guard
+    - trunk_negotiation
+    - udld
+    - dhcp_snooping_vlans
+    - dhcp_snooping_trusted
+    - arp_inspection_vlans
+    - arp_inspection_trusted
+    - unused_ports_vlan
+    - unused_ports_shutdown
 ```

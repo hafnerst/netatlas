@@ -25,6 +25,7 @@
  */
 import { compareAddr, comparePrefix } from './ipmath';
 import { deviceRulesetFeatures } from './device-config-rulesets';
+import { deviceSettingsBlock } from './device-config-settings';
 import { relParam } from './routing';
 import { vlanIds, vlanRangesText } from '../model/derive';
 import { parsePrefix } from '../model/ip';
@@ -43,6 +44,8 @@ export type DcValue = string | number | boolean | DcValue[] | DcObj;
 /** An ordered mapping: its entries are written in this order. */
 export interface DcObj {
   entries: Array<[string, DcValue]>;
+  /** a comment after an entry's key, by key (the settings' origins; written as "# …") */
+  notes?: Map<string, string>;
 }
 
 /** One finding: what it is about, and why it matters. */
@@ -77,6 +80,8 @@ export interface DeviceConfigOptions {
   /** the validation errors that touch this device, as sentences: any of them blocks the export */
   errors?: string[];
   features?: FeatureProvider;
+  /** write where each setting's value comes from (a profile, the device, the port) as a comment */
+  origins?: boolean;
 }
 
 /** An ordered mapping from entries; an entry whose value is undefined is left out. */
@@ -361,7 +366,14 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   for (const i of dev.logical) if (i.type === 'vnic' || i.type === 'veth' || i.type === 'bridge') notRep.push({ what: `interfaces.${i.id}`, why: `a ${i.type} interface belongs to virtualization, which is not part of the document` });
   const exported = logical.filter((i) => i.type !== 'vnic' && i.type !== 'veth');
   const defs = model.services;
+  const settings = deviceSettingsBlock(model, dev, !!opts.origins);
   const interfaces = physical.map((i) => interfaceEntry(model, dev, i, true, defs, notRep)).concat(exported.map((i) => interfaceEntry(model, dev, i, false, defs, notRep)));
+  // each interface's effective settings and passthrough (after its own keys)
+  for (const io of interfaces) {
+    const idE = io.entries.find((e) => e[0] === 'id');
+    const more = idE ? settings.interfaces.get(String(idE[1])) : undefined;
+    if (more) io.entries.push(...more);
+  }
 
   const vlanSet = new Set<number>();
   for (const i of physical.concat(exported)) {
@@ -430,7 +442,9 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     ['protocols', protocols],
     ['services', svc.length ? obj(svc) : undefined],
   ];
+  for (const e of settings.entries) if (e[0] !== 'not_stated') top.push(e);
   for (const e of feat.entries) top.push(e);
+  for (const e of settings.entries) if (e[0] === 'not_stated') top.push(e);
   top.push(['not_represented', notRepresented.length ? notRepresented.map((f) => obj([['what', f.what], ['why', f.why]])) : undefined]);
   return { device: dev.id, config: obj(top), blockers: [], notRepresented };
 }

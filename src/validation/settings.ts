@@ -398,7 +398,7 @@ function readIfaceSettings(r: Reader, c: Ctx, m: YMap, path: string, model: Mode
   const pn = get(m, 'profiles');
   const sn = get(m, 'settings');
   if (!cls && (!isNull(pn) || !isNull(sn))) {
-    c.error((pn || sn) as YNode, path + '.settings', `${dev.id} is no router or switch: the settings catalog applies to routers and switches only`);
+    c.error((pn || sn) as YNode, path + '.settings', `${dev.id} is no router, switch or firewall: the settings catalog applies to those only`);
     return;
   }
   const profiles = idList(r, c, pn, path + '.profiles', (id) => model.portProfiles.some((p) => p.id === id), 'port profile', SETTINGS_LIMITS.profilesPerObject);
@@ -427,7 +427,7 @@ export function readDeviceSettings(r: Reader, c: Ctx, top: YMap, model: Model): 
     const sn = get(n, 'settings');
     const un = get(n, 'users');
     if (!cls) {
-      if (!isNull(pn) || !isNull(sn) || !isNull(un)) c.error((pn || sn || un) as YNode, path, `${id} is no router or switch: profiles, settings and users apply to routers and switches only`);
+      if (!isNull(pn) || !isNull(sn) || !isNull(un)) c.error((pn || sn || un) as YNode, path, `${id} is no router, switch or firewall: profiles, settings and users apply to those only`);
     } else {
       const profiles = idList(r, c, pn, path + '.profiles', (x) => model.configProfiles.some((p) => p.id === x), 'device profile', SETTINGS_LIMITS.profilesPerObject);
       if (profiles) dev.profiles = profiles;
@@ -468,6 +468,28 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
   if (ssh && ssh.value === true && !users.length && !eff.has('aaa.servers')) c.warn(at, path + '.settings', `${dev.id} accepts SSH but has no local user and no AAA server: nobody can log in`);
   const mi = eff.get('management.interface');
   if (mi && !deviceInterfaces(dev).some((x) => x.id === mi.value)) c.error(at, path + '.settings', `management.interface: "${String(mi.value)}" is no interface of ${dev.id}`);
+  const ls = eff.get('logging.source_interface');
+  if (ls && !deviceInterfaces(dev).some((x) => x.id === ls.value)) c.error(at, path + '.settings', `logging.source_interface: "${String(ls.value)}" is no interface of ${dev.id}`);
+  // the hardening guides' cross-checks (it-security's HO-DS-HARDENING.md): stated values that leave a single point
+  // of failure or a weak choice
+  const count = (id: string): number => {
+    const v = eff.get(id);
+    return v && Array.isArray(v.value) ? v.value.length : 0;
+  };
+  for (const [id, what] of [['logging.syslog_servers', 'syslog server'], ['logging.ntp_servers', 'NTP server']] as const) if (count(id) === 1) c.warn(at, path + '.settings', `${dev.id} has one ${what} (${id}): the hardening guides ask for two, so one failure doesn't lose ${id === 'logging.ntp_servers' ? 'the time' : 'the logs'}`);
+  const order = eff.get('aaa.authentication_order');
+  const servers = count('aaa.servers');
+  if (order && Array.isArray(order.value) && servers) {
+    const o = order.value as string[];
+    if (o.indexOf('local') >= 0 && o[o.length - 1] !== 'local') c.warn(at, path + '.settings', `${dev.id}: aaa.authentication_order puts local before the AAA servers; local is the fallback, last`);
+    if (o[0] !== 'local' && servers === 1) c.warn(at, path + '.settings', `${dev.id} asks one AAA server first: the hardening guides ask for two`);
+  }
+  const v3 = eff.get('snmp.v3_users');
+  if (v3 && Array.isArray(v3.value)) for (const row of v3.value as Array<Map<string, unknown>>) if (row instanceof Map && !row.has('priv')) c.warn(at, path + '.settings', `${dev.id}: the SNMPv3 user ${String(row.get('name'))} has no privacy (priv): its traffic is not encrypted`);
+  const comm = eff.get('snmp.communities');
+  if (comm && Array.isArray(comm.value) && (comm.value as Array<Map<string, unknown>>).some((r) => r instanceof Map && r.get('access') === 'read-write')) c.warn(at, path + '.settings', `${dev.id} has a read-write SNMPv2c community: anyone who learns it can change the configuration`);
+  const park = eff.get('l2.unused_ports_vlan');
+  if (park && park.value === 1) c.warn(at, path + '.settings', `${dev.id}: l2.unused_ports_vlan is VLAN 1, the default VLAN: park unused ports in a VLAN of their own`);
   const mv = eff.get('management.vrf');
   if (mv && !deviceInterfaces(dev).some((x) => x.vrf === mv.value)) c.warn(at, path + '.settings', `management.vrf: no interface of ${dev.id} is in the VRF "${String(mv.value)}"`);
   // PortFast on a port cabled to a switch or a router (an uplink): a loop is not blocked at once
