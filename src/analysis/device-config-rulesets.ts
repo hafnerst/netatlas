@@ -141,9 +141,9 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
     ctx,
   });
   const blockers = out.blockers.slice();
-  if (pol && pol.legacy) blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): convert it to rows and review them first' });
+  if (pol && pol.legacy) blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): use Convert to rulesets… in its ACL / firewall policy card first' });
   for (const it of (dev.legacy ? dev.legacy.cm.concat(dev.legacy.nat) : [])) {
-    blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): convert it to rows and review them first` });
+    blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): use Convert to rulesets… in its ACL / firewall policy card first` });
   }
   const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
   if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
