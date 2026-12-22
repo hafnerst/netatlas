@@ -185,6 +185,7 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   btn('legend').click();
   await tick(10);
   check('the Legend panel explains every field (id and the 20 columns)', all('#modal table.rs-legend tbody tr').length === 21 && /Who may open the connection/.test((q('#modal table.rs-legend') as HTMLElement).textContent || ''), String(all('#modal table.rs-legend tbody tr').length));
+  check('the Legend panel shows an example per field (the contract’s LEGEND_EXAMPLES, as on the XLSX Legend sheet)', all('#modal table.rs-legend thead th').length === 5 && /web servers to the database/.test((q('#modal table.rs-legend') as HTMLElement).textContent || ''), String(all('#modal table.rs-legend thead th').length));
   btn('legend').click();
   btn('columns').click();
   await tick(10);

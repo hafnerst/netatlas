@@ -66,6 +66,10 @@ export function inputs() {
   out.push(...cm('p-type', ENUM(P_TYPES)), ...cm('p-type', ['']));
   out.push(...cm('dir', ENUM(['UNI', 'BI', 'MC', 'BC'])), ...cm('dir', ['']));
   out.push(...cm('action', ENUM(['ACCEPT', 'ACCEPT_LOG', 'DENY', 'DENY_LOG', 'DENY_REDIRECT', 'REJECT', 'REJECT_LOG', 'INSPECT', 'LOG_ONLY'])), ...cm('action', ['']));
+  // Unicode look-alikes that String.toUpperCase would map onto ASCII (dotless i, long s, the Kelvin sign): refused, as in the VBA
+  out.push(...cm('action', ['\u0131nspect', 'deny_red\u0131rect', 'ACCEPT\u212a']), ...cm('p-type', ['\u017fctp', '\u0131pv4', 'ESP\u017f']));
+  out.push(...cm('s-ip', ['\u0430ny', 'ANY\u0131']), ...cm('d-port', ['\u0430ny'], 'TCP'), ...cm('p-option-type', ['\u0430ny'], 'ICMP'));
+  out.push(...nat('nat-type', ['\u017fnat', 'dnat\u0131']));
   out.push(...cm('priority', ENUM(['LOW', 'MEDIUM', 'HIGH', 'INTEGRATION', 'DENY', 'LOG_DENY'])), ...cm('priority', ['']));
   for (const col of ['bandwith', 'max-latency']) out.push(...cm(col, NUMBER), ...cm(col, ['', '   ']));
   for (const col of ['s-host', 'd-host', 'ingress', 'egress', 'description', 'filter-group', 'source', 'Comment']) out.push(...cm(col, TEXT));
@@ -94,6 +98,9 @@ export function verdict(R, v) {
   return (worst.severity === 'error' ? 'E|' : 'W|') + worst.message;
 }
 
+/** The fixture's text: every character beyond ASCII as a \\u escape, so a look-alike is visible in a review. */
+export const fixtureText = (all) => JSON.stringify(all, null, 1).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) + '\n';
+
 /** All vectors, with their verdicts, from the built rules (build/js). */
 export function build(R = require(join(root, 'build', 'js', 'model', 'ruleset.js'))) {
   return inputs().map((v) => ({ ...v, expect: v.kind === 'any' ? v.expect : verdict(R, v) }));
@@ -102,7 +109,7 @@ export function build(R = require(join(root, 'build', 'js', 'model', 'ruleset.js
 if (process.argv[1] && process.argv[1].endsWith('ruleset-vectors.mjs')) {
   if (process.argv.includes('--write')) {
     const all = build();
-    writeFileSync(FIXTURE, JSON.stringify(all, null, 1) + '\n');
+    writeFileSync(FIXTURE, fixtureText(all));
     console.log(`wrote ${all.length} vectors to test/fixtures/ruleset-vectors.json`);
   } else console.log(readFileSync(FIXTURE, 'utf8').length + ' bytes in the fixture; --write to rewrite it');
 }

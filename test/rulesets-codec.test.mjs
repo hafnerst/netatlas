@@ -938,7 +938,7 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   assert.ok(natF.some((f) => f.includes(`NOT(UPPER(TRIM($${nt}2))="SNAT")`)));
   // notes, the Legend sheet with examples, the id column's note
   const legend = p.get('xl/worksheets/sheet3.xml');
-  for (const c of RS.CM_COLUMNS) assert.ok(legend.includes(W.ooxmlText(S.LEGEND_EXAMPLES.communication_matrix[c.id])), `example of ${c.id}`);
+  for (const c of RS.CM_COLUMNS) assert.ok(legend.includes(W.ooxmlText(RS.LEGEND_EXAMPLES.communication_matrix[c.id])), `example of ${c.id}`);
   assert.ok(legend.includes(W.ooxmlText(S.ID_NOTE)));
   assert.match(legend, /<sheetProtection sheet="1"/);
   // .xlsx: no macro anywhere; .xlsm: the macro-enabled type, the project part, the code names

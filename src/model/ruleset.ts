@@ -185,16 +185,39 @@ export function cellText(v: string | undefined): string {
 }
 
 /** An enumerated value in contract spelling, read in any case; null when it is none of the list. */
+/**
+ * ASCII upper case: a–z only. The contract's values are ASCII, and String.prototype.toUpperCase maps look-alikes onto
+ * them (dotless i \u0131 → I, long s \u017f → S), which the VBA's NA_Up does not: a value matches only in ASCII.
+ */
+export function asciiUpper(t: string): string {
+  let out = '';
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    out += c >= 97 && c <= 122 ? String.fromCharCode(c - 32) : t[i];
+  }
+  return out;
+}
+
+/** ASCII lower case: A–Z only (header spellings: the Kelvin sign \u212a never becomes k). */
+export function asciiLower(t: string): string {
+  let out = '';
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    out += c >= 65 && c <= 90 ? String.fromCharCode(c + 32) : t[i];
+  }
+  return out;
+}
+
 export function parseEnum(values: readonly string[], text: string): string | null {
   const t = cellText(text);
   if (t.length > 32) return null;
-  const up = t.toUpperCase();
+  const up = asciiUpper(t);
   return values.indexOf(up) >= 0 ? up : null;
 }
 
 /** Is a cell ANY (in any case)? */
 export function isAny(text: string | undefined): boolean {
-  return cellText(text).toUpperCase() === 'ANY';
+  return asciiUpper(cellText(text)) === 'ANY';
 }
 
 // ---------------------------------------------------------------- cell grammar (REQ §5)
@@ -208,7 +231,7 @@ export type CidrCell = { any: true } | { any: false; text: string; hostBits: boo
 export function parseCidrCell(raw: string): CidrCell {
   const t = cellText(raw);
   if (t.length > 64) return { problem: 'too long for an address range' };
-  if (t.toUpperCase() === 'ANY') return { any: true };
+  if (asciiUpper(t) === 'ANY') return { any: true };
   if (/[,; ]/.test(t)) return { problem: 'one range per cell: no lists' };
   if (t.indexOf('/') < 0) {
     const a = parseAddress(t);
@@ -245,7 +268,7 @@ function portNumber(t: string): number | null {
 export function parsePortsCell(raw: string): PortsCell {
   const t = cellText(raw);
   if (t.length > 6 * PORT_LIST_MAX) return { problem: 'too long for a port list' };
-  if (t.toUpperCase() === 'ANY') return { any: true };
+  if (asciiUpper(t) === 'ANY') return { any: true };
   const comma = t.indexOf(',') >= 0;
   const dash = t.indexOf('-') >= 0;
   if (comma && dash) return { problem: 'a list and a range are not mixed: write one or the other' };
@@ -289,7 +312,7 @@ export function parsePortCell(raw: string): { port: number } | { problem: string
 export function parseIpv4Cell(raw: string): { addr: string } | { problem: string } {
   const t = cellText(raw);
   if (t.length > 15) return { problem: 'one IPv4 address, e.g. 203.0.113.5' };
-  if (t.toUpperCase() === 'ANY') return { problem: 'ANY is not allowed: one IPv4 address' };
+  if (asciiUpper(t) === 'ANY') return { problem: 'ANY is not allowed: one IPv4 address' };
   if (t.indexOf('/') >= 0) return { problem: 'one IPv4 address, without a prefix length' };
   return parseIPv4(t) ? { addr: t } : { problem: `"${t}" is no IPv4 address` };
 }
@@ -297,7 +320,7 @@ export function parseIpv4Cell(raw: string): { addr: string } | { problem: string
 /** An ICMP type or code: ANY or 0–255. */
 export function parseIcmpCell(raw: string): { any: true } | { value: number } | { problem: string } {
   const t = cellText(raw);
-  if (t.toUpperCase() === 'ANY') return { any: true };
+  if (asciiUpper(t) === 'ANY') return { any: true };
   if (t.length < 1 || t.length > 3 || /[^0-9]/.test(t) || (t.length > 1 && t.charAt(0) === '0')) return { problem: `"${t.length > 8 ? t.slice(0, 8) + '…' : t}" is no ICMP value (ANY or 0–255)` };
   const n = Number(t);
   return n <= 255 ? { value: n } : { problem: `${t} is over 255` };
@@ -534,7 +557,7 @@ export function canonicalCell(kind: RulesetKind, column: string, raw: string | u
   const col = columnOf(kind, column);
   if (!col || t === '') return t;
   if (col.kind === 'enum') return parseEnum(col.values as readonly string[], t) || t;
-  if ((col.kind === 'cidr' || col.kind === 'ports' || col.kind === 'icmp' || col.kind === 'place') && t.toUpperCase() === 'ANY') return 'ANY';
+  if ((col.kind === 'cidr' || col.kind === 'ports' || col.kind === 'icmp' || col.kind === 'place') && asciiUpper(t) === 'ANY') return 'ANY';
   return t;
 }
 
@@ -545,3 +568,49 @@ export function canonicalCell(kind: RulesetKind, column: string, raw: string | u
 export function rowCanonical(kind: RulesetKind, row: RulesetRow): string {
   return COLUMNS[kind].map((c) => canonicalCell(kind, c.id, row[c.id])).join('\u001f');
 }
+
+/** Header spellings other tools and older templates use, mapped to the contract id. */
+export const HEADER_VARIANTS: { readonly [spelling: string]: string } = {
+  bandwidth: 'bandwith',
+  'max_latency': 'max-latency',
+  maxlatency: 'max-latency',
+  'max latency': 'max-latency',
+};
+
+/** One example value per field, for the Legend sheet and the editor's Legend panel (the legend texts say what a field means; these show it). */
+export const LEGEND_EXAMPLES: { readonly [kind in RulesetKind]: { readonly [column: string]: string } } = {
+  communication_matrix: {
+    's-host': 'web-1',
+    's-ip': '10.1.0.0/24',
+    's-port': 'ANY',
+    'd-host': 'db-1',
+    'd-ip': '10.2.0.5/32',
+    'd-port': '5432',
+    'p-type': 'TCP',
+    'p-option-type': '8 (ICMP only)',
+    'p-option-code': '0 (ICMP only)',
+    dir: 'UNI',
+    action: 'ACCEPT',
+    ingress: 'inside',
+    egress: 'ANY',
+    description: 'web servers to the database',
+    priority: 'HIGH',
+    'filter-group': 'inbound',
+    bandwith: '100',
+    'max-latency': '20',
+    source: 'CHG-1234',
+    Comment: 'reviewed 2026-12',
+  },
+  nat_rules: {
+    'nat-type': 'DNAT',
+    's-host': 'internet',
+    'd-host': 'web-1',
+    'nat-ip': '203.0.113.5',
+    'translation-ip': '10.1.0.10',
+    'p-type': 'TCP',
+    'nat-port': '443',
+    'translation-port': '8443',
+    'network-interface': 'eth0',
+    Comment: 'published shop',
+  },
+};

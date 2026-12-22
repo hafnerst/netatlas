@@ -8,9 +8,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { load } from './helpers.mjs';
 import { vbaToJs } from './vba-js.mjs';
-import { build, FIXTURE } from '../scripts/ruleset-vectors.mjs';
+import { build, FIXTURE, fixtureText } from '../scripts/ruleset-vectors.mjs';
 
 const R = load('model/ruleset.js');
+const I = load('model/sheet-ids.js');
 const V = load('model/ruleset-vba.js');
 const KINDS = ['communication_matrix', 'nat_rules'];
 const fixture = JSON.parse(readFileSync(FIXTURE, 'utf8'));
@@ -26,7 +27,7 @@ const pureOf = (kind) => {
 
 test('the shared vectors are what the TypeScript rules say (they cannot drift), and they cover every column and every verdict', () => {
   const now = build(R);
-  if (process.env.UPDATE_SNAPSHOTS === '1') writeFileSync(FIXTURE, JSON.stringify(now, null, 1) + '\n');
+  if (process.env.UPDATE_SNAPSHOTS === '1') writeFileSync(FIXTURE, fixtureText(now));
   assert.deepEqual(now, process.env.UPDATE_SNAPSHOTS === '1' ? now : fixture, 'run: node scripts/ruleset-vectors.mjs --write (after npm run build)');
   assert.ok(fixture.length > 300);
   for (const kind of KINDS) {
@@ -47,6 +48,24 @@ test('the shared vectors are what the TypeScript rules say (they cannot drift), 
   assert.ok(fixture.some((v) => v.column === 'p-option-type' && v.ptype === 'TCP' && v.value === '8' && v.expect.startsWith('E|')));
   assert.ok(fixture.some((v) => v.column === 'd-port' && v.ptype === 'ICMP' && v.value === '443' && v.expect.startsWith('E|')));
   assert.ok(fixture.some((v) => v.column === 'nat-port' && v.nattype === 'SNAT' && v.value === '443' && v.expect.startsWith('E|')));
+});
+
+test('the id vectors (written by hand) are what model/sheet-ids.ts parseIdCell says', () => {
+  const ids = fixture.filter((v) => v.column === 'netatlas-id');
+  assert.equal(ids.length, 16);
+  for (const v of ids) {
+    const r = I.parseIdCell(v.value);
+    assert.equal('error' in r ? 'W|' + r.error : '', v.expect, `[${v.value}]`);
+  }
+});
+
+test('Unicode look-alikes of the enumerations and ANY are refused, in the TypeScript and the VBA alike', () => {
+  for (const t of ['\u0131nspect', 'deny_red\u0131rect']) assert.equal(R.parseEnum(R.ACTIONS, t), null, t);
+  assert.equal(R.parseEnum(R.ACTIONS, 'inspect'), 'INSPECT');
+  assert.equal(R.isAny('\u0430ny'), false);
+  const look = fixture.filter((v) => /[^\u0000-\u007f]/.test(v.value) && ['action', 'p-type', 'nat-type', 's-ip', 'd-port', 'p-option-type'].indexOf(v.column) >= 0);
+  assert.ok(look.length >= 10, String(look.length));
+  for (const v of look) assert.ok(v.expect.startsWith('E|'), `${v.column} [${v.value}] ${v.expect}`);
 });
 
 test('the VBA rules agree with the TypeScript rules on every vector (the pure VBA, run as JavaScript)', () => {

@@ -15,7 +15,7 @@ import { BulkOp, Draft, GridRow, Scope, ViewQuery, cellOf, planBulk, scopeIds, v
 import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
 import { HostEnv, HostList, HostPlan, AddrUse, Proposal, applyChanges, hostUsage, planAddress, planMatches, planRename, proposeMatches } from '../model/rule-hosts';
 import { planBetween } from '../model/rule-plan';
-import { RulesetDeviceCtx } from '../model/ruleset';
+import { LEGEND_EXAMPLES, RulesetDeviceCtx } from '../model/ruleset';
 import { DialogOpts, closeDialogWith } from './dialogs';
 import { el } from './dom';
 import { renderPlan } from './plan-view';
@@ -525,9 +525,10 @@ class RulesetEditor {
 
   private legendSheet(body: HTMLElement): void {
     const d = this.h.doc;
-    const t = el(d, 'table', { class: 'rs-legend' }, [el(d, 'thead', {}, [el(d, 'tr', {}, ['Field', 'What it means', 'Values', 'Empty'].map((x) => el(d, 'th', { scope: 'col' }, [x])))])]);
+    const t = el(d, 'table', { class: 'rs-legend' }, [el(d, 'thead', {}, [el(d, 'tr', {}, ['Field', 'What it means', 'Values', 'Empty', 'Example'].map((x) => el(d, 'th', { scope: 'col' }, [x])))])]);
     const tb = el(d, 'tbody');
-    for (const c of this.h.spec.columns) tb.appendChild(el(d, 'tr', {}, [el(d, 'th', { scope: 'row', class: c.mono ? 'mono' : '' }, [c.id]), el(d, 'td', {}, [c.legend.meaning]), el(d, 'td', {}, [c.legend.values]), el(d, 'td', {}, [c.legend.empty])]));
+    const ex = LEGEND_EXAMPLES[this.h.spec.kind];
+    for (const c of this.h.spec.columns) tb.appendChild(el(d, 'tr', {}, [el(d, 'th', { scope: 'row', class: c.mono ? 'mono' : '' }, [c.id]), el(d, 'td', {}, [c.legend.meaning]), el(d, 'td', {}, [c.legend.values]), el(d, 'td', {}, [c.legend.empty]), el(d, 'td', { class: 'mono' }, [ex[c.id] || (c.id === 'id' ? this.h.spec.idPrefix + '1' : '')])]));
     t.appendChild(tb);
     body.appendChild(t);
   }

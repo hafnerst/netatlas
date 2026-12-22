@@ -17,7 +17,7 @@
  *
  * DOM-free.
  */
-import { cellText, COLUMNS, Column, parseRowId, RULESET_KINDS, RowProblem, rowCanonical, rowProblems, RulesetKind, RulesetRow } from './ruleset';
+import { asciiLower, cellText, COLUMNS, HEADER_VARIANTS, LEGEND_EXAMPLES, Column, parseRowId, RULESET_KINDS, RowProblem, rowCanonical, rowProblems, RulesetKind, RulesetRow } from './ruleset';
 import { Device } from './types';
 import { csvFile, csvRoundTrips, CSV_LIMITS, parseCsv } from './rules-csv';
 import { ID_COLUMN, idCell, IdCellRead, isIdHeader, parseIdCell, parseScopeHeader, rowHash, scopeHeader, ScopeRead } from './sheet-ids';
@@ -33,14 +33,6 @@ export interface RulesetExport {
   /** a selection: the number of rows the ruleset has */
   selectionOf?: number;
 }
-
-/** Header spellings other tools and older templates use, mapped to the contract id. */
-export const HEADER_VARIANTS: { readonly [spelling: string]: string } = {
-  bandwidth: 'bandwith',
-  'max_latency': 'max-latency',
-  maxlatency: 'max-latency',
-  'max latency': 'max-latency',
-};
 
 /** A device's ruleset as an export (Device.commMatrix / natRules, as written, in order). `only`: the row ids of a selection (in the device's order). */
 export function rulesetExportOf(dev: Device, kind: RulesetKind, only?: readonly string[]): RulesetExport {
@@ -86,44 +78,6 @@ export const legendNote = (c: Column): string => `${c.legend.meaning}.\nValues: 
 /** What the reserved last column is, for its header note, the Legend sheet, the CSV docs and the import dialog. */
 export const ID_NOTE =
   'Filled by NetAtlas: leave it blank for new rows. It holds the row\'s id and a fingerprint of the row at export (<id>@<8 hex digits>), so an import updates the right row and sees what changed since; the header says what was exported (all rows or a selection). Never edit it; copying a row copies it too, and the import then asks.';
-
-/** One example value per field, for the Legend sheet (the contract's legend texts say what a field means; these show it). */
-export const LEGEND_EXAMPLES: { readonly [kind in RulesetKind]: { readonly [column: string]: string } } = {
-  communication_matrix: {
-    's-host': 'web-1',
-    's-ip': '10.1.0.0/24',
-    's-port': 'ANY',
-    'd-host': 'db-1',
-    'd-ip': '10.2.0.5/32',
-    'd-port': '5432',
-    'p-type': 'TCP',
-    'p-option-type': '8 (ICMP only)',
-    'p-option-code': '0 (ICMP only)',
-    dir: 'UNI',
-    action: 'ACCEPT',
-    ingress: 'inside',
-    egress: 'ANY',
-    description: 'web servers to the database',
-    priority: 'HIGH',
-    'filter-group': 'inbound',
-    bandwith: '100',
-    'max-latency': '20',
-    source: 'CHG-1234',
-    Comment: 'reviewed 2026-12',
-  },
-  nat_rules: {
-    'nat-type': 'DNAT',
-    's-host': 'internet',
-    'd-host': 'web-1',
-    'nat-ip': '203.0.113.5',
-    'translation-ip': '10.1.0.10',
-    'p-type': 'TCP',
-    'nat-port': '443',
-    'translation-port': '8443',
-    'network-interface': 'eth0',
-    Comment: 'published shop',
-  },
-};
 
 /** The defined name over a column's list on the Defines sheet ("p-type" → "NA_p_type"). */
 export const definesName = (column: string): string => 'NA_' + column.replace(/[^A-Za-z0-9]/g, '_');
@@ -258,7 +212,7 @@ export interface ImportedTable {
 
 type Fail = { error: string };
 
-const knownHeader = (kind: RulesetKind) => (h: string): boolean => COLUMNS[kind].some((c) => c.id === h) || HEADER_VARIANTS[h.toLowerCase()] !== undefined || isIdHeader(h);
+const knownHeader = (kind: RulesetKind) => (h: string): boolean => COLUMNS[kind].some((c) => c.id === h) || HEADER_VARIANTS[asciiLower(h)] !== undefined || isIdHeader(h);
 
 /** The contract column of each header cell (or the id column), or why the header is refused. */
 function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | null>; idAt: number; mapped: string[] } | Fail {
@@ -275,10 +229,10 @@ function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | 
       cols.push(null);
       continue;
     }
-    let id = ids.indexOf(h) >= 0 ? h : HEADER_VARIANTS[h.toLowerCase()];
+    let id = ids.indexOf(h) >= 0 ? h : HEADER_VARIANTS[asciiLower(h)];
     if (id && id !== h) mapped.push(`${h.slice(0, 40)} → ${id}`);
     if (!id) {
-      const near = ids.find((x) => x.toLowerCase() === h.toLowerCase());
+      const near = ids.find((x) => asciiLower(x) === asciiLower(h));
       if (h === '' && header.slice(i).every((x) => x.trim() === '')) break;
       return { error: near ? `The column "${h.slice(0, 40)}" must be written "${near}".` : `The column "${h.slice(0, 40)}" is not one of ${kind}'s.` };
     }
