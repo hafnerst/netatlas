@@ -915,6 +915,33 @@ NAT row translates TCP or UDP; the firewall's simulation attribute
 `default_action` (drop / reject) is now `deny_action`. The earlier keys
 become errors one release after the Convert action ships.
 
+**Migrating a file** (Edit → a device → its *ACL / firewall policy* card):
+
+* **Convert to rulesets…** (this device) and **Convert all…** (every device
+  with something in the earlier form) show each earlier rule with the rows
+  it becomes, exact or *to review* with the reason. For each one: write its
+  rows, delete the earlier rule (no row), or leave it. A block — a policy's
+  `default` and `rules`, an allow list, a NAT service's `rules` — is
+  converted only when each of its items is decided: its rows are appended
+  in order (rows of one earlier rule stay consecutive), its earlier keys are
+  removed, `default` becomes `default_action` (permit → allow), and
+  `enabled: true` is written where it was not. A block with an item left
+  stays in the earlier form as a whole. Apply is one undo step; Cancel
+  changes nothing. Converted rows are in the group `all` (bound ANY in, as
+  the earlier rules were evaluated once per forwarded packet), described by
+  the earlier rule's name.
+* An allow list converts into rows of a new policy (enabled, default deny).
+* **Propose rows from relations…** (a firewall without a policy) proposes
+  the rows that would permit what the model's relations carry through it —
+  what earlier releases let through implicitly: one BI row per pair of a
+  relation's devices whose traced path crosses the firewall, with the
+  relation's ports, the firewall's interfaces on the way and `relation:`.
+  A host that takes its address at runtime is traced in a private
+  simulation of the model (60 s; nothing kept) and named by its network,
+  to review; a pair that can't be traced is listed, never guessed. The
+  ticked rows are added (the firewall gets a policy: enabled, default deny);
+  one undo step. Nothing is proposed by itself.
+
 ### Device types
 
 | Display name | `type` | Kinds (`kind`) | Modes (`mode`) | What it does |

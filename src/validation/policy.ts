@@ -371,16 +371,16 @@ export function checkNetPolicies(c: Ctx, model: Model, nodes: PolicyNodes[]): vo
       else {
         const items = migratePolicyRules(e.legacyRules, mctx, ids);
         cmItems.push(...items);
-        c.warn(e.legacyRulesNode as YNode, e.path + '.rules', `${dev.id}'s policy is written in the earlier form (default, rules): it is still evaluated, but its rules can't be edited as a communication matrix — rewrite them as rows (${countText(items)})`);
+        c.warn(e.legacyRulesNode as YNode, e.path + '.rules', `${dev.id}'s policy is written in the earlier form (default, rules): it is still evaluated, but its rules can't be edited as a communication matrix — Convert to rulesets… in its ACL / firewall policy card (${countText(items)})`);
       }
-    } else if (e.legacyDefaultNode) c.warn(e.legacyDefaultNode, e.path + '.default', `"default: permit | deny" is the earlier form: write default_action: allow or deny`);
+    } else if (e.legacyDefaultNode) c.warn(e.legacyDefaultNode, e.path + '.default', `"default: permit | deny" is the earlier form: write default_action: allow or deny (Convert to rulesets… in its ACL / firewall policy card does it)`);
     const sub = (n: YNode | undefined, key: string): YNode | undefined => (n && n.kind === 'map' ? get(n, key) : undefined);
     const allowNode = sub(get(e.devNode, 'simulation'), 'allow') || e.devNode;
     const allow = dev.simulation ? dev.simulation.get('fw-allow') : undefined;
     if (allow !== undefined && String(allow).trim() !== '' && capabilities(dev).firewallPolicy) {
       const item = migrateAllow(String(allow), mctx, ids, allowNode.line);
       if (pol || e.cm.length) c.error(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id} has an allow list (the earlier form, simulation.allow) and a policy: two rule bases — rewrite the allow list as rows or delete it`);
-      else c.warn(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id}'s allow list (simulation.allow) is the earlier form and no longer permits anything: ${dev.id} has no policy, so its traffic is not evaluated — as rows of a policy it is ${item.rows.length} row${item.rows.length === 1 ? '' : 's'}`);
+      else c.warn(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id}'s allow list (simulation.allow) is the earlier form and no longer permits anything: ${dev.id} has no policy, so its traffic is not evaluated — Convert to rulesets… makes ${item.rows.length} row${item.rows.length === 1 ? '' : 's'} of it, and Propose rows from relations… the rows for its relations (its ACL / firewall policy card)`);
       // (kept for the Convert action: its rows only, never evaluated without a written policy)
       cmItems.push(item);
     }
@@ -391,7 +391,7 @@ export function checkNetPolicies(c: Ctx, model: Model, nodes: PolicyNodes[]): vo
       if (e.nat.length) c.error(at, `devices.${dev.id}.services.nat.rules`, `${dev.id} has NAT rules in the earlier form (services.nat.rules) and nat_rules: two rule bases — rewrite the earlier rules as rows or delete them`);
       else {
         natItems.push(...migrateNatRules(natLegacy, mctx, ids));
-        c.warn(at, `devices.${dev.id}.services.nat.rules`, `${dev.id}'s NAT rules are written in the earlier form (services.nat.rules): rewrite them as nat_rules (${countText(natItems)})`);
+        c.warn(at, `devices.${dev.id}.services.nat.rules`, `${dev.id}'s NAT rules are written in the earlier form (services.nat.rules): Convert to rulesets… in its ACL / firewall policy card (${countText(natItems)})`);
       }
     }
     if (cmItems.length || natItems.length) dev.legacy = { cm: cmItems, nat: natItems };

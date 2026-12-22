@@ -12,7 +12,9 @@ import { Pt } from '../layout/geometry';
 import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } from '../diagram/multi-select';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
-import { Device, Endpoint, Model } from '../model/types';
+import { Device, Endpoint, Model, deviceInterfaces } from '../model/types';
+import { autoIpv6 } from '../model/ipv6';
+import type { RoutingCtx } from '../analysis/routing';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
 import { CableMenu } from './cable-menu';
 import { DeviceMenu } from './device-menu';
@@ -90,7 +92,7 @@ import { protocolPicker } from './sim-protocols-ui';
 import { sendersPicker } from './sim-senders-ui';
 import { paramEditor } from './sim-params-ui';
 import { ParamValue, readStoredParams } from '../analysis/sim/params';
-import { protocolEntriesOf } from '../analysis/sim/simulation';
+import { Simulation, protocolEntriesOf } from '../analysis/sim/simulation';
 import { Splitter } from './splitter';
 import { TabOverflow } from './tab-overflow';
 import { Region, RegionTabs } from './region-tabs';
@@ -238,11 +240,25 @@ export class App {
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
+      proposalCtx: () => this.proposalCtx(),
     }, () => this.mdoc);
     this.wire();
     this.fillExamples();
     this.updateThemeButton();
     this.updateChrome();
+  }
+
+  /**
+   * Where Propose rows from relations… traces: when a host of the model takes its address at runtime (DHCP, SLAAC),
+   * a private simulation of the model run for 60 s (deterministic; nothing of it is kept or shown), so those
+   * addresses are known; else the configured model (null).
+   */
+  private proposalCtx(): { ctx: RoutingCtx; text: string } | null {
+    const m = this.mdoc ? this.mdoc.result.model : null;
+    if (!m || !m.devices.some((d) => deviceInterfaces(d).some((i) => i.dhcp || autoIpv6(i.ipv6)))) return null;
+    const s = new Simulation(m);
+    s.runTo(60000);
+    return { ctx: s.snapshot().ctx, text: 'Traced in a private simulation of the model after 60 s, so the addresses hosts take at runtime are known (nothing of it is kept).' };
   }
 
   // ---------------------------------------------------------------- theme

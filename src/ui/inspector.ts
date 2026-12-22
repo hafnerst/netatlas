@@ -12,6 +12,10 @@
  * model on every render, are read-only, and are never written to the file.
  */
 import { RulesetKind, columnOf, parseEnum } from '../model/ruleset';
+import { convertPlan } from '../model/ruleset-convert';
+import { proposeRelationRows } from '../analysis/relation-rows';
+import type { RoutingCtx } from '../analysis/routing';
+import { askConvert, askPropose } from './convert-ui';
 import { DocMap, DocNode, ENTITY_KINDS, EntityKind, IfaceEntry, KEY_ORDER, ModelDoc, Path, RouteEntry, SECTION, kindOfSection, DeviceModelKey } from '../editor/document';
 import { LINK_STATE, POLICY_PROTOCOLS, REDISTRIBUTE_SOURCES, ROUTE_POLICY_KEYS } from '../model/routing-policy';
 import { BlockTarget } from '../editor/yaml-block';
@@ -110,6 +114,11 @@ export interface EditorHost {
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
   simParams?(): { [key: string]: ParamValue };
+  /**
+   * The routing context Propose rows from relations… traces in: one with the addresses hosts take at runtime (a
+   * private simulation of the model, settled), and how it was made in words; null: the configured model's only.
+   */
+  proposalCtx?(): { ctx: RoutingCtx; text: string } | null;
 }
 
 /**
@@ -2223,6 +2232,14 @@ export class Editor {
       for (const it of d.legacy.cm) lbox.appendChild(this.e('p', { class: 'help' }, [`${it.from}: ${it.was} — ${it.status === 'exact' ? `exact, ${it.rows.length} row${it.rows.length === 1 ? '' : 's'}` : `to review: ${it.why}`}`]));
       box.appendChild(lbox);
     }
+    // the earlier forms: Convert to rulesets… (this device), Convert all… (every device); a firewall without a policy: Propose rows from relations…
+    const legacyHere = !!(d.legacy || (pol && pol.legacy));
+    const legacyAny = !!this.doc.result.model && this.doc.result.model.devices.some((x) => !!(x.legacy || (x.policy && x.policy.legacy)));
+    const acts: HTMLElement[] = [];
+    if (legacyHere) acts.push(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-convert', 'data-dev': d.id, 'data-p': J(pp), title: 'Each earlier rule with the rows it becomes; nothing changes before Apply' }, ['Convert to rulesets…']));
+    if (legacyAny) acts.push(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-convert-all', 'data-p': J(pp), title: 'Every device with rules in the earlier form' }, ['Convert all…']));
+    if (!pol && caps.firewallPolicy) acts.push(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review' }, ['Propose rows from relations…']));
+    if (acts.length) box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, acts));
     box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
     if (pol) box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
     const out = [box];
@@ -7384,6 +7401,36 @@ export class Editor {
         const kind = btn.getAttribute('data-v') as RulesetKind;
         doc.addRulesetRow(Number(p[1]), kind);
         this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
+        return true;
+      }
+      case 'rs-convert':
+      case 'rs-convert-all': {
+        const m = doc.result.model;
+        if (!m) return true;
+        const plan = convertPlan(m, act === 'rs-convert' ? (btn.getAttribute('data-dev') as string) : undefined);
+        if (!plan.length) {
+          this.host.toast('Nothing is written in the earlier form.');
+          return true;
+        }
+        void askConvert(this.d, (o) => this.host.dialog(o), plan, act === 'rs-convert' ? `Convert to rulesets — ${plan[0].device}` : `Convert all to rulesets (${plan.length} device${plan.length === 1 ? '' : 's'})`).then((choices) => {
+          if (!choices) return;
+          const r = this.doc.convertRulesets(plan, choices);
+          this.host.changed(r.blocks ? `Converted ${r.blocks} block${r.blocks === 1 ? '' : 's'}: ${r.rows} row${r.rows === 1 ? '' : 's'} written${r.deleted ? `, ${r.deleted} earlier rule${r.deleted === 1 ? '' : 's'} deleted` : ''}.` : 'Nothing converted: every block has an item left in the earlier form.');
+        });
+        return true;
+      }
+      case 'rs-propose': {
+        const m = doc.result.model;
+        const dev = btn.getAttribute('data-dev') as string;
+        if (!m || !m.index.devices.has(dev)) return true;
+        const c = this.host.proposalCtx ? this.host.proposalCtx() : null;
+        const r = proposeRelationRows(m, dev, c ? c.ctx : {});
+        const devIndex = Number(p[1]);
+        void askPropose(this.d, (o) => this.host.dialog(o), dev, r.proposals, r.untraced, c ? c.text : 'Traced in the configured model: hosts that take their address at runtime are not traced.').then((rows) => {
+          if (!rows) return;
+          const n = this.doc.addProposedRows(devIndex, rows);
+          this.host.changed(n ? `${n} row${n === 1 ? '' : 's'} added to ${dev}'s communication matrix (each with its relation).` : 'No row was ticked: nothing added.');
+        });
         return true;
       }
       case 'rs-ids': {

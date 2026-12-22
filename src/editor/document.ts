@@ -27,7 +27,8 @@ import { APP_PARAMS } from '../model/applications';
 import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, partName } from '../model/cable-parts';
-import { RULESET_KINDS, RulesetKind, nextId, parseRowId } from '../model/ruleset';
+import { RULESET_KINDS, RulesetKind, RulesetRow, nextId, parseRowId, rowKeys } from '../model/ruleset';
+import { DeviceConvert, ItemChoice, LegacyBlock, blockConverts, choiceKey, convertSummary } from '../model/ruleset-convert';
 import type { PartKind } from '../model/types';
 import { flowText } from '../yaml/write';
 import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, mapNode, nullNode, numNode, seqNode, strNode } from '../yaml/parse';
@@ -2268,6 +2269,129 @@ export class ModelDoc {
       }
     });
     return todo.length;
+  }
+
+  /** A ruleset row as a block mapping in the contract's key order; empty cells are left out. */
+  private rowNode(kind: RulesetKind, row: RulesetRow): YMap {
+    const entries: Array<[string, YNode]> = [];
+    for (const k of rowKeys(kind)) {
+      const v = row[k];
+      if (v === undefined || v === '') continue;
+      entries.push([k, strNode(v)]);
+    }
+    return mapNode(entries);
+  }
+
+  /** The policy of a device, created when it has none: enabled, the default action given, and the filter group `all` bound ANY in. */
+  private ensurePolicy(devIndex: number, def: 'allow' | 'deny'): Path {
+    const pp: Path = ['devices', devIndex, 'policy'];
+    if (!this.get(pp)) {
+      const group = mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true);
+      this.setAt(pp, mapNode([['enabled', boolNode(true)], ['default_action', strNode(def)], ['filter_groups', seqNode([group])]]), this.orderFor(['devices', devIndex]));
+    }
+    return pp;
+  }
+
+  /** The filter group a converted row names (`all`, bound ANY in), added to a policy that has not got it. */
+  private ensureLegacyGroup(pp: Path): void {
+    const gl = this.get(pp.concat('filter_groups'));
+    if (gl && gl.kind === 'seq' && gl.items.some((g) => g.kind === 'map' && scalarText((g.entries.get('name') || { value: strNode('') }).value) === 'all')) return;
+    const list = this.ensureSeq(pp.concat('filter_groups'), false, KEY_ORDER.netPolicy);
+    list.items.push(mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true));
+  }
+
+  /**
+   * Convert to rulesets: write what the earlier forms of the planned devices convert to (model/ruleset-convert.ts) —
+   * each block whose items are all decided: the accepted items' rows appended in order (new ids where one is taken),
+   * the deleted items left out, the earlier keys removed (`policy.default` becomes `default_action`, `enabled: true`
+   * is written where it was not); a block with an undecided item stays as it is. One undo step; returns what it did.
+   */
+  convertRulesets(plan: DeviceConvert[], choices: Map<string, ItemChoice>): { rows: number; deleted: number; blocks: number } {
+    const done = { rows: 0, deleted: 0, blocks: 0 };
+    const sum = convertSummary(plan, choices);
+    if (!sum.blocks) return done;
+    this.change('Convert to rulesets', () => {
+      const ids = this.rulesetIds();
+      const idFor = (kind: RulesetKind, want: string | undefined): string => {
+        const id = want && ids.indexOf(want) < 0 ? want : nextId(kind, ids);
+        ids.push(id);
+        return id;
+      };
+      for (const d of plan) {
+        const ent = this.findEntity('device', d.device);
+        if (!ent) continue;
+        const i = ent.index;
+        const write = (block: LegacyBlock, kind: RulesetKind): void => {
+          for (const it of d.items.filter((x) => x.block === block)) {
+            if (choices.get(choiceKey(d.device, it.from)) !== 'accept') {
+              done.deleted++;
+              continue;
+            }
+            const list = this.ensureSeq(['devices', i, kind], false, KEY_ORDER.device);
+            for (const r of it.rows) {
+              list.items.push(this.rowNode(kind, { ...r, id: idFor(kind, r.id) }));
+              done.rows++;
+            }
+          }
+        };
+        if (blockConverts(d, 'policy', choices)) {
+          const pp: Path = ['devices', i, 'policy'];
+          const pm = this.get(pp);
+          if (pm && pm.kind === 'map') {
+            if (!pm.entries.has('enabled')) setKey(pm, 'enabled', boolNode(true), KEY_ORDER.netPolicy);
+            if (!pm.entries.has('default_action') && d.defaultAction) setKey(pm, 'default_action', strNode(d.defaultAction), KEY_ORDER.netPolicy);
+            pm.entries.delete('default');
+            if (pm.entries.has('rules')) {
+              pm.entries.delete('rules');
+              if (d.items.some((x) => x.block === 'policy' && choices.get(choiceKey(d.device, x.from)) === 'accept')) this.ensureLegacyGroup(pp);
+            }
+          }
+          write('policy', 'communication_matrix');
+          done.blocks++;
+        }
+        if (blockConverts(d, 'allow', choices)) {
+          const pp = this.ensurePolicy(i, 'deny');
+          if (d.items.some((x) => x.block === 'allow' && choices.get(choiceKey(d.device, x.from)) === 'accept')) this.ensureLegacyGroup(pp);
+          write('allow', 'communication_matrix');
+          this.removeAt(['devices', i, 'simulation', 'allow']);
+          const sm = this.get(['devices', i, 'simulation']);
+          if (sm && sm.kind === 'map' && sm.entries.size === 0) this.removeAt(['devices', i, 'simulation']);
+          done.blocks++;
+        }
+        if (blockConverts(d, 'nat', choices)) {
+          const np: Path = ['devices', i, 'services', 'nat'];
+          const nm = this.get(np);
+          if (nm && nm.kind === 'map') {
+            nm.entries.delete('rules');
+            if (!nm.entries.has('enabled')) setKey(nm, 'enabled', boolNode(true), KEY_ORDER.nat);
+          }
+          write('nat', 'nat_rules');
+          done.blocks++;
+        }
+      }
+    });
+    return done;
+  }
+
+  /**
+   * Rows proposed from the relations through a firewall (analysis/relation-rows.ts), the ones the user accepted:
+   * appended to its communication matrix with new ids; a firewall without a policy gets one (enabled, default deny,
+   * the group `all`). One undo step; returns how many rows.
+   */
+  addProposedRows(devIndex: number, rows: RulesetRow[]): number {
+    if (!rows.length) return 0;
+    return this.change('Add rows from relations', () => {
+      const pp = this.ensurePolicy(devIndex, 'deny');
+      this.ensureLegacyGroup(pp);
+      const ids = this.rulesetIds();
+      const list = this.ensureSeq(['devices', devIndex, 'communication_matrix'], false, KEY_ORDER.device);
+      for (const r of rows) {
+        const id = nextId('communication_matrix', ids);
+        ids.push(id);
+        list.items.push(this.rowNode('communication_matrix', { ...r, id }));
+      }
+      return rows.length;
+    });
   }
 
   /** A copied device's rows get new ids (ids are unique in the model). */

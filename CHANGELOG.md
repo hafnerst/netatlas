@@ -47,6 +47,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   policy** card (add, move, delete; the full editor comes later), and
   *Assign missing ids* gives rows their ids. A diagnosis names the deciding
   row by its id.
+- **Convert to rulesets…** and **Convert all…** (the ACL / firewall policy
+  card): each rule written in the earlier form with the rows it becomes,
+  exact or to review with the reason; write its rows, delete the rule, or
+  leave it. A block (a policy's rules, an allow list, a NAT service's
+  rules) is converted as a whole once each of its items is decided; Apply
+  is one undo step, Cancel changes nothing.
+- **Propose rows from relations…** for a firewall without a policy: the
+  rows that would permit what the model's relations carry through it (what
+  earlier releases let through implicitly), each to tick, each with its
+  `relation:`; a host on DHCP is traced in a private simulation and named
+  by its network. Nothing is added by itself.
+- Routed multicast that a firewall passes without evaluating its policy (no
+  policy and passthrough on, or a row that can't be evaluated) is marked
+  "not evaluated" in the simulation, as unicast is.
 
 ### Changed
 
@@ -66,12 +80,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   converts exactly behaves as before, what can't (a rule that names a device
   taking its address by DHCP or SLAAC, an interface and a zone on one side,
   a NAT rule of every protocol) is not evaluated until it is rewritten as
-  rows. An earlier and a new form on one device is an error. A Convert
-  action comes in a later release; until then rewrite the rules as rows
-  (FORMAT.md, *Rulesets*, shows the mapping).
+  rows. An earlier and a new form on one device is an error. Convert them
+  with **Convert to rulesets…** or **Convert all…** in a device's ACL /
+  firewall policy card (FORMAT.md, *Rulesets*, shows the mapping).
 - A firewall that relied on the relations through it or its allow list:
-  add `policy: {enabled: true, default_action: deny}` and a row per
-  permitted flow.
+  **Propose rows from relations…** in its card proposes the rows (and
+  Convert to rulesets… converts its allow list).
 - Source NAT rules translated every protocol; a NAT row translates TCP or
   UDP: write one row per protocol (ICMP is no longer translated).
 - Write `deny_action` instead of a firewall's `simulation.default_action`
