@@ -84,12 +84,20 @@ test('the VBA rules agree with the TypeScript rules on every vector (the pure VB
   }
 });
 
+const expectedText = (kind, c) => {
+  let v = c.legend.values;
+  const m = /^as ([\w-]+)$/.exec(v);
+  if (m) v = R.COLUMNS[kind].find((x) => x.id === m[1]).legend.values;
+  assert.ok(!/^as /.test(v), 'one level of "as" only');
+  return v;
+};
+
 test('the column table is the contract’s: ids, empty rules, matching, expected text and enumerations', () => {
   for (const kind of KINDS) {
     const vba = pureOf(kind);
     for (const c of R.COLUMNS[kind]) {
       const spec = vba.NA_Spec(c.id).split('~');
-      assert.deepEqual(spec.slice(0, 4), [c.kind, c.empty, c.matching ? '1' : '0', c.legend.values], `${kind} ${c.id}`);
+      assert.deepEqual(spec.slice(0, 4), [c.kind, c.empty, c.matching ? '1' : '0', expectedText(kind, c)], `${kind} ${c.id}`);
       assert.equal(spec[4], c.values ? '|' + c.values.join('|') + '|' : '', `${kind} ${c.id} values`);
     }
     assert.equal(vba.NA_Spec('nope'), '');

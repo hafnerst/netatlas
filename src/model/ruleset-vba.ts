@@ -64,13 +64,25 @@ export function vbaString(s: string): string {
 
 const list = (values: readonly string[]): string => '|' + values.join('|') + '|';
 
+/** What a column expects, for the cell note: a legend "as <field>" is that field's own text. */
+export function legendValues(cols: readonly { id: string; legend: { values: string } }[], c: { legend: { values: string } }): string {
+  let v = c.legend.values;
+  for (let i = 0; i < 3; i++) {
+    const m = /^as ([\w-]+)$/.exec(v);
+    const t = m ? cols.find((x) => x.id === m[1]) : undefined;
+    if (!t) break;
+    v = t.legend.values;
+  }
+  return v;
+}
+
 /** The pure rules: the cell grammar of ruleset.ts in VBA, with the column table of one ruleset. */
 function pureRules(kind: RulesetKind): string[] {
   const nat = kind === 'nat_rules';
   const cols = COLUMNS[kind];
   const spec: string[] = [];
   for (const c of cols) {
-    const fields = [c.kind, c.empty, c.matching ? '1' : '0', c.legend.values, c.values ? list(c.values) : ''];
+    const fields = [c.kind, c.empty, c.matching ? '1' : '0', legendValues(cols, c), c.values ? list(c.values) : ''];
     if (fields.some((f) => f.indexOf('~') >= 0)) throw new Error('ruleset-vba: "~" in the legend of ' + c.id);
     spec.push(`        Case ${vbaString(c.id)}`, `            NA_Spec = ${fields.map(vbaString).join(' & "~" & ')}`);
   }
@@ -840,7 +852,15 @@ Private Function NA_IsIdHeader(ByVal h As String) As Boolean
 End Function
 
 Private Function NA_LastCol(ByVal ws As Worksheet) As Long
-    NA_LastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    Dim c As Long
+    c = 1
+    Do While c < 256
+        If NA_IsEmpty(NA_CellValue(ws.Cells(1, c + 1))) Then
+            Exit Do
+        End If
+        c = c + 1
+    Loop
+    NA_LastCol = c
 End Function
 
 Private Function NA_LastRow(ByVal ws As Worksheet) As Long
