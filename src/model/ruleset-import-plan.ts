@@ -188,7 +188,7 @@ export function planUpdates(plan: ImportPlan, choices: PlanChoices = {}): { upda
  * user confirmed replacing everything).
  */
 export function replaceAllRows(plan: ImportPlan, current: readonly RulesetRow[], newIds: (count: number) => string[]): RulesetRow[] | { error: string } {
-  if (plan.selection) return { error: 'A selection never replaces the whole ruleset: import it as an update.' };
+  if (plan.selection) return { error: 'A selection never replaces the whole ruleset: use it to update rows instead.' };
   for (const e of plan.entries) {
     if (e.kind === 'invalid') return { error: `Line ${e.line} has errors: nothing is imported until it is fixed.` };
     if (e.kind === 'conflict' && e.reason !== 'stale') return { error: `Line ${e.line} is a conflict (${e.reason}): resolve it first.` };

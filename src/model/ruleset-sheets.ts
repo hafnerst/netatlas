@@ -77,7 +77,7 @@ export const legendNote = (c: Column): string => `${c.legend.meaning}.\nValues: 
 
 /** What the reserved last column is, for its header note, the Legend sheet, the CSV docs and the import dialog. */
 export const ID_NOTE =
-  'Filled by NetAtlas: leave it blank for new rows. It holds the row\'s id and a fingerprint of the row at export (<id>@<8 hex digits>), so an import updates the right row and sees what changed since; the header says what was exported (all rows or a selection). Never edit it; copying a row copies it too, and the import then asks.';
+  'Filled by NetAtlas: leave it blank for new rows. It holds the row\'s id and a fingerprint of the row at export (<id>@<8 hex digits>), so importing updates the right row and sees what changed since; the header says what was exported (all rows or a selection). Never edit it; copying a row copies it too, and importing then asks.';
 
 /** The defined name over a column's list on the Defines sheet ("p-type" → "NA_p_type"). */
 export const definesName = (column: string): string => 'NA_' + column.replace(/[^A-Za-z0-9]/g, '_');
