@@ -569,33 +569,34 @@
    "sw2 912 659",
    "sw3 1158 659"
   ],
-  "scene": "60a106c18b9c91bf"
+  "scene": "4b5d08bada1585a1"
  },
  "consistency-checks.yaml logical": {
   "positions": [
+   "acc-sw 1684 818",
    "core-12 335 136",
    "dhcp-lan 1808 353",
-   "dhcp-pc 1722 818",
+   "dhcp-pc 1954 818",
    "dhcp-r 1707 70",
    "dhcp1 1960 612",
-   "edge-fw 1997 829",
-   "mc-r1 70 1127",
-   "mc-r2 324 1144",
+   "edge-fw 75 1127",
+   "mc-r1 310 1127",
+   "mc-r2 564 1144",
    "mc-r3 70 811",
    "mc-r4 370 811",
-   "mc-rx 578 1109",
-   "mc-src 823 1127",
+   "mc-rx 818 1109",
+   "mc-src 1063 1127",
    "r1 734 350",
    "r2 105 484",
    "r3 1239 408",
    "sw1 1194 885",
    "sw2 1426 868",
-   "users 1310 1085",
+   "users 1550 1085",
    "vm-a1 934 901",
-   "vm-a2 1070 1109",
+   "vm-a2 1310 1109",
    "voice 657 787"
   ],
-  "scene": "271973868eda1729"
+  "scene": "2b494e0da5e43c1f"
  },
  "device-types.yaml physical": {
   "positions": [

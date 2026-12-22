@@ -269,6 +269,9 @@ devices:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
     interfaces:
       - {id: p1, vlans: 1}                                    # vlan1-in-use: an access port in VLAN 1
+      - {id: p2, vlans: 99}
+    logical_interfaces:
+      - {id: vlan99, type: virtual, vlan: 99, ip: 10.99.9.2/24, vrf: data}  # a VRF: management-in-band asks for a management one
   - id: edge-fw
     type: firewall
     router_id: 10.255.9.1

@@ -5001,7 +5001,7 @@ VLANs is routed, not "access in VLAN 1").
 | `filter-binding-unknown` | info | a filter-group binding that names no port, interface, zone or VLAN of its device: it matches nothing | devices: `policy.filter_groups` (`kind`, `bind`); interfaces, zones, VLANs |
 | `filter-group-nothing` | warning | a filter group none of whose bindings names anything of its device: it filters nothing (also listed by the device export) | devices: `policy.filter_groups` |
 | `vlan1-in-use` | warning | on a switch configured with settings: an access port in VLAN 1, a trunk with native VLAN 1, or the management interface in VLAN 1 | interfaces: `vlans`, `native`, `vlan`; `settings.management.interface` |
-| `management-in-band` | info | a device configured with settings that has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
+| `management-in-band` | info | a device configured with settings that uses VRFs, has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
 | `firewall-routing` | info | a firewall configured with settings that runs a routing protocol | devices: `protocols` |
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
 | `routing-auth-mismatch` | warning | the two ends of an OSPF, IS-IS or BGP relation with another authentication mode, key reference, key ID or GTSM; VRRP members that authenticate differently | relations: `attrs` (`auth`, `auth-key`, `auth-key-id`, `ttl-security`); interfaces: `vrrp` |

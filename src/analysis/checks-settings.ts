@@ -5,8 +5,9 @@
  *
  *   vlan1-in-use            a switch port on VLAN 1 (an access port, a trunk's native VLAN) or the management interface
  *                           in VLAN 1, the default VLAN every port starts in (DISA L2S-000220/240/260/270);
- *   management-in-band      users or remote management, and no management VRF: management shares the data plane (a
- *                           hint, BSI NET.3.1.A13 / NET.3.2.A18);
+ *   management-in-band      a device that uses VRFs, with users or remote management and no management VRF:
+ *                           management shares the data plane (a hint, BSI NET.3.1.A13 / NET.3.2.A18; a device without
+ *                           VRFs is not asked to add one);
  *   firewall-routing        a firewall that runs a routing protocol (a hint, BSI NET.3.2.A8);
  *   management-acl-outside  an input / control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP) from a
  *                           source outside management.allowed_networks.
@@ -55,11 +56,11 @@ export const SETTINGS_CHECKS: CheckDef[] = [
   {
     id: 'management-in-band',
     severity: 'info',
-    title: 'Management shares the data plane (no management VRF)',
+    title: 'Management shares the data plane of a device that uses VRFs (no management VRF)',
     reads: 'settings: management.vrf, management.ssh / https / telnet / http; users (devices with settings)',
     run(model: Model, emit) {
       for (const d of model.devices) {
-        if (!configured(d)) continue;
+        if (!configured(d) || !deviceInterfaces(d).some((i) => !!i.vrf)) continue;
         const eff = effectiveSettings(model as unknown as SettingsModel, sd(d));
         const remote = ['management.ssh', 'management.https', 'management.http', 'management.telnet'].some((id) => {
           const v = eff.get(id);

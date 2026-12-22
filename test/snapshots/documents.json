@@ -15,8 +15,8 @@
   "cablePlan": "3ea489d40eb211d172acdc3fb693f2ba"
  },
  "edge-router.yaml": {
-  "report": "4a5e30271a83dcd5879cd5c91f8827a6",
-  "withDiagrams": "894fc931f7358b5cb63a0ad84a884c1d",
+  "report": "cfde4ff0c94258a5f4976fc8d7204a5b",
+  "withDiagrams": "fedb73e8274093b2f6f9f25c2ee207e8",
   "cablePlan": "139ef2a8674895b6b0091691884375eb"
  },
  "enterprise-campus.yaml": {
