@@ -2720,6 +2720,81 @@ devices:
 * Editing keeps routes valid: renaming an interface updates the routes that
   leave through it; deleting it leaves them as errors to fix.
 
+## Device settings (`config_profiles`, `port_profiles`, `custom_settings`, `roles`)
+
+A router, a Layer 2 switch, a Layer 3 switch or a firewall can carry its
+configuration: the hostname and banners, management and AAA, users and roles,
+logging and SNMP, security and Layer 2 or Layer 3 settings. Every setting is
+defined once in a **catalog** (`src/model/settings-catalog.ts`): its id, value
+type and range, the device classes it applies to, a legend text and an example,
+and whether the simulation uses it. The editor, the validation, the export and
+this page all read it; a new setting is one entry there.
+
+```yaml
+config_profiles:                 # device profiles
+  - id: hardening
+    label: Hardening
+    settings:
+      management: {telnet: false, ssh: true}
+      security: {proxy_arp: false}     # a port setting here is the default of every port
+    users:
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
+port_profiles:                   # port settings only
+  - {id: user-port, label: User port, settings: {l2: {portfast: true, bpdu_guard: true}}}
+roles:                           # custom roles; the six built-in ones are in code
+  - {id: noc, base: operator, add: [logs.manage], remove: [interfaces.shutdown], vendor_hints: {cisco-ios: "privilege 10"}}
+custom_settings:                 # your own settings; ids become custom.<id>
+  - {id: fan_mode, label: Fan mode, type: enum, values: [quiet, normal, max], scope: device, applies: [router]}
+devices:
+  - id: sw1
+    type: switch
+    profiles: [hardening]        # in order: a later profile wins
+    settings: {l2: {stp_mode: rstp, stp_priority: 4096}}
+    users: [...]
+    x-cisco-ios: {"spanning-tree extend": "system-id"}
+    interfaces:
+      - {id: p1, profiles: [user-port], settings: {l2: {bpdu_guard: false}}}
+```
+
+* **`settings` is nested by category.** The setting `l2.stp_priority` is
+  `settings: {l2: {stp_priority: 4096}}`; the id is the same in the editor, the
+  export and the documentation. A key without a value is an error: write one or
+  delete the key.
+* **Not stated is never defaulted.** A setting nobody wrote has no value. It is
+  not exported, it is not "off", and the coverage view and the export's
+  `not_stated` list it. *Absent* is not *disabled*: `telnet: false` is a
+  statement, no `telnet` key is not.
+* **Which value wins**, weakest first: the device profiles in the order listed,
+  the device's own value, the port profiles in order, the port's own value. A
+  port setting written on a device, or in a device profile, is the default of
+  every port of that device. A setting of a device profile that does not apply to
+  the device's class is skipped, so one Hardening profile serves routers and
+  switches; the same setting written on the device or the port itself is an
+  error.
+* **Profiles are flat.** A profile cannot list profiles. They are per model: a
+  starter profile (Hardening, Campus access switch, Core router, User port,
+  Uplink, AP port, Server port) is copied into the model and is yours to change.
+* **Secrets are references, never values.** A secret setting, a table's secret
+  column and a user's `secret` hold a reference such as `vault:net/netadmin`. A
+  literal is an error, is not kept in the model and is never exported.
+* **Settings the model already writes elsewhere** keep that key: `hostname`,
+  `description`, `admin_state` and `mtu`. They are shown with the others, but
+  writing them under `settings:` is an error that names the key to use.
+* **Roles.** The built-in roles are `admin`, `network-engineer`,
+  `security-admin`, `operator` (limited), `auditor` and `read-only` (both
+  read-only), over a vocabulary of twelve permissions. A custom role names a
+  `base`, permissions to `add` and to `remove`, and `vendor_hints` (free text
+  for a vendor's own privilege levels). A user names a `role` that exists.
+* **`x-<vendor>`** blocks (on a device, a port or a profile) pass through to the
+  device configuration export as written. NetAtlas does not validate them, and
+  limits their size.
+* **Limits** (errors): 64 profiles, 32 profiles per object, 200 settings per
+  object, 100 custom settings, 64 users, 64 roles; text values have character
+  rules (no control, bidi or line-separator characters; a banner has at most
+  2,000 characters and 40 lines).
+
+The export of these values is in [DEVICE-CONFIG.md](DEVICE-CONFIG.md).
+
 ## `links` (physical cabling only)
 
 | Key | Required | Description |
