@@ -28,8 +28,8 @@ export async function editDetails(ctx: SelfTestContext): Promise<void> {
       return `${cs.borderTopStyle} ${cs.borderTopLeftRadius}`;
     };
     check(
-      'Edit and Details share the object header and present their content in the same titled cards (Edit, essentials first: Identity, Notes, Group / location, Port placement, Protocols, Services, ACL / firewall policy, then Simulation with its count; Details: Overview and its sections); Duplicate and Delete keep their names, the Device view icon is named by its aria-label',
-      editHead && detHead && /^Identity\|Notes\|Group \/ location\|Port placement\|Protocols \(routing services\)\|Services\|ACL \/ firewall policy\|Simulation \(\d+\)/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && dvOk && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
+      'Edit and Details share the object header and present their content in the same titled cards (Edit, essentials first: Identity, Notes, Group / location, Port placement, Protocols, Services, ACL / firewall policy, Configuration, then Simulation with its count; Details: Overview and its sections); Duplicate and Delete keep their names, the Device view icon is named by its aria-label',
+      editHead && detHead && /^Identity\|Notes\|Group \/ location\|Port placement\|Protocols \(routing services\)\|Services\|ACL \/ firewall policy\|Configuration\|Simulation \(\d+\)/.test(editGroups) && /^Overview\|Physical interfaces/.test(detGroups) && buttons === 'Duplicate|Delete' && dvOk && card('#side-body .fgroup') === 'solid 9px' && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1,
       editGroups + ' // ' + detGroups + ' // ' + buttons + (dvOk ? '' : ' // Device view icon not named'),
     );
     click('[data-tab="legend"]');
