@@ -100,7 +100,7 @@ test('static routes are sorted (vrf, prefix, distance) and carry only what is wr
 
 test('protocols: parameters as written, the bindings come from the relations, the neighbour never does', () => {
   const c = plain(cfg(NET, 'r1'));
-  assert.deepEqual(c.protocols, { ospf: { process: 1, interfaces: [{ id: 'Gi0/0', area: '0' }] } });
+  assert.deepEqual(c.protocols, { ospf: { process: 1, interfaces: [{ id: 'Gi0/0', area: 0 }] } });
   assert.ok(W.deviceConfigYaml(cfg(NET, 'r1').config).indexOf('r2') < 0, 'the other router is not in the file');
 });
 

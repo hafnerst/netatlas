@@ -19,11 +19,12 @@
  *   - What cannot be represented is listed (`notRepresented`, also written into
  *     the document). What could change the device's resulting policy if it were
  *     left out BLOCKS the export (`blockers`): no document is made.
- * The features block (the ACL / firewall and NAT rows) comes from a
- * `FeatureProvider`: the default one only blocks a device that has the legacy
- * rule keys, because they cannot be exported yet.
+ * The features block (the ACL / firewall and NAT features and their rows) comes from a
+ * `FeatureProvider`: the default one is `deviceRulesetFeatures`
+ * (device-config-rulesets.ts), which reads the model's rows.
  */
 import { compareAddr, comparePrefix } from './ipmath';
+import { deviceRulesetFeatures } from './device-config-rulesets';
 import { relParam } from './routing';
 import { vlanIds, vlanRangesText } from '../model/derive';
 import { parsePrefix } from '../model/ip';
@@ -69,7 +70,7 @@ export interface FeatureBlock {
   notRepresented: DcFinding[];
 }
 
-/** Writes the features of a device (the ACL / firewall and NAT rows). The rulesets plug in here. */
+/** Writes the features of a device (the ACL / firewall and NAT rows). */
 export type FeatureProvider = (model: Model, dev: Device) => FeatureBlock;
 
 export interface DeviceConfigOptions {
@@ -84,20 +85,6 @@ export function obj(entries: Array<[string, DcValue | undefined]>): DcObj {
 }
 
 const isObj = (v: DcValue): v is DcObj => typeof v === 'object' && !Array.isArray(v);
-
-/** The rule keys of before the rulesets: they cannot be exported yet, so a device that has one is not exported. */
-export const legacyFeatures: FeatureProvider = (_model, dev) => {
-  const blockers: DcFinding[] = [];
-  const why = 'the ACL, firewall and NAT rules are exported with the rulesets, which this version does not have yet; leaving them out could change the device’s policy';
-  if (dev.policy) blockers.push({ what: 'policy', why });
-  const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
-  if (nat) blockers.push({ what: 'services.nat', why });
-  const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
-  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why });
-  if (dev.separation && dev.separation.rules.length) blockers.push({ what: 'services.separation.rules', why });
-  if (dev.simulation && dev.simulation.has('fw-allow')) blockers.push({ what: 'simulation.allow', why: 'a firewall’s allow list acts as policy; ' + why });
-  return { entries: [], blockers, notRepresented: [] };
-};
 
 const text = (s: string | undefined): DcValue | undefined => (s === undefined || s === '' ? undefined : s);
 
@@ -180,7 +167,8 @@ function serviceValues(s: ServiceConfig, defs: ParamDef[]): DcObj {
   return obj(e);
 }
 
-const isIntParam = (p: ParamDef): boolean => p.type === 'int';
+/** A parameter whose whole-number text is written as a number (an int, or an OSPF area written 0), never a quoted string. */
+const isIntParam = (p: ParamDef): boolean => p.type === 'int' || p.type === 'area';
 
 /** The bindings of a protocol on this device: the relations of the protocol that name one of its interfaces, with the endpoint settings they write. */
 function bindings(model: Model, dev: Device, def: ServiceDef, notRep: DcFinding[]): DcValue[] {
@@ -344,7 +332,7 @@ function protocolsBlock(model: Model, dev: Device, notRep: DcFinding[]): DcObj |
     if (s.routerId) e.push(['router_id', s.routerId.text]);
     const b = def.sessions ? bindings(model, dev, def, notRep) : [];
     if (b.length) e.push(['interfaces', b]);
-    if (s.policy) notRep.push({ what: 'protocols.' + s.id + '.policy', why: 'route policy lists (advertise, redistribute, import and export filters) are not part of the document' });
+    if (s.policy) notRep.push({ what: 'protocols.' + s.id + '.policy', why: 'route policy lists (advertise, redistribute and the prefix filters in and out) are not part of the document' });
     items.push([s.id, obj(e)]);
   }
   return items.length ? obj(items) : undefined;
@@ -364,7 +352,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   for (const r of dev.routes) if (r.iface !== undefined && !ifaceIds.has(r.iface)) blockers.push({ what: `routes.${r.prefix}.interface`, why: `"${r.iface}" is no interface of the device` });
   for (const i of dev.logical) for (const m of i.members) if (!ifaceIds.has(m)) blockers.push({ what: `interfaces.${i.id}.members`, why: `"${m}" is no interface of the device` });
 
-  const feat = (opts.features || legacyFeatures)(model, dev);
+  const feat = (opts.features || deviceRulesetFeatures)(model, dev);
   blockers.push(...feat.blockers);
   notRep.push(...feat.notRepresented);
 

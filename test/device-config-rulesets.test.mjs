@@ -1,0 +1,213 @@
+// The device configuration export with the rulesets (analysis/device-config-rulesets.ts): the complete router
+// (examples/edge-router.yaml) exported in full with its rows in authored order, a disabled feature that keeps its
+// rules, the blockers of DECISIONS 20, determinism, the minimal access switch, the contract additions
+// (HostRef.addresses, allProblems), and one regression: a device whose rows are not evaluated still simulates and
+// exports, and no result claims that they were.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { load, model, example, yaml, validate } from './helpers.mjs';
+
+const DC = load('analysis/device-config.js');
+const W = load('editor/device-config-yaml.js');
+const R = load('model/ruleset.js');
+const C = load('analysis/communication.js');
+const S = load('analysis/sim/simulation.js');
+
+const EDGE = example('edge-router.yaml');
+const cfg = (text, id, opts) => DC.buildDeviceConfig(model(text), id, opts);
+const plain = (r) => DC.dcPlain(r.config);
+const SWITCH = () => example('access-switch-minimal.yaml');
+
+test('the complete router: nothing blocks, both rulesets are in, in the order they were written, with their ids', () => {
+  const r = cfg(EDGE, 'edge1');
+  assert.deepEqual(r.blockers, [], JSON.stringify(r.blockers));
+  const c = plain(r);
+  assert.equal(c.schema_version, 1);
+  assert.equal(c.hostname, 'edge1.example.net');
+  assert.deepEqual(c.communication_matrix.map((x) => x.id), ['cm-1', 'cm-2', 'cm-3', 'cm-4', 'cm-5', 'cm-6', 'cm-7', 'cm-8'], 'authored order');
+  assert.deepEqual(c.communication_matrix.map((x) => x.action), ['ACCEPT_LOG', 'ACCEPT', 'LOG_ONLY', 'ACCEPT', 'ACCEPT', 'DENY_LOG', 'REJECT_LOG', 'ACCEPT']);
+  assert.equal(c.communication_matrix[4].dir, 'BI');
+  assert.deepEqual(c.nat_rules.map((x) => [x.id, x['nat-type']]), [['nat-1', 'SNAT'], ['nat-2', 'SNAT'], ['nat-3', 'DNAT']]);
+  assert.deepEqual(c.policy, {
+    enabled: true,
+    default_action: 'deny',
+    stateful: true,
+    zones: [{ name: 'inside', interfaces: ['Gi0/1.10', 'Gi0/1.20'] }, { name: 'wan', interfaces: ['Gi0/0'] }],
+    filter_groups: [{ name: 'from-lan', bind: [{ at: 'inside', dir: 'in' }] }, { name: 'from-wan', bind: [{ at: 'wan', dir: 'in' }] }],
+  });
+  assert.deepEqual(c.nat, { enabled: true, inside: ['Gi0/1.10', 'Gi0/1.20'], outside: ['Gi0/0'] });
+  // interfaces: physical, then logical; speed and duplex from the cable end; the sub-interfaces with their VRRP group
+  assert.deepEqual(c.interfaces.map((i) => i.id), ['Gi0/0', 'Gi0/1', 'Gi0/2', 'Gi0/3', 'lo0', 'Gi0/1.10', 'Gi0/1.20'], 'physical in natural order, then the logical ones by type');
+  const wan = c.interfaces.find((i) => i.id === 'Gi0/0');
+  assert.deepEqual(wan, { id: 'Gi0/0', type: 'physical', admin_state: 'up', mtu: 1500, speed: '1G', duplex: 'full', addresses: ['198.51.100.2/30'] });
+  const sub = c.interfaces.find((i) => i.id === 'Gi0/1.10');
+  assert.deepEqual(sub.protocols, { vrrp: { group: 10, virtual_ip: '10.1.10.1', priority: 110 } });
+  assert.deepEqual(sub.dhcp_relay, ['10.1.30.10']);
+  assert.equal(sub.parent, 'Gi0/1');
+  assert.deepEqual(c.protocols.ospf, { process: 1, interfaces: [{ id: 'Gi0/2', area: 0 }] });
+  assert.deepEqual(c.services.ntp, { upstreams: ['192.0.2.123'] });
+  assert.deepEqual(c.routes.map((x) => x.prefix), ['0.0.0.0/0', '192.0.2.0/24', '203.0.113.0/24']);
+});
+
+test('local references resolve, and no unrelated device, product metadata or secret is in the file', () => {
+  const r = cfg(EDGE, 'edge1');
+  const c = plain(r);
+  const ifaces = new Set(c.interfaces.map((i) => i.id));
+  const zones = new Set(c.policy.zones.map((z) => z.name));
+  const groups = new Set(c.policy.filter_groups.map((g) => g.name));
+  for (const z of c.policy.zones) for (const i of z.interfaces) assert.ok(ifaces.has(i), `zone ${z.name}: ${i}`);
+  for (const g of c.policy.filter_groups) for (const b of g.bind) assert.ok(ifaces.has(b.at) || zones.has(b.at) || b.at === 'ANY', b.at);
+  for (const row of c.communication_matrix) {
+    assert.ok(groups.has(row['filter-group']), row.id);
+    for (const k of ['ingress', 'egress']) assert.ok(!row[k] || row[k] === 'ANY' || ifaces.has(row[k]) || zones.has(row[k]), `${row.id} ${k}`);
+  }
+  for (const row of c.nat_rules) assert.ok(ifaces.has(row['network-interface']), row.id);
+  const text = W.deviceConfigYaml(r.config);
+  // other devices appear only as the names a row uses (web1, lan10 …), never as objects of their own
+  assert.doesNotMatch(text, /^\s*-?\s*id: (isp|edge2|sw1|pc1|guest1|web1)\s*$/m);
+  assert.doesNotMatch(text, /Edge router|Provider|Staff PC|type: (server|endpoint|switch)\b/);
+  assert.doesNotMatch(text, /attrs|kind:|role:|label:|layout|simulation|hostname: edge2/);
+  assert.ok(text.indexOf('description: staff reach the intranet') > 0, 'a row’s own description is the ruleset’s data and stays');
+  assert.match(text, /^schema_version: 1\n/);
+  assert.deepEqual(yaml.toPlain(yaml.parseYaml(text)), plain(r), 'it parses back to the same data');
+});
+
+test('a disabled feature keeps its rules and says enabled: false; a feature that does not say blocks the export', () => {
+  const off = EDGE.replace('policy:\n      enabled: true', 'policy:\n      enabled: false').replace('nat:\n        enabled: true', 'nat:\n        enabled: false');
+  assert.notEqual(off, EDGE);
+  const r = cfg(off, 'edge1');
+  assert.deepEqual(r.blockers, [], JSON.stringify(r.blockers));
+  const c = plain(r);
+  assert.equal(c.policy.enabled, false);
+  assert.equal(c.nat.enabled, false);
+  assert.equal(c.communication_matrix.length, 8, 'the rules stay');
+  assert.equal(c.nat_rules.length, 3);
+  // not stated: neither enabled nor disabled, and no file
+  const unstated = EDGE.replace('policy:\n      enabled: true\n', 'policy:\n');
+  const u = DC.buildDeviceConfig(validate.loadModel(unstated).model, 'edge1');
+  assert.equal(u.config, null);
+  assert.ok(u.blockers.some((b) => b.what === 'policy.enabled'), JSON.stringify(u.blockers));
+  const unstatedNat = EDGE.replace('nat:\n        enabled: true\n', 'nat:\n');
+  assert.ok(DC.buildDeviceConfig(validate.loadModel(unstatedNat).model, 'edge1').blockers.some((b) => b.what === 'nat.enabled'));
+});
+
+test('blockers: no default action, an earlier form, a row with an error, a host name that stands for several addresses, the inspection and separation rules', () => {
+  const blockers = (text, id = 'edge1', errors) => {
+    const r = validate.loadModel(text);
+    return DC.buildDeviceConfig(r.model, id, { errors: errors || DC.deviceErrors(r.errors, r.model.devices.map((d) => d.id), id) }).blockers.map((b) => b.what + ' | ' + b.why);
+  };
+  assert.ok(blockers(EDGE.replace('      default_action: deny\n', '')).some((b) => /default_action|default action/.test(b)));
+  // the earlier form of a policy
+  const legacy = EDGE.replace(/    policy:\n[\s\S]*?\n    nat_rules:\n[\s\S]*?\n  - id: edge2/, "    policy:\n      default: deny\n      rules:\n        - {action: permit, proto: tcp, dport: '443'}\n  - id: edge2");
+  assert.notEqual(legacy, EDGE);
+  assert.ok(blockers(legacy).some((b) => /earlier form/.test(b)), JSON.stringify(blockers(legacy)));
+  // a row with an error: the model's error and the row's own problem both block
+  const bare = EDGE.replace('d-ip: 10.1.30.10/32\n        d-port: "443"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT_LOG', 'd-ip: 10.1.30.10\n        d-port: "443"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT_LOG');
+  assert.notEqual(bare, EDGE);
+  assert.ok(blockers(bare).some((b) => /^model \|/.test(b) || /cm-1\.d-ip/.test(b)), JSON.stringify(blockers(bare)));
+  // a host name for several addresses: edge2 has three interface addresses; the row's address names none of them
+  const many = EDGE.replace('d-host: web1\n        d-ip: 10.1.30.10/32\n        d-port: "443"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT_LOG', 'd-host: edge2\n        d-ip: 10.1.30.0/24\n        d-port: "443"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT_LOG');
+  assert.notEqual(many, EDGE);
+  assert.ok(blockers(many).some((b) => /communication_matrix\.cm-1\.d-host \| "edge2" stands for \d+ addresses/.test(b)), JSON.stringify(blockers(many)));
+  const pinnedText = many.replace('d-ip: 10.1.30.0/24', 'd-ip: 10.0.0.2/32');
+  assert.ok(!blockers(pinnedText).some((b) => /stands for/.test(b)), 'a row whose address is one of the host’s addresses is not ambiguous');
+  // inspection block list and separation rules: policy with no rows yet
+  const ips = `netatlas: 1\ntitle: i\ndevices:\n  - id: ips\n    type: ids_ips\n    mode: inline\n    services:\n      inspection:\n        block: [tcp/23]\n    port_pairs:\n      - {a: n, b: s}\n    interfaces: [n, s]\n`;
+  assert.ok(blockers(ips, 'ips').some((b) => /^services\.inspection\.block/.test(b)), JSON.stringify(blockers(ips, 'ips')));
+});
+
+test('determinism: the same model in another order gives the same bytes, and an export never changes with the other devices', () => {
+  const base = W.deviceConfigYaml(cfg(EDGE, 'edge1').config);
+  // the model's lists in another order (the file's order): links, relations, and the device's own interfaces, routes and relations
+  const m = model(EDGE);
+  m.links.reverse();
+  m.relations.reverse();
+  const d = m.index.devices.get('edge1');
+  d.interfaces.reverse();
+  d.logical.reverse();
+  d.routes.reverse();
+  assert.equal(W.deviceConfigYaml(DC.buildDeviceConfig(m, 'edge1').config), base);
+  // the file of edge1 does not depend on what the other devices write
+  assert.equal(W.deviceConfigYaml(cfg(EDGE.replace('Staff PC', 'Another PC').replace('10.1.10.50/24', '10.1.10.51/24'), 'edge1').config), base);
+});
+
+test('the minimal access switch states only its ports: nothing absent is written as empty or disabled', () => {
+  const r = cfg(SWITCH(), 'acc1');
+  assert.deepEqual(r.blockers, []);
+  const c = plain(r);
+  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'interfaces', 'igmp_mld_snooping']);
+  assert.deepEqual(c.interfaces[0], { id: 'Gi1/0/1', type: 'physical', speed: '1G', duplex: 'auto', vlans: [10] }, 'port speed and duplex from the cable end');
+  assert.deepEqual(c.interfaces[2], { id: 'Gi1/0/48', type: 'physical', vlans: [10, 20] });
+  assert.equal(JSON.stringify(c).includes('hostname'), false);
+  assert.equal(JSON.stringify(c).includes('admin_state'), false);
+  assert.equal(JSON.stringify(c).includes('protocols'), false);
+  assert.equal(JSON.stringify(c).includes('policy'), false, 'no policy written: neither enabled nor disabled');
+  assert.deepEqual(r.notRepresented, []);
+});
+
+test('the contract additions: HostRef carries a device’s addresses, allProblems is the two checks in one', () => {
+  const m = model(EDGE);
+  const ctx = load('model/ruleset-ctx.js').rulesetCtx(m, m.index.devices.get('edge1'));
+  assert.deepEqual(ctx.host('web1'), { kind: 'device', addresses: ['10.1.30.10/32'] });
+  assert.equal(ctx.host('edge2').addresses.length, 4);
+  assert.deepEqual(ctx.host('lan10'), { kind: 'network', cidr: '10.1.10.0/24' });
+  assert.deepEqual(ctx.host('web1:eth0'), { kind: 'interface', addresses: ['10.1.30.10/32'] });
+  assert.equal(ctx.host('nobody'), null);
+  const row = { id: 'cm-1', 's-ip': '10.1.10.5', 'd-ip': 'ANY', 'p-type': 'TCP', action: 'ACCEPT', ingress: 'nowhere', dir: 'UNI' };
+  const all = R.allProblems('communication_matrix', row, ctx);
+  assert.deepEqual(all.map((p) => p.column).sort(), R.rowProblems('communication_matrix', row).concat(R.refProblems('communication_matrix', row, ctx)).map((p) => p.column).sort());
+  assert.ok(all.some((p) => p.column === 's-ip' && p.severity === 'error'), 'a bare address');
+  assert.ok(all.some((p) => p.column === 'ingress' && p.severity === 'error'), 'an unknown interface');
+});
+
+test('regression: a device whose row is not evaluated simulates and exports, and no result claims it was evaluated', () => {
+  const NET = (dport) => `netatlas: 1
+title: not evaluated
+devices:
+  - {id: pc, type: endpoint, interfaces: [{id: eth0, ip: 10.0.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.1.1}]}
+  - id: fw
+    type: firewall
+    interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
+    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: srv, d-ip: 10.0.2.10/32, d-port: ${dport}, p-type: TCP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: web, filter-group: all, source: test}
+  - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.0.2.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.0.2.1}], simulation: {listening: "tcp/443"}}
+links:
+  - {id: l1, a: "pc:eth0", b: "fw:in"}
+  - {id: l2, a: "fw:out", b: "srv:eth0"}
+`;
+  // the row's destination port is empty: the row is not evaluated (never ANY, never skipped)
+  const text = NET('""');
+  const m = model(text);
+  const layer = C.checkCommunication(m, { from: 'pc', to: 'srv', service: 'tcp/443' }).layers.find((l) => l.id === 'policy');
+  assert.equal(layer.verdict, 'indeterminate', layer.text);
+  assert.match(layer.text, /not evaluated: reaching the destination does not show that it is allowed/);
+  const s = new S.Simulation(m);
+  s.runTo(3000);
+  const t = s.sendTest({ from: 'pc', to: '10.0.2.10', kind: 'tcp', port: 443 });
+  s.runTo(s.now + 8000);
+  assert.ok(t.ok, 'the simulation passes the traffic');
+  assert.ok(s.events().some((e) => e.device === 'fw' && e.what === 'not evaluated'), 'and says that it did not evaluate');
+  // the same device exports: the row is in the file as written (the empty port left out, never ANY) and listed as not evaluated
+  const r = DC.buildDeviceConfig(m, 'fw');
+  assert.deepEqual(r.blockers, [], JSON.stringify(r.blockers));
+  const row = plain(r).communication_matrix[0];
+  assert.equal('d-port' in row, false);
+  assert.ok(r.notRepresented.some((f) => /not evaluated: d-port is empty/.test(f.why)), JSON.stringify(r.notRepresented));
+  // evaluated for contrast: with the port written the same check is decided
+  const ok = C.checkCommunication(model(NET('"443"')), { from: 'pc', to: 'srv', service: 'tcp/443' }).layers.find((l) => l.id === 'policy');
+  assert.equal(ok.verdict, 'satisfied');
+});
+
+test('docs/DEVICE-CONFIG.md: the field tables are the contract’s, and the two examples are what the export writes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const doc = readFileSync(new URL('../docs/DEVICE-CONFIG.md', import.meta.url), 'utf8');
+  for (const kind of ['communication_matrix', 'nat_rules']) {
+    const rows = R.COLUMNS[kind].map((c) => `| \`${c.id}\` | ${c.legend.meaning} | ${c.legend.values} | ${c.legend.empty} |`);
+    assert.ok(rows.length > 8);
+    for (const row of rows) assert.ok(doc.includes(row), row);
+  }
+  const fence = (text) => '```yaml\n' + text.trimEnd() + '\n```';
+  assert.ok(doc.includes(fence(W.deviceConfigYaml(cfg(EDGE, 'edge1').config))), 'the router example is current');
+  assert.ok(doc.includes(fence(W.deviceConfigYaml(cfg(SWITCH(), 'acc1').config))), 'the switch example is current');
+});

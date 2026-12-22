@@ -18,9 +18,12 @@ import { capabilities, deviceRoutingRole } from '../model/capabilities';
 import { autoIpv6 } from '../model/ipv6';
 import { parseAddress, parsePrefix, prefixContains } from '../model/ip';
 import { FilterGroup, NetPolicy, compileRule } from '../model/net-policy';
-import { HostRef, RulesetDeviceCtx, RulesetKind, RulesetRow, cellText, parseRowId, refProblems, rowKeys, rowProblems } from '../model/ruleset';
+import { RulesetKind, RulesetRow, cellText, parseRowId, refProblems, rowKeys, rowProblems } from '../model/ruleset';
 import { LEGACY_GROUP, LEGACY_GROUP_DEF, LegacyNatRule, LegacyRule, MigrateCtx, MigrationItem, migrateAllow, migrateNatRules, migratePolicyRules } from '../model/ruleset-migrate';
+import { hostPrefixes, hostRefOf, rulesetCtx } from '../model/ruleset-ctx';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
+
+export { hostRefOf, rulesetCtx };
 import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, Reader, get, isNull, scalarText } from './reader';
@@ -228,40 +231,6 @@ export function readNetPolicy(r: Reader, c: Ctx, m: YMap, dpath: string, dev: De
     });
   }
   return out;
-}
-
-/** The written addresses of an interface as host prefixes. */
-function hostPrefixes(addrs: string[]): string[] {
-  const out: string[] = [];
-  for (const t of addrs) {
-    const a = parseAddress(t.split('/')[0]);
-    if (a) out.push(`${t.split('/')[0]}/${a.version === 4 ? 32 : 128}`);
-  }
-  return out;
-}
-
-/** What a model reference in s-host / d-host is: a device, device:interface or network id. */
-export function hostRefOf(model: Model, text: string): HostRef | null {
-  const t = cellText(text);
-  if (model.index.devices.has(t)) return { kind: 'device' };
-  const n = model.index.networks.get(t);
-  if (n) return n.cidr ? { kind: 'network', cidr: n.cidr } : { kind: 'network' };
-  const k = t.indexOf(':');
-  if (k > 0 && model.index.interfaces.has(ifaceKey(t.slice(0, k), t.slice(k + 1)))) return { kind: 'interface' };
-  return null;
-}
-
-/** The device's context for the contract's reference checks. */
-export function rulesetCtx(model: Model, dev: Device): RulesetDeviceCtx {
-  const pol = dev.policy;
-  return {
-    device: dev.id,
-    interfaces: deviceInterfaces(dev).map((i) => i.id),
-    physical: dev.interfaces.map((i) => i.id),
-    zones: pol ? pol.zones.map((z) => z.name) : [],
-    groups: pol ? pol.filterGroups.map((g) => g.name) : [],
-    host: (t) => hostRefOf(model, t),
-  };
 }
 
 /** The converter's view of a device and the model. */

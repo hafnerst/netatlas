@@ -415,6 +415,8 @@ export interface HostRef {
   kind: 'device' | 'interface' | 'network';
   /** a network's prefix */
   cidr?: string;
+  /** a device's or an interface's written addresses (with their prefix length); more than one makes the name ambiguous as a label for one address */
+  addresses?: string[];
 }
 
 /** What `refProblems` needs to know about the owning device. */
@@ -460,6 +462,11 @@ export function refProblems(kind: RulesetKind, row: RulesetRow, ctx: RulesetDevi
     }
   }
   return out;
+}
+
+/** Every problem of a row: its own cells (`rowProblems`), then its references to the device (`refProblems`). */
+export function allProblems(kind: RulesetKind, row: RulesetRow, ctx: RulesetDeviceCtx): RowProblem[] {
+  return rowProblems(kind, row).concat(refProblems(kind, row, ctx));
 }
 
 /**

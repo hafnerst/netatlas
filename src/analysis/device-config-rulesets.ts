@@ -23,7 +23,9 @@
  * filled in (not evaluated), host bits in a prefix, and a row the simulation
  * does not take (`matchingGaps`).
  */
-import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, canonicalCell, cellText, matchingGaps, parseEnum, refProblems, rowProblems } from '../model/ruleset';
+import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
+import { rulesetCtx } from '../model/ruleset-ctx';
+import type { Device, Model } from '../model/types';
 import type { DcFinding, DcObj, DcValue, FeatureBlock } from './device-config';
 
 export interface RulesetFeatureInput {
@@ -95,7 +97,7 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
     for (const row of rows) {
       const id = cellText(row.id);
       const at = (col: string): string => `${kind}.${id || '(no id)'}.${col}`;
-      for (const pr of rowProblems(kind, row).concat(refProblems(kind, row, input.ctx))) {
+      for (const pr of allProblems(kind, row, input.ctx)) {
         if (pr.severity === 'error') blockers.push({ what: at(pr.column), why: pr.message });
         else notRepresented.push({ what: at(pr.column), why: `${pr.message} (the row is exported as written; empty is never ANY)` });
       }
@@ -107,4 +109,56 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
     if (rows.length) entries.push([kind, rows.map((r) => rowObj(kind, r))]);
   }
   return { entries, blockers, notRepresented };
+}
+
+/** Does a row's address cell pin one of the host's addresses (its address part equals one of them)? Then the name is no longer ambiguous. */
+function pinned(cell: string | undefined, addresses: readonly string[]): boolean {
+  const a = cellText(cell).split('/')[0];
+  return addresses.some((x) => x.split('/')[0] === a);
+}
+
+/**
+ * The features block of a device from the model: the rows as written, the state and settings of the ACL / firewall and
+ * NAT features, and what blocks. Blocks besides the rows' own (see rulesetFeatures):
+ *   - a rule still in an earlier form (`dev.legacy`, a policy written as `default` / `rules`): convert and review it;
+ *   - a host name in a row that stands for several addresses, when the row's address does not pin one of them (the name
+ *     would not say which address the row means);
+ *   - what the document cannot carry yet and that acts as policy: the inspection's `block` list and a Security gateway's
+ *     separation rules.
+ */
+export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
+  const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
+  const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
+  const allIds: string[] = [];
+  for (const d of model.devices) for (const r of (d.commMatrix || []).concat(d.natRules || [])) if (r.id) allIds.push(r.id);
+  const pol = dev.policy;
+  const ctx = rulesetCtx(model, dev);
+  const out = rulesetFeatures({
+    policy: pol ? { enabled: pol.enabled, defaultAction: pol.defaultAction, stateful: pol.stateful, zones: pol.zones, filterGroups: pol.filterGroups } : undefined,
+    nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, inside: list(nat.values.inside), outside: list(nat.values.outside) } : undefined,
+    rows: { communication_matrix: dev.commMatrix || [], nat_rules: dev.natRules || [] },
+    allIds,
+    ctx,
+  });
+  const blockers = out.blockers.slice();
+  if (pol && pol.legacy) blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): convert it to rows and review them first' });
+  for (const it of (dev.legacy ? dev.legacy.cm.concat(dev.legacy.nat) : [])) {
+    blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): convert it to rows and review them first` });
+  }
+  const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
+  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
+  if (dev.separation && dev.separation.rules.length) blockers.push({ what: 'services.separation.rules', why: 'a Security gateway’s transfer rules act as policy and have no rows yet: the document cannot carry them' });
+  // a host name that stands for several addresses
+  for (const [kind, rows] of [['communication_matrix', dev.commMatrix || []], ['nat_rules', dev.natRules || []]] as Array<[RulesetKind, RulesetRow[]]>) {
+    for (const row of rows) {
+      for (const [host, ip] of kind === 'communication_matrix' ? [['s-host', 's-ip'], ['d-host', 'd-ip']] : [['s-host', 'nat-ip'], ['d-host', 'translation-ip']]) {
+        const t = cellText(row[host]);
+        const ref = t !== '' && ctx.host ? ctx.host(t) : null;
+        if (ref && ref.addresses && ref.addresses.length > 1 && !pinned(row[ip], ref.addresses)) {
+          blockers.push({ what: `${kind}.${cellText(row.id) || '(no id)'}.${host}`, why: `"${t}" stands for ${ref.addresses.length} addresses and ${ip} names none of them: the file would not say which one the row means` });
+        }
+      }
+    }
+  }
+  return { entries: out.entries, blockers, notRepresented: out.notRepresented };
 }
