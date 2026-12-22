@@ -1114,6 +1114,12 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .dl-label input { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; }
 /* Assign VLANs to ports…: the port list (an inline listbox under its button), the mode choice, the VLAN choices */
 dialog#modal.assign-vlans-dialog { max-width: 640px; }
+dialog#modal.convert-dialog { max-width: min(960px, 96vw); }
+.convert-dialog .modal-body { max-height: 70vh; overflow: auto; }
+.convert-win .convert-item { border-top: 1px solid var(--border); padding: 6px 0; }
+.convert-win .convert-item ul { margin: 4px 0; padding-left: 18px; }
+.convert-win .mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.convert-win select { max-width: 100%; }
 .assign-vlans-dialog .modal-body { display: flex; flex-direction: column; gap: 10px; }
 .assign-vlans-dialog .modal-body > * { flex: none; }
 .assign-vlans-dialog .dl-label select, .assign-vlans-dialog .dl-label input[type="text"] { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; font-weight: 400; max-width: 100%; }
@@ -2900,6 +2906,8 @@ const files_1 = __req("ui/files");
 const multi_select_1 = __req("diagram/multi-select");
 const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
+const types_1 = __req("model/types");
+const ipv6_1 = __req("model/ipv6");
 const port_sides_1 = __req("model/port-sides");
 const cable_menu_1 = __req("ui/cable-menu");
 const device_menu_1 = __req("ui/device-menu");
@@ -3102,11 +3110,20 @@ deviceView: (id) => this.openDeviceView(id),
 openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
 fileState: () => this.fileState().text,
 simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
+proposalCtx: () => this.proposalCtx(),
 }, () => this.mdoc);
 this.wire();
 this.fillExamples();
 this.updateThemeButton();
 this.updateChrome();
+}
+proposalCtx() {
+const m = this.mdoc ? this.mdoc.result.model : null;
+if (!m || !m.devices.some((d) => (0, types_1.deviceInterfaces)(d).some((i) => i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6))))
+return null;
+const s = new simulation_1.Simulation(m);
+s.runTo(60000);
+return { ctx: s.snapshot().ctx, text: 'Traced in a private simulation of the model after 60 s, so the addresses hosts take at runtime are known (nothing of it is kept).' };
 }
 themeChanged() {
 this.updateThemeButton();
@@ -12685,6 +12702,7 @@ const validate_1 = __req("validation/validate");
 const schema_1 = __req("yaml/schema");
 const cable_parts_1 = __req("model/cable-parts");
 const ruleset_1 = __req("model/ruleset");
+const ruleset_convert_1 = __req("model/ruleset-convert");
 const write_1 = __req("yaml/write");
 const parse_1 = __req("yaml/parse");
 const write_2 = __req("yaml/write");
@@ -14574,6 +14592,121 @@ if (n && n.kind === 'map')
 }
 });
 return todo.length;
+}
+rowNode(kind, row) {
+const entries = [];
+for (const k of (0, ruleset_1.rowKeys)(kind)) {
+const v = row[k];
+if (v === undefined || v === '')
+continue;
+entries.push([k, (0, parse_1.strNode)(v)]);
+}
+return (0, parse_1.mapNode)(entries);
+}
+ensurePolicy(devIndex, def) {
+const pp = ['devices', devIndex, 'policy'];
+if (!this.get(pp)) {
+const group = (0, parse_1.mapNode)([['name', (0, parse_1.strNode)('all')], ['bind', (0, parse_1.seqNode)([(0, parse_1.mapNode)([['at', (0, parse_1.strNode)('ANY')], ['dir', (0, parse_1.strNode)('in')]], true)])]], true);
+this.setAt(pp, (0, parse_1.mapNode)([['enabled', (0, parse_1.boolNode)(true)], ['default_action', (0, parse_1.strNode)(def)], ['filter_groups', (0, parse_1.seqNode)([group])]]), this.orderFor(['devices', devIndex]));
+}
+return pp;
+}
+ensureLegacyGroup(pp) {
+const gl = this.get(pp.concat('filter_groups'));
+if (gl && gl.kind === 'seq' && gl.items.some((g) => g.kind === 'map' && (0, validate_1.scalarText)((g.entries.get('name') || { value: (0, parse_1.strNode)('') }).value) === 'all'))
+return;
+const list = this.ensureSeq(pp.concat('filter_groups'), false, exports.KEY_ORDER.netPolicy);
+list.items.push((0, parse_1.mapNode)([['name', (0, parse_1.strNode)('all')], ['bind', (0, parse_1.seqNode)([(0, parse_1.mapNode)([['at', (0, parse_1.strNode)('ANY')], ['dir', (0, parse_1.strNode)('in')]], true)])]], true));
+}
+convertRulesets(plan, choices) {
+const done = { rows: 0, deleted: 0, blocks: 0 };
+const sum = (0, ruleset_convert_1.convertSummary)(plan, choices);
+if (!sum.blocks)
+return done;
+this.change('Convert to rulesets', () => {
+const ids = this.rulesetIds();
+const idFor = (kind, want) => {
+const id = want && ids.indexOf(want) < 0 ? want : (0, ruleset_1.nextId)(kind, ids);
+ids.push(id);
+return id;
+};
+for (const d of plan) {
+const ent = this.findEntity('device', d.device);
+if (!ent)
+continue;
+const i = ent.index;
+const write = (block, kind) => {
+for (const it of d.items.filter((x) => x.block === block)) {
+if (choices.get((0, ruleset_convert_1.choiceKey)(d.device, it.from)) !== 'accept') {
+done.deleted++;
+continue;
+}
+const list = this.ensureSeq(['devices', i, kind], false, exports.KEY_ORDER.device);
+for (const r of it.rows) {
+list.items.push(this.rowNode(kind, { ...r, id: idFor(kind, r.id) }));
+done.rows++;
+}
+}
+};
+if ((0, ruleset_convert_1.blockConverts)(d, 'policy', choices)) {
+const pp = ['devices', i, 'policy'];
+const pm = this.get(pp);
+if (pm && pm.kind === 'map') {
+if (!pm.entries.has('enabled'))
+(0, tree_1.setKey)(pm, 'enabled', (0, parse_1.boolNode)(true), exports.KEY_ORDER.netPolicy);
+if (!pm.entries.has('default_action') && d.defaultAction)
+(0, tree_1.setKey)(pm, 'default_action', (0, parse_1.strNode)(d.defaultAction), exports.KEY_ORDER.netPolicy);
+pm.entries.delete('default');
+if (pm.entries.has('rules')) {
+pm.entries.delete('rules');
+if (d.items.some((x) => x.block === 'policy' && choices.get((0, ruleset_convert_1.choiceKey)(d.device, x.from)) === 'accept'))
+this.ensureLegacyGroup(pp);
+}
+}
+write('policy', 'communication_matrix');
+done.blocks++;
+}
+if ((0, ruleset_convert_1.blockConverts)(d, 'allow', choices)) {
+const pp = this.ensurePolicy(i, 'deny');
+if (d.items.some((x) => x.block === 'allow' && choices.get((0, ruleset_convert_1.choiceKey)(d.device, x.from)) === 'accept'))
+this.ensureLegacyGroup(pp);
+write('allow', 'communication_matrix');
+this.removeAt(['devices', i, 'simulation', 'allow']);
+const sm = this.get(['devices', i, 'simulation']);
+if (sm && sm.kind === 'map' && sm.entries.size === 0)
+this.removeAt(['devices', i, 'simulation']);
+done.blocks++;
+}
+if ((0, ruleset_convert_1.blockConverts)(d, 'nat', choices)) {
+const np = ['devices', i, 'services', 'nat'];
+const nm = this.get(np);
+if (nm && nm.kind === 'map') {
+nm.entries.delete('rules');
+if (!nm.entries.has('enabled'))
+(0, tree_1.setKey)(nm, 'enabled', (0, parse_1.boolNode)(true), exports.KEY_ORDER.nat);
+}
+write('nat', 'nat_rules');
+done.blocks++;
+}
+}
+});
+return done;
+}
+addProposedRows(devIndex, rows) {
+if (!rows.length)
+return 0;
+return this.change('Add rows from relations', () => {
+const pp = this.ensurePolicy(devIndex, 'deny');
+this.ensureLegacyGroup(pp);
+const ids = this.rulesetIds();
+const list = this.ensureSeq(['devices', devIndex, 'communication_matrix'], false, exports.KEY_ORDER.device);
+for (const r of rows) {
+const id = (0, ruleset_1.nextId)('communication_matrix', ids);
+ids.push(id);
+list.items.push(this.rowNode('communication_matrix', { ...r, id }));
+}
+return rows.length;
+});
 }
 reIdRows(copy) {
 if (copy.kind !== 'map')
@@ -40079,11 +40212,11 @@ c.error(e.legacyRulesNode, e.path + '.rules', `${dev.id} has rules in the earlie
 else {
 const items = (0, ruleset_migrate_1.migratePolicyRules)(e.legacyRules, mctx, ids);
 cmItems.push(...items);
-c.warn(e.legacyRulesNode, e.path + '.rules', `${dev.id}'s policy is written in the earlier form (default, rules): it is still evaluated, but its rules can't be edited as a communication matrix — rewrite them as rows (${countText(items)})`);
+c.warn(e.legacyRulesNode, e.path + '.rules', `${dev.id}'s policy is written in the earlier form (default, rules): it is still evaluated, but its rules can't be edited as a communication matrix — Convert to rulesets… in its ACL / firewall policy card (${countText(items)})`);
 }
 }
 else if (e.legacyDefaultNode)
-c.warn(e.legacyDefaultNode, e.path + '.default', `"default: permit | deny" is the earlier form: write default_action: allow or deny`);
+c.warn(e.legacyDefaultNode, e.path + '.default', `"default: permit | deny" is the earlier form: write default_action: allow or deny (Convert to rulesets… in its ACL / firewall policy card does it)`);
 const sub = (n, key) => (n && n.kind === 'map' ? (0, reader_1.get)(n, key) : undefined);
 const allowNode = sub((0, reader_1.get)(e.devNode, 'simulation'), 'allow') || e.devNode;
 const allow = dev.simulation ? dev.simulation.get('fw-allow') : undefined;
@@ -40092,7 +40225,7 @@ const item = (0, ruleset_migrate_1.migrateAllow)(String(allow), mctx, ids, allow
 if (pol || e.cm.length)
 c.error(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id} has an allow list (the earlier form, simulation.allow) and a policy: two rule bases — rewrite the allow list as rows or delete it`);
 else
-c.warn(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id}'s allow list (simulation.allow) is the earlier form and no longer permits anything: ${dev.id} has no policy, so its traffic is not evaluated — as rows of a policy it is ${item.rows.length} row${item.rows.length === 1 ? '' : 's'}`);
+c.warn(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id}'s allow list (simulation.allow) is the earlier form and no longer permits anything: ${dev.id} has no policy, so its traffic is not evaluated — Convert to rulesets… makes ${item.rows.length} row${item.rows.length === 1 ? '' : 's'} of it, and Propose rows from relations… the rows for its relations (its ACL / firewall policy card)`);
 cmItems.push(item);
 }
 const natLegacy = legacyNatRules(dev);
@@ -40103,7 +40236,7 @@ if (e.nat.length)
 c.error(at, `devices.${dev.id}.services.nat.rules`, `${dev.id} has NAT rules in the earlier form (services.nat.rules) and nat_rules: two rule bases — rewrite the earlier rules as rows or delete them`);
 else {
 natItems.push(...(0, ruleset_migrate_1.migrateNatRules)(natLegacy, mctx, ids));
-c.warn(at, `devices.${dev.id}.services.nat.rules`, `${dev.id}'s NAT rules are written in the earlier form (services.nat.rules): rewrite them as nat_rules (${countText(natItems)})`);
+c.warn(at, `devices.${dev.id}.services.nat.rules`, `${dev.id}'s NAT rules are written in the earlier form (services.nat.rules): Convert to rulesets… in its ACL / firewall policy card (${countText(natItems)})`);
 }
 }
 if (cmItems.length || natItems.length)
@@ -40693,6 +40826,81 @@ return t;
 const why = t === 'top' || t === 'bottom' ? `the Logical view has ports only on the left and right of a box, so "${t}" can't be used` : `"${t === undefined ? (0, reader_1.kindOf)(n) : t}" is not a side`;
 c.warn(n, path + '.logical_side', `${why}: logical_side is ${port_sides_1.LOGICAL_SIDES.join(' or ')}; ${AUTO}`);
 return undefined;
+}
+
+};
+__defs["model/ruleset-convert"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.choiceKey = choiceKey;
+exports.deviceConvert = deviceConvert;
+exports.convertPlan = convertPlan;
+exports.initialChoices = initialChoices;
+exports.blockConverts = blockConverts;
+exports.convertSummary = convertSummary;
+function choiceKey(device, from) {
+return device + '|' + from;
+}
+function blockOf(it) {
+return it.from === 'simulation.allow' ? 'allow' : it.from.indexOf('services.nat') === 0 ? 'nat' : 'policy';
+}
+function deviceConvert(dev) {
+const legacy = dev.legacy;
+const legacyDefault = !!(dev.policy && dev.policy.legacy);
+if (!legacy && !legacyDefault)
+return null;
+const items = [];
+for (const it of legacy ? legacy.cm.concat(legacy.nat) : []) {
+const c = { device: dev.id, block: blockOf(it), from: it.from, was: it.was, status: it.status, rows: it.rows };
+if (it.why)
+c.why = it.why;
+items.push(c);
+}
+const out = { device: dev.id, legacyDefault, items };
+if (legacyDefault && dev.policy && dev.policy.defaultAction)
+out.defaultAction = dev.policy.defaultAction;
+return out;
+}
+function convertPlan(model, only) {
+return model.devices.filter((d) => only === undefined || d.id === only).map(deviceConvert).filter((x) => !!x);
+}
+function initialChoices(plan) {
+const m = new Map();
+for (const d of plan)
+for (const it of d.items)
+m.set(choiceKey(d.device, it.from), it.status === 'exact' ? 'accept' : 'keep');
+return m;
+}
+function blockConverts(d, block, choices) {
+const items = d.items.filter((x) => x.block === block);
+if (!items.length)
+return block === 'policy' && d.legacyDefault;
+return items.every((x) => (choices.get(choiceKey(d.device, x.from)) || 'keep') !== 'keep');
+}
+function convertSummary(plan, choices) {
+let rows = 0;
+let deleted = 0;
+let kept = 0;
+let blocks = 0;
+for (const d of plan)
+for (const b of ['policy', 'allow', 'nat']) {
+const items = d.items.filter((x) => x.block === b);
+if (!items.length && !(b === 'policy' && d.legacyDefault))
+continue;
+if (!blockConverts(d, b, choices)) {
+kept += items.length;
+continue;
+}
+blocks++;
+for (const it of items) {
+const c = choices.get(choiceKey(d.device, it.from));
+if (c === 'accept')
+rows += it.rows.length;
+else
+deleted++;
+}
+}
+return { rows, deleted, kept, blocks };
 }
 
 };
@@ -43405,7 +43613,7 @@ steps: [
 'Without a written `cost` on a relation, the IGPs cost a link as real devices do: OSPF 100 Mbit/s ÷ the port’s speed (at least 1), IS-IS 10, EIGRP its composite metric from bandwidth and delay; RIP counts hops. Up to 4 equal-cost paths are used (a device’s `max_paths` changes that). A written `cost` (or `distance`) wins.',
 '**Routing policy** (a collapsed line on BGP, OSPF, IS-IS, EIGRP and RIP) says what the device advertises: by default every connected network, else the prefixes under **Advertise**; a **Default route** (always, or only while it has one); what it **Redistributes**; and the ordered **Import** and **Export** rules (**+ permit rule**, **+ deny rule**; action, prefix, peer, the lengths and BGP’s local preference or prepend under **More**). The first matching rule decides; a route no rule matches is denied. OSPF and IS-IS flood what they learn: they have **Import** rules only, which decide what the router installs.',
 ],
-notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, Layer 3 switch or firewall has an **ACL / firewall policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose (enabled, one filter group *all* bound inbound everywhere). Its **Communication matrix** lists its rows in order (id, action, addresses, protocol, port, direction; the other fields under **More**, each explained in its tooltip): the first row that decides wins, else the default action. **Enabled** no: it filters nothing, its rows are kept; not stated: its traffic is not evaluated. The **NAT rules** card lists a routing device’s NAT rows the same way. An empty field is never ANY: the row is not evaluated until it is filled in. The path trace, the checks, the design report and the simulation decide by the same rows and name the row that decided; what is not evaluated (a firewall without a policy, DENY_REDIRECT, a row with an empty field) passes in the simulation, marked, and is indeterminate in the checks. Rules written in the earlier form are listed under the card and still work.'],
+notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, Layer 3 switch or firewall has an **ACL / firewall policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose (enabled, one filter group *all* bound inbound everywhere). Its **Communication matrix** lists its rows in order (id, action, addresses, protocol, port, direction; the other fields under **More**, each explained in its tooltip): the first row that decides wins, else the default action. **Enabled** no: it filters nothing, its rows are kept; not stated: its traffic is not evaluated. The **NAT rules** card lists a routing device’s NAT rows the same way. An empty field is never ANY: the row is not evaluated until it is filled in. The path trace, the checks, the design report and the simulation decide by the same rows and name the row that decided; what is not evaluated (a firewall without a policy, DENY_REDIRECT, a row with an empty field) passes in the simulation, marked, and is indeterminate in the checks. Rules written in the earlier form are listed under the card and still work: **Convert to rulesets…** (this device) and **Convert all…** show each with the rows it becomes — exact, or to review with the reason — and you choose to write its rows, delete it or leave it; Apply is one undo step. A firewall without a policy offers **Propose rows from relations…**: the rows that would permit what the model’s relations carry through it, each to tick (drawing a relation never adds a row).'],
 figures: [['protocols', 'r3’s Protocols card: the suggestion to enable OSPF, BGP with its AS number, and Enable a protocol.']],
 },
 {
@@ -60691,6 +60899,7 @@ this.seq = 0;
 this.noted = new Map();
 this.onTestReceived = null;
 this.onMember = null;
+this.mcUnevalSaid = new Set();
 this.registrants = new Map();
 this.expiring = new Set();
 this.P = P;
@@ -61964,7 +62173,7 @@ for (const o of oifs)
 ports.push({ port: o, sent: true, why: 'outgoing interface of its multicast route' });
 this.e.recordMc(f, { dev, t: this.e.now, layer: 'l3', vlan: 0, group: (0, ipmath_1.formatAddr)(pkt.dst), ingress: l3.id, mode: this.mcRouter(dev) ? 'Layer 3 multicast routing (PIM)' : 'Layer 3: it routes no multicast', ports, text });
 }
-fwMcDenied(dev, l3, pkt) {
+fwMcDenied(dev, l3, pkt, routes = true) {
 const g = (0, ipmath_1.formatAddr)(pkt.dst);
 const s = (0, ipmath_1.formatAddr)(pkt.src);
 const d = this.P.m.index.devices.get(dev);
@@ -61979,15 +62188,35 @@ flow.sport = l4.sport;
 flow.dport = l4.dport;
 }
 const dec = (0, policy_1.policyDecision)(this.P.m, d, flow);
-if (!dec || dec.permit || (0, policy_1.notEvaluated)(dec))
+if (dec && (0, policy_1.notEvaluated)(dec)) {
+if (routes)
+this.mcUnevaluated(dev, pkt, dec.text);
+return false;
+}
+if (!dec || dec.permit)
 return false;
 this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${dec.text}`);
 return true;
 }
-if (this.e.params.str('mc-passthrough', dev, (0, params_1.ifaceRef)(dev, l3.id)) === 'on')
+if (this.e.params.str('mc-passthrough', dev, (0, params_1.ifaceRef)(dev, l3.id)) === 'on') {
+const pd = d ? (0, policy_1.policyDecision)(this.P.m, d, { src: pkt.src, dst: pkt.dst, proto: 'udp', inIface: l3.id }) : null;
+if (routes && pd && (0, policy_1.notEvaluated)(pd))
+this.mcUnevaluated(dev, pkt, pd.text);
 return false;
+}
 this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${(0, params_1.resolvedText)(this.e.params.get('mc-passthrough', dev, null, (0, params_1.ifaceRef)(dev, l3.id)))}`);
 return true;
+}
+mcUnevaluated(dev, pkt, why) {
+const marks = pkt.msg.unevaluated || [];
+if (marks.indexOf(dev) < 0)
+pkt.msg.unevaluated = marks.concat(dev);
+const k = `${dev}|${(0, ipmath_1.formatAddr)(pkt.src)}|${(0, ipmath_1.formatAddr)(pkt.dst)}`;
+if (this.mcUnevalSaid.has(k))
+return;
+if (this.mcUnevalSaid.size < 10000)
+this.mcUnevalSaid.add(k);
+this.e.note('route', pkt.msg.protocol, dev, '', 'not evaluated', '', `${dev} routes multicast for ${(0, ipmath_1.formatAddr)(pkt.dst)} from ${(0, ipmath_1.formatAddr)(pkt.src)} (${pkt.msg.label}) unevaluated: ${why}`);
 }
 mroute(dev, l3, pkt) {
 if (!(0, mac_1.isMulticastIp)(pkt.dst) || (0, mac_1.isLinkLocalGroup)(pkt.dst))
@@ -62000,7 +62229,7 @@ const s = (0, ipmath_1.formatAddr)(pkt.src);
 if (!this.mcRouter(dev)) {
 if (this.isMember(dev, l3.id, g))
 return true;
-if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt))
+if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt, false))
 return true;
 else
 this.dropL3(`nopim|${dev}|${g}`, dev, l3, pkt, `${dev} routes no multicast (it runs no PIM): ${pkt.msg.label} stays on ${l3.id}`);
@@ -87816,9 +88045,9 @@ ctx,
 });
 const blockers = out.blockers.slice();
 if (pol && pol.legacy)
-blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): convert it to rows and review them first' });
+blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): use Convert to rulesets… in its ACL / firewall policy card first' });
 for (const it of (dev.legacy ? dev.legacy.cm.concat(dev.legacy.nat) : [])) {
-blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): convert it to rows and review them first` });
+blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): use Convert to rulesets… in its ACL / firewall policy card first` });
 }
 const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
 if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length))
@@ -88075,6 +88304,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.Editor = void 0;
 exports.nameControls = nameControls;
 const ruleset_1 = __req("model/ruleset");
+const ruleset_convert_1 = __req("model/ruleset-convert");
+const relation_rows_1 = __req("analysis/relation-rows");
+const convert_ui_1 = __req("ui/convert-ui");
 const document_1 = __req("editor/document");
 const routing_policy_1 = __req("model/routing-policy");
 const dom_1 = __req("ui/dom");
@@ -90003,6 +90235,17 @@ for (const it of d.legacy.cm)
 lbox.appendChild(this.e('p', { class: 'help' }, [`${it.from}: ${it.was} — ${it.status === 'exact' ? `exact, ${it.rows.length} row${it.rows.length === 1 ? '' : 's'}` : `to review: ${it.why}`}`]));
 box.appendChild(lbox);
 }
+const legacyHere = !!(d.legacy || (pol && pol.legacy));
+const legacyAny = !!this.doc.result.model && this.doc.result.model.devices.some((x) => !!(x.legacy || (x.policy && x.policy.legacy)));
+const acts = [];
+if (legacyHere)
+acts.push(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-convert', 'data-dev': d.id, 'data-p': J(pp), title: 'Each earlier rule with the rows it becomes; nothing changes before Apply' }, ['Convert to rulesets…']));
+if (legacyAny)
+acts.push(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-convert-all', 'data-p': J(pp), title: 'Every device with rules in the earlier form' }, ['Convert all…']));
+if (!pol && caps.firewallPolicy)
+acts.push(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review' }, ['Propose rows from relations…']));
+if (acts.length)
+box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, acts));
 box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
 if (pol)
 box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
@@ -94869,6 +95112,40 @@ doc.addRulesetRow(Number(p[1]), kind);
 this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
 return true;
 }
+case 'rs-convert':
+case 'rs-convert-all': {
+const m = doc.result.model;
+if (!m)
+return true;
+const plan = (0, ruleset_convert_1.convertPlan)(m, act === 'rs-convert' ? btn.getAttribute('data-dev') : undefined);
+if (!plan.length) {
+this.host.toast('Nothing is written in the earlier form.');
+return true;
+}
+void (0, convert_ui_1.askConvert)(this.d, (o) => this.host.dialog(o), plan, act === 'rs-convert' ? `Convert to rulesets — ${plan[0].device}` : `Convert all to rulesets (${plan.length} device${plan.length === 1 ? '' : 's'})`).then((choices) => {
+if (!choices)
+return;
+const r = this.doc.convertRulesets(plan, choices);
+this.host.changed(r.blocks ? `Converted ${r.blocks} block${r.blocks === 1 ? '' : 's'}: ${r.rows} row${r.rows === 1 ? '' : 's'} written${r.deleted ? `, ${r.deleted} earlier rule${r.deleted === 1 ? '' : 's'} deleted` : ''}.` : 'Nothing converted: every block has an item left in the earlier form.');
+});
+return true;
+}
+case 'rs-propose': {
+const m = doc.result.model;
+const dev = btn.getAttribute('data-dev');
+if (!m || !m.index.devices.has(dev))
+return true;
+const c = this.host.proposalCtx ? this.host.proposalCtx() : null;
+const r = (0, relation_rows_1.proposeRelationRows)(m, dev, c ? c.ctx : {});
+const devIndex = Number(p[1]);
+void (0, convert_ui_1.askPropose)(this.d, (o) => this.host.dialog(o), dev, r.proposals, r.untraced, c ? c.text : 'Traced in the configured model: hosts that take their address at runtime are not traced.').then((rows) => {
+if (!rows)
+return;
+const n = this.doc.addProposedRows(devIndex, rows);
+this.host.changed(n ? `${n} row${n === 1 ? '' : 's'} added to ${dev}'s communication matrix (each with its relation).` : 'No row was ticked: nothing added.');
+});
+return true;
+}
 case 'rs-ids': {
 const n = doc.assignRulesetIds();
 this.host.changed(n ? `${n} row${n === 1 ? '' : 's'} got a new id.` : 'Every row has its own id.');
@@ -95022,6 +95299,205 @@ return /\|[a-z-]+=[^|]/.test(key) && focusAttrs(e) === key;
 function foldOf(el) {
 const p = el.parentElement;
 return p ? p.closest('details') : null;
+}
+
+};
+__defs["analysis/relation-rows"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.proposeRelationRows = proposeRelationRows;
+const ip_1 = __req("model/ip");
+const ipv6_1 = __req("model/ipv6");
+const ruleset_1 = __req("model/ruleset");
+const types_1 = __req("model/types");
+const policy_1 = __req("analysis/policy");
+const trace_1 = __req("analysis/trace");
+const host = (a) => {
+const p = a ? (0, ip_1.parseAddress)(a) : null;
+return p && a ? `${a}/${p.version === 4 ? 32 : 128}` : '';
+};
+function proposeRelationRows(model, fw, ctx = {}) {
+const out = [];
+const untraced = [];
+const rels = model.relations.slice().sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+for (const r of rels) {
+const t = (0, policy_1.relationTransport)(model, r.protocol);
+if (!t)
+continue;
+const devs = (0, types_1.relationDevices)(r).filter((d) => d !== fw);
+for (let a = 0; a < devs.length; a++)
+for (let b = a + 1; b < devs.length; b++) {
+const end = (d) => {
+const e = r.endpoints.find((x) => x.device === d);
+return e && e.iface ? `${d}:${e.iface}` : d;
+};
+const tr = (0, trace_1.tracePath)(model, { from: end(devs[a]), to: end(devs[b]), service: `${t.proto}/${t.ports[0]}` }, ctx);
+const stuck = tr.paths.length > 0 && tr.paths.every((p) => p.hops.length <= 1 && p.end.kind === 'stopped');
+if (tr.error || !tr.paths.length || stuck) {
+untraced.push({ relation: r.id, from: devs[a], to: devs[b], why: (tr.error || (stuck && tr.paths[0].end.kind === 'stopped' ? tr.paths[0].end.detail : 'no path')) + (ctx.leases ? '' : ' — in a simulation snapshot its runtime addresses are known') });
+continue;
+}
+const places = [];
+for (const p of tr.paths)
+p.hops.forEach((h, k) => {
+if (h.device !== fw || k === 0 || k === p.hops.length - 1)
+return;
+const pl = `${h.ingress || 'ANY'}|${h.egress || 'ANY'}`;
+if (places.indexOf(pl) < 0)
+places.push(pl);
+});
+if (!places.length)
+continue;
+const [ingress, egress] = places.length === 1 ? places[0].split('|') : ['ANY', 'ANY'];
+const runtime = (d) => {
+const dev = model.index.devices.get(d);
+return !!dev && (0, types_1.deviceInterfaces)(dev).some((i) => i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6));
+};
+const netOf = (a) => {
+const ad = a ? (0, ip_1.parseAddress)(a) : null;
+const n = ad ? model.networks.find((x) => { const p = x.cidr ? (0, ip_1.parsePrefix)(x.cidr) : null; return !!p && (0, ip_1.prefixContains)(p, ad); }) : undefined;
+return n && n.cidr ? { id: n.id, cidr: n.cidr } : null;
+};
+const side = (d, a) => {
+if (!runtime(d))
+return { host: end(d), ip: host(a), runtime: false };
+const n = netOf(a);
+return n ? { host: n.id, ip: n.cidr, runtime: true } : { host: end(d), ip: '', runtime: true };
+};
+const sa = side(devs[a], tr.source ? tr.source.address : undefined);
+const sb = side(devs[b], tr.dest ? tr.dest.address : undefined);
+const src = sa.ip;
+const dst = sb.ip;
+const row = {
+'s-host': sa.host,
+'s-ip': src,
+'s-port': 'ANY',
+'d-host': sb.host,
+'d-ip': dst,
+'d-port': t.ports.join(','),
+'p-type': t.proto.toUpperCase(),
+dir: 'BI',
+action: 'ACCEPT',
+ingress,
+egress,
+description: `relation ${r.id} (${r.protocol})${places.length > 1 ? ', on several ways through ' + fw : ''}`,
+'filter-group': 'all',
+source: `the model's relation ${r.id}`,
+relation: r.id,
+};
+const p = { relation: r.id, protocol: r.protocol, from: devs[a], to: devs[b], status: 'exact', row };
+if (!src || !dst) {
+p.status = 'review';
+p.why = `${!src ? devs[a] : devs[b]} has no address the row can name (it takes one at runtime): write ${!src ? 's-ip' : 'd-ip'} after adding it`;
+}
+else if (sa.runtime || sb.runtime) {
+p.status = 'review';
+p.why = `${sa.runtime ? devs[a] : devs[b]} takes its address at runtime: the row names its network ${sa.runtime ? sa.host : sb.host} (every host there)`;
+}
+if (!out.some((x) => x.relation === p.relation && (0, ruleset_1.rowCanonical)('communication_matrix', x.row) === (0, ruleset_1.rowCanonical)('communication_matrix', p.row)))
+out.push(p);
+}
+}
+return { proposals: out, untraced };
+}
+
+};
+__defs["ui/convert-ui"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.rowLine = rowLine;
+exports.summaryText = summaryText;
+exports.askConvert = askConvert;
+exports.askPropose = askPropose;
+const ruleset_1 = __req("model/ruleset");
+const ruleset_convert_1 = __req("model/ruleset-convert");
+const dom_1 = __req("ui/dom");
+function rowLine(kind, row) {
+const cells = (0, ruleset_1.columnIds)(kind)
+.filter((k) => row[k] !== undefined && row[k] !== '')
+.map((k) => `${k} ${row[k]}`);
+return `${row.id ? row.id + ': ' : ''}${cells.join(' · ')}${row.relation ? ' · relation ' + row.relation : ''}`;
+}
+const BLOCK_TEXT = {
+policy: 'Policy rules (policy.default, policy.rules) → communication matrix',
+allow: 'Allow list (simulation.allow) → communication matrix, with a policy (default deny)',
+nat: 'NAT rules (services.nat.rules) → nat_rules',
+};
+const CHOICE_TEXT = {
+accept: 'Write its rows',
+delete: 'Delete the earlier rule (no row)',
+keep: 'Leave it (its block stays in the earlier form)',
+};
+function summaryText(plan, choices) {
+const s = (0, ruleset_convert_1.convertSummary)(plan, choices);
+if (!s.blocks)
+return `Nothing to convert yet: every block has an item left in the earlier form${s.kept ? ` (${s.kept})` : ''}. Decide its items to convert it.`;
+return `Apply converts ${s.blocks} block${s.blocks === 1 ? '' : 's'}: ${s.rows} row${s.rows === 1 ? '' : 's'} written${s.deleted ? `, ${s.deleted} earlier rule${s.deleted === 1 ? '' : 's'} deleted` : ''}${s.kept ? `; ${s.kept} item${s.kept === 1 ? '' : 's'} left in the earlier form (their blocks too)` : ''}. One undo step.`;
+}
+async function askConvert(doc, ask, plan, title) {
+const choices = (0, ruleset_convert_1.initialChoices)(plan);
+const body = (0, dom_1.el)(doc, 'div', { class: 'convert-win', id: 'rs-convert' });
+body.appendChild((0, dom_1.el)(doc, 'p', { class: 'muted small' }, ['Each rule written in the earlier form, with the rows it becomes. Exact: the rows decide what the rule decided. To review: they can’t be exact (the reason is given) — write them and fix them in the communication matrix, delete the rule, or leave it. A block is converted only when each of its items is decided. Nothing changes before Apply.']));
+const sum = (0, dom_1.el)(doc, 'p', { id: 'rs-convert-sum', role: 'status', class: 'small' }, [summaryText(plan, choices)]);
+for (const d of plan) {
+const sec = (0, dom_1.el)(doc, 'section', { class: 'convert-dev', 'data-device': d.device }, [(0, dom_1.el)(doc, 'h3', {}, [d.device])]);
+for (const b of ['policy', 'allow', 'nat']) {
+const items = d.items.filter((x) => x.block === b);
+if (!items.length && !(b === 'policy' && d.legacyDefault))
+continue;
+sec.appendChild((0, dom_1.el)(doc, 'h4', {}, [BLOCK_TEXT[b]]));
+if (b === 'policy' && d.legacyDefault)
+sec.appendChild((0, dom_1.el)(doc, 'p', { class: 'small' }, [`default: ${d.defaultAction === 'allow' ? 'permit' : 'deny'} → default_action: ${d.defaultAction || '(not readable)'}; enabled: true`]));
+const kind = b === 'nat' ? 'nat_rules' : 'communication_matrix';
+for (const it of items) {
+const key = (0, ruleset_convert_1.choiceKey)(d.device, it.from);
+const sel = (0, dom_1.el)(doc, 'select', { 'data-rs-choice': key, 'aria-label': `${d.device} ${it.from}: what to do` });
+for (const c of ['accept', 'delete', 'keep'])
+sel.appendChild((0, dom_1.el)(doc, 'option', { value: c }, [CHOICE_TEXT[c]]));
+sel.value = choices.get(key) || 'keep';
+sel.addEventListener('change', () => {
+choices.set(key, sel.value);
+sum.textContent = summaryText(plan, choices);
+});
+const rows = (0, dom_1.el)(doc, 'ul', { class: 'small mono' });
+for (const r of it.rows)
+rows.appendChild((0, dom_1.el)(doc, 'li', {}, [rowLine(kind, r)]));
+sec.appendChild((0, dom_1.el)(doc, 'div', { class: 'convert-item', 'data-rs-item': key, 'data-status': it.status }, [
+(0, dom_1.el)(doc, 'p', {}, [(0, dom_1.el)(doc, 'strong', {}, [it.from]), ` ${it.was} — `, it.status === 'exact' ? (0, dom_1.el)(doc, 'span', { class: 'ok' }, ['exact']) : (0, dom_1.el)(doc, 'span', { class: 'warn' }, [`to review: ${it.why || ''}`])]),
+rows,
+sel,
+]));
+}
+}
+body.appendChild(sec);
+}
+body.appendChild(sum);
+const v = await ask({ title, body: [body], buttons: [{ label: 'Apply', value: 'apply', kind: 'primary' }, { label: 'Cancel', value: 'cancel' }], className: 'convert-dialog', closeButton: true, help: 'protocols' });
+return v === 'apply' ? choices : null;
+}
+async function askPropose(doc, ask, device, proposals, untraced, context) {
+const body = (0, dom_1.el)(doc, 'div', { class: 'convert-win', id: 'rs-propose' });
+body.appendChild((0, dom_1.el)(doc, 'p', { class: 'muted small' }, [`${device} has no policy: its traffic is not evaluated. Earlier releases let the traffic of the model’s relations through it. These rows would permit that traffic (one BI row per pair of devices whose traced path crosses ${device}). Tick the ones to add: ${device} gets a policy (enabled, default deny) with them. Drawing a relation never adds a row. ${context}`]));
+const boxes = [];
+if (!proposals.length)
+body.appendChild((0, dom_1.el)(doc, 'p', { class: 'small' }, [`No relation’s traced path crosses ${device}.`]));
+proposals.forEach((p, k) => {
+const cb = (0, dom_1.el)(doc, 'input', { type: 'checkbox', id: `rs-prop-${k}`, 'data-rs-prop': String(k) });
+cb.checked = p.status === 'exact';
+boxes.push({ cb, p });
+body.appendChild((0, dom_1.el)(doc, 'div', { class: 'convert-item', 'data-status': p.status }, [
+(0, dom_1.el)(doc, 'label', { for: `rs-prop-${k}` }, [cb, ' ', (0, dom_1.el)(doc, 'strong', {}, [`relation ${p.relation}`]), ` (${p.protocol}) ${p.from} ↔ ${p.to}`, p.status === 'review' ? (0, dom_1.el)(doc, 'span', { class: 'warn' }, [` — to review: ${p.why || ''}`]) : '']),
+(0, dom_1.el)(doc, 'p', { class: 'small mono' }, [rowLine('communication_matrix', p.row)]),
+]));
+});
+if (untraced.length) {
+const ul = (0, dom_1.el)(doc, 'ul', { class: 'small' });
+for (const u of untraced)
+ul.appendChild((0, dom_1.el)(doc, 'li', {}, [`relation ${u.relation}: ${u.from} ↔ ${u.to} — ${u.why}`]));
+body.appendChild((0, dom_1.el)(doc, 'div', { id: 'rs-untraced' }, [(0, dom_1.el)(doc, 'p', { class: 'small' }, ['Not traced (whether they cross is not known; nothing is proposed for them):']), ul]));
+}
+const v = await ask({ title: `Propose rows from relations — ${device}`, body: [body], buttons: [{ label: 'Add the ticked rows', value: 'apply', kind: 'primary' }, { label: 'Cancel', value: 'cancel' }], className: 'convert-dialog', closeButton: true, help: 'protocols' });
+return v === 'apply' ? boxes.filter((b) => b.cb.checked).map((b) => b.p.row) : null;
 }
 
 };
