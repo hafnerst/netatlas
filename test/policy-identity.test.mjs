@@ -1,10 +1,8 @@
-// Policy identity and uncertainty, end to end through routed topologies that
-// cross the policy device: a rule naming a device whose address another
-// device in another VRF also has (destination ownership from the actual
-// forwarding context, in the static check, the simulation and a snapshot);
-// and an undecided decision carried as structured evidence into the
-// communication check and expectations — never read from its text, never
-// taken as permitted, never caused by a rule a known service can't match.
+// The policy engine through routed topologies, with rules in the earlier form (read through
+// model/ruleset-migrate.ts, so these also pin that exact conversions behave as before): a
+// relation's packets, IP protocols without ports and their sessions, related ICMP errors,
+// tunnels carried in UDP and their underlay alternatives — static and simulation alike.
+// (Device identity across VRFs went with device references in rules: rows match addresses.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load, model } from './helpers.mjs';
@@ -51,57 +49,6 @@ function tcp(s, from, to) {
   return t;
 }
 
-test('destination identity: a rule naming srvR does not permit traffic to srvB with the same address in another VRF — static, simulation and snapshot; the path reaches the device asked for', () => {
-  for (const spec of ['srvR', '"srvR:eth0"']) {
-    const m = model(DUP(`        - {action: permit, destination: ${spec}, proto: tcp, dport: 80}`));
-    const r = check(m, 'hostR', 'srvR');
-    assert.equal(r.verdict, 'satisfied', `${spec}: ${r.headline}`);
-    assert.deepEqual([end(r).kind, end(r).device], ['reached', 'srvR']);
-    const b = check(m, 'hostB', 'srvB');
-    assert.equal(layer(b, 'policy').verdict, 'violated', `${spec}: ${b.headline}`);
-    assert.match(layer(b, 'policy').text, /fw denies tcp\/80 .*no rule matches/);
-    // the destination reached is srvB (the blue segment), not srvR (the tracer's first holder before)
-    assert.equal(b.trace.dest.device, 'srvB');
-    // the simulation: the same decisions, per packet
-    const s = new S.Simulation(m);
-    s.runTo(5000);
-    assert.equal(tcp(s, 'hostR', 'srvR').ok, true);
-    const t = tcp(s, 'hostB', 'srvB');
-    assert.equal(t.ok, false);
-    assert.match(t.result, /fw/);
-    // a snapshot: the same
-    const snap = s.snapshot();
-    assert.equal(check(m, 'hostR', 'srvR', 'tcp/80', snap).verdict, 'satisfied');
-    assert.equal(layer(check(m, 'hostB', 'srvB', 'tcp/80', snap), 'policy').verdict, 'violated');
-  }
-  // deny the one, permit the rest: srvB stays reachable, srvR is denied
-  const d = model(DUP('        - {action: deny, destination: srvR, proto: tcp, dport: 80}', 'permit'));
-  assert.equal(check(d, 'hostB', 'srvB').verdict, 'satisfied');
-  assert.equal(layer(check(d, 'hostR', 'srvR'), 'policy').verdict, 'violated');
-  const s = new S.Simulation(d);
-  s.runTo(5000);
-  assert.equal(tcp(s, 'hostB', 'srvB').ok, true);
-  assert.equal(tcp(s, 'hostR', 'srvR').ok, false);
-  // a literal address rule is the address, in both VRFs
-  const lit = model(DUP('        - {action: permit, destination: 10.8.0.10, proto: tcp, dport: 80}'));
-  assert.equal(check(lit, 'hostB', 'srvB').verdict, 'satisfied');
-  assert.equal(check(lit, 'hostR', 'srvR').verdict, 'satisfied');
-});
-
-test('destination identity: only an address given, and several devices have it — which one is not guessed: undecided (indeterminate), never every holder', () => {
-  const m = model(DUP('        - {action: permit, destination: srvR, proto: tcp, dport: 80}'));
-  const c = check(m, 'hostB', '10.8.0.10');
-  assert.equal(layer(c, 'policy').verdict, 'indeterminate', c.headline);
-  assert.match(layer(c, 'policy').text, /by which device an address is/);
-  assert.notEqual(c.verdict, 'satisfied');
-  // the engine's view: several holders, no owner → unknown; the owner known → that device only
-  const ids = PO.configuredIds(m);
-  const a = IP.parseAddress('10.8.0.10');
-  assert.deepEqual(ids.holders(a).sort(), ['srvB', 'srvR']);
-  assert.equal(PO.specMatches(m, 'srvR', a, ids, null), 'unknown');
-  assert.equal(PO.specMatches(m, 'srvR', a, ids, 'srvB'), false);
-  assert.equal(PO.specMatches(m, 'srvR', a, ids, 'srvR'), true);
-});
 
 // pc takes its address by DHCP behind fw; st and srv are on the other side; the fw's rules name pc
 const UNK = (rules, def = 'permit') => `netatlas: 1
@@ -135,46 +82,6 @@ expectations:
   - {id: x, name: st reaches the pool, expect: available, from: st, to: 10.1.0.150, service: tcp/80}
 `;
 
-test('policy uncertainty: a runtime identity reaches the policy layer as indeterminate (structured, not by its text); permission is never claimed without evidence; expectations keep it', () => {
-  const m = model(UNK('        - {action: deny, destination: pc, proto: tcp, dport: 80}'));
-  const c = check(m, 'st', '10.1.0.150');
-  // the walk crossed fw and recorded what it could not decide
-  const hop = c.trace.paths[0].hops.find((h) => h.device === 'fw');
-  assert.deepEqual(hop.why.policyUndecided.map((u) => [u.device, u.by]), [['fw', 'identity']]);
-  assert.equal(layer(c, 'policy').verdict, 'indeterminate', layer(c, 'policy').text);
-  assert.notEqual(c.verdict, 'satisfied');
-  // a saved expectation keeps the uncertainty
-  const r = E.evaluateExpectation(m, m.expectations[0]);
-  assert.notEqual(r.verdict, 'satisfied', r.text || r.verdict);
-  // a snapshot knows pc's lease: decided
-  const s = new S.Simulation(m);
-  s.runTo(30000);
-  const lease = s.engine.effectiveAddrs('pc').find((x) => x.addr.version === 4);
-  const atPc = check(m, 'st', lease.addr.bytes.join('.'), 'tcp/80', s.snapshot());
-  assert.equal(layer(atPc, 'policy').verdict, 'violated', atPc.headline);
-});
-
-test('policy uncertainty: a rule a known service can’t match (TCP/80 for UDP/53) decides nothing; an earlier undecided rule stops a later definite one; mixed specification lists', () => {
-  const m = model(UNK('        - {action: deny, destination: pc, proto: tcp, dport: 80}'));
-  const u = check(m, 'st', '10.1.0.150', 'udp/53');
-  assert.equal(layer(u, 'policy').verdict, 'satisfied', layer(u, 'policy').text);
-  assert.equal(c0(u), undefined);
-  // ordered first match: the undecided rule 1 comes before rule 2's definite permit — no definite answer
-  const two = model(UNK(`        - {action: deny, destination: pc, proto: tcp, dport: 80}
-        - {action: permit, proto: tcp, dport: 80}`, 'deny'));
-  const t = check(two, 'st', '10.1.0.150');
-  assert.equal(layer(t, 'policy').verdict, 'indeterminate');
-  // mixed lists: a literal that matches decides (the rule applies); a device that is someone else's and one unknown stay unknown
-  const lit = model(UNK('        - {action: deny, destination: [pc, 10.1.0.150], proto: tcp, dport: 80}'));
-  assert.equal(layer(check(lit, 'st', '10.1.0.150'), 'policy').verdict, 'violated');
-  const mix = model(UNK('        - {action: deny, destination: [pc, dsrv], proto: tcp, dport: 80}'));
-  assert.equal(layer(check(mix, 'st', '10.1.0.150'), 'policy').verdict, 'indeterminate');
-  assert.equal(layer(check(mix, 'st', 'dsrv'), 'policy').verdict, 'violated', 'dsrv is named and known');
-  // the missing service and source stay what they are
-  const ns = C.checkCommunication(m, { from: 'st', to: '10.1.0.150' });
-  assert.equal(layer(ns, 'policy').verdict, 'indeterminate');
-  assert.match(layer(ns, 'policy').text, /give a service/);
-});
 
 function c0(c) {
   const h = c.trace ? c.trace.paths[0].hops.find((x) => x.device === 'fw') : null;
@@ -218,43 +125,6 @@ links:
   - {id: f, a: "dr:blue-out", b: "srvB:eth0"}
 `;
 
-test('the owner several hops away: a downstream router reusing its address in two VRFs — the blue flow is srvB’s, the red flow srvR’s, whichever of the router’s interfaces is listed first (simulation, static, snapshot; permit and deny)', () => {
-  const a = IP.parseAddress('10.8.0.10');
-  for (const order of ['red-first', 'blue-first']) {
-    const m = model(MH(order));
-    const s = new S.Simulation(m);
-    s.runTo(5000);
-    assert.equal(s.engine.ownerSeenFrom('fw', 'blue', a), 'srvB', order);
-    assert.equal(s.engine.ownerSeenFrom('fw', 'red', a), 'srvR', order);
-    const b = tcp(s, 'hostB', '10.8.0.10');
-    assert.equal(b.ok, false, `${order}: the rule naming srvR permits nothing to srvB`);
-    assert.match(b.result, /dropped at fw: .*no rule matches/);
-    assert.equal(tcp(s, 'hostR', '10.8.0.10').ok, true, `${order}: srvR reached, permitted`);
-    assert.equal(layer(check(m, 'hostB', 'srvB'), 'policy').verdict, 'violated');
-    assert.equal(check(m, 'hostR', 'srvR').verdict, 'satisfied');
-    const snap = s.snapshot();
-    assert.equal(layer(check(m, 'hostB', 'srvB', 'tcp/80', snap), 'policy').verdict, 'violated');
-    assert.equal(check(m, 'hostR', 'srvR', 'tcp/80', snap).verdict, 'satisfied');
-    // deny srvR, permit the rest: the blue flow passes, the red one is denied
-    const d = new S.Simulation(model(MH(order, '        - {action: deny, destination: srvR, proto: tcp, dport: 80}').replace('default: deny', 'default: permit')));
-    d.runTo(5000);
-    assert.equal(tcp(d, 'hostB', '10.8.0.10').ok, true, `${order}: srvB is not srvR`);
-    assert.equal(tcp(d, 'hostR', '10.8.0.10').ok, false, `${order}: srvR denied`);
-  }
-});
-
-test('the owner across a failure and its recovery: srvB’s link down — no owner on the blue side (not guessed to be srvR), back up — srvB again; the red side unaffected', () => {
-  const a = IP.parseAddress('10.8.0.10');
-  const s = new S.Simulation(model(MH('red-first')));
-  s.runTo(5000);
-  s.fail('link:f');
-  s.runTo(s.now + 5000);
-  assert.equal(s.engine.ownerSeenFrom('fw', 'blue', a), null);
-  assert.equal(s.engine.ownerSeenFrom('fw', 'red', a), 'srvR');
-  s.restore('link:f');
-  s.runTo(s.now + 5000);
-  assert.equal(s.engine.ownerSeenFrom('fw', 'blue', a), 'srvB');
-});
 
 // equal-cost next hops from the firewall: through dr1 and dr2 to one LAN (srvB alone has 10.8.0.10 there), or to two LANs
 // where srvB and srvX both have it
@@ -283,17 +153,6 @@ ${split ? '  - {id: sw2, type: switch, interfaces: [{id: p1, vlans: 1}, {id: p2,
 ${split ? '  - {id: s2, a: "dr2:out", b: "sw2:p1"}\n  - {id: s4, a: "srvX:eth0", b: "sw2:p2"}' : '  - {id: s2, a: "dr2:out", b: "sw:p2"}'}
 `;
 
-test('the owner over equal-cost next hops: both lead to srvB — srvB; they lead to srvB and srvX — not one owner, unless the packet’s own egress is given (the forwarding choice made)', () => {
-  const a = IP.parseAddress('10.8.0.10');
-  let s = new S.Simulation(model(ECMP(false)));
-  s.runTo(5000);
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a), 'srvB');
-  s = new S.Simulation(model(ECMP(true)));
-  s.runTo(5000);
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a), null, 'two owners behind two next hops: which one is not guessed');
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a, 'o1'), 'srvB', 'leaving by o1: srvB');
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a, 'o2'), 'srvX', 'leaving by o2: srvX');
-});
 
 // ------------------------------------------------------------------ a written rule base and the relations through it
 
@@ -320,33 +179,13 @@ relations:
   assert.equal(layer(check(m, 'cl', '10.2.0.1', 'udp/123'), 'policy').verdict, 'violated');
   const s = new S.Simulation(m);
   s.runTo(150000);
-  assert.ok(s.events().some((e) => e.kind === 'drop' && e.device === 'fw' && /10\.2\.0\.1:123.*rule 1/.test(e.detail)), 'the firewall drops the relation’s requests by its rule');
+  assert.ok(s.events().some((e) => e.kind === 'drop' && e.device === 'fw' && /10\.2\.0\.1:123.*cm-1/.test(e.detail)), 'the firewall drops the relation’s requests by its rule (converted to cm-1)');
   assert.equal(s.events().filter((e) => e.kind === 'message' && e.what === 'Server response').length, 0);
   const p = new S.Simulation(model(T('permit')));
   p.runTo(150000);
   assert.ok(p.events().filter((e) => e.kind === 'message' && e.what === 'Server response').length >= 2);
 });
 
-test('equal-cost paths to two holders of one address: asked for srvB, the path to srvX does not count as reaching it — partial, never “satisfied” on the strength of a permission judged for srvB on both; the simulation’s flows split the same way', () => {
-  const t = ECMP(true)
-    .replace('policy: {default: permit, rules: []}', 'policy:\n      default: deny\n      rules:\n        - {action: permit, destination: srvB, proto: tcp, dport: 80}')
-    .replace(/\{id: srv([BX]), type: server,/g, '{id: srv$1, type: server, simulation: {listening: "tcp/80"},');
-  const m = model(t);
-  const c = check(m, 'hostB', 'srvB');
-  assert.equal(c.verdict, 'partial', c.headline);
-  const ends = c.trace.paths.map((p) => `${p.end.kind}:${p.end.device}`).sort();
-  assert.deepEqual(ends, ['reached:srvB', 'stopped:srvX']);
-  assert.match(c.trace.paths.find((p) => p.end.device === 'srvX').end.detail, /srvX has 10\.8\.0\.10 too: this path reaches srvX, not srvB/);
-  // the address alone: which holder can't be told — indeterminate, as before
-  assert.equal(layer(check(m, 'hostB', '10.8.0.10'), 'policy').verdict, 'indeterminate');
-  // the simulation: flows over o1 reach srvB (permitted), flows over o2 are srvX's (no rule permits them): both kinds occur
-  const s = new S.Simulation(m);
-  s.runTo(5000);
-  const r = [];
-  for (let k = 0; k < 6; k++) r.push(tcp(s, 'hostB', '10.8.0.10'));
-  assert.ok(r.some((x) => x.ok) && r.some((x) => !x.ok), r.map((x) => x.ok).join(','));
-  assert.ok(r.filter((x) => !x.ok).every((x) => /dropped at fw: .*no rule matches/.test(x.result)));
-});
 
 // ------------------------------------------------------------------ the owner is local in the routing context walked; the packet's own next hop
 
@@ -379,43 +218,6 @@ links:
   - {id: f, a: "r:blue-out", b: "srvB:eth0"}
 `;
 
-test('the owner several hops away is local in the routing context walked: r has 10.8.0.10 only in red, the blue flow is srvB’s — a rule naming srvB permits it (and one denying srvB denies it), whatever r’s loopback is called; static, simulation, snapshot', () => {
-  const a = IP.parseAddress('10.8.0.10');
-  for (const loName of ['lo-red', 'a-lo-red', 'zz-lo-red']) {
-    const m = model(VRFLO('        - {action: permit, destination: srvB, proto: tcp, dport: 80}', 'deny', { loName }));
-    const s = new S.Simulation(m);
-    s.runTo(5000);
-    assert.equal(s.engine.ownerSeenFrom('fw', '', a, 'b-out', IP.parseAddress('10.0.0.2')), 'srvB', loName);
-    assert.equal(tcp(s, 'hostB', '10.8.0.10').ok, true, `${loName}: permitted to srvB`);
-    assert.equal(check(m, 'hostB', 'srvB').verdict, 'satisfied');
-    const snap = s.snapshot();
-    assert.equal(check(m, 'hostB', 'srvB', 'tcp/80', snap).verdict, 'satisfied');
-    const d = new S.Simulation(model(VRFLO('        - {action: deny, destination: srvB, proto: tcp, dport: 80}', 'permit', { loName })));
-    d.runTo(5000);
-    const t = tcp(d, 'hostB', '10.8.0.10');
-    assert.equal(t.ok, false, `${loName}: denied to srvB`);
-    assert.match(t.result, /dropped at fw: .*rule 1/);
-  }
-});
-
-test('the owner local in the current context: r has 10.8.0.10 on a blue loopback (another device has it elsewhere) — the flow is r’s; srvB’s link failing never makes r the owner of a red-only address', () => {
-  const a = IP.parseAddress('10.8.0.10');
-  // (srvB keeps 10.8.0.10; r's loopback in blue now: r answers for it in blue — local, the owner)
-  const blue = model(VRFLO('        - {action: permit, destination: r, proto: icmp}', 'deny').replace('ip: 10.8.0.10/32, vrf: red', 'ip: 10.8.0.10/32'));
-  const s = new S.Simulation(blue);
-  s.runTo(5000);
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a, 'b-out', IP.parseAddress('10.0.0.2')), 'r');
-  // red only: srvB's link down — no owner on the blue side (r has it only in red), not r
-  const red = new S.Simulation(model(VRFLO('        - {action: permit, destination: srvB, proto: tcp, dport: 80}')));
-  red.runTo(5000);
-  red.fail('link:f');
-  red.runTo(red.now + 5000);
-  assert.equal(red.engine.ownerSeenFrom('fw', '', a, 'b-out', IP.parseAddress('10.0.0.2')), null);
-  red.restore('link:f');
-  red.runTo(red.now + 5000);
-  assert.equal(red.engine.ownerSeenFrom('fw', '', a, 'b-out', IP.parseAddress('10.0.0.2')), 'srvB');
-  assert.equal(tcp(red, 'hostB', '10.8.0.10').ok, true);
-});
 
 // two equal-cost gateways on one LAN behind the firewall's one interface: dr1 leads to srvB, dr2 to srvX, both 10.8.0.10
 const SHARED = `netatlas: 1
@@ -444,19 +246,6 @@ links:
   - {id: x2, a: "dr2:out", b: "srvX:eth0"}
 `;
 
-test('two equal-cost gateways sharing the firewall’s interface, towards two holders of 10.8.0.10: the owner follows the packet’s own next hop (not merely its interface) — flows through dr1 are srvB’s and permitted, flows through dr2 srvX’s and denied by the rule, none left undecided', () => {
-  const a = IP.parseAddress('10.8.0.10');
-  const s = new S.Simulation(model(SHARED));
-  s.runTo(5000);
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a, 'o1'), null, 'the interface alone: both gateways, two owners — not guessed');
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a, 'o1', IP.parseAddress('10.0.1.2')), 'srvB');
-  assert.equal(s.engine.ownerSeenFrom('fw', '', a, 'o1', IP.parseAddress('10.0.1.3')), 'srvX');
-  const r = [];
-  for (let k = 0; k < 8; k++) r.push(tcp(s, 'hostB', '10.8.0.10'));
-  assert.ok(r.some((x) => x.ok) && r.some((x) => !x.ok), r.map((x) => x.ok).join(','));
-  for (const x of r.filter((y) => !y.ok)) assert.match(x.result, /dropped at fw: .*no rule matches/, 'srvX’s: no rule permits it — decided, not undecided');
-  assert.equal(s.events().filter((e) => e.kind === 'drop' && e.device === 'fw' && /by which device an address is|can't be told/.test(e.detail)).length, 0);
-});
 
 // ------------------------------------------------------------------ a written rule base and IP protocols without ports (GRE …)
 
@@ -504,14 +293,14 @@ test('a written rule base decides an IP protocol without ports too: default deny
   let r = run('');
   const drop = r.s.events().find((e) => e.kind === 'drop' && e.device === 'fw' && /GRE Keepalive/.test(e.detail));
   assert.ok(drop, 'the firewall decided the outer packet');
-  assert.match(drop.detail, /drops IP protocol 47 198\.51\.100\.1 → 203\.0\.113\.1 \(GRE Keepalive\): no rule matches \(its default action, deny\)/);
+  assert.match(drop.detail, /drops IP protocol 47 198\.51\.100\.1 → 203\.0\.113\.1 \(GRE Keepalive\): no row decides \(its default action, deny\)/);
   assert.equal(r.s.sessions('r1', 'gre')[0].state, 'Down');
   assert.equal(r.t.ok, false);
   assert.equal(r.c.verdict, 'violated', r.c.headline);
   assert.match(r.c.trace.paths[0].end.detail, /the tunnel's outer packet \(198\.51\.100\.1 → 203\.0\.113\.1\) is denied/);
   // permitted by address, proto any — one direction written, the answers by the session
   r = run('        - {action: permit, source: 198.51.100.1, destination: 203.0.113.1, proto: any}');
-  assert.ok(r.s.events().some((e) => e.kind === 'table' && e.device === 'fw' && /opens a session IP protocol 47 198\.51\.100\.1 → 203\.0\.113\.1 \(permit 198\.51\.100\.1 → 203\.0\.113\.1/.test(e.detail)));
+  assert.ok(r.s.events().some((e) => e.kind === 'table' && e.device === 'fw' && /opens a session IP protocol 47 198\.51\.100\.1 → 203\.0\.113\.1 \(cm-1/.test(e.detail)));
   assert.equal(r.s.sessions('r1', 'gre')[0].state, 'Up');
   assert.equal(r.t.ok, true, r.t.result);
   assert.equal(r.c.verdict, 'satisfied', r.c.headline);
@@ -563,7 +352,7 @@ test('a stateful policy keeps portless IP protocols apart: a GRE session r1 → 
   assert.deepEqual(['r1', 'r2'].map((d) => s.sessions(d, 'gre')[0].state), ['Up', 'Up'], 'GRE’s keepalives and their answers (one session)');
   const gre = s.sessionTable('fw').filter((x) => x.proto === 'other');
   assert.deepEqual(gre.map((x) => x.flow), ['IP protocol 47 198.51.100.1 → 203.0.113.1'], 'one session, GRE’s, by its protocol number');
-  const ipipDrops = fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1 \(IP-in-IP IP-in-IP packet\): no rule matches \(its default action, deny\)/);
+  const ipipDrops = fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1 \(IP-in-IP IP-in-IP packet\): no row decides \(its default action, deny\)/);
   assert.ok(ipipDrops.length >= 5, `every IP-in-IP packet r2 → r1 is decided by the rules and dropped (${ipipDrops.length})`);
   assert.ok(!s.events().some((e) => e.kind === 'route' && e.device === 'fw' && e.protocol === 'ipip'), 'none forwarded by the GRE session');
   assert.ok(!s.events().some((e) => e.kind === 'state' && e.device === 'r1' && e.protocol === 'ipip' && e.what === 'Up'), 'r1 receives no IP-in-IP');
@@ -579,8 +368,8 @@ test('a stateless policy decides each portless packet by the rules: GRE’s answ
   let s = new S.Simulation(model(TWO(R1R2, '{id: ipip, protocol: ipip, direction: unidirectional, endpoints: ["r2:tun1", "r1:tun1"]}', { stateless: true })));
   s.runTo(30000);
   assert.deepEqual(s.sessionTable('fw'), []);
-  assert.ok(fwDrops(s, /drops IP protocol 47 203\.0\.113\.1 → 198\.51\.100\.1 \(GRE Keepalive reply\): no rule matches/).length > 0, 'GRE’s answers: no rule');
-  assert.ok(fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1 .*no rule matches/).length > 0);
+  assert.ok(fwDrops(s, /drops IP protocol 47 203\.0\.113\.1 → 198\.51\.100\.1 \(GRE Keepalive reply\): no row decides/).length > 0, 'GRE’s answers: no rule');
+  assert.ok(fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1 .*no row decides/).length > 0);
   assert.equal(s.sessions('r1', 'gre')[0].state, 'Down');
   s = new S.Simulation(model(TWO(R1R2 + '\n        - {action: permit, source: r2, destination: r1}', '{id: ipip, protocol: ipip, direction: unidirectional, endpoints: ["r2:tun1", "r1:tun1"]}', { stateless: true })));
   s.runTo(30000);
@@ -622,7 +411,7 @@ test('overlapping routing contexts: the same outer address pair in red (GRE r1 �
   const s = new S.Simulation(model(VRF2));
   s.runTo(30000);
   assert.deepEqual(['r1', 'r2'].map((d) => s.sessions(d, 'gre')[0].state), ['Up', 'Up']);
-  assert.ok(fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1 .*no rule matches/).length > 0);
+  assert.ok(fwDrops(s, /drops IP protocol 4 203\.0\.113\.1 → 198\.51\.100\.1 .*no row decides/).length > 0);
   assert.ok(!s.events().some((e) => e.kind === 'state' && e.device === 'r3' && e.protocol === 'ipip' && e.what === 'Up'));
   assert.deepEqual(s.sessionTable('fw').map((x) => x.flow), ['IP protocol 47 198.51.100.1 → 203.0.113.1']);
 });
@@ -731,10 +520,10 @@ test('a tunnel carried in UDP (WireGuard 51820, VXLAN 4789) through a default-de
     const s2 = new S.Simulation(m2);
     s2.runTo(30000);
     assert.equal(ping(s2).ok, false);
-    assert.ok(fwDrops(s2, new RegExp(`drops UDP 198\\.51\\.100\\.1:\\d+ → 203\\.0\\.113\\.1:${port} .*no rule matches`)).length > 0, proto);
+    assert.ok(fwDrops(s2, new RegExp(`drops UDP 198\\.51\\.100\\.1:\\d+ → 203\\.0\\.113\\.1:${port} .*no row decides`)).length > 0, proto);
     const c2 = check(m2, 'h1', 'h2', 'icmp');
     assert.equal(c2.verdict, 'violated', c2.headline);
-    assert.match(end(c2).detail, /the tunnel's outer packet \(198\.51\.100\.1 → 203\.0\.113\.1\) is denied: fw denies udp\/\d+ from r1 to r2: no rule matches/);
+    assert.match(end(c2).detail, /the tunnel's outer packet \(198\.51\.100\.1 → 203\.0\.113\.1\) is denied: fw denies udp\/\d+: no row decides/);
   }
 });
 

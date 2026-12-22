@@ -466,7 +466,7 @@ export function compareRun(model: Model, check: CommCheck, run: SendRun | RunRec
     if (seen.has(key) || seen.size >= 3) continue;
     seen.add(key);
     if (o && o.kind === 'unreachable' && o.reason === 'policy' && o.cause && o.cause.policy) {
-      out.lines.push(`Policy at runtime (${sent}): ${o.cause.policy.device} rejected it (${o.cause.policy.rule ? 'rule ' + o.cause.policy.rule : o.cause.policy.byDefault ? 'its default action' : o.cause.policy.ruleText || 'its policy'}) and answered ${o.icmp}`);
+      out.lines.push(`Policy at runtime (${sent}): ${o.cause.policy.device} rejected it (${o.cause.policy.rule ? o.cause.policy.rule : o.cause.policy.byDefault ? 'its default action' : o.cause.policy.ruleText || 'its policy'}) and answered ${o.icmp}`);
     } else if (o && o.kind === 'unreachable' && (o.icmp === 'Net Unreachable' || o.icmp === 'No Route')) {
       out.lines.push(`Route not there when sent (${sent}): ${o.by || 'a router'} had no route to ${formatAddr(t.dst)} and answered ${o.icmp}; the configured model routes it${later}`);
     } else if (o && o.kind === 'unreachable' && (o.icmp === 'Host Unreachable' || o.icmp === 'Address Unreachable')) {
@@ -482,9 +482,9 @@ export function compareRun(model: Model, check: CommCheck, run: SendRun | RunRec
     } else if (c && (c.kind === 'iface-down' || c.kind === 'cable' || c.kind === 'tunnel-down' || c.kind === 'relation-failed')) {
       out.lines.push(`Unavailable when sent (${sent}): at ${d ? d.device : ''} ${c.kind === 'cable' ? 'cable ' + c.link + ' was down' : c.kind === 'tunnel-down' ? 'tunnel ' + c.iface + ' was down' : c.kind === 'relation-failed' ? (c.relation || 'a relation') + ' had failed' : (c.iface || 'an interface') + ' was down'}`);
     } else if (c && c.kind === 'policy' && c.policy) {
-      out.lines.push(`Policy at runtime (${sent}): ${c.policy.device} ${c.policy.action === 'undecided' ? 'could not decide on' : 'denied'} it (${c.policy.rule ? 'rule ' + c.policy.rule : c.policy.byDefault ? 'its default action' : c.policy.ruleText || 'its policy'})`);
+      out.lines.push(`Policy at runtime (${sent}): ${c.policy.device} ${c.policy.action === 'undecided' ? 'could not decide on' : 'denied'} it (${c.policy.rule ? c.policy.rule : c.policy.byDefault ? 'its default action' : c.policy.ruleText || 'its policy'})`);
     } else if (o && (o.kind === 'refused' || o.kind === 'lost') && o.reason === 'policy' && o.cause && o.cause.policy) {
-      out.lines.push(`Policy at runtime (${sent}): ${o.cause.policy.device} rejected the connection (${o.cause.policy.rule ? 'rule ' + o.cause.policy.rule : o.cause.policy.byDefault ? 'its default action' : o.cause.policy.ruleText || 'its policy'}) with a RST carrying the destination’s address`);
+      out.lines.push(`Policy at runtime (${sent}): ${o.cause.policy.device} rejected the connection (${o.cause.policy.rule ? o.cause.policy.rule : o.cause.policy.byDefault ? 'its default action' : o.cause.policy.ruleText || 'its policy'}) with a RST carrying the destination’s address`);
     } else if (o && (o.kind === 'refused' || (o.kind === 'unreachable' && o.icmp === 'Port Unreachable') || o.kind === 'lost')) {
       const lis = layer(check, 'listener');
       const said = o.reason === 'closed' ? `${o.by || 'the destination'} recorded the port as closed` : o.reason === 'no-connection' ? `${o.by || 'the destination'} had no connection for it` : o.kind === 'lost' ? 'the connection was lost' : `${o.by || 'a device'} answered without recording why`;

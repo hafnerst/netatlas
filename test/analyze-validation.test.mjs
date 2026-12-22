@@ -56,9 +56,13 @@ devices:
     routes: [{prefix: 10.2.0.0/24, via: 10.0.1.2}, {prefix: 10.3.0.0/24, via: 10.0.1.2}]
   - id: fw
     type: firewall
-    simulation: {allow: "tcp/443, tcp/9443, udp/53"}
     interfaces: [{id: out, ip: 10.0.1.2/30}, {id: in, ip: 10.2.0.1/24}]
     routes: [{prefix: 10.1.0.0/24, via: 10.0.1.1}]
+    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: HTTPS, filter-group: all, source: test}
+      - {id: cm-2, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "9443", p-type: TCP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: the app, filter-group: all, source: test}
+      - {id: cm-3, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "53", p-type: UDP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: DNS, filter-group: all, source: test}
   - id: srv
     type: server
     interfaces: [{id: eth0, ip: 10.2.0.10/24}, {id: mgmt, ip: 10.2.0.11/24}]

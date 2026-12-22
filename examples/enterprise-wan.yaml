@@ -130,6 +130,30 @@ devices:
       - {id: eth4, ip: 10.0.1.5/30}
     logical_interfaces:
       - {id: vlan5, type: virtual, vlan: 5, ip: 10.0.0.1/28, description: transit to both edge routers (eth1 and eth2)}
+    # its policy: a denylist (default allow); its one row keeps SSH away from the log server
+    policy:
+      enabled: true
+      default_action: allow
+      filter_groups:
+        - name: all
+          bind:
+            - {at: ANY, dir: in}
+    communication_matrix:
+      - id: cm-1
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: hq-log
+        d-ip: 10.10.20.50/32
+        d-port: "22"
+        p-type: TCP
+        dir: UNI
+        action: DENY_LOG
+        ingress: ANY
+        egress: ANY
+        description: no SSH to the log server
+        filter-group: all
+        source: HQ security baseline
   - id: hq-core1
     label: hq-core1
     type: switch
@@ -464,8 +488,8 @@ relations:
 # Design checks (Analyze ▾ → Design checks…): the firewall must log to the
 # log server (syslog, UDP 514 as the profile has it), also without HQ rack A
 # (one of the two core switches: the equal-cost path over the other
-# remains), and Munich must not open SSH to the log server (the firewall
-# permits what the relations through it name). Single points of failure →
+# remains), and Munich must not open SSH to the log server (the firewall's
+# communication matrix denies it, and logs it: row cm-1). Single points of failure →
 # What if… the HQ core room: both core switches fail together, and the
 # firewall's logging becomes unavailable.
 failure_domains:

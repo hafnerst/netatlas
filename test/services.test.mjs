@@ -198,15 +198,19 @@ test('DMZ: a port forward, a reverse proxy, a load balancer by its own backends 
 });
 
 test('NAT: PAT out of the outside interface, in the simulation and as a note of the trace', () => {
+  // the NAT rows translate TCP and UDP (a SNAT row per protocol and inside interface, its s-host the network: PAT); an echo leaves untranslated
   const m = model(example('home-network.yaml'));
   const s = sim(m, 6000);
-  assert.ok(ev(s, (e) => e.device === 'cpe' && e.what === 'PAT' && /192\.168\.10\.\d+ → 198\.51\.100\.10/.test(e.detail)).length >= 1);
+  s.sendTest({ from: 'laptop', to: '9.9.9.9', kind: 'tcp', port: 443 });
+  s.runTo(9000);
+  assert.ok(ev(s, (e) => e.device === 'cpe' && e.what === 'PAT' && /nat-1, PAT/.test(e.detail) && /192\.168\.10\.\d+ → 198\.51\.100\.10/.test(e.detail)).length >= 1, ev(s, (e) => e.device === 'cpe').map((e) => e.detail).join('\n'));
+  assert.equal(ev(s, (e) => e.device === 'cpe' && e.what === 'PAT' && /ICMP|echo/.test(e.detail)).length, 0);
   const t = T.tracePath(model(example('dmz-services.yaml')), { from: 'br-pc', to: '203.0.113.50' });
   void t;
   const t2 = T.tracePath(m, { from: 'cpe:Vlan10', to: '9.9.9.9' });
   void t2;
   const n = T.tracePath(model(example('dmz-services.yaml')), { from: 'nas', to: '203.0.113.50' });
-  assert.ok(n.paths[0].hops.some((h) => h.notes.some((x) => /^PAT: source 10\.60\.0\.50 → 203\.0\.113\.2 \(fw's NAT, inside → outside\)/.test(x))), T.traceText(n));
+  assert.ok(n.paths[0].hops.some((h) => h.notes.some((x) => /^PAT: source 10\.60\.0\.50 → 203\.0\.113\.2 \(fw's NAT, inside → outside: nat-3, TCP\)/.test(x))), T.traceText(n));
 });
 
 // ------------------------------------------------------------ the diagram, Find, the editor

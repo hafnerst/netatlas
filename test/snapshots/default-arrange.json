@@ -69,17 +69,19 @@
  },
  "dmz-services.yaml logical": {
   "positions": [
-   "app1 122 347",
-   "app2 352 347",
-   "br-pc 1406 119",
-   "br-rtr 1416 396",
-   "fw 151 886",
-   "lb 582 347",
-   "nas 661 870",
-   "rproxy 137 559",
-   "shopper 1912 119"
+   "app1 122 874",
+   "app2 352 874",
+   "br-pc 2450 119",
+   "br-rtr 2460 396",
+   "fw 1027 542",
+   "lb 582 874",
+   "nas 1705 372",
+   "net-dmz 646 687",
+   "net-inside 1409 429",
+   "rproxy 137 1086",
+   "shopper 119 1416"
   ],
-  "scene": "ba8cef8a8c2ce8a1"
+  "scene": "5955c5997c9e153c"
  },
  "enterprise-campus.yaml physical": {
   "positions": [
