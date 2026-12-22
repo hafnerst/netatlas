@@ -79,3 +79,53 @@ export async function configCardPort(ctx: SelfTestContext): Promise<void> {
   const urpf = q('#side-body [data-iface="Gi0/0"] .cfg-card [data-cfg-id="security.urpf"]');
   check('the port\'s uRPF is inherited from its port profile, and the chip says so', !!urpf && urpf.getAttribute('data-cfg-state') === 'inherited' && /from port profile wan-port/.test((urpf.querySelector('.cfg-chip') as HTMLElement).textContent || ''), urpf ? (urpf.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');
 }
+
+// The filter-group binding input in the policy card: a kind, a default action where one is required, bindings as free text with
+// suggestions from the device's own ports, zones and VLANs, an "existing" mark, an information note (never an error) for anything
+// else, and a direction of in, out or both.
+export async function bindingInput(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  const fire = (e: Element, type: string): void => void e.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event(type, { bubbles: true }));
+  app.loadText(`netatlas: 1
+title: bindings
+devices:
+  - id: sw1
+    type: switch
+    policy:
+      default_action: deny
+      filter_groups:
+        - {name: by-vlan, kind: vlan, bind: [{at: "10", dir: in}]}
+        - {name: mgmt, kind: control-plane, default_action: deny, bind: [{at: ANY, dir: in}]}
+    interfaces:
+      - {id: p1, vlans: 10}
+      - {id: p2, vlans: [10, 20]}
+`, 'bindings.yaml', 'file');
+  await tick(40);
+  app.select('device:sw1');
+  await tick(40);
+  const open = q('#side-body [data-np]') as HTMLDetailsElement | null;
+  if (open) open.open = true;
+  const row = (k: number): HTMLElement | null => q(`#side-body [data-np-group="${k}"]`);
+  check('a filter group has a kind select; a control-plane group also asks for its default action', !!row(0) && !!row(0)!.querySelector('select[aria-label^="Kind"]') && !!row(1)!.querySelector('select[aria-label^="Default action"]') && !row(0)!.querySelector('select[aria-label^="Default action"]'), '');
+  const kinds = Array.from((row(0)!.querySelector('select[aria-label^="Kind"]') as HTMLSelectElement).options).map((o) => o.value).join();
+  check('a Layer 2 switch offers global, vlan, port, input and control-plane (no forward, no output)', kinds === ',global,vlan,port,input,control-plane', kinds);
+  const at = row(0)!.querySelector('[data-np-bind]') as HTMLInputElement;
+  const note = row(0)!.querySelector('[data-np-bind-note]') as HTMLElement;
+  check('a VLAN binding that the switch carries is marked as existing', at.value === '10' && note.getAttribute('data-state') === 'existing' && /VLAN 10 is on sw1/.test(note.textContent || ''), note.textContent || '');
+  const list = doc.getElementById(at.getAttribute('list') || '');
+  const typedFirst = !!list && Array.from(list.querySelectorAll('option')).map((o) => o.getAttribute('value')).join() === '10';
+  at.value = '';
+  fire(at, 'input');
+  check('typing offers what matches: "10" offers 10, an empty field offers every VLAN of the switch', typedFirst && !!list && Array.from(list.querySelectorAll('option')).map((o) => o.getAttribute('value')).join() === '10,20', list ? Array.from(list.querySelectorAll('option')).map((o) => o.getAttribute('value')).join() : 'no list');
+  check('the suggestion list belongs to the binding and holds only VLAN numbers', !!list && Array.from(list.querySelectorAll('option')).every((o) => /^\d+$/.test(o.getAttribute('value') || '')), '');
+  const before = app.exportText();
+  at.value = '300';
+  fire(at, 'input');
+  check('a VLAN the switch does not carry stays as typed with an information note, not an error', note.getAttribute('data-state') === 'unknown' && /no such VLAN on sw1: it matches nothing \(kept as typed\)/.test(note.textContent || '') && !at.closest('.field-err') && app.exportText() === before, note.textContent || '');
+  at.value = '<img src=x onerror=alert(1)>';
+  fire(at, 'input');
+  check('typed markup is text only: the note names no part of it and nothing in the card is an image', note.getAttribute('data-state') === 'unknown' && !note.textContent!.includes('<') && !row(0)!.querySelector('img'), '');
+  const dir = row(0)!.querySelector('select[aria-label$="direction"]') as HTMLSelectElement;
+  check('the direction offers in, out and both', Array.from(dir.options).map((o) => o.value).join() === ',in,out,both', Array.from(dir.options).map((o) => o.value).join());
+  check('a control-plane group keeps its direction choice; ANY is marked as existing', row(1)!.querySelector('[data-np-bind-note]')!.getAttribute('data-state') === 'any', '');
+}

@@ -69,7 +69,7 @@ import { notesVisible } from './selftest/notes-visible';
 import { cableParts } from './selftest/cable-parts';
 import { cableSplit } from './selftest/cable-split';
 import { bulkProfile, compareView, coverageView, profilesView, rolesView } from './selftest/profiles-view';
-import { configCard, configCardPort } from './selftest/config-card';
+import { bindingInput, configCard, configCardPort } from './selftest/config-card';
 import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch, rulesetEditorHosts } from './selftest/ruleset-editor';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
@@ -160,6 +160,7 @@ export const SECTIONS: Section[] = [
   { name: 'ruleset-editor-hosts', model: 'edge-router.yaml', run: rulesetEditorHosts },
   { name: 'config-card', model: 'edge-router.yaml', run: configCard },
   { name: 'config-card-port', model: 'edge-router.yaml', run: configCardPort },
+  { name: 'binding-input', model: null, run: bindingInput },
   { name: 'profiles-view', model: 'edge-router.yaml', run: profilesView },
   { name: 'bulk-profile', model: 'edge-router.yaml', run: bulkProfile },
   { name: 'coverage-view', model: 'consistency-checks.yaml', run: coverageView },

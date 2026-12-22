@@ -2806,3 +2806,6 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rl-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rl-perms { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; }
 .rl-matrix td { text-align: center; }
+.bind-existing { border-color: var(--accent); }
+.bind-note { flex-basis: 100%; }
+.bind-note[data-state="unknown"] { color: var(--muted); }
