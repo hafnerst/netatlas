@@ -2,7 +2,7 @@
 // explicit values only, deterministic, exclusions, blockers, and the new keys hostname and admin_state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model, errorsOf, yaml } from './helpers.mjs';
+import { load, model, errorsOf, yaml, validate } from './helpers.mjs';
 
 const DC = load('analysis/device-config.js');
 const RF = load('analysis/device-config-rulesets.js');
@@ -149,7 +149,7 @@ devices:
   assert.equal(plain(r).services.aaa.protocol, 'radius');
 });
 
-test('blockers: legacy rule keys, model errors, a missing device; a blocked export has no document', () => {
+test('blockers: a removed rule key (a model error), model errors, a missing device; a blocked export has no document', () => {
   const t = `netatlas: 1
 title: f
 devices:
@@ -158,9 +158,11 @@ devices:
     interfaces: [{id: a, ip: 10.0.0.1/24}, {id: b, ip: 10.0.1.1/24}]
     policy: {default: deny, rules: [{action: permit, proto: tcp, dport: "443"}]}
 `;
-  const r = cfg(t, 'fw');
+  const lr = validate.loadModel(t);
+  assert.ok(lr.errors.some((x) => /unknown key "rules" \(the rules are rows of the device's communication_matrix/.test(x.message)));
+  const r = DC.buildDeviceConfig(lr.model, 'fw', { errors: DC.deviceErrors(lr.errors, lr.model.devices.map((d) => d.id), 'fw') });
   assert.equal(r.config, null);
-  assert.ok(r.blockers.some((b) => b.what === 'policy'), JSON.stringify(r.blockers));
+  assert.ok(r.blockers.some((b) => /error on this device/.test(b.why)), JSON.stringify(r.blockers));
   const e = cfg(NET, 'r1', { errors: ['devices.r1.interfaces[0]: bad'] });
   assert.equal(e.config, null);
   assert.match(e.blockers[0].why, /error on this device/);
@@ -191,7 +193,6 @@ test('the rulesets features block: state is never defaulted, rows keep their ord
   assert.ok(block({ policy: { ...base.policy, defaultAction: undefined } }).includes('policy.default_action'));
   assert.ok(block({ policy: undefined }).includes('communication_matrix'), 'rows without their feature');
   assert.ok(block({ allIds: ['cm-2', 'cm-1', 'cm-1'] }).includes('communication_matrix.cm-1.id'), 'a duplicate id');
-  assert.ok(block({ unreviewed: new Set(['cm-2']) }).includes('communication_matrix.cm-2'), 'an unreviewed migration item');
   assert.ok(block({ rows: { communication_matrix: [row('cm-1', { 'd-ip': '10.0.0.5' })], nat_rules: [] } }).includes('communication_matrix.cm-1.d-ip'), 'a bare address is an error');
   assert.ok(block({ rows: { communication_matrix: [row('cm-1', { action: 'DENY_REDIRECT' })], nat_rules: [] } }).includes('communication_matrix.cm-1.egress'), 'DENY_REDIRECT needs its egress');
   assert.ok(block({ rows: { communication_matrix: [row('cm-1', { action: 'DENY_REDIRECT', egress: 'lan' })], nat_rules: [] } }).includes('communication_matrix.cm-1.egress'), 'and a physical one');

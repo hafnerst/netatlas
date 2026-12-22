@@ -17,8 +17,7 @@
  *   - rows exist but their feature does not (nobody owns them);
  *   - a row has an error (bad grammar, a reference that does not resolve,
  *     DENY_REDIRECT without a physical egress, a missing or wrong id);
- *   - an id is used twice;
- *   - a row is a migration item nobody has reviewed.
+ *   - an id is used twice.
  * It only REPORTS (not_represented): a row with an empty field that should be
  * filled in (not evaluated), host bits in a prefix, and a row the simulation
  * does not take (`matchingGaps`).
@@ -42,8 +41,6 @@ export interface RulesetFeatureInput {
   rows: { [k in RulesetKind]: readonly RulesetRow[] };
   /** every row id of the whole model, with repeats: an id is unique per model */
   allIds: Iterable<string>;
-  /** ids of rows that came from the converter and have not been reviewed */
-  unreviewed?: ReadonlySet<string>;
   ctx: RulesetDeviceCtx;
 }
 
@@ -103,7 +100,6 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
       }
       if (kind === 'communication_matrix' && parseEnum(ACTIONS, row.action || '') === 'DENY_REDIRECT' && cellText(row.egress) === '') blockers.push({ what: at('egress'), why: 'DENY_REDIRECT needs its target: a physical port of the device in egress' });
       if (id !== '' && (counts.get(id) || 0) > 1) blockers.push({ what: `${kind}.${id}.id`, why: `the id "${id}" is used by more than one row; an id is unique in the model` });
-      if (id !== '' && input.unreviewed && input.unreviewed.has(id)) blockers.push({ what: `${kind}.${id}`, why: 'the row was converted from an older key and has not been reviewed' });
       for (const g of matchingGaps(kind, row)) notRepresented.push({ what: at('row'), why: `${kind === 'nat_rules' ? 'not simulated' : 'not evaluated'}: ${g}` });
     }
     if (rows.length) entries.push([kind, rows.map((r) => rowObj(kind, r))]);
@@ -120,7 +116,6 @@ function pinned(cell: string | undefined, addresses: readonly string[]): boolean
 /**
  * The features block of a device from the model: the rows as written, the state and settings of the ACL / firewall and
  * NAT features, and what blocks. Blocks besides the rows' own (see rulesetFeatures):
- *   - a rule still in an earlier form (`dev.legacy`, a policy written as `default` / `rules`): convert and review it;
  *   - a host name in a row that stands for several addresses, when the row's address does not pin one of them (the name
  *     would not say which address the row means);
  *   - what the document cannot carry yet and that acts as policy: the inspection's `block` list and a Security gateway's
@@ -141,10 +136,6 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
     ctx,
   });
   const blockers = out.blockers.slice();
-  if (pol && pol.legacy) blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): convert it to rows and review them first' });
-  for (const it of (dev.legacy ? dev.legacy.cm.concat(dev.legacy.nat) : [])) {
-    blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): convert it to rows and review them first` });
-  }
   const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
   if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
   if (dev.separation && dev.separation.rules.length) blockers.push({ what: 'services.separation.rules', why: 'a Security gateway’s transfer rules act as policy and have no rows yet: the document cannot carry them' });

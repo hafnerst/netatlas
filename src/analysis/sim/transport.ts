@@ -2627,7 +2627,7 @@ export class Transport {
 
   /** The firewalls' session timeouts in effect (the table's top). */
   sessionTimers(dev: string): Resolved[] {
-    return ['fw-half-open', 'fw-tcp', 'fw-udp', 'fw-icmp', 'fw-stateful', 'fw-action', 'fw-allow'].map((k) => this.e.params.get(k, dev));
+    return ['fw-half-open', 'fw-tcp', 'fw-udp', 'fw-icmp', 'fw-stateful', 'fw-action'].map((k) => this.e.params.get(k, dev));
   }
 
   private status(): SessionStatus[] {

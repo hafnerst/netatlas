@@ -87,7 +87,7 @@ function readGeneric(r: Reader, c: Ctx, def: SvcDef, n: YNode, path: string, nod
   const m = isNull(n) ? null : r.map(n, path);
   const inst: ServiceInstance = { id: def.id, values: {}, lists: {}, line: n.line };
   const keys = def.params.map((p) => p.key).concat((def.lists || []).map((l) => l.key));
-  if (m) r.keys(m, keys, path);
+  if (m) r.keys(m, keys, path, '', {}, def.id === 'nat' ? 'nat' : undefined);
   inst.values = readParams(r, c, def.params, m, n, path, nodes, def.label);
   for (const l of def.lists || []) {
     const ln = m ? get(m, l.key) : undefined;

@@ -8,7 +8,7 @@
 // response updated, the source, the stratum and the snapshot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model } from './helpers.mjs';
+import { load, model, rowPolicy } from './helpers.mjs';
 
 const S = load('analysis/sim/simulation.js');
 const T = load('analysis/timing.js');
@@ -95,11 +95,7 @@ devices:
     type: firewall
     interfaces: [{id: in, ip: 10.1.0.1/24}, {id: out, ip: 10.2.0.254/24}]
     routes: [{prefix: 192.0.2.0/24, via: 10.2.0.1}]
-    policy:
-      default: permit
-      rules:
-        - {action: deny, destination: 192.0.2.1/32, proto: udp, dport: 123}
-  - id: ref
+${rowPolicy('allow', [{ 'd-ip': '192.0.2.1/32', 'p-type': 'UDP', 'd-port': '123', action: 'DENY' }])}  - id: ref
     type: server
     interfaces: [{id: eth0, ip: 10.2.0.1/24}]
     logical_interfaces: [{id: lo, type: loopback, ip: 192.0.2.1/32}]

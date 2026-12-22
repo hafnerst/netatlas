@@ -12,7 +12,7 @@
  *         `translation-ip`:`translation-port` (a port forward).
  *
  * The first row that matches translates. A row outside these semantics
- * (an empty or invalid field, an earlier rule to review) is not simulated,
+ * (an empty or invalid field) is not simulated,
  * and said so. A service without `enabled` translates nothing (not stated).
  * Pure; cached per model.
  */
@@ -40,7 +40,7 @@ export interface NatRule {
 
 export interface NatFeature {
   device: string;
-  /** on: enabled: true (or the earlier form); off: enabled: false; unstated: no NAT service, or enabled not written */
+  /** on: enabled: true; off: enabled: false; unstated: no NAT service, or enabled not written */
   state: 'on' | 'off' | 'unstated';
   inside: string[];
   outside: string[];
@@ -96,12 +96,10 @@ export function natOf(model: Model, devId: string): NatFeature | undefined {
   let out: NatFeature | null = null;
   if (dev && (svc || (dev.natRules && dev.natRules.length))) {
     const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
-    const legacy = dev.legacy ? dev.legacy.nat : [];
     const enabled = svc ? svc.values.enabled : undefined;
-    const state: NatFeature['state'] = !svc ? 'unstated' : enabled === false ? 'off' : enabled === true || (enabled === undefined && legacy.length > 0 && !(dev.natRules && dev.natRules.length)) ? 'on' : 'unstated';
+    const state: NatFeature['state'] = !svc ? 'unstated' : enabled === false ? 'off' : enabled === true ? 'on' : 'unstated';
     const rules: NatRule[] = [];
-    if (dev.natRules && dev.natRules.length) for (const row of dev.natRules) rules.push(compile(model, dev, row, []));
-    else for (const it of legacy) for (const row of it.rows) rules.push(compile(model, dev, row, it.status === 'review' ? [`an earlier rule to review: ${it.why}`] : []));
+    for (const row of dev.natRules || []) rules.push(compile(model, dev, row, []));
     out = { device: devId, state, inside: svc ? list(svc.values.inside) : [], outside: svc ? list(svc.values.outside) : [], rules };
   }
   m.set(devId, out);

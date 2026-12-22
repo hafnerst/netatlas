@@ -39,7 +39,7 @@ export interface FilterGroup {
 export interface PolicyRule {
   /** its id (cm-<n>) */
   id: string;
-  /** the row as written (or as the converter made it) */
+  /** the row as written */
   row: RulesetRow;
   /** absent when the field is a gap */
   src?: IpPrefix | 'any';
@@ -57,8 +57,6 @@ export interface PolicyRule {
   group?: string;
   /** why it can't be evaluated as written ([]: it can) */
   gaps: string[];
-  /** made from the earlier form (`policy.rules`): that rule's number */
-  legacy?: number;
   line: number;
 }
 
@@ -73,8 +71,6 @@ export interface NetPolicy {
   filterGroups: FilterGroup[];
   /** the communication matrix in order, compiled */
   rules: PolicyRule[];
-  /** written in the earlier form (policy.default / policy.rules), read through model/ruleset-migrate.ts */
-  legacy?: boolean;
   line: number;
 }
 
@@ -112,9 +108,8 @@ function icmp(raw: string | undefined): number | 'any' | undefined {
  * A row compiled for the engine. `refGaps`: the reasons its references don't hold (model/ruleset.ts refProblems'
  * errors, an unknown group), added to its own gaps.
  */
-export function compileRule(row: RulesetRow, line: number, refGaps: string[] = [], legacy?: number): PolicyRule {
+export function compileRule(row: RulesetRow, line: number, refGaps: string[] = []): PolicyRule {
   const r: PolicyRule = { id: cellText(row.id), row, gaps: matchingGaps('communication_matrix', row).concat(refGaps), line };
-  if (legacy !== undefined) r.legacy = legacy;
   const s = cidr(row['s-ip']);
   if (s) r.src = s;
   const d = cidr(row['d-ip']);
