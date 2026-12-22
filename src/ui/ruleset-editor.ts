@@ -48,17 +48,18 @@ export interface RulesetEditorHost {
   /** what the model says about a host name and an address (the hosts view) */
   hosts?: HostEnv;
   /**
-   * Export… / Import… of the toolbar (the rule exchange, CSV / XLSX / XLSM): `export` gets the ids of the selected rows;
-   * `import` resolves true when it wrote rows into the model, and the editor then closes with 'reload' so the host opens it
-   * again over the new rows (an import is written by the model, never into the draft). Import is offered only when not read only.
+   * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX, XLSM). `panel` returns the element the editor shows in its
+   * sheet area (one panel at a time, Esc closes it): it owns its own steps and calls `close('done', message)` when finished (the
+   * panel closes, the message is announced) or `close('reload', message)` after writing rows into the model: the editor then closes
+   * and the host opens it again over the new rows. Import… is offered only when the editor is not read only and the draft has no edits.
    */
-  exchange?: { export(selectedIds: string[]): void; import(): Promise<boolean> };
+  exchange?: { panel(which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void): HTMLElement };
   /** write the rows as one model change; `label` is the undo step's name. `other`: the other ruleset's rows, when the hosts view changed it */
   apply(rows: GridRow[], label: string, other?: GridRow[]): void;
   dialog(opts: DialogOpts): Promise<string>;
 }
 
-type Sheet = 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'hosts';
+type Sheet = 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'hosts' | 'exchange';
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
 
@@ -181,7 +182,7 @@ class RulesetEditor {
       this.btn('Next problem ▸', 'next', () => this.nextProblem(), '', 'Jump to the next cell with an error (F8)'),
       this.btn('Columns…', 'columns', () => this.open('columns')),
       this.btn('Legend', 'legend', () => this.open('legend'), '', 'What every column means'),
-      ...(this.h.exchange ? [this.btn('Export…', 'export', () => this.h.exchange!.export(Array.from(this.selected)), '', 'Write the rows as CSV, XLSX or XLSM'), this.btn('Import…', 'import', () => this.importRows(), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written')] : []),
+      ...(this.h.exchange ? [this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM'), this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written')] : []),
       this.btn('Hosts…', 'hosts', () => this.open('hosts'), '', 'Which hosts the rows use, with their addresses: rename a host or change an address, previewed first'),
     ]);
     const tools2 = el(d, 'div', { class: 'rs-tools' }, [
@@ -294,7 +295,7 @@ class RulesetEditor {
     if (apply) apply.setAttribute('title', pc.errors ? `Fix the ${plural(pc.errors, 'row')} with errors first` : edits ? '' : 'Nothing has changed');
     const draftEl = this.footer.firstChild as HTMLElement;
     draftEl.textContent = edits ? `Draft: ${plural(edits, 'edit')}${pc.errors ? ` · ${plural(pc.errors, 'row')} with errors` : ''}` : 'No changes yet';
-    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hosts') {
+    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hosts' && this.sheet !== 'exchange') {
       // a panel that shows the draft is drawn again; the focus stays on the field it was on
       const a = this.h.doc.activeElement as HTMLElement | null;
       const keep = a && this.sheetBox.contains(a) && a.id ? a.id : '';
@@ -304,10 +305,27 @@ class RulesetEditor {
     }
   }
 
-  private async importRows(): Promise<void> {
-    if (this.h.readOnly || !this.h.exchange) return;
-    if (this.edits() > 0) return this.say('Apply or discard the draft first: an import writes into the model and the editor opens again over it');
-    if (await this.h.exchange.import()) closeDialogWith(this.root, 'reload');
+  private exchangeKind: 'export' | 'import' = 'export';
+
+  private openExchange(which: 'export' | 'import'): void {
+    if (!this.h.exchange) return;
+    if (which === 'import' && this.h.readOnly) return this.say(this.h.readOnly);
+    if (which === 'import' && this.edits() > 0) return this.say('Apply or discard the draft first: an import writes into the model and the editor opens again over it');
+    this.exchangeKind = which;
+    this.sheet = null;
+    this.open('exchange');
+  }
+
+  private exchangeSheet(body: HTMLElement): void {
+    const ex = this.h.exchange;
+    if (!ex) return;
+    body.appendChild(
+      ex.panel(this.exchangeKind, Array.from(this.selected), (result, message) => {
+        if (message) this.say(message);
+        if (result === 'reload') closeDialogWith(this.root, 'reload');
+        else this.close();
+      }),
+    );
   }
 
   /** the edits of the draft and, with the hosts view, of the other ruleset's */
@@ -456,7 +474,7 @@ class RulesetEditor {
     else b.removeAttribute('data-sheet');
     if (!this.sheet) return;
     const d = this.h.doc;
-    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hosts: 'Hosts: names and addresses in the rows' }[this.sheet];
+    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hosts: 'Hosts: names and addresses in the rows', exchange: this.exchangeKind === 'export' ? 'Export rows' : 'Import rows' }[this.sheet];
     const closeBtn = el(d, 'button', { type: 'button', class: 'mini', 'aria-label': 'Close this panel' }, ['Close']);
     closeBtn.addEventListener('click', () => this.close());
     b.appendChild(el(d, 'div', { class: 'rs-sheet-head' }, [el(d, 'strong', {}, [title]), closeBtn]));
@@ -479,6 +497,8 @@ class RulesetEditor {
         return this.pasteSheet(body);
       case 'hosts':
         return this.hostsSheet(body);
+      case 'exchange':
+        return this.exchangeSheet(body);
       case 'delete':
         return this.scopeSheet(body, 'delete');
       case 'move':
