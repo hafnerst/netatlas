@@ -25,11 +25,13 @@ test('exactly one inline script, no external script/style/link/img/iframe source
 test('no remote URLs anywhere except XML namespace identifiers and the text of the license', () => {
   const urls = [...html.matchAll(/\b(?:https?|wss?|ftp):\/\/[^\s"'`)<>\\]+/gi)].map((m) => m[0]);
   const allowed = /^http:\/\/www\.w3\.org\/(2000\/svg|1999\/xhtml|XML\/1998\/namespace|2000\/xmlns\/?|1999\/xlink)$/;
+  // the rule workbooks' OOXML namespace and relationship-type identifiers (src/model/xlsx-write.ts): names inside the files NetAtlas writes, never fetched or linked
+  const ooxml = new Set(['http://schemas.openxmlformats.org/spreadsheetml/2006/main', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/', 'http://schemas.openxmlformats.org/package/2006/relationships', 'http://schemas.openxmlformats.org/package/2006/content-types', 'http://schemas.microsoft.com/office/2006/relationships/vbaProject']);
   // the embedded LICENSE (Help → License) quotes these two addresses; it is shown as plain text, never as a link
   const license = readFileSync(join(root, 'LICENSE'), 'utf8');
   const licenseUrls = new Set([...license.matchAll(/\bhttps?:\/\/[^\s"'`)<>]+/gi)].map((m) => m[0]));
   assert.deepEqual([...licenseUrls].sort(), ['http://www.apache.org/licenses/', 'http://www.apache.org/licenses/LICENSE-2.0']);
-  const bad = urls.filter((u) => !allowed.test(u) && !licenseUrls.has(u));
+  const bad = urls.filter((u) => !allowed.test(u) && !ooxml.has(u) && !licenseUrls.has(u));
   assert.deepEqual(bad, []);
   assert.doesNotMatch(html, /href=["']?https?:/i);
 });

@@ -310,7 +310,7 @@ class RulesetEditor {
   private openExchange(which: 'export' | 'import'): void {
     if (!this.h.exchange) return;
     if (which === 'import' && this.h.readOnly) return this.say(this.h.readOnly);
-    if (which === 'import' && this.edits() > 0) return this.say('Apply or discard the draft first: an import writes into the model and the editor opens again over it');
+    if (which === 'import' && this.edits() > 0) return this.say('Apply or discard the draft first: importing writes into the model and the editor opens again over it');
     this.exchangeKind = which;
     this.sheet = null;
     this.open('exchange');

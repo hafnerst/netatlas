@@ -181,7 +181,7 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
   const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': 'Import into the ruleset' }, [
     el(d, 'h3', {}, [`Import ${h.kind} of ${h.device}`]),
     el(d, 'p', { class: 'hint' }, [
-      `A CSV, .xlsx or .xlsm file with this ruleset's columns. Rows are matched by netatlas-id, which you never need to fill: leave it blank for new rows and NetAtlas gives them ids. A file without that column (the original template) can only be appended. You see what changes before anything is written; the import is one undo step. ${ID_NOTE.split('. ').slice(-1)[0]}`,
+      `A CSV, .xlsx or .xlsm file with this ruleset's columns. Rows are matched by netatlas-id, which you never need to fill: leave it blank for new rows and NetAtlas gives them ids. A file without that column (the original template) can only be appended. You see what changes before anything is written; importing is one undo step. ${ID_NOTE.split('. ').slice(-1)[0]}`,
     ]),
     h.readOnly ? el(d, 'p', { class: 'rs-readonly' }, [`Import is off: ${h.readOnly}.`]) : null,
     input,
@@ -201,7 +201,7 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
     const c = plan.counts;
     const lead = `${plural(c.changed, 'row')} changed, ${plural(c.added + c.unmatched, 'row')} new, ${plural(c.unchanged, 'row')} unchanged` + (c.conflict ? `, ${plural(c.conflict, 'conflict')}` : '') + (c.invalid ? `, ${plural(c.invalid, 'row')} with errors (nothing is written until they are fixed)` : '');
     planBox.appendChild(renderPlan(d, toRulePlan(plan, problems), { lead }));
-    if (plan.missing.length) planBox.appendChild(el(d, 'p', {}, [`Not in the file, kept as they are (an import never deletes): ${plan.missing.join(', ')}.`]));
+    if (plan.missing.length) planBox.appendChild(el(d, 'p', {}, [`Not in the file, kept as they are (importing never deletes): ${plan.missing.join(', ')}.`]));
     if (plan.reordered) planBox.appendChild(el(d, 'p', {}, ["The file has the rows in another order: an update keeps NetAtlas's order (Replace all takes the file's)."]));
     if (plan.selection) planBox.appendChild(el(d, 'p', {}, ['The file is a selection: it updates its rows only.']));
     const choices: PlanChoices = { takeFile: new Set<string>(), appendUnmatched: false };
