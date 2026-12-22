@@ -32,6 +32,50 @@ export interface ConfigCardHost {
   state: CardState;
   /** write (or, with undefined, delete) one setting on this object; one model step */
   set(id: string, value: SettingValue | undefined): void;
+  /** the profiles this object lists (a device's device profiles, a port's port profiles), in order, later wins */
+  profiles?: ProfilePick;
+}
+
+export interface ProfilePick {
+  kind: 'config' | 'port';
+  current: readonly string[];
+  /** every profile of that kind in the model */
+  available: ReadonlyArray<{ id: string; label?: string }>;
+  set(ids: string[]): void;
+}
+
+/** The profile list of one object: chips in order (later wins) with Up, Down and Remove, and an Add… menu. */
+export function renderProfilePicker(host: Pick<ConfigCardHost, 'doc' | 'readOnly'>, pick: ProfilePick, owner: string): HTMLElement {
+  const d = host.doc;
+  const what = pick.kind === 'config' ? 'Profiles' : 'Port profiles';
+  const box = el(d, 'div', { class: 'cfg-profiles', 'data-cfg-profiles': pick.kind, role: 'group', 'aria-label': `${what} of ${owner}` });
+  box.appendChild(el(d, 'div', { class: 'cfg-label' }, [`${what} (in order: a later one wins)`]));
+  const have = (id: string): string => { const a = pick.available.find((x) => x.id === id); return a ? (a.label && a.label !== id ? `${a.label} (${id})` : id) : `${id} (no such profile)`; };
+  const ro = !!host.readOnly;
+  const list = el(d, 'ol', { class: 'cfg-chips' });
+  pick.current.forEach((id, k) => {
+    const mk = (text: string, label: string, to: string[] | null, off: boolean): HTMLElement => {
+      const b = el(d, 'button', { type: 'button', class: 'mini', 'aria-label': `${label} ${id}` }, [text]) as HTMLButtonElement;
+      b.disabled = ro || off;
+      if (to) b.addEventListener('click', () => pick.set(to));
+      return b;
+    };
+    const swap = (a: number, b: number): string[] => { const x = pick.current.slice(); [x[a], x[b]] = [x[b], x[a]]; return x; };
+    list.appendChild(el(d, 'li', { class: 'cfg-chiprow', 'data-cfg-profile': id }, [
+      el(d, 'span', { class: 'cfg-profile-name' }, [have(id)]),
+      mk('↑', 'Move up', k > 0 ? swap(k, k - 1) : null, k === 0),
+      mk('↓', 'Move down', k < pick.current.length - 1 ? swap(k, k + 1) : null, k === pick.current.length - 1),
+      mk('×', 'Remove', pick.current.filter((_x, i) => i !== k), false),
+    ]));
+  });
+  if (!pick.current.length) list.appendChild(el(d, 'li', { class: 'help' }, ['None.']));
+  box.appendChild(list);
+  const rest = pick.available.filter((a) => pick.current.indexOf(a.id) < 0);
+  const add = el(d, 'select', { 'aria-label': `Add a ${pick.kind === 'config' ? 'profile' : 'port profile'} to ${owner}` }, [el(d, 'option', { value: '' }, [rest.length ? 'Add…' : pick.available.length ? 'All are listed' : 'No profile in this model yet']), ...rest.map((a) => el(d, 'option', { value: a.id }, [a.label && a.label !== a.id ? `${a.label} (${a.id})` : a.id]))]) as HTMLSelectElement;
+  add.disabled = ro || !rest.length;
+  add.addEventListener('change', () => { if (add.value) pick.set(pick.current.concat(add.value)); });
+  box.appendChild(add);
+  return box;
 }
 
 const STATE_WORD = { none: 'Not stated', inherited: 'Inherited', here: 'Set here' } as const;
@@ -190,6 +234,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     if (b) b.focus();
   });
   if (host.readOnly) root.appendChild(el(d, 'p', { class: 'help' }, [`Read only: ${host.readOnly}`]));
+  if (host.profiles) root.appendChild(renderProfilePicker(host, host.profiles, host.port ? `port ${host.port}` : host.dev.id));
   root.append(el(d, 'div', { class: 'cfg-tools' }, [search]), tabBar, mark, list);
   draw();
   return root;

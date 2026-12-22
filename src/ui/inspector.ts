@@ -1755,6 +1755,12 @@ export class Editor {
     const card = renderConfigCard({
       doc: this.d, model, dev: d, cls, port, state,
       readOnly: this.doc.readOnly,
+      profiles: {
+        kind: port ? 'port' : 'config',
+        current: (port ? (d.interfaces.find((i) => i.id === port) || { profiles: undefined }).profiles : d.profiles) || [],
+        available: (port ? model.portProfiles : model.configProfiles).map((x) => ({ id: x.id, label: x.label })),
+        set: (ids) => { if (this.doc.setProfiles(target, ids)) this.host.changed(`Profiles of ${key}: ${ids.length ? ids.join(', ') : 'none'}.`); },
+      },
       set: (id, value) => {
         const def = settingOf(id, model.customSettings);
         if (!this.doc.setSetting(target, id, value)) return;
@@ -3112,6 +3118,11 @@ export class Editor {
         }
         card.appendChild(this.e('div', { class: 'used-by muted small' }, ['Used by: ' + names.join(', ')]));
       }
+    }
+    if (o === 'interface' && id) {
+      const dv = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(['devices', devIndex, 'id']))) : undefined;
+      const pc = dv ? this.configGroup(dv, id) : null;
+      if (pc) card.appendChild(pc);
     }
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
     card.appendChild(this.otherProps(p, o));
