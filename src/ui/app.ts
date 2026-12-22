@@ -4774,9 +4774,11 @@ export class App {
       preview: (kind, id, targets) => d.applyProfilePreview(kind, id, targets),
       apply: (kind, id, targets) => guard(0, () => d.applyProfile(kind, id, targets)),
       users: (kind, id) => (d.result.model ? profileUsers(d.result.model, kind, id) : []),
+      setRole: (id, role) => guard(false, () => d.setRole(id, role)),
+      setUser: (t, name, user) => guard(false, () => d.setUser(t, name, user)),
       say: (note) => this.afterEdit(note),
     }, sheet);
-    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
+    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : sheet === 'roles' ? 'Roles and users' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
     return true;
   }
 

@@ -7,15 +7,17 @@ import { CompareHost, renderCompare } from './compare-view';
 import { CoverageHost, renderCoverage } from './coverage-view';
 import { el } from './dom';
 import { ProfilesHost, renderProfiles } from './profiles-view';
+import { RolesHost, renderRoles } from './roles-view';
 
-export type SheetId = 'profiles' | 'coverage' | 'compare';
+export type SheetId = 'profiles' | 'coverage' | 'compare' | 'roles';
 
-export interface ConfigWindowHost extends ProfilesHost, CoverageHost, CompareHost {}
+export interface ConfigWindowHost extends ProfilesHost, CoverageHost, CompareHost, RolesHost {}
 
 const SHEETS: ReadonlyArray<{ id: SheetId; label: string }> = [
   { id: 'profiles', label: 'Profiles' },
   { id: 'coverage', label: 'Coverage' },
   { id: 'compare', label: 'Compare' },
+  { id: 'roles', label: 'Roles & users' },
 ];
 
 export function renderConfigWindow(host: ConfigWindowHost, first: SheetId = 'profiles'): HTMLElement {
@@ -34,7 +36,7 @@ export function renderConfigWindow(host: ConfigWindowHost, first: SheetId = 'pro
     }
     body.textContent = '';
     body.setAttribute('data-cw-open', cur);
-    body.appendChild(cur === 'profiles' ? renderProfiles(host) : cur === 'coverage' ? renderCoverage(host) : renderCompare(host));
+    body.appendChild(cur === 'profiles' ? renderProfiles(host) : cur === 'coverage' ? renderCoverage(host) : cur === 'compare' ? renderCompare(host) : renderRoles(host));
   };
   root.append(tabs, body);
   show(first);

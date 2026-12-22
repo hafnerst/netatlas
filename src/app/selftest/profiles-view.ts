@@ -172,3 +172,59 @@ export async function compareView(ctx: SelfTestContext): Promise<void> {
   app.undo();
   await tick(20);
 }
+
+// The Roles & users sheet over edge-router: the permission matrix, a custom role (one step, its permissions as additions and
+// removals against its base), and the users table: a secret is only ever a reference.
+export async function rolesView(ctx: SelfTestContext): Promise<void> {
+  const { app, check, q, doc } = ctx;
+  const win = doc.defaultView as Window & typeof globalThis;
+  const all = (sel: string): HTMLElement[] => Array.from(doc.querySelectorAll(sel)) as HTMLElement[];
+  const fire = (e: Element, type: string): void => void e.dispatchEvent(new win.Event(type, { bubbles: true }));
+  const base = app.exportText();
+  check('Roles and users… opens the sheet', app.openProfiles('roles') === true && !!q('[data-rl]'), '');
+  await tick(20);
+  const has = (role: string, perm: string): string => {
+    const col = all('[data-rl-role]').findIndex((h) => h.getAttribute('data-rl-role') === role);
+    const row = q(`[data-rl-perm="${perm}"]`);
+    return row && col >= 0 ? (row.querySelectorAll('td')[col] as HTMLElement).getAttribute('data-rl-has') || '' : 'no cell';
+  };
+  check('the matrix has the 6 built-in roles against the 12 permissions', all('[data-rl-role]').length === 6 && all('[data-rl-perm]').length === 12, `${all('[data-rl-role]').length} × ${all('[data-rl-perm]').length}`);
+  check('the auditor reads the configuration and the logs and changes nothing; the operator may shut ports but not change the configuration', has('auditor', 'config.read') === 'yes' && has('auditor', 'logs.read') === 'yes' && has('auditor', 'config.write') === 'no' && has('auditor', 'secrets.read') === 'no' && has('operator', 'interfaces.shutdown') === 'yes' && has('operator', 'config.write') === 'no', '');
+
+  // a custom role
+  (q('[data-rl-newid]') as HTMLInputElement).value = 'noc';
+  (q('[data-rl-add]') as HTMLElement).click();
+  await tick(30);
+  const t1 = app.exportText();
+  check('Add role writes a custom role based on the operator, one step; it joins the matrix', /id: noc/.test(t1) && /base: operator/.test(t1) && all('[data-rl-role]').length === 7, '');
+  (q('[data-rl-custom="noc"] [data-rl-toggle="logs.manage"]') as HTMLInputElement).checked = true;
+  fire(q('[data-rl-custom="noc"] [data-rl-toggle="logs.manage"]') as Element, 'change');
+  await tick(30);
+  check('giving it a permission the base lacks writes it as an addition; the matrix shows it', /add: \[logs\.manage\]/.test(app.exportText()) && has('noc', 'logs.manage') === 'yes', '');
+  app.undo();
+  await tick(20);
+  app.undo();
+  await tick(30);
+  check('two Undos take the role out again, byte for byte', app.exportText() === base, '');
+
+  // users
+  app.openProfiles('roles');
+  await tick(20);
+  const sel = q('[data-rl-target]') as HTMLSelectElement;
+  sel.value = 'd:edge1';
+  fire(sel, 'change');
+  await tick(10);
+  check('edge1\'s users are listed: netadmin from the device', !!q('[data-rl-user="netadmin"]'), all('[data-rl-user]').map((r) => r.getAttribute('data-rl-user')).join());
+  (q('[data-rl-user="#new"] [data-rl-uname]') as HTMLInputElement).value = 'auditor1';
+  (q('[data-rl-user="#new"] [data-rl-usecret]') as HTMLInputElement).value = 'hunter2';
+  (q('[data-rl-user="#new"] [data-rl-usave]') as HTMLElement).click();
+  await tick(20);
+  check('a typed secret is refused with the reason; nothing is written and it is not kept', /must be a reference/.test((q('[data-rl-uerr]') as HTMLElement).textContent || '') && app.exportText() === base && !/hunter2/.test(app.exportText()), (q('[data-rl-uerr]') as HTMLElement).textContent || '');
+  (q('[data-rl-user="#new"] [data-rl-usecret]') as HTMLInputElement).value = 'vault:net/auditor1';
+  (q('[data-rl-user="#new"] [data-rl-usave]') as HTMLElement).click();
+  await tick(30);
+  check('with a reference the user is added in one step', /name: auditor1/.test(app.exportText()) && /vault:net\/auditor1/.test(app.exportText()), '');
+  app.undo();
+  await tick(30);
+  check('one Undo takes the user out again, byte for byte', app.exportText() === base, '');
+}

@@ -483,6 +483,14 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openProfiles('compare'),
     },
     {
+      id: 'edit.roles',
+      label: 'Roles and users…',
+      group: 'Find',
+      keywords: 'roles users permissions local users admin operator auditor read-only secret reference password matrix custom role',
+      state: (app) => (app.session ? on('The role permission matrix, custom roles and each device’s local users (secrets only as references)') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('roles'),
+    },
+    {
       id: 'find.browse',
       label: 'Applications, VLANs and VRFs…',
       group: 'Find',
