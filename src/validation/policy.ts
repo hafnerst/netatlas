@@ -60,7 +60,7 @@ function texts(r: Reader, n: YNode | undefined, path: string): Array<{ text: str
 function noRules(dev: Device): string | null {
   const caps = capabilities(dev);
   if (caps.securityGateway) return `"${dev.id}" is a Security gateway: its Domain separation is its policy (services.separation)`;
-  if (deviceRoutingRole(dev) !== 'router' && !caps.firewallPolicy) return `"${dev.id}" forwards no IP: rules apply on a router, a Layer 3 switch or a firewall`;
+  if (deviceRoutingRole(dev) !== 'router' && !caps.firewallPolicy && !caps.switchFeatures) return `"${dev.id}" forwards no IP: rules apply on a router, a switch or a firewall`;
   return null;
 }
 
@@ -104,7 +104,7 @@ export function readNetPolicy(r: Reader, c: Ctx, m: YMap, dpath: string, dev: De
     }
   }
   if (!isNull(natn)) {
-    if (why || !capabilities(dev).l3Forward) c.error(natn as YNode, dpath + '.nat_rules', `${why || `"${dev.id}" routes nothing: NAT rules apply on a device that routes`}; delete "nat_rules"`);
+    if (why || !capabilities(dev).l3Forward) c.error(natn as YNode, dpath + '.nat_rules', `${why || (capabilities(dev).switchFeatures ? `"${dev.id}" is a Layer 2 switch: it translates nothing (NAT rules need a device that routes — tick Supports Layer 3, or put the rules on the router)` : `"${dev.id}" routes nothing: NAT rules apply on a device that routes`)}; delete "nat_rules"`);
     else {
       entry.nat = readRows(r, c, 'nat_rules', natn as YNode, dpath + '.nat_rules');
       entry.natNode = natn;

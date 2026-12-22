@@ -755,8 +755,8 @@ below the bad end. What validation says about it:
 
 ### Rulesets: the ACL / firewall policy and the NAT rules
 
-A router, a Layer 3 switch or a firewall carries its filter rules and its
-NAT rules in the model, as two ordered lists of its own beside the feature
+A router, a switch (Layer 2 or Layer 3) or a firewall carries its filter
+rules, and a device that routes its NAT rules, in the model, as two ordered lists of its own beside the feature
 blocks: `communication_matrix` (ACL and firewall rules) and `nat_rules`.
 The feature blocks say whether the feature is on and how it is bound:
 `policy:` for the ACL / firewall, `services.nat` for NAT. Disabling a
@@ -890,7 +890,15 @@ routed multicast is decided by its rows when its policy is enabled (its
 to the link (224.0.0.0/24, ff02::/16, fe80::/10) is not decided by the
 rows, and an ICMP error about a session's packet belongs to that session.
 A router's or Layer 3 switch's policy applies to what it routes; a
-transparent firewall's to what it bridges.
+transparent firewall's to what it bridges. A **Layer 2 switch's** policy
+decides the IP packets it bridges between its ports: its ports (or zones
+of them, or ANY) are the rows' `ingress` and `egress`, and a filter group
+binds to ports. Non-IP frames (ARP, STP, LLDP …) are not decided by the
+rows. A switch is stateless unless `stateful: true` is written (the
+Inspector's *Stateful* toggle), so a UNI row's answers need a row of their
+own, or `dir: BI`. A REJECT on a Layer 2 switch drops (it has no address on
+the way to answer from: the simulation says so). `nat_rules` on a Layer 2
+switch are an error: it translates nothing.
 
 **NAT rules.** `services.nat` gives `enabled`, `inside` and `outside`. A
 `SNAT` row translates traffic that comes in on its `network-interface` and

@@ -75,4 +75,36 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     app.select(null);
     app.mdoc!.markSaved();
   }
+  // ---- a Layer 2 switch: an ACL / firewall policy card too; Stateful is a toggle, off by default; Propose rows from relations…
+  {
+    const yaml = 'netatlas: 1\ntitle: Switch ACL\ndevices:\n  - id: sw\n    type: switch\n    igmp_mld_snooping: {1: enabled}\n    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]\n  - {id: a, type: server, interfaces: [{id: eth0, ip: 10.0.0.1/24}]}\n  - {id: b, type: server, interfaces: [{id: eth0, ip: 10.0.0.2/24}]}\nlinks:\n  - {id: l1, a: "a:eth0", b: "sw:p1"}\n  - {id: l2, a: "b:eth0", b: "sw:p2"}\nrelations:\n  - {id: web, protocol: https, endpoints: [a, b]}\n';
+    app.loadText(yaml, 'switch-acl.yaml', 'file');
+    await tick();
+    app.select('device:sw', true);
+    (q('[data-tab="edit"]') as HTMLElement).click();
+    await tick();
+    const before = app.exportText();
+    const np = q('#side-body .np-box[data-np="sw"]') as HTMLDetailsElement | null;
+    check('a Layer 2 switch has the ACL / firewall policy card: none written, it forwards everything it bridges; Propose rows from relations… is offered', !!np && /^ACL \/ firewall policy · none: it forwards everything it bridges$/.test(np.querySelector('summary')!.textContent || '') && !!q('#side-body [data-act="rs-propose"][data-dev="sw"]'), np ? np.querySelector('summary')!.textContent || '' : 'no card');
+    const start = q('#side-body .np-box[data-np="sw"] select[data-t="np-add"]') as HTMLSelectElement;
+    start.value = 'deny';
+    start.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    const tg = q('#side-body .np-box[data-np="sw"] [data-act="pol-stateful"]') as HTMLButtonElement | null;
+    check('… its Stateful is a toggle, off by default (nothing written)', !!tg && tg.getAttribute('role') === 'switch' && tg.getAttribute('aria-checked') === 'false' && !/stateful:/.test(app.exportText()));
+    tg!.click();
+    await tick();
+    const tg2 = q('#side-body .np-box[data-np="sw"] [data-act="pol-stateful"]') as HTMLButtonElement | null;
+    check('… on writes stateful: true', !!tg2 && tg2.getAttribute('aria-checked') === 'true' && /stateful: true/.test(app.exportText()));
+    tg2!.click();
+    await tick();
+    check('… off removes it again (stateless is a switch’s default)', !/stateful:/.test(app.exportText()));
+    app.undo();
+    app.undo();
+    app.undo();
+    await tick();
+    check('… one undo step each', app.exportText() === before);
+    app.select(null);
+    app.mdoc!.markSaved();
+  }
 }
