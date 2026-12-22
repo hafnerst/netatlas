@@ -216,7 +216,7 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   await tick(10);
   btn('review').click();
   await tick(10);
-  check('Review changes lists the edit and the move, and says nothing is in the model until Apply', /1 row changed/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /1 row moved/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /Nothing is in the model until Apply/.test((q('#modal .rs-sheet') as HTMLElement).textContent || ''), (q('#modal .rs-sheet') as HTMLElement).textContent || '');
+  check('Review changes lists the edit and the move, and says nothing is in the model until Apply', /1 changed/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /1 moved/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /Nothing is in the model until Apply/.test((q('#modal .rs-sheet') as HTMLElement).textContent || ''), (q('#modal .rs-sheet') as HTMLElement).textContent || '');
   btn('apply').click();
   const res2 = await p;
   const out = applied[0];
