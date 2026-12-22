@@ -360,6 +360,7 @@ manual check below (other browsers, real zoom, the file dialogs) is not.
 | **Execution scopes** | `test/exec-scope.test.mjs` (4 tests) | Scopes close over their dependencies to a fixed point (a resolver's resolver, a guest's host, a router's domain), each addition saying why; a relation with more than two endpoints keeps the ones inside and names what it runs without; a service runs only with its server; a two-endpoint relation with an end outside is cut. |
 | **Non-IP interconnects and illustrative data** | `test/interconnects.test.mjs` (9 tests), `test/sim-opaque.test.mjs` (9 tests), `test/interconnects-browser.test.mjs` (2 tests, browser) | The format's rules, the editor's references through renames, deletes and undo, and the isolation from everything IP (an opaque port is never an interface); abstract transfers along the modelled connections (roles, data directions, explicit transit), their failures and scope, lifecycle, and that pacing changes nothing of what happens; in a browser: the physical view's lines, buses, taps, role badges, the IP / Non-IP switches, Send illustrative data, the inspector. |
 | **UI lifecycle** | `test/lifecycle-browser.test.mjs` (2 tests, browser) | Opening and cancelling Start simulation repeatedly, exiting, rebuilding the setup panel and replacing the model leave no listeners on the document or window (counted through the DevTools protocol); the inspector's pause belongs to the inspector. |
+| **The VBA rules of the spreadsheets** (`src/model/ruleset-vba.ts`, the shared vectors `test/fixtures/ruleset-vectors.json`, `scripts/ruleset-vectors.mjs`) | `test/ruleset-vba.test.mjs` (8 tests), with the translator `test/vba-js.mjs` | The vectors are what the TypeScript rules say (they cannot drift); the **pure VBA runs as JavaScript** against every vector (a few hundred cells of both rulesets), so the code that runs in Excel agrees with the application cell by cell; the column table is the contract's; the module is ASCII, CRLF, small, balanced, has no `Declare`, `Shell`, `CreateObject`, file or network access, and never writes a cell value. Not proven by a test: the Excel glue and Excel's own compiler (the manual check below) |
 
 ### Manual check (any browser, e.g. Firefox or Safari)
 
@@ -1371,3 +1372,13 @@ manual check below (other browsers, real zoom, the file dialogs) is not.
     * Close the window (the focus stays on, with its banner), then
       **Exit focus**: the whole diagram is back as before, at the same zoom;
       the selection stays; Ctrl+Z has nothing to undo.
+
+### The VBA rules in Excel (manual check, once per change of `ruleset.ts` or `ruleset-vba.ts`)
+
+CI cannot run Excel. The vectors prove the VBA's logic (above); this proves that Excel compiles it and that the glue marks cells.
+
+1. `npm run build`, then `node scripts/vba-export.mjs`: it writes `build/vba/<ruleset>-NetAtlasChecks.bas` and `...-NetAtlasSelfCheck.bas`.
+2. In Excel, make a workbook with a sheet named `communication_matrix` (or `nat_rules`), the contract's column ids in row 1, and save it as `.xlsm`. In the VBA editor (Alt+F11) import both `.bas` files (File → Import File…).
+3. Run `NetAtlasSelfCheck` (Alt+F8): it must say that every vector agrees. Anything else lists the first differences (vector number, cell, wanted and got).
+4. In the sheet, type an invalid value in `s-ip` (`10.0.0.5`): the cell turns red and its note says why; fix it: the fill and the note go. Put `8` under `p-option-type` of a TCP row: red (it applies only to ICMP). Leave `d-port` empty: amber. Run `NetAtlasCheckAll`: it counts the cells. The `netatlas-id` column stays untouched unless a value is malformed.
+5. Office blocks macros in a file downloaded from the web until its Properties → Unblock is ticked.
