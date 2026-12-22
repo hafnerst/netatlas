@@ -1846,6 +1846,41 @@ export class Engine {
   private emitting: { dev: string; l3: L3Iface; t: number; net: string | null; first: number | null } | null = null;
 
   /** Send a frame from a layer-3 interface (at now). */
+  /** packets a device redirected (device and packet id): a flooded frame is redirected once, not once per egress port */
+  private redirected = new Set<string>();
+
+  /**
+   * DENY_REDIRECT: send a packet out of a physical port of the device, whatever its routing or bridging would do —
+   * in a frame addressed to the far end's interface on that port's cable (its MAC), from the port's own MAC (else the
+   * frame's source). The packet itself is unchanged (no NAT, no TTL beyond what forwarding did). The far end takes it as
+   * any frame addressed to it: delivered when the destination address is its own, routed on when it routes, else it
+   * ends there. Said in the log; a port that is down or uncabled, or a far end without an address there, drops it
+   * (said). Returns whether it was sent.
+   */
+  redirect(dev: string, pkt: Pkt, port: string, why: string, frameSrc?: string): boolean {
+    const k = `${dev}|${pkt.id}`;
+    if (this.redirected.has(k)) return false;
+    if (this.redirected.size > 50000) this.redirected.clear();
+    this.redirected.add(k);
+    const end = this.net.ends.get(portKey(dev, port));
+    const fail = (text: string): boolean => {
+      this.note('drop', pkt.msg.protocol, dev, port, 'dropped', '', `${dev} redirects ${pkt.msg.label} out of ${port} (${why}), but ${text}: dropped`, this.now, undefined, { cause: this.causeOf({ kind: 'policy', policy: { device: dev, action: 'deny', ruleText: why, byDefault: false, text } }, pkt) });
+      return false;
+    };
+    if (!end) return fail(`${port} has no cable`);
+    if (!this.portUp(dev, port)) return fail(`${port} is down`);
+    const o = otherEnd(this.net, end);
+    const od = this.net.devices.get(o.device);
+    const far = od ? Array.from(od.l3.values()).find((x) => x.ports.indexOf(o.port) >= 0 && x.addrs.some((a) => a.addr.version === pkt.dst.version)) : undefined;
+    if (!far) return fail(`the far end ${o.device}:${o.port} has no address there to take it`);
+    const own = this.net.devices.get(dev);
+    const mine = own ? Array.from(own.l3.values()).find((x) => x.ports.indexOf(port) >= 0) : undefined;
+    const src = mine ? mine.mac : frameSrc || far.mac;
+    this.note('route', pkt.msg.protocol, dev, port, 'redirected', '', `${dev} redirects ${pkt.msg.label} (${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}) out of ${port} to ${o.device}:${o.port} (${why})`, this.now, pkt.msg);
+    this.transmit(dev, port, { src, dst: far.mac, msg: pkt.msg, ip: pkt }, null, this.now, this.currentFlight() >= 0 ? this.currentFlight() : undefined, new Set());
+    return true;
+  }
+
   emit(dev: string, l3: L3Iface, frame: Frame, t = this.now): void {
     this.mark(frame.msg, dev);
     const was = this.emitting;

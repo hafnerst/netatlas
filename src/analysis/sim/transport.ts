@@ -385,6 +385,8 @@ interface FwSession {
   rule: string;
   /** the timer key in effect ('fw-tcp', 'fw-half-open' …) */
   timeout: string;
+  /** a redirected flow's (DENY_REDIRECT): its packets in the opening direction go out of this port again */
+  redirect?: string;
 }
 
 interface Member {
@@ -2517,6 +2519,11 @@ export class Transport {
             s.timeout = 'fw-tcp';
           }
         }
+        // (a redirected flow: its packets in the opening direction leave by the redirect port again)
+        if (s.redirect && tab.get(fwd) === s) {
+          this.e.redirect(dev, pkt, s.redirect, `${s.rule}, the session of a redirected flow`);
+          return false;
+        }
         return true;
       }
     }
@@ -2546,6 +2553,17 @@ export class Transport {
     // (still undecided otherwise — nothing the simulation lacks; kept safe: the packet stops, said)
     if (undecided(d) && !unevaluated) {
       this.e.note('drop', logProto, dev, '', 'dropped', '', `${dev} drops ${pkt.msg.label}: ${d.text}`, this.e.now, undefined, { cause: this.e.causeOf({ kind: 'policy', policy: { device: dev, action: 'undecided', byDefault: d.byDefault, text: d.text } }, pkt) });
+      return false;
+    }
+    // DENY_REDIRECT: not forwarded as routing or bridging would — out of the row's egress port instead (Engine.redirect)
+    if (d.redirect) {
+      // (a stateful device keeps the redirected flow's session, so its replies pass back through it as a permitted flow's do)
+      if (stateful && opening && echoReq && this.e.redirect(dev, pkt, d.redirect, d.ruleText || d.text)) {
+        const flowText = proto === 'other' ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${formatAddr(pkt.src)}${proto === 'icmp' ? '' : ':' + sp} → ${formatAddr(pkt.dst)}${proto === 'icmp' ? ' (echo ' + sp + ')' : ':' + dp}`;
+        const s: FwSession = { key: fwd, proto, flow: flowText, state: proto === 'tcp' ? 'SYN' : 'ACTIVE', created: this.e.now, last: this.e.now, rule: d.ruleId || 'redirect', timeout: proto === 'tcp' ? 'fw-half-open' : proto === 'icmp' ? 'fw-icmp' : 'fw-udp', redirect: d.redirect };
+        tab.set(fwd, s);
+        this.e.note('table', logProto, dev, '', 'session opened', s.state, `${dev} opens a session ${s.flow} (${s.rule}, redirected out of ${d.redirect})`);
+      } else if (!stateful || opening) this.e.redirect(dev, pkt, d.redirect, d.ruleText || d.text);
       return false;
     }
     // (stateful: only what opens a flow is decided by the rows; the rest belongs to a session or is dropped)

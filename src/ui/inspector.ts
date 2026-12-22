@@ -11,7 +11,7 @@
  * an interface, the ports carrying a VLAN interface's networks) are computed from the current
  * model on every render, are read-only, and are never written to the file.
  */
-import { RulesetKind, columnOf, parseEnum } from '../model/ruleset';
+import { RulesetKind } from '../model/ruleset';
 import { proposeRelationRows } from '../analysis/relation-rows';
 import { filtersBridged } from '../analysis/policy';
 import type { RoutingCtx } from '../analysis/routing';
@@ -105,6 +105,8 @@ export interface EditorHost {
   dialog(opts: DialogOpts): Promise<string>;
   toast(msg: string): void;
   /** open a documentation link (`doc:`) in a new tab, after checking it (false: not an allowed link) */
+  /** open the ruleset editor on a device's `communication_matrix` or `nat_rules` */
+  openRulesets?(kind: RulesetKind, device: string): void;
   openDoc?(href: string): boolean;
   /** offer an object's several documentation links in a menu beside `anchor` (`resolve`: the links, from the model, again at each choice) */
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
@@ -2219,7 +2221,7 @@ export class Editor {
         const gp = pp.concat('filter_groups', k);
         const bn = this.doc.get(gp.concat('bind'));
         const binds = bn && bn.kind === 'seq' ? bn.items : [];
-        const row = this.e('div', { class: 'list-row' }, [this.input(gp.concat('name'), 'text', this.doc.text(gp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of filter group ${k + 1}` })]);
+        const row = this.e('div', { class: 'list-row np-group-row' }, [this.input(gp.concat('name'), 'text', this.doc.text(gp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of filter group ${k + 1}` })]);
         binds.forEach((_b, j) => {
           const bp = gp.concat('bind', j);
           row.appendChild(this.input(bp.concat('at'), 'text', this.doc.text(bp.concat('at')) || '', { placeholder: 'interface, zone or ANY', 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: where` }));
@@ -2253,55 +2255,22 @@ export class Editor {
     return this.group('ACL / firewall policy', out, 'policy');
   }
 
-  /** A ruleset's rows as a compact table: the main columns, the others behind "More"; move up, down, delete; add a row. */
-  private rowsTable(devIndex: number, kind: RulesetKind, dev: string, main: string[], more: string[]): HTMLElement {
+  /**
+   * A ruleset in the Inspector: its row count and problems in one line, "Configure entries…" (the full-window ruleset editor,
+   * ui/ruleset-editor.ts, where the rows are edited on a draft) and, when ids are missing or used twice, "Assign missing ids".
+   * No row is edited here: a table of hundreds of rows would be rebuilt on every keystroke.
+   */
+  private rowsTable(devIndex: number, kind: RulesetKind, dev: string, _main?: string[], _more?: string[]): HTMLElement {
     const lp: Path = ['devices', devIndex, kind];
     const ln = this.doc.get(lp);
-    const items = ln && ln.kind === 'seq' ? ln.items : [];
+    const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
+    const bad = this.doc.issuesAt(lp).filter((x) => x.severity === 'error').length;
     const title = kind === 'communication_matrix' ? 'Communication matrix (in order: the first row that decides wins)' : 'NAT rules (in order: the first that matches translates)';
     const wrap = this.e('div', { class: 'rule-ed', 'data-rules': kind }, [this.e('div', { class: 'rule-title' }, [title])]);
-    const tip = (c: string): string => {
-      const col = columnOf(kind, c);
-      return col ? `${col.legend.meaning}. Values: ${col.legend.values}. Empty: ${col.legend.empty}.` : 'The relation the row serves (never matched).';
-    };
-    const cell = (rp: Path, c: string, label: string): HTMLElement => {
-      const col = columnOf(kind, c);
-      const v = this.doc.text(rp.concat(c)) || '';
-      if (col && col.kind === 'enum') {
-        const canon = parseEnum(col.values as readonly string[], v) || v;
-        return this.selectEl(rp.concat(c), 'text', '', (col.values as readonly string[]).slice(), canon, '—', { 'aria-label': `${c} of ${label}`, title: tip(c) });
-      }
-      return this.input(rp.concat(c), 'text', v, { 'aria-label': `${c} of ${label}`, title: tip(c), placeholder: c });
-    };
-    if (items.length) {
-      const t = this.e('table', { class: 'rule-table' });
-      t.appendChild(this.e('thead', {}, [this.e('tr', {}, ['id'].concat(main, ['']).map((h, k) => this.e('th', { scope: 'col', title: k > 0 && h ? tip(h) : '' }, k === main.length + 1 ? [this.e('span', { class: 'sr-only' }, ['Actions'])] : [h])))]));
-      const tb = this.e('tbody');
-      items.forEach((_it, k) => {
-        const rp = lp.concat(k);
-        const id = this.doc.text(rp.concat('id')) || '';
-        const label = `${id || 'row ' + (k + 1)} of ${dev}`;
-        const mo = this.e('details', { class: 'rule-more' }, [this.e('summary', {}, ['More'])]);
-        for (const c of more) mo.appendChild(this.e('label', { class: 'rule-mini' }, [c + ' ', cell(rp, c, label)]));
-        if (more.some((c) => this.doc.issuesAt(rp.concat(c)).length)) mo.setAttribute('open', '');
-        const tds = main.map((c, j) => this.e('td', {}, j === 0 ? [cell(rp, c, label), mo] : [cell(rp, c, label)]));
-        tb.appendChild(
-          this.e('tr', { class: 'rule-row' + (this.doc.issuesAt(rp).some((x) => x.severity === 'error') ? ' invalid' : ''), 'data-rs-row': id || String(k + 1) }, [
-            this.e('td', {}, [this.input(rp.concat('id'), 'text', id, { 'aria-label': `Id of row ${k + 1}`, title: 'Its stable id (cm-<n> / nat-<n>), unique in the model' })]),
-            ...tds,
-            this.e('td', { class: 'nowrap' }, [
-              this.e('button', { type: 'button', class: 'mini', 'data-act': 'move-up', 'data-p': J(rp), title: 'Move up', 'aria-label': `Move ${label} up`, ...(k === 0 ? { disabled: '' } : {}) }, ['↑']),
-              this.e('button', { type: 'button', class: 'mini', 'data-act': 'move-down', 'data-p': J(rp), title: 'Move down', 'aria-label': `Move ${label} down`, ...(k === items.length - 1 ? { disabled: '' } : {}) }, ['↓']),
-              this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(rp), title: 'Delete', 'aria-label': `Delete ${label}` }, ['×']),
-            ]),
-          ]),
-        );
-      });
-      t.appendChild(tb);
-      wrap.appendChild(t);
-    }
-    wrap.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-add', 'data-p': J(lp), 'data-v': kind }, [kind === 'communication_matrix' ? '+ row' : '+ NAT rule'])]));
-    if (this.doc.result.errors.some((x) => /has no id|is used twice/.test(x.message) && x.path.indexOf(`.${kind}[`) >= 0)) wrap.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-ids', 'data-p': J(lp) }, ['Assign missing ids'])]));
+    wrap.appendChild(this.e('p', { class: 'help', 'data-rs-summary': kind }, [`${n} row${n === 1 ? '' : 's'}${bad ? ` · ${bad} problem${bad === 1 ? '' : 's'} in the file` : ''}`]));
+    const row = this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-open', 'data-v': kind, 'data-dev': dev, title: 'Edit the rows in a full-window table: search, filters, paste, bulk edit; nothing is written until Apply' }, ['Configure entries…'])]);
+    if (this.doc.result.errors.some((x) => /has no id|is used twice/.test(x.message) && x.path.indexOf(`.${kind}[`) >= 0)) row.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-ids', 'data-p': J(lp) }, ['Assign missing ids']));
+    wrap.appendChild(row);
     return wrap;
   }
 
@@ -7384,12 +7353,10 @@ export class Editor {
         this.host.changed();
         return true;
       }
-      case 'rs-add': {
+      case 'rs-open': {
         const card = btn.closest('[data-card]');
         if (card) this.open.add(card.getAttribute('data-card') as string);
-        const kind = btn.getAttribute('data-v') as RulesetKind;
-        doc.addRulesetRow(Number(p[1]), kind);
-        this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
+        if (this.host.openRulesets) this.host.openRulesets(btn.getAttribute('data-v') as RulesetKind, btn.getAttribute('data-dev') || '');
         return true;
       }
       case 'pol-stateful': {

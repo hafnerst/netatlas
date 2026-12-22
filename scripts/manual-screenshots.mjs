@@ -298,6 +298,12 @@ async function main() {
       await save('device-view', around([await page.rect('#modal')], 4), { scale: 0.7, quality: 40 });
       await page.key('Escape', 'Escape', 27);
       await page.settle(100);
+      // the ruleset editor over edge1's communication matrix (edge-router), opened on a row
+      await page.eval(`netatlas.loadExampleNamed('edge-router.yaml'), netatlas.setView('physical'), netatlas.select('device:edge1', true), netatlas.openRulesetEditor('communication_matrix', 'edge1', 'cm-3'), true`);
+      await page.settle(400);
+      await save('ruleset-editor', around([await page.rect('#modal')], 2), { scale: 0.6, quality: 45 });
+      await page.key('Escape', 'Escape', 27);
+      await page.settle(150);
       // a cable's Parts: lab-setup's media converter cable (connector J2 first), the first converter clicked in the diagram
       await page.eval(`netatlas.loadExampleNamed('lab-setup.yaml'), netatlas.setView('physical'), netatlas.select('link:l-mc', true), true`);
       await page.click('[data-tab="edit"]');

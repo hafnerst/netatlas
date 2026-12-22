@@ -518,8 +518,8 @@ it.
   address (in two VRFs) are told apart only by `ingress` and `egress`.
 * **Not evaluated is not permitted.** A firewall without a policy, a policy
   that doesn't state `enabled` (or has no default action), a row with an
-  empty or invalid matching field or an unknown reference, a DENY_REDIRECT
-  row: the decision is not evaluated. The simulation passes the traffic,
+  empty or invalid matching field or an unknown reference: the decision is
+  not evaluated. The simulation passes the traffic,
   marks it and says so in the log; the communication check's policy layer
   is indeterminate ("reached does not show that it is allowed"), never
   "Permitted". INSPECT passes and is marked the same way: the further
@@ -531,6 +531,10 @@ it.
   port (the client picks it at run time); the simulation decides it per
   packet. LOG_ONLY and the _LOG actions write a log line in the
   simulation; nothing else is logged.
+* **DENY_REDIRECT sends the packet as it is** to the far end of its port's
+  cable, in a frame addressed to the far end's interface: no tunnel, no
+  rewriting, no copy (the original is not forwarded). A far end that is a
+  switch, or has no address on that cable, takes nothing.
 * **Planning fields are not enforced.** `priority` is not the order (the
   row order is); `bandwith` and `max-latency` are never applied.
 * **NAT is one translation per flow** — TCP and UDP by their ports (a NAT
@@ -597,7 +601,7 @@ static path MTU alike, which then calls its limit an estimate
 (indeterminate).
 
 **Not supported.** Application identification, TLS inspection, user
-identities, time ranges, DENY_REDIRECT (not evaluated yet),
+identities, time ranges,
 VLAN ACLs, vendor rule syntax, NAT ALGs and port-block allocation; the
 contents of what a Security gateway transfers.
 

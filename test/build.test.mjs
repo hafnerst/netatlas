@@ -25,11 +25,13 @@ test('exactly one inline script, no external script/style/link/img/iframe source
 test('no remote URLs anywhere except XML namespace identifiers and the text of the license', () => {
   const urls = [...html.matchAll(/\b(?:https?|wss?|ftp):\/\/[^\s"'`)<>\\]+/gi)].map((m) => m[0]);
   const allowed = /^http:\/\/www\.w3\.org\/(2000\/svg|1999\/xhtml|XML\/1998\/namespace|2000\/xmlns\/?|1999\/xlink)$/;
+  // the rule workbooks' OOXML namespace and relationship-type identifiers (src/model/xlsx-write.ts): names inside the files NetAtlas writes, never fetched or linked
+  const ooxml = new Set(['http://schemas.openxmlformats.org/spreadsheetml/2006/main', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/', 'http://schemas.openxmlformats.org/package/2006/relationships', 'http://schemas.openxmlformats.org/package/2006/content-types', 'http://schemas.microsoft.com/office/2006/relationships/vbaProject']);
   // the embedded LICENSE (Help → License) quotes these two addresses; it is shown as plain text, never as a link
   const license = readFileSync(join(root, 'LICENSE'), 'utf8');
   const licenseUrls = new Set([...license.matchAll(/\bhttps?:\/\/[^\s"'`)<>]+/gi)].map((m) => m[0]));
   assert.deepEqual([...licenseUrls].sort(), ['http://www.apache.org/licenses/', 'http://www.apache.org/licenses/LICENSE-2.0']);
-  const bad = urls.filter((u) => !allowed.test(u) && !licenseUrls.has(u));
+  const bad = urls.filter((u) => !allowed.test(u) && !ooxml.has(u) && !licenseUrls.has(u));
   assert.deepEqual(bad, []);
   assert.doesNotMatch(html, /href=["']?https?:/i);
 });
@@ -85,7 +87,8 @@ test('reasonable size, and the examples, the manual and the license are embedded
   //  6.5 MiB since the non-IP interconnects, decided by the maintainer: 6 211 064 bytes before them, 6 354 764 with them — opaque ports, interconnects, their diagram, editor, illustrative data and manual section;
   //  6.6 MiB since the Analyze rework, decided by the maintainer: 6 714 099 bytes before it, about 6 840 000 with it — the task areas with one question / results / evidence model, the evidence panel, the overview with dependency exploration and recent results, capacity, the failure-domain and requirement editors, the narrow one-surface layout;
   //  5.5 MiB since the bundle ships without comments and indentation (tsconfig removeComments, scripts/build.mjs stripIndentation; test/bundle-strip.test.mjs): 6 911 437 bytes before, 5 188 236 after, so the budget is that size plus about 579 KB (about 11 %) of deliberate headroom, 90 % used;
-  //  6 MiB since cable parts, decided by the maintainer: 5 739 437 bytes (99.5 % of 5.5 MiB) after parts and splits on cables (#192, #193), before their exports — 91.2 % of 6 MiB)
+  //  6 MiB since cable parts, decided by the maintainer: 5 739 437 bytes (99.5 % of 5.5 MiB) after parts and splits on cables (#192, #193), before their exports — 91.2 % of 6 MiB;
+  //  6.5 MiB since the rulesets, decided by the maintainer (rulesets decision 23): 5 857 663 bytes before the ruleset editor, the hosts view and the CSV / XLSX / XLSM exchange with its generated VBA project, about 6 094 000 with them (97 % of 6 MiB))
   assert.ok(Buffer.byteLength(html) <= SIZE_BUDGET, `${Buffer.byteLength(html)} bytes, over the budget of ${SIZE_BUDGET}`);
   // the screenshots are small, cropped WebP images: together under 1080 KiB as data: URLs (the manual's simulation sections added some: the packet inspector, a broadcast domain, the simulation layout and the Device types filter; then a port's VLANs, and the port labels in the diagrams; then virtualization: a host's interior, its Services card and the HA restart in a simulation; then the Send test form; then a device's applications and the PTP clocks' marks; then a saved experiment's run, the saved views and the execution scope)
   const images = [...js.matchAll(/"src": "(data:image\/webp;base64,[A-Za-z0-9+/=]+)"/g)].map((m) => m[1]);

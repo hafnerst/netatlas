@@ -1,0 +1,418 @@
+// Self-test section "ruleset-editor" (src/app/selftest.ts runs it; "#selftest=ruleset-editor" runs it alone): the full-window ruleset
+// editor and its windowed ARIA grid, driven with a stub host (no model key is needed: the Inspector wiring comes with PR 4). 500 rows:
+// only the window is in the DOM, the keyboard moves and edits, a cell with an error is marked and blocks Apply, search/sort are views,
+// paste, move, bulk with a scope preview, Esc and Cancel with a draft ask first and leave the host untouched, Apply writes once, and a
+// read-only editor edits nothing.
+import { type SelfTestContext, tick } from './context';
+import { openRulesetEditor, type RulesetEditorHost } from '../../ui/ruleset-editor';
+import { MATRIX_SPEC } from '../../model/grid-columns';
+import type { GridRow } from '../../model/grid-draft';
+
+export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  const win = doc.defaultView as Window & typeof globalThis;
+  const all = (sel: string): HTMLElement[] => Array.from(doc.querySelectorAll(sel)) as HTMLElement[];
+  const key = (target: Element, k: string, opts: KeyboardEventInit = {}): void => {
+    target.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts }));
+  };
+  const rowsOf = (n: number): GridRow[] =>
+    Array.from({ length: n }, (_, i) => ({
+      id: 'cm-' + (i + 1),
+      cells: { 's-host': 'h' + (i + 1), 's-ip': `10.0.${i % 250}.0/24`, 's-port': 'ANY', 'd-host': 'srv', 'd-ip': '10.1.0.0/16', 'd-port': String(1000 + i), 'p-type': 'TCP', dir: 'UNI', action: i % 2 ? 'DENY' : 'ACCEPT', description: 'rule ' + (i + 1) },
+    }));
+  const applied: Array<{ rows: GridRow[]; label: string }> = [];
+  let docKeys = 0;
+  const onDocKey = (e: KeyboardEvent): void => {
+    if (e.key.toLowerCase() === 'z') docKeys++;
+  };
+  const host = (n: number, readOnly = ''): RulesetEditorHost => ({
+    doc,
+    spec: MATRIX_SPEC,
+    device: 'fw1',
+    stateText: 'enabled',
+    rows: rowsOf(n),
+    elsewhere: ['nat-1'],
+    ctx: null,
+    readOnly,
+    version: 1,
+    currentVersion: () => 1,
+    suggest: (_c, f) => ['web', 'db', 'ANY'].filter((x) => x.toLowerCase().indexOf(f.toLowerCase()) >= 0).map((value) => ({ value })),
+    apply: (rows, label) => void applied.push({ rows, label }),
+    dialog: (o) => app.dialog(o),
+  });
+  const dlg = (): HTMLElement | null => q('#modal[open].ruleset-dialog');
+  const grid = (): HTMLElement => q('#modal .rs-grid') as HTMLElement;
+  const active = (): HTMLElement => doc.activeElement as HTMLElement;
+  const rowOf = (e: Element): HTMLElement => e.closest('.rs-row') as HTMLElement;
+  const cellText = (id: string, col: number): string => {
+    const r = q(`#modal .rs-row[data-id="${id}"]`);
+    const c = r ? (r.querySelector(`.rs-cell[data-c="${col}"]`) as HTMLElement | null) : null;
+    return c ? (c.firstChild ? c.firstChild.textContent || '' : '') : '';
+  };
+  const btn = (id: string): HTMLButtonElement => q(`#modal [data-rs="${id}"]`) as HTMLButtonElement;
+  const footer = (): string => (q('#modal .rs-draft') as HTMLElement).textContent || '';
+  win.document.addEventListener('keydown', onDocKey);
+
+  // ---- opens full window, windowed rows, focus on a cell
+  let p = openRulesetEditor(host(500));
+  await tick(40);
+  const rows0 = all('#modal .rs-row').length;
+  check('the editor opens as a full-window dialog over a grid of 500 rows: aria-rowcount 501, only the window (under 60 rows) is in the DOM', !!dlg() && grid().getAttribute('role') === 'grid' && grid().getAttribute('aria-rowcount') === '501' && rows0 > 5 && rows0 < 60, `${rows0} rows`);
+  check('the focus is on a grid cell (a roving tab stop), the id column first', active().classList.contains('rs-cell') && active().getAttribute('tabindex') === '0' && cellText('cm-1', 0) === 'cm-1', active().className);
+  check('every column header names its field and carries its legend as its tooltip; the default columns are shown (11 with id)', all('#modal .rs-hcell[data-h]').length === 11 && /Source address range/.test((q('#modal .rs-hcell[data-h="s-ip"]') as HTMLElement).title), String(all('#modal .rs-hcell[data-h]').length));
+
+  // ---- keyboard navigation
+  key(active(), 'ArrowDown');
+  check('ArrowDown moves the active cell down one row and keeps the focus on it', rowOf(active()).getAttribute('data-id') === 'cm-2' && active().classList.contains('rs-cell'), rowOf(active()).getAttribute('data-id') || '');
+  key(active(), 'End');
+  check('End goes to the last column of the row', active().getAttribute('data-c') === '10', active().getAttribute('data-c') || '');
+  key(active(), 'End', { ctrlKey: true });
+  await tick(10);
+  check('Ctrl+End goes to the last row, scrolled into the window: cm-500 is drawn (aria-rowindex 501) and holds the focus', rowOf(active()).getAttribute('data-id') === 'cm-500' && rowOf(active()).getAttribute('aria-rowindex') === '501' && all('#modal .rs-row').length < 60, rowOf(active()).getAttribute('data-id') || '');
+  key(active(), 'Home', { ctrlKey: true });
+  await tick(10);
+  check('Ctrl+Home goes back to the first cell', rowOf(active()).getAttribute('data-id') === 'cm-1' && active().getAttribute('data-c') === '0', '');
+  key(active(), 'PageDown');
+  check('PageDown moves a screenful', Number((rowOf(active()).getAttribute('aria-rowindex') || '0')) > 6, rowOf(active()).getAttribute('aria-rowindex') || '');
+  key(active(), 'Home', { ctrlKey: true });
+
+  // ---- editing: Enter edits, Esc cancels, Enter commits and moves down, an error is marked, Apply is off
+  key(active(), 'ArrowRight');
+  key(active(), 'Enter');
+  const f0 = active() as HTMLInputElement;
+  check('Enter opens the shared editor on the cell and gives it the focus', f0.classList.contains('rs-field') && f0.value === 'h1', f0.className);
+  f0.value = 'changed';
+  key(f0, 'Escape');
+  check('Esc cancels the cell edit only: the value is as it was, the dialog is still open, the focus is back on the cell', !!dlg() && cellText('cm-1', 1) === 'h1' && active().classList.contains('rs-cell') && footer() === 'No changes yet', footer());
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'web1';
+  key(active(), 'Enter');
+  check('Enter commits the edit into the draft and moves to the cell below', cellText('cm-1', 1) === 'web1' && rowOf(active()).getAttribute('data-id') === 'cm-2' && /Draft: 1 edit/.test(footer()), footer());
+  for (let i = 0; i < 5; i++) key(active(), 'ArrowRight');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = '-1';
+  key(active(), 'Enter');
+  const bad = q('#modal .rs-row[data-id="cm-2"] .rs-cell[aria-invalid="true"]');
+  check('a port of -1 is not coerced: the cell keeps it, is marked as invalid (icon and text for assistive technology), and Apply is off', !!bad && cellText('cm-2', 6).indexOf('-1') === 0 && !!bad.querySelector('.sr-only') && btn('apply').disabled && /with errors/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), bad ? '' : 'no marked cell');
+  key(grid().querySelector('.rs-cell[tabindex="0"]') as Element, 'Home', { ctrlKey: true });
+  btn('next').click();
+  await tick(10);
+  check('Next problem jumps to the invalid cell and focuses it', active().getAttribute('aria-invalid') === 'true' && rowOf(active()).getAttribute('data-id') === 'cm-2', rowOf(active()).getAttribute('data-id') || '');
+  key(active(), 'Delete');
+  check('Delete empties the cell: the error is gone, an empty cell only asks to be filled in (a warning)', !q('#modal .rs-cell[aria-invalid="true"]') && !btn('apply').disabled, '');
+  key(active(), 'z', { ctrlKey: true });
+  check('Ctrl+Z in the editor undoes in the draft and never reaches the page’s undo', docKeys === 0 && q('#modal .rs-row[data-id="cm-2"] .rs-cell[aria-invalid="true"]') !== null, String(docKeys));
+  key(active(), 'z', { ctrlKey: true });
+  key(active(), 'z', { ctrlKey: true });
+  check('…and again back to the start: the draft is empty', footer() === 'No changes yet', footer());
+
+  // ---- enum: a select
+  key(active(), 'Home');
+  for (let i = 0; i < 9; i++) key(active(), 'ArrowRight');
+  const colId = (): string => (all('#modal .rs-hcell[data-h]')[Number(active().getAttribute('data-c'))] || { getAttribute: () => '' }).getAttribute('data-h') || '';
+  check('the active column after nine steps is action', colId() === 'action', colId());
+  key(active(), 'Enter');
+  check('an enum cell is edited in a dropdown of the closed list (with an empty choice)', active().tagName === 'SELECT' && active().querySelectorAll('option').length === 10, active().tagName);
+  key(active(), 'Escape');
+
+  // ---- search, sort: views that never reorder
+  const search = q('#modal .rs-search') as HTMLInputElement;
+  search.value = 'h12';
+  search.dispatchEvent(new win.Event('input', { bubbles: true }));
+  await tick(10);
+  const counts = (q('#modal .rs-counts') as HTMLElement).textContent || '';
+  check('search shows the match count, over all columns', /^\d+ of 500 rows match$/.test(counts) && Number(counts.split(' ')[0]) === 11, counts);
+  btn('reset').click();
+  await tick(10);
+  check('Reset restores every row', (q('#modal .rs-counts') as HTMLElement).textContent === '500 rows' && search.value === '', '');
+  (q('#modal .rs-hcell[data-h="d-port"] .rs-hbtn') as HTMLElement).click();
+  (q('#modal .rs-hcell[data-h="d-port"] .rs-hbtn') as HTMLElement).click();
+  await tick(10);
+  key(q('#modal .rs-cell[tabindex="0"]') as Element, 'Home', { ctrlKey: true });
+  await tick(10);
+  const firstNum = (q('#modal .rs-row .rs-num') as HTMLElement).textContent;
+  check('sorting descending is a view: aria-sort says so, the first row is the last authored one (its # is 500), and Move is off', (q('#modal .rs-hcell[data-h="d-port"]') as HTMLElement).getAttribute('aria-sort') === 'descending' && firstNum === '500' && btn('move').disabled && btn('up').disabled && /sorted/.test((q('#modal .rs-banner') as HTMLElement).textContent || ''), firstNum || '');
+  btn('reset').click();
+  await tick(10);
+
+  // ---- paste (multi-cell, by position)
+  key(active(), 'Home', { ctrlKey: true });
+  key(active(), 'ArrowRight');
+  const dt = new win.DataTransfer();
+  dt.setData('text/plain', 'pasted1\t192.168.0.0/24\r\npasted2\t192.168.1.0/24\r\n');
+  active().dispatchEvent(new win.ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  await tick(10);
+  check('a multi-cell paste sets the cells from the active one, as one draft step; nothing is in the host yet', cellText('cm-1', 1) === 'pasted1' && cellText('cm-2', 2) === '192.168.1.0/24' && /Draft: 2 edits/.test(footer()) && applied.length === 0, footer());
+  const hostile = new win.DataTransfer();
+  hostile.setData('text/plain', "=cmd|' /C calc'!A0\t<b>x</b>");
+  active().dispatchEvent(new win.ClipboardEvent('paste', { clipboardData: hostile, bubbles: true, cancelable: true }));
+  await tick(10);
+  check('a formula or markup in the clipboard stays text in the cell', cellText('cm-1', 1) === "=cmd|' /C calc'!A0" && cellText('cm-1', 2) === '<b>x</b>' && !q('#modal .rs-cell b'), cellText('cm-1', 1));
+
+  // ---- select, move, duplicate, insert
+  (q('#modal .rs-row[data-id="cm-5"] .rs-num') as HTMLElement).click();
+  btn('down').click();
+  await tick(10);
+  check('Move down moves the selected row one place in the authored order: cm-5 now has # 6 and cm-6 # 5', (q('#modal .rs-row[data-id="cm-5"] .rs-num') as HTMLElement).textContent === '6' && (q('#modal .rs-row[data-id="cm-6"] .rs-num') as HTMLElement).textContent === '5', '');
+  btn('duplicate').click();
+  await tick(10);
+  check('Duplicate adds a copy straight after it with a new id (cm-502: 501 is… never reused), 501 rows', (q('#modal .rs-counts') as HTMLElement).textContent === '501 rows' && !!q('#modal .rs-row[data-id="cm-501"]') === true, (q('#modal .rs-counts') as HTMLElement).textContent || '');
+  btn('insert').click();
+  await tick(10);
+  check('Insert adds an empty row (nothing defaulted), 502 rows', (q('#modal .rs-counts') as HTMLElement).textContent === '502 rows', '');
+
+  // ---- bulk with a scope preview
+  btn('bulk').click();
+  await tick(10);
+  const sel = q('#modal .rs-sheet select[aria-label="Column"]') as HTMLSelectElement;
+  sel.value = 'action';
+  sel.dispatchEvent(new win.Event('input', { bubbles: true }));
+  (q('#modal .rs-sheet input[placeholder="new value"]') as HTMLInputElement).value = 'deny_log';
+  (q('#modal .rs-sheet input[placeholder="new value"]') as HTMLInputElement).dispatchEvent(new win.Event('input', { bubbles: true }));
+  const radio = q('#modal .rs-sheet input[value="all"]') as HTMLInputElement;
+  radio.checked = true;
+  radio.dispatchEvent(new win.Event('change', { bubbles: true }));
+  const pv = (q('#modal .rs-preview') as HTMLElement).textContent || '';
+  check('Bulk edit shows its scope with the row count and what will change before it does anything', /all: 502 rows/.test(pv) && /will change/.test(pv) && /DENY_LOG/.test(pv), pv);
+  (q('#modal .rs-sheet .primary') as HTMLElement).click();
+  await tick(10);
+  check('…and applying it changes the draft only: every row now says DENY_LOG', cellText('cm-1', 9) === 'DENY_LOG' && applied.length === 0, cellText('cm-1', 9));
+  btn('undo').click();
+  await tick(10);
+  check('the editor’s Undo takes the whole bulk edit back in one step', cellText('cm-1', 9) !== 'DENY_LOG', cellText('cm-1', 9));
+
+  // ---- legend and columns
+  btn('legend').click();
+  await tick(10);
+  check('the Legend panel explains every field (id and the 20 columns)', all('#modal table.rs-legend tbody tr').length === 21 && /Who may open the connection/.test((q('#modal table.rs-legend') as HTMLElement).textContent || ''), String(all('#modal table.rs-legend tbody tr').length));
+  check('the Legend panel shows an example per field (the contract’s LEGEND_EXAMPLES, as on the XLSX Legend sheet)', all('#modal table.rs-legend thead th').length === 5 && /web servers to the database/.test((q('#modal table.rs-legend') as HTMLElement).textContent || ''), String(all('#modal table.rs-legend thead th').length));
+  btn('legend').click();
+  btn('columns').click();
+  await tick(10);
+  const cb = q('#modal #rs-col-Comment') as HTMLInputElement;
+  cb.checked = true;
+  cb.dispatchEvent(new win.Event('change', { bubbles: true }));
+  await tick(10);
+  check('Columns… shows a hidden column (Comment): 12 headers', all('#modal .rs-hcell[data-h]').length === 12, String(all('#modal .rs-hcell[data-h]').length));
+  btn('columns').click();
+
+  // ---- Esc and Cancel with a draft ask first; the host is untouched
+  key(q('#modal .rs-cell[tabindex="0"]') as Element, 'Escape');
+  dlg()!.dispatchEvent(new win.Event('cancel', { cancelable: true }));
+  await tick(10);
+  check('Esc with a draft keeps the dialog open and asks whether to discard it', !!dlg() && /Discard the draft/.test((q('#modal .rs-sheet') as HTMLElement).textContent || ''), '');
+  (q('#modal .rs-sheet .danger') as HTMLElement).click();
+  const res1 = await p;
+  check('Discard closes the editor with "cancelled": the host was never called, so the model’s YAML is unchanged', res1 === 'cancelled' && applied.length === 0 && !dlg(), String(res1));
+
+  // ---- Apply writes once, in authored order, with the label
+  p = openRulesetEditor(host(40));
+  await tick(40);
+  key(active(), 'ArrowRight');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'edited';
+  key(active(), 'Enter');
+  (q('#modal .rs-row[data-id="cm-3"] .rs-num') as HTMLElement).click();
+  key(q('#modal .rs-cell[tabindex="0"]') as Element, 'ArrowUp', { altKey: true });
+  await tick(10);
+  btn('review').click();
+  await tick(10);
+  check('Review changes lists the edit and the move, and says nothing is in the model until Apply', /1 changed/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /1 moved/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /Nothing is in the model until Apply/.test((q('#modal .rs-sheet') as HTMLElement).textContent || ''), (q('#modal .rs-sheet') as HTMLElement).textContent || '');
+  btn('apply').click();
+  const res2 = await p;
+  const out = applied[0];
+  check('Apply hands the final rows to the host once, with a label, in the authored order (cm-3 before cm-2), the edit in', res2 === 'applied' && applied.length === 1 && /^Edit communication matrix of fw1 \(2 changes\)$/.test(out.label) && out.rows[1].id === 'cm-3' && out.rows[2].id === 'cm-2' && out.rows[0].cells['s-host'] === 'edited' && out.rows.length === 40, out ? out.label + ' ' + out.rows.slice(0, 3).map((r) => r.id).join() : 'no call');
+
+  // ---- read only
+  p = openRulesetEditor(host(10, 'Editing is paused during the simulation'));
+  await tick(40);
+  key(active(), 'ArrowRight');
+  key(active(), 'Enter');
+  check('a read-only editor says why, opens no cell editor and has Apply off', !q('#modal .rs-field') && /paused during the simulation/.test((q('#modal .rs-banner') as HTMLElement).textContent || '') && btn('apply').disabled && btn('insert').disabled, '');
+  btn('cancel').click();
+  await p;
+  win.document.removeEventListener('keydown', onDocKey);
+  check('closing leaves no dialog open', !dlg(), '');
+}
+
+/**
+ * Section "ruleset-editor-model": the editor end to end over an example that already has rows (edge-router: edge1's communication
+ * matrix and NAT rules): the card's summary, open, edit, Apply, Undo → byte-identical YAML; the NAT editor; a link to a row (focus);
+ * Cancel leaves the YAML as it was.
+ */
+export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  const win = doc.defaultView as Window & typeof globalThis;
+  const key = (target: Element, k: string, opts: KeyboardEventInit = {}): void => void target.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts }));
+  const active = (): HTMLElement => doc.activeElement as HTMLElement;
+  const btn = (id: string): HTMLButtonElement => q(`#modal [data-rs="${id}"]`) as HTMLButtonElement;
+  const dev = app.session!.model.devices.findIndex((d) => d.id === 'edge1');
+  check('edge-router opens with edge1 holding 8 matrix rows and 3 NAT rules', dev >= 0 && app.session!.model.devices[dev].commMatrix!.length === 8 && app.session!.model.devices[dev].natRules!.length === 3, String(dev));
+  app.select('device:edge1');
+  await tick(30);
+  const sum = (k: string): string => (q(`#side-body [data-rs-summary="${k}"]`) as HTMLElement | null)?.textContent || '';
+  check('the ACL / firewall card summarises its rows and offers "Configure entries…" (matrix and NAT)', /^8 rows/.test(sum('communication_matrix')) && /^3 rows/.test(sum('nat_rules')) && !!q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') && !!q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
+
+  // ---- the matrix: open from the card, edit, Apply, Undo
+  const before = app.exportText();
+  (q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') as HTMLElement).click();
+  await tick(40);
+  const grid = q('#modal .rs-grid') as HTMLElement | null;
+  check('the card’s button opens the editor over edge1’s 8 rows, with the state of its policy', !!grid && grid.getAttribute('aria-rowcount') === '9' && /edge1 · Communication matrix · enabled/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
+  key(active(), 'End');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'staff reach the intranet (checked)';
+  key(active(), 'Enter');
+  check('an edit is in the draft only: the YAML is unchanged and the footer counts it', app.exportText() === before && /Draft: 1 edit/.test((q('#modal .rs-draft') as HTMLElement).textContent || ''), '');
+  btn('apply').click();
+  await tick(40);
+  const after = app.exportText();
+  check('Apply writes the cell in the row, in place: the other rows, their order and their ids are as they were', !q('#modal[open]') && after !== before && /description: staff reach the intranet \(checked\)/.test(after) && after.replace(' (checked)', '') === before, after.length + ' vs ' + before.length);
+  app.undo();
+  await tick(20);
+  check('one Undo takes the whole Apply back: the YAML is byte-identical', app.exportText() === before, '');
+
+  // ---- Cancel with a draft leaves the YAML as it was
+  void app.openRulesetEditor('communication_matrix', 'edge1');
+  await tick(40);
+  key(active(), 'End');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'x';
+  key(active(), 'Enter');
+  btn('cancel').click();
+  await tick(10);
+  (q('#modal .rs-sheet .danger') as HTMLElement).click();
+  await tick(20);
+  check('Cancel → Discard: the dialog is closed and the YAML is byte-identical', !q('#modal[open]') && app.exportText() === before, '');
+
+  // ---- a link to a row: the editor opens on it, selected
+  void app.openRulesetEditor('communication_matrix', 'edge1', 'cm-5');
+  await tick(40);
+  const rowId = active().closest('.rs-row') ? (active().closest('.rs-row') as HTMLElement).getAttribute('data-id') : '';
+  check('opened on a row id (a link from the path trace or a diagnosis): that row holds the focus and is selected', rowId === 'cm-5' && !!q('#modal .rs-row[data-id="cm-5"].rs-sel'), String(rowId));
+  btn('cancel').click();
+  await tick(20);
+
+  // ---- the NAT editor end to end
+  (q('#side-body [data-act="rs-open"][data-v="nat_rules"]') as HTMLElement).click();
+  await tick(40);
+  check('the NAT editor opens over edge1’s 3 rules with every column (10 and the id)', (q('#modal .rs-grid') as HTMLElement).getAttribute('aria-rowcount') === '4' && /NAT rules/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && doc.querySelectorAll('#modal .rs-hcell[data-h]').length === 11, String(doc.querySelectorAll('#modal .rs-hcell[data-h]').length));
+  key(active(), 'End');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'the staff LAN, edited';
+  key(active(), 'Enter');
+  btn('apply').click();
+  await tick(40);
+  check('Apply writes the NAT row’s Comment; Undo restores the YAML byte for byte', /Comment: the staff LAN, edited/.test(app.exportText()) && (app.undo(), app.exportText() === before), '');
+}
+
+/** A Layer 2 switch opens the same editor over its matrix (and offers no NAT editor). */
+export async function rulesetEditorSwitch(ctx: SelfTestContext): Promise<void> {
+  const { app, check, q } = ctx;
+  const yaml = [
+    'netatlas: 1', 'title: L2 ACL', 'networks:', '  - {id: office, cidr: 10.20.0.0/24, vlan: 10}', 'devices:', '  - id: acc1', '    type: switch',
+    '    interfaces:', '      - {id: Gi1/0/1, vlans: 10}', '      - {id: Gi1/0/2, vlans: 10}', '    policy: {enabled: true, default_action: deny}',
+    '    communication_matrix:', '      - {id: cm-1, s-host: office, s-ip: 10.20.0.0/24, s-port: ANY, d-host: office, d-ip: 10.20.0.10/32, d-port: "631", p-type: TCP, dir: BI, action: ACCEPT, ingress: Gi1/0/1, egress: Gi1/0/2, description: print}', '',
+  ].join('\n');
+  const res = app.loadText(yaml, 'l2-acl.yaml', 'file');
+  check('the Layer 2 switch model opens', !!res, '');
+  app.select('device:acc1');
+  await tick(30);
+  const open = q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') as HTMLElement | null;
+  check('a Layer 2 switch’s policy card offers "Configure entries…" for its matrix, and none for NAT', !!open && !q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), '');
+  const before = app.exportText();
+  open!.click();
+  await tick(40);
+  const grid = q('#modal .rs-grid') as HTMLElement | null;
+  check('the editor opens over the switch’s row, with the switch in its status line', !!grid && grid.getAttribute('aria-rowcount') === '2' && /acc1 · Communication matrix/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), grid ? grid.getAttribute('aria-rowcount') || '' : 'no editor');
+  (q('#modal [data-rs="cancel"]') as HTMLElement).click();
+  await tick(20);
+  check('Cancel without edits leaves the YAML byte-identical', app.exportText() === before, '');
+}
+
+/** The hosts view over edge-router: usage across both rulesets, Rename host and Change address as previewed plans, one undo step. */
+export async function rulesetEditorHosts(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  const win = doc.defaultView as Window & typeof globalThis;
+  const key = (target: Element, k: string, opts: KeyboardEventInit = {}): void => void target.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts }));
+  const btn = (id: string): HTMLButtonElement => q(`#modal [data-rs="${id}"]`) as HTMLButtonElement;
+  const type = (input: HTMLInputElement, v: string): void => {
+    input.value = v;
+    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+  };
+  const before = app.exportText();
+  void app.openRulesetEditor('communication_matrix', 'edge1');
+  await tick(40);
+  btn('hosts').click();
+  await tick(10);
+  const item = (label: string): HTMLElement | null => q(`#modal [data-host="${label}"]`) as HTMLElement | null;
+  check('Hosts… lists the labels of both rulesets, with their row counts', !!item('lan10') && !!item('web1') && /\d+ rows?/.test(item('lan10')?.textContent || ''), item('lan10')?.textContent || 'none');
+  item('lan10')!.click();
+  await tick(10);
+  const detail = (q('#modal [data-rs-hosts-detail]') as HTMLElement).textContent || '';
+  check('a host shows its use in the matrix and in the NAT rules, and its address of each kind apart', /matrix row/.test(detail) && /NAT rule/.test(detail) && /source address · prefix/.test(detail), detail.slice(0, 200));
+
+  // Rename host: previewed, names only, both rulesets, one step
+  type(q('#modal #rs-host-new') as HTMLInputElement, 'staff-lan');
+  await tick(5);
+  const pv = (q('#modal [data-rs-hosts-preview]') as HTMLElement).textContent || '';
+  const go = btn('host-rename');
+  check('the rename is previewed in both rulesets and offered', !go.disabled && /Communication matrix/.test(pv) && /NAT rules/.test(pv) && /s-host “lan10” → “staff-lan”/.test(pv), pv.slice(0, 200));
+  check('the preview changes only host cells (no address cell)', !/s-ip|d-ip|nat-ip|translation-ip/.test(pv), pv.slice(0, 120));
+  type(q('#modal #rs-host-new') as HTMLInputElement, 'lan20');
+  await tick(5);
+  check('a name that another host has is refused: no merge by name', btn('host-rename').disabled && /merge two hosts/.test((q('#modal [data-rs-hosts-preview]') as HTMLElement).textContent || ''), '');
+  type(q('#modal #rs-host-new') as HTMLInputElement, 'staff-lan');
+  await tick(5);
+  btn('host-rename').click();
+  await tick(20);
+  check('the rename is in the draft only: the YAML is unchanged', app.exportText() === before, '');
+  btn('review').click();
+  await tick(10);
+  const rv = (q('#modal [data-rs-plan-sum]') as HTMLElement).textContent || '';
+  check('Review shows the matrix and the NAT rules as plans of changed rows', /changed/.test(rv) && doc.querySelectorAll('#modal [data-rs-plan]').length === 2, rv);
+  // one Undo takes the step back from both rulesets, Redo brings it again
+  key(q('#modal .rs-grid') as HTMLElement, 'z', { ctrlKey: true });
+  await tick(10);
+  check('one Undo in the editor takes the rename back from both rulesets', !btn('apply') || btn('apply').disabled, 'apply enabled: ' + !btn('apply').disabled);
+  key(q('#modal .rs-grid') as HTMLElement, 'y', { ctrlKey: true });
+  await tick(10);
+  check('Redo brings it back', !btn('apply').disabled, '');
+  btn('apply').click();
+  await tick(40);
+  const after = app.exportText();
+  const n = (t: string, re: RegExp): number => (t.match(re) || []).length;
+  check('Apply writes the new name in the matrix and the NAT rules, addresses untouched', n(after, /s-host: staff-lan/g) > 0 && n(after, /s-host: lan10/g) === 0 && n(after, /s-ip: 10\.1\.10\.0\/24/g) === n(before, /s-ip: 10\.1\.10\.0\/24/g), String(n(after, /s-host: staff-lan/g)));
+  app.undo();
+  await tick(20);
+  check('one Undo of the model takes both rulesets back: byte-identical', app.exportText() === before, '');
+
+  // Change address: pick the prefix, previewed, address cells only
+  void app.openRulesetEditor('communication_matrix', 'edge1');
+  await tick(40);
+  btn('hosts').click();
+  await tick(10);
+  item('lan10')!.click();
+  await tick(10);
+  const prefix = q('#modal [data-addr]') as HTMLInputElement;
+  prefix.checked = true;
+  prefix.dispatchEvent(new win.Event('change', { bubbles: true }));
+  type(q('#modal #rs-addr-new') as HTMLInputElement, '10.1.11.0/24');
+  await tick(5);
+  const ap = (Array.from(doc.querySelectorAll('#modal [data-rs-hosts-preview]')).pop() as HTMLElement).textContent || '';
+  check('Change address previews address cells only, never the host names', !btn('host-address').disabled && /s-ip “10\.1\.10\.0\/24” → “10\.1\.11\.0\/24”/.test(ap) && !/s-host/.test(ap), ap.slice(0, 160));
+  type(q('#modal #rs-addr-new') as HTMLInputElement, '10.1.11.7');
+  await tick(5);
+  check('an address that is no CIDR is refused with the reason', btn('host-address').disabled && /no address range/.test((Array.from(doc.querySelectorAll('#modal [data-rs-hosts-preview]')).pop() as HTMLElement).textContent || ''), '');
+  type(q('#modal #rs-addr-new') as HTMLInputElement, '10.1.11.0/24');
+  await tick(5);
+  btn('host-address').click();
+  await tick(20);
+  btn('apply').click();
+  await tick(40);
+  const changed = app.exportText();
+  check('Apply wrote the address in the rows of that host; the names stay', n(changed, /s-ip: 10\.1\.11\.0\/24/g) > 0 && n(changed, /s-host: lan10/g) === n(before, /s-host: lan10/g), String(n(changed, /s-ip: 10\.1\.11\.0\/24/g)));
+  app.undo();
+  await tick(20);
+  check('Undo restores the YAML byte for byte', app.exportText() === before, '');
+}

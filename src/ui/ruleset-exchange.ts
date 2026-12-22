@@ -1,0 +1,269 @@
+/**
+ * Export and import of a ruleset as CSV, XLSX or XLSM (REQ-RULESETS, 2026-12-22): the panel the ruleset editor
+ * shows in its sheet area for Export… and Import… (RulesetEditorHost.exchange: the page has one <dialog>, the
+ * editor's, so nothing here opens another).
+ *
+ *  Export: the model's rows (all, or the editor's selected ones, marked as a selection in the file) as a workbook
+ *  (model/ruleset-sheets.ts rulesetXlsx: Table, Defines, Legend, warnings; XLSM with NetAtlas's checks macro from
+ *  model/ruleset-vba.ts) or a CSV (values only). Downloaded locally; nothing leaves the machine.
+ *
+ *  Import: a file the user picks (CSV, XLSX or XLSM; the size refused before reading; macros never unpacked or
+ *  read), read and validated (model/ruleset-sheets.ts), matched by netatlas-id to the model's rows
+ *  (model/ruleset-import-plan.ts), shown as a plan (the editor's plan view: added, changed, unchanged, conflicting;
+ *  field before → after; rows the file lacks are listed and kept), then written into the model as ONE change (one
+ *  undo step): update + append. Replace all is separate, confirmed, and never comes from a selection. Any error in
+ *  the file, or a conflict left unresolved: nothing is written. After a write the editor opens again over the rows.
+ *
+ * Model and file text reach the page only as text nodes (dom.ts `el`).
+ */
+import { RulePlan, PlanRow, PlanStatus, PLAN_STATUSES } from '../model/rule-plan';
+import { columnIds, RulesetKind, RulesetRow } from '../model/ruleset';
+import { ImportPlan, planRulesetImport, PlanChoices, replaceAllRows, updatedRows } from '../model/ruleset-import-plan';
+import { ID_NOTE, importRulesetCsv, importRulesetXlsx, ImportedTable, rulesetCsv, rulesetXlsx } from '../model/ruleset-sheets';
+import { vbaModuleSource } from '../model/ruleset-vba';
+import { ZIP_CAPS } from '../model/zip';
+import { el } from './dom';
+import { downloadBlob, downloadText, readTextFile, safeFileNamePart } from './files';
+import { renderPlan } from './plan-view';
+
+export interface ExchangeHost {
+  doc: Document;
+  kind: RulesetKind;
+  device: string;
+  /** the model's rows of this ruleset now, in order */
+  rows(): RulesetRow[];
+  /** why the model can't be changed now ('' when it can): import is then off */
+  readOnly: string;
+  /** write the ruleset's rows into the model as one change (one undo step named `label`) */
+  write(rows: RulesetRow[], label: string): void;
+  /** new row ids not used anywhere in the model */
+  newIds(count: number): string[];
+}
+
+export type ExportFormat = 'xlsx' | 'xlsm' | 'csv';
+
+/** The texts of the format choice (the README's and the manual's note on the macro say the same). */
+export const FORMAT_TEXT: { [f in ExportFormat]: { label: string; hint: string } } = {
+  xlsx: { label: 'Excel workbook (.xlsx)', hint: 'Dropdowns from the Defines sheet, warnings by formulas, a Legend sheet. No macros. Recommended.' },
+  xlsm: {
+    label: 'Excel workbook with NetAtlas checks (.xlsm)',
+    hint: "As .xlsx, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does and explains a problem in a note. Excel blocks macros in downloaded files until you unblock the file and enable them. If you don't want to run macros, use .xlsx (dropdowns and formula warnings, without the explanations) or CSV.",
+  },
+  csv: { label: 'CSV (.csv)', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated.' },
+};
+
+const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
+
+/** The file name of an export: device, ruleset, "selection" when it is one. */
+export function exportName(device: string, kind: RulesetKind, format: ExportFormat, selection: boolean): string {
+  return `${safeFileNamePart(device) || 'device'}-${kind}${selection ? '-selection' : ''}.${format}`;
+}
+
+/** The bytes or text of an export, or why not. */
+export function exportFile(h: Pick<ExchangeHost, 'kind' | 'device' | 'rows'>, format: ExportFormat, selectedIds: readonly string[] | null): { name: string; blob?: Blob; text?: string; notes: string[] } | { error: string } {
+  const all = h.rows();
+  const sel = selectedIds ? new Set(selectedIds) : null;
+  const rows = sel ? all.filter((r) => sel.has(r.id || '')) : all;
+  if (sel && !rows.length) return { error: 'None of the selected rows is in the model yet: apply the editor\'s changes first.' };
+  const e = { kind: h.kind, device: h.device, rows, ...(sel ? { selectionOf: all.length } : {}) };
+  const name = exportName(h.device, h.kind, format, !!sel);
+  if (format === 'csv') {
+    const c = rulesetCsv(e);
+    if ('error' in c) return c;
+    const notes = c.notRoundTripping.length ? [`${plural(c.notRoundTripping.length, 'cell')} start with an apostrophe before =, +, - or @ and will not come back unchanged from a CSV file; the .xlsx keeps them.`] : [];
+    return { name, text: c.text, notes };
+  }
+  const x = rulesetXlsx(e, format === 'xlsm' ? { vbaSource: vbaModuleSource(h.kind) } : {});
+  if ('error' in x) return x;
+  const type = format === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  return { name, blob: new Blob([x.bytes as BlobPart], { type }), notes: [] };
+}
+
+/** A file's rows as an imported table of this ruleset, or why not (size first, then the reader's checks). */
+export async function readImportFile(file: File, kind: RulesetKind): Promise<{ table: ImportedTable; notes: string[] } | { error: string }> {
+  const name = file.name.toLowerCase();
+  if (/\.csv$|\.txt$/.test(name)) {
+    const t = await readTextFile(file);
+    if ('error' in t) return t;
+    const r = importRulesetCsv(kind, t.text);
+    if ('error' in r) return { error: r.line ? `Line ${r.line}: ${r.error}` : r.error };
+    return { table: r, notes: [] };
+  }
+  if (!/\.xlsx$|\.xlsm$/.test(name)) return { error: 'Choose a .csv, .xlsx or .xlsm file (.xls and .xlsb are not supported).' };
+  if (file.size > ZIP_CAPS.maxFile) return { error: `The file is ${(file.size / 1048576).toFixed(1)} MiB; the limit is ${ZIP_CAPS.maxFile / 1048576} MiB.` };
+  const r = await importRulesetXlsx(new Uint8Array(await file.arrayBuffer()), [kind]);
+  if ('error' in r) return r;
+  const t = r.tables[0];
+  if (!t) {
+    const near = r.caseVariants.length ? ` (it has "${r.caseVariants[0][1].slice(0, 40)}": the name must be exactly ${kind})` : '';
+    return { error: `The workbook has no sheet named ${kind}${near}.` };
+  }
+  return { table: t, notes: r.macros ? ['The workbook holds macros: they were ignored (never opened or run).'] : [] };
+}
+
+const REASON: { [k: string]: string } = {
+  stale: 'changed in NetAtlas after the export, and the file has another version',
+  'unknown-id': 'its id is not in this ruleset (deleted since the export, or another file)',
+  'duplicate-id': 'its id is in the file twice (a copied row: clear the copy\'s netatlas-id)',
+  'wrong-device': 'the file was exported from another device',
+  errors: 'has errors',
+};
+
+/** An import plan as the editor's plan model (model/rule-plan.ts), for renderPlan. Rows the file lacks are not "removed": an update keeps them. */
+export function toRulePlan(plan: ImportPlan, problems: Map<number, string>): RulePlan {
+  const rows: PlanRow[] = [];
+  for (const e of plan.entries) {
+    const status: PlanStatus = e.kind === 'added' || e.kind === 'unmatched' ? 'added' : e.kind === 'invalid' ? 'conflict' : e.kind;
+    const cells =
+      e.kind === 'added' || e.kind === 'unmatched'
+        ? columnIds(plan.kind).filter((c) => e.row[c]).map((c) => ({ col: c, before: '', after: String(e.row[c]) }))
+        : (e.diffs || []).map((d) => ({ col: d.column, before: d.before, after: d.after }));
+    const notes = [`line ${e.line}`];
+    if (e.reason) notes.push(REASON[e.reason] || e.reason);
+    if (e.kind === 'invalid' && problems.has(e.line)) notes.push(problems.get(e.line) as string);
+    if (e.kind === 'unmatched') notes.push('no netatlas-id: appended only if you choose so');
+    if (e.cosmetic) notes.push('spelling only');
+    rows.push({ id: e.id || `new (line ${e.line})`, status, cells, note: notes.join(' · ') });
+  }
+  const counts = {} as { [s in PlanStatus]: number };
+  for (const s of PLAN_STATUSES) counts[s] = 0;
+  for (const r of rows) counts[r.status]++;
+  return { rows, counts };
+}
+
+/** The export panel: format, all rows or the selection, Download. */
+function exportPanel(h: ExchangeHost, selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void): HTMLElement {
+  const d = h.doc;
+  const msg = el(d, 'p', { class: 'rs-exchange-msg', role: 'status' });
+  const radios = (Object.keys(FORMAT_TEXT) as ExportFormat[]).map((f, i) =>
+    el(d, 'label', { class: 'rs-exchange-opt' }, [
+      el(d, 'input', { type: 'radio', name: 'rs-export-format', value: f, ...(i === 0 ? { checked: '' } : {}) }),
+      ' ',
+      el(d, 'span', { class: 'rs-exchange-label' }, [FORMAT_TEXT[f].label]),
+      el(d, 'span', { class: 'hint' }, [FORMAT_TEXT[f].hint]),
+    ]),
+  );
+  const scope = el(d, 'label', { class: 'rs-exchange-opt' }, [
+    el(d, 'input', { type: 'checkbox', name: 'rs-export-selection', ...(selectedIds.length ? {} : { disabled: '' }) }),
+    ` Only the ${plural(selectedIds.length, 'selected row')} (marked as a selection in the file: importing it updates those rows and never replaces the ruleset)`,
+  ]);
+  const go = el(d, 'button', { type: 'button', class: 'primary', 'data-act': 'rs-export-go' }, ['Download']);
+  const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': 'Export the ruleset' }, [
+    el(d, 'h3', {}, [`Export ${h.kind} of ${h.device}`]),
+    el(d, 'fieldset', {}, [el(d, 'legend', {}, ['Format'])].concat(radios)),
+    scope,
+    el(d, 'p', { class: 'hint' }, ['The file holds the rows as they are in the model; changes not yet applied in the editor are not in it. The last column, netatlas-id, is filled by NetAtlas: you never need to fill it, leave it blank for new rows.']),
+    el(d, 'div', { class: 'rs-exchange-actions' }, [go]),
+    msg,
+  ]);
+  go.addEventListener('click', () => {
+    const checked = box.querySelector('input[name="rs-export-format"]:checked') as HTMLInputElement | null;
+    const f = (checked ? checked.value : 'xlsx') as ExportFormat;
+    const only = !!(box.querySelector('input[name="rs-export-selection"]') as HTMLInputElement).checked;
+    const r = exportFile(h, f, only ? selectedIds : null);
+    if ('error' in r) {
+      msg.textContent = r.error;
+      return;
+    }
+    if (r.text !== undefined) downloadText(d, r.text, r.name, 'text/csv;charset=utf-8');
+    else downloadBlob(d, r.blob as Blob, r.name);
+    close('done', `Downloaded ${r.name}.${r.notes.length ? ' ' + r.notes.join(' ') : ''}`);
+  });
+  return box;
+}
+
+/** The import panel: choose a file, see its plan, write it into the model (or Replace all, confirmed). */
+function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message?: string) => void): HTMLElement {
+  const d = h.doc;
+  const msg = el(d, 'p', { class: 'rs-exchange-msg', role: 'status', 'aria-live': 'polite' });
+  const planBox = el(d, 'div', { class: 'rs-exchange-plan' });
+  const input = el(d, 'input', { type: 'file', accept: '.csv,.xlsx,.xlsm,text/csv', 'aria-label': 'The file to import', 'data-act': 'rs-import-file', ...(h.readOnly ? { disabled: '' } : {}) }) as HTMLInputElement;
+  const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': 'Import into the ruleset' }, [
+    el(d, 'h3', {}, [`Import ${h.kind} of ${h.device}`]),
+    el(d, 'p', { class: 'hint' }, [
+      `A CSV, .xlsx or .xlsm file with this ruleset's columns. Rows are matched by netatlas-id, which you never need to fill: leave it blank for new rows and NetAtlas gives them ids. A file without that column (the original template) can only be appended. You see what changes before anything is written; importing is one undo step. ${ID_NOTE.split('. ').slice(-1)[0]}`,
+    ]),
+    h.readOnly ? el(d, 'p', { class: 'rs-readonly' }, [`Import is off: ${h.readOnly}.`]) : null,
+    input,
+    planBox,
+    msg,
+  ]);
+  const write = (rows: RulesetRow[] | { error: string }, label: string, what: string): void => {
+    if ('error' in rows) {
+      msg.textContent = rows.error;
+      return;
+    }
+    h.write(rows, label);
+    close('reload', what);
+  };
+  const show = (plan: ImportPlan, problems: Map<number, string>): void => {
+    planBox.textContent = '';
+    const c = plan.counts;
+    const lead = `${plural(c.changed, 'row')} changed, ${plural(c.added + c.unmatched, 'row')} new, ${plural(c.unchanged, 'row')} unchanged` + (c.conflict ? `, ${plural(c.conflict, 'conflict')}` : '') + (c.invalid ? `, ${plural(c.invalid, 'row')} with errors (nothing is written until they are fixed)` : '');
+    planBox.appendChild(renderPlan(d, toRulePlan(plan, problems), { lead }));
+    if (plan.missing.length) planBox.appendChild(el(d, 'p', {}, [`Not in the file, kept as they are (importing never deletes): ${plan.missing.join(', ')}.`]));
+    if (plan.reordered) planBox.appendChild(el(d, 'p', {}, ["The file has the rows in another order: an update keeps NetAtlas's order (Replace all takes the file's)."]));
+    if (plan.selection) planBox.appendChild(el(d, 'p', {}, ['The file is a selection: it updates its rows only.']));
+    const choices: PlanChoices = { takeFile: new Set<string>(), appendUnmatched: false };
+    const stale = plan.entries.filter((e) => e.kind === 'conflict' && e.reason === 'stale' && e.id);
+    if (stale.length) {
+      const list = el(d, 'fieldset', {}, [el(d, 'legend', {}, ["Rows changed in NetAtlas after the export: take the file's version?"])]);
+      for (const e of stale) {
+        const cb = el(d, 'input', { type: 'checkbox', 'data-id': e.id as string }) as HTMLInputElement;
+        cb.addEventListener('change', () => (cb.checked ? (choices.takeFile as Set<string>).add(e.id as string) : (choices.takeFile as Set<string>).delete(e.id as string)));
+        list.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [cb, ` ${e.id} (line ${e.line})`]));
+      }
+      planBox.appendChild(list);
+    }
+    if (c.unmatched) {
+      const cb = el(d, 'input', { type: 'checkbox', 'data-act': 'rs-import-append' }) as HTMLInputElement;
+      cb.addEventListener('change', () => (choices.appendUnmatched = cb.checked));
+      planBox.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [cb, ` Append its ${plural(c.unmatched, 'row')} as new rows (the file has no netatlas-id column; nothing is matched by label or address)`]));
+    }
+    const apply = el(d, 'button', { type: 'button', class: 'primary', 'data-act': 'rs-import-apply' }, ['Import']);
+    apply.addEventListener('click', () => {
+      const rows = updatedRows(plan, h.rows(), choices, (n) => h.newIds(n));
+      const n = 'error' in rows ? 0 : rows.length - h.rows().length;
+      write(rows, `Import ${h.kind}`, `Imported: ${plural(c.changed + (choices.takeFile as Set<string>).size, 'row')} changed, ${plural(n, 'row')} added.`);
+    });
+    const actions: HTMLElement[] = [apply];
+    if (!plan.selection) {
+      const all = el(d, 'button', { type: 'button', class: 'danger', 'data-act': 'rs-import-replace' }, ['Replace all…']);
+      all.addEventListener('click', () => {
+        if (all.getAttribute('data-confirm') !== 'yes') {
+          all.setAttribute('data-confirm', 'yes');
+          all.textContent = `Replace all ${plural(h.rows().length, 'row')} with the file's ${plural(plan.entries.length, 'row')}: press again`;
+          return;
+        }
+        write(replaceAllRows(plan, h.rows(), (n) => h.newIds(n)), `Replace ${h.kind}`, `Replaced the ruleset with the file's ${plural(plan.entries.length, 'row')}.`);
+      });
+      actions.push(all);
+    }
+    planBox.appendChild(el(d, 'div', { class: 'rs-exchange-actions' }, actions));
+  };
+  input.addEventListener('change', async () => {
+    planBox.textContent = '';
+    msg.textContent = '';
+    const f = input.files && input.files[0];
+    if (!f || h.readOnly) return;
+    const r = await readImportFile(f, h.kind);
+    if ('error' in r) {
+      msg.textContent = r.error;
+      return;
+    }
+    const problems = new Map<number, string>();
+    for (const row of r.table.rows) {
+      const p = row.problems.find((x) => x.severity === 'error');
+      if (p) problems.set(row.line, `${p.column}: ${p.message}`);
+    }
+    const notes = r.notes.concat(r.table.mapped.length ? [`Columns read as: ${r.table.mapped.join(', ')}.`] : [], r.table.blank ? [`${plural(r.table.blank, 'blank row')} left out.`] : []);
+    msg.textContent = notes.join(' ');
+    show(planRulesetImport(h.device, h.rows(), r.table), problems);
+  });
+  return box;
+}
+
+/** The panel for the editor's Export… or Import… (RulesetEditorHost.exchange.panel). */
+export function exchangePanel(h: ExchangeHost, which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void): HTMLElement {
+  return which === 'export' ? exportPanel(h, selectedIds, close) : importPanel(h, close);
+}

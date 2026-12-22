@@ -1,0 +1,6402 @@
+[
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": " ANY ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.1.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.1.0.5/32",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.1.0.5/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: 10.1.0.5/24 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "0.0.0.0/0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "255.255.255.255/32",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/33",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.0.0/33\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.0.0/-1\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.0.0/\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: a bare address: write 10.0.0.5/32"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: a bare address: write 2001:db8::1/128"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "2001:db8::/32",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "2001:db8::1/128",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "2001:db8::1/129",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"2001:db8::1/129\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "::/0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "::1/128",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1::2::3/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1::2::3/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:7:8/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: 1:2:3:4:5:6:7:8/64 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:7:8:9/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1:2:3:4:5:6:7:8:9/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:7/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1:2:3:4:5:6:7/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4::5:6:7:8/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1:2:3:4::5:6:7:8/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:7::/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: 1:2:3:4:5:6:7::/64 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "::2:3:4:5:6:7:8/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: ::2:3:4:5:6:7:8/64 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:7:8::/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1:2:3:4:5:6:7:8::/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1::2:3:4:5:6:7:8/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1::2:3:4:5:6:7:8/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "::/129",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"::/129\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "::ffff:1.2.3.4/32",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: ::ffff:1.2.3.4/32 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:1.2.3.4/96",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: 1:2:3:4:5:6:1.2.3.4/96 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:7:1.2.3.4/96",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1:2:3:4:5:6:7:1.2.3.4/96\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "12345::1/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"12345::1/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:2:3:4:5:6:7:8/0",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: 1:2:3:4:5:6:7:8/0 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "fe80::1%eth0/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"fe80::1%eth0/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "::ffff:1.2.3.4/96",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: ::ffff:1.2.3.4/96 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "::ffff:1.2.3/96",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"::ffff:1.2.3/96\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "g::1/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"g::1/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "1:::2/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"1:::2/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": ":1::2/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \":1::2/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/24, 10.1.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: one range per cell: no lists"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/24;10.1.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: one range per cell: no lists"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/24 10.1.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: one range per cell: no lists"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.00.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.00.0/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "010.0.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"010.0.0.0/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "256.0.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"256.0.0.0/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.0/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.0.0.0/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/024",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/0024",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.0.0/0024\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/2a",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"10.0.0.0/2a\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "host/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"host/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: too long for an address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "10.0.0.0/8",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "172.16.0.0/12",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "192.168.1.1/32",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "192.168.1.1/31",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip: 192.168.1.1/31 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "10.1.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "0.0.0.0/0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "10.0.0.0/-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: \"10.0.0.0/-1\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "10.0.0.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: a bare address: write 10.0.0.5/32"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "2001:db8::1/128",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "::1/128",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "1:2:3:4:5:6:7:8:9/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: \"1:2:3:4:5:6:7:8:9/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "1:2:3:4:5:6:7::/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|d-ip: 1:2:3:4:5:6:7::/64 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "1::2:3:4:5:6:7:8/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: \"1::2:3:4:5:6:7:8/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "1:2:3:4:5:6:1.2.3.4/96",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|d-ip: 1:2:3:4:5:6:1.2.3.4/96 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "1:2:3:4:5:6:7:8/0",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|d-ip: 1:2:3:4:5:6:7:8/0 has host bits set; it matches its whole network (kept as written)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "::ffff:1.2.3/96",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: \"::ffff:1.2.3/96\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": ":1::2/64",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: \":1::2/64\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "10.0.0.0/24 10.1.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: one range per cell: no lists"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "256.0.0.0/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: \"256.0.0.0/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "10.0.0.0/024",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "host/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: \"host/24\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "172.16.0.0/12",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-ip is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip: too long for an address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-ip",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|d-ip is longer than 4096 characters"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "any",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80,443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80, 443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1024-65535",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1024 - 65535",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "65535",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "65536",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"65536\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "0",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"0\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "-1",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"-1\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1.5",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"1.5\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "08",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"08\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "00",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"00\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "0443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"0443\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "+80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"+80\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80,",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: an empty item in the list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": ",80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: an empty item in the list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80,,443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: an empty item in the list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80-",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"80-\" is no range of ports 1\u201365535"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "-80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"-80\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80-80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"80-80\" is no ascending range (low-high)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443-80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"443-80\" is no ascending range (low-high)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80-443-8080",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"80-443-8080\" is no range of ports 1\u201365535"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80,443-8080",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: a list and a range are not mixed: write one or the other"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80-443,8080",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: a list and a range are not mixed: write one or the other"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1-2,3",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: a list and a range are not mixed: write one or the other"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "abc",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"abc\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1e3",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"1e3\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "0x50",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"0x50\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": " 80 ",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80 443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"80 443\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "12345",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "123456",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: \"123456\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: more than 64 ports in one list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: too long for a port list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "any",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80,443",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80, 443",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1024-65535",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1024 - 65535",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "65535",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "65536",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|s-port: \"65536\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "0",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|s-port: \"0\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "-1",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|s-port: \"-1\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "any",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80,443",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "80, 443",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1024-65535",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "1024 - 65535",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "65535",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port: too long for a port list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|s-port is longer than 4096 characters"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "any",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": " 80 ",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "any",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": " 80 ",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "any",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": " 80 ",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "any",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": " 80 ",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": "E|s-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "",
+  "ptype": "nope",
+  "nattype": "",
+  "expect": "W|s-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "443",
+  "ptype": "nope",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "W|s-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": " ",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "W|s-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-port",
+  "value": "\t",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "W|s-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "any",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80,443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80, 443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1024-65535",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1024 - 65535",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "65535",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "65536",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"65536\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "0",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"0\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "-1",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"-1\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1.5",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"1.5\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "08",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"08\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "00",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"00\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "0443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"0443\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "+80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"+80\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80,",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: an empty item in the list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": ",80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: an empty item in the list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80,,443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: an empty item in the list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80-",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"80-\" is no range of ports 1\u201365535"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "-80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"-80\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80-80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"80-80\" is no ascending range (low-high)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443-80",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"443-80\" is no ascending range (low-high)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80-443-8080",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"80-443-8080\" is no range of ports 1\u201365535"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80,443-8080",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: a list and a range are not mixed: write one or the other"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80-443,8080",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: a list and a range are not mixed: write one or the other"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1-2,3",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: a list and a range are not mixed: write one or the other"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "abc",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"abc\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1e3",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"1e3\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "0x50",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"0x50\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": " 80 ",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80 443",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"80 443\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "12345",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "123456",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"123456\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: more than 64 ports in one list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: too long for a port list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "any",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80,443",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80, 443",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1024-65535",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1024 - 65535",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "65535",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "65536",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|d-port: \"65536\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "0",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|d-port: \"0\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "-1",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|d-port: \"-1\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "any",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80,443",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "80, 443",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1024-65535",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "1024 - 65535",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "65535",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: too long for a port list"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port is longer than 4096 characters"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "any",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": " 80 ",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "any",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": " 80 ",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "any",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": " 80 ",
+  "ptype": "GRE",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "any",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": " 80 ",
+  "ptype": "ESP",
+  "nattype": "",
+  "expect": "E|d-port applies only to TCP, UDP and SCTP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|d-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "",
+  "ptype": "nope",
+  "nattype": "",
+  "expect": "W|d-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "443",
+  "ptype": "nope",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "W|d-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": " ",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "W|d-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "\t",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "W|d-port is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "any",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "256",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: 256 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "999",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: 999 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "1000",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"1000\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "08",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"08\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "-1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"-1\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "1.5",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "W|p-option-type is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": " 8 ",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8 ",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "00",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"00\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "any",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "0",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "255",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "256",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: 256 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "999",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: 999 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "1000",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: \"1000\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "08",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: \"08\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "-1",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: \"-1\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "1.5",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "x",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "W|p-option-type is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": " 8 ",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8 ",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "00",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-type: \"00\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "8",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-option-type applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: 256 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "999",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: 999 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1000",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: \"1000\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "08",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: \"08\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "-1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: \"-1\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1.5",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 8 ",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8 ",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "00",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-code: \"00\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "any",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "256",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: 256 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "999",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: 999 is over 255"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1000",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: \"1000\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "08",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: \"08\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "-1",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: \"-1\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1.5",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: \"1.5\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 8 ",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8 ",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "00",
+  "ptype": "icmp",
+  "nattype": "",
+  "expect": "E|p-option-code: \"00\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "UDP",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "IPV4",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "SCTP",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "8",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-option-code applies only to ICMP: leave it empty"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "TCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ICMP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "IPV4",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "IPV6",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "PIM",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "IGMP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "GRE",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "AH",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ESP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "OSPF",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "SCTP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "udp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "icmp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ipv4",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ipv6",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "pim",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "igmp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "gre",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ah",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "esp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ospf",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "sctp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": " TCP ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "NOPE",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"NOPE\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "Tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "tcp ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "TCPTCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCPTCP\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "xxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"xxxxxxxxxxxx\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|p-type is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "UNI",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "BI",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "MC",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "BC",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "uni",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "bi",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "mc",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "bc",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": " UNI ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "NOPE",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|dir: \"NOPE\" is not one of UNI, BI, MC, BC"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "Tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|dir: \"Tcp\" is not one of UNI, BI, MC, BC"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "tcp ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|dir: \"tcp\" is not one of UNI, BI, MC, BC"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "UNIUNI",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|dir: \"UNIUNI\" is not one of UNI, BI, MC, BC"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|dir: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of UNI, BI, MC, BC"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|dir: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of UNI, BI, MC, BC"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "xxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|dir: \"xxxxxxxxxxxx\" is not one of UNI, BI, MC, BC"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "dir",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|dir is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "ACCEPT",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "ACCEPT_LOG",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "DENY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "DENY_LOG",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "DENY_REDIRECT",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "REJECT",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "REJECT_LOG",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "INSPECT",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "LOG_ONLY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "accept",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "accept_log",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "deny",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "deny_log",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "deny_redirect",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "reject",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "reject_log",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "inspect",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "log_only",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": " ACCEPT ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "NOPE",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"NOPE\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "Tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"Tcp\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "tcp ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"tcp\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "ACCEPTACCEPT",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"ACCEPTACCEPT\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "xxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"xxxxxxxxxxxx\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|action is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "\u0131nspect",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"\u0131nspect\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "deny_red\u0131rect",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"deny_red\u0131rect\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "action",
+  "value": "ACCEPT\u212a",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|action: \"ACCEPT\u212a\" is not one of ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "\u017fctp",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"\u017fctp\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "\u0131pv4",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"\u0131pv4\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "ESP\u017f",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"ESP\u017f\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "\u0430ny",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"\u0430ny\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-ip",
+  "value": "ANY\u0131",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|s-ip: \"ANY\u0131\" is no address range"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-port",
+  "value": "\u0430ny",
+  "ptype": "TCP",
+  "nattype": "",
+  "expect": "E|d-port: \"\u0430ny\" is no port (1\u201365535)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-type",
+  "value": "\u0430ny",
+  "ptype": "ICMP",
+  "nattype": "",
+  "expect": "E|p-option-type: \"\u0430ny\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "\u017fnat",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"\u017fnat\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "dnat\u0131",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"dnat\u0131\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "LOW",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "MEDIUM",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "HIGH",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "INTEGRATION",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "DENY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "LOG_DENY",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "low",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "medium",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "high",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "integration",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "deny",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "log_deny",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": " LOW ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "NOPE",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|priority: \"NOPE\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "Tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|priority: \"Tcp\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "tcp ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|priority: \"tcp\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "LOWLOW",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|priority: \"LOWLOW\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|priority: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|priority: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "xxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|priority: \"xxxxxxxxxxxx\" is not one of LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "priority",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "10",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "100.25",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"-1\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "+1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"+1\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "1e3",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"1e3\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "1,5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"1,5\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "5 Mbit",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"5 Mbit\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": ".5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \".5\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "5.",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"5.\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"1.2.3\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "12345678901234567890",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "123456789012345678901",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"1234567890123456\u2026\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": " 7 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "abc",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|bandwith: \"abc\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "0.0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "bandwith",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "10",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "100.25",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"-1\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "+1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"+1\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "1e3",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"1e3\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "1,5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"1,5\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "5 Mbit",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"5 Mbit\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": ".5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \".5\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "5.",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"5.\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"1.2.3\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "12345678901234567890",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "123456789012345678901",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"1234567890123456\u2026\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": " 7 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "abc",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|max-latency: \"abc\" is no number \u2265 0 (without a unit)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "0.0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "max-latency",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-host",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-host is empty: fill it in"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-host",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-host",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "s-host",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-host",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|d-host is empty: fill it in"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-host",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-host",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "d-host",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "ingress",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|ingress is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "ingress",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "ingress",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "ingress",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "egress",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|egress is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "egress",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "egress",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "egress",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "description",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|description is empty: fill it in"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "description",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "description",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "description",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "filter-group",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|filter-group is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "filter-group",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "filter-group",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "filter-group",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "source",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|source is empty: fill it in"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "source",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "source",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "source",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "Comment",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "Comment",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "Comment",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "Comment",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "description",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "description",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|description is longer than 4096 characters"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "Comment",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "Comment",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|Comment is longer than 4096 characters"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "Comment",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "Comment",
+  "value": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|Comment is longer than 4096 characters"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "DNAT",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "SNAT",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "dnat",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "snat",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": " DNAT ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "NOPE",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"NOPE\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "Tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"Tcp\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "tcp ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"tcp\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "DNATDNAT",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"DNATDNAT\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "xxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-type: \"xxxxxxxxxxxx\" is not one of DNAT, SNAT"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-type",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|nat-type is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: \"256.1.1.1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: \"1.2.3\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: \"1.2.3.4.5\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: \"01.2.3.4\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: \"2001:db8::1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: \"a.b.c.d\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-ip: \"1.2.3.\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|nat-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|nat-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: \"256.1.1.1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: \"1.2.3\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: \"1.2.3.4.5\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: \"01.2.3.4\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: \"2001:db8::1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: \"a.b.c.d\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-ip: \"1.2.3.\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|nat-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|nat-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: \"256.1.1.1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: \"1.2.3\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: \"1.2.3.4.5\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: \"01.2.3.4\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: \"2001:db8::1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: \"a.b.c.d\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-ip: \"1.2.3.\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: \"256.1.1.1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: \"1.2.3\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: \"1.2.3.4.5\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: \"01.2.3.4\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: \"2001:db8::1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: \"a.b.c.d\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-ip: \"1.2.3.\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|translation-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|translation-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"256.1.1.1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"1.2.3\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"1.2.3.4.5\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"01.2.3.4\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"2001:db8::1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"a.b.c.d\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-ip: \"1.2.3.\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|translation-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|translation-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "203.0.113.5",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "0.0.0.0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "255.255.255.255",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "256.1.1.1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"256.1.1.1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"1.2.3\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4.5",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"1.2.3.4.5\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "01.2.3.4",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"01.2.3.4\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.4/24",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: one IPv4 address, without a prefix length"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "any",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: ANY is not allowed: one IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "10.0.0.1, 10.0.0.2",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "2001:db8::1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"2001:db8::1\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "a.b.c.d",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"a.b.c.d\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": " 10.0.0.1 ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1234567890123456",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: one IPv4 address, e.g. 203.0.113.5"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "1.2.3.",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-ip: \"1.2.3.\" is no IPv4 address"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "W|translation-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-ip",
+  "value": "   ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "W|translation-ip is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "udp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": " TCP ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "NOPE",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"NOPE\" is not one of TCP, UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "Tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "tcp ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCPTCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCPTCP\" is not one of TCP, UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of TCP, UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "xxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"xxxxxxxxxxxx\" is not one of TCP, UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "ICMP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"ICMP\" is not one of TCP, UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "SCTP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"SCTP\" is not one of TCP, UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|p-type is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"0\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"65536\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"08\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"ANY\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"80,443\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"80-90\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"-1\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"1.5\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|nat-port: \"123456\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|nat-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|nat-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"0\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"65536\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"08\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"ANY\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"80,443\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"80-90\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"-1\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"1.5\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|nat-port: \"123456\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|nat-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|nat-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|nat-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "nat-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"0\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"65536\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"08\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"ANY\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"80,443\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"80-90\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"-1\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"1.5\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|translation-port: \"123456\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|translation-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|translation-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"0\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"65536\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"08\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"ANY\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"80,443\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"80-90\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"-1\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"1.5\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"xxxxxxxxxxxxxxxx\u2026\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "E|translation-port: \"123456\" is no port (one number 1\u201365535)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|translation-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": "W|translation-port is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "443",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65535",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "65536",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "08",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "ANY",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80,443",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "80-90",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "-1",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "1.5",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": " 443 ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "123456",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "E|translation-port doesn't apply to a source NAT rule: leave it empty"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "translation-port",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "s-host",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|s-host is empty: fill it in"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "s-host",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "s-host",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "s-host",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "d-host",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|d-host is empty: fill it in"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "d-host",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "d-host",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "d-host",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|network-interface is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "Comment",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "Comment",
+  "value": "a text",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "Comment",
+  "value": " x ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "Comment",
+  "value": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm-1@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm-12@0123ABCD",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "nat-3@ffffffff",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "a.b-c_d@00000000",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds no \"@\": expected <id>@<8 hex digits>, as exported."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds an id that is not one (letters, digits, \"_\", \".\" and \"-\", at most 64)."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm 1@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds an id that is not one (letters, digits, \"_\", \".\" and \"-\", at most 64)."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "-cm@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds an id that is not one (letters, digits, \"_\", \".\" and \"-\", at most 64)."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": ".cm@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds an id that is not one (letters, digits, \"_\", \".\" and \"-\", at most 64)."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds an id that is not one (letters, digits, \"_\", \".\" and \"-\", at most 64)."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm-1@0123abc",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds a baseline that is not 8 hex digits."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm-1@0123abcde",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds a baseline that is not 8 hex digits."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm-1@0123abcg",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds a baseline that is not 8 hex digits."
+ },
+ {
+  "kind": "any",
+  "column": "netatlas-id",
+  "value": "cm-1@",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"netatlas-id\" holds a baseline that is not 8 hex digits."
+ }
+]

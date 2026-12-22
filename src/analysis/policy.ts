@@ -18,9 +18,11 @@
  * ICMP with its type and code, IPV4 / IPV6 = every protocol of that version,
  * the others by their protocol number), ingress, egress and filter group
  * (where the group is bound). UNI: the source opens; BI: either side; MC
- * and BC are labels, matched as UNI. Every condition that is known not to
+ * and BC are labels, matched as UNI. DENY_REDIRECT sends what it matches
+ * out of its egress port (a physical port: no match condition there)
+ * instead of where routing or bridging would. Every condition that is known not to
  * hold is checked first; a row that might match but can't be evaluated (an
- * empty or invalid field, DENY_REDIRECT, a converted rule to review) leaves
+ * empty or invalid field, an unknown reference) leaves
  * the decision not evaluated — a later row is never applied past it.
  *
  * Static analysis evaluates one direction and service; the simulation each
@@ -74,6 +76,8 @@ export interface PolicyDecision {
   logged?: string[];
   /** INSPECT: passed for further inspection by the device, which is not simulated */
   inspect?: boolean;
+  /** DENY_REDIRECT: not forwarded as routing or bridging would; sent out of this physical port of the device instead */
+  redirect?: string;
   /**
    * no decision: what it waits for — the source address (none given), the service (none given), the client's
    * source port, or nothing that more input could give: the policy or a row is not evaluated (`not-evaluated`);
@@ -142,8 +146,10 @@ function addrIn(p: IpPrefix | 'any', a: IpAddr): boolean {
 
 /** The decision of one orientation of a row (as written, or swapped for BI): false, true, or what it lacks. */
 function orientMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: boolean, swap: boolean): boolean | PolicyUnknown {
-  const ingress = swap ? r.egress : r.ingress;
-  const egress = swap ? r.ingress : r.egress;
+  // (a DENY_REDIRECT row's egress is where it sends the traffic, not where the traffic would leave: no condition)
+  const redirect = r.action === 'DENY_REDIRECT';
+  const ingress = swap ? (redirect ? undefined : r.egress) : r.ingress;
+  const egress = redirect ? (swap ? r.ingress : undefined) : swap ? r.ingress : r.egress;
   if (ingress !== undefined && !placeHolds(pol, ingress, f.inIface)) return false;
   if (egress !== undefined && !placeHolds(pol, egress, f.outIface)) return false;
   const src = swap ? r.dst : r.src;
@@ -252,9 +258,9 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
       logged.push(`${dev.id} logs ${what} (${r.id}, LOG_ONLY)`);
       continue;
     }
-    if (act === 'redirect') return withLog({ permit: true, text: `${dev.id} redirects ${what} out of ${r.egress || '(no egress)'} by ${at}: DENY_REDIRECT is not evaluated yet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: 'not-evaluated' });
     const base = { kind, byDefault: false, rule: k + 1, ruleId: r.id, ruleText: policyRuleText(r) } as const;
     if (r.action && /_LOG$/.test(r.action)) logged.push(`${dev.id} logs ${what} (${r.id}, ${r.action})`);
+    if (act === 'redirect') return withLog({ ...base, permit: false, redirect: r.egress, text: `${dev.id} redirects ${what} out of ${r.egress}: ${at}` });
     if (act === 'inspect') return withLog({ ...base, permit: true, inspect: true, text: `${dev.id} passes ${what} for further inspection by the device: ${at} — the inspection is not simulated (reached ≠ allowed)` });
     if (act === 'accept') return withLog({ ...base, permit: true, text: `${dev.id} permits ${what}: ${at}` });
     return withLog({ ...base, permit: false, reject: act === 'reject', text: `${dev.id} ${act === 'reject' ? 'rejects' : 'denies'} ${what}: ${at}` });

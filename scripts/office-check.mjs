@@ -1,0 +1,307 @@
+// npm run check:office: a LOCAL, optional check of the exported ruleset files in LibreOffice (not in CI).
+// Run after `npm run build`. Without LibreOffice (`soffice` not on PATH) it prints "skipped: no LibreOffice" and
+// exits 0: a skip is never a pass.
+//
+// It writes edge-router.yaml's edge1 rulesets (communication_matrix, nat_rules) as CSV, XLSX and XLSM with the real
+// export code (src/ui/ruleset-exchange.ts exportFile), into a new temporary folder, and only ever opens files it
+// wrote there itself. LibreOffice runs headless with a throwaway user profile in that folder (never the user's),
+// macros allowed only there; nothing goes to the network. Then:
+//   1. LibreOffice opens each workbook and saves it again (xlsx → xlsx, xlsm → xlsm with its macros, csv → csv,
+//      the CSV read with every column as Text, as the README tells users), and converts it to flat ODS: the sheets
+//      (ruleset, Defines, Legend), the Table (a database range), list validations on the enum columns, the
+//      conditional formats, the header notes, the protected sheets and the VBA modules are looked for there;
+//   2. NetAtlas's importer reads every re-saved file: each row unchanged against the model;
+//   3. the macro: in the .xlsm, invalid and valid values are written into cells and NetAtlasChecks.NetAtlasCheckAll
+//      runs (LibreOffice's VBA support); the fills and notes are read back (a Basic driver in the throwaway profile
+//      writes them to a file). LibreOffice is not Excel: what it ran and what it could not is printed.
+// Exit code 1 when a check fails. `--keep` leaves the temporary folder for a look.
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+const keep = process.argv.includes('--keep');
+
+const has = spawnSync('soffice', ['--version'], { encoding: 'utf8' });
+if (has.error || has.status !== 0) {
+  console.log('skipped: no LibreOffice (soffice not found on PATH); nothing was checked');
+  process.exit(0);
+}
+if (!existsSync(join(root, 'build', 'js', 'ui', 'ruleset-exchange.js'))) {
+  console.error('build/js is missing: run npm run build first');
+  process.exit(2);
+}
+const load = (m) => require(join(root, 'build', 'js', m));
+const V = load('validation/validate.js');
+const E = load('ui/ruleset-exchange.js');
+const S = load('model/ruleset-sheets.js');
+const IP = load('model/ruleset-import-plan.js');
+const RS = load('model/ruleset.js');
+
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
+};
+const note = (text) => console.log(`NOTE  ${text}`);
+
+const dir = mkdtempSync(join(tmpdir(), 'netatlas-office-'));
+const profile = join(dir, 'profile');
+console.log(`LibreOffice: ${has.stdout.trim()}\nfolder: ${dir}${keep ? ' (kept)' : ''}`);
+
+/** soffice headless in the throwaway profile; on a hang only LibreOffice processes of that profile are stopped. */
+function office(args, seconds = 120, env = {}) {
+  return new Promise((resolve) => {
+    rmSync(join(profile, '.lock'), { force: true });
+    const p = spawn('soffice', [`-env:UserInstallation=file://${profile}`, '--headless', '--norestore', ...args], { cwd: dir, env: { ...process.env, ...env }, stdio: 'ignore' });
+    const timer = setTimeout(() => {
+      const mine = spawnSync('pgrep', ['-f', `^/usr/lib/libreoffice/program/(oosplash|soffice\\.bin) -env:UserInstallation=file://${profile}`], { encoding: 'utf8' }).stdout.split('\n').filter((x) => x);
+      for (const pid of mine) try { process.kill(Number(pid), 'SIGKILL'); } catch { /* gone */ }
+      resolve({ timeout: true });
+    }, seconds * 1000);
+    p.on('exit', (code) => {
+      clearTimeout(timer);
+      resolve({ code });
+    });
+  });
+}
+
+/** The Basic driver (LibreOffice Basic, in the throwaway profile's Standard library): see the header. */
+const DRIVER = `REM NetAtlas office check driver: opens $NA_FILE (an .xlsm the check wrote), writes $NA_PROBES into the
+REM ruleset sheet, runs NetAtlasChecks.NetAtlasCheckAll, writes what it finds to $NA_OUT.
+Sub Main
+  Dim kind As String, probes As String
+  kind = Environ("NA_KIND")
+  probes = Environ("NA_PROBES")
+  NALog ""
+  On Error GoTo Failed
+  Dim args(1) As New com.sun.star.beans.PropertyValue
+  args(0).Name = "MacroExecutionMode" : args(0).Value = 4
+  args(1).Name = "Hidden" : args(1).Value = (Environ("NA_HIDDEN") = "1")
+  Dim doc As Object
+  doc = StarDesktop.loadComponentFromURL(ConvertToURL(Environ("NA_FILE")), "_blank", 0, args())
+  NALog "opened"
+  NALog "libraries " & Join(doc.BasicLibraries.getElementNames(), ",")
+  NALog "modules " & Join(doc.BasicLibraries.getByName("VBAProject").getElementNames(), ",")
+  Dim sh As Object
+  sh = doc.Sheets.getByName(kind)
+  Dim items, i As Integer, parts, c As Integer, lastCol As Integer, k As Integer
+  lastCol = 0
+  Do While sh.getCellByPosition(lastCol, 0).getString() <> ""
+    lastCol = lastCol + 1
+  Loop
+  items = Split(probes, ";")
+  For i = LBound(items) To UBound(items)
+    parts = Split(items(i), "|")
+    c = -1
+    For k = 0 To lastCol - 1
+      If sh.getCellByPosition(k, 0).getString() = parts(0) Then c = k
+    Next k
+    If c < 0 Then
+      NALog "nocol " & parts(0)
+    Else
+      sh.getCellByPosition(c, CInt(parts(1)) - 1).setString(parts(2))
+    End If
+  Next i
+  NALog "written"
+  Dim scr As Object
+  scr = doc.getScriptProvider().getScript("vnd.sun.star.script:VBAProject.NetAtlasChecks.NetAtlasCheckAll?language=Basic&location=document")
+  If Environ("NA_SKIPALL") = "1" Then
+    NALog "skipped-checkall"
+  Else
+    scr.invoke(Array(), Array(), Array())
+    NALog "ran-checkall"
+  End If
+  For i = LBound(items) To UBound(items)
+    parts = Split(items(i), "|")
+    c = -1
+    For k = 0 To lastCol - 1
+      If sh.getCellByPosition(k, 0).getString() = parts(0) Then c = k
+    Next k
+    If c >= 0 Then
+      Dim cel As Object
+      cel = sh.getCellByPosition(c, CInt(parts(1)) - 1)
+      NALog "probe|" & parts(0) & "|" & parts(1) & "|" & Hex(cel.CellBackColor) & "|" & Replace(Replace(cel.getAnnotation().getString(), Chr(10), " / "), Chr(13), "")
+    End If
+  Next i
+  doc.close(True)
+  NALog "done"
+  Exit Sub
+Failed:
+  NALog "error " & Err & " " & Error$ & " at line " & Erl
+End Sub
+
+Sub NALog(s As String)
+  Dim f As Integer
+  f = FreeFile
+  If s = "" Then
+    Open Environ("NA_OUT") For Output As #f
+  Else
+    Open Environ("NA_OUT") For Append As #f
+    Print #f, s
+  End If
+  Close #f
+End Sub
+`;
+
+const xmlEsc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+async function main() {
+  // the model and the exports, with the real export code
+  const model = V.loadModel(readFileSync(join(root, 'examples', 'edge-router.yaml'), 'utf8')).model;
+  const dev = model.devices.find((d) => d.id === 'edge1');
+  const kinds = ['communication_matrix', 'nat_rules'];
+  const rowsOf = (kind) => (kind === 'nat_rules' ? dev.natRules : dev.commMatrix);
+  const files = [];
+  for (const kind of kinds)
+    for (const f of ['csv', 'xlsx', 'xlsm']) {
+      const r = E.exportFile({ kind, device: 'edge1', rows: () => rowsOf(kind) }, f, null);
+      if (r.error) throw new Error(r.error);
+      const p = join(dir, r.name);
+      writeFileSync(p, r.text !== undefined ? r.text : Buffer.from(await r.blob.arrayBuffer()));
+      files.push({ kind, f, p, name: r.name });
+    }
+
+  // 1. re-save in LibreOffice, and flat ODS to inspect
+  const cols = Array.from({ length: 64 }, (_, i) => `${i + 1}/2`).join('/');
+  for (const x of files) {
+    const out = join(dir, 'resaved', x.f);
+    mkdirSync(out, { recursive: true });
+    const args =
+      x.f === 'csv'
+        ? [`--infilter=Text - txt - csv (StarCalc):44,34,76,1,${cols}`, '--convert-to', 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true', '--outdir', out, x.p]
+        : ['--convert-to', x.f === 'xlsm' ? 'xlsm:Calc MS Excel 2007 VBA XML' : 'xlsx', '--outdir', out, x.p];
+    const r = await office(args);
+    check(`LibreOffice opens and saves ${x.name} again`, !r.timeout && existsSync(join(out, x.name)), r.timeout ? 'timed out' : '');
+    if (x.f !== 'csv') {
+      const fo = join(dir, 'fods', x.f);
+      mkdirSync(fo, { recursive: true });
+      await office(['--convert-to', 'fods', '--outdir', fo, x.p]);
+      const fods = join(fo, x.name.replace(/\.xls[xm]$/, '.fods'));
+      if (!existsSync(fods)) {
+        check(`${x.name} converts to flat ODS`, false);
+        continue;
+      }
+      const t = readFileSync(fods, 'utf8');
+      const sheets = [...t.matchAll(/<table:table table:name="([^"]+)"/g)].map((m) => m[1]);
+      check(`${x.name}: the sheets ${x.kind}, Defines, Legend`, sheets.join(',') === `${x.kind},Defines,Legend`, sheets.join(','));
+      check(`${x.name}: the Table is a database range with filter buttons`, /<table:database-range table:name="NetAtlasRules" [^>]*table:display-filter-buttons="true"/.test(t));
+      const enums = x.kind === 'nat_rules' ? ['NA_nat_type', 'NA_p_type'] : ['NA_p_type', 'NA_dir', 'NA_action', 'NA_priority'];
+      const lists = [...t.matchAll(/table:condition="of:cell-content-is-in-list\(([A-Za-z_]+)\)"/g)].map((m) => m[1]);
+      check(`${x.name}: list validations on the enum columns from Defines`, enums.every((n) => lists.includes(n)), lists.join(','));
+      const cf = (t.match(/<calcext:condition /g) || []).length;
+      check(`${x.name}: conditional formats (the warnings)`, cf >= S.sheetWarnings(x.kind, 5001).length, `${cf} conditions`);
+      const notes = (t.match(/<office:annotation[ >]/g) || []).length;
+      check(`${x.name}: a note on every header cell (the legend, and the netatlas-id note)`, notes >= RS.COLUMNS[x.kind].length + 1, `${notes} notes`);
+      const prot = [...t.matchAll(/<table:table table:name="([^"]+)"[^>]*table:protected="true"/g)].map((m) => m[1]);
+      check(`${x.name}: Defines and Legend protected`, prot.includes('Defines') && prot.includes('Legend'), prot.join(','));
+      check(`${x.name}: Text number formats`, /<number:text-style /.test(t));
+      if (x.f === 'xlsm') check(`${x.name}: the VBA modules imported (Option VBASupport)`, t.includes('NetAtlasChecks') && /Option VBASupport 1/.test(t));
+    }
+  }
+
+  // 2. NetAtlas reads every re-saved file back: no row changes
+  for (const x of files) {
+    const p = join(dir, 'resaved', x.f, x.name);
+    if (!existsSync(p)) continue;
+    let t;
+    if (x.f === 'csv') t = S.importRulesetCsv(x.kind, readFileSync(p, 'utf8'));
+    else {
+      const r = await S.importRulesetXlsx(new Uint8Array(readFileSync(p)), [x.kind]);
+      if (r.error) t = r;
+      else {
+        t = r.tables[0];
+        if (x.f === 'xlsm') check(`${x.name} after LibreOffice: still flagged as holding macros (never read)`, r.macros === true);
+      }
+    }
+    if (!t || t.error) {
+      check(`${x.name} after LibreOffice imports`, false, t ? t.error : 'no sheet');
+      continue;
+    }
+    const plan = IP.planRulesetImport('edge1', rowsOf(x.kind), t);
+    const c = plan.counts;
+    check(`${x.name} after LibreOffice: every row unchanged`, c.unchanged === rowsOf(x.kind).length && !c.changed && !c.added && !c.conflict && !c.invalid, JSON.stringify(c));
+  }
+  note('a CSV opened in LibreOffice with the default (Standard) columns turns "80,443" into 80443: NetAtlas refuses that row on import; read CSVs with every column as Text, or use the .xlsx');
+
+  // 3. the macro, through a Basic driver in the throwaway profile
+  const lib = join(profile, 'user', 'basic', 'Standard');
+  if (!existsSync(join(lib, 'Module1.xba'))) await office(['--terminate_after_init']);
+  if (!existsSync(join(lib, 'Module1.xba'))) {
+    check('the throwaway profile has a Basic library for the driver', false);
+  } else {
+    writeFileSync(
+      join(lib, 'Module1.xba'),
+      `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE script:module PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "module.dtd">\n<script:module xmlns:script="http://openoffice.org/2000/script" script:name="Module1" script:language="StarBasic" script:moduleType="normal">${xmlEsc(DRIVER)}</script:module>\n`,
+    );
+    const probes = {
+      communication_matrix: [
+        ['s-ip', 2, '10.0.0.1', 'error', /bare address/],
+        ['d-port', 3, '-1', 'error', /no port/],
+        ['p-type', 4, 'tcpx', 'error', /not one of/],
+        ['s-ip', 5, '10.9.0.0/16', 'none', null],
+        ['d-port', 5, '443', 'none', null],
+        ['action', 6, 'accept', 'none', null],
+      ],
+      nat_rules: [
+        ['nat-ip', 2, '203.0.113.0/24', 'error', /IPv4 address/],
+        ['translation-ip', 3, '10.0.0.5', 'none', null],
+      ],
+    };
+    const ERR = 'FFC7CE';
+    for (const kind of kinds) {
+      for (const [hidden, label] of [['0', 'with a view'], ['1', 'hidden (no view)']]) {
+        const out = join(dir, `macro-${kind}-${hidden}.txt`);
+        const r = await office(['macro:///Standard.Module1.Main'], 120, {
+          NA_OUT: out,
+          NA_FILE: join(dir, `edge1-${kind}.xlsm`),
+          NA_KIND: kind,
+          NA_HIDDEN: hidden,
+          NA_PROBES: probes[kind].map((p) => `${p[0]}|${p[1]}|${p[2]}`).join(';'),
+        });
+        const log = existsSync(out) ? readFileSync(out, 'utf8') : '';
+        const ran = /\nran-checkall\n/.test(log) && /\ndone\n?$/.test(log);
+        if (hidden === '1') {
+          const marked = log.split('\n').some((l) => l.startsWith('probe|') && l.split('|')[3] === ERR);
+          note(`macro ${kind}, ${label}: ${marked ? 'marks cells' : 'marks nothing (Range.End needs a view in LibreOffice: "No ViewShell available")'}`);
+          continue;
+        }
+        check(`macro ${kind} ${label}: the workbook opens with its VBA project and NetAtlasCheckAll runs`, !r.timeout && ran, r.timeout ? 'timed out' : log.split('\n').find((l) => l.startsWith('error')) || '');
+        const mods = (log.match(/^modules (.*)$/m) || ['', ''])[1];
+        check(`macro ${kind}: the modules NetAtlasChecks and NetAtlasSheet are in the document`, /NetAtlasChecks/.test(mods) && /NetAtlasSheet/.test(mods), mods);
+        for (const [col, row, value, want, re] of probes[kind]) {
+          const line = log.split('\n').find((l) => l.startsWith(`probe|${col}|${row}|`));
+          const [, , , back, text] = line ? line.split('|') : [];
+          const ok = want === 'none' ? back === 'FFFFFFFF' && !text : back === ERR && re.test(text || '') && /^NetAtlas: /.test(text || '');
+          check(`macro ${kind}: ${col} = "${value}" ${want === 'none' ? 'stays unmarked' : 'gets the error fill and an explaining note'}`, ok, line ? `fill ${back}, note "${(text || '').slice(0, 90)}"` : 'no probe line');
+        }
+      }
+    }
+    // Worksheet_Change: LibreOffice raises it for edits in its own UI, not for cells written through the API
+    const out = join(dir, 'macro-change.txt');
+    await office(['macro:///Standard.Module1.Main'], 120, { NA_OUT: out, NA_FILE: join(dir, 'edge1-communication_matrix.xlsm'), NA_KIND: 'communication_matrix', NA_HIDDEN: '0', NA_SKIPALL: '1', NA_PROBES: 's-ip|2|10.0.0.1' });
+    const log = existsSync(out) ? readFileSync(out, 'utf8') : '';
+    const line = log.split('\n').find((l) => l.startsWith('probe|s-ip|2|'));
+    note(`Worksheet_Change on a cell written through the API: ${line && line.split('|')[3] === ERR ? 'ran' : 'did not run (LibreOffice raises it for UI edits; not provable headless)'}`);
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed in LibreOffice${failed.length ? '; FAILED: ' + failed.map((f) => f.name).join('; ') : ''}`);
+  console.log('LibreOffice is not Excel: Excel itself is still the manual check in docs/TESTING.md.');
+  return failed.length ? 1 : 0;
+}
+
+main()
+  .then((code) => {
+    if (!keep) rmSync(dir, { recursive: true, force: true });
+    process.exit(code);
+  })
+  .catch((e) => {
+    console.error(e);
+    if (!keep) rmSync(dir, { recursive: true, force: true });
+    process.exit(1);
+  });

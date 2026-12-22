@@ -11,6 +11,8 @@ import { EXAMPLES } from '../generated/examples';
 import { App } from '../ui/app';
 import { Region } from '../ui/region-tabs';
 import { outlineStability } from './outline-check';
+import { openRulesetEditor } from '../ui/ruleset-editor';
+import { MATRIX_SPEC } from '../model/grid-columns';
 
 interface Check {
   name: string;
@@ -290,7 +292,15 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         if (r.left < side.left - 0.5 || r.right > side.right + 0.5) why.push(`"${(els[i].textContent || els[i].getAttribute('aria-label') || '').trim().slice(0, 24)}" leaves the panel sideways (${Math.round(r.left)}–${Math.round(r.right)} of ${Math.round(side.left)}–${Math.round(side.right)})`);
       }
       const sb = q('#side-body') as HTMLElement;
-      if (sb.scrollWidth > sb.clientWidth + 1) why.push(`the Edit tab scrolls sideways (${sb.scrollWidth} > ${sb.clientWidth})`);
+      if (sb.scrollWidth > sb.clientWidth + 1) {
+        // name the widest parts that stick out, so a failure says where
+        const out: string[] = [];
+        sb.querySelectorAll('*').forEach((e) => {
+          const r = (e as HTMLElement).getBoundingClientRect();
+          if (r.width > 0 && r.right > side.right + 1 && out.length < 4) out.push(`${e.tagName.toLowerCase()}${(e as HTMLElement).className ? '.' + String((e as HTMLElement).className).split(' ')[0] : ''}${(e as HTMLElement).getAttribute('data-act') ? '[' + (e as HTMLElement).getAttribute('data-act') + ']' : ''} in ${e.parentElement ? e.parentElement.className : ''} → ${Math.round(r.right - side.right)}px`);
+        });
+        why.push(`the Edit tab scrolls sideways (${sb.scrollWidth} > ${sb.clientWidth}): ${out.join(', ')}`);
+      }
       state('a device’s Protocols section and its suggestions fit the panel', why.concat(problems()));
       // an interface with its input helpers and the VRF combobox, open
       app.loadExampleNamed('addressing.yaml');
@@ -826,6 +836,49 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         (q('#modal') as HTMLElement).dispatchEvent(new Event('cancel', { cancelable: true }));
         await tick();
       }
+    }
+
+    // the ruleset editor (ui/ruleset-editor.ts, here over a stub host): a full-window dialog; its buttons are reachable, the grid
+    // has room and scrolls inside it, and the page behind never scrolls sideways
+    {
+      const rows = Array.from({ length: 60 }, (_, i) => ({ id: 'cm-' + (i + 1), cells: { 's-host': 'h' + i, 's-ip': '10.0.0.0/24', 'd-port': String(1000 + i), 'p-type': 'TCP', dir: 'UNI', action: 'ACCEPT' } as { [c: string]: string } }));
+      const opened = openRulesetEditor({
+        doc,
+        spec: MATRIX_SPEC,
+        device: 'fw1',
+        stateText: 'enabled',
+        rows,
+        elsewhere: [],
+        ctx: null,
+        readOnly: '',
+        version: 1,
+        currentVersion: () => 1,
+        suggest: () => [],
+        apply: () => undefined,
+        dialog: (o) => app.dialog(o),
+      });
+      await tick(30);
+      const why: string[] = [];
+      const d = q('#modal[open].ruleset-dialog');
+      if (!d) why.push('no ruleset editor');
+      else {
+        const r = d.getBoundingClientRect();
+        if (r.left < -0.5 || r.top < -0.5 || r.right > vw() + 0.5 || r.bottom > vh() + 0.5) why.push(`the dialog leaves the window (${Math.round(r.left)},${Math.round(r.top)} – ${Math.round(r.right)},${Math.round(r.bottom)})`);
+        for (const sel of ['#modal .rs-search', '#modal [data-rs="columns"]', '#modal [data-rs="cancel"]', '#modal [data-rs="apply"]']) {
+          const b = q(sel);
+          const br = b ? b.getBoundingClientRect() : null;
+          const hit = br ? doc.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2) : null;
+          if (!b || !br || br.width < 1 || br.top < -0.5 || br.bottom > vh() + 0.5 || br.right > vw() + 0.5 || !hit || !b.contains(hit)) why.push(`${sel} cannot be reached`);
+        }
+        const g = q('#modal .rs-grid') as HTMLElement;
+        if (g.clientHeight < 80) why.push(`the grid has no room (${g.clientHeight} px high)`);
+        if (!doc.activeElement || !(doc.activeElement as HTMLElement).classList.contains('rs-cell')) why.push('the focus is not on a grid cell');
+        if (doc.documentElement.scrollWidth > vw() + 1) why.push('the page scrolls sideways behind it');
+      }
+      state('Ruleset editor open', why);
+      (q('#modal') as HTMLElement).dispatchEvent(new Event('cancel', { cancelable: true }));
+      await opened;
+      await tick();
     }
 
     // the diagram filters stay on one row; what does not fit is in the Filters drop-down, which says what is off
