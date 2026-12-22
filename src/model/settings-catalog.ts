@@ -752,3 +752,34 @@ export function coverage(model: SettingsModel, dev: SettingsDevice): Array<{ cat
   }
   return out;
 }
+
+/**
+ * The catalog as a Markdown table, one row per setting in catalog order (FORMAT.md's settings table is this text: a
+ * test compares them, as the rulesets' legend). Columns: id, scope, applies to, type, meaning, example, simulated.
+ */
+export function settingsTableMarkdown(): string {
+  const typeText = (t: SettingType): string => {
+    switch (t.kind) {
+      case 'enum':
+        return t.values.join(' / ');
+      case 'number':
+        return `${t.min}–${t.max}${t.step ? ', step ' + t.step : ''}${t.unit ? ' ' + t.unit : ''}`;
+      case 'text':
+        return `text (${t.text})`;
+      case 'list':
+        return `list of ${t.item === 'enum' ? (t.values || []).join(' / ') : t.item}`;
+      case 'table':
+        return `rows: ${t.columns.map((c) => c.id + (c.type === 'secret' ? ' (secret)' : '')).join(', ')}`;
+      case 'vlanmap':
+        return 'VLAN range: number';
+      case 'secret':
+        return 'secret reference';
+      default:
+        return t.kind;
+    }
+  };
+  const esc = (s: string): string => s.replace(/\|/g, '\\|');
+  const head = '| id | scope | applies to | value | meaning | example | simulated |\n|---|---|---|---|---|---|---|';
+  const rows = SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.map((c) => CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
+  return [head].concat(rows).join('\n');
+}
