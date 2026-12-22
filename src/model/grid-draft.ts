@@ -32,8 +32,8 @@ export const cellOf = (r: GridRow, col: string): string => (col === 'id' ? r.id 
 export class Draft {
   readonly base: readonly GridRow[];
   rows: GridRow[];
-  private past: GridRow[][] = [];
-  private future: GridRow[][] = [];
+  private past: Array<{ rows: GridRow[]; tag?: object }> = [];
+  private future: Array<{ rows: GridRow[]; tag?: object }> = [];
   /** the ids in use elsewhere in the model (ids are unique per model) */
   private elsewhere: readonly string[];
   /** the device the rows belong to, for the reference checks (interfaces, zones, groups, hosts); none: the cells alone */
@@ -54,8 +54,8 @@ export class Draft {
 
   // ------------------------------------------------------------- history
 
-  private commit(next: GridRow[]): void {
-    this.past.push(this.rows);
+  private commit(next: GridRow[], tag?: object): void {
+    this.past.push({ rows: this.rows, tag });
     if (this.past.length > 200) this.past.shift();
     this.future = [];
     this.rows = next;
@@ -66,19 +66,34 @@ export class Draft {
   get canRedo(): boolean {
     return this.future.length > 0;
   }
+  /** The tag of the step an Undo would take back (a step made with `replaceAll` may carry one), or undefined. */
+  get undoTag(): object | undefined {
+    return this.past.length ? this.past[this.past.length - 1].tag : undefined;
+  }
+  /** The tag of the step a Redo would redo. */
+  get redoTag(): object | undefined {
+    return this.future.length ? this.future[this.future.length - 1].tag : undefined;
+  }
   undo(): boolean {
     const p = this.past.pop();
     if (!p) return false;
-    this.future.push(this.rows);
-    this.rows = p;
+    this.future.push({ rows: this.rows, tag: p.tag });
+    this.rows = p.rows;
     return true;
   }
   redo(): boolean {
     const f = this.future.pop();
     if (!f) return false;
-    this.past.push(this.rows);
-    this.rows = f;
+    this.past.push({ rows: this.rows, tag: f.tag });
+    this.rows = f.rows;
     return true;
+  }
+  /**
+   * Replace all rows as ONE step, even when they are the same rows (the step keeps a twin draft's history in line: the hosts
+   * view changes both rulesets in one step and one Undo takes both back). Cells are taken as given.
+   */
+  replaceAll(next: GridRow[], tag?: object): void {
+    this.commit(next, tag);
   }
 
   // ------------------------------------------------------------- ids

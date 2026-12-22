@@ -48,7 +48,8 @@ import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
 import { openRulesetEditor } from './ruleset-editor';
-import { MATRIX_SPEC, NAT_SPEC } from '../model/grid-columns';
+import { MATRIX_SPEC, NAT_SPEC, RulesetSpec } from '../model/grid-columns';
+import { addressOwners, hostRefOf, rulesetCtx } from '../model/ruleset-ctx';
 import { GridRow } from '../model/grid-draft';
 import { RulesetKind, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
@@ -3044,42 +3045,51 @@ export class App {
     const dev = model.devices[di];
     const spec = feature === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
     const path = ['devices', di, feature];
-    const own = md.rowsAt(path);
-    // the ids written elsewhere in the model (ids are unique per model): all of them, less this list's own
-    const mine = own.map((r) => (r.find(([k]) => k === 'id') || ['', ''])[1]).filter((x) => x);
     const elsewhere = md.rulesetIds().slice();
-    for (const id of mine) {
-      const at = elsewhere.indexOf(id);
-      if (at >= 0) elsewhere.splice(at, 1);
-    }
-    // a row with no id, or the second row with one id, gets a new one in the draft (the editor shows it as a change)
-    const seen = new Set<string>();
-    const missing = own.filter((r) => {
-      const id = (r.find(([k]) => k === 'id') || ['', ''])[1];
-      if (id && !seen.has(id)) {
-        seen.add(id);
-        return false;
+    // the rows of one list as the draft takes them; a row with no id, or the second row with one id, gets a new one in the draft
+    // (the editor shows it as a change); the list's own ids leave `elsewhere` (ids are unique per model, so the others' stay)
+    const draftRows = (kind: RulesetKind, fix: boolean): GridRow[] => {
+      const lp = ['devices', di, kind];
+      const own = md.rowsAt(lp);
+      const idOf = (r: Array<[string, string]>): string => (r.find(([k]) => k === 'id') || ['', ''])[1];
+      if (fix) for (const id of own.map(idOf).filter((x) => x)) {
+        const at = elsewhere.indexOf(id);
+        if (at >= 0) elsewhere.splice(at, 1);
       }
-      return true;
-    }).length;
-    const fresh = nextIds(feature, elsewhere.concat(Array.from(seen)), missing);
-    const used = new Set<string>();
-    let f = 0;
-    const rows: GridRow[] = own.map((r) => {
-      let id = (r.find(([k]) => k === 'id') || ['', ''])[1];
-      if (!id || used.has(id)) id = fresh[f++];
-      used.add(id);
-      const cells: { [c: string]: string } = {};
-      for (const [k, v] of r) if (k !== 'id') cells[k] = v;
-      return { id, cells };
-    });
-    const colIds = spec.columns.map((c) => c.id);
-    const toEntries = (r: GridRow): Array<[string, string]> => {
+      const seen = new Set<string>();
+      const missing = own.filter((r) => {
+        const id = idOf(r);
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          return false;
+        }
+        return true;
+      }).length;
+      const fresh = nextIds(kind, md.rulesetIds().concat(Array.from(seen)), missing);
+      const used = new Set<string>();
+      let f = 0;
+      return own.map((r) => {
+        let id = idOf(r);
+        if (!id || used.has(id)) id = fresh[f++];
+        used.add(id);
+        const cells: { [c: string]: string } = {};
+        for (const [k, v] of r) if (k !== 'id') cells[k] = v;
+        return { id, cells };
+      });
+    };
+    const rows = draftRows(feature, true);
+    const otherKind: RulesetKind = feature === 'nat_rules' ? 'communication_matrix' : 'nat_rules';
+    const otherRows = draftRows(otherKind, false);
+    const otherPath = ['devices', di, otherKind];
+    const otherSpec = otherKind === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
+    const toEntriesOf = (sp: RulesetSpec) => (r: GridRow): Array<[string, string]> => {
+      const ids = sp.columns.map((c) => c.id);
       const out: Array<[string, string]> = [['id', r.id]];
-      for (const c of colIds) if (c !== 'id' && r.cells[c]) out.push([c, r.cells[c]]);
-      for (const k of Object.keys(r.cells)) if (colIds.indexOf(k) < 0) out.push([k, r.cells[k]]);
+      for (const c of ids) if (c !== 'id' && r.cells[c]) out.push([c, r.cells[c]]);
+      for (const k of Object.keys(r.cells)) if (ids.indexOf(k) < 0) out.push([k, r.cells[k]]);
       return out;
     };
+    const toEntries = toEntriesOf(spec);
     const ifaces = dev.interfaces.concat(dev.logical);
     const pol = dev.policy;
     const state = feature === 'communication_matrix' ? (!pol ? 'no policy written: not evaluated' : pol.enabled === undefined ? 'enabled not stated: not evaluated' : pol.enabled ? 'enabled' : 'disabled (rows kept, not in effect)') : dev.appServices && dev.appServices.get('nat') ? 'NAT service present' : 'no NAT service: not simulated';
@@ -3103,28 +3113,23 @@ export class App {
       rows,
       focusId,
       elsewhere,
-      ctx: {
-        device: dev.id,
-        interfaces: ifaces.map((i) => i.id),
-        physical: dev.interfaces.map((i) => i.id),
-        zones: pol ? pol.zones.map((z) => z.name) : [],
-        groups: pol ? pol.filterGroups.map((g) => g.name) : [],
-        host: (t) => {
-          if (model.index.devices.has(t)) return { kind: 'device' };
-          const n = model.networks.find((x) => x.id === t);
-          return n ? { kind: 'network', cidr: n.cidr } : null;
-        },
-      },
+      ctx: rulesetCtx(model, dev),
+      other: otherRows.length ? { spec: otherSpec, rows: otherRows } : undefined,
+      hosts: { ref: (t) => hostRefOf(model, t), owners: addressOwners(model) },
       readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
       version,
       currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
       suggest: suggest as never,
-      apply: (out, label) => {
-        md.replaceRows(path, out.map(toEntries), label);
+      apply: (out, label, twin) => {
+        const lists = [{ path, rows: out.map(toEntries) }];
+        if (twin) lists.push({ path: otherPath, rows: twin.map(toEntriesOf(otherSpec)) });
+        md.replaceRowLists(lists, label);
         this.afterEdit();
       },
       dialog: (o) => this.dialog(o),
     });
+    // an import wrote new rows into the model: the editor opens again over them
+    if (res === 'reload') return this.openRulesetEditor(feature, deviceId);
     return res;
   }
 

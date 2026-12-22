@@ -2160,18 +2160,25 @@ export class ModelDoc {
    * With no rows the key is removed. `order` is the key order of the owner map when the key is new.
    */
   replaceRows(listPath: Path, rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>, label: string, order?: string[]): void {
+    this.replaceRowLists([{ path: listPath, rows, order }], label);
+  }
+
+  /** Several whole lists (a device's matrix and its NAT rules) in ONE undo step: the hosts view changes both. */
+  replaceRowLists(lists: ReadonlyArray<{ path: Path; rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>; order?: string[] }>, label: string): void {
     this.change(
       label,
       () => {
-        if (!rows.length) {
-          this.removeAt(listPath);
-          return;
+        for (const { path: listPath, rows, order } of lists) {
+          if (!rows.length) {
+            this.removeAt(listPath);
+            continue;
+          }
+          const items = rows.map((r) => mapNode(r.filter(([, v]) => v !== '').map(([k, v]) => [k, strNode(v)] as [string, YNode]), true));
+          const cur = this.get(listPath);
+          const seq = seqNode(items, false);
+          if (cur) keepTrivia(cur, seq);
+          this.setAt(listPath, seq, order || this.orderFor(listPath.slice(0, -1)));
         }
-        const items = rows.map((r) => mapNode(r.filter(([, v]) => v !== '').map(([k, v]) => [k, strNode(v)] as [string, YNode]), true));
-        const cur = this.get(listPath);
-        const seq = seqNode(items, false);
-        if (cur) keepTrivia(cur, seq);
-        this.setAt(listPath, seq, order || this.orderFor(listPath.slice(0, -1)));
       },
       { layout: false },
     );

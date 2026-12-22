@@ -2656,6 +2656,19 @@ dialog#modal.ruleset-dialog .modal-btns { display: none; }
 .rs-scope { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .rs-preview { font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
 .rs-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 12px; padding: 1px 8px; font-size: 12px; align-self: flex-start; }
+.rs-sheet[data-sheet="hosts"] { max-height: 70%; }
+.rs-hosts { display: grid; grid-template-columns: minmax(160px, 280px) 1fr; gap: 10px; min-height: 0; }
+.rs-hosts-list { display: flex; flex-direction: column; gap: 2px; max-height: 36vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 2px; }
+.rs-host { text-align: left; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); padding: 3px 6px; cursor: pointer; font-size: 12px; overflow-wrap: anywhere; }
+.rs-host.on, .rs-host:hover { border-color: var(--accent); background: var(--an-soft); }
+.rs-hosts-detail { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rs-hosts-detail h4 { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.rs-fs { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rs-fs legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.rs-refused { margin: 0; color: var(--error); font-size: 12px; }
+.rs-plan { display: flex; flex-direction: column; gap: 4px; }
+.rs-plan-sum { margin: 0; }
+@media (max-width: 720px) { .rs-hosts { grid-template-columns: 1fr; } .rs-hosts-list { max-height: 22vh; } }
 .rs-review { margin: 0; padding-left: 18px; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
 table.rs-legend { border-collapse: collapse; font-size: 12px; }
 table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }

@@ -13,9 +13,12 @@
 import { GridColumn, RulesetSpec } from '../model/grid-columns';
 import { BulkOp, Draft, GridRow, Scope, ViewQuery, cellOf, planBulk, scopeIds, viewOf } from '../model/grid-draft';
 import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
+import { HostEnv, HostList, HostPlan, AddrUse, Proposal, applyChanges, hostUsage, planAddress, planMatches, planRename, proposeMatches } from '../model/rule-hosts';
+import { planBetween } from '../model/rule-plan';
 import { RulesetDeviceCtx } from '../model/ruleset';
 import { DialogOpts, closeDialogWith } from './dialogs';
 import { el } from './dom';
+import { renderPlan } from './plan-view';
 import { GridCommand, GridHost, RulesetGrid } from './ruleset-grid';
 import { Suggestion } from './suggest';
 
@@ -37,17 +40,33 @@ export interface RulesetEditorHost {
   version: number;
   currentVersion(): number;
   suggest(col: GridColumn, filter: string): Suggestion[];
-  /** write the rows as one model change; `label` is the undo step's name */
-  apply(rows: GridRow[], label: string): void;
+  /**
+   * The device's other ruleset (the NAT rules beside the matrix, or the reverse), when it has rows: the hosts view shows the
+   * hosts of both and changes both in one step. Apply writes both lists in one model change.
+   */
+  other?: { spec: RulesetSpec; rows: GridRow[] };
+  /** what the model says about a host name and an address (the hosts view) */
+  hosts?: HostEnv;
+  /**
+   * Export… / Import… of the toolbar (the rule exchange, CSV / XLSX / XLSM): `export` gets the ids of the selected rows;
+   * `import` resolves true when it wrote rows into the model, and the editor then closes with 'reload' so the host opens it
+   * again over the new rows (an import is written by the model, never into the draft). Import is offered only when not read only.
+   */
+  exchange?: { export(selectedIds: string[]): void; import(): Promise<boolean> };
+  /** write the rows as one model change; `label` is the undo step's name. `other`: the other ruleset's rows, when the hosts view changed it */
+  apply(rows: GridRow[], label: string, other?: GridRow[]): void;
   dialog(opts: DialogOpts): Promise<string>;
 }
 
-type Sheet = 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste';
+type Sheet = 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'hosts';
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
 
 class RulesetEditor {
   readonly draft: Draft;
+  /** the other ruleset's draft: only the hosts view changes it, in the same steps as `draft` */
+  private readonly twin: Draft | null;
+  private readonly twinErrors: number;
   readonly root: HTMLElement;
   private grid!: RulesetGrid;
   private view: number[] = [];
@@ -68,6 +87,8 @@ class RulesetEditor {
 
   constructor(private readonly h: RulesetEditorHost) {
     this.draft = new Draft(h.spec, h.rows, h.elsewhere, h.ctx);
+    this.twin = h.other ? new Draft(h.other.spec, h.other.rows, h.elsewhere, h.ctx) : null;
+    this.twinErrors = this.twin ? this.twin.problemCounts().errors : 0;
     for (const c of h.spec.columns) if (!c.core) this.hidden.add(c.id);
     const d = h.doc;
     this.status = el(d, 'div', { class: 'rs-status' });
@@ -160,6 +181,8 @@ class RulesetEditor {
       this.btn('Next problem ▸', 'next', () => this.nextProblem(), '', 'Jump to the next cell with an error (F8)'),
       this.btn('Columns…', 'columns', () => this.open('columns')),
       this.btn('Legend', 'legend', () => this.open('legend'), '', 'What every column means'),
+      ...(this.h.exchange ? [this.btn('Export…', 'export', () => this.h.exchange!.export(Array.from(this.selected)), '', 'Write the rows as CSV, XLSX or XLSM'), this.btn('Import…', 'import', () => this.importRows(), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written')] : []),
+      this.btn('Hosts…', 'hosts', () => this.open('hosts'), '', 'Which hosts the rows use, with their addresses: rename a host or change an address, previewed first'),
     ]);
     const tools2 = el(d, 'div', { class: 'rs-tools' }, [
       this.btn('Insert row', 'insert', () => this.command('insert')),
@@ -261,14 +284,17 @@ class RulesetEditor {
     set('undo', !ro && this.draft.canUndo);
     set('redo', !ro && this.draft.canRedo);
     set('next', pc.errors > 0);
-    const edits = this.draft.editCount;
+    const edits = this.edits();
+    const twinBad = this.twin ? this.twin.problemCounts().errors > this.twinErrors : false;
     set('review', edits > 0);
-    set('apply', !ro && edits > 0 && pc.errors === 0);
+    set('apply', !ro && edits > 0 && pc.errors === 0 && !twinBad);
+    set('hosts', true);
+    set('import', !ro);
     const apply = this.buttons.get('apply');
     if (apply) apply.setAttribute('title', pc.errors ? `Fix the ${plural(pc.errors, 'row')} with errors first` : edits ? '' : 'Nothing has changed');
     const draftEl = this.footer.firstChild as HTMLElement;
     draftEl.textContent = edits ? `Draft: ${plural(edits, 'edit')}${pc.errors ? ` · ${plural(pc.errors, 'row')} with errors` : ''}` : 'No changes yet';
-    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete') {
+    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hosts') {
       // a panel that shows the draft is drawn again; the focus stays on the field it was on
       const a = this.h.doc.activeElement as HTMLElement | null;
       const keep = a && this.sheetBox.contains(a) && a.id ? a.id : '';
@@ -276,6 +302,17 @@ class RulesetEditor {
       const again = keep ? (this.h.doc.getElementById(keep) as HTMLElement | null) : null;
       if (again) again.focus();
     }
+  }
+
+  private async importRows(): Promise<void> {
+    if (this.h.readOnly || !this.h.exchange) return;
+    if (this.edits() > 0) return this.say('Apply or discard the draft first: an import writes into the model and the editor opens again over it');
+    if (await this.h.exchange.import()) closeDialogWith(this.root, 'reload');
+  }
+
+  /** the edits of the draft and, with the hosts view, of the other ruleset's */
+  private edits(): number {
+    return this.draft.editCount + (this.twin ? this.twin.editCount : 0);
   }
 
   private ids(scope: Scope): string[] {
@@ -318,12 +355,22 @@ class RulesetEditor {
         }
         return;
       }
-      case 'undo':
-        if (this.draft.undo()) this.update();
+      case 'undo': {
+        const t = this.draft.undoTag;
+        if (this.draft.undo()) {
+          if (t && this.twin && this.twin.undoTag === t) this.twin.undo();
+          this.update();
+        }
         return;
-      case 'redo':
-        if (this.draft.redo()) this.update();
+      }
+      case 'redo': {
+        if (this.draft.redo()) {
+          const t = this.draft.undoTag;
+          if (t && this.twin && this.twin.redoTag === t) this.twin.redo();
+          this.update();
+        }
         return;
+      }
       case 'detail':
         return this.open('detail');
     }
@@ -405,9 +452,11 @@ class RulesetEditor {
     const b = this.sheetBox;
     while (b.firstChild) b.removeChild(b.firstChild);
     b.hidden = !this.sheet;
+    if (this.sheet) b.setAttribute('data-sheet', this.sheet);
+    else b.removeAttribute('data-sheet');
     if (!this.sheet) return;
     const d = this.h.doc;
-    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste' }[this.sheet];
+    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hosts: 'Hosts: names and addresses in the rows' }[this.sheet];
     const closeBtn = el(d, 'button', { type: 'button', class: 'mini', 'aria-label': 'Close this panel' }, ['Close']);
     closeBtn.addEventListener('click', () => this.close());
     b.appendChild(el(d, 'div', { class: 'rs-sheet-head' }, [el(d, 'strong', {}, [title]), closeBtn]));
@@ -428,6 +477,8 @@ class RulesetEditor {
         return this.detailSheet(body);
       case 'paste':
         return this.pasteSheet(body);
+      case 'hosts':
+        return this.hostsSheet(body);
       case 'delete':
         return this.scopeSheet(body, 'delete');
       case 'move':
@@ -493,28 +544,18 @@ class RulesetEditor {
 
   private reviewSheet(body: HTMLElement): void {
     const d = this.h.doc;
-    const df = this.draft.diff();
-    const li = (t: string): HTMLElement => el(d, 'li', {}, [t]);
-    body.appendChild(el(d, 'p', {}, [`${plural(df.added.length, 'row')} added, ${plural(df.removed.length, 'row')} removed, ${plural(df.changed.length, 'row')} changed, ${plural(df.moved.length, 'row')} moved. Nothing is in the model until Apply; Apply is one undo step.`]));
-    const ul = el(d, 'ul', { class: 'rs-review' });
-    const cap = 100;
-    let n = 0;
-    const room = (): boolean => n++ < cap;
-    for (const id of df.added) if (room()) ul.appendChild(li(`+ ${id} added`));
-    for (const id of df.removed) if (room()) ul.appendChild(li(`− ${id} removed`));
-    for (const c of df.changed) if (room()) ul.appendChild(li(`~ ${c.id}: ` + c.cells.map((x) => `${x.col} “${x.before}” → “${x.after}”`).join('; ')));
-    for (const id of df.moved) if (room()) ul.appendChild(li(`↕ ${id} moved`));
-    body.appendChild(ul);
-    if (n > cap) body.appendChild(el(d, 'p', { class: 'muted' }, [`…and ${n - cap} more.`]));
+    body.appendChild(el(d, 'p', {}, ['Nothing is in the model until Apply; Apply is one undo step.']));
+    body.appendChild(renderPlan(d, planBetween(this.h.spec, this.draft.base, this.draft.rows), { lead: `${this.h.spec.title}:` }));
+    if (this.twin && this.twin.editCount) body.appendChild(renderPlan(d, planBetween(this.twin.spec, this.twin.base, this.twin.rows), { lead: `${this.twin.spec.title} (changed by the hosts view):` }));
   }
 
   private confirmSheet(body: HTMLElement): void {
     const d = this.h.doc;
     const keep = el(d, 'button', { type: 'button', class: 'mini' }, ['Keep editing']);
-    const drop = el(d, 'button', { type: 'button', class: 'mini danger' }, [`Discard ${plural(this.draft.editCount, 'edit')}`]);
+    const drop = el(d, 'button', { type: 'button', class: 'mini danger' }, [`Discard ${plural(this.edits(), 'edit')}`]);
     keep.addEventListener('click', () => this.close());
     drop.addEventListener('click', () => closeDialogWith(this.root, 'cancel'));
-    body.appendChild(el(d, 'p', {}, [`The draft has ${plural(this.draft.editCount, 'edit')} that are not in the model. Discarding leaves the model as it is.`]));
+    body.appendChild(el(d, 'p', {}, [`The draft has ${plural(this.edits(), 'edit')} that are not in the model. Discarding leaves the model as it is.`]));
     body.appendChild(el(d, 'div', { class: 'rs-form' }, [keep, drop]));
   }
 
@@ -644,6 +685,211 @@ class RulesetEditor {
     void radios;
   }
 
+  // ------------------------------------------------------------ hosts
+
+  private hostLists(): HostList[] {
+    const out: HostList[] = [{ kind: this.h.spec.kind, rows: this.draft.rows }];
+    if (this.twin) out.push({ kind: this.twin.spec.kind, rows: this.twin.rows });
+    return out;
+  }
+
+  private hostEnv(): HostEnv {
+    if (this.h.hosts) return this.h.hosts;
+    const ctx = this.h.ctx;
+    return { ref: (t) => (ctx && ctx.host ? ctx.host(t) : null), owners: () => [] };
+  }
+
+  /** Write a plan into the draft(s) as ONE step: an Undo takes it back from both rulesets. */
+  private applyHostPlan(plan: HostPlan, what: string): void {
+    if (!plan.changes.length || this.h.readOnly) return;
+    const tag = {};
+    this.draft.replaceAll(applyChanges(this.h.spec.kind, this.draft.rows, plan.changes), tag);
+    if (this.twin) this.twin.replaceAll(applyChanges(this.twin.spec.kind, this.twin.rows, plan.changes), tag);
+    this.say(`${what}: ${plural(plan.changes.length, 'cell')} changed in the draft`);
+    this.update();
+    this.renderSheet();
+  }
+
+  /** What a plan would do, per ruleset, as the shared plan view; refusals and notes above it. */
+  private hostPreview(plan: HostPlan): HTMLElement {
+    const d = this.h.doc;
+    const box = el(d, 'div', { class: 'rs-preview', role: 'status', 'data-rs-hosts-preview': '' });
+    for (const r of plan.refused) box.appendChild(el(d, 'p', { class: 'rs-refused' }, ['Not possible: ' + r]));
+    for (const n of plan.notes) box.appendChild(el(d, 'p', { class: 'muted' }, [n]));
+    if (!plan.changes.length) {
+      if (!plan.refused.length) box.appendChild(el(d, 'p', { class: 'muted' }, ['Nothing chosen yet.']));
+      return box;
+    }
+    const drafts: Draft[] = this.twin ? [this.draft, this.twin] : [this.draft];
+    for (const dr of drafts) {
+      if (!plan.changes.some((c) => c.kind === dr.spec.kind)) continue;
+      box.appendChild(renderPlan(d, planBetween(dr.spec, dr.rows, applyChanges(dr.spec.kind, dr.rows, plan.changes)), { lead: `${dr.spec.title}:`, cap: 40 }));
+    }
+    return box;
+  }
+
+  private hostsSheet(body: HTMLElement): void {
+    const d = this.h.doc;
+    const lists = this.hostLists();
+    const env = this.hostEnv();
+    const uses = hostUsage(lists, env);
+    const ro = !!this.h.readOnly;
+    body.appendChild(el(d, 'p', { class: 'muted' }, [
+      `The hosts named in ${lists.map((l) => (l.kind === 'nat_rules' ? 'the NAT rules' : 'the communication matrix')).join(' and ')} of ${this.h.device}. Rename host changes names only, Change address changes address cells only; each is previewed first and goes into the draft as one step (Undo takes it back, Apply writes it). A host is never merged with another by its name or its address alone.`,
+    ]));
+    // the list of hosts
+    const find = el(d, 'input', { type: 'search', id: 'rs-hosts-find', class: 'rs-search', 'aria-label': 'Find a host', placeholder: 'Find a host…', autocomplete: 'off' }) as HTMLInputElement;
+    const listBox = el(d, 'div', { class: 'rs-hosts-list', role: 'listbox', 'aria-label': 'Hosts' });
+    const detail = el(d, 'div', { class: 'rs-hosts-detail', 'data-rs-hosts-detail': '' });
+    const state = this.hostState;
+    const shape = (a: AddrUse): string => (a.shape === 'exact' ? 'exact' : a.shape === 'prefix' ? 'prefix' : a.shape === 'any' ? 'ANY' : a.shape);
+    const roleName = (a: AddrUse): string => ({ 's-ip': 'source address', 'd-ip': 'destination address', 'nat-ip': 'public NAT address', 'translation-ip': 'translation target' }[a.role]);
+    const drawList = (): void => {
+      while (listBox.firstChild) listBox.removeChild(listBox.firstChild);
+      const f = find.value.trim().toLowerCase();
+      const shown = uses.filter((u) => !f || u.label.toLowerCase().indexOf(f) >= 0 || u.addresses.some((a) => a.value.toLowerCase().indexOf(f) >= 0));
+      for (const u of shown.slice(0, 200)) {
+        const n = u.rows.communication_matrix.length + u.rows.nat_rules.length;
+        const b = el(d, 'button', { type: 'button', role: 'option', class: 'rs-host' + (state.label === u.label ? ' on' : ''), 'aria-selected': state.label === u.label ? 'true' : 'false', 'data-host': u.label }, [
+          el(d, 'span', { class: 'mono' }, [u.label]),
+          ` · ${plural(n, 'row')}${u.model ? ' · ' + u.model.kind : ''}${u.conflict ? ' · conflict' : ''}`,
+        ]);
+        b.addEventListener('click', () => {
+          state.label = u.label;
+          state.pick = new Set();
+          drawList();
+          drawDetail();
+        });
+        listBox.appendChild(b);
+      }
+      if (shown.length > 200) listBox.appendChild(el(d, 'p', { class: 'muted' }, [`…and ${shown.length - 200} more: narrow the search.`]));
+      if (!shown.length) listBox.appendChild(el(d, 'p', { class: 'muted' }, [uses.length ? 'No host matches.' : 'No row names a host yet.']));
+    };
+    const drawDetail = (): void => {
+      while (detail.firstChild) detail.removeChild(detail.firstChild);
+      const u = uses.find((x) => x.label === state.label);
+      if (!u) {
+        detail.appendChild(el(d, 'p', { class: 'muted' }, ['Choose a host to see where it is used.']));
+        return;
+      }
+      detail.appendChild(el(d, 'h4', {}, [u.label]));
+      detail.appendChild(el(d, 'p', {}, [`Used in ${plural(u.rows.communication_matrix.length, 'matrix row')}${this.twin || this.h.spec.kind === 'nat_rules' ? ` and ${plural(u.rows.nat_rules.length, 'NAT rule')}` : ''}${u.model ? `; the model's ${u.model.kind}${u.model.addresses ? ' with ' + u.model.addresses.join(', ') : u.model.cidr ? ' ' + u.model.cidr : ''}` : '; a free label'}.`]));
+      if (u.conflict) detail.appendChild(el(d, 'p', { class: 'rs-refused', role: 'alert', 'data-rs-conflict': '' }, ['Conflict: ' + u.conflict]));
+      // Rename host
+      const nn = el(d, 'input', { type: 'text', id: 'rs-host-new', class: 'mono', 'aria-label': 'New name', placeholder: 'new name', value: state.rename, maxlength: '200' }) as HTMLInputElement;
+      const rpv = el(d, 'div', {});
+      const rb = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'host-rename' }, ['Rename host in the draft']) as HTMLButtonElement;
+      const drawRename = (): void => {
+        state.rename = nn.value;
+        const pl = planRename(lists, env, u.label, nn.value);
+        while (rpv.firstChild) rpv.removeChild(rpv.firstChild);
+        if (nn.value.trim() !== '') rpv.appendChild(this.hostPreview(pl));
+        rb.disabled = ro || !pl.changes.length;
+        rb.onclick = () => {
+          state.rename = '';
+          this.applyHostPlan(pl, `Renamed ${u.label}`);
+        };
+      };
+      nn.addEventListener('input', drawRename);
+      detail.appendChild(el(d, 'fieldset', { class: 'rs-fs' }, [el(d, 'legend', {}, ['Rename host (names only; addresses stay)']), el(d, 'div', { class: 'rs-form' }, [nn, rb]), rpv]));
+      // Change address
+      const fs = el(d, 'fieldset', { class: 'rs-fs' }, [el(d, 'legend', {}, ['Change address (address cells only; names stay)'])]);
+      if (!u.addresses.length) fs.appendChild(el(d, 'p', { class: 'muted' }, ['No row writes an address next to this host.']));
+      const keyOf = (a: AddrUse): string => `${a.role}\u0000${a.value}`;
+      for (const a of u.addresses) {
+        const id = `rs-addr-${u.addresses.indexOf(a)}`;
+        const cb = el(d, 'input', { type: 'checkbox', id, 'data-addr': keyOf(a) }) as HTMLInputElement;
+        cb.checked = state.pick.has(keyOf(a));
+        cb.addEventListener('change', () => {
+          if (cb.checked) state.pick.add(keyOf(a));
+          else state.pick.delete(keyOf(a));
+          drawAddr();
+        });
+        fs.appendChild(el(d, 'label', { class: 'rs-chk', for: id }, [cb, ' ', el(d, 'span', { class: 'mono' }, [a.value]), ` · ${roleName(a)} · ${shape(a)} · ${plural(a.cells.length, 'cell')}`]));
+      }
+      const na = el(d, 'input', { type: 'text', id: 'rs-addr-new', class: 'mono', 'aria-label': 'New address', placeholder: 'new address', value: state.addr, maxlength: '64' }) as HTMLInputElement;
+      const apv = el(d, 'div', {});
+      const ab = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'host-address' }, ['Change address in the draft']) as HTMLButtonElement;
+      const drawAddr = (): void => {
+        state.addr = na.value;
+        const chosen = u.addresses.filter((a) => state.pick.has(keyOf(a)));
+        while (apv.firstChild) apv.removeChild(apv.firstChild);
+        const pl = planAddress(lists, chosen, na.value);
+        if (chosen.length) apv.appendChild(this.hostPreview(pl));
+        ab.disabled = ro || !pl.changes.length;
+        ab.onclick = () => {
+          state.addr = '';
+          state.pick = new Set();
+          this.applyHostPlan(pl, 'Changed an address');
+        };
+      };
+      na.addEventListener('input', drawAddr);
+      if (u.addresses.length) fs.appendChild(el(d, 'div', { class: 'rs-form' }, [na, ab]));
+      fs.appendChild(apv);
+      detail.appendChild(fs);
+      drawRename();
+      drawAddr();
+    };
+    find.addEventListener('input', drawList);
+    body.appendChild(find);
+    body.appendChild(el(d, 'div', { class: 'rs-hosts' }, [listBox, detail]));
+    // proposed matches for host cells that hold only an address
+    const props = proposeMatches(lists, env);
+    if (props.length) body.appendChild(this.matchesBox(props, lists, env));
+    drawList();
+    drawDetail();
+  }
+
+  /** The hosts view's selection, kept while its panel is drawn again. */
+  private hostState: { label: string; pick: Set<string>; rename: string; addr: string } = { label: '', pick: new Set(), rename: '', addr: '' };
+
+  /** Host cells that hold only an address: each gets the devices that hold it; the person ticks the ones to change. */
+  private matchesBox(props: Proposal[], lists: HostList[], _env: HostEnv): HTMLElement {
+    const d = this.h.doc;
+    void _env;
+    const box = el(d, 'fieldset', { class: 'rs-fs', 'data-rs-matches': '' }, [el(d, 'legend', {}, [`Names for addresses (${props.length})`])]);
+    box.appendChild(el(d, 'p', { class: 'muted' }, ['These host cells hold an address instead of a name. A model device that holds the address is proposed; nothing is preselected unless exactly one device holds it, and nothing changes until you tick it and confirm.']));
+    const picks = props.map((p) => ({ p, on: false, name: p.candidates.length === 1 ? p.candidates[0] : '' }));
+    const out = el(d, 'div', {});
+    const pv = el(d, 'div', {});
+    const go = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'host-match' }, ['Use the ticked names in the draft']) as HTMLButtonElement;
+    const redraw = (): void => {
+      const chosen = picks.filter((x) => x.on).map((x) => ({ proposal: x.p, name: x.name }));
+      const pl = planMatches(chosen);
+      while (pv.firstChild) pv.removeChild(pv.firstChild);
+      if (chosen.length) pv.appendChild(this.hostPreview(pl));
+      go.disabled = !!this.h.readOnly || !pl.changes.length;
+      go.onclick = () => this.applyHostPlan(pl, 'Named addresses');
+    };
+    picks.slice(0, 100).forEach((x, i) => {
+      const id = `rs-match-${i}`;
+      const cb = el(d, 'input', { type: 'checkbox', id, 'data-match': x.p.cell.id }) as HTMLInputElement;
+      cb.addEventListener('change', () => {
+        x.on = cb.checked;
+        redraw();
+      });
+      const kids: Array<Node | string> = [cb, ` ${x.p.cell.id} ${x.p.cell.col}: `, el(d, 'span', { class: 'mono' }, [x.p.literal]), ' → '];
+      if (x.p.candidates.length > 1) {
+        const sel = el(d, 'select', { 'aria-label': `Which device holds ${x.p.literal}`, 'data-match-pick': x.p.cell.id }, [el(d, 'option', { value: '' }, ['choose…']), ...x.p.candidates.map((c) => el(d, 'option', { value: c }, [c]))]) as HTMLSelectElement;
+        sel.addEventListener('change', () => {
+          x.name = sel.value;
+          redraw();
+        });
+        kids.push(sel, ' (several devices hold it: decide)');
+      } else if (x.p.candidates.length === 1) kids.push(el(d, 'span', { class: 'mono' }, [x.p.candidates[0]]));
+      else kids.push('no device in the model holds it: stays as it is');
+      if (x.p.candidates.length === 0) cb.disabled = true;
+      out.appendChild(el(d, 'label', { class: 'rs-chk', for: id }, kids));
+    });
+    if (props.length > 100) out.appendChild(el(d, 'p', { class: 'muted' }, [`…and ${props.length - 100} more after these are done.`]));
+    box.appendChild(out);
+    box.appendChild(pv);
+    box.appendChild(el(d, 'div', { class: 'rs-form' }, [go]));
+    void lists;
+    redraw();
+    return box;
+  }
+
   // ------------------------------------------------------------ ending
 
   /** Esc, ×: the inner thing first (a cell edit, a panel), then the draft's question. */
@@ -656,7 +902,7 @@ class RulesetEditor {
       this.close();
       return false;
     }
-    if (this.draft.dirty) {
+    if (this.edits() > 0) {
       this.open('confirm');
       return false;
     }
@@ -673,15 +919,17 @@ class RulesetEditor {
       this.message = 'The model changed since the editor opened: close it and open it again.';
       return this.update();
     }
-    const edits = this.draft.editCount;
+    const edits = this.edits();
     if (!edits || this.draft.problemCounts().errors) return;
-    this.h.apply(this.draft.rows.slice(), `Edit ${this.h.spec.title.toLowerCase()} of ${this.h.device} (${plural(edits, 'change')})`);
+    if (this.twin && this.twin.problemCounts().errors > this.twinErrors) return;
+    const both = !!this.twin && this.twin.editCount > 0;
+    this.h.apply(this.draft.rows.slice(), `Edit ${both ? 'the rulesets' : this.h.spec.title.toLowerCase()} of ${this.h.device} (${plural(edits, 'change')})`, both && this.twin ? this.twin.rows.slice() : undefined);
     closeDialogWith(this.root, 'applied');
   }
 }
 
 /** Open the editor; resolves 'applied' (the host wrote the rows) or 'cancelled' (nothing was written). */
-export async function openRulesetEditor(h: RulesetEditorHost): Promise<'applied' | 'cancelled'> {
+export async function openRulesetEditor(h: RulesetEditorHost): Promise<'applied' | 'cancelled' | 'reload'> {
   const ed = new RulesetEditor(h);
   const answer = await h.dialog({
     title: `${h.spec.title} — ${h.device}`,
@@ -691,5 +939,5 @@ export async function openRulesetEditor(h: RulesetEditorHost): Promise<'applied'
     focus: '.rs-cell[tabindex="0"]',
     confirmCancel: () => ed.confirmCancel(),
   });
-  return answer === 'applied' ? 'applied' : 'cancelled';
+  return answer === 'applied' ? 'applied' : answer === 'reload' ? 'reload' : 'cancelled';
 }
