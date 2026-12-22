@@ -6,7 +6,8 @@
  * never builds YAML. Values are written as the catalog types them (`settingNode`).
  */
 import type { ModelDoc } from './document';
-import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingValue, SettingsDevice, SettingsModel, effectiveSettings, sameValue } from '../model/settings-catalog';
+import { CATEGORIES, CustomRole, EffectiveValue, LocalUser, SETTINGS, SettingValue, SettingsDevice, SettingsModel, catalogSetting, effectiveSettings, holdsLiteralSecret, sameValue } from '../model/settings-catalog';
+import { isSecretRef, literalSecretIn } from '../model/secret-ref';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { YMap, YNode, boolNode, cloneNode, mapNode, numNode, seqNode, strNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
@@ -68,10 +69,31 @@ const idPath = (id: string): [string, string] => {
 const CAT_ORDER = CATEGORIES.map((c) => c.id as string);
 const nameOrder = (cat: string): string[] => SETTINGS.filter((s) => s.category === cat).map((s) => idPath(s.id)[1]);
 
-/** Set a setting (or with undefined reset it: inherited or not stated again); empty maps go with the last key. */
+/** Is a custom setting of type secret (read from the YAML: `custom_settings` with `type: secret`)? */
+function customSecret(doc: ModelDoc, id: string): boolean {
+  const l = doc.get(['custom_settings']);
+  if (!l || l.kind !== 'seq' || id.indexOf('custom.') !== 0) return false;
+  return l.items.some((n) => {
+    if (n.kind !== 'map' || idOf(n) !== id.slice(7)) return false;
+    const t = n.entries.get('type');
+    return !!t && t.value.kind === 'scalar' && String(t.value.value) === 'secret';
+  });
+}
+
+
+/**
+ * Set a setting (or with undefined reset it: inherited or not stated again); empty maps go with the last key.
+ * False, and nothing written, for a secret written as text where a reference belongs (it-security: a typed password
+ * never reaches the model file).
+ */
 export function setSetting(doc: ModelDoc, t: SettingsTarget, id: string, value: SettingValue | undefined): boolean {
   const owner = targetPath(doc, t);
   if (!owner) return false;
+  if (value !== undefined) {
+    const def = catalogSetting(id);
+    if (def && holdsLiteralSecret(def, value)) return false;
+    if (!def && customSecret(doc, id) && holdsLiteralSecret({ type: { kind: 'secret' } }, value)) return false;
+  }
   const [cat, name] = idPath(id);
   const sp: Path = owner.concat('settings');
   doc.change(
@@ -325,6 +347,8 @@ const userNode = (u: LocalUser): YMap => {
 export function setUser(doc: ModelDoc, t: { device: string } | { profile: 'config'; id: string }, name: string, user: LocalUser | null): boolean {
   const owner = targetPath(doc, t);
   if (!owner) return false;
+  // a password or key typed as text is refused: only a reference is written (decision 7)
+  if (user && user.secret !== undefined && !isSecretRef(user.secret)) return false;
   doc.change(
     user ? `Set user ${user.name}` : `Delete user ${name}`,
     () => {
@@ -350,6 +374,8 @@ export function setUser(doc: ModelDoc, t: { device: string } | { profile: 'confi
 /** Add or replace (same id) a custom role, or with null delete it. False: an id of a built-in role. */
 export function setRole(doc: ModelDoc, id: string, role: CustomRole | null): boolean {
   if (['admin', 'network-engineer', 'security-admin', 'operator', 'auditor', 'read-only'].indexOf(id) >= 0) return false;
+  // a vendor hint that writes a secret as text is refused
+  if (role && Array.from(role.hints.values()).some((h) => literalSecretIn(h, 'config').length > 0)) return false;
   doc.change(
     role ? `Set role ${role.id}` : `Delete role ${id}`,
     () => {

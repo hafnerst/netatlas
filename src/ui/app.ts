@@ -41,7 +41,7 @@ import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
 import { svgToVectors } from './vector-walk';
 import type { VectorPicture } from '../model/vector-picture';
 import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
-import { buildDeviceConfig, deviceErrors } from '../analysis/device-config';
+import { buildDeviceConfig, deviceErrorScopes, deviceErrors } from '../analysis/device-config';
 import { deviceConfigYaml } from '../editor/device-config-yaml';
 import { deviceConfigDialog } from './device-config-dialog';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
@@ -7433,7 +7433,8 @@ export class App {
   async exportDeviceConfig(id: string): Promise<boolean> {
     if (!this.session || !this.mdoc) return false;
     const model = this.session.model;
-    const errors = deviceErrors(this.mdoc.errors, model.devices.map((d) => d.id), id);
+    const dev = model.index.devices.get(id);
+    const errors = deviceErrors(this.mdoc.errors, model.devices.map((d) => d.id), id, dev ? deviceErrorScopes(model, dev) : []);
     const res = buildDeviceConfig(model, id, { errors });
     const name = `${pictureBaseName(this.mdoc.fileName)}-${safeFileNamePart(id)}-device-config.yaml`;
     const pick = await this.dialog(deviceConfigDialog(this.doc, res, name));

@@ -10,6 +10,7 @@ import { CATEGORIES, EffectiveValue, SettingValue, SettingsDevice, SettingsModel
 import type { Device, Interface, Model } from '../model/types';
 import { deviceInterfaces } from '../model/types';
 import type { DcObj, DcValue } from './device-config';
+import { isSecretRef, literalSecretIn } from '../model/secret-ref';
 
 const o = (entries: Array<[string, DcValue]>, notes?: Map<string, string>): DcObj => (notes && notes.size ? { entries, notes } : { entries });
 
@@ -45,10 +46,12 @@ function passthrough(blocks: Array<Map<string, Map<string, string>> | undefined>
     if (!b) continue;
     for (const [vendor, kv] of b) {
       const m = out.get(vendor) || new Map<string, string>();
-      for (const [k, v] of kv) m.set(k, v);
+      // validation keeps no secret written as text; checked again here, so the export never writes one
+      for (const [k, v] of kv) if (!literalSecretIn(k + ' ' + v, 'config').length) m.set(k, v);
       out.set(vendor, m);
     }
   }
+  for (const [v, m] of out) if (!m.size) out.delete(v);
   if (!out.size) return undefined;
   const vendors = Array.from(out.keys()).sort();
   return o(
@@ -80,7 +83,7 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
         'users',
         users.map((u) => {
           const e: Array<[string, DcValue]> = [['name', u.user.name], ['role', u.user.role], ['auth', u.user.auth]];
-          if (u.user.secret) e.push(['secret', u.user.secret]);
+          if (u.user.secret && isSecretRef(u.user.secret)) e.push(['secret', u.user.secret]);
           return o(e, origins ? new Map([['name', originText(u.origin)]]) : undefined);
         }),
       ]);
@@ -91,7 +94,8 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
         if (!r) continue;
         const e: Array<[string, DcValue]> = [['id', r.id], ['builtin', r.builtin], ['permissions', r.permissions.slice()]];
         const hints = Array.from(r.hints.keys()).sort();
-        if (hints.length) e.push(['vendor_hints', o(hints.map((h) => [h, r.hints.get(h) as string] as [string, DcValue]))]);
+        const shown = hints.filter((h) => !literalSecretIn(r.hints.get(h) as string, 'config').length);
+        if (shown.length) e.push(['vendor_hints', o(shown.map((h) => [h, r.hints.get(h) as string] as [string, DcValue]))]);
         roles.push(o(e));
       }
       if (roles.length) out.entries.push(['roles', roles]);
