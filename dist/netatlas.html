@@ -18920,7 +18920,7 @@ if (c.securityGateway)
 return policyDenied(w, dev, inPort, outPort, notes);
 if (c.inspection && (c.inline || c.passThrough))
 return inspectionDenied(w, dev, notes);
-return c.firewallPolicy ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
+return c.firewallPolicy || (0, policy_1.filtersBridged)(dev) ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
 }
 function networkPolicyDenied(w, dev, inIface, outIface, notes) {
 if (!(0, policy_1.policyKind)(w.model, dev))
@@ -20791,6 +20791,7 @@ __defs["analysis/policy"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.policyKind = policyKind;
 exports.unstatedWhy = unstatedWhy;
+exports.filtersBridged = filtersBridged;
 exports.policyStateful = policyStateful;
 exports.policyDecision = policyDecision;
 exports.undecided = undecided;
@@ -20821,6 +20822,10 @@ return `${dev.id}'s policy has no default action`;
 if (dev.commMatrix && dev.commMatrix.length)
 return `${dev.id} has rows but no policy (enabled, default action)`;
 return `${dev.id} has no policy written`;
+}
+function filtersBridged(dev) {
+const c = (0, capabilities_1.capabilities)(dev);
+return c.switchFeatures && !c.l3Forward && !c.firewallPolicy;
 }
 function policyStateful(dev, fwStateful) {
 if (dev.policy && dev.policy.stateful !== undefined)
@@ -37138,6 +37143,7 @@ exports.appAddress = appAddress;
 exports.egressSource = egressSource;
 exports.checkCommunication = checkCommunication;
 exports.commText = commText;
+const policy_1 = __req("analysis/policy");
 const endpoint_order_1 = __req("analysis/endpoint-order");
 const applications_1 = __req("model/applications");
 const ip_1 = __req("model/ip");
@@ -37575,7 +37581,7 @@ lacks.push(u.by);
 for (const h of p.hops)
 for (const l2 of h.l2) {
 const d = model.index.devices.get(l2);
-if (d && ((0, capabilities_1.capabilities)(d).securityGateway || ((0, capabilities_1.capabilities)(d).inspection && (0, inspection_1.inspectionList)(model, l2).length)))
+if (d && ((0, capabilities_1.capabilities)(d).securityGateway || ((0, capabilities_1.capabilities)(d).inspection && (0, inspection_1.inspectionList)(model, l2).length) || ((0, policy_1.filtersBridged)(d) && (0, policy_1.policyKind)(model, d))))
 filters.add(l2);
 }
 }
@@ -39806,8 +39812,8 @@ function noRules(dev) {
 const caps = (0, capabilities_1.capabilities)(dev);
 if (caps.securityGateway)
 return `"${dev.id}" is a Security gateway: its Domain separation is its policy (services.separation)`;
-if ((0, capabilities_1.deviceRoutingRole)(dev) !== 'router' && !caps.firewallPolicy)
-return `"${dev.id}" forwards no IP: rules apply on a router, a Layer 3 switch or a firewall`;
+if ((0, capabilities_1.deviceRoutingRole)(dev) !== 'router' && !caps.firewallPolicy && !caps.switchFeatures)
+return `"${dev.id}" forwards no IP: rules apply on a router, a switch or a firewall`;
 return null;
 }
 function readRows(r, c, kind, n, path) {
@@ -39851,7 +39857,7 @@ dev.commMatrix = entry.cm.map((x) => x.row);
 }
 if (!(0, reader_1.isNull)(natn)) {
 if (why || !(0, capabilities_1.capabilities)(dev).l3Forward)
-c.error(natn, dpath + '.nat_rules', `${why || `"${dev.id}" routes nothing: NAT rules apply on a device that routes`}; delete "nat_rules"`);
+c.error(natn, dpath + '.nat_rules', `${why || ((0, capabilities_1.capabilities)(dev).switchFeatures ? `"${dev.id}" is a Layer 2 switch: it translates nothing (NAT rules need a device that routes — tick Supports Layer 3, or put the rules on the router)` : `"${dev.id}" routes nothing: NAT rules apply on a device that routes`)}; delete "nat_rules"`);
 else {
 entry.nat = readRows(r, c, 'nat_rules', natn, dpath + '.nat_rules');
 entry.natNode = natn;
@@ -43073,7 +43079,7 @@ steps: [
 'Without a written `cost` on a relation, the IGPs cost a link as real devices do: OSPF 100 Mbit/s ÷ the port’s speed (at least 1), IS-IS 10, EIGRP its composite metric from bandwidth and delay; RIP counts hops. Up to 4 equal-cost paths are used (a device’s `max_paths` changes that). A written `cost` (or `distance`) wins.',
 '**Routing policy** (a collapsed line on BGP, OSPF, IS-IS, EIGRP and RIP) says what the device advertises: by default every connected network, else the prefixes under **Advertise**; a **Default route** (always, or only while it has one); what it **Redistributes**; and the ordered **Import** and **Export** rules (**+ permit rule**, **+ deny rule**; action, prefix, peer, the lengths and BGP’s local preference or prepend under **More**). The first matching rule decides; a route no rule matches is denied. OSPF and IS-IS flood what they learn: they have **Import** rules only, which decide what the router installs.',
 ],
-notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, Layer 3 switch or firewall has an **ACL / firewall policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose (enabled, one filter group *all* bound inbound everywhere). Its **Communication matrix** lists its rows in order (id, action, addresses, protocol, port, direction; the other fields under **More**, each explained in its tooltip): the first row that decides wins, else the default action. **Enabled** no: it filters nothing, its rows are kept; not stated: its traffic is not evaluated. The **NAT rules** card lists a routing device’s NAT rows the same way. An empty field is never ANY: the row is not evaluated until it is filled in. The path trace, the checks, the design report and the simulation decide by the same rows and name the row that decided; what is not evaluated (a firewall without a policy, DENY_REDIRECT, a row with an empty field) passes in the simulation, marked, and is indeterminate in the checks. A firewall without a policy offers **Propose rows from relations…**: the rows that would permit what the model’s relations carry through it, each to review and tick; the ticked ones are added with a policy (enabled, default deny), in one undo step. Nothing is added by itself.'],
+notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, a switch (Layer 2 or Layer 3) or a firewall has an **ACL / firewall policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose (enabled, one filter group *all* bound inbound everywhere). Its **Communication matrix** lists its rows in order (id, action, addresses, protocol, port, direction; the other fields under **More**, each explained in its tooltip): the first row that decides wins, else the default action. **Enabled** no: it filters nothing, its rows are kept; not stated: its traffic is not evaluated. The **NAT rules** card lists a routing device’s NAT rows the same way. An empty field is never ANY: the row is not evaluated until it is filled in. The path trace, the checks, the design report and the simulation decide by the same rows and name the row that decided; what is not evaluated (a firewall without a policy, DENY_REDIRECT, a row with an empty field) passes in the simulation, marked, and is indeterminate in the checks. On a Layer 2 switch the rows decide the IP traffic it bridges, its ports as ingress and egress, and **Stateful** is a toggle, off by default. A firewall or Layer 2 switch without a policy offers **Propose rows from relations…**: the rows that would permit what the model’s relations carry through it, each to review and tick; the ticked ones are added with a policy (enabled, default deny), in one undo step. Nothing is added by itself.'],
 figures: [['protocols', 'r3’s Protocols card: the suggestion to enable OSPF, BGP with its AS number, and Enable a protocol.']],
 },
 {
@@ -44170,8 +44176,8 @@ not: 'policy-based routing, MPLS label forwarding, multicast forwarding (the sim
 {
 id: 'policy',
 name: 'ACL / firewall policy',
-does: 'One engine for the path trace, the checks, the design report and the simulation: a router’s, Layer 3 switch’s or firewall’s communication matrix in its order (addresses, ports, protocol — TCP, UDP, ICMP type and code, IPV4 / IPV6, the others by number —, ingress, egress, filter groups, UNI / BI), the first row that decides, else the explicit default action; ACCEPT, DENY, REJECT and their _LOG forms, LOG_ONLY (logged, the next row decides), INSPECT (passed and marked); the row that decided named by its id, also for the packets of relations and tunnels through it. A firewall’s routed multicast by its rows when its policy is enabled.',
-not: 'DENY_REDIRECT, a row with an empty or invalid matching field, a policy not stated (a firewall without one, enabled not written): not evaluated — passed and marked, indeterminate statically (reached is not allowed); the inspection INSPECT asks for; a row by source port for a trace (the simulation decides it per packet); a return decision statically; priority, bandwith and max-latency (planning information); application identification, TLS inspection, user identities, VLAN ACLs.',
+does: 'One engine for the path trace, the checks, the design report and the simulation: a router’s, switch’s (a Layer 2 switch’s for what it bridges, port to port) or firewall’s communication matrix in its order (addresses, ports, protocol — TCP, UDP, ICMP type and code, IPV4 / IPV6, the others by number —, ingress, egress, filter groups, UNI / BI), the first row that decides, else the explicit default action; ACCEPT, DENY, REJECT and their _LOG forms, LOG_ONLY (logged, the next row decides), INSPECT (passed and marked); the row that decided named by its id, also for the packets of relations and tunnels through it. A firewall’s routed multicast by its rows when its policy is enabled.',
+not: 'DENY_REDIRECT, a Layer 2 switch’s REJECT as an answer (it drops), a row with an empty or invalid matching field, a policy not stated (a firewall without one, enabled not written): not evaluated — passed and marked, indeterminate statically (reached is not allowed); the inspection INSPECT asks for; a row by source port for a trace (the simulation decides it per packet); a return decision statically; priority, bandwith and max-latency (planning information); application identification, TLS inspection, user identities, VLAN ACLs.',
 },
 {
 id: 'communication',
@@ -51300,6 +51306,7 @@ const inspection_1 = __req("analysis/inspection");
 const capabilities_1 = __req("model/capabilities");
 const separation_1 = __req("analysis/sim/separation");
 const separation_2 = __req("analysis/separation");
+const policy_1 = __req("analysis/policy");
 const nat_1 = __req("analysis/nat");
 exports.REASSEMBLY_MS = 30000;
 exports.STORM_ROUNDS = 6;
@@ -53164,9 +53171,13 @@ if (cp && to.indexOf(cp) < 0)
 to = to.concat([cp]);
 }
 }
+const l2acl = from !== null && !wire && !!frame.ip && (0, policy_1.filtersBridged)(sd.dev) && !!(0, policy_1.policyKind)(this.model, sd.dev) && !!this.protocols && !!this.protocols.filter;
+const portOf = (id) => ({ device: sd.id, id, kind: 'routed', addrs: [], vrf: '', vlan, ports: [id], mac: '', macSimulated: true });
 for (const bp of to) {
 const c = (0, net_1.carries)(bp.vlans, vlan);
 if (!c || this.blocked(sd.id, bp.id, vlan) || this.tunneledNet(sd, bp.id))
+continue;
+if (l2acl && this.protocols && this.protocols.filter && frame.ip && !this.protocols.filter(sd.id, frame.ip, portOf(from), portOf(bp.id)))
 continue;
 const up = bp.members.filter((m) => this.portUp(sd.id, m) && this.memberReady(sd.id, m) && this.cabledOrBoundary(sd.id, m));
 if (!up.length)
@@ -65339,8 +65350,9 @@ const why0 = d.permit ? 'it belongs to no session it knows (a stateful policy)' 
 const fwAct = (0, capabilities_1.capabilities)(dd).firewallPolicy ? this.e.params.get('fw-action', dev) : null;
 const reject = d.permit ? !!fwAct && fwAct.value === 'reject' : d.byDefault ? !!fwAct && fwAct.value === 'reject' : !!d.reject;
 const decided = this.e.causeOf({ kind: 'policy', policy: { device: dev, action: reject ? 'reject' : 'deny', rule: d.permit ? undefined : d.ruleId, ruleText: d.permit ? 'no session (stateful)' : d.ruleText, byDefault: !d.permit && d.byDefault, text: why0 } }, pkt);
-this.e.note('drop', logProto, dev, '', reject ? 'rejected' : 'dropped', '', `${dev} ${reject ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}`, this.e.now, undefined, { cause: decided });
-if (reject) {
+const silent = reject && !!dd && (0, policy_1.filtersBridged)(dd);
+this.e.note('drop', logProto, dev, '', reject && !silent ? 'rejected' : 'dropped', '', `${dev} ${reject && !silent ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}${silent ? ' — a REJECT, but a Layer 2 switch sends no reset or ICMP error of its own: dropped' : ''}`, this.e.now, undefined, { cause: decided });
+if (reject && !silent) {
 if (proto === 'tcp') {
 this.rstFor(dev, pkt, `rejected by ${dev}`, pkt.dst, { reason: 'policy', cause: decided });
 }
@@ -87758,6 +87770,7 @@ exports.Editor = void 0;
 exports.nameControls = nameControls;
 const ruleset_1 = __req("model/ruleset");
 const relation_rows_1 = __req("analysis/relation-rows");
+const policy_1 = __req("analysis/policy");
 const propose_ui_1 = __req("ui/propose-ui");
 const document_1 = __req("editor/document");
 const routing_policy_1 = __req("model/routing-policy");
@@ -89633,13 +89646,13 @@ return card;
 }
 netPolicyGroup(devIndex, d) {
 const caps = (0, capabilities_1.capabilities)(d);
-if (caps.securityGateway || ((0, capabilities_1.deviceRoutingRole)(d) !== 'router' && !caps.firewallPolicy))
+if (caps.securityGateway || ((0, capabilities_1.deviceRoutingRole)(d) !== 'router' && !caps.firewallPolicy && !caps.switchFeatures))
 return null;
 const pp = ['devices', devIndex, 'policy'];
 const pol = d.policy;
 const key = `np:${d.id}`;
 const rows = d.commMatrix ? d.commMatrix.length : 0;
-const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
+const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : (0, policy_1.filtersBridged)(d) ? 'none: it forwards everything it bridges' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
 const summary = `${state}${rows ? ` · ${rows} row${rows === 1 ? '' : 's'}` : ''}`;
 const box = this.e('details', { class: 'rp-box np-box', 'data-card': key, 'data-np': d.id }, [this.e('summary', {}, [`ACL / firewall policy · ${summary}`])]);
 if (this.open.has(key) || this.doc.issuesAt(pp).length || this.doc.issuesAt(['devices', devIndex, 'communication_matrix']).length)
@@ -89651,6 +89664,12 @@ box.appendChild(this.field('Start a policy', sel, pp, 'Its default action decide
 else {
 box.appendChild(this.field('Enabled', this.selectEl(pp.concat('enabled'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('enabled')) || '', 'not stated'), pp.concat('enabled'), 'No: it filters nothing (the rows are kept). Not stated: not evaluated.'));
 box.appendChild(this.field('Default action', this.selectEl(pp.concat('default_action'), 'text', '', ['allow', 'deny'], this.doc.text(pp.concat('default_action')) || '', 'Select…'), pp.concat('default_action'), 'What no row decides gets.'));
+if ((0, policy_1.filtersBridged)(d)) {
+const on = this.doc.text(pp.concat('stateful')) === 'true';
+const tg = this.e('button', { type: 'button', class: 'mini dhcp-switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'data-act': 'pol-stateful', 'data-p': J(pp.concat('stateful')), title: on ? 'Turn sessions off: each packet is checked alone (the default)' : 'Turn sessions on: replies of permitted flows pass back by their session' }, ['Stateful ', this.e('span', { class: 'dhcp-state' }, [on ? 'on' : 'off'])]);
+box.appendChild(this.field('Stateful', tg, pp.concat('stateful'), 'Off (the default): each packet is checked alone, a reply needs its own row. On: replies pass by their session.'));
+}
+else
 box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
 const zn = this.doc.get(pp.concat('zones'));
 const zones = zn && zn.kind === 'seq' ? zn.items : [];
@@ -89681,7 +89700,7 @@ gbox.appendChild(row);
 gbox.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp.concat('filter_groups')), 'data-what': 'filter group' }, ['+ filter group'])]));
 box.appendChild(gbox);
 }
-if (!pol && caps.firewallPolicy)
+if (!pol && (caps.firewallPolicy || (0, policy_1.filtersBridged)(d)))
 box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review and tick' }, ['Propose rows from relations…'])]));
 box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
 if (pol)
@@ -94541,6 +94560,12 @@ doc.addRulesetRow(Number(p[1]), kind);
 this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
 return true;
 }
+case 'pol-stateful': {
+const on = doc.text(p) === 'true';
+doc.setYesNo(p, on ? '' : 'true');
+this.host.changed(on ? 'Stateful off: each packet is checked alone.' : 'Stateful on: replies pass by their session.');
+return true;
+}
 case 'rs-propose': {
 const m = doc.result.model;
 const dev = btn.getAttribute('data-dev');
@@ -94751,6 +94776,21 @@ continue;
 const places = [];
 for (const p of tr.paths)
 p.hops.forEach((h, k) => {
+if (h.l2.indexOf(fw) >= 0) {
+const ports = [];
+for (const id of h.links) {
+const l = model.index.links.get(id);
+if (!l)
+continue;
+for (const e of [l.a, l.b])
+if (e.device === fw && e.iface && ports.indexOf(e.iface) < 0)
+ports.push(e.iface);
+}
+const pl = ports.length === 2 ? `${ports[0]}|${ports[1]}` : 'ANY|ANY';
+if (places.indexOf(pl) < 0)
+places.push(pl);
+return;
+}
 if (h.device !== fw || k === 0 || k === p.hops.length - 1)
 return;
 const pl = `${h.ingress || 'ANY'}|${h.egress || 'ANY'}`;
