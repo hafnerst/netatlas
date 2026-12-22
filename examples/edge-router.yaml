@@ -37,12 +37,36 @@ config_profiles:
   - id: hardening
     label: Hardening
     settings:
-      management: {ssh: true, ssh_version: "2", telnet: false, http: false, https: true, console_timeout: 10, vty_timeout: 10, session_limit: 4, ssh_auth_retries: 3, aux_port: false, tcp_keepalives: true}
+      management:
+        ssh: true
+        ssh_version: "2"
+        telnet: false
+        http: false
+        https: true
+        console_timeout: 10
+        vty_timeout: 10
+        session_limit: 4
+        ssh_auth_retries: 3
+        aux_port: false
+        tcp_keepalives: true
       users: {password_min_length: 12, password_complexity: true, password_hash: strongest, lockout_attempts: 5, lockout_time: 900}
       logging: {config_changes: true, login_events: true, syslog_severity: informational, timestamps: datetime-ms}
       snmp: {version: v3}
-      crypto: {ssh_host_key_type: ed25519, ssh_ciphers: [aes256-gcm, chacha20-poly1305], ssh_kex: [curve25519-sha256], ssh_macs: [hmac-sha2-256-etm], tls_min_version: "1.2"}
-      security: {directed_broadcast: false, proxy_arp: false, icmp_redirects: false, source_routing: false, ip_options: drop, icmp_mask_reply: false, ipv6_rh0_drop: true, gratuitous_arp_accept: false}
+      crypto:
+        ssh_host_key_type: ed25519
+        ssh_ciphers: [aes256-gcm, chacha20-poly1305]
+        ssh_kex: [curve25519-sha256]
+        ssh_macs: [hmac-sha2-256-etm]
+        tls_min_version: "1.2"
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        source_routing: false
+        ip_options: drop
+        icmp_mask_reply: false
+        ipv6_rh0_drop: true
+        gratuitous_arp_accept: false
       discovery: {cdp: false}
   - id: core-router
     label: Core router

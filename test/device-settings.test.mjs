@@ -351,3 +351,11 @@ test('device export: effective settings by category, per interface, users with r
   assert.ok(lit.errors.some((e) => /must be a secret reference/.test(e.message)));
   assert.ok(!/S3cret/.test(JSON.stringify(DC.dcPlain(DC.buildDeviceConfig(lit.model, 'r1').config || { entries: [] }))));
 });
+
+test('docs/FORMAT.md holds the catalog table exactly as the catalog writes it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const doc = readFileSync(new URL('../docs/FORMAT.md', import.meta.url), 'utf8');
+  const t = K.settingsTableMarkdown();
+  assert.equal(t.split('\n').length, K.SETTINGS.length + 2);
+  assert.ok(doc.includes(t), 'regenerate the table in FORMAT.md "Device settings" from settingsTableMarkdown()');
+});
