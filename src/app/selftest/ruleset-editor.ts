@@ -233,3 +233,74 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   win.document.removeEventListener('keydown', onDocKey);
   check('closing leaves no dialog open', !dlg(), '');
 }
+
+/**
+ * Section "ruleset-editor-model": the editor end to end over an example that already has rows (edge-router: edge1's communication
+ * matrix and NAT rules): the card's summary, open, edit, Apply, Undo → byte-identical YAML; the NAT editor; a link to a row (focus);
+ * Cancel leaves the YAML as it was.
+ */
+export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  const win = doc.defaultView as Window & typeof globalThis;
+  const key = (target: Element, k: string, opts: KeyboardEventInit = {}): void => void target.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts }));
+  const active = (): HTMLElement => doc.activeElement as HTMLElement;
+  const btn = (id: string): HTMLButtonElement => q(`#modal [data-rs="${id}"]`) as HTMLButtonElement;
+  const dev = app.session!.model.devices.findIndex((d) => d.id === 'edge1');
+  check('edge-router opens with edge1 holding 8 matrix rows and 3 NAT rules', dev >= 0 && app.session!.model.devices[dev].commMatrix!.length === 8 && app.session!.model.devices[dev].natRules!.length === 3, String(dev));
+  app.select('device:edge1');
+  await tick(30);
+  const sum = (k: string): string => (q(`#side-body [data-rs-summary="${k}"]`) as HTMLElement | null)?.textContent || '';
+  check('the ACL / firewall card summarises its rows and offers "Configure entries…" (matrix and NAT)', /^8 rows/.test(sum('communication_matrix')) && /^3 rows/.test(sum('nat_rules')) && !!q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') && !!q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
+
+  // ---- the matrix: open from the card, edit, Apply, Undo
+  const before = app.exportText();
+  (q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') as HTMLElement).click();
+  await tick(40);
+  const grid = q('#modal .rs-grid') as HTMLElement | null;
+  check('the card’s button opens the editor over edge1’s 8 rows, with the state of its policy', !!grid && grid.getAttribute('aria-rowcount') === '9' && /edge1 · Communication matrix · enabled/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
+  key(active(), 'End');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'staff reach the intranet (checked)';
+  key(active(), 'Enter');
+  check('an edit is in the draft only: the YAML is unchanged and the footer counts it', app.exportText() === before && /Draft: 1 edit/.test((q('#modal .rs-draft') as HTMLElement).textContent || ''), '');
+  btn('apply').click();
+  await tick(40);
+  const after = app.exportText();
+  check('Apply writes the cell in the row, in place: the other rows, their order and their ids are as they were', !q('#modal[open]') && after !== before && /description: staff reach the intranet \(checked\)/.test(after) && after.replace(' (checked)', '') === before, after.length + ' vs ' + before.length);
+  app.undo();
+  await tick(20);
+  check('one Undo takes the whole Apply back: the YAML is byte-identical', app.exportText() === before, '');
+
+  // ---- Cancel with a draft leaves the YAML as it was
+  void app.openRulesetEditor('communication_matrix', 'edge1');
+  await tick(40);
+  key(active(), 'End');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'x';
+  key(active(), 'Enter');
+  btn('cancel').click();
+  await tick(10);
+  (q('#modal .rs-sheet .danger') as HTMLElement).click();
+  await tick(20);
+  check('Cancel → Discard: the dialog is closed and the YAML is byte-identical', !q('#modal[open]') && app.exportText() === before, '');
+
+  // ---- a link to a row: the editor opens on it, selected
+  void app.openRulesetEditor('communication_matrix', 'edge1', 'cm-5');
+  await tick(40);
+  const rowId = active().closest('.rs-row') ? (active().closest('.rs-row') as HTMLElement).getAttribute('data-id') : '';
+  check('opened on a row id (a link from the path trace or a diagnosis): that row holds the focus and is selected', rowId === 'cm-5' && !!q('#modal .rs-row[data-id="cm-5"].rs-sel'), String(rowId));
+  btn('cancel').click();
+  await tick(20);
+
+  // ---- the NAT editor end to end
+  (q('#side-body [data-act="rs-open"][data-v="nat_rules"]') as HTMLElement).click();
+  await tick(40);
+  check('the NAT editor opens over edge1’s 3 rules with every column (10 and the id)', (q('#modal .rs-grid') as HTMLElement).getAttribute('aria-rowcount') === '4' && /NAT rules/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && doc.querySelectorAll('#modal .rs-hcell[data-h]').length === 11, String(doc.querySelectorAll('#modal .rs-hcell[data-h]').length));
+  key(active(), 'End');
+  key(active(), 'Enter');
+  (active() as HTMLInputElement).value = 'the staff LAN, edited';
+  key(active(), 'Enter');
+  btn('apply').click();
+  await tick(40);
+  check('Apply writes the NAT row’s Comment; Undo restores the YAML byte for byte', /Comment: the staff LAN, edited/.test(app.exportText()) && (app.undo(), app.exportText() === before), '');
+}

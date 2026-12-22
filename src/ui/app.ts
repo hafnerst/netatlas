@@ -214,7 +214,12 @@ export class App {
       editLock: () => this.editLock(),
       simCtl: () => this.simCtl,
       workspace: () => this.workspace(),
-      revealPolicy: (dev, rule) => this.editor.revealPolicy(dev, rule),
+      revealPolicy: (dev, rule) => {
+        const ok = this.editor.revealPolicy(dev, rule);
+        // a decision by a row: the ruleset editor opens on that row (the default action stays in the Inspector card)
+        if (ok && rule !== 'default') void this.openRulesetEditor(rule.indexOf('nat-') === 0 ? 'nat_rules' : 'communication_matrix', dev, rule);
+        return ok;
+      },
       renderSide: () => this.renderSide(),
       applyHighlight: () => this.applyHighlight(),
       updateChrome: () => this.updateChrome(),
@@ -3014,7 +3019,7 @@ export class App {
    * A hidden entry point of the ruleset editor (PR 4 wires the Inspector's "Configure entries…" to it): the device's
    * `communication_matrix` or `nat_rules` in the full-window editor. Resolves 'applied', 'cancelled' or a reason it did not open.
    */
-  async openRulesetEditor(feature: RulesetKind, deviceId: string): Promise<string> {
+  async openRulesetEditor(feature: RulesetKind, deviceId: string, focusId?: string): Promise<string> {
     const md = this.mdoc;
     const model = this.session ? this.session.model : null;
     if (!md || !model) return 'no model';
@@ -3080,6 +3085,7 @@ export class App {
       device: dev.id,
       stateText: state,
       rows,
+      focusId,
       elsewhere,
       ctx: {
         device: dev.id,

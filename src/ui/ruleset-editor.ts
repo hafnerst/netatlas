@@ -26,6 +26,8 @@ export interface RulesetEditorHost {
   /** the feature's state as the model states it: "enabled", "disabled (rules kept)", "not stated" */
   stateText: string;
   rows: GridRow[];
+  /** a row to open on: it is the active cell and selected (a link from the path trace or a diagnosis to the deciding row) */
+  focusId?: string;
   /** the ids of the model's other rulesets (ids are unique per model) */
   elsewhere: string[];
   ctx: RulesetDeviceCtx | null;
@@ -203,6 +205,14 @@ class RulesetEditor {
       }
     });
     this.update();
+    if (this.h.focusId) {
+      const at = this.view.findIndex((k) => this.draft.rows[k].id === this.h.focusId);
+      if (at >= 0) {
+        this.selected = new Set([this.h.focusId]);
+        this.grid.activate(at, 0, false);
+        this.update(false);
+      } else this.message = `The row ${this.h.focusId} is not in this ruleset any more.`;
+    }
   }
 
   // ------------------------------------------------------------ state
