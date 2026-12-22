@@ -2729,3 +2729,19 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
   .rs-footer { position: sticky; bottom: 0; background: var(--raised); z-index: 6; }
   .rs-tools .mini, .rs-search { padding-top: 1px; padding-bottom: 1px; }
 }
+
+/* the rule exchange (Export… / Import…) in the ruleset editor's panel area */
+.rs-exchange { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.rs-exchange h3 { margin: 0; font-size: 14px; }
+.rs-exchange fieldset { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.rs-exchange legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.rs-exchange .hint { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.rs-exchange-opt { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; font-size: 12px; color: var(--text); }
+.rs-exchange-opt input { flex: none; }
+.rs-exchange-label { font-weight: 600; }
+.rs-exchange-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.rs-exchange-msg { margin: 0; min-height: 1em; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.rs-exchange-msg:empty { display: none; }
+.rs-exchange-plan { display: flex; flex-direction: column; gap: 6px; }
+.rs-exchange .rs-readonly { margin: 0; color: var(--warn); font-size: 12px; }
+.rs-exchange input[type="file"] { max-width: 100%; font-size: 12px; }
