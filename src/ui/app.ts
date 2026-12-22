@@ -4776,7 +4776,7 @@ export class App {
       users: (kind, id) => (d.result.model ? profileUsers(d.result.model, kind, id) : []),
       say: (note) => this.afterEdit(note),
     }, sheet);
-    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
+    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
     return true;
   }
 

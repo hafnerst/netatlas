@@ -475,6 +475,14 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openProfiles('coverage'),
     },
     {
+      id: 'edit.compare',
+      label: 'Compare device configurations…',
+      group: 'Find',
+      keywords: 'compare configuration two devices differences settings side by side diff',
+      state: (app) => (app.session ? on('Two devices’ effective settings side by side, with where each value comes from') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('compare'),
+    },
+    {
       id: 'find.browse',
       label: 'Applications, VLANs and VRFs…',
       group: 'Find',

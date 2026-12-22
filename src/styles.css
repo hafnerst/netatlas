@@ -2798,3 +2798,6 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .cov-word { color: var(--muted); }
 .cov-na { color: var(--muted); text-align: center; }
 .cov-detail { font-size: 12px; overflow-wrap: anywhere; min-height: 1.4em; }
+.cmp { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 0; }
+.cmp-pick { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.cmp-cat th { text-align: left; background: var(--accent-soft); font-size: 12px; }

@@ -130,3 +130,45 @@ export async function coverageView(ctx: SelfTestContext): Promise<void> {
   const nothing = all('[data-cov-nothing]').filter((c) => c.getAttribute('data-cov-nothing') !== '0');
   check('a filter group whose bindings name nothing of its device is listed on its row', nothing.length > 0 && /filter nothing: /.test(nothing[0].textContent || ''), all('[data-cov-nothing]').map((c) => c.textContent).join(' | '));
 }
+
+// The Compare sheet over edge-router: edge1 (profiles Hardening and Core router, own values) against edge2.
+export async function compareView(ctx: SelfTestContext): Promise<void> {
+  const { app, check, q, doc } = ctx;
+  const win = doc.defaultView as Window & typeof globalThis;
+  const all = (sel: string): HTMLElement[] => Array.from(doc.querySelectorAll(sel)) as HTMLElement[];
+  const fire = (e: Element, type: string): void => void e.dispatchEvent(new win.Event(type, { bubbles: true }));
+  check('Compare device configurations… opens the Compare sheet', app.openProfiles('compare') === true && !!q('[data-cmp]'), '');
+  await tick(20);
+  const a = q('[data-cmp-pick="a"]') as HTMLSelectElement;
+  const b = q('[data-cmp-pick="b"]') as HTMLSelectElement;
+  a.value = 'edge1';
+  b.value = 'edge2';
+  fire(a, 'change');
+  await tick(10);
+  check('the summary counts what differs, what is the same and what neither states', /^\d+ settings? differ, \d+ are the same, \d+ are stated in neither\.$/.test((q('[data-cmp-sum]') as HTMLElement).textContent || ''), (q('[data-cmp-sum]') as HTMLElement).textContent || '');
+  const rows = all('[data-cmp-row]');
+  check('only differences are listed by default, each with its result in words', rows.length > 0 && rows.every((r) => r.getAttribute('data-cmp-status') !== 'same' && r.getAttribute('data-cmp-status') !== 'neither'), `${rows.length} rows`);
+  const telnet = q('[data-cmp-row="management.telnet"]');
+  check('telnet, stated by edge1\'s Hardening profile and by nobody on edge2, is "only in the first" with its origin', !!telnet && telnet.getAttribute('data-cmp-status') === 'only-a' && /from profile hardening/.test(telnet.textContent || '') && /not stated/.test(telnet.textContent || ''), telnet ? telnet.textContent || '' : 'no row');
+  // give edge2 the Hardening profile too: the two now state many settings alike
+  app.mdoc!.applyProfile('config', 'hardening', ['edge2']);
+  await tick(20);
+  app.openProfiles('compare');
+  await tick(20);
+  (q('[data-cmp-pick="a"]') as HTMLSelectElement).value = 'edge1';
+  (q('[data-cmp-pick="b"]') as HTMLSelectElement).value = 'edge2';
+  fire(q('[data-cmp-pick="a"]') as Element, 'change');
+  await tick(10);
+  const rowsNow = all('[data-cmp-row]').length;
+  (q('#cmp-same') as HTMLInputElement).checked = true;
+  fire(q('#cmp-same') as Element, 'change');
+  await tick(10);
+  check('"also list the same" adds the settings both state alike', all('[data-cmp-row]').length > rowsNow && all('[data-cmp-row]').some((r) => r.getAttribute('data-cmp-status') === 'same'), `${rowsNow} → ${all('[data-cmp-row]').length}`);
+  const a2 = q('[data-cmp-pick="a"]') as HTMLSelectElement;
+  a2.value = 'edge2';
+  fire(a2, 'change');
+  await tick(10);
+  check('the same device twice asks for two different ones', !!q('[data-cmp-note]'), '');
+  app.undo();
+  await tick(20);
+}

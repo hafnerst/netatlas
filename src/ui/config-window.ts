@@ -3,17 +3,19 @@
  * the commands that open it (Configuration profiles…, Configuration coverage…) land on the right sheet. A sheet draws itself
  * again after its own actions; switching sheets draws the one chosen from the model as it is now.
  */
+import { CompareHost, renderCompare } from './compare-view';
 import { CoverageHost, renderCoverage } from './coverage-view';
 import { el } from './dom';
 import { ProfilesHost, renderProfiles } from './profiles-view';
 
-export type SheetId = 'profiles' | 'coverage';
+export type SheetId = 'profiles' | 'coverage' | 'compare';
 
-export interface ConfigWindowHost extends ProfilesHost, CoverageHost {}
+export interface ConfigWindowHost extends ProfilesHost, CoverageHost, CompareHost {}
 
 const SHEETS: ReadonlyArray<{ id: SheetId; label: string }> = [
   { id: 'profiles', label: 'Profiles' },
   { id: 'coverage', label: 'Coverage' },
+  { id: 'compare', label: 'Compare' },
 ];
 
 export function renderConfigWindow(host: ConfigWindowHost, first: SheetId = 'profiles'): HTMLElement {
@@ -32,7 +34,7 @@ export function renderConfigWindow(host: ConfigWindowHost, first: SheetId = 'pro
     }
     body.textContent = '';
     body.setAttribute('data-cw-open', cur);
-    body.appendChild(cur === 'profiles' ? renderProfiles(host) : renderCoverage(host));
+    body.appendChild(cur === 'profiles' ? renderProfiles(host) : cur === 'coverage' ? renderCoverage(host) : renderCompare(host));
   };
   root.append(tabs, body);
   show(first);
