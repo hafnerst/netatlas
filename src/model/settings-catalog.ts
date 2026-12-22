@@ -27,6 +27,7 @@
 import { DeviceLike, capabilities } from './capabilities';
 import { parseAddress, parsePrefix } from './ip';
 import { cellText } from './ruleset';
+import { SECRET_REF_HINT, isSecretRef, literalSecretIn, secretFindingText } from './secret-ref';
 
 // ------------------------------------------------------------ the vocabulary
 
@@ -139,6 +140,9 @@ export const SETTINGS_LIMITS = {
   bannerLines: 40,
   /** a one-line text */
   line: 255,
+  /** the values of a custom enum setting, and a role's vendor hints */
+  enumValues: 64,
+  vendorHints: 32,
 } as const;
 
 /** The grammar of a catalog id (`security.directed_broadcast`) and of a vendor key (`x-cisco-ios`). */
@@ -428,22 +432,15 @@ export interface ValueProblem {
   at?: number;
 }
 
-/**
- * Is a text a secret reference? The placeholder of it-security's `model/secret-ref.ts` (`parseSecretRef`), which
- * replaces it: `<scheme>:<path>` with a known scheme and no white space.
- */
-export const SECRET_SCHEMES = ['vault', 'env', 'file', 'keychain', 'secret'] as const;
-export function isSecretRef(t: string): boolean {
-  const at = t.indexOf(':');
-  if (at <= 0 || t.length > 512) return false;
-  if ((SECRET_SCHEMES as readonly string[]).indexOf(t.slice(0, at)) < 0) return false;
-  const rest = t.slice(at + 1);
-  if (!rest) return false;
-  for (let i = 0; i < rest.length; i++) if (rest.charCodeAt(i) <= 32 || rest.charCodeAt(i) > 126) return false;
-  return true;
-}
+/** Secret references: model/secret-ref.ts (it-security), re-exported for the catalog's callers. */
+export { SECRET_SCHEMES, isSecretRef } from './secret-ref';
 
-const SECRET_MSG = 'must be a secret reference (vault:<path>, env:<name> …), never the secret itself: a literal is not stored or exported';
+const SECRET_MSG = `must be a secret reference (${SECRET_REF_HINT}), never the secret itself: a literal is not stored or exported`;
+
+/** Warnings for free text that seems to hold a secret (a banner, a contact line): never the value. */
+function secretWarnings(t: string): ValueProblem[] {
+  return literalSecretIn(t, 'prose').map((f) => ({ severity: 'warning' as const, message: secretFindingText(f, t.indexOf('\n') >= 0) }));
+}
 
 /** The value of one scalar (a table cell, a list item) checked against its type. */
 function scalar(type: TableColumn['type'] | 'bool' | 'number', v: unknown, col: { values?: readonly string[]; text?: TextKind; min?: number; max?: number; step?: number; integer?: boolean }): { value?: string | number | boolean; problem?: string } {
@@ -496,12 +493,12 @@ export function checkValue(def: Pick<SettingDef, 'type'>, v: unknown): { value?:
       const ps = textProblems(s, t.max);
       if (ps.some((p) => p.severity === 'error')) return { problems: ps };
       const k = kindProblem(t.text, s);
-      return k ? bad(k) : { value: s, problems: ps };
+      return k ? bad(k) : { value: s, problems: t.text === 'line' ? ps.concat(secretWarnings(s)) : ps };
     }
     case 'banner': {
       if (typeof v !== 'string') return bad(`${show(v)} is not text`);
       const ps = textProblems(v, SETTINGS_LIMITS.banner, true);
-      return ps.some((p) => p.severity === 'error') ? { problems: ps } : { value: v, problems: ps };
+      return ps.some((p) => p.severity === 'error') ? { problems: ps } : { value: v, problems: ps.concat(secretWarnings(v)) };
     }
     case 'list': {
       if (!Array.isArray(v)) return bad(`${show(v)} is not a list`);
@@ -559,6 +556,18 @@ export function checkValue(def: Pick<SettingDef, 'type'>, v: unknown): { value?:
   }
 }
 
+/**
+ * Does a value hold a secret written as text where the type wants a reference (a secret, or a table's secret
+ * column)? The edits refuse such a value, so a password typed into a field never reaches the model file.
+ */
+export function holdsLiteralSecret(def: Pick<SettingDef, 'type'>, v: SettingValue): boolean {
+  const t = def.type;
+  if (t.kind === 'secret') return typeof v !== 'string' || !isSecretRef(v);
+  if (t.kind !== 'table' || !Array.isArray(v)) return false;
+  const cols = t.columns.filter((c) => c.type === 'secret').map((c) => c.id);
+  return (v as unknown[]).some((row) => row instanceof Map && cols.some((c) => row.has(c) && (typeof row.get(c) !== 'string' || !isSecretRef(row.get(c) as string))));
+}
+
 /** A value as one line of text, for the card, the coverage view, Compare and the docs (a secret shows its reference). */
 export function valueText(v: SettingValue): string {
   if (typeof v === 'boolean') return v ? 'on' : 'off';
@@ -582,7 +591,7 @@ export interface CustomSettingDef {
   label: string;
   description?: string;
   scope: 'device' | 'interface';
-  type: { kind: 'bool' } | { kind: 'enum'; values: string[] } | { kind: 'number'; min: number; max: number } | { kind: 'text'; text: 'line'; max: number };
+  type: { kind: 'bool' } | { kind: 'enum'; values: string[] } | { kind: 'number'; min: number; max: number } | { kind: 'text'; text: 'line'; max: number } | { kind: 'secret' };
   /** device classes; none written: every class */
   applies: SettingsClass[];
 }

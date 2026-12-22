@@ -457,10 +457,28 @@ export function dcPlain(v: DcValue): unknown {
 }
 
 /**
- * The messages of the errors that are about one device: an issue's path starts with `devices.<id>` (a device id may
- * contain dots, so the longest device id that fits the path owns it).
+ * The paths outside `devices.<id>` whose errors are about a device too: the device and port profiles it uses and the
+ * roles of its users. An error there (a secret written as text in a profile's user or passthrough, which validation
+ * does not keep) would otherwise leave the export to go on without it.
  */
-export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: string; message: string }>, deviceIds: readonly string[], id: string): string[] {
+export function deviceErrorScopes(model: Model, dev: Device): string[] {
+  const out = new Set<string>();
+  for (const p of dev.profiles || []) out.add('config_profiles.' + p);
+  for (const i of [...dev.interfaces, ...dev.logical]) for (const p of i.profiles || []) out.add('port_profiles.' + p);
+  for (const pid of dev.profiles || []) {
+    const p = model.configProfiles.find((x) => x.id === pid);
+    for (const u of (p && p.users) || []) out.add('roles.' + u.role);
+  }
+  for (const u of dev.users || []) out.add('roles.' + u.role);
+  return Array.from(out).sort();
+}
+
+/**
+ * The messages of the errors that are about one device: an issue's path starts with `devices.<id>` (a device id may
+ * contain dots, so the longest device id that fits the path owns it), or with one of `scopes`
+ * (`deviceErrorScopes`: the profiles and roles it uses).
+ */
+export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: string; message: string }>, deviceIds: readonly string[], id: string, scopes: readonly string[] = []): string[] {
   const owner = (path: string): string | null => {
     let best: string | null = null;
     for (const d of deviceIds) {
@@ -469,5 +487,6 @@ export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: str
     }
     return best;
   };
-  return issues.filter((x) => x.severity === 'error' && owner(x.path) === id).map((x) => `${x.path}: ${x.message}`);
+  const scoped = (path: string): boolean => scopes.some((p) => path === p || path.indexOf(p + '.') === 0 || path.indexOf(p + '[') === 0);
+  return issues.filter((x) => x.severity === 'error' && (owner(x.path) === id || scoped(x.path))).map((x) => `${x.path}: ${x.message}`);
 }

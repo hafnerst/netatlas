@@ -30,12 +30,12 @@ import {
   checkValue,
   effectiveSettings,
   effectiveUsers,
-  isSecretRef,
   roleOf,
   settingOf,
   settingsClass,
   textProblems,
 } from '../model/settings-catalog';
+import { SECRET_REF_HINT, isSecretName, isSecretRef, literalSecretIn, secretFindingText } from '../model/secret-ref';
 import { YMap, YNode } from '../yaml/parse';
 import { paramsAt } from '../model/services';
 import { protocolBase } from '../model/protocols';
@@ -82,9 +82,21 @@ function readVendor(r: Reader, c: Ctx, m: YMap, path: string): Map<string, Map<s
         c.error(ve.value, vpath, `is ${v.length} characters long: at most ${SETTINGS_LIMITS.passthroughValue}`);
         return;
       }
+      const badKey = textProblems(vk, SETTINGS_LIMITS.line).find((p) => p.severity === 'error');
+      if (badKey) {
+        c.error(vm, vpath, `the key ${badKey.message}`, { key: vk, line: ve.keyLine });
+        return;
+      }
       const bad = textProblems(v, SETTINGS_LIMITS.passthroughValue, true).find((p) => p.severity === 'error');
       if (bad) {
         c.error(ve.value, vpath, bad.message);
+        return;
+      }
+      // never passed on: a secret written as text (the key is the command's head: "snmp-server community": "x RO")
+      const found = literalSecretIn(vk + ' ' + v, 'config');
+      const secretKey = isSecretName(vk) && v !== '' && !isSecretRef(v.trim()) && typeof ve.value.value === 'string';
+      if (found.length || secretKey) {
+        c.error(ve.value, vpath, found.length ? `${secretFindingText(found[0], v.indexOf('\n') >= 0)}; the passthrough value is not kept or exported` : `"${vk}" names a secret: write a reference (${SECRET_REF_HINT}), never the secret itself; the value is not kept or exported`);
         return;
       }
       size += vk.length + v.length;
@@ -98,10 +110,20 @@ function readVendor(r: Reader, c: Ctx, m: YMap, path: string): Map<string, Map<s
       c.error(vm, `${path}.${k}`, `is ${size} characters: at most ${SETTINGS_LIMITS.passthroughBlock} per vendor block`);
       return;
     }
+    if (!block.size) return;
     if (!out) out = new Map();
     out.set(k, block);
   });
   return out;
+}
+
+/** A free-text field (a description): as read, with a warning when it seems to hold a secret (never quoting it). */
+function proseField(r: Reader, c: Ctx, m: YMap, key: string, path: string, max: number): string | undefined {
+  const v = r.field(m, key, path, max);
+  if (v === undefined) return v;
+  const found = literalSecretIn(v, 'prose');
+  if (found.length) c.warn(get(m, key) as YNode, `${path}.${key}`, secretFindingText(found[0], v.indexOf('\n') >= 0));
+  return v;
 }
 
 /** What a place may hold: the scopes, and the device class (null: any class, as a profile). */
@@ -209,7 +231,7 @@ function readUsers(r: Reader, c: Ctx, n: YNode | undefined, path: string, roleKn
     let secret: string | undefined;
     if (!isNull(sn)) {
       const s = sn && sn.kind === 'scalar' && sn.value !== null ? String(sn.value) : undefined;
-      if (s === undefined || !isSecretRef(s.trim())) c.error(sn as YNode, upath + '.secret', 'the secret must be a secret reference (vault:<path>, env:<name> …), never the password or key itself: a literal is not stored or exported');
+      if (s === undefined || !isSecretRef(s.trim())) c.error(sn as YNode, upath + '.secret', `the secret must be a secret reference (${SECRET_REF_HINT}), never the password or key itself: a literal is not stored or exported`);
       else secret = s.trim();
     } else if (auth !== 'aaa') c.warn(m, upath + '.secret', `the user "${name}" has no secret reference: its ${auth === 'ssh-key' ? 'key' : 'password'} is not stated`, { key: 'secret' });
     if (auth === 'aaa' && secret) c.warn(sn as YNode, upath + '.secret', 'a user authenticated by AAA has no local secret: the reference is not used');
@@ -241,7 +263,7 @@ function readProfiles(r: Reader, c: Ctx, top: YMap, key: 'config_profiles' | 'po
     const p: SettingsProfile = { id, settings: new Map() };
     const label = r.field(m, 'label', ppath, 200);
     if (label !== undefined) p.label = label;
-    const desc = r.field(m, 'description', ppath, 2000);
+    const desc = proseField(r, c, m, 'description', ppath, 2000);
     if (desc !== undefined) p.description = desc;
     const vals = readValues(r, c, get(m, 'settings'), ppath + '.settings', { scopes: port ? ['interface'] : ['device', 'vlan', 'interface'], cls: null, what: `the ${port ? 'port profile' : 'profile'} ${id}`, homes: false }, custom);
     if (vals) p.settings = vals;
@@ -287,6 +309,7 @@ function readCustomSettings(r: Reader, c: Ctx, top: YMap): CustomSettingDef[] {
     let t: CustomSettingDef['type'];
     if (type === 'bool') t = { kind: 'bool' };
     else if (type === 'text') t = { kind: 'text', text: 'line', max: SETTINGS_LIMITS.line };
+    else if (type === 'secret') t = { kind: 'secret' };
     else if (type === 'number') {
       const min = r.int(get(m, 'min'), cpath + '.min', 0, 2147483647, 'minimum');
       const max = r.int(get(m, 'max'), cpath + '.max', 0, 2147483647, 'maximum');
@@ -294,9 +317,15 @@ function readCustomSettings(r: Reader, c: Ctx, top: YMap): CustomSettingDef[] {
       if (t.min > t.max) c.error(m, cpath + '.min', `min ${t.min} is above max ${t.max}`);
     } else if (type === 'enum') {
       const values: string[] = [];
-      r.list(get(m, 'values'), cpath + '.values').forEach((it, k) => {
+      const seen = new Set<string>();
+      const items = r.list(get(m, 'values'), cpath + '.values');
+      if (items.length > SETTINGS_LIMITS.enumValues) c.error(items[SETTINGS_LIMITS.enumValues], cpath + '.values', `too many values: at most ${SETTINGS_LIMITS.enumValues}`);
+      items.slice(0, SETTINGS_LIMITS.enumValues).forEach((it, k) => {
         const v = r.str(it, `${cpath}.values[${k}]`, 64);
-        if (v !== undefined && v.trim() && values.indexOf(v.trim()) < 0) values.push(v.trim());
+        if (v !== undefined && v.trim() && !seen.has(v.trim())) {
+          seen.add(v.trim());
+          values.push(v.trim());
+        }
       });
       if (!values.length) {
         c.error(m, cpath + '.values', 'an enum setting needs its values', { key: 'values' });
@@ -304,7 +333,7 @@ function readCustomSettings(r: Reader, c: Ctx, top: YMap): CustomSettingDef[] {
       }
       t = { kind: 'enum', values };
     } else {
-      if (type !== undefined) c.error(get(m, 'type') as YNode, cpath + '.type', `"${type}" is no custom setting type: bool, enum, number or text`);
+      if (type !== undefined) c.error(get(m, 'type') as YNode, cpath + '.type', `"${type}" is no custom setting type: bool, enum, number, text or secret`);
       return;
     }
     const applies: SettingsClass[] = [];
@@ -314,8 +343,9 @@ function readCustomSettings(r: Reader, c: Ctx, top: YMap): CustomSettingDef[] {
       if ((SETTINGS_CLASSES as readonly string[]).indexOf(v) < 0) c.error(it, cpath + '.applies', `"${v}" is no device class: ${SETTINGS_CLASSES.join(', ')}`);
       else if (applies.indexOf(v as SettingsClass) < 0) applies.push(v as SettingsClass);
     });
+    if (t.kind !== 'secret' && isSecretName(name)) c.warn(get(m, 'type') as YNode, cpath + '.type', `"${name}" names a secret: give it type: secret, so it holds a reference only and is never written as text`);
     const d: CustomSettingDef = { id, label, scope, type: t, applies };
-    const desc = r.field(m, 'description', cpath, 2000);
+    const desc = proseField(r, c, m, 'description', cpath, 2000);
     if (desc !== undefined) d.description = desc;
     out.push(d);
   });
@@ -345,7 +375,7 @@ function readRoles(r: Reader, c: Ctx, top: YMap): CustomRole[] {
     const role: CustomRole = { id, add: [], remove: [], hints: new Map() };
     const label = r.field(m, 'label', rpath, 200);
     if (label !== undefined) role.label = label;
-    const desc = r.field(m, 'description', rpath, 2000);
+    const desc = proseField(r, c, m, 'description', rpath, 2000);
     if (desc !== undefined) role.description = desc;
     const base = r.field(m, 'base', rpath, 64);
     if (base !== undefined) {
@@ -365,7 +395,8 @@ function readRoles(r: Reader, c: Ctx, top: YMap): CustomRole[] {
     const hn = get(m, 'vendor_hints');
     if (!isNull(hn)) {
       const hm = r.map(hn, rpath + '.vendor_hints');
-      if (hm)
+      if (hm && hm.entries.size > SETTINGS_LIMITS.vendorHints) c.error(hm, rpath + '.vendor_hints', `too many vendor hints: at most ${SETTINGS_LIMITS.vendorHints}`);
+      else if (hm)
         hm.entries.forEach((e, k) => {
           if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(k)) {
             c.error(hm, `${rpath}.vendor_hints.${k}`, `"${k}" is no vendor name: lower-case letters, digits and "-" (cisco-ios, junos)`, { key: k, line: e.keyLine });
@@ -374,7 +405,9 @@ function readRoles(r: Reader, c: Ctx, top: YMap): CustomRole[] {
           const v = r.str(e.value, `${rpath}.vendor_hints.${k}`, 255);
           if (v === undefined) return;
           const bad = textProblems(v, 255).find((p) => p.severity === 'error');
+          const found = bad ? [] : literalSecretIn(v, 'config');
           if (bad) c.error(e.value, `${rpath}.vendor_hints.${k}`, bad.message);
+          else if (found.length) c.error(e.value, `${rpath}.vendor_hints.${k}`, `${secretFindingText(found[0], false)}; the hint is not kept or exported`);
           else role.hints.set(k, v);
         });
     }
