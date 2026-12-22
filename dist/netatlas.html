@@ -2691,7 +2691,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .mono, .rs-cell.mono, .rs-field.mono { font-family: var(--font-mono); }
 .rs-grid { flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .rs-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; position: relative; }
-.rs-head { position: sticky; top: 0; z-index: 3; display: flex; height: 28px; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+.rs-head { position: sticky; top: 0; z-index: 2; display: flex; height: 28px; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
 .rs-hcell { flex: none; box-sizing: border-box; height: 28px; display: flex; align-items: center; padding: 0 6px; font-weight: 600; font-size: 12px; border-right: 1px solid var(--border); background: var(--accent-soft); overflow: hidden; }
 .rs-hbtn { all: unset; cursor: pointer; font: inherit; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-hbtn:hover { text-decoration: underline; }
@@ -2701,7 +2701,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-row.rs-sel { background: var(--accent-soft); }
 .rs-cell { flex: none; box-sizing: border-box; height: 100%; display: flex; align-items: center; padding: 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--grid); color: var(--text); background: inherit; cursor: cell; }
 .rs-cell:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-.rs-num, .rs-frozen { position: sticky; z-index: 2; }
+.rs-num, .rs-frozen { position: sticky; z-index: 1; }
 .rs-num { left: 0; cursor: pointer; color: var(--muted); justify-content: flex-end; background: var(--panel); }
 .rs-row.rs-sel .rs-num { background: var(--accent-soft); font-weight: 700; }
 .rs-head .rs-num { background: var(--accent-soft); }
@@ -2713,9 +2713,9 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-mark { margin-left: 4px; font-size: 10px; flex: none; }
 .rs-bad .rs-mark { color: var(--error); }
 .rs-warn .rs-mark { color: var(--warn); }
-.rs-editor { position: absolute; z-index: 4; box-sizing: border-box; }
+.rs-editor { position: absolute; z-index: 3; box-sizing: border-box; }
 .rs-field { width: 100%; height: 100%; box-sizing: border-box; font-size: 12px; padding: 0 5px; border: 2px solid var(--accent); border-radius: 0; background: var(--raised); color: var(--text); }
-.rs-suggest { position: absolute; top: 100%; left: 0; min-width: 100%; max-height: 220px; overflow: auto; margin: 0; padding: 2px 0; list-style: none; background: var(--raised); border: 1px solid var(--control-border); box-shadow: 0 6px 18px var(--shadow); z-index: 5; }
+.rs-suggest { position: absolute; top: 100%; left: 0; min-width: 100%; max-height: 220px; overflow: auto; margin: 0; padding: 2px 0; list-style: none; background: var(--raised); border: 1px solid var(--control-border); box-shadow: 0 6px 18px var(--shadow); z-index: 1; }
 .rs-sug { padding: 3px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .rs-sug[aria-selected="true"], .rs-sug:hover { background: var(--accent-soft); }
 .rs-sug-value { font-family: var(--font-mono); }
@@ -2737,7 +2737,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
   .rs-chk { white-space: nowrap; }
   .rs-editor-root { overflow: auto; }
   .rs-grid { flex: none; height: max(150px, 55vh); }
-  .rs-footer { position: sticky; bottom: 0; background: var(--raised); z-index: 6; }
+  .rs-footer { position: sticky; bottom: 0; background: var(--raised); z-index: 2; }
   .rs-tools .mini, .rs-search { padding-top: 1px; padding-bottom: 1px; }
 }
 
@@ -43541,7 +43541,7 @@ steps: [
 'A cell that is wrong is marked with ✖ (an error: Apply is off until it is fixed) or ⚠ (an empty field to fill in); **Next problem** (`F8`) jumps to the next error. An empty cell is never taken as ANY.',
 'Nothing is written to the model while you edit. **Review changes** lists what **Apply** will do; Apply is one step in **Edit → Undo**, and **Cancel** (or `Esc`) leaves the model exactly as it was. During a simulation, or in a view-only link, the editor opens read-only.',
 '**Hosts…** lists the hosts the matrix and the NAT rules of the device name, with their addresses kept apart: a source or destination address, a public NAT address and a translation target are different things, and an exact address, a prefix and `ANY` are different shapes. **Rename host** changes the name in every row that uses it and leaves the addresses; **Change address** changes only the address cells you tick and leaves the names. Both are previewed first and go into the draft as one step (the editor’s Undo takes it back from both rulesets, Apply is one step in **Edit → Undo**). A name is never merged with another by its label or its address alone: renaming onto a name that is already used is refused, and a label that stands for several addresses is shown as a conflict. A host cell that holds only an address gets proposed device names to tick.',
-'**Export…** writes the rows (all, or the selected ones, marked as a selection) as an Excel workbook (`.xlsx`: the rows as a table with dropdowns from a `Defines` sheet, formula warnings and a `Legend` sheet), as `.xlsm` (the same plus NetAtlas’s validation macro, which checks every cell as NetAtlas does and explains a problem in a note: Office blocks macros in downloaded files until you unblock the file and enable them; without macros use `.xlsx` or CSV), or as CSV (only the values). **Import…** reads such a file back: rows are matched by the last column, `netatlas-id`, which NetAtlas fills (you never need to fill it: leave it blank for new rows). You see every change before anything is written; the import is one step in **Edit → Undo**, never deletes a row, and imports nothing while the file has an error or a formula. **Replace all** is separate and asks first.',
+'**Export…** writes the rows (all, or the selected ones, marked as a selection) as an Excel workbook (`.xlsx`: the rows as a table with dropdowns from a `Defines` sheet, formula warnings and a `Legend` sheet), as `.xlsm` (the same plus NetAtlas’s validation macro, which checks every cell as NetAtlas does and explains a problem in a note: Office blocks macros in downloaded files until you unblock the file and enable them; without macros use `.xlsx` or CSV), or as CSV (only the values). **Import…** reads such a file back: rows are matched by the last column, `netatlas-id`, which NetAtlas fills (you never need to fill it: leave it blank for new rows). You see every change before anything is written; importing is one step in **Edit → Undo**, never deletes a row, and imports nothing while the file has an error or a formula. **Replace all** is separate and asks first.',
 ],
 notes: ['A row keeps its id (`cm-<n>`, `nat-<n>`) when it is moved; a duplicate gets a new one. The editor’s own Undo and Redo (`Ctrl+Z` / `Ctrl+Y`) act on the draft, not on the model.'],
 figures: [['ruleset-editor', 'The communication matrix of edge1 in edge-router.yaml in the ruleset editor: the search and filter bar, the rows with their ids and positions, and Apply.']],
@@ -88534,7 +88534,7 @@ return;
 if (which === 'import' && this.h.readOnly)
 return this.say(this.h.readOnly);
 if (which === 'import' && this.edits() > 0)
-return this.say('Apply or discard the draft first: an import writes into the model and the editor opens again over it');
+return this.say('Apply or discard the draft first: importing writes into the model and the editor opens again over it');
 this.exchangeKind = which;
 this.sheet = null;
 this.open('exchange');
@@ -90970,7 +90970,7 @@ const input = (0, dom_1.el)(d, 'input', { type: 'file', accept: '.csv,.xlsx,.xls
 const box = (0, dom_1.el)(d, 'section', { class: 'rs-exchange', 'aria-label': 'Import into the ruleset' }, [
 (0, dom_1.el)(d, 'h3', {}, [`Import ${h.kind} of ${h.device}`]),
 (0, dom_1.el)(d, 'p', { class: 'hint' }, [
-`A CSV, .xlsx or .xlsm file with this ruleset's columns. Rows are matched by netatlas-id, which you never need to fill: leave it blank for new rows and NetAtlas gives them ids. A file without that column (the original template) can only be appended. You see what changes before anything is written; the import is one undo step. ${ruleset_sheets_1.ID_NOTE.split('. ').slice(-1)[0]}`,
+`A CSV, .xlsx or .xlsm file with this ruleset's columns. Rows are matched by netatlas-id, which you never need to fill: leave it blank for new rows and NetAtlas gives them ids. A file without that column (the original template) can only be appended. You see what changes before anything is written; importing is one undo step. ${ruleset_sheets_1.ID_NOTE.split('. ').slice(-1)[0]}`,
 ]),
 h.readOnly ? (0, dom_1.el)(d, 'p', { class: 'rs-readonly' }, [`Import is off: ${h.readOnly}.`]) : null,
 input,
@@ -90991,7 +90991,7 @@ const c = plan.counts;
 const lead = `${plural(c.changed, 'row')} changed, ${plural(c.added + c.unmatched, 'row')} new, ${plural(c.unchanged, 'row')} unchanged` + (c.conflict ? `, ${plural(c.conflict, 'conflict')}` : '') + (c.invalid ? `, ${plural(c.invalid, 'row')} with errors (nothing is written until they are fixed)` : '');
 planBox.appendChild((0, plan_view_1.renderPlan)(d, toRulePlan(plan, problems), { lead }));
 if (plan.missing.length)
-planBox.appendChild((0, dom_1.el)(d, 'p', {}, [`Not in the file, kept as they are (an import never deletes): ${plan.missing.join(', ')}.`]));
+planBox.appendChild((0, dom_1.el)(d, 'p', {}, [`Not in the file, kept as they are (importing never deletes): ${plan.missing.join(', ')}.`]));
 if (plan.reordered)
 planBox.appendChild((0, dom_1.el)(d, 'p', {}, ["The file has the rows in another order: an update keeps NetAtlas's order (Replace all takes the file's)."]));
 if (plan.selection)
@@ -91184,7 +91184,7 @@ return { updates, appended };
 }
 function replaceAllRows(plan, current, newIds) {
 if (plan.selection)
-return { error: 'A selection never replaces the whole ruleset: import it as an update.' };
+return { error: 'A selection never replaces the whole ruleset: use it to update rows instead.' };
 for (const e of plan.entries) {
 if (e.kind === 'invalid')
 return { error: `Line ${e.line} has errors: nothing is imported until it is fixed.` };
@@ -91403,7 +91403,7 @@ return { text: (0, rules_csv_1.csvFile)(t.header, t.rows), notRoundTripping: bad
 const width = (c) => (c.id === 'description' || c.id === 'Comment' || c.id === 'source' ? 36 : c.kind === 'host' ? 20 : c.mono ? 18 : 14);
 const legendNote = (c) => `${c.legend.meaning}.\nValues: ${c.legend.values}.\nEmpty: ${c.legend.empty}.`;
 exports.legendNote = legendNote;
-exports.ID_NOTE = 'Filled by NetAtlas: leave it blank for new rows. It holds the row\'s id and a fingerprint of the row at export (<id>@<8 hex digits>), so an import updates the right row and sees what changed since; the header says what was exported (all rows or a selection). Never edit it; copying a row copies it too, and the import then asks.';
+exports.ID_NOTE = 'Filled by NetAtlas: leave it blank for new rows. It holds the row\'s id and a fingerprint of the row at export (<id>@<8 hex digits>), so importing updates the right row and sees what changed since; the header says what was exported (all rows or a selection). Never edit it; copying a row copies it too, and importing then asks.';
 const definesName = (column) => 'NA_' + column.replace(/[^A-Za-z0-9]/g, '_');
 exports.definesName = definesName;
 exports.WORKBOOK_NAMES = { table: 'NetAtlasRules', defines: 'Defines', legend: 'Legend', sheetCode: 'NetAtlasSheet', definesCode: 'NetAtlasDefines', legendCode: 'NetAtlasLegend', checks: 'NetAtlasChecks' };
