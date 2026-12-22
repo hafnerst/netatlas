@@ -304,3 +304,27 @@ export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
   await tick(40);
   check('Apply writes the NAT row’s Comment; Undo restores the YAML byte for byte', /Comment: the staff LAN, edited/.test(app.exportText()) && (app.undo(), app.exportText() === before), '');
 }
+
+/** A Layer 2 switch opens the same editor over its matrix (and offers no NAT editor). */
+export async function rulesetEditorSwitch(ctx: SelfTestContext): Promise<void> {
+  const { app, check, q } = ctx;
+  const yaml = [
+    'netatlas: 1', 'title: L2 ACL', 'networks:', '  - {id: office, cidr: 10.20.0.0/24, vlan: 10}', 'devices:', '  - id: acc1', '    type: switch',
+    '    interfaces:', '      - {id: Gi1/0/1, vlans: 10}', '      - {id: Gi1/0/2, vlans: 10}', '    policy: {enabled: true, default_action: deny}',
+    '    communication_matrix:', '      - {id: cm-1, s-host: office, s-ip: 10.20.0.0/24, s-port: ANY, d-host: office, d-ip: 10.20.0.10/32, d-port: "631", p-type: TCP, dir: BI, action: ACCEPT, ingress: Gi1/0/1, egress: Gi1/0/2, description: print}', '',
+  ].join('\n');
+  const res = app.loadText(yaml, 'l2-acl.yaml', 'file');
+  check('the Layer 2 switch model opens', !!res, '');
+  app.select('device:acc1');
+  await tick(30);
+  const open = q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') as HTMLElement | null;
+  check('a Layer 2 switch’s policy card offers "Configure entries…" for its matrix, and none for NAT', !!open && !q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), '');
+  const before = app.exportText();
+  open!.click();
+  await tick(40);
+  const grid = q('#modal .rs-grid') as HTMLElement | null;
+  check('the editor opens over the switch’s row, with the switch in its status line', !!grid && grid.getAttribute('aria-rowcount') === '2' && /acc1 · Communication matrix/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), grid ? grid.getAttribute('aria-rowcount') || '' : 'no editor');
+  (q('#modal [data-rs="cancel"]') as HTMLElement).click();
+  await tick(20);
+  check('Cancel without edits leaves the YAML byte-identical', app.exportText() === before, '');
+}
