@@ -79,6 +79,11 @@ import { ExecScope, communicationScope, dependencyScope, domainScope, entireScop
 import { scopeChooser } from './scope-ui';
 import { bulkBody } from './bulk-ui';
 import { planPortEdit } from '../model/bulk-ports';
+import { profileUsers } from '../editor/settings-doc';
+import { settingsClass, valueText } from '../model/settings-catalog';
+import { starterTemplate } from '../editor/starter-doc';
+import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
+import { SheetId, renderConfigWindow } from './config-window';
 import { browseBody } from './browse-ui';
 import { collapsedGroup } from '../model/collapse';
 import { viewsBody } from './views-ui';
@@ -4722,8 +4727,58 @@ export class App {
         this.afterEdit(`${n} port${n === 1 ? '' : 's'} of ${device.id} changed (Ctrl+Z undoes all of it).`);
         this.closeToolWindow();
       },
+      profiles: settingsClass(device) && s.model.portProfiles.length
+        ? {
+            available: s.model.portProfiles.map((x) => ({ id: x.id, label: x.label })),
+            preview: (ports, id) => d.applyProfilePreview('port', id, ports.map((p) => `${device.id}:${p}`)).map((c) => ({ target: c.target.slice(device.id.length + 1), already: c.already, changes: c.changes.map((x) => `${x.id}: ${x.from ? valueText(x.from.value) : 'not stated'} → ${x.to ? valueText(x.to.value) : 'not stated'}`) })),
+            apply: (ports, id) => {
+              let n = 0;
+              try {
+                n = d.applyProfile('port', id, ports.map((p) => `${device.id}:${p}`));
+              } catch (e) {
+                this.refusedEdit(e);
+                return;
+              }
+              this.afterEdit(`${id} added to ${n} port${n === 1 ? '' : 's'} of ${device.id} (Ctrl+Z undoes all of it).`);
+              this.closeToolWindow();
+            },
+          }
+        : undefined,
     });
     this.openWindow({ id: 'bulk', title: `Bulk edit ports of ${device.id}`, body, width: 640, height: 620, focus: '#bulk-op' });
+    return true;
+  }
+
+  /** Find → Configuration profiles…: the device and port profiles (ui/profiles-view.ts); each change is one model step. */
+  openProfiles(sheet: SheetId = 'profiles'): boolean {
+    const d = this.mdoc;
+    if (!this.session || !d) return false;
+    const guard = <T>(fallback: T, f: () => T): T => {
+      try {
+        return f();
+      } catch (e) {
+        this.refusedEdit(e);
+        return fallback;
+      }
+    };
+    const body = renderConfigWindow({
+      select: (id) => this.select('device:' + id, true),
+      doc: this.doc,
+      model: () => (this.mdoc && this.mdoc.result.model) || null,
+      readOnly: () => this.editLock(),
+      add: (kind, label, starter) => guard('', () => d.addProfile(kind, label, starter ? starterTemplate(STARTER_PROFILES.find((x) => x.id === starter) as StarterProfile) : undefined)),
+      duplicate: (kind, id) => guard('', () => d.duplicateProfile(kind, id)),
+      rename: (kind, id, to) => guard(false, () => d.renameProfile(kind, id, to)),
+      remove: (kind, id) => guard([] as string[], () => d.removeProfile(kind, id)),
+      setSetting: (kind, id, sid, value) => guard(false, () => d.setSetting({ profile: kind, id }, sid, value)),
+      preview: (kind, id, targets) => d.applyProfilePreview(kind, id, targets),
+      apply: (kind, id, targets) => guard(0, () => d.applyProfile(kind, id, targets)),
+      users: (kind, id) => (d.result.model ? profileUsers(d.result.model, kind, id) : []),
+      setRole: (id, role) => guard(false, () => d.setRole(id, role)),
+      setUser: (t, name, user) => guard(false, () => d.setUser(t, name, user)),
+      say: (note) => this.afterEdit(note),
+    }, sheet);
+    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : sheet === 'roles' ? 'Roles and users' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
     return true;
   }
 

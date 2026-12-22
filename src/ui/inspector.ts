@@ -63,6 +63,10 @@ import { supportNote } from './support-note';
 import { IPV6_METHODS } from '../model/ipv6';
 import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
+import { CardState, renderConfigCard } from './settings-card';
+import { BINDING_MAX, bindingNote, bindingSuggestions, matchingSuggestions } from './binding-note';
+import { GroupKind, LOCAL_KINDS } from '../model/net-policy';
+import { settingOf, settingsClass } from '../model/settings-catalog';
 /** how many of the model's links an empty link field offers at most */
 const DOC_SUGGESTIONS = 8;
 
@@ -1575,6 +1579,8 @@ export class Editor {
       const devNow = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(base.concat('id')))) : undefined;
       const npol = devNow ? this.netPolicyGroup(index, devNow) : null;
       if (npol) w.appendChild(npol);
+      const cfg = devNow ? this.configGroup(devNow) : null;
+      if (cfg) w.appendChild(cfg);
       const snoop = this.snoopingGroup(base, index);
       if (snoop) w.appendChild(snoop);
       if (guest) {
@@ -1734,6 +1740,46 @@ export class Editor {
     const hostname = this.textField(base.concat('hostname'), 'Hostname', o, 'text', undefined, 'Empty: not stated. The name it calls itself, not its label.');
     const wide = [label, hostname, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x): x is HTMLElement => !!x);
     return this.group('Identity', [guest ? this.hostField(base, index) : null, cols, ...wide], 'identity');
+  }
+
+  /** The filter-group kinds a device offers: switches the bridged ones, devices that route forward and output, any device input (and control-plane). */
+  private groupKindsFor(d: Device): string[] {
+    const c = capabilities(d);
+    const out: string[] = [];
+    if (c.switchFeatures && !c.firewallPolicy) out.push('global', 'vlan', 'port');
+    if (c.l3Forward) out.push('forward', 'output');
+    out.push('input', 'control-plane');
+    return out;
+  }
+
+  /** The remembered tab and search of each Configuration card (per device or port), kept over redraws. */
+  private cfgStates = new Map<string, CardState>();
+
+  /** A device's Configuration card (ui/settings-card.ts): the catalog's settings that apply to it, written as the device's own. */
+  private configGroup(d: Device, port?: string): HTMLElement | null {
+    const model = this.doc.result.model;
+    const cls = settingsClass(d);
+    if (!model || !cls) return null;
+    const key = port ? `${d.id}:${port}` : d.id;
+    const state = this.cfgStates.get(key) || { tab: '', search: '' };
+    this.cfgStates.set(key, state);
+    const target = port ? { device: d.id, iface: port } : { device: d.id };
+    const card = renderConfigCard({
+      doc: this.d, model, dev: d, cls, port, state,
+      readOnly: this.doc.readOnly,
+      profiles: {
+        kind: port ? 'port' : 'config',
+        current: (port ? (d.interfaces.find((i) => i.id === port) || { profiles: undefined }).profiles : d.profiles) || [],
+        available: (port ? model.portProfiles : model.configProfiles).map((x) => ({ id: x.id, label: x.label })),
+        set: (ids) => { if (this.doc.setProfiles(target, ids)) this.host.changed(`Profiles of ${key}: ${ids.length ? ids.join(', ') : 'none'}.`); },
+      },
+      set: (id, value) => {
+        const def = settingOf(id, model.customSettings);
+        if (!this.doc.setSetting(target, id, value)) return;
+        this.host.changed(value === undefined ? `${def ? def.label : id} taken back on ${key}.` : `${def ? def.label : id} set on ${key}.`);
+      },
+    });
+    return this.group('Configuration', [card], port ? 'port-config' : 'config');
   }
 
   /** A section turned into a folded one (its title stays its heading), with a summary. */
@@ -2221,11 +2267,33 @@ export class Editor {
         const gp = pp.concat('filter_groups', k);
         const bn = this.doc.get(gp.concat('bind'));
         const binds = bn && bn.kind === 'seq' ? bn.items : [];
-        const row = this.e('div', { class: 'list-row np-group-row' }, [this.input(gp.concat('name'), 'text', this.doc.text(gp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of filter group ${k + 1}` })]);
+        const kindNow = this.doc.text(gp.concat('kind')) || '';
+        const local = LOCAL_KINDS.indexOf(kindNow as GroupKind) >= 0;
+        const row = this.e('div', { class: 'list-row np-group-row', 'data-np-group': String(k) }, [this.input(gp.concat('name'), 'text', this.doc.text(gp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of filter group ${k + 1}` })]);
+        row.appendChild(this.selectEl(gp.concat('kind'), 'text', '', this.groupKindsFor(d), kindNow, '(transit)', { 'aria-label': `Kind of filter group ${k + 1}`, title: 'What the group filters: transit traffic by VLAN, port or all, or what goes to (input) or from (output) the device itself' }));
+        if (local) row.appendChild(this.selectEl(gp.concat('default_action'), 'text', '', ['allow', 'deny'], this.doc.text(gp.concat('default_action')) || '', 'default…', { 'aria-label': `Default action of filter group ${k + 1} (required for this kind)` }));
         binds.forEach((_b, j) => {
           const bp = gp.concat('bind', j);
-          row.appendChild(this.input(bp.concat('at'), 'text', this.doc.text(bp.concat('at')) || '', { placeholder: 'interface, zone or ANY', 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: where` }));
-          row.appendChild(this.selectEl(bp.concat('dir'), 'text', '', ['in', 'out'], this.doc.text(bp.concat('dir')) || '', 'dir…', { 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: direction` }));
+          const sug = this.datalist(bindingSuggestions(d, kindNow));
+          const typed = this.doc.text(bp.concat('at')) || '';
+          const at = this.input(bp.concat('at'), 'text', typed, { placeholder: kindNow === 'vlan' ? 'VLAN or range' : 'port, zone or ANY', 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: where`, list: sug.id, maxlength: String(BINDING_MAX), 'data-np-bind': '' });
+          const note = this.e('span', { class: 'help small bind-note', 'data-np-bind-note': '', 'aria-live': 'polite' });
+          const show = (): void => {
+            const n = bindingNote(d, kindNow, at.value);
+            note.textContent = n.text;
+            at.classList.toggle('bind-existing', n.state === 'existing' || n.state === 'any');
+            at.classList.toggle('bind-unknown', n.state === 'unknown');
+            note.setAttribute('data-state', n.state);
+            // the datalist offers what matches what is typed, a prefix first
+            while (sug.node.firstChild) sug.node.removeChild(sug.node.firstChild);
+            for (const v of matchingSuggestions(bindingSuggestions(d, kindNow), at.value)) sug.node.appendChild(this.e('option', { value: v }));
+          };
+          at.addEventListener('input', show);
+          show();
+          row.appendChild(sug.node);
+          row.appendChild(at);
+          if (kindNow !== 'input' && kindNow !== 'output') row.appendChild(this.selectEl(bp.concat('dir'), 'text', '', ['in', 'out', 'both'], this.doc.text(bp.concat('dir')) || '', 'dir…', { 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: direction` }));
+          row.appendChild(note);
         });
         row.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(gp.concat('bind')), 'data-what': 'binding' }, ['+ binding']));
         row.appendChild(this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(gp), 'aria-label': `Delete filter group ${k + 1}` }, ['×']));
@@ -3084,6 +3152,11 @@ export class Editor {
         }
         card.appendChild(this.e('div', { class: 'used-by muted small' }, ['Used by: ' + names.join(', ')]));
       }
+    }
+    if (o === 'interface' && id) {
+      const dv = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(['devices', devIndex, 'id']))) : undefined;
+      const pc = dv ? this.configGroup(dv, id) : null;
+      if (pc) card.appendChild(pc);
     }
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
     card.appendChild(this.otherProps(p, o));
