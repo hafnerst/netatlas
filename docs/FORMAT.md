@@ -874,12 +874,27 @@ traffic is permitted because of a relation.
 | `p-type` | TCP, UDP, ICMP (with `p-option-type` and `-code`; a trace's ICMP is an echo request), IPV4 / IPV6 (every protocol of that IP version), the others by their protocol number (PIM 103, IGMP 2, GRE 47, AH 51, ESP 50, OSPF 89, SCTP 132) |
 | `ingress`, `egress`, `filter-group` | where the traffic comes in and leaves; a row applies only where its group is bound (`in`: at its way in, `out`: at its way out) |
 | `dir` | UNI: the source opens (replies pass by the session on a stateful device; stateless, they need a row of their own); BI: either side opens, one row; MC and BC: labels, matched as UNI |
-| `action` | ACCEPT, DENY (dropped silently), REJECT (a TCP reset or ICMP administratively prohibited), their `_LOG` forms (the same and a log line), LOG_ONLY (a log line; the next row decides), INSPECT (passed and marked: further inspection by the device is not simulated) |
+| `action` | ACCEPT, DENY (dropped silently), REJECT (a TCP reset or ICMP administratively prohibited), their `_LOG` forms (the same and a log line), LOG_ONLY (a log line; the next row decides), INSPECT (passed and marked: further inspection by the device is not simulated), DENY_REDIRECT (sent out of its `egress` port instead: see below) |
 | order, `default_action` | the first row that decides wins; none: the default action (a firewall's `deny_action` says drop or reject) |
 
-Not evaluated: `DENY_REDIRECT` (sending the traffic out of its `egress`, a
-physical port, is evaluated in a later release); a row with an empty or
-invalid matching field or an unknown reference. Such a row is never skipped
+**DENY_REDIRECT.** What the row matches is not forwarded as the device's
+routing or bridging would: it leaves by the row's `egress` — a physical
+port of the device, which for this action is where the traffic goes, not a
+condition it must meet — to the far end of that port's cable. The packet is
+unchanged (no address or port is rewritten); it goes in a frame addressed
+to the far end's interface (its MAC), so the far end takes it as any frame
+addressed to it: delivered when the destination address is its own, routed
+on by its own table when it routes, else it ends there. On a stateful
+device the redirected flow keeps its session: its later packets in the
+same direction are redirected too, and its replies pass back. A port
+without a cable or down, or a far end without an address of the packet's
+family on that cable, stops the traffic at the redirecting device (the
+simulation says so in the log; the consistency check `redirect-port` warns
+about the model). Trace path follows the same way, from the redirect port's
+far end.
+
+Not evaluated: a row with an empty or invalid matching field or an unknown
+reference. Such a row is never skipped
 when it might match: the decision is **not evaluated** — the simulation
 passes the traffic and marks it, Trace path and the checks say
 indeterminate. Reached is not allowed. `priority` (not the order),
@@ -4746,6 +4761,7 @@ VLANs is routed, not "access in VLAN 1").
 | `part-fibre-mismatch` | warning | a converter side that is multimode (`MM`, `multimode`, `OM3`) facing a segment that is single-mode (`SM`, `single-mode`, `OS2`), or the other way round; only where both are recognisable | links, interconnects: `parts` (`converter` sides, `segment`) |
 | `part-converters-adjacent` | warning | two converters on a cable with no segment between them | links, interconnects: `parts` |
 | `part-speed-limit` | warning | a converter or adapter whose `speed` is below the cable's (or its ports') speed: "limited to 100M by mc-a" | links: `parts` (`speed`), `speed`, `a`/`b` `speed` |
+| `redirect-port` | warning | a DENY_REDIRECT row whose `egress` port has no cable, or whose cable's far end has no address there to take the traffic | devices: `communication_matrix` (`action`, `egress`); links; the far interface's addresses |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |
 | `lag-peer-devices` | error | an aggregate whose member links end on several devices, which no `mlag` (or `vpc`) relation pairs | virtual interfaces: `members`; links; `mlag` relations |

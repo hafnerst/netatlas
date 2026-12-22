@@ -94,6 +94,29 @@ devices:
       - {id: e9, vrf: Red}                                    # vrf-name-case: r1:e7 is in VRF red
     routes:
       - {prefix: 0.0.0.0/0, via: 10.0.31.1}                   # needs no protocol: static routes are always in effect
+    policy:
+      enabled: true
+      default_action: allow
+      filter_groups:
+        - name: all
+          bind:
+            - {at: ANY, dir: in}
+    communication_matrix:
+      - id: cm-1                                              # redirect-port: e9 has no cable
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "25"
+        p-type: TCP
+        dir: UNI
+        action: DENY_REDIRECT
+        ingress: ANY
+        egress: e9
+        description: mail to the scanner
+        filter-group: all
+        source: mail policy
   # the ports' VLANs: one deliberate mismatch per cable between sw1 and sw2 (see the links t1 … t6)
   - id: sw1
     type: switch
