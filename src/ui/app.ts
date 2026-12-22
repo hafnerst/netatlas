@@ -80,6 +80,7 @@ import { scopeChooser } from './scope-ui';
 import { bulkBody } from './bulk-ui';
 import { planPortEdit } from '../model/bulk-ports';
 import { profileUsers } from '../editor/settings-doc';
+import { settingsClass, valueText } from '../model/settings-catalog';
 import { starterTemplate } from '../editor/starter-doc';
 import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
 import { renderProfiles } from './profiles-view';
@@ -4726,6 +4727,23 @@ export class App {
         this.afterEdit(`${n} port${n === 1 ? '' : 's'} of ${device.id} changed (Ctrl+Z undoes all of it).`);
         this.closeToolWindow();
       },
+      profiles: settingsClass(device) && s.model.portProfiles.length
+        ? {
+            available: s.model.portProfiles.map((x) => ({ id: x.id, label: x.label })),
+            preview: (ports, id) => d.applyProfilePreview('port', id, ports.map((p) => `${device.id}:${p}`)).map((c) => ({ target: c.target.slice(device.id.length + 1), already: c.already, changes: c.changes.map((x) => `${x.id}: ${x.from ? valueText(x.from.value) : 'not stated'} → ${x.to ? valueText(x.to.value) : 'not stated'}`) })),
+            apply: (ports, id) => {
+              let n = 0;
+              try {
+                n = d.applyProfile('port', id, ports.map((p) => `${device.id}:${p}`));
+              } catch (e) {
+                this.refusedEdit(e);
+                return;
+              }
+              this.afterEdit(`${id} added to ${n} port${n === 1 ? '' : 's'} of ${device.id} (Ctrl+Z undoes all of it).`);
+              this.closeToolWindow();
+            },
+          }
+        : undefined,
     });
     this.openWindow({ id: 'bulk', title: `Bulk edit ports of ${device.id}`, body, width: 640, height: 620, focus: '#bulk-op' });
     return true;
