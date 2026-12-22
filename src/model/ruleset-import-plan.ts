@@ -204,3 +204,28 @@ export function replaceAllRows(plan: ImportPlan, current: readonly RulesetRow[],
     return out;
   });
 }
+
+/**
+ * The rows after an update import (planUpdates folded into the current rows): changed fields set (an empty cell
+ * removes the field), new rows appended with ids from `newIds`, nothing deleted or moved, keys outside the
+ * contract (relation) kept. Refused exactly when planUpdates refuses.
+ */
+export function updatedRows(plan: ImportPlan, current: readonly RulesetRow[], choices: PlanChoices, newIds: (count: number) => string[]): RulesetRow[] | { error: string } {
+  const u = planUpdates(plan, choices);
+  if ('error' in u) return u;
+  const out = current.map((r) => ({ ...r }));
+  const at = new Map<string, number>();
+  out.forEach((r, k) => {
+    const id = cellText(r.id);
+    if (id && !at.has(id)) at.set(id, k);
+  });
+  for (const x of u.updates) {
+    const k = at.get(x.id);
+    if (k === undefined) return { error: `The row ${x.id} is no longer there: export again.` };
+    if (x.value === '') delete out[k][x.col];
+    else out[k][x.col] = x.value;
+  }
+  const ids = newIds(u.appended.length);
+  u.appended.forEach((cells, i) => out.push({ id: ids[i], ...cells }));
+  return out;
+}

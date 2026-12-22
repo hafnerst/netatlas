@@ -48,10 +48,11 @@ import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
 import { openRulesetEditor } from './ruleset-editor';
+import { exchangePanel } from './ruleset-exchange';
 import { MATRIX_SPEC, NAT_SPEC, RulesetSpec } from '../model/grid-columns';
 import { addressOwners, hostRefOf, rulesetCtx } from '../model/ruleset-ctx';
 import { GridRow } from '../model/grid-draft';
-import { RulesetKind, nextIds } from '../model/ruleset';
+import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
 import { Editor, EditorSel, SelDetail } from './inspector';
 import { LineRange, yamlBlock } from '../editor/yaml-block';
@@ -3127,6 +3128,28 @@ export class App {
         this.afterEdit();
       },
       dialog: (o) => this.dialog(o),
+      // Export… / Import… (src/ui/ruleset-exchange.ts): the model's rows, an import written as one undo step
+      exchange: {
+        panel: (which, selectedIds, close) =>
+          exchangePanel(
+            {
+              doc: this.doc,
+              kind: feature,
+              device: dev.id,
+              rows: () => md.rowsAt(path).map((r) => Object.fromEntries(r) as RulesetRow),
+              readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+              write: (out, label) => {
+                const ids = columnIds(feature);
+                md.replaceRows(path, out.map((r) => [['id', r.id || ''] as [string, string]].concat(ids.filter((c) => r[c]).map((c) => [c, String(r[c])] as [string, string]), Object.keys(r).filter((k) => k !== 'id' && ids.indexOf(k) < 0 && r[k]).map((k) => [k, String(r[k])] as [string, string]))), label);
+                this.afterEdit();
+              },
+              newIds: (n) => nextIds(feature, md.rulesetIds(), n),
+            },
+            which,
+            selectedIds,
+            close,
+          ),
+      },
     });
     // an import wrote new rows into the model: the editor opens again over them
     if (res === 'reload') return this.openRulesetEditor(feature, deviceId);

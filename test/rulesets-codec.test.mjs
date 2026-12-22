@@ -1034,3 +1034,31 @@ test('Replace all: the file\'s rows in its order, matched ids kept, new ids give
   const sel = S.rulesetTable({ kind, device: 'fw-1', rows: ROWS.slice(0, 1), selectionOf: 3 });
   assert.match(IP.replaceAllRows(IP.planRulesetImport('fw-1', ROWS, tableOf(sel.rows, sel.header)), ROWS, () => []).error, /selection never replaces/);
 });
+
+test('the exchange panel\'s pure parts: file names, formats, a marked selection, the plan in the editor\'s plan model', async () => {
+  const E = load('ui/ruleset-exchange.js');
+  const host = { kind: 'communication_matrix', device: 'fw-1', rows: () => ROWS };
+  assert.equal(E.exportName('fw/1', 'nat_rules', 'xlsm', true), 'fw_1-nat_rules-selection.xlsm');
+  const csvOut = E.exportFile(host, 'csv', null);
+  assert.equal(csvOut.name, 'fw-1-communication_matrix.csv');
+  assert.ok(csvOut.text.startsWith('﻿s-host,'));
+  const selOut = E.exportFile(host, 'csv', ['cm-7']);
+  assert.match(selOut.text, /netatlas-id selection fw-1 communication_matrix 1\/3\r\n/);
+  assert.match(E.exportFile(host, 'csv', ['cm-99']).error, /None of the selected rows/);
+  const xlsm = E.exportFile(host, 'xlsm', null);
+  assert.equal(xlsm.blob.type, 'application/vnd.ms-excel.sheet.macroenabled.12');
+  assert.equal((await S.importRulesetXlsx(new Uint8Array(await xlsm.blob.arrayBuffer()))).macros, true);
+  assert.match(E.FORMAT_TEXT.xlsm.hint, /blocks macros/);
+  assert.match(E.FORMAT_TEXT.xlsm.hint, /use \.xlsx .* or CSV/);
+  // the plan as the editor's RulePlan: missing rows are not "removed" (an update keeps them)
+  const exp = S.rulesetTable({ kind: 'communication_matrix', device: 'fw-1', rows: ROWS });
+  const edited = exp.rows.slice(0, 2).map((r) => r.slice());
+  edited[0][exp.header.indexOf('d-port')] = '5433';
+  edited[1][exp.header.indexOf('s-ip')] = '10.0.0.1';
+  const plan = IP.planRulesetImport('fw-1', ROWS, S.importRulesetCsv('communication_matrix', C.csvFile(exp.header, edited)));
+  const rp = E.toRulePlan(plan, new Map([[4, 's-ip: a bare address']])); // row 2 starts on line 4: row 1's description has two lines
+  assert.deepEqual(rp.rows.map((r) => [r.id, r.status]), [['cm-1', 'changed'], ['cm-2', 'conflict']]);
+  assert.match(rp.rows[1].note, /line 4 · has errors · s-ip: a bare address/);
+  assert.equal(rp.counts.removed, 0);
+  assert.deepEqual(plan.missing, ['cm-7']);
+});
