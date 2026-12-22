@@ -63,6 +63,8 @@ import { supportNote } from './support-note';
 import { IPV6_METHODS } from '../model/ipv6';
 import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
+import { CardState, renderConfigCard } from './settings-card';
+import { settingOf, settingsClass } from '../model/settings-catalog';
 /** how many of the model's links an empty link field offers at most */
 const DOC_SUGGESTIONS = 8;
 
@@ -1575,6 +1577,8 @@ export class Editor {
       const devNow = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(base.concat('id')))) : undefined;
       const npol = devNow ? this.netPolicyGroup(index, devNow) : null;
       if (npol) w.appendChild(npol);
+      const cfg = devNow ? this.configGroup(devNow) : null;
+      if (cfg) w.appendChild(cfg);
       const snoop = this.snoopingGroup(base, index);
       if (snoop) w.appendChild(snoop);
       if (guest) {
@@ -1734,6 +1738,30 @@ export class Editor {
     const hostname = this.textField(base.concat('hostname'), 'Hostname', o, 'text', undefined, 'Empty: not stated. The name it calls itself, not its label.');
     const wide = [label, hostname, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x): x is HTMLElement => !!x);
     return this.group('Identity', [guest ? this.hostField(base, index) : null, cols, ...wide], 'identity');
+  }
+
+  /** The remembered tab and search of each Configuration card (per device or port), kept over redraws. */
+  private cfgStates = new Map<string, CardState>();
+
+  /** A device's Configuration card (ui/settings-card.ts): the catalog's settings that apply to it, written as the device's own. */
+  private configGroup(d: Device, port?: string): HTMLElement | null {
+    const model = this.doc.result.model;
+    const cls = settingsClass(d);
+    if (!model || !cls) return null;
+    const key = port ? `${d.id}:${port}` : d.id;
+    const state = this.cfgStates.get(key) || { tab: '', search: '' };
+    this.cfgStates.set(key, state);
+    const target = port ? { device: d.id, iface: port } : { device: d.id };
+    const card = renderConfigCard({
+      doc: this.d, model, dev: d, cls, port, state,
+      readOnly: this.doc.readOnly,
+      set: (id, value) => {
+        const def = settingOf(id, model.customSettings);
+        if (!this.doc.setSetting(target, id, value)) return;
+        this.host.changed(value === undefined ? `${def ? def.label : id} taken back on ${key}.` : `${def ? def.label : id} set on ${key}.`);
+      },
+    });
+    return this.group('Configuration', [card], port ? 'port-config' : 'config');
   }
 
   /** A section turned into a folded one (its title stays its heading), with a summary. */
