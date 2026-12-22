@@ -31,6 +31,9 @@ devices:
     type: firewall
     tier: 0
     interfaces: [{id: eth0, ip: 10.0.4.2/30}]
+    policy:
+      enabled: true
+      default_action: deny
   - id: srv
     type: server
     tier: 6

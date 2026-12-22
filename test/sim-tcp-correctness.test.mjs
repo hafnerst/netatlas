@@ -532,15 +532,19 @@ devices:
     type: router
     services:
       nat:
+        enabled: true
         inside: [g0]
         outside: [g1]
-        rules:
-          - {type: pat, source: 10.0.0.0/24}
     interfaces: [{id: g0, ip: 10.0.0.1/24}, {id: g1, ip: 198.51.100.1/24}]
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: 198.51.100.1, p-type: TCP, network-interface: g0}
+      - {id: nat-2, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: 198.51.100.1, p-type: UDP, network-interface: g0}
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 198.51.100.10/24}], simulation: {listening: tcp/80}}
 links:
   - {id: a, a: "h1:eth0", b: "n:g0"}
   - {id: d, a: "n:g1", b: "srv:eth0"}
+networks:
+  - {id: lan, cidr: 10.0.0.0/24}
 `;
 
 test('conversations: translated by NAT on the way, the reply is the same conversation as the request; a later connection on the same ports is a new one', () => {
@@ -692,7 +696,7 @@ test('RTO after a SYN timed out (RFC 6298 §5.7): the request lost once is sent 
   assert.equal(Math.round(run(false)), 1000);
 });
 
-test('NAT translations expire when idle (RFC 4787 REQ-5c UDP 5 min, RFC 5508 REQ-2 ICMP 60 s): a packet to the outside port within it is translated in, one after it is not', () => {
+test('NAT translations expire when idle (RFC 4787 REQ-5c UDP 5 min): a packet to the outside port within it is translated in, one after it is not', () => {
   const s = sim(NAT.replace('listening: tcp/80', 'listening: [tcp/80, udp/5000]'));
   s.runTo(2500);
   const t1 = s.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'udp', port: 5000 });
@@ -711,16 +715,7 @@ test('NAT translations expire when idle (RFC 4787 REQ-5c UDP 5 min, RFC 5508 REQ
   assert.equal(inbound(240000), true, 'within 5 min: translated to the inside host');
   // (that packet refreshed it — Linux conntrack: replies refresh too; idle 5 min from there)
   assert.equal(inbound(240000 + 2000 + 301000), false, 'idle more than 5 min: no translation');
-  // an ICMP echo's translation: 60 s
-  const s2 = sim(NAT);
-  s2.runTo(2500);
-  const p = s2.sendTest({ from: 'h1', to: '198.51.100.10', kind: 'icmp' });
-  s2.runTo(s2.now + 2000);
-  assert.equal(p.ok, true, p.result);
-  const key = Array.from(s2.engine.natTable.keys()).find((k) => k.split('|')[3] === 'icmp');
-  assert.ok(s2.engine.natGet(key), 'live');
-  s2.runTo(p.started + 61000 + 1000);
-  assert.equal(s2.engine.natGet(key), undefined, 'gone after 60 s idle');
+  // (an ICMP echo's translation, 60 s, is a container bridge's: NAT rows translate TCP and UDP only)
 });
 
 test('NAT, TCP (RFC 5382 REQ-5): established 2 h 4 min; transitory — before the handshake completes, after a FIN or RST — 4 min', () => {

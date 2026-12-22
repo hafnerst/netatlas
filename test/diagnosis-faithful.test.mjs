@@ -93,7 +93,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
-    simulation: {default_action: reject}
+    simulation: {deny_action: reject}
     policy:
       default: permit
       rules:
@@ -120,9 +120,9 @@ test('a firewall’s RST while a listener exists: the rejecting device and its r
   const d = D.diagnose({ check: c, context: configured, runtime: s.runEvidence(run) });
   assert.equal(d.state, 'blocked');
   const b = d.blockers[0];
-  assert.match(b.text, /^Fw refused the connection: its policy rejected it \(rule 1 \(deny tcp any → any dport 80\)\) and answered with a RST \(from 10\.0\.2\.10\)/i);
+  assert.match(b.text, /^Fw refused the connection: its policy rejected it \(cm-1: REJECT TCP ANY → ANY dport 80 \(UNI, group all\)\) and answered with a RST \(from 10\.0\.2\.10\)/i);
   assert.ok(!/nothing listens|no listener|closed/.test(d.blockers.map((x) => x.text).join(' ') + d.summary), d.summary);
-  assert.ok(b.refs.some((r) => r.ref === 'policy:fw:1'));
+  assert.ok(b.refs.some((r) => r.ref === 'policy:fw:cm-1'));
   assert.ok(b.refs.some((r) => r.ref === `event:${s.exec}:${t.outcome.event}`), 'the decision’s own log line');
   // the static policy layer denies it too: the comparison agrees, with nothing to explain
   const k = I.compareRun(m, c, run, s.snapshot());

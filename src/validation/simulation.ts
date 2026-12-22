@@ -13,6 +13,7 @@ import { DeviceLike, capabilities } from '../model/capabilities';
 import { LinkSimulation, Model } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
 import { Ctx, Reader, get, isNull, kindOf, suggest } from './reader';
+import { formerNow } from '../yaml/schema';
 
 /** Simulation attributes that are gone, and where their meaning lives now (said instead of a spelling suggestion). */
 const REMOVED: { [yaml: string]: string } = {
@@ -87,7 +88,8 @@ export function readDeviceSimulation(r: Reader, c: Ctx, n: YNode | undefined, pa
     const def = deviceParamByYaml(k);
     const node = e.value;
     if (!def) {
-      c.error(m, `${path}.${k}`, `unknown simulation attribute "${k}"${REMOVED[k] || suggest(k, allowed.map((p) => p.yaml), 30)}`, { key: k, line: e.keyLine });
+      const former = formerNow('simulation', 'key', k);
+      c.error(m, `${path}.${k}`, `unknown simulation attribute "${k}"${former ? ` (${former})` : REMOVED[k] || suggest(k, allowed.map((p) => p.yaml), 30)}`, { key: k, line: e.keyLine });
       return;
     }
     if (!deviceWide(def)) {

@@ -9,7 +9,7 @@ import { appRunProblem, commIdentity, compareRun, handoffOf, runMatches, stalePr
 import { CommRequest, checkCommunication } from '../analysis/communication';
 import { diagnose, diagnosisRefs } from '../analysis/diagnosis';
 import { mtuTestSizes, pathMtu } from '../analysis/mtu';
-import { allowList } from '../analysis/policy';
+import { unstatedWhy } from '../analysis/policy';
 import { appRunRecord } from '../analysis/sim/simulation';
 import type { Test } from '../analysis/sim/simulation';
 import type { AnalysisSnapshot } from '../analysis/snapshot';
@@ -40,7 +40,7 @@ export interface CommHost extends TaskHost {
   simCtl(): SimController | null;
   workspace(): Workspace;
   /** the Inspector's Network policy of a device, that rule marked (Edit) */
-  revealPolicy(dev: string, rule: 'default' | number): void;
+  revealPolicy(dev: string, rule: string): void;
   renderSide(): void;
   applyHighlight(): void;
   updateChrome(): void;
@@ -117,8 +117,8 @@ export class CommTask implements AnalyzeTaskModule {
       const view = this.ruleView(ref, dev, which);
       this.rule = view;
       if (s0.model.index.devices.has(dev)) this.host.select('device:' + dev, true);
-      if (which !== 'implicit' && this.host.workspace() === 'edit' && !view.current && !view.missing) {
-        this.host.revealPolicy(dev, which === 'default' ? 'default' : Number(which));
+      if (which !== 'unstated' && this.host.workspace() === 'edit' && !view.current && !view.missing) {
+        this.host.revealPolicy(dev, which);
         this.host.renderSide();
       }
       // (Analyze: the decision is the evidence on the right — a policy decision, the deciding rule marked)
@@ -168,7 +168,7 @@ export class CommTask implements AnalyzeTaskModule {
   rule: DiagRuleView | null = null;
 
   /**
-   * A device's policy as a link shows it: its rules in order, the one that decided (a rule number, default, implicit)
+   * A device's policy as a link shows it: its rows in order, the one that decided (a row id, default, unstated)
    * marked — from the model the diagnosis was made of (frozen with its result), never the model as it is now: a rule
    * edited, removed or reordered since is not shown as the decision. A runtime decision's recorded rule text must be the
    * rule shown, else the decision is said unavailable. A current policy that differs is said, as current configuration.
@@ -178,20 +178,20 @@ export class CommTask implements AnalyzeTaskModule {
     const r = this.run;
     const frozen = r ? r.model : cur;
     const d = frozen.index.devices.get(dev);
-    const pt = (x: Device | undefined): string => (x && x.policy ? JSON.stringify([x.policy.default, x.policy.stateful, x.policy.rules.map((y) => policyRuleText(y))]) : '');
+    const pt = (x: Device | undefined): string => (x && x.policy ? JSON.stringify([x.policy.enabled, x.policy.defaultAction, x.policy.stateful, x.policy.rules.map((y) => policyRuleText(y))]) : '');
     const now = cur.index.devices.get(dev);
-    const current = frozen === cur ? undefined : !now ? `${dev} is no longer in the model: shown as it was when diagnosed.` : pt(now) !== pt(d) ? 'The model changed after this diagnosis: these are the rules as they were when it was made (numbered as then). The current policy differs — its current configuration is in the Inspector (Edit), not this decision.' : undefined;
+    const current = frozen === cur ? undefined : !now ? `${dev} is no longer in the model: shown as it was when diagnosed.` : pt(now) !== pt(d) ? 'The model changed after this diagnosis: these are the rows as they were when it was made. The current policy differs — its current configuration is in the Inspector (Edit), not this decision.' : undefined;
     if (!d) return { ref, device: dev, summary: 'not in the model the diagnosis was made of', rows: [], missing: `${dev}’s policy at the time of the diagnosis is not available`, current };
     const pol = d.policy;
-    if (which === 'implicit' || !pol) return { ref, device: dev, summary: pol ? `default ${pol.default}` : `no written network policy: its relations and its allow list decide${allowList(d).raw ? ' (also permits: ' + allowList(d).raw + ')' : ''}`, rows: [], missing: which !== 'implicit' && !pol ? `${dev} had no network policy when diagnosed: the decision is not available` : undefined, current };
-    const n = Number(which);
-    // (a decision the simulation recorded names its rule's text: the rule shown must be that one)
+    if (which === 'unstated' || !pol || pol.enabled !== true || pol.defaultAction === undefined) return { ref, device: dev, summary: `not evaluated: ${unstatedWhy(d)}`, rows: [], missing: which !== 'unstated' ? `${dev}'s policy was not evaluated when diagnosed: the decision is not available` : undefined, current };
+    // (a decision the simulation recorded names its row's text: the row shown must be that one)
     const recorded = r && r.diagnosis ? diagnosisRefs(r.diagnosis).find((x) => x.ref === ref && x.decided !== undefined) : undefined;
-    const rule = which !== 'default' && n >= 1 && n <= pol.rules.length ? pol.rules[n - 1] : undefined;
+    const k = which !== 'default' ? pol.rules.findIndex((x) => x.id === which) : -1;
+    const rule = k >= 0 ? pol.rules[k] : undefined;
     const mismatch = !!recorded && !!rule && policyRuleText(rule) !== recorded.decided;
-    const missing = which !== 'default' && !rule ? `${dev} had no rule ${which} in the model diagnosed: the decision is not available` : mismatch ? `The recorded decision was rule ${which} (${recorded ? recorded.decided : ''}), which is not the rule ${which} of the model diagnosed: the decision is not shown` : undefined;
-    const rows = pol.rules.map((x, k) => ({ n: k + 1, text: policyRuleText(x), on: !missing && which !== 'default' && k + 1 === n }));
-    return { ref, device: dev, summary: `${current ? 'As diagnosed: ' : ''}default ${pol.default}${pol.stateful === false ? ', stateless' : pol.stateful ? ', stateful' : ''} · ${pol.rules.length} rule${pol.rules.length === 1 ? '' : 's'}, first match wins`, rows, def: { text: `Default action: ${pol.default} (what no rule matches)`, on: which === 'default' }, missing, current };
+    const missing = which !== 'default' && !rule ? `${dev} had no row ${which} in the model diagnosed: the decision is not available` : mismatch ? `The recorded decision was ${which} (${recorded ? recorded.decided : ''}), which is not the row ${which} of the model diagnosed: the decision is not shown` : undefined;
+    const rows = pol.rules.map((x, j2) => ({ n: j2 + 1, text: policyRuleText(x), on: !missing && which !== 'default' && j2 === k }));
+    return { ref, device: dev, summary: `${current ? 'As diagnosed: ' : ''}default action ${pol.defaultAction}${pol.stateful === false ? ', stateless' : pol.stateful ? ', stateful' : ''} · ${pol.rules.length} row${pol.rules.length === 1 ? '' : 's'}, the first that decides wins`, rows, def: { text: `Default action: ${pol.defaultAction} (what no row decides)`, on: which === 'default' }, missing, current };
   }
 
   /** The text a reference gives in the Trace form: a device or an interface; other objects give nothing. */
