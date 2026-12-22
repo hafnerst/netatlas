@@ -96,8 +96,14 @@ function pureRules(kind: RulesetKind): string[] {
       ]
     : [
         '    NA_Applies = True',
-        '    If colId = "p-option-type" Or colId = "p-option-code" Then',
+        '    If colId = "p-option-type" Then',
+        '        NA_Applies = (p = "ICMP" Or p = "IPV6")',
+        '    End If',
+        '    If colId = "p-option-code" Then',
         '        NA_Applies = (p = "ICMP")',
+        '        If p = "IPV6" Then',
+        '            NA_Applies = (NA_CellText(optype) = "43")',
+        '        End If',
         '    End If',
         '    If colId = "s-port" Or colId = "d-port" Then',
         '        NA_Applies = (p = "")',
@@ -678,7 +684,7 @@ ${spec.join('\n')}
 End Function
 
 ' Does a column apply to a row of this protocol / NAT type? One that does not must stay empty.
-Public Function NA_Applies(ByVal colId As String, ByVal ptype As String, ByVal nattype As String) As Boolean
+Public Function NA_Applies(ByVal colId As String, ByVal ptype As String, ByVal nattype As String, ByVal optype As String) As Boolean
     Dim p As String
     Dim t As String
     p = NA_EnumVal(${vbaString(list(P_TYPES))}, ptype)
@@ -687,8 +693,8 @@ ${applies.join('\n')}
 End Function
 
 ' One cell's verdict: "" (good), "W|message" (a warning) or "E|message" (an error). value is the cell as text;
-' ptype and nattype are the row's cells (what decides whether a column applies).
-Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal ptype As String, ByVal nattype As String) As String
+' ptype, nattype and optype (p-option-type) are the row's cells (what decides whether a column applies).
+Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal ptype As String, ByVal nattype As String, ByVal optype As String) As String
     Dim spec As String
     Dim f() As String
     Dim grammar As String
@@ -707,13 +713,15 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
         NA_Check = "E|" & colId & " is longer than " & CStr(NA_CELL_MAX) & " characters"
         Exit Function
     End If
-    If Not NA_Applies(colId, ptype, nattype) Then
+    If Not NA_Applies(colId, ptype, nattype, optype) Then
         If Not NA_IsEmpty(value) Then
-            If Not (grammar = "ports" And NA_IsAny(value)) Then
+            If Not ((grammar = "ports" Or (colId = "p-option-code" And NA_EnumVal(${vbaString(list(P_TYPES))}, ptype) = "IPV6")) And NA_IsAny(value)) Then
                 If nat Then
                     NA_Check = "E|" & colId & " doesn't apply to a source NAT rule: leave it empty"
+                ElseIf colId = "p-option-code" And NA_EnumVal(${vbaString(list(P_TYPES))}, ptype) = "IPV6" Then
+                    NA_Check = "E|" & colId & " applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY"
                 ElseIf grammar = "icmp" Then
-                    NA_Check = "E|" & colId & " applies only to ICMP: leave it empty"
+                    NA_Check = "E|" & colId & " applies only to ICMP and IPV6 (an extension header): leave it empty"
                 Else
                     NA_Check = "E|" & colId & " applies only to TCP, UDP and SCTP: leave it empty"
                 End If
@@ -722,6 +730,9 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
         Exit Function
     End If
     If NA_IsEmpty(value) Then
+        If grammar = "icmp" And NA_EnumVal(${vbaString(list(P_TYPES))}, ptype) = "IPV6" Then
+            Exit Function
+        End If
         If nat And colId = "nat-ip" And NA_EnumVal(${vbaString(list(NAT_TYPES))}, nattype) = "SNAT" Then
             Exit Function
         End If
@@ -915,8 +926,10 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
     Dim h As String
     Dim cPType As Long
     Dim cNat As Long
+    Dim cOpt As Long
     Dim ptype As String
     Dim nattype As String
+    Dim optype As String
     Dim verdict As String
     Dim spec As String
     Dim f() As String
@@ -929,6 +942,7 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
     ReDim ids(1 To lastCol)
     cPType = 0
     cNat = 0
+    cOpt = 0
     For c = 1 To lastCol
         h = NA_HeaderText(ws, c)
         If NA_IsIdHeader(h) Then
@@ -941,6 +955,9 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
             If h = "nat-type" Then
                 cNat = c
             End If
+            If h = "p-option-type" Then
+                cOpt = c
+            End If
         Else
             ids(c) = ""
         End If
@@ -951,6 +968,10 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
     For r = first To last
         ptype = ""
         nattype = ""
+        optype = ""
+        If cOpt > 0 Then
+            optype = NA_CellValue(ws.Cells(r, cOpt))
+        End If
         If cPType > 0 Then
             ptype = NA_CellValue(ws.Cells(r, cPType))
         End If
@@ -962,7 +983,7 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
                 verdict = NA_IdCheck(NA_CellValue(ws.Cells(r, c)))
                 NA_Mark ws.Cells(r, c), verdict, "<id>@<8 hex digits>, or empty for a new row"
             ElseIf ids(c) <> "" Then
-                verdict = NA_Check(ids(c), NA_CellValue(ws.Cells(r, c)), ptype, nattype)
+                verdict = NA_Check(ids(c), NA_CellValue(ws.Cells(r, c)), ptype, nattype, optype)
                 spec = NA_Spec(ids(c))
                 f = Split(spec, "~")
                 expected = f(3)
@@ -1067,6 +1088,8 @@ export interface VbaVector {
   value: string;
   ptype: string;
   nattype: string;
+  /** the row's p-option-type cell (only where it decides applicability) */
+  optype?: string;
   /** NA_Check's (NA_IdCheck's) result: "", "W|message" or "E|message" */
   expect: string;
 }
@@ -1080,15 +1103,15 @@ export function vbaSelfCheckSource(kind: RulesetKind, vectors: readonly VbaVecto
   for (let i = 0; i < mine.length; i += CHUNK) chunks.push(mine.slice(i, i + CHUNK));
   const lines: string[] = ['Attribute VB_Name = "NetAtlasSelfCheck"', 'Option Explicit', '', "' NetAtlas: runs the shared test vectors of the sheet " + kind + ' through the checks (NetAtlasChecks) and reports the differences.', "' GENERATED by src/model/ruleset-vba.ts: do not edit. Not part of the shipped workbook.", ''];
   chunks.forEach((ch, k) => {
-    lines.push(`Private Sub NA_Vec${k}(ByVal i As Long, ByRef col As String, ByRef val As String, ByRef ptype As String, ByRef nattype As String, ByRef want As String)`, '    Select Case i');
+    lines.push(`Private Sub NA_Vec${k}(ByVal i As Long, ByRef col As String, ByRef val As String, ByRef ptype As String, ByRef nattype As String, ByRef optype As String, ByRef want As String)`, '    Select Case i');
     ch.forEach((v, j) => {
-      lines.push(`        Case ${k * CHUNK + j + 1}`, `            col = ${vbaString(v.column)}: val = ${vbaString(v.value)}: ptype = ${vbaString(v.ptype)}: nattype = ${vbaString(v.nattype)}: want = ${vbaString(v.expect)}`);
+      lines.push(`        Case ${k * CHUNK + j + 1}`, `            col = ${vbaString(v.column)}: val = ${vbaString(v.value)}: ptype = ${vbaString(v.ptype)}: nattype = ${vbaString(v.nattype)}: optype = ${vbaString(v.optype || '')}: want = ${vbaString(v.expect)}`);
     });
     lines.push('    End Select', 'End Sub', '');
   });
-  const dispatch = chunks.map((_, k) => `    If i > ${k * CHUNK} And i <= ${(k + 1) * CHUNK} Then\r\n        NA_Vec${k} i, col, val, ptype, nattype, want\r\n    End If`).join('\r\n');
+  const dispatch = chunks.map((_, k) => `    If i > ${k * CHUNK} And i <= ${(k + 1) * CHUNK} Then\r\n        NA_Vec${k} i, col, val, ptype, nattype, optype, want\r\n    End If`).join('\r\n');
   lines.push(
-    'Private Sub NA_Vec(ByVal i As Long, ByRef col As String, ByRef val As String, ByRef ptype As String, ByRef nattype As String, ByRef want As String)',
+    'Private Sub NA_Vec(ByVal i As Long, ByRef col As String, ByRef val As String, ByRef ptype As String, ByRef nattype As String, ByRef optype As String, ByRef want As String)',
     ...(dispatch ? dispatch.split('\r\n') : []),
     'End Sub',
     '',
@@ -1098,16 +1121,17 @@ export function vbaSelfCheckSource(kind: RulesetKind, vectors: readonly VbaVecto
     '    Dim val As String',
     '    Dim ptype As String',
     '    Dim nattype As String',
+    '    Dim optype As String',
     '    Dim want As String',
     '    Dim got As String',
     '    Dim bad As Long',
     '    Dim report As String',
     `    For i = 1 To ${mine.length}`,
-    '        NA_Vec i, col, val, ptype, nattype, want',
+    '        NA_Vec i, col, val, ptype, nattype, optype, want',
     '        If col = "netatlas-id" Then',
     '            got = NetAtlasChecks.NA_IdCheck(val)',
     '        Else',
-    '            got = NetAtlasChecks.NA_Check(col, val, ptype, nattype)',
+    '            got = NetAtlasChecks.NA_Check(col, val, ptype, nattype, optype)',
     '        End If',
     '        If got <> want Then',
     '            bad = bad + 1',
