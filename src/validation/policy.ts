@@ -13,7 +13,8 @@
  * Security gateway's Domain separation is its own.
  */
 import { capabilities, deviceRoutingRole } from '../model/capabilities';
-import { FilterGroup, NetPolicy, compileRule } from '../model/net-policy';
+import { FilterGroup, GROUP_KINDS, GroupKind, LOCAL_KINDS, NetPolicy, compileRule } from '../model/net-policy';
+import { textProblems } from '../model/settings-catalog';
 import { RulesetKind, RulesetRow, cellText, parseRowId, refProblems, rowKeys, rowProblems } from '../model/ruleset';
 import { hostRefOf, rulesetCtx } from '../model/ruleset-ctx';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
@@ -168,6 +169,19 @@ export function readNetPolicy(r: Reader, c: Ctx, m: YMap, dpath: string, dev: De
     }
     if (out.filterGroups.some((g) => g.name === name.trim())) c.error(get(gm, 'name') as YNode, gp + '.name', `filter group "${name}" is defined twice`);
     const g: FilterGroup = { name: name.trim(), bind: [] };
+    const kind = r.field(gm, 'kind', gp, 20);
+    if (kind !== undefined) {
+      const k = kind.trim().toLowerCase();
+      if ((GROUP_KINDS as readonly string[]).indexOf(k) < 0) c.error(get(gm, 'kind') as YNode, gp + '.kind', `"${kind}" is no filter-group kind: ${GROUP_KINDS.join(', ')}`);
+      else g.kind = k as GroupKind;
+    }
+    const gda = r.field(gm, 'default_action', gp, 8);
+    if (gda !== undefined) {
+      const v = gda.trim().toLowerCase();
+      if (v !== 'allow' && v !== 'deny') c.error(get(gm, 'default_action') as YNode, gp + '.default_action', `"${gda}" is no default action: allow or deny`);
+      else if (!g.kind || LOCAL_KINDS.indexOf(g.kind) < 0) c.error(get(gm, 'default_action') as YNode, gp + '.default_action', `only an input, output or control-plane group has its own default action: ${g.kind ? 'a ' + g.kind : 'this'} group's traffic is decided by the policy's default_action`);
+      else g.defaultAction = v;
+    } else if (g.kind && LOCAL_KINDS.indexOf(g.kind) >= 0) c.error(gm, gp + '.default_action', `a ${g.kind} group needs its own default action: allow or deny (traffic ${g.kind === 'output' ? 'the device sends' : 'to the device'} that no row decides) — never assumed`, { key: 'default_action' });
     r.list(get(gm, 'bind'), gp + '.bind').forEach((bn, j) => {
       const bp = `${gp}.bind[${j}]`;
       const bm = r.map(bn, bp);
@@ -175,11 +189,32 @@ export function readNetPolicy(r: Reader, c: Ctx, m: YMap, dpath: string, dev: De
       r.keys(bm, SCHEMA.filterBind, bp);
       const at = r.field(bm, 'at', bp, 64);
       const dir = r.field(bm, 'dir', bp, 8);
-      if (!at || !at.trim()) c.error(get(bm, 'at') || bm, bp + '.at', 'a binding needs where it applies: an interface, a zone or ANY', get(bm, 'at') ? {} : { key: 'at' });
-      else if (dir === undefined || (dir.trim().toLowerCase() !== 'in' && dir.trim().toLowerCase() !== 'out')) c.error(get(bm, 'dir') || bm, bp + '.dir', 'a binding needs its direction: in (traffic entering there) or out (leaving there)', get(bm, 'dir') ? {} : { key: 'dir' });
-      else g.bind.push({ at: at.trim().toUpperCase() === 'ANY' ? 'ANY' : at.trim(), dir: dir.trim().toLowerCase() as 'in' | 'out' });
+      const where = g.kind === 'vlan' ? 'a VLAN or range, or ANY' : 'an interface, a zone or ANY';
+      if (!at || !at.trim()) {
+        c.error(get(bm, 'at') || bm, bp + '.at', `a binding needs where it applies: ${where}`, get(bm, 'at') ? {} : { key: 'at' });
+        return;
+      }
+      const bad = textProblems(at.trim(), 64).find((x) => x.severity === 'error');
+      if (bad) {
+        c.error(get(bm, 'at') as YNode, bp + '.at', `the binding ${bad.message}`);
+        return;
+      }
+      const local = !!g.kind && LOCAL_KINDS.indexOf(g.kind) >= 0;
+      const d = dir === undefined ? '' : dir.trim().toLowerCase();
+      if (d && d !== 'in' && d !== 'out' && d !== 'both') {
+        c.error(get(bm, 'dir') as YNode, bp + '.dir', `"${dir}" is no direction: in (traffic entering there), out (leaving there) or both`);
+        return;
+      }
+      // (an input / control-plane binding is where it arrives, an output one where it leaves: the direction is implied)
+      if (!d && !local) c.warn(bm, bp + '.dir', 'a binding needs its direction: in (traffic entering there), out (leaving there) or both — until then it matches nothing', { key: 'dir' });
+      if (!d && !local) return;
+      const fixed: 'in' | 'out' | 'both' = d ? (d as 'in' | 'out' | 'both') : g.kind === 'output' ? 'out' : 'in';
+      if (local && ((g.kind === 'output' && fixed === 'in') || (g.kind !== 'output' && fixed === 'out'))) c.warn(get(bm, 'dir') as YNode, bp + '.dir', `a ${g.kind} group filters traffic ${g.kind === 'output' ? 'leaving' : 'arriving'} at its binding: dir ${fixed} matches nothing`);
+      g.bind.push({ at: at.trim().toUpperCase() === 'ANY' ? 'ANY' : at.trim(), dir: fixed });
     });
-    if (!g.bind.length) c.warn(gm, gp, `filter group "${g.name}" is bound nowhere: its rows apply nowhere (add a binding: at an interface, a zone or ANY, in or out)`, { key: 'bind' });
+    if (g.kind === 'global' && g.bind.length) c.warn(get(gm, 'bind') as YNode, gp + '.bind', `a global group filters everything the switch bridges: its bindings are not used`);
+    const unbound = !g.kind || g.kind === 'vlan' || g.kind === 'port';
+    if (!g.bind.length && unbound && isNull(get(gm, 'bind'))) c.warn(gm, gp, `filter group "${g.name}" is bound nowhere: its rows apply nowhere (add a binding: ${g.kind === 'vlan' ? 'a VLAN' : 'an interface, a zone or ANY'}, in, out or both)`, { key: 'bind' });
     out.filterGroups.push(g);
   });
   return out;
@@ -213,8 +248,14 @@ export function checkNetPolicies(c: Ctx, model: Model, nodes: PolicyNodes[]): vo
         for (const i of z.interfaces) if (!hasIf(i)) c.error(e.node as YMap, `${e.path}.zones[${k}].interfaces`, `zone "${z.name}": "${dev.id}" has no interface "${i}"`);
         if (hasIf(z.name)) c.error(e.node as YMap, `${e.path}.zones[${k}].name`, `zone "${z.name}" has the name of an interface of "${dev.id}": a row's ingress or egress would be ambiguous`);
       });
+      // a group's kind must fit the device (a binding naming nothing of it is a check's finding, never an error)
+      const caps = capabilities(dev);
       pol.filterGroups.forEach((g, k) => {
-        for (const b of g.bind) if (b.at !== 'ANY' && !hasIf(b.at) && !pol.zones.some((z) => z.name === b.at)) c.error(e.node as YMap, `${e.path}.filter_groups[${k}].bind`, `filter group "${g.name}": "${b.at}" is no interface or zone of "${dev.id}" (or ANY)`);
+        if (!g.kind) return;
+        const sw = caps.switchFeatures;
+        const routes = caps.l3Forward || caps.firewallPolicy;
+        const fits = g.kind === 'input' || g.kind === 'control-plane' ? true : g.kind === 'global' || g.kind === 'vlan' || g.kind === 'port' ? sw : routes;
+        if (!fits) c.error(e.node as YMap, `${e.path}.filter_groups[${k}].kind`, `a ${g.kind} group needs ${g.kind === 'global' || g.kind === 'vlan' || g.kind === 'port' ? 'a switch (it filters what a switch bridges)' : 'a device that routes (a router, a firewall or a Layer 3 switch)'}: ${dev.id} is no such device`);
       });
       if (pol.defaultAction === undefined && !get(e.node, 'default_action')) c.error(e.node, e.path, 'a policy needs its default action: default_action: allow (a denylist) or deny (an allowlist) — never assumed', { key: 'default_action' });
       if (pol.enabled === undefined) c.warn(e.node, e.path, `${dev.id}'s policy doesn't say whether it is enabled: write enabled: true or false (until then its traffic is not evaluated)`, { key: 'enabled' });

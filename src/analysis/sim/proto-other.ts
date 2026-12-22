@@ -1677,7 +1677,7 @@ export function installBootGarp(P: ProtocolSim): void {
   P.bootHooks.push(() => {
     for (const d of P.e.net.devices.values()) {
       for (const l3 of Array.from(d.l3.values()).sort((a, b) => cmp(a.id, b.id))) {
-        if (l3.kind === 'loopback' || l3.kind === 'tunnel' || !l3.addrs.length || !P.e.isL3Up(d.id, l3.id)) continue;
+        if (l3.kind === 'loopback' || l3.kind === 'tunnel' || !l3.addrs.length || !P.e.isL3Up(d.id, l3.id) || !P.e.announces(d.id, l3)) continue;
         for (const a of l3.addrs) P.e.at(P.e.jitter(d.id), () => P.e.gratuitous(d.id, l3, a.addr, l3.mac, `${l3.id} came up`));
       }
     }

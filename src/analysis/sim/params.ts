@@ -271,6 +271,11 @@ export const PARAMS: readonly ParamDef[] = [
   P({ key: 'bcast-ping', yaml: 'respond_to_broadcast_ping', label: 'Respond to broadcast ping', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'Linux icmp_echo_ignore_broadcasts (RFC 1122 §3.2.2.6 allows ignoring them)', help: 'Echo requests to a broadcast address: answered only when on.', device: ['ip'] }),
   P({ key: 'icmp-rate', yaml: 'icmp_rate_limit', label: 'ICMP error rate limit', layer: 0, kind: 'duration', base: 'ms', dflt: 500, min: 0, max: 60 * S, source: 'Cisco IOS ip icmp rate-limit unreachable (500 ms); RFC 1812 §4.3.2.8', help: 'At most one ICMP error per this interval; 0: no limit.', device: ['ip'] }),
   P({ key: 'directed-broadcast', level: 'interface', ifaces: ['routed'], yaml: 'directed_broadcast', label: 'Forward directed broadcasts', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'RFC 2644 (off by default since 1999)', help: 'A packet to a connected subnet’s broadcast address goes out as a broadcast.', device: ['router'] }),
+  P({ key: 'proxy-arp', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'proxy_arp', label: 'Proxy ARP', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (security.proxy_arp; Cisco IOS answers by default, the hardening guides switch it off)', help: 'Answers ARP for an address it routes out of another interface, with its own MAC.', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'icmp-redirects', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'icmp_redirects', label: 'Send ICMP redirects', layer: 0, kind: 'enum', dflt: 'off', options: ON_OFF, source: 'off unless configured (security.icmp_redirects; RFC 1812 §5.2.7.2; Cisco IOS sends them by default)', help: 'Forwarding back out of the arrival interface, it names the better next hop.', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'icmp-unreachables', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'icmp_unreachables', label: 'Send ICMP unreachables', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 1812 §4.3.2 (routers send them; security.icmp_unreachables switches them off)', help: 'Destination unreachable about packets that came in here (not TTL or MTU errors).', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'garp-send', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'gratuitous_arp_send', label: 'Send gratuitous ARP', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 5227 §2.3 (an interface announces its address when it comes up)', help: 'Off: announces nothing when it comes up (a redundancy group still does).', device: ['router', 'switch', 'firewall'] }),
+  P({ key: 'garp-accept', level: 'interface', devDefault: true, ifaces: ['ip'], yaml: 'gratuitous_arp_accept', label: 'Accept gratuitous ARP', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'RFC 826 merge (an entry it has is updated; none is created)', help: 'Off: an unsolicited ARP changes none of its entries.', device: ['router', 'switch', 'firewall'] }),
   P({ key: 'storm-bc', level: 'interface', ifaces: ['bridge-port'], yaml: 'storm_control_broadcast', label: 'Storm control: broadcast', layer: 0, kind: 'count', dflt: 0, min: 0, max: 100000000, zero: 'off', source: 'off unless configured (Cisco storm-control)', help: 'Frames per second a port takes in; above it they are dropped. 0: off.', device: ['switch'] }),
   P({ key: 'storm-mc', level: 'interface', ifaces: ['bridge-port'], yaml: 'storm_control_multicast', label: 'Storm control: multicast', layer: 0, kind: 'count', dflt: 0, min: 0, max: 100000000, zero: 'off', source: 'off unless configured (Cisco storm-control)', help: 'Multicast frames per second a port takes in; 0: off.', device: ['switch'] }),
   // firewalls
@@ -856,6 +861,11 @@ export class SimParams {
   /** the objects' attributes, by object ("iface:<dev>:<iface>", "vlan:<n>", "rel:<id>") */
   private obj = new Map<string, Map<string, ParamValue>>();
   private types = new Map<string, string>();
+  /**
+   * values configured in the model's device settings (model/settings-catalog.ts, the catalog entries with a `sim`
+   * parameter): by "dev:<id>" or an interface's reference; they win over every simulation attribute
+   */
+  private cfg = new Map<string, Map<string, Configured>>();
   /** bumped on every change (readers cache by it) */
   version = 0;
 
@@ -933,6 +943,36 @@ export class SimParams {
     return out;
   }
 
+  /**
+   * Replace every configured value (the device settings, `configuredParams`); the changes of the values in effect.
+   * A reference is "dev:<id>" (a device setting) or "iface:<dev>:<iface>" (an interface setting).
+   */
+  setConfigured(all: Map<string, Map<string, Configured>>): ParamChange[] {
+    const refs = new Set<string>(Array.from(all.keys()).concat(Array.from(this.cfg.keys())));
+    const at = (ref: string): { device: string; object: string | null } => (ref.indexOf('dev:') === 0 ? { device: ref.slice(4), object: null } : { device: ref.split(':')[1], object: ref });
+    const before = new Map<string, ParamValue>();
+    const keysOf = (ref: string): string[] => Array.from(new Set(Array.from((all.get(ref) || new Map()).keys()).concat(Array.from((this.cfg.get(ref) || new Map()).keys())))).sort();
+    for (const ref of refs) for (const k of keysOf(ref)) before.set(ref + '|' + k, this.get(k, at(ref).device, null, at(ref).object).value);
+    const changes = Array.from(refs)
+      .sort()
+      .map((ref) => ({ ref, keys: keysOf(ref) }));
+    this.cfg = new Map(Array.from(all, ([r, m]) => [r, new Map(m)] as [string, Map<string, Configured>]));
+    const out: ParamChange[] = [];
+    for (const { ref, keys } of changes)
+      for (const k of keys) {
+        const w = at(ref);
+        const r = this.get(k, w.device, null, w.object);
+        const from = before.get(ref + '|' + k) as ParamValue;
+        if (r.value !== from) {
+          const c: ParamChange = { key: k, device: w.device, from, to: r.value, source: r.source };
+          if (w.object) c.object = w.object;
+          out.push(c);
+        }
+      }
+    if (out.length) this.version++;
+    return out;
+  }
+
   /** The objects that have values, by kind ("iface:", "vlan:", "rel:"). */
   objects(prefix: string): string[] {
     return Array.from(this.obj.keys()).filter((k) => k.indexOf(prefix) === 0).sort();
@@ -948,6 +988,15 @@ export class SimParams {
   get(key: string, device?: string, configured?: Configured | null, at?: string | null): Resolved {
     const def = paramDef(key);
     if (configured) return { value: configured.value, source: 'configured', where: configured.where, def };
+    // the device settings: an interface's, then the device's (for an attribute the device may set)
+    const ci = at ? this.cfg.get(at) : undefined;
+    const cv = ci ? ci.get(key) : undefined;
+    if (cv) return { value: cv.value, source: 'configured', where: cv.where, def };
+    if (device !== undefined && deviceWide(def)) {
+      const cd = this.cfg.get('dev:' + device);
+      const dv = cd ? cd.get(key) : undefined;
+      if (dv) return { value: dv.value, source: 'configured', where: dv.where, def };
+    }
     if (at) {
       const v = this.objectValue(at, key);
       if (v !== undefined) return { value: v, source: 'object', where: objectWhere(at), def };

@@ -107,7 +107,7 @@ export const SCHEMA = {
   netPolicy: ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups'],
   policyZone: ['name', 'interfaces'],
   /** a rule group of a policy (`filter_groups`) and where it applies */
-  filterGroup: ['name', 'bind'],
+  filterGroup: ['name', 'kind', 'default_action', 'bind'],
   filterBind: ['at', 'dir'],
   /** a row of a device's `communication_matrix` (model/ruleset.ts: id, the contract's columns, relation) */
   cmRow: ['id', 's-host', 's-ip', 's-port', 'd-host', 'd-ip', 'd-port', 'p-type', 'p-option-type', 'p-option-code', 'dir', 'action', 'ingress', 'egress', 'description', 'priority', 'filter-group', 'bandwith', 'max-latency', 'source', 'Comment', 'relation'],

@@ -14,6 +14,7 @@
  * logical view along their relation, and answers the engine (what is up,
  * which virtual addresses a device holds).
  */
+import type { FilterCtx } from './transport';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { SimProfile } from '../../model/sim-profiles';
 import { Model, Relation, relationDevices } from '../../model/types';
@@ -229,7 +230,7 @@ export class ProtocolSim implements Protocols {
   readonly deviceHooks: Array<(dev: string, up: boolean) => void> = [];
   /** the transport layer (transport.ts): a firewall's policy, a sender's own errors, closed ports, the sweep */
   /** a firewall's or a router's policy on a packet it forwards (`via`: the next hop forwarding chose, null: the destination is connected) */
-  filterHook: ((dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null) => boolean) | null = null;
+  filterHook: ((dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null, ctx?: FilterCtx) => boolean) | null = null;
   localErrorHook: ((dev: string, pkt: Pkt, kind: IcmpKind, text: string, mtu?: number) => void) | null = null;
   portHook: ((dev: string, pkt: Pkt, l3: L3Iface) => boolean) | null = null;
   readonly sweepHooks: Array<() => void> = [];
@@ -997,8 +998,8 @@ export class ProtocolSim implements Protocols {
     this.learn(s, msg);
   }
 
-  filter(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null): boolean {
-    return !this.filterHook || this.filterHook(dev, pkt, from, to, via);
+  filter(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null, ctx?: FilterCtx): boolean {
+    return !this.filterHook || this.filterHook(dev, pkt, from, to, via, ctx);
   }
 
   localError(dev: string, pkt: Pkt, kind: IcmpKind, text: string, mtu?: number): void {
@@ -1052,7 +1053,7 @@ export class ProtocolSim implements Protocols {
     for (const h of this.ifaceHooks) h(dev, l3, up);
     // an interface that comes up again announces itself
     // (never a tentative IPv6 address: duplicate address detection is still deciding whether it may be used, RFC 4862 §5.4)
-    if (up && l3.kind !== 'tunnel' && l3.kind !== 'loopback') for (const a of l3.addrs) if (!(this.e.v6Hook && this.e.v6Hook.unusable(dev, l3, a.addr))) this.e.gratuitous(dev, l3, a.addr, l3.mac, `${l3.id} came up`);
+    if (up && l3.kind !== 'tunnel' && l3.kind !== 'loopback' && this.e.announces(dev, l3)) for (const a of l3.addrs) if (!(this.e.v6Hook && this.e.v6Hook.unusable(dev, l3, a.addr))) this.e.gratuitous(dev, l3, a.addr, l3.mac, `${l3.id} came up`);
   }
 
   linkChange(ref: string, up: boolean): void {

@@ -56,6 +56,10 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `protocols` | The routing protocols the device enables, with the parameters written on the device and the **bindings** (below). |
 | `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp` and `dns`. |
 | `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
+| `settings` | The device settings, by category, as **effective values**: the profiles the device lists, then its own values ([Device settings](#device-settings)). |
+| `users`, `roles` | The local users (a secret only as the reference written in the model) and the roles they use, with their permissions and vendor hints. |
+| `passthrough` | The `x-<vendor>` blocks as written, each marked "not validated". |
+| `not_stated` | Per category, the settings the model does not state. |
 | `not_represented` | What the file does not carry: `what` (a path) and `why`. |
 
 ### Interfaces
@@ -156,11 +160,47 @@ Generated from `src/model/ruleset.ts` (a test compares these tables with it). *E
 | `network-interface` | The inbound interface for SNAT rules, the outbound interface for DNAT rules, on this device, e.g. eth0 | an interface of this device | warns |
 | `Comment` | Free remark | text | allowed |
 
+## Device settings
+
+The settings of a router, switch or firewall (see
+[FORMAT.md](FORMAT.md#device-settings-config_profiles-port_profiles-custom_settings-roles))
+are written by the same rules as everything else in this file.
+
+* **Effective values.** The file holds what the device would have after its
+  profiles are applied, not the profiles themselves: the device profiles in the
+  order listed, then the device's own values, and for each interface the port
+  profiles and the port's own values on top. The value wins that the
+  [Which value wins](FORMAT.md#device-settings-config_profiles-port_profiles-custom_settings-roles)
+  rule names. The file does not say where a value came from, unless the export is
+  made with origins: then each value carries a `# from profile hardening` or
+  `# set on the device` comment.
+* **Not stated, not defaulted.** A setting the model does not state is not in
+  `settings`. It is listed in `not_stated`, per category, so the person who
+  configures the device sees what the model left open. Absent is not `false`,
+  `0` or an empty list.
+* **A setting of another class is not written.** A port setting from a device
+  profile reaches only the ports of devices it applies to; a switch-only setting
+  in Hardening never appears in a router's file.
+* **Secrets are never written.** A user's `secret`, an SNMP community, an AAA key
+  or an NTP key is written only as the reference the model holds
+  (`vault:net/netadmin`), never as a value. A literal in a secret field is an
+  error in the model, is not kept, and so cannot reach the file.
+* **Roles** the device's users use are listed once, by id, with their
+  permissions in the vocabulary's order and their vendor hints; roles nobody uses
+  are not. The users come from the device's profiles and the device itself; a
+  later user of the same name replaces an earlier one.
+* **Pass-through** (`x-<vendor>`) is merged from the profiles and the object in
+  order (a later key replaces an earlier one), the vendors sorted, and each block
+  is marked "not validated": NetAtlas does not know the vendor's syntax.
+* **Deterministic.** Categories and the settings within a category are in the
+  catalog's order, users by name, roles by id, vendors sorted. The same model
+  gives the same bytes.
+
 ## Examples
 
 Generated from the models by the export itself (a test regenerates them).
 
-The complete router, `edge1` of [`examples/edge-router.yaml`](../examples/edge-router.yaml): physical and logical interfaces, VLANs, VRFs, static routes, OSPF with its binding, VRRP, an NTP client service and a DHCP relay, the ACL / firewall feature with eight rows (ACCEPT_LOG, LOG_ONLY, BI, DENY_LOG, REJECT_LOG …) and NAT with SNAT and DNAT rows. The model's labels, attributes and the other devices are not in it; `Gi0/1`'s speed and duplex come from its cable end.
+The complete router, `edge1` of [`examples/edge-router.yaml`](../examples/edge-router.yaml): physical and logical interfaces, VLANs, VRFs, static routes, OSPF with its binding, VRRP, an NTP client service and a DHCP relay, the ACL / firewall feature with eight rows (ACCEPT_LOG, LOG_ONLY, BI, DENY_LOG, REJECT_LOG …), NAT with SNAT and DNAT rows, and its device settings (two profiles, a port profile, values of its own, a user whose secret is only a reference). The model's labels, attributes and the other devices are not in it; `Gi0/1`'s speed and duplex come from its cable end.
 
 ```yaml
 schema_version: 1
@@ -177,24 +217,79 @@ interfaces:
     speed: 1G
     duplex: full
     addresses: [198.51.100.2/30]
+    settings:
+      discovery:
+        cdp: false
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: false
+        urpf: strict
+        icmp_mask_reply: false
+        gratuitous_arp_accept: false
   - id: Gi0/1
     type: physical
     admin_state: up
     speed: 1G
     duplex: full
+    settings:
+      discovery:
+        cdp: false
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: true
+        urpf: loose
+        icmp_mask_reply: false
+        gratuitous_arp_accept: false
   - id: Gi0/2
     type: physical
     admin_state: up
     addresses: [10.0.0.1/30]
+    settings:
+      discovery:
+        cdp: false
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: true
+        urpf: loose
+        icmp_mask_reply: false
+        gratuitous_arp_accept: false
   - id: Gi0/3
     type: physical
     admin_state: up
     speed: 1G
     duplex: full
     addresses: [10.1.30.1/24]
+    settings:
+      discovery:
+        cdp: false
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: true
+        urpf: loose
+        icmp_mask_reply: false
+        gratuitous_arp_accept: false
   - id: lo0
     type: loopback
     addresses: [10.255.0.1/32]
+    settings:
+      discovery:
+        cdp: false
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: true
+        urpf: loose
+        icmp_mask_reply: false
+        gratuitous_arp_accept: false
   - id: Gi0/1.10
     type: virtual
     parent: Gi0/1
@@ -206,11 +301,33 @@ interfaces:
         group: 10
         virtual_ip: 10.1.10.1
         priority: 110
+    settings:
+      discovery:
+        cdp: false
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: true
+        urpf: loose
+        icmp_mask_reply: false
+        gratuitous_arp_accept: false
   - id: Gi0/1.20
     type: virtual
     parent: Gi0/1
     addresses: [10.1.20.1/24]
     vlan: 20
+    settings:
+      discovery:
+        cdp: false
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        icmp_unreachables: true
+        urpf: loose
+        icmp_mask_reply: false
+        gratuitous_arp_accept: false
 routes:
   - prefix: 0.0.0.0/0
     via: 198.51.100.1
@@ -231,6 +348,77 @@ protocols:
 services:
   ntp:
     upstreams: [192.0.2.123]
+settings:
+  system:
+    domain_name: example.net
+    timezone: Europe/Berlin
+    contact: noc@example.net
+  management:
+    banner_pre_login: Authorized access only.
+    ssh: true
+    ssh_version: "2"
+    telnet: false
+    http: false
+    https: true
+    allowed_networks: [10.1.30.0/24]
+    console_timeout: 5
+    vty_timeout: 10
+    session_limit: 4
+    ssh_auth_retries: 3
+    aux_port: false
+    tcp_keepalives: true
+  users:
+    password_min_length: 12
+    password_complexity: true
+    password_hash: strongest
+    lockout_attempts: 5
+    lockout_time: 900
+  logging:
+    syslog_servers: [10.1.30.10, 10.1.30.11]
+    config_changes: true
+    login_events: true
+    syslog_severity: informational
+    timestamps: datetime-ms
+  snmp:
+    version: v3
+  crypto:
+    ssh_host_key_type: ed25519
+    ssh_ciphers: [aes256-gcm, chacha20-poly1305]
+    ssh_kex: [curve25519-sha256]
+    ssh_macs: [hmac-sha2-256-etm]
+    tls_min_version: "1.2"
+  security:
+    source_routing: false
+    ip_options: drop
+    ipv6_rh0_drop: true
+  l3:
+    ip_routing: true
+    ipv6_unicast_routing: true
+    ecmp_max_paths: 4
+users:
+  - name: netadmin
+    role: admin
+    auth: password
+    secret: vault:net/netadmin
+roles:
+  - id: admin
+    builtin: true
+    permissions:
+      - status.read
+      - config.read
+      - config.write
+      - interfaces.shutdown
+      - exec.operational
+      - logs.read
+      - logs.manage
+      - acl.manage
+      - users.manage
+      - aaa.manage
+      - secrets.read
+      - system.reload
+    vendor_hints:
+      cisco-ios: privilege 15
+      junos: class super-user
 policy:
   enabled: true
   default_action: deny
@@ -401,45 +589,14 @@ nat_rules:
     network-interface: Gi0/3
     Comment: the published web server
 not_stated:
-  system: [domain_name, timezone, contact, location]
-  management:
-    - banner_pre_login
-    - banner_post_login
-    - ssh
-    - ssh_version
-    - ssh_timeout
-    - telnet
-    - http
-    - https
-    - vrf
-    - interface
-    - allowed_networks
-    - console_timeout
-    - vty_timeout
-    - session_limit
-    - ssh_auth_retries
-    - aux_port
-    - tcp_keepalives
-    - enable_secret
-  users: [password_min_length, password_complexity, password_hash, lockout_attempts, lockout_time]
+  system: [location]
+  management: [banner_post_login, ssh_timeout, vrf, interface, enable_secret]
   aaa: [servers, authentication_order, accounting]
-  logging: [ntp_servers, ntp_key, syslog_servers, source_interface, config_changes, login_events, syslog_severity, buffer_size, timestamps]
-  snmp: [enabled, version, communities, v3_users, allowed_networks, trap_receivers]
-  discovery: [lldp, cdp]
-  crypto: [fips_mode, ssh_host_key_type, ssh_ciphers, ssh_kex, ssh_macs, tls_min_version]
-  security:
-    - directed_broadcast
-    - proxy_arp
-    - icmp_redirects
-    - icmp_unreachables
-    - source_routing
-    - urpf
-    - icmp_mask_reply
-    - ip_options
-    - ipv6_rh0_drop
-    - gratuitous_arp_send
-    - gratuitous_arp_accept
-  l3: [ip_routing, ipv6_unicast_routing, ecmp_max_paths]
+  logging: [ntp_servers, ntp_key, source_interface, buffer_size]
+  snmp: [enabled, communities, v3_users, allowed_networks, trap_receivers]
+  discovery: [lldp]
+  crypto: [fips_mode]
+  security: [gratuitous_arp_send]
 ```
 
 The minimal access switch, `acc1` of `test/examples/access-switch-minimal.yaml`: it states only its ports, so nothing else is in the file. No hostname, no administrative state, no protocols, no policy: absent is not empty and not disabled.

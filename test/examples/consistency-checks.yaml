@@ -101,6 +101,10 @@ devices:
         - name: all
           bind:
             - {at: ANY, dir: in}
+        - name: edge                                          # filter-binding-unknown, filter-group-nothing: r3 has no e99
+          kind: forward
+          bind:
+            - {at: e99, dir: in}
     communication_matrix:
       - id: cm-1                                              # redirect-port: e9 has no cable
         s-host: ANY

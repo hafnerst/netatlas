@@ -50,7 +50,7 @@
  * session timeouts. Pure and deterministic.
  */
 import { IpAddr, parseAddress } from '../../model/ip';
-import { PolicyDecision, PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
+import { PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
@@ -374,6 +374,14 @@ export class AppSocket {
   }
 }
 
+/** What kind of traffic a filtered packet is (filter-group kinds; analysis/policy.ts PolicyFlow). */
+export interface FilterCtx {
+  traffic?: 'transit' | 'input' | 'output';
+  bridged?: boolean;
+  inVlan?: number;
+  outVlan?: number;
+}
+
 interface FwSession {
   key: string;
   /** 'other': an IP protocol without ports (GRE, ESP …), tracked by its address pair and its protocol number */
@@ -462,7 +470,7 @@ export class Transport {
     // a segment of a connection, whatever protocol it is drawn as (a BGP session's, an MQTT client's)
     P.tcpHook = (dev, l3, pkt) => this.tcpIn(dev, l3, pkt);
     P.transport = this;
-    P.filterHook = (dev, pkt, from, to, via) => this.filter(dev, pkt, from, to, via);
+    P.filterHook = (dev, pkt, from, to, via, ctx) => this.filter(dev, pkt, from, to, via, ctx);
     P.localErrorHook = (dev, pkt, kind, text, mtu) => this.localError(dev, pkt, kind, text, mtu);
     P.portHook = (dev, pkt, l3) => this.portOpen(dev, pkt, l3);
     P.sweepHooks.push(() => this.sweep());
@@ -1169,6 +1177,11 @@ export class Transport {
       t.answers.push(`${formatAddr(pkt.src)}${this.e.ownerOf(pkt.src) ? ' (' + this.e.ownerOf(pkt.src) + ')' : ''}`);
       if (t.rtt === undefined) t.rtt = this.e.now - t.started;
       if (!bc) this.finish(t, true, `Echo Reply from ${formatAddr(pkt.src)}`, this.answeredBy(pkt));
+      return;
+    }
+    // a redirect is no error: the host notes it and keeps its route (NetAtlas hosts do not learn redirects)
+    if (v === 4 && l4.icmpType === 5) {
+      this.e.note('note', 'icmp', dev, '', 'redirect noted', '', `${dev} receives ${pkt.msg.label} and keeps its own route (redirects are said, not learned)`);
       return;
     }
     // an ICMP error about something this device sent
@@ -2465,7 +2478,7 @@ export class Transport {
     return m;
   }
 
-  private filter(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null): boolean {
+  private filter(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null, ctx?: FilterCtx): boolean {
     void via;
     const l4 = pkt.l4;
     const dd = this.P.m.index.devices.get(dev);
@@ -2475,7 +2488,9 @@ export class Transport {
     if (!kind) return true;
     // only what is scoped to the link (224.0.0.0/24, ff02::/16, IPv6 link-local) is exempt — routers never forward it; a transparent
     // firewall passes that control traffic. A protocol without ports (GRE, ESP, IGMP …) is decided by its protocol number
-    if (pkt.msg.protocol === 'demand' || linkScoped(pkt.dst)) return true;
+    // (to and from the device itself — its input, control-plane and output groups — nothing is exempt: a deny can break a routing adjacency)
+    const local = !!ctx && (ctx.traffic === 'input' || ctx.traffic === 'output');
+    if (pkt.msg.protocol === 'demand' || (!local && linkScoped(pkt.dst))) return true;
     const proto: 'tcp' | 'udp' | 'icmp' | 'other' = l4 && (l4.proto === 'tcp' || l4.proto === 'udp' || l4.proto === 'icmp') ? l4.proto : 'other';
     const tab = this.fwTable(dev);
     // (a written policy says whether it is stateful; a firewall's sessions otherwise; a router's policy is stateless)
@@ -2531,6 +2546,14 @@ export class Transport {
     const echoReq = proto !== 'icmp' || (!!l4 && (l4.icmpType === 8 || l4.icmpType === 128));
     const ports = !!l4 && (proto === 'tcp' || proto === 'udp');
     const flow: PolicyFlow = { src: pkt.src, dst: pkt.dst, proto, inIface: from.id, outIface: to.id };
+    if (ctx) {
+      if (ctx.traffic) flow.traffic = ctx.traffic;
+      if (ctx.bridged) flow.bridged = true;
+      if (ctx.inVlan !== undefined) flow.inVlan = ctx.inVlan;
+      if (ctx.outVlan !== undefined) flow.outVlan = ctx.outVlan;
+      if (ctx.traffic === 'input') delete flow.outIface;
+      if (ctx.traffic === 'output') delete flow.inIface;
+    }
     if (l4 && l4.num !== undefined) flow.num = l4.num;
     if (ports) {
       flow.sport = l4.sport;
@@ -2540,7 +2563,10 @@ export class Transport {
       if (l4.icmpType !== undefined) flow.icmpType = l4.icmpType;
       if (l4.icmpCode !== undefined) flow.icmpCode = l4.icmpCode;
     }
-    const d = policyDecision(this.P.m, dd as Device, flow) as PolicyDecision;
+    const d0 = policyDecision(this.P.m, dd as Device, flow);
+    // (the device's own traffic that no group of its kind holds: not filtered)
+    if (!d0) return true;
+    const d = d0;
     const logProto = proto === 'other' ? pkt.msg.protocol : proto;
     const what0 = proto === 'other' || !l4 ? `${ipName} ${formatAddr(pkt.src)} → ${formatAddr(pkt.dst)}` : `${proto === 'icmp' ? (pkt.dst.version === 4 ? 'ICMP' : 'ICMPv6') + ' ' + (l4.icmpName || '') : proto.toUpperCase() + ' ' + formatAddr(pkt.src) + ':' + l4.sport + ' → ' + formatAddr(pkt.dst) + ':' + l4.dport}`;
     // the rows that log it (LOG_ONLY, the _LOG actions)
