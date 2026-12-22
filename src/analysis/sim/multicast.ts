@@ -1759,7 +1759,7 @@ export class Multicast {
    * A firewall's decision on routed multicast, dropped (and said) when denied: with an enabled policy its rows decide
    * (analysis/policy.ts; multicast_passthrough is not used), else its multicast passthrough setting as before.
    */
-  private fwMcDenied(dev: string, l3: L3Iface, pkt: Pkt): boolean {
+  private fwMcDenied(dev: string, l3: L3Iface, pkt: Pkt, routes = true): boolean {
     const g = formatAddr(pkt.dst);
     const s = formatAddr(pkt.src);
     const d = this.P.m.index.devices.get(dev);
@@ -1773,13 +1773,35 @@ export class Multicast {
         flow.dport = l4.dport;
       }
       const dec = policyDecision(this.P.m, d, flow);
-      if (!dec || dec.permit || notEvaluated(dec)) return false;
+      if (dec && notEvaluated(dec)) {
+        if (routes) this.mcUnevaluated(dev, pkt, dec.text);
+        return false;
+      }
+      if (!dec || dec.permit) return false;
       this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${dec.text}`);
       return true;
     }
-    if (this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) === 'on') return false;
+    if (this.e.params.str('mc-passthrough', dev, ifaceRef(dev, l3.id)) === 'on') {
+      // (passed by its passthrough setting, its policy not stated: not evaluated, marked as the unicast filter marks it)
+      const pd = d ? policyDecision(this.P.m, d, { src: pkt.src, dst: pkt.dst, proto: 'udp', inIface: l3.id }) : null;
+      if (routes && pd && notEvaluated(pd)) this.mcUnevaluated(dev, pkt, pd.text);
+      return false;
+    }
     this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${resolvedText(this.e.params.get('mc-passthrough', dev, null, ifaceRef(dev, l3.id)))}`);
     return true;
+  }
+
+  /** (source, group) flows a firewall passed unevaluated, said once each */
+  private mcUnevalSaid = new Set<string>();
+
+  /** Routed multicast a firewall passes without evaluating its policy: marked on the message, said once per source and group. */
+  private mcUnevaluated(dev: string, pkt: Pkt, why: string): void {
+    const marks = pkt.msg.unevaluated || [];
+    if (marks.indexOf(dev) < 0) pkt.msg.unevaluated = marks.concat(dev);
+    const k = `${dev}|${formatAddr(pkt.src)}|${formatAddr(pkt.dst)}`;
+    if (this.mcUnevalSaid.has(k)) return;
+    if (this.mcUnevalSaid.size < 10000) this.mcUnevalSaid.add(k);
+    this.e.note('route', pkt.msg.protocol, dev, '', 'not evaluated', '', `${dev} routes multicast for ${formatAddr(pkt.dst)} from ${formatAddr(pkt.src)} (${pkt.msg.label}) unevaluated: ${why}`);
   }
 
   mroute(dev: string, l3: L3Iface, pkt: Pkt): boolean {
@@ -1791,7 +1813,7 @@ export class Multicast {
     if (!this.mcRouter(dev)) {
       // a group its own interface joined as a host (a PTP port): it takes it, and routes it nowhere (no note: nothing is lost)
       if (this.isMember(dev, l3.id, g)) return true;
-      if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt)) return true;
+      if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt, false)) return true;
       else this.dropL3(`nopim|${dev}|${g}`, dev, l3, pkt, `${dev} routes no multicast (it runs no PIM): ${pkt.msg.label} stays on ${l3.id}`);
       return true;
     }

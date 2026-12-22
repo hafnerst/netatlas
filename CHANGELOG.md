@@ -50,6 +50,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 - **Export device configuration…** (a device's right-click menu): the configuration of one device as a standalone YAML file (`schema_version: 1`, [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md)): interfaces with MTU, port speed and duplex (from the cable end), addresses and VLANs, VRFs, static routes, routing protocols with their parameters and interface bindings, and the services' parameters. With the rulesets it writes the ACL / firewall and NAT features with their state, and every row of `communication_matrix` and `nat_rules` in the order it was written; a disabled feature keeps its rules with `enabled: false`. It refuses (and says why) when leaving something out could change what the device allows: a feature that does not say whether it is enabled, no default action, a row with an error, a rule still in an earlier form, a host name that stands for several addresses. Only values the model states, deterministic, never labels, attributes or secrets; a dialog names what the file leaves out and what blocks it.
 - The new public example **edge-router** (a branch edge router with VRRP, OSPF, NTP, a DHCP relay, an ACL / firewall policy and NAT) is the model for the device configuration export.
 - Two optional keys: a device's `hostname` and an interface's `admin_state` (`up` or `down`), in the Edit form and in [docs/FORMAT.md](docs/FORMAT.md). Neither changes the analysis or the simulation.
+- **Convert to rulesets…** and **Convert all…** (the ACL / firewall policy
+  card): each rule written in the earlier form with the rows it becomes,
+  exact or to review with the reason; write its rows, delete the rule, or
+  leave it. A block (a policy's rules, an allow list, a NAT service's
+  rules) is converted as a whole once each of its items is decided; Apply
+  is one undo step, Cancel changes nothing.
+- **Propose rows from relations…** for a firewall without a policy: the
+  rows that would permit what the model's relations carry through it (what
+  earlier releases let through implicitly), each to tick, each with its
+  `relation:`; a host on DHCP is traced in a private simulation and named
+  by its network. Nothing is added by itself.
+- Routed multicast that a firewall passes without evaluating its policy (no
+  policy and passthrough on, or a row that can't be evaluated) is marked
+  "not evaluated" in the simulation, as unicast is.
 
 ### Changed
 
@@ -69,12 +83,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   converts exactly behaves as before, what can't (a rule that names a device
   taking its address by DHCP or SLAAC, an interface and a zone on one side,
   a NAT rule of every protocol) is not evaluated until it is rewritten as
-  rows. An earlier and a new form on one device is an error. A Convert
-  action comes in a later release; until then rewrite the rules as rows
-  (FORMAT.md, *Rulesets*, shows the mapping).
+  rows. An earlier and a new form on one device is an error. Convert them
+  with **Convert to rulesets…** or **Convert all…** in a device's ACL /
+  firewall policy card (FORMAT.md, *Rulesets*, shows the mapping).
 - A firewall that relied on the relations through it or its allow list:
-  add `policy: {enabled: true, default_action: deny}` and a row per
-  permitted flow.
+  **Propose rows from relations…** in its card proposes the rows (and
+  Convert to rulesets… converts its allow list).
 - Source NAT rules translated every protocol; a NAT row translates TCP or
   UDP: write one row per protocol (ICMP is no longer translated).
 - Write `deny_action` instead of a firewall's `simulation.default_action`
