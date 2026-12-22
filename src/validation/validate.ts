@@ -15,7 +15,7 @@ import { readParts, readSplit } from './cable-parts';
 import type { PartsBudget } from './cable-parts';
 import { readDemands } from './demands';
 import { readExpectations, readFailureDomains } from './expectations';
-import { readDeviceSettings, readSettingsTop, withVendorKeys } from './settings';
+import { checkRelationSecrets, readDeviceSettings, readSettingsTop, withVendorKeys } from './settings';
 import { readMulticast } from './multicast';
 import { SimBlock, checkObjectBlocks, readDeviceSimulation, readLinkSimulation, readSimBlock } from './simulation';
 import { NetServiceNodes, checkNetServices, readAddressList, readNetServices } from './netservices';
@@ -1329,6 +1329,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   };
   readSettingsTop(r, c, top, model);
   readDeviceSettings(r, c, top, model);
+  checkRelationSecrets(r, c, top, model);
   model.demands = readDemands(r, c, top, model);
   model.failureDomains = readFailureDomains(r, c, top, model);
   model.expectations = readExpectations(r, c, top, model, model.failureDomains);

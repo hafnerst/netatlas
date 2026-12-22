@@ -17,6 +17,9 @@ import { SettingsDevice, SettingsModel, effectiveSettings, effectiveUsers, setti
 import { portsHold } from '../model/ruleset';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
+import { virtualGateways } from './identity';
+import { authRefusal, routingProtocol } from './routing';
+import { relationDevices } from '../model/types';
 import { prefixCovers } from './ipmath';
 
 /** Is a device configured with settings: it lists profiles or writes settings (on itself or a port)? */
@@ -103,6 +106,35 @@ export const SETTINGS_CHECKS: CheckDef[] = [
           const inside = src !== 'any' && nets.some((n) => prefixCovers(n, src));
           if (!inside) emit({ message: `${d.id} ${r.id}: its input group ${r.group} admits management from ${r.src === 'any' ? 'ANY' : String(r.row['s-ip'])}, outside management.allowed_networks (${(allowed.value as string[]).join(', ')})`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `communication_matrix.${k}.s-ip` } });
         });
+      }
+    },
+  },
+  {
+    id: 'routing-auth-mismatch',
+    severity: 'warning',
+    title: 'The two ends of a routing relation or the members of a VRRP group authenticate differently',
+    reads: 'relations (OSPF, IS-IS, BGP): attrs auth, auth-key, auth-key-id, ttl-security; interfaces: vrrp auth, auth-key',
+    run(model: Model, emit) {
+      for (const r of model.relations) {
+        const p = routingProtocol(model, r);
+        if (p !== 'ospf' && p !== 'isis' && p !== 'bgp') continue;
+        const devs = relationDevices(r);
+        if (devs.length !== 2) continue;
+        const why = authRefusal(r, p, devs[0], devs[1]);
+        if (why) emit({ message: `relation ${r.id}: ${why}`, refs: [`relation:${r.id}`], at: { ref: `relation:${r.id}`, field: 'attrs' } });
+      }
+      // a VRRP group whose members disagree: each side becomes master
+      const groups = new Map<string, Array<{ device: string; auth: string }>>();
+      for (const g of virtualGateways(model)) {
+        if (g.service !== 'vrrp') continue;
+        const k = `${g.group}|${g.text}`;
+        const l = groups.get(k) || [];
+        l.push({ device: g.device, auth: g.auth || 'none' });
+        groups.set(k, l);
+      }
+      for (const [k, l] of groups) {
+        const kinds = Array.from(new Set(l.map((x) => x.auth)));
+        if (kinds.length > 1) emit({ message: `VRRP group ${k.split('|')[0]} (${k.split('|')[1]}): ${l.map((x) => `${x.device} ${x.auth.split('|')[0]}`).join(', ')} — members that authenticate differently each become master`, refs: l.map((x) => `device:${x.device}`), at: { ref: `device:${l[0].device}`, field: 'interfaces' } });
       }
     },
   },

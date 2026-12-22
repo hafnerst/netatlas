@@ -9,7 +9,7 @@ import { IpAddr, parseAddress } from '../../model/ip';
 import { normalizeProtocol } from '../../model/protocols';
 import { bgpAsn, eigrpAsn, routerIdFor } from '../../model/services';
 import { compareAddr, formatAddr } from '../ipmath';
-import { IsisIdentity, areaKey, isisNet, isisRefusal, lookup, ospfTypesAgree, relParam } from '../routing';
+import { IsisIdentity, areaKey, authRefusal, isisNet, isisRefusal, lookup, ospfTypesAgree, relParam } from '../routing';
 import { fmtSec, hashIndex } from './engine';
 import { durationText } from './params';
 import { ADV_RXMT, Behaviour, bfdMultihop, ipOf, ProtocolSim, protoOf, Sess } from './protocols';
@@ -383,6 +383,9 @@ function ospfMask(s: Sess): number | undefined {
  * is not in the Hello (see ospfTypesAgree).
  */
 function ospfMismatch(P: ProtocolSim, s: Sess, d: { hello?: number; dead?: number; area?: string; mask?: number }): string {
+  // (the authentication of both ends, by the shared rule: RFC 2328 Appendix D, the packet is dropped)
+  const au = authRefusal(s.rel, 'ospf', s.dev, s.peer);
+  if (au) return au;
   const hello = P.timer(s, s.profile, 'hello');
   const dead = P.timer(s, s.profile, 'dead');
   if (d.hello !== undefined && d.hello !== hello.ms) return `hello interval ${fmtSec(d.hello)} in its Hello, ${hello.text} here`;
@@ -691,7 +694,7 @@ const isis: Behaviour & { down: (P: ProtocolSim, s: Sess, why: string) => void }
     const d = (msg.data || {}) as { seen?: string[]; sys?: string; area?: string; level?: string; acks?: number; summary?: Array<{ k: string; seq: number }>; req?: string[] };
     if (msg.type === 'IIH') {
       const me = isisIdentity(P, s.dev);
-      const bad = isisRefusal(me, d);
+      const bad = authRefusal(s.rel, 'isis', s.dev, s.peer) || isisRefusal(me, d);
       if (bad) {
         if (s.x.mismatch !== bad) {
           s.x.mismatch = bad;
@@ -1095,6 +1098,9 @@ function bgpSendOpen(P: ProtocolSim, s: Sess): void {
 /** Why a peer's OPEN is refused (RFC 4271 §6.2: the NOTIFICATION's error), '' when it is accepted. */
 function bgpOpenError(P: ProtocolSim, s: Sess, o: BgpOpen | undefined): string {
   if (!o) return 'OPEN Message Error: no parameters';
+  // (TCP MD5 / TCP-AO and GTSM of both ends, by the shared rule: the segments are dropped, so the session never opens)
+  const au = authRefusal(s.rel, 'bgp', s.dev, s.peer);
+  if (au) return au;
   if (o.version !== 4) return `OPEN Message Error / Unsupported Version Number (${o.version})`;
   const exp = bgpExpectedAs(P, s);
   if (o.as === null || exp.as === null || o.as !== exp.as) return `OPEN Message Error / Bad Peer AS: AS ${o.as === null ? '?' : o.as} in the OPEN, ${s.dev} expects ${exp.as === null ? 'an AS it does not know' : 'AS ' + exp.as} (${exp.how})`;

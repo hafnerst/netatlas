@@ -605,15 +605,15 @@ can declare its own). A parameter is written in one of three places, its
 
 | Protocol | Device parameters | Interface parameters | Endpoint parameters (relation `attrs`) | Router ID |
 |---|---|---|---|---|
-| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `rr-client` (`true` on the reflector's side), `cluster-id` (the reflector's cluster), `distance` | optional |
-| `ospf` | `process` (1–65535) | | `area`, `network-type`, `priority` (0–255), `hello`, `dead`, `cost`, `distance` | **required** |
-| `isis` | **`net`** (a NET: `49.0001.1921.6800.1001.00`), `level` (`level-1`, `level-2`, `level-1-2`) | | `cost`, `distance` | |
+| `bgp` | **`asn`** (1–4294967295) | | `peer-as`, `hold` (0 or 3–65535 s), `keepalive`, `rr-client` (`true` on the reflector's side), `cluster-id` (the reflector's cluster), `auth` (`none`, `md5`, `tcp-ao`), `auth-key`, `auth-key-id` (0–255), `ttl-security` (GTSM, 1–254 hops), `distance` | optional |
+| `ospf` | `process` (1–65535) | | `area`, `network-type`, `priority` (0–255), `hello`, `dead`, `cost`, `auth` (`none`, `simple`, `md5`, `hmac-sha-1` … `hmac-sha-512`), `auth-key`, `auth-key-id` (1–255), `distance` | **required** |
+| `isis` | **`net`** (a NET: `49.0001.1921.6800.1001.00`), `level` (`level-1`, `level-2`, `level-1-2`) | | `cost`, `auth` (as OSPF's), `auth-key`, `auth-key-id` (0–65535), `distance` | |
 | `eigrp` | **`asn`** (1–65535) | | `cost`, `distance` | optional |
 | `rip` | `version` (`1`, `2`, `ng`) | | `distance` | |
 | `ldp` | | | | optional |
 | `pim` | `mode` (`sparse`, `dense`, `ssm`); `rp` (the static rendezvous point, an address); `candidate_rp`, `candidate_bsr` (`yes`, `no`) | | `rp` (a relation's, as before) | |
 | `bfd` | | | `interval`, `multiplier` | |
-| `vrrp`, `hsrp`, `glbp`, `carp` | | **`group`**, **`virtual_ip`**, `virtual_ipv6`, `priority` | | |
+| `vrrp`, `hsrp`, `glbp`, `carp` | | **`group`**, **`virtual_ip`**, `virtual_ipv6`, `priority`; VRRP: `auth` (`none`, `text`, `md5`), `auth-key` | | |
 
 Bold: mandatory once the protocol is enabled. Rules:
 
@@ -632,7 +632,16 @@ Bold: mandatory once the protocol is enabled. Rules:
   scope, are errors that say where they belong.
 * Values are checked by their type: whole numbers in their range, IPv4 and
   IP addresses, a list of allowed values, OSPF areas (a number or a dotted
-  id), NETs.
+  id), NETs, and secret references.
+* **Authentication.** `auth-key` is a secret reference (`vault:<path>` …),
+  never the key itself: a literal is an error, is not kept and is never
+  exported. Both ends must agree on `auth`, the key's reference and
+  `auth-key-id`, compared as written: otherwise OSPF and IS-IS discard the
+  Hellos and a BGP session's segments are dropped — Trace path's adjacencies
+  and the simulation refuse it alike, and the check `routing-auth-mismatch`
+  says so. BGP's `ttl-security` (GTSM) on one end only fails the session too.
+  VRRP members that authenticate differently discard each other's
+  advertisements and each becomes master (statically and in the simulation).
 
 #### Routing policy
 
@@ -4985,6 +4994,7 @@ VLANs is routed, not "access in VLAN 1").
 | `management-in-band` | info | a device configured with settings that has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
 | `firewall-routing` | info | a firewall configured with settings that runs a routing protocol | devices: `protocols` |
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
+| `routing-auth-mismatch` | warning | the two ends of an OSPF, IS-IS or BGP relation with another authentication mode, key reference, key ID or GTSM; VRRP members that authenticate differently | relations: `attrs` (`auth`, `auth-key`, `auth-key-id`, `ttl-security`); interfaces: `vrrp` |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |
 | `lag-peer-devices` | error | an aggregate whose member links end on several devices, which no `mlag` (or `vpc`) relation pairs | virtual interfaces: `members`; links; `mlag` relations |

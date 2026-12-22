@@ -954,6 +954,33 @@ export function nextHopAnswer(model: Model, device: string, iface: string, gatew
  * over to the next. The group's relation (the redundancy relation one of
  * the member interfaces is an endpoint of) is marked with it.
  */
+/**
+ * The active members of a virtual address's group: one per authentication (fhrpAuth) — members whose authentication
+ * differs discard each other's advertisements, so each side elects its own (the simulation's installFhrp alike). In the
+ * election's order (priority, the address owner, then the primary address); only members that are up.
+ */
+export function vipActives(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null = null): VirtualGateway[] {
+  const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
+  const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
+  const primary = (g: VirtualGateway): IpAddr | undefined => (a.version === 4 ? own(g)[0] : undefined);
+  const live = virtualGateways(model)
+    .filter((g) => compareAddr(g.address, a) === 0 && g.device !== except && up(ctx, g.device, g.iface))
+    .sort((x, y) => {
+      const px = primary(x);
+      const py = primary(y);
+      return prio(y) - prio(x) || (px && py ? compareAddr(py, px) : 0) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface);
+    });
+  const seen = new Set<string>();
+  const out: VirtualGateway[] = [];
+  for (const g of live) {
+    const k = g.auth || '';
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(g);
+  }
+  return out;
+}
+
 export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): { holder: Holder; relation?: string; note: string } | null {
   const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
   const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
@@ -972,6 +999,8 @@ export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: stri
   const live = members.filter((g) => g.device !== except && up(ctx, g.device, g.iface));
   if (!live.length) return null;
   const h = live[0];
+  // members with another authentication discard its advertisements and elect their own (vipActives): said
+  const split = vipActives(model, a, ctx, except).filter((g) => g.device !== h.device || g.iface !== h.iface);
   const c = connectedOf(model, h.device).find((x) => x.iface === h.iface);
   const rel = model.relations
     .filter((r) => r.category === 'redundancy' && r.endpoints.some((e) => members.some((g) => g.device === e.device && (e.iface === undefined || e.iface === g.iface))))
@@ -981,7 +1010,7 @@ export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: stri
     h === first
       ? `${formatAddr(a)} is the virtual address of ${what}; the active member is ${h.device}`
       : `${formatAddr(a)} is the virtual address of ${what}; ${first.device} is down, ${h.device} has taken over`;
-  const out: { holder: Holder; relation?: string; note: string } = { holder: { device: h.device, iface: h.iface, vrf: c ? c.vrf : '', address: formatAddr(a) }, note };
+  const out: { holder: Holder; relation?: string; note: string } = { holder: { device: h.device, iface: h.iface, vrf: c ? c.vrf : '', address: formatAddr(a) }, note: split.length ? `${note}; ${split.map((g) => g.device).join(', ')} ${split.length === 1 ? 'is' : 'are'} active too (authentication mismatch: each side discards the other's advertisements)` : note };
   if (rel) out.relation = rel.id;
   return out;
 }

@@ -66,6 +66,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'management-in-band': M('risk', 'Set management.vrf (and management.interface) to separate management from the data plane.', 'Management shares the paths and failures of the data it forwards.'),
   'firewall-routing': M('risk', 'Use static routes on the firewall, or route on a router beside it.', 'A routing protocol on a firewall can be used to change where traffic goes.'),
   'management-acl-outside': M('contradiction', 'Narrow the row’s s-ip to management.allowed_networks, or add the network there.', 'Management is admitted from where the device’s own setting says it is not.'),
+  'routing-auth-mismatch': M('contradiction', 'Give both ends (all members) the same authentication: mode, key reference and key ID.', 'The adjacency or session does not form; a VRRP group has two masters.'),
   'part-speed-limit': M('risk', 'Use a converter or adapter of the cable’s speed, or set the cable’s speed to the limit.', 'The link runs at the slower speed of the part.'),
   'link-duplex-mismatch': M('risk', 'Set the same duplex on both ends.', 'Collisions and loss under load.'),
   'lag-member-speed': M('risk', 'Use members of one speed.', 'Load is shared unevenly; some switches reject such a bundle.'),

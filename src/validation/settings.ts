@@ -37,6 +37,8 @@ import {
   textProblems,
 } from '../model/settings-catalog';
 import { YMap, YNode } from '../yaml/parse';
+import { paramsAt } from '../model/services';
+import { protocolBase } from '../model/protocols';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, ID_RE, Reader, get, isNull, suggest } from './reader';
 
@@ -502,5 +504,35 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
     const fd = model.index.devices.get(far);
     const fc = fd ? settingsClass(fd) : null;
     if (fc) c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${CLASS_LABEL[fc].toLowerCase().replace('layer', 'Layer')} ${far}: an uplink is no edge port`);
+  }
+}
+
+/**
+ * A relation's secret-typed endpoint parameters (a routing protocol's `auth-key`, model/services.ts): a reference only.
+ * A literal is an error and is taken out of the relation's attributes, so nothing uses or exports it.
+ */
+export function checkRelationSecrets(r: Reader, c: Ctx, top: YMap, model: Model): void {
+  void r;
+  const nodes = new Map<string, YMap>();
+  const list = get(top, 'relations');
+  if (list && list.kind === 'seq')
+    for (const n of list.items) {
+      if (n.kind !== 'map') continue;
+      const idn = get(n, 'id');
+      if (idn && idn.kind === 'scalar' && idn.value !== null) nodes.set(String(idn.value), n);
+    }
+  for (const rel of model.relations) {
+    const def = model.services.get(protocolBase(model.protocols, rel.protocol));
+    if (!def) continue;
+    const secrets = paramsAt(def, 'endpoint').filter((p) => p.type === 'secret').map((p) => p.key);
+    if (!secrets.length) continue;
+    const keep = rel.attrs.filter(([k, v]) => {
+      const base = k.split('.')[0];
+      if (secrets.indexOf(base) < 0 || isSecretRef(String(v).trim())) return true;
+      const node = nodes.get(rel.id);
+      c.error((node && (get(node, 'attrs') as YNode)) || (node as YNode) || top, `relations.${rel.id}.attrs.${k}`, `${base} must be a secret reference (vault:<path>, env:<name> …), never the secret itself: a literal is not stored or exported`);
+      return false;
+    });
+    if (keep.length !== rel.attrs.length) rel.attrs = keep;
   }
 }

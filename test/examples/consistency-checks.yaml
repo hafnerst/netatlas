@@ -374,6 +374,8 @@ relations:
       peer-as: {r1: 65099, r2: 65001}
       rr-client: {r1: true}
       cluster-id: {r1: 1.1.1.100}
+      auth: {r1: md5}                                         # routing-auth-mismatch: TCP MD5 on r1 only
+      auth-key: {r1: "vault:net/bgp-12"}
   # bgp-session-type: iBGP between AS 65001 and AS 65003
   - {id: ibgp-13, protocol: ibgp, endpoints: ["r1:lo0", r3]}
   # the VRRP group of r1:e0 and r2:e0 (its virtual address and groups are set at the interfaces)
