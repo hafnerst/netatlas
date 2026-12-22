@@ -50,7 +50,7 @@
  * session timeouts. Pure and deterministic.
  */
 import { IpAddr, parseAddress } from '../../model/ip';
-import { PolicyDecision, PolicyFlow, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
+import { PolicyDecision, PolicyFlow, filtersBridged, notEvaluated, policyDecision, policyKind, undecided, policyStateful } from '../policy';
 import { Relation, relationDevices, ServiceInstance, Device, Model } from '../../model/types';
 import { compareAddr, formatAddr } from '../ipmath';
 import { ordered, reachRank, runtimeKind, sourceRank } from '../endpoint-order';
@@ -2566,8 +2566,10 @@ export class Transport {
     const reject = d.permit ? !!fwAct && fwAct.value === 'reject' : d.byDefault ? !!fwAct && fwAct.value === 'reject' : !!d.reject;
     // (the decision as recorded: the row that denied it, or the default; permitted but not of a session it knows)
     const decided = this.e.causeOf({ kind: 'policy', policy: { device: dev, action: reject ? 'reject' : 'deny', rule: d.permit ? undefined : d.ruleId, ruleText: d.permit ? 'no session (stateful)' : d.ruleText, byDefault: !d.permit && d.byDefault, text: why0 } }, pkt);
-    this.e.note('drop', logProto, dev, '', reject ? 'rejected' : 'dropped', '', `${dev} ${reject ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}`, this.e.now, undefined, { cause: decided });
-    if (reject) {
+    // (a Layer 2 switch has no address on the way to answer from: a REJECT row drops there, and says so)
+    const silent = reject && !!dd && filtersBridged(dd);
+    this.e.note('drop', logProto, dev, '', reject && !silent ? 'rejected' : 'dropped', '', `${dev} ${reject && !silent ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}${silent ? ' — a REJECT, but a Layer 2 switch sends no reset or ICMP error of its own: dropped' : ''}`, this.e.now, undefined, { cause: decided });
+    if (reject && !silent) {
       if (proto === 'tcp') {
         this.rstFor(dev, pkt, `rejected by ${dev}`, pkt.dst, { reason: 'policy', cause: decided });
       } else this.e.icmpError(dev, pkt, 'admin', { from, cause: decided });
@@ -2627,7 +2629,7 @@ export class Transport {
 
   /** The firewalls' session timeouts in effect (the table's top). */
   sessionTimers(dev: string): Resolved[] {
-    return ['fw-half-open', 'fw-tcp', 'fw-udp', 'fw-icmp', 'fw-stateful', 'fw-action', 'fw-allow'].map((k) => this.e.params.get(k, dev));
+    return ['fw-half-open', 'fw-tcp', 'fw-udp', 'fw-icmp', 'fw-stateful', 'fw-action'].map((k) => this.e.params.get(k, dev));
   }
 
   private status(): SessionStatus[] {

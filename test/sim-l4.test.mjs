@@ -56,7 +56,7 @@ test('Layer 4 has its eight parameters; Layer 2 the default MTU, Layer 3 Send IC
   assert.ok(Pm.layerParams(3).some((p) => p.key === 'icmp-errors' && p.dflt === 'on'));
   const byType = new Map(Pm.attributesByType().map((x) => [x.type, x.keys]));
   for (const k of ['ping', 'bcast-ping', 'icmp-errors', 'icmp-rate', 'tcp-syn-retries', 'tcp-keepalive', 'closed-port']) assert.ok(byType.get('server').includes(k), k);
-  for (const k of ['fw-action', 'fw-allow', 'fw-stateful', 'fw-tcp', 'fw-half-open', 'fw-udp', 'fw-icmp']) assert.ok(byType.get('firewall').includes(k), k);
+  for (const k of ['fw-action', 'fw-stateful', 'fw-tcp', 'fw-half-open', 'fw-udp', 'fw-icmp']) assert.ok(byType.get('firewall').includes(k), k);
   assert.ok(byType.get('load_balancer').includes('listening'));
   // a load balancer's health checks, persistence and algorithm are its pool's: set on its service relations to the members
   for (const k of ['lb-hc-interval', 'lb-hc-timeout', 'lb-hc-fall', 'lb-persistence', 'lb-algorithm']) {
@@ -74,7 +74,7 @@ test('Layer 4 has its eight parameters; Layer 2 the default MTU, Layer 3 Send IC
 });
 
 test('lists: ports and targets are parsed, normalized and checked; on / off may be written as true / false', () => {
-  const allow = Pm.paramDef('fw-allow');
+  const allow = Pm.paramDef('listening');
   assert.deepEqual(Pm.parseValue(allow, 'TCP/443,udp/53  icmp'), { value: 'tcp/443, udp/53, icmp' });
   assert.deepEqual(Pm.parseValue(allow, ['tcp/8000-8080', 'any']), { value: 'tcp/8000-8080, any' });
   assert.deepEqual(Pm.parseValue(allow, 'none'), { value: '' });
@@ -84,20 +84,19 @@ test('lists: ports and targets are parsed, normalized and checked; on / off may 
   assert.deepEqual(Pm.parseValue(tg, 'web1 TCP/443, 10.0.0.9,db:eth0 udp/53'), { value: 'web1 tcp/443, 10.0.0.9, db:eth0 udp/53' });
   assert.match(Pm.parseValue(tg, 'web1 tcp/1-2').error, /tcp\/<port>/);
   assert.deepEqual(Pm.parseValue(Pm.paramDef('ping'), false), { value: 'off' });
-  assert.equal(Pm.formatValue(allow, ''), 'nothing');
   // in the model: a YAML list works too; a wrong entry is an error with the device's path
-  const ok = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: fw, type: firewall, simulation: {allow: [tcp/22, icmp], deny_action: reject, stateful: false}}\n`);
+  const ok = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: s, type: server, simulation: {listening: [tcp/22, icmp], closed_port_reply: "off"}}\n`);
   assert.deepEqual(ok.errors, []);
-  assert.deepEqual(Array.from(ok.model.devices[0].simulation), [['fw-allow', 'tcp/22, icmp'], ['fw-action', 'reject'], ['fw-stateful', 'off']]);
-  // (the allow list is the earlier form: read, converted, said — it permits nothing by itself)
-  assert.ok(ok.warnings.some((w) => /allow list \(simulation\.allow\) is the earlier form and no longer permits anything/.test(w.message)));
+  assert.deepEqual(ok.model.devices[0].simulation.get('listening'), 'tcp/22, icmp');
+  // a firewall's allow list is a removed key: the error says what to write instead
+  const allowOld = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: fw, type: firewall, simulation: {allow: tcp/22}}\n`);
+  assert.match(allowOld.errors[0].message, /unknown simulation attribute "allow" \(a firewall's allow list is gone: write a policy .* communication_matrix row/);
   // the firewall's former default_action (drop / reject) is deny_action now: the error says so
   const old = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: fw, type: firewall, simulation: {default_action: reject}}\n`);
   assert.match(old.errors[0].message, /unknown simulation attribute "default_action" \(renamed "deny_action"/);
-  const bad = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: s, type: server, simulation: {listening: "tcp/http", allow: tcp/22}}\n`);
-  assert.equal(bad.errors.length, 2);
+  const bad = validate.loadModel(`netatlas: 1\ntitle: t\ndevices:\n  - {id: s, type: server, simulation: {listening: "tcp/http"}}\n`);
+  assert.equal(bad.errors.length, 1);
   assert.match(bad.errors[0].message, /Listening services has "tcp\/http"/);
-  assert.match(bad.errors[1].message, /"allow" \(allow list \(earlier form\)\) does not apply to "s"/);
 });
 
 // ------------------------------------------------------------------ ICMP errors
@@ -638,14 +637,14 @@ test('the Edit tab writes a list attribute as one text (and reads a YAML list); 
   const D = load('editor/document.js');
   const At = load('analysis/sim/attrs.js');
   const d = D.ModelDoc.fromText(`netatlas: 1\ntitle: t\ndevices:\n  - id: fw\n    type: firewall\n    interfaces: [{id: in, ip: 10.0.0.1/24}]\n  - id: lb\n    type: load_balancer\n`, 't.yaml', 'file').doc;
-  d.setSimAttr(0, 'allow', 'tcp/443, udp/53');
+  d.setSimAttr(1, 'listening', 'tcp/443, udp/53');
   d.setSimAttr(0, 'deny_action', 'reject');
-  assert.match(d.exportText(), /allow: tcp\/443, udp\/53|allow: "tcp\/443, udp\/53"/);
-  assert.equal(d.result.model.index.devices.get('fw').simulation.get('fw-allow'), 'tcp/443, udp/53');
+  assert.match(d.exportText(), /listening: tcp\/443, udp\/53|listening: "tcp\/443, udp\/53"/);
+  assert.equal(d.result.model.index.devices.get('lb').simulation.get('listening'), 'tcp/443, udp/53');
   assert.deepEqual(d.result.errors, []);
   const m = d.result.model;
   const keys = (id) => At.deviceAttributes(m, m.index.devices.get(id)).map((p) => p.yaml);
-  for (const k of ['deny_action', 'allow', 'stateful', 'tcp_session_timeout', 'respond_to_ping', 'icmp_errors']) assert.ok(keys('fw').includes(k), k);
+  for (const k of ['deny_action', 'stateful', 'tcp_session_timeout', 'respond_to_ping', 'icmp_errors']) assert.ok(keys('fw').includes(k), k);
   assert.ok(keys('lb').includes('listening'));
   for (const k of ['health_check_interval', 'algorithm', 'persistence_timeout']) assert.ok(!keys('lb').includes(k), k + ': per pool relation');
 });

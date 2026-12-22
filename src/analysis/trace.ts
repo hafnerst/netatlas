@@ -46,7 +46,7 @@ import { VirtualGateway, virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
 import { cnetNetworkId, cnetRef, vethNetwork } from '../model/virtual';
 import { inspectionBlock, inspectionList } from './inspection';
-import { PolicyFlow, PolicyUnknown, policyDecision, policyKind, relationTransport, undecided } from './policy';
+import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, relationTransport, undecided } from './policy';
 import { dnatFor, natOf, snatFor } from './nat';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
@@ -1208,14 +1208,15 @@ function crossing(dev: Device, inPort: string | undefined, outPort: string | und
   return cross ? cross(dev, inPort, outPort, notes) : null;
 }
 
-/** A Layer 2 crossing the walk's traffic is not permitted: a filtering bridge's policy, a transparent firewall's (the same engine as a routed hop's). */
+/** A Layer 2 crossing the walk's traffic is not permitted: a filtering bridge's policy, a transparent firewall's or a Layer 2 switch's (the same engine as a routed hop's). */
 function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: string | undefined, notes: string[]): string | null {
   const c = capabilities(dev);
   if (inPort === undefined || outPort === undefined) return null;
   if (c.securityGateway) return policyDenied(w, dev, inPort, outPort, notes);
   if (c.inspection && (c.inline || c.passThrough)) return inspectionDenied(w, dev, notes);
-  // (a router's or Layer 3 switch's policy applies to what it routes, not to what it bridges within a VLAN)
-  return c.firewallPolicy ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
+  // (a router's or Layer 3 switch's policy applies to what it routes, not to what it bridges within a VLAN; a Layer 2
+  // switch's to what it bridges, its ports as ingress and egress)
+  return c.firewallPolicy || filtersBridged(dev) ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
 }
 
 /**

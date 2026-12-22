@@ -4,7 +4,7 @@
 // both use). Each case is asked of both and the verdicts are compared.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model } from './helpers.mjs';
+import { load, model, rowPolicy } from './helpers.mjs';
 
 const C = load('analysis/communication.js');
 const T = load('analysis/trace.js');
@@ -13,7 +13,7 @@ const P = load('analysis/policy.js');
 const I = load('analysis/inspection.js');
 
 /** cl - fw - srv, the firewall with the given default action and rules. */
-const viaFirewall = (def, rules) =>
+const viaFirewall = (def, rows) =>
   model(`netatlas: 1
 devices:
   - id: cl
@@ -23,11 +23,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: a, ip: 10.0.0.1/24}, {id: b, ip: 10.1.0.1/24}]
-    policy:
-      default: ${def}
-      rules:
-${rules.map((r) => '        - ' + r).join('\n')}
-  - id: srv
+${rowPolicy(def, rows)}  - id: srv
     type: server
     simulation: {listening: "tcp/80, tcp/443, tcp/22"}
     interfaces: [{id: eth0, ip: 10.1.0.20/24}]
@@ -73,13 +69,13 @@ function simulated(m, kind, port) {
 
 test('a rule by source port: undecided for a trace (never skipped), decided by the simulation per packet — permit and deny', () => {
   // permit by source port, default deny: the old static answer was "denied" (the rule was skipped); the simulation permits
-  const permit = viaFirewall('deny', ['{action: permit, proto: tcp, sport: "1024-65535", dport: "443"}']);
+  const permit = viaFirewall('deny', [{ 'p-type': 'TCP', 's-port': '1024-65535', 'd-port': '443', action: 'ACCEPT' }]);
   const p = policyLayer(permit, 'tcp/443');
   assert.equal(p.verdict, 'indeterminate');
   assert.match(p.text, /source port, which it chooses at run time/);
   assert.equal(simulated(permit, 'tcp', 443), true, 'the simulation permits it: the client’s port is in the range');
   // deny by source port, default permit: the old static answer was "permitted" (the rule was skipped)
-  const deny = viaFirewall('permit', ['{action: deny, proto: tcp, sport: "31337"}']);
+  const deny = viaFirewall('allow', [{ 'p-type': 'TCP', 's-port': '31337', action: 'DENY' }]);
   assert.equal(policyLayer(deny, 'tcp/80').verdict, 'indeterminate');
   assert.equal(simulated(deny, 'tcp', 80), true, 'the simulation permits it: the client’s port is not 31337');
   // the engine itself: the same flow without and with a source port
@@ -93,15 +89,15 @@ test('a rule by source port: undecided for a trace (never skipped), decided by t
 
 test('a rule by source port: a known mismatch still decides first, and only TCP and UDP have a source port to wait for', () => {
   // dport mismatch: the rule can't match whatever the client's port is, so the default decides, statically too
-  const m = viaFirewall('deny', ['{action: permit, proto: tcp, sport: "1024-65535", dport: "443"}']);
+  const m = viaFirewall('deny', [{ 'p-type': 'TCP', 's-port': '1024-65535', 'd-port': '443', action: 'ACCEPT' }]);
   const other = policyLayer(m, 'tcp/22');
   assert.equal(other.verdict, 'violated');
   assert.equal(simulated(m, 'tcp', 22), false);
   // the protocol differs (udp rule, tcp service): no match, the default decides
-  const udp = viaFirewall('deny', ['{action: permit, proto: udp, sport: "1024-65535"}']);
+  const udp = viaFirewall('deny', [{ 'p-type': 'UDP', 's-port': '1024-65535', action: 'ACCEPT' }]);
   assert.equal(policyLayer(udp, 'tcp/80').verdict, 'violated');
   // an ICMP flow has no source port and a rule by one is TCP or UDP (the format says so): it never matches, as before
-  const icmp = viaFirewall('permit', ['{action: deny, proto: tcp, sport: "53"}']);
+  const icmp = viaFirewall('allow', [{ 'p-type': 'TCP', 's-port': '53', action: 'DENY' }]);
   const fw = icmp.index.devices.get('fw');
   const d = P.policyDecision(icmp, fw, { src: { version: 4, bytes: [10, 0, 0, 10] }, dst: { version: 4, bytes: [10, 1, 0, 20] }, proto: 'icmp', inIface: 'a', outIface: 'b' });
   assert.deepEqual([d.permit, d.undecidedBy, d.byDefault], [true, undefined, true]);

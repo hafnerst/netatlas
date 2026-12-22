@@ -106,6 +106,16 @@ export function unstatedWhy(dev: Device): string {
   return `${dev.id} has no policy written`;
 }
 
+/**
+ * Does a device's policy decide what it bridges between its ports: a Layer 2 switch's (it routes nothing; the IP
+ * packets it bridges are decided by its communication matrix, its ports as ingress and egress). A transparent
+ * firewall's is decided as a firewall's; a router's or Layer 3 switch's policy decides what it routes only.
+ */
+export function filtersBridged(dev: Device): boolean {
+  const c = capabilities(dev);
+  return c.switchFeatures && !c.l3Forward && !c.firewallPolicy;
+}
+
 /** Is a device's policy stateful (its replies pass by the session): as written, else a firewall's sessions (`fwStateful`), else not. */
 export function policyStateful(dev: Device, fwStateful: boolean): boolean {
   if (dev.policy && dev.policy.stateful !== undefined) return dev.policy.stateful;

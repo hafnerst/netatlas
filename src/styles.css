@@ -1103,6 +1103,12 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .dl-label input { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; }
 /* Assign VLANs to ports…: the port list (an inline listbox under its button), the mode choice, the VLAN choices */
 dialog#modal.assign-vlans-dialog { max-width: 640px; }
+dialog#modal.propose-dialog { max-width: min(960px, 96vw); }
+.propose-dialog .modal-body { max-height: 70vh; overflow: auto; }
+.propose-win .propose-item { border-top: 1px solid var(--border); padding: 6px 0; }
+.propose-win .propose-item ul { margin: 4px 0; padding-left: 18px; }
+.propose-win .mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.propose-win select { max-width: 100%; }
 .assign-vlans-dialog .modal-body { display: flex; flex-direction: column; gap: 10px; }
 .assign-vlans-dialog .modal-body > * { flex: none; }
 .assign-vlans-dialog .dl-label select, .assign-vlans-dialog .dl-label input[type="text"] { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; font-weight: 400; max-width: 100%; }

@@ -1114,6 +1114,12 @@ th[aria-sort="ascending"] .addr-sort, th[aria-sort="descending"] .addr-sort { co
 .dl-label input { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; }
 /* Assign VLANs to ports…: the port list (an inline listbox under its button), the mode choice, the VLAN choices */
 dialog#modal.assign-vlans-dialog { max-width: 640px; }
+dialog#modal.propose-dialog { max-width: min(960px, 96vw); }
+.propose-dialog .modal-body { max-height: 70vh; overflow: auto; }
+.propose-win .propose-item { border-top: 1px solid var(--border); padding: 6px 0; }
+.propose-win .propose-item ul { margin: 4px 0; padding-left: 18px; }
+.propose-win .mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.propose-win select { max-width: 100%; }
 .assign-vlans-dialog .modal-body { display: flex; flex-direction: column; gap: 10px; }
 .assign-vlans-dialog .modal-body > * { flex: none; }
 .assign-vlans-dialog .dl-label select, .assign-vlans-dialog .dl-label input[type="text"] { padding: 5px 8px; border: 1px solid var(--control-border); border-radius: 6px; background: var(--canvas); color: var(--text); font-size: 13px; font-weight: 400; max-width: 100%; }
@@ -2900,6 +2906,8 @@ const files_1 = __req("ui/files");
 const multi_select_1 = __req("diagram/multi-select");
 const strategies_1 = __req("layout/strategies");
 const connect_1 = __req("model/connect");
+const types_1 = __req("model/types");
+const ipv6_1 = __req("model/ipv6");
 const port_sides_1 = __req("model/port-sides");
 const cable_menu_1 = __req("ui/cable-menu");
 const device_menu_1 = __req("ui/device-menu");
@@ -3102,11 +3110,20 @@ deviceView: (id) => this.openDeviceView(id),
 openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
 fileState: () => this.fileState().text,
 simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
+proposalCtx: () => this.proposalCtx(),
 }, () => this.mdoc);
 this.wire();
 this.fillExamples();
 this.updateThemeButton();
 this.updateChrome();
+}
+proposalCtx() {
+const m = this.mdoc ? this.mdoc.result.model : null;
+if (!m || !m.devices.some((d) => (0, types_1.deviceInterfaces)(d).some((i) => i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6))))
+return null;
+const s = new simulation_1.Simulation(m);
+s.runTo(60000);
+return { ctx: s.snapshot().ctx, text: 'Traced in a private simulation of the model after 60 s, so the addresses hosts take at runtime are known (nothing of it is kept).' };
 }
 themeChanged() {
 this.updateThemeButton();
@@ -13331,8 +13348,6 @@ if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments
 return 'expAction';
 if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'observe')
 return 'expObserve';
-if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'rules')
-return 'policyRule';
 if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'zones')
 return 'policyZone';
 if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'filter_groups')
@@ -13385,7 +13400,6 @@ monitoring: 'monitoring',
 proxy: 'proxy',
 load_balancing: 'load_balancing',
 nat: 'nat',
-'nat/rules/#': 'natRule',
 wireless_controller: 'wireless_controller',
 storage: 'storage',
 'applications/#': 'application',
@@ -14574,6 +14588,47 @@ if (n && n.kind === 'map')
 }
 });
 return todo.length;
+}
+rowNode(kind, row) {
+const entries = [];
+for (const k of (0, ruleset_1.rowKeys)(kind)) {
+const v = row[k];
+if (v === undefined || v === '')
+continue;
+entries.push([k, (0, parse_1.strNode)(v)]);
+}
+return (0, parse_1.mapNode)(entries);
+}
+ensurePolicy(devIndex, def) {
+const pp = ['devices', devIndex, 'policy'];
+if (!this.get(pp)) {
+const group = (0, parse_1.mapNode)([['name', (0, parse_1.strNode)('all')], ['bind', (0, parse_1.seqNode)([(0, parse_1.mapNode)([['at', (0, parse_1.strNode)('ANY')], ['dir', (0, parse_1.strNode)('in')]], true)])]], true);
+this.setAt(pp, (0, parse_1.mapNode)([['enabled', (0, parse_1.boolNode)(true)], ['default_action', (0, parse_1.strNode)(def)], ['filter_groups', (0, parse_1.seqNode)([group])]]), this.orderFor(['devices', devIndex]));
+}
+return pp;
+}
+ensureAllGroup(pp) {
+const gl = this.get(pp.concat('filter_groups'));
+if (gl && gl.kind === 'seq' && gl.items.some((g) => g.kind === 'map' && (0, validate_1.scalarText)((g.entries.get('name') || { value: (0, parse_1.strNode)('') }).value) === 'all'))
+return;
+const list = this.ensureSeq(pp.concat('filter_groups'), false, exports.KEY_ORDER.netPolicy);
+list.items.push((0, parse_1.mapNode)([['name', (0, parse_1.strNode)('all')], ['bind', (0, parse_1.seqNode)([(0, parse_1.mapNode)([['at', (0, parse_1.strNode)('ANY')], ['dir', (0, parse_1.strNode)('in')]], true)])]], true));
+}
+addProposedRows(devIndex, rows) {
+if (!rows.length)
+return 0;
+return this.change('Add rows from relations', () => {
+const pp = this.ensurePolicy(devIndex, 'deny');
+this.ensureAllGroup(pp);
+const ids = this.rulesetIds();
+const list = this.ensureSeq(['devices', devIndex, 'communication_matrix'], false, exports.KEY_ORDER.device);
+for (const r of rows) {
+const id = (0, ruleset_1.nextId)('communication_matrix', ids);
+ids.push(id);
+list.items.push(this.rowNode('communication_matrix', { ...r, id }));
+}
+return rows.length;
+});
 }
 reIdRows(copy) {
 if (copy.kind !== 'map')
@@ -17090,7 +17145,6 @@ source: 'the implicit deny of PAN-OS and Cisco ASA (silent)',
 help: 'How it answers what its default action denies (a row says DENY or REJECT).',
 device: ['firewall'],
 }),
-P({ key: 'fw-allow', yaml: 'allow', label: 'Allow list (earlier form)', layer: 0, kind: 'list', list: 'ports', dflt: '', zero: 'nothing', source: 'the earlier form of a firewall’s policy: rewrite it as communication-matrix rows', help: 'Earlier form: permits nothing now; convert it into communication-matrix rows.', device: ['firewall'] }),
 P({ key: 'fw-stateful', yaml: 'stateful', label: 'Stateful', layer: 0, kind: 'enum', dflt: 'on', options: ON_OFF, source: 'every current firewall', help: 'On: replies pass by its session table; off: each packet is checked alone.', device: ['firewall'] }),
 P({ key: 'fw-tcp', yaml: 'tcp_session_timeout', label: 'TCP session timeout', layer: 0, kind: 'duration', base: 's', dflt: 3600 * S, min: S, max: 604800 * S, source: 'PAN-OS (3600 s)', help: 'An established TCP session idle this long is removed.', device: ['firewall'] }),
 P({ key: 'fw-half-open', yaml: 'tcp_handshake_timeout', label: 'TCP handshake timeout', layer: 0, kind: 'duration', base: 's', dflt: 5 * S, min: S, max: 3600 * S, source: 'PAN-OS tcp-init (5 s)', help: 'A half-open session (SYN without the handshake done) is removed after it.', device: ['firewall'] }),
@@ -18866,7 +18920,7 @@ if (c.securityGateway)
 return policyDenied(w, dev, inPort, outPort, notes);
 if (c.inspection && (c.inline || c.passThrough))
 return inspectionDenied(w, dev, notes);
-return c.firewallPolicy ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
+return c.firewallPolicy || (0, policy_1.filtersBridged)(dev) ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
 }
 function networkPolicyDenied(w, dev, inIface, outIface, notes) {
 if (!(0, policy_1.policyKind)(w.model, dev))
@@ -20737,6 +20791,7 @@ __defs["analysis/policy"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.policyKind = policyKind;
 exports.unstatedWhy = unstatedWhy;
+exports.filtersBridged = filtersBridged;
 exports.policyStateful = policyStateful;
 exports.policyDecision = policyDecision;
 exports.undecided = undecided;
@@ -20767,6 +20822,10 @@ return `${dev.id}'s policy has no default action`;
 if (dev.commMatrix && dev.commMatrix.length)
 return `${dev.id} has rows but no policy (enabled, default action)`;
 return `${dev.id} has no policy written`;
+}
+function filtersBridged(dev) {
+const c = (0, capabilities_1.capabilities)(dev);
+return c.switchFeatures && !c.l3Forward && !c.firewallPolicy;
 }
 function policyStateful(dev, fwStateful) {
 if (dev.policy && dev.policy.stateful !== undefined)
@@ -20985,10 +21044,8 @@ return undefined;
 const c = (0, ruleset_1.parseIcmpCell)(raw);
 return 'problem' in c ? undefined : 'any' in c ? 'any' : c.value;
 }
-function compileRule(row, line, refGaps = [], legacy) {
+function compileRule(row, line, refGaps = []) {
 const r = { id: (0, ruleset_1.cellText)(row.id), row, gaps: (0, ruleset_1.matchingGaps)('communication_matrix', row).concat(refGaps), line };
-if (legacy !== undefined)
-r.legacy = legacy;
 const s = cidr(row['s-ip']);
 if (s)
 r.src = s;
@@ -21544,17 +21601,11 @@ const svc = dev && dev.appServices ? dev.appServices.get('nat') : undefined;
 let out = null;
 if (dev && (svc || (dev.natRules && dev.natRules.length))) {
 const list = (v) => (Array.isArray(v) ? v : []);
-const legacy = dev.legacy ? dev.legacy.nat : [];
 const enabled = svc ? svc.values.enabled : undefined;
-const state = !svc ? 'unstated' : enabled === false ? 'off' : enabled === true || (enabled === undefined && legacy.length > 0 && !(dev.natRules && dev.natRules.length)) ? 'on' : 'unstated';
+const state = !svc ? 'unstated' : enabled === false ? 'off' : enabled === true ? 'on' : 'unstated';
 const rules = [];
-if (dev.natRules && dev.natRules.length)
-for (const row of dev.natRules)
+for (const row of dev.natRules || [])
 rules.push(compile(model, dev, row, []));
-else
-for (const it of legacy)
-for (const row of it.rows)
-rules.push(compile(model, dev, row, it.status === 'review' ? [`an earlier rule to review: ${it.why}`] : []));
 out = { device: devId, state, inside: svc ? list(svc.values.inside) : [], outside: svc ? list(svc.values.outside) : [], rules };
 }
 m.set(devId, out);
@@ -23994,8 +24045,7 @@ syslog: ['port', 'transport', 'senders'],
 monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
 proxy: ['mode', 'listener', 'upstream', 'upstream_port'],
 load_balancing: ['virtual_address', 'port', 'backends', 'algorithm', 'snat'],
-nat: ['enabled', 'inside', 'outside', 'rules'],
-natRule: ['type', 'source', 'to', 'port', 'to_port', 'protocol'],
+nat: ['enabled', 'inside', 'outside'],
 wireless_controller: ['aps'],
 storage: ['protocols'],
 mqtt_broker: ['port', 'retry_interval'],
@@ -24038,8 +24088,7 @@ experiment: ['id', 'name', 'duration', 'start', 'settle', 'scope', 'params', 'ac
 expScope: ['group', 'vlan', 'domain', 'device'],
 expAction: ['id', 'at', 'after', 'do', 'target', 'to', 'service', 'group', 'count', 'interval', 'port', 'size', 'for'],
 expObserve: ['id', 'at', 'after', 'within', 'of', 'target', 'to', 'service', 'group', 'family', 'protocol', 'topic', 'min', 'expect'],
-netPolicy: ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups', 'default', 'rules'],
-policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
+netPolicy: ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups'],
 policyZone: ['name', 'interfaces'],
 filterGroup: ['name', 'bind'],
 filterBind: ['at', 'dir'],
@@ -24080,6 +24129,10 @@ exports.FORMER = [
 { scope: 'relEndpoint', kind: 'key', old: 'attrs', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
 { scope: 'deviceType', kind: 'value', old: 'separation_gateway', since: '0.1.3', now: 'renamed "security_gateway" in 0.1.3' },
 { scope: 'simulation', kind: 'key', old: 'default_action', since: '0.1.13', now: 'renamed "deny_action" (drop or reject: how a firewall answers what its policy denies); default_action is now the policy\'s allow or deny' },
+{ scope: 'policy', kind: 'key', old: 'default', since: '0.1.13', now: 'write default_action: allow or deny (permit is allow)' },
+{ scope: 'policy', kind: 'key', old: 'rules', since: '0.1.13', now: 'the rules are rows of the device\'s communication_matrix (each with its id, s-ip, d-ip, ports, p-type, dir, action, ingress, egress, filter-group …): see FORMAT.md, Rulesets' },
+{ scope: 'nat', kind: 'key', old: 'rules', since: '0.1.13', now: 'the NAT rules are rows of the device\'s nat_rules (nat-type SNAT or DNAT, nat-ip, translation-ip, p-type, ports, network-interface): see FORMAT.md, Rulesets' },
+{ scope: 'simulation', kind: 'key', old: 'allow', since: '0.1.13', now: 'a firewall\'s allow list is gone: write a policy (enabled, default_action) with a communication_matrix row per permitted service' },
 ];
 function formerNow(scope, kind, old) {
 const f = exports.FORMER.find((x) => x.scope === scope && x.kind === kind && x.old === old);
@@ -26165,22 +26218,6 @@ params: [
 { key: 'enabled', label: 'Enabled', type: 'bool', help: 'Yes: its NAT rules are applied; no: nothing is translated (the rules are kept); empty: not stated, not simulated.' },
 { key: 'inside', label: 'Inside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the private side.' },
 { key: 'outside', label: 'Outside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the public side.' },
-],
-lists: [
-{
-key: 'rules',
-label: 'Rules',
-item: 'rule',
-legacy: 'the device’s nat_rules',
-params: [
-{ key: 'type', label: 'Type', type: 'enum', required: true, options: [{ id: 'pat', label: 'PAT (source, many to one)' }, { id: 'snat', label: 'Source NAT' }, { id: 'dnat', label: 'Destination NAT (port forward)' }], help: 'What it translates.' },
-{ key: 'source', label: 'Source', type: 'prefix', required: (v) => v.type !== 'dnat', when: (v) => v.type !== 'dnat', help: 'The inside addresses it translates (a prefix or any).', placeholder: '192.168.1.0/24' },
-{ key: 'to', label: 'Translated to', type: 'address', required: (v) => v.type === 'snat' || v.type === 'dnat', help: 'The new address (PAT: the outside interface’s if empty).' },
-{ key: 'port', label: 'Port', type: 'port', ...PORT, required: (v) => v.type === 'dnat', when: (v) => v.type === 'dnat', help: 'The outside port it forwards (destination NAT).' },
-{ key: 'to_port', label: 'To port', type: 'port', ...PORT, when: (v) => v.type === 'dnat', help: 'The inside port (the same if empty).' },
-{ key: 'protocol', label: 'Protocol', type: 'enum', required: (v) => v.type === 'dnat', when: (v) => v.type === 'dnat', options: [{ id: 'tcp', label: 'TCP' }, { id: 'udp', label: 'UDP' }], help: 'TCP or UDP.' },
-],
-},
 ],
 },
 {
@@ -37106,6 +37143,7 @@ exports.appAddress = appAddress;
 exports.egressSource = egressSource;
 exports.checkCommunication = checkCommunication;
 exports.commText = commText;
+const policy_1 = __req("analysis/policy");
 const endpoint_order_1 = __req("analysis/endpoint-order");
 const applications_1 = __req("model/applications");
 const ip_1 = __req("model/ip");
@@ -37543,7 +37581,7 @@ lacks.push(u.by);
 for (const h of p.hops)
 for (const l2 of h.l2) {
 const d = model.index.devices.get(l2);
-if (d && ((0, capabilities_1.capabilities)(d).securityGateway || ((0, capabilities_1.capabilities)(d).inspection && (0, inspection_1.inspectionList)(model, l2).length)))
+if (d && ((0, capabilities_1.capabilities)(d).securityGateway || ((0, capabilities_1.capabilities)(d).inspection && (0, inspection_1.inspectionList)(model, l2).length) || ((0, policy_1.filtersBridged)(d) && (0, policy_1.policyKind)(model, d))))
 filters.add(l2);
 }
 }
@@ -38900,7 +38938,7 @@ const m = (0, reader_1.isNull)(n) ? null : r.map(n, path);
 const inst = { id: def.id, values: {}, lists: {}, line: n.line };
 const keys = def.params.map((p) => p.key).concat((def.lists || []).map((l) => l.key));
 if (m)
-r.keys(m, keys, path);
+r.keys(m, keys, path, '', {}, def.id === 'nat' ? 'nat' : undefined);
 inst.values = readParams(r, c, def.params, m, n, path, nodes, def.label);
 for (const l of def.lists || []) {
 const ln = m ? (0, reader_1.get)(m, l.key) : undefined;
@@ -39750,11 +39788,8 @@ exports.rulesetCtx = exports.hostRefOf = void 0;
 exports.readNetPolicy = readNetPolicy;
 exports.checkNetPolicies = checkNetPolicies;
 const capabilities_1 = __req("model/capabilities");
-const ipv6_1 = __req("model/ipv6");
-const ip_1 = __req("model/ip");
 const net_policy_1 = __req("model/net-policy");
 const ruleset_1 = __req("model/ruleset");
-const ruleset_migrate_1 = __req("model/ruleset-migrate");
 const ruleset_ctx_1 = __req("model/ruleset-ctx");
 Object.defineProperty(exports, "hostRefOf", { enumerable: true, get: function () { return ruleset_ctx_1.hostRefOf; } });
 Object.defineProperty(exports, "rulesetCtx", { enumerable: true, get: function () { return ruleset_ctx_1.rulesetCtx; } });
@@ -39777,8 +39812,8 @@ function noRules(dev) {
 const caps = (0, capabilities_1.capabilities)(dev);
 if (caps.securityGateway)
 return `"${dev.id}" is a Security gateway: its Domain separation is its policy (services.separation)`;
-if ((0, capabilities_1.deviceRoutingRole)(dev) !== 'router' && !caps.firewallPolicy)
-return `"${dev.id}" forwards no IP: rules apply on a router, a Layer 3 switch or a firewall`;
+if ((0, capabilities_1.deviceRoutingRole)(dev) !== 'router' && !caps.firewallPolicy && !caps.switchFeatures)
+return `"${dev.id}" forwards no IP: rules apply on a router, a switch or a firewall`;
 return null;
 }
 function readRows(r, c, kind, n, path) {
@@ -39822,7 +39857,7 @@ dev.commMatrix = entry.cm.map((x) => x.row);
 }
 if (!(0, reader_1.isNull)(natn)) {
 if (why || !(0, capabilities_1.capabilities)(dev).l3Forward)
-c.error(natn, dpath + '.nat_rules', `${why || `"${dev.id}" routes nothing: NAT rules apply on a device that routes`}; delete "nat_rules"`);
+c.error(natn, dpath + '.nat_rules', `${why || ((0, capabilities_1.capabilities)(dev).switchFeatures ? `"${dev.id}" is a Layer 2 switch: it translates nothing (NAT rules need a device that routes — tick Supports Layer 3, or put the rules on the router)` : `"${dev.id}" routes nothing: NAT rules apply on a device that routes`)}; delete "nat_rules"`);
 else {
 entry.nat = readRows(r, c, 'nat_rules', natn, dpath + '.nat_rules');
 entry.natNode = natn;
@@ -39841,7 +39876,7 @@ const pm = r.map(pn, path);
 if (!pm)
 return undefined;
 entry.node = pm;
-r.keys(pm, schema_1.SCHEMA.netPolicy, path);
+r.keys(pm, schema_1.SCHEMA.netPolicy, path, '', {}, 'policy');
 const out = { zones: [], filterGroups: [], rules: [], line: pm.line };
 const bool = (key) => {
 const n = (0, reader_1.get)(pm, key);
@@ -39867,15 +39902,6 @@ if (v === 'allow' || v === 'deny')
 out.defaultAction = v;
 else
 c.error((0, reader_1.get)(pm, 'default_action'), path + '.default_action', `"${da}" is no default action: allow (a denylist: what no row decides passes) or deny (an allowlist)`);
-}
-const def = r.field(pm, 'default', path, 10);
-if (def !== undefined) {
-entry.legacyDefaultNode = (0, reader_1.get)(pm, 'default');
-out.legacy = true;
-if (def !== 'permit' && def !== 'deny')
-c.error((0, reader_1.get)(pm, 'default'), path + '.default', `"${def}" is no default action: use permit or deny (or write default_action: allow or deny)`);
-else if (out.defaultAction === undefined)
-out.defaultAction = def === 'permit' ? 'allow' : 'deny';
 }
 r.list((0, reader_1.get)(pm, 'zones'), path + '.zones').forEach((zn, k) => {
 const zp = `${path}.zones[${k}]`;
@@ -39925,110 +39951,7 @@ if (!g.bind.length)
 c.warn(gm, gp, `filter group "${g.name}" is bound nowhere: its rows apply nowhere (add a binding: at an interface, a zone or ANY, in or out)`, { key: 'bind' });
 out.filterGroups.push(g);
 });
-const rn = (0, reader_1.get)(pm, 'rules');
-if (rn && !(0, reader_1.isNull)(rn)) {
-out.legacy = true;
-entry.legacyRulesNode = rn;
-entry.legacyRules = [];
-r.list(rn, path + '.rules').forEach((x, k) => {
-const rp = `${path}.rules[${k}]`;
-const rm = r.map(x, rp);
-if (!rm)
-return;
-r.keys(rm, schema_1.SCHEMA.policyRule, rp);
-const action = r.field(rm, 'action', rp, 10);
-const proto = (r.field(rm, 'proto', rp, 10) || 'any');
-if ((action !== 'permit' && action !== 'deny') || ['any', 'tcp', 'udp', 'icmp'].indexOf(proto) < 0) {
-c.error(rm, rp, 'an earlier rule needs action permit or deny and proto any, tcp, udp or icmp');
-return;
-}
-const lr = { action, proto, source: texts(r, (0, reader_1.get)(rm, 'source'), rp + '.source').map((y) => y.text), destination: texts(r, (0, reader_1.get)(rm, 'destination'), rp + '.destination').map((y) => y.text), in: texts(r, (0, reader_1.get)(rm, 'in'), rp + '.in').map((y) => y.text), out: texts(r, (0, reader_1.get)(rm, 'out'), rp + '.out').map((y) => y.text), line: rm.line };
-const name = r.field(rm, 'name', rp, 80);
-if (name)
-lr.name = name.trim();
-const sp = r.field(rm, 'sport', rp, 80);
-if (sp)
-lr.sport = sp.trim();
-const dp = r.field(rm, 'dport', rp, 80);
-if (dp)
-lr.dport = dp.trim();
-const fz = r.field(rm, 'from_zone', rp, 64);
-if (fz)
-lr.fromZone = fz.trim();
-const tz = r.field(rm, 'to_zone', rp, 64);
-if (tz)
-lr.toZone = tz.trim();
-entry.legacyRules.push(lr);
-});
-}
 return out;
-}
-function migrateCtx(model, dev) {
-const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
-const list = (v) => (Array.isArray(v) ? v : []);
-const inside = nat ? list(nat.values.inside) : [];
-const outside = nat ? list(nat.values.outside) : [];
-const ifs = (d, ids) => (0, types_1.deviceInterfaces)(d).filter((i) => !ids || ids.indexOf(i.id) >= 0);
-const fwAct = dev.simulation ? dev.simulation.get('fw-action') : undefined;
-return {
-device: dev.id,
-reject: (0, capabilities_1.capabilities)(dev).firewallPolicy && String(fwAct) === 'reject',
-resolve: (spec) => {
-const d = model.index.devices.get(spec);
-if (d)
-return { kind: 'device', prefixes: ifs(d).flatMap((i) => (0, ruleset_ctx_1.hostPrefixes)(i.addresses)), runtime: ifs(d).some((i) => i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6)) };
-const n = model.index.networks.get(spec);
-if (n)
-return { kind: 'network', prefixes: n.cidr ? [n.cidr] : [], runtime: false };
-const k = spec.indexOf(':');
-const i = k > 0 ? model.index.interfaces.get((0, types_1.ifaceKey)(spec.slice(0, k), spec.slice(k + 1))) : undefined;
-if (i)
-return { kind: 'interface', prefixes: (0, ruleset_ctx_1.hostPrefixes)(i.addresses), runtime: i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6) };
-return null;
-},
-networkFor: (prefix) => {
-const p = (0, ip_1.parsePrefix)(prefix, false);
-if (!p)
-return null;
-const n = model.networks.find((x) => {
-const q = x.cidr ? (0, ip_1.parsePrefix)(x.cidr) : null;
-return !!q && q.version === p.version && q.prefix === p.prefix && (0, ip_1.prefixContains)(q, p);
-});
-return n ? n.id : null;
-},
-ownerOf: (addr) => {
-const a = (0, ip_1.parseAddress)(addr);
-if (!a)
-return null;
-const d = model.devices.find((x) => ifs(x).some((i) => i.addresses.some((t) => t.split('/')[0] === addr)));
-return d ? d.id : null;
-},
-outsideAddrs: ifs(dev, outside).flatMap((i) => i.addresses.map((t) => t.split('/')[0]).filter((t) => t.indexOf(':') < 0)),
-outsideRuntime: ifs(dev, outside).some((i) => i.dhcp),
-inside,
-insideFor: (addr) => {
-const a = (0, ip_1.parseAddress)(addr);
-if (!a)
-return null;
-const i = ifs(dev, inside).find((x) => x.addresses.some((t) => {
-const p = (0, ip_1.parsePrefix)(t);
-return !!p && (0, ip_1.prefixContains)(p, a);
-}));
-return i ? i.id : null;
-},
-};
-}
-function legacyNatRules(dev) {
-const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
-const rules = nat ? nat.lists.rules : undefined;
-if (!rules || !rules.length)
-return undefined;
-return rules.map((x) => ({ type: typeof x.type === 'string' ? x.type : undefined, source: typeof x.source === 'string' ? x.source : undefined, to: typeof x.to === 'string' ? x.to : undefined, port: typeof x.port === 'number' ? x.port : undefined, toPort: typeof x.to_port === 'number' ? x.to_port : undefined, protocol: typeof x.protocol === 'string' ? x.protocol : undefined, line: 0 }));
-}
-function countText(items) {
-const exact = items.filter((x) => x.status === 'exact').length;
-const review = items.length - exact;
-return `exact: ${exact}${review ? `; to review: ${review} (not evaluated until converted)` : ''}`;
 }
 function checkNetPolicies(c, model, nodes) {
 const ids = [];
@@ -40064,50 +39987,11 @@ for (const b of g.bind)
 if (b.at !== 'ANY' && !hasIf(b.at) && !pol.zones.some((z) => z.name === b.at))
 c.error(e.node, `${e.path}.filter_groups[${k}].bind`, `filter group "${g.name}": "${b.at}" is no interface or zone of "${dev.id}" (or ANY)`);
 });
-if (pol.defaultAction === undefined && !e.legacyDefaultNode && !(0, reader_1.get)(e.node, 'default_action'))
+if (pol.defaultAction === undefined && !(0, reader_1.get)(e.node, 'default_action'))
 c.error(e.node, e.path, 'a policy needs its default action: default_action: allow (a denylist) or deny (an allowlist) — never assumed', { key: 'default_action' });
-if ((0, reader_1.get)(e.node, 'default') && (0, reader_1.get)(e.node, 'default_action'))
-c.error((0, reader_1.get)(e.node, 'default'), e.path + '.default', '"default" is the earlier form of default_action: keep default_action and delete default');
-if (pol.enabled === undefined && !pol.legacy)
+if (pol.enabled === undefined)
 c.warn(e.node, e.path, `${dev.id}'s policy doesn't say whether it is enabled: write enabled: true or false (until then its traffic is not evaluated)`, { key: 'enabled' });
 }
-const mctx = migrateCtx(model, dev);
-const cmItems = [];
-if (e.legacyRules) {
-if (e.cm.length)
-c.error(e.legacyRulesNode, e.path + '.rules', `${dev.id} has rules in the earlier form (policy.rules) and a communication_matrix: two rule bases — rewrite the earlier rules as rows or delete them`);
-else {
-const items = (0, ruleset_migrate_1.migratePolicyRules)(e.legacyRules, mctx, ids);
-cmItems.push(...items);
-c.warn(e.legacyRulesNode, e.path + '.rules', `${dev.id}'s policy is written in the earlier form (default, rules): it is still evaluated, but its rules can't be edited as a communication matrix — rewrite them as rows (${countText(items)})`);
-}
-}
-else if (e.legacyDefaultNode)
-c.warn(e.legacyDefaultNode, e.path + '.default', `"default: permit | deny" is the earlier form: write default_action: allow or deny`);
-const sub = (n, key) => (n && n.kind === 'map' ? (0, reader_1.get)(n, key) : undefined);
-const allowNode = sub((0, reader_1.get)(e.devNode, 'simulation'), 'allow') || e.devNode;
-const allow = dev.simulation ? dev.simulation.get('fw-allow') : undefined;
-if (allow !== undefined && String(allow).trim() !== '' && (0, capabilities_1.capabilities)(dev).firewallPolicy) {
-const item = (0, ruleset_migrate_1.migrateAllow)(String(allow), mctx, ids, allowNode.line);
-if (pol || e.cm.length)
-c.error(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id} has an allow list (the earlier form, simulation.allow) and a policy: two rule bases — rewrite the allow list as rows or delete it`);
-else
-c.warn(allowNode, `devices.${dev.id}.simulation.allow`, `${dev.id}'s allow list (simulation.allow) is the earlier form and no longer permits anything: ${dev.id} has no policy, so its traffic is not evaluated — as rows of a policy it is ${item.rows.length} row${item.rows.length === 1 ? '' : 's'}`);
-cmItems.push(item);
-}
-const natLegacy = legacyNatRules(dev);
-const natItems = [];
-if (natLegacy) {
-const at = sub(sub((0, reader_1.get)(e.devNode, 'services'), 'nat'), 'rules') || e.devNode;
-if (e.nat.length)
-c.error(at, `devices.${dev.id}.services.nat.rules`, `${dev.id} has NAT rules in the earlier form (services.nat.rules) and nat_rules: two rule bases — rewrite the earlier rules as rows or delete them`);
-else {
-natItems.push(...(0, ruleset_migrate_1.migrateNatRules)(natLegacy, mctx, ids));
-c.warn(at, `devices.${dev.id}.services.nat.rules`, `${dev.id}'s NAT rules are written in the earlier form (services.nat.rules): rewrite them as nat_rules (${countText(natItems)})`);
-}
-}
-if (cmItems.length || natItems.length)
-dev.legacy = { cm: cmItems, nat: natItems };
 const rctx = (0, ruleset_ctx_1.rulesetCtx)(model, dev);
 const report = (x, kind) => {
 const gaps = [];
@@ -40129,19 +40013,6 @@ report(x, 'nat_rules');
 if (pol) {
 if (e.cm.length)
 pol.rules = compiled;
-else if (e.legacyRules) {
-if (!pol.filterGroups.some((g) => g.name === ruleset_migrate_1.LEGACY_GROUP))
-pol.filterGroups.push({ name: ruleset_migrate_1.LEGACY_GROUP_DEF.name, bind: ruleset_migrate_1.LEGACY_GROUP_DEF.bind.slice() });
-pol.rules = [];
-cmItems.forEach((it, k) => {
-if (it.from === 'simulation.allow')
-return;
-for (const row of it.rows)
-pol.rules.push((0, net_policy_1.compileRule)(row, it.line, it.status === 'review' ? [`a converted rule to review: ${it.why}`] : [], k + 1));
-});
-if (pol.enabled === undefined)
-pol.enabled = true;
-}
 }
 else if (e.cm.length && e.cmNode)
 c.warn(e.cmNode, `devices.${dev.id}.communication_matrix`, `${dev.id} has a communication matrix but no policy: block — enabled, default_action: until one is written its traffic is not evaluated`);
@@ -40159,203 +40030,6 @@ if ((mc !== undefined || onIf) && e.node)
 c.warn(e.node, e.path, `${dev.id} has an enabled policy: its rows decide the multicast it routes, and multicast_passthrough is not used`);
 }
 }
-}
-
-};
-__defs["model/ruleset-migrate"] = function (module, exports) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.LEGACY_GROUP_DEF = exports.LEGACY_GROUP = void 0;
-exports.legacyRuleText = legacyRuleText;
-exports.migratePolicyRules = migratePolicyRules;
-exports.migrateAllow = migrateAllow;
-exports.migrateNatRules = migrateNatRules;
-const ip_1 = __req("model/ip");
-const ruleset_1 = __req("model/ruleset");
-exports.LEGACY_GROUP = 'all';
-exports.LEGACY_GROUP_DEF = { name: exports.LEGACY_GROUP, bind: [{ at: 'ANY', dir: 'in' }] };
-const MAX_ROWS = 256;
-function sideOf(spec, ctx) {
-const t = spec.trim();
-if (t === '' || t.toLowerCase() === 'any')
-return { sides: [{ ip: 'ANY', host: 'ANY' }] };
-const p = (0, ip_1.parsePrefix)(t, false);
-if (p) {
-const text = t.indexOf('/') >= 0 ? t : `${t}/${p.version === 4 ? 32 : 128}`;
-return { sides: [{ ip: text, host: ctx.networkFor(text) || t, version: p.version }] };
-}
-const r = ctx.resolve(t);
-if (!r)
-return { why: `"${t}" is no address, device, interface or network of the model` };
-if (r.runtime)
-return { why: `${t} takes an address at runtime (DHCP or SLAAC): a row needs its address written` };
-if (!r.prefixes.length)
-return { why: `${t} has no address the rows could name` };
-return { sides: r.prefixes.map((x) => ({ ip: x, host: t, version: (0, ip_1.parsePrefix)(x).version })) };
-}
-function portCells(spec) {
-if (spec === undefined || spec.trim() === '')
-return ['ANY'];
-const t = spec.trim();
-if (!('problem' in (0, ruleset_1.parsePortsCell)(t)))
-return [t];
-return t
-.split(',')
-.map((x) => x.trim())
-.filter((x) => x !== '');
-}
-function rulesetIds(kind, existing, n) {
-return (0, ruleset_1.nextIds)(kind, existing, n);
-}
-function legacyRuleText(r) {
-const ends = `${r.source.length ? r.source.join(', ') : 'any'} → ${r.destination.length ? r.destination.join(', ') : 'any'}`;
-const ports = [r.sport ? 'sport ' + r.sport : '', r.dport ? 'dport ' + r.dport : ''].filter((x) => x).join(' ');
-const where = [r.in.length ? 'in ' + r.in.join(',') : '', r.out.length ? 'out ' + r.out.join(',') : '', r.fromZone ? 'from zone ' + r.fromZone : '', r.toZone ? 'to zone ' + r.toZone : ''].filter((x) => x).join(', ');
-return `${r.name ? r.name + ': ' : ''}${r.action} ${r.proto === 'any' ? '' : r.proto + ' '}${ends}${ports ? ' ' + ports : ''}${where ? ` (${where})` : ''}`;
-}
-function migratePolicyRules(rules, ctx, ids) {
-return rules.map((r, k) => {
-const item = { from: `policy.rules[${k}]`, was: legacyRuleText(r), status: 'exact', rows: [], line: r.line };
-const review = (why) => {
-item.status = 'review';
-item.why = item.why ? item.why + '; ' + why : why;
-};
-const srcs = [];
-const dsts = [];
-for (const [specs, out] of [[r.source, srcs], [r.destination, dsts]]) {
-for (const s of specs.length ? specs : ['any']) {
-const x = sideOf(s, ctx);
-if ('why' in x)
-review(x.why);
-else
-out.push(...x.sides);
-}
-}
-if ((r.in.length && r.fromZone) || (r.out.length && r.toZone))
-review('it names an interface and a zone on one side; a row has one ingress and one egress');
-const ins = r.fromZone ? [r.fromZone] : r.in.length ? r.in : ['ANY'];
-const outs = r.toZone ? [r.toZone] : r.out.length ? r.out : ['ANY'];
-const sports = r.proto === 'tcp' || r.proto === 'udp' ? portCells(r.sport) : [''];
-const dports = r.proto === 'tcp' || r.proto === 'udp' ? portCells(r.dport) : [''];
-const action = r.action === 'permit' ? 'ACCEPT' : ctx.reject ? 'REJECT' : 'DENY';
-const rows = [];
-for (const s of srcs.length ? srcs : [{ ip: '', host: '' }])
-for (const d of dsts.length ? dsts : [{ ip: '', host: '' }]) {
-if (s.version && d.version && s.version !== d.version)
-continue;
-const families = r.proto !== 'any' ? [r.proto.toUpperCase()] : s.version || d.version ? ['IPV' + (s.version || d.version)] : ['IPV4', 'IPV6'];
-for (const pt of families)
-for (const i of ins)
-for (const o of outs)
-for (const sp of sports)
-for (const dp of dports) {
-const row = { 's-host': s.host, 's-ip': s.ip, 's-port': sp, 'd-host': d.host, 'd-ip': d.ip, 'd-port': dp, 'p-type': pt, dir: 'UNI', action, ingress: i, egress: o, description: r.name || `rule ${k + 1}`, 'filter-group': exports.LEGACY_GROUP };
-if (pt === 'ICMP') {
-row['p-option-type'] = 'ANY';
-row['p-option-code'] = 'ANY';
-}
-if (pt !== 'TCP' && pt !== 'UDP') {
-row['s-port'] = '';
-row['d-port'] = '';
-}
-rows.push(row);
-}
-}
-if (rows.length > MAX_ROWS) {
-review(`it would become ${rows.length} rows`);
-rows.length = MAX_ROWS;
-}
-const fresh = rulesetIds('communication_matrix', ids, rows.length);
-rows.forEach((x, j) => {
-x.id = fresh[j];
-ids.push(fresh[j]);
-});
-item.rows = rows;
-return item;
-});
-}
-function migrateAllow(text, ctx, ids, line) {
-const item = { from: 'simulation.allow', was: `allow ${text}`, status: 'exact', rows: [], line };
-const rows = [];
-const base = { 's-host': 'ANY', 's-ip': 'ANY', 'd-host': 'ANY', 'd-ip': 'ANY', dir: 'UNI', action: 'ACCEPT', ingress: 'ANY', egress: 'ANY', description: `allow list of ${ctx.device}`, 'filter-group': exports.LEGACY_GROUP };
-for (const raw of text.split(/[,\s]+/).filter((x) => x)) {
-const x = raw.toLowerCase();
-if (x === 'none')
-continue;
-if (x === 'any')
-rows.push({ ...base, 'p-type': 'IPV4' }, { ...base, 'p-type': 'IPV6' });
-else if (x === 'icmp')
-rows.push({ ...base, 'p-type': 'ICMP', 'p-option-type': 'ANY', 'p-option-code': 'ANY' });
-else {
-const m = /^(tcp|udp)\/([0-9]{1,5}(?:-[0-9]{1,5})?)$/.exec(x);
-if (m && !('problem' in (0, ruleset_1.parsePortsCell)(m[2])))
-rows.push({ ...base, 'p-type': m[1].toUpperCase(), 's-port': 'ANY', 'd-port': m[2] });
-else {
-item.status = 'review';
-item.why = `"${raw}" is no entry the rows can take`;
-}
-}
-}
-const fresh = rulesetIds('communication_matrix', ids, rows.length);
-rows.forEach((x, j) => {
-x.id = fresh[j];
-ids.push(fresh[j]);
-});
-item.rows = rows;
-return item;
-}
-function migrateNatRules(rules, ctx, ids) {
-return rules.map((r, k) => {
-const type = (r.type || '').toLowerCase();
-const item = { from: `services.nat.rules[${k}]`, was: `${type || '?'}${r.source ? ' ' + r.source : ''}${r.protocol ? ' ' + r.protocol : ''}${r.port !== undefined ? '/' + r.port : ''}${r.to ? ' → ' + r.to : ''}${r.toPort !== undefined ? ':' + r.toPort : ''}`, status: 'exact', rows: [], line: r.line };
-const review = (why) => {
-item.status = 'review';
-item.why = item.why ? item.why + '; ' + why : why;
-};
-const rows = [];
-const outside = ctx.outsideAddrs.length === 1 && !ctx.outsideRuntime ? ctx.outsideAddrs[0] : '';
-if (type === 'dnat') {
-if (!outside)
-review(ctx.outsideRuntime ? 'the outside interface takes its address at runtime: nat-ip must be written' : ctx.outsideAddrs.length ? 'the outside has several addresses: choose the nat-ip' : 'the outside interface has no IPv4 address for nat-ip');
-const to = r.to || '';
-const iface = ctx.inside.length === 1 ? ctx.inside[0] : (to && ctx.insideFor(to)) || '';
-if (!iface)
-review('no inside interface holds the translated address: choose the network-interface');
-rows.push({ 'nat-type': 'DNAT', 's-host': 'ANY', 'd-host': (to && ctx.ownerOf(to)) || to, 'nat-ip': outside, 'translation-ip': to, 'p-type': (r.protocol || '').toUpperCase(), 'nat-port': r.port !== undefined ? String(r.port) : '', 'translation-port': r.toPort !== undefined ? String(r.toPort) : r.port !== undefined ? String(r.port) : '', 'network-interface': iface });
-}
-else if (type === 'pat' || type === 'snat') {
-review('the earlier rule translated every protocol; NAT rows are TCP or UDP (ICMP and others are no longer translated)');
-const src = r.source && r.source !== 'any' ? r.source : '';
-const p = src ? (0, ip_1.parsePrefix)(src, false) : null;
-const single = !!p && (src.indexOf('/') < 0 || p.prefix === (p.version === 4 ? 32 : 128));
-const net = src && !single ? ctx.networkFor(src) : null;
-if (!src)
-review('it translated any source: name the inside network in s-host');
-else if (!single && !net)
-review(`no network of the model is ${src}: name one in s-host`);
-if (type === 'snat' && !single)
-review('a source NAT of a whole range kept the ports; with a network in s-host the rows allocate ports (PAT)');
-const to = r.to || outside;
-if (!to)
-review('the outside address is not known: write translation-ip');
-for (const iface of ctx.inside.length ? ctx.inside : [''])
-for (const pt of ['TCP', 'UDP'])
-rows.push({ 'nat-type': 'SNAT', 's-host': net || src, 'd-host': 'ANY', 'nat-ip': single && p ? (src.indexOf('/') >= 0 ? src.slice(0, src.indexOf('/')) : src) : '', 'translation-ip': to, 'p-type': pt, 'network-interface': iface });
-}
-else
-review(`"${type}" is no NAT rule type`);
-for (const x of rows)
-for (const key of ['nat-ip', 'translation-ip'])
-if (x[key] && !((0, ip_1.parseAddress)(x[key]) || { version: 0 }).version)
-review(`${key} "${x[key]}" is no address`);
-const fresh = rulesetIds('nat_rules', ids, rows.length);
-rows.forEach((x, j) => {
-x.id = fresh[j];
-ids.push(fresh[j]);
-});
-item.rows = rows;
-return item;
-});
 }
 
 };
@@ -43405,7 +43079,7 @@ steps: [
 'Without a written `cost` on a relation, the IGPs cost a link as real devices do: OSPF 100 Mbit/s ÷ the port’s speed (at least 1), IS-IS 10, EIGRP its composite metric from bandwidth and delay; RIP counts hops. Up to 4 equal-cost paths are used (a device’s `max_paths` changes that). A written `cost` (or `distance`) wins.',
 '**Routing policy** (a collapsed line on BGP, OSPF, IS-IS, EIGRP and RIP) says what the device advertises: by default every connected network, else the prefixes under **Advertise**; a **Default route** (always, or only while it has one); what it **Redistributes**; and the ordered **Import** and **Export** rules (**+ permit rule**, **+ deny rule**; action, prefix, peer, the lengths and BGP’s local preference or prepend under **More**). The first matching rule decides; a route no rule matches is denied. OSPF and IS-IS flood what they learn: they have **Import** rules only, which decide what the router installs.',
 ],
-notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, Layer 3 switch or firewall has an **ACL / firewall policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose (enabled, one filter group *all* bound inbound everywhere). Its **Communication matrix** lists its rows in order (id, action, addresses, protocol, port, direction; the other fields under **More**, each explained in its tooltip): the first row that decides wins, else the default action. **Enabled** no: it filters nothing, its rows are kept; not stated: its traffic is not evaluated. The **NAT rules** card lists a routing device’s NAT rows the same way. An empty field is never ANY: the row is not evaluated until it is filled in. The path trace, the checks, the design report and the simulation decide by the same rows and name the row that decided; what is not evaluated (a firewall without a policy, DENY_REDIRECT, a row with an empty field) passes in the simulation, marked, and is indeterminate in the checks. Rules written in the earlier form are listed under the card and still work.'],
+notes: ['The router ID and the AS number are written in the device’s box only while a protocol uses them. Nothing is filled in for you. The path trace and the simulation apply the routing policy alike; a hop’s **Why?** names a route’s origin, AS path, local preference and the rules on its way.', 'A router, a switch (Layer 2 or Layer 3) or a firewall has an **ACL / firewall policy** card too, one collapsed line until opened: **Add a policy…** starts one with the default action you choose (enabled, one filter group *all* bound inbound everywhere). Its **Communication matrix** lists its rows in order (id, action, addresses, protocol, port, direction; the other fields under **More**, each explained in its tooltip): the first row that decides wins, else the default action. **Enabled** no: it filters nothing, its rows are kept; not stated: its traffic is not evaluated. The **NAT rules** card lists a routing device’s NAT rows the same way. An empty field is never ANY: the row is not evaluated until it is filled in. The path trace, the checks, the design report and the simulation decide by the same rows and name the row that decided; what is not evaluated (a firewall without a policy, DENY_REDIRECT, a row with an empty field) passes in the simulation, marked, and is indeterminate in the checks. On a Layer 2 switch the rows decide the IP traffic it bridges, its ports as ingress and egress, and **Stateful** is a toggle, off by default. A firewall or Layer 2 switch without a policy offers **Propose rows from relations…**: the rows that would permit what the model’s relations carry through it, each to review and tick; the ticked ones are added with a policy (enabled, default deny), in one undo step. Nothing is added by itself.'],
 figures: [['protocols', 'r3’s Protocols card: the suggestion to enable OSPF, BGP with its AS number, and Enable a protocol.']],
 },
 {
@@ -44502,8 +44176,8 @@ not: 'policy-based routing, MPLS label forwarding, multicast forwarding (the sim
 {
 id: 'policy',
 name: 'ACL / firewall policy',
-does: 'One engine for the path trace, the checks, the design report and the simulation: a router’s, Layer 3 switch’s or firewall’s communication matrix in its order (addresses, ports, protocol — TCP, UDP, ICMP type and code, IPV4 / IPV6, the others by number —, ingress, egress, filter groups, UNI / BI), the first row that decides, else the explicit default action; ACCEPT, DENY, REJECT and their _LOG forms, LOG_ONLY (logged, the next row decides), INSPECT (passed and marked); the row that decided named by its id, also for the packets of relations and tunnels through it. A firewall’s routed multicast by its rows when its policy is enabled.',
-not: 'DENY_REDIRECT, a row with an empty or invalid matching field, a policy not stated (a firewall without one, enabled not written): not evaluated — passed and marked, indeterminate statically (reached is not allowed); the inspection INSPECT asks for; a row by source port for a trace (the simulation decides it per packet); a return decision statically; priority, bandwith and max-latency (planning information); application identification, TLS inspection, user identities, VLAN ACLs.',
+does: 'One engine for the path trace, the checks, the design report and the simulation: a router’s, switch’s (a Layer 2 switch’s for what it bridges, port to port) or firewall’s communication matrix in its order (addresses, ports, protocol — TCP, UDP, ICMP type and code, IPV4 / IPV6, the others by number —, ingress, egress, filter groups, UNI / BI), the first row that decides, else the explicit default action; ACCEPT, DENY, REJECT and their _LOG forms, LOG_ONLY (logged, the next row decides), INSPECT (passed and marked); the row that decided named by its id, also for the packets of relations and tunnels through it. A firewall’s routed multicast by its rows when its policy is enabled.',
+not: 'DENY_REDIRECT, a Layer 2 switch’s REJECT as an answer (it drops), a row with an empty or invalid matching field, a policy not stated (a firewall without one, enabled not written): not evaluated — passed and marked, indeterminate statically (reached is not allowed); the inspection INSPECT asks for; a row by source port for a trace (the simulation decides it per packet); a return decision statically; priority, bandwith and max-latency (planning information); application identification, TLS inspection, user identities, VLAN ACLs.',
 },
 {
 id: 'communication',
@@ -51632,6 +51306,7 @@ const inspection_1 = __req("analysis/inspection");
 const capabilities_1 = __req("model/capabilities");
 const separation_1 = __req("analysis/sim/separation");
 const separation_2 = __req("analysis/separation");
+const policy_1 = __req("analysis/policy");
 const nat_1 = __req("analysis/nat");
 exports.REASSEMBLY_MS = 30000;
 exports.STORM_ROUNDS = 6;
@@ -53496,9 +53171,13 @@ if (cp && to.indexOf(cp) < 0)
 to = to.concat([cp]);
 }
 }
+const l2acl = from !== null && !wire && !!frame.ip && (0, policy_1.filtersBridged)(sd.dev) && !!(0, policy_1.policyKind)(this.model, sd.dev) && !!this.protocols && !!this.protocols.filter;
+const portOf = (id) => ({ device: sd.id, id, kind: 'routed', addrs: [], vrf: '', vlan, ports: [id], mac: '', macSimulated: true });
 for (const bp of to) {
 const c = (0, net_1.carries)(bp.vlans, vlan);
 if (!c || this.blocked(sd.id, bp.id, vlan) || this.tunneledNet(sd, bp.id))
+continue;
+if (l2acl && this.protocols && this.protocols.filter && frame.ip && !this.protocols.filter(sd.id, frame.ip, portOf(from), portOf(bp.id)))
 continue;
 const up = bp.members.filter((m) => this.portUp(sd.id, m) && this.memberReady(sd.id, m) && this.cabledOrBoundary(sd.id, m));
 if (!up.length)
@@ -60691,6 +60370,7 @@ this.seq = 0;
 this.noted = new Map();
 this.onTestReceived = null;
 this.onMember = null;
+this.mcUnevalSaid = new Set();
 this.registrants = new Map();
 this.expiring = new Set();
 this.P = P;
@@ -61964,7 +61644,7 @@ for (const o of oifs)
 ports.push({ port: o, sent: true, why: 'outgoing interface of its multicast route' });
 this.e.recordMc(f, { dev, t: this.e.now, layer: 'l3', vlan: 0, group: (0, ipmath_1.formatAddr)(pkt.dst), ingress: l3.id, mode: this.mcRouter(dev) ? 'Layer 3 multicast routing (PIM)' : 'Layer 3: it routes no multicast', ports, text });
 }
-fwMcDenied(dev, l3, pkt) {
+fwMcDenied(dev, l3, pkt, routes = true) {
 const g = (0, ipmath_1.formatAddr)(pkt.dst);
 const s = (0, ipmath_1.formatAddr)(pkt.src);
 const d = this.P.m.index.devices.get(dev);
@@ -61979,15 +61659,35 @@ flow.sport = l4.sport;
 flow.dport = l4.dport;
 }
 const dec = (0, policy_1.policyDecision)(this.P.m, d, flow);
-if (!dec || dec.permit || (0, policy_1.notEvaluated)(dec))
+if (dec && (0, policy_1.notEvaluated)(dec)) {
+if (routes)
+this.mcUnevaluated(dev, pkt, dec.text);
+return false;
+}
+if (!dec || dec.permit)
 return false;
 this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: ${dec.text}`);
 return true;
 }
-if (this.e.params.str('mc-passthrough', dev, (0, params_1.ifaceRef)(dev, l3.id)) === 'on')
+if (this.e.params.str('mc-passthrough', dev, (0, params_1.ifaceRef)(dev, l3.id)) === 'on') {
+const pd = d ? (0, policy_1.policyDecision)(this.P.m, d, { src: pkt.src, dst: pkt.dst, proto: 'udp', inIface: l3.id }) : null;
+if (routes && pd && (0, policy_1.notEvaluated)(pd))
+this.mcUnevaluated(dev, pkt, pd.text);
 return false;
+}
 this.dropL3(`fwmc|${dev}|${g}`, dev, l3, pkt, `${dev} drops multicast for ${g} from ${s}: multicast passthrough ${(0, params_1.resolvedText)(this.e.params.get('mc-passthrough', dev, null, (0, params_1.ifaceRef)(dev, l3.id)))}`);
 return true;
+}
+mcUnevaluated(dev, pkt, why) {
+const marks = pkt.msg.unevaluated || [];
+if (marks.indexOf(dev) < 0)
+pkt.msg.unevaluated = marks.concat(dev);
+const k = `${dev}|${(0, ipmath_1.formatAddr)(pkt.src)}|${(0, ipmath_1.formatAddr)(pkt.dst)}`;
+if (this.mcUnevalSaid.has(k))
+return;
+if (this.mcUnevalSaid.size < 10000)
+this.mcUnevalSaid.add(k);
+this.e.note('route', pkt.msg.protocol, dev, '', 'not evaluated', '', `${dev} routes multicast for ${(0, ipmath_1.formatAddr)(pkt.dst)} from ${(0, ipmath_1.formatAddr)(pkt.src)} (${pkt.msg.label}) unevaluated: ${why}`);
 }
 mroute(dev, l3, pkt) {
 if (!(0, mac_1.isMulticastIp)(pkt.dst) || (0, mac_1.isLinkLocalGroup)(pkt.dst))
@@ -62000,7 +61700,7 @@ const s = (0, ipmath_1.formatAddr)(pkt.src);
 if (!this.mcRouter(dev)) {
 if (this.isMember(dev, l3.id, g))
 return true;
-if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt))
+if (sd.caps.firewallPolicy && this.fwMcDenied(dev, l3, pkt, false))
 return true;
 else
 this.dropL3(`nopim|${dev}|${g}`, dev, l3, pkt, `${dev} routes no multicast (it runs no PIM): ${pkt.msg.label} stays on ${l3.id}`);
@@ -65650,8 +65350,9 @@ const why0 = d.permit ? 'it belongs to no session it knows (a stateful policy)' 
 const fwAct = (0, capabilities_1.capabilities)(dd).firewallPolicy ? this.e.params.get('fw-action', dev) : null;
 const reject = d.permit ? !!fwAct && fwAct.value === 'reject' : d.byDefault ? !!fwAct && fwAct.value === 'reject' : !!d.reject;
 const decided = this.e.causeOf({ kind: 'policy', policy: { device: dev, action: reject ? 'reject' : 'deny', rule: d.permit ? undefined : d.ruleId, ruleText: d.permit ? 'no session (stateful)' : d.ruleText, byDefault: !d.permit && d.byDefault, text: why0 } }, pkt);
-this.e.note('drop', logProto, dev, '', reject ? 'rejected' : 'dropped', '', `${dev} ${reject ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}`, this.e.now, undefined, { cause: decided });
-if (reject) {
+const silent = reject && !!dd && (0, policy_1.filtersBridged)(dd);
+this.e.note('drop', logProto, dev, '', reject && !silent ? 'rejected' : 'dropped', '', `${dev} ${reject && !silent ? 'rejects' : 'drops'} ${what0} (${pkt.msg.label}): ${why0}${silent ? ' — a REJECT, but a Layer 2 switch sends no reset or ICMP error of its own: dropped' : ''}`, this.e.now, undefined, { cause: decided });
+if (reject && !silent) {
 if (proto === 'tcp') {
 this.rstFor(dev, pkt, `rejected by ${dev}`, pkt.dst, { reason: 'policy', cause: decided });
 }
@@ -65708,7 +65409,7 @@ return Array.from(tab.values())
 .map((s) => ({ proto: s.proto, flow: s.flow, state: s.state, age: now - s.created, remaining: Math.max(0, this.fwTimeout(dev, s) - (now - s.last)), rule: s.rule }));
 }
 sessionTimers(dev) {
-return ['fw-half-open', 'fw-tcp', 'fw-udp', 'fw-icmp', 'fw-stateful', 'fw-action', 'fw-allow'].map((k) => this.e.params.get(k, dev));
+return ['fw-half-open', 'fw-tcp', 'fw-udp', 'fw-icmp', 'fw-stateful', 'fw-action'].map((k) => this.e.params.get(k, dev));
 }
 status() {
 const out = [];
@@ -82899,7 +82600,7 @@ if (!p)
 continue;
 for (const z of byKey(p.zones, (x) => x.name))
 zones.push([d.id, z.name, z.interfaces.slice().sort(cmp).join(', ')]);
-fw.push(H.heading([deviceName(model, d.id), ' · ', (0, device_types_1.deviceTypeLine)(d)], 4), H.para([p.enabled === undefined ? H.span('warn', 'enabled: not stated (not evaluated)') : p.enabled ? 'Enabled' : H.span('warn', 'disabled (filters nothing)'), ' · Default action: ', p.defaultAction === 'deny' ? H.span('ok', 'deny') : p.defaultAction === 'allow' ? H.span('warn', 'allow') : H.span('warn', 'not written'), ' · ', p.stateful === undefined ? 'stateful: not written' : p.stateful ? 'stateful' : 'stateless', p.legacy ? ' · written in the earlier form' : '']), ...(p.filterGroups.length ? [H.para(['Filter groups: ', p.filterGroups.map((g) => `${g.name} (${g.bind.map((b) => `${b.at} ${b.dir}`).join(', ') || 'bound nowhere'})`).join('; ')])] : []), H.table({ columns: [{ label: '#', numeric: true }, 'Row (in its order: the first that decides wins)'], rows: p.rules.map((r, k) => [String(k + 1), (0, net_policy_1.policyRuleText)(r)]), empty: 'No rows: the default action applies to everything.' }));
+fw.push(H.heading([deviceName(model, d.id), ' · ', (0, device_types_1.deviceTypeLine)(d)], 4), H.para([p.enabled === undefined ? H.span('warn', 'enabled: not stated (not evaluated)') : p.enabled ? 'Enabled' : H.span('warn', 'disabled (filters nothing)'), ' · Default action: ', p.defaultAction === 'deny' ? H.span('ok', 'deny') : p.defaultAction === 'allow' ? H.span('warn', 'allow') : H.span('warn', 'not written'), ' · ', p.stateful === undefined ? 'stateful: not written' : p.stateful ? 'stateful' : 'stateless']), ...(p.filterGroups.length ? [H.para(['Filter groups: ', p.filterGroups.map((g) => `${g.name} (${g.bind.map((b) => `${b.at} ${b.dir}`).join(', ') || 'bound nowhere'})`).join('; ')])] : []), H.table({ columns: [{ label: '#', numeric: true }, 'Row (in its order: the first that decides wins)'], rows: p.rules.map((r, k) => [String(k + 1), (0, net_policy_1.policyRuleText)(r)]), empty: 'No rows: the default action applies to everything.' }));
 }
 parts.push({ id: 'sec-zones', title: 'Zones', body: H.table({ columns: ['Device', 'Zone', 'Interfaces'], rows: zones, empty: 'No policy defines zones.' }) });
 parts.push({ id: 'sec-policy', title: 'Firewalls and policies', body: fw.length ? fw : [nothing('No device has a network policy.')] });
@@ -87783,8 +87484,6 @@ if (kind === 'communication_matrix' && (0, ruleset_1.parseEnum)(ruleset_1.ACTION
 blockers.push({ what: at('egress'), why: 'DENY_REDIRECT needs its target: a physical port of the device in egress' });
 if (id !== '' && (counts.get(id) || 0) > 1)
 blockers.push({ what: `${kind}.${id}.id`, why: `the id "${id}" is used by more than one row; an id is unique in the model` });
-if (id !== '' && input.unreviewed && input.unreviewed.has(id))
-blockers.push({ what: `${kind}.${id}`, why: 'the row was converted from an older key and has not been reviewed' });
 for (const g of (0, ruleset_1.matchingGaps)(kind, row))
 notRepresented.push({ what: at('row'), why: `${kind === 'nat_rules' ? 'not simulated' : 'not evaluated'}: ${g}` });
 }
@@ -87815,11 +87514,6 @@ allIds,
 ctx,
 });
 const blockers = out.blockers.slice();
-if (pol && pol.legacy)
-blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): convert it to rows and review them first' });
-for (const it of (dev.legacy ? dev.legacy.cm.concat(dev.legacy.nat) : [])) {
-blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): convert it to rows and review them first` });
-}
 const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
 if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length))
 blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
@@ -88075,6 +87769,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.Editor = void 0;
 exports.nameControls = nameControls;
 const ruleset_1 = __req("model/ruleset");
+const relation_rows_1 = __req("analysis/relation-rows");
+const policy_1 = __req("analysis/policy");
+const propose_ui_1 = __req("ui/propose-ui");
 const document_1 = __req("editor/document");
 const routing_policy_1 = __req("model/routing-policy");
 const dom_1 = __req("ui/dom");
@@ -89949,14 +89646,14 @@ return card;
 }
 netPolicyGroup(devIndex, d) {
 const caps = (0, capabilities_1.capabilities)(d);
-if (caps.securityGateway || ((0, capabilities_1.deviceRoutingRole)(d) !== 'router' && !caps.firewallPolicy))
+if (caps.securityGateway || ((0, capabilities_1.deviceRoutingRole)(d) !== 'router' && !caps.firewallPolicy && !caps.switchFeatures))
 return null;
 const pp = ['devices', devIndex, 'policy'];
 const pol = d.policy;
 const key = `np:${d.id}`;
 const rows = d.commMatrix ? d.commMatrix.length : 0;
-const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
-const summary = `${state}${rows ? ` · ${rows} row${rows === 1 ? '' : 's'}` : ''}${pol && pol.legacy ? ' · earlier form' : ''}`;
+const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : (0, policy_1.filtersBridged)(d) ? 'none: it forwards everything it bridges' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
+const summary = `${state}${rows ? ` · ${rows} row${rows === 1 ? '' : 's'}` : ''}`;
 const box = this.e('details', { class: 'rp-box np-box', 'data-card': key, 'data-np': d.id }, [this.e('summary', {}, [`ACL / firewall policy · ${summary}`])]);
 if (this.open.has(key) || this.doc.issuesAt(pp).length || this.doc.issuesAt(['devices', devIndex, 'communication_matrix']).length)
 box.setAttribute('open', '');
@@ -89967,6 +89664,12 @@ box.appendChild(this.field('Start a policy', sel, pp, 'Its default action decide
 else {
 box.appendChild(this.field('Enabled', this.selectEl(pp.concat('enabled'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('enabled')) || '', 'not stated'), pp.concat('enabled'), 'No: it filters nothing (the rows are kept). Not stated: not evaluated.'));
 box.appendChild(this.field('Default action', this.selectEl(pp.concat('default_action'), 'text', '', ['allow', 'deny'], this.doc.text(pp.concat('default_action')) || '', 'Select…'), pp.concat('default_action'), 'What no row decides gets.'));
+if ((0, policy_1.filtersBridged)(d)) {
+const on = this.doc.text(pp.concat('stateful')) === 'true';
+const tg = this.e('button', { type: 'button', class: 'mini dhcp-switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'data-act': 'pol-stateful', 'data-p': J(pp.concat('stateful')), title: on ? 'Turn sessions off: each packet is checked alone (the default)' : 'Turn sessions on: replies of permitted flows pass back by their session' }, ['Stateful ', this.e('span', { class: 'dhcp-state' }, [on ? 'on' : 'off'])]);
+box.appendChild(this.field('Stateful', tg, pp.concat('stateful'), 'Off (the default): each packet is checked alone, a reply needs its own row. On: replies pass by their session.'));
+}
+else
 box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
 const zn = this.doc.get(pp.concat('zones'));
 const zones = zn && zn.kind === 'seq' ? zn.items : [];
@@ -89997,12 +89700,8 @@ gbox.appendChild(row);
 gbox.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp.concat('filter_groups')), 'data-what': 'filter group' }, ['+ filter group'])]));
 box.appendChild(gbox);
 }
-if (d.legacy && d.legacy.cm.length) {
-const lbox = this.e('div', { class: 'rule-ed', 'data-np-legacy': '' }, [this.e('div', { class: 'rule-title' }, ['Earlier form (read and converted in memory; rewrite it as rows to edit it)'])]);
-for (const it of d.legacy.cm)
-lbox.appendChild(this.e('p', { class: 'help' }, [`${it.from}: ${it.was} — ${it.status === 'exact' ? `exact, ${it.rows.length} row${it.rows.length === 1 ? '' : 's'}` : `to review: ${it.why}`}`]));
-box.appendChild(lbox);
-}
+if (!pol && (caps.firewallPolicy || (0, policy_1.filtersBridged)(d)))
+box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review and tick' }, ['Propose rows from relations…'])]));
 box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
 if (pol)
 box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
@@ -90011,14 +89710,11 @@ if (caps.l3Forward) {
 const nat = this.doc.get(['devices', devIndex, 'nat_rules']);
 const n = nat && nat.kind === 'seq' ? nat.items.length : 0;
 const hasSvc = !!(d.appServices && d.appServices.get('nat'));
-if (n || hasSvc || (d.legacy && d.legacy.nat.length)) {
+if (n || hasSvc) {
 const nk = `nat:${d.id}`;
 const nbox = this.e('details', { class: 'rp-box np-box', 'data-card': nk, 'data-nat': d.id }, [this.e('summary', {}, [`NAT rules · ${n} row${n === 1 ? '' : 's'}${hasSvc ? '' : ' · no NAT service: not simulated'}`])]);
 if (this.open.has(nk) || this.doc.issuesAt(['devices', devIndex, 'nat_rules']).length)
 nbox.setAttribute('open', '');
-if (d.legacy && d.legacy.nat.length)
-for (const it of d.legacy.nat)
-nbox.appendChild(this.e('p', { class: 'help' }, [`Earlier form ${it.from}: ${it.was} — ${it.status === 'exact' ? 'exact' : `to review: ${it.why}`}`]));
 nbox.appendChild(this.rowsTable(devIndex, 'nat_rules', d.id, ['nat-type', 'nat-ip', 'translation-ip', 'p-type', 'nat-port', 'translation-port', 'network-interface'], ['s-host', 'd-host', 'Comment', 'relation']));
 out.push(nbox);
 }
@@ -91788,11 +91484,6 @@ for (const l of def.lists || []) {
 const lp = p.concat(l.key);
 const ln = doc.get(lp);
 const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
-if (l.legacy) {
-if (n)
-card.appendChild(this.e('p', { class: 'help', 'data-legacy-list': l.key }, [`${n} ${l.item}${n === 1 ? '' : 's'} in the earlier form (${l.key}): replaced by ${l.legacy}.`]));
-continue;
-}
 for (let j = 0; j < n; j++) {
 const ip = lp.concat(j);
 const vals = l.params.map((x) => doc.text(ip.concat(x.key))).filter((x) => !!x).slice(0, 4);
@@ -91801,7 +91492,7 @@ const sub = this.e('details', { class: 'card svc-item', 'data-card': sk }, [
 this.e('summary', {}, [this.e('span', { class: 'card-title' }, [[`${l.item.charAt(0).toUpperCase() + l.item.slice(1)} ${j + 1}`].concat(vals).join(' · ')]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: `Delete this ${l.item}`, 'aria-label': `Delete ${l.item} ${j + 1}` }, ['×'])]),
 ]);
 for (const prm of l.params)
-sub.appendChild(this.svcParamField(ip, prm, l.key === 'rules' ? 'natRule' : order, devIndex));
+sub.appendChild(this.svcParamField(ip, prm, order, devIndex));
 if (this.open.has(sk) || doc.issuesAt(ip, true).length)
 sub.setAttribute('open', '');
 card.appendChild(sub);
@@ -94869,6 +94560,28 @@ doc.addRulesetRow(Number(p[1]), kind);
 this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
 return true;
 }
+case 'pol-stateful': {
+const on = doc.text(p) === 'true';
+doc.setYesNo(p, on ? '' : 'true');
+this.host.changed(on ? 'Stateful off: each packet is checked alone.' : 'Stateful on: replies pass by their session.');
+return true;
+}
+case 'rs-propose': {
+const m = doc.result.model;
+const dev = btn.getAttribute('data-dev');
+if (!m || !m.index.devices.has(dev))
+return true;
+const c = this.host.proposalCtx ? this.host.proposalCtx() : null;
+const r = (0, relation_rows_1.proposeRelationRows)(m, dev, c ? c.ctx : {});
+const devIndex = Number(p[1]);
+void (0, propose_ui_1.askPropose)(this.d, (o) => this.host.dialog(o), dev, r.proposals, r.untraced, c ? c.text : 'Traced in the configured model.').then((rows) => {
+if (!rows)
+return;
+const n = this.doc.addProposedRows(devIndex, rows);
+this.host.changed(n ? `${n} row${n === 1 ? '' : 's'} added to ${dev}'s communication matrix (each with its relation).` : 'No row was ticked: nothing added.');
+});
+return true;
+}
 case 'rs-ids': {
 const n = doc.assignRulesetIds();
 this.host.changed(n ? `${n} row${n === 1 ? '' : 's'} got a new id.` : 'Every row has its own id.');
@@ -95022,6 +94735,160 @@ return /\|[a-z-]+=[^|]/.test(key) && focusAttrs(e) === key;
 function foldOf(el) {
 const p = el.parentElement;
 return p ? p.closest('details') : null;
+}
+
+};
+__defs["analysis/relation-rows"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.proposeRelationRows = proposeRelationRows;
+const ip_1 = __req("model/ip");
+const ipv6_1 = __req("model/ipv6");
+const ruleset_1 = __req("model/ruleset");
+const types_1 = __req("model/types");
+const policy_1 = __req("analysis/policy");
+const trace_1 = __req("analysis/trace");
+const host = (a) => {
+const p = a ? (0, ip_1.parseAddress)(a) : null;
+return p && a ? `${a}/${p.version === 4 ? 32 : 128}` : '';
+};
+function proposeRelationRows(model, fw, ctx = {}) {
+const out = [];
+const untraced = [];
+const rels = model.relations.slice().sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+for (const r of rels) {
+const t = (0, policy_1.relationTransport)(model, r.protocol);
+if (!t)
+continue;
+const devs = (0, types_1.relationDevices)(r).filter((d) => d !== fw);
+for (let a = 0; a < devs.length; a++)
+for (let b = a + 1; b < devs.length; b++) {
+const end = (d) => {
+const e = r.endpoints.find((x) => x.device === d);
+return e && e.iface ? `${d}:${e.iface}` : d;
+};
+const tr = (0, trace_1.tracePath)(model, { from: end(devs[a]), to: end(devs[b]), service: `${t.proto}/${t.ports[0]}` }, ctx);
+const stuck = tr.paths.length > 0 && tr.paths.every((p) => p.hops.length <= 1 && p.end.kind === 'stopped');
+if (tr.error || !tr.paths.length || stuck) {
+untraced.push({ relation: r.id, from: devs[a], to: devs[b], why: (tr.error || (stuck && tr.paths[0].end.kind === 'stopped' ? tr.paths[0].end.detail : 'no path')) + (ctx.leases ? '' : ' — in a simulation snapshot its runtime addresses are known') });
+continue;
+}
+const places = [];
+for (const p of tr.paths)
+p.hops.forEach((h, k) => {
+if (h.l2.indexOf(fw) >= 0) {
+const ports = [];
+for (const id of h.links) {
+const l = model.index.links.get(id);
+if (!l)
+continue;
+for (const e of [l.a, l.b])
+if (e.device === fw && e.iface && ports.indexOf(e.iface) < 0)
+ports.push(e.iface);
+}
+const pl = ports.length === 2 ? `${ports[0]}|${ports[1]}` : 'ANY|ANY';
+if (places.indexOf(pl) < 0)
+places.push(pl);
+return;
+}
+if (h.device !== fw || k === 0 || k === p.hops.length - 1)
+return;
+const pl = `${h.ingress || 'ANY'}|${h.egress || 'ANY'}`;
+if (places.indexOf(pl) < 0)
+places.push(pl);
+});
+if (!places.length)
+continue;
+const [ingress, egress] = places.length === 1 ? places[0].split('|') : ['ANY', 'ANY'];
+const runtime = (d) => {
+const dev = model.index.devices.get(d);
+return !!dev && (0, types_1.deviceInterfaces)(dev).some((i) => i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6));
+};
+const netOf = (a) => {
+const ad = a ? (0, ip_1.parseAddress)(a) : null;
+const n = ad ? model.networks.find((x) => { const p = x.cidr ? (0, ip_1.parsePrefix)(x.cidr) : null; return !!p && (0, ip_1.prefixContains)(p, ad); }) : undefined;
+return n && n.cidr ? { id: n.id, cidr: n.cidr } : null;
+};
+const side = (d, a) => {
+if (!runtime(d))
+return { host: end(d), ip: host(a), runtime: false };
+const n = netOf(a);
+return n ? { host: n.id, ip: n.cidr, runtime: true } : { host: end(d), ip: '', runtime: true };
+};
+const sa = side(devs[a], tr.source ? tr.source.address : undefined);
+const sb = side(devs[b], tr.dest ? tr.dest.address : undefined);
+const src = sa.ip;
+const dst = sb.ip;
+const row = {
+'s-host': sa.host,
+'s-ip': src,
+'s-port': 'ANY',
+'d-host': sb.host,
+'d-ip': dst,
+'d-port': t.ports.join(','),
+'p-type': t.proto.toUpperCase(),
+dir: 'BI',
+action: 'ACCEPT',
+ingress,
+egress,
+description: `relation ${r.id} (${r.protocol})${places.length > 1 ? ', on several ways through ' + fw : ''}`,
+'filter-group': 'all',
+source: `the model's relation ${r.id}`,
+relation: r.id,
+};
+const p = { relation: r.id, protocol: r.protocol, from: devs[a], to: devs[b], status: 'exact', row };
+if (!src || !dst) {
+p.status = 'review';
+p.why = `${!src ? devs[a] : devs[b]} has no address the row can name (it takes one at runtime): write ${!src ? 's-ip' : 'd-ip'} after adding it`;
+}
+else if (sa.runtime || sb.runtime) {
+p.status = 'review';
+p.why = `${sa.runtime ? devs[a] : devs[b]} takes its address at runtime: the row names its network ${sa.runtime ? sa.host : sb.host} (every host there)`;
+}
+if (!out.some((x) => x.relation === p.relation && (0, ruleset_1.rowCanonical)('communication_matrix', x.row) === (0, ruleset_1.rowCanonical)('communication_matrix', p.row)))
+out.push(p);
+}
+}
+return { proposals: out, untraced };
+}
+
+};
+__defs["ui/propose-ui"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.rowLine = rowLine;
+exports.askPropose = askPropose;
+const ruleset_1 = __req("model/ruleset");
+const dom_1 = __req("ui/dom");
+function rowLine(kind, row) {
+const cells = (0, ruleset_1.columnIds)(kind)
+.filter((k) => row[k] !== undefined && row[k] !== '')
+.map((k) => `${k} ${row[k]}`);
+return `${row.id ? row.id + ': ' : ''}${cells.join(' · ')}${row.relation ? ' · relation ' + row.relation : ''}`;
+}
+async function askPropose(doc, ask, device, proposals, untraced, context) {
+const body = (0, dom_1.el)(doc, 'div', { class: 'propose-win', id: 'rs-propose' });
+body.appendChild((0, dom_1.el)(doc, 'p', { class: 'muted small' }, [`${device} has no policy: its traffic is not evaluated. These rows would permit what the model’s relations carry through it (one BI row per pair of a relation’s devices whose traced path crosses ${device}). Tick the ones to add: ${device} gets a policy (enabled, default deny) with them. Nothing is added by itself, and drawing a relation never adds a row. ${context}`]));
+const boxes = [];
+if (!proposals.length)
+body.appendChild((0, dom_1.el)(doc, 'p', { class: 'small' }, [`No relation’s traced path crosses ${device}.`]));
+proposals.forEach((p, k) => {
+const cb = (0, dom_1.el)(doc, 'input', { type: 'checkbox', id: `rs-prop-${k}`, 'data-rs-prop': String(k) });
+cb.checked = p.status === 'exact';
+boxes.push({ cb, p });
+body.appendChild((0, dom_1.el)(doc, 'div', { class: 'propose-item', 'data-status': p.status }, [
+(0, dom_1.el)(doc, 'label', { for: `rs-prop-${k}` }, [cb, ' ', (0, dom_1.el)(doc, 'strong', {}, [`relation ${p.relation}`]), ` (${p.protocol}) ${p.from} ↔ ${p.to}`, p.status === 'review' ? (0, dom_1.el)(doc, 'span', { class: 'warn' }, [` — to review: ${p.why || ''}`]) : '']),
+(0, dom_1.el)(doc, 'p', { class: 'small mono' }, [rowLine('communication_matrix', p.row)]),
+]));
+});
+if (untraced.length) {
+const ul = (0, dom_1.el)(doc, 'ul', { class: 'small' });
+for (const u of untraced)
+ul.appendChild((0, dom_1.el)(doc, 'li', {}, [`relation ${u.relation}: ${u.from} ↔ ${u.to} — ${u.why}`]));
+body.appendChild((0, dom_1.el)(doc, 'div', { id: 'rs-untraced' }, [(0, dom_1.el)(doc, 'p', { class: 'small' }, ['Not traced (whether they cross is not known; nothing is proposed for them):']), ul]));
+}
+const v = await ask({ title: `Propose rows from relations — ${device}`, body: [body], buttons: [{ label: 'Add the ticked rows', value: 'apply', kind: 'primary' }, { label: 'Cancel', value: 'cancel' }], className: 'propose-dialog', closeButton: true, help: 'protocols' });
+return v === 'apply' ? boxes.filter((b) => b.cb.checked).map((b) => b.p.row) : null;
 }
 
 };

@@ -419,6 +419,28 @@
   ],
   "scene": "457c4266653c16dc"
  },
+ "access-switch-acl.yaml physical": {
+  "positions": [
+   "acc1 527 27",
+   "files 75 230",
+   "guest 301 230",
+   "pc1 527 230",
+   "pc2 753 230",
+   "printer 979 230"
+  ],
+  "scene": "1b586e7c8142219a"
+ },
+ "access-switch-acl.yaml logical": {
+  "positions": [
+   "files 231 681",
+   "guest 70 317",
+   "office 401 389",
+   "pc1 366 52",
+   "pc2 710 252",
+   "printer 627 641"
+  ],
+  "scene": "17c2547d108f21ce"
+ },
  "access-switch-minimal.yaml physical": {
   "positions": [
    "acc1 75 38",
