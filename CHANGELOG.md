@@ -14,8 +14,73 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Rulesets in the model.** A router, Layer 3 switch or firewall carries
+  its ACL / firewall rules and its NAT rules in the model, as two ordered
+  lists with stable ids: `communication_matrix` (cm-1, cm-2 …) and
+  `nat_rules` (nat-1 …), with the exact field ids of the field contract
+  (`s-host`, `s-ip`, `s-port`, `d-host`, `d-ip`, `d-port`, `p-type`, `dir`,
+  `action`, `ingress`, `egress`, `filter-group`, `priority`, `bandwith`,
+  `max-latency`, `source`, `Comment` …; `nat-type`, `nat-ip`,
+  `translation-ip`, `nat-port`, `translation-port`, `network-interface`).
+  The feature blocks say whether a feature is on and where it applies:
+  `policy:` gains `enabled`, `default_action` (allow or deny, never
+  assumed) and `filter_groups` (a group bound to interfaces or zones, in or
+  out); the NAT service gains `enabled`. Disabling a feature keeps its rows.
+  Every field has an explanation (the editor's tooltips, FORMAT.md's
+  legend). An empty field is never ANY: it is a warning, and the row is not
+  evaluated until it is filled in.
+- **The communication matrix is evaluated** by the one policy engine of
+  Trace path, the checks and the simulation: addresses, ports, protocol
+  (TCP, UDP, ICMP type and code, IPV4 / IPV6 for every protocol of that
+  version, the others by protocol number), ingress, egress, filter groups,
+  UNI and BI, the first row that decides, the default action; ACCEPT, DENY,
+  REJECT and their _LOG forms, LOG_ONLY (logged, the next row decides),
+  INSPECT (passed and marked: the further inspection is not simulated). Not
+  evaluated yet: DENY_REDIRECT. What is not evaluated passes in the
+  simulation, marked in the log, and is indeterminate in the checks:
+  reached is not allowed. A firewall's routed multicast is decided by its
+  rows when its policy is enabled.
+- The NAT rows are simulated (SNAT, PAT when `s-host` names a network,
+  port forwards), and Trace path traces a port forward on from the NAT
+  device.
+- The Inspector lists both rulesets under the device's **ACL / firewall
+  policy** card (add, move, delete; the full editor comes later), and
+  *Assign missing ids* gives rows their ids. A diagnosis names the deciding
+  row by its id.
 - **Export device configuration…** (a device's right-click menu): the configuration of one device as a standalone YAML file (`schema_version: 1`, [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md)): interfaces with MTU, port speed and duplex (from the cable end), addresses and VLANs, VRFs, static routes, routing protocols with their parameters and interface bindings, and the services' parameters. Only values the model states, deterministic, never labels, attributes or secrets; a dialog names what the file leaves out and what blocks it.
 - Two optional keys: a device's `hostname` and an interface's `admin_state` (`up` or `down`), in the Edit form and in [docs/FORMAT.md](docs/FORMAT.md). Neither changes the analysis or the simulation.
+
+### Changed
+
+- **A firewall without a policy is not evaluated.** It no longer permits
+  the traffic of the model's relations through it and its `allow` list:
+  drawing a relation creates no rule. Its traffic passes in the
+  simulation, marked, and the checks say indeterminate. Write a `policy:`
+  with its rows.
+- A firewall's simulation attribute `default_action` (drop or reject) is
+  renamed `deny_action`; `default_action` is now the policy's allow or deny.
+
+### Upgrading from 0.1.12
+
+- Files written for 0.1.12 still open. A device's earlier `policy.default`
+  and `policy.rules`, a firewall's `simulation.allow` and the NAT service's
+  `rules` are read through one converter, with one warning per block; what
+  converts exactly behaves as before, what can't (a rule that names a device
+  taking its address by DHCP or SLAAC, an interface and a zone on one side,
+  a NAT rule of every protocol) is not evaluated until it is rewritten as
+  rows. An earlier and a new form on one device is an error. A Convert
+  action comes in a later release; until then rewrite the rules as rows
+  (FORMAT.md, *Rulesets*, shows the mapping).
+- A firewall that relied on the relations through it or its allow list:
+  add `policy: {enabled: true, default_action: deny}` and a row per
+  permitted flow.
+- Source NAT rules translated every protocol; a NAT row translates TCP or
+  UDP: write one row per protocol (ICMP is no longer translated).
+- Write `deny_action` instead of a firewall's `simulation.default_action`
+  (the file reports the old name with the new one).
+- The examples private-house, dmz-services, enterprise-campus and
+  enterprise-wan are rewritten with rows; dmz-services gains the networks
+  its PAT names.
 
 ## [0.1.12] - 2026-12-21
 

@@ -249,7 +249,10 @@ devices:
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.2/30}, {id: out, ip: 10.20.0.1/24}]
     routes: [{prefix: 10.10.0.0/24, via: 10.0.1.1}]
-    simulation: {allow: "udp/67", default_action: drop}
+    simulation: {deny_action: drop}
+    policy: {enabled: true, default_action: deny, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "67", p-type: UDP, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: DHCP relay, filter-group: all, source: test}
   - {id: srv, type: server, interfaces: [{id: eth0, ip: 10.20.0.10/24}], routes: [{prefix: 0.0.0.0/0, via: 10.20.0.1}], services: {dhcp: {scopes: [{network: lan, range: 10.10.0.100-10.10.0.110, gateway: 10.10.0.1, dns: [10.20.0.10], lease: ${x.lease || '1h'}}]}}}
 links:
   - {id: a, a: "pc:eth0", b: "r1:g0"}

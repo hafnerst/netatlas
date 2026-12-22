@@ -2,6 +2,16 @@
 import type { ServiceRegistry } from './services';
 import type { RoutingPolicy } from './routing-policy';
 import type { NetPolicy } from './net-policy';
+import type { RulesetRow } from './ruleset';
+import type { MigrationItem } from './ruleset-migrate';
+
+/** A device's rules in an earlier form, as model/ruleset-migrate.ts converted them. */
+export interface LegacyRulesets {
+  /** policy.rules and a firewall's simulation.allow, as communication-matrix rows */
+  cm: MigrationItem[];
+  /** the NAT service's rules, as NAT rows */
+  nat: MigrationItem[];
+}
 import type { Experiment } from './experiments';
 import type { SavedView } from './views';
 import type { AppInstance } from './applications';
@@ -369,8 +379,14 @@ export interface Device {
   applications?: AppInstance[];
   /** a Security gateway's built-in Domain separation (`services.separation`) */
   separation?: SeparationService;
-  /** its network policy (`policy:`, model/net-policy.ts): an ordered Layer 3/4 rule base of a router, Layer 3 switch or firewall */
+  /** its ACL / firewall feature (`policy:`, model/net-policy.ts): enabled, default action, zones, filter groups, and its communication matrix compiled */
   policy?: NetPolicy;
+  /** its communication matrix as written (`communication_matrix:`, model/ruleset.ts), in order */
+  commMatrix?: RulesetRow[];
+  /** its NAT rules as written (`nat_rules:`), in order */
+  natRules?: RulesetRow[];
+  /** the earlier rule forms it is written in, converted (model/ruleset-migrate.ts): read, not written */
+  legacy?: LegacyRulesets;
   /**
    * A switch that routes (`layer3: true`): a Layer 3 switch with the full
    * Layer 3+ feature set. Without it a switch is a Layer 2 switch: it

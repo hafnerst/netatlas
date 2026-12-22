@@ -2,9 +2,11 @@
 #
 # The firewall fw runs services of its own: a site-to-site IPsec VPN to the
 # branch router (the VPN gateway is a service here, as it is on the branch
-# router; on a VPN gateway it is built in), and NAT — PAT for the inside
-# networks out of its outside interface, and a port forward of 443 to the
-# reverse proxy.
+# router; on a VPN gateway it is built in), and NAT — its NAT rules: PAT
+# for the inside networks out of its outside interface (a SNAT row per
+# network and protocol), and a port forward of 443 to the reverse proxy.
+# Its communication matrix permits the shop, NFS and Telnet; the rest is
+# denied (default action).
 #
 # A shopper's request to 203.0.113.2:443 is forwarded to rproxy (a server
 # with the Proxy service, reverse mode); the proxy ends the connection and
@@ -64,8 +66,6 @@ devices:
     kind: ngfw
     role: border
     group: hq
-    # its policy: the shop, NFS from the branch, and (to show the IPS block it) Telnet
-    simulation: {allow: "tcp/443, tcp/2049, tcp/23"}
     services:
       vpn:
         operation: site_to_site
@@ -73,11 +73,9 @@ devices:
         tunnels: [st0]
         protected: [10.60.0.0/24]
       nat:
+        enabled: true
         inside: [dmz, inside]
         outside: [outside]
-        rules:
-          - {type: pat, source: 10.0.0.0/8}
-          - {type: dnat, protocol: tcp, port: 443, to: 10.50.0.10}
     interfaces:
       - {id: outside, ip: 203.0.113.2/24}
       - {id: dmz, ip: 10.50.0.1/24}
@@ -87,6 +85,74 @@ devices:
     routes:
       - {prefix: 10.70.0.0/24, via: 169.254.40.2, name: the branch through the tunnel}
       - {prefix: 0.0.0.0/0, via: 203.0.113.1, name: the ISP}
+    # its policy: the shop, NFS from the branch, and (to show the IPS block it) Telnet; anything else is denied
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: all, bind: [{at: ANY, dir: in}]}
+    communication_matrix:
+      - id: cm-1
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "443"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: the shop (HTTPS)
+        filter-group: all
+        source: DMZ design
+      - id: cm-2
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "2049"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: NFS from the branch
+        filter-group: all
+        source: DMZ design
+      - id: cm-3
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "23"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: Telnet (for the IPS to block)
+        filter-group: all
+        source: DMZ design
+    nat_rules:
+      - {id: nat-1, nat-type: SNAT, s-host: net-dmz, d-host: ANY, translation-ip: 203.0.113.2, p-type: TCP, network-interface: dmz}
+      - {id: nat-2, nat-type: SNAT, s-host: net-dmz, d-host: ANY, translation-ip: 203.0.113.2, p-type: UDP, network-interface: dmz}
+      - {id: nat-3, nat-type: SNAT, s-host: net-inside, d-host: ANY, translation-ip: 203.0.113.2, p-type: TCP, network-interface: inside}
+      - {id: nat-4, nat-type: SNAT, s-host: net-inside, d-host: ANY, translation-ip: 203.0.113.2, p-type: UDP, network-interface: inside}
+      - id: nat-5
+        nat-type: DNAT
+        s-host: ANY
+        d-host: rproxy
+        nat-ip: 203.0.113.2
+        translation-ip: 10.50.0.10
+        p-type: TCP
+        nat-port: 443
+        translation-port: 443
+        network-interface: dmz
+        Comment: the shop
   - id: ips
     type: ids_ips
     mode: inline
@@ -199,6 +265,10 @@ links:
   - {id: l-app2, a: "dmz-sw:p5", b: "app2:eth0", speed: 1G}
   - {id: l-nas, a: "fw:inside", b: "nas:eth0", speed: 10G}
   - {id: l-br-pc, a: "br-rtr:lan", b: "br-pc:eth0", speed: 1G}
+
+networks:
+  - {id: net-dmz, label: DMZ, cidr: 10.50.0.0/24}
+  - {id: net-inside, label: LAN, cidr: 10.60.0.0/24}
 
 relations:
   - id: ipsec-branch

@@ -99,6 +99,7 @@ import { inspectionBlock } from '../inspection';
 import { capabilities } from '../../model/capabilities';
 import { SeparationSim } from './separation';
 import { domainOf, otherDomain } from '../separation';
+import { dnatFor, natNotSimulated, natOf, snatFor, NatFeature } from '../nat';
 
 /** A packet's fragments that have not all arrived within this are dropped (Linux ipfrag_time 30 s). */
 export const REASSEMBLY_MS = 30000;
@@ -2706,6 +2707,19 @@ export class Engine {
     else if (e.tcp === 'opening' && e.replied && has('ACK') && !has('SYN')) e.tcp = 'established';
   }
 
+  /** devices whose NAT rows that are not simulated were said (once per device) */
+  private natSaid = new Set<string>();
+
+  /** A packet a NAT device sends out untranslated: why, once per device — its NAT not stated, or rows not simulated. */
+  private natUnsimulated(dev: string, nat: NatFeature, pkt: Pkt): void {
+    if (this.natSaid.has(dev)) return;
+    const rows = natNotSimulated(nat);
+    if (nat.state === 'on' && !rows.length) return;
+    this.natSaid.add(dev);
+    const why = nat.state === 'unstated' ? `its NAT is not stated (no NAT service, or enabled not written): its NAT rules are not simulated` : `its NAT rows ${rows.join(', ')} are not simulated`;
+    this.note('route', pkt.msg.protocol, dev, '', 'NAT not simulated', '', `${dev} sends ${pkt.msg.label} untranslated: ${why}`, this.now, pkt.msg);
+  }
+
   /** A live translation by its key (an idle one past its timeout is removed: the next packet finds none); `use` refreshes it. */
   private natGet(k: string, use = false): NatEntry | undefined {
     const e = this.natTable.get(k);
@@ -2788,21 +2802,21 @@ export class Engine {
         return { ...pkt, src: d.addr, l4: { ...pkt.l4, sport: d.port } };
       }
     }
-    // the NAT service: from an inside interface out of an outside one, a source its PAT or SNAT rule matches
+    // the NAT rules: from a row's network-interface out of an outside interface, a source its SNAT row names (analysis/nat.ts)
     const nat = natOf(this.model, dev);
-    if (nat && nat.inside.indexOf(from.id) >= 0 && nat.outside.indexOf(out.id) >= 0) {
-      const rule = nat.rules.find((r) => (r.type === 'pat' || r.type === 'snat') && (r.source === 'any' || (typeof r.source === 'string' && inNetText(r.source, pkt.src))));
-      const own = out.addrs.find((x) => x.addr.version === pkt.src.version);
-      const to = rule && typeof rule.to === 'string' ? parseAddress(rule.to) : own ? own.addr : null;
+    if (nat && pkt.l4 && (pkt.l4.proto === 'tcp' || pkt.l4.proto === 'udp')) {
+      const rule = snatFor(nat, from.id, out.id, pkt.src, pkt.l4.proto);
+      const to = rule ? rule.translationIp : undefined;
       if (rule && to) {
+        const pat = !!rule.natNet;
         const sport = natPort(pkt.l4, 'src');
-        const port = this.translate(dev, to, pkt, from.vrf, rule.type === 'pat');
+        const port = this.translate(dev, to, pkt, from.vrf, pat);
         const moved = port !== sport && port !== undefined;
-        const icmp = !!pkt.l4 && pkt.l4.proto === 'icmp';
-        this.note('route', pkt.msg.protocol, dev, '', rule.type === 'pat' ? 'PAT' : 'SNAT', '', `${dev} translates the source (${rule.type === 'pat' ? 'PAT' : 'source NAT'}, ${from.id} → ${out.id}): ${formatAddr(pkt.src)}${moved ? (icmp ? ' (echo identifier ' + sport + ')' : ':' + sport) : ''} → ${formatAddr(to)}${moved ? (icmp ? ' (echo identifier ' + port + ')' : ':' + port) + ' (its ' + (icmp ? 'identifier' : 'port') + ' is taken towards ' + formatAddr(pkt.dst) + ')' : ''} (${pkt.msg.label})`, this.now, pkt.msg);
+        this.note('route', pkt.msg.protocol, dev, '', pat ? 'PAT' : 'SNAT', '', `${dev} translates the source (${rule.id}, ${pat ? 'PAT' : 'source NAT'}, ${from.id} → ${out.id}): ${formatAddr(pkt.src)}${moved ? ':' + sport : ''} → ${formatAddr(to)}${moved ? ':' + port + ' (its port is taken towards ' + formatAddr(pkt.dst) + ')' : ''} (${pkt.msg.label})`, this.now, pkt.msg);
         return { ...pkt, src: to, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'src', port as number) : pkt.l4 };
       }
     }
+    if (nat && nat.outside.indexOf(out.id) >= 0 && nat.state !== 'off') this.natUnsimulated(dev, nat, pkt);
     const b = this.bridgeNet(dev, from);
     if (!b || !b.nat || out.id === from.id || this.bridgeNet(dev, out)) return pkt;
     const a = out.addrs.find((x) => x.addr.version === pkt.src.version);
@@ -2846,11 +2860,11 @@ export class Engine {
     // a published port: on to the container (TCP and UDP); a NAT service's port forward: on to its inside address
     if (!pkt.l4 || (pkt.l4.proto !== 'tcp' && pkt.l4.proto !== 'udp') || dport === undefined) return null;
     if (nat) {
-      const r = nat.rules.find((x) => x.type === 'dnat' && x.protocol === pkt.l4!.proto && x.port === dport);
-      const to = r && typeof r.to === 'string' ? parseAddress(r.to) : null;
+      const r = dnatFor(nat, pkt.dst, pkt.l4.proto, dport);
+      const to = r ? r.translationIp : undefined;
       if (r && to) {
-        const toPort = typeof r.to_port === 'number' ? (r.to_port as number) : dport;
-        this.note('route', pkt.msg.protocol, dev, '', 'DNAT', '', `${dev} forwards port ${dport}/${pkt.l4.proto} to ${formatAddr(to)}:${toPort} (destination NAT) (${pkt.msg.label})`, this.now, pkt.msg);
+        const toPort = r.translationPort !== undefined ? r.translationPort : dport;
+        this.note('route', pkt.msg.protocol, dev, '', 'DNAT', '', `${dev} forwards port ${dport}/${pkt.l4.proto} to ${formatAddr(to)}:${toPort} (${r.id}, destination NAT) (${pkt.msg.label})`, this.now, pkt.msg);
         if (pkt.l4.sport !== undefined) this.dnatTable.set(`${dev}|${formatAddr(to)}|${toPort}|${formatAddr(pkt.src)}|${pkt.l4.sport}`, { addr: pkt.dst, port: dport });
         return { ...pkt, dst: to, l4: { ...pkt.l4, dport: toPort } };
       }
@@ -5267,20 +5281,6 @@ function protocolBaseOf(model: Model, name: string): string {
   return protocolBase(model.protocols, name);
 }
 
-/** A device's NAT service: its inside and outside interfaces and its rules (undefined: none). */
-function natOf(model: Model, dev: string): { inside: string[]; outside: string[]; rules: Array<{ [k: string]: unknown }> } | undefined {
-  const d = model.index.devices.get(dev);
-  const n = d && d.appServices ? d.appServices.get('nat') : undefined;
-  if (!n) return undefined;
-  const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
-  return { inside: list(n.values.inside), outside: list(n.values.outside), rules: n.lists.rules || [] };
-}
-
-/** Is an address in a prefix (or the address) as written? */
-function inNetText(text: string, a: IpAddr): boolean {
-  const p = parsePrefix(text, false);
-  return !!p && p.version === a.version && inPrefix(p, a);
-}
 
 /** The Inspection rule of an IDS/IPS that a frame matches ("tcp/23"), else null (analysis/inspection.ts: the static analysis's too). */
 function inspectionMatch(model: Model, dev: string, frame: Frame): string | null {

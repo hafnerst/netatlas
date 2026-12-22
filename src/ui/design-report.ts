@@ -749,8 +749,9 @@ function securitySection(model: Model): H.DocSection {
     for (const z of byKey(p.zones, (x) => x.name)) zones.push([d.id, z.name, z.interfaces.slice().sort(cmp).join(', ')]);
     fw.push(
       H.heading([deviceName(model, d.id), ' · ', deviceTypeLine(d)], 4),
-      H.para(['Default action: ', p.default === 'deny' ? H.span('ok', 'deny') : H.span('warn', 'permit'), ' · ', p.stateful === undefined ? 'stateful: not written' : p.stateful ? 'stateful' : 'stateless']),
-      H.table({ columns: [{ label: '#', numeric: true }, 'Rule (in its order: the first match decides)'], rows: p.rules.map((r, k) => [String(k + 1), policyRuleText(r)]), empty: 'No rules: the default action applies to everything.' }),
+      H.para([p.enabled === undefined ? H.span('warn', 'enabled: not stated (not evaluated)') : p.enabled ? 'Enabled' : H.span('warn', 'disabled (filters nothing)'), ' · Default action: ', p.defaultAction === 'deny' ? H.span('ok', 'deny') : p.defaultAction === 'allow' ? H.span('warn', 'allow') : H.span('warn', 'not written'), ' · ', p.stateful === undefined ? 'stateful: not written' : p.stateful ? 'stateful' : 'stateless', p.legacy ? ' · written in the earlier form' : '']),
+      ...(p.filterGroups.length ? [H.para(['Filter groups: ', p.filterGroups.map((g) => `${g.name} (${g.bind.map((b) => `${b.at} ${b.dir}`).join(', ') || 'bound nowhere'})`).join('; ')])] : []),
+      H.table({ columns: [{ label: '#', numeric: true }, 'Row (in its order: the first that decides wins)'], rows: p.rules.map((r, k) => [String(k + 1), policyRuleText(r)]), empty: 'No rows: the default action applies to everything.' }),
     );
   }
   parts.push({ id: 'sec-zones', title: 'Zones', body: H.table({ columns: ['Device', 'Zone', 'Interfaces'], rows: zones, empty: 'No policy defines zones.' }) });

@@ -176,7 +176,7 @@ for (const theme of ['light', 'dark']) {
       await page.eval(`(() => { const c = netatlas.simController(); c.runTo(c.t + 7000); c.refresh(true); return true; })()`);
       await page.settle(100);
       let res = await page.eval(`Array.from(document.querySelectorAll('#sim-events li[data-kind="send"]')).map((li) => li.textContent)`);
-      assert.ok(res.some((r) => /guest-phone → nas tcp\/445.*no answer within 5 s .*dropped at dsl-router: .*no relation of the model and no allow entry permits it/.test(r)), res.join(' | '));
+      assert.ok(res.some((r) => /guest-phone → nas tcp\/445.*no answer within 5 s .*dropped at dsl-router: .*no row decides \(its default action, deny\)/.test(r)), res.join(' | '));
       // a series: three pings a second apart, listed with its counts and Stop until the last is sent
       await set('sim-t-from', 'laptop');
       await set('sim-t-to', 'nas');

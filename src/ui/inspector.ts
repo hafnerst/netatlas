@@ -11,6 +11,7 @@
  * an interface, the ports carrying a VLAN interface's networks) are computed from the current
  * model on every render, are read-only, and are never written to the file.
  */
+import { RulesetKind, columnOf, parseEnum } from '../model/ruleset';
 import { DocMap, DocNode, ENTITY_KINDS, EntityKind, IfaceEntry, KEY_ORDER, ModelDoc, Path, RouteEntry, SECTION, kindOfSection, DeviceModelKey } from '../editor/document';
 import { LINK_STATE, POLICY_PROTOCOLS, REDISTRIBUTE_SOURCES, ROUTE_POLICY_KEYS } from '../model/routing-policy';
 import { BlockTarget } from '../editor/yaml-block';
@@ -238,18 +239,19 @@ export class Editor {
   }
 
   /**
-   * A device's network policy, opened, with one rule (1-based) or its default action marked as the selection (a
-   * diagnosis' link to the decision): it selects and opens, nothing in the model changes; false when the device or
-   * that rule is not there.
+   * A device's policy, opened, with one row (by its id) or its default action marked as the selection (a diagnosis'
+   * link to the decision): it selects and opens, nothing in the model changes; false when the device or that row is
+   * not there.
    */
-  revealPolicy(dev: string, rule: number | 'default'): boolean {
+  revealPolicy(dev: string, rule: string): boolean {
     const ent = this.getDoc() ? this.doc.findEntity('device', dev) : null;
     if (!ent) return false;
     const pp: Path = ['devices', ent.index, 'policy'];
-    const rn = this.doc.get(pp.concat('rules'));
-    if (rule !== 'default' && !(rn && rn.kind === 'seq' && rule >= 1 && rule <= rn.items.length)) return false;
+    const rn = this.doc.get(['devices', ent.index, 'communication_matrix']);
+    const k = rule === 'default' || !rn || rn.kind !== 'seq' ? -1 : rn.items.findIndex((x) => { const e = x.kind === 'map' ? x.entries.get('id') : undefined; return !!e && scalarText(e.value) === rule; });
+    if (rule !== 'default' && k < 0) return false;
     this.open.add(`np:${dev}`);
-    this.sel = { kind: 'device', index: ent.index, entry: rule === 'default' ? pp.concat('default') : pp.concat('rules', rule - 1) };
+    this.sel = { kind: 'device', index: ent.index, entry: rule === 'default' ? pp.concat('default_action') : ['devices', ent.index, 'communication_matrix', k] };
     return true;
   }
 
@@ -2160,13 +2162,12 @@ export class Editor {
   }
 
   /**
-   * A device's network policy (model/net-policy.ts), for a device that
-   * forwards IP or a firewall: one collapsed line until opened. Without
-   * one, a choice of the default action starts it (nothing is chosen for
-   * the user). With one: the default action, statefulness, zones, and the
-   * ordered rules as a compact table (action, source, destination,
-   * protocol, destination port; the name, source port, interfaces and
-   * zones behind "More").
+   * A device's ACL / firewall policy and its rulesets (model/net-policy.ts, model/ruleset.ts), for a device that
+   * forwards IP: none yet — a choice of the default action starts one (nothing is chosen for the user); with one:
+   * enabled, the default action, statefulness, zones, filter groups, and the communication matrix as a compact
+   * table (id, action, source, destination, protocol, destination port, direction; the other fields behind "More"),
+   * then the NAT rules the same way. Each row can be moved and deleted; rows in the earlier form are listed, not
+   * edited (rewritten as rows, or converted by a later action). The full editor is the rulesets grid.
    */
   private netPolicyGroup(devIndex: number, d: Device): HTMLElement | null {
     const caps = capabilities(d);
@@ -2174,56 +2175,114 @@ export class Editor {
     const pp: Path = ['devices', devIndex, 'policy'];
     const pol = d.policy;
     const key = `np:${d.id}`;
-    const summary = pol ? `default ${pol.default}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'} · ${pol.rules.length} rule${pol.rules.length === 1 ? '' : 's'}${pol.zones.length ? ` · ${pol.zones.length} zone${pol.zones.length === 1 ? '' : 's'}` : ''}` : caps.firewallPolicy ? 'none written: the relations through it and its allow list, default deny' : 'none: it forwards everything it routes';
-    const box = this.e('details', { class: 'rp-box np-box', 'data-card': key, 'data-np': d.id }, [this.e('summary', {}, [`Network policy · ${summary}`])]);
-    if (this.open.has(key) || this.doc.issuesAt(pp).length) box.setAttribute('open', '');
+    const rows = d.commMatrix ? d.commMatrix.length : 0;
+    const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
+    const summary = `${state}${rows ? ` · ${rows} row${rows === 1 ? '' : 's'}` : ''}${pol && pol.legacy ? ' · earlier form' : ''}`;
+    const box = this.e('details', { class: 'rp-box np-box', 'data-card': key, 'data-np': d.id }, [this.e('summary', {}, [`ACL / firewall policy · ${summary}`])]);
+    if (this.open.has(key) || this.doc.issuesAt(pp).length || this.doc.issuesAt(['devices', devIndex, 'communication_matrix']).length) box.setAttribute('open', '');
     if (!pol && !this.doc.get(pp)) {
-      const sel = this.e('select', { 'data-t': 'np-add', 'data-p': J(pp), 'data-card-key': key, 'aria-label': `Add a network policy to ${d.id}` }, [this.e('option', { value: '' }, ['Add a policy…']), this.e('option', { value: 'deny' }, ['Default deny (permit by rules)']), this.e('option', { value: 'permit' }, ['Default permit (deny by rules)'])]);
-      box.appendChild(this.field('Start a policy', sel, pp, 'Its default action decides what no rule matches.'));
-      return this.group('Network policy', [box], 'policy');
+      const sel = this.e('select', { 'data-t': 'np-add', 'data-p': J(pp), 'data-card-key': key, 'aria-label': `Add a policy to ${d.id}` }, [this.e('option', { value: '' }, ['Add a policy…']), this.e('option', { value: 'deny' }, ['Default deny (an allowlist: rows permit)']), this.e('option', { value: 'allow' }, ['Default allow (a denylist: rows deny)'])]);
+      box.appendChild(this.field('Start a policy', sel, pp, 'Its default action decides what no row decides.'));
+    } else {
+      box.appendChild(this.field('Enabled', this.selectEl(pp.concat('enabled'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('enabled')) || '', 'not stated'), pp.concat('enabled'), 'No: it filters nothing (the rows are kept). Not stated: not evaluated.'));
+      box.appendChild(this.field('Default action', this.selectEl(pp.concat('default_action'), 'text', '', ['allow', 'deny'], this.doc.text(pp.concat('default_action')) || '', 'Select…'), pp.concat('default_action'), 'What no row decides gets.'));
+      box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
+      // zones: name and interfaces, one row each
+      const zn = this.doc.get(pp.concat('zones'));
+      const zones = zn && zn.kind === 'seq' ? zn.items : [];
+      const zbox = this.e('div', { class: 'rule-ed', 'data-np-zones': '' }, [this.e('div', { class: 'rule-title' }, ['Zones'])]);
+      zones.forEach((_z, k) => {
+        const zp = pp.concat('zones', k);
+        zbox.appendChild(this.e('div', { class: 'list-row' }, [this.input(zp.concat('name'), 'text', this.doc.text(zp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of zone ${k + 1}` }), this.input(zp.concat('interfaces'), 'csv', this.csvOf(zp.concat('interfaces')), { placeholder: 'interfaces, comma-separated', 'aria-label': `Interfaces of zone ${k + 1}` }), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(zp), 'aria-label': `Delete zone ${k + 1}` }, ['×'])]));
+      });
+      zbox.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp.concat('zones')), 'data-what': 'zone' }, ['+ zone'])]));
+      box.appendChild(zbox);
+      // filter groups: a name and its bindings (where: an interface, a zone or ANY; in or out)
+      const gn = this.doc.get(pp.concat('filter_groups'));
+      const groups = gn && gn.kind === 'seq' ? gn.items : [];
+      const gbox = this.e('div', { class: 'rule-ed', 'data-np-groups': '' }, [this.e('div', { class: 'rule-title' }, ['Filter groups'])]);
+      groups.forEach((_g, k) => {
+        const gp = pp.concat('filter_groups', k);
+        const bn = this.doc.get(gp.concat('bind'));
+        const binds = bn && bn.kind === 'seq' ? bn.items : [];
+        const row = this.e('div', { class: 'list-row' }, [this.input(gp.concat('name'), 'text', this.doc.text(gp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of filter group ${k + 1}` })]);
+        binds.forEach((_b, j) => {
+          const bp = gp.concat('bind', j);
+          row.appendChild(this.input(bp.concat('at'), 'text', this.doc.text(bp.concat('at')) || '', { placeholder: 'interface, zone or ANY', 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: where` }));
+          row.appendChild(this.selectEl(bp.concat('dir'), 'text', '', ['in', 'out'], this.doc.text(bp.concat('dir')) || '', 'dir…', { 'aria-label': `Binding ${j + 1} of filter group ${k + 1}: direction` }));
+        });
+        row.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(gp.concat('bind')), 'data-what': 'binding' }, ['+ binding']));
+        row.appendChild(this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(gp), 'aria-label': `Delete filter group ${k + 1}` }, ['×']));
+        gbox.appendChild(row);
+      });
+      gbox.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp.concat('filter_groups')), 'data-what': 'filter group' }, ['+ filter group'])]));
+      box.appendChild(gbox);
     }
-    box.appendChild(this.field('Default action', this.selectEl(pp.concat('default'), 'text', '', ['permit', 'deny'], this.doc.text(pp.concat('default')) || '', 'Select…'), pp.concat('default'), 'What no rule matches gets.'));
-    box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
-    // zones: name and interfaces, one row each
-    const zn = this.doc.get(pp.concat('zones'));
-    const zones = zn && zn.kind === 'seq' ? zn.items : [];
-    const zbox = this.e('div', { class: 'rule-ed', 'data-np-zones': '' }, [this.e('div', { class: 'rule-title' }, ['Zones'])]);
-    zones.forEach((_z, k) => {
-      const zp = pp.concat('zones', k);
-      zbox.appendChild(this.e('div', { class: 'list-row' }, [this.input(zp.concat('name'), 'text', this.doc.text(zp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of zone ${k + 1}` }), this.input(zp.concat('interfaces'), 'csv', this.csvOf(zp.concat('interfaces')), { placeholder: 'interfaces, comma-separated', 'aria-label': `Interfaces of zone ${k + 1}` }), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(zp), 'aria-label': `Delete zone ${k + 1}` }, ['×'])]));
-    });
-    zbox.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(pp.concat('zones')), 'data-what': 'zone' }, ['+ zone'])]));
-    box.appendChild(zbox);
-    // the rules
-    const rn = this.doc.get(pp.concat('rules'));
-    const items = rn && rn.kind === 'seq' ? rn.items : [];
-    const wrap = this.e('div', { class: 'rule-ed', 'data-rules': 'policy' }, [this.e('div', { class: 'rule-title' }, ['Rules (first match wins)'])]);
+    // rules in the earlier form: listed, not edited
+    if (d.legacy && d.legacy.cm.length) {
+      const lbox = this.e('div', { class: 'rule-ed', 'data-np-legacy': '' }, [this.e('div', { class: 'rule-title' }, ['Earlier form (read and converted in memory; rewrite it as rows to edit it)'])]);
+      for (const it of d.legacy.cm) lbox.appendChild(this.e('p', { class: 'help' }, [`${it.from}: ${it.was} — ${it.status === 'exact' ? `exact, ${it.rows.length} row${it.rows.length === 1 ? '' : 's'}` : `to review: ${it.why}`}`]));
+      box.appendChild(lbox);
+    }
+    box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
+    if (pol) box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
+    const out = [box];
+    // the NAT rules: where NAT applies (a device that routes)
+    if (caps.l3Forward) {
+      const nat = this.doc.get(['devices', devIndex, 'nat_rules']);
+      const n = nat && nat.kind === 'seq' ? nat.items.length : 0;
+      const hasSvc = !!(d.appServices && d.appServices.get('nat'));
+      if (n || hasSvc || (d.legacy && d.legacy.nat.length)) {
+        const nk = `nat:${d.id}`;
+        const nbox = this.e('details', { class: 'rp-box np-box', 'data-card': nk, 'data-nat': d.id }, [this.e('summary', {}, [`NAT rules · ${n} row${n === 1 ? '' : 's'}${hasSvc ? '' : ' · no NAT service: not simulated'}`])]);
+        if (this.open.has(nk) || this.doc.issuesAt(['devices', devIndex, 'nat_rules']).length) nbox.setAttribute('open', '');
+        if (d.legacy && d.legacy.nat.length) for (const it of d.legacy.nat) nbox.appendChild(this.e('p', { class: 'help' }, [`Earlier form ${it.from}: ${it.was} — ${it.status === 'exact' ? 'exact' : `to review: ${it.why}`}`]));
+        nbox.appendChild(this.rowsTable(devIndex, 'nat_rules', d.id, ['nat-type', 'nat-ip', 'translation-ip', 'p-type', 'nat-port', 'translation-port', 'network-interface'], ['s-host', 'd-host', 'Comment', 'relation']));
+        out.push(nbox);
+      }
+    }
+    return this.group('ACL / firewall policy', out, 'policy');
+  }
+
+  /** A ruleset's rows as a compact table: the main columns, the others behind "More"; move up, down, delete; add a row. */
+  private rowsTable(devIndex: number, kind: RulesetKind, dev: string, main: string[], more: string[]): HTMLElement {
+    const lp: Path = ['devices', devIndex, kind];
+    const ln = this.doc.get(lp);
+    const items = ln && ln.kind === 'seq' ? ln.items : [];
+    const title = kind === 'communication_matrix' ? 'Communication matrix (in order: the first row that decides wins)' : 'NAT rules (in order: the first that matches translates)';
+    const wrap = this.e('div', { class: 'rule-ed', 'data-rules': kind }, [this.e('div', { class: 'rule-title' }, [title])]);
+    const tip = (c: string): string => {
+      const col = columnOf(kind, c);
+      return col ? `${col.legend.meaning}. Values: ${col.legend.values}. Empty: ${col.legend.empty}.` : 'The relation the row serves (never matched).';
+    };
+    const cell = (rp: Path, c: string, label: string): HTMLElement => {
+      const col = columnOf(kind, c);
+      const v = this.doc.text(rp.concat(c)) || '';
+      if (col && col.kind === 'enum') {
+        const canon = parseEnum(col.values as readonly string[], v) || v;
+        return this.selectEl(rp.concat(c), 'text', '', (col.values as readonly string[]).slice(), canon, '—', { 'aria-label': `${c} of ${label}`, title: tip(c) });
+      }
+      return this.input(rp.concat(c), 'text', v, { 'aria-label': `${c} of ${label}`, title: tip(c), placeholder: c });
+    };
     if (items.length) {
       const t = this.e('table', { class: 'rule-table' });
-      t.appendChild(this.e('thead', {}, [this.e('tr', {}, ['#', 'Action', 'Source', 'Destination', 'Proto', 'Port', ''].map((h, k) => this.e('th', { scope: 'col' }, k === 6 ? [this.e('span', { class: 'sr-only' }, ['Actions'])] : [h])))]));
+      t.appendChild(this.e('thead', {}, [this.e('tr', {}, ['id'].concat(main, ['']).map((h, k) => this.e('th', { scope: 'col', title: k > 0 && h ? tip(h) : '' }, k === main.length + 1 ? [this.e('span', { class: 'sr-only' }, ['Actions'])] : [h])))]));
       const tb = this.e('tbody');
-      const refs = this.doc.result.model ? this.doc.result.model.devices.map((x) => x.id).concat(this.doc.result.model.networks.map((n) => n.id)) : [];
-      const dl = this.datalist(['any'].concat(refs));
-      wrap.appendChild(dl.node);
       items.forEach((_it, k) => {
-        const rp = pp.concat('rules', k);
-        const label = `rule ${k + 1}`;
-        const more = this.e('details', { class: 'rule-more' }, [this.e('summary', {}, ['More'])]);
-        more.appendChild(this.e('label', { class: 'rule-mini' }, ['name ', this.input(rp.concat('name'), 'text', this.doc.text(rp.concat('name')) || '', { 'aria-label': `Name of ${label}` })]));
-        more.appendChild(this.e('label', { class: 'rule-mini' }, ['sport ', this.input(rp.concat('sport'), 'text', this.doc.text(rp.concat('sport')) || '', { 'aria-label': `Source port of ${label}` })]));
-        for (const [k2, lab] of [['in', 'in'], ['out', 'out']] as Array<[string, string]>) more.appendChild(this.e('label', { class: 'rule-mini' }, [lab + ' ', this.input(rp.concat(k2), 'csv', this.csvOf(rp.concat(k2)), { 'aria-label': `${lab === 'in' ? 'Interfaces it comes in at' : 'Interfaces it leaves by'}, ${label}` })]));
-        for (const [k2, lab] of [['from_zone', 'from zone'], ['to_zone', 'to zone']] as Array<[string, string]>) more.appendChild(this.e('label', { class: 'rule-mini' }, [lab + ' ', this.input(rp.concat(k2), 'text', this.doc.text(rp.concat(k2)) || '', { 'aria-label': `${lab} of ${label}` })]));
-        if (['name', 'sport', 'in', 'out', 'from_zone', 'to_zone'].some((x) => this.doc.get(rp.concat(x)))) more.setAttribute('open', '');
+        const rp = lp.concat(k);
+        const id = this.doc.text(rp.concat('id')) || '';
+        const label = `${id || 'row ' + (k + 1)} of ${dev}`;
+        const mo = this.e('details', { class: 'rule-more' }, [this.e('summary', {}, ['More'])]);
+        for (const c of more) mo.appendChild(this.e('label', { class: 'rule-mini' }, [c + ' ', cell(rp, c, label)]));
+        if (more.some((c) => this.doc.issuesAt(rp.concat(c)).length)) mo.setAttribute('open', '');
+        const tds = main.map((c, j) => this.e('td', {}, j === 0 ? [cell(rp, c, label), mo] : [cell(rp, c, label)]));
         tb.appendChild(
-          this.e('tr', { class: 'rule-row' + (this.doc.issuesAt(rp).some((x) => x.severity === 'error') ? ' invalid' : ''), 'data-np-rule': String(k + 1) }, [
-            this.e('td', {}, [String(k + 1)]),
-            this.e('td', {}, [this.selectEl(rp.concat('action'), 'text', '', ['permit', 'deny'], this.doc.text(rp.concat('action')) || '', 'Select…', { 'aria-label': `Action of ${label}` })]),
-            this.e('td', {}, [this.input(rp.concat('source'), 'csv', this.csvOf(rp.concat('source')), { list: dl.id, placeholder: 'any', 'aria-label': `Source of ${label}` }), more]),
-            this.e('td', {}, [this.input(rp.concat('destination'), 'csv', this.csvOf(rp.concat('destination')), { list: dl.id, placeholder: 'any', 'aria-label': `Destination of ${label}` })]),
-            this.e('td', {}, [this.selectEl(rp.concat('proto'), 'text', '', ['tcp', 'udp', 'icmp'], this.doc.text(rp.concat('proto')) || '', 'any', { 'aria-label': `Protocol of ${label}` })]),
-            this.e('td', {}, [this.input(rp.concat('dport'), 'text', this.doc.text(rp.concat('dport')) || '', { placeholder: 'any', 'aria-label': `Destination port of ${label}` })]),
+          this.e('tr', { class: 'rule-row' + (this.doc.issuesAt(rp).some((x) => x.severity === 'error') ? ' invalid' : ''), 'data-rs-row': id || String(k + 1) }, [
+            this.e('td', {}, [this.input(rp.concat('id'), 'text', id, { 'aria-label': `Id of row ${k + 1}`, title: 'Its stable id (cm-<n> / nat-<n>), unique in the model' })]),
+            ...tds,
             this.e('td', { class: 'nowrap' }, [
               this.e('button', { type: 'button', class: 'mini', 'data-act': 'move-up', 'data-p': J(rp), title: 'Move up', 'aria-label': `Move ${label} up`, ...(k === 0 ? { disabled: '' } : {}) }, ['↑']),
+              this.e('button', { type: 'button', class: 'mini', 'data-act': 'move-down', 'data-p': J(rp), title: 'Move down', 'aria-label': `Move ${label} down`, ...(k === items.length - 1 ? { disabled: '' } : {}) }, ['↓']),
               this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(rp), title: 'Delete', 'aria-label': `Delete ${label}` }, ['×']),
             ]),
           ]),
@@ -2232,10 +2291,9 @@ export class Editor {
       t.appendChild(tb);
       wrap.appendChild(t);
     }
-    wrap.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rule-add', 'data-p': J(pp.concat('rules')), 'data-v': 'permit' }, ['+ permit rule']), this.e('button', { type: 'button', class: 'mini', 'data-act': 'rule-add', 'data-p': J(pp.concat('rules')), 'data-v': 'deny' }, ['+ deny rule'])]));
-    box.appendChild(wrap);
-    box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy (Ctrl+Z brings it back)' }, ['Remove policy'])]));
-    return this.group('Network policy', [box], 'policy');
+    wrap.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-add', 'data-p': J(lp), 'data-v': kind }, [kind === 'communication_matrix' ? '+ row' : '+ NAT rule'])]));
+    if (this.doc.result.errors.some((x) => /has no id|is used twice/.test(x.message) && x.path.indexOf(`.${kind}[`) >= 0)) wrap.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-ids', 'data-p': J(lp) }, ['Assign missing ids'])]));
+    return wrap;
   }
 
   /** A short list as comma-separated text (one scalar, or a list). */
@@ -4134,6 +4192,11 @@ export class Editor {
       const lp = p.concat(l.key);
       const ln = doc.get(lp);
       const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
+      // an earlier form: read and converted, no longer edited here
+      if (l.legacy) {
+        if (n) card.appendChild(this.e('p', { class: 'help', 'data-legacy-list': l.key }, [`${n} ${l.item}${n === 1 ? '' : 's'} in the earlier form (${l.key}): replaced by ${l.legacy}.`]));
+        continue;
+      }
       for (let j = 0; j < n; j++) {
         const ip = lp.concat(j);
         // a list item (a NAT rule …): folded to a summary row of its values, like a scope or an interface
@@ -6548,10 +6611,10 @@ export class Editor {
         break;
       case 'np-add': {
         // the default action chosen starts the policy (nothing is chosen for the user)
-        if (val !== 'permit' && val !== 'deny') return true;
+        if (val !== 'allow' && val !== 'deny') return true;
         this.open.add(target.getAttribute('data-card-key') as string);
         doc.addNetPolicy(Number(p[1]), val);
-        note = `A network policy was started: default ${val}.`;
+        note = `A policy was started: enabled, default action ${val}, one filter group "all" bound inbound everywhere.`;
         break;
       }
       case 'yesno':
@@ -7308,6 +7371,26 @@ export class Editor {
       case 'move-up': {
         doc.moveUp(p);
         this.host.changed();
+        return true;
+      }
+      case 'move-down': {
+        const list = doc.get(p.slice(0, -1));
+        const k = p[p.length - 1];
+        if (typeof k === 'number' && list && list.kind === 'seq' && k < list.items.length - 1) doc.moveUp(p.slice(0, -1).concat(k + 1));
+        this.host.changed();
+        return true;
+      }
+      case 'rs-add': {
+        const card = btn.closest('[data-card]');
+        if (card) this.open.add(card.getAttribute('data-card') as string);
+        const kind = btn.getAttribute('data-v') as RulesetKind;
+        doc.addRulesetRow(Number(p[1]), kind);
+        this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
+        return true;
+      }
+      case 'rs-ids': {
+        const n = doc.assignRulesetIds();
+        this.host.changed(n ? `${n} row${n === 1 ? '' : 's'} got a new id.` : 'Every row has its own id.');
         return true;
       }
       case 'open-doc': {
