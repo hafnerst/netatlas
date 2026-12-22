@@ -10,7 +10,9 @@
  *   enums     closed lists, read in any case, written in contract spelling;
  *   empty     only priority, bandwith, max-latency and Comment may be empty;
  *             every other empty cell warns (fill it in), except a field that
- *             does not apply to the row's protocol (p-option-* outside ICMP,
+ *             does not apply to the row's protocol (p-option-* outside ICMP and IPV6 — for IPV6 the
+ *             extension header's Next Header and, with 43, the routing type, both optional: empty is no
+ *             extension-header condition,
  *             ports outside TCP/UDP/SCTP), which stays empty silently. Empty
  *             never means ANY: a row with an empty matching field is not
  *             evaluated (`matchingGaps`);
@@ -100,8 +102,8 @@ export const CM_COLUMNS: readonly Column[] = [
   C('d-ip', 'cidr', 'warn', true, { meaning: 'Destination address range', values: 'as s-ip', empty: WARNS }),
   C('d-port', 'ports', 'warn', true, { meaning: 'Destination port(s): the service, e.g. 443 for HTTPS', values: 'as s-port', empty: WARNS }),
   C('p-type', 'enum', 'warn', true, { meaning: 'IP protocol of the traffic. IPV4/IPV6 mean every protocol of that IP version', values: P_TYPES.join(', '), empty: WARNS }, P_TYPES),
-  C('p-option-type', 'icmp', 'warn', true, { meaning: 'ICMP type, e.g. 8 = echo request; only for ICMP', values: 'ANY or 0–255', empty: 'warns for ICMP; stays empty otherwise' }),
-  C('p-option-code', 'icmp', 'warn', true, { meaning: 'ICMP code within the type; only for ICMP', values: 'ANY or 0–255', empty: 'warns for ICMP; stays empty otherwise' }),
+  C('p-option-type', 'icmp', 'warn', true, { meaning: 'ICMP: the ICMP type, e.g. 8 = echo request. IPV6: an extension header the packet carries, by its Next Header number (0 hop-by-hop, 43 routing, 44 fragment, 60 destination options)', values: 'ANY or 0–255', empty: 'warns for ICMP; for IPV6 no extension-header condition; stays empty otherwise' }),
+  C('p-option-code', 'icmp', 'warn', true, { meaning: 'ICMP: the code within the type. IPV6 with p-option-type 43: the routing header type, e.g. 0 = RH0', values: 'ANY or 0–255', empty: 'warns for ICMP; for IPV6 no routing-type condition; stays empty otherwise' }),
   C('dir', 'enum', 'warn', true, { meaning: 'Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering', values: DIRS.join(', '), empty: WARNS }, DIRS),
   C('action', 'enum', 'warn', true, { meaning: 'What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule', values: ACTIONS.join(', '), empty: WARNS }, ACTIONS),
   C('ingress', 'place', 'warn', true, { meaning: 'Where the traffic enters this device', values: 'an interface, a zone or ANY', empty: WARNS }),
@@ -339,7 +341,9 @@ export function parseNumberCell(raw: string): { value: number } | { problem: str
 export function applies(kind: RulesetKind, column: string, row: RulesetRow): boolean {
   if (kind === 'communication_matrix') {
     const p = parseEnum(P_TYPES, row['p-type'] || '');
-    if (column === 'p-option-type' || column === 'p-option-code') return p === 'ICMP';
+    if (column === 'p-option-type') return p === 'ICMP' || p === 'IPV6';
+    // (IPV6: the routing header's type, only with p-option-type 43)
+    if (column === 'p-option-code') return p === 'ICMP' || (p === 'IPV6' && cellText(row['p-option-type']) === '43');
     if (column === 's-port' || column === 'd-port') return p === null || PORT_P_TYPES.indexOf(p) >= 0;
     return true;
   }
@@ -347,6 +351,11 @@ export function applies(kind: RulesetKind, column: string, row: RulesetRow): boo
   const t = parseEnum(NAT_TYPES, row['nat-type'] || '');
   if (column === 'nat-port' || column === 'translation-port') return t !== 'SNAT';
   return true;
+}
+
+/** An empty cell that is no gap: IPV6's extension-header columns, where empty means no extension-header condition. */
+export function optionalEmpty(kind: RulesetKind, column: string, row: RulesetRow): boolean {
+  return kind === 'communication_matrix' && (column === 'p-option-type' || column === 'p-option-code') && parseEnum(P_TYPES, row['p-type'] || '') === 'IPV6';
 }
 
 function cellProblem(col: Column, raw: string): string | null {
@@ -405,10 +414,13 @@ export function rowProblems(kind: RulesetKind, row: RulesetRow): RowProblem[] {
     const value = raw === undefined ? '' : raw;
     if (!applies(kind, col.id, row)) {
       // (not applicable: empty silently; ANY written in a port column of a port-less protocol is harmless)
-      if (!isEmptyCell(value) && !(col.kind === 'ports' && isAny(value))) out.push({ column: col.id, value, expected: 'empty', message: nat ? `${col.id} doesn't apply to a source NAT rule: leave it empty` : `${col.id} applies only to ${col.kind === 'icmp' ? 'ICMP' : 'TCP, UDP and SCTP'}: leave it empty`, severity: 'error' });
+      const ipv6Code = col.id === 'p-option-code' && parseEnum(P_TYPES, row['p-type'] || '') === 'IPV6';
+      if (!isEmptyCell(value) && !((col.kind === 'ports' || ipv6Code) && isAny(value)))
+        out.push({ column: col.id, value, expected: 'empty', message: nat ? `${col.id} doesn't apply to a source NAT rule: leave it empty` : ipv6Code ? `${col.id} applies to IPV6 only with p-option-type 43 (the routing header's type): leave it empty or ANY` : `${col.id} applies only to ${col.kind === 'icmp' ? 'ICMP and IPV6 (an extension header)' : 'TCP, UDP and SCTP'}: leave it empty`, severity: 'error' });
       continue;
     }
     if (isEmptyCell(value)) {
+      if (optionalEmpty(kind, col.id, row)) continue;
       // (SNAT's nat-ip may stay empty when s-host names a network — a PAT: refProblems decides with the model)
       if (nat && col.id === 'nat-ip' && parseEnum(NAT_TYPES, row['nat-type'] || '') === 'SNAT') continue;
       if (col.empty === 'warn') out.push({ column: col.id, value: '', expected, message: col.matching ? `${col.id} is empty: fill it in (an empty field is never ANY; the row isn't ${nat ? 'simulated' : 'evaluated'} until it is)` : `${col.id} is empty: fill it in`, severity: 'warning' });
@@ -506,6 +518,7 @@ export function matchingGaps(kind: RulesetKind, row: RulesetRow): string[] {
       continue;
     }
     if (isEmptyCell(v)) {
+      if (optionalEmpty(kind, col.id, row)) continue;
       if (kind === 'nat_rules' && col.id === 'nat-ip' && parseEnum(NAT_TYPES, row['nat-type'] || '') === 'SNAT') continue;
       out.push(`${col.id} is empty`);
     } else if (cellProblem(col, v as string)) out.push(`${col.id} is invalid`);
@@ -587,8 +600,8 @@ export const LEGEND_EXAMPLES: { readonly [kind in RulesetKind]: { readonly [colu
     'd-ip': '10.2.0.5/32',
     'd-port': '5432',
     'p-type': 'TCP',
-    'p-option-type': '8 (ICMP only)',
-    'p-option-code': '0 (ICMP only)',
+    'p-option-type': '8 (ICMP echo request); 43 (IPV6 routing header)',
+    'p-option-code': '0 (ICMP); 0 (IPV6 with 43: RH0)',
     dir: 'UNI',
     action: 'ACCEPT',
     ingress: 'inside',

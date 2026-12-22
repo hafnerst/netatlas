@@ -816,8 +816,8 @@ tooltips and the spreadsheet's legend sheet also show):
 | `d-ip` | Destination address range | as s-ip | warns |
 | `d-port` | Destination port(s): the service, e.g. 443 for HTTPS | as s-port | warns |
 | `p-type` | IP protocol of the traffic. IPV4/IPV6 mean every protocol of that IP version | TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP | warns |
-| `p-option-type` | ICMP type, e.g. 8 = echo request; only for ICMP | ANY or 0–255 | warns for ICMP; stays empty otherwise |
-| `p-option-code` | ICMP code within the type; only for ICMP | ANY or 0–255 | warns for ICMP; stays empty otherwise |
+| `p-option-type` | ICMP: the ICMP type, e.g. 8 = echo request. IPV6: an extension header the packet carries, by its Next Header number (0 hop-by-hop, 43 routing, 44 fragment, 60 destination options) | ANY or 0–255 | warns for ICMP; for IPV6 no extension-header condition; stays empty otherwise |
+| `p-option-code` | ICMP: the code within the type. IPV6 with p-option-type 43: the routing header type, e.g. 0 = RH0 | ANY or 0–255 | warns for ICMP; for IPV6 no routing-type condition; stays empty otherwise |
 | `dir` | Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering | UNI, BI, MC, BC | warns |
 | `action` | What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule | ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY | warns |
 | `ingress` | Where the traffic enters this device | an interface, a zone or ANY | warns |
@@ -901,6 +901,16 @@ family on that cable, stops the traffic at the redirecting device (the
 simulation says so in the log; the consistency check `redirect-port` warns
 about the model). Trace path follows the same way, from the redirect port's
 far end.
+
+**IPv6 extension headers.** For `p-type: IPV6`, `p-option-type` names an
+extension header the packet must carry, by its Next Header number (0
+hop-by-hop options, 43 routing, 44 fragment, 60 destination options; 50 ESP
+and 51 AH too), and with 43 `p-option-code` the routing header's type (0:
+RH0, deprecated by RFC 5095). Both may stay empty or be ANY: no
+extension-header condition, as before. The simulation's packets carry their
+header chain (a fragment its fragment header), so it decides such a row per
+packet; Trace path and the checks know no packet's headers and leave it
+undecided ("decides by an IPv6 extension header"), never allowed.
 
 Not evaluated: a row with an empty or invalid matching field or an unknown
 reference. Such a row is never skipped

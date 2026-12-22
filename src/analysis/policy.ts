@@ -51,6 +51,8 @@ export interface PolicyFlow {
   /** an ICMP message's type and code (none: an echo request, what a trace sends) */
   icmpType?: number;
   icmpCode?: number;
+  /** IPv6: the extension headers the packet carries (Next Header, a routing header's type); none: not known (a trace) */
+  ext?: Array<{ nh: number; rh?: number }>;
   sport?: number;
   dport?: number;
   /** the device's interfaces it comes in at and leaves by (none: not known, e.g. routed multicast's way out) */
@@ -95,7 +97,8 @@ export interface PolicyDecision {
 
 /** What an undecided policy decision lacks. */
 /** (source-port: the client's port, chosen at run time: a row by it can't be decided for a trace; the simulation has the packet's) */
-export type PolicyUnknown = 'source' | 'service' | 'source-port' | 'not-evaluated';
+/** (ext-headers: a row by an IPv6 extension header: a trace has no headers; the simulation's packet does) */
+export type PolicyUnknown = 'source' | 'service' | 'source-port' | 'ext-headers' | 'not-evaluated';
 
 /** Does a device apply a policy, and is it evaluated? null: it filters nothing. */
 export function policyKind(model: Model, dev: Device): 'explicit' | 'unstated' | null {
@@ -221,6 +224,11 @@ function orientMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: b
   if (r.ptype !== undefined) {
     if (r.ptype === 'IPV4' || r.ptype === 'IPV6') {
       if (f.dst.version !== (r.ptype === 'IPV4' ? 4 : 6)) return false;
+      // an extension header the packet must carry (by its Next Header; a routing header by its type too)
+      if (r.extNh !== undefined) {
+        if (!f.ext) unknown.push('ext-headers');
+        else if (!f.ext.some((h) => h.nh === r.extNh && (r.extRh === undefined || h.rh === r.extRh))) return false;
+      }
     } else if (!svcKnown) unknown.push('service');
     else {
       const want = r.ptype === 'TCP' ? 'tcp' : r.ptype === 'UDP' ? 'udp' : r.ptype === 'ICMP' ? 'icmp' : 'other';
@@ -245,7 +253,7 @@ function orientMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: b
   }
   if (r.gaps.length) unknown.push('not-evaluated');
   // (what is missing first, in the order a user can supply it: a source, a service; then the source port; then what no input gives)
-  for (const k of ['source', 'service', 'source-port', 'not-evaluated'] as PolicyUnknown[]) if (unknown.indexOf(k) >= 0) return k;
+  for (const k of ['source', 'service', 'source-port', 'ext-headers', 'not-evaluated'] as PolicyUnknown[]) if (unknown.indexOf(k) >= 0) return k;
   return true;
 }
 
@@ -310,6 +318,7 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
     if (m === false) continue;
     const at = policyRuleText(r);
     if (m === 'source-port') return withLog({ permit: true, text: `${dev.id}’s policy decides by the source port at ${at}: the client chooses it at run time, so a static trace can't — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
+    if (m === 'ext-headers') return withLog({ permit: true, text: `${dev.id}’s policy decides by an IPv6 extension header at ${at}: a static trace knows no packet's headers — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'service' || m === 'source') return withLog({ permit: true, text: `${dev.id}’s policy decides by ${m === 'service' ? 'the service' : 'the source address'} at ${at}: give ${m === 'service' ? 'a service' : 'a source'} to evaluate it`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'not-evaluated') return withLog({ permit: true, text: `${dev.id} can't evaluate ${at}, which may match ${what}: ${r.gaps.join('; ')} — not evaluated`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     const act = actionOf(r);

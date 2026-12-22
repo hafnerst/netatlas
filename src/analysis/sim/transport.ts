@@ -2555,6 +2555,8 @@ export class Transport {
       if (ctx.traffic === 'output') delete flow.inIface;
     }
     if (l4 && l4.num !== undefined) flow.num = l4.num;
+    // an IPv6 packet's extension headers (a fragment carries the fragment header, 44): known here, never in a trace
+    if (pkt.dst.version === 6) flow.ext = (pkt.ext || []).concat(pkt.frag ? [{ nh: 44 }] : []);
     if (ports) {
       flow.sport = l4.sport;
       flow.dport = l4.dport;

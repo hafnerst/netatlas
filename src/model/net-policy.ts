@@ -67,6 +67,9 @@ export interface PolicyRule {
   ptype?: string;
   icmpType?: number | 'any' | null;
   icmpCode?: number | 'any' | null;
+  /** IPV6: an extension header the packet must carry (its Next Header number) and, with 43, its routing type; absent: no condition */
+  extNh?: number;
+  extRh?: number;
   dir?: 'UNI' | 'BI' | 'MC' | 'BC';
   action?: string;
   ingress?: string;
@@ -145,6 +148,14 @@ export function compileRule(row: RulesetRow, line: number, refGaps: string[] = [
   if (!applies('communication_matrix', 'p-option-type', row)) {
     r.icmpType = null;
     r.icmpCode = null;
+  } else if (p === 'IPV6') {
+    // (an extension header's Next Header, and with 43 the routing header's type: ANY or empty is no condition)
+    r.icmpType = null;
+    r.icmpCode = null;
+    const t = icmp(row['p-option-type']);
+    if (typeof t === 'number') r.extNh = t;
+    const c = applies('communication_matrix', 'p-option-code', row) ? icmp(row['p-option-code']) : undefined;
+    if (typeof c === 'number') r.extRh = c;
   } else {
     const t = icmp(row['p-option-type']);
     if (t !== undefined) r.icmpType = t;
