@@ -448,7 +448,7 @@ in **Edit → Undo**.
 |---|---|
 | `.xlsx` (recommended) | The rows as an Excel table with the exact column names, dropdowns from a `Defines` sheet, warnings by formulas (an empty field to fill in, a value not in the list), and a `Legend` sheet explaining every column with an example. No macros. |
 | `.xlsm` | The same, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does (addresses, ports, protocols …), highlights a problem and explains it in a note on the cell. Office blocks macros in downloaded files until you unblock the file and enable them. If you don't want to run macros, use the `.xlsx` (dropdowns and formula warnings, without the per-cell explanations) or the CSV. |
-| `.csv` | Only the values: one row per rule, the columns in order, UTF-8, comma-separated. Opening a CSV in Excel can turn `80,443` or `1-12` into a number or a date; the `.xlsx` keeps them as typed. |
+| `.csv` | Only the values: one row per rule, the columns in order, UTF-8, comma-separated. Opening a CSV in Excel or LibreOffice can turn `80,443` or `1-12` into a number or a date (in LibreOffice choose *Text* for the columns when it asks); the `.xlsx` keeps them as typed. |
 
 The last column, `netatlas-id`, is filled by NetAtlas: **you never need to
 fill it**. Leave it blank for new rows, and NetAtlas gives them ids. It lets an
