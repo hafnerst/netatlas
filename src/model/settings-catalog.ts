@@ -1,0 +1,725 @@
+/**
+ * The device settings catalog (docs/FORMAT.md, "Device settings"; decisions 1–14 of the device-settings plan): every
+ * configurable setting of a router, a Layer 3 switch and a Layer 2 switch, defined once — its id, category, value
+ * type and grammar, scope, the device classes it applies to, its legend text and example, and whether the simulation
+ * uses it. Validation, the Configuration card, the profiles, the coverage view, the device export and the docs all
+ * read it; none of them knows a setting on its own. A new setting is one entry here.
+ *
+ *   id        `<category>.<name>` (`security.directed_broadcast`): the YAML path under `settings:`
+ *             (`settings: {security: {directed_broadcast: false}}`), the export's key, the editor's and the docs';
+ *   scope     device (one value per device), interface (one per port; written on a device it is the default of every
+ *             port of the device), vlan (a map from VLAN ranges to values, per device);
+ *   applies   the device classes (`settingsClass`): l2switch, l3switch, router;
+ *   type      bool, enum, number (min / max / step), text (a kind with its character rules), banner (multi-line text),
+ *             list (of one item grammar), secret (a reference only, never a literal: decision 7), table (rows of
+ *             named columns), vlanmap;
+ *   simulated 'yes' (the simulation decides by it: `sim` names the parameter it feeds), else configuration only:
+ *             no result claims it was applied;
+ *   home      a setting the model already writes elsewhere (the hostname, an interface's MTU …): shown, covered and
+ *             exported from that field; never written under `settings:`.
+ *
+ * Not stated is never defaulted (decision 3): a setting nobody wrote has no value, is absent from the export and is
+ * listed by the coverage view. Values come from the profiles a device or port lists, in order, and its own values win
+ * (`effectiveSettings`, decision 2). Maps keyed by model text are `Map`s, never plain objects. Pure, DOM-free.
+ */
+
+import { DeviceLike, capabilities } from './capabilities';
+import { parseAddress, parsePrefix } from './ip';
+import { cellText } from './ruleset';
+
+// ------------------------------------------------------------ the vocabulary
+
+export type SettingsClass = 'l2switch' | 'l3switch' | 'router';
+export const SETTINGS_CLASSES: readonly SettingsClass[] = ['l2switch', 'l3switch', 'router'];
+export const CLASS_LABEL: { readonly [c in SettingsClass]: string } = { l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router' };
+
+export type SettingScope = 'device' | 'interface' | 'vlan';
+
+export type CategoryId = 'system' | 'management' | 'users' | 'aaa' | 'logging' | 'snmp' | 'discovery' | 'security' | 'l2' | 'l3' | 'interface' | 'custom';
+
+export interface Category {
+  id: CategoryId;
+  label: string;
+  /** the Configuration card's tab it is shown on (several categories share one) */
+  tab: string;
+}
+
+/** The categories, in the Configuration card's and the export's order. */
+export const CATEGORIES: readonly Category[] = [
+  { id: 'system', label: 'System', tab: 'System' },
+  { id: 'management', label: 'Management', tab: 'Management' },
+  { id: 'users', label: 'Users & roles', tab: 'Users & roles' },
+  { id: 'aaa', label: 'AAA', tab: 'Users & roles' },
+  { id: 'logging', label: 'Time & logging', tab: 'Time & logging' },
+  { id: 'snmp', label: 'SNMP', tab: 'Management' },
+  { id: 'discovery', label: 'Discovery', tab: 'Management' },
+  { id: 'security', label: 'Security', tab: 'Security' },
+  { id: 'l2', label: 'Layer 2', tab: 'Layer 2' },
+  { id: 'l3', label: 'Layer 3', tab: 'Layer 3' },
+  { id: 'interface', label: 'Interface', tab: 'Layer 2' },
+  { id: 'custom', label: 'Custom', tab: 'Custom' },
+];
+
+/** The character rules of a text value (`textProblems`). */
+export type TextKind =
+  /** one line of free text (a contact, a location, a description) */
+  | 'line'
+  /** a name: letters, digits, '.', '_' and '-' (a VRF, an interface) */
+  | 'name'
+  /** a DNS domain name */
+  | 'domain'
+  /** an IANA time zone (Europe/Berlin) or UTC with an offset (UTC+01:00) */
+  | 'timezone'
+  /** a host: an IP address or a DNS name (a device id is a name too) */
+  | 'host';
+
+export type ListItem = 'host' | 'cidr' | 'vlan' | 'enum';
+
+export interface TableColumn {
+  id: string;
+  type: 'enum' | 'number' | 'text' | 'secret' | 'bool';
+  values?: readonly string[];
+  text?: TextKind;
+  min?: number;
+  max?: number;
+  /** a row must write it */
+  required?: boolean;
+}
+
+export type SettingType =
+  | { kind: 'bool' }
+  | { kind: 'enum'; values: readonly string[] }
+  | { kind: 'number'; min: number; max: number; step?: number; unit?: string; integer?: boolean }
+  | { kind: 'text'; text: TextKind; max: number }
+  | { kind: 'banner' }
+  | { kind: 'list'; item: ListItem; values?: readonly string[]; max: number }
+  | { kind: 'secret' }
+  | { kind: 'table'; columns: readonly TableColumn[]; max: number }
+  | { kind: 'vlanmap'; min: number; max: number; step?: number };
+
+export interface SettingDef {
+  id: string;
+  category: CategoryId;
+  label: string;
+  scope: SettingScope;
+  applies: readonly SettingsClass[];
+  type: SettingType;
+  /** what it means (the tooltip, the legend, the docs) */
+  meaning: string;
+  /** an example value as YAML writes it */
+  example: string;
+  /** 'yes': the simulation decides by it */
+  simulated: 'yes' | 'no';
+  /** the simulation parameter it feeds (analysis/sim/params.ts) */
+  sim?: string;
+  /** written elsewhere in the model: the device's or interface's own key */
+  home?: string;
+  /** the value whose effect a bool's true has, as the export's comment and the legend say it (on: "sends") */
+  vendorNote?: string;
+}
+
+// ------------------------------------------------------------ limits (it-security's caps)
+
+export const SETTINGS_LIMITS = {
+  /** settings written per device, interface or profile */
+  settings: 200,
+  customSettings: 100,
+  /** x-<vendor> entries per device, interface or profile, and a value's length, and a vendor block's size */
+  passthrough: 200,
+  passthroughValue: 4000,
+  passthroughBlock: 65536,
+  profiles: 64,
+  profilesPerObject: 32,
+  users: 64,
+  roles: 64,
+  /** a banner: characters and lines */
+  banner: 2000,
+  bannerLines: 40,
+  /** a one-line text */
+  line: 255,
+} as const;
+
+/** The grammar of a catalog id (`security.directed_broadcast`) and of a vendor key (`x-cisco-ios`). */
+export const SETTING_ID = /^[a-z][a-z0-9_]{0,40}(\.[a-z][a-z0-9_]{0,40}){1,3}$/;
+export const VENDOR_KEY = /^x-[a-z0-9][a-z0-9-]{0,31}$/;
+
+// ------------------------------------------------------------ the v1 catalog
+
+const ALL: readonly SettingsClass[] = SETTINGS_CLASSES;
+const L3: readonly SettingsClass[] = ['l3switch', 'router'];
+const SW: readonly SettingsClass[] = ['l2switch', 'l3switch'];
+const B = { kind: 'bool' } as const;
+const SEVERITIES = ['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'informational', 'debugging'] as const;
+const S = (id: string, category: CategoryId, label: string, scope: SettingScope, applies: readonly SettingsClass[], type: SettingType, meaning: string, example: string, more: Partial<SettingDef> = {}): SettingDef => ({
+  id,
+  category,
+  label,
+  scope,
+  applies,
+  type,
+  meaning,
+  example,
+  simulated: 'no',
+  ...more,
+});
+
+export const SETTINGS: readonly SettingDef[] = [
+  // System
+  S('system.hostname', 'system', 'Hostname', 'device', ALL, { kind: 'text', text: 'name', max: 63 }, 'The name the device calls itself (prompt, logs, SNMP sysName)', 'core-sw-1', { home: 'hostname' }),
+  S('system.domain_name', 'system', 'Domain name', 'device', ALL, { kind: 'text', text: 'domain', max: 253 }, 'The DNS domain the device appends to its hostname and to short names', 'example.net'),
+  S('system.timezone', 'system', 'Time zone', 'device', ALL, { kind: 'text', text: 'timezone', max: 64 }, 'The time zone of its clock, logs and timestamps (an IANA zone or UTC with an offset)', 'Europe/Berlin'),
+  S('system.contact', 'system', 'Contact', 'device', ALL, { kind: 'text', text: 'line', max: 255 }, 'Who is responsible for the device (also SNMP sysContact)', 'noc@example.net'),
+  S('system.location', 'system', 'Location', 'device', ALL, { kind: 'text', text: 'line', max: 255 }, 'Where the device is (also SNMP sysLocation)', 'Building A, rack 3'),
+  // Management
+  S('management.banner_pre_login', 'management', 'Banner before login', 'device', ALL, { kind: 'banner' }, 'The text shown before a user logs in (a legal notice)', '"Authorized access only."'),
+  S('management.banner_post_login', 'management', 'Banner after login', 'device', ALL, { kind: 'banner' }, 'The text shown after a user has logged in (message of the day)', '"Changes need a ticket."'),
+  S('management.ssh', 'management', 'SSH', 'device', ALL, B, 'Whether the device accepts SSH logins', 'true'),
+  S('management.ssh_version', 'management', 'SSH versions', 'device', ALL, { kind: 'enum', values: ['2', '1-2'] }, 'The SSH protocol versions it accepts (2 only, or 1 and 2)', '"2"'),
+  S('management.ssh_timeout', 'management', 'SSH timeout', 'device', ALL, { kind: 'number', min: 1, max: 3600, unit: 's', integer: true }, 'How long an SSH login may take before the device drops it (seconds)', '60'),
+  S('management.telnet', 'management', 'Telnet', 'device', ALL, B, 'Whether the device accepts Telnet logins (unencrypted)', 'false'),
+  S('management.http', 'management', 'HTTP', 'device', ALL, B, 'Whether its web interface answers on HTTP (unencrypted)', 'false'),
+  S('management.https', 'management', 'HTTPS', 'device', ALL, B, 'Whether its web interface answers on HTTPS', 'true'),
+  S('management.vrf', 'management', 'Management VRF', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The VRF its management traffic uses (one of its interfaces’ VRFs)', 'mgmt'),
+  S('management.interface', 'management', 'Management interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its management traffic leaves by and is answered from (one of its interfaces)', 'mgmt0'),
+  S('management.allowed_networks', 'management', 'Allowed management networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks management logins may come from; others are refused', '[10.0.99.0/24]'),
+  S('management.console_timeout', 'management', 'Console timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before a console session is closed (0: never)', '10'),
+  S('management.vty_timeout', 'management', 'Remote session timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before an SSH or Telnet session is closed (0: never)', '10'),
+  S('management.enable_secret', 'management', 'Privileged-mode secret', 'device', ALL, { kind: 'secret' }, 'The secret for privileged mode (enable), as a reference to a vault', 'vault:net/enable'),
+  // Users & roles (the users and roles themselves: `users:` and `roles:`)
+  S('users.password_min_length', 'users', 'Minimum password length', 'device', ALL, { kind: 'number', min: 1, max: 128, integer: true }, 'The shortest password a local user may set', '12'),
+  S('users.password_complexity', 'users', 'Password complexity', 'device', ALL, B, 'Whether passwords must mix character classes', 'true'),
+  S('users.lockout_attempts', 'users', 'Login attempts before lockout', 'device', ALL, { kind: 'number', min: 0, max: 100, integer: true }, 'Failed logins before the account is locked (0: no lockout)', '5'),
+  S('users.lockout_time', 'users', 'Lockout time', 'device', ALL, { kind: 'number', min: 1, max: 86400, unit: 's', integer: true }, 'How long a locked account stays locked (seconds)', '900'),
+  // AAA
+  S('aaa.servers', 'aaa', 'AAA servers', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'host', type: 'text', text: 'host', required: true }, { id: 'protocol', type: 'enum', values: ['radius', 'tacacs'], required: true }, { id: 'key', type: 'secret', required: true }, { id: 'port', type: 'number', min: 1, max: 65535 }] }, 'The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference', '[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]'),
+  S('aaa.authentication_order', 'aaa', 'Authentication order', 'device', ALL, { kind: 'list', item: 'enum', values: ['local', 'radius', 'tacacs'], max: 3 }, 'The methods a login is checked with, in order', '[tacacs, local]'),
+  S('aaa.accounting', 'aaa', 'Accounting', 'device', ALL, B, 'Whether logins and commands are reported to the AAA servers', 'true'),
+  // Time & logging
+  S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The time servers its clock follows (the simulation uses the model’s NTP relations, not this list)', '[10.0.99.10, 10.0.99.11]'),
+  S('logging.ntp_key', 'logging', 'NTP authentication key', 'device', ALL, { kind: 'secret' }, 'The key NTP packets are authenticated with, as a reference', 'vault:net/ntp'),
+  S('logging.syslog_servers', 'logging', 'Syslog servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The servers its log messages are sent to', '[10.0.99.20]'),
+  S('logging.syslog_severity', 'logging', 'Syslog severity', 'device', ALL, { kind: 'enum', values: SEVERITIES }, 'The least severe message it sends to the syslog servers', 'informational'),
+  S('logging.buffer_size', 'logging', 'Log buffer', 'device', ALL, { kind: 'number', min: 4096, max: 2147483647, unit: 'bytes', integer: true }, 'The size of its local log buffer (bytes)', '65536'),
+  S('logging.timestamps', 'logging', 'Log timestamps', 'device', ALL, { kind: 'enum', values: ['none', 'uptime', 'datetime', 'datetime-ms'] }, 'How its log messages are stamped', 'datetime-ms'),
+  // SNMP
+  S('snmp.enabled', 'snmp', 'SNMP', 'device', ALL, B, 'Whether the device answers SNMP', 'true'),
+  S('snmp.version', 'snmp', 'SNMP versions', 'device', ALL, { kind: 'enum', values: ['v2c', 'v3', 'v2c-v3'] }, 'The SNMP versions it answers', 'v3'),
+  S('snmp.communities', 'snmp', 'SNMPv2c communities', 'device', ALL, { kind: 'table', max: 8, columns: [{ id: 'community', type: 'secret', required: true }, { id: 'access', type: 'enum', values: ['read-only', 'read-write'], required: true }] }, 'The v2c communities it answers (a community is a password: a reference only)', '[{community: "vault:net/snmp-ro", access: read-only}]'),
+  S('snmp.v3_users', 'snmp', 'SNMPv3 users', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'name', type: 'text', text: 'name', required: true }, { id: 'auth', type: 'enum', values: ['sha', 'sha-256', 'sha-384', 'sha-512'], required: true }, { id: 'auth_key', type: 'secret', required: true }, { id: 'priv', type: 'enum', values: ['aes-128', 'aes-192', 'aes-256'] }, { id: 'priv_key', type: 'secret' }] }, 'The v3 users, their authentication and privacy, with their keys as references', '[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]'),
+  S('snmp.trap_receivers', 'snmp', 'Trap receivers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'Where it sends its SNMP traps', '[10.0.99.30]'),
+  // Discovery (interface scope: written on the device it is every port's)
+  S('discovery.lldp', 'discovery', 'LLDP', 'interface', ALL, B, 'Whether the port sends and receives LLDP (written on the device: every port’s)', 'true'),
+  S('discovery.cdp', 'discovery', 'CDP', 'interface', ALL, B, 'Whether the port sends and receives CDP (written on the device: every port’s)', 'false'),
+  // Security (Layer 3)
+  S('security.directed_broadcast', 'security', 'Forward directed broadcasts', 'interface', L3, B, 'Whether a packet to the broadcast address of the port’s subnet is sent out as a broadcast (RFC 2644: off)', 'false', { simulated: 'yes', sim: 'directed-broadcast' }),
+  S('security.proxy_arp', 'security', 'Proxy ARP', 'interface', L3, B, 'Whether the port answers ARP for addresses it has a route to on another interface', 'false', { simulated: 'yes', sim: 'proxy-arp' }),
+  S('security.icmp_redirects', 'security', 'ICMP redirects', 'interface', L3, B, 'Whether it tells a sender of a better next hop on the same subnet (ICMP redirect)', 'false', { simulated: 'yes', sim: 'icmp-redirects' }),
+  S('security.icmp_unreachables', 'security', 'ICMP unreachables', 'interface', L3, B, 'Whether it answers what it can’t deliver with ICMP destination unreachable', 'true', { simulated: 'yes', sim: 'icmp-unreachables' }),
+  S('security.source_routing', 'security', 'IP source routing', 'device', L3, B, 'Whether it honours IP source-route options', 'false'),
+  S('security.urpf', 'security', 'Unicast RPF', 'interface', L3, { kind: 'enum', values: ['off', 'strict', 'loose'] }, 'Reverse-path check of a packet’s source: strict (back out of this port), loose (any route), off', 'strict'),
+  S('security.gratuitous_arp_send', 'security', 'Send gratuitous ARP', 'interface', L3, B, 'Whether the port announces its address with a gratuitous ARP when it comes up', 'true', { simulated: 'yes', sim: 'garp-send' }),
+  S('security.gratuitous_arp_accept', 'security', 'Accept gratuitous ARP', 'interface', L3, B, 'Whether an unsolicited ARP reply updates the port’s ARP table', 'false', { simulated: 'yes', sim: 'garp-accept' }),
+  // Layer 2
+  S('l2.stp_mode', 'l2', 'Spanning tree mode', 'device', SW, { kind: 'enum', values: ['rstp', 'mstp', 'pvst', 'stp', 'off'] }, 'Its spanning-tree protocol: RSTP, MSTP, Rapid PVST+, STP, or off', 'rstp', { simulated: 'yes', sim: 'stp-mode' }),
+  S('l2.stp_priority', 'l2', 'Bridge priority', 'device', SW, { kind: 'number', min: 0, max: 61440, step: 4096, integer: true }, 'Its bridge priority (lower wins the root election), a multiple of 4096', '4096', { simulated: 'yes', sim: 'bridge-priority' }),
+  S('l2.stp_vlan_priority', 'l2', 'Bridge priority per VLAN', 'vlan', SW, { kind: 'vlanmap', min: 0, max: 61440, step: 4096 }, 'MSTP or Rapid PVST+: its bridge priority per VLAN (range: priority)', '{"10": 4096, "20-29": 8192}', { simulated: 'yes', sim: 'bridge-priority-vlans' }),
+  S('l2.portfast', 'l2', 'PortFast (edge port)', 'interface', SW, B, 'Whether the port forwards at once as an edge port (for hosts, never for uplinks)', 'true', { simulated: 'yes', sim: 'stp-edge' }),
+  S('l2.bpdu_guard', 'l2', 'BPDU guard', 'interface', SW, B, 'Whether the port shuts down when a BPDU arrives', 'true', { simulated: 'yes', sim: 'stp-bpdu-guard' }),
+  S('l2.root_guard', 'l2', 'Root guard', 'interface', SW, B, 'Whether the port refuses a better root bridge behind it', 'false', { simulated: 'yes', sim: 'stp-root-guard' }),
+  S('l2.port_security_max_macs', 'l2', 'Port security: MAC addresses', 'interface', SW, { kind: 'number', min: 1, max: 4096, integer: true }, 'The most MAC addresses the port learns', '2'),
+  S('l2.port_security_violation', 'l2', 'Port security: violation', 'interface', SW, { kind: 'enum', values: ['protect', 'restrict', 'shutdown'] }, 'What the port does with a further MAC address: drop it, drop and log, or shut down', 'restrict'),
+  S('l2.storm_control', 'l2', 'Storm control (broadcast)', 'interface', SW, { kind: 'number', min: 0.01, max: 100, unit: '%' }, 'The share of the port’s bandwidth broadcasts may use before they are dropped (percent)', '5'),
+  S('l2.dhcp_snooping_vlans', 'l2', 'DHCP snooping VLANs', 'device', SW, { kind: 'list', item: 'vlan', max: 64 }, 'The VLANs whose DHCP it inspects (only trusted ports may answer)', '["10", "20-29"]'),
+  S('l2.dhcp_snooping_trusted', 'l2', 'DHCP snooping: trusted', 'interface', SW, B, 'Whether DHCP servers may answer through the port', 'false'),
+  S('l2.arp_inspection_vlans', 'l2', 'Dynamic ARP inspection VLANs', 'device', SW, { kind: 'list', item: 'vlan', max: 64 }, 'The VLANs whose ARP it checks against the DHCP snooping table', '["10"]'),
+  S('l2.unused_ports_shutdown', 'l2', 'Shut unused ports', 'device', SW, B, 'Whether ports without a cable are administratively down', 'true'),
+  // Layer 3
+  S('l3.ip_routing', 'l3', 'IP routing', 'device', L3, B, 'Whether it routes IPv4 between its interfaces', 'true'),
+  S('l3.ipv6_unicast_routing', 'l3', 'IPv6 unicast routing', 'device', L3, B, 'Whether it routes IPv6 between its interfaces', 'true'),
+  S('l3.ecmp_max_paths', 'l3', 'ECMP paths', 'device', L3, { kind: 'number', min: 1, max: 64, integer: true }, 'The most equal-cost next hops it uses for one destination', '4', { simulated: 'yes', sim: 'ecmp-max' }),
+  // Interface (written on the interface itself)
+  S('interface.description', 'interface', 'Description', 'interface', ALL, { kind: 'text', text: 'line', max: 255 }, 'What the port is for', 'uplink to core-1', { home: 'description' }),
+  S('interface.admin_state', 'interface', 'Admin state', 'interface', ALL, { kind: 'enum', values: ['up', 'down'] }, 'Whether the port is enabled', 'up', { simulated: 'yes', home: 'admin_state' }),
+  S('interface.mtu', 'interface', 'MTU', 'interface', ALL, { kind: 'number', min: 68, max: 65535, integer: true }, 'The largest IP packet the port sends (bytes)', '9000', { simulated: 'yes', home: 'mtu' }),
+];
+
+const BY_ID = new Map(SETTINGS.map((s) => [s.id, s]));
+
+/** A catalog setting by id (undefined: not in the catalog; a custom setting is looked up with `settingOf`). */
+export const catalogSetting = (id: string): SettingDef | undefined => BY_ID.get(id);
+
+// ------------------------------------------------------------ roles
+
+/** The permission vocabulary (decision 5): vendor-neutral, fixed. */
+export const PERMISSIONS = [
+  { id: 'status.read', label: 'Read status (interfaces, neighbours, routes)' },
+  { id: 'config.read', label: 'Read the configuration (without secrets)' },
+  { id: 'config.write', label: 'Change the configuration' },
+  { id: 'interfaces.shutdown', label: 'Shut and enable ports' },
+  { id: 'exec.operational', label: 'Run operational commands (ping, traceroute, clear counters)' },
+  { id: 'logs.read', label: 'Read the logs' },
+  { id: 'logs.manage', label: 'Change logging and clear the logs' },
+  { id: 'acl.manage', label: 'Change ACLs and firewall rules' },
+  { id: 'users.manage', label: 'Manage local users and roles' },
+  { id: 'aaa.manage', label: 'Change AAA (RADIUS, TACACS+)' },
+  { id: 'secrets.read', label: 'Read secrets (keys, passwords)' },
+  { id: 'system.reload', label: 'Reload the device and change its software' },
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number]['id'];
+export const PERMISSION_IDS: readonly Permission[] = PERMISSIONS.map((p) => p.id);
+
+export interface RoleDef {
+  id: string;
+  label: string;
+  meaning: string;
+  permissions: readonly Permission[];
+  /** vendor hints for the generator, by vendor (cisco-ios: "privilege 15"), as written */
+  hints: ReadonlyMap<string, string>;
+  builtin: boolean;
+}
+
+const R = (id: string, label: string, meaning: string, permissions: readonly Permission[], hints: Array<[string, string]>): RoleDef => ({ id, label, meaning, permissions, hints: new Map(hints), builtin: true });
+
+/** The built-in roles (decision 5), in the role picker's order. */
+export const BUILTIN_ROLES: readonly RoleDef[] = [
+  R('admin', 'Administrator', 'Everything, including users, AAA and secrets', PERMISSION_IDS, [['cisco-ios', 'privilege 15'], ['junos', 'class super-user']]),
+  R('network-engineer', 'Network engineer', 'Reads and changes the configuration, except users, AAA and secrets', ['status.read', 'config.read', 'config.write', 'interfaces.shutdown', 'exec.operational', 'logs.read', 'logs.manage', 'acl.manage', 'system.reload'], [['cisco-ios', 'privilege 15'], ['junos', 'class operator-config']]),
+  R('security-admin', 'Security administrator', 'Users, roles, AAA, ACLs and logging; reads the rest', ['status.read', 'config.read', 'logs.read', 'logs.manage', 'acl.manage', 'users.manage', 'aaa.manage', 'secrets.read'], [['cisco-ios', 'privilege 15'], ['junos', 'class security-admin']]),
+  R('operator', 'Operator', 'Reads the configuration and runs operational commands (ping, clear counters, shut a port); changes nothing else', ['status.read', 'config.read', 'interfaces.shutdown', 'exec.operational', 'logs.read'], [['cisco-ios', 'privilege 7'], ['junos', 'class operator']]),
+  R('auditor', 'Auditor', 'Reads the configuration and the logs; never secrets, changes nothing', ['status.read', 'config.read', 'logs.read'], [['cisco-ios', 'privilege 5'], ['junos', 'class read-only']]),
+  R('read-only', 'Read-only', 'Reads status and the configuration; never secrets or logs, changes nothing', ['status.read', 'config.read'], [['cisco-ios', 'privilege 1'], ['junos', 'class read-only']]),
+];
+
+/** A custom role as the model writes it (`roles:`): a base role, permissions added and removed, vendor hints. */
+export interface CustomRole {
+  id: string;
+  label?: string;
+  description?: string;
+  /** a built-in role id; none: no permissions to start from */
+  base?: string;
+  add: string[];
+  remove: string[];
+  hints: Map<string, string>;
+}
+
+/** A role's permissions: a built-in's, or a custom role's base with its additions and removals (in vocabulary order). */
+export function roleOf(id: string, custom: readonly CustomRole[]): RoleDef | undefined {
+  const b = BUILTIN_ROLES.find((r) => r.id === id);
+  if (b) return b;
+  const c = custom.find((r) => r.id === id);
+  if (!c) return undefined;
+  const base = c.base ? BUILTIN_ROLES.find((r) => r.id === c.base) : undefined;
+  const have = new Set<string>(base ? base.permissions : []);
+  for (const p of c.add) have.add(p);
+  for (const p of c.remove) have.delete(p);
+  const hints = new Map(base ? base.hints : []);
+  for (const [k, v] of c.hints) hints.set(k, v);
+  return { id: c.id, label: c.label || c.id, meaning: c.description || (base ? `${base.label}, changed` : 'A custom role'), permissions: PERMISSION_IDS.filter((p) => have.has(p)), hints, builtin: false };
+}
+
+/** Local users' authentication methods. */
+export const AUTH_METHODS = ['password', 'ssh-key', 'aaa'] as const;
+
+// ------------------------------------------------------------ values
+
+/** A setting's value: scalars, a list, a table's rows (each a Map of its columns), a VLAN map (range → value). */
+export type SettingValue = boolean | number | string | string[] | Array<Map<string, string | number | boolean>> | Map<string, number>;
+
+/** A device class for the settings: what the catalog's `applies` names (null: no catalog settings apply). */
+export function settingsClass(dev: DeviceLike): SettingsClass | null {
+  return capabilities(dev).settingsClass;
+}
+
+/** The settings that apply to a device class and scope, in catalog order. */
+export function applicable(cls: SettingsClass | null, scope?: SettingScope): SettingDef[] {
+  if (!cls) return [];
+  return SETTINGS.filter((s) => s.applies.indexOf(cls) >= 0 && (!scope || s.scope === scope));
+}
+
+const C0 = (c: number): boolean => c < 32 || (c >= 0x7f && c <= 0x9f);
+const BIDI = (c: number): boolean => (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0x200e || c === 0x200f || c === 0x061c;
+
+/**
+ * What is wrong with a text value: control characters (in a banner, LF is allowed), bidi controls, U+2028 / U+2029 and
+ * a BOM are errors; non-ASCII is a warning (many devices take ASCII only); over the length (or a banner's lines) is
+ * an error. The rule of every free text the catalog holds (it-security's rules). Linear; the length first.
+ */
+export function textProblems(t: string, max: number, banner = false): Array<{ severity: 'error' | 'warning'; message: string }> {
+  const out: Array<{ severity: 'error' | 'warning'; message: string }> = [];
+  if (t.length > max) return [{ severity: 'error', message: `is ${t.length} characters long: at most ${max}` }];
+  let lines = 1;
+  let nonAscii = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c === 10 && banner) {
+      lines++;
+      continue;
+    }
+    if (C0(c) || BIDI(c) || c === 0x2028 || c === 0x2029 || c === 0xfeff) {
+      out.push({ severity: 'error', message: `holds the invisible or control character U+${c.toString(16).toUpperCase().padStart(4, '0')} at ${i + 1}${c === 13 ? ' (write line breaks as LF only)' : ''}` });
+      return out;
+    }
+    if (c > 126) nonAscii = true;
+  }
+  if (banner && lines > SETTINGS_LIMITS.bannerLines) out.push({ severity: 'error', message: `has ${lines} lines: at most ${SETTINGS_LIMITS.bannerLines}` });
+  if (nonAscii) out.push({ severity: 'warning', message: 'holds characters beyond ASCII, which many devices don’t take' });
+  return out;
+}
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._/:-]{0,63}$/;
+const DOMAIN = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+const TZ = /^(?:UTC(?:[+-](?:0\d|1[0-4]):[0-5]\d)?|[A-Z][A-Za-z_+-]{1,30}(?:\/[A-Za-z0-9_+-]{1,30}){0,2})$/;
+const VLAN_RANGE = /^([0-9]{1,4})(?:-([0-9]{1,4}))?$/;
+
+/** A VLAN or a range ("10", "20-29"): its bounds, or null (1–4094). */
+export function parseVlanRange(t: string): { from: number; to: number } | null {
+  const m = VLAN_RANGE.exec(t);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = m[2] === undefined ? a : Number(m[2]);
+  return a >= 1 && b <= 4094 && a <= b ? { from: a, to: b } : null;
+}
+
+/** What is wrong with a one-line text of a kind ('' : nothing). */
+function kindProblem(kind: TextKind, t: string): string {
+  if (kind === 'name' && !NAME.test(t)) return `"${clip(t)}" is no name: letters, digits, ".", "_", "-", "/" and ":", at most 64`;
+  if (kind === 'domain' && !DOMAIN.test(t)) return `"${clip(t)}" is no domain name`;
+  if (kind === 'timezone' && !TZ.test(t)) return `"${clip(t)}" is no time zone: an IANA zone (Europe/Berlin) or UTC with an offset (UTC+01:00)`;
+  if (kind === 'host' && !parseAddress(t) && !DOMAIN.test(t)) return `"${clip(t)}" is no address or host name`;
+  return '';
+}
+
+const clip = (t: string): string => (t.length > 40 ? t.slice(0, 40) + '…' : t);
+
+export interface ValueProblem {
+  severity: 'error' | 'warning';
+  message: string;
+  /** the table row (from 1) or list item (from 1) it is in */
+  at?: number;
+}
+
+/**
+ * Is a text a secret reference? The placeholder of it-security's `model/secret-ref.ts` (`parseSecretRef`), which
+ * replaces it: `<scheme>:<path>` with a known scheme and no white space.
+ */
+export const SECRET_SCHEMES = ['vault', 'env', 'file', 'keychain', 'secret'] as const;
+export function isSecretRef(t: string): boolean {
+  const at = t.indexOf(':');
+  if (at <= 0 || t.length > 512) return false;
+  if ((SECRET_SCHEMES as readonly string[]).indexOf(t.slice(0, at)) < 0) return false;
+  const rest = t.slice(at + 1);
+  if (!rest) return false;
+  for (let i = 0; i < rest.length; i++) if (rest.charCodeAt(i) <= 32 || rest.charCodeAt(i) > 126) return false;
+  return true;
+}
+
+const SECRET_MSG = 'must be a secret reference (vault:<path>, env:<name> …), never the secret itself: a literal is not stored or exported';
+
+/** The value of one scalar (a table cell, a list item) checked against its type. */
+function scalar(type: TableColumn['type'] | 'bool' | 'number', v: unknown, col: { values?: readonly string[]; text?: TextKind; min?: number; max?: number; step?: number; integer?: boolean }): { value?: string | number | boolean; problem?: string } {
+  if (type === 'bool') return typeof v === 'boolean' ? { value: v } : { problem: `${show(v)} is not true or false` };
+  if (type === 'number') {
+    const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?[0-9]{1,12}(\.[0-9]{1,6})?$/.test(v) ? Number(v) : NaN;
+    if (!Number.isFinite(n)) return { problem: `${show(v)} is not a number` };
+    if ((col.integer || col.step) && !Number.isInteger(n)) return { problem: `${n} is not a whole number` };
+    if ((col.min !== undefined && n < col.min) || (col.max !== undefined && n > col.max)) return { problem: `${n} is out of range: ${col.min} to ${col.max}` };
+    if (col.step && n % col.step !== 0) return { problem: `${n} is not a multiple of ${col.step}` };
+    return { value: n };
+  }
+  const t = typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null;
+  if (t === null) return { problem: `${show(v)} is not text` };
+  if (type === 'secret') return isSecretRef(t) ? { value: t } : { problem: SECRET_MSG };
+  if (type === 'enum') {
+    const vs = col.values || [];
+    return vs.indexOf(t) >= 0 ? { value: t } : { problem: `"${clip(t)}" is not one of ${vs.join(', ')}` };
+  }
+  const tp = textProblems(t, SETTINGS_LIMITS.line).find((p) => p.severity === 'error');
+  if (tp) return { problem: tp.message };
+  const k = kindProblem(col.text || 'line', cellText(t));
+  return k ? { problem: k } : { value: cellText(t) };
+}
+
+const show = (v: unknown): string => (typeof v === 'string' ? `"${clip(v)}"` : v === null || v === undefined ? 'empty' : Array.isArray(v) ? 'a list' : v instanceof Map ? 'a map' : String(v));
+
+/**
+ * A setting's value checked against its type: the value as stored (trimmed text, numbers as numbers, table rows as
+ * Maps) and the problems. Input: what the YAML reader gives — scalars, arrays, and Maps for mappings (never plain
+ * objects). A secret is only ever a reference (decision 7): anything else is an error and has no value.
+ */
+export function checkValue(def: Pick<SettingDef, 'type'>, v: unknown): { value?: SettingValue; problems: ValueProblem[] } {
+  const t = def.type;
+  const bad = (message: string, at?: number): { problems: ValueProblem[] } => ({ problems: [at === undefined ? { severity: 'error', message } : { severity: 'error', message, at }] });
+  switch (t.kind) {
+    case 'bool':
+    case 'number': {
+      const r = scalar(t.kind, v, t.kind === 'number' ? t : {});
+      return r.problem ? bad(r.problem) : { value: r.value as SettingValue, problems: [] };
+    }
+    case 'enum':
+    case 'secret': {
+      const r = scalar(t.kind, typeof v === 'number' ? String(v) : v, t.kind === 'enum' ? { values: t.values } : {});
+      return r.problem ? bad(r.problem) : { value: r.value as SettingValue, problems: [] };
+    }
+    case 'text': {
+      if (typeof v !== 'string' && typeof v !== 'number') return bad(`${show(v)} is not text`);
+      const s = cellText(String(v));
+      const ps = textProblems(s, t.max);
+      if (ps.some((p) => p.severity === 'error')) return { problems: ps };
+      const k = kindProblem(t.text, s);
+      return k ? bad(k) : { value: s, problems: ps };
+    }
+    case 'banner': {
+      if (typeof v !== 'string') return bad(`${show(v)} is not text`);
+      const ps = textProblems(v, SETTINGS_LIMITS.banner, true);
+      return ps.some((p) => p.severity === 'error') ? { problems: ps } : { value: v, problems: ps };
+    }
+    case 'list': {
+      if (!Array.isArray(v)) return bad(`${show(v)} is not a list`);
+      if (v.length > t.max) return bad(`has ${v.length} entries: at most ${t.max}`);
+      const out: string[] = [];
+      for (let i = 0; i < v.length; i++) {
+        const x = typeof v[i] === 'number' ? String(v[i]) : v[i];
+        if (typeof x !== 'string') return bad(`entry ${i + 1}: ${show(x)} is not text`, i + 1);
+        const s = cellText(x);
+        const p =
+          t.item === 'cidr' ? (parsePrefix(s) ? '' : `"${clip(s)}" is no network (CIDR)`) : t.item === 'vlan' ? (parseVlanRange(s) ? '' : `"${clip(s)}" is no VLAN or range (1–4094)`) : t.item === 'enum' ? ((t.values || []).indexOf(s) >= 0 ? '' : `"${clip(s)}" is not one of ${(t.values || []).join(', ')}`) : kindProblem('host', s);
+        if (p) return bad(`entry ${i + 1}: ${p}`, i + 1);
+        if (out.indexOf(s) >= 0) return bad(`entry ${i + 1}: "${clip(s)}" is listed twice`, i + 1);
+        out.push(s);
+      }
+      return { value: out, problems: [] };
+    }
+    case 'table': {
+      if (!Array.isArray(v)) return bad(`${show(v)} is not a list of rows`);
+      if (v.length > t.max) return bad(`has ${v.length} rows: at most ${t.max}`);
+      const rows: Array<Map<string, string | number | boolean>> = [];
+      for (let i = 0; i < v.length; i++) {
+        const row = v[i];
+        if (!(row instanceof Map)) return bad(`row ${i + 1} is not a mapping`, i + 1);
+        const out = new Map<string, string | number | boolean>();
+        for (const k of row.keys()) if (!t.columns.some((c) => c.id === k)) return bad(`row ${i + 1}: unknown key "${clip(String(k))}" (${t.columns.map((c) => c.id).join(', ')})`, i + 1);
+        for (const c of t.columns) {
+          if (!row.has(c.id)) {
+            if (c.required) return bad(`row ${i + 1}: ${c.id} is missing`, i + 1);
+            continue;
+          }
+          const r = scalar(c.type, row.get(c.id), c);
+          if (r.problem) return bad(`row ${i + 1}: ${c.id}: ${r.problem}`, i + 1);
+          out.set(c.id, r.value as string | number | boolean);
+        }
+        rows.push(out);
+      }
+      return { value: rows, problems: [] };
+    }
+    case 'vlanmap': {
+      if (!(v instanceof Map)) return bad(`${show(v)} is not a mapping of VLANs to values`);
+      const out = new Map<string, number>();
+      const seen: Array<{ from: number; to: number }> = [];
+      for (const [k, x] of v) {
+        const r = parseVlanRange(cellText(String(k)));
+        if (!r) return bad(`"${clip(String(k))}" is no VLAN or range (1–4094)`);
+        if (seen.some((s) => s.from <= r.to && r.from <= s.to)) return bad(`VLAN ${String(k)} overlaps another entry`);
+        seen.push(r);
+        const n = scalar('number', x, { min: t.min, max: t.max, step: t.step, integer: true });
+        if (n.problem) return bad(`VLAN ${String(k)}: ${n.problem}`);
+        out.set(cellText(String(k)), n.value as number);
+      }
+      return { value: out, problems: [] };
+    }
+  }
+}
+
+/** A value as one line of text, for the card, the coverage view, Compare and the docs (a secret shows its reference). */
+export function valueText(v: SettingValue): string {
+  if (typeof v === 'boolean') return v ? 'on' : 'off';
+  if (typeof v === 'number' || typeof v === 'string') return String(v);
+  if (v instanceof Map) return Array.from(v, ([k, x]) => `${k}: ${x}`).join(', ');
+  if (v.length && v[0] instanceof Map) return (v as Array<Map<string, string | number | boolean>>).map((r) => Array.from(r, ([k, x]) => `${k}=${x}`).join(' ')).join('; ');
+  return (v as string[]).join(', ');
+}
+
+/** Do two values say the same (deterministic; Compare and the export's change detection). */
+export function sameValue(a: SettingValue, b: SettingValue): boolean {
+  return valueKey(a) === valueKey(b);
+}
+const valueKey = (v: SettingValue): string => JSON.stringify(v instanceof Map ? Array.from(v) : Array.isArray(v) && v.length && v[0] instanceof Map ? (v as Array<Map<string, unknown>>).map((r) => Array.from(r)) : v);
+
+// ------------------------------------------------------------ custom settings
+
+/** A setting the model defines (`custom_settings:`, decision 8): its id is `custom.<name>`. */
+export interface CustomSettingDef {
+  id: string;
+  label: string;
+  description?: string;
+  scope: 'device' | 'interface';
+  type: { kind: 'bool' } | { kind: 'enum'; values: string[] } | { kind: 'number'; min: number; max: number } | { kind: 'text'; text: 'line'; max: number };
+  /** device classes; none written: every class */
+  applies: SettingsClass[];
+}
+
+/** The definition of a setting: the catalog's, else a custom one's (as a SettingDef: category custom, not simulated). */
+export function settingOf(id: string, custom: readonly CustomSettingDef[]): SettingDef | undefined {
+  const c = BY_ID.get(id);
+  if (c) return c;
+  const m = custom.find((x) => x.id === id);
+  if (!m) return undefined;
+  return { id: m.id, category: 'custom', label: m.label, scope: m.scope, applies: m.applies.length ? m.applies : SETTINGS_CLASSES, type: m.type, meaning: m.description || m.label, example: '', simulated: 'no' };
+}
+
+// ------------------------------------------------------------ profiles and resolution
+
+/** The values an object writes: by setting id (a Map, never an object: decision of it-security). */
+export type SettingValues = Map<string, SettingValue>;
+
+/** A profile (`config_profiles:` or `port_profiles:`): a named set of values. Profiles never list profiles. */
+export interface SettingsProfile {
+  id: string;
+  label?: string;
+  description?: string;
+  settings: SettingValues;
+  /** a device profile's local users */
+  users?: LocalUser[];
+  /** x-<vendor> passthrough, as written (never validated) */
+  vendor?: Map<string, Map<string, string>>;
+}
+
+export interface LocalUser {
+  name: string;
+  role: string;
+  auth: (typeof AUTH_METHODS)[number];
+  /** a secret reference (password or the SSH key); none with auth aaa */
+  secret?: string;
+}
+
+/** Where an effective value comes from (weakest first): a device profile, the device, a port profile, the port; or a model field. */
+export type SettingOrigin = { kind: 'profile'; profile: string } | { kind: 'device' } | { kind: 'port-profile'; profile: string } | { kind: 'port' } | { kind: 'field'; key: string };
+
+export interface EffectiveValue {
+  value: SettingValue;
+  origin: SettingOrigin;
+}
+
+/** The settings-related part of the model the resolution reads (model/types.ts holds them). */
+export interface SettingsModel {
+  configProfiles: readonly SettingsProfile[];
+  portProfiles: readonly SettingsProfile[];
+  customSettings: readonly CustomSettingDef[];
+}
+export interface SettingsDevice {
+  id: string;
+  type: string;
+  layer3?: boolean;
+  hostname?: string;
+  profiles?: readonly string[];
+  settings?: SettingValues;
+  users?: readonly LocalUser[];
+  interfaces: ReadonlyArray<SettingsPort>;
+}
+export interface SettingsPort {
+  id: string;
+  description?: string;
+  adminState?: string;
+  mtu?: number;
+  profiles?: readonly string[];
+  settings?: SettingValues;
+}
+
+/** The origin in words ("from profile hardening", "set here"). */
+export function originText(o: SettingOrigin): string {
+  switch (o.kind) {
+    case 'profile':
+      return `from profile ${o.profile}`;
+    case 'port-profile':
+      return `from port profile ${o.profile}`;
+    case 'device':
+      return 'set on the device';
+    case 'port':
+      return 'set on the port';
+    case 'field':
+      return `the ${o.key} field`;
+  }
+}
+
+/**
+ * A device's effective settings (decision 2), or one port's: every setting that has a value, by id, with where it
+ * comes from. Weakest first, later wins: the device profiles in the order the device lists them, the device's own
+ * values, then for a port its port profiles in order and its own values. Without `port`: the device- and vlan-scope
+ * settings; with it: the interface-scope settings (written on the device or its profiles they are every port's
+ * default). A setting that does not apply to the device's class is left out (validation says so); a profile that
+ * isn't defined contributes nothing (validation says so). Settings with a `home` come from that field. Not stated
+ * is absent, never a default (decision 3). O(profiles × settings); deterministic.
+ */
+export function effectiveSettings(model: SettingsModel, dev: SettingsDevice, port?: string): Map<string, EffectiveValue> {
+  const cls = settingsClass(dev);
+  const out = new Map<string, EffectiveValue>();
+  if (!cls) return out;
+  const p = port === undefined ? undefined : dev.interfaces.find((i) => i.id === port);
+  if (port !== undefined && !p) return out;
+  const want = (id: string): boolean => {
+    const d = settingOf(id, model.customSettings);
+    if (!d || d.home || d.applies.indexOf(cls) < 0) return false;
+    return port === undefined ? d.scope !== 'interface' : d.scope === 'interface';
+  };
+  const take = (vals: SettingValues | undefined, origin: SettingOrigin): void => {
+    if (vals) for (const [id, v] of vals) if (want(id)) out.set(id, { value: v, origin });
+  };
+  for (const id of dev.profiles || []) {
+    const pr = model.configProfiles.find((x) => x.id === id);
+    if (pr) take(pr.settings, { kind: 'profile', profile: id });
+  }
+  take(dev.settings, { kind: 'device' });
+  if (p) {
+    for (const id of p.profiles || []) {
+      const pr = model.portProfiles.find((x) => x.id === id);
+      if (pr) take(pr.settings, { kind: 'port-profile', profile: id });
+    }
+    take(p.settings, { kind: 'port' });
+  }
+  // the settings the model writes in its own fields
+  if (port === undefined) {
+    if (dev.hostname) out.set('system.hostname', { value: dev.hostname, origin: { kind: 'field', key: 'hostname' } });
+  } else if (p) {
+    if (p.description) out.set('interface.description', { value: p.description, origin: { kind: 'field', key: 'description' } });
+    if (p.adminState) out.set('interface.admin_state', { value: p.adminState, origin: { kind: 'field', key: 'admin_state' } });
+    if (p.mtu !== undefined) out.set('interface.mtu', { value: p.mtu, origin: { kind: 'field', key: 'mtu' } });
+  }
+  // catalog order, then custom settings in their order
+  const order = new Map<string, number>();
+  SETTINGS.forEach((s, i) => order.set(s.id, i));
+  model.customSettings.forEach((s, i) => order.set(s.id, SETTINGS.length + i));
+  return new Map(Array.from(out).sort((a, b) => (order.get(a[0]) as number) - (order.get(b[0]) as number)));
+}
+
+/** A device's local users: its profiles' (in order; a later one with the same name replaces it), then its own. */
+export function effectiveUsers(model: SettingsModel, dev: SettingsDevice): Array<{ user: LocalUser; origin: SettingOrigin }> {
+  const out = new Map<string, { user: LocalUser; origin: SettingOrigin }>();
+  for (const id of dev.profiles || []) {
+    const pr = model.configProfiles.find((x) => x.id === id);
+    if (pr && pr.users) for (const u of pr.users) out.set(u.name, { user: u, origin: { kind: 'profile', profile: id } });
+  }
+  for (const u of dev.users || []) out.set(u.name, { user: u, origin: { kind: 'device' } });
+  return Array.from(out.values());
+}
+
+/**
+ * Coverage of one device (decision 3): per category that applies to its class, how many of its settings are stated.
+ * A device- or vlan-scope setting is stated when it has an effective value; an interface-scope one when every port of
+ * the device has one (none without ports). 'stated': all, 'partly': some, 'none': none, with the ids missing. The
+ * fields the model writes elsewhere (hostname, the Interface category) are not counted.
+ */
+export function coverage(model: SettingsModel, dev: SettingsDevice): Array<{ category: CategoryId; stated: number; of: number; state: 'stated' | 'partly' | 'none'; missing: string[] }> {
+  const cls = settingsClass(dev);
+  if (!cls) return [];
+  const own = effectiveSettings(model, dev);
+  const ports = dev.interfaces.map((i) => effectiveSettings(model, dev, i.id));
+  const out: Array<{ category: CategoryId; stated: number; of: number; state: 'stated' | 'partly' | 'none'; missing: string[] }> = [];
+  for (const c of CATEGORIES) {
+    const defs = applicable(cls).filter((s) => s.category === c.id && !(c.id === 'system' && s.home) && c.id !== 'interface');
+    if (!defs.length) continue;
+    const missing = defs.filter((s) => (s.scope === 'interface' ? !ports.length || ports.some((m) => !m.has(s.id)) : !own.has(s.id))).map((s) => s.id);
+    const stated = defs.length - missing.length;
+    out.push({ category: c.id, stated, of: defs.length, state: stated === defs.length ? 'stated' : stated ? 'partly' : 'none', missing });
+  }
+  return out;
+}

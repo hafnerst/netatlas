@@ -1,0 +1,220 @@
+// The device settings catalog (src/model/settings-catalog.ts) and its model keys (src/validation/settings.ts):
+// the catalog's shape, the value grammar, profiles and their resolution (later wins, own values over all, origins),
+// roles and users with secret references only, custom settings, x-<vendor> passthrough, the cross-checks, coverage.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { load, validate } from './helpers.mjs';
+
+const K = load('model/settings-catalog.js');
+
+const BASE = (dev = '', top = '', iface = '') => `netatlas: 1
+title: settings
+${top}devices:
+  - id: r1
+    type: router
+    interfaces:
+      - {id: e0, ip: 10.0.0.1/24${iface}}
+      - {id: e1, ip: 10.0.1.1/24}
+${dev}  - id: sw1
+    type: switch
+    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]
+  - {id: h1, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}]}
+links:
+  - {id: l1, a: "r1:e0", b: "sw1:p1"}
+  - {id: l2, a: "h1:eth0", b: "sw1:p2"}
+`;
+const load2 = (t) => validate.loadModel(t);
+const errs = (t) => load2(t).errors.map((e) => e.message);
+const warns = (t) => load2(t).warnings.map((e) => e.message);
+
+test('the catalog: about 60 settings with unique ids of the grammar, each with category, scope, classes, legend and example; the six built-in roles', () => {
+  assert.ok(K.SETTINGS.length >= 60, String(K.SETTINGS.length));
+  const ids = K.SETTINGS.map((s) => s.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const s of K.SETTINGS) {
+    assert.match(s.id, K.SETTING_ID, s.id);
+    assert.equal(s.id.split('.')[0], s.category, s.id);
+    assert.ok(K.CATEGORIES.some((c) => c.id === s.category) && ['device', 'interface', 'vlan'].includes(s.scope) && s.applies.length && s.meaning && s.example, s.id);
+    assert.ok(s.simulated === 'no' || s.simulated === 'yes', s.id);
+    if (s.simulated === 'yes' && !s.home) assert.ok(s.sim, `${s.id}: the parameter it feeds`);
+  }
+  for (const id of ['management.banner_pre_login', 'management.banner_post_login', 'security.directed_broadcast', 'security.proxy_arp', 'security.icmp_redirects', 'security.icmp_unreachables', 'security.gratuitous_arp_send', 'security.gratuitous_arp_accept', 'l2.stp_mode', 'l2.stp_priority']) assert.ok(ids.includes(id), id);
+  assert.deepEqual(K.BUILTIN_ROLES.map((r) => r.id), ['admin', 'network-engineer', 'security-admin', 'operator', 'auditor', 'read-only']);
+  assert.equal(K.PERMISSIONS.length, 12);
+  const role = (id) => K.BUILTIN_ROLES.find((r) => r.id === id).permissions;
+  assert.deepEqual([...role('admin')], [...K.PERMISSION_IDS]);
+  for (const id of ['auditor', 'read-only']) assert.ok(!role(id).some((p) => p === 'secrets.read' || p.endsWith('.write') || p.endsWith('.manage') || p === 'interfaces.shutdown'), id);
+  assert.ok(role('auditor').includes('logs.read'));
+  assert.ok(role('operator').includes('exec.operational') && !role('operator').includes('config.write') && !role('operator').includes('secrets.read'));
+  // every secret-holding value is of type secret (it-security)
+  const secretCols = K.SETTINGS.flatMap((s) => (s.type.kind === 'table' ? s.type.columns.filter((c) => /key$|community|secret|password$/.test(c.id)).map((c) => [s.id, c.type]) : /_key$|secret$|communit/.test(s.id) ? [[s.id, s.type.kind]] : []));
+  assert.ok(secretCols.length >= 5);
+  for (const [id, t] of secretCols) assert.equal(t, 'secret', id);
+});
+
+test('value grammar: types, ranges, steps, secrets as references only, banner character rules, tables and VLAN maps as Maps', () => {
+  const ck = (id, v) => K.checkValue(K.catalogSetting(id), v);
+  assert.deepEqual(ck('management.ssh', true), { value: true, problems: [] });
+  assert.match(ck('management.ssh', 'yes').problems[0].message, /not true or false/);
+  assert.equal(ck('l2.stp_priority', 8192).value, 8192);
+  assert.match(ck('l2.stp_priority', 1000).problems[0].message, /multiple of 4096/);
+  assert.match(ck('l2.stp_priority', 65536).problems[0].message, /out of range/);
+  assert.equal(ck('management.enable_secret', 'vault:net/enable').value, 'vault:net/enable');
+  assert.equal(ck('management.enable_secret', 'hunter2').value, undefined);
+  assert.match(ck('management.enable_secret', 'hunter2').problems[0].message, /secret reference/);
+  assert.equal(ck('management.banner_pre_login', 'Line 1\nLine 2').value, 'Line 1\nLine 2');
+  assert.match(ck('management.banner_pre_login', 'a\r\nb').problems[0].message, /U\+000D.*LF only/);
+  assert.match(ck('management.banner_pre_login', 'a‮b').problems[0].message, /U\+202E/);
+  assert.match(ck('management.banner_pre_login', 'x'.repeat(2001)).problems[0].message, /at most 2000/);
+  assert.match(ck('management.banner_pre_login', Array(41).fill('a').join('\n')).problems[0].message, /41 lines/);
+  assert.equal(ck('system.location', 'Gebäude A').problems[0].severity, 'warning');
+  assert.match(ck('system.timezone', 'Mars/Base').problems.length ? 'x' : 'ok', /ok/);
+  assert.match(ck('system.timezone', 'UTC+25:00').problems[0].message, /no time zone/);
+  assert.deepEqual(ck('management.allowed_networks', ['10.0.0.0/8', '192.168.0.0/16']).value, ['10.0.0.0/8', '192.168.0.0/16']);
+  assert.match(ck('management.allowed_networks', ['10.0.0.1']).problems[0].message, /entry 1: .* no network/);
+  const row = new Map([['host', '10.0.0.5'], ['protocol', 'tacacs'], ['key', 'vault:net/tacacs']]);
+  assert.equal(ck('aaa.servers', [row]).value[0].get('protocol'), 'tacacs');
+  assert.match(ck('aaa.servers', [new Map([['host', '10.0.0.5'], ['protocol', 'tacacs'], ['key', 'cisco123']])]).problems[0].message, /row 1: key: must be a secret reference/);
+  assert.match(ck('snmp.communities', [new Map([['community', 'public'], ['access', 'read-only']])]).problems[0].message, /secret reference/);
+  const vm = ck('l2.stp_vlan_priority', new Map([['10', 4096], ['20-29', 8192]]));
+  assert.deepEqual(Array.from(vm.value), [['10', 4096], ['20-29', 8192]]);
+  assert.match(ck('l2.stp_vlan_priority', new Map([['10-20', 4096], ['15', 8192]])).problems[0].message, /overlaps/);
+  // a __proto__ key is just a key in a Map
+  assert.match(ck('l2.stp_vlan_priority', new Map([['__proto__', 4096]])).problems[0].message, /no VLAN/);
+  assert.deepEqual(K.parseVlanRange('4095'), null);
+});
+
+const PROFILES = `config_profiles:
+  - id: hardening
+    settings:
+      management: {telnet: false, ssh: true, http: false}
+      security: {proxy_arp: false, directed_broadcast: false}
+      discovery: {cdp: false}
+    users:
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
+  - id: branch
+    settings:
+      management: {telnet: true}
+      system: {timezone: Europe/Berlin}
+port_profiles:
+  - id: user-port
+    settings:
+      l2: {portfast: true, bpdu_guard: true}
+  - id: uplink
+    settings:
+      l2: {portfast: false}
+`;
+
+test('profiles: later wins, the device’s own value over all, port profiles then the port; every value says where it comes from', () => {
+  // (the block goes under r1, after its interfaces)
+  const text = BASE(`    profiles: [hardening, branch]
+    settings:
+      management: {http: true}
+      security: {proxy_arp: true}
+`, PROFILES);
+  const r = load2(text);
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  const m = r.model;
+  const r1 = m.index.devices.get('r1');
+  const eff = K.effectiveSettings(m, r1);
+  const show = (e) => Array.from(e, ([id, v]) => `${id}=${K.valueText(v.value)} (${K.originText(v.origin)})`);
+  assert.deepEqual(show(eff), [
+    'system.timezone=Europe/Berlin (from profile branch)',
+    'management.ssh=on (from profile hardening)',
+    'management.telnet=on (from profile branch)',
+    'management.http=on (set on the device)',
+  ]);
+  const e0 = K.effectiveSettings(m, r1, 'e0');
+  assert.deepEqual(show(e0), ['discovery.cdp=off (from profile hardening)', 'security.directed_broadcast=off (from profile hardening)', 'security.proxy_arp=on (set on the device)']);
+  assert.deepEqual(K.effectiveUsers(m, r1).map((u) => `${u.user.name}:${u.user.role} ${K.originText(u.origin)}`), ['netadmin:admin from profile hardening']);
+  // a profile's setting that doesn't apply to the class is left out (proxy ARP on an L2 switch), never an error
+  const sw = m.index.devices.get('sw1');
+  sw.profiles = ['hardening'];
+  assert.deepEqual(show(K.effectiveSettings(m, sw, 'p1')), ['discovery.cdp=off (from profile hardening)']);
+});
+
+test('port profiles on a switch: PortFast from a port profile on an uplink warns; coverage per category', () => {
+  const text = BASE('', PROFILES).replace("    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}]", "    profiles: [hardening]\n    interfaces: [{id: p1, vlans: 1, profiles: [user-port]}, {id: p2, vlans: 1, profiles: [user-port]}]");
+  const r = load2(text);
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  assert.ok(r.warnings.some((w) => /sw1:p1 has PortFast \(port profile user-port\) but is cabled to the router r1: an uplink is no edge port/.test(w.message)), JSON.stringify(r.warnings.map((w) => w.message)));
+  assert.ok(!r.warnings.some((w) => /sw1:p2 has PortFast/.test(w.message)));
+  const cov = K.coverage(r.model, r.model.index.devices.get('sw1'));
+  const l2 = cov.find((x) => x.category === 'l2');
+  assert.equal(l2.state, 'partly');
+  assert.ok(l2.missing.includes('l2.stp_mode') && !l2.missing.includes('l2.portfast'));
+  assert.equal(cov.find((x) => x.category === 'security'), undefined, 'Layer 3 security does not apply to an L2 switch');
+  assert.equal(cov.find((x) => x.category === 'snmp').state, 'none');
+});
+
+test('validation: unknown categories and settings, scope, class, home keys, secrets, roles and users, x-<vendor>, flat profiles', () => {
+  const at = (block) => errs(BASE(block, PROFILES));
+  assert.ok(at('    settings: {managment: {ssh: true}}\n').some((m) => /unknown settings category "managment".*management/.test(m)));
+  assert.ok(at('    settings: {management: {sssh: true}}\n').some((m) => /unknown setting "management.sssh".*ssh/.test(m)));
+  assert.ok(at('    settings: {l2: {stp_mode: rstp}}\n').some((m) => /l2.stp_mode does not apply to router r1/.test(m)));
+  assert.ok(at('    settings: {system: {hostname: r1}}\n').some((m) => /system.hostname is written as the device’s own "hostname" key/.test(m)));
+  assert.ok(at('    settings: {management: {enable_secret: hunter2}}\n').some((m) => /enable_secret must be a secret reference/.test(m)));
+  assert.ok(at('    users: [{name: bob, role: wizard, secret: "vault:x"}]\n').some((m) => /"wizard" is no role/.test(m)));
+  assert.ok(at('    users: [{name: bob, role: admin, secret: "P@ssw0rd"}]\n').some((m) => /must be a secret reference/.test(m)));
+  assert.ok(at('    profiles: [nope]\n').some((m) => /"nope" is no device profile/.test(m)));
+  assert.ok(at('    settings: {management: {ssh: true}}\n').length === 0);
+  // a server holds no settings
+  assert.ok(errs(BASE('', PROFILES).replace('{id: h1, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}]}', '{id: h1, type: server, profiles: [hardening], interfaces: [{id: eth0, ip: 10.0.0.10/24}]}')).some((m) => /h1 is no router or switch/.test(m)));
+  // an interface holds interface settings only
+  assert.ok(errs(BASE('', PROFILES, ', settings: {management: {ssh: true}}')).some((m) => /management.ssh is a device setting/.test(m)));
+  assert.deepEqual(errs(BASE('', PROFILES, ', settings: {security: {urpf: strict}}, x-cisco-ios: {"ip verify": "unicast source reachable-via rx"}')), []);
+  // x-<vendor> on the device, kept as written
+  const r = load2(BASE('    x-junos: {"system services": "netconf ssh"}\n', PROFILES));
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  assert.equal(r.model.index.devices.get('r1').vendor.get('x-junos').get('system services'), 'netconf ssh');
+  // a profile never lists profiles
+  assert.ok(errs(BASE('', PROFILES.replace('  - id: branch\n', '  - id: branch\n    profiles: [hardening]\n'))).some((m) => /unknown key "profiles" \(profiles are a flat list/.test(m)));
+  // a port profile holds interface settings only
+  assert.ok(errs(BASE('', PROFILES.replace('      l2: {portfast: false}', '      l2: {stp_mode: rstp}'))).some((m) => /l2.stp_mode is a device setting: the port profile uplink holds interface settings only/.test(m)));
+});
+
+test('roles: custom roles from a base with permissions added and removed and vendor hints; users need a manager; SSH without a way in warns', () => {
+  const top = PROFILES + `roles:
+  - id: noc
+    base: operator
+    add: [logs.manage]
+    remove: [interfaces.shutdown]
+    vendor_hints: {cisco-ios: "privilege 10"}
+`;
+  const r = load2(BASE('    users: [{name: alice, role: noc, secret: "vault:net/alice"}]\n', top));
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  const noc = K.roleOf('noc', r.model.roles);
+  assert.deepEqual([...noc.permissions], ['status.read', 'config.read', 'exec.operational', 'logs.read', 'logs.manage']);
+  assert.equal(noc.hints.get('cisco-ios'), 'privilege 10');
+  assert.equal(noc.hints.get('junos'), 'class operator');
+  assert.ok(errs(BASE('', top.replace('add: [logs.manage]', 'add: [logs.mange]'))).some((m) => /"logs.mange" is no permission/.test(m)));
+  assert.ok(errs(BASE('', top.replace('id: noc', 'id: admin'))).some((m) => /"admin" is a built-in role/.test(m)));
+  // only a noc user: nobody may manage users (r1 lists no profile with the admin)
+  assert.ok(r.warnings.some((w) => /r1 has local users but none may manage users/.test(w.message)));
+  assert.ok(warns(BASE('    settings: {management: {ssh: true}}\n', PROFILES)).some((m) => /r1 accepts SSH but has no local user and no AAA server/.test(m)));
+});
+
+test('custom settings: defined in the model, written under custom:, resolved like the catalog’s', () => {
+  const top = `custom_settings:
+  - {id: fan_mode, label: Fan mode, type: enum, values: [quiet, normal, max], applies: [router]}
+  - {id: poe_budget, label: PoE budget, type: number, min: 0, max: 2000, scope: device}
+`;
+  const r = load2(BASE('    settings: {custom: {fan_mode: quiet}}\n', top));
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  assert.equal(K.effectiveSettings(r.model, r.model.index.devices.get('r1')).get('custom.fan_mode').value, 'quiet');
+  assert.ok(errs(BASE('    settings: {custom: {fan_mode: loud}}\n', top)).some((m) => /"loud" is not one of quiet, normal, max/.test(m)));
+  assert.ok(errs(BASE('    settings: {custom: {fan_speed: 3}}\n', top)).some((m) => /unknown setting "custom.fan_speed" \(define it under custom_settings\)/.test(m)));
+});
+
+test('caps: profiles per model and per device, settings per object, passthrough values (errors, not slowness)', () => {
+  const many = 'config_profiles:\n' + Array.from({ length: 65 }, (_, i) => `  - {id: p${i}}\n`).join('');
+  assert.ok(errs(BASE('', many)).some((m) => /too many profiles: at most 64/.test(m)));
+  const long = BASE(`    x-eos: {k: "${'a'.repeat(4001)}"}\n`, '');
+  assert.ok(errs(long).some((m) => /at most 4000/.test(m)));
+  const t0 = Date.now();
+  const big = 'config_profiles:\n' + Array.from({ length: 64 }, (_, i) => `  - {id: p${i}, settings: {management: {ssh: true, telnet: false, http: false, https: true}, security: {proxy_arp: false}}}\n`).join('');
+  const r = load2(BASE(`    profiles: [${Array.from({ length: 32 }, (_, i) => 'p' + i).join(', ')}]\n`, big));
+  assert.deepEqual(r.errors.map((e) => e.message), []);
+  for (let k = 0; k < 200; k++) K.effectiveSettings(r.model, r.model.index.devices.get('r1'), 'e0');
+  assert.ok(Date.now() - t0 < 3000);
+});
