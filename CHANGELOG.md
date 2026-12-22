@@ -51,8 +51,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   version, the others by protocol number), ingress, egress, filter groups,
   UNI and BI, the first row that decides, the default action; ACCEPT, DENY,
   REJECT and their _LOG forms, LOG_ONLY (logged, the next row decides),
-  INSPECT (passed and marked: the further inspection is not simulated). Not
-  evaluated yet: DENY_REDIRECT. What is not evaluated passes in the
+  INSPECT (passed and marked: the further inspection is not simulated),
+  DENY_REDIRECT (sent out of the row's egress port to the far end of its
+  cable, which takes it as a frame addressed to it). What is not evaluated passes in the
   simulation, marked in the log, and is indeterminate in the checks:
   reached is not allowed. A firewall's routed multicast is decided by its
   rows when its policy is enabled.

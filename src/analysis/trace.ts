@@ -277,6 +277,8 @@ interface Walk {
   src?: IpAddr;
   /** where the policy decisions a step could not make are collected (step: into its hop's why) */
   und?: Array<{ device: string; by: PolicyUnknown; text: string }>;
+  /** a DENY_REDIRECT decided on the way (the device, the port it sends the traffic out of, the decision in words) */
+  redir?: { device: string; port: string; text: string };
   /** the traced ends' devices: the owners a policy's device spec is checked against (an address two VRFs have is theirs here) */
   srcDev?: string;
   destDev?: string;
@@ -587,6 +589,11 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
       why.stop = denied;
       return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'denied', detail: denied } }];
     }
+    if (w.redir) {
+      const r = w.redir;
+      w.redir = undefined;
+      return redirectHops(w, hop, r, before, seen);
+    }
   }
   const target = h.gateway || w.dest;
   if (h.gateway) hop.gateway = formatAddr(h.gateway);
@@ -689,6 +696,12 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     const seg = l2Segment(model, w.ctx, { device: at.device, iface: h.iface }, { device: next.device, iface: next.iface }, vlan, (dev, inPort, outPort, notes) => crossDenied(w, dev, inPort, outPort, notes));
     if (w.und.length) why.policyUndecided = (why.policyUndecided || []).concat(w.und);
     w.und = undefined;
+    if (seg.kind === 'none' && seg.denied && w.redir) {
+      const r = w.redir;
+      w.redir = undefined;
+      if (seg.at && hop.l2.indexOf(seg.at) < 0) hop.l2.push(seg.at);
+      return redirectHops(w, hop, r, before, seen);
+    }
     if (seg.kind === 'none') {
       why.l2 = (vlan !== undefined ? `VLAN ${vlan}: ` : '') + seg.detail;
       if (seg.denied) why.policy.push(seg.detail);
@@ -1216,7 +1229,9 @@ function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: 
   if (c.inspection && (c.inline || c.passThrough)) return inspectionDenied(w, dev, notes);
   // (a router's or Layer 3 switch's policy applies to what it routes, not to what it bridges within a VLAN; a Layer 2
   // switch's to what it bridges, its ports as ingress and egress)
-  return c.firewallPolicy || filtersBridged(dev) ? networkPolicyDenied(w, dev, inPort, outPort, notes) : null;
+  if (!(c.firewallPolicy || filtersBridged(dev))) return null;
+  const r = networkPolicyDenied(w, dev, inPort, outPort, notes);
+  return r || (w.redir && w.redir.device === dev.id ? w.redir.text : null);
 }
 
 /**
@@ -1231,6 +1246,12 @@ function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: st
   if (w.svc && w.svc.proto !== 'icmp') flow.dport = w.svc.port;
   const d = policyDecision(w.model, dev, flow, !!w.svc || !!w.outer);
   if (!d) return null;
+  // DENY_REDIRECT: not denied, sent out of a port of the device instead — the caller follows it (redirectHops)
+  if (d.redirect) {
+    notes.push(d.text);
+    w.redir = { device: dev.id, port: d.redirect, text: d.text };
+    return null;
+  }
   // (undecided: said, and recorded as what it lacks — the communication check reads that, never the text)
   if (undecided(d) && w.und) w.und.push({ device: dev.id, by: d.undecidedBy as PolicyUnknown, text: d.text });
   if (undecided(d) || d.permit) {
@@ -1880,6 +1901,35 @@ export function sourceVrfs(model: Model, end: TraceEnd): string[] {
 
 function cmpStr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * DENY_REDIRECT on the way (analysis/policy.ts, as the simulation's Engine.redirect): the traffic leaves the
+ * redirecting device by the row's port, whatever its routing or bridging would do, to the far end of that port's
+ * cable; the walk goes on there (delivered when the destination is its own, routed on when it routes). A port without
+ * a cable, down in the routing context, or a far end without an address of the destination's family stops it there.
+ */
+function redirectHops(w: Walk, hop: Hop, r: { device: string; port: string; text: string }, before: Hop[], seen: Set<string>): Path[] {
+  const { model } = w;
+  const why = hop.why as HopWhy;
+  why.policy.push(r.text);
+  const stop = (detail: string): Path[] => {
+    hop.via = { kind: 'none', text: detail };
+    why.stop = detail;
+    return [{ hops: before.concat(hop), end: { kind: 'stopped', device: r.device, reason: 'denied', detail } }];
+  };
+  const link = model.links.find((l) => (l.a.device === r.device && l.a.iface === r.port) || (l.b.device === r.device && l.b.iface === r.port));
+  if (!link) return stop(`${r.text} — but ${r.port} has no cable: the traffic ends at ${r.device}`);
+  if ((w.ctx.up && !w.ctx.up(r.device, r.port)) || (w.ctx.linkUp && !w.ctx.linkUp(link.id))) return stop(`${r.text} — but ${r.port} is down: the traffic ends at ${r.device}`);
+  const far = link.a.device === r.device && link.a.iface === r.port ? link.b : link.a;
+  const fi = far.iface ? model.index.interfaces.get(ifaceKey(far.device, far.iface)) : undefined;
+  const addr = fi ? fi.addresses.map((t) => parseAddress(t.split('/')[0])).find((a) => !!a && a.version === w.dest.version) : undefined;
+  if (!fi || !addr) return stop(`${r.text} — but the far end ${far.device}${far.iface ? ':' + far.iface : ''} has no address there to take it: the traffic ends there`);
+  if (r.device === hop.device) hop.egress = r.port;
+  hop.via = { kind: 'connected', text: `redirected out of ${r.port} to ${far.device}:${far.iface}` };
+  hop.links.push(link.id);
+  hop.notes.push(`${r.text} (to ${far.device}:${far.iface}, whatever its routing would do)`);
+  return walk(w, { device: far.device, vrf: ifaceVrf(model, far.device, far.iface as string), ingress: far.iface, inAddr: formatAddr(addr as IpAddr) }, before.concat(hop), seen);
 }
 
 /** A NAT row translating the walk's source on its way from its interface out of an outside one (analysis/nat.ts, the simulation's rows): said in the hop. */

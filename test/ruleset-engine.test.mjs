@@ -1,6 +1,6 @@
 // The communication matrix evaluated by the one policy engine (analysis/policy.ts): each evaluated field and action
 // decided alike by the static check (Trace path, the communication check) and the simulation — pair tests — and what is
-// not evaluated (DENY_REDIRECT, an empty matching field, a policy not stated) passed and marked in the simulation,
+// not evaluated (an empty matching field, a policy not stated) passed and marked in the simulation,
 // indeterminate statically, never skipped. Also the NAT rows (analysis/nat.ts) for both sides, the validation of the
 // rulesets.
 import { test } from 'node:test';
@@ -156,7 +156,7 @@ test('pairs: INSPECT passes and is marked — statically permitted with the note
   assert.ok(fwEv(p.s, 'not evaluated').some((e) => /further inspection by the device/.test(e.detail)));
 });
 
-test('not evaluated: DENY_REDIRECT, an empty matching field, a policy not stated — passed and marked in the simulation, indeterminate statically; a later row is never applied past it', () => {
+test('not evaluated: an empty matching field, a policy not stated — passed and marked in the simulation, indeterminate statically; a later row is never applied past it', () => {
   const ne = (text) => {
     const p = pair(text);
     assert.equal(p.verdict, 'indeterminate', p.text);
@@ -166,8 +166,6 @@ test('not evaluated: DENY_REDIRECT, an empty matching field, a policy not stated
     assert.ok(p.s.events().some((e) => e.device === 'fw' && /unevaluated/.test(e.detail)));
     return p;
   };
-  // DENY_REDIRECT before a DENY: the DENY never applies past it
-  ne(NET([ROW({ action: 'DENY_REDIRECT', egress: 'out' }), ROW({ id: 'cm-2', action: 'DENY' })]));
   // an empty matching field (d-port): a warning, and the row is not evaluated — never ANY, never skipped
   const empty = NET([ROW({ 'd-port': null }), ROW({ id: 'cm-2', action: 'DENY' })]);
   assert.ok(validate.loadModel(empty).warnings.some((w) => /d-port is empty: fill it in \(an empty field is never ANY/.test(w.message)));

@@ -24,6 +24,7 @@ import { MULTICAST_CHECKS } from './checks-multicast';
 import { NETSERVICE_CHECKS } from './checks-netservices';
 import { VIRTUAL_CHECKS } from './checks-virtual';
 import { PART_CHECKS } from './checks-parts';
+import { RULESET_CHECKS } from './checks-rulesets';
 import { DEFAULT_STATIC_DISTANCE, connectedOf, isOwnAddress, resolveEntry, routeRef, routeText, staticEntry, vrfKey, vrfName } from './routing';
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -409,7 +410,7 @@ const vlanChecks: CheckDef[] = [
 // ------------------------------------------------------------- registry
 
 /** Every check, in the order findings are listed. */
-export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS);
+export const CHECKS: CheckDef[] = routeChecks.concat(vlanChecks, MORE_CHECKS, SERVICE_CHECKS, MULTICAST_CHECKS, NETSERVICE_CHECKS, VIRTUAL_CHECKS, PART_CHECKS, RULESET_CHECKS);
 
 export function checkById(id: string): CheckDef | undefined {
   return CHECKS.find((c) => c.id === id);
