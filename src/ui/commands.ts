@@ -467,6 +467,14 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openProfiles(),
     },
     {
+      id: 'edit.coverage',
+      label: 'Configuration coverage…',
+      group: 'Find',
+      keywords: 'configuration coverage not stated gaps devices categories settings missing filter groups nothing',
+      state: (app) => (app.session ? on('Devices × categories: how much of each device’s configuration the model states') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('coverage'),
+    },
+    {
       id: 'find.browse',
       label: 'Applications, VLANs and VRFs…',
       group: 'Find',

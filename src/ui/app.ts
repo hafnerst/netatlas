@@ -83,7 +83,7 @@ import { profileUsers } from '../editor/settings-doc';
 import { settingsClass, valueText } from '../model/settings-catalog';
 import { starterTemplate } from '../editor/starter-doc';
 import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
-import { renderProfiles } from './profiles-view';
+import { SheetId, renderConfigWindow } from './config-window';
 import { browseBody } from './browse-ui';
 import { collapsedGroup } from '../model/collapse';
 import { viewsBody } from './views-ui';
@@ -4750,7 +4750,7 @@ export class App {
   }
 
   /** Find → Configuration profiles…: the device and port profiles (ui/profiles-view.ts); each change is one model step. */
-  openProfiles(): boolean {
+  openProfiles(sheet: SheetId = 'profiles'): boolean {
     const d = this.mdoc;
     if (!this.session || !d) return false;
     const guard = <T>(fallback: T, f: () => T): T => {
@@ -4761,7 +4761,8 @@ export class App {
         return fallback;
       }
     };
-    const body = renderProfiles({
+    const body = renderConfigWindow({
+      select: (id) => this.select('device:' + id, true),
       doc: this.doc,
       model: () => (this.mdoc && this.mdoc.result.model) || null,
       readOnly: () => this.editLock(),
@@ -4774,8 +4775,8 @@ export class App {
       apply: (kind, id, targets) => guard(0, () => d.applyProfile(kind, id, targets)),
       users: (kind, id) => (d.result.model ? profileUsers(d.result.model, kind, id) : []),
       say: (note) => this.afterEdit(note),
-    });
-    this.openWindow({ id: 'profiles', title: 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
+    }, sheet);
+    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
     return true;
   }
 

@@ -2785,3 +2785,16 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .pv-targets { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
 .pv-changes { margin: 0; padding-left: 18px; font-size: 12px; }
 .pv-change { font-family: var(--font-mono); }
+
+/* the device configuration window and its coverage sheet (ui/config-window.ts, ui/coverage-view.ts) */
+.cw { display: flex; flex-direction: column; min-width: 0; }
+.cw-tabs { padding: 4px 8px 0; }
+.cov { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 0; }
+.cov-scroll { overflow: auto; max-width: 100%; }
+.cov-cell { all: unset; cursor: pointer; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; white-space: nowrap; }
+.cov-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cov-stated { background: var(--accent-soft); border-color: var(--accent); }
+.cov-none { color: var(--muted); border-style: dashed; }
+.cov-word { color: var(--muted); }
+.cov-na { color: var(--muted); text-align: center; }
+.cov-detail { font-size: 12px; overflow-wrap: anywhere; min-height: 1.4em; }

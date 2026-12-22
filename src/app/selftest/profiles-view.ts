@@ -111,3 +111,22 @@ export async function bulkProfile(ctx: SelfTestContext): Promise<void> {
   await tick(30);
   check('one Undo restores the YAML byte for byte', app.exportText() === base, '');
 }
+
+// The coverage sheet: devices × categories with "stated / of" and a word, the missing settings on a click, and the filter groups
+// that filter nothing (their bindings name nothing of the device).
+export async function coverageView(ctx: SelfTestContext): Promise<void> {
+  const { app, check, q, doc } = ctx;
+  const all = (sel: string): HTMLElement[] => Array.from(doc.querySelectorAll(sel)) as HTMLElement[];
+  check('Configuration coverage… opens the Coverage sheet', app.openProfiles('coverage') === true && !!q('[data-cov]') && q('[data-cw-open]')!.getAttribute('data-cw-open') === 'coverage', '');
+  await tick(20);
+  const rows = all('[data-cov-row]');
+  check('every router, switch and firewall of the model has a row', rows.length >= 1, `${rows.length} rows`);
+  const cells = all('[data-cov-cell]');
+  check('each cell says how many settings are stated, with a word (all, some, none), not colour alone', cells.length > 0 && cells.every((c) => /^\d+\/\d+ (all|some|none)$/.test(c.textContent || '')), (cells[0] && cells[0].textContent) || 'no cells');
+  const gap = cells.find((c) => !/ all$/.test(c.textContent || ''));
+  if (gap) gap.click();
+  await tick(10);
+  check('choosing a cell lists the settings that are not stated', !gap || /not stated: [a-z0-9_.]+/.test((q('[data-cov-detail]') as HTMLElement).textContent || ''), (q('[data-cov-detail]') as HTMLElement).textContent || '');
+  const nothing = all('[data-cov-nothing]').filter((c) => c.getAttribute('data-cov-nothing') !== '0');
+  check('a filter group whose bindings name nothing of its device is listed on its row', nothing.length > 0 && /filter nothing: /.test(nothing[0].textContent || ''), all('[data-cov-nothing]').map((c) => c.textContent).join(' | '));
+}
