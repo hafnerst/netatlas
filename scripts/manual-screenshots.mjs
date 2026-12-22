@@ -304,6 +304,18 @@ async function main() {
       await save('ruleset-editor', around([await page.rect('#modal')], 2), { scale: 0.6, quality: 45 });
       await page.key('Escape', 'Escape', 27);
       await page.settle(150);
+      // the Configuration card of edge1 (edge-router: hardening and core-router profiles), opened on its Management tab, then the Profiles sheet
+      await page.eval(`netatlas.loadExampleNamed('edge-router.yaml'), netatlas.setView('physical'), netatlas.select('device:edge1', true), true`);
+      await page.click('[data-tab="edit"]');
+      await page.settle(250);
+      await page.eval(`(() => { const c = document.querySelector('[data-group="config"]'); if (!c) return false; c.open = true; c.setAttribute('data-auto-open', ''); c.scrollIntoView({ block: 'start' }); return true; })()`);
+      await page.settle(250);
+      await save('config-card', around([await page.rect('[data-group="config"]')], 8), { scale: 0.8, quality: 45 });
+      await page.eval(`netatlas.openProfiles('profiles'), true`);
+      await page.settle(300);
+      await save('profiles-window', around([await page.rect('#toolwin')], 4), { scale: 0.7, quality: 45 });
+      await page.eval(`netatlas.closeToolWindow(), true`);
+      await page.settle(150);
       // a cable's Parts: lab-setup's media converter cable (connector J2 first), the first converter clicked in the diagram
       await page.eval(`netatlas.loadExampleNamed('lab-setup.yaml'), netatlas.setView('physical'), netatlas.select('link:l-mc', true), true`);
       await page.click('[data-tab="edit"]');
