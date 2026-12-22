@@ -96,7 +96,6 @@ The export is refused while any of these holds (each is listed in the dialog, an
 * rows exist but no feature owns them (rows of `communication_matrix` without a `policy`, of `nat_rules` without `services.nat`);
 * a row has an error: a bad cell, an `ingress`, `egress`, `network-interface` or `filter-group` that is no interface, zone or group of the device, a missing or wrong id, or `DENY_REDIRECT` without a physical port in `egress`;
 * an id is used twice in the model;
-* a rule is **still in an earlier form** (a `policy` written as `default` and `rules`, a firewall's `simulation.allow`, the NAT service's `rules`): convert it to rows and review them first;
 * a host name in a row stands for **several addresses** and the row's address names none of them (`s-host: edge2` with `s-ip: 10.1.30.0/24`, while `edge2` has four addresses): the file would not say which one the row means. A row whose address is one of the host's addresses is clear;
 * an inspection's `block` list or a Security gateway's transfer `rules` are written: they act as policy and have no rows, so the file cannot carry them.
 
@@ -107,6 +106,7 @@ Everything else that cannot be written only goes to `not_represented`: a row wit
 The ACL / firewall feature (`policy`), the NAT feature (`nat`) and the two rulesets are written by `src/analysis/device-config-rulesets.ts`, from the model's rows and the rulesets contract (`src/model/ruleset.ts`).
 
 * `policy`: `enabled`, `default_action` (`allow` or `deny`), `stateful` when written, `zones` and `filter_groups` (each with its `bind`: `at` an interface, a zone or `ANY`, and `dir`). `nat`: `enabled`, `inside`, `outside`.
+* A **Layer 2 switch** may have `policy` and `communication_matrix` (never `nat` or `nat_rules`): its rows decide the IP packets it bridges, its ports as `ingress` and `egress`. Its `stateful` is written only when the model writes it; without it a switch is stateless.
 * `communication_matrix` and `nat_rules`: **every row, in the order it was written**: that order is the rules' meaning (the first row that decides wins), so these lists are never sorted. A row is its `id` (`cm-<n>` or `nat-<n>`, unique in the model) and then the contract's fields in the contract's order and spelling: enumerated values in upper case, `ANY` in upper case, everything else as written. **An empty field is left out**: empty is never `ANY` and never a default.
 * **Disabled.** `enabled: false` means the feature does not filter or translate: **its rules must not be applied**. The file still carries all of them, in order, so that enabling the feature again needs no other change. A feature whose `enabled` is missing blocks the export (above).
 * `relation` (the optional link from a row to a relation) is not exported: it is metadata of the model, never matched.

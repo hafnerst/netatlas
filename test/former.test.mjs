@@ -29,6 +29,10 @@ const FILES = {
   'relEndpoint key address': { text: H + DEV() + 'relations:\n  - id: r\n    protocol: ospf\n    endpoints: [{device: a, interface: e0, address: 10.0.0.1}, b:e0]\n', key: 'address', now: 'attrs' },
   'relEndpoint key attrs': { text: H + DEV() + 'relations:\n  - id: r\n    protocol: ospf\n    endpoints: [{device: a, interface: e0, attrs: {x: 1}}, b:e0]\n', key: 'attrs', now: 'attrs' },
   'deviceType value separation_gateway': { text: H + 'devices:\n  - id: a\n    type: separation_gateway\n', value: 'separation_gateway', now: 'security_gateway' },
+  'simulation key allow': { text: H + 'devices:\n  - id: a\n    type: firewall\n    simulation: {allow: "tcp/443"}\n', key: 'allow', now: 'communication_matrix row', sim: true },
+  'policy key default': { text: H + 'devices:\n  - id: a\n    type: router\n    policy: {default: deny}\n', key: 'default', now: 'default_action: allow or deny' },
+  'policy key rules': { text: H + 'devices:\n  - id: a\n    type: router\n    policy: {enabled: true, default_action: deny, rules: [{action: permit}]}\n', key: 'rules', now: "communication_matrix" },
+  'nat key rules': { text: H + 'devices:\n  - id: a\n    type: router\n    interfaces: [{id: i, ip: 10.0.0.1/24}, {id: o, ip: 10.0.1.1/24}]\n    services:\n      nat: {enabled: true, inside: [i], outside: [o], rules: [{type: pat, source: any}]}\n', key: 'rules', now: 'nat_rules' },
   'simulation key default_action': { text: H + 'devices:\n  - id: a\n    type: firewall\n    simulation: {default_action: reject}\n', key: 'default_action', now: 'deny_action', sim: true },
 };
 

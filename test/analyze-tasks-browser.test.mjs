@@ -17,7 +17,7 @@ import { openPage } from '../scripts/cdp.mjs';
 const url = pathToFileURL(join(root, 'build', 'netatlas-test.html')).href;
 const skip = findBrowser() ? false : 'no Chromium-based browser found (set NETATLAS_BROWSER)';
 
-// pc's application asks srv/web over TCP 80; fw denies it (rule 1)
+// pc's application asks srv/web over TCP 80; fw denies it (row cm-1)
 const APP = `netatlas: 1
 title: Analyze tasks
 devices:
@@ -29,11 +29,10 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
-    policy:
-      default: permit
-      rules:
-        - {action: deny, proto: tcp, dport: 80}
-        - {action: permit, proto: icmp}
+    policy: {enabled: true, default_action: allow, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "80", p-type: TCP, dir: UNI, action: DENY, ingress: ANY, egress: ANY, description: no web, filter-group: all, source: test}
+      - {id: cm-2, s-host: ANY, s-ip: ANY, d-host: ANY, d-ip: ANY, p-type: ICMP, p-option-type: ANY, p-option-code: ANY, dir: UNI, action: ACCEPT, ingress: ANY, egress: ANY, description: ping, filter-group: all, source: test}
   - id: srv
     type: server
     interfaces: [{id: eth0, ip: 10.0.2.10/24}]

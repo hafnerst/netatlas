@@ -6,7 +6,7 @@
 // aliases and the one-interface case stay as they were.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, model } from './helpers.mjs';
+import { load, model, rowPolicy } from './helpers.mjs';
 
 const C = load('analysis/communication.js');
 const I = load('analysis/comm-identity.js');
@@ -23,12 +23,7 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: [10.0.1.1/24, "fd00:1::1/64"]}, {id: out, ip: [10.9.0.1/24, "fd00:9::1/64"]}]
-    policy:
-      default: deny
-      rules:
-        - {action: permit, source: 10.0.1.11, proto: tcp, dport: 80}
-        - {action: permit, source: "fd00:1::11", proto: tcp, dport: 80}
-  - id: srv
+${rowPolicy('deny', [{ 's-ip': '10.0.1.11/32', 'p-type': 'TCP', 'd-port': '80', action: 'ACCEPT' }, { 's-ip': '"fd00:1::11/128"', 'p-type': 'TCP', 'd-port': '80', action: 'ACCEPT' }])}  - id: srv
     type: server
     simulation: {listening: "tcp/80"}
     interfaces: [{id: eth0, ip: [10.9.0.10/24, "fd00:9::10/64"]}]

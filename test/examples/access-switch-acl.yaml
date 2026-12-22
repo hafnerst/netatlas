@@ -1,0 +1,104 @@
+# NetAtlas example: an access switch with ACL rules. acc1 is a Layer 2
+# switch: its policy and communication matrix decide the IP traffic it
+# bridges between its ports (the ports are the rows' ingress and egress;
+# ARP, STP and other non-IP frames are not filtered). The office PCs may
+# print (IPP, TCP 631) and reach the file server (SMB, TCP 445); the guest
+# port reaches the uplink only; anything else between the ports is denied.
+# The switch is stateless (its default): each row is BI so that the answers
+# pass. The ACL is evaluated by Trace path, the checks and the simulation
+# alike.
+netatlas: 1
+title: Access switch ACL
+networks:
+  - {id: office, cidr: 10.20.0.0/24, vlan: 10}
+devices:
+  - id: acc1
+    type: switch
+    igmp_mld_snooping: {10: enabled}
+    interfaces:
+      - {id: Gi1/0/1, vlans: 10, description: office PC}
+      - {id: Gi1/0/2, vlans: 10, description: office PC}
+      - {id: Gi1/0/3, vlans: 10, description: guest}
+      - {id: Gi1/0/10, vlans: 10, description: printer}
+      - {id: Gi1/0/48, vlans: 10, description: uplink}
+    policy:
+      enabled: true
+      default_action: deny
+      zones:
+        - {name: office, interfaces: [Gi1/0/1, Gi1/0/2]}
+      filter_groups:
+        - name: all
+          bind:
+            - {at: ANY, dir: in}
+    communication_matrix:
+      - id: cm-1
+        s-host: office
+        s-ip: 10.20.0.0/24
+        s-port: ANY
+        d-host: printer
+        d-ip: 10.20.0.10/32
+        d-port: "631"
+        p-type: TCP
+        dir: BI
+        action: ACCEPT
+        ingress: office
+        egress: Gi1/0/10
+        description: office PCs print
+        filter-group: all
+        source: office network plan
+      - id: cm-2
+        s-host: office
+        s-ip: 10.20.0.0/24
+        s-port: ANY
+        d-host: files
+        d-ip: 10.20.0.5/32
+        d-port: "445"
+        p-type: TCP
+        dir: BI
+        action: ACCEPT
+        ingress: office
+        egress: Gi1/0/48
+        description: office PCs reach the file server
+        filter-group: all
+        source: office network plan
+      - id: cm-3
+        s-host: guest
+        s-ip: 10.20.0.30/32
+        d-host: ANY
+        d-ip: ANY
+        p-type: IPV4
+        dir: BI
+        action: ACCEPT
+        ingress: Gi1/0/3
+        egress: Gi1/0/48
+        description: the guest port to the uplink only
+        filter-group: all
+        source: office network plan
+  - id: pc1
+    type: endpoint
+    interfaces:
+      - {id: eth0, ip: 10.20.0.21/24}
+  - id: pc2
+    type: endpoint
+    interfaces:
+      - {id: eth0, ip: 10.20.0.22/24}
+  - id: guest
+    type: endpoint
+    interfaces:
+      - {id: eth0, ip: 10.20.0.30/24}
+  - id: printer
+    type: server
+    simulation: {listening: tcp/631}
+    interfaces:
+      - {id: eth0, ip: 10.20.0.10/24}
+  - id: files
+    type: server
+    simulation: {listening: tcp/445}
+    interfaces:
+      - {id: eth0, ip: 10.20.0.5/24}
+links:
+  - {id: l1, a: "acc1:Gi1/0/1", b: "pc1:eth0", medium: copper}
+  - {id: l2, a: "acc1:Gi1/0/2", b: "pc2:eth0", medium: copper}
+  - {id: l3, a: "acc1:Gi1/0/3", b: "guest:eth0", medium: copper}
+  - {id: l4, a: "acc1:Gi1/0/10", b: "printer:eth0", medium: copper}
+  - {id: l5, a: "acc1:Gi1/0/48", b: "files:eth0", medium: copper}

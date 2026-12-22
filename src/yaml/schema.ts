@@ -27,8 +27,7 @@ export const SCHEMA = {
   monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
   proxy: ['mode', 'listener', 'upstream', 'upstream_port'],
   load_balancing: ['virtual_address', 'port', 'backends', 'algorithm', 'snat'],
-  nat: ['enabled', 'inside', 'outside', 'rules'],
-  natRule: ['type', 'source', 'to', 'port', 'to_port', 'protocol'],
+  nat: ['enabled', 'inside', 'outside'],
   wireless_controller: ['aps'],
   storage: ['protocols'],
   mqtt_broker: ['port', 'retry_interval'],
@@ -99,9 +98,7 @@ export const SCHEMA = {
   expAction: ['id', 'at', 'after', 'do', 'target', 'to', 'service', 'group', 'count', 'interval', 'port', 'size', 'for'],
   expObserve: ['id', 'at', 'after', 'within', 'of', 'target', 'to', 'service', 'group', 'family', 'protocol', 'topic', 'min', 'expect'],
   /** a device's network policy (`policy:`, model/net-policy.ts), its rules and zones */
-  /** (`default` and `rules` are the earlier form, read through model/ruleset-migrate.ts) */
-  netPolicy: ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups', 'default', 'rules'],
-  policyRule: ['name', 'action', 'source', 'destination', 'proto', 'sport', 'dport', 'in', 'out', 'from_zone', 'to_zone'],
+  netPolicy: ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups'],
   policyZone: ['name', 'interfaces'],
   /** a rule group of a policy (`filter_groups`) and where it applies */
   filterGroup: ['name', 'bind'],
@@ -149,12 +146,13 @@ export type SchemaKind = keyof typeof SCHEMA;
  * "Upgrading" notes of CHANGELOG.md; the model format stays `netatlas: 1`, with no conversion of old files.
  *
  *   scope  where the key is: 'top', 'device', 'interface' (also logical interfaces), 'linkEnd', 'relation',
- *          'relEndpoint', a device's simulation attributes ('simulation'), or the device's 'type' value ('deviceType')
+ *          'relEndpoint', a device's simulation attributes ('simulation'), its `policy` ('policy'), its NAT
+ *          service ('nat'), or the device's 'type' value ('deviceType')
  *   since  the release whose CHANGELOG section describes the removal
  *   now    what to write instead (shown in parentheses after the unknown key or type)
  */
 export interface Former {
-  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType' | 'simulation';
+  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType' | 'simulation' | 'policy' | 'nat';
   kind: 'key' | 'value';
   old: string;
   now: string;
@@ -180,6 +178,10 @@ export const FORMER: Former[] = [
   { scope: 'relEndpoint', kind: 'key', old: 'attrs', since: '0.1.2', now: 'a relation\'s endpoint is a device or "device:interface"; put other data in the relation\'s "attrs:"' },
   { scope: 'deviceType', kind: 'value', old: 'separation_gateway', since: '0.1.3', now: 'renamed "security_gateway" in 0.1.3' },
   { scope: 'simulation', kind: 'key', old: 'default_action', since: '0.1.13', now: 'renamed "deny_action" (drop or reject: how a firewall answers what its policy denies); default_action is now the policy\'s allow or deny' },
+  { scope: 'policy', kind: 'key', old: 'default', since: '0.1.13', now: 'write default_action: allow or deny (permit is allow)' },
+  { scope: 'policy', kind: 'key', old: 'rules', since: '0.1.13', now: 'the rules are rows of the device\'s communication_matrix (each with its id, s-ip, d-ip, ports, p-type, dir, action, ingress, egress, filter-group …): see FORMAT.md, Rulesets' },
+  { scope: 'nat', kind: 'key', old: 'rules', since: '0.1.13', now: 'the NAT rules are rows of the device\'s nat_rules (nat-type SNAT or DNAT, nat-ip, translation-ip, p-type, ports, network-interface): see FORMAT.md, Rulesets' },
+  { scope: 'simulation', kind: 'key', old: 'allow', since: '0.1.13', now: 'a firewall\'s allow list is gone: write a policy (enabled, default_action) with a communication_matrix row per permitted service' },
 ];
 
 /** What replaced a removed key or value (see FORMER), or undefined. */

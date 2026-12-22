@@ -27,7 +27,7 @@ import { APP_PARAMS } from '../model/applications';
 import { IFACE_RE, Issue, LoadResult, loadModel, scalarText, validate } from '../validation/validate';
 import { SCHEMA } from '../yaml/schema';
 import { MAX_LEGS, MAX_PARTS, MIN_LEGS, PART_KINDS, partName } from '../model/cable-parts';
-import { RULESET_KINDS, RulesetKind, nextId, parseRowId } from '../model/ruleset';
+import { RULESET_KINDS, RulesetKind, RulesetRow, nextId, parseRowId, rowKeys } from '../model/ruleset';
 import type { PartKind } from '../model/types';
 import { flowText } from '../yaml/write';
 import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, mapNode, nullNode, numNode, seqNode, strNode } from '../yaml/parse';
@@ -875,7 +875,6 @@ export class ModelDoc {
     if (path.length === 3 && path[0] === 'devices' && path[2] === 'policy') return 'netPolicy';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'actions') return 'expAction';
     if (path.length === 4 && typeof path[3] === 'number' && path[0] === 'experiments' && path[2] === 'observe') return 'expObserve';
-    if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'rules') return 'policyRule';
     if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'zones') return 'policyZone';
     if (path.length === 5 && typeof path[4] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'filter_groups') return 'filterGroup';
     if (path.length === 7 && typeof path[6] === 'number' && path[0] === 'devices' && path[2] === 'policy' && path[3] === 'filter_groups' && path[5] === 'bind') return 'filterBind';
@@ -919,7 +918,6 @@ export class ModelDoc {
         proxy: 'proxy',
         load_balancing: 'load_balancing',
         nat: 'nat',
-        'nat/rules/#': 'natRule',
         wireless_controller: 'wireless_controller',
         storage: 'storage',
         'applications/#': 'application',
@@ -2309,6 +2307,56 @@ export class ModelDoc {
       }
     });
     return todo.length;
+  }
+
+  /** A ruleset row as a block mapping in the contract's key order; empty cells are left out. */
+  private rowNode(kind: RulesetKind, row: RulesetRow): YMap {
+    const entries: Array<[string, YNode]> = [];
+    for (const k of rowKeys(kind)) {
+      const v = row[k];
+      if (v === undefined || v === '') continue;
+      entries.push([k, strNode(v)]);
+    }
+    return mapNode(entries);
+  }
+
+  /** The policy of a device, created when it has none: enabled, the default action given, and the filter group `all` bound ANY in. */
+  private ensurePolicy(devIndex: number, def: 'allow' | 'deny'): Path {
+    const pp: Path = ['devices', devIndex, 'policy'];
+    if (!this.get(pp)) {
+      const group = mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true);
+      this.setAt(pp, mapNode([['enabled', boolNode(true)], ['default_action', strNode(def)], ['filter_groups', seqNode([group])]]), this.orderFor(['devices', devIndex]));
+    }
+    return pp;
+  }
+
+  /** The filter group `all` (bound ANY in) that proposed rows name, added to a policy that has not got it. */
+  private ensureAllGroup(pp: Path): void {
+    const gl = this.get(pp.concat('filter_groups'));
+    if (gl && gl.kind === 'seq' && gl.items.some((g) => g.kind === 'map' && scalarText((g.entries.get('name') || { value: strNode('') }).value) === 'all')) return;
+    const list = this.ensureSeq(pp.concat('filter_groups'), false, KEY_ORDER.netPolicy);
+    list.items.push(mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true));
+  }
+
+  /**
+   * Rows proposed from the relations through a firewall (analysis/relation-rows.ts), the ones the user accepted:
+   * appended to its communication matrix with new ids; a firewall without a policy gets one (enabled, default deny,
+   * the group `all`). One undo step; returns how many rows.
+   */
+  addProposedRows(devIndex: number, rows: RulesetRow[]): number {
+    if (!rows.length) return 0;
+    return this.change('Add rows from relations', () => {
+      const pp = this.ensurePolicy(devIndex, 'deny');
+      this.ensureAllGroup(pp);
+      const ids = this.rulesetIds();
+      const list = this.ensureSeq(['devices', devIndex, 'communication_matrix'], false, KEY_ORDER.device);
+      for (const r of rows) {
+        const id = nextId('communication_matrix', ids);
+        ids.push(id);
+        list.items.push(this.rowNode('communication_matrix', { ...r, id }));
+      }
+      return rows.length;
+    });
   }
 
   /** A copied device's rows get new ids (ids are unique in the model). */

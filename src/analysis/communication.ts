@@ -31,6 +31,7 @@
  * a TCP session or a stateful return decision is not evaluated (said so, and
  * the simulation is offered for it, never started). Pure and deterministic.
  */
+import { filtersBridged, policyKind } from './policy';
 import { modelKind, ordered, reachRank, sourceRank } from './endpoint-order';
 import { AppInstance, AppProfile, appFamily, appProfile, topicMatches } from '../model/applications';
 import { parseAddress } from '../model/ip';
@@ -534,7 +535,8 @@ function policyLayer(model: Model, t: Trace, o: TraceOutcome, svc: TraceService 
     }
     for (const h of p.hops) for (const l2 of h.l2) {
       const d = model.index.devices.get(l2);
-      if (d && (capabilities(d).securityGateway || (capabilities(d).inspection && inspectionList(model, l2).length))) filters.add(l2);
+      if (d && (capabilities(d).securityGateway || (capabilities(d).inspection && inspectionList(model, l2).length) || (filtersBridged(d) && policyKind(model, d)))) filters.add(l2);
+      // (a Layer 2 switch's decision is said in the hop that crosses it)
     }
   }
   if (!filters.size) return { id: 'policy', verdict: 'satisfied', text: 'No modeled policy on the path', detail: [], refs: [] };

@@ -91,16 +91,16 @@ test('a disabled feature keeps its rules and says enabled: false; a feature that
   assert.ok(DC.buildDeviceConfig(validate.loadModel(unstatedNat).model, 'edge1').blockers.some((b) => b.what === 'nat.enabled'));
 });
 
-test('blockers: no default action, an earlier form, a row with an error, a host name that stands for several addresses, the inspection and separation rules', () => {
+test('blockers: no default action, a removed rule key, a row with an error, a host name that stands for several addresses, the inspection and separation rules', () => {
   const blockers = (text, id = 'edge1', errors) => {
     const r = validate.loadModel(text);
     return DC.buildDeviceConfig(r.model, id, { errors: errors || DC.deviceErrors(r.errors, r.model.devices.map((d) => d.id), id) }).blockers.map((b) => b.what + ' | ' + b.why);
   };
   assert.ok(blockers(EDGE.replace('      default_action: deny\n', '')).some((b) => /default_action|default action/.test(b)));
-  // the earlier form of a policy
+  // a rule key of 0.1.12: refused by validation, so the device's model error blocks
   const legacy = EDGE.replace(/    policy:\n[\s\S]*?\n    nat_rules:\n[\s\S]*?\n  - id: edge2/, "    policy:\n      default: deny\n      rules:\n        - {action: permit, proto: tcp, dport: '443'}\n  - id: edge2");
   assert.notEqual(legacy, EDGE);
-  assert.ok(blockers(legacy).some((b) => /earlier form/.test(b)), JSON.stringify(blockers(legacy)));
+  assert.ok(blockers(legacy).some((b) => /^model \| .*unknown key \\?"rules\\?"/.test(b)), JSON.stringify(blockers(legacy)));
   // a row with an error: the model's error and the row's own problem both block
   const bare = EDGE.replace('d-ip: 10.1.30.10/32\n        d-port: "443"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT_LOG', 'd-ip: 10.1.30.10\n        d-port: "443"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT_LOG');
   assert.notEqual(bare, EDGE);

@@ -24,10 +24,9 @@ devices:
   - id: fw
     type: firewall
     interfaces: [{id: in, ip: 10.0.1.1/24}, {id: out, ip: 10.0.2.1/24}]
-    policy:
-      default: permit
-      rules:
-        - {action: deny, proto: tcp, dport: 80}
+    policy: {enabled: true, default_action: allow, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}
+    communication_matrix:
+      - {id: cm-1, s-host: ANY, s-ip: ANY, s-port: ANY, d-host: ANY, d-ip: ANY, d-port: "80", p-type: TCP, dir: UNI, action: DENY, ingress: ANY, egress: ANY, description: no web, filter-group: all, source: test}
   - id: srv
     type: server
     interfaces: [{id: eth0, ip: 10.0.2.10/24}]

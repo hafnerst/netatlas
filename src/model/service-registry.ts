@@ -67,8 +67,6 @@ export interface SvcList {
   /** what one entry is called ("rule", "network") */
   item: string;
   required?: boolean;
-  /** an earlier form, still read (for its conversion) but no longer edited: what replaced it */
-  legacy?: string;
   params: SvcParam[];
 }
 
@@ -247,22 +245,6 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
       { key: 'enabled', label: 'Enabled', type: 'bool', help: 'Yes: its NAT rules are applied; no: nothing is translated (the rules are kept); empty: not stated, not simulated.' },
       { key: 'inside', label: 'Inside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the private side.' },
       { key: 'outside', label: 'Outside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the public side.' },
-    ],
-    lists: [
-      {
-        key: 'rules',
-        label: 'Rules',
-        item: 'rule',
-        legacy: 'the device’s nat_rules',
-        params: [
-          { key: 'type', label: 'Type', type: 'enum', required: true, options: [{ id: 'pat', label: 'PAT (source, many to one)' }, { id: 'snat', label: 'Source NAT' }, { id: 'dnat', label: 'Destination NAT (port forward)' }], help: 'What it translates.' },
-          { key: 'source', label: 'Source', type: 'prefix', required: (v) => v.type !== 'dnat', when: (v) => v.type !== 'dnat', help: 'The inside addresses it translates (a prefix or any).', placeholder: '192.168.1.0/24' },
-          { key: 'to', label: 'Translated to', type: 'address', required: (v) => v.type === 'snat' || v.type === 'dnat', help: 'The new address (PAT: the outside interface’s if empty).' },
-          { key: 'port', label: 'Port', type: 'port', ...PORT, required: (v) => v.type === 'dnat', when: (v) => v.type === 'dnat', help: 'The outside port it forwards (destination NAT).' },
-          { key: 'to_port', label: 'To port', type: 'port', ...PORT, when: (v) => v.type === 'dnat', help: 'The inside port (the same if empty).' },
-          { key: 'protocol', label: 'Protocol', type: 'enum', required: (v) => v.type === 'dnat', when: (v) => v.type === 'dnat', options: [{ id: 'tcp', label: 'TCP' }, { id: 'udp', label: 'UDP' }], help: 'TCP or UDP.' },
-        ],
-      },
     ],
   },
   {
