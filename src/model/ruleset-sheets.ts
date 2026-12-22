@@ -22,7 +22,8 @@ import { Device } from './types';
 import { csvFile, csvRoundTrips, CSV_LIMITS, parseCsv } from './rules-csv';
 import { ID_COLUMN, idCell, IdCellRead, isIdHeader, parseIdCell, parseScopeHeader, rowHash, scopeHeader, ScopeRead } from './sheet-ids';
 import { Cell, cellRef, readXlsx, XLSX_LIMITS } from './xlsx-read';
-import { LegendSpec, SheetColumn, SheetSpec, xlsxBytes } from './xlsx-write';
+import { colName, SheetColumn, SheetSpec, SheetWarning, workbookBytes, XLSX_LIST_ROWS } from './xlsx-write';
+import { documentModuleSource, vbaProjectBin } from './vba-project';
 
 /** A ruleset to export: its rows in authored order, and whether it is all of them. */
 export interface RulesetExport {
@@ -41,15 +42,9 @@ export const HEADER_VARIANTS: { readonly [spelling: string]: string } = {
   'max latency': 'max-latency',
 };
 
-/**
- * A device's ruleset as an export (Device.commMatrix / natRules, as written, in order), or why it can't be
- * exported yet: earlier rule forms not converted (ruleset-migrate: the converter writes them as rows first).
- * `only`: the row ids of a selection (in the device's order).
- */
-export function rulesetExportOf(dev: Device, kind: RulesetKind, only?: readonly string[]): RulesetExport | { error: string } {
+/** A device's ruleset as an export (Device.commMatrix / natRules, as written, in order). `only`: the row ids of a selection (in the device's order). */
+export function rulesetExportOf(dev: Device, kind: RulesetKind, only?: readonly string[]): RulesetExport {
   const rows = (kind === 'communication_matrix' ? dev.commMatrix : dev.natRules) || [];
-  const legacy = dev.legacy ? (kind === 'communication_matrix' ? dev.legacy.cm : dev.legacy.nat) : [];
-  if (legacy.length) return { error: `${dev.id}'s ${kind} is still in an earlier form (${legacy.map((m) => m.from).join(', ')}): convert it to rows first.` };
   if (!only) return { kind, device: dev.id, rows: rows.slice() };
   const want = new Set(only);
   return { kind, device: dev.id, rows: rows.filter((r) => want.has(cellText(r.id))), selectionOf: rows.length };
@@ -88,39 +83,154 @@ const width = (c: Column): number => (c.id === 'description' || c.id === 'Commen
 /** A column's legend text as one note. */
 export const legendNote = (c: Column): string => `${c.legend.meaning}.\nValues: ${c.legend.values}.\nEmpty: ${c.legend.empty}.`;
 
-/** The read-only legend sheet: every field of both rulesets. */
-export function legendSheet(): LegendSpec {
-  const rows: string[][] = [];
-  for (const kind of RULESET_KINDS) for (const c of COLUMNS[kind]) rows.push([kind, c.id, c.legend.meaning, c.legend.values, c.legend.empty]);
-  rows.push(['both', ID_COLUMN, 'NetAtlas\'s id of the row and a fingerprint of it at export (<id>@<8 hex digits>); its header says what was exported. Keep it as it is; leave it empty in a new row', '<id>@<8 hex digits>', 'a new row']);
-  return {
-    name: 'legend',
+/** What the reserved last column is, for its header note, the Legend sheet, the CSV docs and the import dialog. */
+export const ID_NOTE =
+  'Filled by NetAtlas: leave it blank for new rows. It holds the row\'s id and a fingerprint of the row at export (<id>@<8 hex digits>), so an import updates the right row and sees what changed since; the header says what was exported (all rows or a selection). Never edit it; copying a row copies it too, and the import then asks.';
+
+/** One example value per field, for the Legend sheet (the contract's legend texts say what a field means; these show it). */
+export const LEGEND_EXAMPLES: { readonly [kind in RulesetKind]: { readonly [column: string]: string } } = {
+  communication_matrix: {
+    's-host': 'web-1',
+    's-ip': '10.1.0.0/24',
+    's-port': 'ANY',
+    'd-host': 'db-1',
+    'd-ip': '10.2.0.5/32',
+    'd-port': '5432',
+    'p-type': 'TCP',
+    'p-option-type': '8 (ICMP only)',
+    'p-option-code': '0 (ICMP only)',
+    dir: 'UNI',
+    action: 'ACCEPT',
+    ingress: 'inside',
+    egress: 'ANY',
+    description: 'web servers to the database',
+    priority: 'HIGH',
+    'filter-group': 'inbound',
+    bandwith: '100',
+    'max-latency': '20',
+    source: 'CHG-1234',
+    Comment: 'reviewed 2026-12',
+  },
+  nat_rules: {
+    'nat-type': 'DNAT',
+    's-host': 'internet',
+    'd-host': 'web-1',
+    'nat-ip': '203.0.113.5',
+    'translation-ip': '10.1.0.10',
+    'p-type': 'TCP',
+    'nat-port': '443',
+    'translation-port': '8443',
+    'network-interface': 'eth0',
+    Comment: 'published shop',
+  },
+};
+
+/** The defined name over a column's list on the Defines sheet ("p-type" → "NA_p_type"). */
+export const definesName = (column: string): string => 'NA_' + column.replace(/[^A-Za-z0-9]/g, '_');
+
+/** The Table's, the list sheets' and the macros' fixed names. */
+export const WORKBOOK_NAMES = { table: 'NetAtlasRules', defines: 'Defines', legend: 'Legend', sheetCode: 'NetAtlasSheet', definesCode: 'NetAtlasDefines', legendCode: 'NetAtlasLegend', checks: 'NetAtlasChecks' };
+
+/**
+ * The conditional-formatting warnings of a ruleset sheet: what formulas can check, built from the contract's
+ * column layout (fixed code: never model text). An empty cell that should be filled in on a row that has
+ * something (applicability as the contract's `applies`), a value of an enumerated column that is not in its
+ * Defines list (case-insensitive, as import reads it), and a value in a field that does not apply. Address,
+ * port and number grammar is the macro's (and the import's) job.
+ */
+export function sheetWarnings(kind: RulesetKind, lastRow: number): SheetWarning[] {
+  const cols = COLUMNS[kind];
+  const at = (id: string): string => colName(cols.findIndex((c) => c.id === id));
+  const filled = `COUNTA($A2:$${colName(cols.length - 1)}2)>0`;
+  const blank = (x: string): string => `LEN(TRIM(${x}2))=0`;
+  const some = (x: string): string => `LEN(TRIM(${x}2))>0`;
+  const is = (x: string, v: string): string => `UPPER(TRIM($${x}2))="${v}"`;
+  const out: SheetWarning[] = [];
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    const x = colName(i);
+    const sqref = `${x}2:${x}${lastRow}`;
+    const add = (formula: string): void => {
+      out.push({ sqref, formula });
+    };
+    // where the field applies (ruleset.ts applies): a formula, or null for always
+    let applies: string | null = null;
+    if (kind === 'communication_matrix') {
+      const p = at('p-type');
+      if (c.id === 'p-option-type' || c.id === 'p-option-code') applies = is(p, 'ICMP');
+      if (c.id === 's-port' || c.id === 'd-port') applies = `OR(LEN(TRIM($${p}2))=0,COUNTIF(${definesName('p-type')},TRIM($${p}2))=0,${is(p, 'TCP')},${is(p, 'UDP')},${is(p, 'SCTP')})`;
+    } else if (c.id === 'nat-port' || c.id === 'translation-port') applies = `NOT(${is(at('nat-type'), 'SNAT')})`;
+    // an SNAT's nat-ip may stay empty (a PAT, decided against the model on import): no formula warning then
+    const emptyOk = kind === 'nat_rules' && c.id === 'nat-ip' ? `NOT(${is(at('nat-type'), 'SNAT')})` : null;
+    if (c.empty === 'warn') add(`AND(${[filled, blank(x)].concat(applies ? [applies] : [], emptyOk ? [emptyOk] : []).join(',')})`);
+    if (applies) add(`AND(${some(x)},NOT(${applies}))`);
+    if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}2))=0)`);
+  }
+  return out;
+}
+
+/** Fixed VBA of the ruleset sheet's document module: every change goes to the checks module (model/ruleset-vba.ts). */
+export const SHEET_MODULE_CODE = 'Private Sub Worksheet_Change(ByVal Target As Range)\r\n    NetAtlasChecks.NetAtlasCheckRange Target\r\nEnd Sub\r\n';
+
+/**
+ * The workbook of one ruleset: its sheet (named by the kind) as an Excel Table with the contract's columns and
+ * the netatlas-id column, dropdowns from the Defines sheet, warnings by conditional formatting, header notes from
+ * the legend; a protected Defines sheet (the allowed values) and a protected Legend sheet (every column, with an
+ * example). `vbaSource`: the checks module's source (model/ruleset-vba.ts vbaModuleSource): a macro-enabled
+ * workbook (.xlsm) whose sheet checks each changed cell like the web app.
+ */
+export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {}): { bytes: Uint8Array } | { error: string } {
+  const kind = e.kind;
+  const t = rulesetTable(e);
+  if ('error' in t) return t;
+  const N = WORKBOOK_NAMES;
+  const cols = COLUMNS[kind];
+  const enums = cols.filter((c) => c.kind === 'enum');
+  const lastRow = Math.max(XLSX_LIST_ROWS, t.rows.length) + 1;
+  const columns: SheetColumn[] = cols.map((c) => ({ header: c.id, note: legendNote(c), mono: c.mono, width: width(c), ...(c.kind === 'enum' ? { listName: definesName(c.id) } : {}) }));
+  columns.push({ header: t.header[t.header.length - 1], note: ID_NOTE, mono: true, width: 24 });
+  const macro = opts.vbaSource !== undefined;
+  const data: SheetSpec = { name: kind, columns, rows: t.rows, idColumn: true, table: N.table, warnings: sheetWarnings(kind, lastRow), formatRows: lastRow - 1, ...(macro ? { codeName: N.sheetCode } : {}) };
+  // Defines: one column per enumerated field, its header the field's id
+  const longest = Math.max(...enums.map((c) => (c.values as readonly string[]).length));
+  const defines: SheetSpec = {
+    name: N.defines,
+    columns: enums.map((c) => ({ header: c.id, mono: true, width: 18, note: `The values ${c.id} takes (the dropdown's list). Read-only.` })),
+    rows: Array.from({ length: longest }, (_, r) => enums.map((c) => (c.values as readonly string[])[r] || '')),
+    protect: true,
+    ...(macro ? { codeName: N.definesCode } : {}),
+  };
+  const names = enums.map((c, i) => ({ name: definesName(c.id), ref: `${N.defines}!$${colName(i)}$2:$${colName(i)}$${(c.values as readonly string[]).length + 1}` }));
+  const legendRows = cols.map((c) => [c.id, c.legend.meaning, c.legend.values, c.legend.empty, LEGEND_EXAMPLES[kind][c.id] || '']);
+  legendRows.push([ID_COLUMN, ID_NOTE, '<id>@<8 hex digits>, or empty', 'a new row (NetAtlas gives it an id)', 'cm-12@3fa9c2d1']);
+  const legend: SheetSpec = {
+    name: N.legend,
     columns: [
-      { header: 'ruleset', width: 22 },
       { header: 'field', width: 18, mono: true },
       { header: 'what it means', width: 70 },
       { header: 'values', width: 36 },
-      { header: 'empty', width: 24 },
+      { header: 'empty', width: 28 },
+      { header: 'example', width: 22, mono: true },
     ],
-    rows,
+    rows: legendRows,
+    protect: true,
+    ...(macro ? { codeName: N.legendCode } : {}),
   };
-}
-
-/** The workbook of one device's rulesets (each at most once, in contract order), with the legend sheet. */
-export function rulesetXlsx(sets: RulesetExport[]): { bytes: Uint8Array } | { error: string } {
-  const sheets: SheetSpec[] = [];
-  for (const kind of RULESET_KINDS) {
-    const e = sets.filter((s) => s.kind === kind);
-    if (e.length > 1) return { error: `The workbook can hold one ${kind}.` };
-    if (!e.length) continue;
-    const t = rulesetTable(e[0]);
-    if ('error' in t) return t;
-    const columns: SheetColumn[] = COLUMNS[kind].map((c) => ({ header: c.id, note: legendNote(c), mono: c.mono, width: width(c), list: c.values }));
-    columns.push({ header: t.header[t.header.length - 1], note: 'NetAtlas\'s id of the row and its fingerprint at export. Keep it; leave it empty in a new row. The header says what was exported (all rows, or a selection).', mono: true, width: 22 });
-    sheets.push({ name: kind, columns, rows: t.rows, idColumn: true });
+  let vba: Uint8Array | undefined;
+  if (macro) {
+    try {
+      vba = vbaProjectBin([
+        { name: 'ThisWorkbook', type: 'document', source: documentModuleSource('ThisWorkbook', 'workbook', '') },
+        { name: N.sheetCode, type: 'document', source: documentModuleSource(N.sheetCode, 'sheet', SHEET_MODULE_CODE) },
+        { name: N.definesCode, type: 'document', source: documentModuleSource(N.definesCode, 'sheet', '') },
+        { name: N.legendCode, type: 'document', source: documentModuleSource(N.legendCode, 'sheet', '') },
+        { name: N.checks, type: 'standard', source: opts.vbaSource as string },
+      ]);
+    } catch (err) {
+      return { error: `The macros could not be written: ${err instanceof Error ? err.message : String(err)}` };
+    }
   }
-  if (!sheets.length) return { error: 'Nothing to export.' };
-  return xlsxBytes(sheets, legendSheet());
+  return workbookBytes({ sheets: [data, defines, legend], names, ...(vba ? { vba, codeName: 'ThisWorkbook' } : {}) });
 }
 
 // ------------------------------------------------------------------ import

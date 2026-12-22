@@ -20,6 +20,10 @@ export const SHEET_TOKENS = {
   border: '#d0d7de',
   /** the netatlas-id column's text */
   muted: '#5f6879',
+  /** a warning's text (conditional formatting, the macros' marks) */
+  warn: '#a85200',
+  /** a warning's fill */
+  'an-soft': '#fff4e6',
 } as const;
 
 /** The fonts: the body's, and the monospaced one of addresses, ports and ids (the mono stack's first font Excel and LibreOffice have). */

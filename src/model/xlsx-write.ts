@@ -1,7 +1,8 @@
 /**
- * The ruleset workbook (.xlsx), written without a dependency: OOXML parts
- * in a deflated zip (model/zip.ts), the same input always giving the same
- * bytes (no document properties, no time stamps).
+ * Spreadsheet workbooks (.xlsx, and .xlsm with a VBA project), written
+ * without a dependency: OOXML parts in a deflated zip (model/zip.ts), the
+ * same input always giving the same bytes (no document properties, no time
+ * stamps).
  *
  *  - Every cell is an inline string, never a formula: what a cell holds is
  *    the text as written, so nothing in it can run in a spreadsheet and no
@@ -12,15 +13,20 @@
  *    (so rows typed in later are text too): a spreadsheet then keeps
  *    "80,443" or "1-12" as typed instead of turning them into a number or a
  *    date.
- *  - A frozen header row with an AutoFilter, list validations for the
- *    enumerated columns (a warning, not a refusal: import checks every value
- *    again), the legend text of each column as a note on its header cell,
- *    and a read-only `legend` sheet (protected without a password: a
- *    convenience, not protection; import ignores both).
+ *  - A data sheet can be an Excel Table (banded rows in the NetAtlas table
+ *    style, its own filter buttons), with a frozen header row, notes on the
+ *    header cells, dropdowns (an inline list, or a defined name over a list
+ *    sheet), and warnings by conditional formatting: formulas the caller
+ *    gives, written as given (fixed code from the caller's column layout,
+ *    never model text), shown with the warning fill.
+ *  - A sheet can be protected (read-only, no password: a convenience, not
+ *    protection).
+ *  - With a VBA project (model/vba-project.ts) the workbook is
+ *    macro-enabled (.xlsm): its content type, the project part and the code
+ *    names that tie the sheets to their document modules.
  *  - The NetAtlas Light theme's colours (model/sheet-look.ts).
  *
- * The columns, their notes and their lists are parameters: the field
- * contract lives in its own module. DOM-free.
+ * DOM-free.
  */
 import { argb, SHEET_FONTS, SHEET_TOKENS } from './sheet-look';
 import { zipFiles, ZipFile } from './zip';
@@ -33,8 +39,16 @@ export interface SheetColumn {
   mono?: boolean;
   /** width in characters (default 16) */
   width?: number;
-  /** the closed list of values a cell takes (a dropdown) */
+  /** a dropdown of these values (inline: at most 255 characters with the commas) */
   list?: readonly string[];
+  /** a dropdown of the cells a defined name covers (wins over `list`) */
+  listName?: string;
+}
+
+/** A warning by conditional formatting: where, and the formula (relative to the range's top-left cell) that is true for a cell to warn about. */
+export interface SheetWarning {
+  sqref: string;
+  formula: string;
 }
 
 export interface SheetSpec {
@@ -44,26 +58,44 @@ export interface SheetSpec {
   rows: string[][];
   /** the last column is the reserved netatlas-id column (its own muted style) */
   idColumn?: boolean;
+  /** an Excel Table over the header and rows: its name (a valid name, unique in the workbook) */
+  table?: string;
+  /** read-only (sheet protection without a password) */
+  protect?: boolean;
+  /** conditional-formatting warnings */
+  warnings?: SheetWarning[];
+  /** the rows below the header that keep dropdowns and warnings (default: the data rows, at least XLSX_LIST_ROWS) */
+  formatRows?: number;
+  /** the VBA code name of the sheet (a macro-enabled workbook ties it to its document module) */
+  codeName?: string;
 }
 
-export interface LegendSpec {
-  name: string;
-  columns: SheetColumn[];
-  rows: string[][];
+export interface WorkbookSpec {
+  sheets: SheetSpec[];
+  /** defined names (workbook scope): a name and the range it covers ("Defines!$A$2:$A$5") */
+  names?: Array<{ name: string; ref: string }>;
+  /** xl/vbaProject.bin: the workbook becomes macro-enabled (.xlsm) */
+  vba?: Uint8Array;
+  /** the workbook's VBA code name (with `vba`) */
+  codeName?: string;
 }
 
 /** Excel's most characters in a cell. */
 export const XLSX_MAX_CELL = 32767;
-/** The rows below the header that keep the dropdowns: the most rules of a ruleset (DECISIONS-RULESETS 18). */
+/** The rows below the header that keep the dropdowns and warnings: the most rules of a ruleset (DECISIONS-RULESETS 18). */
 export const XLSX_LIST_ROWS = 5000;
 /** The longest list a validation can hold inline: 255 characters with its commas. */
 const MAX_LIST = 255;
+/** The table style every Table of the workbook uses (styles.xml). */
+export const TABLE_STYLE = 'NetAtlas';
 
 const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NS_PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_.]{0,254}$/;
+const CELLISH = /^[A-Za-z]{1,3}[0-9]+$|^[RrCc][0-9]*$/;
 
 /** The column letters of a 0-based index (0 → A, 26 → AA). */
 export function colName(i: number): string {
@@ -92,8 +124,12 @@ export function ooxmlText(s: string, attr = false): string {
   return out;
 }
 
-/** The style indexes of styles.xml (cellXfs). */
+/** XML text of a formula or a name (the caller's fixed code): & < > escaped, nothing else changed. */
+const xmlCode = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The style indexes of styles.xml (cellXfs) and its differential formats (dxfs). */
 const S = { header: 1, text: 2, textZebra: 3, mono: 4, monoZebra: 5, id: 6, idZebra: 7 };
+const DXF = { table: 0, tableHeader: 1, stripe: 2, warning: 3 };
 
 function stylesXml(): string {
   const t = SHEET_TOKENS;
@@ -103,6 +139,9 @@ function stylesXml(): string {
   const side = (n: string): string => `<${n} style="thin"><color rgb="${argb(t.border)}"/></${n}>`;
   const xf = (font: number, fill: number): string =>
     `<xf numFmtId="49" fontId="${font}" fillId="${fill}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>`;
+  // differential formats: a dxf's solid fill takes its colour in bgColor
+  const dxfFill = (hex: string): string => `<fill><patternFill patternType="solid"><bgColor rgb="${argb(hex)}"/></patternFill></fill>`;
+  const dxfBorder = `<border>${side('left')}${side('right')}${side('top')}${side('bottom')}${side('horizontal')}</border>`;
   return (
     HEAD +
     `<styleSheet xmlns="${NS_MAIN}">` +
@@ -112,6 +151,10 @@ function stylesXml(): string {
     `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
     `<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(1, 2)}${xf(0, 0)}${xf(0, 3)}${xf(2, 0)}${xf(2, 3)}${xf(3, 0)}${xf(3, 3)}</cellXfs>` +
     `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
+    `<dxfs count="4"><dxf>${dxfBorder}</dxf><dxf><font><b/><color rgb="${argb(t['on-accent'])}"/></font>${dxfFill(t.accent)}</dxf><dxf>${dxfFill(t.bg)}</dxf>` +
+    `<dxf><font><color rgb="${argb(t.warn)}"/></font>${dxfFill(t['an-soft'])}</dxf></dxfs>` +
+    `<tableStyles count="1" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"><tableStyle name="${TABLE_STYLE}" pivot="0" count="3">` +
+    `<tableStyleElement type="wholeTable" dxfId="${DXF.table}"/><tableStyleElement type="headerRow" dxfId="${DXF.tableHeader}"/><tableStyleElement type="firstRowStripe" dxfId="${DXF.stripe}"/></tableStyle></tableStyles>` +
     `</styleSheet>`
   );
 }
@@ -120,18 +163,29 @@ interface Built {
   xml: string;
   comments: string | null;
   vml: string | null;
+  table: string | null;
+  /** the sheet's _FilterDatabase range (a sheet filter; a Table has its own) */
   filter: string | null;
 }
 
-/** One worksheet's XML (and its notes), or why it can't be written. */
-function sheetXml(spec: SheetSpec | LegendSpec, index: number, legend: boolean): Built | { error: string } {
+/** One worksheet's XML (and its notes and table), or why it can't be written. */
+function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { error: string } {
   const cols = spec.columns;
   const last = colName(cols.length - 1);
-  const isId = (c: number): boolean => !legend && !!(spec as SheetSpec).idColumn && c === cols.length - 1;
-  const bodyStyle = (c: number, zebra: boolean): number => (isId(c) ? (zebra ? S.idZebra : S.id) : cols[c].mono ? (zebra ? S.monoZebra : S.mono) : zebra ? S.textZebra : S.text);
-  const lastRow = spec.rows.length + 1;
+  // a Table bands its rows itself (and keeps the bands when sorted): its cells take no fill of their own
+  const zebraOn = !spec.table;
+  const isId = (c: number): boolean => !!spec.idColumn && c === cols.length - 1;
+  const bodyStyle = (c: number, zebra: boolean): number => {
+    const z = zebra && zebraOn;
+    return isId(c) ? (z ? S.idZebra : S.id) : cols[c].mono ? (z ? S.monoZebra : S.mono) : z ? S.textZebra : S.text;
+  };
+  // a Table needs a data row: an empty one when there are none
+  const dataRows = spec.table && !spec.rows.length ? 1 : spec.rows.length;
+  const lastRow = dataRows + 1;
+  const fmtLast = Math.max(spec.formatRows || XLSX_LIST_ROWS, dataRows) + 1;
   const parts: string[] = [];
   parts.push(HEAD + `<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_R}">`);
+  if (spec.codeName) parts.push(`<sheetPr codeName="${spec.codeName}"/>`);
   parts.push(`<dimension ref="A1:${last}${lastRow}"/>`);
   parts.push(`<sheetViews><sheetView workbookViewId="0"${index === 0 ? ' tabSelected="1"' : ''}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>`);
   parts.push('<sheetFormatPr defaultRowHeight="15"/>');
@@ -149,32 +203,41 @@ function sheetXml(spec: SheetSpec | LegendSpec, index: number, legend: boolean):
     row += x;
   }
   parts.push(row + '</row>');
-  for (let k = 0; k < spec.rows.length; k++) {
+  for (let k = 0; k < dataRows; k++) {
     const r = k + 2;
-    const zebra = k % 2 === 1;
     row = `<row r="${r}">`;
     for (let c = 0; c < cols.length; c++) {
-      const x = cell(r, c, spec.rows[k][c] === undefined ? '' : String(spec.rows[k][c]), bodyStyle(c, zebra));
+      const v = spec.rows[k] && spec.rows[k][c] !== undefined ? String(spec.rows[k][c]) : '';
+      const x = cell(r, c, v, bodyStyle(c, k % 2 === 1));
       if (typeof x !== 'string') return x;
       row += x;
     }
     parts.push(row + '</row>');
   }
   parts.push('</sheetData>');
-  if (legend) parts.push('<sheetProtection sheet="1" objects="1" scenarios="1"/>');
-  else parts.push(`<autoFilter ref="A1:${last}${lastRow}"/>`);
+  if (spec.protect) parts.push('<sheetProtection sheet="1" objects="1" scenarios="1" autoFilter="0" sort="0"/>');
+  if (!spec.table && !spec.protect) parts.push(`<autoFilter ref="A1:${last}${lastRow}"/>`);
+  if (spec.warnings && spec.warnings.length)
+    spec.warnings.forEach((w, k) => {
+      if (!/^[A-Z]{1,3}[0-9]+(:[A-Z]{1,3}[0-9]+)?$/.test(w.sqref)) throw new Error('a warning range is no cell range');
+      parts.push(`<conditionalFormatting sqref="${w.sqref}"><cfRule type="expression" dxfId="${DXF.warning}" priority="${k + 1}"><formula>${xmlCode(w.formula)}</formula></cfRule></conditionalFormatting>`);
+    });
   const lists: string[] = [];
-  if (!legend)
-    for (let c = 0; c < cols.length; c++) {
-      const l = cols[c].list;
-      if (!l || !l.length) continue;
-      const joined = l.join(',');
-      if (joined.length > MAX_LIST || l.some((v) => !v || /[,"]/.test(v))) return { error: `The list of the ${spec.name} sheet's column ${cols[c].header} is too long for a dropdown or holds a comma or a quote.` };
-      const col = colName(c);
-      lists.push(
-        `<dataValidation type="list" errorStyle="warning" allowBlank="1" showErrorMessage="1" errorTitle="${ooxmlText(cols[c].header, true)}" error="${ooxmlText(`Use one of: ${l.join(', ')}.`.slice(0, 255), true)}" sqref="${col}2:${col}${XLSX_LIST_ROWS + 1}"><formula1>"${ooxmlText(joined)}"</formula1></dataValidation>`,
-      );
+  for (let c = 0; c < cols.length; c++) {
+    const col = colName(c);
+    const sq = `${col}2:${col}${fmtLast}`;
+    const open = `<dataValidation type="list" errorStyle="warning" allowBlank="1" showErrorMessage="1" errorTitle="${ooxmlText(cols[c].header, true)}"`;
+    if (cols[c].listName) {
+      if (!NAME_RE.test(cols[c].listName as string)) return { error: 'A dropdown names no valid defined name.' };
+      lists.push(`${open} error="Use one of the values of the list." sqref="${sq}"><formula1>${cols[c].listName}</formula1></dataValidation>`);
+      continue;
     }
+    const l = cols[c].list;
+    if (!l || !l.length) continue;
+    const joined = l.join(',');
+    if (joined.length > MAX_LIST || l.some((v) => !v || /[,"]/.test(v))) return { error: `The list of the ${spec.name} sheet's column ${cols[c].header} is too long for a dropdown or holds a comma or a quote.` };
+    lists.push(`${open} error="${ooxmlText(`Use one of: ${l.join(', ')}.`.slice(0, 255), true)}" sqref="${sq}"><formula1>"${ooxmlText(joined)}"</formula1></dataValidation>`);
+  }
   if (lists.length) parts.push(`<dataValidations count="${lists.length}">${lists.join('')}</dataValidations>`);
   parts.push('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>');
   const noted = cols.map((c, i) => ({ i, note: c.note })).filter((x) => !!x.note);
@@ -202,25 +265,55 @@ function sheetXml(spec: SheetSpec | LegendSpec, index: number, legend: boolean):
         .join('') +
       '</xml>';
   }
+  let table: string | null = null;
+  if (spec.table) {
+    parts.push(`<tableParts count="1"><tablePart r:id="rId3"/></tableParts>`);
+    const ref = `A1:${last}${lastRow}`;
+    table =
+      HEAD +
+      `<table xmlns="${NS_MAIN}" id="${tableId}" name="${spec.table}" displayName="${spec.table}" ref="${ref}" totalsRowShown="0"><autoFilter ref="${ref}"/>` +
+      `<tableColumns count="${cols.length}">${cols.map((c, i) => `<tableColumn id="${i + 1}" name="${ooxmlText(c.header, true)}"/>`).join('')}</tableColumns>` +
+      `<tableStyleInfo name="${TABLE_STYLE}" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>`;
+  }
   parts.push('</worksheet>');
   const quoted = "'" + spec.name.replace(/'/g, "''") + "'";
-  return { xml: parts.join(''), comments, vml, filter: legend ? null : `${quoted}!$A$1:$${last}$${lastRow}` };
+  return { xml: parts.join(''), comments, vml, table, filter: !spec.table && !spec.protect ? `${quoted}!$A$1:$${last}$${lastRow}` : null };
 }
 
-/** The workbook's bytes: the sheets in order, then the legend sheet; or why it can't be written (a sheet name, a cell too long, a list too long). */
-export function xlsxBytes(sheets: SheetSpec[], legend?: LegendSpec): { bytes: Uint8Array } | { error: string } {
-  const all: Array<{ spec: SheetSpec | LegendSpec; legend: boolean }> = sheets.map((s) => ({ spec: s, legend: false }));
-  if (legend) all.push({ spec: legend, legend: true });
+/** The workbook's bytes, or why it can't be written (a sheet or table name, a header, a cell too long, a list too long). */
+export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { error: string } {
+  const all = spec.sheets;
   if (!all.length) return { error: 'A workbook needs a sheet.' };
   const names = new Set<string>();
-  for (const { spec } of all) {
-    if (!spec.name || spec.name.length > 31 || /[[\]:*?/\\]/.test(spec.name) || names.has(spec.name.toLowerCase())) return { error: `"${spec.name.slice(0, 40)}" cannot be a sheet name.` };
-    names.add(spec.name.toLowerCase());
-    if (!spec.columns.length || spec.columns.length > 16384) return { error: `The ${spec.name} sheet has no columns, or too many.` };
+  const globalNames = new Set<string>();
+  for (const s of all) {
+    if (!s.name || s.name.length > 31 || /[[\]:*?/\\]/.test(s.name) || names.has(s.name.toLowerCase())) return { error: `"${s.name.slice(0, 40)}" cannot be a sheet name.` };
+    names.add(s.name.toLowerCase());
+    if (!s.columns.length || s.columns.length > 16384) return { error: `The ${s.name} sheet has no columns, or too many.` };
+    if (s.codeName && (!/^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(s.codeName) || !spec.vba)) return { error: `The ${s.name} sheet's code name is not one, or the workbook has no VBA project.` };
+    if (s.table) {
+      if (!NAME_RE.test(s.table) || CELLISH.test(s.table) || globalNames.has(s.table.toLowerCase())) return { error: `"${s.table.slice(0, 40)}" cannot be a table name.` };
+      globalNames.add(s.table.toLowerCase());
+      const heads = new Set<string>();
+      for (const c of s.columns) {
+        if (!c.header || heads.has(c.header.toLowerCase())) return { error: `The ${s.name} table needs distinct, non-empty column headers.` };
+        heads.add(c.header.toLowerCase());
+      }
+    }
+  }
+  for (const n of spec.names || []) {
+    if (!NAME_RE.test(n.name) || CELLISH.test(n.name) || globalNames.has(n.name.toLowerCase())) return { error: `"${n.name.slice(0, 40)}" cannot be a defined name.` };
+    globalNames.add(n.name.toLowerCase());
   }
   const built: Built[] = [];
+  let tables = 0;
   for (let i = 0; i < all.length; i++) {
-    const b = sheetXml(all[i].spec, i, all[i].legend);
+    let b: Built | { error: string };
+    try {
+      b = sheetXml(all[i], i, all[i].table ? ++tables : 0);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
     if ('error' in b) return b;
     built.push(b);
   }
@@ -229,25 +322,39 @@ export function xlsxBytes(sheets: SheetSpec[], legend?: LegendSpec): { bytes: Ui
   const add = (name: string, text: string): void => {
     files.push({ name, data: enc.encode(text) });
   };
+  const macro = !!spec.vba;
   const anyNotes = built.some((b) => b.comments);
+  let t = 0;
   add(
     '[Content_Types].xml',
     HEAD +
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      (macro ? '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>' : '') +
       (anyNotes ? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>' : '') +
-      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-      built.map((b, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` + (b.comments ? `<Override PartName="/xl/comments${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>` : '')).join('') +
+      `<Override PartName="/xl/workbook.xml" ContentType="${macro ? 'application/vnd.ms-excel.sheet.macroEnabled.main+xml' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'}"/>` +
+      built
+        .map(
+          (b, i) =>
+            `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+            (b.comments ? `<Override PartName="/xl/comments${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>` : '') +
+            (b.table ? `<Override PartName="/xl/tables/table${++t}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>` : ''),
+        )
+        .join('') +
       '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
       '</Types>',
   );
   add('_rels/.rels', HEAD + `<Relationships xmlns="${NS_PKG_REL}"><Relationship Id="rId1" Type="${REL}officeDocument" Target="xl/workbook.xml"/></Relationships>`);
-  const defined = built.map((b, i) => (b.filter ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${ooxmlText(b.filter)}</definedName>` : '')).join('');
+  const defined =
+    built.map((b, i) => (b.filter ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${ooxmlText(b.filter)}</definedName>` : '')).join('') +
+    (spec.names || []).map((n) => `<definedName name="${n.name}">${xmlCode(n.ref)}</definedName>`).join('');
   add(
     'xl/workbook.xml',
     HEAD +
-      `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_R}"><bookViews><workbookView activeTab="0"/></bookViews><sheets>` +
-      all.map((a, i) => `<sheet name="${ooxmlText(a.spec.name, true)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') +
+      `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_R}">` +
+      (macro ? `<workbookPr codeName="${spec.codeName || 'ThisWorkbook'}"/>` : '') +
+      '<bookViews><workbookView activeTab="0"/></bookViews><sheets>' +
+      all.map((s, i) => `<sheet name="${ooxmlText(s.name, true)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') +
       '</sheets>' +
       (defined ? `<definedNames>${defined}</definedNames>` : '') +
       '</workbook>',
@@ -257,20 +364,29 @@ export function xlsxBytes(sheets: SheetSpec[], legend?: LegendSpec): { bytes: Ui
     HEAD +
       `<Relationships xmlns="${NS_PKG_REL}">` +
       built.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
-      `<Relationship Id="rId${built.length + 1}" Type="${REL}styles" Target="styles.xml"/></Relationships>`,
+      `<Relationship Id="rId${built.length + 1}" Type="${REL}styles" Target="styles.xml"/>` +
+      (macro ? `<Relationship Id="rId${built.length + 2}" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>` : '') +
+      '</Relationships>',
   );
   add('xl/styles.xml', stylesXml());
+  t = 0;
   built.forEach((b, i) => {
     add(`xl/worksheets/sheet${i + 1}.xml`, b.xml);
+    const rels: string[] = [];
+    if (b.comments && b.vml) rels.push(`<Relationship Id="rId1" Type="${REL}comments" Target="../comments${i + 1}.xml"/><Relationship Id="rId2" Type="${REL}vmlDrawing" Target="../drawings/vmlDrawing${i + 1}.vml"/>`);
+    if (b.table) rels.push(`<Relationship Id="rId3" Type="${REL}table" Target="../tables/table${++t}.xml"/>`);
+    if (rels.length) add(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, HEAD + `<Relationships xmlns="${NS_PKG_REL}">${rels.join('')}</Relationships>`);
     if (b.comments && b.vml) {
-      add(
-        `xl/worksheets/_rels/sheet${i + 1}.xml.rels`,
-        HEAD +
-          `<Relationships xmlns="${NS_PKG_REL}"><Relationship Id="rId1" Type="${REL}comments" Target="../comments${i + 1}.xml"/><Relationship Id="rId2" Type="${REL}vmlDrawing" Target="../drawings/vmlDrawing${i + 1}.vml"/></Relationships>`,
-      );
       add(`xl/comments${i + 1}.xml`, b.comments);
       add(`xl/drawings/vmlDrawing${i + 1}.vml`, b.vml);
     }
+    if (b.table) add(`xl/tables/table${t}.xml`, b.table);
   });
+  if (spec.vba) files.push({ name: 'xl/vbaProject.bin', data: spec.vba });
   return { bytes: zipFiles(files) };
+}
+
+/** The sheets in order (and a protected legend sheet at the end): the plain form of workbookBytes. */
+export function xlsxBytes(sheets: SheetSpec[], legend?: SheetSpec): { bytes: Uint8Array } | { error: string } {
+  return workbookBytes({ sheets: legend ? sheets.concat([{ ...legend, protect: true }]) : sheets });
 }

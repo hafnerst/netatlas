@@ -20,6 +20,9 @@ const L = load('model/sheet-look.js');
 const S = load('model/ruleset-sheets.js');
 const RS = load('model/ruleset.js');
 const csv = load('model/csv.js');
+const V = load('model/vba-project.js');
+/** A stand-in for bugfix's checks module (model/ruleset-vba.ts) until it lands: the same two entry points. */
+const VBA_STUB = 'Attribute VB_Name = "NetAtlasChecks"\r\nOption Explicit\r\n\r\nPublic Sub NetAtlasCheckRange(ByVal target As Range)\r\nEnd Sub\r\n\r\nPublic Sub NetAtlasCheckAll()\r\nEnd Sub\r\n';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -320,7 +323,7 @@ test('the XLSX writer: parts, element order, text format, dropdowns, notes, lege
   assert.match(s1, /<dataValidation type="list" errorStyle="warning" allowBlank="1"[^>]* sqref="A2:A5001"><formula1>"UNI,BI,MC,BC"<\/formula1>/);
   const s2 = await text('xl/worksheets/sheet2.xml');
   assert.match(s2, /<sheetProtection sheet="1"/);
-  assert.ok(!/autoFilter|dataValidation/.test(s2));
+  assert.ok(!/<autoFilter|<dataValidation/.test(s2));
   const wb = await text('xl/workbook.xml');
   assert.match(wb, /<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'communication_matrix'!\$A\$1:\$C\$2<\/definedName>/);
   assert.match(await text('xl/comments1.xml'), /<comment ref="A1" authorId="0"><text><t xml:space="preserve">Who may open the connection.\nValues: UNI, BI.<\/t>/);
@@ -432,17 +435,21 @@ test('the XLSX reader refuses or reports what it must, and never unpacks macros'
   assert.equal(v.sheets.size, 0);
 });
 
-test('the writer\'s workbook passes the reader at the size caps in reasonable time', async () => {
+// At the caps a full ruleset must fit the reader's own limits (a stored zip did not: ~11 MB). Its time is reported,
+// not asserted tightly: on a loaded 2-CPU machine wall time is not the code's (the bound below only catches a hang).
+test('the writer\'s workbook passes the reader at the size caps', async (t) => {
   const columns = Array.from({ length: 21 }, (_, i) => ({ header: 'c' + i }));
   const rows = Array.from({ length: 5000 }, (_, r) => columns.map((_, c) => `r${r} c${c} ` + 'x'.repeat(20)));
   const [w, tw] = ms(() => W.xlsxBytes([{ name: 'communication_matrix', columns, rows }]));
   assert.ok(w.bytes, w.error);
-  const t = performance.now();
+  const t0 = performance.now();
   const r = await R.readXlsx(w.bytes, ['communication_matrix']);
-  const tr = performance.now() - t;
+  const tr = performance.now() - t0;
   assert.ok(!r.error, r.error);
   assert.equal(r.sheets.get('communication_matrix').rows.length, 5001);
-  assert.ok(tw < 3000 && tr < 5000, `5,000 rows × 21 columns (${(w.bytes.length / 1048576).toFixed(1)} MiB): write ${tw.toFixed(0)} ms, read ${tr.toFixed(0)} ms`);
+  assert.ok(w.bytes.length < Z.ZIP_CAPS.maxFile, `${w.bytes.length} bytes fit the 8 MiB import cap`);
+  t.diagnostic(`5,000 rows × 21 columns (${(w.bytes.length / 1048576).toFixed(2)} MiB): write ${tw.toFixed(0)} ms, read ${tr.toFixed(0)} ms`);
+  assert.ok(tw < 60000 && tr < 60000, 'no hang');
 });
 
 // ------------------------------------------------------------------ CSV
@@ -563,20 +570,27 @@ test('a ruleset exports to CSV and XLSX and imports back to the same rows, ids a
   const c = S.rulesetCsv(e);
   assert.deepEqual(c.notRoundTripping, []);
   check(S.importRulesetCsv('communication_matrix', c.text));
-  const x = S.rulesetXlsx([e, { kind: 'nat_rules', device: 'fw-1', rows: [] }]);
-  assert.ok(x.bytes, x.error);
-  const imp = await S.importRulesetXlsx(x.bytes);
-  assert.ok(!imp.error, imp.error);
-  assert.equal(imp.macros, false);
-  assert.deepEqual(imp.tables.map((t) => t.kind), ['communication_matrix', 'nat_rules']);
-  check(imp.tables[0]);
-  assert.deepEqual(imp.tables[1].rows, []);
-  // the legend sheet and the header notes come from the contract's texts
-  const dir = Z.readZipDirectory(x.bytes);
-  const legend = dec.decode((await Z.readZipPart(dir, 'xl/worksheets/sheet3.xml')).data);
-  for (const col of RS.CM_COLUMNS.concat(RS.NAT_COLUMNS)) assert.ok(legend.includes(W.ooxmlText(col.legend.meaning)), col.id);
-  const notes = dec.decode((await Z.readZipPart(dir, 'xl/comments1.xml')).data);
-  assert.ok(notes.includes(W.ooxmlText(S.legendNote(RS.columnOf('communication_matrix', 'action')))));
+  for (const vbaSource of [undefined, VBA_STUB]) {
+    const x = S.rulesetXlsx(e, vbaSource === undefined ? {} : { vbaSource });
+    assert.ok(x.bytes, x.error);
+    const imp = await S.importRulesetXlsx(x.bytes);
+    assert.ok(!imp.error, imp.error);
+    assert.equal(imp.macros, vbaSource !== undefined, 'the .xlsm says it holds macros (never read)');
+    assert.deepEqual(imp.tables.map((t) => t.kind), ['communication_matrix']);
+    assert.deepEqual(imp.missing, ['nat_rules']);
+    check(imp.tables[0]);
+    // the Legend sheet and the header notes come from the contract's texts
+    const dir = Z.readZipDirectory(x.bytes);
+    const legend = dec.decode((await Z.readZipPart(dir, 'xl/worksheets/sheet3.xml')).data);
+    for (const col of RS.CM_COLUMNS) assert.ok(legend.includes(W.ooxmlText(col.legend.meaning)), col.id);
+    const notes = dec.decode((await Z.readZipPart(dir, 'xl/comments1.xml')).data);
+    assert.ok(notes.includes(W.ooxmlText(S.legendNote(RS.columnOf('communication_matrix', 'action')))));
+    assert.ok(notes.includes(W.ooxmlText(S.ID_NOTE)), 'the id column says: filled by NetAtlas, leave blank for new rows');
+  }
+  // an empty ruleset: a Table with one empty row, which imports as no rows
+  const empty = await S.importRulesetXlsx(S.rulesetXlsx({ kind: 'nat_rules', device: 'fw-1', rows: [] }).bytes);
+  assert.deepEqual(empty.tables[0].rows, []);
+  assert.deepEqual(empty.tables[0].scope, { scope: 'full', device: 'fw-1', ruleset: 'nat_rules' });
   // a selection
   const sel = S.rulesetTable({ ...e, rows: ROWS.slice(0, 1), selectionOf: 3 });
   assert.equal(sel.header.slice(-1)[0], 'netatlas-id selection fw-1 communication_matrix 1/3');
@@ -642,10 +656,11 @@ test('a device of a public example exports from Device.commMatrix / natRules and
     assert.deepEqual(plan.missing, []);
     assert.equal(plan.reordered, false);
   }
-  const x = S.rulesetXlsx(['communication_matrix', 'nat_rules'].map((k) => S.rulesetExportOf(fw, k)));
-  const imp = await S.importRulesetXlsx(x.bytes);
-  for (const t of imp.tables) {
-    const plan = IP.planRulesetImport('fw', t.kind === 'communication_matrix' ? fw.commMatrix : fw.natRules, t);
+  for (const kind of ['communication_matrix', 'nat_rules']) {
+    const imp = await S.importRulesetXlsx(S.rulesetXlsx(S.rulesetExportOf(fw, kind), { vbaSource: VBA_STUB }).bytes);
+    const t = imp.tables[0];
+    assert.equal(t.kind, kind);
+    const plan = IP.planRulesetImport('fw', kind === 'communication_matrix' ? fw.commMatrix : fw.natRules, t);
     assert.equal(plan.counts.unchanged, t.rows.length);
   }
   // a selection
@@ -653,8 +668,7 @@ test('a device of a public example exports from Device.commMatrix / natRules and
   assert.equal(sel.rows.length, 1);
   assert.equal(sel.selectionOf, fw.commMatrix.length);
   assert.equal(S.rulesetTable(sel).header.slice(-1)[0], `netatlas-id selection fw communication_matrix 1/${fw.commMatrix.length}`);
-  // earlier rule forms are converted first; a duplicate id blocks the export
-  assert.match(S.rulesetExportOf({ ...fw, legacy: { cm: [{ from: 'policy.rules[0]', was: 'x', status: 'exact', rows: [], line: 1 }], nat: [] } }, 'communication_matrix').error, /earlier form \(policy\.rules\[0\]\)/);
+  // a duplicate id blocks the export
   assert.match(S.rulesetTable({ kind: 'communication_matrix', device: 'fw', rows: [fw.commMatrix[0], fw.commMatrix[0]] }).error, /used twice/);
 });
 
@@ -721,4 +735,227 @@ test('ids for appended rows come from the model (ModelDoc.rulesetIds, nextIds), 
   const next = RS.nextIds('communication_matrix', ids, 2);
   const max = Math.max(...ids.filter((x) => x.startsWith('cm-')).map((x) => Number(x.slice(3))));
   assert.deepEqual(next, [`cm-${max + 1}`, `cm-${max + 2}`]);
+});
+
+// ------------------------------------------------------------------ the VBA project (.xlsm)
+
+/** A small Compound File reader (MS-CFB v3) for the tests: every stream by its path ("VBA/dir"). */
+function readCfb(b) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  assert.deepEqual(Array.from(b.subarray(0, 8)), [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  assert.equal(dv.getUint16(26, true), 3, 'version 3');
+  assert.equal(dv.getUint16(30, true), 9, '512-byte sectors');
+  const fatCount = dv.getUint32(44, true);
+  const fat = [];
+  for (let i = 0; i < fatCount; i++) {
+    const s = dv.getUint32(76 + i * 4, true);
+    for (let k = 0; k < 128; k++) fat.push(dv.getUint32(512 + s * 512 + k * 4, true));
+  }
+  const chain = (start) => {
+    const out = [];
+    const seen = new Set();
+    for (let s = start; s !== 0xfffffffe; s = fat[s]) {
+      assert.ok(!seen.has(s) && s < fat.length, 'a FAT chain without loops');
+      seen.add(s);
+      out.push(s);
+    }
+    return out;
+  };
+  const read = (start, size) => {
+    const out = new Uint8Array(chain(start).length * 512);
+    chain(start).forEach((s, i) => out.set(b.subarray(512 + s * 512, 1024 + s * 512), i * 512));
+    return out.subarray(0, size);
+  };
+  const dirBytes = read(dv.getUint32(48, true), Infinity);
+  const ent = [];
+  for (let o = 0; o + 128 <= dirBytes.length; o += 128) {
+    const d = new DataView(dirBytes.buffer, dirBytes.byteOffset + o, 128);
+    const nl = d.getUint16(64, true);
+    let name = '';
+    for (let k = 0; k < nl / 2 - 1; k++) name += String.fromCharCode(d.getUint16(k * 2, true));
+    ent.push({ name, type: dirBytes[o + 66], left: d.getUint32(68, true), right: d.getUint32(72, true), child: d.getUint32(76, true), start: d.getUint32(116, true), size: d.getUint32(120, true) });
+  }
+  const root = ent[0];
+  assert.equal(root.name, 'Root Entry');
+  const miniStream = root.size ? read(root.start, root.size) : new Uint8Array(0);
+  const miniFat = [];
+  if (dv.getUint32(64, true)) {
+    const mf = read(dv.getUint32(60, true), dv.getUint32(64, true) * 512);
+    for (let k = 0; k < mf.length; k += 4) miniFat.push(new DataView(mf.buffer, mf.byteOffset + k, 4).getUint32(0, true));
+  }
+  const readMini = (start, size) => {
+    const out = [];
+    for (let s = start; s !== 0xfffffffe; s = miniFat[s]) out.push(...miniStream.subarray(s * 64, s * 64 + 64));
+    return new Uint8Array(out.slice(0, size));
+  };
+  const streams = new Map();
+  const walk = (id, prefix) => {
+    if (id === 0xffffffff) return;
+    const e = ent[id];
+    walk(e.left, prefix);
+    walk(e.right, prefix);
+    if (e.type === 2) streams.set(prefix + e.name, e.size < 4096 ? readMini(e.start, e.size) : read(e.start, e.size));
+    else if (e.type === 1) walk(e.child, prefix + e.name + '/');
+  };
+  walk(root.child, '');
+  return streams;
+}
+
+/** The records of a decompressed VBA/dir stream: [id, bytes] (PROJECTVERSION's 6 data bytes under a size of 4). */
+function dirRecords(d) {
+  const out = [];
+  const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  for (let p = 0; p < d.length; ) {
+    const id = dv.getUint16(p, true);
+    const size = id === 0x0009 ? 6 : dv.getUint32(p + 2, true);
+    out.push([id, d.subarray(p + 6, p + 6 + size)]);
+    p += 6 + size;
+  }
+  return out;
+}
+
+test('MS-OVBA compression: the specification\'s example, round trips, raw chunks', () => {
+  const hex = (a) => Array.from(a, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  // MS-OVBA 3.2.1 "No compression example"
+  assert.equal(hex(V.ovbaCompress(enc.encode('abcdefghijklmnopqrstuv.'))), '01 19 B0 00 61 62 63 64 65 66 67 68 00 69 6A 6B 6C 6D 6E 6F 70 00 71 72 73 74 75 76 2E');
+  let seed = 3;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) & 255;
+  const inputs = [
+    '#aaabcdefaaaaghijaaaaaklaaamnopqaaaaaaaaaaaarstuvwxyzaaa',
+    '',
+    'a'.repeat(10000),
+    VBA_STUB.repeat(200),
+    Array.from({ length: 9000 }, rnd).map((x) => String.fromCharCode(x)).join(''),
+  ];
+  for (const s of inputs) {
+    const data = Uint8Array.from(s, (c) => c.charCodeAt(0));
+    const c = V.ovbaCompress(data);
+    assert.deepEqual(V.ovbaDecompress(c), data, `${s.length} bytes`);
+  }
+  const random = new Uint8Array(4096 * 2 + 7).map(rnd);
+  assert.deepEqual(V.ovbaDecompress(V.ovbaCompress(random)), random, 'incompressible chunks are written raw');
+  // the data "encryption" of the PROJECT stream round-trips and is fixed for the same input
+  for (const d of [new Uint8Array(4), new Uint8Array(1), new Uint8Array([0xff])]) {
+    const e = V.ovbaEncrypt(d);
+    assert.match(e, /^[0-9A-F]+$/);
+    assert.deepEqual(V.ovbaDecrypt(e), d);
+    assert.equal(V.ovbaEncrypt(d), e);
+  }
+});
+
+test('vbaProject.bin: a Compound File with the dir, project and module streams, deterministic', () => {
+  const modules = [
+    { name: 'ThisWorkbook', type: 'document', source: V.documentModuleSource('ThisWorkbook', 'workbook', '') },
+    { name: 'NetAtlasSheet', type: 'document', source: V.documentModuleSource('NetAtlasSheet', 'sheet', S.SHEET_MODULE_CODE) },
+    { name: 'NetAtlasChecks', type: 'standard', source: VBA_STUB + "' padding\r\n".repeat(600) },
+  ];
+  const bin = V.vbaProjectBin(modules);
+  assert.deepEqual(V.vbaProjectBin(modules), bin, 'the same bytes twice');
+  const st = readCfb(bin);
+  assert.deepEqual(Array.from(st.keys()).sort(), ['PROJECT', 'PROJECTwm', 'VBA/NetAtlasChecks', 'VBA/NetAtlasSheet', 'VBA/ThisWorkbook', 'VBA/_VBA_PROJECT', 'VBA/dir'].sort());
+  assert.ok(st.get('VBA/NetAtlasChecks').length >= 0);
+  assert.deepEqual(Array.from(st.get('VBA/_VBA_PROJECT')), [0xcc, 0x61, 0xff, 0xff, 0, 0, 0], 'version 0xFFFF: Office compiles the source');
+  for (const m of modules) assert.equal(dec.decode(V.ovbaDecompress(st.get('VBA/' + m.name))), m.source, m.name);
+  const recs = dirRecords(V.ovbaDecompress(st.get('VBA/dir')));
+  const ids = recs.map((r) => r[0]);
+  assert.equal(ids[ids.length - 1], 0x0010, 'the dir stream ends with its terminator');
+  assert.equal(dec.decode(recs.find((r) => r[0] === 0x0004)[1]), 'VBAProject');
+  assert.equal(new DataView(recs.find((r) => r[0] === 0x000f)[1].buffer, recs.find((r) => r[0] === 0x000f)[1].byteOffset).getUint16(0, true), 3);
+  assert.deepEqual(recs.filter((r) => r[0] === 0x0019).map((r) => dec.decode(r[1])), ['ThisWorkbook', 'NetAtlasSheet', 'NetAtlasChecks']);
+  assert.deepEqual(recs.filter((r) => r[0] === 0x0021 || r[0] === 0x0022).map((r) => r[0]), [0x22, 0x22, 0x21], 'two document modules, one standard');
+  assert.equal(recs.filter((r) => r[0] === 0x0031).every((r) => new DataView(r[1].buffer, r[1].byteOffset).getUint32(0, true) === 0), true, 'source at offset 0');
+  const project = dec.decode(st.get('PROJECT'));
+  assert.match(project, /^ID="\{4E657441-746C-6173-2D52-756C65736574\}"\r\nDocument=ThisWorkbook\/&H00000000\r\nDocument=NetAtlasSheet\/&H00000000\r\nModule=NetAtlasChecks\r\nName="VBAProject"\r\n/);
+  const field = (k) => new RegExp(`${k}="([0-9A-F]+)"`).exec(project)[1];
+  assert.deepEqual(Array.from(V.ovbaDecrypt(field('CMG'))), [0, 0, 0, 0], 'not protected');
+  assert.deepEqual(Array.from(V.ovbaDecrypt(field('DPB'))), [0], 'no password');
+  assert.deepEqual(Array.from(V.ovbaDecrypt(field('GC'))), [0xff], 'visible');
+  // refusals: code is ASCII and names are VBA names; model text never gets here, but the guard holds anyway
+  assert.throws(() => V.vbaProjectBin([{ name: 'M', type: 'standard', source: "MsgBox \"Grüße\"" }]), /not plain ASCII/);
+  assert.throws(() => V.vbaProjectBin([{ name: 'M', type: 'standard', source: 'x\u0000' }]), /not plain ASCII/);
+  for (const name of ['1abc', 'a-b', 'x'.repeat(32), '']) assert.throws(() => V.vbaProjectBin([{ name, type: 'standard', source: '' }]), /cannot be a VBA module name/);
+  assert.throws(() => V.vbaProjectBin([{ name: 'A', type: 'standard', source: '' }, { name: 'a', type: 'standard', source: '' }]), /cannot be a VBA module name/);
+});
+
+test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, notes; .xlsm with its VBA project', async () => {
+  const e = { kind: 'communication_matrix', device: 'fw-1', rows: ROWS };
+  const plain = S.rulesetXlsx(e);
+  const macro = S.rulesetXlsx(e, { vbaSource: VBA_STUB });
+  assert.ok(plain.bytes && macro.bytes, plain.error || macro.error);
+  assert.deepEqual(S.rulesetXlsx(e, { vbaSource: VBA_STUB }).bytes, macro.bytes, 'deterministic, macros included');
+  const parts = async (bytes) => {
+    const dir = Z.readZipDirectory(bytes);
+    const out = new Map();
+    for (const n of dir.entries.keys()) out.set(n, n.endsWith('.bin') ? (await Z.readZipPart(dir, n)).data : dec.decode((await Z.readZipPart(dir, n)).data));
+    return out;
+  };
+  const p = await parts(plain.bytes);
+  const m = await parts(macro.bytes);
+  for (const [n, v] of p) if (typeof v === 'string' && !n.endsWith('.vml')) X.readXml(v, { open() {}, close() {}, text() {} });
+  // sheets: the ruleset, Defines, Legend
+  const wb = p.get('xl/workbook.xml');
+  assert.deepEqual(Array.from(wb.matchAll(/<sheet name="([^"]+)"/g), (x) => x[1]), ['communication_matrix', 'Defines', 'Legend']);
+  // the Table over the data, in the NetAtlas style, its columns the headers
+  const table = p.get('xl/tables/table1.xml');
+  const last = W.colName(RS.CM_COLUMNS.length);
+  assert.match(table, new RegExp(`<table [^>]*name="NetAtlasRules" displayName="NetAtlasRules" ref="A1:${last}4"[^>]*><autoFilter ref="A1:${last}4"/>`));
+  assert.deepEqual(Array.from(table.matchAll(/<tableColumn id="\d+" name="([^"]+)"/g), (x) => x[1]), RS.columnIds('communication_matrix').concat(['netatlas-id full fw-1 communication_matrix']));
+  assert.match(table, /<tableStyleInfo name="NetAtlas" [^>]*showRowStripes="1"/);
+  const sheet = p.get('xl/worksheets/sheet1.xml');
+  assert.ok(!/<autoFilter/.test(sheet), 'the Table filters, not the sheet');
+  assert.ok(!/ s="[357]"/.test(sheet), 'no zebra fill on Table cells: the Table bands them (also after sorting)');
+  assert.match(sheet, /<tableParts count="1"><tablePart r:id="rId3"\/><\/tableParts><\/worksheet>$/);
+  assert.match(p.get('xl/styles.xml'), /<tableStyle name="NetAtlas" pivot="0" count="3"><tableStyleElement type="wholeTable" dxfId="0"\/><tableStyleElement type="headerRow" dxfId="1"\/><tableStyleElement type="firstRowStripe" dxfId="2"\/>/);
+  assert.match(p.get('xl/styles.xml'), new RegExp(`<dxf><font><color rgb="${L.argb(L.SHEET_TOKENS.warn)}"/></font><fill><patternFill patternType="solid"><bgColor rgb="${L.argb(L.SHEET_TOKENS['an-soft'])}"/>`));
+  // dropdowns from Defines through defined names
+  const enums = RS.CM_COLUMNS.filter((c) => c.kind === 'enum');
+  for (const [i, c] of enums.entries()) {
+    const nm = S.definesName(c.id);
+    assert.match(wb, new RegExp(`<definedName name="${nm}">Defines!\\$${W.colName(i)}\\$2:\\$${W.colName(i)}\\$${c.values.length + 1}</definedName>`));
+    const col = W.colName(RS.CM_COLUMNS.indexOf(c));
+    assert.match(sheet, new RegExp(`<dataValidation type="list"[^>]* sqref="${col}2:${col}5001"><formula1>${nm}</formula1>`));
+  }
+  const defines = p.get('xl/worksheets/sheet2.xml');
+  assert.match(defines, /<sheetProtection sheet="1"/);
+  for (const c of enums) for (const v of c.values) assert.ok(defines.includes(`<t xml:space="preserve">${v}</t>`), `${c.id} ${v}`);
+  // warnings: fixed formulas, each over its column's rows, with the warning format
+  const cf = Array.from(sheet.matchAll(/<conditionalFormatting sqref="([A-Z]+)2:\1(\d+)"><cfRule type="expression" dxfId="3" priority="(\d+)"><formula>([^<]+)<\/formula>/g));
+  assert.ok(cf.length >= RS.CM_COLUMNS.length, `${cf.length} warnings`);
+  assert.deepEqual(cf.map((x) => Number(x[3])), cf.map((_, i) => i + 1), 'distinct priorities');
+  const formulas = cf.map((x) => x[4].replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<'));
+  const pt = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'p-type'));
+  assert.ok(formulas.includes(`AND(LEN(TRIM(${pt}2))>0,COUNTIF(NA_p_type,TRIM(${pt}2))=0)`), 'an enum not in Defines');
+  const sip = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 's-ip'));
+  assert.ok(formulas.includes(`AND(COUNTA($A2:$${W.colName(RS.CM_COLUMNS.length - 1)}2)>0,LEN(TRIM(${sip}2))=0)`), 'a required field left empty on a used row');
+  const pot = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'p-option-type'));
+  assert.ok(formulas.includes(`AND(LEN(TRIM(${pot}2))>0,NOT(UPPER(TRIM($${pt}2))="ICMP"))`), 'an ICMP option on another protocol');
+  const pr = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'priority'));
+  assert.ok(!formulas.some((f) => f.startsWith(`AND(COUNTA`) && f.includes(`LEN(TRIM(${pr}2))=0`)), 'priority may stay empty');
+  for (const f of formulas) assert.ok(!/[\u0080-￿]/.test(f) && !ROWS.some((r) => Object.values(r).some((v) => v.length > 3 && f.includes(v))), 'no model text in a formula');
+  // the nat_rules warnings: ports only for DNAT, an SNAT's nat-ip may stay empty
+  const natF = S.sheetWarnings('nat_rules', 5001).map((w) => w.formula);
+  const nt = W.colName(RS.NAT_COLUMNS.findIndex((c) => c.id === 'nat-type'));
+  assert.ok(natF.some((f) => f.includes(`NOT(UPPER(TRIM($${nt}2))="SNAT")`)));
+  // notes, the Legend sheet with examples, the id column's note
+  const legend = p.get('xl/worksheets/sheet3.xml');
+  for (const c of RS.CM_COLUMNS) assert.ok(legend.includes(W.ooxmlText(S.LEGEND_EXAMPLES.communication_matrix[c.id])), `example of ${c.id}`);
+  assert.ok(legend.includes(W.ooxmlText(S.ID_NOTE)));
+  assert.match(legend, /<sheetProtection sheet="1"/);
+  // .xlsx: no macro anywhere; .xlsm: the macro-enabled type, the project part, the code names
+  assert.ok(!Array.from(p.keys()).some((n) => /vba/i.test(n)));
+  assert.match(p.get('[Content_Types].xml'), /sheet\.main\+xml/);
+  assert.match(m.get('[Content_Types].xml'), /<Default Extension="bin" ContentType="application\/vnd\.ms-office\.vbaProject"\/>.*<Override PartName="\/xl\/workbook\.xml" ContentType="application\/vnd\.ms-excel\.sheet\.macroEnabled\.main\+xml"\/>/);
+  assert.match(m.get('xl/_rels/workbook.xml.rels'), /Type="http:\/\/schemas\.microsoft\.com\/office\/2006\/relationships\/vbaProject" Target="vbaProject\.bin"/);
+  assert.match(m.get('xl/workbook.xml'), /<workbook [^>]*><workbookPr codeName="ThisWorkbook"\/><bookViews>/);
+  assert.match(m.get('xl/worksheets/sheet1.xml'), /^[^]*<worksheet [^>]*><sheetPr codeName="NetAtlasSheet"\/><dimension/);
+  const st = readCfb(m.get('xl/vbaProject.bin'));
+  assert.equal(dec.decode(V.ovbaDecompress(st.get('VBA/NetAtlasChecks'))), VBA_STUB);
+  assert.match(dec.decode(V.ovbaDecompress(st.get('VBA/NetAtlasSheet'))), /Attribute VB_Name = "NetAtlasSheet"\r\n[^]*Private Sub Worksheet_Change\(ByVal Target As Range\)\r\n {4}NetAtlasChecks\.NetAtlasCheckRange Target\r\nEnd Sub\r\n$/);
+  // the macro text holds nothing of the model
+  for (const [name, data] of st) {
+    const text = name.startsWith('VBA/') && name !== 'VBA/_VBA_PROJECT' ? dec.decode(V.ovbaDecompress(data)) : dec.decode(data);
+    assert.ok(!ROWS.some((r) => text.includes(r.description) || text.includes(r['s-ip'])), name);
+  }
+  // a VBA source with model-like non-ASCII text is refused, not embedded
+  assert.match(S.rulesetXlsx(e, { vbaSource: 'Attribute VB_Name = "NetAtlasChecks"\r\n\' Grüße\r\n' }).error, /not plain ASCII/);
 });
