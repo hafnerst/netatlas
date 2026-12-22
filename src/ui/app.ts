@@ -39,6 +39,9 @@ import { cablePlanHtml, cablePlanPdf } from '../analysis/cable-plan-html';
 import { svgToVectors } from './vector-walk';
 import type { VectorPicture } from '../model/vector-picture';
 import { cableListCsv, portListCsv } from '../analysis/cable-plan-csv';
+import { buildDeviceConfig, deviceErrors } from '../analysis/device-config';
+import { deviceConfigYaml } from '../editor/device-config-yaml';
+import { deviceConfigDialog } from './device-config-dialog';
 import { inlineComputedStyles, resolvedPaint } from './export-style';
 import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
@@ -6328,6 +6331,7 @@ export class App {
         this.comm.from(id);
       },
       deviceView: (id) => this.openDeviceView(id),
+      exportConfig: (id) => void this.exportDeviceConfig(id),
       edit: (id) => {
         this.select('device:' + id);
         this.editor.revealPlacement();
@@ -7369,6 +7373,24 @@ export class App {
     const d = this.mdoc;
     const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() };
     return format === 'pdf' ? designReportPdf(input) : designReportHtml(input);
+  }
+
+  /**
+   * Export device configuration… (the device's right-click menu): its configuration as a standalone YAML file
+   * (docs/DEVICE-CONFIG.md). The dialog lists what blocks it and what the file leaves out; nothing is downloaded
+   * while anything blocks.
+   */
+  async exportDeviceConfig(id: string): Promise<boolean> {
+    if (!this.session || !this.mdoc) return false;
+    const model = this.session.model;
+    const errors = deviceErrors(this.mdoc.errors, model.devices.map((d) => d.id), id);
+    const res = buildDeviceConfig(model, id, { errors });
+    const name = `${pictureBaseName(this.mdoc.fileName)}-${safeFileNamePart(id)}-device-config.yaml`;
+    const pick = await this.dialog(deviceConfigDialog(this.doc, res, name));
+    if (pick !== 'download' || !res.config) return false;
+    downloadText(this.doc, deviceConfigYaml(res.config), name, 'application/yaml');
+    this.toast(`Exported “${name}”${res.notRepresented.length ? `: ${res.notRepresented.length} item${res.notRepresented.length === 1 ? ' is' : 's are'} not in it (listed under not_represented)` : ''}.`);
+    return true;
   }
 
   /**

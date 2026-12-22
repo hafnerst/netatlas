@@ -162,6 +162,8 @@ export interface Interface {
   mac?: string;
   /** configured MTU in bytes (68–65535), when written */
   mtu?: number;
+  /** the interface's administrative state (`admin_state:`), when written; not written: not stated (never "up") */
+  adminState?: 'up' | 'down';
   /** the interface's settings of services its device enables (a VRRP group …), by service id */
   services: ServiceConfig[];
   /** the multicast groups the device joins on this interface and the streams it sends from it (the protocol simulation) */
@@ -345,6 +347,8 @@ export interface MulticastConfig {
 export interface Device {
   id: string;
   label: string;
+  /** the name the device calls itself (`hostname:`, a DNS-style name), when written; the display `label` is no hostname */
+  hostname?: string;
   type: string;
   /**
    * Its kind within the type (`kind:`, model/device-types.ts): a kind id of

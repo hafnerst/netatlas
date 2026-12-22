@@ -320,8 +320,8 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     const ev = rightClick(el('device:access'));
     await tick();
     check(
-      'a right-click on a device opens its menu (role menu: Connect from here, Trace path to…, Device view…, Ports on Top, Bottom, Left, Right, Edit…), with the first item focused and the browser’s menu suppressed; on a port it still starts a connection at once',
-      portStarts && ev.defaultPrevented && !app.connecting && !!menu() && menu()!.getAttribute('role') === 'menu' && labels() === 'Connect from here|Trace path to…|Device view…|Top|Bottom|Left|Right|Edit…' && doc.activeElement === item('Connect from here') && item('Top').getAttribute('role') === 'menuitemcheckbox' && item('Top').getAttribute('aria-checked') === 'true',
+      'a right-click on a device opens its menu (role menu: Connect from here, Trace path to…, Device view…, Ports on Top, Bottom, Left, Right, Export device configuration…, Edit…), with the first item focused and the browser’s menu suppressed; on a port it still starts a connection at once',
+      portStarts && ev.defaultPrevented && !app.connecting && !!menu() && menu()!.getAttribute('role') === 'menu' && labels() === 'Connect from here|Trace path to…|Device view…|Top|Bottom|Left|Right|Export device configuration…|Edit…' && doc.activeElement === item('Connect from here') && item('Top').getAttribute('role') === 'menuitemcheckbox' && item('Top').getAttribute('aria-checked') === 'true',
       [portStarts, ev.defaultPrevented, app.connecting, !!menu(), menu() && menu()!.getAttribute('role'), labels(), doc.activeElement && (doc.activeElement as Element).outerHTML.slice(0, 80), menu() && item('Top').getAttribute('role'), menu() && item('Top').getAttribute('aria-checked')].join(' ~ '),
     );
     // ArrowDown moves the focus
@@ -382,7 +382,7 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     const lab = labels();
     item('Left').click();
     await tick();
-    check('Logical view: the menu offers Own port on (Automatic, Left, Right); Left writes logical_side', lab === 'Connect from here|Trace path to…|Device view…|Automatic|Left|Right|Edit…' && (md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide === 'left', lab + ' ' + String((md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide));
+    check('Logical view: the menu offers Own port on (Automatic, Left, Right); Left writes logical_side', lab === 'Connect from here|Trace path to…|Device view…|Automatic|Left|Right|Export device configuration…|Edit…' && (md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide === 'left', lab + ' ' + String((md().result.model!.index.devices.get('nms') as { logicalSide?: string }).logicalSide));
     menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     // Connect from here starts a connection at the device; a right-click on another device completes it
     app.setView('physical');

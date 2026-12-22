@@ -83,6 +83,32 @@
   ],
   "scene": "5955c5997c9e153c"
  },
+ "edge-router.yaml physical": {
+  "positions": [
+   "edge1 347 98",
+   "edge2 618 98",
+   "guest1 347 560",
+   "isp 75 98",
+   "pc1 573 560",
+   "sw1 347 357",
+   "web1 121 560"
+  ],
+  "scene": "16320d30229a49a4"
+ },
+ "edge-router.yaml logical": {
+  "positions": [
+   "dmz 380 413",
+   "edge1 730 515",
+   "edge2 1168 636",
+   "guest1 947 1171",
+   "isp 1570 63",
+   "lan10 1077 327",
+   "lan20 927 856",
+   "pc1 1260 70",
+   "web1 85 333"
+  ],
+  "scene": "8a5fd136890eb3cc"
+ },
  "enterprise-campus.yaml physical": {
   "positions": [
    "acc1 127 825",
@@ -392,6 +418,22 @@
    "vsw 430 890"
   ],
   "scene": "457c4266653c16dc"
+ },
+ "access-switch-minimal.yaml physical": {
+  "positions": [
+   "acc1 75 38",
+   "pc1 75 224"
+  ],
+  "scene": "44623a452401b927"
+ },
+ "access-switch-minimal.yaml logical": {
+  "positions": [
+   "acc1 71 26",
+   "pc1 302 26",
+   "v10 76 162",
+   "v20 319 162"
+  ],
+  "scene": "7773676a2e8dcbe1"
  },
  "addressing.yaml physical": {
   "positions": [
