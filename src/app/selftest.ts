@@ -68,7 +68,7 @@ import { docLinks } from './selftest/doc-links';
 import { notesVisible } from './selftest/notes-visible';
 import { cableParts } from './selftest/cable-parts';
 import { cableSplit } from './selftest/cable-split';
-import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch } from './selftest/ruleset-editor';
+import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch, rulesetEditorHosts } from './selftest/ruleset-editor';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
 import { formAccess } from './selftest/form-access';
@@ -155,6 +155,7 @@ export const SECTIONS: Section[] = [
   { name: 'ruleset-editor', model: 'enterprise-wan.yaml', run: rulesetEditor },
   { name: 'ruleset-editor-model', model: 'edge-router.yaml', run: rulesetEditorModel },
   { name: 'ruleset-editor-switch', model: 'edge-router.yaml', run: rulesetEditorSwitch },
+  { name: 'ruleset-editor-hosts', model: 'edge-router.yaml', run: rulesetEditorHosts },
   { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },

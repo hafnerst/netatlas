@@ -216,7 +216,7 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   await tick(10);
   btn('review').click();
   await tick(10);
-  check('Review changes lists the edit and the move, and says nothing is in the model until Apply', /1 row changed/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /1 row moved/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /Nothing is in the model until Apply/.test((q('#modal .rs-sheet') as HTMLElement).textContent || ''), (q('#modal .rs-sheet') as HTMLElement).textContent || '');
+  check('Review changes lists the edit and the move, and says nothing is in the model until Apply', /1 changed/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /1 moved/.test((q('#modal .rs-sheet') as HTMLElement).textContent || '') && /Nothing is in the model until Apply/.test((q('#modal .rs-sheet') as HTMLElement).textContent || ''), (q('#modal .rs-sheet') as HTMLElement).textContent || '');
   btn('apply').click();
   const res2 = await p;
   const out = applied[0];
@@ -327,4 +327,91 @@ export async function rulesetEditorSwitch(ctx: SelfTestContext): Promise<void> {
   (q('#modal [data-rs="cancel"]') as HTMLElement).click();
   await tick(20);
   check('Cancel without edits leaves the YAML byte-identical', app.exportText() === before, '');
+}
+
+/** The hosts view over edge-router: usage across both rulesets, Rename host and Change address as previewed plans, one undo step. */
+export async function rulesetEditorHosts(ctx: SelfTestContext): Promise<void> {
+  const { app, doc, check, q } = ctx;
+  const win = doc.defaultView as Window & typeof globalThis;
+  const key = (target: Element, k: string, opts: KeyboardEventInit = {}): void => void target.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts }));
+  const btn = (id: string): HTMLButtonElement => q(`#modal [data-rs="${id}"]`) as HTMLButtonElement;
+  const type = (input: HTMLInputElement, v: string): void => {
+    input.value = v;
+    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+  };
+  const before = app.exportText();
+  void app.openRulesetEditor('communication_matrix', 'edge1');
+  await tick(40);
+  btn('hosts').click();
+  await tick(10);
+  const item = (label: string): HTMLElement | null => q(`#modal [data-host="${label}"]`) as HTMLElement | null;
+  check('Hosts… lists the labels of both rulesets, with their row counts', !!item('lan10') && !!item('web1') && /\d+ rows?/.test(item('lan10')?.textContent || ''), item('lan10')?.textContent || 'none');
+  item('lan10')!.click();
+  await tick(10);
+  const detail = (q('#modal [data-rs-hosts-detail]') as HTMLElement).textContent || '';
+  check('a host shows its use in the matrix and in the NAT rules, and its address of each kind apart', /matrix row/.test(detail) && /NAT rule/.test(detail) && /source address · prefix/.test(detail), detail.slice(0, 200));
+
+  // Rename host: previewed, names only, both rulesets, one step
+  type(q('#modal #rs-host-new') as HTMLInputElement, 'staff-lan');
+  await tick(5);
+  const pv = (q('#modal [data-rs-hosts-preview]') as HTMLElement).textContent || '';
+  const go = btn('host-rename');
+  check('the rename is previewed in both rulesets and offered', !go.disabled && /Communication matrix/.test(pv) && /NAT rules/.test(pv) && /s-host “lan10” → “staff-lan”/.test(pv), pv.slice(0, 200));
+  check('the preview changes only host cells (no address cell)', !/s-ip|d-ip|nat-ip|translation-ip/.test(pv), pv.slice(0, 120));
+  type(q('#modal #rs-host-new') as HTMLInputElement, 'lan20');
+  await tick(5);
+  check('a name that another host has is refused: no merge by name', btn('host-rename').disabled && /merge two hosts/.test((q('#modal [data-rs-hosts-preview]') as HTMLElement).textContent || ''), '');
+  type(q('#modal #rs-host-new') as HTMLInputElement, 'staff-lan');
+  await tick(5);
+  btn('host-rename').click();
+  await tick(20);
+  check('the rename is in the draft only: the YAML is unchanged', app.exportText() === before, '');
+  btn('review').click();
+  await tick(10);
+  const rv = (q('#modal [data-rs-plan-sum]') as HTMLElement).textContent || '';
+  check('Review shows the matrix and the NAT rules as plans of changed rows', /changed/.test(rv) && doc.querySelectorAll('#modal [data-rs-plan]').length === 2, rv);
+  // one Undo takes the step back from both rulesets, Redo brings it again
+  key(q('#modal .rs-grid') as HTMLElement, 'z', { ctrlKey: true });
+  await tick(10);
+  check('one Undo in the editor takes the rename back from both rulesets', !btn('apply') || btn('apply').disabled, 'apply enabled: ' + !btn('apply').disabled);
+  key(q('#modal .rs-grid') as HTMLElement, 'y', { ctrlKey: true });
+  await tick(10);
+  check('Redo brings it back', !btn('apply').disabled, '');
+  btn('apply').click();
+  await tick(40);
+  const after = app.exportText();
+  const n = (t: string, re: RegExp): number => (t.match(re) || []).length;
+  check('Apply writes the new name in the matrix and the NAT rules, addresses untouched', n(after, /s-host: staff-lan/g) > 0 && n(after, /s-host: lan10/g) === 0 && n(after, /s-ip: 10\.1\.10\.0\/24/g) === n(before, /s-ip: 10\.1\.10\.0\/24/g), String(n(after, /s-host: staff-lan/g)));
+  app.undo();
+  await tick(20);
+  check('one Undo of the model takes both rulesets back: byte-identical', app.exportText() === before, '');
+
+  // Change address: pick the prefix, previewed, address cells only
+  void app.openRulesetEditor('communication_matrix', 'edge1');
+  await tick(40);
+  btn('hosts').click();
+  await tick(10);
+  item('lan10')!.click();
+  await tick(10);
+  const prefix = q('#modal [data-addr]') as HTMLInputElement;
+  prefix.checked = true;
+  prefix.dispatchEvent(new win.Event('change', { bubbles: true }));
+  type(q('#modal #rs-addr-new') as HTMLInputElement, '10.1.11.0/24');
+  await tick(5);
+  const ap = (Array.from(doc.querySelectorAll('#modal [data-rs-hosts-preview]')).pop() as HTMLElement).textContent || '';
+  check('Change address previews address cells only, never the host names', !btn('host-address').disabled && /s-ip “10\.1\.10\.0\/24” → “10\.1\.11\.0\/24”/.test(ap) && !/s-host/.test(ap), ap.slice(0, 160));
+  type(q('#modal #rs-addr-new') as HTMLInputElement, '10.1.11.7');
+  await tick(5);
+  check('an address that is no CIDR is refused with the reason', btn('host-address').disabled && /no address range/.test((Array.from(doc.querySelectorAll('#modal [data-rs-hosts-preview]')).pop() as HTMLElement).textContent || ''), '');
+  type(q('#modal #rs-addr-new') as HTMLInputElement, '10.1.11.0/24');
+  await tick(5);
+  btn('host-address').click();
+  await tick(20);
+  btn('apply').click();
+  await tick(40);
+  const changed = app.exportText();
+  check('Apply wrote the address in the rows of that host; the names stay', n(changed, /s-ip: 10\.1\.11\.0\/24/g) > 0 && n(changed, /s-host: lan10/g) === n(before, /s-host: lan10/g), String(n(changed, /s-ip: 10\.1\.11\.0\/24/g)));
+  app.undo();
+  await tick(20);
+  check('Undo restores the YAML byte for byte', app.exportText() === before, '');
 }
