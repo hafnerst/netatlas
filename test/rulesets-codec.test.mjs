@@ -959,3 +959,78 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   // a VBA source with model-like non-ASCII text is refused, not embedded
   assert.match(S.rulesetXlsx(e, { vbaSource: 'Attribute VB_Name = "NetAtlasChecks"\r\n\' Grüße\r\n' }).error, /not plain ASCII/);
 });
+
+test('the .xlsm embeds bugfix\'s checks module (model/ruleset-vba.ts) for both rulesets, never the self-check', async () => {
+  const VB = load('model/ruleset-vba.js');
+  for (const kind of ['communication_matrix', 'nat_rules']) {
+    const src = VB.vbaModuleSource(kind);
+    assert.match(src, /^Attribute VB_Name = "NetAtlasChecks"\r\n/);
+    assert.match(src, /Public Sub NetAtlasCheckRange\(ByVal target As Range\)/);
+    const x = S.rulesetXlsx({ kind, device: 'fw-1', rows: kind === 'communication_matrix' ? ROWS : [] }, { vbaSource: src });
+    assert.ok(x.bytes, x.error);
+    const dir = Z.readZipDirectory(x.bytes);
+    const st = readCfb((await Z.readZipPart(dir, 'xl/vbaProject.bin')).data);
+    assert.equal(dec.decode(V.ovbaDecompress(st.get('VBA/NetAtlasChecks'))), src);
+    assert.ok(!Array.from(st.keys()).some((k) => /SelfCheck/i.test(k)), 'no self-check module');
+    // the importer reads the .xlsm back without touching the macro part
+    const imp = await S.importRulesetXlsx(x.bytes);
+    assert.ok(!imp.error, imp.error);
+    assert.equal(imp.macros, true);
+  }
+});
+
+test('a plan becomes the editor draft\'s updates and appends (one draft step), or nothing at all', () => {
+  const G = load('model/grid-draft.js');
+  const GC = load('model/grid-columns.js');
+  const kind = 'communication_matrix';
+  const exp = S.rulesetTable({ kind, device: 'fw-1', rows: ROWS });
+  const tableOf = (rows, header = exp.header) => S.importRulesetCsv(kind, C.csvFile(header, rows));
+  const col = (name) => exp.header.indexOf(name);
+  const edited = exp.rows.map((r) => r.slice());
+  edited[1][col('d-port')] = '5433';
+  edited[2][col('Comment')] = '';
+  const blank = exp.rows[0].slice(0, -1).concat(['']);
+  blank[col('description')] = 'a new row';
+  const plan = IP.planRulesetImport('fw-1', ROWS, tableOf(edited.concat([blank])));
+  const u = IP.planUpdates(plan);
+  assert.ok(!u.error, u.error);
+  assert.deepEqual(u.updates, [{ id: 'cm-2', col: 'd-port', value: '5433' }].concat(ROWS[2].Comment ? [{ id: 'cm-7', col: 'Comment', value: '' }] : []));
+  assert.equal(u.appended.length, 1);
+  assert.equal(u.appended[0].description, 'a new row');
+  assert.ok(!('id' in u.appended[0]), 'new ids are the editor\'s, never the file\'s');
+  // onto the editor's draft: one step, undoable, the model untouched until Apply
+  const draft = new G.Draft(GC.specOf(kind), ROWS.map((r) => ({ id: r.id, cells: Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'id')) })), [], null);
+  const before = JSON.stringify(draft.rows);
+  draft.applyUpdates(u.updates, u.appended);
+  assert.equal(draft.rows.length, 4);
+  assert.equal(draft.rows[1].cells['d-port'], '5433');
+  assert.match(draft.rows[3].id, /^cm-\d+$/);
+  assert.ok(!ROWS.some((r) => r.id === draft.rows[3].id));
+  assert.ok(draft.undo());
+  assert.equal(JSON.stringify(draft.rows), before, 'one draft step');
+  // anything blocking: nothing at all
+  const bad = edited.map((r) => r.slice());
+  bad[0][col('d-port')] = '-1';
+  assert.match(IP.planUpdates(IP.planRulesetImport('fw-1', ROWS, tableOf(bad))).error, /has errors: nothing is imported/);
+  const moved = ROWS.map((r) => (r.id === 'cm-2' ? { ...r, description: 'changed in the model' } : r));
+  const stale = IP.planRulesetImport('fw-1', moved, tableOf(edited));
+  assert.match(IP.planUpdates(stale).error, /conflict \(stale\)/);
+  assert.deepEqual(IP.planUpdates(stale, { takeFile: new Set(['cm-2']) }).updates.filter((x) => x.id === 'cm-2').map((x) => x.col).sort(), ['d-port', 'description'].sort(), 'taking the file\'s row restores its text');
+  const tmpl = IP.planRulesetImport('fw-1', ROWS, tableOf(exp.rows.map((r) => r.slice(0, -1)), exp.header.slice(0, -1)));
+  assert.match(IP.planUpdates(tmpl).error, /no netatlas-id column/);
+  assert.equal(IP.planUpdates(tmpl, { appendUnmatched: true }).appended.length, 3);
+});
+
+test('Replace all: the file\'s rows in its order, matched ids kept, new ids given; never from a selection', () => {
+  const kind = 'communication_matrix';
+  const exp = S.rulesetTable({ kind, device: 'fw-1', rows: ROWS });
+  const tableOf = (rows, header = exp.header) => S.importRulesetCsv(kind, C.csvFile(header, rows));
+  const withRel = ROWS.map((r, k) => (k === 2 ? { ...r, relation: 'rel-1' } : r));
+  const blank = exp.rows[0].slice(0, -1).concat(['']);
+  const plan = IP.planRulesetImport('fw-1', withRel, tableOf([exp.rows[2], blank, exp.rows[0]]));
+  const rows = IP.replaceAllRows(plan, withRel, (n) => RS.nextIds(kind, ROWS.map((r) => r.id), n));
+  assert.deepEqual(rows.map((r) => r.id), ['cm-7', 'cm-8', 'cm-1'], 'file order; cm-2 is gone only because Replace all was chosen');
+  assert.equal(rows[0].relation, 'rel-1', 'keys outside the contract are kept');
+  const sel = S.rulesetTable({ kind, device: 'fw-1', rows: ROWS.slice(0, 1), selectionOf: 3 });
+  assert.match(IP.replaceAllRows(IP.planRulesetImport('fw-1', ROWS, tableOf(sel.rows, sel.header)), ROWS, () => []).error, /selection never replaces/);
+});

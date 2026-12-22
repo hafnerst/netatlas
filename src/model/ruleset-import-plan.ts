@@ -147,3 +147,60 @@ export function planRulesetImport(device: string, current: readonly RulesetRow[]
   for (const e of entries) counts[e.kind]++;
   return { kind, entries, missing, reordered, selection, counts, applicable: !counts.conflict && !counts.invalid };
 }
+
+/** The user's choices on a plan: append the template's unmatched rows; take the file's text for these stale rows (ids). */
+export interface PlanChoices {
+  appendUnmatched?: boolean;
+  takeFile?: ReadonlySet<string>;
+}
+
+/**
+ * The edits of an update import (the default, REQ §4: update + append): per changed row its changed contract
+ * fields (an empty cell in the file clears the field: empty is never ANY), and the rows to append (new ids are the
+ * editor's or the model's, never the file's). Nothing is deleted or moved. Refused while anything blocks: an
+ * invalid row, a conflict the user did not resolve, or the template's rows while not chosen to be appended (any
+ * error means nothing is applied).
+ */
+export function planUpdates(plan: ImportPlan, choices: PlanChoices = {}): { updates: Array<{ id: string; col: string; value: string }>; appended: Array<{ [col: string]: string }> } | { error: string } {
+  const take = choices.takeFile || new Set<string>();
+  const updates: Array<{ id: string; col: string; value: string }> = [];
+  const appended: Array<{ [col: string]: string }> = [];
+  const cols = columnIds(plan.kind);
+  const cellsOf = (r: RulesetRow): { [col: string]: string } => {
+    const o: { [col: string]: string } = {};
+    for (const c of cols) if (r[c] !== undefined && r[c] !== '') o[c] = String(r[c]);
+    return o;
+  };
+  for (const e of plan.entries) {
+    if (e.kind === 'invalid') return { error: `Line ${e.line} has errors: nothing is imported until it is fixed.` };
+    if (e.kind === 'conflict' && !(e.reason === 'stale' && e.id && take.has(e.id))) return { error: `Line ${e.line} is a conflict (${e.reason}): resolve it first.` };
+    if (e.kind === 'unmatched' && !choices.appendUnmatched) return { error: 'The file has no netatlas-id column: choose to append its rows, or export from NetAtlas and edit that file.' };
+    if (e.kind === 'added' || e.kind === 'unmatched') appended.push(cellsOf(e.row));
+    else if ((e.kind === 'changed' || e.kind === 'conflict') && e.diffs && e.id) for (const d of e.diffs) updates.push({ id: e.id, col: d.column, value: d.after });
+  }
+  return { updates, appended };
+}
+
+/**
+ * A full replacement (REQ §4: separate and confirmed; never from a selection): the file's rows in the file's order,
+ * a matched row keeping its id and its keys outside the contract (relation), a new row an id from `newIds`.
+ * Refused for a selection, an invalid row or a conflict other than a stale one (the file wins for those, as the
+ * user confirmed replacing everything).
+ */
+export function replaceAllRows(plan: ImportPlan, current: readonly RulesetRow[], newIds: (count: number) => string[]): RulesetRow[] | { error: string } {
+  if (plan.selection) return { error: 'A selection never replaces the whole ruleset: import it as an update.' };
+  for (const e of plan.entries) {
+    if (e.kind === 'invalid') return { error: `Line ${e.line} has errors: nothing is imported until it is fixed.` };
+    if (e.kind === 'conflict' && e.reason !== 'stale') return { error: `Line ${e.line} is a conflict (${e.reason}): resolve it first.` };
+  }
+  const fresh = newIds(plan.entries.filter((e) => e.kind === 'added' || e.kind === 'unmatched').length);
+  let f = 0;
+  const cols = columnIds(plan.kind);
+  return plan.entries.map((e) => {
+    const keep = e.index !== undefined ? current[e.index] : null;
+    const out: RulesetRow = { id: keep ? keep.id : fresh[f++] };
+    for (const c of cols) if (e.row[c] !== undefined && e.row[c] !== '') out[c] = e.row[c];
+    if (keep && keep.relation) out.relation = keep.relation;
+    return out;
+  });
+}
