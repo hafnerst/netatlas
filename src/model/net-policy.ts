@@ -29,10 +29,27 @@ import { ACTIONS, DIRS, P_TYPES, PortsCell, RulesetRow, applies, cellText, isAny
 
 export const POLICY_KEYS: readonly string[] = ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups'];
 
+/**
+ * A filter group's kind (decisions 15–19): the traffic its rows filter. Transit: global (all a switch bridges), vlan,
+ * port (switches), forward (what a router, firewall or Layer 3 switch routes); to the device itself: input (its
+ * switch name: control-plane, the same meaning); from it: output. None written: today's transit group (bound to
+ * interfaces or zones).
+ */
+export const GROUP_KINDS = ['global', 'vlan', 'port', 'control-plane', 'forward', 'input', 'output'] as const;
+export type GroupKind = (typeof GROUP_KINDS)[number];
+/** the kinds that filter traffic to or from the device itself: each needs its own default action */
+export const LOCAL_KINDS: readonly GroupKind[] = ['control-plane', 'input', 'output'];
+
 export interface FilterGroup {
   name: string;
-  /** where the group applies: an interface, a zone or ANY, in a direction */
-  bind: Array<{ at: string; dir: 'in' | 'out' }>;
+  kind?: GroupKind;
+  /** an input / control-plane / output group's own default action (required there; transit uses the policy's) */
+  defaultAction?: 'allow' | 'deny';
+  /**
+   * where the group applies, in a direction (both: either): an interface, a zone or ANY; for a vlan group a VLAN or
+   * range. Free text: a binding that names nothing of the device matches nothing (a check says so)
+   */
+  bind: Array<{ at: string; dir: 'in' | 'out' | 'both' }>;
 }
 
 /** One row of the communication matrix as the engine reads it. */

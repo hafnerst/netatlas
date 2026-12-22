@@ -77,6 +77,7 @@
  * it boots for its boot time and starts afresh. Everything else reacts as
  * its timers say.
  */
+import { configuredParams } from '../settings-params';
 import { IpAddr, parseAddress, parsePrefix } from '../../model/ip';
 import { protocolBase } from '../../model/protocols';
 import { ND_DELAY_DEFAULT } from '../../model/sim-profiles';
@@ -189,7 +190,7 @@ export interface Protocols {
   /** parameters changed: periodic timers are rescheduled */
   paramsChanged?(changes: ParamChange[]): void;
   /** a firewall's policy for a packet it would forward: pass, or dropped / rejected (it logs and answers itself) */
-  filter?(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null): boolean;
+  filter?(dev: string, pkt: Pkt, from: L3Iface, to: L3Iface, via?: IpAddr | null, ctx?: { traffic?: 'transit' | 'input' | 'output'; bridged?: boolean; inVlan?: number; outVlan?: number }): boolean;
   /** a packet a device sent itself could not go (no route, no ARP answer, too big): the sender's own error, no ICMP on the wire */
   localError?(dev: string, pkt: Pkt, kind: IcmpKind, text: string, mtu?: number): void;
   /** the path MTU a device learned towards a destination in a VRF (PMTUD), null: none */
@@ -2463,7 +2464,7 @@ export class Engine {
     for (const bp of to) {
       const c = carries(bp.vlans, vlan);
       if (!c || this.blocked(sd.id, bp.id, vlan) || this.tunneledNet(sd, bp.id)) continue;
-      if (l2acl && this.protocols && this.protocols.filter && frame.ip && !this.protocols.filter(sd.id, frame.ip, portOf(from as string), portOf(bp.id))) continue;
+      if (l2acl && this.protocols && this.protocols.filter && frame.ip && !this.protocols.filter(sd.id, frame.ip, portOf(from as string), portOf(bp.id), null, { bridged: true, inVlan: vlan || 1, outVlan: vlan || 1 })) continue;
       const up = bp.members.filter((m) => this.portUp(sd.id, m) && this.memberReady(sd.id, m) && this.cabledOrBoundary(sd.id, m));
       if (!up.length) continue;
       const m = up.length === 1 ? up[0] : up[hashIndex(frame.src + frame.dst, up.length)];
@@ -3097,8 +3098,22 @@ export class Engine {
    * (reassembled when the last arrives; given up after REASSEMBLY_MS with
    * an ICMP Time Exceeded), anything else goes to the protocols.
    */
+  /** Does a device filter its own traffic (an input, control-plane or output group; decision 17)? */
+  private ownFiltered(sd: SimDevice): boolean {
+    const p = sd.dev.policy;
+    return !!p && p.filterGroups.some((g) => g.kind === 'input' || g.kind === 'control-plane' || g.kind === 'output');
+  }
+
+  /** Traffic to the device itself passes its input and control-plane groups (decision 17) before it is delivered. */
+  private inputPasses(dev: string, l3: L3Iface, pkt: Pkt): boolean {
+    const sd = this.net.devices.get(dev);
+    if (!sd || !this.ownFiltered(sd) || !this.protocols || !this.protocols.filter) return true;
+    return this.protocols.filter(dev, pkt, l3, l3, null, { traffic: 'input' });
+  }
+
   private deliverLocal(dev: string, l3: L3Iface, pkt: Pkt): void {
     if (!pkt.frag) {
+      if (!this.inputPasses(dev, l3, pkt)) return;
       if (this.protocols) this.protocols.ip(dev, l3, pkt);
       return;
     }
@@ -3126,6 +3141,7 @@ export class Engine {
     this.frags.delete(key);
     const whole: Pkt = { ...pkt, frag: undefined, len: pkt.frag.whole };
     this.note('table', pkt.msg.protocol, dev, '', 'reassembled', '', `${dev} reassembled ${pkt.msg.label} from its ${b.got.size} fragments (${pkt.frag.whole} bytes)`);
+    if (!this.inputPasses(dev, b.l3, whole)) return;
     if (whole.encap && whole.inner) this.decapsulate(dev, b.l3, whole);
     else if (this.protocols) this.protocols.ip(dev, b.l3, whole);
   }
@@ -3186,6 +3202,8 @@ export class Engine {
     }
     if (isMulticastIp(pkt.dst)) {
       if (!out) return;
+      const msd = this.net.devices.get(dev);
+      if (msd && this.ownFiltered(msd) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, out, out, null, { traffic: 'output' })) return;
       if (out.kind === 'tunnel') {
         this.intoTunnel(dev, out, pkt);
         return;
@@ -3292,6 +3310,8 @@ export class Engine {
       const route = { pkt: pkt.id, of: hops.length, index, iface: hop.iface, gateway: hop.gateway ? formatAddr(hop.gateway) : undefined };
       this.note('route', pkt.msg.protocol, dev, '', 'equal-cost choice', '', `${dev} has ${hops.length} equal-cost next hops to ${formatAddr(pkt.dst)}${pkt.vrf ? ' in VRF ' + pkt.vrf : ''}: this flow (${pkt.flow}) takes ${index + 1}, out ${hop.iface}${hop.gateway ? ' via ' + formatAddr(hop.gateway) : ''} (${pkt.msg.label})`, this.now, undefined, { route });
     }
+    // back out of the interface it came in on, to a next hop on the sender's own subnet: an ICMP redirect when configured
+    if (came && out.id === came.l3.id && hop.gateway && pkt.src.version === 4 && out.addrs.some((a) => inNetAddr(a, pkt.src as IpAddr) && inNetAddr(a, hop.gateway as IpAddr))) this.redirectNotice(dev, out, pkt, hop.gateway);
     // a Security gateway (a filtering router) transfers only what its policy permits, after its transfer delay
     if (came && sd.caps.securityGateway && pkt.held !== dev) {
       const delay = this.sep.pass(sd.dev, pkt, came.l3.id, out.id);
@@ -3304,7 +3324,9 @@ export class Engine {
     // a VPN gateway forwards only to and from its VPN
     if (came && sd.caps.vpnOnlyTransit && !this.vpnTransit(sd, came.l3, out, pkt)) return;
     // a firewall, or a router with a network policy, applies it to what it forwards (it logs and rejects itself)
-    if (came && (sd.caps.firewallPolicy || !!sd.dev.policy) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, came.l3, out, hop.gateway || null)) return;
+    if (came && (sd.caps.firewallPolicy || !!sd.dev.policy) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, came.l3, out, hop.gateway || null, { inVlan: came.l3.kind === 'svi' ? came.l3.vlan : undefined, outVlan: out.kind === 'svi' ? out.vlan : undefined })) return;
+    // what the device sends itself: its output groups (decision 17: only when it has one)
+    if (!came && this.ownFiltered(sd) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, out, out, hop.gateway || null, { traffic: 'output' })) return;
     // then source NAT on the way out (its policy saw the packet as it came, its sessions stay those of the inside addresses):
     // a container bridge's masquerade, a NAT service's PAT / SNAT, the reply of a port forward
     if (came) pkt = this.snat(dev, came.l3, out, pkt);
@@ -3686,6 +3708,10 @@ export class Engine {
     // (the interface the packet came in on decides: Cisco "no ip unreachables" is per interface)
     const on = this.params.get('icmp-errors', dev, null, o.from ? ifaceRef(dev, o.from.id) : null);
     if (on.value !== 'on') return why(`send ICMP errors ${resolvedText(on)}`);
+    if (kind === 'net' || kind === 'host' || kind === 'port' || kind === 'admin') {
+      const un = this.params.get('icmp-unreachables', dev, null, o.from ? ifaceRef(dev, o.from.id) : null);
+      if (un.value !== 'on') return why(`send ICMP unreachables ${resolvedText(un)}`);
+    }
     const rl = this.params.get('icmp-rate', dev);
     const last = this.icmpLast.get(dev);
     if (Number(rl.value) > 0 && last !== undefined && this.now - last < Number(rl.value)) return why(`rate limit, one per ${resolvedText(rl)}`);
@@ -3712,6 +3738,29 @@ export class Engine {
     err.len = 8 + (v === 4 ? 28 : 48);
     this.note('message', 'icmp', dev, this.ownerOf(pkt.src) || '', t.short, '', detail, this.now, msg);
     this.send(dev, err);
+  }
+
+  /**
+   * An ICMP redirect (RFC 792 type 5, code 1: for the host; RFC 1812 §5.2.7.2) to the sender of a packet the device
+   * forwards back out of the interface it came in on, naming the better next hop on the sender's subnet, when the
+   * interface sends them (icmp-redirects, security.icmp_redirects; off unless configured). The packet is forwarded
+   * anyway; the sender's hosts here keep their routes (the redirect is said, not learned).
+   */
+  private redirectNotice(dev: string, l3: L3Iface, pkt: Pkt, gw: IpAddr): void {
+    if (pkt.l4 && pkt.l4.proto === 'icmp' && pkt.l4.icmpType !== undefined && pkt.l4.icmpType !== 0 && pkt.l4.icmpType !== 8) return;
+    const r = this.params.get('icmp-redirects', dev, null, ifaceRef(dev, l3.id));
+    if (r.value !== 'on') return;
+    const a = l3.addrs.find((x) => x.addr.version === 4 && inNetAddr(x, pkt.src));
+    if (!a) return;
+    const quote: Quote = { src: formatAddr(pkt.src), dst: formatAddr(pkt.dst), ttl: pkt.ttl, proto: pkt.l4 ? pkt.l4.proto : 'ip', sport: pkt.l4 ? pkt.l4.sport : undefined, dport: pkt.l4 ? pkt.l4.dport : undefined, pkt: pkt.id, flow: pkt.flow };
+    const label = `ICMP Redirect to ${formatAddr(gw)} from ${formatAddr(a.addr)}`;
+    const detail = `${dev} (${formatAddr(a.addr)}) → ${formatAddr(pkt.src)}: ICMP Redirect (type 5, code 1: for the host) — use ${formatAddr(gw)} for ${formatAddr(pkt.dst)}; ${dev} forwards ${quoteText(quote)} anyway (send ICMP redirects ${resolvedText(r)})`;
+    const msg: Msg = { protocol: 'icmp', type: 'Redirect', label, detail, data: { from: dev, redirect: formatAddr(gw) } };
+    const p = this.newPacket(a.addr, pkt.src, pkt.vrf, msg);
+    p.l4 = { proto: 'icmp', num: 1, icmpType: 5, icmpCode: 1, icmpName: 'Redirect for the host', quote };
+    p.len = 8 + 28;
+    this.note('message', 'icmp', dev, this.ownerOf(pkt.src) || '', 'Redirect', '', detail, this.now, msg);
+    this.send(dev, p);
   }
 
   // ------------------------------------------------------------ ARP and neighbour discovery
@@ -3858,7 +3907,13 @@ export class Engine {
     this.addressConflict(dev, l3, a, ownTarget);
     if (a.gratuitous) {
       // a gratuitous ARP updates an entry the receiver has (RFC 826's merge; Linux's default): it creates none, so a
-      // freshly booted network still resolves every next hop with a request and a reply
+      // freshly booted network still resolves every next hop with a request and a reply; with accept gratuitous ARP
+      // off (security.gratuitous_arp_accept) it changes nothing
+      const acc = this.params.get('garp-accept', dev, null, ifaceRef(dev, l3.id));
+      if (acc.value !== 'on') {
+        if (e && e.mac !== a.sha) this.note('note', 'garp', dev, '', 'gratuitous ARP ignored', '', `${dev}:${l3.id} ignores the gratuitous ARP ${formatAddr(a.spa)} is at ${shortMac(a.sha)} and keeps ${shortMac(e.mac)} (accept gratuitous ARP ${resolvedText(acc)})`);
+        return;
+      }
       if (e && e.mac !== a.sha) this.learnEntry(dev, l3, a.spa, a.sha, isVirtual(a.sha) ? 'virtual' : 'gratuitous', 'gratuitous ARP');
       else if (e) e.refreshed = this.now;
       return;
@@ -3874,11 +3929,34 @@ export class Engine {
       this.emit(dev, l3, { src: mac, dst: a.sha, msg, arp: { op: 'reply', sha: mac, spa: a.tpa, tha: a.sha, tpa: a.spa } });
       return;
     }
+    // proxy ARP (security.proxy_arp): a router answers for an address it routes out of another interface, with its own MAC
+    if (a.op === 'request' && !probe && !ownTarget && !vip && compareAddr(a.tpa, a.spa) !== 0 && this.proxies(dev, l3, a.tpa)) {
+      this.learnEntry(dev, l3, a.spa, a.sha, 'dynamic', 'ARP Request (proxied)');
+      const label = `ARP Reply ${formatAddr(a.tpa)} is at ${shortMac(l3.mac)} (proxy)`;
+      const msg: Msg = { protocol: 'arp', type: 'ARP Reply', label, detail: `ARP Reply (proxy ARP): ${dev} answers for ${formatAddr(a.tpa)} with its own MAC ${l3.mac}, target ${formatAddr(a.spa)} at ${a.sha} — unicast to ${a.sha}` };
+      this.note('message', msg.protocol, dev, '', msg.type, '', msg.detail, this.now, msg);
+      this.emit(dev, l3, { src: l3.mac, dst: a.sha, msg, arp: { op: 'reply', sha: l3.mac, spa: a.tpa, tha: a.sha, tpa: a.spa } });
+      return;
+    }
     if (a.op === 'reply' && compareAddr(a.tpa, a.spa) !== 0 && (ownTarget || e)) {
       this.learnEntry(dev, l3, a.spa, a.sha, isVirtual(a.sha) ? 'virtual' : 'dynamic', 'ARP Reply');
       return;
     }
     if (e && e.mac && e.mac !== a.sha) this.learnEntry(dev, l3, a.spa, a.sha, isVirtual(a.sha) ? 'virtual' : 'dynamic', 'ARP from the owner');
+  }
+
+  /**
+   * Does a device answer an ARP request on an interface for an address of another one (proxy ARP, the proxy-arp
+   * parameter, security.proxy_arp): it routes, proxy ARP is on there, the address is not on the interface's own
+   * subnets, and its route to it leaves by another interface.
+   */
+  proxies(dev: string, l3: L3Iface, target: IpAddr): boolean {
+    const sd = this.net.devices.get(dev);
+    if (!sd || !sd.routes || target.version !== 4) return false;
+    if (this.params.get('proxy-arp', dev, null, ifaceRef(dev, l3.id)).value !== 'on') return false;
+    if (l3.addrs.some((x) => inNetAddr(x, target))) return false;
+    const d = lookup(this.model, dev, l3.vrf, target, this.ctx(dev));
+    return d.kind === 'forward' && d.hops.length > 0 && d.hops.every((h) => h.iface !== l3.id);
   }
 
   /** Addresses a device already reported as in conflict, by "device|interface|address" (it defends once, RFC 5227 §2.4). */
@@ -4075,6 +4153,17 @@ export class Engine {
   }
 
   // ------------------------------------------------------------ gratuitous ARP
+
+  /**
+   * Does an interface announce its addresses with a gratuitous ARP when it comes up (security.gratuitous_arp_send,
+   * the garp-send parameter)? Off: said once per interface coming up; a redundancy group's announcement is its own.
+   */
+  announces(dev: string, l3: L3Iface): boolean {
+    const r = this.params.get('garp-send', dev, null, ifaceRef(dev, l3.id));
+    if (r.value === 'on') return true;
+    this.note('note', 'garp', dev, '', 'no gratuitous ARP', '', `${dev}:${l3.id} came up and announces nothing (send gratuitous ARP ${resolvedText(r)})`);
+    return false;
+  }
 
   /** A gratuitous ARP (or unsolicited Neighbor Advertisement) for an address on an interface, with a MAC (a virtual one for a new master). */
   gratuitous(dev: string, l3: L3Iface, addr: IpAddr, mac: string, why: string, protocol = 'garp'): void {
@@ -4784,7 +4873,8 @@ export class Engine {
       }
       if (d.containerEngine && d.containerEngine.simulation && d.containerEngine.simulation.size) want.set(ceRef(d.id), { dev: d.id, values: d.containerEngine.simulation });
     }
-    const out: ParamChange[] = [];
+    // the device settings the simulation uses (configured values: they win over the attributes)
+    const out: ParamChange[] = this.params.setConfigured(configuredParams(model));
     const refs = new Set<string>(Array.from(want.keys()).concat(this.params.objects('iface:'), this.params.objects('vlan:'), this.params.objects('rel:'), this.params.objects('scope:'), this.params.objects('zone:'), this.params.objects('hv:'), this.params.objects('vsw:'), this.params.objects('ce:')));
     for (const ref of Array.from(refs).sort()) {
       const w = want.get(ref);

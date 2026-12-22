@@ -60,6 +60,8 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'part-fibre-mismatch': M('contradiction', 'Use a converter and a segment of the same fibre kind (multimode or single-mode), or change the segment.', 'The link may not come up, or loses signal: multimode and single-mode fibre are not interchangeable.'),
   'part-converters-adjacent': M('risk', 'Put the cable segment between the two converters, or remove one.'),
   'redirect-port': M('contradiction', 'Cable the redirect port to the device that should take the traffic (an interface with an address), or choose another egress.', 'The redirected traffic goes nowhere: it ends at the redirecting device or its far end.'),
+  'filter-binding-unknown': M('missing', 'Name a port, interface, zone or VLAN of the device, or delete the binding.', 'The binding matches nothing: its group’s rows do not apply there.'),
+  'filter-group-nothing': M('risk', 'Correct the bindings so they name ports, interfaces, zones or VLANs of the device.', 'The group filters nothing: its rows — and its protection — never apply.'),
   'part-speed-limit': M('risk', 'Use a converter or adapter of the cable’s speed, or set the cable’s speed to the limit.', 'The link runs at the slower speed of the part.'),
   'link-duplex-mismatch': M('risk', 'Set the same duplex on both ends.', 'Collisions and loss under load.'),
   'lag-member-speed': M('risk', 'Use members of one speed.', 'Load is shared unevenly; some switches reject such a bundle.'),

@@ -915,6 +915,51 @@ own, or `dir: BI`. A REJECT on a Layer 2 switch drops (it has no address on
 the way to answer from: the simulation says so). `nat_rules` on a Layer 2
 switch are an error: it translates nothing.
 
+**Filter-group kinds.** A filter group may say which traffic its rows
+filter with `kind`. Its name stays free, and a row's `filter-group` names it
+as before. A group without a `kind` is a transit group bound to interfaces
+or zones, exactly as before kinds.
+
+| `kind` | Filters | Binding (`bind: [{at, dir}]`) | On |
+|---|---|---|---|
+| `global` | all IP traffic the switch bridges | none | Layer 2 and Layer 3 switches |
+| `vlan` | IP traffic in the listed VLANs (bridged, or routed through an SVI) | a VLAN or range (`"20"`, `"20-29"`), `dir` | Layer 2 and Layer 3 switches |
+| `port` | IP traffic the switch bridges at the listed ports | a port or zone, `dir` | Layer 2 and Layer 3 switches |
+| `forward` | transit traffic the device routes | optional: an interface or zone, `dir` (none: everywhere) | routers, firewalls, Layer 3 switches |
+| `input`, `control-plane` | IP traffic to the device itself (ping, SSH, SNMP, routing protocols); the two names mean the same | optional: the interface it arrives on | every device with a policy |
+| `output` | IP traffic the device sends itself | optional: the interface it leaves by | routers, firewalls, Layer 3 switches |
+
+`dir` is `in` (entering there), `out` (leaving there) or `both`. It is
+required on a binding of a transit group (a binding without it warns and
+matches nothing) and implied for `input` and `output`. A binding is free
+text: one that names no port, interface, zone or VLAN of the device matches
+nothing (the check `filter-binding-unknown`, an info), and a group none of
+whose bindings names anything filters nothing (the check
+`filter-group-nothing`, a warning; the device export lists it).
+
+Each packet is one kind of traffic: transit, to the device or from it. The
+rows of the groups that fit that traffic and its binding are evaluated in
+the matrix's order, and the first that decides wins; a row without a group
+filters transit traffic, as before. Transit traffic that no row decides
+takes the policy's `default_action`. Traffic to or from the device is
+filtered only when a group of its kind holds it, and then takes **that
+group's own `default_action`** (required on `input`, `control-plane` and
+`output` groups, an error on any other). So a model without such groups
+behaves exactly as before, and an input group that admits no routing
+protocol breaks the device's adjacencies, as on real equipment: nothing
+scoped to the link is exempt there. The simulation and Trace path apply
+every kind; a Layer 3 switch's `global`, `vlan` and `port` groups decide
+what it bridges, its `forward` and ungrouped rows what it routes.
+
+```yaml
+  policy:
+    enabled: true
+    default_action: allow
+    filter_groups:
+      - {name: mgmt-in, kind: input, default_action: deny, bind: [{at: mgmt}]}
+      - {name: guests, kind: vlan, bind: [{at: "20", dir: in}]}
+```
+
 **NAT rules.** `services.nat` gives `enabled`, `inside` and `outside`. A
 `SNAT` row translates traffic that comes in on its `network-interface` and
 leaves by an outside interface, from its `nat-ip` (one address, ports kept)
