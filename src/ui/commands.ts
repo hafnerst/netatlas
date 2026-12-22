@@ -456,6 +456,17 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openBulkPorts(),
     },
     {
+      id: 'edit.profiles',
+      label: 'Configuration profiles…',
+      group: 'Find',
+      keywords: 'configuration profiles device port profile settings hardening starter template apply duplicate used by',
+      state: (app) => {
+        if (!app.session) return off('Open or create a model first');
+        return on('The model’s device profiles and port profiles: add, edit, duplicate, apply to devices or ports with a preview');
+      },
+      run: (app) => void app.openProfiles(),
+    },
+    {
       id: 'find.browse',
       label: 'Applications, VLANs and VRFs…',
       group: 'Find',

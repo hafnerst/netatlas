@@ -2773,3 +2773,15 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .cfg-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .cfg-chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .cfg-profile-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+
+/* the Configuration profiles window (ui/profiles-view.ts) */
+.pv { display: flex; flex-direction: column; gap: 8px; padding: 8px; min-width: 0; }
+.pv-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pv-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); min-width: 0; }
+.pv-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.pv-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.pv-panel { border-top: 1px solid var(--border); padding-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.pv-targets { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+.pv-changes { margin: 0; padding-left: 18px; font-size: 12px; }
+.pv-change { font-family: var(--font-mono); }

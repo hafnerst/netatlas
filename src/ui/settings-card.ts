@@ -9,8 +9,8 @@
  * search (`CardState`) survive the redraw. Model text reaches the page only as text nodes.
  */
 import {
-  CATEGORIES, SettingDef, SettingValue, SettingsClass, SettingsDevice, SettingsModel, ValueProblem,
-  applicable, checkValue, effectiveSettings, originText, settingOf, valueText,
+  CATEGORIES, SettingDef, SettingOrigin, SettingValue, SettingsClass, SettingsDevice, SettingsModel, ValueProblem,
+  SETTINGS, applicable, checkValue, effectiveSettings, originText, settingOf, valueText,
 } from '../model/settings-catalog';
 import { el } from './dom';
 
@@ -32,6 +32,8 @@ export interface ConfigCardHost {
   state: CardState;
   /** write (or, with undefined, delete) one setting on this object; one model step */
   set(id: string, value: SettingValue | undefined): void;
+  /** a profile's own settings (the card edits the profile: every value in it is "set here", the others are not stated) */
+  own?: { kind: 'config' | 'port'; values: ReadonlyMap<string, SettingValue> };
   /** the profiles this object lists (a device's device profiles, a port's port profiles), in order, later wins */
   profiles?: ProfilePick;
 }
@@ -82,7 +84,14 @@ const STATE_WORD = { none: 'Not stated', inherited: 'Inherited', here: 'Set here
 const ids = { n: 0 };
 
 /** The settings this card shows: the device card the device and VLAN ones, a port card the interface ones. */
-export function cardSettings(host: Pick<ConfigCardHost, 'cls' | 'model' | 'port'>): SettingDef[] {
+export function cardSettings(host: Pick<ConfigCardHost, 'cls' | 'model' | 'port' | 'own'>): SettingDef[] {
+  if (host.own) {
+    // a profile holds a setting of any device class (the ones that do not apply to a device are skipped when it is resolved)
+    const kind = host.own.kind;
+    const all = SETTINGS.filter((s) => !s.home && (kind === 'port' ? s.scope === 'interface' : true));
+    const cu = host.model.customSettings.map((c) => settingOf(`custom.${c.id}`, host.model.customSettings)).filter((s): s is SettingDef => !!s && (kind === 'port' ? s.scope === 'interface' : true));
+    return all.concat(cu);
+  }
   const base = applicable(host.cls).filter((s) => (host.port ? s.scope === 'interface' : s.scope !== 'interface'));
   const custom = host.model.customSettings
     .map((c) => settingOf(`custom.${c.id}`, host.model.customSettings))
@@ -109,7 +118,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   const d = host.doc;
   const defs = cardSettings(host);
   const tabs = cardTabs(defs);
-  const eff = effectiveSettings(host.model, host.dev, host.port);
+  const eff = host.own ? new Map(Array.from(host.own.values, ([id, value]) => [id, { value, origin: { kind: 'device' } as SettingOrigin }])) : effectiveSettings(host.model, host.dev, host.port);
   const root = el(d, 'section', { class: 'cfg-card', 'aria-label': host.port ? `Configuration of port ${host.port}` : 'Configuration' });
   if (!tabs.length) {
     root.appendChild(el(d, 'p', { class: 'help' }, [host.port ? 'No catalog setting applies to a port of this device.' : 'No catalog setting applies to this kind of device.']));

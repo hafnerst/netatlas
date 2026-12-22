@@ -79,6 +79,10 @@ import { ExecScope, communicationScope, dependencyScope, domainScope, entireScop
 import { scopeChooser } from './scope-ui';
 import { bulkBody } from './bulk-ui';
 import { planPortEdit } from '../model/bulk-ports';
+import { profileUsers } from '../editor/settings-doc';
+import { starterTemplate } from '../editor/starter-doc';
+import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
+import { renderProfiles } from './profiles-view';
 import { browseBody } from './browse-ui';
 import { collapsedGroup } from '../model/collapse';
 import { viewsBody } from './views-ui';
@@ -4724,6 +4728,36 @@ export class App {
       },
     });
     this.openWindow({ id: 'bulk', title: `Bulk edit ports of ${device.id}`, body, width: 640, height: 620, focus: '#bulk-op' });
+    return true;
+  }
+
+  /** Find → Configuration profiles…: the device and port profiles (ui/profiles-view.ts); each change is one model step. */
+  openProfiles(): boolean {
+    const d = this.mdoc;
+    if (!this.session || !d) return false;
+    const guard = <T>(fallback: T, f: () => T): T => {
+      try {
+        return f();
+      } catch (e) {
+        this.refusedEdit(e);
+        return fallback;
+      }
+    };
+    const body = renderProfiles({
+      doc: this.doc,
+      model: () => (this.mdoc && this.mdoc.result.model) || null,
+      readOnly: () => this.editLock(),
+      add: (kind, label, starter) => guard('', () => d.addProfile(kind, label, starter ? starterTemplate(STARTER_PROFILES.find((x) => x.id === starter) as StarterProfile) : undefined)),
+      duplicate: (kind, id) => guard('', () => d.duplicateProfile(kind, id)),
+      rename: (kind, id, to) => guard(false, () => d.renameProfile(kind, id, to)),
+      remove: (kind, id) => guard([] as string[], () => d.removeProfile(kind, id)),
+      setSetting: (kind, id, sid, value) => guard(false, () => d.setSetting({ profile: kind, id }, sid, value)),
+      preview: (kind, id, targets) => d.applyProfilePreview(kind, id, targets),
+      apply: (kind, id, targets) => guard(0, () => d.applyProfile(kind, id, targets)),
+      users: (kind, id) => (d.result.model ? profileUsers(d.result.model, kind, id) : []),
+      say: (note) => this.afterEdit(note),
+    });
+    this.openWindow({ id: 'profiles', title: 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
     return true;
   }
 
