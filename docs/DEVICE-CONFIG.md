@@ -1,0 +1,429 @@
+# Device configuration export
+
+*Export device configuration…* (the device's right-click menu) writes what the
+model states about **one device** as a standalone YAML file, for a person or a
+tool that configures that device. It is not a NetAtlas model: it has its own
+`schema_version`, no topology and no other device.
+
+The file is made by one DOM-free function (`src/analysis/device-config.ts`)
+and written with the format's own YAML writer. This page is the reference of the
+file; the keys the model gained for it (`hostname`, `admin_state`) are in
+[FORMAT.md](FORMAT.md).
+
+## The rules
+
+* **Explicit values only.** A key the model does not state is absent: a default
+  of a registry or of the simulation is never written. *Absent* is not *empty*
+  and not *disabled*: a protocol written as `rip: {}` is enabled with nothing
+  set and stays in the file as `rip: {}`; a protocol that is not written has
+  no entry. An interface without `admin_state` has no `admin_state` in the
+  file: it is neither up nor down.
+* **Never exported:** labels, the descriptions of objects, free-form `attrs`, MAC addresses,
+  documentation links, kind and role, the layout, `simulation` blocks, anything
+  learned or observed, and **secrets**. A secret (an AAA secret, a Wi-Fi
+  passphrase) is never written, whatever it holds; the file says only that one
+  is set (`not_represented`).
+* **Other devices** appear only as names or addresses the device itself uses
+  (a next hop, an NTP upstream, a tunnel destination). A relation's neighbour is
+  never written.
+* **Deterministic.** The same model gives the same bytes, whatever the order of
+  the model file: interfaces are in natural order (`Gi0/2` before `Gi0/10`,
+  the physical ones first, then loopbacks, virtual and tunnel interfaces), routes
+  by VRF, prefix, distance and next hop, protocols and services by id, protocol
+  parameters in the registry's order. Lists whose order is their meaning (the
+  rows of the two rulesets) keep the order they were written in. There is no
+  timestamp.
+* **Blocked, or reported.** What cannot be written is listed under
+  `not_represented`. What could change what the device allows if it were left
+  out **blocks** the export: the dialog lists it, and no file is made until it is
+  fixed. See [Blockers](#blockers).
+
+## The file
+
+| Key | Content |
+|---|---|
+| `schema_version` | `1`. |
+| `id` | The device's id. |
+| `hostname` | Only when the model writes one (`hostname:`). Never taken from the label or the id. |
+| `type` | The device type; `mode` only when written. |
+| `router_id` | As written (a loopback id or an IPv4 address). |
+| `vrfs` | The VRF names the device's interfaces and routes use; a VRF has no other setting in the model. |
+| `vlans` | The VLAN ids its interfaces carry, ascending, runs as `30-39`; no names (the model has none). |
+| `interfaces` | One list: `type: physical`, then `loopback`, `virtual`, `tunnel`. See below. |
+| `routes` | The static routes: `prefix`, `via`, `interface`, `blackhole`, `distance`, `metric`, `vrf`, `name`, as written. |
+| `igmp_mld_snooping` | A switch's per-VLAN setting, `enabled` true or false. |
+| `dns_servers` | The resolvers written on the device. |
+| `protocols` | The routing protocols the device enables, with the parameters written on the device and the **bindings** (below). |
+| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp` and `dns`. |
+| `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
+| `not_represented` | What the file does not carry: `what` (a path) and `why`. |
+
+### Interfaces
+
+`id`, `type`, then only what is written: `parent` (a subinterface `Gi0/0.100`
+on `Gi0/0`, from the format's naming rule), `admin_state` (`up` or `down`),
+`mtu`, `speed` and `duplex`, `vrf`, `ipv4: dhcp`, `addresses`, `ipv6` (only a
+method that is not static: static is what addresses mean), `dhcp_relay`, `vlans`,
+`native`, `routed`, `vlan` (a VLAN interface), `members` and `min_links` (an
+aggregate), `source` and `destination` (a tunnel), and `protocols` (the settings
+of a VRRP group and the like on that interface).
+
+**Speed and duplex belong to the port, not to the cable.** The model writes
+them on the end of a link (`a: {device, interface, speed, duplex}`); the file
+takes them from there. The link's own `speed` is the cable's and is never
+exported as a port speed. A port that is on no link, or whose link end writes
+neither, has neither key.
+
+### Protocol bindings
+
+The model keeps "OSPF area 0 on Gi0/0" on the **relation** (`attrs`, per
+endpoint), not on the device. The file writes it where a device configuration
+has it: `protocols.<id>.interfaces: [{id: Gi0/0, area: 0}]`, built from the
+relations of that protocol that name this device's interface, only with keys
+the relation writes. Two relations that write different values for one key on
+one interface are reported and neither is written. A relation that names the
+device and no interface has no binding to write (reported). The neighbour, a BGP
+neighbour's address included, is never written.
+
+## Blockers
+
+The export is refused while any of these holds (each is listed in the dialog, and no file is made):
+
+* the model has an error on this device;
+* a reference the file would write does not resolve (a `router_id` loopback, a route's exit interface, an aggregate's member);
+* a feature does not state its state: `policy.enabled` or `services.nat.enabled` is not written. Not stated is neither enabled nor disabled, and the file never makes it one;
+* the ACL / firewall feature has no `default_action` (none is ever assumed);
+* rows exist but no feature owns them (rows of `communication_matrix` without a `policy`, of `nat_rules` without `services.nat`);
+* a row has an error: a bad cell, an `ingress`, `egress`, `network-interface` or `filter-group` that is no interface, zone or group of the device, a missing or wrong id, or `DENY_REDIRECT` without a physical port in `egress`;
+* an id is used twice in the model;
+* a rule is **still in an earlier form** (a `policy` written as `default` and `rules`, a firewall's `simulation.allow`, the NAT service's `rules`): convert it to rows and review them first;
+* a host name in a row stands for **several addresses** and the row's address names none of them (`s-host: edge2` with `s-ip: 10.1.30.0/24`, while `edge2` has four addresses): the file would not say which one the row means. A row whose address is one of the host's addresses is clear;
+* an inspection's `block` list or a Security gateway's transfer `rules` are written: they act as policy and have no rows, so the file cannot carry them.
+
+Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, route policy lists, protocols the model defines itself, VPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
+
+## Features, ids and disabled
+
+The ACL / firewall feature (`policy`), the NAT feature (`nat`) and the two rulesets are written by `src/analysis/device-config-rulesets.ts`, from the model's rows and the rulesets contract (`src/model/ruleset.ts`).
+
+* `policy`: `enabled`, `default_action` (`allow` or `deny`), `stateful` when written, `zones` and `filter_groups` (each with its `bind`: `at` an interface, a zone or `ANY`, and `dir`). `nat`: `enabled`, `inside`, `outside`.
+* `communication_matrix` and `nat_rules`: **every row, in the order it was written**: that order is the rules' meaning (the first row that decides wins), so these lists are never sorted. A row is its `id` (`cm-<n>` or `nat-<n>`, unique in the model) and then the contract's fields in the contract's order and spelling: enumerated values in upper case, `ANY` in upper case, everything else as written. **An empty field is left out**: empty is never `ANY` and never a default.
+* **Disabled.** `enabled: false` means the feature does not filter or translate: **its rules must not be applied**. The file still carries all of them, in order, so that enabling the feature again needs no other change. A feature whose `enabled` is missing blocks the export (above).
+* `relation` (the optional link from a row to a relation) is not exported: it is metadata of the model, never matched.
+* The row text is exported as written, `description` and `Comment` included: do not put a secret into one. The ids are exported (a row can be named in a review); a reader that does not need them can ignore them.
+
+### The fields
+
+Generated from `src/model/ruleset.ts` (a test compares these tables with it). *Empty* says what an empty cell does: **warns** is a warning in the model and the row is not evaluated; *allowed* is fine.
+
+**communication_matrix**
+
+| Field | What it means | Values | Empty |
+|---|---|---|---|
+| `s-host` | Name of the source: a device, interface or network of the model (kept as a link, renamed with it) or a free label | text | warns |
+| `s-ip` | Source address range the rule applies to | CIDR such as 10.1.0.0/24 or 10.1.0.5/32, or ANY | warns |
+| `s-port` | Source port(s); clients usually use ANY | ANY, 443, a list 80,443, a range 1024-65535 | warns |
+| `d-host` | Name of the destination, as s-host | text | warns |
+| `d-ip` | Destination address range | as s-ip | warns |
+| `d-port` | Destination port(s): the service, e.g. 443 for HTTPS | as s-port | warns |
+| `p-type` | IP protocol of the traffic. IPV4/IPV6 mean every protocol of that IP version | TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP | warns |
+| `p-option-type` | ICMP type, e.g. 8 = echo request; only for ICMP | ANY or 0–255 | warns for ICMP; stays empty otherwise |
+| `p-option-code` | ICMP code within the type; only for ICMP | ANY or 0–255 | warns for ICMP; stays empty otherwise |
+| `dir` | Who may open the connection. UNI: the source opens, replies pass on a stateful device. BI: either side opens. MC: a multicast flow (UDP to a group address). BC: a broadcast flow. MC and BC are labels for reading and filtering | UNI, BI, MC, BC | warns |
+| `action` | What the device does with matching traffic. ACCEPT lets it through. DENY drops it silently. REJECT refuses it with a TCP reset or ICMP unreachable. The _LOG forms do the same and log it. DENY_REDIRECT sends it out of the egress port instead of its normal route. INSPECT lets it through for further inspection, if the device supports it. LOG_ONLY logs it and leaves the decision to the next rule | ACCEPT, ACCEPT_LOG, DENY, DENY_LOG, DENY_REDIRECT, REJECT, REJECT_LOG, INSPECT, LOG_ONLY | warns |
+| `ingress` | Where the traffic enters this device | an interface, a zone or ANY | warns |
+| `egress` | Where the traffic leaves this device. For DENY_REDIRECT: the physical port it is sent out of | an interface, a zone or ANY; a physical port for DENY_REDIRECT | warns |
+| `description` | Short purpose of the rule, e.g. "web access to the shop" | text | warns |
+| `priority` | Business importance of the flow. Not the evaluation order: the row order is | LOW, MEDIUM, HIGH, INTEGRATION, DENY, LOG_DENY | allowed |
+| `filter-group` | The device's rule group this row belongs to. The group's bindings say on which interface or zone, and in which direction, it applies | a group of this device | warns |
+| `bandwith` | Expected bandwidth of the flow, for planning; not enforced | number ≥ 0, Mbit/s | allowed |
+| `max-latency` | Highest acceptable latency of the flow, for planning; not enforced | number ≥ 0, ms | allowed |
+| `source` | Where the communication is documented, e.g. a ticket, a document or a page; free text | text | warns |
+| `Comment` | Free remark | text | allowed |
+
+**nat_rules**
+
+| Field | What it means | Values | Empty |
+|---|---|---|---|
+| `nat-type` | DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address | DNAT, SNAT | warns |
+| `s-host` | The original source (SNAT: the inside hosts or network being translated) | text, or a model reference | warns |
+| `d-host` | The original destination (DNAT: the published service) | text, or a model reference | warns |
+| `nat-ip` | The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT | one IPv4 address | warns |
+| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address | one IPv4 address | warns |
+| `p-type` | Protocol of the translated traffic | TCP, UDP | warns; such a rule isn't simulated |
+| `nat-port` | Original destination port | 1–65535 | warns |
+| `translation-port` | Port after translation | 1–65535 | warns |
+| `network-interface` | The inbound interface for SNAT rules, the outbound interface for DNAT rules, on this device, e.g. eth0 | an interface of this device | warns |
+| `Comment` | Free remark | text | allowed |
+
+## Examples
+
+Generated from the models by the export itself (a test regenerates them).
+
+The complete router, `edge1` of [`examples/edge-router.yaml`](../examples/edge-router.yaml): physical and logical interfaces, VLANs, VRFs, static routes, OSPF with its binding, VRRP, an NTP client service and a DHCP relay, the ACL / firewall feature with eight rows (ACCEPT_LOG, LOG_ONLY, BI, DENY_LOG, REJECT_LOG …) and NAT with SNAT and DNAT rows. The model's labels, attributes and the other devices are not in it; `Gi0/1`'s speed and duplex come from its cable end.
+
+```yaml
+schema_version: 1
+id: edge1
+hostname: edge1.example.net
+type: router
+router_id: lo0
+vlans: [10, 20]
+interfaces:
+  - id: Gi0/0
+    type: physical
+    admin_state: up
+    mtu: 1500
+    speed: 1G
+    duplex: full
+    addresses: [198.51.100.2/30]
+  - id: Gi0/1
+    type: physical
+    admin_state: up
+    speed: 1G
+    duplex: full
+  - id: Gi0/2
+    type: physical
+    admin_state: up
+    addresses: [10.0.0.1/30]
+  - id: Gi0/3
+    type: physical
+    admin_state: up
+    speed: 1G
+    duplex: full
+    addresses: [10.1.30.1/24]
+  - id: lo0
+    type: loopback
+    addresses: [10.255.0.1/32]
+  - id: Gi0/1.10
+    type: virtual
+    parent: Gi0/1
+    addresses: [10.1.10.2/24]
+    dhcp_relay: [10.1.30.10]
+    vlan: 10
+    protocols:
+      vrrp:
+        group: 10
+        virtual_ip: 10.1.10.1
+        priority: 110
+  - id: Gi0/1.20
+    type: virtual
+    parent: Gi0/1
+    addresses: [10.1.20.1/24]
+    vlan: 20
+routes:
+  - prefix: 0.0.0.0/0
+    via: 198.51.100.1
+    distance: 5
+    name: provider
+  - prefix: 192.0.2.0/24
+    via: 198.51.100.1
+  - prefix: 203.0.113.0/24
+    blackhole: true
+    name: unused space
+protocols:
+  ospf:
+    process: 1
+    interfaces:
+      - id: Gi0/2
+        area: 0
+  vrrp: {}
+services:
+  ntp:
+    upstreams: [192.0.2.123]
+policy:
+  enabled: true
+  default_action: deny
+  stateful: true
+  zones:
+    - name: inside
+      interfaces: [Gi0/1.10, Gi0/1.20]
+    - name: wan
+      interfaces: [Gi0/0]
+  filter_groups:
+    - name: from-lan
+      bind:
+        - at: inside
+          dir: in
+    - name: from-wan
+      bind:
+        - at: wan
+          dir: in
+nat:
+  enabled: true
+  inside: [Gi0/1.10, Gi0/1.20]
+  outside: [Gi0/0]
+communication_matrix:
+  - id: cm-1
+    s-host: lan10
+    s-ip: 10.1.10.0/24
+    s-port: ANY
+    d-host: web1
+    d-ip: 10.1.30.10/32
+    d-port: "443"
+    p-type: TCP
+    dir: UNI
+    action: ACCEPT_LOG
+    ingress: Gi0/1.10
+    egress: Gi0/3
+    description: staff reach the intranet
+    filter-group: from-lan
+    source: branch network plan
+  - id: cm-2
+    s-host: lan10
+    s-ip: 10.1.10.0/24
+    s-port: ANY
+    d-host: ANY
+    d-ip: ANY
+    d-port: 80,443
+    p-type: TCP
+    dir: UNI
+    action: ACCEPT
+    ingress: Gi0/1.10
+    egress: Gi0/0
+    description: staff browse the internet
+    filter-group: from-lan
+    source: branch network plan
+  - id: cm-3
+    s-host: lan10
+    s-ip: 10.1.10.0/24
+    s-port: ANY
+    d-host: ANY
+    d-ip: ANY
+    d-port: "53"
+    p-type: UDP
+    dir: UNI
+    action: LOG_ONLY
+    ingress: Gi0/1.10
+    egress: ANY
+    description: log every DNS query of the staff, then let the next row decide
+    filter-group: from-lan
+    source: branch network plan
+  - id: cm-4
+    s-host: lan10
+    s-ip: 10.1.10.0/24
+    s-port: ANY
+    d-host: ANY
+    d-ip: ANY
+    d-port: "53"
+    p-type: UDP
+    dir: UNI
+    action: ACCEPT
+    ingress: Gi0/1.10
+    egress: ANY
+    description: staff use name resolution
+    filter-group: from-lan
+    source: branch network plan
+  - id: cm-5
+    s-host: lan10
+    s-ip: 10.1.10.0/24
+    d-host: lan20
+    d-ip: 10.1.20.0/24
+    p-type: ICMP
+    p-option-type: "8"
+    p-option-code: "0"
+    dir: BI
+    action: ACCEPT
+    ingress: Gi0/1.10
+    egress: Gi0/1.20
+    description: ping between the staff and the guest LAN, either way
+    filter-group: from-lan
+    source: branch network plan
+  - id: cm-6
+    s-host: lan20
+    s-ip: 10.1.20.0/24
+    d-host: lan10
+    d-ip: 10.1.10.0/24
+    p-type: IPV4
+    dir: UNI
+    action: DENY_LOG
+    ingress: Gi0/1.20
+    egress: Gi0/1.10
+    description: guests stay out of the staff LAN
+    filter-group: from-lan
+    source: branch network plan
+  - id: cm-7
+    s-host: ANY
+    s-ip: ANY
+    s-port: ANY
+    d-host: ANY
+    d-ip: ANY
+    d-port: "23"
+    p-type: TCP
+    dir: UNI
+    action: REJECT_LOG
+    ingress: inside
+    egress: ANY
+    description: nobody uses telnet
+    filter-group: from-lan
+    source: branch security rules
+  - id: cm-8
+    s-host: ANY
+    s-ip: ANY
+    s-port: ANY
+    d-host: web1
+    d-ip: 10.1.30.10/32
+    d-port: "443"
+    p-type: TCP
+    dir: UNI
+    action: ACCEPT
+    ingress: Gi0/0
+    egress: Gi0/3
+    description: the published web server
+    filter-group: from-wan
+    source: branch network plan
+nat_rules:
+  - id: nat-1
+    nat-type: SNAT
+    s-host: lan10
+    d-host: ANY
+    translation-ip: 198.51.100.2
+    p-type: TCP
+    network-interface: Gi0/1.10
+    Comment: the staff LAN behind the WAN address, TCP
+  - id: nat-2
+    nat-type: SNAT
+    s-host: lan10
+    d-host: ANY
+    translation-ip: 198.51.100.2
+    p-type: UDP
+    network-interface: Gi0/1.10
+    Comment: the staff LAN behind the WAN address, UDP
+  - id: nat-3
+    nat-type: DNAT
+    s-host: ANY
+    d-host: web1
+    nat-ip: 198.51.100.2
+    translation-ip: 10.1.30.10
+    p-type: TCP
+    nat-port: "443"
+    translation-port: "443"
+    network-interface: Gi0/3
+    Comment: the published web server
+```
+
+The minimal access switch, `acc1` of `test/examples/access-switch-minimal.yaml`: it states only its ports, so nothing else is in the file. No hostname, no administrative state, no protocols, no policy: absent is not empty and not disabled.
+
+```yaml
+schema_version: 1
+id: acc1
+type: switch
+vlans: [10, 20]
+interfaces:
+  - id: Gi1/0/1
+    type: physical
+    speed: 1G
+    duplex: auto
+    vlans: [10]
+  - id: Gi1/0/2
+    type: physical
+    vlans: [20]
+  - id: Gi1/0/48
+    type: physical
+    vlans: [10, 20]
+igmp_mld_snooping:
+  - vlans: "10"
+    enabled: false
+  - vlans: "20"
+    enabled: false
+```

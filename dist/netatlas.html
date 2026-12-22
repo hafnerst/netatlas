@@ -2923,6 +2923,9 @@ const design_report_1 = __req("ui/design-report");
 const cable_plan_html_1 = __req("analysis/cable-plan-html");
 const vector_walk_1 = __req("ui/vector-walk");
 const cable_plan_csv_1 = __req("analysis/cable-plan-csv");
+const device_config_1 = __req("analysis/device-config");
+const device_config_yaml_1 = __req("editor/device-config-yaml");
+const device_config_dialog_1 = __req("ui/device-config-dialog");
 const export_style_1 = __req("ui/export-style");
 const palette_1 = __req("diagram/palette");
 const dialogs_1 = __req("ui/dialogs");
@@ -8460,6 +8463,7 @@ this.select('device:' + id);
 this.comm.from(id);
 },
 deviceView: (id) => this.openDeviceView(id),
+exportConfig: (id) => void this.exportDeviceConfig(id),
 edit: (id) => {
 this.select('device:' + id);
 this.editor.revealPlacement();
@@ -9342,6 +9346,20 @@ return null;
 const d = this.mdoc;
 const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() };
 return format === 'pdf' ? (0, design_report_1.designReportPdf)(input) : (0, design_report_1.designReportHtml)(input);
+}
+async exportDeviceConfig(id) {
+if (!this.session || !this.mdoc)
+return false;
+const model = this.session.model;
+const errors = (0, device_config_1.deviceErrors)(this.mdoc.errors, model.devices.map((d) => d.id), id);
+const res = (0, device_config_1.buildDeviceConfig)(model, id, { errors });
+const name = `${(0, files_1.pictureBaseName)(this.mdoc.fileName)}-${(0, files_1.safeFileNamePart)(id)}-device-config.yaml`;
+const pick = await this.dialog((0, device_config_dialog_1.deviceConfigDialog)(this.doc, res, name));
+if (pick !== 'download' || !res.config)
+return false;
+(0, files_1.downloadText)(this.doc, (0, device_config_yaml_1.deviceConfigYaml)(res.config), name, 'application/yaml');
+this.toast(`Exported “${name}”${res.notRepresented.length ? `: ${res.notRepresented.length} item${res.notRepresented.length === 1 ? ' is' : 's are'} not in it (listed under not_represented)` : ''}.`);
+return true;
 }
 exportDocument(kind) {
 if (!this.session || !this.mdoc)
@@ -21051,6 +21069,7 @@ exports.parseNumberCell = parseNumberCell;
 exports.applies = applies;
 exports.rowProblems = rowProblems;
 exports.refProblems = refProblems;
+exports.allProblems = allProblems;
 exports.matchingGaps = matchingGaps;
 exports.parseRowId = parseRowId;
 exports.nextId = nextId;
@@ -21385,6 +21404,9 @@ out.push({ column: 'nat-ip', value: '', expected: 'one IPv4 address', message: '
 }
 }
 return out;
+}
+function allProblems(kind, row, ctx) {
+return rowProblems(kind, row).concat(refProblems(kind, row, ctx));
 }
 function matchingGaps(kind, row) {
 const out = [];
@@ -23962,7 +23984,7 @@ top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'protocols',
 protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
 param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
 group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
-device: ['id', 'label', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy', 'communication_matrix', 'nat_rules'],
+device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy', 'communication_matrix', 'nat_rules'],
 netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
 wireless: ['controller', 'networks'],
 wirelessNetwork: ['id', 'ssid', 'vlan', 'untagged', 'radio', 'security', 'passphrase', 'forwarding'],
@@ -24001,9 +24023,9 @@ dhcpReservation: ['mac', 'ip'],
 dnsService: ['listen', 'zones', 'reverse_zones', 'forwarders'],
 dnsZone: ['name', 'records', 'simulation'],
 dnsRecord: ['name', 'type', 'value'],
-interface: ['id', 'label', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
+interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
 opaqueTransit: ['ports'],
-logical: ['id', 'type', 'label', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
+logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
 ipv6Ra: ['prefixes', 'dns', 'managed', 'other', 'autonomous', 'router_lifetime', 'interval', 'preferred_lifetime', 'valid_lifetime', 'dns_lifetime'],
 multicast: ['join', 'streams'],
 mcJoin: ['group', 'sources'],
@@ -24216,7 +24238,7 @@ if (n.kind !== 'scalar' || (n.value === null && !n.quoted))
 return undefined;
 return n.quoted ? String(n.value) : n.raw;
 }
-const KNOWN_LISTED = 21;
+const KNOWN_LISTED = 22;
 class Reader {
 constructor(c) {
 this.c = c;
@@ -29397,7 +29419,7 @@ return f.length === t.length;
 __defs["validation/validate"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_COORD = exports.PROTO_RE = exports.FORMAT_VERSION = exports.suggest = exports.scalarText = exports.IFACE_RE = exports.ID_RE = exports.DEFAULT_MODEL_LIMITS = void 0;
+exports.HOSTNAME_RE = exports.MAX_COORD = exports.PROTO_RE = exports.FORMAT_VERSION = exports.suggest = exports.scalarText = exports.IFACE_RE = exports.ID_RE = exports.DEFAULT_MODEL_LIMITS = void 0;
 exports.loadModel = loadModel;
 exports.validate = validate;
 const ip_1 = __req("model/ip");
@@ -29735,6 +29757,7 @@ c.error(l3Node, dpath + '.layer3', `layer3 is for switches and VMs (a switch or 
 const dev = {
 id,
 label: r.field(m, 'label', dpath, L.maxLabel) || id,
+hostname: readHostname(r, c, m, dpath),
 type: dtype,
 layer3: l3Type && layer3 === true ? true : undefined,
 simulation: undefined,
@@ -29936,6 +29959,7 @@ addresses: addrs,
 vrf: r.field(im, 'vrf', ipath, 100),
 mac: r.field(im, 'mac', ipath, 40),
 mtu: r.int((0, reader_1.get)(im, 'mtu'), ipath + '.mtu', 68, 65535, 'MTU'),
+adminState: readAdminState(r, c, im, ipath),
 vlans: [],
 members: [],
 services: [],
@@ -30149,6 +30173,7 @@ end.iface = target.id;
 }
 devices.push(dev);
 });
+checkHostnames(c, devices, devNodes);
 const deviceMap = new Map(devices.map((d) => [d.id, d]));
 (0, virtual_1.checkVirtual)(c, { devices, devIndex: deviceMap, interfaces, ifaceNodes, ifacePaths, devNodes, virt: virtNodes });
 for (const t of destinations) {
@@ -31764,6 +31789,41 @@ c.error({ kind: 'map', entries: new Map(), line: g.line, col: 1 }, `devices.${d.
 }
 }
 return out;
+}
+exports.HOSTNAME_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+function readHostname(r, c, m, dpath) {
+const t = r.field(m, 'hostname', dpath, 253);
+if (t === undefined)
+return undefined;
+const v = t.trim();
+if (!exports.HOSTNAME_RE.test(v)) {
+c.error((0, reader_1.get)(m, 'hostname'), dpath + '.hostname', `"${v}" is no hostname: use letters, digits and hyphens, with dots between its labels (each at most 63 characters, none starting or ending with a hyphen)`);
+return undefined;
+}
+return v;
+}
+function readAdminState(r, c, im, ipath) {
+const v = r.field(im, 'admin_state', ipath, 10);
+if (v === undefined)
+return undefined;
+if (v === 'up' || v === 'down')
+return v;
+c.error((0, reader_1.get)(im, 'admin_state'), ipath + '.admin_state', `"${v}" is no administrative state: use up or down (not written: not stated)`);
+return undefined;
+}
+function checkHostnames(c, devices, devNodes) {
+const seen = new Map();
+for (const d of devices) {
+if (d.hostname === undefined)
+continue;
+const k = d.hostname.toLowerCase();
+const first = seen.get(k);
+const n = devNodes.get(d.id);
+if (first !== undefined && n)
+c.warn((0, reader_1.get)(n.node, 'hostname'), n.path + '.hostname', `hostname "${d.hostname}" is also the hostname of "${first}"; a hostname names one device`);
+else
+seen.set(k, d.id);
+}
 }
 
 };
@@ -39686,9 +39746,8 @@ return true;
 __defs["validation/policy"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.rulesetCtx = exports.hostRefOf = void 0;
 exports.readNetPolicy = readNetPolicy;
-exports.hostRefOf = hostRefOf;
-exports.rulesetCtx = rulesetCtx;
 exports.checkNetPolicies = checkNetPolicies;
 const capabilities_1 = __req("model/capabilities");
 const ipv6_1 = __req("model/ipv6");
@@ -39696,6 +39755,9 @@ const ip_1 = __req("model/ip");
 const net_policy_1 = __req("model/net-policy");
 const ruleset_1 = __req("model/ruleset");
 const ruleset_migrate_1 = __req("model/ruleset-migrate");
+const ruleset_ctx_1 = __req("model/ruleset-ctx");
+Object.defineProperty(exports, "hostRefOf", { enumerable: true, get: function () { return ruleset_ctx_1.hostRefOf; } });
+Object.defineProperty(exports, "rulesetCtx", { enumerable: true, get: function () { return ruleset_ctx_1.rulesetCtx; } });
 const types_1 = __req("model/types");
 const schema_1 = __req("yaml/schema");
 const reader_1 = __req("validation/reader");
@@ -39901,38 +39963,6 @@ entry.legacyRules.push(lr);
 }
 return out;
 }
-function hostPrefixes(addrs) {
-const out = [];
-for (const t of addrs) {
-const a = (0, ip_1.parseAddress)(t.split('/')[0]);
-if (a)
-out.push(`${t.split('/')[0]}/${a.version === 4 ? 32 : 128}`);
-}
-return out;
-}
-function hostRefOf(model, text) {
-const t = (0, ruleset_1.cellText)(text);
-if (model.index.devices.has(t))
-return { kind: 'device' };
-const n = model.index.networks.get(t);
-if (n)
-return n.cidr ? { kind: 'network', cidr: n.cidr } : { kind: 'network' };
-const k = t.indexOf(':');
-if (k > 0 && model.index.interfaces.has((0, types_1.ifaceKey)(t.slice(0, k), t.slice(k + 1))))
-return { kind: 'interface' };
-return null;
-}
-function rulesetCtx(model, dev) {
-const pol = dev.policy;
-return {
-device: dev.id,
-interfaces: (0, types_1.deviceInterfaces)(dev).map((i) => i.id),
-physical: dev.interfaces.map((i) => i.id),
-zones: pol ? pol.zones.map((z) => z.name) : [],
-groups: pol ? pol.filterGroups.map((g) => g.name) : [],
-host: (t) => hostRefOf(model, t),
-};
-}
 function migrateCtx(model, dev) {
 const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -39946,14 +39976,14 @@ reject: (0, capabilities_1.capabilities)(dev).firewallPolicy && String(fwAct) ==
 resolve: (spec) => {
 const d = model.index.devices.get(spec);
 if (d)
-return { kind: 'device', prefixes: ifs(d).flatMap((i) => hostPrefixes(i.addresses)), runtime: ifs(d).some((i) => i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6)) };
+return { kind: 'device', prefixes: ifs(d).flatMap((i) => (0, ruleset_ctx_1.hostPrefixes)(i.addresses)), runtime: ifs(d).some((i) => i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6)) };
 const n = model.index.networks.get(spec);
 if (n)
 return { kind: 'network', prefixes: n.cidr ? [n.cidr] : [], runtime: false };
 const k = spec.indexOf(':');
 const i = k > 0 ? model.index.interfaces.get((0, types_1.ifaceKey)(spec.slice(0, k), spec.slice(k + 1))) : undefined;
 if (i)
-return { kind: 'interface', prefixes: hostPrefixes(i.addresses), runtime: i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6) };
+return { kind: 'interface', prefixes: (0, ruleset_ctx_1.hostPrefixes)(i.addresses), runtime: i.dhcp || (0, ipv6_1.autoIpv6)(i.ipv6) };
 return null;
 },
 networkFor: (prefix) => {
@@ -40078,7 +40108,7 @@ c.warn(at, `devices.${dev.id}.services.nat.rules`, `${dev.id}'s NAT rules are wr
 }
 if (cmItems.length || natItems.length)
 dev.legacy = { cm: cmItems, nat: natItems };
-const rctx = rulesetCtx(model, dev);
+const rctx = (0, ruleset_ctx_1.rulesetCtx)(model, dev);
 const report = (x, kind) => {
 const gaps = [];
 for (const p of (0, ruleset_1.rowProblems)(kind, x.row).concat((0, ruleset_1.refProblems)(kind, x.row, rctx))) {
@@ -40326,6 +40356,55 @@ ids.push(fresh[j]);
 item.rows = rows;
 return item;
 });
+}
+
+};
+__defs["model/ruleset-ctx"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.hostPrefixes = hostPrefixes;
+exports.hostRefOf = hostRefOf;
+exports.rulesetCtx = rulesetCtx;
+const ip_1 = __req("model/ip");
+const ruleset_1 = __req("model/ruleset");
+const types_1 = __req("model/types");
+function hostPrefixes(addrs) {
+const out = [];
+for (const t of addrs) {
+const a = (0, ip_1.parseAddress)(t.split('/')[0]);
+if (a)
+out.push(`${t.split('/')[0]}/${a.version === 4 ? 32 : 128}`);
+}
+return out;
+}
+function hostRefOf(model, text) {
+const t = (0, ruleset_1.cellText)(text);
+const dv = model.index.devices.get(t);
+if (dv) {
+const addrs = (0, types_1.deviceInterfaces)(dv).flatMap((i) => hostPrefixes(i.addresses));
+return addrs.length ? { kind: 'device', addresses: addrs } : { kind: 'device' };
+}
+const n = model.index.networks.get(t);
+if (n)
+return n.cidr ? { kind: 'network', cidr: n.cidr } : { kind: 'network' };
+const k = t.indexOf(':');
+const ifc = k > 0 ? model.index.interfaces.get((0, types_1.ifaceKey)(t.slice(0, k), t.slice(k + 1))) : undefined;
+if (ifc) {
+const addrs = hostPrefixes(ifc.addresses);
+return addrs.length ? { kind: 'interface', addresses: addrs } : { kind: 'interface' };
+}
+return null;
+}
+function rulesetCtx(model, dev) {
+const pol = dev.policy;
+return {
+device: dev.id,
+interfaces: (0, types_1.deviceInterfaces)(dev).map((i) => i.id),
+physical: dev.interfaces.map((i) => i.id),
+zones: pol ? pol.zones.map((z) => z.name) : [],
+groups: pol ? pol.filterGroups.map((g) => g.name) : [],
+host: (t) => hostRefOf(model, t),
+};
 }
 
 };
@@ -41729,6 +41808,11 @@ for (const x of port_sides_1.SIDES)
 item(cap(x), 'menuitemcheckbox', () => this.edge(x), st.edges.indexOf(x) >= 0);
 }
 }
+item('Export device configuration…', 'menuitem', () => {
+const d = this.device;
+this.close(false);
+this.host.exportConfig(d);
+});
 item('Edit…', 'menuitem', () => {
 const d = this.device;
 this.close(false);
@@ -44121,9 +44205,9 @@ exports.MANUAL_IMAGES = {
 "height": 706
 },
 "device-model": {
-"src": "data:image/webp;base64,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",
+"src": "data:image/webp;base64,UklGRjYeAABXRUJQVlA4WAoAAAAgAAAAygEAqAEASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggSBwAANCuAJ0BKssBqQE+0WisUigmJKOis7khABoJaW7ynx306TPYXz+qf/40zn5eowf/Q1//+n/t6m6af+v2WP5j07XrU/8zJiPRve//Yv9R4a+T349+08Q3r7zL+xGdj+H/WH+9eRfxD1BblHYmbV/u/2L9gL3F+sd8F/xf3r1H+xfsAeYP/P8Kf8P/v/YF/pX+U9Wf/I8fX197Bn7Eem77JPSAE5K6YFgtEd1k4qchvCSmNkSyn23BytPKo0GyFKW5UcKYEp8OaR/8Xu4A3rs5S7d9tsBFZ60Y7lhoIFSvZiHFepiZlaonoI4CzXl7+VHqA8YkZUGsGylC/kYXRDMaxtJtUazAxt+RyXZgdeX3kJ1xT7mN4d1t2QuYC9lqtZtp95hcJydY5L1XAE1VBr52py+4s4Yq9aefM7HwWAbvvcD4r0OkozF6diOFDfI7jvpUhDug8nsWMJooMMUvyaXtLyEJaOYi42qtj++SWmg/v5k321L8z37fLRxlSL6CbBvBj7w18otSolqzIoR4Sc7kyn35El8iSfrVrC4wo0Zh8ImWmc5Ho0U5hiHrddTxfPNIIDLLby3V/DIG348XimV1RemO/eDVLVjYV4SmB1sxV59I0JiULSvDE077bd0AgvHbXCGksR7a6QUw+cj08xZHMdIkyfxSLQw2yT9JcBjFOJ2TKGBKAyc6Kci4gWgHMO6I9VoyJrT+WYqb45l7Sn+wdg4U0Dr6ClFNMz/1I38xi/t12caGdVsozm0hmtSwRSxqefE5PZanwN0YG6MDdFNvwG7gWhWt9INgKLxPzY3tpEQVjEajWkP7/lrPBvlcXjuPgYi+8mMBPjH+esZII6GT0/ye2opl9BbqTiiYOc4TzlokhA85aJIQHG4RDfdznrWJgMPibXkvMrsEQ0iWExa1WLcvQ05mOq/PcFLw0npzI2YDJyEStiSMufulyDqGxgjEChlBG0oHm/pNTF6Sg+eYELpD2277bd9tu+23fWUm/jhBBllzXzleUgtVoanp4OOurpytbrq6crW66lyikOo0uSyiU3jGSLAdGBujA3RgbowN0YG5XSDEe+ETnGell8oBuy9QBsSglwfnLYiEggF02YyHaSKLFdvytxNLD0pzEbjM22RDdxe7QEZ1aINFSZUBzCZ9fFjc8ocIq5+TbueYy7ieOYOAwNZ/+RJfIkvkSXyJL0eQTXovWJO6Lwk/pTlB0/aV6QuBAX4RfSqKUcZmh+2ptkV9KbGGuWcfA3RgbowN0YGj/XDrYy0FXWDgu96Nfvd2xCwDpx32N1urpytbrq6crW66gK+AYQdEpnQtJI6OcEYrhx4Mj3ixv5CPh+VSNwEdHufQuAJSxztkSXyJL5El8Av9qGQsdnN4hsBShxW2xBjm+ly0gXjeSLnqjjzVjWI5zt1ICWMn7iSKIXrXtI5/0zo6CmcW+UWNkQmHtSJIQPOWiSEDz+Rf/iGvFMm4ADUsUUu3KBAxLsOPqAJ8UxHiclrxEnpzMdT7snPnARKPN7xUpFh72hPL5tXQz41lSLw36zdeXc6QiaeJpr5j4G6MDdGAXLDJSDQJ/jKnxTZSI3B7LrPy7g25wV/wte/YKV8yKIZAAILIVu5F6FRWpQPB5uRTIwowN+61wC/nF5t35Lftt32277bd9LQivXCL5egQ0KjSp595NNhAs4bex3N8iS+RJfIkvkGPfuweoxM9Bf3rH6xMr6vuMQ+YzF3GA6NrhiExdxd7cczBjD7rpt8+yVL9c4bE5dEqP0T3BS8NJ6czHVfnuCl4aT05ib7y3aNzpCvqmZ3yIOnmmFG5BF64uhNO+23fbbvtt32274BNotTnzzx/awGwM8B1uyO48TkgZj0trkbc+iLPiQkvIAD+/c8UHdaFRp876f9xxWjyp721J0ajbWN7sVyIf309gq2XdKMI6tVcfOgbUEKeddEO0hzXmqs3CCivErh6j935RqbTP9JpkkkdiyD2M2GoPZS1NXEbszUXbbKnPXdqxtChvanPsEo3CNiNG1Bkrat/gcwvdKHFEgJzy+8MNgqEFZ4dseAPRwhJ1UslXwCZUyyUcfrm9pCh8yccnNLtBs41EVYPJoGma01ja4BUAhCq/nacamEQ+5dhtrH2yADkZJz9ye7uUH2ghq3EvXkqPTUImzV4GN4rwXTNJqU1F5ofmFfOPGEqAinF4mo2SdIKRYBvRiwUxqegV3ldG4Rs+mIIBZiTmRwywvXkl5wlezEZEuNhmAs724b42Z+ZiaeOjP+JE3G53egyHaRgnmzqW0JDnUr7N6WqwKYV0i27NYA/4KJCXX+ovN2unVw1P74hlxxC10Xd5pzLnhfIlrgFg8/UU3DhSPT+CrePlcml+XUzgx9YdSC6VvMUYn7ggPOiy7ZmrgDpvJORijmMYG60RGvURr9BJ134l/1uiQiYoFXo5PDDCwaIxTRSXdRySqxjvgdKY2jO2YfXapdLdFSBSO5aHhCcTxqRxdcrxS38BQOu/ggBb/6CJ02gc2tIr5moeN4xxv0b5/SAJM9d3csD9OHU6rkHetRPhUmp/bgzFP7kDuCCCR/VD46A8TQepb41FONtRjn9Ib/0XuFW9XCH6vyjcfcogQjzb+KaBDHNtXUgO8gPBfDUVutsX/5/L8nPLZjXaefl7+3S2N95cYiET/Cz/e9N3BhXWOd9ZCjQRVJjOm0X7kscxJBH4lT67IKFdPZZxNcqvaA9fGl06uuDhI82vc89x1hF5sjU1ra0CJsEriCyMho9qDkxLz0OR+OJRHjyw4cPNg9oG3iSU6N03RZzBFEBlEimateWpqDIdN5xBjq1atWrVneo292fMhOpPu1qC4JWQ7fPU1j3ftsVo4zyP8lSt8zjV/v37uJ2u8XOfCHQBVW8qT8gGPGMNBmBg3aSsZY32DdWeIp3mVJCKlDKIwAUj5+A/NxnKRuyQ5XXJV+rDYad6pHxzxCkhXkFQf+TL7P11iXGn6bB1sK/g/6kaQ5Q8OMrRmhzMsX2Tn1RoMfJGH783z/Zb/ZST7uliWG+lN9q2KtneV6HoRTF0W8MZJBiOJW8KPk4RxQQe98/yfvyxQ4pthuwf5J0mvYPR3tyxIfZtZf8cfny6ajICd65STM5a09tNDYat2C2I6lZkriVMNJAIHaYYsfTSxI3MP9+b2RHJi2SE4cH7x0mdKHofDAN4fknRsN3TUVIEIvcNr63+xdBhs/uzwQ6Ig62Pi0leyzEXHsqxo+PaK2XfZKsEghH2wRQ1MjYAz2+6K07JjO4cffHrpoo+/amuOwEv6BoWsan6qGEINURQGgYsyQvou4pEh3YzxuZPatV8HxfrXR+zpTmiSvO/QcAQkVLim9vjTBJFejrOFLjHr7nHGZtXRwYzL9wdp83cweOi0GkL2Zr04QRtN2RNz757vaSYz3E8wZPN7TrhMSXpB6B4riWdh+Opztwj4aku2xZMsnj1mCN/1bhTIIqQhTn+779k73FxsnPmXLXKwe9Anii/V4wZJ9VBI+nR73BwFxYa2wrcg6mTzzK66vrBF/qbTtMpjlVRYXiOVB14KMYFcL5mh4XOordN30B3QPCkLSP5M1nKFguTYjE5D6s2GjOgYgHMF/PqRLL80UVX2Z9ILmhM669o/OrFKxKQx95D2mKf6WIMQwYjRiKrelWoEru/Dgt5USyECHf1geBNFY5xZZqbtwwFadsuIDD4ABRd2CSAFsXA7HzI/qhe5LW2kOgyI9ktpAJKPc5YsGfhFYeESqiLHCdSWawfykUrp8hPk+EC21ZQQacQTiLOJrSzr1xaOjoAipRL8Bejc8BU+yXo+yvm6wRMVVBE72AkMaGPFsKu6LkvQPqLBG/6twrTV/sqJsbkWSu7g4pH6yIXIN4nNwBzyO9sC0kT94uQ/aFbYa0THmvDTZA9aPlg8Q01GntXtcbgvCXNh4Z4zV0kNgU8sUPHu2TilLYYc56C9oUosrX0Kbh/YAVELYcDO34nA5jD2cwXV0pn7pEFQklUy7ZUH+Nw88IKxqeLK1iCAeTMvOUCdNZO0YeFVUlZmHLp/eD4+7AMVfHIlw2+let2FEg2xZ4/GFRiBlOutf9SMzJs54JgBaPQlbYQrj/5Tss3TaQWB050OaPcXffLiXQwqb0F4+eF5cjIeuytwBj38hkbh6D2tdFHBQkBnzsgn54m64FaFii5GLy809Lrk9vZS97mkTGIHAmMm4nLVOopDpUtAmW/JPZa4AQ11TqN284WDNGzptLoAZyvJ6lAkceagFEBccedpW8O+Eft/n9enfpwSrhQMOWIaA+B5FDVmnTGbBtfPMiwnTn70ii39YKjAQZWynfkUBFAau+CYucO80Y8N277UBe0QBoOAALdScPButqLSfDj30AOvuoOskA372jDUrTHO4XEswRsK5VYKR/vcLRy9KZ/BbO/AIzYDlXD1rVKe+qQME+2RgY2LPBRIgabmQufIVY5ipPnsSXZdqOyXXfiszKNhNBhGMcrL8ekOkiu1iGazCx2QfBlzvoDgE8kvTAtScQ4KIF9cBp6tNaENBjk6IRdExuw2WPQvUsFYuHJ9gxg4xGrfF+OxYp9IrUHQP48lNSHvASPZG8hgEvswzcGTbdsmHZy81c7vhk8WGZEBUWZIM0JPsCgbJA74igTo0aoNi4PNizr9Flo6whuh+RG88W/55IkXFKM1ujmkWWqImE55sNBHBnmGUt1iAWW2PkrQt4t2ztMywXgnr9Zbn0Vhl88XdMQMCJqbTRBYDhHYHsMWbTABabJLw9tW/I5vzkFzE6Soa2+LKx8sNUCo/h3CMfSAZ3++FrAAUhVPk/+T2r38J6soiqcmTpT9ZPk6qRo5pN3ztff2b77nRXN6T/nNhkjCnW9AODFhi+YifblHy+FhYtbMjcRF4DlCfYccEGK5YAgyfaVbjJtT/l7/OPUh6y8RUIIscfDB43MvrkQN4C8z4EcqBc1CaHoKEy92LEw4IFVYA23pyZQddblzL/CvDGLNQ/VB3kpZ6L9fiooH4cFL9Nu9tgc9NdfQxc1MdESpuibEdzN3XuN1BqzhiqDzJfRVlZmc1WNP+o5gia+PEgZ5++KdJvZQVI3hTG39496KrC/JrBIAjZvbwVKu2+/WJC8PzeztF6tVDsGg8vy7X9/ZnethKUOiEWmdxaldQvRSK1pZsSAA3Rwzl4XROeLjMo2vqVlmvROGCoF9bzEPgPOx/aMmev7qT92p9bw0HGjxVWtvk48R/HvEiIUzk2muiy3tiGYvaQyQYMMC2ZmKe7z/CPh86Bz16uAOQq/gGv7lUmrNm+8fQlDo5PmfsIBWwDUKhVLjd+aCoS3tdI3cL2cv3fZHetdWvBnlNXBmdL4CbJUIt4WCRaIPOTvSjIitC8+KKRFgAEKF/foWBveM9JM9qcqCdQIsHBFbt1E4TfuubrN7PUz+VLqrYaBmWRxYrA3B1A9jO53N9AXem8ildCNE3B+2bLQPLQR/gj9w6sQVMukvcp3nIgBN8F0+2UCm/5d+hrP1YAAvB9+PIjhYfAeq3tz+OnAUVY4BTu284FIveDi3afZJn5uPk8twppuFefZ6dwocL2MGnfloVdDg4GXHL+EJM6GqppjDHCe4e4eGDqmmcQhM5dtNAU9lS1IVU4fuD41QYp0NnbSY9M80q1YvF9vXz/JheeNIhc2DGpMCyn8dCHHe1SvzqskBW5DSMgC4czhUNavS2qak0BD5NictYZpyKpHeI/PMLpuPLbMv2EjJMxw4fF73pJskqJh7kKAAaa1FeN8fePrzOrki5Q+sNGfbdVUYOnJz+v8Sj1397FlFcF1XyB6fYqpGeLWuNL1l3Va+Ut1/KKPpOBXoAAsauKuZAZdZE8JQXmJ+XBJtOjRR4VCIQqChEIVBQ0EJvwUzDaxNRB5Hf5SQcI87Ye/fQZiwUSznz8zXyQqy/8ZB/icVdou3Y92oATs+Oo8jjjQHHT5v0xMCcVZ4Z+AB35RwXkpDU9pe9SxJlbikPRSeD5XN25pXec8t6IsHYTeKPCtFxvu8E/rCSdz5t6GSMcQpjq8+CRf+cNGNylVbSTZrNQAb29tQN89D13T0S+T4Ex/lQ6SCy2M5djFhK9gmr7bx1BDQJZKvaQjsoa9wNIHZrvSZgflhy64L66vRZBGGjvNXUqR17nDnCK+XrOKuXMIVRTU1phPF0Q+4wQyCxdYigvj7j0SlMDx8Q/UU/iGPEIb0cz+zdGJzQtFdhJ1laBSPIFqETZkdL0+cEZLvViUpoSB4CumgACfxdJOukkqb9MaGyaBic7z7lruHmmYQpqfp6jsSUnUsp8bGzmlSdfrELa28BHBAKuOBVfB8X9CArXsdEWS7WYgmCe3dG4vbE3UXKVDdFZDaqkNVSN6h/z+12BOE/Al+n6Sh8rAdzRjfrHljR29gxiKtYPZvH3scL7BlwDQv4N3JewVcCS5T4TpniFHFi9lZbGMUwoewh+CrbjiTy/oX7xfC+hHDVhbLZlKnfYz799wIy+WMH66/TZHWlAvrq7q956iBOA6FyWmRL+WbSq0EyG0qIOwfRoDnrIe0PlPoFzCTXKJypcKDzM8p5luTcwvVJyjfNI4ZJZfcxwXmttd2bHrrdFwAA7X6Ht/j14FFP/q9TXLpm/mvA17HyRPlkqqqQlkl0iGcj/bjbK0uHQaMn+I65R0YGgjf9W4VqhwYipCGXRUhCxKibG5Fkru4OKR+siC+1JUOtq8MfOCCdaMhbBUjUs9eNU7AeO11yR+lrBm/u+CtmTJU2sIxXBnbvqa9uUPEHgt771njcD0BeaTFGdN9iFDJRZMlAO7SDo/9lvzlH4OkvNeG9r/CaWAEFVVSC91zIy9Kx0eRxAFn6pIiMKLrrU0/YMhZmZF67qCRwaGAykMbLM4sS+UmhlpfY5aKHNpoADo14Hb1gohPvUm8PADCcZGOaPv/nJHo2PXY6jGxnh/rXjkvRIIs1VRWV9+5JZ+m3bFYvEel+mQcu3S8IQEhT6faV17vp3Wwla+OoKbqXSptAgy/02M47EXZ6iuYAsq+VJa+wFXoNzCDHJ34ylbxAJIW4GKPW97vJcgI61VvdPbaIFZsglHm986PWHXh5PRUSqNi+fSbOCBmidd822rMfOp7T8PEjUrzuk6YKjK+v7iacQnT9DrwbMZOABGWI4GqkK0UlzH376M7DoDzRdCOYiD/5eEt4X0GSVThXs9+6DnCSrW2CKYlF/pKHx+U/bqQngGhsGvapiETvngoramJ/SXiyLIO2pBSbepq3gK+h/dMoAiWiX8/MCLKMEulzREzwPzCRNi5sO/P0W/st/8y6NN8rcDwwZ6PYMwvxbh4Zs78nUuWIKkdZ8VdJpK33WC4J7MV52j29BrvKQYAAtrsMS9NYuudJ3X507gYxc05LjCUSG2MuW7+6om5kYL4va6cPu/O8Oe/I32bJayT1Hl7YGCFhRG1CeRRBoAOGPWbT78xPZk+5p1zfgeqrGCgWJ37d9b0v6ckknC2QeEdd98RXH8XGv8wTAhLz9KFmyVV9mLcw3d2sAeysThYypRabiC4DI0Xj5lxkxJe47C0qzgEWErufqIOYBxnDOuZQyufNzthqN+GT1ATBQI7/LYqGwg8UzZr0EUhW06Pdz93EHDe/VgSb3zm0Tsj3ts6Yv5YbpU+0JCv1iLR39CXRUHRl2Pdgdtu42HMI8/m41fKxQs6frI4464R3Q3xk8fGP1bmUBfUq4PkJLh63UYHlaysTrfio3VfxCFaG+HcF+QcXnY+YillNrxl8TCrsY4OFWBKOu/5/T6yJRh/eEKC/l3nc1eucjLvzvQrZUJBaH2rXVgUuwLS8lrrMTM4Ou1DKAEYR7c5tbwRuYaM2JXNZ2qM3pudrsAVVV8At91t/GSzh812Pgp83TVRtpwfNx3H4u9lkTOH4/Oivr2C4MRi9LqqCDLLpTtE6266nicIYYl8mN76oO0BG4lWyYMTFGifrNF6I0a81nZd7UgG6HXmjZ2+wrME/oCiGv8T3FowSnX19AJ6qMDZ8MMe9ecNwaNt4AyB+0AkfszBjR9QTTuX5aJZO5k5f1hKZC0EQUYOhsE2CxH5QxwAICG2no+MXcT835qQNO7Soxxhapj8XvP8rKS5n+TRR4vx1oFc0KDN2rXtEMAKMZR+hpBaYL8ee1ahBXK+ZLWYKJWKYWq9jMhU7hmHzaj0jv4B9c14RNOfSh+m80S+lZFd0+kmKQ1yTXCrtltdUtLNUmubeBrWoU2AREKXyNrJDnq/Hja/s6bXPoegyBqdxbBknSs6xfdlY2oycLyYNPzUGtqtodAlol+6MJF9tX0pcC9+DdBoYdzHNCcrmbeR7VBHAXzRLAM+ebGjeop9nzj3JvKkv88NsY+jB0gTB3lbjeXmuiV+BHTAQEjuSfD3QzPQY0P4Z06igvuLQ7dPYSM9BTFmnb8la/PAyHzeYnOW8/b5JMPWA+CjGVbTzcoqA57rdPkOCtWDEHW5rKQLHU6u/Ek4Sv3OkxVYXtwIzyNOKoMIr9PO13gkwAAeOw0j7N7Zamp5s5N70+kEvjuPDc0ZqN3eHs8ZrO86plMynn/MV4KaC41vRgs5Sicpxu9cPRqgQ/qYveCVFrM/3JLcGe2cISLM9Kwa3xV+MIgeNrX/BioO5qaIltqxLYVZ9KPXPywPpQN9uVRBzhkrJ8Wp1SCV7DsJkPhYoaJYIJrUI28VOwS/3g7Z7/Y/f/7r4ARUPnhwPEK3iar+LWv86i7lwwESXzSNcuVKM1uIqdRbhwCIFL2AhtKNJ9a11/QtyvKiFLmYS6yiwByVLdobWf57vSv4VnG3jpsCAgzCcruD0tH6ZJ5WKWf65PaX2Vr2w/awVtMcowV2hNC8NilCjVMzUuKSIZV1DYKRDUuKAqFu/L6Zq6V4GlQmGXrMWUPLdhWn1Nr0r1V0kt4CObc56UYcxAc5AtqBpH7veQwMNDfhi3oGBPc5GEtqkCu0BNurmnBAqzskOaYEoXtOlblOL2pN7/LfzNS8Ckz9Hp3MMnjwKEFhZTXHJl1FsCuJ95bORQFyyJv7uz6asJr+Iaf3ic4m3JoHLvT5PIGxlrzsZKQ9rTzZllHcWSuwjYl8Wxt/UUZeCQVSUDl3pUT3YL0a/hJCZ4/McYmrGKPZcasjLEN3nhHn/0CbXE1OtVb2V6BHAc36ofEuBzqCA5v1Q7vibd5AzgyA1VFQk8nLjCdZ128G+QrgXgBRMy7FpsYMblxPmHMpZV9X/mXAHoIr8m/lF7zixmqN4uI2nKRQUAoO0+Ace92FA2YTZhNmE2Mpszyf2zcmDyeROue0yl7AU7tnQZYlRY5t3eWaxhOIAVKplP640T/ouyTGAndJ41kwFAqQMtYA8paSgS3O8UTS+OmmjhsBWAGaWv4mGogyzeFB81/G/bXAWrlunZs+0XlOC2yEjZuAABx4HLSNZCFhsLut0U5GZLfZH7CGn57vSXdgUoZoTJSO/CxJJ8juxEsO4wZpx7aEKBRdU5HpJ9lYVHs+B9mCyboFYI2zB3e550kAAFSrRAdpmT22L9ROfBfD6iKIJpPnBLdq0NEidRFKCoq3BegwdLxPmHMpZV9YATEHsZ+dtM9Mi8/6UzjTANLOdEvCZPKEJ+VA8mPKgIJs3Jg8nkTrntMt/CwG3hnHOGUmAAAAAAAAA=",
 "width": 459,
-"height": 371
+"height": 425
 },
 "device-state": {
 "src": "data:image/webp;base64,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",
@@ -44151,7 +44235,7 @@ exports.MANUAL_IMAGES = {
 "height": 244
 },
 "edit": {
-"src": "data:image/webp;base64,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",
+"src": "data:image/webp;base64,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",
 "width": 480,
 "height": 560
 },
@@ -87214,6 +87298,599 @@ return portListCsvOf((0, cable_plan_1.buildCablePlan)(model));
 }
 
 };
+__defs["analysis/device-config"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.DEVICE_CONFIG_VERSION = void 0;
+exports.obj = obj;
+exports.buildDeviceConfig = buildDeviceConfig;
+exports.dcPlain = dcPlain;
+exports.deviceErrors = deviceErrors;
+const ipmath_1 = __req("analysis/ipmath");
+const device_config_rulesets_1 = __req("analysis/device-config-rulesets");
+const routing_1 = __req("analysis/routing");
+const derive_1 = __req("model/derive");
+const ip_1 = __req("model/ip");
+const order_1 = __req("model/order");
+const service_registry_1 = __req("model/service-registry");
+const services_1 = __req("model/services");
+const ipv6_1 = __req("model/ipv6");
+exports.DEVICE_CONFIG_VERSION = 1;
+const VLAN_MAX = 4094;
+function obj(entries) {
+return { entries: entries.filter((e) => e[1] !== undefined) };
+}
+const isObj = (v) => typeof v === 'object' && !Array.isArray(v);
+const text = (s) => (s === undefined || s === '' ? undefined : s);
+function plain(v) {
+if (v === undefined || v === null)
+return undefined;
+if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+return v;
+if (Array.isArray(v))
+return v.map((x) => plain(x)).filter((x) => x !== undefined);
+return String(v);
+}
+function vlanItems(ids) {
+return (0, derive_1.vlanRangesText)(ids)
+.split(',')
+.filter((x) => x)
+.map((x) => (x.indexOf('-') < 0 ? Number(x) : x));
+}
+function endSettings(model, dev, iface) {
+for (const l of model.links) {
+for (const e of [l.a, l.b])
+if (e.device === dev && e.iface === iface && (e.speed !== undefined || e.duplex !== undefined))
+return { speed: e.speed, duplex: e.duplex };
+}
+return {};
+}
+function parentOf(dev, i) {
+if (i.type !== 'virtual' || i.members.length)
+return undefined;
+const m = /^(.+)\.([0-9]+)$/.exec(i.id);
+return m && dev.interfaces.some((p) => p.id === m[1]) ? m[1] : undefined;
+}
+function interfaceEntry(model, dev, i, physical, defs, notRep) {
+const at = (k) => `interfaces.${i.id}.${k}`;
+const set = physical ? endSettings(model, dev.id, i.id) : {};
+const ifaceProtocols = [];
+for (const s of i.services.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+const def = defs.get(s.id);
+if (!def) {
+notRep.push({ what: at('protocols.' + s.id), why: 'a protocol of the model’s own definition has no registry here' });
+continue;
+}
+ifaceProtocols.push([s.id, serviceValues(s, (0, services_1.paramsAt)(def, 'interface'))]);
+}
+if (i.ra)
+notRep.push({ what: at('ipv6_ra'), why: 'router advertisements are not part of the document yet' });
+const e = [
+['id', i.id],
+['type', physical ? 'physical' : i.type],
+['parent', parentOf(dev, i)],
+['admin_state', i.adminState],
+['mtu', i.mtu],
+['speed', text(set.speed)],
+['duplex', text(set.duplex)],
+['vrf', text(i.vrf)],
+['ipv4', i.dhcp ? 'dhcp' : undefined],
+['addresses', i.addresses.length ? i.addresses.slice() : undefined],
+['ipv6', i.ipv6 && (0, ipv6_1.autoIpv6)(i.ipv6) ? i.ipv6 : undefined],
+['dhcp_relay', i.dhcpRelay && i.dhcpRelay.length ? i.dhcpRelay.slice() : undefined],
+['vlans', i.vlans.length ? vlanItems((0, derive_1.vlanIds)(i.vlans)) : undefined],
+['native', i.native],
+['routed', i.routed === true ? true : undefined],
+['vlan', i.vlan],
+['members', i.members.length ? i.members.slice().sort(order_1.compareNames) : undefined],
+['min_links', i.minLinks],
+['source', i.source ? i.source.text : undefined],
+['destination', i.destination ? i.destination.text : undefined],
+['protocols', ifaceProtocols.length ? obj(ifaceProtocols) : undefined],
+];
+return obj(e);
+}
+function serviceValues(s, defs) {
+const e = [];
+for (const p of defs) {
+const v = s.values.get(p.key);
+if (v !== undefined)
+e.push([p.key, isIntParam(p) && /^-?[0-9]+$/.test(v) ? Number(v) : v]);
+}
+return obj(e);
+}
+const isIntParam = (p) => p.type === 'int' || p.type === 'area';
+function bindings(model, dev, def, notRep) {
+const params = (0, services_1.paramsAt)(def, 'endpoint');
+const byIface = new Map();
+for (const r of model.relations) {
+if (r.protocol !== def.id)
+continue;
+for (const ep of r.endpoints) {
+if (ep.device !== dev.id)
+continue;
+if (!ep.iface) {
+notRep.push({ what: `protocols.${def.id}.relation.${r.id}`, why: 'the relation names the device, not one of its interfaces: no binding to write' });
+continue;
+}
+const cur = byIface.get(ep.iface) || new Map();
+for (const p of params) {
+const v = (0, routing_1.relParam)(r, p.key, dev.id);
+if (v === undefined)
+continue;
+const prev = cur.get(p.key);
+if (prev !== undefined && prev !== v)
+notRep.push({ what: `protocols.${def.id}.interfaces.${ep.iface}.${p.key}`, why: `two relations write different values (${prev}, ${v}); neither is exported` });
+else
+cur.set(p.key, v);
+}
+byIface.set(ep.iface, cur);
+}
+}
+const out = [];
+for (const id of Array.from(byIface.keys()).sort(order_1.compareNames)) {
+const vals = byIface.get(id);
+const e = [['id', id]];
+for (const p of params) {
+const v = vals.get(p.key);
+if (v !== undefined)
+e.push([p.key, isIntParam(p) && /^-?[0-9]+$/.test(v) ? Number(v) : v]);
+}
+out.push(obj(e));
+}
+return out;
+}
+function routeEntry(r) {
+return obj([
+['prefix', r.prefix],
+['via', r.via],
+['interface', r.iface],
+['blackhole', r.blackhole ? true : undefined],
+['distance', r.distance],
+['metric', r.metric],
+['vrf', text(r.vrf)],
+['name', text(r.name)],
+]);
+}
+function compareRoutes(a, b) {
+const va = a.vrf || '';
+const vb = b.vrf || '';
+if (va !== vb)
+return va < vb ? -1 : 1;
+const pa = (0, ip_1.parsePrefix)(a.prefix);
+const pb = (0, ip_1.parsePrefix)(b.prefix);
+if (pa && pb) {
+const c = pa.version !== pb.version ? pa.version - pb.version : (0, ipmath_1.comparePrefix)(pa, pb);
+if (c)
+return c;
+}
+else if (a.prefix !== b.prefix)
+return a.prefix < b.prefix ? -1 : 1;
+const d = (a.distance === undefined ? 0 : a.distance) - (b.distance === undefined ? 0 : b.distance);
+if (a.distance !== b.distance)
+return a.distance === undefined ? -1 : b.distance === undefined ? 1 : d;
+const va2 = a.via || '';
+const vb2 = b.via || '';
+const pv = (0, ip_1.parsePrefix)(va2, false);
+const pw = (0, ip_1.parsePrefix)(vb2, false);
+if (pv && pw && pv.version === pw.version) {
+const c = (0, ipmath_1.compareAddr)(pv, pw);
+if (c)
+return c;
+}
+else if (va2 !== vb2)
+return va2 < vb2 ? -1 : 1;
+const ia = a.iface || '';
+const ib = b.iface || '';
+if (ia !== ib)
+return (0, order_1.compareNames)(ia, ib);
+if (a.metric !== b.metric)
+return (a.metric === undefined ? -1 : b.metric === undefined ? 1 : a.metric - b.metric);
+return (a.name || '') < (b.name || '') ? -1 : (a.name || '') > (b.name || '') ? 1 : 0;
+}
+function genericService(def, inst, notRep) {
+const e = [];
+const param = (p, values, where) => {
+const v = values[p.key];
+if (v === undefined)
+return null;
+if (p.type === 'secret') {
+notRep.push({ what: where + '.' + p.key, why: 'a secret is set; it is never exported' });
+return null;
+}
+const x = plain(v);
+return x === undefined ? null : [p.key, x];
+};
+for (const p of def.params) {
+const x = param(p, inst.values, 'services.' + def.id);
+if (x)
+e.push(x);
+}
+for (const l of def.lists || []) {
+const rows = inst.lists[l.key];
+if (!rows)
+continue;
+e.push([l.key, rows.map((row) => obj(l.params.map((p) => param(p, row, `services.${def.id}.${l.key}`)).filter((x) => !!x)))]);
+}
+return obj(e);
+}
+function netServices(model, dev, out) {
+const ns = dev.netServices;
+if (!ns)
+return;
+if (ns.dhcp) {
+const scopes = ns.dhcp.scopes.map((sc) => {
+const net = sc.network ? model.index.networks.get(sc.network) : undefined;
+return {
+key: (net && net.cidr) || sc.network || sc.range || '',
+v: obj([
+['network', net && net.cidr ? net.cidr : undefined],
+['range', sc.range],
+['gateway', sc.gateway],
+['dns', sc.dns.length ? sc.dns.slice() : undefined],
+['lease_seconds', sc.lease !== undefined ? Math.round(sc.lease / 1000) : undefined],
+['exclude', sc.exclude.length ? sc.exclude.slice() : undefined],
+['reservations', sc.reservations.length ? sc.reservations.slice().sort((a, b) => (a.mac < b.mac ? -1 : a.mac > b.mac ? 1 : 0)).map((r) => obj([['mac', r.mac], ['ip', r.ip]])) : undefined],
+['domain', sc.domain],
+]),
+};
+});
+scopes.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+out.push(['dhcp', obj([['scopes', scopes.map((s) => s.v)]])]);
+}
+if (ns.dns) {
+out.push([
+'dns',
+obj([
+['listen', ns.dns.listen],
+['forwarders', ns.dns.forwarders.length ? ns.dns.forwarders.slice() : undefined],
+['reverse_zones', ns.dns.reverse.length ? ns.dns.reverse.slice().sort() : undefined],
+[
+'zones',
+ns.dns.zones.length
+? ns.dns.zones
+.slice()
+.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+.map((z) => obj([['name', z.name], ['records', z.records.map((r) => obj([['name', r.name], ['type', r.type], ['value', r.value]]))]]))
+: undefined,
+],
+]),
+]);
+}
+}
+function protocolsBlock(model, dev, notRep) {
+if (!dev.services.length)
+return undefined;
+const items = [];
+for (const s of dev.services.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+const def = model.services.get(s.id);
+if (!def || !def.builtin) {
+notRep.push({ what: 'protocols.' + s.id, why: 'a protocol defined in the model itself: its parameters are free-form and not exported' });
+continue;
+}
+const e = [];
+const v = serviceValues(s, (0, services_1.paramsAt)(def, 'device'));
+for (const x of v.entries)
+e.push([x[0], x[1]]);
+if (s.routerId)
+e.push(['router_id', s.routerId.text]);
+const b = def.sessions ? bindings(model, dev, def, notRep) : [];
+if (b.length)
+e.push(['interfaces', b]);
+if (s.policy)
+notRep.push({ what: 'protocols.' + s.id + '.policy', why: 'route policy lists (advertise, redistribute and the prefix filters in and out) are not part of the document' });
+items.push([s.id, obj(e)]);
+}
+return items.length ? obj(items) : undefined;
+}
+function buildDeviceConfig(model, deviceId, opts = {}) {
+const dev = model.index.devices.get(deviceId);
+if (!dev)
+return { device: deviceId, config: null, blockers: [{ what: 'device', why: `"${deviceId}" is not a device of the model` }], notRepresented: [] };
+const blockers = [];
+const notRep = [];
+for (const e of (opts.errors || []).slice(0, 10))
+blockers.push({ what: 'model', why: 'the model has an error on this device: ' + e });
+const ifaceIds = new Set(dev.interfaces.map((i) => i.id).concat(dev.logical.map((i) => i.id)));
+if (dev.routerId && !dev.routerId.address)
+blockers.push({ what: 'router_id', why: `"${dev.routerId.text}" does not resolve to an address` });
+for (const r of dev.routes)
+if (r.iface !== undefined && !ifaceIds.has(r.iface))
+blockers.push({ what: `routes.${r.prefix}.interface`, why: `"${r.iface}" is no interface of the device` });
+for (const i of dev.logical)
+for (const m of i.members)
+if (!ifaceIds.has(m))
+blockers.push({ what: `interfaces.${i.id}.members`, why: `"${m}" is no interface of the device` });
+const feat = (opts.features || device_config_rulesets_1.deviceRulesetFeatures)(model, dev);
+blockers.push(...feat.blockers);
+notRep.push(...feat.notRepresented);
+const physical = dev.interfaces.slice().sort((a, b) => (0, order_1.compareNames)(a.id, b.id));
+const logical = dev.logical.filter((i) => i.type !== 'bridge' && i.derived === undefined).sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : (0, order_1.compareNames)(a.id, b.id)));
+for (const i of dev.logical)
+if (i.type === 'vnic' || i.type === 'veth' || i.type === 'bridge')
+notRep.push({ what: `interfaces.${i.id}`, why: `a ${i.type} interface belongs to virtualization, which is not part of the document` });
+const exported = logical.filter((i) => i.type !== 'vnic' && i.type !== 'veth');
+const defs = model.services;
+const interfaces = physical.map((i) => interfaceEntry(model, dev, i, true, defs, notRep)).concat(exported.map((i) => interfaceEntry(model, dev, i, false, defs, notRep)));
+const vlanSet = new Set();
+for (const i of physical.concat(exported)) {
+for (const v of (0, derive_1.vlanIds)(i.vlans))
+vlanSet.add(v);
+if (i.vlan !== undefined)
+vlanSet.add(i.vlan);
+if (i.native !== undefined)
+vlanSet.add(i.native);
+}
+const vlans = Array.from(vlanSet).filter((v) => v >= 1 && v <= VLAN_MAX).sort((a, b) => a - b);
+const vrfSet = new Set();
+for (const i of physical.concat(exported))
+if (i.vrf)
+vrfSet.add(i.vrf);
+for (const r of dev.routes)
+if (r.vrf)
+vrfSet.add(r.vrf);
+const routes = dev.routes.slice().sort(compareRoutes).map(routeEntry);
+const svc = [];
+const apps = dev.appServices;
+if (apps) {
+for (const def of service_registry_1.SERVICES) {
+const inst = apps.get(def.id);
+if (!inst || def.id === 'nat' || def.id === 'inspection' || def.id === 'separation')
+continue;
+if (def.custom) {
+notRep.push({ what: 'services.' + def.id, why: `${def.label} has its own structure, which the document does not carry yet` });
+continue;
+}
+svc.push([def.id, genericService(def, inst, notRep)]);
+}
+}
+netServices(model, dev, svc);
+if (dev.vpn)
+notRep.push({ what: 'services.vpn', why: 'a VPN gateway’s tunnels and protected networks are not part of the document yet' });
+if (dev.wireless)
+notRep.push({ what: 'services.wireless', why: 'Wi-Fi networks are not part of the document yet (a passphrase is a secret and is never exported)' });
+if (dev.hypervisor)
+notRep.push({ what: 'services.hypervisor', why: 'virtualization is not part of the document' });
+if (dev.containerEngine)
+notRep.push({ what: 'services.container_engine', why: 'virtualization is not part of the document' });
+if (dev.applications && dev.applications.length)
+notRep.push({ what: 'services.applications', why: 'application instances are traffic of the model, not device configuration' });
+if (dev.dnsNames.length)
+notRep.push({ what: 'dns_names', why: 'the names of the device’s interfaces are DNS records, not part of the document' });
+if (dev.management.length)
+notRep.push({ what: 'management', why: 'management interfaces are not part of the document yet' });
+if (dev.portPairs.length)
+notRep.push({ what: 'port_pairs', why: 'inline port pairs are not part of the document yet' });
+const protocols = protocolsBlock(model, dev, notRep);
+const snoop = dev.snooping && dev.snooping.length ? dev.snooping.map((s) => obj([['vlans', s.from === s.to ? String(s.from) : `${s.from}-${s.to}`], ['enabled', s.enabled]])) : undefined;
+const list = (f) => {
+const seen = new Set();
+return f
+.filter((x) => (seen.has(x.what + '\n' + x.why) ? false : (seen.add(x.what + '\n' + x.why), true)))
+.sort((a, b) => (a.what < b.what ? -1 : a.what > b.what ? 1 : a.why < b.why ? -1 : a.why > b.why ? 1 : 0));
+};
+const notRepresented = list(notRep);
+const sortedBlockers = list(blockers);
+if (sortedBlockers.length)
+return { device: dev.id, config: null, blockers: sortedBlockers, notRepresented };
+const top = [
+['schema_version', exports.DEVICE_CONFIG_VERSION],
+['id', dev.id],
+['hostname', dev.hostname],
+['type', dev.type],
+['mode', dev.mode],
+['router_id', dev.routerId ? dev.routerId.text : undefined],
+['vrfs', vrfSet.size ? Array.from(vrfSet).sort() : undefined],
+['vlans', vlans.length ? vlanItems(vlans) : undefined],
+['interfaces', interfaces.length ? interfaces : undefined],
+['routes', routes.length ? routes : undefined],
+['igmp_mld_snooping', snoop],
+['dns_servers', dev.dnsServers && dev.dnsServers.length ? dev.dnsServers.slice() : undefined],
+['protocols', protocols],
+['services', svc.length ? obj(svc) : undefined],
+];
+for (const e of feat.entries)
+top.push(e);
+top.push(['not_represented', notRepresented.length ? notRepresented.map((f) => obj([['what', f.what], ['why', f.why]])) : undefined]);
+return { device: dev.id, config: obj(top), blockers: [], notRepresented };
+}
+function dcPlain(v) {
+if (isObj(v))
+return Object.fromEntries(v.entries.map(([k, x]) => [k, dcPlain(x)]));
+if (Array.isArray(v))
+return v.map(dcPlain);
+return v;
+}
+function deviceErrors(issues, deviceIds, id) {
+const owner = (path) => {
+let best = null;
+for (const d of deviceIds) {
+const p = 'devices.' + d;
+if ((path === p || path.indexOf(p + '.') === 0 || path.indexOf(p + '[') === 0) && (best === null || d.length > best.length))
+best = d;
+}
+return best;
+};
+return issues.filter((x) => x.severity === 'error' && owner(x.path) === id).map((x) => `${x.path}: ${x.message}`);
+}
+
+};
+__defs["analysis/device-config-rulesets"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.rulesetFeatures = rulesetFeatures;
+exports.deviceRulesetFeatures = deviceRulesetFeatures;
+const ruleset_1 = __req("model/ruleset");
+const ruleset_ctx_1 = __req("model/ruleset-ctx");
+const pairs = (e) => ({ entries: e.filter((x) => x[1] !== undefined) });
+function rowObj(kind, row) {
+const e = [['id', row.id]];
+for (const c of ruleset_1.COLUMNS[kind]) {
+const t = (0, ruleset_1.cellText)(row[c.id]);
+if (t !== '')
+e.push([c.id, (0, ruleset_1.canonicalCell)(kind, c.id, t)]);
+}
+return pairs(e);
+}
+function rulesetFeatures(input) {
+const blockers = [];
+const notRepresented = [];
+const entries = [];
+const cm = input.rows.communication_matrix;
+const nat = input.rows.nat_rules;
+const counts = new Map();
+for (const id of input.allIds)
+counts.set(id, (counts.get(id) || 0) + 1);
+const p = input.policy;
+if (p) {
+if (p.enabled === undefined)
+blockers.push({ what: 'policy.enabled', why: 'the ACL / firewall feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
+if (p.defaultAction === undefined)
+blockers.push({ what: 'policy.default_action', why: 'the ACL / firewall feature has no default action (allow or deny); none is ever assumed' });
+entries.push([
+'policy',
+pairs([
+['enabled', p.enabled],
+['default_action', p.defaultAction],
+['stateful', p.stateful],
+['zones', p.zones.length ? p.zones.map((z) => pairs([['name', z.name], ['interfaces', z.interfaces.slice().sort()]])) : undefined],
+['filter_groups', p.filterGroups.length ? p.filterGroups.map((g) => pairs([['name', g.name], ['bind', g.bind.map((b) => pairs([['at', b.at], ['dir', b.dir]]))]])) : undefined],
+]),
+]);
+}
+else if (cm.length)
+blockers.push({ what: 'communication_matrix', why: 'the device has communication matrix rows but no ACL / firewall feature that owns them' });
+const n = input.nat;
+if (n) {
+if (n.enabled === undefined)
+blockers.push({ what: 'nat.enabled', why: 'the NAT feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
+entries.push(['nat', pairs([['enabled', n.enabled], ['inside', n.inside.length ? n.inside.slice().sort() : undefined], ['outside', n.outside.length ? n.outside.slice().sort() : undefined]])]);
+}
+else if (nat.length)
+blockers.push({ what: 'nat_rules', why: 'the device has NAT rows but no NAT feature that owns them' });
+for (const kind of ['communication_matrix', 'nat_rules']) {
+const rows = input.rows[kind];
+for (const row of rows) {
+const id = (0, ruleset_1.cellText)(row.id);
+const at = (col) => `${kind}.${id || '(no id)'}.${col}`;
+for (const pr of (0, ruleset_1.allProblems)(kind, row, input.ctx)) {
+if (pr.severity === 'error')
+blockers.push({ what: at(pr.column), why: pr.message });
+else
+notRepresented.push({ what: at(pr.column), why: `${pr.message} (the row is exported as written; empty is never ANY)` });
+}
+if (kind === 'communication_matrix' && (0, ruleset_1.parseEnum)(ruleset_1.ACTIONS, row.action || '') === 'DENY_REDIRECT' && (0, ruleset_1.cellText)(row.egress) === '')
+blockers.push({ what: at('egress'), why: 'DENY_REDIRECT needs its target: a physical port of the device in egress' });
+if (id !== '' && (counts.get(id) || 0) > 1)
+blockers.push({ what: `${kind}.${id}.id`, why: `the id "${id}" is used by more than one row; an id is unique in the model` });
+if (id !== '' && input.unreviewed && input.unreviewed.has(id))
+blockers.push({ what: `${kind}.${id}`, why: 'the row was converted from an older key and has not been reviewed' });
+for (const g of (0, ruleset_1.matchingGaps)(kind, row))
+notRepresented.push({ what: at('row'), why: `${kind === 'nat_rules' ? 'not simulated' : 'not evaluated'}: ${g}` });
+}
+if (rows.length)
+entries.push([kind, rows.map((r) => rowObj(kind, r))]);
+}
+return { entries, blockers, notRepresented };
+}
+function pinned(cell, addresses) {
+const a = (0, ruleset_1.cellText)(cell).split('/')[0];
+return addresses.some((x) => x.split('/')[0] === a);
+}
+function deviceRulesetFeatures(model, dev) {
+const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
+const list = (v) => (Array.isArray(v) ? v : []);
+const allIds = [];
+for (const d of model.devices)
+for (const r of (d.commMatrix || []).concat(d.natRules || []))
+if (r.id)
+allIds.push(r.id);
+const pol = dev.policy;
+const ctx = (0, ruleset_ctx_1.rulesetCtx)(model, dev);
+const out = rulesetFeatures({
+policy: pol ? { enabled: pol.enabled, defaultAction: pol.defaultAction, stateful: pol.stateful, zones: pol.zones, filterGroups: pol.filterGroups } : undefined,
+nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, inside: list(nat.values.inside), outside: list(nat.values.outside) } : undefined,
+rows: { communication_matrix: dev.commMatrix || [], nat_rules: dev.natRules || [] },
+allIds,
+ctx,
+});
+const blockers = out.blockers.slice();
+if (pol && pol.legacy)
+blockers.push({ what: 'policy', why: 'the ACL / firewall feature is written in the earlier form (default / rules): convert it to rows and review them first' });
+for (const it of (dev.legacy ? dev.legacy.cm.concat(dev.legacy.nat) : [])) {
+blockers.push({ what: it.from, why: `${it.was} is still in the earlier form (${it.status === 'exact' ? 'convertible exactly' : 'to review: ' + (it.why || '')}): convert it to rows and review them first` });
+}
+const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
+if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length))
+blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
+if (dev.separation && dev.separation.rules.length)
+blockers.push({ what: 'services.separation.rules', why: 'a Security gateway’s transfer rules act as policy and have no rows yet: the document cannot carry them' });
+for (const [kind, rows] of [['communication_matrix', dev.commMatrix || []], ['nat_rules', dev.natRules || []]]) {
+for (const row of rows) {
+for (const [host, ip] of kind === 'communication_matrix' ? [['s-host', 's-ip'], ['d-host', 'd-ip']] : [['s-host', 'nat-ip'], ['d-host', 'translation-ip']]) {
+const t = (0, ruleset_1.cellText)(row[host]);
+const ref = t !== '' && ctx.host ? ctx.host(t) : null;
+if (ref && ref.addresses && ref.addresses.length > 1 && !pinned(row[ip], ref.addresses)) {
+blockers.push({ what: `${kind}.${(0, ruleset_1.cellText)(row.id) || '(no id)'}.${host}`, why: `"${t}" stands for ${ref.addresses.length} addresses and ${ip} names none of them: the file would not say which one the row means` });
+}
+}
+}
+}
+return { entries: out.entries, blockers, notRepresented: out.notRepresented };
+}
+
+};
+__defs["editor/device-config-yaml"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.deviceConfigYaml = deviceConfigYaml;
+const parse_1 = __req("yaml/parse");
+const write_1 = __req("yaml/write");
+function node(v) {
+if (typeof v === 'string')
+return (0, parse_1.strNode)(v);
+if (typeof v === 'number')
+return (0, parse_1.numNode)(v);
+if (typeof v === 'boolean')
+return (0, parse_1.boolNode)(v);
+if (Array.isArray(v)) {
+const flat = v.every((x) => typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean');
+return (0, parse_1.seqNode)(v.map(node), flat);
+}
+return (0, parse_1.mapNode)(v.entries.map(([k, x]) => [k, node(x)]));
+}
+function deviceConfigYaml(config) {
+return (0, write_1.stringifyYaml)(node(config));
+}
+
+};
+__defs["ui/device-config-dialog"] = function (module, exports) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.deviceConfigDialog = deviceConfigDialog;
+const dom_1 = __req("ui/dom");
+function list(doc, id, items) {
+return (0, dom_1.el)(doc, 'ul', { id, class: 'dc-list' }, items.map((f) => (0, dom_1.el)(doc, 'li', {}, [(0, dom_1.el)(doc, 'code', {}, [f.what]), ': ' + f.why])));
+}
+function deviceConfigDialog(doc, res, fileName) {
+const body = [];
+if (res.blockers.length) {
+body.push((0, dom_1.el)(doc, 'p', { id: 'dc-blocked', role: 'alert' }, [`${res.device} cannot be exported yet: leaving out what follows could change what the device allows. Fix it in the model, then export again.`]));
+body.push((0, dom_1.el)(doc, 'h3', {}, [`Blocking (${res.blockers.length})`]), list(doc, 'dc-blockers', res.blockers));
+}
+else
+body.push((0, dom_1.el)(doc, 'p', { id: 'dc-ready' }, [`The configuration of ${res.device} is ready: only what the model states, no defaults, no secrets, no labels or free-form attributes. File: ${fileName}`]));
+if (res.notRepresented.length) {
+body.push((0, dom_1.el)(doc, 'h3', {}, [`Not in the file (${res.notRepresented.length})`]), list(doc, 'dc-not', res.notRepresented));
+body.push((0, dom_1.el)(doc, 'p', { class: 'help small' }, ['The same list is written into the file under not_represented.']));
+}
+const buttons = [{ label: 'Close', value: 'cancel' }];
+if (!res.blockers.length)
+buttons.push({ label: 'Download', value: 'download', kind: 'primary' });
+return { title: `Export device configuration: ${res.device}`, body, buttons, className: 'dc-dialog' };
+}
+
+};
 __defs["ui/export-style"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -88861,7 +89538,8 @@ const ta = label.querySelector('textarea');
 if (ta)
 ta.rows = Math.min(8, Math.max(1, ta.value.split('\n').length));
 const cols = this.e('div', { class: 'id-cols' }, [this.typeField(base.concat('type'), o), kindF, this.idField(base, 'device'), roleF]);
-const wide = [label, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x) => !!x);
+const hostname = this.textField(base.concat('hostname'), 'Hostname', o, 'text', undefined, 'Empty: not stated. The name it calls itself, not its label.');
+const wide = [label, hostname, this.docField(base, o), ...rest, this.layer3Field(base, index)].filter((x) => !!x);
 return this.group('Identity', [guest ? this.hostField(base, index) : null, cols, ...wide], 'identity');
 }
 folded(sec, sum) {
@@ -90098,6 +90776,7 @@ moreKids.push(this.ipv6Field(p, o));
 const raCard = this.raCard(devIndex, p, o, id || '');
 if (raCard)
 moreKids.push(raCard);
+moreKids.push(this.enumField(p.concat('admin_state'), 'Admin state', o, ['up', 'down'], '(not stated)'));
 moreKids.push(this.vrfField(p.concat('vrf'), owner, 'The VRF this interface is assigned to, if any.'));
 const model = doc.result.model;
 const live = model && devName && id ? model.index.interfaces.get(devName + ':' + id) : undefined;
@@ -90112,7 +90791,7 @@ const rf = this.listField(p.concat('dhcp_relay'), 'DHCP relay (helper addresses)
 const srvs = this.serviceAddrs('dhcp');
 moreKids.push(this.withHelpers(rf, p.concat('dhcp_relay'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DHCP server ${x.d}` })), 'DHCP relay', owner));
 }
-const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'mtu', 'mac', 'dhcp_relay'];
+const MORE_KEYS = ['stack', 'side', 'logical_side', 'ipv6', 'ra', 'vrf', 'admin_state', 'mtu', 'mac', 'dhcp_relay'];
 const set = MORE_KEYS.filter((k) => doc.get(p.concat(k)) !== undefined).length;
 const names = moreKids.map((f) => ((f.querySelector(':scope > label') || { textContent: '' }).textContent || '').replace(/ \(.*$/, '').trim()).filter((x) => !!x);
 more.appendChild(this.e('summary', {}, [`More${set ? ` (${set} set)` : ''}`, this.e('span', { class: 'muted small' }, [` · ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}`])]));
@@ -97271,6 +97950,10 @@ exports.EXAMPLES = [
 {
 "name": "lab-setup.yaml",
 "text": "# A motion test bench: the electronic system around a laser experiment.\n# A PC and a motion controller share a small Ethernet network. Everything\n# else is not IP: USB to the PC (an oscilloscope, a DAQ unit, a USB-GPIB\n# adapter to an old multimeter), step/direction and motor-phase signals\n# between the controller, three stepper drives and the stages, limit\n# switches, a photodiode, a TTL trigger to the laser (probed by the scope),\n# and a 24 V DC supply that reaches the drives and the controller through a\n# breakout box.\n#\n# Open a device and look at \"Powered by\" (the supply, through the breakout\n# box), \"Supplies\" and its signal inputs and outputs. Lines differ by class:\n# data (plain), signal (thin, dashed) and power (thick).\n#\n# The physical view's positions are stored (the layout section: top-down\n# from the PC and instruments to the stages and sensors, with right-angle\n# lines), so it reads as the bench is built; the logical view is arranged\n# automatically.\n#\n# Not modelled here: the laser's, the scope's and the PC's own mains\n# supplies. Nothing electrical is checked (voltages, currents, impedance).\nnetatlas: 1\ntitle: Lab setup — a motion test bench\ndescription: |\n  A PC and a motion controller on Ethernet; three stepper drives moving an\n  XY stage and a rotation stage; limit switches; a photodiode read by a DAQ\n  unit; an oscilloscope probing the laser trigger; a 24 V DC supply through\n  a breakout box; a USB-GPIB adapter to an old multimeter.\ndoc_base: file:///srv/lab/docs/\n\ngroups:\n  - {id: lab, label: Optics lab, kind: room}\n  - {id: rack, label: Control rack, kind: rack, parent: lab}\n  - {id: table, label: Optical table, kind: zone, parent: lab}\n  - {id: desk, label: Desk, kind: zone, parent: lab}\n\ndevices:\n  # the IP side: the PC and the controller on one small switch\n  - id: pc\n    type: endpoint\n    label: Control PC\n    group: desk\n    interfaces:\n      - {id: eth0, ip: 192.168.10.10/24}\n      - {id: usb0, stack: opaque, label: USB to DAQ}\n      - {id: usb1, stack: opaque, label: USB to scope}\n      - {id: usb2, stack: opaque, label: USB to GPIB adapter}\n      - {id: com1, stack: opaque, label: COM1 (RS-232)}\n      - {id: usb3, stack: opaque, label: USB to console adapter}\n  - id: lab-sw\n    type: switch\n    label: Lab switch\n    group: rack\n    igmp_mld_snooping: {10: disabled}\n    interfaces: [{id: p1, vlans: 10}, {id: p2, vlans: 10}]\n\n  # the control rack\n  - id: mc\n    type: controller\n    kind: motion\n    label: Motion controller\n    group: rack\n    description: Three-axis stepper motion controller with a TTL trigger output.\n    doc: [manuals/motion-controller.pdf]\n    interfaces:\n      - {id: eth0, ip: 192.168.10.20/24}\n      - {id: ax1, stack: opaque, label: axis 1 step/dir}\n      - {id: ax2, stack: opaque, label: axis 2 step/dir}\n      - {id: ax3, stack: opaque, label: axis 3 step/dir}\n      - {id: lim1, stack: opaque, label: limit 1}\n      - {id: lim2, stack: opaque, label: limit 2}\n      - {id: trig, stack: opaque, label: trigger out}\n      - {id: console, stack: opaque, label: service console (RJ45)}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-x\n    type: drive\n    kind: stepper\n    label: X stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-y\n    type: drive\n    kind: stepper\n    label: Y stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: drv-r\n    type: drive\n    kind: stepper\n    label: Rotation stepper drive\n    group: rack\n    interfaces:\n      - {id: step, stack: opaque, label: step/dir in}\n      - {id: motor, stack: opaque, label: motor phases}\n      - {id: pwr, stack: opaque, label: 24 V in}\n  - id: psu\n    type: power\n    kind: power_supply\n    label: Lab power supply 24 V\n    group: rack\n    doc: [manuals/psu.pdf]\n    interfaces: [{id: out1, stack: opaque, label: 24 V DC out}]\n  - id: box\n    type: connection_box\n    kind: breakout\n    label: Power breakout box\n    group: rack\n    description: Distributes the 24 V DC supply to the drives and the controller.\n    interfaces:\n      - {id: in, stack: opaque, label: 24 V in}\n      - {id: o1, stack: opaque, label: to controller}\n      - {id: o2, stack: opaque, label: to X drive}\n      - {id: o3, stack: opaque, label: to Y drive}\n      - {id: o4, stack: opaque, label: to rotation drive}\n    opaque_transit:\n      - {ports: [in, o1, o2, o3, o4]}\n  - id: daq\n    type: io_module\n    kind: analog_io\n    label: DAQ unit\n    group: rack\n    interfaces:\n      - {id: ai0, stack: opaque, label: analog in 0}\n      - {id: usb, stack: opaque, label: USB}\n\n  # the optical table\n  - id: stage-x\n    type: actuator\n    kind: linear_stage\n    label: X stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-y\n    type: actuator\n    kind: linear_stage\n    label: Y stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: stage-r\n    type: actuator\n    kind: rotation_stage\n    label: Rotation stage\n    group: table\n    interfaces: [{id: phases, stack: opaque, label: motor}]\n  - id: ls-x\n    type: sensor\n    kind: limit_switch\n    label: X limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: ls-y\n    type: sensor\n    kind: limit_switch\n    label: Y limit switch\n    group: table\n    interfaces: [{id: out, stack: opaque}]\n  - id: pd\n    type: detector\n    kind: photodiode\n    label: Photodiode\n    group: table\n    doc: [datasheets/photodiode.pdf]\n    interfaces: [{id: out, stack: opaque, label: signal}]\n  - id: laser\n    type: source\n    kind: laser\n    label: Pulsed laser\n    group: table\n    interfaces: [{id: trig-in, stack: opaque, label: TTL trigger in}]\n  - id: scope\n    type: instrument\n    kind: oscilloscope\n    label: Oscilloscope\n    group: desk\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: ch1, stack: opaque, label: probe (trigger)}\n\n  # an old instrument on GPIB, reached through a USB-GPIB adapter\n  - id: gpib-adapter\n    type: adapter\n    kind: usb_gpib\n    label: USB-GPIB adapter\n    group: desk\n    description: Converts the PC's USB to the GPIB bus (one data path).\n    interfaces:\n      - {id: usb, stack: opaque, label: USB}\n      - {id: gpib, stack: opaque, label: GPIB}\n    opaque_transit:\n      - {ports: [usb, gpib]}\n  - id: dmm\n    type: instrument\n    kind: multimeter\n    label: Legacy multimeter\n    group: desk\n    interfaces: [{id: gpib, stack: opaque, label: GPIB}]\n\nlinks:\n  - {id: l-pc, a: \"lab-sw:p1\", b: \"pc:eth0\"}\n  # the motion controller sits on the optical table, 80 m from the desk: a media converter at each end of a multimode\n  # fibre run (passive parts of this cable, not devices: the Physical view draws them on the line)\n  - id: l-mc\n    a: \"lab-sw:p2\"\n    b: \"mc:eth0\"\n    parts:\n      - {connector: RJ45, label: J2}\n      - {converter: \"RJ45 / FO MM\", label: mc-a, speed: 1G}\n      - {segment: fiber-mm, length: 80m, label: patch-1}\n      - {converter: \"FO MM / RJ45\", label: mc-b}\n\nnetworks:\n  - {id: lab-net, label: Lab LAN, cidr: 192.168.10.0/24, vlan: 10}\n\ninterconnects:\n  # data: USB and GPIB\n  - id: usb-daq\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb0\"}, {port: \"daq:usb\"}]\n  - id: usb-scope\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    protocol: {name: SCPI}\n    endpoints: [{port: \"pc:usb1\"}, {port: \"scope:usb\"}]\n  - id: usb-gpib\n    topology: point_to_point\n    technology: {name: USB, version: \"2.0\"}\n    connector: USB-B\n    endpoints: [{port: \"pc:usb2\"}, {port: \"gpib-adapter:usb\"}]\n  - id: gpib-bus\n    topology: point_to_point\n    technology: {name: GPIB}\n    protocol: {name: SCPI}\n    connector: IEEE-488\n    endpoints: [{port: \"gpib-adapter:gpib\"}, {port: \"dmm:gpib\"}]\n  # the controller's service console: one cable that divides into two RS-232 legs (a Y cable), one of them through an RS-232/USB adapter\n  - id: console-y\n    label: Service console\n    topology: point_to_point\n    technology: {name: RS-232}\n    endpoints:\n      - {port: \"mc:console\"}\n      - {port: \"pc:com1\"}\n      - {port: \"pc:usb3\"}\n    parts:\n      - {connector: RJ45, label: J1}\n      - {segment: flat cable, length: 2m}\n      - split: \"Y, RJ45 / 2 x RS-232\"\n        label: y1\n        legs:\n          - end: \"pc:com1\"\n            label: to COM1\n            parts: [{connector: DB9}]\n          - end: \"pc:usb3\"\n            label: to USB\n            parts:\n              - {adapter: \"RS-232 / USB\", label: FTDI}\n              - {connector: USB-A}\n\n  # signals: step/direction from the controller to the drives, motor phases to the stages\n  - id: sig-step-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax1\", data: send}, {port: \"drv-x:step\", data: receive}]\n  - id: sig-step-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax2\", data: send}, {port: \"drv-y:step\", data: receive}]\n  - id: sig-step-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Step/Dir}\n    connector: D-sub 9\n    endpoints: [{port: \"mc:ax3\", data: send}, {port: \"drv-r:step\", data: receive}]\n  - id: sig-motor-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-x:motor\", data: send}, {port: \"stage-x:phases\", data: receive}]\n  - id: sig-motor-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-y:motor\", data: send}, {port: \"stage-y:phases\", data: receive}]\n  - id: sig-motor-r\n    class: signal\n    topology: point_to_point\n    technology: {name: Motor phases}\n    endpoints: [{port: \"drv-r:motor\", data: send}, {port: \"stage-r:phases\", data: receive}]\n  # limit switches are inputs of the controller\n  - id: sig-lim-x\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-x:out\", data: send}, {port: \"mc:lim1\", data: receive}]\n  - id: sig-lim-y\n    class: signal\n    topology: point_to_point\n    technology: {name: Limit switch}\n    endpoints: [{port: \"ls-y:out\", data: send}, {port: \"mc:lim2\", data: receive}]\n  # the photodiode's analog signal to the DAQ unit\n  - id: sig-photo\n    class: signal\n    topology: point_to_point\n    technology: {name: Analog 0–10 V}\n    connector: BNC\n    endpoints: [{port: \"pd:out\", data: send}, {port: \"daq:ai0\", data: receive}]\n  # the TTL trigger to the laser, probed by the scope\n  - id: sig-trigger\n    class: signal\n    topology: shared\n    technology: {name: TTL trigger}\n    connector: BNC\n    endpoints: [{port: \"mc:trig\", data: send}, {port: \"laser:trig-in\", data: receive}, {port: \"scope:ch1\", role: monitor}]\n\n  # power: the supply, the breakout box, then the controller and the drives\n  - id: pwr-in\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"psu:out1\", role: supply}, {port: \"box:in\", role: load}]\n  - id: pwr-mc\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o1\", role: supply}, {port: \"mc:pwr\", role: load}]\n  - id: pwr-x\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o2\", role: supply}, {port: \"drv-x:pwr\", role: load}]\n  - id: pwr-y\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o3\", role: supply}, {port: \"drv-y:pwr\", role: load}]\n  - id: pwr-r\n    class: power\n    topology: point_to_point\n    technology: {name: 24 V DC}\n    endpoints: [{port: \"box:o4\", role: supply}, {port: \"drv-r:pwr\", role: load}]\n\nlayout:\n  routing: {physical: orthogonal}\n  physical:\n    dmm: [-760, 0]\n    gpib-adapter: [-380, 0]\n    pc: [0, 0]\n    scope: [380, 0]\n    lab-sw: [0, 330]\n    console-y: [300, 440]\n    daq: [-1140, 560]\n    mc: [0, 560]\n    drv-x: [-760, 880]\n    drv-y: [-380, 880]\n    drv-r: [0, 880]\n    box: [760, 880]\n    psu: [1140, 880]\n    pd: [-1140, 1300]\n    stage-x: [-760, 1300]\n    stage-y: [-380, 1300]\n    stage-r: [0, 1300]\n    laser: [380, 1300]\n    ls-x: [-760, 1520]\n    ls-y: [-380, 1520]\n    sig-trigger: [380, 760]\n"
+},
+{
+"name": "edge-router.yaml",
+"text": "# NetAtlas example: a branch edge router with everything a device\n# configuration has.\n#\n# edge1 is the router: a WAN port to the provider, a routed LAN port that\n# tags two VLANs (router-on-a-stick, with a VRRP address shared with edge2),\n# a link to edge2 that runs OSPF, a DMZ port, a loopback, static routes, an\n# NTP client service and a DHCP relay for the staff VLAN. It also carries\n# the ACL / firewall policy (zones, filter groups, an ordered communication\n# matrix) and the NAT feature (source NAT for the LAN, a port forward to the\n# web server).\n#\n# Right-click edge1 → Export device configuration… writes everything the\n# model states about it as a standalone YAML file (docs/DEVICE-CONFIG.md):\n# the ports with their MTU, administrative state, speed and duplex, the\n# addresses and VLANs, the routes, OSPF and VRRP with their interface\n# bindings, the services, and both rulesets in the order they are written.\n# Labels, attributes and secrets are not in it.\n#\n# The rules are not a simulation of the firewall's every case: Analyze and\n# the simulation evaluate the fields they understand and say what they do\n# not (docs/FORMAT.md, \"Rulesets\").\nnetatlas: 1\ntitle: Branch edge router\ndescription: A branch office with one edge router, its VRRP peer, a switch, a web server and a provider; the router's ACL / firewall rules and NAT rules are in the model.\nnetworks:\n  - {id: lan10, label: Staff LAN, cidr: 10.1.10.0/24, vlan: 10}\n  - {id: lan20, label: Guest LAN, cidr: 10.1.20.0/24, vlan: 20}\n  - {id: dmz, label: DMZ, cidr: 10.1.30.0/24}\ndevices:\n  - id: isp\n    label: Provider\n    type: router\n    interfaces:\n      - {id: Gi0/0, ip: 198.51.100.1/30}\n    logical_interfaces:\n      - {id: lo0, type: loopback, ip: 192.0.2.1/32}\n  - id: edge1\n    label: Edge router 1\n    hostname: edge1.example.net\n    type: router\n    role: border\n    router_id: lo0\n    protocols:\n      ospf: {process: 1}\n      vrrp: {}\n    interfaces:\n      - {id: Gi0/0, ip: 198.51.100.2/30, mtu: 1500, admin_state: up}\n      - {id: Gi0/1, admin_state: up}\n      - {id: Gi0/2, ip: 10.0.0.1/30, admin_state: up}\n      - {id: Gi0/3, ip: 10.1.30.1/24, admin_state: up}\n    logical_interfaces:\n      - {id: lo0, type: loopback, ip: 10.255.0.1/32}\n      - id: Gi0/1.10\n        type: virtual\n        vlan: 10\n        ip: 10.1.10.2/24\n        dhcp_relay: [10.1.30.10]\n        protocols:\n          vrrp: {group: 10, virtual_ip: 10.1.10.1, priority: 110}\n      - id: Gi0/1.20\n        type: virtual\n        vlan: 20\n        ip: 10.1.20.1/24\n    routes:\n      - {prefix: 0.0.0.0/0, via: 198.51.100.1, distance: 5, name: provider}\n      - {prefix: 192.0.2.0/24, via: 198.51.100.1}\n      - {prefix: 203.0.113.0/24, blackhole: true, name: unused space}\n    services:\n      ntp:\n        upstreams: [192.0.2.123]\n      nat:\n        enabled: true\n        inside: [Gi0/1.10, Gi0/1.20]\n        outside: [Gi0/0]\n    policy:\n      enabled: true\n      default_action: deny\n      stateful: true\n      zones:\n        - {name: inside, interfaces: [Gi0/1.10, Gi0/1.20]}\n        - {name: wan, interfaces: [Gi0/0]}\n      filter_groups:\n        - {name: from-lan, bind: [{at: inside, dir: in}]}\n        - {name: from-wan, bind: [{at: wan, dir: in}]}\n    communication_matrix:\n      - id: cm-1\n        s-host: lan10\n        s-ip: 10.1.10.0/24\n        s-port: ANY\n        d-host: web1\n        d-ip: 10.1.30.10/32\n        d-port: \"443\"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT_LOG\n        ingress: Gi0/1.10\n        egress: Gi0/3\n        description: staff reach the intranet\n        filter-group: from-lan\n        source: branch network plan\n      - id: cm-2\n        s-host: lan10\n        s-ip: 10.1.10.0/24\n        s-port: ANY\n        d-host: ANY\n        d-ip: ANY\n        d-port: 80,443\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT\n        ingress: Gi0/1.10\n        egress: Gi0/0\n        description: staff browse the internet\n        filter-group: from-lan\n        source: branch network plan\n      - id: cm-3\n        s-host: lan10\n        s-ip: 10.1.10.0/24\n        s-port: ANY\n        d-host: ANY\n        d-ip: ANY\n        d-port: \"53\"\n        p-type: UDP\n        dir: UNI\n        action: LOG_ONLY\n        ingress: Gi0/1.10\n        egress: ANY\n        description: log every DNS query of the staff, then let the next row decide\n        filter-group: from-lan\n        source: branch network plan\n      - id: cm-4\n        s-host: lan10\n        s-ip: 10.1.10.0/24\n        s-port: ANY\n        d-host: ANY\n        d-ip: ANY\n        d-port: \"53\"\n        p-type: UDP\n        dir: UNI\n        action: ACCEPT\n        ingress: Gi0/1.10\n        egress: ANY\n        description: staff use name resolution\n        filter-group: from-lan\n        source: branch network plan\n      - id: cm-5\n        s-host: lan10\n        s-ip: 10.1.10.0/24\n        d-host: lan20\n        d-ip: 10.1.20.0/24\n        p-type: ICMP\n        p-option-type: \"8\"\n        p-option-code: \"0\"\n        dir: BI\n        action: ACCEPT\n        ingress: Gi0/1.10\n        egress: Gi0/1.20\n        description: ping between the staff and the guest LAN, either way\n        filter-group: from-lan\n        source: branch network plan\n      - id: cm-6\n        s-host: lan20\n        s-ip: 10.1.20.0/24\n        d-host: lan10\n        d-ip: 10.1.10.0/24\n        p-type: IPV4\n        dir: UNI\n        action: DENY_LOG\n        ingress: Gi0/1.20\n        egress: Gi0/1.10\n        description: guests stay out of the staff LAN\n        filter-group: from-lan\n        source: branch network plan\n      - id: cm-7\n        s-host: ANY\n        s-ip: ANY\n        s-port: ANY\n        d-host: ANY\n        d-ip: ANY\n        d-port: \"23\"\n        p-type: TCP\n        dir: UNI\n        action: REJECT_LOG\n        ingress: inside\n        egress: ANY\n        description: nobody uses telnet\n        filter-group: from-lan\n        source: branch security rules\n      - id: cm-8\n        s-host: ANY\n        s-ip: ANY\n        s-port: ANY\n        d-host: web1\n        d-ip: 10.1.30.10/32\n        d-port: \"443\"\n        p-type: TCP\n        dir: UNI\n        action: ACCEPT\n        ingress: Gi0/0\n        egress: Gi0/3\n        description: the published web server\n        filter-group: from-wan\n        source: branch network plan\n    nat_rules:\n      - id: nat-1\n        nat-type: SNAT\n        s-host: lan10\n        d-host: ANY\n        translation-ip: 198.51.100.2\n        p-type: TCP\n        network-interface: Gi0/1.10\n        Comment: the staff LAN behind the WAN address, TCP\n      - id: nat-2\n        nat-type: SNAT\n        s-host: lan10\n        d-host: ANY\n        translation-ip: 198.51.100.2\n        p-type: UDP\n        network-interface: Gi0/1.10\n        Comment: the staff LAN behind the WAN address, UDP\n      - id: nat-3\n        nat-type: DNAT\n        s-host: ANY\n        d-host: web1\n        nat-ip: 198.51.100.2\n        translation-ip: 10.1.30.10\n        p-type: TCP\n        nat-port: 443\n        translation-port: 443\n        network-interface: Gi0/3\n        Comment: the published web server\n  - id: edge2\n    label: Edge router 2\n    type: router\n    router_id: lo0\n    protocols:\n      ospf: {process: 1}\n      vrrp: {}\n    interfaces:\n      - {id: Gi0/1}\n      - {id: Gi0/2, ip: 10.0.0.2/30}\n    logical_interfaces:\n      - {id: lo0, type: loopback, ip: 10.255.0.2/32}\n      - id: Gi0/1.10\n        type: virtual\n        vlan: 10\n        ip: 10.1.10.3/24\n        protocols:\n          vrrp: {group: 10, virtual_ip: 10.1.10.1, priority: 90}\n      - {id: Gi0/1.20, type: virtual, vlan: 20, ip: 10.1.20.2/24}\n  - id: sw1\n    label: Access switch\n    type: switch\n    igmp_mld_snooping: {10: disabled, 20: disabled}\n    interfaces:\n      - {id: Gi1/0/1, vlans: [10, 20]}\n      - {id: Gi1/0/2, vlans: [10, 20]}\n      - {id: Gi1/0/3, vlans: [10]}\n      - {id: Gi1/0/4, vlans: [20]}\n  - id: pc1\n    label: Staff PC\n    type: endpoint\n    interfaces:\n      - {id: eth0, ip: 10.1.10.50/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.1.10.1}\n  - id: guest1\n    label: Guest laptop\n    type: endpoint\n    interfaces:\n      - {id: wlan0, ip: 10.1.20.50/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.1.20.1}\n  - id: web1\n    label: Web server\n    type: server\n    services:\n      dhcp:\n        scopes:\n          - {network: lan10, range: 10.1.10.100-10.1.10.199, gateway: 10.1.10.1, dns: [10.1.30.10]}\n    interfaces:\n      - {id: eth0, ip: 10.1.30.10/24}\n    routes:\n      - {prefix: 0.0.0.0/0, via: 10.1.30.1}\nlinks:\n  - id: l-wan\n    a: {device: edge1, interface: Gi0/0, speed: 1G, duplex: full}\n    b: {device: isp, interface: Gi0/0}\n    medium: fiber-sm\n    speed: 1G\n  - id: l-lan\n    a: {device: edge1, interface: Gi0/1, speed: 1G, duplex: full}\n    b: {device: sw1, interface: Gi1/0/1}\n    medium: copper\n    speed: 1G\n  - {id: l-lan2, a: {device: edge2, interface: Gi0/1}, b: {device: sw1, interface: Gi1/0/2}, medium: copper, speed: 1G}\n  - {id: l-core, a: {device: edge1, interface: Gi0/2}, b: {device: edge2, interface: Gi0/2}, medium: copper, speed: 1G}\n  - id: l-dmz\n    a: {device: edge1, interface: Gi0/3, speed: 1G, duplex: full}\n    b: {device: web1, interface: eth0}\n    medium: copper\n    speed: 1G\n  - {id: l-pc, a: {device: sw1, interface: Gi1/0/3}, b: {device: pc1, interface: eth0}, medium: copper, speed: 1G}\n  - {id: l-guest, a: {device: sw1, interface: Gi1/0/4}, b: {device: guest1, interface: wlan0}, medium: copper, speed: 1G}\nrelations:\n  - {id: ospf-core, protocol: ospf, label: OSPF area 0, endpoints: [\"edge1:Gi0/2\", \"edge2:Gi0/2\"], attrs: {area: 0}}\n"
 }
 ];
 

@@ -14,6 +14,11 @@
   "withDiagrams": "6ae02509e32cf375281a2638d2e7b6d4",
   "cablePlan": "3ea489d40eb211d172acdc3fb693f2ba"
  },
+ "edge-router.yaml": {
+  "report": "005cd574e7eb5e66e538d8cab6ecd476",
+  "withDiagrams": "15b8798bfd2dc0e53a31b4228647a3ee",
+  "cablePlan": "139ef2a8674895b6b0091691884375eb"
+ },
  "enterprise-campus.yaml": {
   "report": "c06e3af0c1cb89df69c8128c150da303",
   "withDiagrams": "b461b3dde14438acdbfc72391263ae78",
