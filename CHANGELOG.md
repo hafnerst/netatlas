@@ -51,6 +51,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 - The new public example **edge-router** (a branch edge router with VRRP, OSPF, NTP, a DHCP relay, an ACL / firewall policy and NAT) is the model for the device configuration export.
 - Two optional keys: a device's `hostname` and an interface's `admin_state` (`up` or `down`), in the Edit form and in [docs/FORMAT.md](docs/FORMAT.md). Neither changes the analysis or the simulation.
 
+- **ACL rules on Layer 2 switches.** A switch that routes nothing may hold
+  a policy and a communication matrix: its rows decide the IP packets it
+  bridges, its ports (or zones, or ANY) as ingress and egress, in Trace
+  path, the checks and the simulation alike. Non-IP frames pass. A
+  switch's *Stateful* toggle is off by default. NAT rules stay refused on
+  an L2 switch. Propose rows from relations… works for an L2 switch too.
+
 ### Changed
 
 - **A firewall without a policy is not evaluated.** It no longer permits

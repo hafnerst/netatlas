@@ -1121,8 +1121,11 @@ test('network policy: validation and renames', () => {
   assert.match(errs(row({ 'd-port': '70000' })), /"70000" is no port/);
   assert.match(errs(row({ 's-ip': '10.1.0.10' })), /a bare address: write 10\.1\.0\.10\/32/);
   assert.match(errs(row({ id: 'x1' })), /"x1" is no communication matrix id/);
+  // a switch may hold a policy (a Layer 2 switch's decides what it bridges); a host forwards nothing for others
   const sw = validate.loadModel(acl('').replace("    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]", "    interfaces: [{id: p1, vlans: 1}, {id: p2, vlans: 1}, {id: p3, vlans: 1}]\n    policy: {enabled: true, default_action: deny}"));
-  assert.match(sw.errors.map((e) => e.message).join(), /"sw" forwards no IP: rules apply on a router, a Layer 3 switch or a firewall/);
+  assert.deepEqual(sw.errors.map((e) => e.message), []);
+  const host = validate.loadModel(acl('').replace("    routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]\nlinks:", "    routes: [{prefix: 0.0.0.0/0, via: 10.9.0.1}]\n    policy: {enabled: true, default_action: deny}\nlinks:"));
+  assert.match(host.errors.map((e) => e.message).join(), /"srv" forwards no IP: rules apply on a router, a switch or a firewall/);
   const ED = load('editor/document.js');
   const d = ED.ModelDoc.fromText(sshAcl.replace('      filter_groups:', '      zones: [{name: in, interfaces: [lan]}]\n      filter_groups:'), 'x.yaml', 'file').doc;
   d.renameEntity('device', d.findEntity('device', 'srv').index, 'server1');

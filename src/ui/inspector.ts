@@ -13,6 +13,7 @@
  */
 import { RulesetKind, columnOf, parseEnum } from '../model/ruleset';
 import { proposeRelationRows } from '../analysis/relation-rows';
+import { filtersBridged } from '../analysis/policy';
 import type { RoutingCtx } from '../analysis/routing';
 import { askPropose } from './propose-ui';
 import { DocMap, DocNode, ENTITY_KINDS, EntityKind, IfaceEntry, KEY_ORDER, ModelDoc, Path, RouteEntry, SECTION, kindOfSection, DeviceModelKey } from '../editor/document';
@@ -2179,12 +2180,12 @@ export class Editor {
    */
   private netPolicyGroup(devIndex: number, d: Device): HTMLElement | null {
     const caps = capabilities(d);
-    if (caps.securityGateway || (deviceRoutingRole(d) !== 'router' && !caps.firewallPolicy)) return null;
+    if (caps.securityGateway || (deviceRoutingRole(d) !== 'router' && !caps.firewallPolicy && !caps.switchFeatures)) return null;
     const pp: Path = ['devices', devIndex, 'policy'];
     const pol = d.policy;
     const key = `np:${d.id}`;
     const rows = d.commMatrix ? d.commMatrix.length : 0;
-    const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
+    const state = !pol ? (caps.firewallPolicy || rows ? 'none written: its traffic is not evaluated' : filtersBridged(d) ? 'none: it forwards everything it bridges' : 'none: it forwards everything it routes') : `${pol.enabled === undefined ? 'enabled not stated (not evaluated)' : pol.enabled ? 'enabled' : 'disabled'} · default ${pol.defaultAction || 'not written'}${pol.stateful !== undefined ? (pol.stateful ? ' · stateful' : ' · stateless') : caps.firewallPolicy ? ' · stateful (its sessions)' : ' · stateless'}`;
     const summary = `${state}${rows ? ` · ${rows} row${rows === 1 ? '' : 's'}` : ''}`;
     const box = this.e('details', { class: 'rp-box np-box', 'data-card': key, 'data-np': d.id }, [this.e('summary', {}, [`ACL / firewall policy · ${summary}`])]);
     if (this.open.has(key) || this.doc.issuesAt(pp).length || this.doc.issuesAt(['devices', devIndex, 'communication_matrix']).length) box.setAttribute('open', '');
@@ -2194,7 +2195,12 @@ export class Editor {
     } else {
       box.appendChild(this.field('Enabled', this.selectEl(pp.concat('enabled'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('enabled')) || '', 'not stated'), pp.concat('enabled'), 'No: it filters nothing (the rows are kept). Not stated: not evaluated.'));
       box.appendChild(this.field('Default action', this.selectEl(pp.concat('default_action'), 'text', '', ['allow', 'deny'], this.doc.text(pp.concat('default_action')) || '', 'Select…'), pp.concat('default_action'), 'What no row decides gets.'));
-      box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
+      if (filtersBridged(d)) {
+        // a Layer 2 switch: a toggle, off by default (stateless unless stateful: true is written)
+        const on = this.doc.text(pp.concat('stateful')) === 'true';
+        const tg = this.e('button', { type: 'button', class: 'mini dhcp-switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'data-act': 'pol-stateful', 'data-p': J(pp.concat('stateful')), title: on ? 'Turn sessions off: each packet is checked alone (the default)' : 'Turn sessions on: replies of permitted flows pass back by their session' }, ['Stateful ', this.e('span', { class: 'dhcp-state' }, [on ? 'on' : 'off'])]);
+        box.appendChild(this.field('Stateful', tg, pp.concat('stateful'), 'Off (the default): each packet is checked alone, a reply needs its own row. On: replies pass by their session.'));
+      } else box.appendChild(this.field('Stateful', this.selectEl(pp.concat('stateful'), 'yesno', '', ['true', 'false'], this.doc.text(pp.concat('stateful')) || '', caps.firewallPolicy ? 'its sessions (default)' : 'stateless (default)'), pp.concat('stateful'), 'Replies of permitted flows pass back by their session.'));
       // zones: name and interfaces, one row each
       const zn = this.doc.get(pp.concat('zones'));
       const zones = zn && zn.kind === 'seq' ? zn.items : [];
@@ -2227,7 +2233,7 @@ export class Editor {
       box.appendChild(gbox);
     }
     // a firewall without a policy: the rows its relations would need, proposed for review
-    if (!pol && caps.firewallPolicy) box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review and tick' }, ['Propose rows from relations…'])]));
+    if (!pol && (caps.firewallPolicy || filtersBridged(d))) box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review and tick' }, ['Propose rows from relations…'])]));
     box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
     if (pol) box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
     const out = [box];
@@ -7384,6 +7390,13 @@ export class Editor {
         const kind = btn.getAttribute('data-v') as RulesetKind;
         doc.addRulesetRow(Number(p[1]), kind);
         this.host.changed(kind === 'communication_matrix' ? 'A row was added at the end of the communication matrix.' : 'A NAT rule was added at the end.');
+        return true;
+      }
+      case 'pol-stateful': {
+        // a switch's Stateful toggle: on writes stateful: true, off removes the key (stateless is a switch's default)
+        const on = doc.text(p) === 'true';
+        doc.setYesNo(p, on ? '' : 'true');
+        this.host.changed(on ? 'Stateful off: each packet is checked alone.' : 'Stateful on: replies pass by their session.');
         return true;
       }
       case 'rs-propose': {

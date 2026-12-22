@@ -505,8 +505,12 @@ it.
   the link (224.0.0.0/24, ff02::/16, fe80::/10). The path tracer applies
   the rows to a tunnel's outer packet (its source, protocol and, over UDP,
   port); a denial there stops the tunnel.
-* **A router's policy filters what it routes**, not what it bridges within
-  a VLAN (no VLAN ACLs); it is stateless unless written stateful.
+* **A router's or Layer 3 switch's policy filters what it routes**, not
+  what it bridges within a VLAN; it is stateless unless written stateful.
+  A **Layer 2 switch's** policy filters the IP packets it bridges, port to
+  port (no per-VLAN ACLs: a row names ports, zones or ANY); it is stateless
+  unless written stateful, and its REJECT drops (no reset or ICMP error from
+  a switch without an address on the way).
 * **Rows match addresses.** `s-ip` and `d-ip` decide; `s-host` and `d-host`
   are names (a model reference is renamed with its object and checked
   against its addresses, never matched). A host that takes its address at

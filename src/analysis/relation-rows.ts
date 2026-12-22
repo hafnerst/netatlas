@@ -1,15 +1,16 @@
 /**
  * Propose rows from relations: for a firewall without a policy (whose
- * traffic is not evaluated), the rows that would permit what the model's
- * relations carry through it — what earlier releases let through
- * implicitly. Nothing is written by itself: the user reviews each proposal
+ * traffic is not evaluated) or a Layer 2 switch without one, the rows that
+ * would permit what the model's relations carry through it. Nothing is
+ * written by itself: the user reviews each proposal
  * (Inspector → ACL / firewall policy → Propose rows from relations…) and
  * the accepted ones are added by ModelDoc.addProposedRows, each with its
  * `relation:`. Drawing a relation never creates a row.
  *
  * A relation whose protocol has a TCP or UDP port (its simulated profile)
  * proposes one BI row per pair of its devices whose traced path (Trace path,
- * the relation's service) crosses the firewall: the traced addresses as host
+ * the relation's service) crosses the device (a Layer 2 switch: its ports on
+ * the way): the traced addresses as host
  * prefixes, the protocol's ports, the firewall's interfaces on the way. A
  * pair whose end takes its address at runtime (DHCP, SLAAC) needs a
  * routing context that has it — a simulation snapshot (`ctx`) — and is
@@ -77,6 +78,18 @@ export function proposeRelationRows(model: Model, fw: string, ctx: RoutingCtx = 
         const places: string[] = [];
         for (const p of tr.paths)
           p.hops.forEach((h, k) => {
+            // a Layer 2 switch on the way: its ports on the hop's cables, the first one in and the last one out
+            if (h.l2.indexOf(fw) >= 0) {
+              const ports: string[] = [];
+              for (const id of h.links) {
+                const l = model.index.links.get(id);
+                if (!l) continue;
+                for (const e of [l.a, l.b]) if (e.device === fw && e.iface && ports.indexOf(e.iface) < 0) ports.push(e.iface);
+              }
+              const pl = ports.length === 2 ? `${ports[0]}|${ports[1]}` : 'ANY|ANY';
+              if (places.indexOf(pl) < 0) places.push(pl);
+              return;
+            }
             if (h.device !== fw || k === 0 || k === p.hops.length - 1) return;
             const pl = `${h.ingress || 'ANY'}|${h.egress || 'ANY'}`;
             if (places.indexOf(pl) < 0) places.push(pl);
