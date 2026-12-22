@@ -76,6 +76,7 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   an L2 switch. Propose rows from relations… works for an L2 switch too.
 
 ### Changed
+- The release size budget is 6.5 MiB (from 6 MiB), by the maintainer's decision, for the ruleset editor, the hosts view and the CSV / XLSX / XLSM exchange.
 
 - **A firewall without a policy is not evaluated.** It no longer permits
   the traffic of the model's relations through it and its `allow` list:
