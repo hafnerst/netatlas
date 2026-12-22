@@ -218,3 +218,74 @@ test('caps: profiles per model and per device, settings per object, passthrough 
   for (let k = 0; k < 200; k++) K.effectiveSettings(r.model, r.model.index.devices.get('r1'), 'e0');
   assert.ok(Date.now() - t0 < 3000);
 });
+
+const ED = load('editor/document.js');
+const docOf = (t) => ED.ModelDoc.fromText(t, 'x.yaml', 'file').doc;
+
+test('ModelDoc: set and reset a setting on a device, a port and a profile, each one undo step; the YAML reads back the same values', () => {
+  const d = docOf(BASE('', PROFILES));
+  assert.equal(d.setSetting({ device: 'r1' }, 'management.ssh', true), true);
+  assert.equal(d.setSetting({ device: 'r1' }, 'management.banner_pre_login', 'Authorized access only.\nAll access is logged.'), true);
+  assert.equal(d.setSetting({ device: 'r1', iface: 'e0' }, 'security.urpf', 'strict'), true);
+  assert.equal(d.setSetting({ profile: 'port', id: 'uplink' }, 'l2.root_guard', true), true);
+  assert.equal(d.setSetting({ device: 'sw1' }, 'l2.stp_vlan_priority', new Map([['10', 4096]])), true);
+  assert.equal(d.setSetting({ device: 'r1' }, 'aaa.servers', [new Map([['host', '10.0.0.5'], ['protocol', 'tacacs'], ['key', 'vault:net/tacacs']])]), true);
+  assert.deepEqual(d.errors.map((e) => e.message), []);
+  const m = d.result.model;
+  const r1 = m.index.devices.get('r1');
+  assert.equal(r1.settings.get('management.banner_pre_login'), 'Authorized access only.\nAll access is logged.');
+  assert.equal(r1.settings.get('aaa.servers')[0].get('key'), 'vault:net/tacacs');
+  assert.equal(r1.interfaces[0].settings.get('security.urpf'), 'strict');
+  assert.equal(m.portProfiles.find((p) => p.id === 'uplink').settings.get('l2.root_guard'), true);
+  assert.equal(m.index.devices.get('sw1').settings.get('l2.stp_vlan_priority').get('10'), 4096);
+  const text = d.exportText();
+  assert.match(text, /settings:\n {6}management:\n {8}banner_pre_login: \|-\n {10}Authorized access only\.\n {10}All access is logged\.\n {8}ssh: true\n/);
+  // reset: the empty maps go
+  const before = d.exportText();
+  d.setSetting({ device: 'r1', iface: 'e0' }, 'security.urpf', undefined);
+  assert.ok(!/urpf/.test(d.exportText()));
+  assert.ok(!/\{id: e0, ip: 10\.0\.0\.1\/24, settings/.test(d.exportText()));
+  d.undo();
+  assert.equal(d.exportText(), before);
+});
+
+test('ModelDoc: profiles added, duplicated, renamed (references follow) and deleted (references go); Apply profile with its preview, one step', () => {
+  const d = docOf(BASE('    profiles: [hardening]\n', PROFILES));
+  const id = d.addProfile('config', 'Core router');
+  assert.equal(id, 'core-router');
+  const dup = d.duplicateProfile('config', 'hardening');
+  assert.equal(dup, 'hardening-copy');
+  assert.ok(d.result.model.configProfiles.find((p) => p.id === 'hardening-copy').settings.get('management.ssh'));
+  assert.equal(d.renameProfile('config', 'hardening', 'base'), true);
+  assert.deepEqual(d.result.model.index.devices.get('r1').profiles, ['base']);
+  // the preview: what branch would change on r1 (telnet on, a time zone), and that sw1 lists nothing yet
+  const pv = d.applyProfilePreview('config', 'branch', ['r1', 'sw1']);
+  assert.deepEqual(pv[0].changes.map((c) => c.id + ':' + (c.from ? K.valueText(c.from.value) : '-') + '>' + K.valueText(c.to.value)), ['system.timezone:->Europe/Berlin', 'management.telnet:off>on']);
+  assert.equal(d.applyProfile('config', 'branch', ['r1', 'sw1']), 2);
+  assert.deepEqual(d.result.model.index.devices.get('r1').profiles, ['base', 'branch']);
+  assert.equal(d.applyProfilePreview('config', 'branch', ['r1'])[0].already, true);
+  // a port profile to ports
+  assert.equal(d.applyProfile('port', 'user-port', ['sw1:p2']), 1);
+  assert.deepEqual(d.result.model.index.devices.get('sw1').interfaces[1].profiles, ['user-port']);
+  // delete: the references go with it, in one step
+  assert.deepEqual(d.removeProfile('config', 'branch'), ['r1', 'sw1']);
+  assert.deepEqual(d.result.model.index.devices.get('r1').profiles, ['base']);
+  assert.equal(d.result.model.index.devices.get('sw1').profiles, undefined);
+  assert.deepEqual(d.errors.map((e) => e.message), []);
+  d.undo();
+  assert.deepEqual(d.result.model.index.devices.get('sw1').profiles, ['branch']);
+});
+
+test('ModelDoc: users and custom roles; a built-in role id is refused', () => {
+  const d = docOf(BASE('', PROFILES));
+  assert.equal(d.setRole('noc', { id: 'noc', base: 'operator', add: ['logs.manage'], remove: [], hints: new Map([['cisco-ios', 'privilege 10']]) }), true);
+  assert.equal(d.setRole('admin', { id: 'admin', add: [], remove: [], hints: new Map() }), false);
+  assert.equal(d.setUser({ device: 'r1' }, 'alice', { name: 'alice', role: 'noc', auth: 'password', secret: 'vault:net/alice' }), true);
+  assert.equal(d.setUser({ profile: 'config', id: 'branch' }, 'admin2', { name: 'admin2', role: 'admin', auth: 'ssh-key', secret: 'vault:net/admin2-key' }), true);
+  assert.deepEqual(d.errors.map((e) => e.message), []);
+  assert.deepEqual(d.result.model.index.devices.get('r1').users, [{ name: 'alice', role: 'noc', auth: 'password', secret: 'vault:net/alice' }]);
+  d.setUser({ device: 'r1' }, 'alice', null);
+  assert.ok(!/alice/.test(d.exportText()));
+  d.setRole('noc', null);
+  assert.ok(!/^roles:/m.test(d.exportText()));
+});
