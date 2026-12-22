@@ -1,0 +1,554 @@
+/**
+ * The ruleset grid: a windowed ARIA grid for hundreds of rows. Only the rows in (and just around) the visible window exist as
+ * DOM (about 40 of them, whatever the count: `aria-rowcount` and `aria-rowindex` tell assistive technology about the rest),
+ * each cell is text, and ONE shared editor (an <input>, a <select> or a combobox) is put over the cell being edited. The grid
+ * holds no data and no draft: it asks its host (ui/ruleset-editor.ts) for rows, problems and the selection and tells it what the
+ * person did, so it works for any column set (model/grid-columns.ts, from the contract module).
+ *
+ * Keys (the focused cell owns them; the shared editor owns its own): arrows, Home/End (Ctrl: first/last cell), PageUp/PageDown
+ * move; Enter or F2 edits (a printable key starts an edit with that character); Tab and Shift+Tab move to the next and previous
+ * cell; Esc in the editor cancels the edit; Space toggles the row's selection, Shift+Arrow extends it, Ctrl+A selects every
+ * row shown; Delete empties the cell; Alt+↑ and Alt+↓ move the selected rows; Ctrl+D duplicates, Insert inserts a row, Ctrl+Delete
+ * deletes (the editor asks which rows). Copy and paste are the clipboard's: the host gets the text.
+ *
+ * Model text reaches the page only as text nodes. No timer: every handler acts on its event alone.
+ */
+import { GridColumn } from '../model/grid-columns';
+import { GridRow, cellOf } from '../model/grid-draft';
+import { RowProblem } from '../model/ruleset';
+import { el } from './dom';
+import { Suggest, Suggestion } from './suggest';
+
+export const ROW_H = 28;
+const NUM_W = 56;
+const OVERSCAN = 10;
+
+/** The rows [first, last) a window shows: the visible ones and `over` more on each side. Pure (unit-tested). */
+export function windowOf(scrollTop: number, viewH: number, rowH: number, count: number, over: number): { first: number; last: number } {
+  const first = Math.max(0, Math.floor(scrollTop / rowH) - over);
+  const last = Math.min(count, Math.ceil((scrollTop + viewH) / rowH) + over);
+  return { first: Math.min(first, count), last: Math.max(Math.min(first, count), last) };
+}
+
+export type GridCommand = 'insert' | 'duplicate' | 'delete' | 'up' | 'down' | 'undo' | 'redo' | 'detail';
+
+export interface GridHost {
+  columns(): readonly GridColumn[];
+  /** the number of rows in the view */
+  count(): number;
+  rowAt(i: number): GridRow;
+  /** the row's place in the authored order (1-based) */
+  position(i: number): number;
+  viewIndexOf(id: string): number;
+  problem(row: GridRow, col: string): RowProblem | null;
+  isSelected(id: string): boolean;
+  select(ids: readonly string[], mode: 'set' | 'toggle' | 'add'): void;
+  /** the reason nothing can be edited ('' when it can) */
+  readOnly(): string;
+  edit(id: string, col: string, text: string): void;
+  command(c: GridCommand): void;
+  paste(text: string, viewRow: number, col: number): void;
+  copyText(): string;
+  suggest(col: GridColumn, filter: string): Suggestion[];
+  sort(col: string): void;
+  sortState(): { col: string; dir: 'asc' | 'desc' } | null;
+  announce(text: string): void;
+}
+
+interface Active {
+  id: string | null;
+  row: number;
+  col: number;
+}
+
+export class RulesetGrid {
+  readonly root: HTMLElement;
+  private readonly scroller: HTMLElement;
+  private readonly head: HTMLElement;
+  private readonly sizer: HTMLElement;
+  private readonly rowsBox: HTMLElement;
+  private active: Active = { id: null, row: 0, col: 0 };
+  private anchor = 0;
+  private editor: { wrap: HTMLElement; field: HTMLInputElement | HTMLSelectElement; suggest: Suggest | null; done: boolean; id: string; col: GridColumn } | null = null;
+
+  constructor(
+    private readonly doc: Document,
+    private readonly host: GridHost,
+    label: string,
+  ) {
+    this.head = el(doc, 'div', { class: 'rs-head', role: 'row', 'aria-rowindex': '1' });
+    this.rowsBox = el(doc, 'div', { class: 'rs-rows' });
+    this.sizer = el(doc, 'div', { class: 'rs-sizer' }, [this.rowsBox]);
+    this.scroller = el(doc, 'div', { class: 'rs-scroll' }, [this.head, this.sizer]);
+    this.root = el(doc, 'div', { class: 'rs-grid', role: 'grid', 'aria-label': label, 'aria-multiselectable': 'true' }, [this.scroller]);
+    this.scroller.addEventListener('scroll', () => this.renderRows());
+    this.root.addEventListener('keydown', (e) => this.key(e));
+    this.root.addEventListener('click', (e) => this.click(e));
+    this.root.addEventListener('dblclick', (e) => {
+      const c = this.cellOf(e.target);
+      if (c) {
+        this.activate(c.row, c.col, false);
+        this.startEdit();
+      }
+    });
+    this.root.addEventListener('paste', (e) => this.onPaste(e as ClipboardEvent));
+    this.root.addEventListener('copy', (e) => this.onCopy(e as ClipboardEvent));
+  }
+
+  // ------------------------------------------------------------ geometry
+
+  private offsets(): number[] {
+    const out: number[] = [];
+    let x = NUM_W;
+    for (const c of this.host.columns()) {
+      out.push(x);
+      x += c.width;
+    }
+    out.push(x);
+    return out;
+  }
+
+  /** The active cell's row and column as the grid shows them now. */
+  get position(): { row: number; col: number; id: string | null } {
+    return { ...this.active };
+  }
+
+  get isEditing(): boolean {
+    return !!this.editor;
+  }
+
+  /** The cell element of the active cell, if it is in the window. */
+  activeCell(): HTMLElement | null {
+    return this.rowsBox.querySelector(`.rs-row[data-id="${cssId(this.active.id)}"] .rs-cell[data-c="${this.active.col}"]`) as HTMLElement | null;
+  }
+
+  // ------------------------------------------------------------ rendering
+
+  /** Draw everything again (after the rows, the view or the columns changed), keeping the active cell where it is by id. */
+  refresh(focus = false): void {
+    const hadFocus = focus || this.root.contains(this.doc.activeElement);
+    const n = this.host.count();
+    const cols = this.host.columns();
+    if (this.active.id !== null) {
+      const at = this.host.viewIndexOf(this.active.id);
+      if (at >= 0) this.active.row = at;
+      else {
+        this.active.row = Math.min(this.active.row, Math.max(0, n - 1));
+        this.active.id = n ? this.host.rowAt(this.active.row).id : null;
+      }
+    } else if (n) this.active.id = this.host.rowAt(0).id;
+    this.active.col = Math.min(this.active.col, Math.max(0, cols.length - 1));
+    this.root.setAttribute('aria-rowcount', String(n + 1));
+    this.root.setAttribute('aria-colcount', String(cols.length + 1));
+    const off = this.offsets();
+    const total = off[off.length - 1];
+    this.sizer.style.height = n * ROW_H + 'px';
+    this.sizer.style.width = total + 'px';
+    this.head.style.width = total + 'px';
+    this.renderHead(cols);
+    this.renderRows();
+    if (hadFocus && n) this.focusCell();
+  }
+
+  private renderHead(cols: readonly GridColumn[]): void {
+    const d = this.doc;
+    while (this.head.firstChild) this.head.removeChild(this.head.firstChild);
+    const sort = this.host.sortState();
+    this.head.appendChild(el(d, 'div', { class: 'rs-hcell rs-num', role: 'columnheader', 'aria-colindex': '1', title: 'The row’s place in the authored order. Click a row’s number to select it' }, ['#']));
+    cols.forEach((c, k) => {
+      const sorted = sort && sort.col === c.id ? sort.dir : null;
+      const h = el(d, 'div', { class: 'rs-hcell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : ''), role: 'columnheader', 'aria-colindex': String(k + 2), 'aria-sort': sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : 'none', title: `${c.legend.meaning}\n${c.legend.values}`, 'data-h': c.id }, [
+        el(d, 'button', { type: 'button', class: 'rs-hbtn', tabindex: '-1', 'aria-label': `${c.id}: sort the view (the order of the rows does not change)` }, [c.id, sorted ? (sorted === 'asc' ? ' ▲' : ' ▼') : '']),
+      ]);
+      h.style.width = c.width + 'px';
+      if (k === 0 && c.kind === 'id') h.style.left = NUM_W + 'px';
+      this.head.appendChild(h);
+    });
+    const numCell = this.head.firstChild as unknown as HTMLElement;
+    numCell.style.width = NUM_W + 'px';
+  }
+
+  private renderRows(): void {
+    const n = this.host.count();
+    const cols = this.host.columns();
+    const off = this.offsets();
+    const viewH = Math.max(ROW_H * 3, (this.scroller.clientHeight || 420) - ROW_H);
+    const { first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, OVERSCAN);
+    this.rowsBox.style.top = first * ROW_H + 'px';
+    const hadFocus = this.root.contains(this.doc.activeElement) && !this.editor;
+    // the editor lives in the sizer beside the rows: it survives a scroll and is removed only when it ends
+    while (this.rowsBox.firstChild) this.rowsBox.removeChild(this.rowsBox.firstChild);
+    const d = this.doc;
+    const ro = this.host.readOnly();
+    for (let i = first; i < last; i++) {
+      const r = this.host.rowAt(i);
+      const sel = this.host.isSelected(r.id);
+      const row = el(d, 'div', { class: 'rs-row' + (sel ? ' rs-sel' : ''), role: 'row', 'aria-rowindex': String(i + 2), 'aria-selected': sel ? 'true' : 'false', 'data-id': r.id });
+      row.style.height = ROW_H + 'px';
+      const num = el(d, 'div', { class: 'rs-cell rs-num', role: 'rowheader', 'aria-colindex': '1', title: sel ? 'Selected: click to change the selection' : 'Click to select the row' }, [String(this.host.position(i))]);
+      num.style.width = NUM_W + 'px';
+      row.appendChild(num);
+      cols.forEach((c, k) => {
+        const text = cellOf(r, c.id);
+        const p = this.host.problem(r, c.id);
+        const isActive = i === this.active.row && k === this.active.col;
+        const cell = el(d, 'div', { class: 'rs-cell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (p ? (p.severity === 'error' ? ' rs-bad' : ' rs-warn') : '') + (c.kind === 'id' || ro ? ' rs-ro' : ''), role: 'gridcell', 'aria-colindex': String(k + 2), 'data-c': String(k), tabindex: isActive ? '0' : '-1' }, [text]);
+        if (p) {
+          cell.setAttribute('title', p.message);
+          if (p.severity === 'error') cell.setAttribute('aria-invalid', 'true');
+          cell.appendChild(el(d, 'span', { class: 'rs-mark', 'aria-hidden': 'true' }, [p.severity === 'error' ? '✖' : '⚠']));
+          cell.appendChild(el(d, 'span', { class: 'sr-only' }, [(p.severity === 'error' ? ' Error: ' : ' Warning: ') + p.message]));
+        }
+        cell.style.width = c.width + 'px';
+        if (k === 0 && c.kind === 'id') cell.style.left = NUM_W + 'px';
+        row.appendChild(cell);
+      });
+      this.rowsBox.appendChild(row);
+    }
+    // an empty view keeps one tab stop: the grid itself
+    if (!n) this.root.setAttribute('tabindex', '0');
+    else this.root.removeAttribute('tabindex');
+    if (hadFocus) this.focusCell();
+    void off;
+  }
+
+  /** Put the focus on the active cell, scrolling it into view first. */
+  focusCell(): void {
+    this.ensureVisible();
+    const c = this.activeCell();
+    if (c) c.focus({ preventScroll: true });
+  }
+
+  /** Scroll so that the active cell is shown (the rows are re-drawn by the scroll event, or here when nothing scrolled). */
+  ensureVisible(): void {
+    const sc = this.scroller;
+    const viewH = (sc.clientHeight || 420) - ROW_H;
+    const top = this.active.row * ROW_H;
+    let moved = false;
+    if (top < sc.scrollTop) {
+      sc.scrollTop = top;
+      moved = true;
+    } else if (top + ROW_H > sc.scrollTop + viewH) {
+      sc.scrollTop = top + ROW_H - viewH;
+      moved = true;
+    }
+    const off = this.offsets();
+    const cols = this.host.columns();
+    const frozen = NUM_W + (cols[0] && cols[0].kind === 'id' ? cols[0].width : 0);
+    const left = off[this.active.col];
+    const right = off[this.active.col + 1];
+    const viewW = sc.clientWidth;
+    if (this.active.col > 0 || !(cols[0] && cols[0].kind === 'id')) {
+      if (left < sc.scrollLeft + frozen) sc.scrollLeft = Math.max(0, left - frozen);
+      else if (right > sc.scrollLeft + viewW) sc.scrollLeft = right - viewW;
+    }
+    if (moved) this.renderRows();
+  }
+
+  // ------------------------------------------------------------ navigation
+
+  private cellOf(t: EventTarget | null): { row: number; col: number } | null {
+    const node = t as Element | null;
+    const cell = node && node.closest ? (node.closest('.rs-cell') as HTMLElement | null) : null;
+    const row = cell ? (cell.closest('.rs-row') as HTMLElement | null) : null;
+    if (!cell || !row) return null;
+    const at = this.host.viewIndexOf(row.getAttribute('data-id') || '');
+    if (at < 0) return null;
+    return { row: at, col: cell.classList.contains('rs-num') ? -1 : Number(cell.getAttribute('data-c')) };
+  }
+
+  /** Make (row, col) the active cell. */
+  activate(row: number, col: number, focus = true): void {
+    const n = this.host.count();
+    const cols = this.host.columns();
+    if (!n || !cols.length) return;
+    this.active.row = Math.max(0, Math.min(n - 1, row));
+    this.active.col = Math.max(0, Math.min(cols.length - 1, col));
+    this.active.id = this.host.rowAt(this.active.row).id;
+    this.renderRows();
+    if (focus) this.focusCell();
+    else this.ensureVisible();
+  }
+
+  private click(e: MouseEvent): void {
+    const head = (e.target as Element).closest ? ((e.target as Element).closest('.rs-hcell[data-h]') as HTMLElement | null) : null;
+    if (head) {
+      this.host.sort(head.getAttribute('data-h') || '');
+      return;
+    }
+    const c = this.cellOf(e.target);
+    if (!c) return;
+    if (c.col < 0) {
+      this.activate(c.row, this.active.col);
+      const id = this.host.rowAt(c.row).id;
+      if (e.shiftKey) this.selectRange(this.anchor, c.row);
+      else if (e.ctrlKey || e.metaKey) this.host.select([id], 'toggle');
+      else this.host.select([id], 'set');
+      this.anchor = c.row;
+      return;
+    }
+    this.activate(c.row, c.col);
+  }
+
+  private selectRange(a: number, b: number): void {
+    const ids: string[] = [];
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) ids.push(this.host.rowAt(i).id);
+    this.host.select(ids, 'set');
+  }
+
+  private key(e: KeyboardEvent): void {
+    const t = e.target as HTMLElement;
+    if (this.editor && this.editor.wrap.contains(t)) return;
+    if (!t.classList || !t.classList.contains('rs-cell')) {
+      return;
+    }
+    const n = this.host.count();
+    const cols = this.host.columns();
+    const { row, col } = this.active;
+    const go = (r: number, c: number, extend = false): void => {
+      e.preventDefault();
+      this.activate(r, c);
+      if (extend) this.selectRange(this.anchor, Math.max(0, Math.min(n - 1, r)));
+      else this.anchor = this.active.row;
+    };
+    const page = Math.max(1, Math.floor(((this.scroller.clientHeight || 420) - ROW_H) / ROW_H) - 1);
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      this.host.command(e.key === 'ArrowUp' ? 'up' : 'down');
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'a') {
+        e.preventDefault();
+        this.selectRange(0, n - 1);
+        return;
+      }
+      if (k === 'd') {
+        e.preventDefault();
+        this.host.command('duplicate');
+        return;
+      }
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        this.host.command('delete');
+        return;
+      }
+      if (e.key === 'Home') return go(0, 0);
+      if (e.key === 'End') return go(n - 1, cols.length - 1);
+      if (k === 'z' || k === 'y') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.host.command(k === 'y' || e.shiftKey ? 'redo' : 'undo');
+        return;
+      }
+      return;
+    }
+    switch (e.key) {
+      case 'ArrowDown':
+        return go(row + 1, col, e.shiftKey);
+      case 'ArrowUp':
+        return go(row - 1, col, e.shiftKey);
+      case 'ArrowRight':
+        return go(row, col + 1);
+      case 'ArrowLeft':
+        return go(row, col - 1);
+      case 'Home':
+        return go(row, 0);
+      case 'End':
+        return go(row, cols.length - 1);
+      case 'PageDown':
+        return go(row + page, col);
+      case 'PageUp':
+        return go(row - page, col);
+      case 'Tab':
+        if (e.shiftKey ? col > 0 || row > 0 : col < cols.length - 1 || row < n - 1) {
+          if (e.shiftKey) return go(col > 0 ? row : row - 1, col > 0 ? col - 1 : cols.length - 1);
+          return go(col < cols.length - 1 ? row : row + 1, col < cols.length - 1 ? col + 1 : 0);
+        }
+        return; // the first or last cell: Tab leaves the grid
+      case 'Enter':
+      case 'F2':
+        e.preventDefault();
+        this.startEdit();
+        return;
+      case ' ':
+        e.preventDefault();
+        if (n) this.host.select([this.host.rowAt(row).id], 'toggle');
+        return;
+      case 'Delete':
+      case 'Backspace': {
+        e.preventDefault();
+        if (n && cols[col] && cols[col].kind !== 'id' && !this.host.readOnly()) this.host.edit(this.host.rowAt(row).id, cols[col].id, '');
+        else if (this.host.readOnly()) this.host.announce(this.host.readOnly());
+        return;
+      }
+      case 'Insert':
+        e.preventDefault();
+        this.host.command('insert');
+        return;
+      default:
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          this.startEdit(e.key);
+        }
+    }
+  }
+
+  // ------------------------------------------------------------ editing
+
+  /** Edit the active cell (with `initial` typed in, replacing the text, or the cell's text). */
+  startEdit(initial?: string): void {
+    const cols = this.host.columns();
+    const col = cols[this.active.col];
+    if (!col || this.active.id === null) return;
+    const ro = this.host.readOnly();
+    if (ro) return this.host.announce(ro);
+    if (col.kind === 'id') return this.host.announce('The id of a row cannot be edited');
+    this.endEdit(false);
+    const row = this.host.rowAt(this.active.row);
+    const d = this.doc;
+    const off = this.offsets();
+    const wrap = el(d, 'div', { class: 'rs-editor' });
+    wrap.style.left = off[this.active.col] + 'px';
+    wrap.style.top = this.active.row * ROW_H + 'px';
+    wrap.style.width = col.width + 'px';
+    wrap.style.height = ROW_H + 'px';
+    let field: HTMLInputElement | HTMLSelectElement;
+    let suggest: Suggest | null = null;
+    const current = cellOf(row, col.id);
+    if (col.kind === 'enum' && col.values) {
+      const sel = el(d, 'select', { class: 'rs-field', 'aria-label': `${col.id} of ${row.id}` }, [el(d, 'option', { value: '' }, ['(empty)'])].concat(col.values.map((v) => el(d, 'option', { value: v }, [v])))) as HTMLSelectElement;
+      sel.value = current;
+      if (initial !== undefined) {
+        const m = col.values.find((v) => v.toUpperCase().indexOf(initial.toUpperCase()) === 0);
+        if (m) sel.value = m;
+      }
+      field = sel;
+    } else {
+      const inp = el(d, 'input', { type: 'text', class: 'rs-field' + (col.mono ? ' mono' : ''), 'aria-label': `${col.id} of ${row.id}`, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+      inp.value = initial !== undefined ? initial : current;
+      field = inp;
+      if (col.kind === 'host' || col.kind === 'place' || col.kind === 'group' || col.kind === 'iface') {
+        suggest = new Suggest(inp, wrap, (f) => this.host.suggest(col, f), `Suggestions for ${col.id}`, () => this.commit(true));
+      }
+    }
+    wrap.appendChild(field);
+    this.sizer.appendChild(wrap);
+    this.editor = { wrap, field, suggest, done: false, id: row.id, col };
+    field.addEventListener('keydown', (e) => this.editorKey(e as KeyboardEvent));
+    field.addEventListener('blur', () => {
+      // a press on the suggestion list does not blur (see Suggest); anything else ends the edit with what was typed
+      if (this.editor && this.editor.field === field && !this.editor.done) this.commit(false);
+    });
+    field.addEventListener('paste', (e) => {
+      const text = (e as ClipboardEvent).clipboardData ? (e as ClipboardEvent).clipboardData!.getData('text/plain') : '';
+      if (/[\t\r\n]/.test(text)) {
+        e.preventDefault();
+        this.endEdit(true);
+        this.host.paste(text, this.active.row, this.active.col);
+      }
+    });
+    field.focus();
+    if (field instanceof HTMLInputElement) {
+      if (initial === undefined) field.select();
+      else field.setSelectionRange(field.value.length, field.value.length);
+      if (suggest && initial !== undefined) suggest.show();
+    }
+  }
+
+  private editorKey(e: KeyboardEvent): void {
+    const ed = this.editor;
+    if (!ed) return;
+    if (ed.suggest && ed.suggest.key(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.endEdit(true);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.commit(true, 1, 0);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.commit(true, 0, e.shiftKey ? -1 : 1);
+    }
+  }
+
+  /** End the edit with what was typed; `then` moves the active cell by (rows, columns) afterwards. */
+  private commit(refocus: boolean, dRow = 0, dCol = 0): void {
+    const ed = this.editor;
+    if (!ed || ed.done) return;
+    ed.done = true;
+    const text = ed.field.value;
+    const row = this.host.viewIndexOf(ed.id) >= 0 ? this.host.rowAt(this.host.viewIndexOf(ed.id)) : null;
+    this.removeEditor();
+    if (row && text.trim() !== cellOf(row, ed.col.id)) this.host.edit(ed.id, ed.col.id, text);
+    if (!refocus) {
+      this.refresh();
+      return;
+    }
+    const n = this.host.count();
+    const cols = this.host.columns();
+    let r = this.active.row + dRow;
+    let c = this.active.col + dCol;
+    if (c >= cols.length) {
+      c = 0;
+      r++;
+    }
+    if (c < 0) {
+      c = cols.length - 1;
+      r--;
+    }
+    this.active.row = Math.max(0, Math.min(n - 1, r));
+    this.active.col = Math.max(0, Math.min(cols.length - 1, c));
+    this.active.id = n ? this.host.rowAt(this.active.row).id : null;
+    this.refresh(true);
+  }
+
+  private removeEditor(): void {
+    const ed = this.editor;
+    if (!ed) return;
+    if (ed.suggest) ed.suggest.close();
+    if (ed.wrap.parentNode) ed.wrap.parentNode.removeChild(ed.wrap);
+    this.editor = null;
+  }
+
+  /** Close the shared editor without committing (Esc), the focus going back to the cell. */
+  endEdit(refocus: boolean): void {
+    if (!this.editor) return;
+    this.editor.done = true;
+    this.removeEditor();
+    if (refocus) this.focusCell();
+  }
+
+  // ------------------------------------------------------------ clipboard
+
+  private onPaste(e: ClipboardEvent): void {
+    if (this.editor) return; // the editor's own handler decides
+    const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    if (!text) return;
+    e.preventDefault();
+    this.host.paste(text, this.active.row, this.active.col);
+  }
+
+  private onCopy(e: ClipboardEvent): void {
+    if (this.editor || !e.clipboardData) return;
+    const text = this.host.copyText();
+    if (!text) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text);
+  }
+}
+
+/** An id as a CSS attribute value (ids hold letters, digits and a hyphen: anything else is dropped from the selector). */
+function cssId(id: string | null): string {
+  return (id || '').replace(/[^A-Za-z0-9_-]/g, '');
+}

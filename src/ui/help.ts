@@ -230,6 +230,20 @@ const MANUAL: Section[] = [
     figures: [['protocols', 'r3’s Protocols card: the suggestion to enable OSPF, BGP with its AS number, and Enable a protocol.']],
   },
   {
+    id: 'rulesets',
+    title: 'Edit the ACL and firewall rows and the NAT rules',
+    steps: [
+      'Select a router or firewall and open its **ACL / firewall policy** card in the **Edit** tab. It shows the policy (enabled, default action, zones, filter groups) and, for the communication matrix and the NAT rules, one line each: how many rows there are and how many have a problem. The rows are not edited in the card: press **Configure entries…** beside the ruleset.',
+      'The editor opens over the whole window. Each row is one rule; the columns are the fields of the contract (`s-host`, `s-ip`, `d-port`, `action` … for the matrix; `nat-type`, `nat-ip`, `translation-ip` … for NAT). **Legend** explains every field, hover a column name for the same text, and **Columns…** shows the fields that are hidden by default. Addresses, ports and ids are set in the monospace font.',
+      'Move with the arrow keys, `Home`/`End`, `Ctrl+Home`/`Ctrl+End` and `Page Up`/`Page Down`; press `Enter` or `F2` (or just start typing) to edit a cell, `Enter` to keep it and go down, `Tab` to keep it and go right, `Esc` to drop it. Fields with a closed list are a drop-down, hosts and interfaces offer suggestions, `Delete` empties a cell. Several cells can be pasted at once from a spreadsheet (first row = the column names, or the cells go from the active one); a cell is only ever text.',
+      '**Search**, **Filter…** and a click on a column name change the *view*, never the order: the rows stand in the order the device evaluates them (the first row that decides wins), shown in the first column. **Insert row**, **Duplicate**, **Move up/down** (`Alt+↑/↓`) and **Move to…** change the order; **Delete…**, **Move to…** and **Bulk edit…** first say which rows they touch (selected, filtered or all) and how many, and show what will change.',
+      'A cell that is wrong is marked with ✖ (an error: Apply is off until it is fixed) or ⚠ (an empty field to fill in); **Next problem** (`F8`) jumps to the next error. An empty cell is never taken as ANY.',
+      'Nothing is written to the model while you edit. **Review changes** lists what **Apply** will do; Apply is one step in **Edit → Undo**, and **Cancel** (or `Esc`) leaves the model exactly as it was. During a simulation, or in a view-only link, the editor opens read-only.',
+    ],
+    notes: ['A row keeps its id (`cm-<n>`, `nat-<n>`) when it is moved; a duplicate gets a new one. The editor’s own Undo and Redo (`Ctrl+Z` / `Ctrl+Y`) act on the draft, not on the model.'],
+    figures: [['ruleset-editor', 'The communication matrix of edge1 in edge-router.yaml in the ruleset editor: the search and filter bar, the rows with their ids and positions, and Apply.']],
+  },
+  {
     id: 'switches',
     title: 'Make a switch Layer 2 or Layer 3',
     steps: [
@@ -859,7 +873,7 @@ function supportSection(doc: Document): HTMLElement {
 /** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
-  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'protocols', 'switches', 'checks'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'protocols', 'switches', 'checks'] },
   { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'saved-views', 'experiments', 'trace', 'results', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },
