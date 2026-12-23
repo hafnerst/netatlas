@@ -3081,3 +3081,16 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .feat-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #side .id-more > .fold-head > h4.fgroup-title { margin: 0; }
 .inspector details.fgroup.id-more:not([open]) { gap: 0; padding: 5px 9px; }
+.inspector [data-filtered] { display: none; }
+.inspector .cat-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
+.inspector .cat-filter .cf-text { flex: 1 1 150px; min-width: 0; }
+.inspector .cat-filter .cf-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.inspector .cf-chip { min-height: 0; padding: 1px 8px; font-size: 11.5px; border-radius: 99px; border: 1px solid var(--control-border); background: var(--canvas); color: var(--text); }
+.inspector .cf-chip:hover { border-color: var(--accent); }
+.inspector .cf-chip[aria-pressed="true"], .inspector .cf-vlan { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.inspector .cf-count:empty { display: none; }
+.inspector .feat-tog.small { height: 20px; font-size: 11px; margin-left: auto; }
+.inspector .feat-tog.small .feat-knob { width: 12px; height: 12px; }
+.inspector .svc-used { margin-left: 8px; font-weight: 400; }
+.inspector .run-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.7; }
+.inspector .nat-ends { display: flex; flex-direction: column; gap: 7px; }
