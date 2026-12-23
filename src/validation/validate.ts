@@ -6,7 +6,7 @@ import { CLASS_ROLES, CLASS_TEXT, IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_T
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
 import { DEVICE_TYPE_IDS, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint } from '../model/device-types';
-import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3 } from '../model/capabilities';
+import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3, unmanagedOption } from '../model/capabilities';
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
 import { YMap, YNode, YSeq, YamlError, YamlLimits, parseYaml } from '../yaml/parse';
@@ -370,8 +370,8 @@ function build(root: YNode | null, c: Ctx): Model | null {
     // unmanaged: a switch without an IP stack, configuration or VLANs (a VLAN-unaware learning bridge); never with layer3
     const umNode = get(m, 'unmanaged');
     const unmanagedV = r.bool(umNode, dpath + '.unmanaged');
-    const unmanaged = unmanagedV === true && dtype === 'switch';
-    if (unmanagedV !== undefined && dtype !== 'switch') {
+    const unmanaged = unmanagedV === true && unmanagedOption(dtype);
+    if (unmanagedV !== undefined && !unmanagedOption(dtype)) {
       c.error(umNode as YNode, dpath + '.unmanaged', `unmanaged is for switches; "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dtype) || dtype}`}: delete "unmanaged"`);
     }
     if (unmanaged && layer3 === true) {
@@ -1178,6 +1178,11 @@ function build(root: YNode | null, c: Ctx): Model | null {
 
   // a Layer 2 switch is no endpoint of a routing, first-hop redundancy, BFD, LDP or PIM relation, nor of a tunnel or overlay
   for (const rel of relations) {
+    // an unmanaged switch speaks no protocol at all (it passes the BPDUs of others, and sends none)
+    for (const d of relationDevices(rel)) {
+      const dev = deviceMap.get(d);
+      if (dev && dev.unmanaged) c.error(relNodes.get(rel.id) as YMap, `relations.${rel.id}.endpoints`, `"${d}" is an unmanaged switch: it can't be an endpoint of ${lookupProtocol(protocols, rel.protocol).label} (it speaks no protocol) — name the device behind it, or delete the relation`);
+    }
     const base = protocolBase(protocols, rel.protocol);
     const l3 = relationNeedsLayer3(base, rel.category);
     if (!l3) continue;

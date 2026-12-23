@@ -328,6 +328,11 @@ export function deviceTier(d: DeviceLike & { role?: string }): number {
 /** the role ids, for lists */
 export const ROLE_IDS: readonly string[] = ROLES.map((r) => r.id);
 
+/** May a device of this type say `unmanaged: true` (a switch)? */
+export function unmanagedOption(type: string): boolean {
+  return capabilities({ type }).switchFeatures;
+}
+
 /** Does "Supports Layer 3" (`layer3:`) change what a device of this type does (a switch, a VM)? */
 export function layer3Option(type: string): boolean {
   return capabilities({ type, layer3: true }).l3Forward && !capabilities({ type }).l3Forward;

@@ -54,7 +54,7 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `igmp_mld_snooping` | A switch's per-VLAN setting, `enabled` true or false. |
 | `dns_servers` | The resolvers written on the device. |
 | `protocols` | The routing protocols the device enables, with the parameters written on the device and the **bindings** (below). |
-| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp` and `dns`. |
+| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns` and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`. |
 | `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
 | `settings` | The device settings, by category, as **effective values**: the profiles the device lists, then its own values ([Device settings](#device-settings)). |
 | `users`, `roles` | The local users (a secret only as the reference written in the model) and the roles they use, with their permissions and vendor hints. |
@@ -103,7 +103,7 @@ The export is refused while any of these holds (each is listed in the dialog, an
 * a host name in a row stands for **several addresses** and the row's address names none of them (`s-host: edge2` with `s-ip: 10.1.30.0/24`, while `edge2` has four addresses): the file would not say which one the row means. A row whose address is one of the host's addresses is clear;
 * an inspection's `block` list or a Security gateway's transfer `rules` are written: they act as policy and have no rows, so the file cannot carry them.
 
-Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, route policy lists, protocols the model defines itself, VPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
+Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, route policy lists, protocols the model defines itself, the parameters of an OpenVPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
 
 ## Features, ids and disabled
 
@@ -178,6 +178,14 @@ are written by the same rules as everything else in this file.
   `settings`. It is listed in `not_stated`, per category, so the person who
   configures the device sees what the model left open. Absent is not `false`,
   `0` or an empty list.
+* **A feature nobody stated stays untouched.** For a feature in `not_stated`
+  (`management.telnet`, `snmp.enabled` …) a generator writes neither the enable
+  nor the disable command: the device's own default decides. A feature that its
+  list implies is not in `not_stated`: `ntp_servers` without `ntp` means NTP is
+  on ([Device settings](FORMAT.md#device-settings-config_profiles-port_profiles-custom_settings-roles)).
+* **Details of a feature that is off** are written as the model states them. They
+  have no effect while the feature is `false` (`off`, or `0`); with origins the
+  comment says `no effect: see management.ssh`.
 * **A setting of another class is not written.** A port setting from a device
   profile reaches only the ports of devices it applies to; a switch-only setting
   in Hardening never appears in a router's file.
@@ -591,9 +599,10 @@ nat_rules:
 not_stated:
   system: [location]
   management: [banner_post_login, ssh_timeout, vrf, interface, enable_secret]
-  aaa: [servers, authentication_order, accounting]
-  logging: [ntp_servers, ntp_key, source_interface, buffer_size]
-  snmp: [enabled, communities, v3_users, allowed_networks, trap_receivers]
+  users: [password_min_upper, password_min_lower, password_min_digits, password_min_special]
+  aaa: [enabled, servers, authentication_order, accounting]
+  logging: [ntp, ntp_servers, ntp_key, source_interface, buffer_size]
+  snmp: [enabled, v3_users, allowed_networks, trap_receivers]
   discovery: [lldp]
   crypto: [fips_mode]
   security: [gratuitous_arp_send]
@@ -643,9 +652,29 @@ not_stated:
     - ssh_auth_retries
     - tcp_keepalives
     - enable_secret
-  users: [password_min_length, password_complexity, password_hash, lockout_attempts, lockout_time]
-  aaa: [servers, authentication_order, accounting]
-  logging: [ntp_servers, ntp_key, syslog_servers, source_interface, config_changes, login_events, syslog_severity, buffer_size, timestamps]
+  users:
+    - password_min_length
+    - password_complexity
+    - password_min_upper
+    - password_min_lower
+    - password_min_digits
+    - password_min_special
+    - password_hash
+    - lockout_attempts
+    - lockout_time
+  aaa: [enabled, servers, authentication_order, accounting]
+  logging:
+    - ntp
+    - ntp_servers
+    - ntp_key
+    - syslog
+    - syslog_servers
+    - source_interface
+    - config_changes
+    - login_events
+    - syslog_severity
+    - buffer_size
+    - timestamps
   snmp: [enabled, version, communities, v3_users, allowed_networks, trap_receivers]
   discovery: [lldp, cdp]
   crypto: [fips_mode, ssh_host_key_type, ssh_ciphers, ssh_kex, ssh_macs, tls_min_version]
@@ -658,14 +687,17 @@ not_stated:
     - root_guard
     - loop_guard
     - port_auth
+    - port_security
     - port_security_max_macs
     - port_security_violation
     - storm_control
     - ip_source_guard
     - trunk_negotiation
     - udld
+    - dhcp_snooping
     - dhcp_snooping_vlans
     - dhcp_snooping_trusted
+    - arp_inspection
     - arp_inspection_vlans
     - arp_inspection_trusted
     - unused_ports_vlan

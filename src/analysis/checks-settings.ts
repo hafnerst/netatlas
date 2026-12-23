@@ -10,12 +10,23 @@
  *                           VRFs is not asked to add one);
  *   firewall-routing        a firewall that runs a routing protocol (a hint, BSI NET.3.2.A8);
  *   management-acl-outside  an input / control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP) from a
- *                           source outside management.allowed_networks.
+ *                           source outside management.allowed_networks;
+ *   secure-off-not-stated   a feature whose hardened state is off (Telnet, HTTP, CDP …) that nobody states: the
+ *                           device's own default decides, and it is often on (one finding per device);
+ *   feature-incomplete      a feature that is on without what it needs (NTP without servers, SNMPv3 without users,
+ *                           ARP inspection without DHCP snooping, 802.1X without a RADIUS server …);
+ *   setting-no-effect       a detail the device itself writes for a feature that is written off;
+ *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved;
+ *   unmanaged-vlan-mix, unmanaged-behind-port-auth, unmanaged-behind-port-security
+ *                           what an unmanaged switch undoes of the ports around it (every model);
+ *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH group 2 / 5 (services.vpn.ipsec).
  */
-import { portL2 } from '../model/derive';
+import { portL2, vlanRangesText } from '../model/derive';
+import { compareNames } from '../model/order';
 import { parsePrefix } from '../model/ip';
-import { SettingsDevice, SettingsModel, effectiveSettings, effectiveUsers, settingsClass } from '../model/settings-catalog';
+import { Lookup, SettingDef, SettingsDevice, SettingsModel, applicable, catalogSetting, effectiveSettings, effectiveUsers, gateOf, lookupFor, ruledOut, settingsClass, toggleState } from '../model/settings-catalog';
 import { portsHold } from '../model/ruleset';
+import { vpnPeerName, vpnWeak } from '../model/vpn-params';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
 import { virtualGateways } from './identity';
@@ -30,6 +41,34 @@ export function configured(d: Device): boolean {
 
 const sd = (d: Device): SettingsDevice => ({ ...(d as unknown as SettingsDevice), interfaces: deviceInterfaces(d) as unknown as SettingsDevice['interfaces'] });
 const MGMT_PORTS = [22, 23, 80, 443, 161, 830];
+
+const sm = (m: Model): SettingsModel => m as unknown as SettingsModel;
+
+/** What a feature that is on needs, and what is missing without it ('' when nothing is). */
+const NEEDS: ReadonlyArray<{ id: string; missing(look: Lookup): string }> = [
+  { id: 'logging.ntp', missing: (l) => (l('logging.ntp_servers') === undefined ? 'no NTP server (logging.ntp_servers)' : '') },
+  { id: 'logging.syslog', missing: (l) => (l('logging.syslog_servers') === undefined ? 'no syslog server (logging.syslog_servers)' : '') },
+  { id: 'aaa.enabled', missing: (l) => (l('aaa.servers') === undefined ? 'no AAA server (aaa.servers)' : '') },
+  {
+    id: 'snmp.enabled',
+    missing: (l) => {
+      const v = l('snmp.version');
+      const out: string[] = [];
+      if ((v === 'v3' || v === 'v2c-v3') && l('snmp.v3_users') === undefined) out.push('no SNMPv3 user (snmp.v3_users)');
+      if ((v === 'v2c' || v === 'v2c-v3') && l('snmp.communities') === undefined) out.push('no community (snmp.communities)');
+      return out.join(' and ');
+    },
+  },
+  { id: 'l2.dhcp_snooping', missing: (l) => (l('l2.dhcp_snooping_vlans') === undefined ? 'no VLAN (l2.dhcp_snooping_vlans)' : '') },
+  {
+    id: 'l2.arp_inspection',
+    missing: (l) =>
+      [l('l2.arp_inspection_vlans') === undefined ? 'no VLAN (l2.arp_inspection_vlans)' : '', toggleState(catalogSetting('l2.dhcp_snooping') as SettingDef, l).state !== 'on' ? 'DHCP snooping, whose table it checks against, is not on' : ''].filter((x) => x).join(' and '),
+  },
+];
+
+/** SSH algorithms that are not FIPS-approved (Ed25519 is: FIPS 186-5). */
+const NOT_FIPS = ['chacha20-poly1305', 'curve25519-sha256'];
 
 export const SETTINGS_CHECKS: CheckDef[] = [
   {
@@ -111,6 +150,111 @@ export const SETTINGS_CHECKS: CheckDef[] = [
     },
   },
   {
+    id: 'secure-off-not-stated',
+    severity: 'info',
+    title: 'A feature that should be off is not stated: the device’s default decides',
+    reads: 'settings: management.telnet / http / aux_port, discovery.cdp, security.*, l2.trunk_negotiation (devices with settings)',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        if (!configured(d)) continue;
+        const dev = sd(d);
+        const look = lookupFor(sm(model), dev);
+        const ports = d.interfaces.map((i) => effectiveSettings(sm(model), dev, i.id));
+        const open = applicable(settingsClass(d)).filter((s) => s.secureOff && (s.scope === 'interface' ? ports.length > 0 && ports.some((p) => !p.has(s.id)) : look(s.id) === undefined));
+        if (open.length) emit({ message: `${d.id} does not state ${open.map((s) => s.label).join(', ')}: the device’s own default decides, and it can be on. Write them off, or list a hardening profile`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'settings' } });
+      }
+    },
+  },
+  {
+    id: 'feature-incomplete',
+    severity: 'warning',
+    title: 'A feature is on without what it needs',
+    reads: 'settings: logging.ntp / syslog, aaa, snmp, l2.dhcp_snooping / arp_inspection, l2.port_auth and their details (devices with settings)',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        if (!configured(d)) continue;
+        const dev = sd(d);
+        const cls = settingsClass(d);
+        const look = lookupFor(sm(model), dev);
+        for (const n of NEEDS) {
+          const def = catalogSetting(n.id) as SettingDef;
+          if (!cls || def.applies.indexOf(cls) < 0 || toggleState(def, look).state !== 'on') continue;
+          const why = n.missing(look);
+          if (why) emit({ message: `${d.id}: ${def.label} is on, but ${why}`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `settings.${n.id}` } });
+        }
+        if (cls !== 'l2switch' && cls !== 'l3switch') continue;
+        const srv = look('aaa.servers');
+        const radius = toggleState(catalogSetting('aaa.enabled') as SettingDef, look).state === 'on' && Array.isArray(srv) && (srv as Array<Map<string, unknown>>).some((r) => r instanceof Map && r.get('protocol') === 'radius');
+        if (radius) continue;
+        const auth = d.interfaces.filter((i) => toggleState(catalogSetting('l2.port_auth') as SettingDef, lookupFor(sm(model), dev, i.id)).state === 'on').map((i) => i.id);
+        if (auth.length) emit({ message: `${d.id}: port access control is on (${auth.slice(0, 5).join(', ')}${auth.length > 5 ? ` and ${auth.length - 5} more` : ''}), but no RADIUS server (aaa.servers) can authenticate anyone`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'settings.aaa.servers' } });
+      }
+    },
+  },
+  {
+    id: 'setting-no-effect',
+    severity: 'info',
+    title: 'A setting of a feature that is off',
+    reads: 'settings: every detail with the feature it belongs to (devices with settings; values from a profile are left out)',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        if (!configured(d)) continue;
+        const dev = sd(d);
+        const cls = settingsClass(d);
+        const say = (ids: Iterable<string>, look: Lookup, who: string, field: string): void => {
+          const dead: string[] = [];
+          let gate = '';
+          for (const id of ids) {
+            const s = catalogSetting(id);
+            if (!s || !cls || s.applies.indexOf(cls) < 0 || !ruledOut(s, look, cls)) continue;
+            dead.push(id);
+            const g = s.requires && s.requires.label ? undefined : gateOf(s, cls);
+            if (!gate) gate = g ? `${g.label} ${toggleState(g, look).state === 'off' ? 'is off' : 'does not use it'}` : 'every remote login is off';
+          }
+          if (dead.length) emit({ message: `${who}: ${dead.join(', ')} ${dead.length === 1 ? 'has' : 'have'} no effect (${gate})`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field } });
+        };
+        // the values the device writes itself; an interface setting on the device is judged with the port defaults
+        if (d.settings) say(d.settings.keys(), lookupFor(sm(model), dev), d.id, 'settings');
+        for (const i of d.interfaces) if (i.settings) say(i.settings.keys(), lookupFor(sm(model), dev, i.id), `${d.id}:${i.id}`, `interfaces.${i.id}.settings`);
+      }
+    },
+  },
+  {
+    id: 'vpn-weak-crypto',
+    severity: 'warning',
+    title: 'VPN with a weak key exchange or cipher',
+    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        const ps = d.vpn && d.vpn.params;
+        if (!ps) continue;
+        const weak = vpnWeak(ps);
+        ps.peers.forEach((p, k) => {
+          const what = weak.filter((w) => w.peer === k);
+          if (what.length) emit({ message: `${d.id}: the VPN's ${vpnPeerName(p, k)} uses ${what.map((w) => w.what).join(', ')}, which hardening guides no longer accept`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `services.vpn.ipsec.peers[${k}].${what[0].key}` } });
+        });
+      }
+    },
+  },
+  {
+    id: 'fips-algorithms',
+    severity: 'warning',
+    title: 'FIPS mode with an algorithm that is not FIPS-approved',
+    reads: 'settings: crypto.fips_mode, crypto.ssh_ciphers, crypto.ssh_kex (devices with settings)',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        if (!configured(d)) continue;
+        const look = lookupFor(sm(model), sd(d));
+        if (look('crypto.fips_mode') !== true) continue;
+        for (const id of ['crypto.ssh_ciphers', 'crypto.ssh_kex']) {
+          const v = look(id);
+          const bad = Array.isArray(v) ? (v as string[]).filter((x) => NOT_FIPS.indexOf(x) >= 0) : [];
+          if (bad.length) emit({ message: `${d.id} is in FIPS mode, but ${id} offers ${bad.join(', ')}, which ${bad.length === 1 ? 'is' : 'are'} not FIPS-approved: the device refuses or ignores ${bad.length === 1 ? 'it' : 'them'}`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `settings.${id}` } });
+        }
+      }
+    },
+  },
+  {
     id: 'routing-auth-mismatch',
     severity: 'warning',
     title: 'The two ends of a routing relation or the members of a VRRP group authenticate differently',
@@ -139,4 +283,96 @@ export const SETTINGS_CHECKS: CheckDef[] = [
       }
     },
   },
+  {
+    id: 'unmanaged-vlan-mix',
+    severity: 'warning',
+    title: 'Frames of several VLANs meet in an unmanaged switch',
+    reads: 'devices (switches): unmanaged; links; the VLANs of the ports facing it',
+    run(model: Model, emit) {
+      for (const c of unmanagedClusters(model)) {
+        const vlans = new Set<number>();
+        const from: string[] = [];
+        for (const e of c.ends) {
+          const l2 = portL2(model, e.device, e.iface);
+          if (!l2 || !l2.vlans.length) continue;
+          for (const v of l2.vlans) vlans.add(v);
+          from.push(`${e.device}:${e.iface}`);
+        }
+        if (vlans.size < 2) continue;
+        emit({ message: `${c.devices.join(', ')} ${c.devices.length === 1 ? 'joins' : 'join'} VLANs ${vlanRangesText(Array.from(vlans).sort((a, b) => a - b))} (${from.join(', ')}): an unmanaged switch does not separate them, so a host on it can reach each of them`, refs: c.devices.map((d) => `device:${d}`), at: { ref: `device:${c.devices[0]}` } });
+      }
+    },
+  },
+  {
+    id: 'unmanaged-behind-port-auth',
+    severity: 'warning',
+    title: 'An unmanaged switch behind a port that authenticates',
+    reads: 'devices (switches): unmanaged; links; settings: l2.port_auth of the port facing it',
+    run(model: Model, emit) {
+      facingPorts(model, (d, port, c) => {
+        const v = lookupFor(sm(model), sd(d), port)('l2.port_auth');
+        if (typeof v !== 'string' || v === 'off') return;
+        emit({ message: `${d.id}:${port} authenticates (${v}), but the unmanaged switch ${c.near} is behind it: where the port admits by its first host, that one opens it for every other host there`, refs: [`device:${d.id}`, `device:${c.near}`], at: { ref: `device:${d.id}`, field: `interfaces.${port}.settings` } });
+      });
+    },
+  },
+  {
+    id: 'unmanaged-behind-port-security',
+    severity: 'info',
+    title: 'Several hosts on an unmanaged switch behind a port that learns one MAC address',
+    reads: 'devices (switches): unmanaged; links; settings: l2.port_security, l2.port_security_max_macs of the port facing it',
+    run(model: Model, emit) {
+      facingPorts(model, (d, port, c) => {
+        const look = lookupFor(sm(model), sd(d), port);
+        if (look('l2.port_security_max_macs') !== 1 || toggleState(catalogSetting('l2.port_security') as SettingDef, look).state !== 'on') return;
+        const hosts = Array.from(new Set(c.ends.map((e) => e.device))).filter((x) => x !== d.id);
+        if (hosts.length < 2) return;
+        emit({ message: `${d.id}:${port} learns one MAC address, but ${hosts.length} devices are behind it on the unmanaged switch ${c.near}: the port blocks all but the first`, refs: [`device:${d.id}`, `device:${c.near}`], at: { ref: `device:${d.id}`, field: `interfaces.${port}.settings` } });
+      });
+    },
+  },
 ];
+
+interface UnmanagedCluster {
+  /** the unmanaged switches that are cabled together, by id */
+  devices: string[];
+  /** the ports of every other device cabled to one of them (`near`: that unmanaged switch) */
+  ends: Array<{ device: string; iface: string; near: string }>;
+}
+
+/** The groups of unmanaged switches cabled to each other: each is one segment to everything around it. */
+function unmanagedClusters(model: Model): UnmanagedCluster[] {
+  const of = new Map<string, UnmanagedCluster>();
+  for (const d of model.devices) if (d.unmanaged) of.set(d.id, { devices: [d.id], ends: [] });
+  if (!of.size) return [];
+  const links = model.links.slice().sort((a, b) => compareNames(a.id, b.id));
+  for (const l of links) {
+    const a = of.get(l.a.device);
+    const b = of.get(l.b.device);
+    if (!a || !b || a === b) continue;
+    a.devices.push(...b.devices);
+    for (const x of b.devices) of.set(x, a);
+  }
+  for (const l of links) {
+    const a = of.get(l.a.device);
+    const b = of.get(l.b.device);
+    if (a && !b && l.b.iface) a.ends.push({ device: l.b.device, iface: l.b.iface, near: l.a.device });
+    else if (b && !a && l.a.iface) b.ends.push({ device: l.a.device, iface: l.a.iface, near: l.b.device });
+  }
+  const out = Array.from(new Set(of.values()));
+  for (const c of out) {
+    c.devices.sort(compareNames);
+    c.ends.sort((x, y) => compareNames(x.device, y.device) || compareNames(x.iface, y.iface));
+  }
+  return out.sort((x, y) => compareNames(x.devices[0], y.devices[0]));
+}
+
+/** Every port of a configured device that faces an unmanaged switch. */
+function facingPorts(model: Model, f: (d: Device, port: string, c: { near: string; ends: UnmanagedCluster['ends'] }) => void): void {
+  for (const c of unmanagedClusters(model)) {
+    for (const e of c.ends) {
+      const d = model.index.devices.get(e.device);
+      if (d && configured(d)) f(d, e.iface, { near: e.near, ends: c.ends });
+    }
+  }
+}

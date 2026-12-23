@@ -2794,17 +2794,46 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .cfg-tools { display: flex; gap: 6px; }
 .cfg-search { flex: 1 1 140px; min-width: 0; }
 .cfg-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 2px; border-bottom: 1px solid var(--border); }
-/* the tabs on one row; a card narrower than they need picks the category in a select (R2-11) */
-.cfg-tabsel { display: none; }
-@container (max-width: 500px) {
-  .cfg-tabs { display: none; }
-  .cfg-tabsel { display: block; align-self: flex-start; max-width: 100%; }
-}
+/* the card's groups (stacked, every header visible) and the profiles window's kind tabs (.cfg-tabs, .cfg-tab) */
+.cfg-groups { display: flex; flex-direction: column; gap: 4px; }
+.cfg-group { border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
+.cfg-group-head::before { content: ''; flex: none; align-self: center; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.cfg-group[open] > .cfg-group-head::before { transform: rotate(45deg); }
+.cfg-group-head::-webkit-details-marker { display: none; }
+.cfg-group-head { list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 8px; cursor: pointer; font-size: 12px; }
+.cfg-group-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 7px; }
+.cfg-group-title { font-weight: 600; }
+.cfg-group-sum { color: var(--muted); }
+.cfg-group-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 8px; min-width: 0; }
+.cfg-sub { margin: 4px 0 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cfg-box { display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--border); padding-left: 8px; }
+/* a feature's main toggle: off and not stated draw it off; the caption tells them apart */
+.cfg-switch { all: unset; position: relative; flex: none; width: 28px; height: 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--canvas); cursor: pointer; box-sizing: border-box; }
+.cfg-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.cfg-switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.cfg-switch[aria-checked="true"]::after { left: 14px; background: var(--canvas); }
+.cfg-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cfg-switch:disabled { cursor: default; border-style: dashed; }
+.cfg-toggle-head > .cfg-label { flex: 1 1 120px; min-width: 0; }
+.cfg-caption { color: var(--muted); }
+.cfg-toggle[data-cfg-on="none"] .cfg-caption { font-style: italic; }
+.cfg-details { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0 6px; padding-left: 8px; border-left: 2px solid var(--accent-soft); }
+.cfg-kept { margin: 2px 0 0 6px; padding-left: 8px; border-left: 2px dashed var(--border); font-size: 12px; }
+.cfg-kept > summary { cursor: pointer; color: var(--muted); }
+.cfg-kept[open] { display: flex; flex-direction: column; gap: 6px; }
+.cfg-noeffect { margin: 0; padding-left: 6px; border-left: 2px solid var(--warn); }
+.cfg-card button.link { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font-size: 12px; }
+.cfg-card button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+/* what is on, off and not in the configuration, at the top of a device's card */
+.cfg-overview { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; }
+.cfg-overview dt { color: var(--muted); font-weight: 600; }
+.cfg-overview dd { margin: 0 0 4px; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.cfg-ov-note { color: var(--muted); }
+.cfg-ov-warn { display: inline-flex; vertical-align: -3px; margin-right: 2px; color: var(--warn); }
 .cfg-tab { all: unset; cursor: pointer; white-space: nowrap; padding: 4px 8px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
 .cfg-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .cfg-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cfg-summary { margin: 0; font-size: 12px; color: var(--muted); }
-.cfg-list { display: flex; flex-direction: column; gap: 8px; }
 .cfg-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cfg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .cfg-label { font-weight: 600; font-size: 12px; }
@@ -3105,3 +3134,12 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .switch-kind .sk-label { font-size: 12px; color: var(--muted); }
 .inspector .switch-kind .sk-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .ol-layer.um { border-style: dashed; }
+
+/* ---- the VPN card (ui/vpn-card.ts; it-security, EDIT-UX) ---- */
+.inspector .vpn-line { display: flex; align-items: center; gap: 8px; }
+.inspector .vpn-card > .field, .inspector .vpn-params > .field, .inspector .vpn-params > .card > .field { margin-top: 8px; }
+.inspector .vpn-line .feat-tog, .inspector .vpn-card > summary .feat-tog { margin-left: auto; }
+.inspector .vpn-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
+.inspector .vpn-params { border-top: 1px solid var(--border); margin-top: 8px; }
+.inspector .vpn-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.inspector .vpn-secret-entry { margin-top: 4px; }
