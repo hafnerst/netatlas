@@ -3173,7 +3173,7 @@ export class App {
       dialog: (o) => this.dialog(o),
       // Export… / Import… (src/ui/ruleset-exchange.ts): the model's rows, an import written as one undo step
       exchange: {
-        panel: (which, selectedIds, close) =>
+        panel: (which, selectedIds, close, review) =>
           exchangePanel(
             {
               doc: this.doc,
@@ -3191,6 +3191,7 @@ export class App {
             which,
             selectedIds,
             close,
+            review,
           ),
       },
     });

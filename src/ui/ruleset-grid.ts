@@ -26,7 +26,7 @@ export const BAND_H = 22;
 const HEAD_H = BAND_H + ROW_H;
 const OVERSCAN = 6;
 /** the strip of a row's actions: a last column after the data, so it never covers a cell */
-const ACT_W = 104;
+const ACT_W = 124;
 
 /** The rows [first, last) a window shows: the visible ones and `over` more on each side. Pure (unit-tested). */
 export function windowOf(scrollTop: number, viewH: number, rowH: number, count: number, over: number): { first: number; last: number } {
@@ -432,7 +432,7 @@ export class RulesetGrid {
   /** The strip a row shows while the pointer or the focus is on it: Insert above, Insert below, Duplicate, Delete. */
   private actionStrip(d: Document): HTMLElement {
     const mk = (a: string, label: string, glyph: string): HTMLElement => el(d, 'button', { type: 'button', class: 'rs-act' + (a === 'delete' ? ' danger' : ''), 'data-a': a, tabindex: '-1', title: label, 'aria-label': label }, [glyph]);
-    return el(d, 'div', { class: 'rs-acts', role: 'group', 'aria-label': 'Row actions' }, [mk('insert-above', 'Insert a row above', '↥'), mk('insert', 'Insert a row below', '↧'), mk('duplicate', 'Duplicate the row (Ctrl+D)', '⧉'), mk('delete', 'Delete the row (Ctrl+Delete)', '🗑︎')]);
+    return el(d, 'div', { class: 'rs-acts', role: 'group', 'aria-label': 'Row actions' }, [mk('insert-above', 'Insert a row above', '↑+'), mk('insert', 'Insert a row below', '↓+'), mk('duplicate', 'Duplicate the row (Ctrl+D)', '2×'), mk('delete', 'Delete the row (Ctrl+Delete)', '×')]);
   }
 
   private click(e: MouseEvent): void {

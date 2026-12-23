@@ -30,7 +30,7 @@ async function waitFor(page, expr, what) {
 const cellBox = async (page, c, rowIdx = 0) => {
   // (the scroll is applied on the next frame: adjust, wait, and look again until nothing needs to move)
   for (let k = 0; k < 6; k++) {
-    const moved = await page.eval(`(() => { const row = document.querySelectorAll('#modal .rs-grid .rs-row')[${rowIdx}]; const c = row.querySelector('.rs-cell[data-c="${c}"]'); const sc = document.querySelector('#modal .rs-scroll'); const s = sc.getBoundingClientRect(); const r = c.getBoundingClientRect(); const under = r.left - s.left - 150; const over = r.right - (s.right - 110); if (under < 0 && !c.classList.contains('rs-frozen')) { sc.scrollLeft += under; return true; } if (over > 0 && !c.classList.contains('rs-frozen')) { sc.scrollLeft += over; return true; } return false; })()`);
+    const moved = await page.eval(`(() => { const row = document.querySelectorAll('#modal .rs-grid .rs-row')[${rowIdx}]; const c = row.querySelector('.rs-cell[data-c="${c}"]'); const sc = document.querySelector('#modal .rs-scroll'); const s = sc.getBoundingClientRect(); const r = c.getBoundingClientRect(); const under = r.left - s.left - 150; const over = r.right - (s.right - 130); if (under < 0 && !c.classList.contains('rs-frozen')) { sc.scrollLeft += under; return true; } if (over > 0 && !c.classList.contains('rs-frozen')) { sc.scrollLeft += over; return true; } return false; })()`);
     await page.settle(150);
     if (!moved) break;
   }

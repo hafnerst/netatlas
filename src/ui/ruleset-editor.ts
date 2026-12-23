@@ -16,6 +16,9 @@ import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
 import { HostIndex, HostMark, HostRowList, RuleHost, HostCellChange, hostAddressCell, hostFromCell, hostIndex, hostMark, hostProblems, pairedAddressColumn } from '../model/host-list';
 import { HostEnv, HostList, HostPlan, AddrUse, Proposal, applyChanges, hostUsage, planAddress, planMatches, planRename, proposeMatches } from '../model/rule-hosts';
 import { planBetween } from '../model/rule-plan';
+import { ImportedTable } from '../model/ruleset-sheets';
+import { planRulesetImport } from '../model/ruleset-import-plan';
+import { renderReview } from './ruleset-review';
 import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
 import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetKind, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
 import { valueHelp } from '../model/ruleset-values';
@@ -79,7 +82,7 @@ export interface RulesetEditorHost {
    * panel closes, the message is announced) or `close('reload', message)` after writing rows into the model: the editor then closes
    * and the host opens it again over the new rows. Import… is offered only when the editor is not read only and the draft has no edits.
    */
-  exchange?: { panel(which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void): HTMLElement };
+  exchange?: { panel(which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void, review?: (table: ImportedTable, notes: string[]) => void): HTMLElement };
   /** write the rows as one model change; `label` is the undo step's name. `other`: the other ruleset's rows, when the hosts view changed it */
   apply(rows: GridRow[], label: string, other?: GridRow[]): void;
   dialog(opts: DialogOpts): Promise<string>;
@@ -478,7 +481,6 @@ class RulesetEditor {
   private openExchange(which: 'export' | 'import'): void {
     if (!this.h.exchange) return;
     if (which === 'import' && this.h.readOnly) return this.say(this.h.readOnly);
-    if (which === 'import' && this.edits() > 0) return this.say('Apply or discard the draft first: importing writes into the model and the editor opens again over it');
     this.exchangeKind = which;
     this.sheet = null;
     this.open('exchange');
@@ -492,8 +494,53 @@ class RulesetEditor {
         if (message) this.say(message);
         if (result === 'reload') closeDialogWith(this.root, 'reload');
         else this.close();
-      }),
+      }, (table, notes) => this.startReview(table, notes)),
     );
+  }
+
+  // ------------------------------------------------------------ the import review (D7)
+
+  private reviewBox: HTMLElement | null = null;
+
+  /** Show the file's rows in the table's place, as a review against the DRAFT's rows (an import may follow edits). */
+  private startReview(table: ImportedTable, notes: string[]): void {
+    this.endReview();
+    const rows = (): RulesetRow[] => this.draft.rows.map((r) => asRulesetRow(r.id, r.cells));
+    const plan = planRulesetImport(this.h.device, rows(), table);
+    this.reviewBox = renderReview({
+      doc: this.h.doc,
+      plan,
+      columns: this.visible().filter((c) => c.kind !== 'id'),
+      current: rows,
+      readOnly: this.h.readOnly,
+      notes,
+      announce: (t) => this.say(t),
+      cancel: () => {
+        this.endReview();
+        this.say('Import discarded: nothing changed');
+      },
+      apply: (edits, label) => {
+        void label;
+        const n = this.draft.applyUpdates(edits.updates.map((u) => ({ id: u.id, col: u.col, value: u.value })), edits.appended, edits.deletedIds);
+        this.endReview();
+        this.update();
+        this.say(`Imported into the draft: ${plural(edits.appended.length, 'rule')} added, ${plural(n, 'cell')} updated, ${plural(edits.deletedIds.length, 'rule')} deleted. Nothing is in the model until Apply.`);
+        return null;
+      },
+    });
+    this.grid.root.hidden = true;
+    this.root.insertBefore(this.reviewBox, this.grid.root);
+    for (const t of Array.from(this.root.querySelectorAll('.rs-tools'))) t.setAttribute('inert', '');
+    this.say(`Review the import: ${plural(plan.entries.length, 'row')} in the file`);
+  }
+
+  private endReview(): void {
+    if (!this.reviewBox) return;
+    if (this.reviewBox.parentNode) this.reviewBox.parentNode.removeChild(this.reviewBox);
+    this.reviewBox = null;
+    this.grid.root.hidden = false;
+    for (const t of Array.from(this.root.querySelectorAll('.rs-tools'))) t.removeAttribute('inert');
+    this.grid.refresh();
   }
 
   /** the edits of the draft and, with the hosts view, of the other ruleset's */
