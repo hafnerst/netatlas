@@ -35,6 +35,8 @@ import { stringifyYaml } from '../yaml/write';
 import { rawLayoutKeys, rawManualIds, writeLayout, writeManual, writeRouting } from './layout-section';
 import { keepTrivia, sameSet, setKey } from './tree';
 import * as SD from './settings-doc';
+import * as HD from './hosts-doc';
+import type { HostCellChange, RuleHost } from '../model/host-list';
 import type { CustomRole, LocalUser, SettingValue } from '../model/settings-catalog';
 import { isGuest } from '../model/virtual';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
@@ -2406,6 +2408,36 @@ export class ModelDoc {
   /** Add, replace or with null delete a custom role. */
   setRole(id: string, role: CustomRole | null): boolean {
     return SD.setRole(this, id, role);
+  }
+
+  // ------------------------------------------------------------ the host list (editor/hosts-doc.ts)
+
+  /** The host list (`hosts:`) as written. */
+  hosts(): RuleHost[] {
+    return HD.hostsOf(this);
+  }
+  /** How many rules (every device's) name a host, ignoring case: the number "Update them too?" asks about. */
+  hostRuleCount(name: string): number {
+    return HD.hostRuleCount(this, name);
+  }
+  /** The cells "Update rules too" would change if the host `name` became `next`. */
+  hostEditPreview(name: string, next: RuleHost): HostCellChange[] {
+    return HD.hostEditPreview(this, name, next);
+  }
+  /** Why `next` can't replace entry `at` of the list (or be added, at -1), or null. */
+  hostEditProblem(at: number, next: RuleHost): string | null {
+    return HD.hostEditProblem(this, at, next);
+  }
+  /** Add a host (one undo step); false when it is invalid or its name is taken (ignoring case). */
+  addHost(h: RuleHost): boolean {
+    return HD.addHost(this, h);
+  }
+  /**
+   * Change a host (name, address, description) or with null delete it, as ONE undo step; with `updateRules` the rules
+   * that use it follow. Returns the number of rules changed, or null when refused.
+   */
+  setHost(name: string, next: RuleHost | null, updateRules: boolean): number | null {
+    return HD.setHost(this, name, next, updateRules);
   }
 
   /** A copied device's rows get new ids (ids are unique in the model). */
