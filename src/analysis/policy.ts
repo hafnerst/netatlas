@@ -33,7 +33,7 @@
  */
 import { capabilities } from '../model/capabilities';
 import { IpAddr, IpPrefix } from '../model/ip';
-import { FilterGroup, NetPolicy, PolicyRule, policyRuleText } from '../model/net-policy';
+import { FilterGroup, LOCAL_KINDS, NetPolicy, PolicyRule, policyRuleText } from '../model/net-policy';
 import { protocolBase } from '../model/protocols';
 import { P_TYPE_NUMBER, portsHold } from '../model/ruleset';
 import { simProfile } from '../model/sim-profiles';
@@ -51,11 +51,20 @@ export interface PolicyFlow {
   /** an ICMP message's type and code (none: an echo request, what a trace sends) */
   icmpType?: number;
   icmpCode?: number;
+  /** IPv6: the extension headers the packet carries (Next Header, a routing header's type); none: not known (a trace) */
+  ext?: Array<{ nh: number; rh?: number }>;
   sport?: number;
   dport?: number;
   /** the device's interfaces it comes in at and leaves by (none: not known, e.g. routed multicast's way out) */
   inIface?: string;
   outIface?: string;
+  /** the kind of traffic (filter-group kinds): transit (the default), to the device itself (input), from it (output) */
+  traffic?: 'transit' | 'input' | 'output';
+  /** a switch bridges it (port groups apply; forward groups don't) */
+  bridged?: boolean;
+  /** the VLAN it comes in on and leaves in (vlan groups) */
+  inVlan?: number;
+  outVlan?: number;
 }
 
 export interface PolicyDecision {
@@ -88,7 +97,8 @@ export interface PolicyDecision {
 
 /** What an undecided policy decision lacks. */
 /** (source-port: the client's port, chosen at run time: a row by it can't be decided for a trace; the simulation has the packet's) */
-export type PolicyUnknown = 'source' | 'service' | 'source-port' | 'not-evaluated';
+/** (ext-headers: a row by an IPv6 extension header: a trace has no headers; the simulation's packet does) */
+export type PolicyUnknown = 'source' | 'service' | 'source-port' | 'ext-headers' | 'not-evaluated';
 
 /** Does a device apply a policy, and is it evaluated? null: it filters nothing. */
 export function policyKind(model: Model, dev: Device): 'explicit' | 'unstated' | null {
@@ -117,7 +127,10 @@ export function unstatedWhy(dev: Device): string {
  */
 export function filtersBridged(dev: Device): boolean {
   const c = capabilities(dev);
-  return c.switchFeatures && !c.l3Forward && !c.firewallPolicy;
+  if (!c.switchFeatures || c.firewallPolicy) return false;
+  if (!c.l3Forward) return true;
+  // a Layer 3 switch filters what it bridges with its global, vlan and port groups only (decision 15)
+  return !!dev.policy && dev.policy.filterGroups.some((g) => g.kind === 'global' || g.kind === 'vlan' || g.kind === 'port');
 }
 
 /** Is a device's policy stateful (its replies pass by the session): as written, else a firewall's sessions (`fwStateful`), else not. */
@@ -135,9 +148,53 @@ function placeHolds(pol: NetPolicy, place: string, iface: string | undefined): b
   return place === iface || pol.zones.some((z) => z.name === place && z.interfaces.indexOf(iface) >= 0);
 }
 
-/** Is a filter group bound where the flow passes (an `in` binding at its way in, an `out` one at its way out)? */
-function groupApplies(pol: NetPolicy, g: FilterGroup, f: PolicyFlow): boolean {
-  return g.bind.some((b) => placeHolds(pol, b.at, b.dir === 'in' ? f.inIface : f.outIface));
+/** Does a VLAN binding ("10", "20-29") hold a VLAN? */
+function vlanHolds(at: string, vlan: number | undefined): boolean {
+  if (vlan === undefined) return false;
+  if (at === 'ANY') return true;
+  const m = /^([0-9]{1,4})(?:-([0-9]{1,4}))?$/.exec(at);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = m[2] === undefined ? a : Number(m[2]);
+  return vlan >= a && vlan <= b;
+}
+
+/** Does one binding hold the flow (in: its way in, out: its way out, both: either)? */
+function bindHolds(pol: NetPolicy, g: FilterGroup, b: FilterGroup['bind'][number], f: PolicyFlow): boolean {
+  const at = (iface: string | undefined, vlan: number | undefined): boolean => (g.kind === 'vlan' ? vlanHolds(b.at, vlan) : placeHolds(pol, b.at, iface));
+  if (b.dir === 'in') return at(f.inIface, f.inVlan);
+  if (b.dir === 'out') return at(f.outIface, f.outVlan);
+  return at(f.inIface, f.inVlan) || at(f.outIface, f.outVlan);
+}
+
+/**
+ * Does a filter group filter a flow: its kind fits the traffic (transit: global, vlan, port on bridged traffic,
+ * forward on routed traffic, a group without a kind; to the device: input and control-plane; from it: output) and a
+ * binding holds it (a forward, input or output group without bindings: everywhere; a group without a kind and without
+ * bindings: nowhere, as before kinds).
+ */
+export function groupApplies(pol: NetPolicy, g: FilterGroup, f: PolicyFlow): boolean {
+  const traffic = f.traffic || 'transit';
+  const k = g.kind;
+  if (traffic === 'input') {
+    if (k !== 'input' && k !== 'control-plane') return false;
+    return !g.bind.length || g.bind.some((b) => b.dir !== 'out' && placeHolds(pol, b.at, f.inIface));
+  }
+  if (traffic === 'output') {
+    if (k !== 'output') return false;
+    return !g.bind.length || g.bind.some((b) => b.dir !== 'in' && placeHolds(pol, b.at, f.outIface));
+  }
+  if (k !== undefined && LOCAL_KINDS.indexOf(k) >= 0) return false;
+  if (k === 'global') return true;
+  if (k === 'port' && !f.bridged) return false;
+  if (k === 'forward' && f.bridged) return false;
+  if (k === 'forward' && !g.bind.length) return true;
+  return g.bind.some((b) => bindHolds(pol, g, b, f));
+}
+
+/** The groups of the device's own traffic (input / control-plane, output) that filter a flow, in their order. */
+export function localGroups(pol: NetPolicy, f: PolicyFlow): FilterGroup[] {
+  return pol.filterGroups.filter((g) => groupApplies(pol, g, f));
 }
 
 function addrIn(p: IpPrefix | 'any', a: IpAddr): boolean {
@@ -167,6 +224,11 @@ function orientMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: b
   if (r.ptype !== undefined) {
     if (r.ptype === 'IPV4' || r.ptype === 'IPV6') {
       if (f.dst.version !== (r.ptype === 'IPV4' ? 4 : 6)) return false;
+      // an extension header the packet must carry (by its Next Header; a routing header by its type too)
+      if (r.extNh !== undefined) {
+        if (!f.ext) unknown.push('ext-headers');
+        else if (!f.ext.some((h) => h.nh === r.extNh && (r.extRh === undefined || h.rh === r.extRh))) return false;
+      }
     } else if (!svcKnown) unknown.push('service');
     else {
       const want = r.ptype === 'TCP' ? 'tcp' : r.ptype === 'UDP' ? 'udp' : r.ptype === 'ICMP' ? 'icmp' : 'other';
@@ -191,16 +253,16 @@ function orientMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: b
   }
   if (r.gaps.length) unknown.push('not-evaluated');
   // (what is missing first, in the order a user can supply it: a source, a service; then the source port; then what no input gives)
-  for (const k of ['source', 'service', 'source-port', 'not-evaluated'] as PolicyUnknown[]) if (unknown.indexOf(k) >= 0) return k;
+  for (const k of ['source', 'service', 'source-port', 'ext-headers', 'not-evaluated'] as PolicyUnknown[]) if (unknown.indexOf(k) >= 0) return k;
   return true;
 }
 
 /** Does a row match a flow: true, false, or what it can't be decided without. */
 function ruleMatches(pol: NetPolicy, r: PolicyRule, f: PolicyFlow, svcKnown: boolean): boolean | PolicyUnknown {
-  if (r.group !== undefined) {
-    const g = pol.filterGroups.find((x) => x.name === r.group);
-    if (g && !groupApplies(pol, g, f)) return false;
-  }
+  const local = f.traffic === 'input' || f.traffic === 'output';
+  const g = r.group !== undefined ? pol.filterGroups.find((x) => x.name === r.group) : undefined;
+  // (a row without a group, or of a group not defined, filters transit traffic, as before kinds)
+  if (g ? !groupApplies(pol, g, f) : local) return false;
   const fwd = orientMatches(pol, r, f, svcKnown, false);
   if (fwd === true || r.dir !== 'BI') return fwd;
   const back = orientMatches(pol, r, f, svcKnown, true);
@@ -241,6 +303,11 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
   const kind = policyKind(model, dev);
   if (!kind) return null;
   const what = svcWhat(f);
+  const local = f.traffic === 'input' || f.traffic === 'output';
+  // the device's own traffic is filtered only by a group of its kind that holds it (decision 17): none — nothing filters it
+  const pol0 = dev.policy;
+  const own = local && pol0 && kind === 'explicit' ? localGroups(pol0, f) : [];
+  if (local && !own.length) return null;
   if (kind === 'unstated') return { permit: true, text: `${unstatedWhy(dev)}, so its traffic is not evaluated`, kind, byDefault: false, undecidedBy: 'not-evaluated' };
   const pol = dev.policy as NetPolicy;
   const logged: string[] = [];
@@ -251,6 +318,7 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
     if (m === false) continue;
     const at = policyRuleText(r);
     if (m === 'source-port') return withLog({ permit: true, text: `${dev.id}’s policy decides by the source port at ${at}: the client chooses it at run time, so a static trace can't — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
+    if (m === 'ext-headers') return withLog({ permit: true, text: `${dev.id}’s policy decides by an IPv6 extension header at ${at}: a static trace knows no packet's headers — the simulation decides it per packet`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'service' || m === 'source') return withLog({ permit: true, text: `${dev.id}’s policy decides by ${m === 'service' ? 'the service' : 'the source address'} at ${at}: give ${m === 'service' ? 'a service' : 'a source'} to evaluate it`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     if (m === 'not-evaluated') return withLog({ permit: true, text: `${dev.id} can't evaluate ${at}, which may match ${what}: ${r.gaps.join('; ')} — not evaluated`, kind, byDefault: false, rule: -(k + 1), ruleId: r.id, undecidedBy: m });
     const act = actionOf(r);
@@ -264,6 +332,13 @@ export function policyDecision(model: Model, dev: Device, f: PolicyFlow, svcKnow
     if (act === 'inspect') return withLog({ ...base, permit: true, inspect: true, text: `${dev.id} passes ${what} for further inspection by the device: ${at} — the inspection is not simulated (reached ≠ allowed)` });
     if (act === 'accept') return withLog({ ...base, permit: true, text: `${dev.id} permits ${what}: ${at}` });
     return withLog({ ...base, permit: false, reject: act === 'reject', text: `${dev.id} ${act === 'reject' ? 'rejects' : 'denies'} ${what}: ${at}` });
+  }
+  if (local) {
+    // the first group that holds it decides by its own default action
+    const g = own[0];
+    if (g.defaultAction === undefined) return withLog({ permit: true, text: `${dev.id}’s ${g.kind} group ${g.name} has no default action, so its traffic is not evaluated`, kind, byDefault: false, undecidedBy: 'not-evaluated' });
+    const ok = g.defaultAction === 'allow';
+    return withLog({ permit: ok, text: `${dev.id} ${ok ? 'permits' : 'denies'} ${what} ${f.traffic === 'input' ? 'to itself' : 'it sends'}: no row decides (the default action of its ${g.kind} group ${g.name}, ${g.defaultAction})`, kind, byDefault: true });
   }
   const allow = pol.defaultAction === 'allow';
   return withLog({ permit: allow, text: `${dev.id} ${allow ? 'permits' : 'denies'} ${what}: no row decides (its default action, ${pol.defaultAction})`, kind, byDefault: true });

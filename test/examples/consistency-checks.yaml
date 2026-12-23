@@ -101,6 +101,10 @@ devices:
         - name: all
           bind:
             - {at: ANY, dir: in}
+        - name: edge                                          # filter-binding-unknown, filter-group-nothing: r3 has no e99
+          kind: forward
+          bind:
+            - {at: e99, dir: in}
     communication_matrix:
       - id: cm-1                                              # redirect-port: e9 has no cable
         s-host: ANY
@@ -256,6 +260,48 @@ devices:
           - {name: mv, driver: macvlan, parent: eth1, subnet: 10.10.20.0/24, gateway: 10.10.20.1, mode: bridge}
     interfaces: [eth1]
 
+  # device settings (checked only on devices configured with settings)
+  - id: acc-sw
+    type: switch
+    settings:
+      management: {ssh: true}                                 # management-in-band: no management.vrf
+    users:
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
+    interfaces:
+      - {id: p1, vlans: 1}                                    # vlan1-in-use: an access port in VLAN 1
+      - {id: p2, vlans: 99}
+    logical_interfaces:
+      - {id: vlan99, type: virtual, vlan: 99, ip: 10.99.9.2/24, vrf: data}  # a VRF: management-in-band asks for a management one
+  - id: edge-fw
+    type: firewall
+    router_id: 10.255.9.1
+    protocols:
+      ospf: {}                                                # firewall-routing: a firewall that runs OSPF
+    settings:
+      management: {allowed_networks: [10.0.99.0/24], vrf: mgmt}
+    interfaces:
+      - {id: in, ip: 10.90.0.1/24, vrf: mgmt}
+    policy:
+      enabled: true
+      default_action: deny
+      filter_groups:
+        - {name: mgmt-in, kind: input, default_action: deny}
+    communication_matrix:
+      - id: cm-2                                              # management-acl-outside: SSH from ANY
+        s-host: ANY
+        s-ip: ANY
+        s-port: ANY
+        d-host: ANY
+        d-ip: ANY
+        d-port: "22"
+        p-type: TCP
+        dir: UNI
+        action: ACCEPT
+        ingress: ANY
+        egress: ANY
+        description: ssh to the firewall
+        filter-group: mgmt-in
+        source: hardening review
 links:
   - {id: l12, a: "r1:e0", b: "r2:e0", medium: fiber, speed: 10G}
   - {id: l13, a: "r1:e1", b: "r3:e0", medium: fiber, speed: 10G}
@@ -331,6 +377,8 @@ relations:
       peer-as: {r1: 65099, r2: 65001}
       rr-client: {r1: true}
       cluster-id: {r1: 1.1.1.100}
+      auth: {r1: md5}                                         # routing-auth-mismatch: TCP MD5 on r1 only
+      auth-key: {r1: "vault:net/bgp-12"}
   # bgp-session-type: iBGP between AS 65001 and AS 65003
   - {id: ibgp-13, protocol: ibgp, endpoints: ["r1:lo0", r3]}
   # the VRRP group of r1:e0 and r2:e0 (its virtual address and groups are set at the interfaces)

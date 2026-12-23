@@ -11,12 +11,12 @@
 export const FORMAT_VERSION = 1;
 
 export const SCHEMA = {
-  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'layout'],
+  top: ['netatlas', 'title', 'description', 'doc_base', 'show_attrs', 'protocols', 'groups', 'devices', 'links', 'networks', 'relations', 'interconnects', 'demands', 'failure_domains', 'expectations', 'experiments', 'views', 'checks', 'roles', 'config_profiles', 'port_profiles', 'custom_settings', 'layout'],
   protocol: ['id', 'label', 'category', 'color', 'style', 'router_id', 'params', 'description'],
   /** a parameter a protocol of the model declares: an entry of its `params` */
   param: ['key', 'label', 'type', 'scope', 'required', 'min', 'max', 'values', 'suggest', 'description'],
   group: ['id', 'label', 'kind', 'provider', 'parent', 'description', 'doc', 'attrs'],
-  device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy', 'communication_matrix', 'nat_rules'],
+  device: ['id', 'label', 'hostname', 'type', 'kind', 'kind_label', 'role', 'mode', 'purpose', 'icon', 'host', 'layer3', 'group', 'tier', 'guest_os', 'vcpu', 'ram', 'image', 'router_id', 'protocols', 'services', 'port_pairs', 'management', 'opaque_transit', 'igmp_mld_snooping', 'simulation', 'port_sides', 'logical_side', 'description', 'doc', 'attrs', 'interfaces', 'logical_interfaces', 'dns_names', 'dns_servers', 'routes', 'policy', 'communication_matrix', 'nat_rules', 'profiles', 'settings', 'users'],
   /** a device's services (its `services:`): a DHCP server, a DNS server, the Hypervisor and the Container engine; a VPN gateway's VPN gateway, a Security gateway's Domain separation */
   netServices: ['vpn', 'separation', 'wireless', 'load_balancing', 'inspection', 'dhcp', 'dns', 'ntp', 'aaa', 'syslog', 'monitoring', 'proxy', 'nat', 'wireless_controller', 'hypervisor', 'container_engine', 'storage', 'ptp', 'mqtt_broker', 'applications'],
   wireless: ['controller', 'networks'],
@@ -74,11 +74,17 @@ export const SCHEMA = {
   dnsZone: ['name', 'records', 'simulation'],
   dnsRecord: ['name', 'type', 'value'],
   /** a physical interface (a port): an entry of a device's `interfaces` */
-  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
+  interface: ['id', 'label', 'admin_state', 'stack', 'vlans', 'native', 'routed', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
+  /** the device settings (model/settings-catalog.ts): a device profile, a port profile, a custom setting, a custom role, a local user; x-<vendor> keys are allowed besides */
+  configProfile: ['id', 'label', 'description', 'settings', 'users'],
+  portProfile: ['id', 'label', 'description', 'settings'],
+  customSetting: ['id', 'label', 'description', 'scope', 'type', 'values', 'min', 'max', 'applies'],
+  role: ['id', 'label', 'description', 'base', 'add', 'remove', 'vendor_hints'],
+  localUser: ['name', 'role', 'auth', 'secret'],
   /** a System's opaque transit group: an entry of its `opaque_transit` */
   opaqueTransit: ['ports'],
   /** a loopback, virtual or tunnel interface: an entry of a device's `logical_interfaces` */
-  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs'],
+  logical: ['id', 'type', 'label', 'admin_state', 'port_group', 'passthrough', 'vf', 'role', 'network', 'aliases', 'ipv4', 'ip', 'ipv6', 'ipv6_ra', 'vrf', 'mac', 'mtu', 'dhcp_relay', 'members', 'min_links', 'vlans', 'native', 'routed', 'vlan', 'source', 'destination', 'publish', 'protocols', 'multicast', 'simulation', 'side', 'logical_side', 'description', 'attrs', 'profiles', 'settings'],
   /** a router interface's IPv6 router advertisements (`ipv6_ra:`) */
   ipv6Ra: ['prefixes', 'dns', 'managed', 'other', 'autonomous', 'router_lifetime', 'interval', 'preferred_lifetime', 'valid_lifetime', 'dns_lifetime'],
   /** an interface's `multicast:` block, a group it joins written as a mapping, a stream it sends */
@@ -101,7 +107,7 @@ export const SCHEMA = {
   netPolicy: ['enabled', 'default_action', 'stateful', 'zones', 'filter_groups'],
   policyZone: ['name', 'interfaces'],
   /** a rule group of a policy (`filter_groups`) and where it applies */
-  filterGroup: ['name', 'bind'],
+  filterGroup: ['name', 'kind', 'default_action', 'bind'],
   filterBind: ['at', 'dir'],
   /** a row of a device's `communication_matrix` (model/ruleset.ts: id, the contract's columns, relation) */
   cmRow: ['id', 's-host', 's-ip', 's-port', 'd-host', 'd-ip', 'd-port', 'p-type', 'p-option-type', 'p-option-code', 'dir', 'action', 'ingress', 'egress', 'description', 'priority', 'filter-group', 'bandwith', 'max-latency', 'source', 'Comment', 'relation'],

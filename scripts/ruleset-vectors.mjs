@@ -16,8 +16,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FIXTURE = join(root, 'test', 'fixtures', 'ruleset-vectors.json');
 const require = createRequire(import.meta.url);
 
-const V = (kind, column, value, ptype = '', nattype = '') => ({ kind, column, value, ptype, nattype });
-const cm = (column, values, ptype = '') => values.map((v) => V('communication_matrix', column, v, ptype));
+const V = (kind, column, value, ptype = '', nattype = '', optype = '') => (optype ? { kind, column, value, ptype, nattype, optype } : { kind, column, value, ptype, nattype });
+const cm = (column, values, ptype = '', optype = '') => values.map((v) => V('communication_matrix', column, v, ptype, '', optype));
 const nat = (column, values, nattype = '') => values.map((v) => V('nat_rules', column, v, '', nattype));
 
 const ADDR = ['ANY', 'any', ' ANY ', '10.1.0.0/24', '10.1.0.5/32', '10.1.0.5/24', '0.0.0.0/0', '255.255.255.255/32', '10.0.0.0/33', '10.0.0.0/-1', '10.0.0.0/', '/24', '10.0.0.5', '2001:db8::1', '2001:db8::/32', '2001:db8::1/128', '2001:db8::1/129', '::/0', '::1/128', '1::2::3/64', '1:2:3:4:5:6:7:8/64', '1:2:3:4:5:6:7:8:9/64', '1:2:3:4:5:6:7/64', '1:2:3:4::5:6:7:8/64', '1:2:3:4:5:6:7::/64', '::2:3:4:5:6:7:8/64', '1:2:3:4:5:6:7:8::/64', '1::2:3:4:5:6:7:8/64', '::/129', '::ffff:1.2.3.4/32', '1:2:3:4:5:6:1.2.3.4/96', '1:2:3:4:5:6:7:1.2.3.4/96', '12345::1/64', '1:2:3:4:5:6:7:8/0', 'fe80::1%eth0/64', '::ffff:1.2.3.4/96', '::ffff:1.2.3/96', 'g::1/64', '1:::2/64', ':1::2/64', '10.0.0.0/24, 10.1.0.0/24', '10.0.0.0/24;10.1.0.0/24', '10.0.0.0/24 10.1.0.0/24', '10.0.00.0/24', '010.0.0.0/24', '256.0.0.0/24', '10.0.0/24', '10.0.0.0.0/24', '10.0.0.0/024', '10.0.0.0/0024', '10.0.0.0/2a', 'host/24', 'a'.repeat(65), '10.0.0.0/8', '172.16.0.0/12', '192.168.1.1/32', '192.168.1.1/31'];
@@ -63,6 +63,10 @@ export function inputs() {
     out.push(...cm(col, ICMP, 'ICMP'), ...cm(col, ICMP, 'icmp'));
     for (const p of ['TCP', 'UDP', 'IPV4', 'SCTP', '']) out.push(...cm(col, ['', '8', 'ANY'], p));
   }
+  // IPv6 extension headers: p-option-type is the Next Header number, p-option-code the routing type (only with 43)
+  out.push(...cm('p-option-type', ['', 'ANY', 'any', '0', '43', '44', '60', '255', '256', '-1', 'x', ' 43 '], 'IPV6'), ...cm('p-option-type', ['43', ''], 'ipv6'));
+  for (const op of ['', '43', ' 43 ', '043', 'ANY', '44', '0x2b', 'x']) out.push(...cm('p-option-code', ['', '0', '255', '256', 'ANY', 'any', 'x', ' 1 '], 'IPV6', op));
+  for (const op of ['', '43', '8']) out.push(...cm('p-option-code', ['', '0', 'ANY'], 'ICMP', op), ...cm('p-option-code', ['0', ''], 'TCP', op), ...cm('p-option-code', ['0', ''], '', op));
   out.push(...cm('p-type', ENUM(P_TYPES)), ...cm('p-type', ['']));
   out.push(...cm('dir', ENUM(['UNI', 'BI', 'MC', 'BC'])), ...cm('dir', ['']));
   out.push(...cm('action', ENUM(['ACCEPT', 'ACCEPT_LOG', 'DENY', 'DENY_LOG', 'DENY_REDIRECT', 'REJECT', 'REJECT_LOG', 'INSPECT', 'LOG_ONLY'])), ...cm('action', ['']));
@@ -89,7 +93,10 @@ export function inputs() {
 export function verdict(R, v) {
   if (v.kind === 'any') return v.expect;
   const row = { id: v.kind === 'nat_rules' ? 'nat-1' : 'cm-1', [v.column]: v.value };
-  if (v.kind === 'communication_matrix') row['p-type'] = v.ptype;
+  if (v.kind === 'communication_matrix') {
+    row['p-type'] = v.ptype;
+    if (v.optype && v.column !== 'p-option-type') row['p-option-type'] = v.optype;
+  }
   else row['nat-type'] = v.nattype;
   if (v.column === 'p-type' || v.column === 'nat-type') row[v.column] = v.value;
   const problems = R.rowProblems(v.kind, row).filter((p) => p.column === v.column);

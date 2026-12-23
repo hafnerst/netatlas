@@ -746,9 +746,40 @@ function ospfMaskRefusal(model: Model, r: Relation, a: Adjacency): string {
  * simulation's own timer parameters (a device's `simulation:` block, the
  * simulation-wide values) are not read here.
  */
+/**
+ * The two ends' authentication of a routing relation (OSPF, IS-IS, BGP: `auth`, `auth-key`, `auth-key-id` and BGP's
+ * `ttl-security`, model/services.ts): '' when they agree, else why the adjacency or session is refused. Compared by
+ * the mode, the key's reference text and the key id — never a value (a key is a reference only). Not written on
+ * either end: none. One end's GTSM alone fails the session (the other sends with TTL 1, or drops TTL 255's replies).
+ * The simulation's Hellos and OPENs refuse by the same rule (sim/proto-routing.ts).
+ */
+export function authRefusal(r: Relation, protocol: string, a: string, b: string): string {
+  const side = (d: string): { mode: string; key: string; id: string } => ({ mode: (relParam(r, 'auth', d) || 'none').trim(), key: (relParam(r, 'auth-key', d) || '').trim(), id: (relParam(r, 'auth-key-id', d) || '').trim() });
+  const x = side(a);
+  const y = side(b);
+  const name = protocol === 'bgp' ? 'BGP' : protocol === 'isis' ? 'IS-IS' : 'OSPF';
+  const what = protocol === 'bgp' ? 'the session’s TCP segments are dropped' : 'their Hellos are discarded';
+  if (x.mode !== y.mode) return `${name} authentication mismatch: ${x.mode} on ${a}, ${y.mode} on ${b} — ${what}`;
+  if (x.mode !== 'none') {
+    if (!x.key || !y.key) return `${name} authentication ${x.mode} without a key on ${!x.key ? a : b} — ${what}`;
+    if (x.key !== y.key) return `${name} authentication mismatch: ${a} uses the key ${x.key}, ${b} ${y.key} — ${what}`;
+    if (x.id !== y.id) return `${name} authentication mismatch: key ID ${x.id || '(none)'} on ${a}, ${y.id || '(none)'} on ${b} — ${what}`;
+  }
+  if (protocol === 'bgp') {
+    const ga = relParam(r, 'ttl-security', a);
+    const gb = relParam(r, 'ttl-security', b);
+    if ((ga === undefined) !== (gb === undefined)) return `BGP TTL security (GTSM) on ${ga !== undefined ? a : b} only: the other end's packets arrive with a TTL it refuses — the session doesn't come up`;
+  }
+  return '';
+}
+
 export function adjacencyRefusal(model: Model, r: Relation, protocol: string, a: string, b: string): string {
   const da = model.index.devices.get(a);
   const db = model.index.devices.get(b);
+  if (protocol === 'ospf' || protocol === 'isis' || protocol === 'bgp') {
+    const au = authRefusal(r, protocol, a, b);
+    if (au) return au;
+  }
   if (protocol === 'ospf') {
     const x = ospfHelloParams(r, a);
     const y = ospfHelloParams(r, b);

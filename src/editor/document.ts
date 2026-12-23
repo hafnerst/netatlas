@@ -34,6 +34,8 @@ import { DEFAULT_YAML_LIMITS, YMap, YNode, YSeq, autoNode, boolNode, cloneNode, 
 import { stringifyYaml } from '../yaml/write';
 import { rawLayoutKeys, rawManualIds, writeLayout, writeManual, writeRouting } from './layout-section';
 import { keepTrivia, sameSet, setKey } from './tree';
+import * as SD from './settings-doc';
+import type { CustomRole, LocalUser, SettingValue } from '../model/settings-catalog';
 import { isGuest } from '../model/virtual';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
 import { DeviceLike, capabilities, layer3Option, deviceRoutingRole } from '../model/capabilities';
@@ -2364,6 +2366,46 @@ export class ModelDoc {
       }
       return rows.length;
     });
+  }
+
+  // ------------------------------------------------------------ device settings (editor/settings-doc.ts)
+
+  /** Set a setting on a device, a port or a profile, or with undefined reset it (one undo step). */
+  setSetting(t: SD.SettingsTarget, id: string, value: SettingValue | undefined): boolean {
+    return SD.setSetting(this, t, id, value);
+  }
+  /** Set a device's or port's profile list, in order (later wins). */
+  setProfiles(t: { device: string } | { device: string; iface: string }, ids: string[]): boolean {
+    return SD.setProfiles(this, t, ids);
+  }
+  addProfile(kind: 'config' | 'port', label: string, template?: YMap): string {
+    return SD.addProfile(this, kind, label, template);
+  }
+  duplicateProfile(kind: 'config' | 'port', id: string): string {
+    return SD.duplicateProfile(this, kind, id);
+  }
+  renameProfile(kind: 'config' | 'port', id: string, to: string): boolean {
+    return SD.renameProfile(this, kind, id, to);
+  }
+  /** Delete a profile and its references; returns the devices or ports that used it. */
+  removeProfile(kind: 'config' | 'port', id: string): string[] {
+    return SD.removeProfile(this, kind, id);
+  }
+  /** What applying a profile would change (Apply profile…'s preview). */
+  applyProfilePreview(kind: 'config' | 'port', id: string, targets: string[]): SD.ApplyChange[] {
+    return this.result.model ? SD.applyPreview(this.result.model, kind, id, targets) : [];
+  }
+  /** Apply a profile to devices or "device:port" targets (appended; one undo step); returns how many got it. */
+  applyProfile(kind: 'config' | 'port', id: string, targets: string[]): number {
+    return SD.applyProfile(this, kind, id, targets);
+  }
+  /** Add, replace (by name) or with null delete a local user of a device or a device profile. */
+  setUser(t: { device: string } | { profile: 'config'; id: string }, name: string, user: LocalUser | null): boolean {
+    return SD.setUser(this, t, name, user);
+  }
+  /** Add, replace or with null delete a custom role. */
+  setRole(id: string, role: CustomRole | null): boolean {
+    return SD.setRole(this, id, role);
   }
 
   /** A copied device's rows get new ids (ids are unique in the model). */

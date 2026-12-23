@@ -456,6 +456,41 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openBulkPorts(),
     },
     {
+      id: 'edit.profiles',
+      label: 'Configuration profiles…',
+      group: 'Find',
+      keywords: 'configuration profiles device port profile settings hardening starter template apply duplicate used by',
+      state: (app) => {
+        if (!app.session) return off('Open or create a model first');
+        return on('The model’s device profiles and port profiles: add, edit, duplicate, apply to devices or ports with a preview');
+      },
+      run: (app) => void app.openProfiles(),
+    },
+    {
+      id: 'edit.coverage',
+      label: 'Configuration coverage…',
+      group: 'Find',
+      keywords: 'configuration coverage not stated gaps devices categories settings missing filter groups nothing',
+      state: (app) => (app.session ? on('Devices × categories: how much of each device’s configuration the model states') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('coverage'),
+    },
+    {
+      id: 'edit.compare',
+      label: 'Compare device configurations…',
+      group: 'Find',
+      keywords: 'compare configuration two devices differences settings side by side diff',
+      state: (app) => (app.session ? on('Two devices’ effective settings side by side, with where each value comes from') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('compare'),
+    },
+    {
+      id: 'edit.roles',
+      label: 'Roles and users…',
+      group: 'Find',
+      keywords: 'roles users permissions local users admin operator auditor read-only secret reference password matrix custom role',
+      state: (app) => (app.session ? on('The role permission matrix, custom roles and each device’s local users (secrets only as references)') : off('Open or create a model first')),
+      run: (app) => void app.openProfiles('roles'),
+    },
+    {
       id: 'find.browse',
       label: 'Applications, VLANs and VRFs…',
       group: 'Find',

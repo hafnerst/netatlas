@@ -74,6 +74,100 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   path, the checks and the simulation alike. Non-IP frames pass. A
   switch's *Stateful* toggle is off by default. NAT rules stay refused on
   an L2 switch. Propose rows from relations… works for an L2 switch too.
+- **Device configuration.** A router, Layer 2 or Layer 3 switch or firewall
+  can carry its configuration: hostname and pre- and post-login banners,
+  management access, AAA, users and roles, time and logging, SNMP, discovery,
+  crypto, security, Layer 2 and Layer 3 settings, on the device and on each
+  port. Each of the 91 settings is defined once, with its value type and
+  range, the device classes it applies to, an explanation and an example
+  (FORMAT.md, *Device settings*, has the full table). A setting nobody wrote
+  has no value: it is never filled in with a default, and *absent* is not
+  *off*. The device and port forms have a **Configuration** card that shows
+  each setting as set here, inherited (and from where) or not stated, with a
+  badge on those the simulation uses.
+- **Configuration profiles.** Device profiles (`config_profiles`) and port
+  profiles (`port_profiles`) hold settings to share; a device or port lists
+  them in order, a later profile wins, and its own value wins over all of
+  them. A device-profile setting that does not apply to a device is skipped,
+  so one Hardening profile serves routers and switches. Starter profiles
+  (Hardening, Campus access switch, Core router, User port, Uplink, AP port,
+  Server port) are copied into the model to change. **Find → Configuration
+  profiles…** adds, duplicates, renames and deletes profiles and applies one
+  to devices or ports after a preview of what changes; **Bulk edit ports**
+  sets a port profile on many ports. **Find → Configuration coverage…**
+  shows per device and category what is stated, partly stated or missing,
+  and **Find → Compare device configurations…** sets devices side by side.
+- **Roles and users.** Six built-in roles (admin, network-engineer,
+  security-admin, operator, auditor, read-only) on a vocabulary of twelve
+  permissions; a custom role (`roles`) starts from one, adds or removes
+  permissions and carries vendor hints. Users are listed on a device or in a
+  device profile with their role and how they log in. **Find → Roles and
+  users…** shows them.
+- **Custom settings and vendor passthrough.** `custom_settings` defines your
+  own settings (ids `custom.<id>`), validated like the built-in ones;
+  `x-<vendor>` blocks on a device, port or profile carry vendor lines that
+  NetAtlas exports as written and does not validate.
+- **Secret references.** Every secret (a user's password, the enable secret,
+  SNMP communities and keys, AAA and NTP keys, routing-protocol keys) is a
+  reference such as `vault:net/netadmin` or `env:NAME`, never the secret
+  itself. A literal secret is an error, is not kept and is never exported.
+  Banners and passthrough text that look like they hold a secret are warned
+  about.
+- **Hardening checks.** The settings follow the common hardening guides
+  (CIS, DISA STIG, NSA, BSI), and validation warns about what they warn
+  about: users without anyone who may manage users, SSH on without a way
+  to log in, a single syslog, NTP or AAA server, SNMPv3 without privacy, a
+  read-write community, local login before the AAA servers, PortFast on an
+  uplink, a management interface or VRF that does not exist. New
+  consistency checks: `management-acl-outside` (an input row that admits
+  management from outside `management.allowed_networks`),
+  `management-in-band` (a device with VRFs managed in-band) and
+  `firewall-routing` (a firewall that runs a routing protocol).
+- **VLAN 1 hygiene.** On a switch configured with settings, an access port
+  in VLAN 1, a trunk with native VLAN 1, the management interface in VLAN 1
+  or unused ports parked in VLAN 1 are warnings (the check `vlan1-in-use`).
+- **Filter-group kinds.** A filter group may say which traffic it filters
+  with `kind`: `global`, `vlan` and `port` on switches (VLAN ACLs and port
+  ACLs), `forward` for routed transit traffic, `input` (also called
+  `control-plane`) for traffic to the device itself and `output` for
+  traffic it sends. Bindings name ports, VLANs (also ranges) or interfaces
+  with `dir: in | out | both`; the policy card suggests the device's own
+  and marks those that exist. A binding that names nothing of the device
+  matches nothing (the info `filter-binding-unknown`), and a group that
+  filters nothing is a warning (`filter-group-nothing`). Input and output
+  groups have their own default action. Trace path, the checks and the
+  simulation apply every kind.
+- **Routing-protocol authentication.** OSPF, IS-IS and BGP relations and
+  VRRP groups take an authentication mode, a key as a secret reference and
+  a key ID where the protocol has one; BGP also GTSM (`ttl-security`). Both
+  ends must agree, compared by the reference's text, never a key: otherwise
+  the adjacency or session does not come up, in Trace path and in the
+  simulation alike, VRRP members that disagree each become master, and the
+  check `routing-auth-mismatch` names the pair. The device export writes the
+  settings with the key's reference.
+- **IPv6 extension headers in rules.** A row with `p-type: IPV6` can match an
+  extension header by its Next Header number in `p-option-type` (0
+  hop-by-hop, 43 routing, 44 fragment, 60 destination options, 50 ESP, 51
+  AH) and, with 43, the routing header's type in `p-option-code` (0 for the
+  deprecated RH0). The simulation's packets carry their header chain and are
+  decided per packet; Trace path leaves such a row undecided. The `.xlsx`
+  and `.xlsm` exchange checks the new combinations.
+- **The simulation uses the configured settings** marked as simulated, and a
+  configured value wins over a simulation attribute: proxy ARP and ICMP
+  redirects (off unless configured: a router then answers ARP for what it
+  routes elsewhere, or tells a sender of the better next hop on its subnet
+  and forwards anyway; neither was simulated before), ICMP unreachables, gratuitous ARP sent and accepted
+  (on unless configured off), directed broadcasts, the spanning-tree mode,
+  bridge priority (also per VLAN), PortFast, BPDU guard and root guard, and
+  the number of ECMP paths. The simulation's parameters name where each
+  value came from (the device, a port or a profile). The spanning tree of
+  the static views elects the same root from the configured priority.
+- **The device export writes the configuration** (still `schema_version: 1`,
+  [docs/DEVICE-CONFIG.md](docs/DEVICE-CONFIG.md)): the effective settings by
+  category and per port after the profiles, the users with their secret references, the roles they
+  use with permissions and vendor hints, the vendor passthrough, a
+  `not_stated` list of what nobody wrote, the filter groups with their kind
+  and bindings, and the routing protocols' authentication.
 
 ### Changed
 
@@ -85,6 +179,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   with its rows.
 - A firewall's simulation attribute `default_action` (drop or reject) is
   renamed `deny_action`; `default_action` is now the policy's allow or deny.
+- A Layer 2 switch's policy can now filter per VLAN and per port
+  (filter-group kinds); a filter group without a `kind` filters transit
+  traffic at its interfaces or zones exactly as before, and a model without
+  input or output groups filters no traffic to or from a device.
+- A device setting the simulation uses wins over the simulation attribute
+  of the same meaning (`bridge_priority`, `stp_edge`, `max_paths` …), which
+  still applies where no setting is written.
 
 ### Upgrading from 0.1.12
 

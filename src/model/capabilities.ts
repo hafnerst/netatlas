@@ -65,6 +65,8 @@ export interface Capabilities {
   needsPortPairs: boolean;
   /** may have management interfaces kept out of the data path */
   managementInterfaces: boolean;
+  /** the device class of the settings catalog (model/settings-catalog.ts): a router, a Layer 3 or a Layer 2 switch; null: no catalog settings */
+  settingsClass: 'l2switch' | 'l3switch' | 'router' | 'firewall' | null;
   /** a firewall's policy (its communication matrix, sessions; without one: not evaluated) */
   firewallPolicy: boolean;
   /** an IDS/IPS's inspection (latency, fail open / closed) */
@@ -114,6 +116,7 @@ const NONE: Capabilities = {
   loadBalancing: false,
   needsPortPairs: false,
   managementInterfaces: false,
+  settingsClass: null,
   firewallPolicy: false,
   inspection: false,
   monitoring: false,
@@ -157,14 +160,14 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
   const mode = modeOf(d);
   switch (t.behaviour) {
     case 'router':
-      return d.wireless ? { ...ROUTER, wirelessAccess: true } : { ...ROUTER };
+      return d.wireless ? { ...ROUTER, wirelessAccess: true, settingsClass: 'router' } : { ...ROUTER, settingsClass: 'router' };
     case 'switch':
       // a Layer 2 switch has a management address and static routes, and routes nothing; "Supports Layer 3" makes it route
-      return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true };
+      return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true, settingsClass: 'l3switch' } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true, settingsClass: 'l2switch' };
     case 'firewall':
       return mode === 'transparent'
-        ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true }
-        : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true };
+        ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true, settingsClass: 'firewall' }
+        : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true, settingsClass: 'firewall' };
     case 'access_point':
       // (its management address may have its default gateway, as a Layer 2 switch's may: it routes nothing)
       return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true };

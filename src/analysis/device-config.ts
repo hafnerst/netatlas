@@ -25,6 +25,7 @@
  */
 import { compareAddr, comparePrefix } from './ipmath';
 import { deviceRulesetFeatures } from './device-config-rulesets';
+import { deviceSettingsBlock } from './device-config-settings';
 import { relParam } from './routing';
 import { vlanIds, vlanRangesText } from '../model/derive';
 import { parsePrefix } from '../model/ip';
@@ -43,6 +44,8 @@ export type DcValue = string | number | boolean | DcValue[] | DcObj;
 /** An ordered mapping: its entries are written in this order. */
 export interface DcObj {
   entries: Array<[string, DcValue]>;
+  /** a comment after an entry's key, by key (the settings' origins; written as "# …") */
+  notes?: Map<string, string>;
 }
 
 /** One finding: what it is about, and why it matters. */
@@ -77,6 +80,8 @@ export interface DeviceConfigOptions {
   /** the validation errors that touch this device, as sentences: any of them blocks the export */
   errors?: string[];
   features?: FeatureProvider;
+  /** write where each setting's value comes from (a profile, the device, the port) as a comment */
+  origins?: boolean;
 }
 
 /** An ordered mapping from entries; an entry whose value is undefined is left out. */
@@ -361,7 +366,14 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
   for (const i of dev.logical) if (i.type === 'vnic' || i.type === 'veth' || i.type === 'bridge') notRep.push({ what: `interfaces.${i.id}`, why: `a ${i.type} interface belongs to virtualization, which is not part of the document` });
   const exported = logical.filter((i) => i.type !== 'vnic' && i.type !== 'veth');
   const defs = model.services;
+  const settings = deviceSettingsBlock(model, dev, !!opts.origins);
   const interfaces = physical.map((i) => interfaceEntry(model, dev, i, true, defs, notRep)).concat(exported.map((i) => interfaceEntry(model, dev, i, false, defs, notRep)));
+  // each interface's effective settings and passthrough (after its own keys)
+  for (const io of interfaces) {
+    const idE = io.entries.find((e) => e[0] === 'id');
+    const more = idE ? settings.interfaces.get(String(idE[1])) : undefined;
+    if (more) io.entries.push(...more);
+  }
 
   const vlanSet = new Set<number>();
   for (const i of physical.concat(exported)) {
@@ -430,7 +442,9 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     ['protocols', protocols],
     ['services', svc.length ? obj(svc) : undefined],
   ];
+  for (const e of settings.entries) if (e[0] !== 'not_stated') top.push(e);
   for (const e of feat.entries) top.push(e);
+  for (const e of settings.entries) if (e[0] === 'not_stated') top.push(e);
   top.push(['not_represented', notRepresented.length ? notRepresented.map((f) => obj([['what', f.what], ['why', f.why]])) : undefined]);
   return { device: dev.id, config: obj(top), blockers: [], notRepresented };
 }
@@ -443,10 +457,28 @@ export function dcPlain(v: DcValue): unknown {
 }
 
 /**
- * The messages of the errors that are about one device: an issue's path starts with `devices.<id>` (a device id may
- * contain dots, so the longest device id that fits the path owns it).
+ * The paths outside `devices.<id>` whose errors are about a device too: the device and port profiles it uses and the
+ * roles of its users. An error there (a secret written as text in a profile's user or passthrough, which validation
+ * does not keep) would otherwise leave the export to go on without it.
  */
-export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: string; message: string }>, deviceIds: readonly string[], id: string): string[] {
+export function deviceErrorScopes(model: Model, dev: Device): string[] {
+  const out = new Set<string>();
+  for (const p of dev.profiles || []) out.add('config_profiles.' + p);
+  for (const i of [...dev.interfaces, ...dev.logical]) for (const p of i.profiles || []) out.add('port_profiles.' + p);
+  for (const pid of dev.profiles || []) {
+    const p = model.configProfiles.find((x) => x.id === pid);
+    for (const u of (p && p.users) || []) out.add('roles.' + u.role);
+  }
+  for (const u of dev.users || []) out.add('roles.' + u.role);
+  return Array.from(out).sort();
+}
+
+/**
+ * The messages of the errors that are about one device: an issue's path starts with `devices.<id>` (a device id may
+ * contain dots, so the longest device id that fits the path owns it), or with one of `scopes`
+ * (`deviceErrorScopes`: the profiles and roles it uses).
+ */
+export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: string; message: string }>, deviceIds: readonly string[], id: string, scopes: readonly string[] = []): string[] {
   const owner = (path: string): string | null => {
     let best: string | null = null;
     for (const d of deviceIds) {
@@ -455,5 +487,6 @@ export function deviceErrors(issues: ReadonlyArray<{ severity: string; path: str
     }
     return best;
   };
-  return issues.filter((x) => x.severity === 'error' && owner(x.path) === id).map((x) => `${x.path}: ${x.message}`);
+  const scoped = (path: string): boolean => scopes.some((p) => path === p || path.indexOf(p + '.') === 0 || path.indexOf(p + '[') === 0);
+  return issues.filter((x) => x.severity === 'error' && (owner(x.path) === id || scoped(x.path))).map((x) => `${x.path}: ${x.message}`);
 }

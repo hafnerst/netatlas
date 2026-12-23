@@ -16,6 +16,13 @@
 # bindings, the services, and both rulesets in the order they are written.
 # Labels, attributes and secrets are not in it.
 #
+# edge1 also shows the device settings: a Hardening and a Core router
+# profile from the starter templates, a port profile for the WAN port, a few
+# values written on the device itself (the device's own value wins over a
+# profile's), a banner and one user whose password is only a reference to a
+# vault. The export writes the effective values, and lists what the model
+# does not state under not_stated.
+#
 # The rules are not a simulation of the firewall's every case: Analyze and
 # the simulation evaluate the fields they understand and say what they do
 # not (docs/FORMAT.md, "Rulesets").
@@ -26,6 +33,51 @@ networks:
   - {id: lan10, label: Staff LAN, cidr: 10.1.10.0/24, vlan: 10}
   - {id: lan20, label: Guest LAN, cidr: 10.1.20.0/24, vlan: 20}
   - {id: dmz, label: DMZ, cidr: 10.1.30.0/24}
+config_profiles:
+  - id: hardening
+    label: Hardening
+    settings:
+      management:
+        ssh: true
+        ssh_version: "2"
+        telnet: false
+        http: false
+        https: true
+        console_timeout: 10
+        vty_timeout: 10
+        session_limit: 4
+        ssh_auth_retries: 3
+        aux_port: false
+        tcp_keepalives: true
+      users: {password_min_length: 12, password_complexity: true, password_hash: strongest, lockout_attempts: 5, lockout_time: 900}
+      logging: {config_changes: true, login_events: true, syslog_severity: informational, timestamps: datetime-ms}
+      snmp: {version: v3}
+      crypto:
+        ssh_host_key_type: ed25519
+        ssh_ciphers: [aes256-gcm, chacha20-poly1305]
+        ssh_kex: [curve25519-sha256]
+        ssh_macs: [hmac-sha2-256-etm]
+        tls_min_version: "1.2"
+      security:
+        directed_broadcast: false
+        proxy_arp: false
+        icmp_redirects: false
+        source_routing: false
+        ip_options: drop
+        icmp_mask_reply: false
+        ipv6_rh0_drop: true
+        gratuitous_arp_accept: false
+      discovery: {cdp: false}
+  - id: core-router
+    label: Core router
+    settings:
+      l3: {ip_routing: true, ipv6_unicast_routing: true, ecmp_max_paths: 4}
+      security: {urpf: loose, icmp_unreachables: true}
+port_profiles:
+  - id: wan-port
+    label: WAN port
+    settings:
+      security: {urpf: strict, icmp_unreachables: false}
 devices:
   - id: isp
     label: Provider
@@ -40,11 +92,21 @@ devices:
     type: router
     role: border
     router_id: lo0
+    profiles: [hardening, core-router]
+    settings:
+      system: {domain_name: example.net, timezone: Europe/Berlin, contact: noc@example.net}
+      management:
+        banner_pre_login: "Authorized access only."
+        allowed_networks: [10.1.30.0/24]
+        console_timeout: 5
+      logging: {syslog_servers: [10.1.30.10, 10.1.30.11]}
+    users:
+      - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
     protocols:
       ospf: {process: 1}
       vrrp: {}
     interfaces:
-      - {id: Gi0/0, ip: 198.51.100.2/30, mtu: 1500, admin_state: up}
+      - {id: Gi0/0, ip: 198.51.100.2/30, mtu: 1500, admin_state: up, profiles: [wan-port]}
       - {id: Gi0/1, admin_state: up}
       - {id: Gi0/2, ip: 10.0.0.1/30, admin_state: up}
       - {id: Gi0/3, ip: 10.1.30.1/24, admin_state: up}

@@ -23,11 +23,13 @@
  */
 import { IpAddr, parseAddress, parsePrefix } from './ip';
 import { simProfile } from './sim-profiles';
+import { isSecretRef } from './settings-catalog';
 import { relationDevices } from './types';
 import type { Device, Interface, Model, Relation, RouterIdValue, ServiceConfig } from './types';
 
-export type ParamType = 'int' | 'text' | 'ipv4' | 'address' | 'enum' | 'area' | 'net';
-export const PARAM_TYPES: readonly ParamType[] = ['int', 'text', 'ipv4', 'address', 'enum', 'area', 'net'];
+/** (secret: a secret reference only, never the secret itself — model/settings-catalog.ts isSecretRef; a literal is an error and never exported) */
+export type ParamType = 'int' | 'text' | 'ipv4' | 'address' | 'enum' | 'area' | 'net' | 'secret';
+export const PARAM_TYPES: readonly ParamType[] = ['int', 'text', 'ipv4', 'address', 'enum', 'area', 'net', 'secret'];
 export type ParamScope = 'device' | 'interface' | 'endpoint';
 export const PARAM_SCOPES: readonly ParamScope[] = ['device', 'interface', 'endpoint'];
 
@@ -80,6 +82,21 @@ export interface ServiceDef {
 
 const int = (key: string, label: string, scope: ParamScope, min: number, max: number, extra: Partial<ParamDef> = {}): ParamDef => ({ key, label, type: 'int', scope, min, max, ...extra });
 
+/**
+ * A protocol's authentication (decision of 2026-12-22): its mode, the key as a secret reference, the key id where the
+ * protocol has one. Both ends must agree, compared by the reference text, never a value (analysis/routing.ts
+ * authRefusal: an adjacency or session refused otherwise).
+ */
+export const AUTH_KEYS = ['auth', 'auth-key', 'auth-key-id'] as const;
+const AUTH = (scope: ParamScope, modes: string[], keyIdMax: number | null, what: string): ParamDef[] => {
+  const out: ParamDef[] = [
+    { key: 'auth', label: 'Authentication', type: 'enum', scope, values: ['none'].concat(modes), help: `How ${what} are authenticated; both ends must use the same.` },
+    { key: 'auth-key', label: 'Authentication key', type: 'secret', scope, help: 'A secret reference (vault:<path> …), never the key itself; both ends name the same.' },
+  ];
+  if (keyIdMax !== null) out.push(int('auth-key-id', 'Key ID', scope, keyIdMax === 255 ? 1 : 0, keyIdMax, { help: 'The key’s number; both ends must use the same.' }));
+  return out;
+};
+
 /** Routing-protocol endpoint parameters the path tracer reads (per adjacency). */
 const COST = (max: number, help: string): ParamDef => int('cost', 'Cost', 'endpoint', 1, max, { help, basic: true });
 const DISTANCE: ParamDef = int('distance', 'Administrative distance', 'endpoint', 1, 255, { help: 'Of the routes learned over it (without it: the default).' });
@@ -96,6 +113,8 @@ const fhrp = (id: string, label: string, groupMax: number, groupMin: number, pri
     { key: 'virtual_ip', label: 'Virtual IP', type: 'address', scope: 'interface', required: true, help: 'The gateway address the group shares, in the interface’s subnet.' },
     { key: 'virtual_ipv6', label: 'Virtual IPv6', type: 'address', scope: 'interface', help: 'A second virtual address, for a dual-stack group (VRRPv3).' },
     int('priority', 'Priority', 'interface', 0, prioMax, { dflt: '100', help: 'The member with the highest priority is active.' }),
+    // (VRRPv2's authentication, RFC 2338: VRRPv3 has none; a member ignores advertisements that fail it)
+    ...(id === 'vrrp' ? AUTH('interface', ['text', 'md5'], null, 'its advertisements') : []),
   ],
 });
 
@@ -113,6 +132,8 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
       int('keepalive', 'Keepalive (s)', 'endpoint', 1, 21845, { basic: true, help: 'At most a third of the negotiated hold time is used.' }),
       { key: 'rr-client', label: 'Route-reflector client', type: 'enum', scope: 'endpoint', values: ['true', 'false'], help: 'true on the reflector: the other end is its client (iBGP, RFC 4456).', applies: (m, r) => !bgpExternal(m, r) },
       { key: 'cluster-id', label: 'Cluster ID', type: 'text', scope: 'endpoint', help: 'On the reflector: its cluster, a dotted quad or a number (default: its router ID).', applies: (m, r) => !bgpExternal(m, r) },
+      ...AUTH('endpoint', ['md5', 'tcp-ao'], 255, 'the session’s TCP segments (TCP MD5, RFC 2385; TCP-AO, RFC 5925)'),
+      int('ttl-security', 'TTL security (GTSM)', 'endpoint', 1, 254, { help: 'RFC 5082: packets from further than this many hops are dropped; both ends set it.' }),
       DISTANCE,
     ],
   },
@@ -130,6 +151,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
       int('hello', 'Hello interval (s)', 'endpoint', 1, 65535),
       int('dead', 'Dead interval (s)', 'endpoint', 1, 65535),
       COST(65535, 'The interface cost (without it: 100 Mbit/s ÷ the link speed, at least 1).'),
+      ...AUTH('endpoint', ['simple', 'md5', 'hmac-sha-1', 'hmac-sha-256', 'hmac-sha-384', 'hmac-sha-512'], 255, 'its packets (RFC 2328 Appendix D, RFC 5709)'),
       DISTANCE,
     ],
   },
@@ -143,6 +165,7 @@ export const BUILTIN_SERVICES: readonly ServiceDef[] = [
       { key: 'net', label: 'NET (system ID)', type: 'net', scope: 'device', required: true, help: 'e.g. 49.0001.1921.6800.1001.00: area, system ID, selector 00.' },
       { key: 'level', label: 'Level', type: 'enum', scope: 'device', values: ['level-1', 'level-2', 'level-1-2'], dflt: 'level-2' },
       COST(16777215, 'The interface metric (without it: 10).'),
+      ...AUTH('endpoint', ['simple', 'md5', 'hmac-sha-1', 'hmac-sha-256', 'hmac-sha-384', 'hmac-sha-512'], 65535, 'its Hellos (RFC 5304, RFC 5310)'),
       DISTANCE,
     ],
   },
@@ -232,6 +255,8 @@ export function paramProblem(p: ParamDef, text: string): string {
       return (p.values || []).indexOf(t) >= 0 ? '' : `${p.label} must be one of ${(p.values || []).join(', ')}`;
     case 'area':
       return /^[0-9]+$/.test(t) || (/^[0-9]+(\.[0-9]+){3}$/.test(t) && !!parseAddress(t)) ? '' : `${p.label} must be a number or a dotted area id such as 0.0.0.1`;
+    case 'secret':
+      return isSecretRef(t) ? '' : `${p.label} must be a secret reference (vault:<path>, env:<name> …), never the secret itself: a literal is not stored or exported`;
     case 'net':
       return NET_RE.test(t) ? '' : `${p.label} must be a NET such as 49.0001.1921.6800.1001.00 (area, a 6-byte system ID in three groups of four hex digits, selector 00)`;
     default:

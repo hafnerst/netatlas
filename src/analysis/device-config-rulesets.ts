@@ -22,6 +22,7 @@
  * filled in (not evaluated), host bits in a prefix, and a row the simulation
  * does not take (`matchingGaps`).
  */
+import { groupsFilteringNothing } from './checks-rulesets';
 import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
 import { rulesetCtx } from '../model/ruleset-ctx';
 import type { Device, Model } from '../model/types';
@@ -34,7 +35,9 @@ export interface RulesetFeatureInput {
     defaultAction?: string;
     stateful?: boolean;
     zones: ReadonlyArray<{ name: string; interfaces: readonly string[] }>;
-    filterGroups: ReadonlyArray<{ name: string; bind: ReadonlyArray<{ at: string; dir: string }> }>;
+    filterGroups: ReadonlyArray<{ name: string; kind?: string; defaultAction?: string; bind: ReadonlyArray<{ at: string; dir: string }> }>;
+    /** the groups whose bindings all name nothing of the device (checks-rulesets.ts groupsFilteringNothing) */
+    filtersNothing?: readonly string[];
   };
   /** the NAT feature, when the device has one */
   nat?: { enabled?: boolean; inside: readonly string[]; outside: readonly string[] };
@@ -78,9 +81,11 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
         ['default_action', p.defaultAction],
         ['stateful', p.stateful],
         ['zones', p.zones.length ? p.zones.map((z) => pairs([['name', z.name], ['interfaces', z.interfaces.slice().sort()]])) : undefined],
-        ['filter_groups', p.filterGroups.length ? p.filterGroups.map((g) => pairs([['name', g.name], ['bind', g.bind.map((b) => pairs([['at', b.at], ['dir', b.dir]]))]])) : undefined],
+        ['filter_groups', p.filterGroups.length ? p.filterGroups.map((g) => pairs([['name', g.name], ['kind', g.kind], ['default_action', g.defaultAction], ['bind', g.bind.length ? g.bind.map((b) => pairs([['at', b.at], ['dir', b.dir]])) : undefined]])) : undefined],
       ]),
     ]);
+    // a group whose bindings name nothing filters nothing: said, so a hardening review sees it (it-security)
+    for (const name of p.filtersNothing || []) notRepresented.push({ what: `policy.filter_groups.${name}`, why: 'none of its bindings names a port, interface, zone or VLAN of the device: it filters nothing (exported as written)' });
   } else if (cm.length) blockers.push({ what: 'communication_matrix', why: 'the device has communication matrix rows but no ACL / firewall feature that owns them' });
   const n = input.nat;
   if (n) {
@@ -129,7 +134,7 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
   const pol = dev.policy;
   const ctx = rulesetCtx(model, dev);
   const out = rulesetFeatures({
-    policy: pol ? { enabled: pol.enabled, defaultAction: pol.defaultAction, stateful: pol.stateful, zones: pol.zones, filterGroups: pol.filterGroups } : undefined,
+    policy: pol ? { enabled: pol.enabled, defaultAction: pol.defaultAction, stateful: pol.stateful, zones: pol.zones, filterGroups: pol.filterGroups, filtersNothing: groupsFilteringNothing(dev).map((x) => x.group.name) } : undefined,
     nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, inside: list(nat.values.inside), outside: list(nat.values.outside) } : undefined,
     rows: { communication_matrix: dev.commMatrix || [], nat_rules: dev.natRules || [] },
     allIds,

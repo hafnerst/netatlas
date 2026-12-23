@@ -11,6 +11,8 @@ import type { Model } from './types';
 
 /** keys of the model itself that are no network facts (`showAttrs`: which attrs the diagram draws) */
 const TOP_SKIP = new Set(['layout', 'index', 'services', 'showAttrs']);
+/** keys of the model that are left out while empty (added after the fingerprints were pinned: a model without them keeps its fingerprint) */
+const EMPTY_SKIP = new Set(['configProfiles', 'portProfiles', 'customSettings', 'roles']);
 const cache = new WeakMap<Model, string>();
 
 /** A short identity of a model's fingerprint (two FNV-1a hashes, 16 hex digits): what an export names the model by. */
@@ -31,7 +33,7 @@ export function modelFingerprint(model: Model): string {
   if (known !== undefined) return known;
   const stack = new WeakSet<object>();
   const text = JSON.stringify(model, function (this: unknown, k: string, v: unknown): unknown {
-    if (this === model && TOP_SKIP.has(k)) return undefined;
+    if (this === model && (TOP_SKIP.has(k) || (EMPTY_SKIP.has(k) && Array.isArray(v) && v.length === 0))) return undefined;
     if (k === 'line') return undefined;
     if (typeof v === 'function') return undefined;
     if (typeof v === 'bigint') return v.toString();

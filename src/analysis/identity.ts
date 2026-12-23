@@ -26,6 +26,18 @@ export interface VirtualGateway {
   text: string;
   group?: number;
   priority?: number;
+  /** its authentication (VRRPv2: `auth` and `auth-key`) as "mode|key reference"; none: none */
+  auth?: string;
+}
+
+/**
+ * An FHRP member's authentication, as both elections compare it (fhrpAuth): "mode|key reference", undefined for none.
+ * Members whose authentication differs discard each other's advertisements (RFC 2338 §7.1), so each side elects its own
+ * master — the static election (trace.ts vipActives) and the simulation's (sim/proto-other.ts installFhrp) alike.
+ */
+export function fhrpAuth(values: ReadonlyMap<string, string>): string | undefined {
+  const mode = (values.get('auth') || 'none').trim();
+  return mode === 'none' ? undefined : `${mode}|${(values.get('auth-key') || '').trim()}`;
 }
 
 /** The interface parameters that hold a virtual gateway address. */
@@ -60,6 +72,8 @@ export function virtualGateways(model: Model): VirtualGateway[] {
           const vg: VirtualGateway = { service: s.id, device: d.id, iface: i.id, key, address: a, text: t };
           if (g !== undefined) vg.group = Number(g);
           if (p !== undefined) vg.priority = Number(p);
+          const au = fhrpAuth(s.values);
+          if (au !== undefined) vg.auth = au;
           out.push(vg);
         }
       }

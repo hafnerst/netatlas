@@ -246,6 +246,30 @@ const MANUAL: Section[] = [
     figures: [['ruleset-editor', 'The communication matrix of edge1 in edge-router.yaml in the ruleset editor: the search and filter bar, the rows with their ids and positions, and Apply.']],
   },
   {
+    id: 'device-settings',
+    title: 'Configure devices: settings, profiles, roles and users',
+    steps: [
+      'Select a device and open its **Configuration** card in the **Edit** tab. Its settings are in tabs (management, users, logging, SNMP, crypto, Layer 2, Layer 3 and others); **Search settings…** looks in every tab. Only the settings that suit the device’s kind are listed. Each row says where its value comes from: **Set here** (the device itself), **Inherited** (named with the profile it comes from) or **Not stated**. Nothing is filled in for you: a setting you never state stays *not stated*, which is not the same as off.',
+      'A physical port’s card has its own **Configuration** card for the settings of one port (PortFast, BPDU guard, port security, storm control …). The order, weakest first: the device’s profiles, the device, the port’s profiles, the port. Each card has a list of **Profiles**: add a profile, move one with **↑** and **↓** (a later profile wins over an earlier one) or remove it with **×**.',
+      '**Find → Configuration profiles…** lists the model’s device profiles and port profiles, what each one sets and which devices or ports use it. **Add profile…** starts an empty one or copies a starter (Hardening, Campus access switch, Core router, User port, Uplink, AP port, Server port): a starter states no addresses, VLAN numbers, names or secrets, and is a starting point to review, not a claim of compliance. Each profile has **Edit settings**, **Apply…**, **Duplicate**, **Rename** and **Delete**. **Delete** names the devices and ports that lose the profile and asks first.',
+      '**Apply…** on a profile lists the devices (or ports) it fits as tick boxes, and shows for each one what changes before anything is written. It adds the profile to the ones you tick; it never changes a value they state themselves.',
+      '**Bulk edit ports…** also has **Add a port profile**: tick the ports, choose the profile, check the preview and press **Apply**. Every kind of port is listed once the model has port profiles; the VLAN changes stay off for a port that does not bridge.',
+      '**Find → Configuration coverage…** shows every device against the categories of settings: how many of them it states (*3 of 12*) and a word for the result. Click a cell to list the settings that are still not stated. A last column names the **filter groups that filter nothing** (a group bound nowhere, or only to something that does not exist).',
+      '**Find → Compare device configurations…** compares two devices’ effective settings side by side, each value with the profile or card it comes from. Only the differences are shown at first; tick the box to show the equal ones too. A setting that does not suit one of the two devices is marked *not applicable*, never as a difference.',
+      '**Find → Roles and users…** opens the **Roles & users** sheet: a matrix of the built-in roles against the twelve permissions, **custom roles** (a base role plus the permissions you add or take away) and the **Users** table of a device or of a device profile. A user has a name, a role, an authentication method and a **secret**. A secret is only ever a *reference* to a store (`vault:…` and the like): a password typed in is refused with a message and never kept, in the model or in any export.',
+      'In a router’s, firewall’s or switch’s **ACL / firewall policy** card, each **filter group** has a **Kind**: for a switch *global*, *vlan*, *port* or *control-plane*; for a router or firewall *forward*, *input* or *output*. A *control-plane*, *input* or *output* group (traffic to or from the device itself) must state its **Default action**. Write each **binding** as free text: a port, a zone or a VLAN number. The suggestions list what the device has; a name that exists is marked, and any other text keeps a note, not an error (the model may name something that is added later). **Dir** is *in*, *out* or *both*; *input* and *output* groups have only one direction and do not offer it.',
+    ],
+    notes: [
+      'Every change on these cards and sheets is one step in **Edit → Undo**. A sheet redraws after its own actions: reopen it after an Undo done elsewhere.',
+      'Settings are *configuration only* unless the manual says that the path trace or the simulation acts on them: they are written to a device-configuration export and checked, not simulated.',
+      'Tables and VLAN maps among the settings are shown, not edited, in the card; the model’s file holds them.',
+    ],
+    figures: [
+      ['config-card', 'The Configuration card of edge1 in edge-router.yaml: its profiles in order, the search box, the tabs, and each setting marked Set here or Not stated (Inherited, with the profile’s name, on the tabs a profile fills).'],
+      ['profiles-window', 'The Profiles sheet of edge-router.yaml: each profile with what it sets, who uses it, and Edit settings, Apply…, Duplicate, Rename and Delete.'],
+    ],
+  },
+  {
     id: 'switches',
     title: 'Make a switch Layer 2 or Layer 3',
     steps: [
@@ -875,7 +899,7 @@ function supportSection(doc: Document): HTMLElement {
 /** The manual's topic groups, in reading order: each topic's id belongs to exactly one (test/help-groups.test.mjs). */
 export const MANUAL_GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'Basics', ids: ['open', 'save', 'model-link', 'views', 'theme', 'find', 'palette', 'focus', 'helpers'] },
-  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'protocols', 'switches', 'checks'] },
+  { title: 'Edit the model', ids: ['edit', 'connect', 'arrange', 'port-sides', 'routes', 'rulesets', 'device-settings', 'protocols', 'switches', 'checks'] },
   { title: 'Model format', ids: ['services', 'services-wifi', 'applications', 'ipv6', 'virtualization', 'device-model', 'interconnects', 'equipment', 'vpn-gateway', 'separation'] },
   { title: 'Analyze', ids: ['windows', 'saved-views', 'experiments', 'trace', 'results', 'addressing'] },
   { title: 'Simulate', ids: ['simulate', 'sim-layout', 'sim-pacing', 'sim-senders', 'sim-device', 'sim-tables', 'sim-test', 'sim-dhcp-dns', 'sim-virtual', 'sim-multicast', 'sim-apps', 'sim-time', 'sim-broadcast', 'sim-fail'] },

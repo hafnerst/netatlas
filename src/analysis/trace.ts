@@ -35,6 +35,7 @@
  * not modelled. Results are sorted by values, never by the order of the
  * file.
  */
+import { endPortVlans } from './net';
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
@@ -488,6 +489,17 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     if (w.destDev !== undefined && at.device !== w.destDev && !w.dnat) return stop('other-device', `${at.device} has ${w.destText} too: this path reaches ${at.device}, not ${w.destDev}`);
     const own = connectedIn(model, at.device, w.ctx).find((c) => compareAddr(c.addr, w.dest) === 0);
     hop.via = { kind: 'local', text: `${w.destText} is an address of ${at.device}${own ? ' (' + own.iface + ')' : ''}` };
+    // traffic to the device itself passes its input / control-plane groups where it arrives (decision 17)
+    if (before.length > 0 && at.ingress !== undefined) {
+      const why = hop.why as HopWhy;
+      const denied = networkPolicyDenied(w, d, at.ingress, '', hop.notes, { traffic: 'input' });
+      if (denied) {
+        hop.via = { kind: 'none', text: denied };
+        why.policy.push(denied);
+        why.stop = denied;
+        return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'denied', detail: denied } }];
+      }
+    }
     return [{ hops: before.concat(hop), end: own ? { kind: 'reached', device: at.device, iface: own.iface } : { kind: 'reached', device: at.device } }];
   }
   // only routers pass traffic on (the first hop sends its own)
@@ -594,6 +606,16 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
       w.redir = undefined;
       return redirectHops(w, hop, r, before, seen);
     }
+  } else if (before.length === 0) {
+    // what the source device sends itself passes its output groups where it leaves (decision 17)
+    const dev = model.index.devices.get(at.device) as Device;
+    const denied = networkPolicyDenied(w, dev, '', h.iface, hop.notes, { traffic: 'output' });
+    if (denied) {
+      hop.via = { kind: 'none', text: denied };
+      why.policy.push(denied);
+      why.stop = denied;
+      return [{ hops: before.concat(hop), end: { kind: 'stopped', device: at.device, reason: 'denied', detail: denied } }];
+    }
   }
   const target = h.gateway || w.dest;
   if (h.gateway) hop.gateway = formatAddr(h.gateway);
@@ -693,7 +715,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
   } else {
     const vlan = outNet ? vlanOfNet(model, outNet.net) : undefined;
     w.und = [];
-    const seg = l2Segment(model, w.ctx, { device: at.device, iface: h.iface }, { device: next.device, iface: next.iface }, vlan, (dev, inPort, outPort, notes) => crossDenied(w, dev, inPort, outPort, notes));
+    const seg = l2Segment(model, w.ctx, { device: at.device, iface: h.iface }, { device: next.device, iface: next.iface }, vlan, (dev, inPort, outPort, notes) => crossDenied(w, dev, inPort, outPort, notes, vlan));
     if (w.und.length) why.policyUndecided = (why.policyUndecided || []).concat(w.und);
     w.und = undefined;
     if (seg.kind === 'none' && seg.denied && w.redir) {
@@ -932,6 +954,33 @@ export function nextHopAnswer(model: Model, device: string, iface: string, gatew
  * over to the next. The group's relation (the redundancy relation one of
  * the member interfaces is an endpoint of) is marked with it.
  */
+/**
+ * The active members of a virtual address's group: one per authentication (fhrpAuth) — members whose authentication
+ * differs discard each other's advertisements, so each side elects its own (the simulation's installFhrp alike). In the
+ * election's order (priority, the address owner, then the primary address); only members that are up.
+ */
+export function vipActives(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null = null): VirtualGateway[] {
+  const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
+  const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
+  const primary = (g: VirtualGateway): IpAddr | undefined => (a.version === 4 ? own(g)[0] : undefined);
+  const live = virtualGateways(model)
+    .filter((g) => compareAddr(g.address, a) === 0 && g.device !== except && up(ctx, g.device, g.iface))
+    .sort((x, y) => {
+      const px = primary(x);
+      const py = primary(y);
+      return prio(y) - prio(x) || (px && py ? compareAddr(py, px) : 0) || cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface);
+    });
+  const seen = new Set<string>();
+  const out: VirtualGateway[] = [];
+  for (const g of live) {
+    const k = g.auth || '';
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(g);
+  }
+  return out;
+}
+
 export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): { holder: Holder; relation?: string; note: string } | null {
   const own = (g: VirtualGateway): IpAddr[] => connectedOf(model, g.device).filter((c) => c.iface === g.iface && c.addr.version === a.version).map((c) => c.addr);
   const prio = (g: VirtualGateway): number => ((g.service === 'vrrp' || g.service === 'carp') && own(g).some((x) => compareAddr(x, a) === 0) ? 255 : g.priority !== undefined ? g.priority : 100);
@@ -950,6 +999,8 @@ export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: stri
   const live = members.filter((g) => g.device !== except && up(ctx, g.device, g.iface));
   if (!live.length) return null;
   const h = live[0];
+  // members with another authentication discard its advertisements and elect their own (vipActives): said
+  const split = vipActives(model, a, ctx, except).filter((g) => g.device !== h.device || g.iface !== h.iface);
   const c = connectedOf(model, h.device).find((x) => x.iface === h.iface);
   const rel = model.relations
     .filter((r) => r.category === 'redundancy' && r.endpoints.some((e) => members.some((g) => g.device === e.device && (e.iface === undefined || e.iface === g.iface))))
@@ -959,7 +1010,7 @@ export function vipHolder(model: Model, a: IpAddr, ctx: RoutingCtx, except: stri
     h === first
       ? `${formatAddr(a)} is the virtual address of ${what}; the active member is ${h.device}`
       : `${formatAddr(a)} is the virtual address of ${what}; ${first.device} is down, ${h.device} has taken over`;
-  const out: { holder: Holder; relation?: string; note: string } = { holder: { device: h.device, iface: h.iface, vrf: c ? c.vrf : '', address: formatAddr(a) }, note };
+  const out: { holder: Holder; relation?: string; note: string } = { holder: { device: h.device, iface: h.iface, vrf: c ? c.vrf : '', address: formatAddr(a) }, note: split.length ? `${note}; ${split.map((g) => g.device).join(', ')} ${split.length === 1 ? 'is' : 'are'} active too (authentication mismatch: each side discards the other's advertisements)` : note };
   if (rel) out.relation = rel.id;
   return out;
 }
@@ -1222,7 +1273,7 @@ function crossing(dev: Device, inPort: string | undefined, outPort: string | und
 }
 
 /** A Layer 2 crossing the walk's traffic is not permitted: a filtering bridge's policy, a transparent firewall's or a Layer 2 switch's (the same engine as a routed hop's). */
-function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: string | undefined, notes: string[]): string | null {
+function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: string | undefined, notes: string[], vlan?: number): string | null {
   const c = capabilities(dev);
   if (inPort === undefined || outPort === undefined) return null;
   if (c.securityGateway) return policyDenied(w, dev, inPort, outPort, notes);
@@ -1230,7 +1281,17 @@ function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: 
   // (a router's or Layer 3 switch's policy applies to what it routes, not to what it bridges within a VLAN; a Layer 2
   // switch's to what it bridges, its ports as ingress and egress)
   if (!(c.firewallPolicy || filtersBridged(dev))) return null;
-  const r = networkPolicyDenied(w, dev, inPort, outPort, notes);
+  // (a switch bridges it, in its VLAN — an untagged frame's is its ingress port's: port and vlan groups; a transparent
+  // firewall's is no switch's bridging)
+  let v = vlan;
+  if (!v) {
+    const l = w.model.links.find((x) => (x.a.device === dev.id && x.a.iface === inPort) || (x.b.device === dev.id && x.b.iface === inPort));
+    if (l) {
+      const pv = endPortVlans(w.model, l, l.a.device === dev.id && l.a.iface === inPort ? l.a : l.b);
+      if (pv.untagged) v = pv.untagged;
+    }
+  }
+  const r = networkPolicyDenied(w, dev, inPort, outPort, notes, c.firewallPolicy ? {} : { bridged: true, inVlan: v || 1, outVlan: v || 1 });
   return r || (w.redir && w.redir.device === dev.id ? w.redir.text : null);
 }
 
@@ -1240,9 +1301,18 @@ function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: 
  * implicit one. Without a service, a decision that depends on one is said,
  * not guessed.
  */
-function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[]): string | null {
+function networkPolicyDenied(w: Walk, dev: Device, inIface: string, outIface: string, notes: string[], extra: Partial<PolicyFlow> = {}): string | null {
   if (!policyKind(w.model, dev)) return null;
-  const flow: PolicyFlow = { src: w.src, dst: w.dest, proto: w.svc ? (w.svc.proto as PolicyFlow['proto']) : 'other', inIface, outIface };
+  const flow: PolicyFlow = { src: w.src, dst: w.dest, proto: w.svc ? (w.svc.proto as PolicyFlow['proto']) : 'other', inIface, outIface, ...extra };
+  if (extra.traffic === 'input') delete flow.outIface;
+  if (extra.traffic === 'output') delete flow.inIface;
+  // (an SVI's VLAN: what a vlan group of a Layer 3 switch matches on routed traffic)
+  if (!extra.traffic && !extra.bridged) {
+    const iv = w.model.index.interfaces.get(ifaceKey(dev.id, inIface));
+    const ov = w.model.index.interfaces.get(ifaceKey(dev.id, outIface));
+    if (iv && iv.vlan !== undefined) flow.inVlan = iv.vlan;
+    if (ov && ov.vlan !== undefined) flow.outVlan = ov.vlan;
+  }
   if (w.svc && w.svc.proto !== 'icmp') flow.dport = w.svc.port;
   const d = policyDecision(w.model, dev, flow, !!w.svc || !!w.outer);
   if (!d) return null;

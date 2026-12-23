@@ -39,7 +39,8 @@ test('the complete router: nothing blocks, both rulesets are in, in the order th
   // interfaces: physical, then logical; speed and duplex from the cable end; the sub-interfaces with their VRRP group
   assert.deepEqual(c.interfaces.map((i) => i.id), ['Gi0/0', 'Gi0/1', 'Gi0/2', 'Gi0/3', 'lo0', 'Gi0/1.10', 'Gi0/1.20'], 'physical in natural order, then the logical ones by type');
   const wan = c.interfaces.find((i) => i.id === 'Gi0/0');
-  assert.deepEqual(wan, { id: 'Gi0/0', type: 'physical', admin_state: 'up', mtu: 1500, speed: '1G', duplex: 'full', addresses: ['198.51.100.2/30'] });
+  assert.deepEqual({ ...wan, settings: undefined }, { id: 'Gi0/0', type: 'physical', admin_state: 'up', mtu: 1500, speed: '1G', duplex: 'full', addresses: ['198.51.100.2/30'], settings: undefined });
+  assert.equal(wan.settings.security.urpf, 'strict', 'the port profile’s value (device default: loose)');
   const sub = c.interfaces.find((i) => i.id === 'Gi0/1.10');
   assert.deepEqual(sub.protocols, { vrrp: { group: 10, virtual_ip: '10.1.10.1', priority: 110 } });
   assert.deepEqual(sub.dhcp_relay, ['10.1.30.10']);
@@ -66,7 +67,7 @@ test('local references resolve, and no unrelated device, product metadata or sec
   // other devices appear only as the names a row uses (web1, lan10 …), never as objects of their own
   assert.doesNotMatch(text, /^\s*-?\s*id: (isp|edge2|sw1|pc1|guest1|web1)\s*$/m);
   assert.doesNotMatch(text, /Edge router|Provider|Staff PC|type: (server|endpoint|switch)\b/);
-  assert.doesNotMatch(text, /attrs|kind:|role:|label:|layout|simulation|hostname: edge2/);
+  assert.doesNotMatch(text, /attrs|kind:|role: border|label:|layout|simulation|hostname: edge2/);
   assert.ok(text.indexOf('description: staff reach the intranet') > 0, 'a row’s own description is the ruleset’s data and stays');
   assert.match(text, /^schema_version: 1\n/);
   assert.deepEqual(yaml.toPlain(yaml.parseYaml(text)), plain(r), 'it parses back to the same data');
@@ -135,7 +136,10 @@ test('the minimal access switch states only its ports: nothing absent is written
   const r = cfg(SWITCH(), 'acc1');
   assert.deepEqual(r.blockers, []);
   const c = plain(r);
-  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'interfaces', 'igmp_mld_snooping']);
+  assert.deepEqual(Object.keys(c), ['schema_version', 'id', 'type', 'vlans', 'interfaces', 'igmp_mld_snooping', 'not_stated']);
+  // what nobody wrote is listed by category, never written as a value (decision 3)
+  assert.ok(Object.keys(c.not_stated).length > 5 && Object.values(c.not_stated).every((x) => Array.isArray(x) && x.length > 0));
+  assert.ok(!('settings' in c) && c.not_stated.l2.includes('stp_mode') && !('security' in c.not_stated), 'Layer 3 security does not apply to a Layer 2 switch');
   assert.deepEqual(c.interfaces[0], { id: 'Gi1/0/1', type: 'physical', speed: '1G', duplex: 'auto', vlans: [10] }, 'port speed and duplex from the cable end');
   assert.deepEqual(c.interfaces[2], { id: 'Gi1/0/48', type: 'physical', vlans: [10, 20] });
   assert.equal(JSON.stringify(c).includes('hostname'), false);

@@ -107,6 +107,8 @@ export interface Pkt {
   len?: number;
   /** a fragment: its number (1-based) of how many it was cut into, its offset in bytes, and the whole packet's length (after the IP header) */
   frag?: { i: number; n: number; offset: number; whole: number };
+  /** IPv6: the extension headers it carries besides a fragment header (Next Header, a routing header's type); none: none */
+  ext?: Array<{ nh: number; rh?: number }>;
   /** an encapsulated packet (GRE, ESP …) and the header's name */
   inner?: Pkt;
   encap?: string;
