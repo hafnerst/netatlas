@@ -1713,10 +1713,12 @@ button.sp-bulk:disabled { cursor: default; }
 .sp-disc { display: flex; flex-direction: column; gap: 4px; }
 .sp-toggle { display: flex; align-items: center; gap: 2px; align-self: flex-start; min-height: 28px; padding: 2px 4px; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; border-radius: 6px; }
 .sp-toggle:hover { background: var(--accent-soft); }
-/* the summary stays on the toggle's one line, left-aligned like the Senders heading (UX2 R2-20); a narrow column cuts its end */
-.sp-toggle { max-width: 100%; text-align: left; white-space: nowrap; }
+/* the toggle's title and summary are left-aligned like the Senders heading (UX2 R2-20): the title keeps its line, the summary wraps beside it */
+.sp-toggle { max-width: 100%; text-align: left; align-items: baseline; }
 .sp-toggle > span { min-width: 0; }
-.sp-toggle > .sp-sum { overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+/* a flex item drops its leading space: the gap before " · n of m" is a margin (AGENTS.md) */
+.sp-toggle > .sp-sum { margin-left: 0.3em; font-weight: 400; }
+.sp-toggle > span:has(+ .sp-sum) { flex-shrink: 0; }
 .sim-test-form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; align-items: center; }
 .sim-test-form > label { font-size: 12.5px; }
 /* Send test: the source's state under From, across the form (its address, lease or why it can't send) */
