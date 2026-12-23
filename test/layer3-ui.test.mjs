@@ -64,7 +64,7 @@ test('A switch’s Layer 3 choice: the radios, no protocol list on a Layer 2 swi
     const d = await page.eval(`(() => { const i = document.getElementById('draft-protocol'); return Array.from(document.getElementById(i.getAttribute('list')).options).map((o) => o.value); })()`);
     assert.ok(d.length && d.indexOf('ospf') < 0 && d.indexOf('bgp') < 0 && d.indexOf('vrrp') < 0 && d.indexOf('lldp') >= 0, d.join(', '));
     const prob = await page.eval(`(() => { netatlas.editor.draft.values.protocol = 'ospf'; return netatlas.editor.draftProblems().protocol; })()`);
-    assert.equal(prob, 'ospf requires Layer 3: acc-sw is a Layer 2 switch (make it a Layer 3 switch first).');
+    assert.equal(prob, 'ospf requires Layer 3: acc-sw is a Layer 2 switch (make it a Layer 3 switch in its Edit tab first).');
     await page.eval(`netatlas.editor.cancelDraft(false), true`);
     // ticking it: the protocols can be enabled, the palette's command too
     await edit(page, 'device:acc-sw');
