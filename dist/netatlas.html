@@ -2862,7 +2862,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-colitem { font-size: 12px; }
 .rs-tools-main { align-items: center; }
 .rs-more { position: relative; display: inline-block; }
-.rs-more-menu { position: absolute; right: 0; top: 100%; z-index: 6; display: flex; flex-direction: column; gap: 2px; min-width: 150px; padding: 4px; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
+.rs-more-menu { position: absolute; right: 0; top: 100%; z-index: var(--z-menu); display: flex; flex-direction: column; gap: 2px; min-width: 150px; padding: 4px; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
 .rs-more-menu[hidden] { display: none; }
 .rs-more-menu button { text-align: left; }
 .rs-selbar { background: var(--accent-soft); border-radius: 6px; padding: 3px 6px; align-items: center; }
@@ -2871,11 +2871,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-grid { position: relative; }
 .rs-listed { margin-left: 6px; padding: 0 5px; border-radius: 8px; font-size: 10px; line-height: 14px; color: var(--text); background: var(--rg-2); border: 1px solid var(--border); flex: none; }
 .rs-fix { margin-left: 6px; padding: 0 6px; font-size: 10px; line-height: 15px; flex: none; border: 1px solid var(--warn); border-radius: 8px; background: var(--raised); color: var(--text); cursor: pointer; }
-.rs-cellmenu { position: absolute; z-index: 8; display: flex; flex-direction: column; gap: 2px; min-width: 150px; padding: 4px; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
-.rs-grid { position: relative; }
-.rs-listed { margin-left: 6px; padding: 0 5px; border-radius: 8px; font-size: 10px; line-height: 14px; color: var(--text); background: var(--rg-2); border: 1px solid var(--border); flex: none; }
-.rs-fix { margin-left: 6px; padding: 0 6px; font-size: 10px; line-height: 15px; flex: none; border: 1px solid var(--warn); border-radius: 8px; background: var(--raised); color: var(--text); cursor: pointer; }
-.rs-cellmenu { position: absolute; z-index: 8; display: flex; flex-direction: column; gap: 2px; min-width: 150px; padding: 4px; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
+.rs-cellmenu { position: absolute; z-index: var(--z-menu); display: flex; flex-direction: column; gap: 2px; min-width: 150px; padding: 4px; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); }
 /* the import review in the editor (ui/ruleset-review.ts) */
 .rs-review-box { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .rs-rv-bar, .rs-rv-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -95183,6 +95179,12 @@ this.focusCell();
 });
 d.addEventListener('mousedown', away, true);
 this.root.appendChild(menu);
+const mw = menu.offsetWidth;
+const mh = menu.offsetHeight;
+if (box.width && mw)
+menu.style.left = Math.max(0, Math.min(parseFloat(menu.style.left), box.width - mw - 4)) + 'px';
+if (box.height && mh)
+menu.style.top = Math.max(0, Math.min(parseFloat(menu.style.top), box.height - mh - 4)) + 'px';
 const first = menu.querySelector('button');
 if (first)
 first.focus();
