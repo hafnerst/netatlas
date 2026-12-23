@@ -1456,6 +1456,11 @@ function build(root: YNode | null, c: Ctx): Model | null {
       } else if (kind === 'group') {
         const n = groupNodes.get(id);
         if (n) base = { node: n, path: `groups.${id}` };
+      } else if (kind === 'host') {
+        // an entry of the host list, by its name
+        const l = get(top, 'hosts');
+        const i = l && l.kind === 'seq' ? l.items.findIndex((x) => x.kind === 'map' && scalarText(get(x, 'name') as YNode) === id) : -1;
+        if (l && l.kind === 'seq' && i >= 0) base = { node: l.items[i], path: `hosts[${i}]` };
       }
       if (!base) return null;
       if (!field) return base;

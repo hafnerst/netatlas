@@ -4,6 +4,8 @@
  * an address there to take it (the simulation's Engine.redirect and Trace path's redirectHops both stop otherwise).
  */
 import { ACTIONS, cellText, parseEnum } from '../model/ruleset';
+import { hostMark, sharedAddresses, sharedNamesText } from '../model/host-list';
+import { modelHostIndex } from '../model/ruleset-ctx';
 import { Device, Model, deviceInterfaces, ifaceKey } from '../model/types';
 import { vlanIds } from '../model/derive';
 import type { FilterGroup } from '../model/net-policy';
@@ -58,6 +60,36 @@ export const RULESET_CHECKS: CheckDef[] = [
     run(model: Model, emit) {
       for (const d of model.devices) {
         for (const x of groupsFilteringNothing(d)) emit({ message: `${d.id} filter group ${x.group.name}${x.group.kind ? ' (' + x.group.kind + ')' : ''} filters nothing on ${d.id}: none of its bindings (${x.group.bind.map((b) => b.at).join(', ')}) names ${x.group.kind === 'vlan' ? 'a VLAN' : 'a port, interface or zone'} of it`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `policy.filter_groups.${x.index}.bind` } });
+      }
+    },
+  },
+  {
+    id: 'host-address-shared',
+    severity: 'warning',
+    title: 'Two host names stand for one address',
+    reads: 'hosts: name, ip, aliases; communication_matrix, nat_rules: s-host, d-host and the address beside them',
+    run(model: Model, emit) {
+      const groups = sharedAddresses(modelHostIndex(model));
+      if (!groups.length) return;
+      // the place: the first rule cell that takes part, else the list entry
+      const ix = modelHostIndex(model);
+      const cells = new Map<string, { device: string; field: string }>();
+      const devices = new Map<string, Set<string>>();
+      for (const d of model.devices)
+        for (const [kind, rows] of [['communication_matrix', d.commMatrix], ['nat_rules', d.natRules]] as const)
+          (rows || []).forEach((row, k) => {
+            for (const col of ['s-host', 'd-host'] as const) {
+              const m = hostMark(kind, row, col, ix);
+              if (!m || !m.shared) continue;
+              if (!cells.has(m.shared.key)) cells.set(m.shared.key, { device: d.id, field: `${kind}.${k}.${col}` });
+              (devices.get(m.shared.key) || devices.set(m.shared.key, new Set()).get(m.shared.key)!).add(`device:${d.id}`);
+            }
+          });
+      for (const g of groups) {
+        const cell = cells.get(g.key);
+        const entry = model.hosts.findIndex((h) => g.names.some((n) => n.name === h.name));
+        const at = cell ? { ref: `device:${cell.device}`, field: cell.field } : { ref: `host:${entry < 0 ? '' : model.hosts[entry].name}`, field: 'ip' };
+        emit({ message: `${g.address} has ${g.names.length} names: ${sharedNamesText(g)}. Use one, or keep the others as aliases of the host`, refs: Array.from(devices.get(g.key) || []), at });
       }
     },
   },
