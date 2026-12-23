@@ -24,8 +24,8 @@
  *    and the data starts in row 3), and a status cell right of the table
  *    in row 1 (after one empty column), covered by a defined name.
  *  - Optional columns have a lighter header. List columns show an input
- *    message; a column can instead carry a custom-formula validation (the
- *    caller's fixed code) whose message is a warning, never a refusal.
+ *    message; `checks` are custom-formula validations (the caller's fixed
+ *    code) whose message is a warning, never a refusal.
  *  - A sheet can be protected (read-only, no password: a convenience, not
  *    protection).
  *  - With a VBA project (model/vba-project.ts) the workbook is
@@ -54,8 +54,6 @@ export interface SheetColumn {
   optional?: boolean;
   /** the input message of the column's dropdown (shown when a cell is selected) */
   prompt?: string;
-  /** a custom-formula validation instead of a dropdown: the formula (true = valid, relative to the first data cell; fixed code, never model text) and the warning shown otherwise */
-  validation?: { formula: string; title: string; message: string };
 }
 
 /** One merged cell of the band above the header: columns from..to (0-based, inclusive), its text and colour (1-5). */
@@ -80,6 +78,14 @@ export interface SheetWarning {
   formula: string;
 }
 
+/** A data validation that only warns (custom formula, TRUE = valid, relative to the range's top-left cell) with its own title and message. */
+export interface SheetCheck {
+  sqref: string;
+  formula: string;
+  title: string;
+  message: string;
+}
+
 export interface SheetSpec {
   /** at most 31 characters, none of []:*?/\ */
   name: string;
@@ -93,6 +99,8 @@ export interface SheetSpec {
   protect?: boolean;
   /** conditional-formatting warnings */
   warnings?: SheetWarning[];
+  /** warning-style custom data validations (the grammar columns; a cell with a dropdown has none) */
+  checks?: SheetCheck[];
   /** the rows below the header that keep dropdowns and warnings (default: the data rows, at least XLSX_LIST_ROWS) */
   formatRows?: number;
   /** the VBA code name of the sheet (a macro-enabled workbook ties it to its document module) */
@@ -315,14 +323,6 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
     const col = colName(c);
     const sq = `${col}${H + 1}:${col}${fmtLast}`;
     const prompt = cols[c].prompt ? ` showInputMessage="1" promptTitle="${attr(cols[c].header, 32)}" prompt="${attr(cols[c].prompt as string, 255)}"` : '';
-    const v = cols[c].validation;
-    if (v) {
-      if (cols[c].listName || cols[c].list) return { error: `The ${spec.name} sheet's column ${cols[c].header} has a dropdown and a formula check.` };
-      lists.push(
-        `<dataValidation type="custom" errorStyle="warning" allowBlank="1" showErrorMessage="1"${prompt} errorTitle="${attr(v.title, 32)}" error="${attr(v.message, 255)}" sqref="${sq}"><formula1>${xmlCode(v.formula)}</formula1></dataValidation>`,
-      );
-      continue;
-    }
     const open = `<dataValidation type="list" errorStyle="warning" allowBlank="1" showErrorMessage="1"${prompt} errorTitle="${attr(cols[c].header, 32)}"`;
     if (cols[c].listName) {
       if (!NAME_RE.test(cols[c].listName as string)) return { error: 'A dropdown names no valid defined name.' };
@@ -334,6 +334,10 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
     const joined = l.join(',');
     if (joined.length > MAX_LIST || l.some((v) => !v || /[,"]/.test(v))) return { error: `The list of the ${spec.name} sheet's column ${cols[c].header} is too long for a dropdown or holds a comma or a quote.` };
     lists.push(`${open} error="${attr(`Use one of: ${l.join(', ')}.`, 255)}" sqref="${sq}"><formula1>"${ooxmlText(joined)}"</formula1></dataValidation>`);
+  }
+  for (const k of spec.checks || []) {
+    if (!/^[A-Z]{1,3}[0-9]+:[A-Z]{1,3}[0-9]+$/.test(k.sqref)) throw new Error('a check range is no cell range');
+    lists.push(`<dataValidation type="custom" errorStyle="warning" allowBlank="1" showErrorMessage="1" errorTitle="${ooxmlText(k.title.slice(0, 32), true)}" error="${ooxmlText(k.message.slice(0, 255), true)}" sqref="${k.sqref}"><formula1>${xmlCode(k.formula)}</formula1></dataValidation>`);
   }
   if (lists.length) parts.push(`<dataValidations count="${lists.length}">${lists.join('')}</dataValidations>`);
   parts.push('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>');

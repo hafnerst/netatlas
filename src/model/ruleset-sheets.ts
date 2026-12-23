@@ -31,7 +31,8 @@ import { Device } from './types';
 import { csvFile, csvRoundTrips, CSV_LIMITS, parseCsv } from './rules-csv';
 import { ID_COLUMN, idCell, IdCellRead, isIdHeader, parseIdCell, parseScopeHeader, rowHash, scopeHeader, ScopeRead } from './sheet-ids';
 import { Cell, cellRef, Grid, readXlsx, XLSX_LIMITS } from './xlsx-read';
-import { BandCell, colName, SheetColumn, SheetSpec, SheetWarning, workbookBytes, XLSX_LIST_ROWS } from './xlsx-write';
+import { BandCell, colName, SheetCheck, SheetColumn, SheetSpec, SheetWarning, workbookBytes, XLSX_LIST_ROWS } from './xlsx-write';
+import { GRAMMAR_FORMULA, GRAMMAR_MESSAGE } from './sheet-formulas';
 import { documentModuleSource, vbaProjectBin } from './vba-project';
 
 /** A ruleset to export: its rows in authored order, and whether it is all of them. */
@@ -172,22 +173,24 @@ export const WORKBOOK_MODULE_CODE = [
  * The conditional-formatting warnings of a ruleset sheet: what formulas can check, built from the contract's
  * column layout (fixed code: never model text). An empty cell that should be filled in on a row that has
  * something (applicability as the contract's `applies`), a value of an enumerated column that is not in its
- * Defines list (case-insensitive, as import reads it), and a value in a field that does not apply. Address,
- * port and number grammar is the macro's (and the import's) job.
+ * Defines list (case-insensitive, as import reads it), a value in a field that does not apply, and the grammar
+ * of the address, port, ICMP and NAT cells (model/sheet-formulas.ts: IPv4 octets and prefix, the shape of an IPv6
+ * range, ports, ICMP 0-255), so a workbook without macros still marks them. Columns in the sheet's order
+ * (sheetColumns). `firstRow`: the sheet row of the first data row (SHEET_ROWS.data; the formulas are relative to it).
  */
-export function sheetWarnings(kind: RulesetKind, lastRow: number): SheetWarning[] {
+export function sheetWarnings(kind: RulesetKind, lastRow: number, firstRow: number = SHEET_ROWS.data): SheetWarning[] {
   const cols = sheetColumns(kind);
-  const R = SHEET_ROWS.data;
+  const r = String(firstRow);
   const at = (id: string): string => colName(cols.findIndex((c) => c.id === id));
-  const filled = `COUNTA($A${R}:$${colName(cols.length - 1)}${R})>0`;
-  const blank = (x: string): string => `LEN(TRIM(${x}${R}))=0`;
-  const some = (x: string): string => `LEN(TRIM(${x}${R}))>0`;
-  const is = (x: string, v: string): string => `UPPER(TRIM($${x}${R}))="${v}"`;
+  const filled = `COUNTA($A${r}:$${colName(cols.length - 1)}${r})>0`;
+  const blank = (x: string): string => `LEN(TRIM(${x}${r}))=0`;
+  const some = (x: string): string => `LEN(TRIM(${x}${r}))>0`;
+  const is = (x: string, v: string): string => `UPPER(TRIM($${x}${r}))="${v}"`;
   const out: SheetWarning[] = [];
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
     const x = colName(i);
-    const sqref = `${x}${R}:${x}${lastRow}`;
+    const sqref = `${x}${r}:${x}${lastRow}`;
     const add = (formula: string): void => {
       out.push({ sqref, formula });
     };
@@ -201,18 +204,42 @@ export function sheetWarnings(kind: RulesetKind, lastRow: number): SheetWarning[
       // ICMP: type and code; IPV6: an extension header's Next Header, and with 43 the routing header's type
       if (c.id === 'p-option-type') applies = `OR(${is(p, 'ICMP')},${is(p, 'IPV6')})`;
       if (c.id === 'p-option-code') {
-        applies = `OR(${is(p, 'ICMP')},AND(${is(p, 'IPV6')},TRIM($${at('p-option-type')}${R})="43"))`;
+        applies = `OR(${is(p, 'ICMP')},AND(${is(p, 'IPV6')},TRIM($${at('p-option-type')}${r})="43"))`;
         harmless = `AND(${is(p, 'IPV6')},${is(x, 'ANY')})`;
       }
       if (c.id === 'p-option-type' || c.id === 'p-option-code') optionalEmpty = is(p, 'IPV6');
-      if (c.id === 's-port' || c.id === 'd-port') applies = `OR(LEN(TRIM($${p}${R}))=0,COUNTIF(${definesName('p-type')},TRIM($${p}${R}))=0,${is(p, 'TCP')},${is(p, 'UDP')},${is(p, 'SCTP')})`;
+      if (c.id === 's-port' || c.id === 'd-port') applies = `OR(LEN(TRIM($${p}${r}))=0,COUNTIF(${definesName('p-type')},TRIM($${p}${r}))=0,${is(p, 'TCP')},${is(p, 'UDP')},${is(p, 'SCTP')})`;
     } else if (c.id === 'nat-port' || c.id === 'translation-port') applies = `NOT(${is(at('nat-type'), 'SNAT')})`;
     // an SNAT's nat-ip may stay empty (a PAT, decided against the model on import): no formula warning then
     const emptyOk = kind === 'nat_rules' && c.id === 'nat-ip' ? `NOT(${is(at('nat-type'), 'SNAT')})` : null;
     if (c.empty === 'warn') add(`AND(${[filled, blank(x)].concat(applies ? [applies] : [], emptyOk ? [emptyOk] : [], optionalEmpty ? [`NOT(${optionalEmpty})`] : []).join(',')})`);
     if (applies) add(`AND(${[some(x), `NOT(${applies})`].concat(harmless ? [`NOT(${harmless})`] : []).join(',')})`);
-    if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}${R}))=0)`);
+    if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}${r}))=0)`);
+    if (GRAMMAR_FORMULA[c.kind]) add(GRAMMAR_FORMULA[c.kind](`${x}${r}`));
   }
+  return out;
+}
+
+/** Excel's longest data-validation formula. */
+export const MAX_VALIDATION_FORMULA = 255;
+
+/**
+ * The warning-style custom validations of the grammar columns (the same grammar as the formats): Excel shows the
+ * message when a value breaks it, and lets the person keep it ("Yes"). Enumerated columns have their list
+ * validation (a cell has one validation only), so these are the address, port, ICMP and NAT columns. Excel
+ * refuses a validation formula over 255 characters: only the grammars whose whole formula fits (one port, an ICMP
+ * value) get one; the address and ports grammars are marked by the conditional formats (a name with a relative
+ * reference would lift the limit, but nobody can check it in Excel from here).
+ */
+export function sheetChecks(kind: RulesetKind, lastRow: number, firstRow: number = SHEET_ROWS.data): SheetCheck[] {
+  const out: SheetCheck[] = [];
+  sheetColumns(kind).forEach((c, i) => {
+    const f = GRAMMAR_FORMULA[c.kind];
+    if (!f) return;
+    const x = colName(i);
+    const formula = `NOT(${f(`${x}${firstRow}`)})`;
+    if (formula.length <= MAX_VALIDATION_FORMULA) out.push({ sqref: `${x}${firstRow}:${x}${lastRow}`, formula, title: c.id, message: GRAMMAR_MESSAGE[c.kind] });
+  });
   return out;
 }
 
@@ -260,7 +287,8 @@ export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {})
     rows,
     idColumn: true,
     table: N.table,
-    warnings: sheetWarnings(kind, lastRow),
+    warnings: sheetWarnings(kind, lastRow, SHEET_ROWS.data),
+    checks: sheetChecks(kind, lastRow, SHEET_ROWS.data),
     formatRows: lastRow - SHEET_ROWS.header,
     band,
     status: macro ? { text: STATUS_TEXT.macrosOff, name: N.status, look: 'warn' } : { text: STATUS_TEXT.xlsx, name: N.status, look: 'note' },

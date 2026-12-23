@@ -14,7 +14,8 @@
  *   NetAtlasCheckRange(ByVal target As Range)  checks the rows the changed cells are in (called by the sheet's
  *                                              Worksheet_Change, which the exporter writes);
  *   NetAtlasCheckAll()                         checks the whole sheet and says how many cells need attention.
- * Columns are found by their header text in row 1 (never by position); data starts in row 2. The `netatlas-id`
+ * Columns are found by their header text (never by position) in the header row: the first of rows 1 to 5
+ * with three column ids, so a band row above it is fine; data starts in the row below. The `netatlas-id`
  * column (a header starting with "netatlas-id") is never changed or required: only a malformed value gets a warning.
  *
  * Safety: the module declares no API, starts no program, opens no file and no network connection, and reads and
@@ -831,9 +832,9 @@ function glue(): string[] {
 
 Private Const NA_NOTE As String = "NetAtlas: "
 
-Private Function NA_HeaderText(ByVal ws As Worksheet, ByVal c As Long) As String
+Private Function NA_HeaderText(ByVal ws As Worksheet, ByVal hr As Long, ByVal c As Long) As String
     Dim v As Variant
-    v = ws.Cells(1, c).Value2
+    v = ws.Cells(hr, c).Value2
     If IsError(v) Or IsEmpty(v) Or IsNull(v) Then
         NA_HeaderText = ""
     Else
@@ -862,11 +863,32 @@ Private Function NA_IsIdHeader(ByVal h As String) As Boolean
     NA_IsIdHeader = (h = "netatlas-id" Or Left(h, 12) = "netatlas-id ")
 End Function
 
-Private Function NA_LastCol(ByVal ws As Worksheet) As Long
+' The header row: the first of rows 1 to 5 with at least three cells that are column ids (row 1 is the band
+' above the header in the newer layout, the header itself in the older one).
+Private Function NA_HeaderRow(ByVal ws As Worksheet) As Long
+    Dim r As Long
+    Dim c As Long
+    Dim n As Long
+    For r = 1 To 5
+        n = 0
+        For c = 1 To 30
+            If NA_Spec(NA_HeaderText(ws, r, c)) <> "" Then
+                n = n + 1
+            End If
+        Next c
+        If n >= 3 Then
+            NA_HeaderRow = r
+            Exit Function
+        End If
+    Next r
+    NA_HeaderRow = 1
+End Function
+
+Private Function NA_LastCol(ByVal ws As Worksheet, ByVal hr As Long) As Long
     Dim c As Long
     c = 1
     Do While c < 256
-        If NA_IsEmpty(NA_CellValue(ws.Cells(1, c + 1))) Then
+        If NA_IsEmpty(NA_CellValue(ws.Cells(hr, c + 1))) Then
             Exit Do
         End If
         c = c + 1
@@ -920,6 +942,7 @@ End Sub
 ' Checks the rows first..last of a sheet (every column found by its header text); returns how many cells need attention.
 Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal last As Long) As Long
     Dim lastCol As Long
+    Dim hr As Long
     Dim ids() As String
     Dim c As Long
     Dim r As Long
@@ -935,7 +958,8 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
     Dim f() As String
     Dim expected As String
     Dim bad As Long
-    lastCol = NA_LastCol(ws)
+    hr = NA_HeaderRow(ws)
+    lastCol = NA_LastCol(ws, hr)
     If lastCol < 1 Then
         Exit Function
     End If
@@ -944,7 +968,7 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
     cNat = 0
     cOpt = 0
     For c = 1 To lastCol
-        h = NA_HeaderText(ws, c)
+        h = NA_HeaderText(ws, hr, c)
         If NA_IsIdHeader(h) Then
             ids(c) = "@id"
         ElseIf NA_Spec(h) <> "" Then
@@ -962,8 +986,8 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
             ids(c) = ""
         End If
     Next c
-    If first < 2 Then
-        first = 2
+    If first < hr + 1 Then
+        first = hr + 1
     End If
     For r = first To last
         ptype = ""
@@ -1047,7 +1071,7 @@ Public Sub NetAtlasCheckAll()
     wasEvents = Application.EnableEvents
     Application.EnableEvents = False
     Application.ScreenUpdating = False
-    n = NA_CheckRows(ws, 2, NA_LastRow(ws))
+    n = NA_CheckRows(ws, 1, NA_LastRow(ws))
 NetAtlasDone:
     If Err.Number <> 0 Then
         errText = Err.Description
