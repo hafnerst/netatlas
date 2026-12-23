@@ -1517,7 +1517,11 @@ export class Editor {
     const wrap = m.closest('.inspector') || this.d;
     const described = m.id ? (wrap.querySelector(`[aria-describedby~="${m.id}"]`) as HTMLElement | null) : null;
     const box = m.closest('.field, .card, .fgroup') || m.parentElement;
-    const ctl = described || (box ? (box.querySelector('input:not([type="hidden"]), select, textarea') as HTMLElement | null) : null);
+    // the row the message stands under (an unknown key), else the first control of its section that is not in a closed fold
+    const row = m.previousElementSibling;
+    const inFold = (x: Element): boolean => !!x.closest('details:not([open])');
+    const near = (e: Element | null): HTMLElement | null => (e ? ((Array.prototype.slice.call(e.querySelectorAll('input:not([type="hidden"]), select, textarea')) as HTMLElement[]).find((x) => !inFold(x)) || null) : null);
+    const ctl = described || near(row && row.classList.contains('g-row') ? row : null) || near(box);
     if (typeof m.scrollIntoView === 'function') m.scrollIntoView({ block: 'nearest' });
     if (ctl) ctl.focus({ preventScroll: true });
   }
@@ -3956,6 +3960,7 @@ export class Editor {
 
   /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
+    this.open.add('grp|other');
     this.open.add('grp|placement');
   }
 
