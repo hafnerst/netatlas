@@ -14,7 +14,6 @@ import { GridColumn, RulesetSpec } from '../model/grid-columns';
 import { BulkOp, Draft, GridRow, Scope, ViewQuery, cellOf, planBulk, scopeIds, viewOf } from '../model/grid-draft';
 import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
 import { HostIndex, HostMark, HostRowList, RuleHost, HostCellChange, hostAddressCell, hostFromCell, hostIndex, hostMark, hostProblems, pairedAddressColumn } from '../model/host-list';
-import { HostEnv, HostList, HostPlan, AddrUse, Proposal, applyChanges, hostUsage, planAddress, planMatches, planRename, proposeMatches } from '../model/rule-hosts';
 import { planBetween } from '../model/rule-plan';
 import { ImportedTable } from '../model/ruleset-sheets';
 import { planRulesetImport } from '../model/ruleset-import-plan';
@@ -92,8 +91,8 @@ export interface RulesetEditorHost {
   dialog(opts: DialogOpts): Promise<string>;
 }
 
-/** the panels; Legend, Edit hosts and the rows-only hosts view take the editor's body (`PAGE_SHEETS`), the others dock at its right */
-type Sheet = 'hostlist' | 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'hosts' | 'exchange';
+/** the panels; Legend takes the editor's body (`PAGE_SHEETS`), the others dock at its right (Hosts… the widest) */
+type Sheet = 'hostlist' | 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'exchange';
 
 /** 4312 as "4,312" (the count under the search). */
 const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -101,10 +100,10 @@ const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
 
 /** Panels that are a task of their own (nothing in them acts on the rows shown): they take the editor's body instead of the grid. */
-const PAGE_SHEETS: ReadonlySet<string> = new Set(['hostlist', 'hosts', 'legend']);
+const PAGE_SHEETS: ReadonlySet<string> = new Set(['legend']);
 
 /** The toolbar button that opens each panel (its aria-expanded follows the panel). */
-const SHEET_BUTTON: { [s: string]: string } = { filters: 'filters', columns: 'columns', hostlist: 'hosts', hosts: 'hosts', review: 'review', bulk: 'bulk', move: 'move', delete: 'delete' };
+const SHEET_BUTTON: { [s: string]: string } = { filters: 'filters', columns: 'columns', hostlist: 'hosts', review: 'review', bulk: 'bulk', move: 'move', delete: 'delete' };
 
 /** The columns whose use depends on the row's protocol or NAT type (`applies` in model/ruleset.ts): the only ones worth asking about. */
 const APPLICABILITY = new Set(['p-option-type', 'p-option-code', 's-port', 'd-port', 'nat-port', 'translation-port']);
@@ -371,7 +370,7 @@ class RulesetEditor {
       this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
       this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
       ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM')] : []),
-      this.btn('Edit hosts', 'hosts', () => this.open(this.h.hostList ? 'hostlist' : 'hosts'), '', 'The host list: names and addresses, with the rules that use them'),
+      ...(this.h.hostList ? [this.btn('Hosts…', 'hosts', () => this.open('hostlist'), '', 'Every host the rules name, with its address, and hosts to add from the model')] : []),
       this.btn('Columns', 'columns', () => this.open('columns'), '', 'Which columns are shown'),
       el(d, 'span', { class: 'rs-more' }, [more, moreMenu]),
     ]);
@@ -513,7 +512,7 @@ class RulesetEditor {
     const draftEl = this.footer.firstChild as HTMLElement;
     draftEl.textContent = edits ? `Draft: ${plural(edits, 'edit')}${pc.errors ? ` · ${plural(pc.errors, 'row')} with errors` : ''}` : 'No changes yet';
     this.drawProblem();
-    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hosts' && this.sheet !== 'hostlist' && this.sheet !== 'exchange') {
+    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hostlist' && this.sheet !== 'exchange') {
       // a panel that shows the draft is drawn again; the focus stays on the field it was on
       const a = this.h.doc.activeElement as HTMLElement | null;
       const keep = a && this.sheetBox.contains(a) && a.id ? a.id : '';
@@ -923,7 +922,7 @@ class RulesetEditor {
     if (!this.sheet) return;
     const d = this.h.doc;
     const kindName = this.h.spec.kind === 'nat_rules' ? 'NAT rules' : 'communication matrix';
-    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hosts: 'Hosts: names and addresses in the rows', hostlist: 'Edit hosts', exchange: this.exchangeKind === 'export' ? `Export the ${kindName}` : `Import into the ${kindName}` }[this.sheet];
+    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hostlist: 'Hosts', exchange: this.exchangeKind === 'export' ? `Export the ${kindName}` : `Import into the ${kindName}` }[this.sheet];
     const closeBtn = el(d, 'button', { type: 'button', class: 'mini rs-sheet-close', title: 'Close this panel (Esc)', 'aria-keyshortcuts': 'Escape' }, ['Close']);
     closeBtn.addEventListener('click', () => this.close());
     b.appendChild(el(d, 'div', { class: 'rs-sheet-head' }, [el(d, 'h3', { id: 'rs-sheet-title' }, [title]), closeBtn]));
@@ -952,9 +951,7 @@ class RulesetEditor {
       case 'paste':
         return this.pasteSheet(body, foot);
       case 'hostlist':
-        return this.hostListSheet(body);
-      case 'hosts':
-        return this.hostsSheet(body);
+        return this.hostsSheet(body, foot);
       case 'exchange':
         return this.exchangeSheet(body, foot);
       case 'delete':
@@ -1041,283 +1038,13 @@ class RulesetEditor {
     sync();
   }
 
-  /**
-   * Edit hosts (D3, redone for UX2): the model's host list as a table (name, address, description, the rules that use each,
-   * Edit and Delete), the add row under its own columns, then "Add from the model": the model's devices and their interface
-   * addresses (and networks, when the host gives them) to search and tick, several at once, each added with its address;
-   * then the names the rules use that the list lacks. A change to a name or an address that rules use asks "14 rules use
-   * WEB01. Update them too?" first. Each change is one undo step in the model, and the editor opens again over the new list.
-   */
-  private hostListSheet(body: HTMLElement): void {
-    const d = this.h.doc;
-    const hl = this.h.hostList;
-    if (!hl) return;
-    const ro = this.h.readOnly || (this.edits() > 0 ? 'Apply or discard the draft first: the host list is the model’s, and the editor opens again over it' : '');
-    body.classList.add('rs-hostlist');
-    const msg = el(d, 'p', { class: 'rs-hl-msg', role: 'status' }, [ro || 'A host is named once here. Picking it in a rule’s host cell fills the address beside it.']);
-    if (ro) msg.classList.add('rs-hl-ro');
-    body.appendChild(msg);
-    const done = (n: number | null, what: string): void => {
-      if (n === null) {
-        msg.textContent = 'The change was refused.';
-        return;
-      }
-      this.message = `${what}${n ? `: ${plural(n, 'cell')} in the rules changed` : ''}`;
-      closeDialogWith(this.root, 'reload-hosts:' + this.message);
-    };
-    const mk = (t: string, run: () => void, cls = '', attrs: { [k: string]: string | null } = {}): HTMLButtonElement => {
-      const b = el(d, 'button', { type: 'button', class: ('mini ' + cls).trim(), ...attrs }, [t]) as HTMLButtonElement;
-      b.addEventListener('click', run);
-      return b;
-    };
-    const hosts = hl.hosts();
-    const taken = new Set(hosts.map((x) => x.name.toLowerCase()));
-    const confirmBox = el(d, 'div', { class: 'rs-hl-confirm', role: 'alert', hidden: '' });
-    const ask = (name: string, next: RuleHost, label: string): void => {
-      const uses = hl.ruleCount(name);
-      const at = hosts.findIndex((x) => x.name === name);
-      const bad = hl.problem(at, next);
-      if (bad) {
-        msg.textContent = bad;
-        return;
-      }
-      if (!uses) return done(hl.set(name, next, false), label);
-      const cells = hl.preview(name, next);
-      confirmBox.removeAttribute('hidden');
-      confirmBox.textContent = '';
-      confirmBox.appendChild(el(d, 'strong', {}, [`${plural(uses, 'rule')} use ${name}. Update them too?`]));
-      confirmBox.appendChild(el(d, 'span', { class: 'help' }, [` ${plural(cells.length, 'cell')} would change.`]));
-      confirmBox.appendChild(mk('Update rules', () => done(hl.set(name, next, true), label), 'primary'));
-      confirmBox.appendChild(mk('Only the list', () => done(hl.set(name, next, false), label)));
-      confirmBox.appendChild(mk('Cancel', () => { confirmBox.setAttribute('hidden', ''); this.renderSheet(); }));
-      (confirmBox.querySelector('button') as HTMLElement).focus();
-    };
-
-    // ---- the list
-    body.appendChild(el(d, 'h4', { class: 'rs-hl-h' }, [`The host list (${hosts.length})`]));
-    const table = el(d, 'table', { class: 'rs-hl-table' });
-    table.appendChild(el(d, 'thead', {}, [el(d, 'tr', {}, ['Name', 'Address', 'Description', 'Used by', ''].map((x, k) => el(d, 'th', { scope: 'col', ...(k === 4 ? { 'aria-label': 'Actions' } : {}) }, [x])))]));
-    const tb = el(d, 'tbody');
-    const field = (cls: string, label: string, value: string, max: string, ph = ''): HTMLInputElement => el(d, 'input', { type: 'text', class: cls, maxlength: max, 'aria-label': label, value, placeholder: ph || null, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
-    const showRules = (name: string): void => {
-      // "Used by": the rules that name the host, as the grid's search (a view; nothing changes)
-      const search = this.root.querySelector('.rs-search') as HTMLInputElement | null;
-      this.query.search = name;
-      if (search) search.value = name;
-      this.close();
-      this.update();
-      this.say(`The rules that mention ${name}: ${this.view.length} of ${this.draft.rows.length}`);
-    };
-    const viewRow = (h: RuleHost): HTMLElement => {
-      const uses = hl.ruleCount(h.name);
-      const usedBy = uses ? mk(plural(uses, 'rule'), () => showRules(h.name), 'ref', { title: `Show the rules that mention ${h.name}` }) : el(d, 'span', { class: 'muted' }, ['not used']);
-      const edit = mk('Edit', () => {
-        const e = editRow(h);
-        tr.replaceWith(e);
-        (e.querySelector('input') as HTMLElement).focus();
-      }, '', { 'data-act': 'rs-hl-edit', 'aria-label': `Edit ${h.name}`, disabled: ro ? '' : null });
-      let armed = false;
-      const del = mk('Delete', () => {
-        if (!armed && uses) {
-          armed = true;
-          del.textContent = 'Delete: press again';
-          del.title = `${plural(uses, 'rule')} name ${h.name}: they keep the name, without the list’s address`;
-          return;
-        }
-        done(hl.set(h.name, null, false), `Deleted ${h.name} from the list`);
-      }, 'danger', { 'data-act': 'rs-hl-delete', 'aria-label': `Delete ${h.name} from the list`, disabled: ro ? '' : null });
-      const tr = el(d, 'tr', { 'data-host': h.name }, [
-        el(d, 'td', { class: 'mono rs-hl-name' }, [h.name]),
-        el(d, 'td', { class: 'mono rs-hl-ip' }, [h.ip]),
-        el(d, 'td', { class: 'rs-hl-desc' }, [h.description || '']),
-        el(d, 'td', { class: 'rs-hl-uses' }, [usedBy]),
-        el(d, 'td', { class: 'rs-hl-acts' }, [edit, del]),
-      ]);
-      return tr;
-    };
-    const editRow = (h: RuleHost): HTMLElement => {
-      const name = field('mono', `Name of ${h.name}`, h.name, '64');
-      const ip = field('mono', `Address of ${h.name}`, h.ip, '64');
-      const desc = field('', `Description of ${h.name}`, h.description || '', '500');
-      const save = (): void => ask(h.name, { name: name.value.trim(), ip: ip.value.trim(), ...(desc.value.trim() ? { description: desc.value.trim() } : {}) }, `Changed ${h.name}`);
-      const back = (): void => {
-        const v = viewRow(h);
-        tr.replaceWith(v);
-        (v.querySelector('[data-act="rs-hl-edit"]') as HTMLElement).focus();
-      };
-      for (const f of [name, ip, desc]) {
-        f.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            save();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation(); // the row's edit ends, the panel stays
-            back();
-          }
-        });
-      }
-      const tr = el(d, 'tr', { 'data-host': h.name, class: 'rs-hl-editing' }, [
-        el(d, 'td', {}, [name]),
-        el(d, 'td', {}, [ip]),
-        el(d, 'td', {}, [desc]),
-        el(d, 'td', { class: 'rs-hl-uses' }, [plural(hl.ruleCount(h.name), 'rule')]),
-        el(d, 'td', { class: 'rs-hl-acts' }, [mk('Save', save, 'primary', { 'data-act': 'rs-hl-save' }), mk('Cancel', back)]),
-      ]);
-      return tr;
-    };
-    for (const h of hosts) tb.appendChild(viewRow(h));
-    if (!hosts.length) tb.appendChild(el(d, 'tr', {}, [el(d, 'td', { colspan: '5', class: 'help' }, ['No hosts yet: type one in the row below, or add them from the model.'])]));
-    table.appendChild(tb);
-    // the add row, under the columns it fills
-    const nn = field('mono', 'Name of the new host', '', '64', 'name, e.g. WEB01');
-    const ni = field('mono', 'Address of the new host', '', '64', 'address or prefix');
-    const nd = field('', 'Description of the new host', '', '500', 'description (optional)');
-    const addOne = (): void => {
-      const h: RuleHost = { name: nn.value.trim(), ip: ni.value.trim(), ...(nd.value.trim() ? { description: nd.value.trim() } : {}) };
-      const bad = hl.problem(-1, h);
-      if (bad) {
-        msg.textContent = bad;
-        return;
-      }
-      if (!hl.add(h)) {
-        msg.textContent = 'The host list refused it.';
-        return;
-      }
-      done(0, `Added ${h.name}`);
-    };
-    for (const f of [nn, ni, nd]) {
-      f.disabled = !!ro;
-      f.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          addOne();
-        }
-      });
-    }
-    table.appendChild(el(d, 'tfoot', {}, [el(d, 'tr', { class: 'rs-hl-add' }, [el(d, 'td', {}, [nn]), el(d, 'td', {}, [ni]), el(d, 'td', {}, [nd]), el(d, 'td', {}), el(d, 'td', {}, [mk('Add host', addOne, 'primary', { disabled: ro ? '' : null })])])]));
-    body.appendChild(el(d, 'div', { class: 'rs-hl-scroll' }, [table]));
-    body.appendChild(confirmBox);
-
-    // ---- add from the model: search, tick, add (R2-10: grouped by device, a name per pick that the list does not have)
-    // (an address the list has under any name is not offered again: the model's suggestions leave out only name + address)
-    const listedIps = new Set(hosts.map((x) => x.ip.trim().toLowerCase().replace(/\/(32|128)$/, '')));
-    const sugg = hl.suggestions().filter((x) => !listedIps.has(x.ip.toLowerCase()));
-    const nets = (hl.networks ? hl.networks() : []).filter((n) => !listedIps.has(n.cidr.toLowerCase()));
-    if (sugg.length || nets.length) {
-      type Pick = { key: string; group: string; label: string; ip: string; base: string; alt: string };
-      const picks: Pick[] = [];
-      const ifaces = new Map<string, number>();
-      for (const x of sugg) ifaces.set(x.device, (ifaces.get(x.device) || 0) + 1);
-      for (const x of sugg) picks.push({ key: `d\u0000${x.device}\u0000${x.iface}\u0000${x.ip}`, group: x.name === x.device ? x.device : `${x.device} (${x.name})`, label: `${x.iface || 'address'} · ${x.ip}`, ip: x.ip, base: x.name, alt: `${x.name}-${x.iface || x.ip}` });
-      for (const n of nets) picks.push({ key: `n\u0000${n.name}`, group: 'Networks', label: `${n.name} · ${n.cidr}`, ip: n.cidr, base: n.name, alt: `${n.name}-net` });
-      const chosen = new Set<string>();
-      /** The names the ticked picks get: the device's name when it is free and only one of its addresses is ticked, else name-interface. */
-      const namesOf = (): Map<string, string> => {
-        const out = new Map<string, string>();
-        const used = new Set(taken);
-        const perBase = new Map<string, number>();
-        for (const p of picks) if (chosen.has(p.key)) perBase.set(p.base, (perBase.get(p.base) || 0) + 1);
-        for (const p of picks) {
-          if (!chosen.has(p.key)) continue;
-          let n = perBase.get(p.base) === 1 && !used.has(p.base.toLowerCase()) ? p.base : p.alt;
-          for (let k = 2; used.has(n.toLowerCase()); k++) n = `${p.alt}-${k}`;
-          used.add(n.toLowerCase());
-          out.set(p.key, n);
-        }
-        return out;
-      };
-      const sec = el(d, 'section', { class: 'rs-hl-pick', 'aria-labelledby': 'rs-hl-pick-h' });
-      sec.appendChild(el(d, 'h4', { class: 'rs-hl-h', id: 'rs-hl-pick-h' }, ['Add from the model']));
-      sec.appendChild(el(d, 'p', { class: 'help' }, ['The model’s devices with their interface addresses' + (nets.length ? ', and its networks' : '') + '. Tick one or several: each is added with its address. Addresses already in the list are not offered.']));
-      const find = el(d, 'input', { type: 'search', class: 'rs-search rs-hl-find', 'aria-label': 'Find a device, interface or address', placeholder: 'Find a device, interface or address…', autocomplete: 'off' }) as HTMLInputElement;
-      const list = el(d, 'div', { class: 'rs-hl-picklist', role: 'group', 'aria-label': 'Devices and addresses' });
-      const addBtn = mk('Add the ticked hosts', () => {
-        const names = namesOf();
-        const add = picks.filter((p) => chosen.has(p.key)).map((p) => ({ name: names.get(p.key) as string, ip: p.ip }));
-        if (!add.length) return;
-        const n = hl.addMany ? hl.addMany(add) : add.filter((h) => hl.add(h)).length;
-        done(n ? 0 : null, `Added ${plural(n, 'host')}: ${add.slice(0, 4).map((h) => h.name).join(', ')}${add.length > 4 ? ', …' : ''}`);
-      }, 'primary', { 'data-act': 'rs-hl-addpicked', disabled: '' });
-      const clear = mk('Clear ticks', () => {
-        chosen.clear();
-        draw();
-      });
-      const count = el(d, 'span', { class: 'rs-hl-count', role: 'status' });
-      const draw = (): void => {
-        list.textContent = '';
-        const f = find.value.trim().toLowerCase();
-        const names = namesOf();
-        let shown = 0;
-        let group = '';
-        let ul: HTMLElement | null = null;
-        for (const p of picks) {
-          if (f && (p.group + ' ' + p.label).toLowerCase().indexOf(f) < 0 && !chosen.has(p.key)) continue;
-          if (++shown > 200) continue;
-          if (p.group !== group) {
-            group = p.group;
-            ul = el(d, 'ul', { class: 'rs-hl-plist', 'aria-label': group });
-            list.appendChild(el(d, 'div', { class: 'rs-hl-pgroup' }, [el(d, 'div', { class: 'rs-hl-pdev mono' }, [group, el(d, 'span', { class: 'muted' }, [p.group === 'Networks' ? '' : ` · ${plural(ifaces.get(p.key.split('\u0000')[1]) || 0, 'address', 'addresses')}`])]), ul]));
-          }
-          const id = 'rs-hl-p' + picks.indexOf(p);
-          const cb = el(d, 'input', { type: 'checkbox', id, 'data-pick': p.key, ...(ro ? { disabled: '' } : {}) }) as HTMLInputElement;
-          cb.checked = chosen.has(p.key);
-          cb.addEventListener('change', () => {
-            if (cb.checked) chosen.add(p.key);
-            else chosen.delete(p.key);
-            draw();
-            const again = list.querySelector(`#${id}`) as HTMLElement | null;
-            if (again) again.focus();
-          });
-          const as = names.get(p.key);
-          (ul as HTMLElement).appendChild(el(d, 'li', {}, [el(d, 'label', { class: 'rs-chk', for: id }, [cb, ' ', el(d, 'span', { class: 'mono' }, [p.label]), as ? el(d, 'span', { class: 'rs-hl-as' }, [' → ', el(d, 'span', { class: 'mono' }, [as])]) : ''])]));
-        }
-        if (shown > 200) list.appendChild(el(d, 'p', { class: 'muted' }, [`…and ${shown - 200} more: narrow the search.`]));
-        if (!shown) list.appendChild(el(d, 'p', { class: 'muted' }, ['Nothing matches.']));
-        count.textContent = chosen.size ? `${plural(chosen.size, 'host')} ticked` : '';
-        addBtn.disabled = !!ro || chosen.size === 0;
-        addBtn.textContent = chosen.size ? `Add ${plural(chosen.size, 'host')}` : 'Add the ticked hosts';
-      };
-      find.addEventListener('input', draw);
-      sec.appendChild(find);
-      sec.appendChild(list);
-      sec.appendChild(el(d, 'div', { class: 'rs-form' }, [addBtn, clear, count]));
-      body.appendChild(sec);
-      draw();
-    }
-
-    // ---- names the rules use that the list does not have
-    const ix = this.hostIx();
-    const unlisted: RuleHost[] = [];
-    const seen = new Set<string>();
-    for (const r of this.draft.rows) {
-      for (const col of ['s-host', 'd-host'] as const) {
-        const m = hostMark(this.h.spec.kind, asRulesetRow(r.id, r.cells), col, ix);
-        if (!m || m.kind !== 'plain') continue;
-        const h = hostFromCell(this.h.spec.kind, asRulesetRow(r.id, r.cells), col);
-        if (!h || seen.has(h.name.toLowerCase())) continue;
-        seen.add(h.name.toLowerCase());
-        unlisted.push(h);
-        if (unlisted.length >= 50) break;
-      }
-      if (unlisted.length >= 50) break;
-    }
-    if (unlisted.length) {
-      body.appendChild(el(d, 'h4', { class: 'rs-hl-h' }, [`Named in the rules, not in the list (${unlisted.length})`]));
-      const ul = el(d, 'ul', { class: 'rs-hl-sug' });
-      for (const h of unlisted) {
-        const why = h.ip ? hl.problem(-1, h) : 'no address is written beside it: add it in the row above with its address';
-        const b = mk('Add to list', () => done(hl.add(h) ? 0 : null, `Added ${h.name}`), '', { disabled: ro || why ? '' : null, title: why || null });
-        ul.appendChild(el(d, 'li', {}, [el(d, 'span', { class: 'mono' }, [h.name]), el(d, 'span', { class: 'help' }, [' ' + (h.ip || 'no address written') + ' ']), b]));
-      }
-      body.appendChild(ul);
-    }
-    const rowsOnly = el(d, 'button', { type: 'button', class: 'mini', 'data-act': 'rs-rowhosts', title: 'Rename a host or change an address in the rows of this editor only, previewed, kept in the draft' }, ['Rename inside these rows only…']);
-    rowsOnly.addEventListener('click', () => {
-      this.sheet = null;
-      this.open('hosts');
-    });
-    body.appendChild(el(d, 'p', { class: 'rs-hl-more' }, [rowsOnly]));
+  /** Hosts… (ui/ruleset-hosts.ts): the same panel while the editor is open, so its filter, ticks and open devices stay. */
+  private hostsSheet(body: HTMLElement, foot: HTMLElement): void {
+    if (!this.h.hostList) return;
+    if (!this.hostsPanel) this.hostsPanel = new HostsPanel(this.panelHost());
+    else this.hostsPanel.refresh();
+    body.appendChild(this.hostsPanel.body);
+    foot.appendChild(this.hostsPanel.foot);
   }
 
   private legendSheet(body: HTMLElement): void {
@@ -1504,211 +1231,6 @@ class RulesetEditor {
     });
     draw();
     void radios;
-  }
-
-  // ------------------------------------------------------------ hosts
-
-  private hostLists(): HostList[] {
-    const out: HostList[] = [{ kind: this.h.spec.kind, rows: this.draft.rows }];
-    if (this.twin) out.push({ kind: this.twin.spec.kind, rows: this.twin.rows });
-    return out;
-  }
-
-  private hostEnv(): HostEnv {
-    if (this.h.hosts) return this.h.hosts;
-    const ctx = this.h.ctx;
-    return { ref: (t) => (ctx && ctx.host ? ctx.host(t) : null), owners: () => [] };
-  }
-
-  /** Write a plan into the draft(s) as ONE step: an Undo takes it back from both rulesets. */
-  private applyHostPlan(plan: HostPlan, what: string): void {
-    if (!plan.changes.length || this.h.readOnly) return;
-    const tag = {};
-    this.draft.replaceAll(applyChanges(this.h.spec.kind, this.draft.rows, plan.changes), tag);
-    if (this.twin) this.twin.replaceAll(applyChanges(this.twin.spec.kind, this.twin.rows, plan.changes), tag);
-    this.say(`${what}: ${plural(plan.changes.length, 'cell')} changed in the draft`);
-    this.update();
-    this.renderSheet();
-  }
-
-  /** What a plan would do, per ruleset, as the shared plan view; refusals and notes above it. */
-  private hostPreview(plan: HostPlan): HTMLElement {
-    const d = this.h.doc;
-    const box = el(d, 'div', { class: 'rs-preview', role: 'status', 'data-rs-hosts-preview': '' });
-    for (const r of plan.refused) box.appendChild(el(d, 'p', { class: 'rs-refused' }, ['Not possible: ' + r]));
-    for (const n of plan.notes) box.appendChild(el(d, 'p', { class: 'muted' }, [n]));
-    if (!plan.changes.length) {
-      if (!plan.refused.length) box.appendChild(el(d, 'p', { class: 'muted' }, ['Nothing chosen yet.']));
-      return box;
-    }
-    const drafts: Draft[] = this.twin ? [this.draft, this.twin] : [this.draft];
-    for (const dr of drafts) {
-      if (!plan.changes.some((c) => c.kind === dr.spec.kind)) continue;
-      box.appendChild(renderPlan(d, planBetween(dr.spec, dr.rows, applyChanges(dr.spec.kind, dr.rows, plan.changes)), { lead: `${dr.spec.title}:`, cap: 40 }));
-    }
-    return box;
-  }
-
-  private hostsSheet(body: HTMLElement): void {
-    const d = this.h.doc;
-    const lists = this.hostLists();
-    const env = this.hostEnv();
-    const uses = hostUsage(lists, env);
-    const ro = !!this.h.readOnly;
-    body.appendChild(el(d, 'p', { class: 'muted' }, [
-      `The hosts named in ${lists.map((l) => (l.kind === 'nat_rules' ? 'the NAT rules' : 'the communication matrix')).join(' and ')} of ${this.h.device}. Rename host changes names only, Change address changes address cells only; each is previewed first and goes into the draft as one step (Undo takes it back, Apply writes it). A host is never merged with another by its name or its address alone.`,
-    ]));
-    // the list of hosts
-    const find = el(d, 'input', { type: 'search', id: 'rs-hosts-find', class: 'rs-search', 'aria-label': 'Find a host', placeholder: 'Find a host…', autocomplete: 'off' }) as HTMLInputElement;
-    const listBox = el(d, 'div', { class: 'rs-hosts-list', role: 'listbox', 'aria-label': 'Hosts' });
-    const detail = el(d, 'div', { class: 'rs-hosts-detail', 'data-rs-hosts-detail': '' });
-    const state = this.hostState;
-    const shape = (a: AddrUse): string => (a.shape === 'exact' ? 'exact' : a.shape === 'prefix' ? 'prefix' : a.shape === 'any' ? 'ANY' : a.shape);
-    const roleName = (a: AddrUse): string => ({ 's-ip': 'source address', 'd-ip': 'destination address', 'nat-ip': 'public NAT address', 'translation-ip': 'translation target' }[a.role]);
-    const drawList = (): void => {
-      while (listBox.firstChild) listBox.removeChild(listBox.firstChild);
-      const f = find.value.trim().toLowerCase();
-      const shown = uses.filter((u) => !f || u.label.toLowerCase().indexOf(f) >= 0 || u.addresses.some((a) => a.value.toLowerCase().indexOf(f) >= 0));
-      for (const u of shown.slice(0, 200)) {
-        const n = u.rows.communication_matrix.length + u.rows.nat_rules.length;
-        const b = el(d, 'button', { type: 'button', role: 'option', class: 'rs-host' + (state.label === u.label ? ' on' : ''), 'aria-selected': state.label === u.label ? 'true' : 'false', 'data-host': u.label }, [
-          el(d, 'span', { class: 'mono' }, [u.label]),
-          ` · ${plural(n, 'row')}${u.model ? ' · ' + u.model.kind : ''}${u.conflict ? ' · conflict' : ''}`,
-        ]);
-        b.addEventListener('click', () => {
-          state.label = u.label;
-          state.pick = new Set();
-          drawList();
-          drawDetail();
-        });
-        listBox.appendChild(b);
-      }
-      if (shown.length > 200) listBox.appendChild(el(d, 'p', { class: 'muted' }, [`…and ${shown.length - 200} more: narrow the search.`]));
-      if (!shown.length) listBox.appendChild(el(d, 'p', { class: 'muted' }, [uses.length ? 'No host matches.' : 'No row names a host yet.']));
-    };
-    const drawDetail = (): void => {
-      while (detail.firstChild) detail.removeChild(detail.firstChild);
-      const u = uses.find((x) => x.label === state.label);
-      if (!u) {
-        detail.appendChild(el(d, 'p', { class: 'muted' }, ['Choose a host to see where it is used.']));
-        return;
-      }
-      detail.appendChild(el(d, 'h4', {}, [u.label]));
-      detail.appendChild(el(d, 'p', {}, [`Used in ${plural(u.rows.communication_matrix.length, 'matrix row')}${this.twin || this.h.spec.kind === 'nat_rules' ? ` and ${plural(u.rows.nat_rules.length, 'NAT rule')}` : ''}${u.model ? `; the model's ${u.model.kind}${u.model.addresses ? ' with ' + u.model.addresses.join(', ') : u.model.cidr ? ' ' + u.model.cidr : ''}` : '; a free label'}.`]));
-      if (u.conflict) detail.appendChild(el(d, 'p', { class: 'rs-refused', role: 'alert', 'data-rs-conflict': '' }, ['Conflict: ' + u.conflict]));
-      // Rename host
-      const nn = el(d, 'input', { type: 'text', id: 'rs-host-new', class: 'mono', 'aria-label': 'New name', placeholder: 'new name', value: state.rename, maxlength: '200' }) as HTMLInputElement;
-      const rpv = el(d, 'div', {});
-      const rb = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'host-rename' }, ['Rename host in the draft']) as HTMLButtonElement;
-      const drawRename = (): void => {
-        state.rename = nn.value;
-        const pl = planRename(lists, env, u.label, nn.value);
-        while (rpv.firstChild) rpv.removeChild(rpv.firstChild);
-        if (nn.value.trim() !== '') rpv.appendChild(this.hostPreview(pl));
-        rb.disabled = ro || !pl.changes.length;
-        rb.onclick = () => {
-          state.rename = '';
-          this.applyHostPlan(pl, `Renamed ${u.label}`);
-        };
-      };
-      nn.addEventListener('input', drawRename);
-      detail.appendChild(el(d, 'fieldset', { class: 'rs-fs' }, [el(d, 'legend', {}, ['Rename host (names only; addresses stay)']), el(d, 'div', { class: 'rs-form' }, [nn, rb]), rpv]));
-      // Change address
-      const fs = el(d, 'fieldset', { class: 'rs-fs' }, [el(d, 'legend', {}, ['Change address (address cells only; names stay)'])]);
-      if (!u.addresses.length) fs.appendChild(el(d, 'p', { class: 'muted' }, ['No row writes an address next to this host.']));
-      const keyOf = (a: AddrUse): string => `${a.role}\u0000${a.value}`;
-      for (const a of u.addresses) {
-        const id = `rs-addr-${u.addresses.indexOf(a)}`;
-        const cb = el(d, 'input', { type: 'checkbox', id, 'data-addr': keyOf(a) }) as HTMLInputElement;
-        cb.checked = state.pick.has(keyOf(a));
-        cb.addEventListener('change', () => {
-          if (cb.checked) state.pick.add(keyOf(a));
-          else state.pick.delete(keyOf(a));
-          drawAddr();
-        });
-        fs.appendChild(el(d, 'label', { class: 'rs-chk', for: id }, [cb, ' ', el(d, 'span', { class: 'mono' }, [a.value]), ` · ${roleName(a)} · ${shape(a)} · ${plural(a.cells.length, 'cell')}`]));
-      }
-      const na = el(d, 'input', { type: 'text', id: 'rs-addr-new', class: 'mono', 'aria-label': 'New address', placeholder: 'new address', value: state.addr, maxlength: '64' }) as HTMLInputElement;
-      const apv = el(d, 'div', {});
-      const ab = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'host-address' }, ['Change address in the draft']) as HTMLButtonElement;
-      const drawAddr = (): void => {
-        state.addr = na.value;
-        const chosen = u.addresses.filter((a) => state.pick.has(keyOf(a)));
-        while (apv.firstChild) apv.removeChild(apv.firstChild);
-        const pl = planAddress(lists, chosen, na.value);
-        if (chosen.length) apv.appendChild(this.hostPreview(pl));
-        ab.disabled = ro || !pl.changes.length;
-        ab.onclick = () => {
-          state.addr = '';
-          state.pick = new Set();
-          this.applyHostPlan(pl, 'Changed an address');
-        };
-      };
-      na.addEventListener('input', drawAddr);
-      if (u.addresses.length) fs.appendChild(el(d, 'div', { class: 'rs-form' }, [na, ab]));
-      fs.appendChild(apv);
-      detail.appendChild(fs);
-      drawRename();
-      drawAddr();
-    };
-    find.addEventListener('input', drawList);
-    body.appendChild(find);
-    body.appendChild(el(d, 'div', { class: 'rs-hosts' }, [listBox, detail]));
-    // proposed matches for host cells that hold only an address
-    const props = proposeMatches(lists, env);
-    if (props.length) body.appendChild(this.matchesBox(props, lists, env));
-    drawList();
-    drawDetail();
-  }
-
-  /** The hosts view's selection, kept while its panel is drawn again. */
-  private hostState: { label: string; pick: Set<string>; rename: string; addr: string } = { label: '', pick: new Set(), rename: '', addr: '' };
-
-  /** Host cells that hold only an address: each gets the devices that hold it; the person ticks the ones to change. */
-  private matchesBox(props: Proposal[], lists: HostList[], _env: HostEnv): HTMLElement {
-    const d = this.h.doc;
-    void _env;
-    const box = el(d, 'fieldset', { class: 'rs-fs', 'data-rs-matches': '' }, [el(d, 'legend', {}, [`Names for addresses (${props.length})`])]);
-    box.appendChild(el(d, 'p', { class: 'muted' }, ['These host cells hold an address instead of a name. A model device that holds the address is proposed; nothing is preselected unless exactly one device holds it, and nothing changes until you tick it and confirm.']));
-    const picks = props.map((p) => ({ p, on: false, name: p.candidates.length === 1 ? p.candidates[0] : '' }));
-    const out = el(d, 'div', {});
-    const pv = el(d, 'div', {});
-    const go = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'host-match' }, ['Use the ticked names in the draft']) as HTMLButtonElement;
-    const redraw = (): void => {
-      const chosen = picks.filter((x) => x.on).map((x) => ({ proposal: x.p, name: x.name }));
-      const pl = planMatches(chosen);
-      while (pv.firstChild) pv.removeChild(pv.firstChild);
-      if (chosen.length) pv.appendChild(this.hostPreview(pl));
-      go.disabled = !!this.h.readOnly || !pl.changes.length;
-      go.onclick = () => this.applyHostPlan(pl, 'Named addresses');
-    };
-    picks.slice(0, 100).forEach((x, i) => {
-      const id = `rs-match-${i}`;
-      const cb = el(d, 'input', { type: 'checkbox', id, 'data-match': x.p.cell.id }) as HTMLInputElement;
-      cb.addEventListener('change', () => {
-        x.on = cb.checked;
-        redraw();
-      });
-      const kids: Array<Node | string> = [cb, ` ${x.p.cell.id} ${x.p.cell.col}: `, el(d, 'span', { class: 'mono' }, [x.p.literal]), ' → '];
-      if (x.p.candidates.length > 1) {
-        const sel = el(d, 'select', { 'aria-label': `Which device holds ${x.p.literal}`, 'data-match-pick': x.p.cell.id }, [el(d, 'option', { value: '' }, ['choose…']), ...x.p.candidates.map((c) => el(d, 'option', { value: c }, [c]))]) as HTMLSelectElement;
-        sel.addEventListener('change', () => {
-          x.name = sel.value;
-          redraw();
-        });
-        kids.push(sel, ' (several devices hold it: decide)');
-      } else if (x.p.candidates.length === 1) kids.push(el(d, 'span', { class: 'mono' }, [x.p.candidates[0]]));
-      else kids.push('no device in the model holds it: stays as it is');
-      if (x.p.candidates.length === 0) cb.disabled = true;
-      out.appendChild(el(d, 'label', { class: 'rs-chk', for: id }, kids));
-    });
-    if (props.length > 100) out.appendChild(el(d, 'p', { class: 'muted' }, [`…and ${props.length - 100} more after these are done.`]));
-    box.appendChild(out);
-    box.appendChild(pv);
-    box.appendChild(el(d, 'div', { class: 'rs-form' }, [go]));
-    void lists;
-    redraw();
-    return box;
   }
 
   // ------------------------------------------------------------ ending

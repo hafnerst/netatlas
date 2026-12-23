@@ -8,6 +8,7 @@
  * being edited. `refresh()` draws again after any change of the draft and keeps the focus where it was (`data-k`).
  * Model text reaches the page only as text nodes.
  */
+import { markInvisible } from '../model/doc-tree';
 import { RuleHost } from '../model/host-list';
 import { el } from './dom';
 
@@ -22,6 +23,8 @@ export interface HostPanelRow {
   source: HostRowSource;
   /** a name of the rules that Apply cannot write yet: no address, several, or one that is not valid (the reason in words) */
   needs?: string;
+  /** an entry or a name the list cannot hold as it is, in words */
+  invalid?: string;
   /** the addresses to choose from (a name with several in the rules) */
   choices?: string[];
   /** the other names of the same address, when that is not confirmed as intended */
@@ -44,7 +47,7 @@ export interface HostPanelGroup {
 }
 
 /** An address of the model that can be added; `listedAs` names the entry that has it already (then it cannot be ticked). */
-export interface HostPick {
+export interface PanelPick {
   key: string;
   iface: string;
   ip: string;
@@ -54,12 +57,12 @@ export interface HostPick {
 }
 
 /** A device (or the networks, last) with its addresses. */
-export interface HostPickGroup {
+export interface PanelPickGroup {
   id: string;
   label: string;
   /** the device's type, '' for the networks */
   type: string;
-  picks: HostPick[];
+  picks: PanelPick[];
 }
 
 export interface HostsPanelHost {
@@ -68,17 +71,17 @@ export interface HostsPanelHost {
   readOnly(): string;
   rows(): HostPanelRow[];
   groups(): HostPanelGroup[];
-  picks(): HostPickGroup[];
+  picks(): PanelPickGroup[];
   /** why `next` cannot be an entry in place of `name` (null: a new one), or null */
   problem(name: string | null, next: RuleHost): string | null;
   /** what else a change of `name` to `next` changes, in words ("3 rules here, 6 rules on edge2"), '' for nothing */
   effect(name: string, next: RuleHost): string;
-  /** Each of these is one draft step. */
-  add(hosts: RuleHost[]): void;
-  change(name: string, next: RuleHost): void;
-  remove(name: string): void;
-  useEverywhere(group: HostPanelGroup, name: string): void;
-  keepNames(group: HostPanelGroup, main: string): void;
+  /** Each of these is one draft step, after which the host calls `refresh()`; the reason when it is refused, else ''. */
+  add(hosts: RuleHost[]): string;
+  change(name: string, next: RuleHost): string;
+  remove(name: string): string;
+  useEverywhere(group: HostPanelGroup, name: string): string;
+  keepNames(group: HostPanelGroup, main: string): string;
   /** show only the rules that name a host (null: every rule), and which one is shown now */
   filterRules(name: string | null): void;
   filtered(): string | null;
@@ -97,15 +100,17 @@ const SOURCE_TITLE: { [s in HostRowSource]: string } = {
 };
 /** how many list rows are drawn at first and added by "Show more" (a list may hold 5,000) */
 export const HOST_PAGE = 200;
+/** how many devices and how many of their addresses the picker draws at first (a search may match 40,000 ports) */
+export const PICK_PAGE = 200;
 
-export const isProblem = (r: HostPanelRow): boolean => !!r.needs || r.shared.length > 0;
+export const isProblem = (r: HostPanelRow): boolean => !!r.needs || !!r.invalid || r.shared.length > 0;
 
 /** The rows a filter and a search leave: rows of one shared address stay together and come first, then what needs an address. Pure. */
 export function shownRows(rows: readonly HostPanelRow[], groups: readonly HostPanelGroup[], filter: HostFilter, search: string): HostPanelRow[] {
   const at = new Map<string, number>();
   groups.forEach((g, k) => g.names.forEach((n) => at.has(n.name) || at.set(n.name, k)));
   const f = lower(search.trim());
-  const rank = (r: HostPanelRow): number => (r.shared.length && at.has(r.name) ? (at.get(r.name) as number) : groups.length + (r.needs ? 0 : 1));
+  const rank = (r: HostPanelRow): number => (r.shared.length && at.has(r.name) ? (at.get(r.name) as number) : groups.length + (r.needs || r.invalid ? 0 : 1));
   return rows
     .filter((r) => (filter === 'problems' ? isProblem(r) : filter === 'new' ? r.fresh && r.source !== 'model' : filter === 'model' ? r.source === 'model' : true))
     .filter((r) => !f || [r.name, r.ip, r.description || '', ...r.aliases, ...(r.choices || [])].some((x) => lower(x).indexOf(f) >= 0))
@@ -129,7 +134,10 @@ export class HostsPanel {
   private newHost: RuleHost = { name: '', ip: '' };
   private pickOpen = false;
   private pickSearch = '';
+  private pickLimit = PICK_PAGE;
   private openDevices = new Set<string>();
+  /** devices folded while a search opens them */
+  private foldedInSearch = new Set<string>();
   private ticks = new Set<string>();
   private readonly msg: HTMLElement;
   private readonly tools: HTMLElement;
@@ -148,6 +156,8 @@ export class HostsPanel {
     find.classList.add('rs-search', 'rs-hl-find');
     find.addEventListener('input', () => {
       this.pickSearch = find.value;
+      this.pickLimit = PICK_PAGE;
+      this.foldedInSearch.clear();
       this.drawPicks();
     });
     this.pickList = el(d, 'div', { class: 'rs-hp-devs', role: 'group', 'aria-label': 'Devices and addresses' });
@@ -205,6 +215,24 @@ export class HostsPanel {
     this.msg.classList.toggle('rs-hl-ro', !!text);
   }
 
+  /** A name as shown: isolated, so its writing direction moves nothing beside it, and an invisible character as a mark. */
+  private nameOf(name: string): HTMLElement {
+    return el(this.h.doc, 'span', { class: 'mono rs-iso' }, [markInvisible(name)]);
+  }
+
+  /** Several names, each isolated. */
+  private namesOf(names: readonly string[]): Node[] {
+    const out: Node[] = [];
+    names.forEach((n, i) => out.push(...(i ? [this.h.doc.createTextNode(', ')] : []), this.nameOf(n)));
+    return out;
+  }
+
+  /** What a refused step says (the list is drawn again first, as after any step). */
+  private done(refused: string): boolean {
+    if (refused) this.say(refused);
+    return !refused;
+  }
+
   private btn(text: string, k: string, run: () => void, cls = '', attrs: { [a: string]: string | null } = {}): HTMLButtonElement {
     const b = el(this.h.doc, 'button', { type: 'button', class: ('mini ' + cls).trim(), 'data-k': k, ...attrs }, [text]) as HTMLButtonElement;
     b.addEventListener('click', run);
@@ -259,7 +287,7 @@ export class HostsPanel {
     this.list.textContent = '';
     const only = this.h.filtered();
     if (only !== null)
-      this.list.appendChild(el(d, 'div', { class: 'rs-hp-only' }, [el(d, 'span', {}, ['The table shows only the rules that name ', el(d, 'strong', { class: 'mono' }, [only]), '. ']), this.btn('Show all rules', 'allrules', () => {
+      this.list.appendChild(el(d, 'div', { class: 'rs-hp-only' }, [el(d, 'span', {}, ['The table shows only the rules that name ', el(d, 'strong', {}, [this.nameOf(only)]), '. ']), this.btn('Show all rules', 'allrules', () => {
         this.h.filterRules(null);
         this.refresh();
         this.focusOn('host:' + only);
@@ -295,12 +323,13 @@ export class HostsPanel {
   private viewRow(r: HostPanelRow, ro: string): HTMLElement {
     const d = this.h.doc;
     const on = this.h.filtered() === r.name;
-    const name = this.btn(r.name, 'host:' + r.name, () => {
+    const name = this.btn('', 'host:' + r.name, () => {
       this.h.filterRules(on ? null : r.name);
       this.refresh();
-    }, 'ref mono rs-hp-name', { 'aria-pressed': on ? 'true' : 'false', title: on ? 'Show all rules again' : `Show only the rules that name ${r.name}` });
+    }, 'ref mono rs-hp-name', { 'aria-pressed': on ? 'true' : 'false', title: on ? 'Show all rules again' : `Show only the rules that name ${markInvisible(r.name)}` });
+    name.appendChild(this.nameOf(r.name));
     const address = el(d, 'td', { class: 'mono rs-hl-ip' });
-    if (r.needs && !ro) address.appendChild(this.addressField(r));
+    if (r.needs && !r.invalid && !ro) address.appendChild(this.addressField(r));
     else address.appendChild(d.createTextNode(r.ip || '—'));
     const acts = el(d, 'td', { class: 'rs-hl-acts' });
     if (r.source === 'list' && !ro) {
@@ -311,8 +340,7 @@ export class HostsPanel {
       }, '', { 'data-act': 'rs-hl-edit', 'aria-label': `Edit ${r.name}` }));
       const del = this.btn('Delete', 'del:' + r.name, () => {
         if (r.rules) return this.h.announce(`${plural(r.rules, 'rule')} name ${r.name}: it stays in the list while they do`);
-        this.h.remove(r.name);
-        this.focusOn('find');
+        if (this.done(this.h.remove(r.name))) this.focusOn('find');
       }, 'danger', { 'data-act': 'rs-hl-delete', 'aria-label': `Delete ${r.name} from the list` });
       if (r.rules) {
         // (a host that rules name is always in the list, so removing the entry alone would only bring it back at Apply)
@@ -333,13 +361,14 @@ export class HostsPanel {
 
   private stateCell(r: HostPanelRow): HTMLElement {
     const d = this.h.doc;
-    const parts: string[] = [];
-    if (r.shared.length) parts.push(`same address as ${r.shared.join(', ')}`);
-    if (r.needs) parts.push('needs an address');
+    const parts: Array<Array<Node | string>> = [];
+    if (r.shared.length) parts.push(['same address as ', ...this.namesOf(r.shared)]);
+    if (r.needs) parts.push(['needs an address']);
+    if (r.invalid) parts.push([markInvisible(r.invalid)]);
     const warn = parts.length > 0;
-    if (r.aliases.length) parts.push(`kept with ${r.aliases.join(', ')}`);
-    if (!parts.length) parts.push(r.fresh && r.source === 'rules' ? 'OK: added at Apply' : 'OK');
-    return el(d, 'td', { class: 'rs-hp-state' + (warn ? ' rs-hp-warn' : ''), 'data-state': r.shared.length ? 'shared' : r.needs ? 'needs' : r.aliases.length ? 'aliases' : 'ok', title: r.needs || null }, [warn ? el(d, 'span', { 'aria-hidden': 'true' }, ['⚠ ']) : null, parts.join(' · ')]);
+    if (r.aliases.length) parts.push(['kept with ', ...this.namesOf(r.aliases)]);
+    if (!parts.length) parts.push([r.fresh && r.source === 'rules' ? 'OK: added at Apply' : 'OK']);
+    return el(d, 'td', { class: 'rs-hp-state' + (warn ? ' rs-hp-warn' : ''), 'data-state': r.shared.length ? 'shared' : r.needs ? 'needs' : r.invalid ? 'invalid' : r.aliases.length ? 'aliases' : 'ok', title: r.needs || r.invalid || null }, [warn ? el(d, 'span', { 'aria-hidden': 'true' }, ['⚠ ']) : null, ...parts.flatMap((p, i) => (i ? [' · ', ...p] : p))]);
   }
 
   /** The address of a name that has none, or several: a field, or the ones the rules write to choose from. */
@@ -353,8 +382,7 @@ export class HostsPanel {
         return this.say(bad);
       }
       this.typed.delete(r.name);
-      this.h.add([next]);
-      this.focusOn('host:' + r.name);
+      if (this.done(this.h.add([next]))) this.focusOn('host:' + r.name);
     };
     if (r.choices && r.choices.length > 1) {
       const s = el(d, 'select', { 'aria-label': `Address of ${r.name}`, 'data-k': 'need:' + r.name, 'data-need': r.name }, [el(d, 'option', { value: '' }, ['choose…']), ...r.choices.map((c) => el(d, 'option', { value: c }, [c]))]) as HTMLSelectElement;
@@ -391,7 +419,7 @@ export class HostsPanel {
         this.keep.set(g.key, n.name);
         this.refresh();
       });
-      box.appendChild(el(d, 'label', { class: 'rs-chk', for: id }, [r, ' ', el(d, 'span', { class: 'mono' }, [n.name]), ` — ${plural(n.rules, 'rule')}`]));
+      box.appendChild(el(d, 'label', { class: 'rs-chk', for: id }, [r, ' ', this.nameOf(n.name), ` — ${plural(n.rules, 'rule')}`]));
     });
     const kids: Array<Node | null> = [el(d, 'div', { class: 'help' }, [`${g.ip} has ${g.names.length} names. Use one, or keep them if that is intended.`]), box];
     if (!ro) {
@@ -399,15 +427,12 @@ export class HostsPanel {
       const main = g.names.find((n) => n.name === cur && n.source !== 'model') || g.names.find((n) => n.source !== 'model');
       kids.push(
         el(d, 'div', { class: 'rs-form' }, [
-          this.btn(`Use ${cur} everywhere`, 'use:' + g.key, () => {
-            this.keep.delete(g.key);
-            this.h.useEverywhere(g, cur);
-            this.focusOn('host:' + cur);
+          this.btn(`Use ${markInvisible(cur)} everywhere`, 'use:' + g.key, () => {
+            if (this.done(this.h.useEverywhere(g, cur))) this.focusOn('host:' + cur);
           }, 'primary', { 'data-act': 'rs-hp-use', title: 'Rename the other names in every device’s rules, and remove their list entries' }),
           main
             ? this.btn(g.names.length === 2 ? 'Keep both names' : 'Keep all names', 'both:' + g.key, () => {
-                this.h.keepNames(g, main.name);
-                this.focusOn('host:' + main.name);
+                if (this.done(this.h.keepNames(g, main.name))) this.focusOn('host:' + main.name);
               }, '', { 'data-act': 'rs-hp-both', title: `The names are intended: the others are written as aliases of ${main.name}` })
             : null,
         ]),
@@ -441,10 +466,12 @@ export class HostsPanel {
       const n = read();
       const bad = this.h.problem(r.name, n);
       if (bad) return this.say(bad);
+      const was = this.editing;
       this.editing = null;
-      this.h.change(r.name, n);
+      const refused = this.h.change(r.name, n);
+      if (refused) this.editing = was;
       this.refresh();
-      this.focusOn('host:' + n.name);
+      if (this.done(refused)) this.focusOn('host:' + n.name);
     };
     for (const f of [name, ip, desc]) {
       f.addEventListener('input', typed);
@@ -477,9 +504,12 @@ export class HostsPanel {
       const n: RuleHost = { name: name.value.trim(), ip: ip.value.trim(), ...(description ? { description } : {}) };
       const bad = this.h.problem(null, n);
       if (bad) return this.say(bad);
+      const was = this.newHost;
       this.newHost = { name: '', ip: '' };
-      this.h.add([n]);
+      const refused = this.h.add([n]);
+      if (refused) this.newHost = was;
       this.refresh();
+      this.done(refused);
       this.focusOn('new-name');
     };
     for (const f of [name, ip, desc]) {
@@ -504,57 +534,74 @@ export class HostsPanel {
     this.picker.hidden = !groups.length || !!ro;
     this.pickSummary.textContent = `Add from the model (${plural(devices, 'device')})`;
     // a tick whose address the list has by now is gone
-    const free = new Map<string, HostPick>();
+    const free = new Map<string, PanelPick>();
     for (const g of groups) for (const p of g.picks) if (p.listedAs === undefined) free.set(p.key, p);
     for (const k of Array.from(this.ticks)) if (!free.has(k)) this.ticks.delete(k);
     this.pickList.textContent = '';
     if (this.pickOpen) {
       const f = lower(this.pickSearch.trim());
-      let any = false;
+      let lines = 0;
+      let drawn = 0;
+      let left = 0;
       for (const g of groups) {
         const own = !!f && lower(g.label + ' ' + g.type).indexOf(f) >= 0;
         const hits = f ? new Set(g.picks.filter((p) => lower(`${p.iface} ${p.ip} ${p.name}`).indexOf(f) >= 0).map((p) => p.key)) : new Set<string>();
         if (f && !own && !hits.size) continue;
-        any = true;
-        this.pickList.appendChild(this.device(g, hits));
+        if (lines >= this.pickLimit || drawn >= this.pickLimit) {
+          left++;
+          continue;
+        }
+        lines++;
+        // a search opens the devices with a matching address; what the person opened stays open
+        const open = this.openDevices.has(g.id) || (hits.size > 0 && !this.foldedInSearch.has(g.id));
+        this.pickList.appendChild(this.device(g, hits, open, this.pickLimit - drawn));
+        if (open) drawn += g.picks.length;
       }
-      if (!any) this.pickList.appendChild(el(d, 'p', { class: 'muted' }, ['Nothing matches.']));
+      if (left || drawn > this.pickLimit)
+        this.pickList.appendChild(el(d, 'div', { class: 'rs-hp-morepicks' }, [left ? `${plural(left, 'more device')} not shown: narrow the search, or ` : 'Not every address is shown: narrow the search, or ', this.btn('Show more', 'pick-more', () => {
+          this.pickLimit += PICK_PAGE;
+          this.drawPicks();
+          this.focusOn('pick-more');
+        })]));
+      if (!lines) this.pickList.appendChild(el(d, 'p', { class: 'muted' }, ['Nothing matches.']));
     }
     this.drawFoot();
   }
 
-  private device(g: HostPickGroup, hits: ReadonlySet<string>): HTMLElement {
+  private device(g: PanelPickGroup, hits: ReadonlySet<string>, open: boolean, room: number): HTMLElement {
     const d = this.h.doc;
-    // a search opens the devices with a matching address; what the person opened stays open
-    const open = this.openDevices.has(g.id) || hits.size > 0;
     const free = g.picks.filter((p) => p.listedAs === undefined);
     const ticked = free.filter((p) => this.ticks.has(p.key)).length;
     const head = this.btn('', 'dev:' + g.id, () => {
-      if (open) this.openDevices.delete(g.id);
-      else this.openDevices.add(g.id);
+      if (open) {
+        this.openDevices.delete(g.id);
+        this.foldedInSearch.add(g.id);
+      } else {
+        this.openDevices.add(g.id);
+        this.foldedInSearch.delete(g.id);
+      }
       this.drawPicks();
       this.focusOn('dev:' + g.id);
     }, 'rs-hp-dev', { 'data-pick-device': g.id, 'aria-expanded': open ? 'true' : 'false' });
     head.appendChild(el(d, 'span', { class: 'rs-hp-tri', 'aria-hidden': 'true' }, [open ? '▾' : '▸']));
-    head.appendChild(el(d, 'span', { class: 'rs-hp-devname' }, [g.label, ' ']));
+    head.appendChild(el(d, 'span', { class: 'rs-hp-devname' }, [markInvisible(g.label), ' ']));
     head.appendChild(el(d, 'span', { class: 'muted' }, [`${g.type ? g.type + ' ' : ''}`]));
     head.appendChild(el(d, 'span', { class: 'muted' }, [plural(g.picks.length, 'address', 'addresses') + (ticked ? ` · ${ticked} ticked` : '')]));
     const line = el(d, 'div', { class: 'rs-hp-devline' }, [
       head,
       free.length
         ? this.btn('Add all', 'all:' + g.id, () => {
-            this.h.add(free.map((p) => ({ name: p.name, ip: p.ip })));
-            this.focusOn('dev:' + g.id);
+            if (this.done(this.h.add(free.map((p) => ({ name: p.name, ip: p.ip }))))) this.focusOn('dev:' + g.id);
           }, '', { 'data-act': 'rs-hp-addall', 'aria-label': `Add all addresses of ${g.label}` })
         : el(d, 'span', { class: 'muted' }, ['all listed']),
     ]);
     const box = el(d, 'div', { class: 'rs-hp-device' }, [line]);
     if (!open) return box;
     const ul = el(d, 'ul', { class: 'rs-hp-picks', 'aria-label': g.label });
-    for (const p of g.picks) {
-      const cells = [el(d, 'span', { class: 'mono' }, [p.iface || 'address']), el(d, 'span', { class: 'mono' }, [p.ip])];
+    for (const p of g.picks.slice(0, room)) {
+      const cells = [el(d, 'span', { class: 'mono' }, [markInvisible(p.iface || 'address')]), el(d, 'span', { class: 'mono' }, [p.ip])];
       if (p.listedAs !== undefined) {
-        ul.appendChild(el(d, 'li', { class: 'rs-hp-listed' }, [el(d, 'span', {}), ...cells, el(d, 'span', {}, ['listed as ', el(d, 'span', { class: 'mono' }, [p.listedAs])])]));
+        ul.appendChild(el(d, 'li', { class: 'rs-hp-listed' }, [el(d, 'span', {}), ...cells, el(d, 'span', {}, ['listed as ', this.nameOf(p.listedAs)])]));
         continue;
       }
       const cb = el(d, 'input', { type: 'checkbox', 'data-pick': p.key, 'data-k': 'tick:' + p.key }) as HTMLInputElement;
@@ -565,7 +612,7 @@ export class HostsPanel {
         this.drawPicks();
         this.focusOn('tick:' + p.key);
       });
-      ul.appendChild(el(d, 'li', hits.has(p.key) ? { class: 'rs-hp-hit' } : {}, [el(d, 'label', {}, [cb, ...cells, el(d, 'span', {}, ['→ ', el(d, 'span', { class: 'mono' }, [p.name])])])]));
+      ul.appendChild(el(d, 'li', hits.has(p.key) ? { class: 'rs-hp-hit' } : {}, [el(d, 'label', {}, [cb, ...cells, el(d, 'span', {}, ['→ ', this.nameOf(p.name)])])]));
     }
     box.appendChild(ul);
     return box;
@@ -587,10 +634,8 @@ export class HostsPanel {
       this.btn(`Add ${plural(this.ticks.size, 'host')}`, 'ticks-add', () => {
         const add: RuleHost[] = [];
         for (const g of this.h.picks()) for (const p of g.picks) if (this.ticks.has(p.key)) add.push({ name: p.name, ip: p.ip });
-        this.ticks.clear();
-        this.h.add(add);
-        this.refresh();
-        this.focusOn('pick-find');
+        // (added addresses are listed now, so drawing them drops their ticks; a refused step keeps them all)
+        if (this.done(this.h.add(add))) this.focusOn('pick-find');
       }, 'primary', { 'data-act': 'rs-hl-addpicked' }),
     );
   }

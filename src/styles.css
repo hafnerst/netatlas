@@ -2738,6 +2738,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-sug { padding: 3px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .rs-sug[aria-selected="true"], .rs-sug:hover { background: var(--accent-soft); }
 .rs-sug-value { font-family: var(--font-mono); }
+.rs-sug-value, .rs-sug-detail, .rs-iso { unicode-bidi: isolate; }
 .rs-sug-detail { color: var(--muted); }
 @media (max-width: 720px), (max-height: 560px) {
   dialog#modal.ruleset-dialog { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
@@ -3096,6 +3097,7 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .rs-hp-picks input { margin: 0; }
 .rs-hp-picks li.rs-hp-listed { color: var(--muted); }
 .rs-hp-picks li.rs-hp-hit { background: var(--accent-soft); border-radius: 4px; }
+.rs-hp-morepicks { padding: 4px 6px; border-top: 1px solid var(--grid); color: var(--muted); }
 .rs-hp-foot { display: contents; }
 .rs-hp-foot[hidden] { display: none; }
 .rs-cellname { margin-left: 3px; color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; text-overflow: ellipsis; }
