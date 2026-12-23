@@ -251,10 +251,13 @@ export function applyRuleset(doc: ModelDoc, e: RulesetEdit, label: string): stri
       }
     }
   }
+  // (rows the draft did not change stay as written, with their comments: the edit may be of the host list only)
+  const filled = (rows: RulesetEdit['rows']): string => JSON.stringify(rows.map((r) => r.filter(([, v]) => v !== '').sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+  const sameRows = filled(doc.rowsAt(e.path)) === filled(e.rows);
   doc.change(
     label,
     () => {
-      doc.writeRowLists([{ path: e.path, rows: e.rows }]);
+      if (!sameRows) doc.writeRowLists([{ path: e.path, rows: e.rows }]);
       for (const c of cells) setKey(c.m, c.col, strNode(c.after), c.order);
       writeHosts(doc, e.hosts);
     },

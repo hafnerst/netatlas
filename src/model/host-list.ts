@@ -498,7 +498,8 @@ export function hostEditChanges(before: RuleHost, after: RuleHost, lists: readon
     const r = l.rows[u.row];
     const cur = cellText(r[u.column]);
     if (cur !== after.name && asciiLower(cur) === named) out.push({ ...u, before: cur, after: after.name });
-    if (oldKey === newKey) continue;
+    // (an old address that is none matches no cell: without this, ANY, empty and invalid cells would count as holding it)
+    if (!oldKey || oldKey === newKey) continue;
     const acol = pairedAddressColumn(l.kind, r, u.column as 's-host' | 'd-host');
     if (!acol || cellAddressKey(acol, r[acol]) !== oldKey) continue;
     const value = addressCellValue(acol, after.ip);
