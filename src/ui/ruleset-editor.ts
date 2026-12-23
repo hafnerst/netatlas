@@ -13,6 +13,7 @@
 import { GridColumn, RulesetSpec } from '../model/grid-columns';
 import { BulkOp, Draft, GridRow, Scope, ViewQuery, cellOf, planBulk, scopeIds, viewOf } from '../model/grid-draft';
 import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
+import type { HostDraft } from '../model/host-draft';
 import { HostIndex, HostMark, HostRowList, RuleHost, HostCellChange, hostAddressCell, hostFromCell, hostIndex, hostMark, hostProblems, pairedAddressColumn } from '../model/host-list';
 import { HostEnv, HostList, HostPlan, AddrUse, Proposal, applyChanges, hostUsage, planAddress, planMatches, planRename, proposeMatches } from '../model/rule-hosts';
 import { planBetween } from '../model/rule-plan';
@@ -76,6 +77,14 @@ export interface RulesetEditorHost {
     /** add several hosts as ONE undo step; the number added (optional: without it each is its own step) */
     addMany?(hs: RuleHost[]): number;
   };
+  /**
+   * The host list as a part of the draft (model/host-draft.ts): the editor calls it once with its rows' draft, uses the
+   * result's `undo` / `redo` / `editCount` instead of the rows' own, and writes with `applyAll`. It takes the place of
+   * `hostList`, `hosts` and `other`.
+   */
+  hostDraft?(rules: Draft): HostDraft;
+  /** Write the rows, the host list and other devices' renames as ONE undo step; why not, or null when written. */
+  applyAll?(rows: GridRow[], hosts: HostDraft, label: string): string | null;
   /** open on this panel (after a host-list change reloaded the editor) */
   startSheet?: 'hostlist';
   /** a line to show when it opens (what the host-list change that reloaded it did) */

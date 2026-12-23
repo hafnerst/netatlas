@@ -202,8 +202,8 @@ export interface HostNameUse {
   addresses: Map<string, { text: string; rows: Set<number> }>;
   /** the rows that write no address beside it (empty, ANY, or a NAT row that pairs none) */
   without: Set<number>;
-  /** the first text beside it that is no address, or '' */
-  invalid: string;
+  /** a rule writes a text beside it that is no address */
+  invalid: boolean;
 }
 
 export interface SharedName {
@@ -259,7 +259,7 @@ function buildUsage(ix: HostIndex, lists: readonly HostRowList[]): HostUsage {
   const names = new Map<string, HostNameUse>();
   const all = new Map<string, Set<number>>();
   const start = (id: string, name: string, source: HostSource, host?: RuleHost): HostNameUse => {
-    const u: HostNameUse = { name, source, ...(host ? { host } : {}), rules: 0, addresses: new Map(), without: new Set(), invalid: '' };
+    const u: HostNameUse = { name, source, ...(host ? { host } : {}), rules: 0, addresses: new Map(), without: new Set(), invalid: false };
     names.set(id, u);
     all.set(id, new Set());
     return u;
@@ -289,7 +289,7 @@ function buildUsage(ix: HostIndex, lists: readonly HostRowList[]): HostUsage {
         const acol = pairedAddressColumn(l.kind, r, col);
         const c = acol ? addressOf(acol, r[acol]) : null;
         if (c && c.state === 'address') (u.addresses.get(c.key) || u.addresses.set(c.key, { text: c.text, rows: new Set() }).get(c.key)!).rows.add(serial);
-        else if (c && c.state === 'invalid') u.invalid = u.invalid || c.text;
+        else if (c && c.state === 'invalid') u.invalid = true;
         else u.without.add(serial);
       }
     }
@@ -332,9 +332,15 @@ export function sharedAddresses(ix: HostIndex): SharedAddress[] {
 
 const countRules = (n: number): string => (n === 1 ? '1 rule' : `${n} rules`);
 
-/** "SHOP (3 rules) and web-shop (1 rule)": the names of a shared address, without `except`. */
+/** The most names a message lists: it stands at every cell of the address, and an address can have thousands of names. */
+const NAMES_SHOWN = 5;
+
+/** "SHOP (3 rules) and web-shop (1 rule)": the names of a shared address, without `except`; many: the first, "and 12 more". */
 export function sharedNamesText(g: SharedAddress, except = ''): string {
-  const t = g.names.filter((n) => n.name !== except).map((n) => `${n.name} (${countRules(n.rules)})`);
+  const t: string[] = [];
+  const total = g.names.length - (except ? 1 : 0);
+  for (let i = 0; i < g.names.length && t.length < NAMES_SHOWN; i++) if (g.names[i].name !== except) t.push(`${g.names[i].name} (${countRules(g.names[i].rules)})`);
+  if (total > t.length) t.push(`${total - t.length} more`);
   return t.length < 2 ? t.join('') : `${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}`;
 }
 
@@ -348,8 +354,10 @@ function sharedOf(kind: RulesetKind, row: RulesetRow, column: 's-host' | 'd-host
   const c = acol ? cellAddress(acol, row[acol]) : null;
   if (c && c.state === 'invalid') return null;
   const key = c && c.key ? c.key : soleAddress(ix, u);
-  const group = key && usage.sharedKeys.has(key) ? usage.byAddress.get(key) : undefined;
-  return group && group.names.some((n) => n.name === u.name) ? { group, name: u.name } : null;
+  if (!key || !usage.sharedKeys.has(key)) return null;
+  // (does the name stand for this address? the rule of buildUsage, without a search through the names)
+  const member = !u.host && u.addresses.size ? u.addresses.has(key) : key === soleAddress(ix, u);
+  return member ? { group: usage.byAddress.get(key) as SharedAddress, name: u.name } : null;
 }
 
 export type HostMarkKind = 'listed' | 'address' | 'case' | 'other-case' | 'shared-address' | 'plain';
@@ -490,7 +498,8 @@ export function hostEditChanges(before: RuleHost, after: RuleHost, lists: readon
     const r = l.rows[u.row];
     const cur = cellText(r[u.column]);
     if (cur !== after.name && asciiLower(cur) === named) out.push({ ...u, before: cur, after: after.name });
-    if (oldKey === newKey) continue;
+    // (an old address that is none matches no cell: without this, ANY, empty and invalid cells would count as holding it)
+    if (!oldKey || oldKey === newKey) continue;
     const acol = pairedAddressColumn(l.kind, r, u.column as 's-host' | 'd-host');
     if (!acol || cellAddressKey(acol, r[acol]) !== oldKey) continue;
     const value = addressCellValue(acol, after.ip);
@@ -518,6 +527,27 @@ export function hostListProblems(hosts: readonly RuleHost[]): HostListProblem[] 
   });
   if (hosts.length > HOST_LIMITS.hosts) out.push({ index: HOST_LIMITS.hosts, field: 'name', message: `too many hosts: at most ${HOST_LIMITS.hosts}` });
   return out;
+}
+
+/**
+ * The first problem `after` has that `before` did not have (an edit is not refused for what was wrong already), or null.
+ * Problems are told apart by the text they are about, and counted: the names' messages never quote a bad name.
+ */
+export function newHostListProblem(before: readonly RuleHost[], after: readonly RuleHost[]): string | null {
+  const keyOf = (hosts: readonly RuleHost[], p: HostListProblem): string => {
+    const h = hosts[p.index];
+    const about = p.field === 'aliases' ? (p.alias === undefined ? h.name : (h.aliases as string[])[p.alias]) : (h && h[p.field]) || '';
+    return JSON.stringify([p.field, about, p.message]);
+  };
+  const had = new Map<string, number>();
+  for (const p of hostListProblems(before)) had.set(keyOf(before, p), (had.get(keyOf(before, p)) || 0) + 1);
+  for (const p of hostListProblems(after)) {
+    const k = keyOf(after, p);
+    const n = had.get(k) || 0;
+    if (!n) return p.message;
+    had.set(k, n - 1);
+  }
+  return null;
 }
 
 // ----------------------------------------------------------------- one address, two names: the fixes
@@ -594,7 +624,8 @@ export function listWithChoice<H extends RuleHost>(hosts: readonly H[], group: S
 export function clearAddress(u: HostNameUse): { ip: string } | { problem: string; choices: string[] } {
   const choices = Array.from(u.addresses.values(), (a) => hostListAddress(a.text));
   if (choices.length > 1) return { problem: `the rules write ${choices.length} addresses beside it`, choices };
-  if (u.invalid) return { problem: `"${u.invalid.slice(0, 64)}" beside it is no address`, choices };
+  // (the cell's text is not quoted: it can hold line breaks and direction characters)
+  if (u.invalid) return { problem: 'a rule writes something beside it that is no address', choices };
   if (!choices.length) return { problem: 'no rule writes an address beside it', choices };
   const p = hostIpProblem(choices[0]);
   return p ? { problem: p, choices: [] } : { ip: choices[0] };
