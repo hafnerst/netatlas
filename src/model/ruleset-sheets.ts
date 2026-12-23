@@ -98,6 +98,9 @@ export const WORKBOOK_NAMES = { table: 'NetAtlasRules', defines: 'Defines', lege
 /** The rows of an exported ruleset sheet (1-based): the group band, the column names, the first rule. */
 export const SHEET_ROWS = { band: 1, header: 2, data: 3 } as const;
 
+/** The header note's line on a column whose grammar the formulas check (D11: say what runs without macros). */
+export const GRAMMAR_NOTE = 'Without macros, a malformed value is highlighted (an IPv6 range only by its shape); the .xlsm macro also explains it in a note. NetAtlas checks every cell again on import.';
+
 /** The band text over the netatlas-id column. */
 export const ID_BAND = 'NetAtlas';
 
@@ -266,7 +269,7 @@ export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {})
     const optional = isOptionalColumn(kind, c.id);
     return {
       header: c.id,
-      note: legendNote(c) + (optional ? '\n(optional)' : ''),
+      note: legendNote(c) + (GRAMMAR_FORMULA[c.kind] ? `\n${GRAMMAR_NOTE}` : '') + (optional ? '\n(optional)' : ''),
       mono: c.mono,
       width: width(c),
       optional,

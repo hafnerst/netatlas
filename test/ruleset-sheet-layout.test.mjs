@@ -138,6 +138,13 @@ test('the exported sheet: band in row 1 (merged, coloured), header in row 2, dat
   const notes = text(plain, 'xl/comments1.xml');
   assert.ok(Array.from(notes.matchAll(/<comment ref="([A-Z]+)(\d+)"/g)).every((x) => x[2] === '2'));
   assert.match(notes, /Empty: stays empty without a warning\.\n\(optional\)|\(optional\)<\/t>/);
+  // the notes of the grammar columns say what runs without macros; the others don't claim it
+  for (const c of cols) {
+    const m = new RegExp(`<comment ref="${W.colName(cols.indexOf(c))}2" authorId="0"><text><t xml:space="preserve">([^<]*)</t>`).exec(notes);
+    assert.ok(m, c.id);
+    assert.equal(m[1].includes(S.GRAMMAR_NOTE), ['cidr', 'ports', 'icmp', 'ipv4', 'port'].includes(c.kind), c.id);
+    assert.equal(m[1].endsWith('(optional)'), G.isOptionalColumn('communication_matrix', c.id), c.id);
+  }
   // data from row 3, the cells in the sheet's order (the id last)
   const row3 = /<row r="3">(.*?)<\/row>/.exec(sheet)[1];
   const values = Array.from(row3.matchAll(/<c r="([A-Z]+)3"[^>]*?(?:\/>|><is><t xml:space="preserve">([^<]*)<\/t>)/g), (x) => x[2] || '');
