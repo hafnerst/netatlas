@@ -15,7 +15,10 @@ import { BulkOp, Draft, GridRow, Scope, ViewQuery, cellOf, planBulk, scopeIds, v
 import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
 import { HostEnv, HostList, HostPlan, AddrUse, Proposal, applyChanges, hostUsage, planAddress, planMatches, planRename, proposeMatches } from '../model/rule-hosts';
 import { planBetween } from '../model/rule-plan';
-import { LEGEND_EXAMPLES, RulesetDeviceCtx } from '../model/ruleset';
+import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
+import { LEGEND_EXAMPLES, RulesetDeviceCtx, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
+import { valueHelp } from '../model/ruleset-values';
+import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
 import { el } from './dom';
 import { renderPlan } from './plan-view';
@@ -145,6 +148,8 @@ class RulesetEditor {
       paste: (text, row, col) => this.pasteText(text, row, col),
       copyText: () => this.copyText(),
       suggest: (c, f) => this.h.suggest(c, f),
+      choices: (row, c, f) => this.choicesOf(row, c, f),
+      unavailable: (row, c) => this.unavailableText(row, c),
       sort: (col) => {
         const s = this.query.sort;
         this.query.sort = !s || s.col !== col ? { col, dir: 'asc' } : s.dir === 'asc' ? { col, dir: 'desc' } : null;
@@ -343,6 +348,14 @@ class RulesetEditor {
     if (this.h.readOnly && c !== 'detail') return this.say(this.h.readOnly);
     const act = this.grid.position;
     switch (c) {
+      case 'insert-above': {
+        if (!act.id) return;
+        const id = this.draft.insertBefore(act.id);
+        this.update();
+        this.grid.activate(this.view.findIndex((k) => this.draft.rows[k].id === id), this.grid.position.col);
+        this.say(`Row ${id} inserted above: empty, nothing defaulted`);
+        return;
+      }
       case 'insert': {
         const id = this.draft.insertAfter(act.id);
         this.update();
@@ -392,6 +405,44 @@ class RulesetEditor {
       case 'detail':
         return this.open('detail');
     }
+  }
+
+  /** The closed list a cell offers (null: free text). The ICMP lists follow the row's protocol and type. */
+  private choicesOf(row: GridRow, c: GridColumn, filter: string): Suggestion[] | null {
+    const kind = this.h.spec.kind;
+    const f = filter.trim().toLowerCase();
+    const keep = (xs: Suggestion[]): Suggestion[] => (f ? xs.filter((s) => s.value.toLowerCase().indexOf(f) >= 0 || (s.detail || '').toLowerCase().indexOf(f) >= 0) : xs);
+    if (c.kind === 'enum' && c.values) return keep(c.values.map((v) => ({ value: v, detail: valueHelp(kind, c.id, v) || undefined })));
+    if (kind !== 'communication_matrix' || c.kind !== 'icmp') return null;
+    const p = parseEnum(P_TYPES, cellOf(row, 'p-type'));
+    const any: Suggestion = { value: 'ANY', detail: 'Any value' };
+    if (c.id === 'p-option-type') {
+      if (p === 'ICMP') return keep([any].concat(ICMP_TYPES.map((t) => ({ value: String(t.type), detail: t.name }))));
+      if (p === 'IPV6') return keep(IPV6_HEADERS.map((t) => ({ value: String(t.number), detail: t.name })));
+      return null;
+    }
+    // p-option-code: only the codes of the chosen type
+    const type = icmpNumber(cellOf(row, 'p-option-type'));
+    if (p === 'ICMP') {
+      if (type === null) return keep([any]);
+      return keep([any].concat(icmpCodesOf(type).map((x) => ({ value: String(x.code), detail: x.name }))));
+    }
+    if (p === 'IPV6' && type === 43) return keep(IPV6_ROUTING_TYPES.map((t) => ({ value: String(t.number), detail: t.name })));
+    return null;
+  }
+
+  /** Why a cell takes no value for this row ('' when it does). A cell that already holds text stays editable, so it can be cleared. */
+  private unavailableText(row: GridRow, c: GridColumn): string {
+    if (c.kind === 'id' || cellOf(row, c.id)) return '';
+    const r = asRulesetRow(row.id, row.cells);
+    if (applies(this.h.spec.kind, c.id, r)) return '';
+    if (this.h.spec.kind === 'communication_matrix') {
+      const p = parseEnum(P_TYPES, cellOf(row, 'p-type'));
+      if (c.id === 'p-option-type') return p ? `${p} has no ${c.id}: it applies to ICMP and IPV6` : 'Choose the protocol first: this applies to ICMP and IPV6';
+      if (c.id === 'p-option-code') return p === 'IPV6' ? 'For IPV6 the code applies only with p-option-type 43 (the routing header)' : p ? `${p} has no ${c.id}: it applies to ICMP` : 'Choose the protocol first: this applies to ICMP';
+      return `${p || 'This protocol'} has no ports`;
+    }
+    return `A source NAT changes no port (${asciiUpper(cellOf(row, 'nat-type')) || 'SNAT'})`;
   }
 
   private nextProblem(): void {

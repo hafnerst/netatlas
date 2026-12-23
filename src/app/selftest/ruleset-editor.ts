@@ -112,8 +112,12 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   const colId = (): string => (all('#modal .rs-hcell[data-h]')[Number(active().getAttribute('data-c'))] || { getAttribute: () => '' }).getAttribute('data-h') || '';
   check('the active column after nine steps is action', colId() === 'action', colId());
   key(active(), 'Enter');
-  check('an enum cell is edited in a dropdown of the closed list (with an empty choice)', active().tagName === 'SELECT' && active().querySelectorAll('option').length === 10, active().tagName);
+  // (a closed list is a combobox that opens with every value and its meaning; the first Esc closes the list, the second ends the edit)
+  check('an enum cell is edited in a combobox that lists the closed list, each value with its meaning', active().tagName === 'INPUT' && active().getAttribute('role') === 'combobox' && active().getAttribute('aria-expanded') === 'true' && all('#modal .rs-editor .rs-sug').length === 9 && !!all('#modal .rs-editor .rs-sug-detail').length, `${active().tagName} ${all('#modal .rs-editor .rs-sug').length}`);
   key(active(), 'Escape');
+  check('the first Esc closes the list and keeps the edit', !q('#modal .rs-editor .rs-suggest') && !!q('#modal .rs-editor .rs-field'), '');
+  key(active(), 'Escape');
+  check('the second Esc ends the edit', !q('#modal .rs-editor'), '');
 
   // ---- search, sort: views that never reorder
   const search = q('#modal .rs-search') as HTMLInputElement;

@@ -74,6 +74,17 @@ export class Suggest {
     this.input.removeAttribute('aria-activedescendant');
   }
 
+  /** Make the first option the active one (what Enter picks after the person typed to filter). */
+  activateFirst(): void {
+    if (this.options.length) this.mark(0);
+  }
+
+  /** Make the option with this value the active one (the list opened on a field that already has a value). */
+  activate(value: string): void {
+    const k = this.items.findIndex((it) => it.value === value);
+    if (k >= 0) this.mark(k);
+  }
+
   close(): void {
     if (this.list && this.list.parentNode) this.list.parentNode.removeChild(this.list);
     this.list = null;
