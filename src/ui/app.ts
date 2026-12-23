@@ -2276,7 +2276,8 @@ export class App {
         m ? el(this.doc, 'span', { class: 'st-note' }, [m.title]) : '',
       ].filter((p) => p !== '');
       parts.forEach((p, i) => {
-        if (i) rest.appendChild(this.doc.createTextNode(' · '));
+        // the separator is an element, so the CSS can drop it together with the part it belongs to (UX2 R2-18)
+        if (i) rest.appendChild(el(this.doc, 'span', { class: 'st-sep', 'aria-hidden': 'true' }, [' · ']));
         rest.appendChild(typeof p === 'string' ? this.doc.createTextNode(p) : p);
       });
       rest.title = rest.textContent || '';

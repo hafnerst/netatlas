@@ -190,6 +190,19 @@ select { border-color: var(--control-border); }
 /* inactive: the text in --disabled-text and a decorative border, not an opacity that differs by theme (A11Y-14) */
 button:disabled { color: var(--disabled-text); border-color: var(--border); cursor: default; }
 button.primary:disabled { background: var(--panel); border-color: var(--border); color: var(--disabled-text); }
+/* One look for every text field (UX2 R2-2): a 1 px field in the theme's colours. :where() keeps the specificity at 0,
+   so a scoped rule still sets a width, a padding or a font and wins; the base only means that no field is left to the
+   browser's grey 2 px box. Not for checkboxes, radios, ranges, colors, files and buttons. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="hidden"]), textarea) {
+  box-sizing: border-box;
+  padding: 4px 7px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--canvas);
+  color: var(--text);
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="hidden"]), textarea):disabled { color: var(--disabled-text); border-color: var(--border); }
+:where(input, textarea)::placeholder { color: var(--muted); font-style: italic; opacity: 1; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .muted { color: var(--muted); }
@@ -1698,6 +1711,10 @@ button.sp-bulk:disabled { cursor: default; }
 .sp-disc { display: flex; flex-direction: column; gap: 4px; }
 .sp-toggle { display: flex; align-items: center; gap: 2px; align-self: flex-start; min-height: 28px; padding: 2px 4px; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; border-radius: 6px; }
 .sp-toggle:hover { background: var(--accent-soft); }
+/* the summary stays on the toggle's one line, left-aligned like the Senders heading (UX2 R2-20); a narrow column cuts its end */
+.sp-toggle { max-width: 100%; text-align: left; white-space: nowrap; }
+.sp-toggle > span { min-width: 0; }
+.sp-toggle > .sp-sum { overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .sim-test-form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; align-items: center; }
 .sim-test-form > label { font-size: 12.5px; }
 /* Send test: the source's state under From, across the form (its address, lease or why it can't send) */
@@ -2423,6 +2440,7 @@ body:not([data-state="loaded"]) .dropdown.menu > .menu-reason { display: block; 
 /* the status line, narrow: the file badge and whether the model is valid; the counts and the title are in the line's tooltip */
 @media (max-width: 700px) {
   #status .st-counts, #status .st-note { display: none; }
+  #status .st-sep:has(+ .st-counts), #status .st-sep:has(+ .st-note) { display: none; }
 }
 /* ux-toolbar: small windows */
 /* a short window (under 700 px high): a workspace's banner is one slim row, its name and Exit; the full sentence stays for screen readers */
@@ -2455,7 +2473,8 @@ body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: 
 .empty-card[hidden] { display: none; }
 .ec-title { margin: 0 0 10px; font-weight: 600; }
 .ec-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
-.ec-row { display: inline-flex; gap: 6px; }
+.ec-row { display: inline-flex; gap: 6px; flex: 1 1 220px; max-width: 100%; min-width: 0; }
+.ec-row select { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 /* ux-general: the question's primary button stays in view; in a narrow column the labels go above the fields */
 .trace-form { container-type: inline-size; }
 .trace-form .tf-actions { position: sticky; bottom: 0; z-index: 1; padding: 6px 0 4px; background: var(--panel); border-top: 1px solid var(--border); }
@@ -2657,6 +2676,9 @@ dialog#modal.ruleset-dialog .modal-btns { display: none; }
 .rs-banner { flex: none; border: 1px solid var(--warn); border-radius: 6px; padding: 4px 8px; color: var(--text); background: var(--an-soft); font-size: 12px; }
 .rs-banner[hidden], .rs-sheet[hidden] { display: none; }
 .rs-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+/* The editor's own buttons at the app's button size (UX2 R2-4: 28 px, 13 px, as the header and the dialogs). `.btn-std` is
+   the class for any other button that must have it; `.mini` stays for the grid, the panel chips and the row strip. */
+.btn-std, .rs-tools button.mini, .rs-footer button.mini { padding: 4px 10px; font-size: 13px; min-height: 28px; border-radius: 6px; }
 .rs-search { min-width: 200px; flex: 1 1 200px; max-width: 360px; }
 .rs-counts { color: var(--muted); font-size: 12px; margin-left: auto; }
 .rs-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
@@ -2741,7 +2763,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
   .rs-editor-root { overflow: auto; }
   .rs-grid { flex: none; height: max(150px, 55vh); }
   .rs-footer { position: sticky; bottom: 0; background: var(--raised); z-index: 2; }
-  .rs-tools .mini, .rs-search { padding-top: 1px; padding-bottom: 1px; }
+  .rs-tools button.mini, .rs-tools button.btn-std, .rs-search { padding-top: 1px; padding-bottom: 1px; min-height: 0; font-size: 12px; }
 }
 
 /* the rule exchange (Export… / Import…) in the ruleset editor's panel area */
@@ -2809,6 +2831,10 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .cov-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cov-stated { background: var(--accent-soft); border-color: var(--accent); }
 .cov-none { color: var(--muted); border-style: dashed; }
+.cov-partly { border-color: var(--warn); }
+/* row headers read as labels, not as centred bold column heads (UX2 R2-13); Coverage keeps its device column in view when the table scrolls */
+tbody th[scope="row"] { text-align: left; font-weight: 400; }
+.cov-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
 .cov-word { color: var(--muted); }
 .cov-na { color: var(--muted); text-align: center; }
 .cov-detail { font-size: 12px; overflow-wrap: anywhere; min-height: 1.4em; }

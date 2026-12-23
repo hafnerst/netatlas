@@ -192,7 +192,7 @@ class RulesetEditor {
 
   /** A button of the editor's toolbar or footer: the app's button size (R2-4), not the small `.mini` of the panels and the grid. */
   private btn(label: string, id: string, act: () => void, kind = '', title = ''): HTMLButtonElement {
-    const b = el(this.h.doc, 'button', { type: 'button', class: ('rs-btn ' + kind).trim(), 'data-rs': id, title: title || null }, [label]) as HTMLButtonElement;
+    const b = el(this.h.doc, 'button', { type: 'button', class: ('btn-std rs-btn ' + kind).trim(), 'data-rs': id, title: title || null }, [label]) as HTMLButtonElement;
     b.addEventListener('click', act);
     this.buttons.set(id, b);
     return b;
@@ -340,7 +340,7 @@ class RulesetEditor {
     ]);
     this.moreMenu = moreMenu;
     for (const b of Array.from(moreMenu.querySelectorAll('button'))) b.setAttribute('role', 'menuitem');
-    const more = el(d, 'button', { type: 'button', class: 'rs-btn', 'data-rs': 'more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'More: the legend, edit a whole row' }, ['⋯']) as HTMLButtonElement;
+    const more = el(d, 'button', { type: 'button', class: 'btn-std rs-btn', 'data-rs': 'more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'More: the legend, edit a whole row' }, ['⋯']) as HTMLButtonElement;
     more.addEventListener('click', () => {
       const open = moreMenu.hasAttribute('hidden');
       if (open) moreMenu.removeAttribute('hidden');
