@@ -731,9 +731,9 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       const card = (id: string): string => `#side-body details.card[data-iface="${id}"]`;
       const sw = (id: string): HTMLElement => q(card(id) + ' [data-act="dhcp"]') as HTMLElement;
       const modal = (): string => (q('#modal[open]') || { textContent: '' }).textContent || '';
-      const sections = textsOf('#side-body .inspector > section.sub h4');
+      const sections = textsOf('#side-body [data-group="ifaces"] section.sub h4, #side-body [data-group="dns"] section.sub h4');
       check(
-        'every physical and logical interface except a loopback has a DHCP switch beside its addresses, off by default; DNS names follow the interface sections',
+        'every physical and logical interface except a loopback has a DHCP switch beside its addresses, off by default; DNS names (in Services) follow the interface sections',
         (Array.prototype.map.call(doc.querySelectorAll('#side-body details.card > .field[data-dhcp] > label + [data-act="dhcp"]'), (b: Element) => (b.closest('details.card') as Element).getAttribute('data-iface')) as string[]).join() === 'eth0,eth1,eth2,vlan30' &&
           !q(card('lo0') + ' [data-act="dhcp"]') && !!q(card('lo0') + ' .field input.append') && !(q(card('lo0') + ' .field input.append') as HTMLInputElement).disabled &&
           Array.prototype.every.call(doc.querySelectorAll('#side-body [data-act="dhcp"]'), (b: Element) => b.getAttribute('aria-checked') === 'false' && b.getAttribute('role') === 'switch') &&

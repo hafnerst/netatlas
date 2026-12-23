@@ -1499,8 +1499,10 @@ export class Editor {
     }
     const wrap = m.closest('.inspector') || this.d;
     const described = m.id ? (wrap.querySelector(`[aria-describedby~="${m.id}"]`) as HTMLElement | null) : null;
-    const box = m.closest('.field, .card, .fgroup') || m.parentElement;
-    const ctl = described || (box ? (box.querySelector('input:not([type="hidden"]), select, textarea') as HTMLElement | null) : null);
+    const box = m.closest('.field, .card, .other, .fgroup') || m.parentElement;
+    // (never a control inside a section that stays folded, such as the attributes: it cannot take the focus)
+    const shut = (c: Element): boolean => !!c.closest('details:not([open]) > :not(summary)');
+    const ctl = described || (box ? ((Array.from(box.querySelectorAll('input:not([type="hidden"]), select, textarea')) as HTMLElement[]).find((c) => !shut(c)) || null) : null);
     if (typeof m.scrollIntoView === 'function') m.scrollIntoView({ block: 'nearest' });
     if (ctl) ctl.focus({ preventScroll: true });
   }
@@ -3752,6 +3754,8 @@ export class Editor {
 
   /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
+    // (placement sits inside the "Simulation & other" category: both open)
+    this.open.add('grp|other');
     this.open.add('grp|placement');
   }
 

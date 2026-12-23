@@ -27,9 +27,9 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   const tabSel = q('#side-body [data-group="config"] .cfg-card .cfg-tabsel') as HTMLSelectElement | null;
   const selShown = !!tabSel && tabSel.getClientRects().length > 0;
   check('the categories are one row of tabs or, in a narrow card, one select (never two rows; R2-11)', selShown ? !shownTabs.length && tabSel!.value === 'Management' : shownTabs.length >= 4 && shownTabs.every((b) => b.offsetTop === shownTabs[0].offsetTop), `select ${selShown}, ${shownTabs.length} tabs`);
-  // the index chip, the links to the model-wide sheets, and no picker with nothing to add
-  const chip = all('#side-body .sec-index .sec-chip').find((c) => /^Configuration/.test(c.textContent || ''));
-  check('the device form’s index has a Configuration chip with how many settings the device sets itself (R2-11)', !!chip && /^Configuration \d+ set$/.test(chip.textContent || ''), chip ? chip.textContent || '' : all('#side-body .sec-index .sec-chip').map((c) => c.textContent).join(' | '));
+  // the category's summary, the links to the model-wide sheets, and no picker with nothing to add
+  const head = q('#side-body [data-group="config"] > summary');
+  check('the Configuration category’s header says how many settings the device sets itself (R2-11), and there is no section index', !!head && /Configuration\s*\d+ set/.test(head.textContent || '') && !q('#side-body .sec-index'), head ? head.textContent || '' : 'no header');
   const links = all('#side-body [data-group="config"] [data-cfg-links] [data-command]').map((b) => b.getAttribute('data-command'));
   check('under the profiles: Profiles… · Coverage… · Roles and users… (the Find menu’s commands, R2-3); no profile picker while every profile is listed', links.join() === 'edit.profiles,edit.coverage,edit.roles' && !q('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] select'), links.join());
   check('the device lists its profiles in order (Hardening, then Core router), with Up, Down and Remove', all('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] [data-cfg-profile]').map((x) => x.getAttribute('data-cfg-profile')).join() === 'hardening,core-router', '');
