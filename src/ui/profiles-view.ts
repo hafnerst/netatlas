@@ -84,24 +84,71 @@ export function renderProfiles(host: ProfilesHost, state?: Partial<ViewState>): 
     root.appendChild(list);
   };
 
+  /**
+   * "Add profile ▾" (R2-12): a menu button in the header's dropdown pattern, not a select used as an action menu. Its menu
+   * holds an empty profile and the starters of this kind; ↑ ↓ Home End move, Enter picks, Esc and Tab close (Esc returns to
+   * the button), a press outside closes it.
+   */
   const addBar = (_model: Model): HTMLElement => {
     const starters = STARTER_PROFILES.filter((s) => s.kind === st.kind);
-    const sel = el(d, 'select', { 'aria-label': 'Add a profile', 'data-pv-add': '' }, [
-      el(d, 'option', { value: '' }, ['Add profile…']),
-      el(d, 'option', { value: '#empty' }, ['An empty profile']),
-      ...starters.map((s) => el(d, 'option', { value: s.id, title: s.purpose }, [`Starter: ${s.label}`])),
-    ]) as HTMLSelectElement;
-    sel.disabled = !!ro();
-    sel.addEventListener('change', () => {
-      if (!sel.value) return;
-      const s = starters.find((x) => x.id === sel.value);
+    const menuId = `pv-add-menu-${st.kind}`;
+    const btn = el(d, 'button', { type: 'button', class: 'menu-btn pv-add-btn', 'data-pv-add': '', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId }, ['Add profile', el(d, 'span', { class: 'caret', 'aria-hidden': 'true' }, [' ▾'])]) as HTMLButtonElement;
+    btn.disabled = !!ro();
+    const pick = (starter: string): void => {
+      const s = starters.find((x) => x.id === starter);
       const label = s ? s.label : st.kind === 'config' ? 'New profile' : 'New port profile';
       const id = host.add(st.kind, label, s ? s.id : undefined);
       if (id) { host.say(`${s ? `Starter profile ${s.label}` : 'An empty profile'} added as ${id}.`); st.panel = { id, what: 'edit' }; }
       draw();
+    };
+    const entry = (value: string, label: string, hint?: string, title?: string): HTMLElement => {
+      const b = el(d, 'button', { type: 'button', role: 'menuitem', tabindex: '-1', 'data-pv-add-item': value, title: title || '' }, [el(d, 'span', { class: 'mi-label' }, [label]), hint ? el(d, 'span', { class: 'mi-hint' }, [hint]) : null]);
+      b.addEventListener('click', () => { close(false); pick(value); });
+      return b;
+    };
+    const menu = el(d, 'div', { id: menuId, class: 'dropdown menu pv-add-menu', role: 'menu', 'aria-label': 'Add profile', hidden: '' }, [
+      entry('#empty', 'An empty profile'),
+      ...(starters.length ? [el(d, 'div', { class: 'menu-title', role: 'presentation' }, ['Starter profiles'])] : []),
+      ...starters.map((s) => entry(s.id, s.label, 'starter', s.purpose)),
+    ]);
+    const items = (): HTMLElement[] => Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]')) as HTMLElement[];
+    const outside = (e: Event): void => { if (!wrap.contains(e.target as Node)) close(false); };
+    const close = (back: boolean): void => {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+      d.removeEventListener('pointerdown', outside, true);
+      if (back) btn.focus();
+    };
+    const open = (first: boolean): void => {
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      d.addEventListener('pointerdown', outside, true);
+      const all = items();
+      const to = first ? all[0] : all[all.length - 1];
+      if (to) to.focus();
+    };
+    btn.addEventListener('click', () => (menu.hidden ? open(true) : close(true)));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(e.key === 'ArrowDown'); }
+    });
+    menu.addEventListener('keydown', (e) => {
+      const all = items();
+      const at = all.indexOf(d.activeElement as HTMLElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const to = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length;
+        all[to].focus();
+      } else if (e.key === 'Escape') {
+        // the menu closes; the window stays open
+        e.preventDefault();
+        e.stopPropagation();
+        close(true);
+      } else if (e.key === 'Tab') close(false);
     });
     const hint = el(d, 'span', { class: 'help small' }, ['A starter profile states only common guidance, no addresses or names; review it before use.']);
-    return el(d, 'div', { class: 'pv-add' }, [sel, hint]);
+    const wrap = el(d, 'div', { class: 'pv-add-wrap' }, [btn, menu]);
+    return el(d, 'div', { class: 'pv-add' }, [wrap, hint]);
   };
 
   const profileItem = (model: Model, p: SettingsProfile): HTMLElement => {

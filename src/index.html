@@ -58,6 +58,8 @@
       </div>
       <button id="btn-export-cables" type="button" role="menuitem" data-command="export.cables.csv" title="Open or create a model first" disabled><span class="mi-label">Cable list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
       <button id="btn-export-ports" type="button" role="menuitem" data-command="export.ports.csv" title="Open or create a model first" disabled><span class="mi-label">Port list (CSV)…</span><span class="mi-hint">spreadsheet</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <button id="btn-export-device-config" type="button" role="menuitem" data-command="export.device-config" title="Open or create a model first" disabled><span class="mi-label">Device configuration (YAML)…</span><span class="mi-hint">selected device</span></button>
     </div>
   </div>
   <div class="menu-wrap">
@@ -68,6 +70,13 @@
       <button id="btn-outline-filter" type="button" role="menuitem" data-command="find.outline" title="Open or create a model first" disabled><span class="mi-label">Filter object list…</span></button>
       <button id="btn-views" type="button" role="menuitem" aria-haspopup="dialog" data-command="view.saved" title="Open or create a model first" disabled><span class="mi-label">Saved views…</span></button>
       <button id="btn-browse" type="button" role="menuitem" aria-haspopup="dialog" data-command="find.browse" title="Open or create a model first" disabled><span class="mi-label">Applications, VLANs and VRFs…</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <div class="menu-title" role="presentation">Device configuration</div>
+      <button id="btn-profiles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.profiles" title="Open or create a model first" disabled><span class="mi-label">Profiles…</span></button>
+      <button id="btn-coverage" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.coverage" title="Open or create a model first" disabled><span class="mi-label">Coverage…</span></button>
+      <button id="btn-compare" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.compare" title="Open or create a model first" disabled><span class="mi-label">Compare devices…</span></button>
+      <button id="btn-roles" type="button" role="menuitem" aria-haspopup="dialog" data-command="edit.roles" title="Open or create a model first" disabled><span class="mi-label">Roles and users…</span></button>
+      <div class="menu-sep" role="separator"></div>
       <button id="btn-palette" type="button" role="menuitem" aria-haspopup="dialog" data-command="palette.open" title="Search every action and every object of the model, and run or select it (Ctrl+K)"><span class="mi-label">Command palette…</span><span class="mi-hint">Ctrl+K</span></button>
     </div>
   </div>

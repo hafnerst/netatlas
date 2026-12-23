@@ -9,7 +9,7 @@
  */
 import { EXAMPLES } from '../generated/examples';
 import { App } from '../ui/app';
-import { Region } from '../ui/region-tabs';
+import { ONE_REGION_QUERY, Region } from '../ui/region-tabs';
 import { outlineStability } from './outline-check';
 import { openRulesetEditor } from '../ui/ruleset-editor';
 import { MATRIX_SPEC } from '../model/grid-columns';
@@ -183,7 +183,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       // selecting keeps the region, and Edit (naming the selection) goes to the Inspector. A larger window: all three side by side
       const why: string[] = [];
       const bar = q('#region-bar') as HTMLElement;
-      if (win.matchMedia('(max-height: 560px), (max-width: 720px)').matches) {
+      if (win.matchMedia(ONE_REGION_QUERY).matches) {
         if (!app.region()) why.push('a small window does not show one region at a time');
         for (const r of ['diagram', 'objects', 'inspector'] as Region[]) {
           app.showRegion(r);

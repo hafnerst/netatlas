@@ -309,7 +309,11 @@ export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
   app.select('device:edge1');
   await tick(30);
   const sum = (k: string): string => (q(`#side-body [data-rs-summary="${k}"]`) as HTMLElement | null)?.textContent || '';
-  check('the ACL / firewall card summarises its rows and offers "Configure entries…" (matrix and NAT)', /^8 rows/.test(sum('communication_matrix')) && /^3 rows/.test(sum('nat_rules')) && !!q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') && !!q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
+  const openBtn = (k: string): HTMLElement | null => q(`#side-body [data-act="rs-open"][data-v="${k}"]`) as HTMLElement | null;
+  check('the ACL / firewall card summarises the matrix with "Configure communication matrix…", the NAT rules group (its own, outside the policy) with "Configure NAT rules…": two buttons, two names (R2-14)', /^8 rows/.test(sum('communication_matrix')) && /^3 rows/.test(sum('nat_rules')) && openBtn('communication_matrix')?.textContent === 'Configure communication matrix…' && openBtn('nat_rules')?.textContent === 'Configure NAT rules…' && !!openBtn('nat_rules')!.closest('[data-group="nat"]') && !openBtn('nat_rules')!.closest('[data-group="policy"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
+  const removeBtn = q('#side-body [data-group="policy"] .np-remove [data-act="del-item"]') as HTMLElement | null;
+  const policyBox = q('#side-body .np-box[data-np]') as HTMLElement | null;
+  check('Remove policy is the policy card’s last control, apart from the matrix’s button (R2-14)', !!removeBtn && !!policyBox && policyBox.lastElementChild === removeBtn.parentElement && removeBtn.parentElement !== openBtn('communication_matrix')!.parentElement, '');
 
   // ---- the matrix: open from the card, edit, Apply, Undo
   const before = app.exportText();
@@ -377,7 +381,7 @@ export async function rulesetEditorSwitch(ctx: SelfTestContext): Promise<void> {
   app.select('device:acc1');
   await tick(30);
   const open = q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') as HTMLElement | null;
-  check('a Layer 2 switch’s policy card offers "Configure entries…" for its matrix, and none for NAT', !!open && !q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), '');
+  check('a Layer 2 switch’s policy card offers "Configure communication matrix…" for its matrix, and no NAT rules (it routes nothing)', !!open && !q('#side-body [data-act="rs-open"][data-v="nat_rules"]') && !q('#side-body [data-group="nat"]'), '');
   const before = app.exportText();
   open!.click();
   await tick(40);

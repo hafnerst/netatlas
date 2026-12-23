@@ -211,7 +211,11 @@ test('Find menu: next to Export, with Find in diagram… (/) and Filter object l
   assert.match(header, /<span id="view-title" class="tool-group-title">View<\/span>/, 'the View group of Physical / Logical keeps its name');
   const view = /<div id="find-menu" class="dropdown menu" role="menu" aria-label="Find" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = [...view.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*disabled><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…']], 'disabled until a model is open');
+  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…'], ['btn-profiles', 'Profiles…'], ['btn-coverage', 'Coverage…'], ['btn-compare', 'Compare devices…'], ['btn-roles', 'Roles and users…']], 'disabled until a model is open');
+  // the device configuration's windows (R2-3): under their own heading, between separators, each a dialog naming its command
+  assert.deepEqual([...view.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), ['Device configuration']);
+  assert.match(view, /<div class="menu-sep" role="separator"><\/div>\s*<div class="menu-title" role="presentation">Device configuration<\/div>\s*<button id="btn-profiles"[\s\S]*?<button id="btn-roles"[^>]*>[^\n]*\n\s*<div class="menu-sep" role="separator"><\/div>\s*<button id="btn-palette"/);
+  for (const [id, cmd] of [['btn-profiles', 'edit.profiles'], ['btn-coverage', 'edit.coverage'], ['btn-compare', 'edit.compare'], ['btn-roles', 'edit.roles']]) assert.match(view, new RegExp(`<button id="${id}" type="button" role="menuitem" aria-haspopup="dialog" data-command="${cmd.replace('.', '\\.')}"`));
   // the labels say what each one works on: Find searches the diagram, the filter narrows the object list (not the diagram)
   assert.ok(!/Filter outline…|>Find…</.test(html), 'the old labels are gone');
   assert.match(html, /<div id="find-bar" class="find-bar" role="search" aria-label="Find in diagram" hidden>/);
@@ -256,7 +260,9 @@ test('Export menu: next to File: "Export view as PNG…", "Export view as SVG…
   // the top level: one entry per document; a document with two formats opens a submenu, a single format is a plain entry
   const SUBS = [['btn-export-report-formats', 'Design report', 'menu-export-report'], ['btn-export-cableplan-formats', 'Cable and port plan', 'menu-export-cableplan']];
   const top = exp.replace(/<div id="menu-export-[^"]+" class="submenu"[\s\S]*?\n      <\/div>/g, '');
-  assert.deepEqual(entries(top), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…'], [SUBS[0][0], SUBS[0][1]], [SUBS[1][0], SUBS[1][1]], ['btn-export-cables', 'Cable list (CSV)…'], ['btn-export-ports', 'Port list (CSV)…']]);
+  assert.deepEqual(entries(top), [['btn-export-png', 'Export view as PNG…'], ['btn-export-svg', 'Export view as SVG…'], ['btn-export-drawio', 'Export as draw.io…'], [SUBS[0][0], SUBS[0][1]], [SUBS[1][0], SUBS[1][1]], ['btn-export-cables', 'Cable list (CSV)…'], ['btn-export-ports', 'Port list (CSV)…'], ['btn-export-device-config', 'Device configuration (YAML)…']]);
+  // the device configuration export (R2-3): the selected device's, after a separator; without one it says "Select a device first"
+  assert.match(top, /<button id="btn-export-ports"[^\n]*\n\s*<div class="menu-sep" role="separator"><\/div>\s*<button id="btn-export-device-config" type="button" role="menuitem" data-command="export\.device-config" title="Open or create a model first" disabled>/);
   // each parent: the File menu's submenu pattern (aria-haspopup, aria-expanded, aria-controls, the caret), disabled until there is a diagram;
   // its submenu follows it at once: a named menu, hidden, with HTML… and PDF… (the command ids and button ids as before)
   const DOCS = { 'menu-export-report': [['btn-export-report', 'HTML…', 'export.report', 'report', 'any browser'], ['btn-export-report-pdf', 'PDF…', 'export.report.pdf', 'report.pdf', 'A4, printable']], 'menu-export-cableplan': [['btn-export-cableplan', 'HTML…', 'export.cableplan', 'cableplan', 'any browser'], ['btn-export-cableplan-pdf', 'PDF…', 'export.cableplan.pdf', 'cableplan.pdf', 'A4, printable']] };
@@ -278,6 +284,7 @@ test('Export menu: next to File: "Export view as PNG…", "Export view as SVG…
     assert.match(cmds, new RegExp(`id: '${reEscape(cmd)}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
   }
   assert.doesNotMatch(exp, /export-formats|btn-export-as/);
+  assert.match(cmds, /id: 'export\.device-config',[\s\S]{0,500}off\('Select a device first'\)[\s\S]{0,200}run: \(app\) => \{ const d = app\.configTarget\(\); if \(d\) void app\.exportDeviceConfig\(d\); \},/);
   assert.equal([...exp.matchAll(/aria-haspopup/g)].length, 2);
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);

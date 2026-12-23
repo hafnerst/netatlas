@@ -25,8 +25,11 @@ import { el } from './dom';
 
 export type Region = 'diagram' | 'objects' | 'inspector';
 
-/** The window is small enough for one region at a time. */
-export const ONE_REGION_QUERY = '(max-height: 560px), (max-width: 720px)';
+/**
+ * The window is small enough for one region at a time: 640 px of height or less (R2-21: at 800×600, and on a 1024×600
+ * netbook, the panels stacked left the diagram 290 px), or 720 px of width or less.
+ */
+export const ONE_REGION_QUERY = '(max-height: 640px), (max-width: 720px)';
 
 const ORDER: Region[] = ['diagram', 'objects', 'inspector'];
 const PANEL: { [r in Region]: string } = { diagram: 'canvas-wrap', objects: 'outline', inspector: 'side' };

@@ -27,7 +27,7 @@ import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
 import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, VPN_OPERATIONS, VPN_TECHNOLOGIES, SEPARATION_IMPLEMENTATIONS, TRANSFER_PROFILES, WIFI_SECURITY } from '../model/types';
 import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
 import { SNOOPING_KEY, hasSnooping, unsetSnoopingVlans } from '../model/snooping';
-import { Capabilities, ROUTE_DEVICE_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, relationNeedsLayer3, layer3Option, DeviceLike, ROUTING_PROTOCOL_TYPES } from '../model/capabilities';
+import { Capabilities, ROUTE_DEVICE_TYPES, capabilities, deviceRoutingRole, natRulesApply, isLayer2Switch, relationNeedsLayer3, layer3Option, DeviceLike, ROUTING_PROTOCOL_TYPES } from '../model/capabilities';
 import { nextHopCandidates, vrfKey } from '../analysis/routing';
 import { CHECKS } from '../analysis/checks';
 import { nextFreeChoices } from '../analysis/addressing';
@@ -1579,6 +1579,8 @@ export class Editor {
       const devNow = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(base.concat('id')))) : undefined;
       const npol = devNow ? this.netPolicyGroup(index, devNow) : null;
       if (npol) w.appendChild(npol);
+      const natg = devNow ? this.natGroup(index, devNow) : null;
+      if (natg) w.appendChild(natg);
       const cfg = devNow ? this.configGroup(devNow) : null;
       if (cfg) w.appendChild(cfg);
       const snoop = this.snoopingGroup(base, index);
@@ -1709,11 +1711,18 @@ export class Editor {
     }
     if (kind === 'device') {
       const n = (sel: string): number => w.querySelectorAll(sel).length;
+      const devNow = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(base.concat('id')))) : undefined;
+      const natList = doc.get(base.concat('nat_rules'));
+      const natRows = natList && natList.kind === 'seq' ? natList.items.length : 0;
+      // the device's own settings (what the card calls "set here"; profiles count on their own)
+      const cfgSet = devNow && devNow.settings ? devNow.settings.size : 0;
       this.sectionIndex(w, doc.text(base.concat('id')) || 'this device', [
         { label: 'Interfaces', sel: '[data-list="interfaces"]', count: n('[data-list="interfaces"] > details.card, [data-list="logical"] > details.card') },
         { label: 'Routing', sel: '[data-group="protocols"], [data-list="routes"]', count: n('[data-group="protocols"] .svc-card[data-svc]') + n('[data-list="routes"] > details.card') },
         { label: 'Services', sel: '[data-group="netservices"]', count: n('[data-group="netservices"] [data-svc-card], [data-group="netservices"] input[data-act="netsvc"]:checked') },
         { label: 'Policy', sel: '[data-group="policy"], [data-group="snooping"], [data-group="separation"]' },
+        { label: 'NAT', sel: '[data-group="nat"]', count: natRows },
+        { label: 'Configuration', sel: '[data-group="config"]', count: `${cfgSet} set` },
         { label: 'Group', sel: '[data-group="location"]' },
         { label: 'Port placement', sel: '[data-group="placement"]' },
         { label: 'Attributes', sel: '[data-group="more"]' },
@@ -2219,12 +2228,11 @@ export class Editor {
   }
 
   /**
-   * A device's ACL / firewall policy and its rulesets (model/net-policy.ts, model/ruleset.ts), for a device that
-   * forwards IP: none yet — a choice of the default action starts one (nothing is chosen for the user); with one:
-   * enabled, the default action, statefulness, zones, filter groups, and the communication matrix as a compact
-   * table (id, action, source, destination, protocol, destination port, direction; the other fields behind "More"),
-   * then the NAT rules the same way. Each row can be moved and deleted. A firewall without a policy offers Propose
-   * rows from relations…. The full editor is the rulesets grid.
+   * A device's ACL / firewall policy and its communication matrix (model/net-policy.ts, model/ruleset.ts), for a device
+   * that forwards IP: none yet — a choice of the default action starts one (nothing is chosen for the user); with one:
+   * enabled, the default action, statefulness, zones and filter groups; then the matrix's row count and "Configure
+   * communication matrix…" (the full-window editor), and Remove policy last. A firewall without a policy offers Propose
+   * rows from relations…. The NAT rules are a group of their own (natGroup).
    */
   private netPolicyGroup(devIndex: number, d: Device): HTMLElement | null {
     const caps = capabilities(d);
@@ -2263,6 +2271,8 @@ export class Editor {
       const gn = this.doc.get(pp.concat('filter_groups'));
       const groups = gn && gn.kind === 'seq' ? gn.items : [];
       const gbox = this.e('div', { class: 'rule-ed', 'data-np-groups': '' }, [this.e('div', { class: 'rule-title' }, ['Filter groups'])]);
+      // what each field of a row is (R2-14): the fields carry only placeholders and accessible names
+      if (groups.length) gbox.appendChild(this.e('div', { class: 'np-group-head help small', 'aria-hidden': 'true' }, ['Name · Kind · Bound to · Direction']));
       groups.forEach((_g, k) => {
         const gp = pp.concat('filter_groups', k);
         const bn = this.doc.get(gp.concat('bind'));
@@ -2304,39 +2314,55 @@ export class Editor {
     }
     // a firewall without a policy: the rows its relations would need, proposed for review
     if (!pol && (caps.firewallPolicy || filtersBridged(d))) box.appendChild(this.e('div', { class: 'rule-add', 'data-rs-actions': '' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-propose', 'data-dev': d.id, 'data-p': J(pp), title: 'Rows that would permit what the model’s relations carry through it, to review and tick' }, ['Propose rows from relations…'])]));
-    box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id, ['action', 's-ip', 'd-ip', 'p-type', 'd-port', 'dir'], ['s-host', 's-port', 'd-host', 'p-option-type', 'p-option-code', 'ingress', 'egress', 'filter-group', 'description', 'priority', 'bandwith', 'max-latency', 'source', 'Comment', 'relation']));
-    if (pol) box.appendChild(this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
-    const out = [box];
-    // the NAT rules: where NAT applies (a device that routes)
-    if (caps.l3Forward) {
-      const nat = this.doc.get(['devices', devIndex, 'nat_rules']);
-      const n = nat && nat.kind === 'seq' ? nat.items.length : 0;
-      const hasSvc = !!(d.appServices && d.appServices.get('nat'));
-      if (n || hasSvc) {
-        const nk = `nat:${d.id}`;
-        const nbox = this.e('details', { class: 'rp-box np-box', 'data-card': nk, 'data-nat': d.id }, [this.e('summary', {}, [`NAT rules · ${n} row${n === 1 ? '' : 's'}${hasSvc ? '' : ' · no NAT service: not simulated'}`])]);
-        if (this.open.has(nk) || this.doc.issuesAt(['devices', devIndex, 'nat_rules']).length) nbox.setAttribute('open', '');
-        nbox.appendChild(this.rowsTable(devIndex, 'nat_rules', d.id, ['nat-type', 'nat-ip', 'translation-ip', 'p-type', 'nat-port', 'translation-port', 'network-interface'], ['s-host', 'd-host', 'Comment', 'relation']));
-        out.push(nbox);
-      }
-    }
-    return this.group('ACL / firewall policy', out, 'policy');
+    box.appendChild(this.rowsTable(devIndex, 'communication_matrix', d.id));
+    // Remove policy last, apart from the matrix's button (R2-14): next to it, it read as "remove the matrix"
+    if (pol) box.appendChild(this.e('div', { class: 'rule-add np-remove' }, [this.e('span', { class: 'help small' }, ['Removes the policy settings; the matrix rows stay (Ctrl+Z brings it back).']), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
+    return this.group('ACL / firewall policy', [box], 'policy');
   }
 
   /**
-   * A ruleset in the Inspector: its row count and problems in one line, "Configure entries…" (the full-window ruleset editor,
+   * A device's NAT rules (`nat_rules`), a group of their own (not inside the ACL / firewall policy, where they were folded
+   * and offered only when rows or a NAT service existed): every device that may hold them (one that routes, where
+   * validation accepts the key) shows the row count, the problems, "Configure NAT rules…" and, with none yet, an empty
+   * state whose button opens the editor to add the first. Without a NAT service the rules are kept but not simulated:
+   * said here, as validation warns.
+   */
+  private natGroup(devIndex: number, d: Device): HTMLElement | null {
+    if (!natRulesApply(d)) return null;
+    const lp: Path = ['devices', devIndex, 'nat_rules'];
+    const nat = this.doc.get(lp);
+    const n = nat && nat.kind === 'seq' ? nat.items.length : 0;
+    const svc = d.appServices ? d.appServices.get('nat') : undefined;
+    const sim = !svc ? 'no NAT service: not simulated' : svc.values.enabled === undefined ? 'NAT service: enabled not stated, not simulated' : svc.values.enabled === false ? 'NAT service disabled: not in effect' : 'NAT service enabled';
+    const kids: HTMLElement[] = [];
+    if (!n) {
+      kids.push(this.e('div', { class: 'rule-ed np-nat-empty', 'data-rules': 'nat_rules' }, [
+        this.e('p', { class: 'help', 'data-rs-summary': 'nat_rules' }, ['No NAT rules yet. In order: the first rule that matches translates.']),
+        this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-open', 'data-v': 'nat_rules', 'data-dev': d.id, title: 'Open the NAT rules in a full-window table, add the first with "Add rule" or read them from a file (Import…); nothing is written until Apply' }, ['Add the first NAT rule…'])]),
+      ]));
+    } else kids.push(this.rowsTable(devIndex, 'nat_rules', d.id));
+    if (!svc || svc.values.enabled !== true) kids.push(this.e('p', { class: 'help small', 'data-nat-sim': '' }, [svc ? 'Simulated only while the NAT service (Services) says enabled: true.' : 'Not simulated without a NAT service (tick NAT under Services); kept and exported.']));
+    return this.group('NAT rules', kids, 'nat', `${n ? `${n} row${n === 1 ? '' : 's'}` : 'none'} · ${sim}`);
+  }
+
+  /**
+   * A ruleset in the Inspector: its row count and problems in one line, "Configure communication matrix…" or "Configure NAT
+   * rules…" (the full-window ruleset editor,
    * ui/ruleset-editor.ts, where the rows are edited on a draft) and, when ids are missing or used twice, "Assign missing ids".
    * No row is edited here: a table of hundreds of rows would be rebuilt on every keystroke.
    */
-  private rowsTable(devIndex: number, kind: RulesetKind, dev: string, _main?: string[], _more?: string[]): HTMLElement {
+  private rowsTable(devIndex: number, kind: RulesetKind, dev: string): HTMLElement {
     const lp: Path = ['devices', devIndex, kind];
     const ln = this.doc.get(lp);
     const n = ln && ln.kind === 'seq' ? ln.items.length : 0;
     const bad = this.doc.issuesAt(lp).filter((x) => x.severity === 'error').length;
-    const title = kind === 'communication_matrix' ? 'Communication matrix (in order: the first row that decides wins)' : 'NAT rules (in order: the first that matches translates)';
+    // (the NAT rules are a group of their own, whose title says "NAT rules")
+    const title = kind === 'communication_matrix' ? 'Communication matrix (in order: the first row that decides wins)' : 'In order: the first rule that matches translates';
     const wrap = this.e('div', { class: 'rule-ed', 'data-rules': kind }, [this.e('div', { class: 'rule-title' }, [title])]);
     wrap.appendChild(this.e('p', { class: 'help', 'data-rs-summary': kind }, [`${n} row${n === 1 ? '' : 's'}${bad ? ` · ${bad} problem${bad === 1 ? '' : 's'} in the file` : ''}`]));
-    const row = this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-open', 'data-v': kind, 'data-dev': dev, title: 'Edit the rows in a full-window table: search, filters, paste, bulk edit; nothing is written until Apply' }, ['Configure entries…'])]);
+    // each ruleset's button names it (R2-14): two "Configure entries…" had the same accessible name
+    const name = kind === 'communication_matrix' ? 'Configure communication matrix…' : 'Configure NAT rules…';
+    const row = this.e('div', { class: 'rule-add' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-open', 'data-v': kind, 'data-dev': dev, title: 'Edit the rows in a full-window table: search, filters, paste, bulk edit, export and import; nothing is written until Apply' }, [name])]);
     if (this.doc.result.errors.some((x) => /has no id|is used twice/.test(x.message) && x.path.indexOf(`.${kind}[`) >= 0)) row.appendChild(this.e('button', { type: 'button', class: 'mini', 'data-act': 'rs-ids', 'data-p': J(lp) }, ['Assign missing ids']));
     wrap.appendChild(row);
     return wrap;
@@ -2621,7 +2647,7 @@ export class Editor {
    * The section index under a long form's header: a chip per section with
    * its count, which scrolls to it (and opens it when it is folded).
    */
-  private sectionIndex(w: HTMLElement, owner: string, parts: Array<{ label: string; sel: string; count?: number }>): void {
+  private sectionIndex(w: HTMLElement, owner: string, parts: Array<{ label: string; sel: string; count?: number | string }>): void {
     const chips: HTMLElement[] = [];
     for (const x of parts) {
       if (!w.querySelector(x.sel)) continue;
