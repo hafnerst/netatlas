@@ -36,7 +36,7 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
   const notes = visibleNotes();
   const fieldHints = notes.filter((h) => h.matches('.field > .help') && !(h.parentElement as HTMLElement).classList.contains('invalid'));
   check(
-    'a freshly opened device form shows no field hint, and no more than 33 other notes (today's number; it only ever goes down) (the ⓘ and the field in use show hints)',
+    'a freshly opened device form shows no field hint, and no more than 33 other notes (the number of today, it only goes down; the ⓘ and the field in use show hints)',
     fieldHints.length === 0 && notes.length - fieldHints.length <= 33,
     `${fieldHints.length} field hints: ${fieldHints.slice(0, 3).map((h) => (h.textContent || '').slice(0, 40)).join(' | ')}; ${notes.length - fieldHints.length} other notes`,
   );
