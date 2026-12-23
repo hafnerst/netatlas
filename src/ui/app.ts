@@ -3149,6 +3149,15 @@ export class App {
             return false;
           }
         },
+        addMany: (hs) => {
+          try {
+            return md.addHosts(hs);
+          } catch (e) {
+            this.refusedEdit(e);
+            return 0;
+          }
+        },
+        networks: () => model.networks.filter((n) => n.cidr).map((n) => ({ name: n.id, cidr: n.cidr as string })),
         set: (n, next, update) => {
           try {
             return md.setHost(n, next, update);

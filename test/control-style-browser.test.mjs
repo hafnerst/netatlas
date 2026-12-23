@@ -42,7 +42,7 @@ for (const theme of ['dark', 'light']) {
       await run(page, `document.querySelectorAll('[data-group] details').forEach((d) => { d.setAttribute('data-auto-open', ''); d.open = true; })`);
       assert.ok((await look('the Edit form')) >= 20, 'the Edit form has fields');
       // the ruleset editor
-      await run(page, `const g = document.querySelector('[data-group="policy"]'); Array.from(g.querySelectorAll('button')).find((b) => /Configure entries/.test(b.textContent)).click();`);
+      await run(page, `const g = document.querySelector('[data-group="policy"]'); Array.from(g.querySelectorAll('button')).find((b) => /Configure communication matrix/.test(b.textContent)).click();`);
       await page.settle(800);
       assert.ok((await look('the ruleset editor')) >= 20);
       await run(page, `Array.from(document.querySelectorAll('#modal .rs-footer button')).find((b) => /^Cancel/.test(b.textContent)).click();`);
@@ -73,7 +73,7 @@ test("the ruleset editor's buttons are at the app's size", { skip }, async () =>
     await page.eval(`netatlas.loadExampleNamed('dmz-services.yaml'), true`);
     await run(page, `netatlas.select('device:fw', true)`);
     await page.settle(500);
-    await run(page, `const g = document.querySelector('[data-group="policy"]'); g.querySelectorAll('details').forEach((d) => { d.setAttribute('data-auto-open', ''); d.open = true; }); Array.from(g.querySelectorAll('button')).find((b) => /Configure entries/.test(b.textContent)).click();`);
+    await run(page, `const g = document.querySelector('[data-group="policy"]'); g.querySelectorAll('details').forEach((d) => { d.setAttribute('data-auto-open', ''); d.open = true; }); Array.from(g.querySelectorAll('button')).find((b) => /Configure communication matrix/.test(b.textContent)).click();`);
     await page.settle(800);
     const r = await run(page, `const q = (sel) => Array.from(document.querySelectorAll(sel)).filter((b) => b.getClientRects().length).map((b) => { const s = getComputedStyle(b); return [b.textContent.trim().slice(0, 14), Math.round(b.getBoundingClientRect().height), s.fontSize]; }); return { tools: q('#modal .rs-tools button'), footer: q('#modal .rs-footer button'), apply: getComputedStyle(document.querySelector('#modal [data-rs="apply"]')).backgroundColor, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent') };`);
     assert.ok(r.tools.length >= 6 && r.footer.length === 3, JSON.stringify(r));

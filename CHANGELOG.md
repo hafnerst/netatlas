@@ -197,8 +197,71 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   1–65535, malformed port lists and ranges, and ICMP values over 255 by
   their formatting alone; a one-port or ICMP cell warns as you type it. The
   macro finds the header below a band row.
+- **Find → Device configuration**: Profiles…, Coverage…, Compare devices…
+  and Roles and users…, also linked from a device's Configuration card;
+  **Export → Device configuration (YAML)…** for the selected device.
+- **Edit hosts: Add from the model.** Search the model's devices,
+  interface addresses and networks, tick one or several and add them as
+  hosts with their addresses in one undo step. An address the list already
+  has is not offered again.
+- **The ruleset editor's row menu**: a right-click on a row, Shift+F10 or
+  the menu key opens Insert above, Insert below, Duplicate, Edit row… and
+  Delete…; on a host not in the list, Add to host list.
+- **An ICMP code must belong to its type**, in the editor, the checks, the
+  import review and both workbooks (a conditional format; the macro checks
+  it too): only the type's codes or ANY, and only ANY when the type is ANY
+  or empty. The editor's code lists hold every code IANA assigns to each
+  listed type, and a filled ICMP cell shows its name, such as
+  8 (Echo request).
+- **A column named `id`** (as the editor names it) is read as the row ids
+  on import and matched first, without a baseline; a file cannot have both
+  `id` and `netatlas-id`.
 
 ### Changed
+
+- **The NAT rules are easy to find.** Every device that routes shows its
+  NAT rules as a section of their own, also before it has any (**Add the
+  first NAT rule…**), with a NAT chip in the form's index. They were folded
+  inside the ACL / firewall policy card and offered only once a device had
+  NAT rows or a NAT service. The ruleset buttons say what they open
+  (**Configure communication matrix…**, **Configure NAT rules…**), and
+  **Remove policy** sits at the end of the policy card.
+- **Every text field uses one style** (1 px border, rounded, theme
+  colours): the Configuration card, filter groups, Trace path, Analyze, the
+  simulation forms and the ruleset editor no longer show the browser's grey
+  boxes. The ruleset editor's buttons have the app's size.
+- **The ruleset editor's panels work one way.** Columns, Filter…, Export…,
+  Import…, Review changes, Bulk edit… and the others open at the right of
+  the table, one at a time, with their title and Close at the top and their
+  actions (such as Download) at the bottom; Legend and Edit hosts take the
+  whole editor, and so does every panel in a small window. Esc closes one
+  step at a time and returns to the button that opened the panel. F6 moves
+  between the toolbar, the table, a panel and the footer.
+- **The import review takes the whole editor**, with its Note column first
+  (the "possibly the same rule" hint and the choice of the rule to update),
+  the table's column widths and the column groups. Its buttons say what
+  they do: Tick all, Tick new, Tick changed, Tick deletions, and Take the
+  ticked rows into the draft.
+- The ruleset editor: a line under the table says the active row's problem
+  in words, with Next problem (F8); the row buttons have a column of their
+  own with line icons; the title line names the device and the ruleset
+  once; Review changes lists each change with the old value struck through.
+- **Edit hosts** is a table with Name, Address, Description, Used by (a
+  link that shows the rules), Edit and Delete.
+- Import messages name the ruleset ("the communication matrix") instead of
+  its YAML key, and say what to do with an unknown column.
+- The Configuration card: a chip with the number of settings set; the
+  categories on one row (a list in a narrow panel); "configuration only"
+  said once per tab, with "simulated" on the settings the simulation uses.
+  **Add profile ▾** is a menu, the Profiles window opens with the focus on
+  its selected tab, its Delete is red, and Compare names the device in its
+  results ("only edge1").
+- Trace path's button is **Trace path** (was Check communication), and
+  Analyze's banner no longer says "Analyze: Analyze".
+- A window 640 px high or less (800 × 600) shows one region at a time
+  (was 560 px), so the diagram gets the window's height.
+- The status line no longer shows "· ·" when its counts are hidden; the
+  empty-model card and the simulation setup's summary fit a 600 px window.
 
 - **An import no longer stops at a conflict**: the rows you take are
   applied, and conflicting or ambiguous rows stay as they are until you
@@ -219,6 +282,13 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 - A device setting the simulation uses wins over the simulation attribute
   of the same meaning (`bridge_priority`, `stp_edge`, `max_paths` …), which
   still applies where no setting is written.
+
+### Fixed
+
+- After a change to the host list, the ruleset editor closed instead of
+  opening again on Edit hosts.
+- A second Esc in the ruleset editor could close it with a panel open, or
+  skip "Discard the draft?".
 
 ### Upgrading from 0.1.12
 
