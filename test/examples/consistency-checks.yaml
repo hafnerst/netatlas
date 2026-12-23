@@ -15,6 +15,7 @@ description: |
 groups:
   - {id: core, label: Core routers, kind: site}
   - {id: access, label: Access switches, kind: site}
+  - {id: unmanaged, label: Unmanaged switches, kind: site}
 
 devices:
   - id: r1
@@ -325,19 +326,19 @@ devices:
         filter-group: mgmt-in
         source: hardening review
   # unmanaged-loop: two unmanaged switches joined by two cables; neither runs a spanning tree
-  - {id: um1, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}]}
-  - {id: um2, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}]}
+  - {id: um1, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
+  - {id: um2, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}]}
   # unmanaged-vlan-mix (VLANs 31 and 32 meet in um3), unmanaged-behind-port-auth and -port-security (um-sw:p1)
   - id: um-sw
     type: switch
-    group: access
+    group: unmanaged
     igmp_mld_snooping: {31: enabled, 32: enabled}
     interfaces:
       - {id: p1, vlans: 31, settings: {l2: {port_auth: mab, port_security_max_macs: 1}}}
       - {id: p2, vlans: 32}
-  - {id: um3, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}, {id: p3}, {id: p4}]}
-  - {id: um-pc, type: endpoint, group: access, interfaces: [{id: eth0}]}
-  - {id: um-cam, type: endpoint, group: access, interfaces: [{id: eth0}]}
+  - {id: um3, type: switch, unmanaged: true, group: unmanaged, interfaces: [{id: p1}, {id: p2}, {id: p3}, {id: p4}]}
+  - {id: um-pc, type: endpoint, group: unmanaged, interfaces: [{id: eth0}]}
+  - {id: um-cam, type: endpoint, group: unmanaged, interfaces: [{id: eth0}]}
 
 links:
   - {id: l-um3-1, a: "um-sw:p1", b: "um3:p1"}
