@@ -14,7 +14,8 @@
  *                    spelling most rules use);
  *      plain         none of these (offer "Add to host list").
  *    An empty, ANY or invalid address cell is never an `address` mark: empty and invalid have their own problems, and
- *    ANY is a deliberate choice. A model reference (a device, interface or network id) keeps its own checks.
+ *    ANY is a deliberate choice. A host cell ANY (any case) and a model reference (a device, interface or network id)
+ *    are never marked: they keep their own checks.
  *  - Renaming a host or changing its address can update the rules that use it, as the same step (`hostEditChanges`).
  */
 import { parseAddress, parsePrefix } from './ip';
@@ -124,7 +125,7 @@ export function hostIndex(hosts: readonly RuleHost[], lists: readonly HostRowLis
     for (const r of l.rows)
       for (const col of ['s-host', 'd-host']) {
         const t = cellText(r[col]);
-        if (!t || t.length > CELL_MAX) continue;
+        if (!t || t.length > CELL_MAX || asciiLower(t) === 'any') continue;
         const f = asciiLower(t);
         const m = spellings.get(f) || spellings.set(f, new Map()).get(f)!;
         m.set(t, (m.get(t) || 0) + 1);
@@ -154,7 +155,7 @@ export interface HostMark {
 /** The mark of one host cell of a row (null: the cell is empty or a model reference). */
 export function hostMark(kind: RulesetKind, row: RulesetRow, column: 's-host' | 'd-host', ix: HostIndex): HostMark | null {
   const label = cellText(row[column]);
-  if (!label || label.length > CELL_MAX || ix.isReference(label)) return null;
+  if (!label || label.length > CELL_MAX || asciiLower(label) === 'any' || ix.isReference(label)) return null;
   const listed = ix.exact.get(label);
   if (listed) {
     const acol = pairedAddressColumn(kind, row, column);

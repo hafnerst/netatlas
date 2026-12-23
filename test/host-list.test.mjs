@@ -80,8 +80,11 @@ test('marks (D4): listed (address checked), another address, another case, other
   const a = mark(other, 's-host');
   assert.deepEqual([a.kind, a.message, a.fix], ['address', 'WEB01 is 10.1.0.10 in the host list', { column: 's-ip', value: '10.1.0.10/32' }]);
   for (const v of ['ANY', '', '10.257.0.1/32']) assert.equal(mark({ ...rows[0], 's-ip': v }, 's-host').kind, 'listed', v);
-  // a model reference is no host label
+  // a model reference is no host label, and ANY in any case is never marked (even when other rules write "any")
   assert.equal(mark({ ...rows[0], 's-host': 'srv' }, 's-host'), null);
+  const anyIx = H.hostIndex([], [{ kind: 'communication_matrix', rows: [{ 's-host': 'any' }, { 's-host': 'ANY' }] }]);
+  assert.equal(H.hostMark('communication_matrix', { 's-host': 'ANY' }, 's-host', anyIx), null);
+  assert.equal(H.hostMark('communication_matrix', { 's-host': 'any' }, 's-host', anyIx), null);
   // the same warnings in validation and in the editor's problems (refProblems through the device's context)
   const w = msgs(load2(BASE(LIST, ROWS)).warnings).join('\n');
   assert.match(w, /s-host: The host list writes WEB01/);
