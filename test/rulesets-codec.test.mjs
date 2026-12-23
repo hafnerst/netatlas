@@ -1170,7 +1170,8 @@ test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the cod
         const problems = RS.rowProblems(kind, row);
         for (const id of ['p-option-type', 'p-option-code']) {
           const x = letter(id);
-          const flagged = warnings.filter((w) => w.sqref.startsWith(x + '2:')).some((w) => evalSheetFormula(w.formula, cells, lists));
+          // the grammar formulas (IF(...), model/sheet-formulas.ts) are not this evaluator's: check:office evaluates them in LibreOffice
+          const flagged = warnings.filter((w) => w.sqref.startsWith(x + '2:') && !w.formula.startsWith('IF(')).some((w) => evalSheetFormula(w.formula, cells, lists));
           const contract = problems.some((pr) => pr.column === id);
           assert.equal(flagged, contract, `${id} with p-type ${p}, p-option-type "${t}", p-option-code "${code}": workbook ${flagged}, contract ${contract} (${problems.filter((pr) => pr.column === id).map((pr) => pr.message).join('; ')})`);
           pairs++;

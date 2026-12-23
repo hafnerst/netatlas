@@ -51,6 +51,14 @@ export interface SheetWarning {
   formula: string;
 }
 
+/** A data validation that only warns (custom formula, TRUE = valid, relative to the range's top-left cell) with its own title and message. */
+export interface SheetCheck {
+  sqref: string;
+  formula: string;
+  title: string;
+  message: string;
+}
+
 export interface SheetSpec {
   /** at most 31 characters, none of []:*?/\ */
   name: string;
@@ -64,6 +72,8 @@ export interface SheetSpec {
   protect?: boolean;
   /** conditional-formatting warnings */
   warnings?: SheetWarning[];
+  /** warning-style custom data validations (the grammar columns; a cell with a dropdown has none) */
+  checks?: SheetCheck[];
   /** the rows below the header that keep dropdowns and warnings (default: the data rows, at least XLSX_LIST_ROWS) */
   formatRows?: number;
   /** the VBA code name of the sheet (a macro-enabled workbook ties it to its document module) */
@@ -237,6 +247,10 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
     const joined = l.join(',');
     if (joined.length > MAX_LIST || l.some((v) => !v || /[,"]/.test(v))) return { error: `The list of the ${spec.name} sheet's column ${cols[c].header} is too long for a dropdown or holds a comma or a quote.` };
     lists.push(`${open} error="${ooxmlText(`Use one of: ${l.join(', ')}.`.slice(0, 255), true)}" sqref="${sq}"><formula1>"${ooxmlText(joined)}"</formula1></dataValidation>`);
+  }
+  for (const k of spec.checks || []) {
+    if (!/^[A-Z]{1,3}[0-9]+:[A-Z]{1,3}[0-9]+$/.test(k.sqref)) throw new Error('a check range is no cell range');
+    lists.push(`<dataValidation type="custom" errorStyle="warning" allowBlank="1" showErrorMessage="1" errorTitle="${ooxmlText(k.title.slice(0, 32), true)}" error="${ooxmlText(k.message.slice(0, 255), true)}" sqref="${k.sqref}"><formula1>${xmlCode(k.formula)}</formula1></dataValidation>`);
   }
   if (lists.length) parts.push(`<dataValidations count="${lists.length}">${lists.join('')}</dataValidations>`);
   parts.push('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>');
