@@ -1518,7 +1518,11 @@ export class Editor {
     const wrap = m.closest('.inspector') || this.d;
     const described = m.id ? (wrap.querySelector(`[aria-describedby~="${m.id}"]`) as HTMLElement | null) : null;
     const box = m.closest('.field, .card, .fgroup') || m.parentElement;
-    const ctl = described || (box ? (box.querySelector('input:not([type="hidden"]), select, textarea') as HTMLElement | null) : null);
+    // the row the message stands under (an unknown key), else the first control of its section that is not in a closed fold
+    const row = m.previousElementSibling;
+    const inFold = (x: Element): boolean => !!x.closest('details:not([open])');
+    const near = (e: Element | null): HTMLElement | null => (e ? ((Array.prototype.slice.call(e.querySelectorAll('input:not([type="hidden"]), select, textarea')) as HTMLElement[]).find((x) => !inFold(x)) || null) : null);
+    const ctl = described || near(row && row.classList.contains('g-row') ? row : null) || near(box);
     if (typeof m.scrollIntoView === 'function') m.scrollIntoView({ block: 'nearest' });
     if (ctl) ctl.focus({ preventScroll: true });
   }
@@ -1771,7 +1775,10 @@ export class Editor {
     const dnsc = this.dnsClientGroup(base);
     if (dnsc) dnsKids.push(dnsc);
     const svcKids: Array<HTMLElement | null> = svcs ? this.partKids(svcs) : [];
-    svcKids.unshift(appl('vpn'), ...appliance.filter((x) => /^svc-/.test(x.getAttribute('data-group') || '')));
+    // built-in functions first; a VPN that is on with the services in use, one that is off after them
+    const vpn = appl('vpn');
+    const vpnOff = !!vpn && vpn.classList.contains('vpn-off');
+    svcKids.unshift(vpnOff ? null : vpn, ...appliance.filter((x) => /^svc-/.test(x.getAttribute('data-group') || '')));
     if (dnsKids.length && !unmanaged) {
       // one DNS card: this device's names, the resolvers it asks and, while it runs a DNS server, its zones
       const server = svcs ? (svcs.querySelector('[data-svc-card="dns"]') as HTMLElement | null) : null;
@@ -1788,6 +1795,10 @@ export class Editor {
       // before Add service…, after the services in use
       const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
       svcKids.splice(add < 0 ? svcKids.length : add, 0, card);
+    }
+    if (vpnOff) {
+      const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
+      svcKids.splice(add < 0 ? svcKids.length : add, 0, vpn);
     }
     if (svcKids.some((x) => !!x)) cats.appendChild(this.category({ key: 'netservices', title: 'Services', kids: svcKids, summary: this.servicesSummary(index, !!natg), info: 'The services this device runs, active ones first; add or remove one here. DNS: this device’s own names and the resolvers it asks.' }));
     // ---- ACL / firewall policy, with its main toggle
@@ -3960,6 +3971,7 @@ export class Editor {
 
   /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
+    this.open.add('grp|other');
     this.open.add('grp|placement');
   }
 
