@@ -653,7 +653,7 @@ test('a device of a public example exports from Device.commMatrix / natRules and
     const plan = IP.planRulesetImport('fw', rows, csvBack);
     assert.equal(plan.counts.unchanged, rows.length, JSON.stringify(plan.counts));
     assert.ok(plan.applicable);
-    assert.deepEqual(plan.missing, []);
+    assert.equal(plan.counts.missing, 0);
     assert.equal(plan.reordered, false);
   }
   for (const kind of ['communication_matrix', 'nat_rules']) {
@@ -672,7 +672,7 @@ test('a device of a public example exports from Device.commMatrix / natRules and
   assert.match(S.rulesetTable({ kind: 'communication_matrix', device: 'fw', rows: [fw.commMatrix[0], fw.commMatrix[0]] }).error, /used twice/);
 });
 
-test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, added, unmatched, invalid, missing, reordered, selection', () => {
+test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, new, matched by key without ids, invalid, missing, reordered, selection', () => {
   const kind = 'communication_matrix';
   const cur = ROWS.map((r) => ({ ...r }));
   const exp = S.rulesetTable({ kind, device: 'fw-1', rows: cur });
@@ -685,8 +685,8 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   ];
   const tableOf = (rows, header = exp.header) => S.importRulesetCsv(kind, C.csvFile(header, rows));
   let p = IP.planRulesetImport('fw-1', cur, tableOf(file));
-  assert.deepEqual(p.entries.map((e) => e.kind), ['unchanged', 'changed', 'unchanged']);
-  assert.equal(p.entries[0].cosmetic, true);
+  assert.deepEqual(p.entries.map((e) => e.kind), ['cosmetic', 'changed', 'unchanged']);
+  assert.deepEqual(p.entries.map((e) => e.by), ['id', 'id', 'id']);
   assert.deepEqual(p.entries[0].diffs, [{ column: 'p-type', before: 'TCP', after: 'tcp', cosmetic: true }]);
   assert.deepEqual(p.entries[1].diffs, [{ column: 'd-port', before: '5432', after: '5433', cosmetic: false }]);
   assert.ok(p.applicable);
@@ -695,7 +695,8 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   p = IP.planRulesetImport('fw-1', moved, tableOf(file));
   assert.equal(p.entries[1].kind, 'conflict');
   assert.equal(p.entries[1].reason, 'stale');
-  assert.equal(p.applicable, false, 'a conflict blocks the apply');
+  assert.equal(p.applicable, true, 'a conflict waits for a choice; it never blocks the other rows');
+  assert.ok(!IP.bulkChoices(p, 'apply-all').rows.has(1), 'Apply all never takes a conflict');
   // the model changed, the file did not touch that row: the file's old text is a stale conflict too (never overwrites silently)
   p = IP.planRulesetImport('fw-1', moved, tableOf(exp.rows));
   assert.deepEqual(p.entries.map((e) => e.reason || e.kind), ['unchanged', 'stale', 'unchanged']);
@@ -703,8 +704,12 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   const blank = exp.rows[2].slice(0, -1).concat(['']);
   const unknown = exp.rows[2].slice(0, -1).concat([ids(exp.rows[2]).replace('cm-7', 'cm-99')]);
   p = IP.planRulesetImport('fw-1', cur, tableOf([exp.rows[0], exp.rows[2], exp.rows[2], blank, unknown]));
-  assert.deepEqual(p.entries.map((e) => e.reason || e.kind), ['unchanged', 'duplicate-id', 'duplicate-id', 'added', 'unknown-id']);
-  assert.deepEqual(p.missing, ['cm-2'], 'a full file without cm-2: listed, never deleted');
+  // the blank-id copy of cm-7 matches cm-7 by its key (the copies with its id are conflicts and take no row)
+  assert.deepEqual(p.entries.map((e) => e.reason || e.kind), ['unchanged', 'duplicate-id', 'duplicate-id', 'unchanged', 'unknown-id', 'missing']);
+  assert.equal(p.entries[3].by, 'key');
+  assert.equal(p.entries[3].id, 'cm-7');
+  assert.deepEqual(p.entries.filter((e) => e.kind === 'missing').map((e) => e.id), ['cm-2'], 'a full file without cm-2: listed, never deleted by default');
+  assert.ok(!IP.bulkChoices(p, 'apply-all').rows.has(5));
   // reordered
   p = IP.planRulesetImport('fw-1', cur, tableOf([exp.rows[2], exp.rows[0], exp.rows[1]]));
   assert.equal(p.reordered, true);
@@ -713,16 +718,19 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   p = IP.planRulesetImport('fw-1', cur, tableOf([exp.rows[0].map((v, c) => (exp.header[c] === 'd-port' ? '-1' : v))]));
   assert.equal(p.entries[0].kind, 'invalid');
   assert.equal(p.applicable, false);
-  // the original template (no id column): unmatched, never matched by label or address
+  // a file without the id column (the original template): matched by the rules' keys, never by host names
   const tmpl = S.importRulesetCsv(kind, C.csvFile(exp.header.slice(0, -1), exp.rows.map((r) => r.slice(0, -1))));
   p = IP.planRulesetImport('fw-1', cur, tmpl);
-  assert.deepEqual(p.entries.map((e) => e.kind), ['unmatched', 'unmatched', 'unmatched']);
-  assert.deepEqual(p.missing, [], 'no scope: nothing is called missing');
+  // cm-1 and cm-2 are the same rule twice: without ids nothing pairs them (ambiguous, either could be meant); cm-7 is unique
+  assert.deepEqual(p.entries.map((e) => [e.kind, e.by, e.id]), [['ambiguous', undefined, undefined], ['ambiguous', undefined, undefined], ['unchanged', 'key', 'cm-7']]);
+  assert.deepEqual(p.entries[0].candidates, [0, 1]);
+  assert.equal(p.counts.missing, 0, 'the candidates of an ambiguous row are not "not in the file"');
+  assert.equal(p.scope, 'none');
   // a selection: an update only, nothing missing; another device's file: conflicts
   const sel = S.rulesetTable({ kind, device: 'fw-1', rows: cur.slice(0, 1), selectionOf: 3 });
   p = IP.planRulesetImport('fw-1', cur, tableOf(sel.rows, sel.header));
-  assert.equal(p.selection, true);
-  assert.deepEqual(p.missing, []);
+  assert.equal(p.scope, 'selection');
+  assert.equal(p.counts.missing, 0);
   p = IP.planRulesetImport('fw-2', cur, tableOf(exp.rows));
   assert.deepEqual(p.entries.map((e) => e.reason), ['wrong-device', 'wrong-device', 'wrong-device']);
 });
@@ -979,7 +987,7 @@ test('the .xlsm embeds bugfix\'s checks module (model/ruleset-vba.ts) for both r
   }
 });
 
-test('a plan becomes the editor draft\'s updates and appends (one draft step), or nothing at all', () => {
+test('a plan becomes the editor draft\'s updates, appends and deletions (one draft step), or nothing at all', () => {
   const G = load('model/grid-draft.js');
   const GC = load('model/grid-columns.js');
   const kind = 'communication_matrix';
@@ -990,35 +998,58 @@ test('a plan becomes the editor draft\'s updates and appends (one draft step), o
   edited[1][col('d-port')] = '5433';
   edited[2][col('Comment')] = '';
   const blank = exp.rows[0].slice(0, -1).concat(['']);
+  blank[col('d-port')] = '22';
   blank[col('description')] = 'a new row';
   const plan = IP.planRulesetImport('fw-1', ROWS, tableOf(edited.concat([blank])));
-  const u = IP.planUpdates(plan);
+  assert.deepEqual(plan.entries.map((e) => e.kind), ['unchanged', 'changed', 'unchanged', 'new']);
+  // nothing chosen: nothing changes
+  assert.deepEqual(IP.planEdits(plan, ROWS, { rows: new Map() }), { updates: [], appended: [], deleted: [], deletedIds: [] });
+  const u = IP.planEdits(plan, ROWS, IP.bulkChoices(plan, 'apply-all'));
   assert.ok(!u.error, u.error);
-  assert.deepEqual(u.updates, [{ id: 'cm-2', col: 'd-port', value: '5433' }].concat(ROWS[2].Comment ? [{ id: 'cm-7', col: 'Comment', value: '' }] : []));
+  assert.deepEqual(u.updates, [{ index: 1, id: 'cm-2', col: 'd-port', value: '5433' }]);
   assert.equal(u.appended.length, 1);
   assert.equal(u.appended[0].description, 'a new row');
   assert.ok(!('id' in u.appended[0]), 'new ids are the editor\'s, never the file\'s');
+  // per cell: keep the device's value
+  const keep = IP.bulkChoices(plan, 'apply-all');
+  keep.rows.set(1, { take: true, cells: { 'd-port': false } });
+  assert.deepEqual(IP.planEdits(plan, ROWS, keep).updates, []);
   // onto the editor's draft: one step, undoable, the model untouched until Apply
   const draft = new G.Draft(GC.specOf(kind), ROWS.map((r) => ({ id: r.id, cells: Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'id')) })), [], null);
   const before = JSON.stringify(draft.rows);
-  draft.applyUpdates(u.updates, u.appended);
+  draft.applyUpdates(u.updates, u.appended, u.deletedIds);
   assert.equal(draft.rows.length, 4);
   assert.equal(draft.rows[1].cells['d-port'], '5433');
   assert.match(draft.rows[3].id, /^cm-\d+$/);
   assert.ok(!ROWS.some((r) => r.id === draft.rows[3].id));
   assert.ok(draft.undo());
   assert.equal(JSON.stringify(draft.rows), before, 'one draft step');
+  // Delete not in the file: a file without cm-7; the deletion goes in the same draft step
+  const short = IP.planRulesetImport('fw-1', ROWS, tableOf(edited.slice(0, 2)));
+  const del = IP.planEdits(short, ROWS, IP.bulkChoices(short, 'delete-missing', IP.bulkChoices(short, 'update-changed')));
+  assert.deepEqual([del.deleted, del.deletedIds, del.updates.length], [[2], ['cm-7'], 1]);
+  draft.applyUpdates(del.updates, del.appended, del.deletedIds);
+  assert.deepEqual(draft.rows.map((r) => r.id), ['cm-1', 'cm-2']);
+  assert.ok(draft.undo());
+  assert.equal(JSON.stringify(draft.rows), before);
+  assert.deepEqual(IP.updatedRows(short, ROWS, IP.bulkChoices(short, 'delete-missing'), () => []).map((r) => r.id), ['cm-1', 'cm-2']);
   // anything blocking: nothing at all
   const bad = edited.map((r) => r.slice());
   bad[0][col('d-port')] = '-1';
-  assert.match(IP.planUpdates(IP.planRulesetImport('fw-1', ROWS, tableOf(bad))).error, /has errors: nothing is imported/);
+  const badPlan = IP.planRulesetImport('fw-1', ROWS, tableOf(bad));
+  assert.match(IP.planEdits(badPlan, ROWS, IP.bulkChoices(badPlan, 'apply-all')).error, /has errors: nothing is imported/);
+  // a stale row is taken only when chosen: the file wins
   const moved = ROWS.map((r) => (r.id === 'cm-2' ? { ...r, description: 'changed in the model' } : r));
   const stale = IP.planRulesetImport('fw-1', moved, tableOf(edited));
-  assert.match(IP.planUpdates(stale).error, /conflict \(stale\)/);
-  assert.deepEqual(IP.planUpdates(stale, { takeFile: new Set(['cm-2']) }).updates.filter((x) => x.id === 'cm-2').map((x) => x.col).sort(), ['d-port', 'description'].sort(), 'taking the file\'s row restores its text');
+  assert.deepEqual(IP.planEdits(stale, moved, IP.bulkChoices(stale, 'apply-all')).updates, []);
+  const take = { rows: new Map([[1, { take: true }]]) };
+  assert.deepEqual(IP.planEdits(stale, moved, take).updates.map((x) => x.col).sort(), ['d-port', 'description'].sort(), 'taking the file\'s row restores its text');
+  // an ambiguous row needs a pair or "as new"; one rule takes one file row
   const tmpl = IP.planRulesetImport('fw-1', ROWS, tableOf(exp.rows.map((r) => r.slice(0, -1)), exp.header.slice(0, -1)));
-  assert.match(IP.planUpdates(tmpl).error, /no netatlas-id column/);
-  assert.equal(IP.planUpdates(tmpl, { appendUnmatched: true }).appended.length, 3);
+  assert.match(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true }]]) }).error, /Line \d+ is ambiguous: pair it with a rule or add it as new/);
+  assert.equal(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true, asNew: true }]]) }).appended.length, 1);
+  assert.deepEqual(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true, pair: 1 }], [1, { take: true, pair: 0 }]]) }).updates, []);
+  assert.match(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true, pair: 1 }], [1, { take: true, pair: 1 }]]) }).error, /would both update rule cm-2: choose one/);
 });
 
 test('Replace all: the file\'s rows in its order, matched ids kept, new ids given; never from a selection', () => {
@@ -1029,7 +1060,10 @@ test('Replace all: the file\'s rows in its order, matched ids kept, new ids give
   const blank = exp.rows[0].slice(0, -1).concat(['']);
   const plan = IP.planRulesetImport('fw-1', withRel, tableOf([exp.rows[2], blank, exp.rows[0]]));
   const rows = IP.replaceAllRows(plan, withRel, (n) => RS.nextIds(kind, ROWS.map((r) => r.id), n));
-  assert.deepEqual(rows.map((r) => r.id), ['cm-7', 'cm-8', 'cm-1'], 'file order; cm-2 is gone only because Replace all was chosen');
+  // the blank-id row is cm-1's text: cm-1 is taken by its id, so it matches its twin cm-2 by the key and keeps that id
+  assert.deepEqual(rows.map((r) => r.id), ['cm-7', 'cm-2', 'cm-1'], 'file order, matched ids kept');
+  const fresh = IP.replaceAllRows(IP.planRulesetImport('fw-1', withRel, tableOf([exp.rows[2], blank.map((v, c) => (exp.header[c] === 'd-port' ? '5433' : v)), exp.rows[0]])), withRel, (n) => RS.nextIds(kind, ROWS.map((r) => r.id), n));
+  assert.deepEqual(fresh.map((r) => r.id), ['cm-7', 'cm-8', 'cm-1'], 'a new rule gets a new id; cm-2 is gone only because Replace all was chosen');
   assert.equal(rows[0].relation, 'rel-1', 'keys outside the contract are kept');
   const sel = S.rulesetTable({ kind, device: 'fw-1', rows: ROWS.slice(0, 1), selectionOf: 3 });
   assert.match(IP.replaceAllRows(IP.planRulesetImport('fw-1', ROWS, tableOf(sel.rows, sel.header)), ROWS, () => []).error, /selection never replaces/);
@@ -1060,7 +1094,7 @@ test('the exchange panel\'s pure parts: file names, formats, a marked selection,
   assert.deepEqual(rp.rows.map((r) => [r.id, r.status]), [['cm-1', 'changed'], ['cm-2', 'conflict']]);
   assert.match(rp.rows[1].note, /line 4 · has errors · s-ip: a bare address/);
   assert.equal(rp.counts.removed, 0);
-  assert.deepEqual(plan.missing, ['cm-7']);
+  assert.deepEqual(plan.entries.filter((e) => e.kind === 'missing').map((e) => e.id), ['cm-7'], 'the invalid cm-2 is in the file: only cm-7 is not');
 });
 
 /**

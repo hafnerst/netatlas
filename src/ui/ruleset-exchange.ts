@@ -18,7 +18,7 @@
  */
 import { RulePlan, PlanRow, PlanStatus, PLAN_STATUSES } from '../model/rule-plan';
 import { columnIds, RulesetKind, RulesetRow } from '../model/ruleset';
-import { ImportPlan, planRulesetImport, PlanChoices, replaceAllRows, updatedRows } from '../model/ruleset-import-plan';
+import { ImportPlan, planRulesetImport, bulkChoices, replaceAllRows, updatedRows } from '../model/ruleset-import-plan';
 import { ID_NOTE, importRulesetCsv, importRulesetXlsx, ImportedTable, rulesetCsv, rulesetXlsx } from '../model/ruleset-sheets';
 import { vbaModuleSource } from '../model/ruleset-vba';
 import { ZIP_CAPS } from '../model/zip';
@@ -113,16 +113,19 @@ const REASON: { [k: string]: string } = {
 export function toRulePlan(plan: ImportPlan, problems: Map<number, string>): RulePlan {
   const rows: PlanRow[] = [];
   for (const e of plan.entries) {
-    const status: PlanStatus = e.kind === 'added' || e.kind === 'unmatched' ? 'added' : e.kind === 'invalid' ? 'conflict' : e.kind;
+    // rules not in the file are listed under the plan (kept unless their deletion is chosen), never as "removed"
+    if (e.kind === 'missing') continue;
+    const status: PlanStatus = e.kind === 'new' ? 'added' : e.kind === 'cosmetic' ? 'unchanged' : e.kind === 'changed' || e.kind === 'unchanged' ? e.kind : 'conflict';
     const cells =
-      e.kind === 'added' || e.kind === 'unmatched'
+      e.kind === 'new'
         ? columnIds(plan.kind).filter((c) => e.row[c]).map((c) => ({ col: c, before: '', after: String(e.row[c]) }))
         : (e.diffs || []).map((d) => ({ col: d.column, before: d.before, after: d.after }));
     const notes = [`line ${e.line}`];
     if (e.reason) notes.push(REASON[e.reason] || e.reason);
     if (e.kind === 'invalid' && problems.has(e.line)) notes.push(problems.get(e.line) as string);
-    if (e.kind === 'unmatched') notes.push('no netatlas-id: appended only if you choose so');
-    if (e.cosmetic) notes.push('spelling only');
+    if (e.kind === 'ambiguous') notes.push(`its match fits ${plural((e.candidates || []).length, 'rule')}: added as new only if you choose so`);
+    if (e.kind === 'cosmetic') notes.push('spelling only');
+    if (e.hint) notes.push(e.hint.text);
     rows.push({ id: e.id || `new (line ${e.line})`, status, cells, note: notes.join(' · ') });
   }
   const counts = {} as { [s in PlanStatus]: number };
@@ -199,35 +202,41 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
   const show = (plan: ImportPlan, problems: Map<number, string>): void => {
     planBox.textContent = '';
     const c = plan.counts;
-    const lead = `${plural(c.changed, 'row')} changed, ${plural(c.added + c.unmatched, 'row')} new, ${plural(c.unchanged, 'row')} unchanged` + (c.conflict ? `, ${plural(c.conflict, 'conflict')}` : '') + (c.invalid ? `, ${plural(c.invalid, 'row')} with errors (nothing is written until they are fixed)` : '');
+    const lead = `${plural(c.changed, 'row')} changed, ${plural(c.new, 'row')} new, ${plural(c.unchanged + c.cosmetic, 'row')} unchanged` + (c.missing ? `, ${plural(c.missing, 'rule')} not in the file` : '') + (c.ambiguous ? `, ${plural(c.ambiguous, 'row')} ambiguous` : '') + (c.conflict ? `, ${plural(c.conflict, 'conflict')}` : '') + (c.invalid ? `, ${plural(c.invalid, 'row')} with errors (nothing is written until they are fixed)` : '');
     planBox.appendChild(renderPlan(d, toRulePlan(plan, problems), { lead }));
-    if (plan.missing.length) planBox.appendChild(el(d, 'p', {}, [`Not in the file, kept as they are (importing never deletes): ${plan.missing.join(', ')}.`]));
+    const notIn = plan.entries.filter((e) => e.kind === 'missing').map((e) => e.id || `row ${(e.index as number) + 1}`);
+    if (notIn.length) planBox.appendChild(el(d, 'p', {}, [`Not in the file, kept unless you choose to delete them: ${notIn.join(', ')}.`]));
     if (plan.reordered) planBox.appendChild(el(d, 'p', {}, ["The file has the rows in another order: an update keeps NetAtlas's order (Replace all takes the file's)."]));
-    if (plan.selection) planBox.appendChild(el(d, 'p', {}, ['The file is a selection: it updates its rows only.']));
-    const choices: PlanChoices = { takeFile: new Set<string>(), appendUnmatched: false };
-    const stale = plan.entries.filter((e) => e.kind === 'conflict' && e.reason === 'stale' && e.id);
+    if (plan.scope === 'selection') planBox.appendChild(el(d, 'p', {}, ['The file is a selection: it updates its rows only.']));
+    // Import = Apply all (new and changed rows); stale rows, ambiguous rows and deletions only when ticked
+    const choices = bulkChoices(plan, 'apply-all');
+    const tick = (label: string, act: string, on: (checked: boolean) => void): void => {
+      const cb = el(d, 'input', { type: 'checkbox', 'data-act': act }) as HTMLInputElement;
+      cb.addEventListener('change', () => on(cb.checked));
+      planBox.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [cb, label]));
+    };
+    const stale = plan.entries.map((e, i) => (e.kind === 'conflict' && e.reason === 'stale' ? i : -1)).filter((i) => i >= 0);
     if (stale.length) {
       const list = el(d, 'fieldset', {}, [el(d, 'legend', {}, ["Rows changed in NetAtlas after the export: take the file's version?"])]);
-      for (const e of stale) {
+      for (const i of stale) {
+        const e = plan.entries[i];
         const cb = el(d, 'input', { type: 'checkbox', 'data-id': e.id as string }) as HTMLInputElement;
-        cb.addEventListener('change', () => (cb.checked ? (choices.takeFile as Set<string>).add(e.id as string) : (choices.takeFile as Set<string>).delete(e.id as string)));
+        cb.addEventListener('change', () => (cb.checked ? choices.rows.set(i, { take: true }) : choices.rows.delete(i)));
         list.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [cb, ` ${e.id} (line ${e.line})`]));
       }
       planBox.appendChild(list);
     }
-    if (c.unmatched) {
-      const cb = el(d, 'input', { type: 'checkbox', 'data-act': 'rs-import-append' }) as HTMLInputElement;
-      cb.addEventListener('change', () => (choices.appendUnmatched = cb.checked));
-      planBox.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [cb, ` Append its ${plural(c.unmatched, 'row')} as new rows (the file has no netatlas-id column; nothing is matched by label or address)`]));
-    }
+    const ambiguous = plan.entries.map((e, i) => (e.kind === 'ambiguous' ? i : -1)).filter((i) => i >= 0);
+    if (ambiguous.length) tick(` Add the ${plural(ambiguous.length, 'ambiguous row')} as new rules`, 'rs-import-append', (on) => ambiguous.forEach((i) => (on ? choices.rows.set(i, { take: true, asNew: true }) : choices.rows.delete(i))));
+    const missing = plan.entries.map((e, i) => (e.kind === 'missing' ? i : -1)).filter((i) => i >= 0);
+    if (missing.length) tick(` Delete the ${plural(missing.length, 'rule')} not in the file` + (plan.scope === 'none' ? ' (the file is taken as the whole ruleset)' : ''), 'rs-import-delete', (on) => missing.forEach((i) => (on ? choices.rows.set(i, { take: true }) : choices.rows.delete(i))));
     const apply = el(d, 'button', { type: 'button', class: 'primary', 'data-act': 'rs-import-apply' }, ['Import']);
     apply.addEventListener('click', () => {
       const rows = updatedRows(plan, h.rows(), choices, (n) => h.newIds(n));
-      const n = 'error' in rows ? 0 : rows.length - h.rows().length;
-      write(rows, `Import ${h.kind}`, `Imported: ${plural(c.changed + (choices.takeFile as Set<string>).size, 'row')} changed, ${plural(n, 'row')} added.`);
+      write(rows, `Import ${h.kind}`, `Imported ${plural(Array.from(choices.rows.values()).filter((x) => x.take).length, 'row')} of the file.`);
     });
     const actions: HTMLElement[] = [apply];
-    if (!plan.selection) {
+    if (plan.scope !== 'selection') {
       const all = el(d, 'button', { type: 'button', class: 'danger', 'data-act': 'rs-import-replace' }, ['Replace all…']);
       all.addEventListener('click', () => {
         if (all.getAttribute('data-confirm') !== 'yes') {
