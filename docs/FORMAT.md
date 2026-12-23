@@ -912,6 +912,15 @@ header chain (a fragment its fragment header), so it decides such a row per
 packet; Trace path and the checks know no packet's headers and leave it
 undecided ("decides by an IPv6 extension header"), never allowed.
 
+**ICMP codes follow their type.** For `p-type: ICMP`, a numeric
+`p-option-code` must be one of the codes IANA assigns to the numeric
+`p-option-type` (8 echo request: only 0; 3 destination unreachable: 0–15;
+11 time exceeded: 0 and 1 …); with `p-option-type` ANY or empty, the code can
+only be ANY. Anything else is an error of the row (it is still evaluated as
+written, and matches no real message). A type NetAtlas has no table for (an
+unassigned number, or an ICMPv6 number such as 128) takes any code 0–255; the
+codes 0–10 are accepted under type 4 too, ICMPv6's parameter problem.
+
 Not evaluated: a row with an empty or invalid matching field or an unknown
 reference. Such a row is never skipped
 when it might match: the decision is **not evaluated** — the simulation
