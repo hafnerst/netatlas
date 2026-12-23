@@ -2737,7 +2737,8 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-hbtn:hover { text-decoration: underline; }
 .rs-sizer { position: relative; }
 .rs-rows { position: absolute; left: 0; right: 0; }
-.rs-row { display: flex; box-sizing: border-box; border-bottom: 1px solid var(--grid); background: var(--panel); }
+/* isolation: each row paints as its own unit, so a scroll repaints only the rows that came in (half the paint time) */
+.rs-row { display: flex; box-sizing: border-box; border-bottom: 1px solid var(--grid); background: var(--panel); isolation: isolate; }
 .rs-row.rs-sel { background: var(--accent-soft); }
 .rs-cell { flex: none; box-sizing: border-box; height: 100%; display: flex; align-items: center; padding: 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--grid); color: var(--text); background: inherit; cursor: cell; }
 .rs-cell:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -95670,6 +95671,7 @@ const NUM_W = 56;
 exports.BAND_H = 22;
 const HEAD_H = exports.BAND_H + exports.ROW_H;
 const OVERSCAN = 6;
+const JUMP_OVERSCAN = 3;
 const ACT_W = 112;
 function windowOf(scrollTop, viewH, rowH, count, over) {
 const first = Math.max(0, Math.floor(scrollTop / rowH) - over);
@@ -95681,7 +95683,9 @@ constructor(doc, host, label) {
 this.doc = doc;
 this.host = host;
 this.drawn = null;
+this.drawnAt = '';
 this.dirty = true;
+this.stripTemplate = null;
 this.active = { id: null, row: 0, col: 0 };
 this.anchor = 0;
 this.menuClose = null;
@@ -95694,6 +95698,11 @@ this.root = (0, dom_1.el)(doc, 'div', { class: 'rs-grid', role: 'grid', 'aria-la
 this.scroller.addEventListener('scroll', () => this.renderRows(true));
 this.root.addEventListener('keydown', (e) => this.key(e));
 this.root.addEventListener('click', (e) => this.click(e));
+this.rowsBox.addEventListener('mouseover', (e) => {
+const row = e.target.closest ? e.target.closest('.rs-row') : null;
+if (row)
+this.fillStrip(row);
+});
 this.root.addEventListener('mousedown', (e) => {
 const b = e.target.closest ? e.target.closest('.rs-act') : null;
 if (b)
@@ -95944,8 +95953,11 @@ if (k === 0 && c.kind === 'id')
 cell.style.left = NUM_W + 'px';
 row.appendChild(cell);
 });
-if (!ro)
-row.appendChild(this.actionStrip(d));
+if (!ro) {
+row.appendChild((0, dom_1.el)(d, 'div', { class: 'rs-acts' }));
+if (i === this.active.row)
+this.fillStrip(row);
+}
 return row;
 }
 renderRows(scrolled = false) {
@@ -95953,7 +95965,13 @@ const n = this.host.count();
 const cols = this.host.columns();
 const off = this.offsets();
 const viewH = Math.max(exports.ROW_H * 3, (this.scroller.clientHeight || 420) - HEAD_H);
-const { first, last } = windowOf(this.scroller.scrollTop, viewH, exports.ROW_H, n, OVERSCAN);
+const at = this.scroller.scrollTop + '/' + viewH + '/' + n;
+if (scrolled && !this.dirty && this.drawn !== null && at === this.drawnAt)
+return;
+this.drawnAt = at;
+let { first, last } = windowOf(this.scroller.scrollTop, viewH, exports.ROW_H, n, OVERSCAN);
+if (scrolled && (this.dirty || this.drawn === null || last <= this.drawn.first || first >= this.drawn.last))
+({ first, last } = windowOf(this.scroller.scrollTop, viewH, exports.ROW_H, n, JUMP_OVERSCAN));
 this.rowsBox.style.top = first * exports.ROW_H + 'px';
 const inMenu = !!(this.doc.activeElement && this.doc.activeElement.closest && this.doc.activeElement.closest('.rs-cellmenu'));
 const hadFocus = this.root.contains(this.doc.activeElement) && !this.editor && !inMenu;
@@ -95974,10 +95992,11 @@ for (let i = this.drawn.last; i < last; i++)
 this.rowsBox.appendChild(this.buildRow(i, cols, ro));
 }
 else {
-while (this.rowsBox.firstChild)
-this.rowsBox.removeChild(this.rowsBox.firstChild);
+this.rowsBox.textContent = '';
+const rows = this.doc.createDocumentFragment();
 for (let i = first; i < last; i++)
-this.rowsBox.appendChild(this.buildRow(i, cols, ro));
+rows.appendChild(this.buildRow(i, cols, ro));
+this.rowsBox.appendChild(rows);
 this.dirty = false;
 }
 this.drawn = { first, last };
@@ -96060,8 +96079,10 @@ next.setAttribute('tabindex', '0');
 next.classList.add('rs-active');
 this.rowsBox.querySelectorAll('.rs-row.rs-cur').forEach((r) => r.classList.remove('rs-cur'));
 const rowEl = next.parentElement;
-if (rowEl)
+if (rowEl) {
 rowEl.classList.add('rs-cur');
+this.fillStrip(rowEl);
+}
 }
 else
 this.renderRows();
@@ -96069,6 +96090,18 @@ if (focus)
 this.focusCell();
 else
 this.ensureVisible();
+}
+fillStrip(row) {
+const gutter = row.lastElementChild;
+if (!gutter || !gutter.classList.contains('rs-acts') || gutter.firstChild)
+return;
+if (!this.stripTemplate)
+this.stripTemplate = this.actionStrip(this.doc);
+const strip = this.stripTemplate.cloneNode(true);
+gutter.setAttribute('role', 'group');
+gutter.setAttribute('aria-label', 'Row actions');
+while (strip.firstChild)
+gutter.appendChild(strip.firstChild);
 }
 actionStrip(d) {
 const mk = (a, label, glyph) => (0, dom_1.el)(d, 'button', { type: 'button', class: 'rs-act' + (a === 'delete' ? ' danger' : ''), 'data-a': a, tabindex: '-1', title: label, 'aria-label': label }, [(0, dom_1.icon)(d, glyph)]);
