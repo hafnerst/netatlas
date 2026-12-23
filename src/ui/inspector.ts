@@ -745,7 +745,7 @@ export class Editor {
     this.simOutside = !!opts.simOutside;
     while (box.firstChild) box.removeChild(box.firstChild);
     const doc = this.getDoc();
-    const wrap = this.e('div', { class: 'inspector' + (this.allHints() ? ' all-hints' : '') });
+    const wrap = this.e('div', { class: 'inspector' });
     if (!doc) {
       box.appendChild(wrap);
       wrap.appendChild(this.e('p', { class: 'muted' }, ['No model open.']));
@@ -786,7 +786,6 @@ export class Editor {
     // (names and hint toggles first: folding the hints changes the heights the selection is scrolled by)
     nameControls(wrap);
     this.hintToggles(wrap);
-    wrap.appendChild(this.hintsPref());
     // a form is built outside the page and put in once: a large one costs one style pass, not one per element
     box.appendChild(wrap);
     if (s.kind !== 'document') this.markSelection(wrap);
@@ -827,51 +826,18 @@ export class Editor {
 
   // ------------------------------------------------------------ field hints
 
-  /** the "Show all field hints" preference (remembered in this browser) */
-  private static readonly HINTS_KEY = 'netatlas.fieldHints';
-
-  private allHints(): boolean {
-    try {
-      const w = this.d.defaultView;
-      return !!w && !!w.localStorage && w.localStorage.getItem(Editor.HINTS_KEY) === 'all';
-    } catch (e) {
-      return false;
-    }
-  }
-
-  /** Show every field's hint, or only those of the field in use (and of a field with an error). */
-  setAllHints(on: boolean): void {
-    try {
-      const w = this.d.defaultView;
-      if (w && w.localStorage) {
-        if (on) w.localStorage.setItem(Editor.HINTS_KEY, 'all');
-        else w.localStorage.removeItem(Editor.HINTS_KEY);
-      }
-    } catch (e) {
-      /* storage unavailable: for this page only */
-    }
-    const forms = this.d.querySelectorAll('#side-body .inspector');
-    for (let i = 0; i < forms.length; i++) forms[i].classList.toggle('all-hints', on);
-    const box = this.d.getElementById('hints-all') as HTMLInputElement | null;
-    if (box) box.checked = on;
-  }
-
-  /** The preference, at the end of the form. */
-  private hintsPref(): HTMLElement {
-    const box = this.e('input', { type: 'checkbox', id: 'hints-all', 'data-act': 'hints-all' }) as HTMLInputElement;
-    box.checked = this.allHints();
-    return this.e('div', { class: 'hint-pref' }, [box, this.e('label', { for: 'hints-all' }, ['Show all field hints'])]);
-  }
-
   /**
-   * A field's hint is shown while the field is in use (it has the focus), has
-   * an error, or is required and empty, or when its toggle (ⓘ, after the
-   * label) is pressed; else it is folded away. It stays in the page as the
-   * control's description, so a screen reader says it with the field. The
-   * toggle is for the pointer: the keyboard reaches the hint by focusing the
-   * field, so the toggle is no extra Tab stop.
+   * A field's hint belongs to its ⓘ (the toggle after the label). It shows:
+   * - while the pointer is over the ⓘ (a popover, after a short delay: CSS only);
+   * - after a click or tap on the ⓘ, pinned until Esc, another click, or the focus leaves the field (`hint-open`);
+   * - while the field has the focus **from the keyboard** (`hint-kb`: Tab, arrow keys; a mouse click into a field shows
+   *   nothing, the ⓘ is for the pointer and is no extra Tab stop);
+   * - at a field with an error (`invalid`), where the message comes first.
+   * A field that needs a value says "required" in its label (CSS), not with its hint. The hint stays in the page as the
+   * control's description, so a screen reader says it with the field whatever is shown.
    */
   private hintToggles(wrap: HTMLElement): void {
+    this.hintEvents(wrap);
     const all = wrap.querySelectorAll('.field > .help');
     for (let i = 0; i < all.length; i++) {
       const h = all[i] as HTMLElement;
@@ -883,13 +849,57 @@ export class Editor {
       const name = lab ? (lab.textContent || '').replace(/▸ Selected$/, '').trim() : '';
       const ctls = controlsIn(f);
       for (const c of ctls) if ((c.getAttribute('aria-describedby') || '').indexOf(h.id) < 0 && !f.querySelector('[role="group"][aria-describedby~="' + h.id + '"]')) describe(c, [h.id]);
-      const tog = this.e('button', { type: 'button', class: 'hint-tog', tabindex: '-1', 'aria-expanded': 'false', 'aria-controls': h.id, 'aria-label': name ? `Hint for ${name}` : 'Hint', title: h.textContent || '' }, ['i']);
+      const tog = this.e('button', { type: 'button', class: 'hint-tog', tabindex: '-1', 'aria-expanded': 'false', 'aria-controls': h.id, 'aria-label': name ? `Hint for ${name}` : 'Hint' }, ['i']);
       // (pressing it leaves the focus where it is: a focused field shows its hint anyway)
       tog.addEventListener('mousedown', (ev) => ev.preventDefault());
       f.classList.add('has-hint');
       if (ctls.some((c) => (c.hasAttribute('required') || c.getAttribute('aria-required') === 'true') && !(c as HTMLInputElement).value)) f.classList.add('hint-needed');
       f.insertBefore(tog, lab ? lab.nextSibling : f.firstChild);
     }
+  }
+
+  /** Whether the last thing the person did was press a key (not a pointer): the focus that follows is a keyboard focus. */
+  private keyboardFocus = false;
+  private hintInputBound = false;
+
+  /** The listeners of a form's hints: keyboard focus shows a hint, Esc, another click or leaving the field folds a pinned one. */
+  private hintEvents(wrap: HTMLElement): void {
+    if (!this.hintInputBound) {
+      this.hintInputBound = true;
+      this.d.addEventListener('keydown', () => (this.keyboardFocus = true), true);
+      this.d.addEventListener('pointerdown', () => (this.keyboardFocus = false), true);
+    }
+    const fieldOf = (t: EventTarget | null): HTMLElement | null => (t instanceof (this.d.defaultView as Window & typeof globalThis).Element ? ((t as Element).closest('.field.has-hint') as HTMLElement | null) : null);
+    const unpin = (f: HTMLElement): void => {
+      f.classList.remove('hint-open');
+      const tog = f.querySelector(':scope > .hint-tog');
+      if (tog) tog.setAttribute('aria-expanded', 'false');
+    };
+    wrap.addEventListener('focusin', (ev) => {
+      const f = fieldOf(ev.target);
+      if (f && this.keyboardFocus) f.classList.add('hint-kb');
+    });
+    wrap.addEventListener('focusout', (ev) => {
+      const f = fieldOf(ev.target);
+      if (!f) return;
+      f.classList.remove('hint-kb');
+      const to = (ev as FocusEvent).relatedTarget as Node | null;
+      if (to && !f.contains(to)) unpin(f);
+    });
+    wrap.addEventListener('pointerdown', (ev) => {
+      const t = ev.target as Element;
+      if (t.closest && t.closest('.hint-tog')) return;
+      const open = wrap.querySelectorAll('.field.hint-open');
+      for (let i = 0; i < open.length; i++) unpin(open[i] as HTMLElement);
+    });
+    wrap.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      const f = fieldOf(ev.target);
+      if (f && (f.classList.contains('hint-open') || f.classList.contains('hint-kb'))) {
+        unpin(f);
+        f.classList.remove('hint-kb');
+      }
+    });
   }
 
   // ------------------------------------------------ the selection in the Edit tab
@@ -6811,9 +6821,6 @@ export class Editor {
     switch (act) {
       case 'issue-jump':
         this.revealIssue(btn);
-        return true;
-      case 'hints-all':
-        this.setAllHints((btn as HTMLInputElement).checked);
         return true;
       case 'netsvc':
       case 'netsvc-off': {

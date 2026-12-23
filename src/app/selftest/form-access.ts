@@ -1,7 +1,7 @@
 // Self-test section "form-access" (src/app/selftest.ts runs it; "#selftest=form-access" runs it alone).
 // The Edit tab's forms for the keyboard and assistive technology: every control has a name, the hint and the
 // messages describe it, an error marks it invalid, Tab after an edit goes on to the next field, the Inspector's
-// tabs are real tabs, and the hints are folded until a field is used (or the preference shows them all).
+// tabs are real tabs, and the hints belong to the ⓘ (and to a field used from the keyboard).
 import { type SelfTestContext, tick } from './context';
 
 export async function formAccess(ctx: SelfTestContext): Promise<void> {
@@ -54,24 +54,31 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
     !!ta && !!hint && !!lab && lab.htmlFor === ta.id && (ta.getAttribute('aria-describedby') || '').split(' ').indexOf(hint.id) >= 0 && !shown(hint) && !!tog && tog.tabIndex === -1 && tog.getAttribute('aria-controls') === hint.id,
     ta ? `${lab && lab.htmlFor}/${ta.id} described by ${ta.getAttribute('aria-describedby')}; hint shown ${shown(hint)}` : 'no Label field',
   );
+  // a focus that follows a pointer shows nothing (the hint is for the ⓘ); a focus that follows a key shows it
+  const key = (k: string, target: EventTarget = doc): void => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  };
+  doc.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   if (ta) ta.focus();
-  check('… focusing the field shows its hint', shown(hint));
+  await tick();
+  check('… focusing the field with the pointer shows no hint', !shown(hint));
+  if (ta) ta.blur();
+  key('Tab');
+  if (ta) ta.focus();
+  await tick();
+  check('… focusing it from the keyboard shows its hint', shown(hint));
+  if (ta) key('Escape', ta);
+  await tick();
+  check('… Esc folds it again, the focus stays', !shown(hint) && doc.activeElement === ta);
   if (ta) ta.blur();
   if (tog) tog.click();
   await tick();
-  check('… and so does its toggle (aria-expanded)', shown(hint) && !!tog && tog.getAttribute('aria-expanded') === 'true');
-  const pref = q('#hints-all') as HTMLInputElement | null;
-  if (pref) pref.click();
+  check('… the toggle pins the hint (aria-expanded)', shown(hint) && !!tog && tog.getAttribute('aria-expanded') === 'true');
+  doc.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  q('#side-body .inspector')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   await tick();
-  // (the hints in folded cards and sections are not on screen either way)
-  const unfolded = (): HTMLElement[] => (Array.prototype.slice.call(side.querySelectorAll('.field.has-hint > .help')) as HTMLElement[]).filter((h) => !h.closest('details:not([open]), [hidden]'));
-  const visibleHints = unfolded().length;
-  const allShown = unfolded().every(shown);
-  if (pref && pref.checked) pref.click();
-  await tick();
-  // (the Label field's hint stays open: its toggle was pressed above)
-  const foldedAgain = unfolded().filter((h) => shown(h) && !(h.parentElement as HTMLElement).classList.contains('hint-open')).length;
-  check('"Show all field hints" (at the end of the form) shows every hint, and folds them again when it is cleared', !!pref && visibleHints > 5 && allShown && foldedAgain === 0, `${visibleHints} hints, all shown ${allShown}; after clearing ${foldedAgain} shown`);
+  check('… another click folds it (aria-expanded false)', !shown(hint) && !!tog && tog.getAttribute('aria-expanded') === 'false');
+  check('there is no "Show all field hints" switch any more (the hints belong to the ⓘ)', !q('#hints-all') && !q('#side-body .hint-pref'));
 
   // an invalid value: the control is invalid and described by its message
   const asnSel = '#side-body input[data-p$=\'"bgp","asn"]\']';
