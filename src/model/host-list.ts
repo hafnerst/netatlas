@@ -7,7 +7,7 @@
  *    `aliases` are other names of the same host, kept on purpose. Names and aliases together are unique ignoring case.
  *    A rule's host cell names a host by the exact spelling of its name or of an alias.
  *  - The marks of a host cell (s-host, d-host) and the address cell beside it (s-ip, d-ip; a NAT row's nat-ip where
- *    its type pairs it, as model/rule-hosts.ts):
+ *    its type pairs it, `pairedAddressColumn`):
  *      listed        the exact spelling is in the list (`alias`: it is an alias of the mark's host): a "listed" badge; the
  *                    address is checked against it;
  *      address       listed, but the address cell holds another address: a warning with the fix (the list's address);
@@ -65,7 +65,7 @@ export function addressKey(text: string): string {
   return p ? `${p.version}:${p.bytes.join('.')}/${p.prefix}` : '';
 }
 
-/** Which address cell a host cell pairs with (model/rule-hosts.ts pairedRole). */
+/** Which address cell a host cell pairs with: nat-ip is the source's address of a SNAT rule and the published one of a DNAT rule. */
 export function pairedAddressColumn(kind: RulesetKind, row: RulesetRow, hostCol: 's-host' | 'd-host'): string | null {
   if (kind === 'communication_matrix') return hostCol === 's-host' ? 's-ip' : 'd-ip';
   const t = cellText(row['nat-type']).toUpperCase();

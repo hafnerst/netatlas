@@ -1,6 +1,6 @@
 /**
  * Draws a `RulePlan` (model/rule-plan.ts): a summary line, a filter by status and one line per row with the fields'
- * before → after. Used by the editor's Review and the hosts view, and by the rule import's preview. Text only: every value
+ * before → after. Used by the editor's Review and by the rule import's preview. Text only: every value
  * reaches the page as a text node. A long plan is capped (each row is cheap, but a 5000-row import is not a list to read);
  * the rest is counted.
  */

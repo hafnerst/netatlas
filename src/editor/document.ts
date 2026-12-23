@@ -2188,7 +2188,7 @@ export class ModelDoc {
     this.replaceRowLists([{ path: listPath, rows, order }], label);
   }
 
-  /** Several whole lists (a device's matrix and its NAT rules) in ONE undo step: the hosts view changes both. */
+  /** Several whole lists (a device's matrix and its NAT rules) in ONE undo step. */
   replaceRowLists(lists: ReadonlyArray<{ path: Path; rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>; order?: string[] }>, label: string): void {
     this.change(label, () => this.writeRowLists(lists), { layout: false });
   }
