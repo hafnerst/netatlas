@@ -136,7 +136,6 @@ export class HostsPanel {
   /** the name chosen per shared address */
   private keep = new Map<string, string>();
   private newHost: RuleHost = { name: '', ip: '' };
-  private pickOpen = false;
   private pickSearch = '';
   private pickLimit = PICK_PAGE;
   private openDevices = new Set<string>();
@@ -166,10 +165,6 @@ export class HostsPanel {
     });
     this.pickList = el(d, 'div', { class: 'rs-hp-devs', role: 'group', 'aria-label': 'Devices and addresses' });
     this.picker = el(d, 'details', { class: 'rs-hp-pick' }, [this.pickSummary, find, this.pickList]) as HTMLDetailsElement;
-    this.picker.addEventListener('toggle', () => {
-      this.pickOpen = this.picker.open;
-      this.drawPicks();
-    });
     this.body = el(d, 'div', { class: 'rs-hostlist' }, [this.msg, this.tools, this.list, this.picker]);
     this.foot = el(d, 'div', { class: 'rs-hp-foot' });
     this.drawTools();
@@ -561,33 +556,31 @@ export class HostsPanel {
     for (const g of groups) for (const p of g.picks) if (p.listedAs === undefined) free.set(p.key, p);
     for (const k of Array.from(this.ticks)) if (!free.has(k)) this.ticks.delete(k);
     this.pickList.textContent = '';
-    if (this.pickOpen) {
-      const f = lower(this.pickSearch.trim());
-      let lines = 0;
-      let drawn = 0;
-      let left = 0;
-      for (const g of groups) {
-        const own = !!f && lower(g.label + ' ' + g.type).indexOf(f) >= 0;
-        const hits = f ? new Set(g.picks.filter((p) => lower(`${p.iface} ${p.ip} ${p.name}`).indexOf(f) >= 0).map((p) => p.key)) : new Set<string>();
-        if (f && !own && !hits.size) continue;
-        if (lines >= this.pickLimit || drawn >= this.pickLimit) {
-          left++;
-          continue;
-        }
-        lines++;
-        // a search opens the devices with a matching address; what the person opened stays open
-        const open = this.openDevices.has(g.id) || (hits.size > 0 && !this.foldedInSearch.has(g.id));
-        this.pickList.appendChild(this.device(g, hits, open, this.pickLimit - drawn));
-        if (open) drawn += g.picks.length;
+    const f = lower(this.pickSearch.trim());
+    let lines = 0;
+    let drawn = 0;
+    let left = 0;
+    for (const g of groups) {
+      const own = !!f && lower(g.label + ' ' + g.type).indexOf(f) >= 0;
+      const hits = f ? new Set(g.picks.filter((p) => lower(`${p.iface} ${p.ip} ${p.name}`).indexOf(f) >= 0).map((p) => p.key)) : new Set<string>();
+      if (f && !own && !hits.size) continue;
+      if (lines >= this.pickLimit || drawn >= this.pickLimit) {
+        left++;
+        continue;
       }
-      if (left || drawn > this.pickLimit)
-        this.pickList.appendChild(el(d, 'div', { class: 'rs-hp-morepicks' }, [left ? `${plural(left, 'more device')} not shown: narrow the search, or ` : 'Not every address is shown: narrow the search, or ', this.btn('Show more', 'pick-more', () => {
-          this.pickLimit += PICK_PAGE;
-          this.drawPicks();
-          this.focusOn('pick-more');
-        })]));
-      if (!lines) this.pickList.appendChild(el(d, 'p', { class: 'muted' }, ['Nothing matches.']));
+      lines++;
+      // a search opens the devices with a matching address; what the person opened stays open
+      const open = this.openDevices.has(g.id) || (hits.size > 0 && !this.foldedInSearch.has(g.id));
+      this.pickList.appendChild(this.device(g, hits, open, this.pickLimit - drawn));
+      if (open) drawn += g.picks.length;
     }
+    if (left || drawn > this.pickLimit)
+      this.pickList.appendChild(el(d, 'div', { class: 'rs-hp-morepicks' }, [left ? `${plural(left, 'more device')} not shown: narrow the search, or ` : 'Not every address is shown: narrow the search, or ', this.btn('Show more', 'pick-more', () => {
+        this.pickLimit += PICK_PAGE;
+        this.drawPicks();
+        this.focusOn('pick-more');
+      })]));
+    if (!lines) this.pickList.appendChild(el(d, 'p', { class: 'muted' }, ['Nothing matches.']));
     this.drawFoot();
   }
 
