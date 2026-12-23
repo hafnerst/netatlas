@@ -487,7 +487,8 @@ export function idAliasProblem(kind: RulesetKind, raw: string): string {
   if (t === '') return '';
   const p = parseRowId(t);
   if (p && p.kind === kind) return '';
-  return `"${ID_ALIAS}" holds "${clip(t)}", which is no row id of ${RULESET_NAME[kind]} (${ID_PREFIX[kind]}1, ${ID_PREFIX[kind]}2 …).`;
+  // (the cell's text is never quoted: it comes from a file, and the problem carries it as its value)
+  return `"${ID_ALIAS}" holds no row id of ${RULESET_NAME[kind]} (${ID_PREFIX[kind]}1, ${ID_PREFIX[kind]}2 …).`;
 }
 
 /** What a model reference in s-host / d-host is, as the device's context resolves it. */

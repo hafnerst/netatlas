@@ -188,7 +188,8 @@ test('Q2: a cell of the "id" column that is no row id of the ruleset warns and t
   file[1][0] = 'nat-1';
   file[2][0] = '';
   const t = csvOf(f.header, file);
-  assert.deepEqual(t.rows[0].problems.map((p) => [p.column, p.severity, p.message]), [['id', 'warning', '"id" holds "r1", which is no row id of the communication matrix (cm-1, cm-2 …). The row is matched by its content instead.']]);
+  assert.deepEqual(t.rows[0].problems.map((p) => [p.column, p.severity, p.message]), [['id', 'warning', '"id" holds no row id of the communication matrix (cm-1, cm-2 …). The row is matched by its content instead.']]);
+  assert.equal(t.rows[0].problems[0].value, 'r1', 'the cell is the value, never quoted in the message');
   assert.ok('error' in t.rows[1].id);
   assert.deepEqual(t.rows[2].id, { blank: true });
   const plan = IP.planRulesetImport('edge1', rows, t);

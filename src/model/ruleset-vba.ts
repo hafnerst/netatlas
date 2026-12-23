@@ -861,7 +861,7 @@ Public Function NA_IdAlias(ByVal value As String) As String
             End If
         End If
     End If
-    NA_IdAlias = "W|" & Chr(34) & ${vbaString(ID_ALIAS)} & Chr(34) & " holds " & Chr(34) & NA_Clip(t, 40) & Chr(34) & ", which is no row id of " & ${vbaString(RULESET_NAME[kind])} & " (" & NA_ID_PREFIX & "1, " & NA_ID_PREFIX & "2 " & ChrW(8230) & ")."
+    NA_IdAlias = "W|" & Chr(34) & ${vbaString(ID_ALIAS)} & Chr(34) & " holds no row id of " & ${vbaString(RULESET_NAME[kind])} & " (" & NA_ID_PREFIX & "1, " & NA_ID_PREFIX & "2 " & ChrW(8230) & ")."
 End Function
 
 ' The netatlas-id cell: "" (blank or well-formed) or "W|message" (a warning: malformed).
