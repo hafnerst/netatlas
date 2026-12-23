@@ -117,7 +117,7 @@ export function renderProfiles(host: ProfilesHost, state?: Partial<ViewState>): 
     li.appendChild(el(d, 'div', { class: 'help', 'data-pv-sum': '' }, [sum]));
     li.appendChild(el(d, 'div', { class: 'help', 'data-pv-used': '' }, [usedBy]));
     const act = (text: string, what: NonNullable<ViewState['panel']>['what'] | 'dup', aria: string): HTMLButtonElement => {
-      const b = el(d, 'button', { type: 'button', class: 'mini', 'data-pv-act': what, 'aria-label': `${aria} ${p.id}` }, [text]) as HTMLButtonElement;
+      const b = el(d, 'button', { type: 'button', class: what === 'delete' ? 'mini danger' : 'mini', 'data-pv-act': what, 'aria-label': `${aria} ${p.id}` }, [text]) as HTMLButtonElement;
       b.disabled = !!ro();
       b.addEventListener('click', () => {
         if (what === 'dup') { const id = host.duplicate(kind, p.id); if (id) host.say(`${p.id} duplicated as ${id}.`); st.panel = id ? { id, what: 'edit' } : null; }
