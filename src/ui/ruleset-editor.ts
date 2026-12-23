@@ -64,7 +64,13 @@ export interface RulesetEditorHost {
 
 type Sheet = 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'hosts' | 'exchange';
 
+/** 4312 as "4,312" (the count under the search). */
+const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
+
+/** The columns whose use depends on the row's protocol or NAT type (`applies` in model/ruleset.ts): the only ones worth asking about. */
+const APPLICABILITY = new Set(['p-option-type', 'p-option-code', 's-port', 'd-port', 'nat-port', 'translation-port']);
 
 const HIDDEN_KEY = 'netatlas.rs.hidden.';
 
@@ -107,6 +113,10 @@ class RulesetEditor {
   private banner: HTMLElement;
   private footer: HTMLElement;
   private buttons = new Map<string, HTMLButtonElement>();
+  private moreMenu!: HTMLElement;
+  private moreButton!: HTMLButtonElement;
+  private selbar!: HTMLElement;
+  private selCount!: HTMLElement;
   private lastLive = '';
   private pending: { rows: string[][]; plan: ReturnType<typeof planPaste> } | null = null;
   private message = '';
@@ -135,6 +145,11 @@ class RulesetEditor {
     b.addEventListener('click', act);
     this.buttons.set(id, b);
     return b;
+  }
+
+  private closeMore(): void {
+    this.moreMenu.setAttribute('hidden', '');
+    this.moreButton.setAttribute('aria-expanded', 'false');
   }
 
   private visible(): GridColumn[] {
@@ -201,6 +216,30 @@ class RulesetEditor {
       this.update();
       this.say('Search, filters and sort are reset');
     }, '', 'Clear the search, the filters and the sort');
+    // Few buttons (DECISIONS-RS-UX D10): the toolbar has what is used all the time; what acts on rows shows only while rows are
+    // selected; the rest is in the ⋯ menu. A row's own actions appear when the pointer or the focus is on it (the grid).
+    const moreMenu = el(d, 'div', { class: 'rs-more-menu', role: 'menu', hidden: '' }, [
+      this.btn('Legend', 'legend', () => { this.closeMore(); this.open('legend'); }, '', 'What every column means'),
+      this.btn('Edit row…', 'detail', () => { this.closeMore(); this.open('detail'); }, '', 'All fields of the active row, one under the other'),
+    ]);
+    this.moreMenu = moreMenu;
+    for (const b of Array.from(moreMenu.querySelectorAll('button'))) b.setAttribute('role', 'menuitem');
+    const more = el(d, 'button', { type: 'button', class: 'mini', 'data-rs': 'more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'More: the legend, edit a whole row' }, ['⋯']) as HTMLButtonElement;
+    more.addEventListener('click', () => {
+      const open = moreMenu.hasAttribute('hidden');
+      if (open) moreMenu.removeAttribute('hidden');
+      else moreMenu.setAttribute('hidden', '');
+      more.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    this.moreButton = more;
+    moreMenu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        this.closeMore();
+        more.focus();
+      }
+    });
+    this.buttons.set('more', more);
     const tools1 = el(d, 'div', { class: 'rs-tools' }, [
       search,
       this.btn('Filter…', 'filters', () => this.open('filters')),
@@ -208,22 +247,27 @@ class RulesetEditor {
       reset,
       this.counts,
       this.btn('Next problem ▸', 'next', () => this.nextProblem(), '', 'Jump to the next cell with an error (F8)'),
-      this.btn('Columns…', 'columns', () => this.open('columns')),
-      this.btn('Legend', 'legend', () => this.open('legend'), '', 'What every column means'),
-      ...(this.h.exchange ? [this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM'), this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written')] : []),
-      this.btn('Hosts…', 'hosts', () => this.open('hosts'), '', 'Which hosts the rows use, with their addresses: rename a host or change an address, previewed first'),
     ]);
-    const tools2 = el(d, 'div', { class: 'rs-tools' }, [
-      this.btn('Insert row', 'insert', () => this.command('insert')),
+    const tools2 = el(d, 'div', { class: 'rs-tools rs-tools-main' }, [
+      this.btn('Add rule', 'insert', () => this.command('insert'), 'primary', 'Add an empty row below the active one (Insert)'),
+      this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
+      this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
+      ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM')] : []),
+      this.btn('Edit hosts', 'hosts', () => this.open('hosts'), '', 'The host list: names and addresses, with the rules that use them'),
+      this.btn('Columns', 'columns', () => this.open('columns'), '', 'Which columns are shown'),
+      el(d, 'span', { class: 'rs-more' }, [more, moreMenu]),
+    ]);
+    // the actions on the selected rows: only while some are selected
+    this.selCount = el(d, 'strong', { class: 'rs-selcount' });
+    this.selbar = el(d, 'div', { class: 'rs-tools rs-selbar', role: 'toolbar', 'aria-label': 'Actions on the selected rows', hidden: '' }, [
+      this.selCount,
       this.btn('Duplicate', 'duplicate', () => this.command('duplicate'), '', 'Ctrl+D'),
-      this.btn('Delete…', 'delete', () => this.open('delete'), 'danger', 'Ctrl+Delete'),
       this.btn('Move up', 'up', () => this.command('up'), '', 'Alt+Up'),
       this.btn('Move down', 'down', () => this.command('down'), '', 'Alt+Down'),
       this.btn('Move to…', 'move', () => this.open('move')),
       this.btn('Bulk edit…', 'bulk', () => this.open('bulk')),
-      this.btn('Edit row…', 'detail', () => this.open('detail'), '', 'All fields of the active row, one under the other'),
-      this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
-      this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
+      this.btn('Delete…', 'delete', () => this.open('delete'), 'danger', 'Ctrl+Delete'),
+      this.btn('Clear selection', 'clearsel', () => { this.selected = new Set(); this.update(false); }),
     ]);
     const cancel = this.btn('Cancel', 'cancel', () => this.cancel());
     const review = this.btn('Review changes', 'review', () => this.open('review'));
@@ -236,6 +280,7 @@ class RulesetEditor {
     this.root.appendChild(this.banner);
     this.root.appendChild(tools1);
     this.root.appendChild(tools2);
+    this.root.appendChild(this.selbar);
     this.root.appendChild(this.sheetBox);
     this.root.appendChild(this.grid.root);
     this.root.appendChild(this.footer);
@@ -287,7 +332,7 @@ class RulesetEditor {
     this.status.textContent = '';
     this.status.appendChild(el(d, 'strong', {}, [`${this.h.device} · ${this.h.spec.title}`]));
     this.status.appendChild(d.createTextNode(` · ${this.h.stateText} · ${plural(total, 'rule')}${pc.errors ? ` · ${plural(pc.errors, 'row')} with errors` : ''}${pc.warnings ? ` · ${plural(pc.warnings, 'row')} to fill in` : ''}`));
-    this.counts.textContent = filtered ? `${this.view.length} of ${total} rows match` : `${total} rows`;
+    this.counts.textContent = filtered ? `${thousands(this.view.length)} of ${thousands(total)} rules` : `${thousands(total)} rules`;
     const banners: string[] = [];
     if (this.h.readOnly) banners.push(`Read only: ${this.h.readOnly}`);
     if (this.sorted) banners.push('The view is sorted: the rows keep their authored order, which is what counts (the first column shows it). Moving rows is off until the sort is reset.');
@@ -302,6 +347,8 @@ class RulesetEditor {
       const b = this.buttons.get(id);
       if (b) b.disabled = !on;
     };
+    this.selbar.hidden = sel === 0;
+    this.selCount.textContent = `${plural(sel, 'row')} selected`;
     set('insert', !ro);
     set('duplicate', !ro && sel > 0);
     set('delete', !ro && !noRows);
@@ -456,7 +503,7 @@ class RulesetEditor {
 
   /** Why a cell takes no value for this row ('' when it does). A cell that already holds text stays editable, so it can be cleared. */
   private unavailableText(row: GridRow, c: GridColumn): string {
-    if (c.kind === 'id' || cellOf(row, c.id)) return '';
+    if (c.kind === 'id' || !APPLICABILITY.has(c.id) || cellOf(row, c.id)) return '';
     const r = asRulesetRow(row.id, row.cells);
     if (applies(this.h.spec.kind, c.id, r)) return '';
     if (this.h.spec.kind === 'communication_matrix') {

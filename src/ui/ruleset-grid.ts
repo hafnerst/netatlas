@@ -24,7 +24,7 @@ const NUM_W = 56;
 /** the header: the group band (22) over the column names (28) */
 export const BAND_H = 22;
 const HEAD_H = BAND_H + ROW_H;
-const OVERSCAN = 10;
+const OVERSCAN = 6;
 /** the strip of a row's actions: a last column after the data, so it never covers a cell */
 const ACT_W = 104;
 
@@ -79,6 +79,9 @@ export class RulesetGrid {
   private readonly head: HTMLElement;
   private readonly sizer: HTMLElement;
   private readonly rowsBox: HTMLElement;
+  /** the rows [first, last) in the DOM; a redraw of everything (`refresh`) sets `dirty` and draws them all again */
+  private drawn: { first: number; last: number } | null = null;
+  private dirty = true;
   private active: Active = { id: null, row: 0, col: 0 };
   private anchor = 0;
   private editor: { wrap: HTMLElement; field: HTMLInputElement | HTMLSelectElement; suggest: Suggest | null; done: boolean; id: string; col: GridColumn } | null = null;
@@ -163,6 +166,7 @@ export class RulesetGrid {
     this.sizer.style.width = total + 'px';
     this.head.style.width = total + 'px';
     this.renderHead(cols);
+    this.dirty = true;
     this.renderRows();
     if (hadFocus && n) this.focusCell();
   }
@@ -206,6 +210,49 @@ export class RulesetGrid {
     numCell.style.width = NUM_W + 'px';
   }
 
+  /** One row of the window as it is drawn now. */
+  private buildRow(i: number, cols: readonly GridColumn[], ro: string): HTMLElement {
+    const d = this.doc;
+    const r = this.host.rowAt(i);
+    const sel = this.host.isSelected(r.id);
+    const row = el(d, 'div', { class: 'rs-row' + (sel ? ' rs-sel' : ''), role: 'row', 'aria-rowindex': String(i + 2), 'aria-selected': sel ? 'true' : 'false', 'data-id': r.id });
+    row.style.height = ROW_H + 'px';
+    if (i === this.active.row) row.classList.add('rs-cur');
+    const num = el(d, 'div', { class: 'rs-cell rs-num', role: 'rowheader', 'aria-colindex': '1', title: sel ? 'Selected: click to change the selection' : 'Click to select the row' }, [String(this.host.position(i))]);
+    num.style.width = NUM_W + 'px';
+    row.appendChild(num);
+    cols.forEach((c, k) => {
+      const text = cellOf(r, c.id);
+      const p = this.host.problem(r, c.id);
+      const isActive = i === this.active.row && k === this.active.col;
+      const na = c.kind !== 'id' && this.host.unavailable ? this.host.unavailable(r, c) : '';
+      // (a closed-list cell: an enum is always one; only the ICMP columns depend on the row)
+      const list = !na && c.kind !== 'id' && !ro && (c.kind === 'enum' || (c.kind === 'icmp' && this.listOf(r, c) !== null));
+      const optional = c.empty === 'allowed' && c.kind !== 'id';
+      const cls = 'rs-cell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (p ? (p.severity === 'error' ? ' rs-bad' : ' rs-warn') : '') + (c.kind === 'id' || ro ? ' rs-ro' : '') + (c.group && c.group.first ? ' rs-gfirst' : '') + (na ? ' rs-na' : '') + (list ? ' rs-list' : '') + (optional ? ' rs-opt' : '') + (isActive ? ' rs-active' : '');
+      const cell = el(d, 'div', { class: cls, role: 'gridcell', 'data-c': String(k), tabindex: isActive ? '0' : '-1' }, [text]);
+      if (na) {
+        cell.setAttribute('aria-disabled', 'true');
+        cell.setAttribute('title', na);
+      } else if (!text && c.kind !== 'id') {
+        // an empty cell says what it wants: a closed list "Choose…", an optional field "optional", a required one nothing (its tint)
+        cell.appendChild(el(d, 'span', { class: 'rs-ph', 'aria-hidden': 'true' }, [list ? 'Choose…' : optional ? 'optional' : '']));
+      }
+      if (list) cell.appendChild(el(d, 'span', { class: 'rs-caret', 'aria-hidden': 'true' }, ['▾']));
+      if (p) {
+        cell.setAttribute('title', p.message);
+        if (p.severity === 'error') cell.setAttribute('aria-invalid', 'true');
+        cell.appendChild(el(d, 'span', { class: 'rs-mark', 'aria-hidden': 'true' }, [p.severity === 'error' ? '✖' : '⚠']));
+        cell.appendChild(el(d, 'span', { class: 'sr-only' }, [(p.severity === 'error' ? ' Error: ' : ' Warning: ') + p.message]));
+      }
+      cell.style.width = c.width + 'px';
+      if (k === 0 && c.kind === 'id') cell.style.left = NUM_W + 'px';
+      row.appendChild(cell);
+    });
+    if (!ro) row.appendChild(this.actionStrip(d));
+    return row;
+  }
+
   /** Draw the rows of the window. A redraw caused by the person's scrolling (`scrolled`) never scrolls back to the active cell. */
   private renderRows(scrolled = false): void {
     const n = this.host.count();
@@ -215,49 +262,27 @@ export class RulesetGrid {
     const { first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, OVERSCAN);
     this.rowsBox.style.top = first * ROW_H + 'px';
     const hadFocus = this.root.contains(this.doc.activeElement) && !this.editor;
-    // the editor lives in the sizer beside the rows: it survives a scroll and is removed only when it ends
-    while (this.rowsBox.firstChild) this.rowsBox.removeChild(this.rowsBox.firstChild);
-    const d = this.doc;
     const ro = this.host.readOnly();
-    for (let i = first; i < last; i++) {
-      const r = this.host.rowAt(i);
-      const sel = this.host.isSelected(r.id);
-      const row = el(d, 'div', { class: 'rs-row' + (sel ? ' rs-sel' : ''), role: 'row', 'aria-rowindex': String(i + 2), 'aria-selected': sel ? 'true' : 'false', 'data-id': r.id });
-      row.style.height = ROW_H + 'px';
-      if (i === this.active.row) row.classList.add('rs-cur');
-      const num = el(d, 'div', { class: 'rs-cell rs-num', role: 'rowheader', 'aria-colindex': '1', title: sel ? 'Selected: click to change the selection' : 'Click to select the row' }, [String(this.host.position(i))]);
-      num.style.width = NUM_W + 'px';
-      row.appendChild(num);
-      cols.forEach((c, k) => {
-        const text = cellOf(r, c.id);
-        const p = this.host.problem(r, c.id);
-        const isActive = i === this.active.row && k === this.active.col;
-        const na = c.kind !== 'id' && this.host.unavailable ? this.host.unavailable(r, c) : '';
-        const list = !na && c.kind !== 'id' && !ro && this.listOf(r, c) !== null;
-        const optional = c.empty === 'allowed' && c.kind !== 'id';
-        const cls = 'rs-cell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (p ? (p.severity === 'error' ? ' rs-bad' : ' rs-warn') : '') + (c.kind === 'id' || ro ? ' rs-ro' : '') + (c.group && c.group.first ? ' rs-gfirst' : '') + (na ? ' rs-na' : '') + (list ? ' rs-list' : '') + (optional ? ' rs-opt' : '') + (isActive ? ' rs-active' : '');
-        const cell = el(d, 'div', { class: cls, role: 'gridcell', 'aria-colindex': String(k + 2), 'data-c': String(k), tabindex: isActive ? '0' : '-1' }, [text]);
-        if (na) {
-          cell.setAttribute('aria-disabled', 'true');
-          cell.setAttribute('title', na);
-        } else if (!text && c.kind !== 'id') {
-          // an empty cell says what it wants: a closed list "Choose…", an optional field "optional", a required one nothing (its tint)
-          cell.appendChild(el(d, 'span', { class: 'rs-ph', 'aria-hidden': 'true' }, [list ? 'Choose…' : optional ? 'optional' : '']));
-        }
-        if (list) cell.appendChild(el(d, 'span', { class: 'rs-caret', 'aria-hidden': 'true' }, ['▾']));
-        if (p) {
-          cell.setAttribute('title', p.message);
-          if (p.severity === 'error') cell.setAttribute('aria-invalid', 'true');
-          cell.appendChild(el(d, 'span', { class: 'rs-mark', 'aria-hidden': 'true' }, [p.severity === 'error' ? '✖' : '⚠']));
-          cell.appendChild(el(d, 'span', { class: 'sr-only' }, [(p.severity === 'error' ? ' Error: ' : ' Warning: ') + p.message]));
-        }
-        cell.style.width = c.width + 'px';
-        if (k === 0 && c.kind === 'id') cell.style.left = NUM_W + 'px';
-        row.appendChild(cell);
-      });
-      if (!ro) row.appendChild(this.actionStrip(d));
-      this.rowsBox.appendChild(row);
+    const incremental = scrolled && !this.dirty && this.drawn !== null && last > this.drawn.first && first < this.drawn.last;
+    if (incremental && this.drawn) {
+      // a scroll keeps the rows still in the window and draws only the ones that came in (the editor lives in the sizer beside
+      // the rows: it survives a scroll and is removed only when it ends)
+      while (this.drawn.first < first && this.rowsBox.firstChild) {
+        this.rowsBox.removeChild(this.rowsBox.firstChild);
+        this.drawn.first++;
+      }
+      while (this.drawn.last > last && this.rowsBox.lastChild) {
+        this.rowsBox.removeChild(this.rowsBox.lastChild);
+        this.drawn.last--;
+      }
+      for (let i = this.drawn.first - 1; i >= first; i--) this.rowsBox.insertBefore(this.buildRow(i, cols, ro), this.rowsBox.firstChild);
+      for (let i = this.drawn.last; i < last; i++) this.rowsBox.appendChild(this.buildRow(i, cols, ro));
+    } else {
+      while (this.rowsBox.firstChild) this.rowsBox.removeChild(this.rowsBox.firstChild);
+      for (let i = first; i < last; i++) this.rowsBox.appendChild(this.buildRow(i, cols, ro));
+      this.dirty = false;
     }
+    this.drawn = { first, last };
     // an empty view keeps one tab stop: the grid itself
     if (!n) this.root.setAttribute('tabindex', '0');
     else this.root.removeAttribute('tabindex');

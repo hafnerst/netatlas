@@ -125,10 +125,10 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   search.dispatchEvent(new win.Event('input', { bubbles: true }));
   await tick(10);
   const counts = (q('#modal .rs-counts') as HTMLElement).textContent || '';
-  check('search shows the match count, over all columns', /^\d+ of 500 rows match$/.test(counts) && Number(counts.split(' ')[0]) === 11, counts);
+  check('search shows the match count, over all columns', /^\d+ of 500 rules$/.test(counts) && Number(counts.split(' ')[0]) === 11, counts);
   btn('reset').click();
   await tick(10);
-  check('Reset restores every row', (q('#modal .rs-counts') as HTMLElement).textContent === '500 rows' && search.value === '', '');
+  check('Reset restores every row', (q('#modal .rs-counts') as HTMLElement).textContent === '500 rules' && search.value === '', '');
   (q('#modal .rs-hcell[data-h="d-port"] .rs-hbtn') as HTMLElement).click();
   (q('#modal .rs-hcell[data-h="d-port"] .rs-hbtn') as HTMLElement).click();
   await tick(10);
@@ -160,10 +160,10 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   check('Move down moves the selected row one place in the authored order: cm-5 now has # 6 and cm-6 # 5', (q('#modal .rs-row[data-id="cm-5"] .rs-num') as HTMLElement).textContent === '6' && (q('#modal .rs-row[data-id="cm-6"] .rs-num') as HTMLElement).textContent === '5', '');
   btn('duplicate').click();
   await tick(10);
-  check('Duplicate adds a copy straight after it with a new id (cm-502: 501 is… never reused), 501 rows', (q('#modal .rs-counts') as HTMLElement).textContent === '501 rows' && !!q('#modal .rs-row[data-id="cm-501"]') === true, (q('#modal .rs-counts') as HTMLElement).textContent || '');
+  check('Duplicate adds a copy straight after it with a new id (cm-502: 501 is… never reused), 501 rows', (q('#modal .rs-counts') as HTMLElement).textContent === '501 rules' && !!q('#modal .rs-row[data-id="cm-501"]') === true, (q('#modal .rs-counts') as HTMLElement).textContent || '');
   btn('insert').click();
   await tick(10);
-  check('Insert adds an empty row (nothing defaulted), 502 rows', (q('#modal .rs-counts') as HTMLElement).textContent === '502 rows', '');
+  check('Insert adds an empty row (nothing defaulted), 502 rows', (q('#modal .rs-counts') as HTMLElement).textContent === '502 rules', '');
 
   // ---- bulk with a scope preview
   btn('bulk').click();
