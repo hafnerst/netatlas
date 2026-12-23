@@ -912,6 +912,10 @@ export class ModelDoc {
         container_engine: 'containerEngine',
         'container_engine/networks/#': 'containerNetwork',
         vpn: 'vpn',
+        'vpn/wireguard': 'vpnWireguard',
+        'vpn/wireguard/peers/#': 'vpnWireguardPeer',
+        'vpn/ipsec': 'vpnIpsec',
+        'vpn/ipsec/peers/#': 'vpnIpsecPeer',
         separation: 'separation',
         wireless: 'wireless',
         'wireless/networks/#': 'wirelessNetwork',
@@ -2375,6 +2379,10 @@ export class ModelDoc {
   /** Set a setting on a device, a port or a profile, or with undefined reset it (one undo step). */
   setSetting(t: SD.SettingsTarget, id: string, value: SettingValue | undefined): boolean {
     return SD.setSetting(this, t, id, value);
+  }
+  /** Several settings of one object in one undo step (undefined takes one back). */
+  setSettings(t: SD.SettingsTarget, changes: ReadonlyArray<readonly [string, SettingValue | undefined]>, label?: string): boolean {
+    return SD.setSettings(this, t, changes, label);
   }
   /** Set a device's or port's profile list, in order (later wins). */
   setProfiles(t: { device: string } | { device: string; iface: string }, ids: string[]): boolean {

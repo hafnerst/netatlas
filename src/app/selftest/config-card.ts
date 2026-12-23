@@ -1,32 +1,39 @@
 // Self-test section "config-card": a device's Configuration card (ui/settings-card.ts) over edge-router. A catalog setting is in
 // one of three states (not stated, inherited with its origin, set here); a change writes one model step and Undo takes it back;
-// the search finds a setting in any tab; a typed secret that is no reference is refused at its row and nothing is written.
+// the settings are in stacked groups, a feature is one switch
+// with its details only while it is on, an overview names what is on, off and not stated; the search finds a setting in any group; a typed secret that is no reference is refused at its row and nothing is written.
 import { type SelfTestContext, tick } from './context';
 
 export async function configCard(ctx: SelfTestContext): Promise<void> {
   const { app, doc, check, q } = ctx;
   const all = (sel: string): HTMLElement[] => Array.from(doc.querySelectorAll(sel)) as HTMLElement[];
   const row = (id: string): HTMLElement | null => q(`#side-body [data-group="config"] .cfg-card [data-cfg-id="${id}"]`);
-  const tab = (name: string): HTMLElement | null => q(`#side-body [data-group="config"] .cfg-card [data-cfg-tab="${name}"]`);
+  const group = (id: string): HTMLDetailsElement | null => q(`#side-body [data-group="config"] .cfg-card [data-cfg-group="${id}"]`) as HTMLDetailsElement | null;
+  /** open a group of the card as a person does: a click on its header */
+  const openGroup = async (id: string): Promise<void> => {
+    const g = group(id);
+    if (g && !g.open) (g.querySelector('summary') as HTMLElement).click();
+    await tick(10);
+  };
+  const sw = (id: string): HTMLButtonElement => (row(id) as HTMLElement).querySelector('.cfg-switch') as HTMLButtonElement;
+  const caption = (id: string): string => ((row(id) as HTMLElement).querySelector('.cfg-caption') as HTMLElement).textContent || '';
   const fire = (e: Element, type: string): void => void e.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event(type, { bubbles: true }));
 
   app.select('device:edge1');
   await tick(30);
   const card = q('#side-body [data-group="config"] .cfg-card');
-  check('edge1 (a router) has a Configuration card with tabs', !!card && all('#side-body [data-group="config"] .cfg-tab').length >= 4, `${all('#side-body [data-group="config"] .cfg-tab').length} tabs`);
-  tab('Management')!.click();
-  await tick(10);
+  const groups = all('#side-body [data-group="config"] .cfg-group').map((g) => g.getAttribute('data-cfg-group')).join();
+  check('edge1 (a router) has a Configuration card with its settings in five groups, no Switching', !!card && groups === 'system,access,auth,monitoring,routing', groups);
+  await openGroup('access');
   const telnet = row('management.telnet');
   check('telnet is inherited from the Hardening profile: the chip names it, there is nothing to Reset', !!telnet && telnet.getAttribute('data-cfg-state') === 'inherited' && /from profile hardening/.test((telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '') && (telnet.querySelector('.cfg-reset') as HTMLElement).hidden, telnet ? (telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');
   const sshT = row('management.ssh_timeout');
   check('a setting nobody states is "Not stated", and is not defaulted (no value, no Reset)', !!sshT && sshT.getAttribute('data-cfg-state') === 'none' && (sshT.querySelector('.cfg-reset') as HTMLElement).hidden, sshT ? sshT.getAttribute('data-cfg-state') || '' : 'no row');
   const note = q('#side-body [data-group="config"] .cfg-card [data-cfg-note]') as HTMLElement | null;
   check('a setting shows what it means; the tab says once that its settings are configuration only, and only a simulated setting carries a badge (R2-11)', !!sshT && !sshT.querySelector('.cfg-badge') && !!note && /^Configuration only/.test(note.textContent || '') && all('#side-body [data-group="config"] .cfg-card .cfg-badge').every((b) => b.textContent === 'simulated') && /Example:/.test((sshT.querySelector('.cfg-label') as HTMLElement).getAttribute('title') || ''), note ? note.textContent || '' : 'no note');
-  // the tabs never wrap to a second row: one row, or (a narrow card) one select of the categories
-  const shownTabs = all('#side-body [data-group="config"] .cfg-card .cfg-tab').filter((b) => b.getClientRects().length > 0);
-  const tabSel = q('#side-body [data-group="config"] .cfg-card .cfg-tabsel') as HTMLSelectElement | null;
-  const selShown = !!tabSel && tabSel.getClientRects().length > 0;
-  check('the categories are one row of tabs or, in a narrow card, one select (never two rows; R2-11)', selShown ? !shownTabs.length && tabSel!.value === 'Management' : shownTabs.length >= 4 && shownTabs.every((b) => b.offsetTop === shownTabs[0].offsetTop), `select ${selShown}, ${shownTabs.length} tabs`);
+  // every group's header is visible at once, one click away (it replaces the tabs and their select)
+  const heads = all('#side-body [data-group="config"] .cfg-group-head');
+  check('every group header is shown with its summary, open or not', heads.length === 5 && heads.every((h) => h.getClientRects().length > 0 && !!(h.querySelector('.cfg-group-sum') as HTMLElement).textContent), heads.map((h) => h.textContent).join(' | '));
   // the index chip, the links to the model-wide sheets, and no picker with nothing to add
   const chip = all('#side-body .sec-index .sec-chip').find((c) => /^Configuration/.test(c.textContent || ''));
   check('the device form’s index has a Configuration chip with how many settings the device sets itself (R2-11)', !!chip && /^Configuration \d+ set$/.test(chip.textContent || ''), chip ? chip.textContent || '' : all('#side-body .sec-index .sec-chip').map((c) => c.textContent).join(' | '));
@@ -42,7 +49,7 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   const after = app.exportText();
   const t2 = row('management.ssh_timeout');
   check('typing 30 writes ssh_timeout on the device, one change; the row is "Set here" with a Reset', after !== before && /ssh_timeout: 30/.test(after) && !!t2 && t2.getAttribute('data-cfg-state') === 'here' && !(t2.querySelector('.cfg-reset') as HTMLElement).hidden, t2 ? t2.getAttribute('data-cfg-state') || '' : 'no row');
-  check('the card keeps its tab over the redraw', !!tab('Management') && tab('Management')!.getAttribute('aria-selected') === 'true', '');
+  check('the card keeps its open group over the redraw', !!group('access') && group('access')!.open && !group('system')!.open, '');
   app.undo();
   await tick(30);
   check('one Undo takes it back byte for byte', app.exportText() === before, '');
@@ -55,8 +62,7 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   check('Undo restores the profile order byte for byte', app.exportText() === before, '');
 
   // a secret must be a reference
-  tab('Management')!.click();
-  await tick(10);
+  await openGroup('auth');
   const sec = row('management.enable_secret')!.querySelector('input') as HTMLInputElement;
   sec.value = 'hunter2';
   fire(sec, 'change');
@@ -74,7 +80,39 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   search.value = 'syslog';
   fire(search, 'input');
   await tick(10);
-  check('the search counts matches per tab and lists them in the open tab', !!tab('Time & logging') && /\(\d+\)/.test(tab('Time & logging')!.textContent || ''), tab('Time & logging') ? tab('Time & logging')!.textContent || '' : 'no tab');
+  const hits = all('#side-body [data-group="config"] .cfg-group [data-cfg-id]').map((x) => x.getAttribute('data-cfg-id'));
+  check('the search opens the groups with a match and lists the matches only', hits.indexOf('logging.syslog_servers') >= 0 && hits.indexOf('management.ssh') < 0 && all('#side-body [data-group="config"] .cfg-group').every((g) => (g as HTMLDetailsElement).open), hits.join());
+  search.value = '';
+  fire(search, 'input');
+  await tick(10);
+
+  // features: one switch, its details only while it is on (Hardening states SSH on, SNMP only its version)
+  await openGroup('monitoring');
+  check('SNMP is not stated: drawn off, and the caption says it is not in the configuration', sw('snmp.enabled').getAttribute('aria-checked') === 'false' && /not in the configuration/.test(caption('snmp.enabled')), caption('snmp.enabled'));
+  check('a detail somebody stated is never hidden: the inherited SNMP version shows under it, marked', !!row('snmp.version') && !!(row('snmp.version') as HTMLElement).querySelector('[data-cfg-noeffect]') && !row('snmp.trap_receivers'), '');
+  check('a server list alone turns syslog on (implied), with nothing written for it', sw('logging.syslog').getAttribute('aria-checked') === 'true' && /its details are stated/.test(caption('logging.syslog')) && !/syslog: true/.test(app.exportText()), caption('logging.syslog'));
+  sw('snmp.enabled').click();
+  await tick(30);
+  check('turning SNMP on writes only that, and shows its details', /snmp: \{enabled: true\}|snmp:\n\s+enabled: true/.test(app.exportText()) && !!row('snmp.trap_receivers') && (row('snmp.trap_receivers') as HTMLElement).getAttribute('data-cfg-state') === 'none', '');
+  app.undo();
+  await tick(30);
+  check('one Undo turns it back to not stated byte for byte', app.exportText() === before && /not in the configuration/.test(caption('snmp.enabled')), '');
+  await openGroup('access');
+  sw('management.ssh').click();
+  await tick(30);
+  const kept = q('#side-body [data-group="config"] [data-cfg-kept="management.ssh"]');
+  check('turning an inherited feature off writes false; its details stay, folded and counted', /ssh: false/.test(app.exportText()) && !!kept && !(kept as HTMLDetailsElement).open && /^Off · \d+ details kept$/.test((kept.querySelector('summary') as HTMLElement).textContent || ''), kept ? (kept.querySelector('summary') as HTMLElement).textContent || '' : 'none kept');
+  app.undo();
+  await tick(30);
+
+  // what is on, off and not in the configuration
+  const ov = q('#side-body [data-group="config"] [data-cfg-overview]') as HTMLElement;
+  const line = (k: string): string => (ov.querySelector(`dd[data-cfg-ov="${k}"]`) as HTMLElement).textContent || '';
+  check('the overview names SSH as on, Telnet as off and SNMP as not in the configuration', /SSH/.test(line('on')) && /Telnet/.test(line('off')) && /SNMP/.test(line('none')) && !/Telnet/.test(line('none')), `${line('on')} | ${line('off')} | ${line('none')}`);
+  check('the overview shows no secret reference', !/vault:|env:/.test(ov.textContent || ''), '');
+  (ov.querySelector('[data-cfg-goto="security.proxy_arp"]') as HTMLElement).click();
+  await tick(20);
+  check('a name in it opens the group and focuses the switch: the default of every port, inherited from Hardening (it was hidden on the device card)', group('routing')!.open && doc.activeElement === sw('security.proxy_arp') && /from profile hardening/.test((row('security.proxy_arp') as HTMLElement).textContent || ''), doc.activeElement ? doc.activeElement.outerHTML.slice(0, 80) : '');
 }
 
 export async function configCardPort(ctx: SelfTestContext): Promise<void> {
@@ -84,8 +122,8 @@ export async function configCardPort(ctx: SelfTestContext): Promise<void> {
   await tick(40);
   const card = q('#side-body [data-iface="Gi0/0"] .cfg-card');
   check('a port of edge1 has its own Configuration card, with its port profiles (WAN port)', !!card && all('#side-body [data-iface="Gi0/0"] .cfg-profiles[data-cfg-profiles="port"] [data-cfg-profile]').map((x) => x.getAttribute('data-cfg-profile')).join() === 'wan-port', '');
-  const secTab = q('#side-body [data-iface="Gi0/0"] .cfg-card [data-cfg-tab="Security"]');
-  if (secTab) secTab.click();
+  const secHead = q('#side-body [data-iface="Gi0/0"] .cfg-card [data-cfg-group="routing"] > summary');
+  if (secHead) secHead.click();
   await tick(10);
   const urpf = q('#side-body [data-iface="Gi0/0"] .cfg-card [data-cfg-id="security.urpf"]');
   check('the port\'s uRPF is inherited from its port profile, and the chip says so', !!urpf && urpf.getAttribute('data-cfg-state') === 'inherited' && /from port profile wan-port/.test((urpf.querySelector('.cfg-chip') as HTMLElement).textContent || ''), urpf ? (urpf.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');

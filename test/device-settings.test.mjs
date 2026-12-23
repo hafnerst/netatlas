@@ -359,3 +359,90 @@ test('docs/FORMAT.md holds the catalog table exactly as the catalog writes it', 
   assert.equal(t.split('\n').length, K.SETTINGS.length + 2);
   assert.ok(doc.includes(t), 'regenerate the table in FORMAT.md "Device settings" from settingsTableMarkdown()');
 });
+
+test('features and details: every requirement names a toggle or an enum value that exists, applies where its detail does, and ends (no cycles)', () => {
+  const byId = new Map(K.SETTINGS.map((s) => [s.id, s]));
+  let n = 0;
+  for (const s of K.SETTINGS) {
+    if (s.off !== undefined) assert.ok(s.type.kind === 'enum' ? s.type.values.includes(s.off) : s.type.kind === 'number' && s.type.min <= s.off, s.id + ': its off value is one of its values');
+    if (s.secureOff) assert.equal(s.type.kind, 'bool', s.id);
+    if (s.implied) assert.ok(byId.get(s.implied) && K.detailsOf(s.id).some((d) => d.id === s.implied), s.id + ': implied by one of its own details');
+    if (!s.requires) continue;
+    n++;
+    for (const id of s.requires.ids) {
+      const g = byId.get(id);
+      assert.ok(g, `${s.id} requires ${id}`);
+      if (s.requires.is) assert.ok(g.type.kind === 'enum' && s.requires.is.every((v) => g.type.values.includes(v)), s.id);
+      else assert.ok(K.isToggle(g), `${s.id}: ${id} is a toggle`);
+      // a detail may apply to a class its gate doesn't (ECMP on a firewall): then nothing gates it there
+      if (g.scope === 'interface') assert.equal(s.scope, 'interface', s.id + ': a device setting is not gated by a port');
+    }
+    let at = s;
+    for (let k = 0; at && at.requires; k++) {
+      assert.ok(k < 4, s.id + ': the chain ends');
+      at = byId.get(at.requires.ids[0]);
+    }
+  }
+  assert.ok(n >= 40, `${n} details`);
+  assert.ok(K.SETTINGS.every((s) => K.GROUPS.some((g) => g.id === K.settingGroup(s))), 'every setting is in a group');
+});
+
+test('a feature: on, off and not stated are three states; a list implies its feature; a side detail does not', () => {
+  const look = (o) => (id) => o[id];
+  const st = (id, o) => K.toggleState(K.catalogSetting(id), look(o));
+  assert.deepEqual(st('management.telnet', {}), { state: 'none', implied: false });
+  assert.deepEqual(st('management.telnet', { 'management.telnet': false }), { state: 'off', implied: false });
+  assert.deepEqual(st('users.lockout_attempts', { 'users.lockout_attempts': 0 }), { state: 'off', implied: false });
+  assert.deepEqual(st('l2.stp_mode', { 'l2.stp_mode': 'rstp' }), { state: 'on', implied: false });
+  assert.deepEqual(st('logging.ntp', { 'logging.ntp_servers': ['10.0.0.1'] }), { state: 'on', implied: true });
+  assert.deepEqual(st('logging.ntp', { 'logging.ntp_servers': ['10.0.0.1'], 'logging.ntp': false }), { state: 'off', implied: false }, 'stated off wins over the list');
+  assert.deepEqual(st('l2.dhcp_snooping', { 'l2.dhcp_snooping_trusted': false }), { state: 'none', implied: false }, 'a trust flag implies nothing');
+});
+
+test('a detail is ruled out only by a gate that is written off, never by one nobody stated; chains and several gates are followed', () => {
+  const look = (o) => (id) => o[id];
+  const out = (id, o, cls = 'l2switch') => K.ruledOut(K.catalogSetting(id), look(o), cls);
+  const holds = (id, o, cls = 'l2switch') => K.requirementHolds(K.catalogSetting(id), look(o), cls);
+  assert.equal(out('management.ssh_version', {}), false);
+  assert.equal(holds('management.ssh_version', {}), false);
+  assert.equal(out('management.ssh_version', { 'management.ssh': false }), true);
+  // SNMP off rules out the v3 users through the version
+  assert.equal(out('snmp.v3_users', { 'snmp.enabled': false, 'snmp.version': 'v3' }), true);
+  assert.equal(out('snmp.v3_users', { 'snmp.version': 'v2c' }), true, 'another version');
+  assert.equal(out('snmp.v3_users', {}), false);
+  assert.equal(holds('snmp.v3_users', { 'snmp.enabled': true, 'snmp.version': 'v2c-v3' }), true);
+  // the remote sessions: any of four
+  assert.equal(holds('management.vty_timeout', { 'management.telnet': true, 'management.ssh': false }), true);
+  assert.equal(out('management.vty_timeout', { 'management.telnet': false, 'management.ssh': false, 'management.http': false }), false, 'HTTPS is not stated');
+  assert.equal(out('management.vty_timeout', { 'management.telnet': false, 'management.ssh': false, 'management.http': false, 'management.https': false }), true);
+  // a gate of another class gates nothing
+  assert.equal(holds('l3.ecmp_max_paths', {}, 'firewall'), true);
+  assert.equal(holds('l3.ecmp_max_paths', {}, 'router'), false);
+});
+
+test('the defaults of every port: the interface settings of the profiles and the device, without a port’s own; coverage leaves out what an off feature rules out', () => {
+  const yaml = `netatlas: 1
+config_profiles:
+  - {id: h, settings: {discovery: {cdp: false}, management: {ssh_version: "2"}}}
+devices:
+  - id: sw
+    type: switch
+    profiles: [h]
+    settings: {l2: {trunk_negotiation: false}, management: {ssh: false}, logging: {ntp_servers: [10.0.0.1, 10.0.0.2]}}
+    interfaces:
+      - {id: p1, vlans: 10, settings: {discovery: {cdp: true}}}
+`;
+  const r = validate.loadModel(yaml);
+  assert.deepEqual(r.errors, []);
+  const d = r.model.devices[0];
+  const pd = K.portDefaults(r.model, d);
+  assert.deepEqual(Array.from(pd, ([id, e]) => [id, e.value, e.origin.kind]), [['discovery.cdp', false, 'profile'], ['l2.trunk_negotiation', false, 'device']]);
+  assert.equal(K.effectiveSettings(r.model, d).has('discovery.cdp'), false, 'the device’s own map is as before');
+  assert.equal(K.lookupFor(r.model, d, 'p1')('discovery.cdp'), true, 'the port’s own value first');
+  const cov = K.coverage(r.model, d);
+  const missing = cov.flatMap((c) => c.missing);
+  assert.ok(!missing.includes('management.ssh_timeout'), 'SSH is off: its details are not applicable');
+  assert.ok(missing.includes('crypto.tls_min_version'), 'HTTPS is not stated: its detail stays open');
+  assert.ok(!missing.includes('logging.ntp'), 'the server list says NTP is on');
+  assert.ok(missing.includes('logging.syslog'));
+});

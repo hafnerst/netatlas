@@ -32,7 +32,7 @@ export const STARTER_PROFILES: readonly StarterProfile[] = [
     purpose: 'Encrypted management only, idle timeouts, logging, SNMPv3, strong crypto, no risky IP features',
     settings: {
       management: { ssh: true, ssh_version: '2', telnet: false, http: false, https: true, console_timeout: 10, vty_timeout: 10, session_limit: 4, ssh_auth_retries: 3, aux_port: false, tcp_keepalives: true },
-      users: { password_min_length: 12, password_complexity: true, password_hash: 'strongest', lockout_attempts: 5, lockout_time: 900 },
+      users: { password_min_length: 12, password_complexity: true, password_min_upper: 1, password_min_lower: 1, password_min_digits: 1, password_min_special: 1, password_hash: 'strongest', lockout_attempts: 5, lockout_time: 900 },
       logging: { config_changes: true, login_events: true, syslog_severity: 'informational', timestamps: 'datetime-ms' },
       snmp: { version: 'v3' },
       crypto: { ssh_host_key_type: 'ed25519', ssh_ciphers: ['aes256-gcm', 'chacha20-poly1305'], ssh_kex: ['curve25519-sha256'], ssh_macs: ['hmac-sha2-256-etm'], tls_min_version: '1.2' },
@@ -71,6 +71,7 @@ export const STARTER_PROFILES: readonly StarterProfile[] = [
         portfast: true,
         bpdu_guard: true,
         port_auth: 'dot1x-mab',
+        port_security: true,
         port_security_max_macs: 2,
         port_security_violation: 'restrict',
         storm_control: 5,
@@ -106,7 +107,7 @@ export const STARTER_PROFILES: readonly StarterProfile[] = [
     kind: 'port',
     purpose: 'A port for a server: edge port with BPDU guard, a few MAC addresses, storm control',
     settings: {
-      l2: { portfast: true, bpdu_guard: true, port_security_max_macs: 4, port_security_violation: 'restrict', storm_control: 2, trunk_negotiation: false, dhcp_snooping_trusted: false },
+      l2: { portfast: true, bpdu_guard: true, port_security: true, port_security_max_macs: 4, port_security_violation: 'restrict', storm_control: 2, trunk_negotiation: false, dhcp_snooping_trusted: false },
     },
   },
 ];

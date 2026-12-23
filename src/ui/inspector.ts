@@ -1770,7 +1770,7 @@ export class Editor {
     const cls = settingsClass(d);
     if (!model || !cls) return null;
     const key = port ? `${d.id}:${port}` : d.id;
-    const state = this.cfgStates.get(key) || { tab: '', search: '' };
+    const state: CardState = this.cfgStates.get(key) || { search: '' };
     this.cfgStates.set(key, state);
     const target = port ? { device: d.id, iface: port } : { device: d.id };
     const card = renderConfigCard({
@@ -1786,6 +1786,9 @@ export class Editor {
         const def = settingOf(id, model.customSettings);
         if (!this.doc.setSetting(target, id, value)) return;
         this.host.changed(value === undefined ? `${def ? def.label : id} taken back on ${key}.` : `${def ? def.label : id} set on ${key}.`);
+      },
+      setMany: (changes) => {
+        if (this.doc.setSettings(target, changes, `Clear ${changes.length} settings`)) this.host.changed(`${changes.length} setting${changes.length === 1 ? '' : 's'} taken back on ${key}.`);
       },
     });
     return this.group('Configuration', [card], port ? 'port-config' : 'config');

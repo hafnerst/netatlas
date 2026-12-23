@@ -178,6 +178,14 @@ are written by the same rules as everything else in this file.
   `settings`. It is listed in `not_stated`, per category, so the person who
   configures the device sees what the model left open. Absent is not `false`,
   `0` or an empty list.
+* **A feature nobody stated stays untouched.** For a feature in `not_stated`
+  (`management.telnet`, `snmp.enabled` …) a generator writes neither the enable
+  nor the disable command: the device's own default decides. A feature that its
+  list implies is not in `not_stated`: `ntp_servers` without `ntp` means NTP is
+  on ([Device settings](FORMAT.md#device-settings-config_profiles-port_profiles-custom_settings-roles)).
+* **Details of a feature that is off** are written as the model states them. They
+  have no effect while the feature is `false` (`off`, or `0`); with origins the
+  comment says `no effect: see management.ssh`.
 * **A setting of another class is not written.** A port setting from a device
   profile reaches only the ports of devices it applies to; a switch-only setting
   in Hardening never appears in a router's file.
@@ -591,9 +599,10 @@ nat_rules:
 not_stated:
   system: [location]
   management: [banner_post_login, ssh_timeout, vrf, interface, enable_secret]
-  aaa: [servers, authentication_order, accounting]
-  logging: [ntp_servers, ntp_key, source_interface, buffer_size]
-  snmp: [enabled, communities, v3_users, allowed_networks, trap_receivers]
+  users: [password_min_upper, password_min_lower, password_min_digits, password_min_special]
+  aaa: [enabled, servers, authentication_order, accounting]
+  logging: [ntp, ntp_servers, ntp_key, source_interface, buffer_size]
+  snmp: [enabled, v3_users, allowed_networks, trap_receivers]
   discovery: [lldp]
   crypto: [fips_mode]
   security: [gratuitous_arp_send]
@@ -643,9 +652,29 @@ not_stated:
     - ssh_auth_retries
     - tcp_keepalives
     - enable_secret
-  users: [password_min_length, password_complexity, password_hash, lockout_attempts, lockout_time]
-  aaa: [servers, authentication_order, accounting]
-  logging: [ntp_servers, ntp_key, syslog_servers, source_interface, config_changes, login_events, syslog_severity, buffer_size, timestamps]
+  users:
+    - password_min_length
+    - password_complexity
+    - password_min_upper
+    - password_min_lower
+    - password_min_digits
+    - password_min_special
+    - password_hash
+    - lockout_attempts
+    - lockout_time
+  aaa: [enabled, servers, authentication_order, accounting]
+  logging:
+    - ntp
+    - ntp_servers
+    - ntp_key
+    - syslog
+    - syslog_servers
+    - source_interface
+    - config_changes
+    - login_events
+    - syslog_severity
+    - buffer_size
+    - timestamps
   snmp: [enabled, version, communities, v3_users, allowed_networks, trap_receivers]
   discovery: [lldp, cdp]
   crypto: [fips_mode, ssh_host_key_type, ssh_ciphers, ssh_kex, ssh_macs, tls_min_version]
@@ -658,14 +687,17 @@ not_stated:
     - root_guard
     - loop_guard
     - port_auth
+    - port_security
     - port_security_max_macs
     - port_security_violation
     - storm_control
     - ip_source_guard
     - trunk_negotiation
     - udld
+    - dhcp_snooping
     - dhcp_snooping_vlans
     - dhcp_snooping_trusted
+    - arp_inspection
     - arp_inspection_vlans
     - arp_inspection_trusted
     - unused_ports_vlan

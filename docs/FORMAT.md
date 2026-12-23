@@ -2819,6 +2819,21 @@ devices:
   not exported, it is not "off", and the coverage view and the export's
   `not_stated` list it. *Absent* is not *disabled*: `telnet: false` is a
   statement, no `telnet` key is not.
+* **Features and their details.** Many settings only matter while another is on:
+  `ssh_version` while `management.ssh` is, `snmp.v3_users` while the version
+  includes v3. A detail may be written while its feature is off or not stated;
+  it is kept and exported, and has no effect while the feature is written off
+  (the coverage view then counts it as not applicable). The editor shows a
+  feature as one switch and its details only while it is on; it draws "not
+  stated" as off and says "not in the configuration", and writes nothing until
+  you act.
+* **A feature its list implies.** `logging.ntp`, `logging.syslog`,
+  `aaa.enabled`, `l2.dhcp_snooping`, `l2.arp_inspection` and
+  `l2.port_security` state whether the feature is on. Not stated, the feature
+  is on while its main detail is written (`ntp_servers`, `syslog_servers`,
+  `aaa.servers`, `dhcp_snooping_vlans`, `arp_inspection_vlans`,
+  `port_security_max_macs`), so a list alone means what it always meant;
+  `ntp: false` beside a list turns it off and keeps the list.
 * **Which value wins**, weakest first: the device profiles in the order listed,
   the device's own value, the port profiles in order, the port's own value. A
   port setting written on a device, or in a device profile, is the default of
@@ -2878,14 +2893,21 @@ devices:
 | `management.enable_secret` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | secret reference | The secret for privileged mode (enable), as a reference to a vault | `vault:net/enable` | configuration only |
 | `users.password_min_length` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–128 | The shortest password a local user may set | `12` | configuration only |
 | `users.password_complexity` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether passwords must mix character classes | `true` | configuration only |
+| `users.password_min_upper` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest upper-case letters a password must hold | `1` | configuration only |
+| `users.password_min_lower` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest lower-case letters a password must hold | `1` | configuration only |
+| `users.password_min_digits` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest digits a password must hold | `1` | configuration only |
+| `users.password_min_special` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest special characters (neither letter nor digit) a password must hold | `1` | configuration only |
 | `users.password_hash` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | strongest / sha512 / scrypt / pbkdf2 | How local passwords are stored (a one-way hash: the strongest the device has, or a named one) | `scrypt` | configuration only |
 | `users.lockout_attempts` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–100 | Failed logins before the account is locked (0: no lockout) | `5` | configuration only |
 | `users.lockout_time` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–86400 s | How long a locked account stays locked (seconds) | `900` | configuration only |
+| `aaa.enabled` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether logins are checked with RADIUS or TACACS+ servers (not stated with servers listed: on) | `true` | configuration only |
 | `aaa.servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | rows: host, protocol, key (secret), port | The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference | `[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]` | configuration only |
 | `aaa.authentication_order` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of local / radius / tacacs | The methods a login is checked with, in order | `[tacacs, local]` | configuration only |
 | `aaa.accounting` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether logins and commands are reported to the AAA servers | `true` | configuration only |
+| `logging.ntp` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether its clock follows NTP servers (not stated with servers listed: on) | `true` | configuration only |
 | `logging.ntp_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The time servers its clock follows (the simulation uses the model’s NTP relations, not this list) | `[10.0.99.10, 10.0.99.11]` | configuration only |
 | `logging.ntp_key` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | secret reference | The key NTP packets are authenticated with, as a reference | `vault:net/ntp` | configuration only |
+| `logging.syslog` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether it sends its log messages to syslog servers (not stated with servers listed: on) | `true` | configuration only |
 | `logging.syslog_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The servers its log messages are sent to | `[10.0.99.20]` | configuration only |
 | `logging.source_interface` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (name) | The interface its log messages are sent from (one of its interfaces) | `Loopback0` | configuration only |
 | `logging.config_changes` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether every configuration change is logged (who, what, when) | `true` | configuration only |
@@ -2926,14 +2948,17 @@ devices:
 | `l2.root_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port refuses a better root bridge behind it | `false` | yes |
 | `l2.loop_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether a port that stops receiving BPDUs is blocked rather than forwarding | `true` | configuration only |
 | `l2.port_auth` | interface | Layer 2 switch, Layer 3 switch | off / dot1x / mab / dot1x-mab | Port-based access control: off, 802.1X, MAC authentication bypass, or both | `dot1x-mab` | configuration only |
+| `l2.port_security` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port limits the MAC addresses it learns (not stated with a limit written: on) | `true` | configuration only |
 | `l2.port_security_max_macs` | interface | Layer 2 switch, Layer 3 switch | 1–4096 | The most MAC addresses the port learns | `2` | configuration only |
 | `l2.port_security_violation` | interface | Layer 2 switch, Layer 3 switch | protect / restrict / shutdown | What the port does with a further MAC address: drop it, drop and log, or shut down | `restrict` | configuration only |
 | `l2.storm_control` | interface | Layer 2 switch, Layer 3 switch | 0.01–100 % | The share of the port’s bandwidth broadcasts may use before they are dropped (percent) | `5` | configuration only |
 | `l2.ip_source_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port drops IP packets whose source is not in the DHCP snooping table | `true` | configuration only |
 | `l2.trunk_negotiation` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port negotiates trunking (DTP) | `false` | configuration only |
 | `l2.udld` | interface | Layer 2 switch, Layer 3 switch | off / normal / aggressive | Unidirectional link detection on the port (normal: reports a one-way link; aggressive: also disables the port) | `aggressive` | configuration only |
+| `l2.dhcp_snooping` | device | Layer 2 switch, Layer 3 switch | bool | Whether it inspects DHCP, so that only trusted ports may answer (not stated with VLANs listed: on) | `true` | configuration only |
 | `l2.dhcp_snooping_vlans` | device | Layer 2 switch, Layer 3 switch | list of vlan | The VLANs whose DHCP it inspects (only trusted ports may answer) | `["10", "20-29"]` | configuration only |
 | `l2.dhcp_snooping_trusted` | interface | Layer 2 switch, Layer 3 switch | bool | Whether DHCP servers may answer through the port | `false` | configuration only |
+| `l2.arp_inspection` | device | Layer 2 switch, Layer 3 switch | bool | Whether it checks ARP against the DHCP snooping table (not stated with VLANs listed: on) | `true` | configuration only |
 | `l2.arp_inspection_vlans` | device | Layer 2 switch, Layer 3 switch | list of vlan | The VLANs whose ARP it checks against the DHCP snooping table | `["10"]` | configuration only |
 | `l2.arp_inspection_trusted` | interface | Layer 2 switch, Layer 3 switch | bool | Whether ARP through the port skips dynamic ARP inspection | `false` | configuration only |
 | `l2.unused_ports_vlan` | device | Layer 2 switch, Layer 3 switch | 1–4094 | The VLAN its unused ports are parked in (never VLAN 1) | `999` | configuration only |
@@ -5040,6 +5065,10 @@ VLANs is routed, not "access in VLAN 1").
 | `management-in-band` | info | a device configured with settings that uses VRFs, has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
 | `firewall-routing` | info | a firewall configured with settings that runs a routing protocol | devices: `protocols` |
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
+| `secure-off-not-stated` | info | on a device configured with settings: features whose hardened state is off (Telnet, HTTP, auxiliary port, CDP, proxy ARP, directed broadcasts, source routing, ICMP redirects and mask replies, accepting gratuitous ARP, trunk negotiation) that nobody states; the device's own default decides. One finding per device | `settings.management`, `settings.discovery`, `settings.security`, `settings.l2` |
+| `feature-incomplete` | warning | a feature that is on without what it needs: NTP, syslog or AAA without a server, SNMPv3 without a user, SNMPv2c without a community, DHCP snooping or ARP inspection without a VLAN, ARP inspection without DHCP snooping, port access control without a RADIUS server | the same feature's settings; `settings.aaa.servers` |
+| `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
+| `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
 | `routing-auth-mismatch` | warning | the two ends of an OSPF, IS-IS or BGP relation with another authentication mode, key reference, key ID or GTSM; VRRP members that authenticate differently | relations: `attrs` (`auth`, `auth-key`, `auth-key-id`, `ttl-security`); interfaces: `vrrp` |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |

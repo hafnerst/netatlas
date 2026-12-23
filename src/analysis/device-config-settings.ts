@@ -6,7 +6,7 @@
  * x-<vendor> `passthrough` (as written, never validated) and `not_stated`: per category, the settings nobody wrote
  * (never filled with a default). With `origins`, every value carries where it comes from as a comment.
  */
-import { CATEGORIES, EffectiveValue, SettingValue, SettingsDevice, SettingsModel, coverage, effectiveSettings, effectiveUsers, originText, roleOf, settingsClass } from '../model/settings-catalog';
+import { CATEGORIES, EffectiveValue, Lookup, SettingValue, SettingsClass, SettingsDevice, SettingsModel, catalogSetting, coverage, effectiveSettings, gateOf, lookupFor, effectiveUsers, originText, roleOf, ruledOut, settingsClass } from '../model/settings-catalog';
 import type { Device, Interface, Model } from '../model/types';
 import { deviceInterfaces } from '../model/types';
 import type { DcObj, DcValue } from './device-config';
@@ -23,7 +23,7 @@ export function settingDc(v: SettingValue): DcValue {
 }
 
 /** Effective values grouped by category, in catalog order (`settings:` of the device or of an interface). */
-function byCategory(eff: Map<string, EffectiveValue>, origins: boolean): DcObj | undefined {
+function byCategory(eff: Map<string, EffectiveValue>, origins: boolean, look: Lookup, cls: SettingsClass): DcObj | undefined {
   const cats: Array<[string, DcValue]> = [];
   for (const c of CATEGORIES) {
     const entries: Array<[string, DcValue]> = [];
@@ -32,7 +32,12 @@ function byCategory(eff: Map<string, EffectiveValue>, origins: boolean): DcObj |
       if (ev.origin.kind === 'field' || id.slice(0, id.indexOf('.')) !== c.id) continue;
       const name = id.slice(id.indexOf('.') + 1);
       entries.push([name, settingDc(ev.value)]);
-      if (origins) notes.set(name, originText(ev.origin));
+      if (origins) {
+        // a detail of a feature that is written off is still written: the generator decides, the comment says so
+        const def = catalogSetting(id);
+        const g = def && ruledOut(def, look, cls) ? gateOf(def, cls) : undefined;
+        notes.set(name, originText(ev.origin) + (g && def ? `; no effect: ${def.requires && def.requires.label ? 'every remote login is off' : `see ${g.id}`}` : ''));
+      }
     }
     if (entries.length) cats.push([c.id, o(entries, notes)]);
   }
@@ -75,7 +80,7 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
   const sd: SettingsDevice = { ...(dev as unknown as SettingsDevice), interfaces: deviceInterfaces(dev) as unknown as SettingsDevice['interfaces'] };
   const profiles = (dev.profiles || []).map((id) => model.configProfiles.find((p) => p.id === id)).filter((p) => !!p);
   if (cls) {
-    const s = byCategory(effectiveSettings(sm, sd), origins);
+    const s = byCategory(effectiveSettings(sm, sd), origins, lookupFor(sm, sd), cls);
     if (s) out.entries.push(['settings', s]);
     const users = effectiveUsers(sm, sd).sort((a, b) => (a.user.name < b.user.name ? -1 : a.user.name > b.user.name ? 1 : 0));
     if (users.length) {
@@ -111,7 +116,7 @@ export function deviceSettingsBlock(model: Model, dev: Device, origins = false):
   for (const i of deviceInterfaces(dev) as Interface[]) {
     const e: Array<[string, DcValue]> = [];
     if (cls) {
-      const s = byCategory(effectiveSettings(sm, sd, i.id), origins);
+      const s = byCategory(effectiveSettings(sm, sd, i.id), origins, lookupFor(sm, sd, i.id), cls);
       if (s) e.push(['settings', s]);
     }
     const pp = (i.profiles || []).map((id) => model.portProfiles.find((p) => p.id === id)).map((p) => p && p.vendor);
