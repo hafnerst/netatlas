@@ -72,7 +72,7 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
     {
       const exBtn = q('#export-btn') as HTMLButtonElement;
       const exMenu = q('#export-menu') as HTMLElement;
-      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report-formats', '#btn-export-report', '#btn-export-report-pdf', '#btn-export-cableplan-formats', '#btn-export-cableplan', '#btn-export-cableplan-pdf', '#btn-export-cables', '#btn-export-ports'].map((x) => q(x) as HTMLButtonElement);
+      const formats = ['#btn-export-png', '#btn-export-svg', '#btn-export-drawio', '#btn-export-report-formats', '#btn-export-report', '#btn-export-report-pdf', '#btn-export-cableplan-formats', '#btn-export-cableplan', '#btn-export-cableplan-pdf', '#btn-export-cables', '#btn-export-ports', '#btn-export-device-config'].map((x) => q(x) as HTMLButtonElement);
       // the two documents with two formats each: an entry with a submenu (HTML…, PDF…), built as File → Open example
       const subs = [['#btn-export-report-formats', '#menu-export-report', 'Design report'], ['#btn-export-cableplan-formats', '#menu-export-cableplan', 'Cable and port plan']].map(([e, m, l]) => ({ entry: q(e) as HTMLButtonElement, menu: q(m) as HTMLElement, label: l }));
       const subLabels = subs.map((s) => textsOf('#' + s.menu.id + ' .mi-label').join('|'));
@@ -81,9 +81,9 @@ export async function toolbar(ctx: SelfTestContext): Promise<void> {
       const open = !exMenu.hidden && exBtn.getAttribute('aria-expanded') === 'true';
       const direct = (Array.prototype.filter.call(exMenu.children, (c: Element) => c.tagName === 'BUTTON') as HTMLElement[]).map((c) => (c.querySelector('.mi-label') as HTMLElement).textContent);
       check(
-        'an Export menu sits next to File, built like it, with seven entries: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", "Design report ▸" and "Cable and port plan ▸" (each a submenu with "HTML…" and "PDF…", marked up as File → Open example), "Cable list (CSV)…" and "Port list (CSV)…"; all disabled while there is no diagram, with the reason',
+        'an Export menu sits next to File, built like it, with eight entries: "Export view as PNG…", "Export view as SVG…", "Export as draw.io…", "Design report ▸" and "Cable and port plan ▸" (each a submenu with "HTML…" and "PDF…", marked up as File → Open example), "Cable list (CSV)…", "Port list (CSV)…" and "Device configuration (YAML)…" (the selected device’s); all disabled while there is no diagram, with the reason',
         !!exBtn && (q('#menu-btn') as HTMLElement).parentElement!.nextElementSibling === exBtn.parentElement && /^Export/.test((exBtn.textContent || '').trim()) && exBtn.className === (q('#menu-btn') as HTMLElement).className.replace(' active', '') + ' active' &&
-          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…|Design report|Cable and port plan|Cable list (CSV)…|Port list (CSV)…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
+          exMenu.className === menu!.className && exMenu.getAttribute('role') === 'menu' && open && direct.join('|') === 'Export view as PNG…|Export view as SVG…|Export as draw.io…|Design report|Cable and port plan|Cable list (CSV)…|Port list (CSV)…|Device configuration (YAML)…' && formats.every((b) => !!b && b.disabled && /Open or create a model first/.test(b.title)) &&
           ariaOk && subLabels.join(' / ') === 'HTML…|PDF… / HTML…|PDF…' && exMenu.querySelectorAll('[aria-haspopup]').length === 2 && subs.every((s) => s.menu.hidden) && !q('#btn-export-as') && !q('#export-formats') &&
           !q('#save-svg') && !/Save SVG/.test((q('main') as HTMLElement).textContent || '') && !/Save SVG/.test((q('header.topbar') as HTMLElement).textContent || ''),
         `${open} ${direct.join('|')} ${ariaOk} ${subLabels.join(' / ')} disabled=${formats.map((b) => b.disabled).join()}`,

@@ -103,7 +103,7 @@ test('Communication: an application’s communication found and checked; an inde
     await page.type('hmi/poll');
     assert.match(await page.eval(`document.getElementById('trace-from-bind').textContent`), /^Binding: application .* on hmi, from its bind interface; with To empty, to its configured peer/);
     assert.match(await page.eval(`document.getElementById('trace-to-bind').textContent`), /configured peer/);
-    // (Enter in the field: the form's one primary action, Check communication)
+    // (Enter in the field: the form's one primary action, Trace path)
     await page.key('Enter', 'Enter', 13);
     await page.settle(150);
     const ans = await page.eval(`({ states: document.querySelectorAll('#ws-an-dock #diag-state').length, state: document.getElementById('diag-state').textContent, est: !!document.getElementById('an-established'), limit: (document.getElementById('an-runtime-limit') || { textContent: '' }).textContent, family: document.getElementById('trace-family').options[0].textContent })`);

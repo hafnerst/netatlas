@@ -1354,8 +1354,8 @@ is neutralised so a spreadsheet does not read it as a formula.
   the other filters.
 * **Small windows.** The page never scrolls; each panel scrolls on its own.
   Below 1100 px the panels get narrower, below 860 px they move under the
-  diagram; below 720 px of width or 560 px of height (for example at 200 %
-  zoom) the Edit workspace shows one region at a time (the **Diagram ·
+  diagram; at 720 px of width or 640 px of height or less (for example
+  800 × 600, or 200 % zoom) the Edit workspace shows one region at a time (the **Diagram ·
   Objects · Inspector** tabs). The toolbar stays on one line: as the window
   narrows, its parts move into **Arrange**, **Filters**, **⋯** and
   **☰ Menu**. Analyze shows one pane at a time at 1000 px of width or

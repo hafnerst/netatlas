@@ -17,10 +17,20 @@ export async function profilesView(ctx: SelfTestContext): Promise<void> {
   const hard = item('hardening');
   check('the device profiles are listed with what they set and who uses them', !!hard && /\d+ settings/.test((hard.querySelector('[data-pv-sum]') as HTMLElement).textContent || '') && /Used by 1: edge1/.test((hard.querySelector('[data-pv-used]') as HTMLElement).textContent || ''), hard ? (hard.querySelector('[data-pv-used]') as HTMLElement).textContent || '' : 'no item');
 
-  // a starter profile is copied in
-  const sel = q('[data-pv] [data-pv-add]') as HTMLSelectElement;
-  sel.value = 'campus-access-switch';
-  fire(sel, 'change');
+  // a starter profile is copied in, from "Add profile ▾" (a menu button, R2-12; the window's first focus)
+  const addBtn = q('[data-pv] [data-pv-add]') as HTMLButtonElement;
+  check('the window opens with the focus on "Add profile ▾", a menu button (not a select used as a menu)', addBtn.tagName === 'BUTTON' && addBtn.getAttribute('aria-haspopup') === 'menu' && doc.activeElement === addBtn, `${addBtn.tagName} ${doc.activeElement && doc.activeElement.outerHTML.slice(0, 80)}`);
+  addBtn.click();
+  await tick(5);
+  const addMenu = q('[data-pv] .pv-add-menu') as HTMLElement;
+  const menuItems = Array.prototype.map.call(addMenu.querySelectorAll('[role="menuitem"] .mi-label'), (x: Element) => x.textContent) as string[];
+  check('its menu opens with the focus on "An empty profile", then the starters of this kind; Escape closes it and returns to the button', !addMenu.hidden && addBtn.getAttribute('aria-expanded') === 'true' && menuItems[0] === 'An empty profile' && menuItems.indexOf('Campus access switch') > 0 && doc.activeElement === addMenu.querySelector('[role="menuitem"]'), menuItems.join(' | '));
+  addMenu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await tick(5);
+  check('… Escape closed the menu (the window stays) and the focus is back on the button', addMenu.hidden && doc.activeElement === addBtn && !!q('[data-pv]'), '');
+  addBtn.click();
+  await tick(5);
+  (q('[data-pv] [data-pv-add-item="campus-access-switch"]') as HTMLElement).click();
   await tick(30);
   const t1 = app.exportText();
   check('"Starter: Campus access switch" copies the profile into the model as one step; its settings open for editing', t1 !== base && /id: campus-access-switch/.test(t1) && !!item('campus-access-switch') && !!q('[data-pv] [data-pv-panel="edit"] .cfg-card'), '');
@@ -119,6 +129,8 @@ export async function coverageView(ctx: SelfTestContext): Promise<void> {
   const all = (sel: string): HTMLElement[] => Array.from(doc.querySelectorAll(sel)) as HTMLElement[];
   check('Configuration coverage… opens the Coverage sheet', app.openProfiles('coverage') === true && !!q('[data-cov]') && q('[data-cw-open]')!.getAttribute('data-cw-open') === 'coverage', '');
   await tick(20);
+  const sheetTab = q('[data-cw-sheet="coverage"]') as HTMLElement;
+  check('the window opens with the focus on its selected tab (Coverage), the only tab in the Tab order (R2-12)', doc.activeElement === sheetTab && sheetTab.getAttribute('aria-selected') === 'true' && all('[data-cw-sheet][tabindex="0"]').length === 1, doc.activeElement ? doc.activeElement.outerHTML.slice(0, 80) : 'none');
   const rows = all('[data-cov-row]');
   check('every router, switch and firewall of the model has a row', rows.length >= 1, `${rows.length} rows`);
   const cells = all('[data-cov-cell]');
@@ -149,7 +161,7 @@ export async function compareView(ctx: SelfTestContext): Promise<void> {
   const rows = all('[data-cmp-row]');
   check('only differences are listed by default, each with its result in words', rows.length > 0 && rows.every((r) => r.getAttribute('data-cmp-status') !== 'same' && r.getAttribute('data-cmp-status') !== 'neither'), `${rows.length} rows`);
   const telnet = q('[data-cmp-row="management.telnet"]');
-  check('telnet, stated by edge1\'s Hardening profile and by nobody on edge2, is "only in the first" with its origin', !!telnet && telnet.getAttribute('data-cmp-status') === 'only-a' && /from profile hardening/.test(telnet.textContent || '') && /not stated/.test(telnet.textContent || ''), telnet ? telnet.textContent || '' : 'no row');
+  check('telnet, stated by edge1\'s Hardening profile and by nobody on edge2, is "only edge1" (the device by name, R2-13) with its origin', !!telnet && telnet.getAttribute('data-cmp-status') === 'only-a' && /from profile hardening/.test(telnet.textContent || '') && /not stated/.test(telnet.textContent || '') && (telnet.lastElementChild as HTMLElement).textContent === 'only edge1', telnet ? telnet.textContent || '' : 'no row');
   // give edge2 the Hardening profile too: the two now state many settings alike
   app.mdoc!.applyProfile('config', 'hardening', ['edge2']);
   await tick(20);

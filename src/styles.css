@@ -1344,6 +1344,8 @@ fieldset.locked-form { margin: 0; padding: 0; border: 0; min-width: 0; }
 .trace-form { display: grid; gap: 6px; margin: 8px 0 10px; }
 .trace-form .tf-row { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); align-items: center; gap: 6px; }
 .trace-form .tf-row input, .trace-form .tf-row select { width: 100%; min-width: 0; }
+/* From and To search the same list: both show its ▾ at all times, not only the focused one (R2-17) */
+.trace-form input[list]::-webkit-calendar-picker-indicator { display: block; opacity: 1; cursor: pointer; }
 .trace-form .tf-check { display: flex; align-items: flex-start; gap: 6px; }
 .trace-form .tf-check input { margin-top: 3px; }
 .tf-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
@@ -2576,7 +2578,7 @@ dialog#help-over .modal-inner { height: 100%; max-height: none; padding: 14px 16
 dialog#help-over .modal-body { max-height: none; display: flex; flex-direction: column; }
 dialog#help-over .modal-btns { margin-top: 10px; }
 .modal-head .modal-help { flex: none; align-self: center; }
-/* ux2-regions: one region at a time in a small window (D16, A11Y-6a; src/ui/region-tabs.ts). Under 560 px of height or
+/* ux2-regions: one region at a time in a small window (D16, A11Y-6a, R2-21; src/ui/region-tabs.ts). Under 640 px of height or
    720 px of width, the Edit workspace shows the diagram, the Objects list or the Inspector, whole, under a tab strip.
    Analyze, Simulate and Experiments keep their own narrow layouts ([data-panels]). The diagram behind another region
    keeps its size (visibility, not display), so its fit stays right; its announcements and toasts stay visible. */
@@ -2765,13 +2767,21 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-exchange input[type="file"] { max-width: 100%; font-size: 12px; }
 .list-row.np-group-row { flex-wrap: wrap; }
 .list-row.np-group-row > input, .list-row.np-group-row > select { min-width: 0; flex: 1 1 90px; }
+.np-group-head { margin: 2px 0 0; }
+.rule-add.np-remove { justify-content: flex-end; align-items: center; margin-top: 10px; }
 
 /* the Configuration card of a device or a port (ui/settings-card.ts) */
-.cfg-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cfg-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; container-type: inline-size; }
 .cfg-tools { display: flex; gap: 6px; }
 .cfg-search { flex: 1 1 140px; min-width: 0; }
-.cfg-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); }
-.cfg-tab { all: unset; cursor: pointer; padding: 4px 8px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
+.cfg-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 2px; border-bottom: 1px solid var(--border); }
+/* the tabs on one row; a card narrower than they need picks the category in a select (R2-11) */
+.cfg-tabsel { display: none; }
+@container (max-width: 500px) {
+  .cfg-tabs { display: none; }
+  .cfg-tabsel { display: block; align-self: flex-start; max-width: 100%; }
+}
+.cfg-tab { all: unset; cursor: pointer; white-space: nowrap; padding: 4px 8px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
 .cfg-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .cfg-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cfg-summary { margin: 0; font-size: 12px; color: var(--muted); }
@@ -2791,10 +2801,17 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .cfg-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .cfg-chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .cfg-profile-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.cfg-links { margin: 0; font-size: 12px; color: var(--muted); }
+.cfg-links button.link { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.cfg-links button.link:hover { text-decoration-thickness: 2px; }
+.cfg-links button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.cfg-tabnote { margin: 0; }
 
 /* the Configuration profiles window (ui/profiles-view.ts) */
 .pv { display: flex; flex-direction: column; gap: 8px; padding: 8px; min-width: 0; }
 .pv-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pv-add-wrap { position: relative; }
+.pv-add-btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .pv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .pv-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); min-width: 0; }
 .pv-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }

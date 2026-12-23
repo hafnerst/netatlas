@@ -4746,6 +4746,16 @@ export class App {
     return d && d.interfaces.some((i) => !i.routed) ? d.id : null;
   }
 
+  /** The device Export → Device configuration (YAML)… exports: the selected device, or the device of a selected port. */
+  configTarget(): string | null {
+    const s = this.session;
+    const sel = s ? s.state.selected : null;
+    if (!s || !sel) return null;
+    const [kind, id] = splitRef(sel);
+    const dev = kind === 'device' ? id : kind === 'iface' ? id.split(':')[0] : '';
+    return dev && s.model.index.devices.has(dev) ? dev : null;
+  }
+
   /** Bulk edit ports…: one VLAN change on several ports, previewed, applied as one undo step. */
   openBulkPorts(dev: string | null = this.bulkTarget()): boolean {
     const s = this.session;
@@ -4818,7 +4828,7 @@ export class App {
       setUser: (t, name, user) => guard(false, () => d.setUser(t, name, user)),
       say: (note) => this.afterEdit(note),
     }, sheet);
-    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : sheet === 'roles' ? 'Roles and users' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
+    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : sheet === 'roles' ? 'Roles and users' : 'Configuration profiles', body, width: 700, height: 640, focus: sheet === 'profiles' ? '[data-pv-add]' : `[data-cw-sheet="${sheet}"]` });
     return true;
   }
 

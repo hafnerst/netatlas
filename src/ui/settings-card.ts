@@ -73,10 +73,19 @@ export function renderProfilePicker(host: Pick<ConfigCardHost, 'doc' | 'readOnly
   if (!pick.current.length) list.appendChild(el(d, 'li', { class: 'help' }, ['None.']));
   box.appendChild(list);
   const rest = pick.available.filter((a) => pick.current.indexOf(a.id) < 0);
-  const add = el(d, 'select', { 'aria-label': `Add a ${pick.kind === 'config' ? 'profile' : 'port profile'} to ${owner}` }, [el(d, 'option', { value: '' }, [rest.length ? 'Add…' : pick.available.length ? 'All are listed' : 'No profile in this model yet']), ...rest.map((a) => el(d, 'option', { value: a.id }, [a.label && a.label !== a.id ? `${a.label} (${a.id})` : a.id]))]) as HTMLSelectElement;
-  add.disabled = ro || !rest.length;
-  add.addEventListener('change', () => { if (add.value) pick.set(pick.current.concat(add.value)); });
-  box.appendChild(add);
+  // the picker only when there is something to add (R2-11): a select whose one option says "none" is noise
+  if (rest.length) {
+    const add = el(d, 'select', { 'aria-label': `Add a ${pick.kind === 'config' ? 'profile' : 'port profile'} to ${owner}` }, [el(d, 'option', { value: '' }, ['Add…']), ...rest.map((a) => el(d, 'option', { value: a.id }, [a.label && a.label !== a.id ? `${a.label} (${a.id})` : a.id]))]) as HTMLSelectElement;
+    add.disabled = ro;
+    add.addEventListener('change', () => { if (add.value) pick.set(pick.current.concat(add.value)); });
+    box.appendChild(add);
+  } else if (!pick.available.length) box.appendChild(el(d, 'p', { class: 'help small' }, [`No ${pick.kind === 'config' ? 'device' : 'port'} profile in this model yet.`]));
+  // where the profiles and the model-wide views are made (R2-3 b): the commands of Find → Device configuration
+  box.appendChild(el(d, 'p', { class: 'cfg-links', 'data-cfg-links': '' }, [
+    el(d, 'button', { type: 'button', class: 'link', 'data-command': 'edit.profiles' }, ['Profiles…']), ' · ',
+    el(d, 'button', { type: 'button', class: 'link', 'data-command': 'edit.coverage' }, ['Coverage…']), ' · ',
+    el(d, 'button', { type: 'button', class: 'link', 'data-command': 'edit.roles' }, ['Roles and users…']),
+  ]));
   return box;
 }
 
@@ -130,7 +139,13 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   search.value = host.state.search;
   const list = el(d, 'div', { class: 'cfg-list', role: 'tabpanel' });
   const tabBar = el(d, 'div', { class: 'cfg-tabs', role: 'tablist', 'aria-label': 'Setting categories' });
+  // a narrow card (CSS container query, under 500 px) shows the tabs as one select instead of wrapping them onto a second
+  // row, where the last one read as a sub-level (R2-11); only one of the two is displayed
+  const tabSel = el(d, 'select', { class: 'cfg-tabsel', 'aria-label': 'Setting category' }) as HTMLSelectElement;
+  tabSel.addEventListener('change', () => { host.state.tab = tabSel.value; draw(); });
   const mark = el(d, 'p', { class: 'cfg-summary', role: 'status' });
+  // what the simulation uses, said once per tab (R2-11): "simulated" marks the few settings it decides by
+  const note = el(d, 'p', { class: 'cfg-tabnote help small', 'data-cfg-note': '' });
 
   const stateOf = (s: SettingDef): 'none' | 'inherited' | 'here' => {
     const e = eff.get(s.id);
@@ -142,12 +157,16 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const q = host.state.search.trim().toLowerCase();
     const shown = (t: { defs: SettingDef[] }): SettingDef[] => (q ? t.defs.filter((s) => haystack(s).indexOf(q) >= 0) : t.defs);
     tabBar.textContent = '';
+    tabSel.textContent = '';
     for (const t of tabs) {
       const n = shown(t).length;
       const on = t.tab === host.state.tab;
       const b = el(d, 'button', { type: 'button', role: 'tab', class: 'cfg-tab', 'aria-selected': on ? 'true' : 'false', tabindex: on ? '0' : '-1', 'data-cfg-tab': t.tab }, [t.tab, q ? ` (${n})` : '']);
       b.addEventListener('click', () => { host.state.tab = t.tab; draw(); });
       tabBar.appendChild(b);
+      const o = el(d, 'option', { value: t.tab }, [t.tab, q ? ` (${n})` : '']) as HTMLOptionElement;
+      o.selected = on;
+      tabSel.appendChild(o);
     }
     // a search looks in every tab: the open tab shows its hits, the counts show where the others are
     const cur = tabs.find((t) => t.tab === host.state.tab) || tabs[0];
@@ -156,6 +175,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const counts = { none: 0, inherited: 0, here: 0 };
     for (const s of cur.defs) counts[stateOf(s)]++;
     mark.textContent = `${cur.tab}: ${counts.here} set here, ${counts.inherited} inherited, ${counts.none} not stated.`;
+    const sims = cur.defs.filter((s) => s.simulated === 'yes').length;
+    note.textContent = !sims ? 'Configuration only: written to the device configuration, not simulated.' : sims === cur.defs.length ? 'Simulated: the simulation decides by these settings.' : 'Configuration only: not simulated, except the settings marked “simulated”.';
     if (!rows.length) list.appendChild(el(d, 'p', { class: 'help' }, [q ? 'No setting in this tab matches the search.' : 'Nothing here.']));
     for (const s of rows) list.appendChild(settingRow(s));
   };
@@ -167,8 +188,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const row = el(d, 'div', { class: 'cfg-row', 'data-cfg-id': s.id, 'data-cfg-state': st });
     const label = el(d, 'label', { for: id, class: 'cfg-label', title: `${s.meaning} Example: ${s.example}` }, [s.label]);
     const badges: Array<Node | string> = [];
+    // only the simulated ones carry a badge: the tab's note says the rest are configuration only
     if (s.simulated === 'yes') badges.push(el(d, 'span', { class: 'cfg-badge cfg-sim', title: 'The simulation decides by this setting.' }, ['simulated']));
-    else badges.push(el(d, 'span', { class: 'cfg-badge cfg-cfgonly', title: 'Written to the device configuration; the simulation does not use it.' }, ['configuration only']));
     const chip = el(d, 'span', { class: `cfg-chip cfg-${st}` }, [st === 'inherited' && e ? originText(e.origin) : STATE_WORD[st]]);
     const err = el(d, 'div', { class: 'field-err cfg-err', id: `${id}-err`, role: 'status' });
     const control = valueControl(s, id, e ? e.value : undefined, err);
@@ -244,7 +265,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   });
   if (host.readOnly) root.appendChild(el(d, 'p', { class: 'help' }, [`Read only: ${host.readOnly}`]));
   if (host.profiles) root.appendChild(renderProfilePicker(host, host.profiles, host.port ? `port ${host.port}` : host.dev.id));
-  root.append(el(d, 'div', { class: 'cfg-tools' }, [search]), tabBar, mark, list);
+  root.append(el(d, 'div', { class: 'cfg-tools' }, [search]), tabBar, tabSel, mark, note, list);
   draw();
   return root;
 }
