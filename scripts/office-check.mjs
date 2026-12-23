@@ -41,6 +41,7 @@ const E = load('ui/ruleset-exchange.js');
 const S = load('model/ruleset-sheets.js');
 const IP = load('model/ruleset-import-plan.js');
 const RS = load('model/ruleset.js');
+const G = load('model/column-groups.js');
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -85,13 +86,31 @@ Sub Main
   Dim doc As Object
   doc = StarDesktop.loadComponentFromURL(ConvertToURL(Environ("NA_FILE")), "_blank", 0, args())
   NALog "opened"
+  REM the status cell after opening: Workbook_Open writes "active" when the macros run (LibreOffice raises it just after the load returns)
+  Wait 3000
+  NALog "status|" & doc.NamedRanges.getByName("NA_Status").getReferredCells().getString()
   NALog "libraries " & Join(doc.BasicLibraries.getElementNames(), ",")
   NALog "modules " & Join(doc.BasicLibraries.getByName("VBAProject").getElementNames(), ",")
   Dim sh As Object
   sh = doc.Sheets.getByName(kind)
-  Dim items, i As Integer, parts, c As Integer, lastCol As Integer, k As Integer
+  Dim items, i As Integer, parts, c As Integer, lastCol As Integer, k As Integer, hr As Integer, r As Integer, first
+  REM the header row: the first of rows 1-5 that holds the first probe's column id (the export's is row 2, below the band)
+  first = Split(Split(probes, ";")(0), "|")(0)
+  hr = -1
+  For r = 0 To 4
+    For k = 0 To 63
+      If hr < 0 And sh.getCellByPosition(k, r).getString() = first Then hr = r
+    Next k
+  Next r
+  NALog "header-row " & (hr + 1)
+  If Environ("NA_BAND") = "1" Then
+    REM one more row of one's own above the band: the macro must still find the header (now row 3)
+    sh.Rows.insertByIndex(0, 1)
+    sh.getCellByPosition(0, 0).setString("A row of one's own")
+    hr = hr + 1
+  End If
   lastCol = 0
-  Do While sh.getCellByPosition(lastCol, 0).getString() <> ""
+  Do While sh.getCellByPosition(lastCol, hr).getString() <> ""
     lastCol = lastCol + 1
   Loop
   items = Split(probes, ";")
@@ -99,12 +118,12 @@ Sub Main
     parts = Split(items(i), "|")
     c = -1
     For k = 0 To lastCol - 1
-      If sh.getCellByPosition(k, 0).getString() = parts(0) Then c = k
+      If sh.getCellByPosition(k, hr).getString() = parts(0) Then c = k
     Next k
     If c < 0 Then
       NALog "nocol " & parts(0)
     Else
-      sh.getCellByPosition(c, CInt(parts(1)) - 1).setString(parts(2))
+      sh.getCellByPosition(c, CInt(parts(1)) - 1 + hr).setString(parts(2))
     End If
   Next i
   NALog "written"
@@ -120,11 +139,11 @@ Sub Main
     parts = Split(items(i), "|")
     c = -1
     For k = 0 To lastCol - 1
-      If sh.getCellByPosition(k, 0).getString() = parts(0) Then c = k
+      If sh.getCellByPosition(k, hr).getString() = parts(0) Then c = k
     Next k
     If c >= 0 Then
       Dim cel As Object
-      cel = sh.getCellByPosition(c, CInt(parts(1)) - 1)
+      cel = sh.getCellByPosition(c, CInt(parts(1)) - 1 + hr)
       NALog "probe|" & parts(0) & "|" & parts(1) & "|" & Hex(cel.CellBackColor) & "|" & Replace(Replace(cel.getAnnotation().getString(), Chr(10), " / "), Chr(13), "")
     End If
   Next i
@@ -200,6 +219,12 @@ async function main() {
       const prot = [...t.matchAll(/<table:table table:name="([^"]+)"[^>]*table:protected="true"/g)].map((m) => m[1]);
       check(`${x.name}: Defines and Legend protected`, prot.includes('Defines') && prot.includes('Legend'), prot.join(','));
       check(`${x.name}: Text number formats`, /<number:text-style /.test(t));
+      // the layout (DECISIONS-RS-UX D6, D11): the band's merged group cells in row 1, the header in row 2, the status cell
+      const groups = G.COLUMN_GROUPS[x.kind].filter((g) => g.columns.length > 1).length;
+      const spans = (t.match(/table:number-columns-spanned="[2-9]"/g) || []).length;
+      check(`${x.name}: the column groups' band survives (merged cells)`, spans >= groups, `${spans} merged, ${groups} groups`);
+      const status = x.f === 'xlsm' ? S.STATUS_TEXT.macrosOff : S.STATUS_TEXT.xlsx;
+      check(`${x.name}: the status cell and its name NA_Status`, t.includes(status) && /<table:named-range table:name="NA_Status"/.test(t));
       if (x.f === 'xlsm') check(`${x.name}: the VBA modules imported (Option VBASupport)`, t.includes('NetAtlasChecks') && /Option VBASupport 1/.test(t));
     }
   }
@@ -224,7 +249,7 @@ async function main() {
     }
     const plan = IP.planRulesetImport('edge1', rowsOf(x.kind), t);
     const c = plan.counts;
-    check(`${x.name} after LibreOffice: every row unchanged`, c.unchanged === rowsOf(x.kind).length && !c.changed && !c.added && !c.conflict && !c.invalid, JSON.stringify(c));
+    check(`${x.name} after LibreOffice: every row unchanged`, c.unchanged === rowsOf(x.kind).length && !c.changed && !c.new && !c.conflict && !c.invalid, JSON.stringify(c));
   }
   note('a CSV opened in LibreOffice with the default (Standard) columns turns "80,443" into 80443: NetAtlas refuses that row on import; read CSVs with every column as Text, or use the .xlsx');
 
@@ -273,6 +298,8 @@ async function main() {
         check(`macro ${kind} ${label}: the workbook opens with its VBA project and NetAtlasCheckAll runs`, !r.timeout && ran, r.timeout ? 'timed out' : log.split('\n').find((l) => l.startsWith('error')) || '');
         const mods = (log.match(/^modules (.*)$/m) || ['', ''])[1];
         check(`macro ${kind}: the modules NetAtlasChecks and NetAtlasSheet are in the document`, /NetAtlasChecks/.test(mods) && /NetAtlasSheet/.test(mods), mods);
+        const status = (log.match(/^status\|(.*)$/m) || ['', '(no status line)'])[1];
+        check(`macro ${kind}: Workbook_Open marks the status cell active`, status === S.STATUS_TEXT.active, status.slice(0, 80));
         for (const [col, row, value, want, re] of probes[kind]) {
           const line = log.split('\n').find((l) => l.startsWith(`probe|${col}|${row}|`));
           const [, , , back, text] = line ? line.split('|') : [];
@@ -281,12 +308,93 @@ async function main() {
         }
       }
     }
+    // one more row above the band (the header in row 3): the macro still finds it by the column ids
+    {
+      const out = join(dir, 'macro-band.txt');
+      const kind = 'communication_matrix';
+      const r = await office(['macro:///Standard.Module1.Main'], 120, { NA_OUT: out, NA_FILE: join(dir, `edge1-${kind}.xlsm`), NA_KIND: kind, NA_HIDDEN: '0', NA_BAND: '1', NA_PROBES: probes[kind].map((p) => `${p[0]}|${p[1]}|${p[2]}`).join(';') });
+      const log = existsSync(out) ? readFileSync(out, 'utf8') : '';
+      check("macro with a row of one's own above the band: NetAtlasCheckAll runs", !r.timeout && /\nran-checkall\n/.test(log), log.split('\n').find((l) => l.startsWith('error')) || '');
+      for (const [col, row, value, want, re] of probes[kind]) {
+        const line = log.split('\n').find((l) => l.startsWith(`probe|${col}|${row}|`));
+        const [, , , back, text] = line ? line.split('|') : [];
+        const ok = want === 'none' ? back === 'FFFFFFFF' && !text : back === ERR && re.test(text || '');
+        check(`macro, extra row above the band: ${col} = "${value}" ${want === 'none' ? 'stays unmarked' : 'gets the error fill and a note'}`, ok, line ? `fill ${back}` : 'no probe line');
+      }
+    }
     // Worksheet_Change: LibreOffice raises it for edits in its own UI, not for cells written through the API
     const out = join(dir, 'macro-change.txt');
     await office(['macro:///Standard.Module1.Main'], 120, { NA_OUT: out, NA_FILE: join(dir, 'edge1-communication_matrix.xlsm'), NA_KIND: 'communication_matrix', NA_HIDDEN: '0', NA_SKIPALL: '1', NA_PROBES: 's-ip|2|10.0.0.1' });
     const log = existsSync(out) ? readFileSync(out, 'utf8') : '';
     const line = log.split('\n').find((l) => l.startsWith('probe|s-ip|2|'));
     note(`Worksheet_Change on a cell written through the API: ${line && line.split('|')[3] === ERR ? 'ran' : 'did not run (LibreOffice raises it for UI edits; not provable headless)'}`);
+  }
+
+  // 4. the grammar formulas of the sheets (model/sheet-formulas.ts, the conditional formats' and validations' code):
+  //    each shared vector's cell is put into a sheet with its formula next to it, LibreOffice calculates them (csv),
+  //    and the verdict is compared with the contract's. IPv6 is a light check by design: it may pass a cell the
+  //    contract refuses (a wrong group count), never the other way round.
+  {
+    const F = load('model/sheet-formulas.js');
+    const Z = load('model/zip.js');
+    const vectors = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'ruleset-vectors.json'), 'utf8'));
+    const rows = [];
+    const seen = new Set();
+    for (const v of vectors) {
+      if (v.kind === 'any') continue;
+      const col = RS.columnOf(v.kind, v.column);
+      if (!col || !F.GRAMMAR_FORMULA[col.kind]) continue;
+      const key = col.kind + '\u0000' + v.value;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (v.value.trim() !== '') rows.push({ kind: col.kind, value: v.value });
+    }
+    // more edge cases than the shared vectors have: the maintainer's own wrong values, spellings spreadsheets accept
+    const extra = {
+      cidr: ['10.257.0.254/32', '300.1.1.1/24', '10.0.0.1/33', '10.0.0.0/08', '010.0.0.0/8', '10.0.0/24', '10.0.0.0.0/24', '10.0.0.0/', '/24', '10.0.0.0/24/1', '+10.0.0.0/24', '1e1.0.0.0/8', '10.0.0.0/24 ', '10.0.0.0/0', '0.0.0.0/0', '255.255.255.255/32', '256.0.0.0/8', '10.-1.0.0/8', '10..0.0/8', 'any', '2001:db8::/32', '2001:db8::/129', 'fe80::1:2:3:4:5:6:7:8/64', ':::/0', 'g::/8'],
+      ipv4: ['203.0.113.5', '203.0.113.256', '203.0.113', '203.0.113.5/32', 'ANY', '1.2.3.4.5', '01.2.3.4', ' 1.2.3.4'],
+      ports: ['443', '0', '65535', '65536', '70000', '-1', '1.5', '01', '80,443', '80,,443', '80,', ',80', '80-', '-80', '1024-65535', '65535-1024', '80-80', '80-90-100', '80,90-100', '1e3', '0x50', '+80', ' 80 , 443 ', 'any', 'ANY,80'],
+      port: ['1', '65535', '0', '65536', '08', '80.0', '1e2', ' 80', 'ANY', '80,81'],
+      icmp: ['0', '255', '256', '-1', '08', '1.5', '1e2', 'ANY', 'any', '+5', '0x10', '300'],
+    };
+    for (const [kind, list] of Object.entries(extra)) for (const value of list) if (!seen.has(kind + '\u0000' + value)) rows.push({ kind, value });
+    const parse = { cidr: RS.parseCidrCell, ipv4: RS.parseIpv4Cell, ports: RS.parsePortsCell, port: RS.parsePortCell, icmp: RS.parseIcmpCell };
+    const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const cells = rows.map((r, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t xml:space="preserve">${esc(r.value)}</t></is></c><c r="B${i + 1}"><f>${esc(F.GRAMMAR_FORMULA[r.kind]('A' + (i + 1)))}</f></c></row>`);
+    const enc = (t) => new TextEncoder().encode(t);
+    const H = '<?xml version="1.0" encoding="UTF-8"?>';
+    const zip = Z.zipFiles([
+      { name: '[Content_Types].xml', data: enc(H + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>') },
+      { name: '_rels/.rels', data: enc(H + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') },
+      { name: 'xl/workbook.xml', data: enc(H + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="t" sheetId="1" r:id="rId1"/></sheets></workbook>') },
+      { name: 'xl/_rels/workbook.xml.rels', data: enc(H + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>') },
+      { name: 'xl/worksheets/sheet1.xml', data: enc(H + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + cells.join('') + '</sheetData></worksheet>') },
+    ]);
+    const fdir = join(dir, 'formulas');
+    mkdirSync(fdir, { recursive: true });
+    writeFileSync(join(fdir, 'f.xlsx'), zip);
+    const r = await office(['--convert-to', 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true', '--outdir', fdir, join(fdir, 'f.xlsx')]);
+    const csvPath = join(fdir, 'f.csv');
+    check('the grammar formulas calculate in LibreOffice', !r.timeout && existsSync(csvPath), r.timeout ? 'timed out' : '');
+    if (existsSync(csvPath)) {
+      const lines = readFileSync(csvPath, 'utf8').split('\n').filter((l, i) => i < rows.length);
+      const wrong = [];
+      let light = 0;
+      rows.forEach((row, i) => {
+        const got = (lines[i] || '').split(',').pop().trim().replace(/"/g, '').toUpperCase();
+        const contractBad = 'problem' in parse[row.kind](row.value);
+        const gotBad = got === 'TRUE';
+        const valid = got === 'TRUE' || got === 'FALSE';
+        if (valid && gotBad === contractBad) return;
+        if (valid && row.kind === 'cidr' && row.value.includes(':') && contractBad && !gotBad) {
+          light++;
+          return;
+        }
+        wrong.push(`${row.kind} "${row.value.slice(0, 30)}": formula ${got || '?'}, contract ${contractBad ? 'refuses' : 'accepts'}`);
+      });
+      check(`the grammar formulas agree with the contract on ${rows.length} cells (the shared vectors and more)`, wrong.length === 0 && rows.length >= 180, wrong.slice(0, 5).join('; ') || `${rows.length} cells`);
+      note(`the IPv6 check is light: ${light} cell(s) the contract refuses (group counts) pass the formula, the macro and the import catch them`);
+    }
   }
 
   const failed = results.filter((r) => !r.ok);

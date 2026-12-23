@@ -143,6 +143,16 @@ export class Draft {
     return id;
   }
 
+  /** An empty row directly before `beforeId` (the first row when it is not found): its new id. */
+  insertBefore(beforeId: string): string {
+    const id = this.nextId();
+    const i = this.indexOf(beforeId);
+    const next = this.rows.slice();
+    next.splice(Math.max(0, i), 0, { id, cells: {} });
+    this.commit(next);
+    return id;
+  }
+
   /** Copies of the rows (each directly after its source, with a new id): the new ids in order. */
   duplicate(ids: readonly string[]): string[] {
     const set = new Set(ids);
@@ -220,8 +230,12 @@ export class Draft {
     return n;
   }
 
-  /** Apply a planned paste (grid-paste.ts planPaste) as one step; appended rows get new ids. Returns the cells set. */
-  applyUpdates(updates: ReadonlyArray<{ id: string; col: string; value: string }>, appended: ReadonlyArray<{ [col: string]: string }>): number {
+  /**
+   * Apply a planned paste (grid-paste.ts planPaste) or an import review's edits (ruleset-import-plan.ts planEdits) as
+   * one step: cells set, rows with the ids in `deleted` removed, appended rows given new ids. Returns the cells set
+   * plus the rows deleted.
+   */
+  applyUpdates(updates: ReadonlyArray<{ id: string; col: string; value: string }>, appended: ReadonlyArray<{ [col: string]: string }>, deleted: readonly string[] = []): number {
     const by = new Map<string, Array<{ col: string; value: string }>>();
     for (const u of updates) (by.get(u.id) || by.set(u.id, []).get(u.id)!).push(u);
     let n = 0;
@@ -242,6 +256,14 @@ export class Draft {
       }
       return hit ? { id: r.id, cells } : r;
     });
+    if (deleted.length) {
+      const gone = new Set(deleted);
+      for (let k = next.length - 1; k >= 0; k--)
+        if (gone.has(next[k].id)) {
+          next.splice(k, 1);
+          n++;
+        }
+    }
     const ids = this.freshIds(appended.length);
     appended.forEach((row, k) => {
       const cells: { [c: string]: string } = {};

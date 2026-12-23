@@ -467,6 +467,8 @@ export interface RulesetDeviceCtx {
   groups: readonly string[];
   /** a model reference in s-host / d-host, or null for a free label */
   host?(text: string): HostRef | null;
+  /** the host list's marks as warnings (model/host-list.ts hostProblems); none without a host list or rules to compare */
+  hostProblems?(kind: RulesetKind, row: RulesetRow): RowProblem[];
 }
 
 /** What is wrong with a row's references to its device (interfaces, zones, groups) and model objects. */
@@ -496,6 +498,7 @@ export function refProblems(kind: RulesetKind, row: RulesetRow, ctx: RulesetDevi
       if (!r || r.kind !== 'network') out.push({ column: 'nat-ip', value: '', expected: 'one IPv4 address', message: 'nat-ip is empty: fill in the source address, or name a network in s-host (many to one, PAT); the row isn\'t simulated until then', severity: 'warning' });
     }
   }
+  if (ctx.hostProblems) for (const p of ctx.hostProblems(kind, row)) out.push(p);
   return out;
 }
 

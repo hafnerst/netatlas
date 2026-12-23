@@ -446,16 +446,21 @@ in **Edit → Undo**.
 
 | Format | What it holds |
 |---|---|
-| `.xlsx` (recommended) | The rows as an Excel table with the exact column names, dropdowns from a `Defines` sheet, warnings by formulas (an empty field to fill in, a value not in the list), and a `Legend` sheet explaining every column with an example. No macros. |
-| `.xlsm` | The same, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does (addresses, ports, protocols …), highlights a problem and explains it in a note on the cell. Office blocks macros in downloaded files until you unblock the file and enable them. If you don't want to run macros, use the `.xlsx` (dropdowns and formula warnings, without the per-cell explanations) or the CSV. |
+| `.xlsx` (recommended) | The rows as an Excel table with the exact column names in groups (row 1: Source, Destination, Protocol, Decision, Extras; row 2: the column names; optional columns have a lighter header), dropdowns from a `Defines` sheet, warnings by formulas (an empty field to fill in, a value not in the list, a field that does not apply, a malformed IPv4 range, port or ICMP value), and a `Legend` sheet explaining every column with an example. No macros: a cell right of the table says which checks run. |
+| `.xlsm` | The same, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does (IPv6 too), highlights a problem and explains it in a note on the cell. The cell right of the table says "Macros are off" until the macros run. Office blocks the macros of a downloaded file: right-click the file, **Properties**, tick **Unblock**, then open it and click **Enable Content**. If you don't want to run macros, use the `.xlsx` (the highlighting, without the per-cell explanations) or the CSV. |
 | `.csv` | Only the values: one row per rule, the columns in order, UTF-8, comma-separated. Opening a CSV in Excel or LibreOffice can turn `80,443` or `1-12` into a number or a date (in LibreOffice choose *Text* for the columns when it asks); the `.xlsx` keeps them as typed. |
 
 The last column, `netatlas-id`, is filled by NetAtlas: **you never need to
-fill it**. Leave it blank for new rows, and NetAtlas gives them ids. It lets an
-import update the right rows and notice rows changed in NetAtlas since the
-export. A file without it (the original template) can only be appended. An
-import never deletes a row; **Replace all** is a separate, confirmed choice. A
-file with an error, or a formula in a cell, imports nothing.
+fill it**, or to have it at all. Leave it blank for new rows, and NetAtlas gives
+them ids. Where it is there, an import updates the right rows and notices rows
+changed in NetAtlas since the export; without it (or with a damaged cell, which
+only warns), a row is matched to the rule with the same addresses, ports,
+protocol, direction, interfaces and filter group, and a row that fits several
+rules is left for you to decide. The columns may be in any order; a workbook's
+header is row 1, or row 2 under NetAtlas's column groups. An import deletes a
+rule that is not in the file only when you choose so; **Replace all** is a
+separate, confirmed choice. A file with an error, or a formula in a cell,
+imports nothing.
 
 ## Documentation and limitations
 

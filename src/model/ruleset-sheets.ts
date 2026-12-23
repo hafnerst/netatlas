@@ -3,26 +3,36 @@
  * the codecs (CSV: model/rules-csv.ts; XLSX: model/xlsx-write.ts,
  * model/xlsx-read.ts) and the reserved id column (model/sheet-ids.ts).
  *
- *  Export: the contract's columns in order with their exact ids, each row's
- *  cells as written, then the `netatlas-id` column (`<id>@<baseline>`, the
- *  scope marker in its header). XLSX: one sheet per ruleset named by its
- *  kind, dropdowns from the enums, notes and a read-only `legend` sheet from
- *  the legend texts, the monospaced font where the contract says `mono`.
+ *  Export: the contract's columns with their exact ids, each row's cells as
+ *  written, then the `netatlas-id` column (`<id>@<baseline>`, the scope
+ *  marker in its header). CSV: one header row, the contract's order. XLSX
+ *  (SHEET_ROWS): row 1 the column groups' band (model/column-groups.ts,
+ *  merged cells) and the status cell, row 2 the column names in the groups'
+ *  order, the data from row 3; dropdowns from the enums, notes and a
+ *  read-only `legend` sheet from the legend texts, the monospaced font where
+ *  the contract says `mono`, optional columns with a lighter header.
  *
  *  Import: the header mapped to contract ids (exact; the variant spellings
- *  of `bandwith` and `max-latency` mapped and reported), each row a
- *  RulesetRow with its problems: the cell's own (a formula, a date…), then
- *  rowProblems. Nothing here touches a model: matching rows to the model,
- *  the preview and the apply step come after.
+ *  of `bandwith` and `max-latency` mapped and reported), in any order. A
+ *  workbook's header is row 1 (the old layout) or row 2 under a row 1 that
+ *  holds only NetAtlas's band texts; anything else in row 1, a header lower
+ *  down, a formula in row 1 or a merged range outside row 1 is refused.
+ *  Each row a RulesetRow with its problems: the cell's own (a formula, a
+ *  date…), then rowProblems; a malformed netatlas-id cell only warns (the
+ *  row is then matched by its content). Nothing here touches a model:
+ *  matching rows to the model, the preview and the apply step come after.
  *
  * DOM-free.
  */
+import { COLUMN_GROUPS, GROUP_LABELS, groupedColumns, isOptionalColumn } from './column-groups';
+import { argb, SHEET_TOKENS } from './sheet-look';
 import { asciiLower, cellText, COLUMNS, HEADER_VARIANTS, LEGEND_EXAMPLES, Column, parseRowId, RULESET_KINDS, RowProblem, rowCanonical, rowProblems, RulesetKind, RulesetRow } from './ruleset';
 import { Device } from './types';
 import { csvFile, csvRoundTrips, CSV_LIMITS, parseCsv } from './rules-csv';
 import { ID_COLUMN, idCell, IdCellRead, isIdHeader, parseIdCell, parseScopeHeader, rowHash, scopeHeader, ScopeRead } from './sheet-ids';
-import { Cell, cellRef, readXlsx, XLSX_LIMITS } from './xlsx-read';
-import { colName, SheetColumn, SheetSpec, SheetWarning, workbookBytes, XLSX_LIST_ROWS } from './xlsx-write';
+import { Cell, cellRef, Grid, readXlsx, XLSX_LIMITS } from './xlsx-read';
+import { BandCell, colName, SheetCheck, SheetColumn, SheetSpec, SheetWarning, workbookBytes, XLSX_LIST_ROWS } from './xlsx-write';
+import { GRAMMAR_FORMULA, GRAMMAR_MESSAGE } from './sheet-formulas';
 import { documentModuleSource, vbaProjectBin } from './vba-project';
 
 /** A ruleset to export: its rows in authored order, and whether it is all of them. */
@@ -83,27 +93,107 @@ export const ID_NOTE =
 export const definesName = (column: string): string => 'NA_' + column.replace(/[^A-Za-z0-9]/g, '_');
 
 /** The Table's, the list sheets' and the macros' fixed names. */
-export const WORKBOOK_NAMES = { table: 'NetAtlasRules', defines: 'Defines', legend: 'Legend', sheetCode: 'NetAtlasSheet', definesCode: 'NetAtlasDefines', legendCode: 'NetAtlasLegend', checks: 'NetAtlasChecks' };
+export const WORKBOOK_NAMES = { table: 'NetAtlasRules', defines: 'Defines', legend: 'Legend', sheetCode: 'NetAtlasSheet', definesCode: 'NetAtlasDefines', legendCode: 'NetAtlasLegend', checks: 'NetAtlasChecks', status: 'NA_Status' };
+
+/** The rows of an exported ruleset sheet (1-based): the group band, the column names, the first rule. */
+export const SHEET_ROWS = { band: 1, header: 2, data: 3 } as const;
+
+/** The header note's line on a column whose grammar the formulas check (D11: say what runs without macros). */
+export const GRAMMAR_NOTE = 'Without macros, a malformed value is highlighted (an IPv6 range only by its shape); the .xlsm macro also explains it in a note. NetAtlas checks every cell again on import.';
+
+/** The band text over the netatlas-id column. */
+export const ID_BAND = 'NetAtlas';
+
+/**
+ * The status cell's texts (row 1, right of the table). The .xlsm is written with `macrosOff`; its Workbook_Open
+ * writes `active` (and BeforeSave puts `macrosOff` back, so a saved file never claims checks that may not run).
+ */
+export const STATUS_TEXT = {
+  macrosOff: 'Macros are off: only the basic checks run (dropdowns and highlighting). Enable macros for the full checks.',
+  active: 'NetAtlas checks are active: each changed cell is checked as in NetAtlas.',
+  xlsx: 'Checks in this file: dropdowns and highlighting (no macros). NetAtlas checks every cell again on import.',
+} as const;
+
+/** What row 1 of an imported workbook may hold above the header: the band's and the status cell's texts. */
+const BAND_TEXTS = new Set<string>(GROUP_LABELS.concat([ID_BAND, STATUS_TEXT.macrosOff, STATUS_TEXT.active, STATUS_TEXT.xlsx]));
+
+/** A ruleset sheet's columns in the workbook's order: the groups' order (model/column-groups.ts). */
+export function sheetColumns(kind: RulesetKind): Column[] {
+  return groupedColumns(kind).map((id) => COLUMNS[kind].find((c) => c.id === id) as Column);
+}
+
+/** The input message of a list column: its values (the contract's, never model text). */
+export const listPrompt = (c: Column): string => {
+  const values = (c.values as readonly string[]).join(', ');
+  return `Pick from the list: ${values.length > 200 ? values.slice(0, 200) + ', …' : values}.`;
+};
+
+/** RGB() of a token's colour, for the macros. */
+const vbaRgb = (hex: string): string => {
+  const a = argb(hex);
+  return `RGB(${parseInt(a.slice(2, 4), 16)}, ${parseInt(a.slice(4, 6), 16)}, ${parseInt(a.slice(6, 8), 16)})`;
+};
+
+/**
+ * Fixed VBA of the workbook's document module: the status cell says whether the macros run. Workbook_Open (only
+ * when macros are enabled) writes "active"; BeforeSave writes "macros are off" back so the saved file starts in
+ * that state, and AfterSave shows "active" again. Events are off while the cell is written (no check runs on it).
+ */
+export const WORKBOOK_MODULE_CODE = [
+  'Private Sub Workbook_Open()',
+  '    NetAtlasStatus True',
+  '    ThisWorkbook.Saved = True',
+  'End Sub',
+  'Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)',
+  '    NetAtlasStatus False',
+  'End Sub',
+  'Private Sub Workbook_AfterSave(ByVal Success As Boolean)',
+  '    NetAtlasStatus True',
+  '    ThisWorkbook.Saved = True',
+  'End Sub',
+  'Private Sub NetAtlasStatus(ByVal active As Boolean)',
+  '    Dim ev As Boolean',
+  '    On Error Resume Next',
+  '    ev = Application.EnableEvents',
+  '    Application.EnableEvents = False',
+  `    With ThisWorkbook.Names("${WORKBOOK_NAMES.status}").RefersToRange`,
+  '        If active Then',
+  `            .Value = "${STATUS_TEXT.active}"`,
+  `            .Font.Color = ${vbaRgb(SHEET_TOKENS.text)}`,
+  '            .Interior.Pattern = -4142',
+  '        Else',
+  `            .Value = "${STATUS_TEXT.macrosOff}"`,
+  `            .Font.Color = ${vbaRgb(SHEET_TOKENS.warn)}`,
+  `            .Interior.Color = ${vbaRgb(SHEET_TOKENS['an-soft'])}`,
+  '        End If',
+  '    End With',
+  '    Application.EnableEvents = ev',
+  'End Sub',
+  '',
+].join('\r\n');
 
 /**
  * The conditional-formatting warnings of a ruleset sheet: what formulas can check, built from the contract's
  * column layout (fixed code: never model text). An empty cell that should be filled in on a row that has
  * something (applicability as the contract's `applies`), a value of an enumerated column that is not in its
- * Defines list (case-insensitive, as import reads it), and a value in a field that does not apply. Address,
- * port and number grammar is the macro's (and the import's) job.
+ * Defines list (case-insensitive, as import reads it), a value in a field that does not apply, and the grammar
+ * of the address, port, ICMP and NAT cells (model/sheet-formulas.ts: IPv4 octets and prefix, the shape of an IPv6
+ * range, ports, ICMP 0-255), so a workbook without macros still marks them. Columns in the sheet's order
+ * (sheetColumns). `firstRow`: the sheet row of the first data row (SHEET_ROWS.data; the formulas are relative to it).
  */
-export function sheetWarnings(kind: RulesetKind, lastRow: number): SheetWarning[] {
-  const cols = COLUMNS[kind];
+export function sheetWarnings(kind: RulesetKind, lastRow: number, firstRow: number = SHEET_ROWS.data): SheetWarning[] {
+  const cols = sheetColumns(kind);
+  const r = String(firstRow);
   const at = (id: string): string => colName(cols.findIndex((c) => c.id === id));
-  const filled = `COUNTA($A2:$${colName(cols.length - 1)}2)>0`;
-  const blank = (x: string): string => `LEN(TRIM(${x}2))=0`;
-  const some = (x: string): string => `LEN(TRIM(${x}2))>0`;
-  const is = (x: string, v: string): string => `UPPER(TRIM($${x}2))="${v}"`;
+  const filled = `COUNTA($A${r}:$${colName(cols.length - 1)}${r})>0`;
+  const blank = (x: string): string => `LEN(TRIM(${x}${r}))=0`;
+  const some = (x: string): string => `LEN(TRIM(${x}${r}))>0`;
+  const is = (x: string, v: string): string => `UPPER(TRIM($${x}${r}))="${v}"`;
   const out: SheetWarning[] = [];
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
     const x = colName(i);
-    const sqref = `${x}2:${x}${lastRow}`;
+    const sqref = `${x}${r}:${x}${lastRow}`;
     const add = (formula: string): void => {
       out.push({ sqref, formula });
     };
@@ -117,18 +207,42 @@ export function sheetWarnings(kind: RulesetKind, lastRow: number): SheetWarning[
       // ICMP: type and code; IPV6: an extension header's Next Header, and with 43 the routing header's type
       if (c.id === 'p-option-type') applies = `OR(${is(p, 'ICMP')},${is(p, 'IPV6')})`;
       if (c.id === 'p-option-code') {
-        applies = `OR(${is(p, 'ICMP')},AND(${is(p, 'IPV6')},TRIM($${at('p-option-type')}2)="43"))`;
+        applies = `OR(${is(p, 'ICMP')},AND(${is(p, 'IPV6')},TRIM($${at('p-option-type')}${r})="43"))`;
         harmless = `AND(${is(p, 'IPV6')},${is(x, 'ANY')})`;
       }
       if (c.id === 'p-option-type' || c.id === 'p-option-code') optionalEmpty = is(p, 'IPV6');
-      if (c.id === 's-port' || c.id === 'd-port') applies = `OR(LEN(TRIM($${p}2))=0,COUNTIF(${definesName('p-type')},TRIM($${p}2))=0,${is(p, 'TCP')},${is(p, 'UDP')},${is(p, 'SCTP')})`;
+      if (c.id === 's-port' || c.id === 'd-port') applies = `OR(LEN(TRIM($${p}${r}))=0,COUNTIF(${definesName('p-type')},TRIM($${p}${r}))=0,${is(p, 'TCP')},${is(p, 'UDP')},${is(p, 'SCTP')})`;
     } else if (c.id === 'nat-port' || c.id === 'translation-port') applies = `NOT(${is(at('nat-type'), 'SNAT')})`;
     // an SNAT's nat-ip may stay empty (a PAT, decided against the model on import): no formula warning then
     const emptyOk = kind === 'nat_rules' && c.id === 'nat-ip' ? `NOT(${is(at('nat-type'), 'SNAT')})` : null;
     if (c.empty === 'warn') add(`AND(${[filled, blank(x)].concat(applies ? [applies] : [], emptyOk ? [emptyOk] : [], optionalEmpty ? [`NOT(${optionalEmpty})`] : []).join(',')})`);
     if (applies) add(`AND(${[some(x), `NOT(${applies})`].concat(harmless ? [`NOT(${harmless})`] : []).join(',')})`);
-    if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}2))=0)`);
+    if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}${r}))=0)`);
+    if (GRAMMAR_FORMULA[c.kind]) add(GRAMMAR_FORMULA[c.kind](`${x}${r}`));
   }
+  return out;
+}
+
+/** Excel's longest data-validation formula. */
+export const MAX_VALIDATION_FORMULA = 255;
+
+/**
+ * The warning-style custom validations of the grammar columns (the same grammar as the formats): Excel shows the
+ * message when a value breaks it, and lets the person keep it ("Yes"). Enumerated columns have their list
+ * validation (a cell has one validation only), so these are the address, port, ICMP and NAT columns. Excel
+ * refuses a validation formula over 255 characters: only the grammars whose whole formula fits (one port, an ICMP
+ * value) get one; the address and ports grammars are marked by the conditional formats (a name with a relative
+ * reference would lift the limit, but nobody can check it in Excel from here).
+ */
+export function sheetChecks(kind: RulesetKind, lastRow: number, firstRow: number = SHEET_ROWS.data): SheetCheck[] {
+  const out: SheetCheck[] = [];
+  sheetColumns(kind).forEach((c, i) => {
+    const f = GRAMMAR_FORMULA[c.kind];
+    if (!f) return;
+    const x = colName(i);
+    const formula = `NOT(${f(`${x}${firstRow}`)})`;
+    if (formula.length <= MAX_VALIDATION_FORMULA) out.push({ sqref: `${x}${firstRow}:${x}${lastRow}`, formula, title: c.id, message: GRAMMAR_MESSAGE[c.kind] });
+  });
   return out;
 }
 
@@ -147,13 +261,42 @@ export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {})
   const t = rulesetTable(e);
   if ('error' in t) return t;
   const N = WORKBOOK_NAMES;
-  const cols = COLUMNS[kind];
-  const enums = cols.filter((c) => c.kind === 'enum');
-  const lastRow = Math.max(XLSX_LIST_ROWS, t.rows.length) + 1;
-  const columns: SheetColumn[] = cols.map((c) => ({ header: c.id, note: legendNote(c), mono: c.mono, width: width(c), ...(c.kind === 'enum' ? { listName: definesName(c.id) } : {}) }));
+  const contract = COLUMNS[kind];
+  const cols = sheetColumns(kind);
+  const enums = contract.filter((c) => c.kind === 'enum');
+  const lastRow = Math.max(XLSX_LIST_ROWS, t.rows.length) + SHEET_ROWS.header;
+  const columns: SheetColumn[] = cols.map((c) => {
+    const optional = isOptionalColumn(kind, c.id);
+    return {
+      header: c.id,
+      note: legendNote(c) + (GRAMMAR_FORMULA[c.kind] ? `\n${GRAMMAR_NOTE}` : '') + (optional ? '\n(optional)' : ''),
+      mono: c.mono,
+      width: width(c),
+      optional,
+      ...(c.kind === 'enum' ? { listName: definesName(c.id), prompt: listPrompt(c) } : {}),
+    };
+  });
   columns.push({ header: t.header[t.header.length - 1], note: ID_NOTE, mono: true, width: 24 });
+  // the rows' cells in the sheet's order (rulesetTable gives the contract's, then the id)
+  const order = cols.map((c) => contract.indexOf(c)).concat([contract.length]);
+  const rows = t.rows.map((r) => order.map((k) => r[k]));
+  const band: BandCell[] = [];
+  for (const g of COLUMN_GROUPS[kind]) band.push({ from: band.length ? band[band.length - 1].to + 1 : 0, to: (band.length ? band[band.length - 1].to + 1 : 0) + g.columns.length - 1, text: g.label, tone: g.tone });
+  band.push({ from: cols.length, to: cols.length, text: ID_BAND, tone: 5 });
   const macro = opts.vbaSource !== undefined;
-  const data: SheetSpec = { name: kind, columns, rows: t.rows, idColumn: true, table: N.table, warnings: sheetWarnings(kind, lastRow), formatRows: lastRow - 1, ...(macro ? { codeName: N.sheetCode } : {}) };
+  const data: SheetSpec = {
+    name: kind,
+    columns,
+    rows,
+    idColumn: true,
+    table: N.table,
+    warnings: sheetWarnings(kind, lastRow, SHEET_ROWS.data),
+    checks: sheetChecks(kind, lastRow, SHEET_ROWS.data),
+    formatRows: lastRow - SHEET_ROWS.header,
+    band,
+    status: macro ? { text: STATUS_TEXT.macrosOff, name: N.status, look: 'warn' } : { text: STATUS_TEXT.xlsx, name: N.status, look: 'note' },
+    ...(macro ? { codeName: N.sheetCode } : {}),
+  };
   // Defines: one column per enumerated field, its header the field's id
   const longest = Math.max(...enums.map((c) => (c.values as readonly string[]).length));
   const defines: SheetSpec = {
@@ -164,7 +307,7 @@ export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {})
     ...(macro ? { codeName: N.definesCode } : {}),
   };
   const names = enums.map((c, i) => ({ name: definesName(c.id), ref: `${N.defines}!$${colName(i)}$2:$${colName(i)}$${(c.values as readonly string[]).length + 1}` }));
-  const legendRows = cols.map((c) => [c.id, c.legend.meaning, c.legend.values, c.legend.empty, LEGEND_EXAMPLES[kind][c.id] || '']);
+  const legendRows = contract.map((c) => [c.id, c.legend.meaning, c.legend.values, c.legend.empty, LEGEND_EXAMPLES[kind][c.id] || '']);
   legendRows.push([ID_COLUMN, ID_NOTE, '<id>@<8 hex digits>, or empty', 'a new row (NetAtlas gives it an id)', 'cm-12@3fa9c2d1']);
   const legend: SheetSpec = {
     name: N.legend,
@@ -183,7 +326,7 @@ export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {})
   if (macro) {
     try {
       vba = vbaProjectBin([
-        { name: 'ThisWorkbook', type: 'document', source: documentModuleSource('ThisWorkbook', 'workbook', '') },
+        { name: 'ThisWorkbook', type: 'document', source: documentModuleSource('ThisWorkbook', 'workbook', WORKBOOK_MODULE_CODE) },
         { name: N.sheetCode, type: 'document', source: documentModuleSource(N.sheetCode, 'sheet', SHEET_MODULE_CODE) },
         { name: N.definesCode, type: 'document', source: documentModuleSource(N.definesCode, 'sheet', '') },
         { name: N.legendCode, type: 'document', source: documentModuleSource(N.legendCode, 'sheet', '') },
@@ -291,7 +434,8 @@ function importTable(kind: RulesetKind, header: string[], body: Array<Array<stri
           const p = parseRowId(id.id);
           if (!p || p.kind !== kind) id = { error: `"${ID_COLUMN}" holds an id that is not a ${kind} row's.` };
         }
-        if ('error' in id) problems.push({ column: ID_COLUMN, value: text.slice(0, 80), expected: '<id>@<8 hex digits>, or empty for a new row', message: id.error, severity: 'error' });
+        // NetAtlas's own column: a damaged cell never blocks the import; the row is then matched by its content
+        if ('error' in id) problems.push({ column: ID_COLUMN, value: text.slice(0, 80), expected: '<id>@<8 hex digits>, or empty for a new row', message: `${id.error} The row is matched by its content instead.`, severity: 'warning' });
         continue;
       }
       const col = m.cols[c] as string;
@@ -318,6 +462,50 @@ export function importRulesetCsv(kind: RulesetKind, text: string): ImportedTable
   return importTable(kind, p.header, p.rows, p.lines);
 }
 
+/** A row's cells as text, or the first cell that holds a formula, a date, a boolean or an error. */
+function rowTexts(g: Grid, r: number): string[] | { col: number; problem: string } {
+  const out: string[] = [];
+  const row = g.rows[r] || [];
+  for (let c = 0; c < row.length; c++) {
+    const h = row[c];
+    if (h && !('text' in h)) return { col: c, problem: h.problem };
+    out.push(h ? h.text : '');
+  }
+  return out;
+}
+
+/**
+ * Where a ruleset sheet's header is (0-based): row 1 (the old layout, and every file without the band), or row 2
+ * when row 1 is NetAtlas's band, i.e. holds nothing but the band's and the status cell's fixed texts. Refused: a
+ * header further down (a title row of one's own is not skipped: its text would be lost silently), a formula or
+ * another value in row 1 above a row-2 header, and a merged range anywhere but row 1 (a merged cell keeps only its
+ * first value, so a rule's fields would go missing without a word).
+ */
+function headerRow(kind: RulesetKind, g: Grid): { row: number } | Fail {
+  for (const [r1, c1, r2, c2] of g.merges)
+    if (r1 !== 0 || r2 !== 0) return { error: `The cells ${cellRef(r1, c1)}:${cellRef(r2, c2)} are merged: unmerge them (a merged cell keeps only its first value).` };
+  const first = rowTexts(g, 0);
+  if (!Array.isArray(first)) return { error: `Cell ${cellRef(0, first.col)} holds ${PROBLEM_TEXT[first.problem]}.` };
+  const known = knownHeader(kind);
+  const named = first.filter((h) => h.trim() !== '');
+  // the old layout: row 1 holds column names
+  if (named.some((h) => known(h.trim()))) {
+    if (g.merges.length) return { error: `The header row has merged cells (${cellRef(g.merges[0][0], g.merges[0][1])}): unmerge them.` };
+    return { row: 0 };
+  }
+  const band = named.every((h) => BAND_TEXTS.has(h.trim()));
+  const second = rowTexts(g, 1);
+  if (!Array.isArray(second)) return { error: `The header cell ${cellRef(1, second.col)} holds ${PROBLEM_TEXT[second.problem]}.` };
+  const headerBelow = second.some((h) => known(h.trim()));
+  if (band && headerBelow) return { row: 1 };
+  if (headerBelow) return { error: 'Row 1 holds text above the header that is not NetAtlas\'s column groups: delete that row, or move it to another sheet.' };
+  for (let r = 2; r < Math.min(g.rows.length, 12); r++) {
+    const t = rowTexts(g, r);
+    if (Array.isArray(t) && t.some((h) => known(h.trim()))) return { error: `The header is in row ${r + 1}: it must be row 1, or row 2 below NetAtlas's column groups. Delete the rows above it.` };
+  }
+  return { error: band && named.length ? 'Row 2 holds no column names: the header must be the row below the column groups.' : `Row 1 holds no column names of ${kind}.` };
+}
+
 /** The rulesets of a workbook (.xlsx or .xlsm): each sheet named by its kind that the file has, and what it lacks or ignores. */
 export async function importRulesetXlsx(bytes: Uint8Array, kinds: readonly RulesetKind[] = RULESET_KINDS): Promise<{ tables: ImportedTable[]; missing: string[]; caseVariants: Array<[string, string]>; macros: boolean } | Fail> {
   const r = await readXlsx(bytes, kinds.slice(), XLSX_LIMITS);
@@ -330,14 +518,13 @@ export async function importRulesetXlsx(bytes: Uint8Array, kinds: readonly Rules
       tables.push({ kind, scope: null, rows: [], mapped: [], blank: 0 });
       continue;
     }
-    const header: string[] = [];
-    for (let c = 0; c < g.rows[0].length; c++) {
-      const h = g.rows[0][c];
-      if (h && !('text' in h)) return { error: `The ${kind} sheet's header cell ${cellRef(0, c)} holds ${PROBLEM_TEXT[h.problem]}.` };
-      header.push(h ? h.text : '');
-    }
-    const lines = g.rows.slice(1).map((_, k) => k + 2);
-    const t = importTable(kind, header, g.rows.slice(1), lines);
+    const at = headerRow(kind, g);
+    if ('error' in at) return { error: `The ${kind} sheet: ${at.error}` };
+    const header = (g.rows[at.row] || []).map((h) => (h && 'text' in h ? h.text : ''));
+    const body = g.rows.slice(at.row + 1);
+    if (body.length > XLSX_LIST_ROWS) return { error: `The ${kind} sheet has more than ${XLSX_LIST_ROWS} rows below its header.` };
+    const lines = body.map((_, k) => k + at.row + 2);
+    const t = importTable(kind, header, body, lines);
     if ('error' in t) return { error: `The ${kind} sheet: ${t.error}` };
     tables.push(t);
   }

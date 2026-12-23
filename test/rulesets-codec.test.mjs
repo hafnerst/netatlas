@@ -19,6 +19,7 @@ const I = load('model/sheet-ids.js');
 const L = load('model/sheet-look.js');
 const S = load('model/ruleset-sheets.js');
 const RS = load('model/ruleset.js');
+const G = load('model/column-groups.js');
 const csv = load('model/csv.js');
 const V = load('model/vba-project.js');
 /** A stand-in for bugfix's checks module (model/ruleset-vba.ts) until it lands: the same two entry points. */
@@ -327,11 +328,11 @@ test('the XLSX writer: parts, element order, text format, dropdowns, notes, lege
   const wb = await text('xl/workbook.xml');
   assert.match(wb, /<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'communication_matrix'!\$A\$1:\$C\$2<\/definedName>/);
   assert.match(await text('xl/comments1.xml'), /<comment ref="A1" authorId="0"><text><t xml:space="preserve">Who may open the connection.\nValues: UNI, BI.<\/t>/);
-  // styles: every body style is Text (49) with wrap; header accent + white bold; zebra bg; border; id muted mono
+  // styles: every body and header style is Text (49) with wrap (7, and the optional columns' lighter header); header accent + white bold; zebra bg; border; id muted mono
   const st = await text('xl/styles.xml');
   const T = L.SHEET_TOKENS;
   for (const tok of ['accent', 'on-accent', 'text', 'bg', 'border', 'muted']) assert.ok(st.includes(`rgb="${L.argb(T[tok])}"`), tok);
-  assert.equal((st.match(/<xf numFmtId="49"[^>]*><alignment vertical="top" wrapText="1"\/><\/xf>/g) || []).length, 7);
+  assert.equal((st.match(/<xf numFmtId="49"[^>]*><alignment vertical="top" wrapText="1"\/><\/xf>/g) || []).length, 8);
   assert.match(st, /<font><b\/><sz val="11"\/><color rgb="FFFFFFFF"\/><name val="Calibri"\/>/);
   assert.match(st, /<font><sz val="11"\/><color rgb="FF5F6879"\/><name val="Consolas"\/>/);
   // columns keep the text style for rows typed later
@@ -421,10 +422,10 @@ test('the XLSX reader refuses or reports what it must, and never unpacks macros'
     const r = await R.readXlsx(craftWorkbook({ sheets: cm('<row r="1048576"><c r="XFD1048576" t="inlineStr"><is><t>x</t></is></c></row>') }), ['communication_matrix']);
     return [r, performance.now() - t];
   })();
-  assert.match(farRow.error, /more than 5000 rows/);
+  assert.match(farRow.error, /more than 5002 rows/);
   assert.ok(t1 < 500, `${t1.toFixed(0)} ms`);
   await err(craftWorkbook({ sheets: cm('<row r="1"><c r="XFD1" t="inlineStr"><is><t>x</t></is></c></row>') }), /more than 64 columns/);
-  await err(craftWorkbook({ sheets: cm('<row r="4"><c r="A4" t="inlineStr"><is><t>x</t></is></c></row>') }), /more than 2 rows/, ['communication_matrix'], { maxRows: 3, maxCols: 64 });
+  await err(craftWorkbook({ sheets: cm('<row r="4"><c r="A4" t="inlineStr"><is><t>x</t></is></c></row>') }), /more than 3 rows/, ['communication_matrix'], { maxRows: 3, maxCols: 64 });
   // empty cells past the caps are fine (Excel writes styled empty cells)
   const styledEmpty = await R.readXlsx(craftWorkbook({ sheets: cm('<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c><c r="XFD1" s="0"/></row>') }), ['communication_matrix']);
   assert.deepEqual(styledEmpty.sheets.get('communication_matrix').rows, [[{ text: 'a' }]]);
@@ -653,7 +654,7 @@ test('a device of a public example exports from Device.commMatrix / natRules and
     const plan = IP.planRulesetImport('fw', rows, csvBack);
     assert.equal(plan.counts.unchanged, rows.length, JSON.stringify(plan.counts));
     assert.ok(plan.applicable);
-    assert.deepEqual(plan.missing, []);
+    assert.equal(plan.counts.missing, 0);
     assert.equal(plan.reordered, false);
   }
   for (const kind of ['communication_matrix', 'nat_rules']) {
@@ -672,7 +673,7 @@ test('a device of a public example exports from Device.commMatrix / natRules and
   assert.match(S.rulesetTable({ kind: 'communication_matrix', device: 'fw', rows: [fw.commMatrix[0], fw.commMatrix[0]] }).error, /used twice/);
 });
 
-test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, added, unmatched, invalid, missing, reordered, selection', () => {
+test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, new, matched by key without ids, invalid, missing, reordered, selection', () => {
   const kind = 'communication_matrix';
   const cur = ROWS.map((r) => ({ ...r }));
   const exp = S.rulesetTable({ kind, device: 'fw-1', rows: cur });
@@ -685,8 +686,8 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   ];
   const tableOf = (rows, header = exp.header) => S.importRulesetCsv(kind, C.csvFile(header, rows));
   let p = IP.planRulesetImport('fw-1', cur, tableOf(file));
-  assert.deepEqual(p.entries.map((e) => e.kind), ['unchanged', 'changed', 'unchanged']);
-  assert.equal(p.entries[0].cosmetic, true);
+  assert.deepEqual(p.entries.map((e) => e.kind), ['cosmetic', 'changed', 'unchanged']);
+  assert.deepEqual(p.entries.map((e) => e.by), ['id', 'id', 'id']);
   assert.deepEqual(p.entries[0].diffs, [{ column: 'p-type', before: 'TCP', after: 'tcp', cosmetic: true }]);
   assert.deepEqual(p.entries[1].diffs, [{ column: 'd-port', before: '5432', after: '5433', cosmetic: false }]);
   assert.ok(p.applicable);
@@ -695,7 +696,8 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   p = IP.planRulesetImport('fw-1', moved, tableOf(file));
   assert.equal(p.entries[1].kind, 'conflict');
   assert.equal(p.entries[1].reason, 'stale');
-  assert.equal(p.applicable, false, 'a conflict blocks the apply');
+  assert.equal(p.applicable, true, 'a conflict waits for a choice; it never blocks the other rows');
+  assert.ok(!IP.bulkChoices(p, 'apply-all').rows.has(1), 'Apply all never takes a conflict');
   // the model changed, the file did not touch that row: the file's old text is a stale conflict too (never overwrites silently)
   p = IP.planRulesetImport('fw-1', moved, tableOf(exp.rows));
   assert.deepEqual(p.entries.map((e) => e.reason || e.kind), ['unchanged', 'stale', 'unchanged']);
@@ -703,8 +705,12 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   const blank = exp.rows[2].slice(0, -1).concat(['']);
   const unknown = exp.rows[2].slice(0, -1).concat([ids(exp.rows[2]).replace('cm-7', 'cm-99')]);
   p = IP.planRulesetImport('fw-1', cur, tableOf([exp.rows[0], exp.rows[2], exp.rows[2], blank, unknown]));
-  assert.deepEqual(p.entries.map((e) => e.reason || e.kind), ['unchanged', 'duplicate-id', 'duplicate-id', 'added', 'unknown-id']);
-  assert.deepEqual(p.missing, ['cm-2'], 'a full file without cm-2: listed, never deleted');
+  // the blank-id copy of cm-7 matches cm-7 by its key (the copies with its id are conflicts and take no row)
+  assert.deepEqual(p.entries.map((e) => e.reason || e.kind), ['unchanged', 'duplicate-id', 'duplicate-id', 'unchanged', 'unknown-id', 'missing']);
+  assert.equal(p.entries[3].by, 'key');
+  assert.equal(p.entries[3].id, 'cm-7');
+  assert.deepEqual(p.entries.filter((e) => e.kind === 'missing').map((e) => e.id), ['cm-2'], 'a full file without cm-2: listed, never deleted by default');
+  assert.ok(!IP.bulkChoices(p, 'apply-all').rows.has(5));
   // reordered
   p = IP.planRulesetImport('fw-1', cur, tableOf([exp.rows[2], exp.rows[0], exp.rows[1]]));
   assert.equal(p.reordered, true);
@@ -713,16 +719,19 @@ test('the import plan: unchanged, cosmetic, changed, stale, unknown, duplicate, 
   p = IP.planRulesetImport('fw-1', cur, tableOf([exp.rows[0].map((v, c) => (exp.header[c] === 'd-port' ? '-1' : v))]));
   assert.equal(p.entries[0].kind, 'invalid');
   assert.equal(p.applicable, false);
-  // the original template (no id column): unmatched, never matched by label or address
+  // a file without the id column (the original template): matched by the rules' keys, never by host names
   const tmpl = S.importRulesetCsv(kind, C.csvFile(exp.header.slice(0, -1), exp.rows.map((r) => r.slice(0, -1))));
   p = IP.planRulesetImport('fw-1', cur, tmpl);
-  assert.deepEqual(p.entries.map((e) => e.kind), ['unmatched', 'unmatched', 'unmatched']);
-  assert.deepEqual(p.missing, [], 'no scope: nothing is called missing');
+  // cm-1 and cm-2 are the same rule twice: without ids nothing pairs them (ambiguous, either could be meant); cm-7 is unique
+  assert.deepEqual(p.entries.map((e) => [e.kind, e.by, e.id]), [['ambiguous', undefined, undefined], ['ambiguous', undefined, undefined], ['unchanged', 'key', 'cm-7']]);
+  assert.deepEqual(p.entries[0].candidates, [0, 1]);
+  assert.equal(p.counts.missing, 0, 'the candidates of an ambiguous row are not "not in the file"');
+  assert.equal(p.scope, 'none');
   // a selection: an update only, nothing missing; another device's file: conflicts
   const sel = S.rulesetTable({ kind, device: 'fw-1', rows: cur.slice(0, 1), selectionOf: 3 });
   p = IP.planRulesetImport('fw-1', cur, tableOf(sel.rows, sel.header));
-  assert.equal(p.selection, true);
-  assert.deepEqual(p.missing, []);
+  assert.equal(p.scope, 'selection');
+  assert.equal(p.counts.missing, 0);
   p = IP.planRulesetImport('fw-2', cur, tableOf(exp.rows));
   assert.deepEqual(p.entries.map((e) => e.reason), ['wrong-device', 'wrong-device', 'wrong-device']);
 });
@@ -895,11 +904,14 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   // sheets: the ruleset, Defines, Legend
   const wb = p.get('xl/workbook.xml');
   assert.deepEqual(Array.from(wb.matchAll(/<sheet name="([^"]+)"/g), (x) => x[1]), ['communication_matrix', 'Defines', 'Legend']);
-  // the Table over the data, in the NetAtlas style, its columns the headers
+  // the Table over the header (row 2, below the band) and the data, in the NetAtlas style, its columns the headers in the groups' order
   const table = p.get('xl/tables/table1.xml');
   const last = W.colName(RS.CM_COLUMNS.length);
-  assert.match(table, new RegExp(`<table [^>]*name="NetAtlasRules" displayName="NetAtlasRules" ref="A1:${last}4"[^>]*><autoFilter ref="A1:${last}4"/>`));
-  assert.deepEqual(Array.from(table.matchAll(/<tableColumn id="\d+" name="([^"]+)"/g), (x) => x[1]), RS.columnIds('communication_matrix').concat(['netatlas-id full fw-1 communication_matrix']));
+  const SC = S.sheetColumns('communication_matrix');
+  const DR = S.SHEET_ROWS.data;
+  assert.deepEqual(S.SHEET_ROWS, { band: 1, header: 2, data: 3 });
+  assert.match(table, new RegExp(`<table [^>]*name="NetAtlasRules" displayName="NetAtlasRules" ref="A2:${last}5"[^>]*><autoFilter ref="A2:${last}5"/>`));
+  assert.deepEqual(Array.from(table.matchAll(/<tableColumn id="\d+" name="([^"]+)"/g), (x) => x[1]), G.groupedColumns('communication_matrix').concat(['netatlas-id full fw-1 communication_matrix']));
   assert.match(table, /<tableStyleInfo name="NetAtlas" [^>]*showRowStripes="1"/);
   const sheet = p.get('xl/worksheets/sheet1.xml');
   assert.ok(!/<autoFilter/.test(sheet), 'the Table filters, not the sheet');
@@ -912,30 +924,30 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   for (const [i, c] of enums.entries()) {
     const nm = S.definesName(c.id);
     assert.match(wb, new RegExp(`<definedName name="${nm}">Defines!\\$${W.colName(i)}\\$2:\\$${W.colName(i)}\\$${c.values.length + 1}</definedName>`));
-    const col = W.colName(RS.CM_COLUMNS.indexOf(c));
-    assert.match(sheet, new RegExp(`<dataValidation type="list"[^>]* sqref="${col}2:${col}5001"><formula1>${nm}</formula1>`));
+    const col = W.colName(SC.indexOf(c));
+    assert.match(sheet, new RegExp(`<dataValidation type="list"[^>]* sqref="${col}3:${col}5002"><formula1>${nm}</formula1>`));
   }
   const defines = p.get('xl/worksheets/sheet2.xml');
   assert.match(defines, /<sheetProtection sheet="1"/);
   for (const c of enums) for (const v of c.values) assert.ok(defines.includes(`<t xml:space="preserve">${v}</t>`), `${c.id} ${v}`);
   // warnings: fixed formulas, each over its column's rows, with the warning format
-  const cf = Array.from(sheet.matchAll(/<conditionalFormatting sqref="([A-Z]+)2:\1(\d+)"><cfRule type="expression" dxfId="3" priority="(\d+)"><formula>([^<]+)<\/formula>/g));
+  const cf = Array.from(sheet.matchAll(/<conditionalFormatting sqref="([A-Z]+)3:\1(\d+)"><cfRule type="expression" dxfId="3" priority="(\d+)"><formula>([^<]+)<\/formula>/g));
   assert.ok(cf.length >= RS.CM_COLUMNS.length, `${cf.length} warnings`);
   assert.deepEqual(cf.map((x) => Number(x[3])), cf.map((_, i) => i + 1), 'distinct priorities');
   const formulas = cf.map((x) => x[4].replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<'));
-  const pt = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'p-type'));
-  assert.ok(formulas.includes(`AND(LEN(TRIM(${pt}2))>0,COUNTIF(NA_p_type,TRIM(${pt}2))=0)`), 'an enum not in Defines');
-  const sip = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 's-ip'));
-  assert.ok(formulas.includes(`AND(COUNTA($A2:$${W.colName(RS.CM_COLUMNS.length - 1)}2)>0,LEN(TRIM(${sip}2))=0)`), 'a required field left empty on a used row');
-  const pot = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'p-option-type'));
-  assert.ok(formulas.includes(`AND(LEN(TRIM(${pot}2))>0,NOT(OR(UPPER(TRIM($${pt}2))="ICMP",UPPER(TRIM($${pt}2))="IPV6")))`), 'an option on a protocol other than ICMP and IPV6');
-  const pr = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'priority'));
-  assert.ok(!formulas.some((f) => f.startsWith(`AND(COUNTA`) && f.includes(`LEN(TRIM(${pr}2))=0`)), 'priority may stay empty');
+  const pt = W.colName(SC.findIndex((c) => c.id === 'p-type'));
+  assert.ok(formulas.includes(`AND(LEN(TRIM(${pt}${DR}))>0,COUNTIF(NA_p_type,TRIM(${pt}${DR}))=0)`), 'an enum not in Defines');
+  const sip = W.colName(SC.findIndex((c) => c.id === 's-ip'));
+  assert.ok(formulas.includes(`AND(COUNTA($A${DR}:$${W.colName(RS.CM_COLUMNS.length - 1)}${DR})>0,LEN(TRIM(${sip}${DR}))=0)`), 'a required field left empty on a used row');
+  const pot = W.colName(SC.findIndex((c) => c.id === 'p-option-type'));
+  assert.ok(formulas.includes(`AND(LEN(TRIM(${pot}${DR}))>0,NOT(OR(UPPER(TRIM($${pt}${DR}))="ICMP",UPPER(TRIM($${pt}${DR}))="IPV6")))`), 'an option on a protocol other than ICMP and IPV6');
+  const pr = W.colName(SC.findIndex((c) => c.id === 'priority'));
+  assert.ok(!formulas.some((f) => f.startsWith(`AND(COUNTA`) && f.includes(`LEN(TRIM(${pr}${DR}))=0`)), 'priority may stay empty');
   for (const f of formulas) assert.ok(!/[\u0080-￿]/.test(f) && !ROWS.some((r) => Object.values(r).some((v) => v.length > 3 && f.includes(v))), 'no model text in a formula');
   // the nat_rules warnings: ports only for DNAT, an SNAT's nat-ip may stay empty
   const natF = S.sheetWarnings('nat_rules', 5001).map((w) => w.formula);
-  const nt = W.colName(RS.NAT_COLUMNS.findIndex((c) => c.id === 'nat-type'));
-  assert.ok(natF.some((f) => f.includes(`NOT(UPPER(TRIM($${nt}2))="SNAT")`)));
+  const nt = W.colName(S.sheetColumns('nat_rules').findIndex((c) => c.id === 'nat-type'));
+  assert.ok(natF.some((f) => f.includes(`NOT(UPPER(TRIM($${nt}${DR}))="SNAT")`)));
   // notes, the Legend sheet with examples, the id column's note
   const legend = p.get('xl/worksheets/sheet3.xml');
   for (const c of RS.CM_COLUMNS) assert.ok(legend.includes(W.ooxmlText(RS.LEGEND_EXAMPLES.communication_matrix[c.id])), `example of ${c.id}`);
@@ -979,7 +991,7 @@ test('the .xlsm embeds bugfix\'s checks module (model/ruleset-vba.ts) for both r
   }
 });
 
-test('a plan becomes the editor draft\'s updates and appends (one draft step), or nothing at all', () => {
+test('a plan becomes the editor draft\'s updates, appends and deletions (one draft step), or nothing at all', () => {
   const G = load('model/grid-draft.js');
   const GC = load('model/grid-columns.js');
   const kind = 'communication_matrix';
@@ -990,35 +1002,58 @@ test('a plan becomes the editor draft\'s updates and appends (one draft step), o
   edited[1][col('d-port')] = '5433';
   edited[2][col('Comment')] = '';
   const blank = exp.rows[0].slice(0, -1).concat(['']);
+  blank[col('d-port')] = '22';
   blank[col('description')] = 'a new row';
   const plan = IP.planRulesetImport('fw-1', ROWS, tableOf(edited.concat([blank])));
-  const u = IP.planUpdates(plan);
+  assert.deepEqual(plan.entries.map((e) => e.kind), ['unchanged', 'changed', 'unchanged', 'new']);
+  // nothing chosen: nothing changes
+  assert.deepEqual(IP.planEdits(plan, ROWS, { rows: new Map() }), { updates: [], appended: [], deleted: [], deletedIds: [] });
+  const u = IP.planEdits(plan, ROWS, IP.bulkChoices(plan, 'apply-all'));
   assert.ok(!u.error, u.error);
-  assert.deepEqual(u.updates, [{ id: 'cm-2', col: 'd-port', value: '5433' }].concat(ROWS[2].Comment ? [{ id: 'cm-7', col: 'Comment', value: '' }] : []));
+  assert.deepEqual(u.updates, [{ index: 1, id: 'cm-2', col: 'd-port', value: '5433' }]);
   assert.equal(u.appended.length, 1);
   assert.equal(u.appended[0].description, 'a new row');
   assert.ok(!('id' in u.appended[0]), 'new ids are the editor\'s, never the file\'s');
+  // per cell: keep the device's value
+  const keep = IP.bulkChoices(plan, 'apply-all');
+  keep.rows.set(1, { take: true, cells: { 'd-port': false } });
+  assert.deepEqual(IP.planEdits(plan, ROWS, keep).updates, []);
   // onto the editor's draft: one step, undoable, the model untouched until Apply
   const draft = new G.Draft(GC.specOf(kind), ROWS.map((r) => ({ id: r.id, cells: Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'id')) })), [], null);
   const before = JSON.stringify(draft.rows);
-  draft.applyUpdates(u.updates, u.appended);
+  draft.applyUpdates(u.updates, u.appended, u.deletedIds);
   assert.equal(draft.rows.length, 4);
   assert.equal(draft.rows[1].cells['d-port'], '5433');
   assert.match(draft.rows[3].id, /^cm-\d+$/);
   assert.ok(!ROWS.some((r) => r.id === draft.rows[3].id));
   assert.ok(draft.undo());
   assert.equal(JSON.stringify(draft.rows), before, 'one draft step');
+  // Delete not in the file: a file without cm-7; the deletion goes in the same draft step
+  const short = IP.planRulesetImport('fw-1', ROWS, tableOf(edited.slice(0, 2)));
+  const del = IP.planEdits(short, ROWS, IP.bulkChoices(short, 'delete-missing', IP.bulkChoices(short, 'update-changed')));
+  assert.deepEqual([del.deleted, del.deletedIds, del.updates.length], [[2], ['cm-7'], 1]);
+  draft.applyUpdates(del.updates, del.appended, del.deletedIds);
+  assert.deepEqual(draft.rows.map((r) => r.id), ['cm-1', 'cm-2']);
+  assert.ok(draft.undo());
+  assert.equal(JSON.stringify(draft.rows), before);
+  assert.deepEqual(IP.updatedRows(short, ROWS, IP.bulkChoices(short, 'delete-missing'), () => []).map((r) => r.id), ['cm-1', 'cm-2']);
   // anything blocking: nothing at all
   const bad = edited.map((r) => r.slice());
   bad[0][col('d-port')] = '-1';
-  assert.match(IP.planUpdates(IP.planRulesetImport('fw-1', ROWS, tableOf(bad))).error, /has errors: nothing is imported/);
+  const badPlan = IP.planRulesetImport('fw-1', ROWS, tableOf(bad));
+  assert.match(IP.planEdits(badPlan, ROWS, IP.bulkChoices(badPlan, 'apply-all')).error, /has errors: nothing is imported/);
+  // a stale row is taken only when chosen: the file wins
   const moved = ROWS.map((r) => (r.id === 'cm-2' ? { ...r, description: 'changed in the model' } : r));
   const stale = IP.planRulesetImport('fw-1', moved, tableOf(edited));
-  assert.match(IP.planUpdates(stale).error, /conflict \(stale\)/);
-  assert.deepEqual(IP.planUpdates(stale, { takeFile: new Set(['cm-2']) }).updates.filter((x) => x.id === 'cm-2').map((x) => x.col).sort(), ['d-port', 'description'].sort(), 'taking the file\'s row restores its text');
+  assert.deepEqual(IP.planEdits(stale, moved, IP.bulkChoices(stale, 'apply-all')).updates, []);
+  const take = { rows: new Map([[1, { take: true }]]) };
+  assert.deepEqual(IP.planEdits(stale, moved, take).updates.map((x) => x.col).sort(), ['d-port', 'description'].sort(), 'taking the file\'s row restores its text');
+  // an ambiguous row needs a pair or "as new"; one rule takes one file row
   const tmpl = IP.planRulesetImport('fw-1', ROWS, tableOf(exp.rows.map((r) => r.slice(0, -1)), exp.header.slice(0, -1)));
-  assert.match(IP.planUpdates(tmpl).error, /no netatlas-id column/);
-  assert.equal(IP.planUpdates(tmpl, { appendUnmatched: true }).appended.length, 3);
+  assert.match(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true }]]) }).error, /Line \d+ is ambiguous: pair it with a rule or add it as new/);
+  assert.equal(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true, asNew: true }]]) }).appended.length, 1);
+  assert.deepEqual(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true, pair: 1 }], [1, { take: true, pair: 0 }]]) }).updates, []);
+  assert.match(IP.planEdits(tmpl, ROWS, { rows: new Map([[0, { take: true, pair: 1 }], [1, { take: true, pair: 1 }]]) }).error, /would both update rule cm-2: choose one/);
 });
 
 test('Replace all: the file\'s rows in its order, matched ids kept, new ids given; never from a selection', () => {
@@ -1029,7 +1064,10 @@ test('Replace all: the file\'s rows in its order, matched ids kept, new ids give
   const blank = exp.rows[0].slice(0, -1).concat(['']);
   const plan = IP.planRulesetImport('fw-1', withRel, tableOf([exp.rows[2], blank, exp.rows[0]]));
   const rows = IP.replaceAllRows(plan, withRel, (n) => RS.nextIds(kind, ROWS.map((r) => r.id), n));
-  assert.deepEqual(rows.map((r) => r.id), ['cm-7', 'cm-8', 'cm-1'], 'file order; cm-2 is gone only because Replace all was chosen');
+  // the blank-id row is cm-1's text: cm-1 is taken by its id, so it matches its twin cm-2 by the key and keeps that id
+  assert.deepEqual(rows.map((r) => r.id), ['cm-7', 'cm-2', 'cm-1'], 'file order, matched ids kept');
+  const fresh = IP.replaceAllRows(IP.planRulesetImport('fw-1', withRel, tableOf([exp.rows[2], blank.map((v, c) => (exp.header[c] === 'd-port' ? '5433' : v)), exp.rows[0]])), withRel, (n) => RS.nextIds(kind, ROWS.map((r) => r.id), n));
+  assert.deepEqual(fresh.map((r) => r.id), ['cm-7', 'cm-8', 'cm-1'], 'a new rule gets a new id; cm-2 is gone only because Replace all was chosen');
   assert.equal(rows[0].relation, 'rel-1', 'keys outside the contract are kept');
   const sel = S.rulesetTable({ kind, device: 'fw-1', rows: ROWS.slice(0, 1), selectionOf: 3 });
   assert.match(IP.replaceAllRows(IP.planRulesetImport('fw-1', ROWS, tableOf(sel.rows, sel.header)), ROWS, () => []).error, /selection never replaces/);
@@ -1048,7 +1086,7 @@ test('the exchange panel\'s pure parts: file names, formats, a marked selection,
   const xlsm = E.exportFile(host, 'xlsm', null);
   assert.equal(xlsm.blob.type, 'application/vnd.ms-excel.sheet.macroenabled.12');
   assert.equal((await S.importRulesetXlsx(new Uint8Array(await xlsm.blob.arrayBuffer()))).macros, true);
-  assert.match(E.FORMAT_TEXT.xlsm.hint, /blocks macros/);
+  assert.match(E.FORMAT_TEXT.xlsm.hint, /blocks the macros of a downloaded file: right-click the file, Properties, tick Unblock, then open it and click Enable Content/);
   assert.match(E.FORMAT_TEXT.xlsm.hint, /use \.xlsx .* or CSV/);
   // the plan as the editor's RulePlan: missing rows are not "removed" (an update keeps them)
   const exp = S.rulesetTable({ kind: 'communication_matrix', device: 'fw-1', rows: ROWS });
@@ -1060,7 +1098,7 @@ test('the exchange panel\'s pure parts: file names, formats, a marked selection,
   assert.deepEqual(rp.rows.map((r) => [r.id, r.status]), [['cm-1', 'changed'], ['cm-2', 'conflict']]);
   assert.match(rp.rows[1].note, /line 4 · has errors · s-ip: a bare address/);
   assert.equal(rp.counts.removed, 0);
-  assert.deepEqual(plan.missing, ['cm-7']);
+  assert.deepEqual(plan.entries.filter((e) => e.kind === 'missing').map((e) => e.id), ['cm-7'], 'the invalid cm-2 is in the file: only cm-7 is not');
 });
 
 /**
@@ -1078,7 +1116,8 @@ function evalSheetFormula(formula, cells, lists) {
     return false;
   };
   const ref = () => {
-    const m = /^\$?([A-Z]{1,3})\$?2(?::\$?([A-Z]{1,3})\$?2)?/.exec(formula.slice(i));
+    const DR = S.SHEET_ROWS.data;
+    const m = new RegExp(`^\\$?([A-Z]{1,3})\\$?${DR}(?::\\$?([A-Z]{1,3})\\$?${DR})?`).exec(formula.slice(i));
     if (!m) return null;
     i += m[0].length;
     return m[2] ? { range: [m[1], m[2]] } : { cell: m[1] };
@@ -1154,7 +1193,7 @@ function evalSheetFormula(formula, cells, lists) {
 
 test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the code only with 43) agree with the contract', () => {
   const kind = 'communication_matrix';
-  const cols = RS.COLUMNS[kind];
+  const cols = S.sheetColumns(kind);
   const letter = (id) => W.colName(cols.findIndex((c) => c.id === id));
   const warnings = S.sheetWarnings(kind, 10);
   const lists = Object.fromEntries(cols.filter((c) => c.kind === 'enum').map((c) => [S.definesName(c.id), [...c.values]]));
@@ -1170,7 +1209,8 @@ test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the cod
         const problems = RS.rowProblems(kind, row);
         for (const id of ['p-option-type', 'p-option-code']) {
           const x = letter(id);
-          const flagged = warnings.filter((w) => w.sqref.startsWith(x + '2:')).some((w) => evalSheetFormula(w.formula, cells, lists));
+          // the grammar formulas (IF(...), model/sheet-formulas.ts) are not this evaluator's: check:office evaluates them in LibreOffice
+          const flagged = warnings.filter((w) => w.sqref.startsWith(x + S.SHEET_ROWS.data + ':') && !w.formula.startsWith('IF(')).some((w) => evalSheetFormula(w.formula, cells, lists));
           const contract = problems.some((pr) => pr.column === id);
           assert.equal(flagged, contract, `${id} with p-type ${p}, p-option-type "${t}", p-option-code "${code}": workbook ${flagged}, contract ${contract} (${problems.filter((pr) => pr.column === id).map((pr) => pr.message).join('; ')})`);
           pairs++;
