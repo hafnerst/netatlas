@@ -27,17 +27,16 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
   }
   check('every visible control of the Edit tab has an accessible name (a label, aria-label or aria-labelledby): devices with their cards open, a link, a relation, a network, a group', seen > 100 && !missing.length, `${missing.length} of ${seen}: ${missing.slice(0, 4).join(' | ')}`);
 
-  // what a person sees as notes in a freshly opened device form: no field hint (a hint belongs to the ⓘ, to a field in
-  // use or to an error), and the other notes (sentences of a section, "Used by", counts) stay within today's number:
-  // this check only ever tightens, so a hint cannot come back unnoticed
+  // what a person sees as notes in a freshly opened device form: nothing (hints belong to the ⓘ, the rest is folded), so
+  // that neither a hint nor a paragraph comes back unnoticed
   app.select('device:hq-rtr1');
   await tick();
   if (doc.activeElement && doc.activeElement !== doc.body) (doc.activeElement as HTMLElement).blur();
   const notes = visibleNotes();
   const fieldHints = notes.filter((h) => h.matches('.field > .help') && !(h.parentElement as HTMLElement).classList.contains('invalid'));
   check(
-    'a freshly opened device form shows no field hint, and no more than 33 other notes (the number of today, it only goes down; the ⓘ and the field in use show hints)',
-    fieldHints.length === 0 && notes.length - fieldHints.length <= 33,
+    'a freshly opened device form shows no field hint and no other note (they are in folded categories, behind an ⓘ or at a field in use)',
+    fieldHints.length === 0 && notes.length === 0,
     `${fieldHints.length} field hints: ${fieldHints.slice(0, 3).map((h) => (h.textContent || '').slice(0, 40)).join(' | ')}; ${notes.length - fieldHints.length} other notes`,
   );
 
@@ -140,6 +139,6 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
 
   // the sections of a form are headings (screen-reader navigation by heading)
   const groups = Array.prototype.slice.call(side.querySelectorAll('.inspector [data-group]')) as HTMLElement[];
-  const noHeading = groups.filter((g) => !g.querySelector(':scope > h4, :scope > h5, :scope > .fold-head > h4, :scope > summary [role="heading"]')).map((g) => g.getAttribute('data-group'));
+  const noHeading = groups.filter((g) => !g.querySelector(':scope > h4, :scope > h5, :scope > .fold-head > h4, :scope > summary [role="heading"], :scope > .vpn-line > [role="heading"]')).map((g) => g.getAttribute('data-group'));
   check('every section of the Edit tab has a heading as its title (h4; h5 inside an interface card)', groups.length > 3 && !noHeading.length, noHeading.join(', '));
 }

@@ -85,11 +85,11 @@ export async function notesVisible(ctx: SelfTestContext): Promise<void> {
   await tick();
   const fold = q('#side-body [data-group="identity"] details[data-group="id-more"]') as HTMLDetailsElement | null;
   const note = (app.mdoc && app.mdoc.text(['devices', 0, 'description'])) || '';
-  check('in the device form Notes belong to Identity (its “Hostname, group, notes, link” line), whose summary shows the note (the device has one)', !!fold && !!fold.querySelector('[data-group="notes"] textarea') && !!note && (fold.querySelector(':scope > summary')!.textContent || '').indexOf(note.split('\n')[0].slice(0, 20)) >= 0, fold ? fold.querySelector(':scope > summary')!.textContent || '' : 'no line');
+  check('in the device form Notes belong to Identity (its “Hostname, group, notes, link” line), whose summary shows the note (the device has one)', !!fold && !!fold.querySelector('[data-part="notes"] textarea') && !!note && (fold.querySelector(':scope > summary')!.textContent || '').indexOf(note.split('\n')[0].slice(0, 20)) >= 0, fold ? fold.querySelector(':scope > summary')!.textContent || '' : 'no line');
   app.select('device:b');
   await tick();
   const foldB = q('#side-body [data-group="identity"] details[data-group="id-more"]') as HTMLDetailsElement | null;
-  check('… and without one the line is folded and says no note', !!foldB && !foldB.open && !(foldB.querySelector('[data-group="notes"] textarea') as HTMLTextAreaElement).value);
+  check('… and without one the line is folded and says no note', !!foldB && !foldB.open && !(foldB.querySelector('[data-part="notes"] textarea') as HTMLTextAreaElement).value);
   const more = q('#side-body [data-group="more"]');
   check('the form group is called Attributes and its hint says that an address is drawn on the diagram', !!more && /^Attributes/.test((more.querySelector('h4') as Element).textContent || '') && /drawn on the diagram/.test(more.textContent || ''), more ? (more.querySelector('h4') as Element).textContent || '' : 'none');
   // Kind name only with the kind Other

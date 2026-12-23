@@ -231,7 +231,7 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
     );
     {
       // the group: a field in Identity's fold line, on every device; Port placement folds unless a port key is set
-      const loc = q('#side-body [data-group="location"]') as HTMLElement | null;
+      const loc = q('#side-body [data-part="location"]') as HTMLElement | null;
       check(
         'the group field is in Identity and "Port placement" holds the tier, "Ports on" and the own port but not the group',
         !!loc && !!loc.closest('[data-group="identity"]') && !!loc.querySelector('[data-p$=\'"group"]\']') && !section()!.querySelector('[data-p$=\'"group"]\']') && !!section()!.querySelector('[data-p$=\'"tier"]\']') && !/ no group/.test(sum0),

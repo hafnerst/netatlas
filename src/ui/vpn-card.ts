@@ -193,7 +193,7 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   if (!on) {
     return el(d, 'section', { class: 'card vpn-card vpn-off', 'data-group': 'vpn' }, [
       el(d, 'div', { class: 'vpn-line' }, [
-        el(d, 'span', { class: 'card-title' }, [name]),
+        el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [name]),
         el(d, 'span', { class: 'help small' }, [o.builtIn ? '' : 'Not in the configuration']),
         el(d, 'button', { type: 'button', class: 'feat-tog small', role: 'switch', 'aria-checked': 'false', 'aria-label': `${name} on ${o.device}: off`, 'data-act': 'add-block', 'data-p': J(o.path), 'data-what': 'VPN' }, [knob, 'Off']),
       ]),
@@ -223,7 +223,7 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   const sum = [label(techs, tech), label(VPN_OPERATIONS, op)].filter((x) => !!x).join(' · ');
   const card = el(d, 'details', { class: 'card svc-fold vpn-card', 'data-group': 'vpn', 'data-card': 'grp|vpn' }, [
     el(d, 'summary', {}, [
-      el(d, 'span', { class: 'card-title' }, [sum ? `${name} · ${sum}` : name]),
+      el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [sum ? `${name} · ${sum}` : name]),
       o.builtIn
         ? el(d, 'span', { class: 'help small' }, ['built in'])
         : el(d, 'button', { type: 'button', class: 'feat-tog small on', role: 'switch', 'aria-checked': 'true', 'aria-label': `${name} on ${o.device}: on`, 'data-act': 'remove-service', 'data-svc': 'vpn', 'data-index': String(o.devIndex), title: 'Turn the VPN off: its configuration is removed (Ctrl+Z brings it back)' }, [knob, 'On']),
