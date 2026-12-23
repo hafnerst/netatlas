@@ -41,6 +41,7 @@ const E = load('ui/ruleset-exchange.js');
 const S = load('model/ruleset-sheets.js');
 const IP = load('model/ruleset-import-plan.js');
 const RS = load('model/ruleset.js');
+const G = load('model/column-groups.js');
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -85,17 +86,28 @@ Sub Main
   Dim doc As Object
   doc = StarDesktop.loadComponentFromURL(ConvertToURL(Environ("NA_FILE")), "_blank", 0, args())
   NALog "opened"
+  REM the status cell after opening: Workbook_Open writes "active" when the macros run (LibreOffice raises it just after the load returns)
+  Wait 3000
+  NALog "status|" & doc.NamedRanges.getByName("NA_Status").getReferredCells().getString()
   NALog "libraries " & Join(doc.BasicLibraries.getElementNames(), ",")
   NALog "modules " & Join(doc.BasicLibraries.getByName("VBAProject").getElementNames(), ",")
   Dim sh As Object
   sh = doc.Sheets.getByName(kind)
-  Dim items, i As Integer, parts, c As Integer, lastCol As Integer, k As Integer, hr As Integer
-  hr = 0
+  Dim items, i As Integer, parts, c As Integer, lastCol As Integer, k As Integer, hr As Integer, r As Integer, first
+  REM the header row: the first of rows 1-5 that holds the first probe's column id (the export's is row 2, below the band)
+  first = Split(Split(probes, ";")(0), "|")(0)
+  hr = -1
+  For r = 0 To 4
+    For k = 0 To 63
+      If hr < 0 And sh.getCellByPosition(k, r).getString() = first Then hr = r
+    Next k
+  Next r
+  NALog "header-row " & (hr + 1)
   If Environ("NA_BAND") = "1" Then
-    REM the layout with a band row above the header: the macro must find the header in row 2
+    REM one more row of one's own above the band: the macro must still find the header (now row 3)
     sh.Rows.insertByIndex(0, 1)
-    sh.getCellByPosition(0, 0).setString("NetAtlas band row")
-    hr = 1
+    sh.getCellByPosition(0, 0).setString("A row of one's own")
+    hr = hr + 1
   End If
   lastCol = 0
   Do While sh.getCellByPosition(lastCol, hr).getString() <> ""
@@ -207,6 +219,12 @@ async function main() {
       const prot = [...t.matchAll(/<table:table table:name="([^"]+)"[^>]*table:protected="true"/g)].map((m) => m[1]);
       check(`${x.name}: Defines and Legend protected`, prot.includes('Defines') && prot.includes('Legend'), prot.join(','));
       check(`${x.name}: Text number formats`, /<number:text-style /.test(t));
+      // the layout (DECISIONS-RS-UX D6, D11): the band's merged group cells in row 1, the header in row 2, the status cell
+      const groups = G.COLUMN_GROUPS[x.kind].filter((g) => g.columns.length > 1).length;
+      const spans = (t.match(/table:number-columns-spanned="[2-9]"/g) || []).length;
+      check(`${x.name}: the column groups' band survives (merged cells)`, spans >= groups, `${spans} merged, ${groups} groups`);
+      const status = x.f === 'xlsm' ? S.STATUS_TEXT.macrosOff : S.STATUS_TEXT.xlsx;
+      check(`${x.name}: the status cell and its name NA_Status`, t.includes(status) && /<table:named-range table:name="NA_Status"/.test(t));
       if (x.f === 'xlsm') check(`${x.name}: the VBA modules imported (Option VBASupport)`, t.includes('NetAtlasChecks') && /Option VBASupport 1/.test(t));
     }
   }
@@ -280,6 +298,8 @@ async function main() {
         check(`macro ${kind} ${label}: the workbook opens with its VBA project and NetAtlasCheckAll runs`, !r.timeout && ran, r.timeout ? 'timed out' : log.split('\n').find((l) => l.startsWith('error')) || '');
         const mods = (log.match(/^modules (.*)$/m) || ['', ''])[1];
         check(`macro ${kind}: the modules NetAtlasChecks and NetAtlasSheet are in the document`, /NetAtlasChecks/.test(mods) && /NetAtlasSheet/.test(mods), mods);
+        const status = (log.match(/^status\|(.*)$/m) || ['', '(no status line)'])[1];
+        check(`macro ${kind}: Workbook_Open marks the status cell active`, status === S.STATUS_TEXT.active, status.slice(0, 80));
         for (const [col, row, value, want, re] of probes[kind]) {
           const line = log.split('\n').find((l) => l.startsWith(`probe|${col}|${row}|`));
           const [, , , back, text] = line ? line.split('|') : [];
@@ -288,18 +308,18 @@ async function main() {
         }
       }
     }
-    // the layout with a band row above the header (the header in row 2): the macro finds it by the column ids
+    // one more row above the band (the header in row 3): the macro still finds it by the column ids
     {
       const out = join(dir, 'macro-band.txt');
       const kind = 'communication_matrix';
       const r = await office(['macro:///Standard.Module1.Main'], 120, { NA_OUT: out, NA_FILE: join(dir, `edge1-${kind}.xlsm`), NA_KIND: kind, NA_HIDDEN: '0', NA_BAND: '1', NA_PROBES: probes[kind].map((p) => `${p[0]}|${p[1]}|${p[2]}`).join(';') });
       const log = existsSync(out) ? readFileSync(out, 'utf8') : '';
-      check('macro with a band row above the header: NetAtlasCheckAll runs', !r.timeout && /\nran-checkall\n/.test(log), log.split('\n').find((l) => l.startsWith('error')) || '');
+      check("macro with a row of one's own above the band: NetAtlasCheckAll runs", !r.timeout && /\nran-checkall\n/.test(log), log.split('\n').find((l) => l.startsWith('error')) || '');
       for (const [col, row, value, want, re] of probes[kind]) {
         const line = log.split('\n').find((l) => l.startsWith(`probe|${col}|${row}|`));
         const [, , , back, text] = line ? line.split('|') : [];
         const ok = want === 'none' ? back === 'FFFFFFFF' && !text : back === ERR && re.test(text || '');
-        check(`macro, band row: ${col} = "${value}" ${want === 'none' ? 'stays unmarked' : 'gets the error fill and a note'}`, ok, line ? `fill ${back}` : 'no probe line');
+        check(`macro, extra row above the band: ${col} = "${value}" ${want === 'none' ? 'stays unmarked' : 'gets the error fill and a note'}`, ok, line ? `fill ${back}` : 'no probe line');
       }
     }
     // Worksheet_Change: LibreOffice raises it for edits in its own UI, not for cells written through the API
