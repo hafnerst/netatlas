@@ -22,7 +22,7 @@ export async function rulesetHostlist(ctx: SelfTestContext): Promise<void> {
   await tick(60);
   const fixes = all('#modal .rs-fix');
   check('a rule that writes shop where the list writes SHOP is marked: a warning on the cell and a one-click Fix', fixes.length >= 1 && !!(fixes[0].closest('.rs-cell') as HTMLElement).className.match(/rs-warn/), String(fixes.length));
-  check('the toolbar has few buttons: Add rule, Undo, Redo, Import, Export, Edit hosts, Columns, ⋯ (no Duplicate or Delete until rows are selected)', !!btn('insert') && /Add rule/.test(btn('insert').textContent || '') && (q('#modal .rs-selbar') as HTMLElement).hidden === true, '');
+  check('the toolbar has few buttons: Add rule, Undo, Redo, Import, Export, Hosts…, Columns, ⋯ (no Duplicate or Delete until rows are selected)', !!btn('insert') && /Add rule/.test(btn('insert').textContent || '') && (q('#modal .rs-selbar') as HTMLElement).hidden === true, '');
 
   // Hosts…: the list beside the table; SHOP is a list entry with the rules that use it; an edit is a draft step
   btn('hosts').click();
