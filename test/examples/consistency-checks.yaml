@@ -265,7 +265,7 @@ devices:
     type: switch
     settings:
       management: {ssh: true}                                 # management-in-band: no management.vrf
-                                                              # secure-off-not-stated: nobody states Telnet, HTTP, CDP …
+      # secure-off-not-stated: nobody states Telnet, HTTP, CDP …
       users: {lockout_attempts: 0, lockout_time: 60}          # setting-no-effect: no lockout, yet a lockout time
       logging: {ntp: true}                                    # feature-incomplete: NTP on without a server
       crypto: {fips_mode: true, ssh_kex: [curve25519-sha256]} # fips-algorithms: a key exchange FIPS doesn't approve
