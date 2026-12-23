@@ -56,7 +56,7 @@ test('Supports Layer 3: the checkbox, the protocols disabled with their reason o
     assert.equal(await page.eval(`netatlas.exportText()`), yamlBefore, 'OSPF is not enabled on a Layer 2 switch');
     assert.match(await page.eval(`document.querySelector('#toast').textContent`), /^Requires Layer 3: acc-sw is a Layer 2 switch/);
     // the command palette's Enable a protocol: the same reason
-    assert.equal(await page.eval(`netatlas.protocolTargetBlocked()`), 'Requires Layer 3: acc-sw is a Layer 2 switch (tick Supports Layer 3 in its Edit tab first)');
+    assert.equal(await page.eval(`netatlas.protocolTargetBlocked()`), 'Requires Layer 3: acc-sw is a Layer 2 switch (make it a Layer 3 switch in its Edit tab first)');
     // an OSPF relation: no Layer 2 switch offered as an endpoint, and why
     const rel = await page.eval(`netatlas.session.model.relations.find((r) => r.protocol === 'ospf').id`);
     await edit(page, 'relation:' + rel);

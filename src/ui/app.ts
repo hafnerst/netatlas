@@ -1458,9 +1458,17 @@ export class App {
     this.$('tooltip').hidden = true;
     this.showTab('edit');
     const inp = Array.prototype.find.call(this.$('side-body').querySelectorAll('[data-doc-list] input[data-t="doc-link"]'), (i: HTMLInputElement) => i.value === '') as HTMLInputElement | undefined;
-    if (!inp) return;
-    inp.focus();
-    if (typeof inp.scrollIntoView === 'function') inp.scrollIntoView({ block: 'nearest' });
+    if (inp) this.focusInForm(inp);
+  }
+
+  /**
+   * The keyboard in a control of the Edit form: a closed fold refuses the focus silently, so the folds around the
+   * control open first. They stay open on the next render, as if the person had opened them: they asked for the field.
+   */
+  private focusInForm(control: HTMLElement, block: ScrollLogicalPosition = 'nearest'): void {
+    for (let f = control.closest('details'); f; f = f.parentElement ? f.parentElement.closest('details') : null) f.open = true;
+    control.focus();
+    if (typeof control.scrollIntoView === 'function') control.scrollIntoView({ block });
   }
 
   /** Select from the diagram, search or details links. */
@@ -2131,10 +2139,7 @@ export class App {
     const at = d.issuePath(is);
     if (at && at.length) {
       const field = this.$('side-body').querySelector(`[data-p='${JSON.stringify(at)}']`) as HTMLElement | null;
-      if (field && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName) && !(field as HTMLInputElement).disabled) {
-        field.focus();
-        if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'nearest' });
-      }
+      if (field && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName) && !(field as HTMLInputElement).disabled) this.focusInForm(field);
     }
   }
 
@@ -3627,7 +3632,7 @@ export class App {
     if (!sel || sel.indexOf('device:') !== 0) return 'Select a device first';
     const d = s.model.index.devices.get(sel.slice(7));
     if (!d) return 'Select a device first';
-    if (isLayer2Switch(d)) return `Requires Layer 3: ${d.id} is a Layer 2 switch (tick Supports Layer 3 in its Edit tab first)`;
+    if (isLayer2Switch(d)) return `Requires Layer 3: ${d.id} is a Layer 2 switch (make it a Layer 3 switch in its Edit tab first)`;
     if (!capabilities(d).routingProtocols) return `${d.id} is not a Layer 3+ device: only ${ROUTING_PROTOCOL_TYPES.map((t) => deviceTypeInText(t, true)).join(', ')}, Layer 3 switches and VMs, and Layer 3 forwarder Systems run routing protocols`;
     return '';
   }
@@ -3638,10 +3643,7 @@ export class App {
     this.tab = 'edit';
     this.renderSide();
     const sel = this.doc.querySelector('#side-body select[data-t="enable-service"]') as HTMLSelectElement | null;
-    if (sel) {
-      if (typeof sel.scrollIntoView === 'function') sel.scrollIntoView({ block: 'center' });
-      sel.focus();
-    }
+    if (sel) this.focusInForm(sel, 'center');
   }
 
   /** The selected interface's entry in the document (path and kind), or why there is none. */
@@ -6430,7 +6432,7 @@ export class App {
         this.select('link:' + id);
         this.showTab('edit');
         const b = this.$('side-body').querySelector('[data-group="parts"] button, [data-group="parts"] select') as HTMLElement | null;
-        if (b) b.focus();
+        if (b) this.focusInForm(b);
       },
       restoreFocus: () => (this.doc.getElementById('canvas') as unknown as HTMLElement).focus(),
     });
