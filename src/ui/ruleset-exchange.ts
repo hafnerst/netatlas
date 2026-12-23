@@ -38,6 +38,11 @@ export interface ExchangeHost {
   write(rows: RulesetRow[], label: string): void;
   /** new row ids not used anywhere in the model */
   newIds(count: number): string[];
+  /**
+   * The editor's review (DECISIONS-RS-UX D7): the file's rows are handed to it and shown in its table, with the choices made
+   * there and applied to the draft. Without it the panel shows the plan itself and writes into the model (the older path).
+   */
+  review?: (table: ImportedTable, notes: string[]) => void;
 }
 
 export type ExportFormat = 'xlsx' | 'xlsm' | 'csv';
@@ -270,12 +275,17 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
     }
     const notes = r.notes.concat(r.table.mapped.length ? [`Columns read as: ${r.table.mapped.join(', ')}.`] : [], r.table.blank ? [`${plural(r.table.blank, 'blank row')} left out.`] : []);
     msg.textContent = notes.join(' ');
+    if (h.review) {
+      h.review(r.table, notes);
+      close('done', 'Review the rows of the file in the table: tick what to take, then Apply to the draft.');
+      return;
+    }
     show(planRulesetImport(h.device, h.rows(), r.table), problems);
   });
   return box;
 }
 
 /** The panel for the editor's Export… or Import… (RulesetEditorHost.exchange.panel). */
-export function exchangePanel(h: ExchangeHost, which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void): HTMLElement {
-  return which === 'export' ? exportPanel(h, selectedIds, close) : importPanel(h, close);
+export function exchangePanel(h: ExchangeHost, which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void, review?: ExchangeHost['review']): HTMLElement {
+  return which === 'export' ? exportPanel(h, selectedIds, close) : importPanel(review ? { ...h, review } : h, close);
 }

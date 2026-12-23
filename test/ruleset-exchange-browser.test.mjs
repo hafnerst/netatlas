@@ -71,7 +71,7 @@ async function importFile(page, path) {
   const { root: doc } = await page.cmd('DOM.getDocument', { depth: -1, pierce: true });
   const { nodeId } = await page.cmd('DOM.querySelector', { nodeId: doc.nodeId, selector: '#modal input[data-act="rs-import-file"]' });
   await page.cmd('DOM.setFileInputFiles', { nodeId, files: [path] });
-  await waitFor(page, `!!document.querySelector('#modal .rs-exchange-plan .rs-exchange-actions') || /\\S/.test(document.querySelector('#modal .rs-exchange-msg').textContent)`, 'the plan or a message');
+  await waitFor(page, `!!document.querySelector('#modal .rs-review-box') || (document.querySelector('#modal .rs-exchange-msg') && /\\S/.test(document.querySelector('#modal .rs-exchange-msg').textContent))`, 'the review or a message');
 }
 
 test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step, nothing on error', { skip, timeout: 240000 }, async () => {
@@ -125,22 +125,27 @@ test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step,
     writeFileSync(good, C.csvFile(h, edited.concat([fresh])));
     await openExchange(page, 'communication_matrix', 'import');
     await importFile(page, good);
-    const planText = await page.eval(`document.querySelector('#modal .rs-exchange-plan').textContent`);
-    assert.ok(planText.includes(`1 row changed, 1 row new, ${n - 1} rows unchanged`), planText);
-    await page.eval(`document.querySelector('#modal [data-act="rs-import-apply"]').click(), true`);
-    await waitFor(page, `!!document.querySelector('#modal[open] .rs-grid') && !document.querySelector('#modal .rs-exchange')`, 'the editor reopened');
+    // the review shows the file's rows in the table: one changed (old value struck through), one new, the rest unchanged (hidden)
+    const kinds = await page.eval(`[...document.querySelectorAll('#modal .rs-rv-row')].map((r) => r.dataset.kind).sort().join(',')`);
+    assert.equal(kinds, 'changed,new', kinds);
+    assert.ok(await page.eval(`!!document.querySelector('#modal .rs-rv-row[data-kind="changed"] s.rs-rv-old')`), 'the old value is struck through');
+    await page.eval(`[...document.querySelectorAll('#modal .rs-rv-bar button')].find((b) => /^Apply all/.test(b.textContent)).click(), true`);
+    await page.eval(`document.querySelector('#modal [data-act="rs-review-apply"]').click(), true`);
+    await page.settle(50);
+    assert.equal(await page.eval('netatlas.exportText()'), before, 'the review only changes the draft: the model is as it was');
+    await page.eval(`document.querySelector('#modal [data-rs="apply"]').click(), true`);
+    await waitFor(page, `!document.querySelector('#modal[open]')`, 'the editor closed after Apply');
     const after = await modelRows(page, 'communication_matrix');
     assert.equal(after.length, n + 1);
     assert.equal(after[target]['d-port'], edited[target][dport]);
     assert.equal(after[n].description, 'imported row');
     assert.match(after[n].id, /^cm-\d+$/);
     assert.ok(!rows.some((r) => r.id === after[n].id), 'a new id from the model');
-    await closeEditor(page);
     await page.eval('netatlas.undo(), true');
     await page.settle(50);
     assert.equal(await page.eval('netatlas.exportText()'), before, 'one Undo: the YAML is byte-identical');
 
-    // ---- a file with errors: the plan shows them, nothing is written
+    // ---- a file with errors: the review shows them, nothing can be applied
     const bad = table.rows.map((r) => r.slice());
     bad[0][dport] = '-1';
     bad[1][h.indexOf('s-ip')] = '10.0.0.1';
@@ -148,10 +153,9 @@ test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step,
     writeFileSync(badPath, C.csvFile(h, bad));
     await openExchange(page, 'communication_matrix', 'import');
     await importFile(page, badPath);
-    assert.match(await page.eval(`document.querySelector('#modal .rs-exchange-plan').textContent`), /2 rows with errors/);
-    await page.eval(`document.querySelector('#modal [data-act="rs-import-apply"]').click(), true`);
+    assert.equal(await page.eval(`document.querySelectorAll('#modal .rs-rv-row[data-kind="invalid"]').length`), 2, 'two rows with errors');
+    await page.eval(`document.querySelector('#modal [data-act="rs-review-apply"]').click(), true`);
     await page.settle(50);
-    assert.match(await page.eval(`document.querySelector('#modal .rs-exchange-msg').textContent`), /has errors: nothing is imported/);
     assert.equal(await page.eval('netatlas.exportText()'), before, 'nothing written');
     await closeEditor(page);
 
@@ -162,21 +166,17 @@ test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step,
     const changed = await page.eval('netatlas.exportText()');
     await openExchange(page, 'communication_matrix', 'import');
     await importFile(page, staleFile);
-    assert.match(await page.eval(`document.querySelector('#modal .rs-exchange-plan').textContent`), /1 conflict/);
-    // Import (Apply all) never takes a conflict: the stale row stays as NetAtlas has it
-    await page.eval(`document.querySelector('#modal [data-act="rs-import-apply"]').click(), true`);
-    await waitFor(page, `!!document.querySelector('#modal[open] .rs-grid') && !document.querySelector('#modal .rs-exchange')`, 'the editor reopened');
-    assert.equal((await modelRows(page, 'communication_matrix'))[target].description, 'changed in NetAtlas', 'a conflict is not taken unless chosen');
-    await closeEditor(page);
-    assert.equal(await page.eval('netatlas.exportText()'), changed, 'nothing written');
-    await openExchange(page, 'communication_matrix', 'import');
-    await importFile(page, staleFile);
-    await page.eval(`document.querySelector('#modal .rs-exchange-plan input[data-id]').click(), document.querySelector('#modal [data-act="rs-import-apply"]').click(), true`);
-    await waitFor(page, `!!document.querySelector('#modal[open] .rs-grid') && !document.querySelector('#modal .rs-exchange')`, 'the editor reopened');
+    assert.equal(await page.eval(`document.querySelectorAll('#modal .rs-rv-row[data-kind="conflict"]').length`), 1, 'one conflict');
+    // Apply all never takes a conflict: the stale row stays as NetAtlas has it (nothing ticked: the button is off)
+    await page.eval(`[...document.querySelectorAll('#modal .rs-rv-bar button')].find((b) => /^Apply all/.test(b.textContent)).click(), true`);
+    assert.equal(await page.eval(`document.querySelector('#modal [data-act="rs-review-apply"]').disabled`), true, 'a conflict is not taken unless chosen');
+    // choose it: tick the stale row, then Apply to the draft, then the editor's Apply
+    await page.eval(`document.querySelector('#modal .rs-rv-row[data-kind="conflict"] input[type="checkbox"]').click(), document.querySelector('#modal [data-act="rs-review-apply"]').click(), true`);
+    await page.eval(`document.querySelector('#modal [data-rs="apply"]').click(), true`);
+    await waitFor(page, `!document.querySelector('#modal[open]')`, 'the editor closed after Apply');
     const taken = await modelRows(page, 'communication_matrix');
     assert.equal(taken[target]['d-port'], edited[target][dport], "the file's version taken");
     assert.notEqual(taken[target].description, 'changed in NetAtlas');
-    await closeEditor(page);
     await page.eval('netatlas.undo(), true');
     await page.settle(50);
     assert.equal(await page.eval('netatlas.exportText()'), changed, 'one Undo');

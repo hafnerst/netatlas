@@ -143,6 +143,16 @@ export class Draft {
     return id;
   }
 
+  /** An empty row directly before `beforeId` (the first row when it is not found): its new id. */
+  insertBefore(beforeId: string): string {
+    const id = this.nextId();
+    const i = this.indexOf(beforeId);
+    const next = this.rows.slice();
+    next.splice(Math.max(0, i), 0, { id, cells: {} });
+    this.commit(next);
+    return id;
+  }
+
   /** Copies of the rows (each directly after its source, with a new id): the new ids in order. */
   duplicate(ids: readonly string[]): string[] {
     const set = new Set(ids);

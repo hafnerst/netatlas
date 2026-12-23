@@ -8,14 +8,20 @@ const C = load('model/grid-columns.js');
 const R = load('model/ruleset.js');
 const D = load('model/grid-draft.js');
 const P = load('model/grid-paste.js');
+const G = load('model/column-groups.js');
 
 const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: `cm-${i + 1}`, cells: { 'd-port': String(1000 + i), action: i % 2 ? 'DENY' : 'ACCEPT' } }));
 const col = (id) => C.MATRIX_SPEC.columns.find((c) => c.id === id);
 
 test('columns come from the contract module: ids, order, enums, legend, mono flags; the default set is decision 19\'s', () => {
-  assert.deepEqual(C.MATRIX_SPEC.columns.map((c) => c.id), ['id'].concat(R.columnIds('communication_matrix')));
-  assert.deepEqual(C.NAT_SPEC.columns.map((c) => c.id), ['id'].concat(R.columnIds('nat_rules')));
-  assert.deepEqual(C.MATRIX_SPEC.columns.filter((c) => c.core).map((c) => c.id), ['id', 's-host', 's-ip', 's-port', 'd-host', 'd-ip', 'd-port', 'p-type', 'dir', 'action', 'description'], 'decision 19’s columns, in the contract’s order');
+  // the display order is the column groups' (DECISIONS-RS-UX D6: Source, Destination, Protocol, Decision, Extras), the same columns as the contract's
+  const sameSet = (a, b) => assert.deepEqual(a.slice().sort(), b.slice().sort());
+  assert.deepEqual(C.MATRIX_SPEC.columns.map((c) => c.id), ['id'].concat(G.groupedColumns('communication_matrix')));
+  assert.deepEqual(C.NAT_SPEC.columns.map((c) => c.id), ['id'].concat(G.groupedColumns('nat_rules')));
+  sameSet(C.MATRIX_SPEC.columns.map((c) => c.id), ['id'].concat(R.columnIds('communication_matrix')));
+  sameSet(C.NAT_SPEC.columns.map((c) => c.id), ['id'].concat(R.columnIds('nat_rules')));
+  assert.ok(C.MATRIX_SPEC.columns.filter((c) => c.kind !== 'id').every((c) => c.group), 'every column is in a group');
+  assert.deepEqual(C.MATRIX_SPEC.columns.filter((c) => c.core).map((c) => c.id), ['id', 's-host', 's-ip', 's-port', 'd-host', 'd-ip', 'd-port', 'p-type', 'dir', 'action', 'description'], 'the Essentials preset: decision 19’s columns (every column is shown by default)');
   assert.ok(C.NAT_SPEC.columns.every((c) => c.core), 'a NAT ruleset shows every column');
   assert.deepEqual(col('action').values, R.ACTIONS);
   assert.equal(col('s-ip').mono, true);

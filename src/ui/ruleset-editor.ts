@@ -13,9 +13,16 @@
 import { GridColumn, RulesetSpec } from '../model/grid-columns';
 import { BulkOp, Draft, GridRow, Scope, ViewQuery, cellOf, planBulk, scopeIds, viewOf } from '../model/grid-draft';
 import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
+import { HostIndex, HostMark, HostRowList, RuleHost, HostCellChange, hostAddressCell, hostFromCell, hostIndex, hostMark, hostProblems, pairedAddressColumn } from '../model/host-list';
 import { HostEnv, HostList, HostPlan, AddrUse, Proposal, applyChanges, hostUsage, planAddress, planMatches, planRename, proposeMatches } from '../model/rule-hosts';
 import { planBetween } from '../model/rule-plan';
-import { LEGEND_EXAMPLES, RulesetDeviceCtx } from '../model/ruleset';
+import { ImportedTable } from '../model/ruleset-sheets';
+import { planRulesetImport } from '../model/ruleset-import-plan';
+import { renderReview } from './ruleset-review';
+import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
+import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetKind, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
+import { valueHelp } from '../model/ruleset-values';
+import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
 import { el } from './dom';
 import { renderPlan } from './plan-view';
@@ -48,20 +55,70 @@ export interface RulesetEditorHost {
   /** what the model says about a host name and an address (the hosts view) */
   hosts?: HostEnv;
   /**
+   * The model's host list (D2): the marks on host cells, picking a host fills its address, and the Edit hosts panel. The list is
+   * the model's, so a change to it writes into the model at once (one undo step each) and the editor opens again over the new
+   * rows: the panel needs a draft with no edits.
+   */
+  hostList?: {
+    hosts(): RuleHost[];
+    /** every other ruleset's rows (not this one's): the draft's stand in for them */
+    otherLists(): HostRowList[];
+    isReference(label: string): boolean;
+    ruleCount(name: string): number;
+    problem(at: number, next: RuleHost): string | null;
+    preview(name: string, next: RuleHost): HostCellChange[];
+    add(h: RuleHost): boolean;
+    /** change or delete (`next` null) a host; the rules changed, or null when refused */
+    set(name: string, next: RuleHost | null, updateRules: boolean): number | null;
+    suggestions(): Array<{ name: string; ip: string; device: string; iface: string }>;
+  };
+  /** open on this panel (after a host-list change reloaded the editor) */
+  startSheet?: 'hostlist';
+  /** a line to show when it opens (what the host-list change that reloaded it did) */
+  startMessage?: string;
+  /**
    * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX, XLSM). `panel` returns the element the editor shows in its
    * sheet area (one panel at a time, Esc closes it): it owns its own steps and calls `close('done', message)` when finished (the
    * panel closes, the message is announced) or `close('reload', message)` after writing rows into the model: the editor then closes
    * and the host opens it again over the new rows. Import… is offered only when the editor is not read only and the draft has no edits.
    */
-  exchange?: { panel(which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void): HTMLElement };
+  exchange?: { panel(which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void, review?: (table: ImportedTable, notes: string[]) => void): HTMLElement };
   /** write the rows as one model change; `label` is the undo step's name. `other`: the other ruleset's rows, when the hosts view changed it */
   apply(rows: GridRow[], label: string, other?: GridRow[]): void;
   dialog(opts: DialogOpts): Promise<string>;
 }
 
-type Sheet = 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'hosts' | 'exchange';
+type Sheet = 'hostlist' | 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'hosts' | 'exchange';
+
+/** 4312 as "4,312" (the count under the search). */
+const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
+
+/** The columns whose use depends on the row's protocol or NAT type (`applies` in model/ruleset.ts): the only ones worth asking about. */
+const APPLICABILITY = new Set(['p-option-type', 'p-option-code', 's-port', 'd-port', 'nat-port', 'translation-port']);
+
+const HIDDEN_KEY = 'netatlas.rs.hidden.';
+
+/** The columns this browser remembers as hidden for a kind of ruleset (none when nothing is remembered or storage is off). */
+function savedHidden(kind: string, columns: readonly GridColumn[]): string[] {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(HIDDEN_KEY + kind);
+    const v = raw ? JSON.parse(raw) : null;
+    const known = new Set(columns.filter((c) => c.kind !== 'id').map((c) => c.id));
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && known.has(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHidden(kind: string, hidden: ReadonlySet<string>): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(HIDDEN_KEY + kind, JSON.stringify(Array.from(hidden)));
+  } catch {
+    /* storage is off: the choice lasts until the editor closes */
+  }
+}
 
 class RulesetEditor {
   readonly draft: Draft;
@@ -82,15 +139,23 @@ class RulesetEditor {
   private banner: HTMLElement;
   private footer: HTMLElement;
   private buttons = new Map<string, HTMLButtonElement>();
+  private hostIxCache: HostIndex | null = null;
+  private moreMenu!: HTMLElement;
+  private moreButton!: HTMLButtonElement;
+  private selbar!: HTMLElement;
+  private selCount!: HTMLElement;
   private lastLive = '';
   private pending: { rows: string[][]; plan: ReturnType<typeof planPaste> } | null = null;
   private message = '';
 
   constructor(private readonly h: RulesetEditorHost) {
-    this.draft = new Draft(h.spec, h.rows, h.elsewhere, h.ctx);
-    this.twin = h.other ? new Draft(h.other.spec, h.other.rows, h.elsewhere, h.ctx) : null;
+    // the host marks follow the DRAFT: the index is built from the draft's rows (and the other rulesets'), not the model's
+    const ctx = h.ctx && h.hostList ? { ...h.ctx, hostProblems: (kind: RulesetKind, row: RulesetRow) => hostProblems(kind, row, this.hostIx()) } : h.ctx;
+    this.draft = new Draft(h.spec, h.rows, h.elsewhere, ctx);
+    this.twin = h.other ? new Draft(h.other.spec, h.other.rows, h.elsewhere, ctx) : null;
     this.twinErrors = this.twin ? this.twin.problemCounts().errors : 0;
-    for (const c of h.spec.columns) if (!c.core) this.hidden.add(c.id);
+    // every column is shown unless the person hid some on this browser (DECISIONS-RS-UX D5)
+    for (const id of savedHidden(h.spec.kind, h.spec.columns)) this.hidden.add(id);
     const d = h.doc;
     this.status = el(d, 'div', { class: 'rs-status' });
     this.counts = el(d, 'div', { class: 'rs-counts' });
@@ -109,6 +174,71 @@ class RulesetEditor {
     b.addEventListener('click', act);
     this.buttons.set(id, b);
     return b;
+  }
+
+  // ------------------------------------------------------------ the host list (D2, D4)
+
+  /** The index the marks read: the list, and how the rules (this draft's and the other rulesets') spell each host. */
+  private hostIx(): HostIndex {
+    const hl = this.h.hostList;
+    if (this.hostIxCache) return this.hostIxCache;
+    const kinds = (d: Draft): HostRowList => ({ kind: d.spec.kind, rows: d.rows.map((r) => asRulesetRow(r.id, r.cells)) });
+    const lists = (hl ? hl.otherLists() : []).concat([kinds(this.draft)]).concat(this.twin ? [kinds(this.twin)] : []);
+    this.hostIxCache = hostIndex(hl ? hl.hosts() : [], lists, hl ? (t) => hl.isReference(t) : undefined);
+    return this.hostIxCache;
+  }
+
+  private markFull(row: GridRow, col: string): HostMark | null {
+    if (!this.h.hostList || (col !== 's-host' && col !== 'd-host')) return null;
+    return hostMark(this.h.spec.kind, asRulesetRow(row.id, row.cells), col, this.hostIx());
+  }
+
+  private markOf(row: GridRow, col: string): { kind: 'listed' | 'warn' | 'plain'; fix?: string } | null {
+    const m = this.markFull(row, col);
+    if (!m) return null;
+    if (m.kind === 'listed') return { kind: 'listed' };
+    if (m.kind === 'plain') return { kind: 'plain' };
+    return { kind: 'warn', fix: m.fix ? `${m.message || 'Fix'}: set ${m.fix.column} to ${m.fix.value}` : undefined };
+  }
+
+  private fixMark(id: string, col: string): void {
+    const row = this.draft.rows.find((r) => r.id === id);
+    const m = row ? this.markFull(row, col) : null;
+    if (!row || !m || !m.fix) return;
+    if (this.h.readOnly) return this.say(this.h.readOnly);
+    this.draft.setCell(id, m.fix.column, m.fix.value);
+    this.update();
+    this.say(`${m.fix.column} of ${id} set to ${m.fix.value}`);
+  }
+
+  /** A host from the list was written in a host cell: its address goes into the empty address cell beside it. */
+  private fillAddress(id: string, col: string): void {
+    const hl = this.h.hostList;
+    const row = this.draft.rows.find((r) => r.id === id);
+    if (!hl || !row) return;
+    const kind = this.h.spec.kind;
+    const listed = hl.hosts().find((x) => x.name === cellOf(row, col));
+    if (!listed || !listed.ip) return;
+    const acol = pairedAddressColumn(kind, asRulesetRow(id, row.cells), col as 's-host' | 'd-host');
+    if (!acol || cellOf(row, acol)) return; // a different address is not overwritten: the cell's mark says so and offers the fix
+    const value = acol === 'nat-ip' ? (listed.ip.indexOf('/') < 0 || /\/32$/.test(listed.ip) ? listed.ip.replace(/\/32$/, '') : '') : hostAddressCell(listed.ip);
+    if (value) this.draft.setCell(id, acol, value);
+  }
+
+  private addHostOf(id: string, col: string): void {
+    const hl = this.h.hostList;
+    const row = this.draft.rows.find((r) => r.id === id);
+    if (!hl || !row) return;
+    if (this.edits() > 0) return this.say('Apply or discard the draft first: the host list is the model’s, and the editor opens again over it');
+    const host = hostFromCell(this.h.spec.kind, asRulesetRow(id, row.cells), col as 's-host' | 'd-host');
+    if (!host) return this.say('This name cannot be a host-list name');
+    if (!hl.add(host)) return this.say('The host list refused it (a name is used once, ignoring case)');
+    closeDialogWith(this.root, `reload-hosts:Added ${host.name} to the host list`);
+  }
+
+  private closeMore(): void {
+    this.moreMenu.setAttribute('hidden', '');
+    this.moreButton.setAttribute('aria-expanded', 'false');
   }
 
   private visible(): GridColumn[] {
@@ -139,12 +269,18 @@ class RulesetEditor {
       readOnly: () => this.h.readOnly,
       edit: (id, col, text) => {
         this.draft.setCell(id, col, text);
+        if (col === 's-host' || col === 'd-host') this.fillAddress(id, col);
         this.update();
       },
       command: (c) => this.command(c),
       paste: (text, row, col) => this.pasteText(text, row, col),
       copyText: () => this.copyText(),
       suggest: (c, f) => this.h.suggest(c, f),
+      choices: (row, c, f) => this.choicesOf(row, c, f),
+      hostMark: this.h.hostList ? (row, c) => this.markOf(row, c.id) : undefined,
+      hostFix: this.h.hostList ? (id, col) => this.fixMark(id, col) : undefined,
+      hostAdd: this.h.hostList ? (id, col) => this.addHostOf(id, col) : undefined,
+      unavailable: (row, c) => this.unavailableText(row, c),
       sort: (col) => {
         const s = this.query.sort;
         this.query.sort = !s || s.col !== col ? { col, dir: 'asc' } : s.dir === 'asc' ? { col, dir: 'desc' } : null;
@@ -173,6 +309,30 @@ class RulesetEditor {
       this.update();
       this.say('Search, filters and sort are reset');
     }, '', 'Clear the search, the filters and the sort');
+    // Few buttons (DECISIONS-RS-UX D10): the toolbar has what is used all the time; what acts on rows shows only while rows are
+    // selected; the rest is in the ⋯ menu. A row's own actions appear when the pointer or the focus is on it (the grid).
+    const moreMenu = el(d, 'div', { class: 'rs-more-menu', role: 'menu', hidden: '' }, [
+      this.btn('Legend', 'legend', () => { this.closeMore(); this.open('legend'); }, '', 'What every column means'),
+      this.btn('Edit row…', 'detail', () => { this.closeMore(); this.open('detail'); }, '', 'All fields of the active row, one under the other'),
+    ]);
+    this.moreMenu = moreMenu;
+    for (const b of Array.from(moreMenu.querySelectorAll('button'))) b.setAttribute('role', 'menuitem');
+    const more = el(d, 'button', { type: 'button', class: 'mini', 'data-rs': 'more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'More: the legend, edit a whole row' }, ['⋯']) as HTMLButtonElement;
+    more.addEventListener('click', () => {
+      const open = moreMenu.hasAttribute('hidden');
+      if (open) moreMenu.removeAttribute('hidden');
+      else moreMenu.setAttribute('hidden', '');
+      more.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    this.moreButton = more;
+    moreMenu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        this.closeMore();
+        more.focus();
+      }
+    });
+    this.buttons.set('more', more);
     const tools1 = el(d, 'div', { class: 'rs-tools' }, [
       search,
       this.btn('Filter…', 'filters', () => this.open('filters')),
@@ -180,22 +340,27 @@ class RulesetEditor {
       reset,
       this.counts,
       this.btn('Next problem ▸', 'next', () => this.nextProblem(), '', 'Jump to the next cell with an error (F8)'),
-      this.btn('Columns…', 'columns', () => this.open('columns')),
-      this.btn('Legend', 'legend', () => this.open('legend'), '', 'What every column means'),
-      ...(this.h.exchange ? [this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM'), this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written')] : []),
-      this.btn('Hosts…', 'hosts', () => this.open('hosts'), '', 'Which hosts the rows use, with their addresses: rename a host or change an address, previewed first'),
     ]);
-    const tools2 = el(d, 'div', { class: 'rs-tools' }, [
-      this.btn('Insert row', 'insert', () => this.command('insert')),
+    const tools2 = el(d, 'div', { class: 'rs-tools rs-tools-main' }, [
+      this.btn('Add rule', 'insert', () => this.command('insert'), 'primary', 'Add an empty row below the active one (Insert)'),
+      this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
+      this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
+      ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM')] : []),
+      this.btn('Edit hosts', 'hosts', () => this.open(this.h.hostList ? 'hostlist' : 'hosts'), '', 'The host list: names and addresses, with the rules that use them'),
+      this.btn('Columns', 'columns', () => this.open('columns'), '', 'Which columns are shown'),
+      el(d, 'span', { class: 'rs-more' }, [more, moreMenu]),
+    ]);
+    // the actions on the selected rows: only while some are selected
+    this.selCount = el(d, 'strong', { class: 'rs-selcount' });
+    this.selbar = el(d, 'div', { class: 'rs-tools rs-selbar', role: 'toolbar', 'aria-label': 'Actions on the selected rows', hidden: '' }, [
+      this.selCount,
       this.btn('Duplicate', 'duplicate', () => this.command('duplicate'), '', 'Ctrl+D'),
-      this.btn('Delete…', 'delete', () => this.open('delete'), 'danger', 'Ctrl+Delete'),
       this.btn('Move up', 'up', () => this.command('up'), '', 'Alt+Up'),
       this.btn('Move down', 'down', () => this.command('down'), '', 'Alt+Down'),
       this.btn('Move to…', 'move', () => this.open('move')),
       this.btn('Bulk edit…', 'bulk', () => this.open('bulk')),
-      this.btn('Edit row…', 'detail', () => this.open('detail'), '', 'All fields of the active row, one under the other'),
-      this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
-      this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
+      this.btn('Delete…', 'delete', () => this.open('delete'), 'danger', 'Ctrl+Delete'),
+      this.btn('Clear selection', 'clearsel', () => { this.selected = new Set(); this.update(false); }),
     ]);
     const cancel = this.btn('Cancel', 'cancel', () => this.cancel());
     const review = this.btn('Review changes', 'review', () => this.open('review'));
@@ -208,6 +373,7 @@ class RulesetEditor {
     this.root.appendChild(this.banner);
     this.root.appendChild(tools1);
     this.root.appendChild(tools2);
+    this.root.appendChild(this.selbar);
     this.root.appendChild(this.sheetBox);
     this.root.appendChild(this.grid.root);
     this.root.appendChild(this.footer);
@@ -229,6 +395,8 @@ class RulesetEditor {
       }
     });
     this.update();
+    if (this.h.startMessage) this.message = this.h.startMessage;
+    if (this.h.startSheet === 'hostlist' && this.h.hostList) this.open('hostlist');
     if (this.h.focusId) {
       const at = this.view.findIndex((k) => this.draft.rows[k].id === this.h.focusId);
       if (at >= 0) {
@@ -246,6 +414,7 @@ class RulesetEditor {
   }
 
   private update(grid = true): void {
+    this.hostIxCache = null;
     this.view = viewOf(this.draft, this.query);
     // the selection keeps only rows that still exist
     const ids = new Set(this.draft.rows.map((r) => r.id));
@@ -259,7 +428,7 @@ class RulesetEditor {
     this.status.textContent = '';
     this.status.appendChild(el(d, 'strong', {}, [`${this.h.device} · ${this.h.spec.title}`]));
     this.status.appendChild(d.createTextNode(` · ${this.h.stateText} · ${plural(total, 'rule')}${pc.errors ? ` · ${plural(pc.errors, 'row')} with errors` : ''}${pc.warnings ? ` · ${plural(pc.warnings, 'row')} to fill in` : ''}`));
-    this.counts.textContent = filtered ? `${this.view.length} of ${total} rows match` : `${total} rows`;
+    this.counts.textContent = filtered ? `${thousands(this.view.length)} of ${thousands(total)} rules` : `${thousands(total)} rules`;
     const banners: string[] = [];
     if (this.h.readOnly) banners.push(`Read only: ${this.h.readOnly}`);
     if (this.sorted) banners.push('The view is sorted: the rows keep their authored order, which is what counts (the first column shows it). Moving rows is off until the sort is reset.');
@@ -274,6 +443,8 @@ class RulesetEditor {
       const b = this.buttons.get(id);
       if (b) b.disabled = !on;
     };
+    this.selbar.hidden = sel === 0;
+    this.selCount.textContent = `${plural(sel, 'row')} selected`;
     set('insert', !ro);
     set('duplicate', !ro && sel > 0);
     set('delete', !ro && !noRows);
@@ -295,7 +466,7 @@ class RulesetEditor {
     if (apply) apply.setAttribute('title', pc.errors ? `Fix the ${plural(pc.errors, 'row')} with errors first` : edits ? '' : 'Nothing has changed');
     const draftEl = this.footer.firstChild as HTMLElement;
     draftEl.textContent = edits ? `Draft: ${plural(edits, 'edit')}${pc.errors ? ` · ${plural(pc.errors, 'row')} with errors` : ''}` : 'No changes yet';
-    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hosts' && this.sheet !== 'exchange') {
+    if (this.sheet && this.sheet !== 'bulk' && this.sheet !== 'move' && this.sheet !== 'delete' && this.sheet !== 'hosts' && this.sheet !== 'hostlist' && this.sheet !== 'exchange') {
       // a panel that shows the draft is drawn again; the focus stays on the field it was on
       const a = this.h.doc.activeElement as HTMLElement | null;
       const keep = a && this.sheetBox.contains(a) && a.id ? a.id : '';
@@ -310,7 +481,6 @@ class RulesetEditor {
   private openExchange(which: 'export' | 'import'): void {
     if (!this.h.exchange) return;
     if (which === 'import' && this.h.readOnly) return this.say(this.h.readOnly);
-    if (which === 'import' && this.edits() > 0) return this.say('Apply or discard the draft first: importing writes into the model and the editor opens again over it');
     this.exchangeKind = which;
     this.sheet = null;
     this.open('exchange');
@@ -324,8 +494,53 @@ class RulesetEditor {
         if (message) this.say(message);
         if (result === 'reload') closeDialogWith(this.root, 'reload');
         else this.close();
-      }),
+      }, (table, notes) => this.startReview(table, notes)),
     );
+  }
+
+  // ------------------------------------------------------------ the import review (D7)
+
+  private reviewBox: HTMLElement | null = null;
+
+  /** Show the file's rows in the table's place, as a review against the DRAFT's rows (an import may follow edits). */
+  private startReview(table: ImportedTable, notes: string[]): void {
+    this.endReview();
+    const rows = (): RulesetRow[] => this.draft.rows.map((r) => asRulesetRow(r.id, r.cells));
+    const plan = planRulesetImport(this.h.device, rows(), table);
+    this.reviewBox = renderReview({
+      doc: this.h.doc,
+      plan,
+      columns: this.visible().filter((c) => c.kind !== 'id'),
+      current: rows,
+      readOnly: this.h.readOnly,
+      notes,
+      announce: (t) => this.say(t),
+      cancel: () => {
+        this.endReview();
+        this.say('Import discarded: nothing changed');
+      },
+      apply: (edits, label) => {
+        void label;
+        const n = this.draft.applyUpdates(edits.updates.map((u) => ({ id: u.id, col: u.col, value: u.value })), edits.appended, edits.deletedIds);
+        this.endReview();
+        this.update();
+        this.say(`Imported into the draft: ${plural(edits.appended.length, 'rule')} added, ${plural(n, 'cell')} updated, ${plural(edits.deletedIds.length, 'rule')} deleted. Nothing is in the model until Apply.`);
+        return null;
+      },
+    });
+    this.grid.root.hidden = true;
+    this.root.insertBefore(this.reviewBox, this.grid.root);
+    for (const t of Array.from(this.root.querySelectorAll('.rs-tools'))) t.setAttribute('inert', '');
+    this.say(`Review the import: ${plural(plan.entries.length, 'row')} in the file`);
+  }
+
+  private endReview(): void {
+    if (!this.reviewBox) return;
+    if (this.reviewBox.parentNode) this.reviewBox.parentNode.removeChild(this.reviewBox);
+    this.reviewBox = null;
+    this.grid.root.hidden = false;
+    for (const t of Array.from(this.root.querySelectorAll('.rs-tools'))) t.removeAttribute('inert');
+    this.grid.refresh();
   }
 
   /** the edits of the draft and, with the hosts view, of the other ruleset's */
@@ -343,6 +558,14 @@ class RulesetEditor {
     if (this.h.readOnly && c !== 'detail') return this.say(this.h.readOnly);
     const act = this.grid.position;
     switch (c) {
+      case 'insert-above': {
+        if (!act.id) return;
+        const id = this.draft.insertBefore(act.id);
+        this.update();
+        this.grid.activate(this.view.findIndex((k) => this.draft.rows[k].id === id), this.grid.position.col);
+        this.say(`Row ${id} inserted above: empty, nothing defaulted`);
+        return;
+      }
       case 'insert': {
         const id = this.draft.insertAfter(act.id);
         this.update();
@@ -392,6 +615,44 @@ class RulesetEditor {
       case 'detail':
         return this.open('detail');
     }
+  }
+
+  /** The closed list a cell offers (null: free text). The ICMP lists follow the row's protocol and type. */
+  private choicesOf(row: GridRow, c: GridColumn, filter: string): Suggestion[] | null {
+    const kind = this.h.spec.kind;
+    const f = filter.trim().toLowerCase();
+    const keep = (xs: Suggestion[]): Suggestion[] => (f ? xs.filter((s) => s.value.toLowerCase().indexOf(f) >= 0 || (s.detail || '').toLowerCase().indexOf(f) >= 0) : xs);
+    if (c.kind === 'enum' && c.values) return keep(c.values.map((v) => ({ value: v, detail: valueHelp(kind, c.id, v) || undefined })));
+    if (kind !== 'communication_matrix' || c.kind !== 'icmp') return null;
+    const p = parseEnum(P_TYPES, cellOf(row, 'p-type'));
+    const any: Suggestion = { value: 'ANY', detail: 'Any value' };
+    if (c.id === 'p-option-type') {
+      if (p === 'ICMP') return keep([any].concat(ICMP_TYPES.map((t) => ({ value: String(t.type), detail: t.name }))));
+      if (p === 'IPV6') return keep(IPV6_HEADERS.map((t) => ({ value: String(t.number), detail: t.name })));
+      return null;
+    }
+    // p-option-code: only the codes of the chosen type
+    const type = icmpNumber(cellOf(row, 'p-option-type'));
+    if (p === 'ICMP') {
+      if (type === null) return keep([any]);
+      return keep([any].concat(icmpCodesOf(type).map((x) => ({ value: String(x.code), detail: x.name }))));
+    }
+    if (p === 'IPV6' && type === 43) return keep(IPV6_ROUTING_TYPES.map((t) => ({ value: String(t.number), detail: t.name })));
+    return null;
+  }
+
+  /** Why a cell takes no value for this row ('' when it does). A cell that already holds text stays editable, so it can be cleared. */
+  private unavailableText(row: GridRow, c: GridColumn): string {
+    if (c.kind === 'id' || !APPLICABILITY.has(c.id) || cellOf(row, c.id)) return '';
+    const r = asRulesetRow(row.id, row.cells);
+    if (applies(this.h.spec.kind, c.id, r)) return '';
+    if (this.h.spec.kind === 'communication_matrix') {
+      const p = parseEnum(P_TYPES, cellOf(row, 'p-type'));
+      if (c.id === 'p-option-type') return p ? `${p} has no ${c.id}: it applies to ICMP and IPV6` : 'Choose the protocol first: this applies to ICMP and IPV6';
+      if (c.id === 'p-option-code') return p === 'IPV6' ? 'For IPV6 the code applies only with p-option-type 43 (the routing header)' : p ? `${p} has no ${c.id}: it applies to ICMP` : 'Choose the protocol first: this applies to ICMP';
+      return `${p || 'This protocol'} has no ports`;
+    }
+    return `A source NAT changes no port (${asciiUpper(cellOf(row, 'nat-type')) || 'SNAT'})`;
   }
 
   private nextProblem(): void {
@@ -474,7 +735,7 @@ class RulesetEditor {
     else b.removeAttribute('data-sheet');
     if (!this.sheet) return;
     const d = this.h.doc;
-    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hosts: 'Hosts: names and addresses in the rows', exchange: this.exchangeKind === 'export' ? 'Export rows' : 'Import rows' }[this.sheet];
+    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hosts: 'Hosts: names and addresses in the rows', hostlist: 'Edit hosts', exchange: this.exchangeKind === 'export' ? 'Export rows' : 'Import rows' }[this.sheet];
     const closeBtn = el(d, 'button', { type: 'button', class: 'mini', 'aria-label': 'Close this panel' }, ['Close']);
     closeBtn.addEventListener('click', () => this.close());
     b.appendChild(el(d, 'div', { class: 'rs-sheet-head' }, [el(d, 'strong', {}, [title]), closeBtn]));
@@ -495,6 +756,8 @@ class RulesetEditor {
         return this.detailSheet(body);
       case 'paste':
         return this.pasteSheet(body);
+      case 'hostlist':
+        return this.hostListSheet(body);
       case 'hosts':
         return this.hostsSheet(body);
       case 'exchange':
@@ -508,19 +771,201 @@ class RulesetEditor {
     }
   }
 
+  /** The Columns panel: one switch per column group with the group's columns as small toggles, and the presets All / Essentials. */
   private columnsSheet(body: HTMLElement): void {
     const d = this.h.doc;
-    for (const c of this.h.spec.columns) {
-      const cb = el(d, 'input', { type: 'checkbox', id: 'rs-col-' + c.id }) as HTMLInputElement;
-      cb.checked = !this.hidden.has(c.id);
-      if (c.kind === 'id') cb.disabled = true;
-      cb.addEventListener('change', () => {
-        if (cb.checked) this.hidden.delete(c.id);
-        else this.hidden.add(c.id);
-        this.grid.refresh();
+    const cols = this.h.spec.columns.filter((c) => c.kind !== 'id');
+    body.classList.add('rs-colpanel');
+    const boxes = new Map<string, HTMLInputElement>();
+    const switches: Array<{ el: HTMLInputElement; ids: string[] }> = [];
+    const sync = (): void => {
+      for (const [id, cb] of boxes) cb.checked = !this.hidden.has(id);
+      for (const sw of switches) {
+        const on = sw.ids.filter((id) => !this.hidden.has(id)).length;
+        sw.el.checked = on === sw.ids.length;
+        sw.el.indeterminate = on > 0 && on < sw.ids.length;
+      }
+    };
+    const changed = (): void => {
+      saveHidden(this.h.spec.kind, this.hidden);
+      this.grid.refresh();
+      sync();
+    };
+    const preset = (label: string, title: string, run: () => void): HTMLElement => {
+      const b = el(d, 'button', { type: 'button', class: 'mini', title }, [label]);
+      b.addEventListener('click', () => {
+        run();
+        changed();
       });
-      body.appendChild(el(d, 'label', { class: 'rs-chk', for: 'rs-col-' + c.id }, [cb, ' ' + c.id]));
+      return b;
+    };
+    body.appendChild(el(d, 'div', { class: 'rs-colpresets' }, [
+      preset('All', 'Show every column', () => this.hidden.clear()),
+      preset('Essentials', 'Show only the columns most rules need', () => {
+        this.hidden.clear();
+        for (const c of cols) if (!c.core) this.hidden.add(c.id);
+      }),
+      el(d, 'span', { class: 'help' }, ['Remembered in this browser, not in the model.']),
+    ]));
+    const groups: Array<{ id: string; label: string; tone: number; cols: GridColumn[] }> = [];
+    for (const c of cols) {
+      const gid = c.group ? c.group.id : '';
+      let g = groups[groups.length - 1];
+      if (!g || g.id !== gid) groups.push((g = { id: gid, label: c.group ? c.group.label : 'Other', tone: c.group ? c.group.tone : 5, cols: [] }));
+      g.cols.push(c);
     }
+    const wrap = el(d, 'div', { class: 'rs-colgroups' });
+    for (const g of groups) {
+      const sw = el(d, 'input', { type: 'checkbox', id: 'rs-colgroup-' + g.id, 'aria-label': `Show the ${g.label} columns` }) as HTMLInputElement;
+      const ids = g.cols.map((c) => c.id);
+      switches.push({ el: sw, ids });
+      sw.addEventListener('change', () => {
+        for (const id of ids) {
+          if (sw.checked) this.hidden.delete(id);
+          else this.hidden.add(id);
+        }
+        changed();
+      });
+      const box = el(d, 'div', { class: 'rs-colgroup rs-g' + g.tone }, [el(d, 'label', { class: 'rs-chk rs-colhead', for: 'rs-colgroup-' + g.id }, [sw, ' ' + g.label])]);
+      for (const c of g.cols) {
+        const cb = el(d, 'input', { type: 'checkbox', id: 'rs-col-' + c.id }) as HTMLInputElement;
+        boxes.set(c.id, cb);
+        cb.addEventListener('change', () => {
+          if (cb.checked) this.hidden.delete(c.id);
+          else this.hidden.add(c.id);
+          changed();
+        });
+        box.appendChild(el(d, 'label', { class: 'rs-chk rs-colitem' + (c.mono ? ' mono' : ''), for: 'rs-col-' + c.id, title: c.legend.meaning }, [cb, ' ' + c.id]));
+      }
+      wrap.appendChild(box);
+    }
+    body.appendChild(wrap);
+    sync();
+  }
+
+  /**
+   * Edit hosts (D3): the model's host list as a table (name, address, description, the rules that use each), the names the
+   * rules use that are not in the list ("Add to list"), and the model's devices as suggestions. A change to a name or an address
+   * that rules use asks "14 rules use WEB01. Update them too?" first. Each change is one undo step in the model.
+   */
+  private hostListSheet(body: HTMLElement): void {
+    const d = this.h.doc;
+    const hl = this.h.hostList;
+    if (!hl) return;
+    const ro = this.h.readOnly || (this.edits() > 0 ? 'Apply or discard the draft first: the host list is the model’s, and the editor opens again over it' : '');
+    body.classList.add('rs-hostlist');
+    const msg = el(d, 'p', { class: 'help rs-hl-msg', role: 'status' }, [ro || 'A host is named once here. Picking it in a rule’s host cell fills the address beside it.']);
+    body.appendChild(msg);
+    const done = (n: number | null, what: string): void => {
+      if (n === null) {
+        msg.textContent = 'The change was refused.';
+        return;
+      }
+      this.message = `${what}${n ? `: ${plural(n, 'cell')} in the rules changed` : ''}`;
+      closeDialogWith(this.root, 'reload-hosts:' + this.message);
+    };
+    const hosts = hl.hosts();
+    const confirmBox = el(d, 'div', { class: 'rs-hl-confirm', role: 'alert', hidden: '' });
+    const ask = (name: string, next: RuleHost, label: string): void => {
+      const uses = hl.ruleCount(name);
+      const at = hosts.findIndex((x) => x.name === name);
+      const bad = hl.problem(at, next);
+      if (bad) {
+        msg.textContent = bad;
+        return;
+      }
+      if (!uses) return done(hl.set(name, next, false), label);
+      const cells = hl.preview(name, next);
+      confirmBox.removeAttribute('hidden');
+      confirmBox.textContent = '';
+      confirmBox.appendChild(el(d, 'strong', {}, [`${plural(uses, 'rule')} use ${name}. Update them too?`]));
+      confirmBox.appendChild(el(d, 'span', { class: 'help' }, [` ${plural(cells.length, 'cell')} would change.`]));
+      const mk = (t: string, run: () => void, cls = ''): HTMLElement => {
+        const b = el(d, 'button', { type: 'button', class: 'mini ' + cls }, [t]);
+        b.addEventListener('click', run);
+        return b;
+      };
+      confirmBox.appendChild(mk('Update rules', () => done(hl.set(name, next, true), label), 'primary'));
+      confirmBox.appendChild(mk('Only the list', () => done(hl.set(name, next, false), label)));
+      confirmBox.appendChild(mk('Cancel', () => { confirmBox.setAttribute('hidden', ''); this.renderSheet(); }));
+    };
+    const table = el(d, 'table', { class: 'rs-hl-table' });
+    table.appendChild(el(d, 'thead', {}, [el(d, 'tr', {}, ['Name', 'Address', 'Description', 'Used by', ''].map((x) => el(d, 'th', { scope: 'col' }, [x])))]));
+    const tb = el(d, 'tbody');
+    hosts.forEach((h, k) => {
+      const name = el(d, 'input', { type: 'text', class: 'mono', maxlength: '64', 'aria-label': `Name of host ${k + 1}`, value: h.name }) as HTMLInputElement;
+      const ip = el(d, 'input', { type: 'text', class: 'mono', maxlength: '64', 'aria-label': `Address of ${h.name}`, value: h.ip }) as HTMLInputElement;
+      const desc = el(d, 'input', { type: 'text', maxlength: '500', 'aria-label': `Description of ${h.name}`, value: h.description || '' }) as HTMLInputElement;
+      for (const f of [name, ip, desc]) {
+        f.disabled = !!ro;
+        f.addEventListener('keydown', (e) => {
+          if ((e as KeyboardEvent).key === 'Enter') f.blur();
+        });
+        f.addEventListener('change', () => ask(h.name, { name: name.value.trim(), ip: ip.value.trim(), ...(desc.value.trim() ? { description: desc.value.trim() } : {}) }, `Changed ${h.name}`));
+      }
+      const del = el(d, 'button', { type: 'button', class: 'mini danger', 'aria-label': `Delete ${h.name} from the list`, disabled: ro ? '' : null }, ['Delete']) as HTMLButtonElement;
+      del.addEventListener('click', () => done(hl.set(h.name, null, false), `Deleted ${h.name} from the list`));
+      tb.appendChild(el(d, 'tr', { 'data-host': h.name }, [el(d, 'td', {}, [name]), el(d, 'td', {}, [ip]), el(d, 'td', {}, [desc]), el(d, 'td', { class: 'rs-hl-uses' }, [plural(hl.ruleCount(h.name), 'rule')]), el(d, 'td', {}, [del])]));
+    });
+    if (!hosts.length) tb.appendChild(el(d, 'tr', {}, [el(d, 'td', { colspan: '5', class: 'help' }, ['No hosts yet. Add one below, or pick from what the rules and the model already name.'])]));
+    table.appendChild(tb);
+    body.appendChild(table);
+    body.appendChild(confirmBox);
+    // add a host
+    const nn = el(d, 'input', { type: 'text', class: 'mono', maxlength: '64', placeholder: 'name, e.g. WEB01', 'aria-label': 'Name of the new host' }) as HTMLInputElement;
+    const ni = el(d, 'input', { type: 'text', class: 'mono', maxlength: '64', placeholder: 'address or prefix', 'aria-label': 'Address of the new host' }) as HTMLInputElement;
+    const nd = el(d, 'input', { type: 'text', maxlength: '500', placeholder: 'description (optional)', 'aria-label': 'Description of the new host' }) as HTMLInputElement;
+    const addBtn = el(d, 'button', { type: 'button', class: 'mini primary', disabled: ro ? '' : null }, ['Add host']);
+    addBtn.addEventListener('click', () => {
+      const h: RuleHost = { name: nn.value.trim(), ip: ni.value.trim(), ...(nd.value.trim() ? { description: nd.value.trim() } : {}) };
+      const bad = hl.problem(hosts.length, h);
+      if (bad) {
+        msg.textContent = bad;
+        return;
+      }
+      if (!hl.add(h)) {
+        msg.textContent = 'The host list refused it.';
+        return;
+      }
+      done(0, `Added ${h.name}`);
+    });
+    for (const f of [nn, ni, nd]) f.disabled = !!ro;
+    body.appendChild(el(d, 'div', { class: 'rs-hl-add' }, [nn, ni, nd, addBtn]));
+    // names the rules use that the list does not have
+    const ix = this.hostIx();
+    const unlisted: RuleHost[] = [];
+    const seen = new Set<string>();
+    for (const r of this.draft.rows) {
+      for (const col of ['s-host', 'd-host'] as const) {
+        const m = hostMark(this.h.spec.kind, asRulesetRow(r.id, r.cells), col, ix);
+        if (!m || m.kind !== 'plain') continue;
+        const h = hostFromCell(this.h.spec.kind, asRulesetRow(r.id, r.cells), col);
+        if (!h || seen.has(h.name.toLowerCase())) continue;
+        seen.add(h.name.toLowerCase());
+        unlisted.push(h);
+        if (unlisted.length >= 50) break;
+      }
+      if (unlisted.length >= 50) break;
+    }
+    const sec = (title: string, items: Array<{ label: string; detail: string; run: () => void }>): void => {
+      if (!items.length) return;
+      body.appendChild(el(d, 'h4', { class: 'rs-hl-h' }, [title]));
+      const ul = el(d, 'ul', { class: 'rs-hl-sug' });
+      for (const it of items) {
+        const b = el(d, 'button', { type: 'button', class: 'mini', disabled: ro ? '' : null }, ['Add to list']);
+        b.addEventListener('click', it.run);
+        ul.appendChild(el(d, 'li', {}, [el(d, 'span', { class: 'mono' }, [it.label]), el(d, 'span', { class: 'help' }, [' ' + it.detail + ' ']), b]));
+      }
+      body.appendChild(ul);
+    };
+    sec('Used in the rules, not in the list', unlisted.map((h) => ({ label: h.name, detail: h.ip || 'no address written', run: () => done(hl.add(h) ? 0 : null, `Added ${h.name}`) })));
+    sec('From the model’s devices', hl.suggestions().slice(0, 50).map((s) => ({ label: s.name, detail: `${s.ip} · ${s.device}${s.iface ? ':' + s.iface : ''}`, run: () => done(hl.add({ name: s.name, ip: s.ip }) ? 0 : null, `Added ${s.name}`) })));
+    const rowsOnly = el(d, 'button', { type: 'button', class: 'mini', 'data-act': 'rs-rowhosts', title: 'Rename a host or change an address in the rows of this editor only, previewed, kept in the draft' }, ['Rename inside these rows only…']);
+    rowsOnly.addEventListener('click', () => {
+      this.sheet = null;
+      this.open('hosts');
+    });
+    body.appendChild(el(d, 'p', {}, [rowsOnly]));
   }
 
   private legendSheet(body: HTMLElement): void {
