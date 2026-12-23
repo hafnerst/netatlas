@@ -1915,7 +1915,7 @@ export class Editor {
       const sum = body.querySelector(':scope > summary .fold-sum') as HTMLElement | null;
       if (sum) sum.title = o.summary;
     }
-    return this.e('div', { class: 'cat-wrap' + (o.toggle ? ' has-toggle' : '') + (o.bodyless ? ' is-off' : ''), 'data-cat': o.key }, [tools, body]);
+    return this.e('div', { class: 'cat-wrap' + (o.toggle ? ' has-toggle' : '') + (o.bodyless ? ' is-off' : '') + (o.chip ? ' has-chip' : '') + (o.rulesKey && o.bodyless ? ' has-rules' : ''), 'data-cat': o.key }, [tools, body]);
   }
 
   /**

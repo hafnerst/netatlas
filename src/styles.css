@@ -3083,14 +3083,16 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .cats { display: flex; flex-direction: column; gap: 6px; }
 .inspector .cat-wrap { position: relative; display: grid; }
 .inspector .cat-wrap > .cat { grid-area: 1 / 1; margin: 0; }
-.inspector .cat-wrap > .cat-tools { grid-area: 1 / 1; justify-self: end; align-self: start; z-index: 1; display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 6px 10px 0 0; box-sizing: border-box; pointer-events: none; }
+.inspector .cat-wrap > .cat-tools { grid-area: 1 / 1; justify-self: end; align-self: start; z-index: 1; display: flex; align-items: center; gap: 6px; min-height: 31px; padding: 7px 10px 0 0; box-sizing: border-box; pointer-events: none; }
 .inspector .cat-tools > * { pointer-events: auto; }
 .inspector .cat-wrap .cat > .fold-head, .inspector .cat-wrap .cat > summary.fold-head { padding-right: 46px; min-height: 24px; align-items: center; flex-wrap: nowrap; }
 .inspector .cat-wrap.has-toggle .cat > .fold-head { padding-right: 104px; }
+.inspector .cat-wrap.has-chip .cat > .fold-head { padding-right: 126px; }
+.inspector .cat-wrap.has-rules .cat > .fold-head { padding-right: 168px; }
 #side .cat-wrap .cat > .fold-head > h4.fgroup-title { margin: 0; font-size: 11.5px; color: var(--text); white-space: nowrap; letter-spacing: .03em; }
 .inspector .cat-wrap .cat > .fold-head > .fold-sum { font-size: 12px; }
 .inspector .cat-wrap .cat[open] > .fold-head > .fold-sum { display: inline; }
-.inspector .cat-wrap > .cat:not([open]) { gap: 0; padding: 6px 10px; }
+.inspector .cat-wrap > .cat.fold:not([open]) { gap: 0; padding: 6px 10px; }
 .inspector .cat-wrap > .cat[open] { padding-top: 6px; }
 .inspector .cat-wrap .cat[open] { border-color: var(--accent); }
 .inspector .cat-wrap.is-off .cat > .fold-head { cursor: default; }
