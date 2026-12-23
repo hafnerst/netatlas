@@ -21,6 +21,9 @@ import { Suggest, Suggestion } from './suggest';
 
 export const ROW_H = 28;
 const NUM_W = 56;
+/** the header: the group band (22) over the column names (28) */
+export const BAND_H = 22;
+const HEAD_H = BAND_H + ROW_H;
 const OVERSCAN = 10;
 /** the strip of a row's actions: a last column after the data, so it never covers a cell */
 const ACT_W = 104;
@@ -85,7 +88,7 @@ export class RulesetGrid {
     private readonly host: GridHost,
     label: string,
   ) {
-    this.head = el(doc, 'div', { class: 'rs-head', role: 'row', 'aria-rowindex': '1' });
+    this.head = el(doc, 'div', { class: 'rs-head' });
     this.rowsBox = el(doc, 'div', { class: 'rs-rows' });
     this.sizer = el(doc, 'div', { class: 'rs-sizer' }, [this.rowsBox]);
     this.scroller = el(doc, 'div', { class: 'rs-scroll' }, [this.head, this.sizer]);
@@ -168,17 +171,38 @@ export class RulesetGrid {
     const d = this.doc;
     while (this.head.firstChild) this.head.removeChild(this.head.firstChild);
     const sort = this.host.sortState();
-    this.head.appendChild(el(d, 'div', { class: 'rs-hcell rs-num', role: 'columnheader', 'aria-colindex': '1', title: 'The row’s place in the authored order. Click a row’s number to select it' }, ['#']));
+    // the band: one coloured segment per column group, over its columns (DECISIONS-RS-UX D6); the text is fixed, never model text
+    const band = el(d, 'div', { class: 'rs-band', 'aria-hidden': 'true' });
+    const lead = el(d, 'div', { class: 'rs-bseg rs-blead' });
+    lead.style.width = NUM_W + (cols[0] && cols[0].kind === 'id' ? cols[0].width : 0) + 'px';
+    band.appendChild(lead);
+    let seg: HTMLElement | null = null;
+    let segId = '';
+    for (const c of cols) {
+      if (c.kind === 'id') continue;
+      const gid = c.group ? c.group.id : '';
+      if (!seg || gid !== segId) {
+        seg = el(d, 'div', { class: 'rs-bseg' + (c.group ? ' rs-g' + c.group.tone : ''), 'data-g': gid }, [c.group ? c.group.label : '']);
+        seg.style.width = '0px';
+        band.appendChild(seg);
+        segId = gid;
+      }
+      seg.style.width = parseFloat(seg.style.width) + c.width + 'px';
+    }
+    const names = el(d, 'div', { class: 'rs-names', role: 'row', 'aria-rowindex': '1' });
+    this.head.appendChild(band);
+    this.head.appendChild(names);
+    names.appendChild(el(d, 'div', { class: 'rs-hcell rs-num', role: 'columnheader', 'aria-colindex': '1', title: 'The row’s place in the authored order. Click a row’s number to select it' }, ['#']));
     cols.forEach((c, k) => {
       const sorted = sort && sort.col === c.id ? sort.dir : null;
-      const h = el(d, 'div', { class: 'rs-hcell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : ''), role: 'columnheader', 'aria-colindex': String(k + 2), 'aria-sort': sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : 'none', title: `${c.legend.meaning}\n${c.legend.values}`, 'data-h': c.id }, [
+      const h = el(d, 'div', { class: 'rs-hcell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (c.group ? ' rs-g' + c.group.tone : '') + (c.group && c.group.first ? ' rs-gfirst' : '') + (c.optional ? ' rs-hopt' : ''), role: 'columnheader', 'aria-colindex': String(k + 2), 'aria-sort': sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : 'none', title: `${c.legend.meaning}\n${c.legend.values}${c.optional ? '\n(optional: it may stay empty)' : ''}`, 'data-h': c.id }, [
         el(d, 'button', { type: 'button', class: 'rs-hbtn', tabindex: '-1', 'aria-label': `${c.id}: sort the view (the order of the rows does not change)` }, [c.id, sorted ? (sorted === 'asc' ? ' ▲' : ' ▼') : '']),
       ]);
       h.style.width = c.width + 'px';
       if (k === 0 && c.kind === 'id') h.style.left = NUM_W + 'px';
-      this.head.appendChild(h);
+      names.appendChild(h);
     });
-    const numCell = this.head.firstChild as unknown as HTMLElement;
+    const numCell = names.firstChild as unknown as HTMLElement;
     numCell.style.width = NUM_W + 'px';
   }
 
@@ -187,7 +211,7 @@ export class RulesetGrid {
     const n = this.host.count();
     const cols = this.host.columns();
     const off = this.offsets();
-    const viewH = Math.max(ROW_H * 3, (this.scroller.clientHeight || 420) - ROW_H);
+    const viewH = Math.max(ROW_H * 3, (this.scroller.clientHeight || 420) - HEAD_H);
     const { first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, OVERSCAN);
     this.rowsBox.style.top = first * ROW_H + 'px';
     const hadFocus = this.root.contains(this.doc.activeElement) && !this.editor;
@@ -211,7 +235,7 @@ export class RulesetGrid {
         const na = c.kind !== 'id' && this.host.unavailable ? this.host.unavailable(r, c) : '';
         const list = !na && c.kind !== 'id' && !ro && this.listOf(r, c) !== null;
         const optional = c.empty === 'allowed' && c.kind !== 'id';
-        const cls = 'rs-cell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (p ? (p.severity === 'error' ? ' rs-bad' : ' rs-warn') : '') + (c.kind === 'id' || ro ? ' rs-ro' : '') + (na ? ' rs-na' : '') + (list ? ' rs-list' : '') + (optional ? ' rs-opt' : '') + (isActive ? ' rs-active' : '');
+        const cls = 'rs-cell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (p ? (p.severity === 'error' ? ' rs-bad' : ' rs-warn') : '') + (c.kind === 'id' || ro ? ' rs-ro' : '') + (c.group && c.group.first ? ' rs-gfirst' : '') + (na ? ' rs-na' : '') + (list ? ' rs-list' : '') + (optional ? ' rs-opt' : '') + (isActive ? ' rs-active' : '');
         const cell = el(d, 'div', { class: cls, role: 'gridcell', 'aria-colindex': String(k + 2), 'data-c': String(k), tabindex: isActive ? '0' : '-1' }, [text]);
         if (na) {
           cell.setAttribute('aria-disabled', 'true');
@@ -259,7 +283,7 @@ export class RulesetGrid {
   /** Scroll so that the active cell is shown (the rows are re-drawn by the scroll event, or here when nothing scrolled). */
   ensureVisible(): void {
     const sc = this.scroller;
-    const viewH = (sc.clientHeight || 420) - ROW_H;
+    const viewH = (sc.clientHeight || 420) - HEAD_H;
     const top = this.active.row * ROW_H;
     let moved = false;
     if (top < sc.scrollTop) {
@@ -395,7 +419,7 @@ export class RulesetGrid {
       if (extend) this.selectRange(this.anchor, Math.max(0, Math.min(n - 1, r)));
       else this.anchor = this.active.row;
     };
-    const page = Math.max(1, Math.floor(((this.scroller.clientHeight || 420) - ROW_H) / ROW_H) - 1);
+    const page = Math.max(1, Math.floor(((this.scroller.clientHeight || 420) - HEAD_H) / ROW_H) - 1);
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       this.host.command(e.key === 'ArrowUp' ? 'up' : 'down');

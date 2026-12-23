@@ -58,7 +58,11 @@ async function open(page) {
   await waitFor(page, `document.querySelector('#modal[open] .rs-grid .rs-row')`, 'the editor');
 }
 
-async function dbl(page, c, text) {
+// a column's index in the grid (the columns stand in the groups' order, not the contract's)
+const colIndex = async (page, id) => (await page.eval(`[...document.querySelectorAll('#modal .rs-head .rs-hcell')].findIndex((h) => h.dataset.h === ${JSON.stringify(id)}) - 1`));
+
+async function dbl(page, id, text) {
+  const c = await colIndex(page, id);
   const b = await cellBox(page, c);
   await click(page, b.x, b.y, 1);
   await click(page, b.x, b.y, 2);
@@ -78,16 +82,18 @@ for (const [W, label] of [[1440, 'wide'], [620, 'narrow']]) {
     try {
       await open(page);
       // free-text columns: s-ip(2), s-port(3), d-ip(5), description(10)
-      for (const [c, text, col] of [[2, '10.9.9.0/24', 's-ip'], [5, '10.8.8.0/24', 'd-ip'], [3, '8080', 's-port'], [10, 'edited by a double-click', 'description']]) {
-        const id = await dbl(page, c, text);
+      for (const [col, text] of [['s-ip', '10.9.9.0/24'], ['d-ip', '10.8.8.0/24'], ['s-port', '8080'], ['description', 'edited by a double-click']]) {
+        const c = await colIndex(page, col);
+        const id = await dbl(page, col, text);
         assert.ok(id, 'a row id');
         assert.equal((await draftCell(page, id, c)).replace(/[⚠✖].*$/, '').trim(), text, `${col} took the typed value`);
       }
       // a flagged cell stays editable
-      const id = await dbl(page, 2, '10.257.0.254/32');
-      assert.match(await page.eval(`document.querySelector('#modal .rs-row[data-id="${id}"] .rs-cell[data-c="2"]').className`), /rs-(bad|warn)/, 'the bad address is marked');
-      await dbl(page, 2, '10.1.0.0/16');
-      assert.doesNotMatch(await page.eval(`document.querySelector('#modal .rs-row[data-id="${id}"] .rs-cell[data-c="2"]').className`), /rs-bad/);
+      const sip = await colIndex(page, 's-ip');
+      const id = await dbl(page, 's-ip', '10.257.0.254/32');
+      assert.match(await page.eval(`document.querySelector('#modal .rs-row[data-id="${id}"] .rs-cell[data-c="${sip}"]').className`), /rs-(bad|warn)/, 'the bad address is marked');
+      await dbl(page, 's-ip', '10.1.0.0/16');
+      assert.doesNotMatch(await page.eval(`document.querySelector('#modal .rs-row[data-id="${id}"] .rs-cell[data-c="${sip}"]').className`), /rs-bad/);
       // ONE click on the action column's cell opens its list: the values and their meaning
       const a = await page.eval(`[...document.querySelectorAll('#modal .rs-head .rs-hcell')].findIndex((h) => h.dataset.h === 'action') - 1`);
       assert.ok(a > 0, 'the action column is shown');
@@ -117,9 +123,10 @@ test('the row strip inserts above and below, duplicates and deletes through the 
     await open(page);
     const count = () => page.eval(`document.querySelectorAll('#modal .rs-grid .rs-row').length`);
     const n0 = await count();
-    const b = await cellBox(page, 1);
+    const sh = await colIndex(page, 's-host');
+    const b = await cellBox(page, sh);
     const hover = async () => {
-      const q = await page.eval(`(() => { const r = document.querySelector('#modal .rs-row[data-id="${b.id}"] .rs-cell[data-c="1"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const q = await page.eval(`(() => { const r = document.querySelector('#modal .rs-row[data-id="${b.id}"] .rs-cell[data-c="${sh}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       await mouse(page, 'mouseMoved', q.x, q.y);
     };
     await hover();

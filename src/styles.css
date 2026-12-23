@@ -95,6 +95,12 @@
   --an: #9c4f00;
   --an-soft: #fff4e6;
   --ok: #2a7d3a;
+  /* the ruleset column groups' band (model/column-groups.ts tone 1-5; the workbook's band too, model/sheet-look.ts) */
+  --rg-1: #dbe9f6;
+  --rg-2: #dff3e4;
+  --rg-3: #f3e8fd;
+  --rg-4: #e3f4f1;
+  --rg-5: #eceef1;
   --shadow: rgba(0, 0, 0, 0.16);
   --backdrop: rgba(0, 0, 0, 0.35);
   color-scheme: light;
@@ -143,6 +149,11 @@
   --an: #ffa94d;
   --an-soft: #3a2a17;
   --ok: #7cc68a;
+  --rg-1: #1d3550;
+  --rg-2: #1c3a26;
+  --rg-3: #33284a;
+  --rg-4: #173a37;
+  --rg-5: #2a2f36;
   --shadow: rgba(0, 0, 0, 0.45);
   --backdrop: rgba(0, 0, 0, 0.55);
   color-scheme: dark;
@@ -2680,7 +2691,14 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .mono, .rs-cell.mono, .rs-field.mono { font-family: var(--font-mono); }
 .rs-grid { flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .rs-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; position: relative; overflow-anchor: none; }
-.rs-head { position: sticky; top: 0; z-index: 2; display: flex; height: 28px; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+.rs-head { position: sticky; top: 0; z-index: 2; display: block; height: 50px; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+.rs-names { display: flex; height: 28px; }
+.rs-band { display: flex; height: 22px; border-bottom: 1px solid var(--border); }
+.rs-bseg { flex: none; box-sizing: border-box; height: 22px; display: flex; align-items: center; padding: 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--text); background: var(--accent-soft); border-right: 2px solid var(--border); overflow: hidden; white-space: nowrap; }
+.rs-bseg.rs-blead { position: sticky; left: 0; z-index: 3; background: var(--panel); }
+.rs-g1 { background: var(--rg-1); } .rs-g2 { background: var(--rg-2); } .rs-g3 { background: var(--rg-3); } .rs-g4 { background: var(--rg-4); } .rs-g5 { background: var(--rg-5); }
+.rs-hcell.rs-hopt { font-weight: 400; font-style: italic; }
+.rs-hcell.rs-gfirst, .rs-cell.rs-gfirst { border-left: 2px solid var(--border); }
 .rs-hcell { flex: none; box-sizing: border-box; height: 28px; display: flex; align-items: center; padding: 0 6px; font-weight: 600; font-size: 12px; border-right: 1px solid var(--border); background: var(--accent-soft); overflow: hidden; }
 .rs-hbtn { all: unset; cursor: pointer; font: inherit; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-hbtn:hover { text-decoration: underline; }
@@ -2825,3 +2843,9 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-acts .rs-act { flex: none; width: 24px; height: 22px; margin-right: 2px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); background: var(--raised); color: var(--text); border-radius: 4px; font-size: 13px; cursor: pointer; }
 .rs-acts .rs-act:hover { background: var(--accent-soft); }
 .rs-acts .rs-act.danger:hover { background: var(--error); color: #fff; }
+.rs-colpanel { display: flex; flex-direction: column; gap: 6px; }
+.rs-colpresets { display: flex; gap: 8px; align-items: center; }
+.rs-colgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+.rs-colgroup { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; display: flex; flex-direction: column; gap: 1px; }
+.rs-colhead { font-weight: 700; }
+.rs-colitem { font-size: 12px; }

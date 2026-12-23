@@ -66,6 +66,28 @@ type Sheet = 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 're
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
 
+const HIDDEN_KEY = 'netatlas.rs.hidden.';
+
+/** The columns this browser remembers as hidden for a kind of ruleset (none when nothing is remembered or storage is off). */
+function savedHidden(kind: string, columns: readonly GridColumn[]): string[] {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(HIDDEN_KEY + kind);
+    const v = raw ? JSON.parse(raw) : null;
+    const known = new Set(columns.filter((c) => c.kind !== 'id').map((c) => c.id));
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && known.has(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHidden(kind: string, hidden: ReadonlySet<string>): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(HIDDEN_KEY + kind, JSON.stringify(Array.from(hidden)));
+  } catch {
+    /* storage is off: the choice lasts until the editor closes */
+  }
+}
+
 class RulesetEditor {
   readonly draft: Draft;
   /** the other ruleset's draft: only the hosts view changes it, in the same steps as `draft` */
@@ -93,7 +115,8 @@ class RulesetEditor {
     this.draft = new Draft(h.spec, h.rows, h.elsewhere, h.ctx);
     this.twin = h.other ? new Draft(h.other.spec, h.other.rows, h.elsewhere, h.ctx) : null;
     this.twinErrors = this.twin ? this.twin.problemCounts().errors : 0;
-    for (const c of h.spec.columns) if (!c.core) this.hidden.add(c.id);
+    // every column is shown unless the person hid some on this browser (DECISIONS-RS-UX D5)
+    for (const id of savedHidden(h.spec.kind, h.spec.columns)) this.hidden.add(id);
     const d = h.doc;
     this.status = el(d, 'div', { class: 'rs-status' });
     this.counts = el(d, 'div', { class: 'rs-counts' });
@@ -559,19 +582,76 @@ class RulesetEditor {
     }
   }
 
+  /** The Columns panel: one switch per column group with the group's columns as small toggles, and the presets All / Essentials. */
   private columnsSheet(body: HTMLElement): void {
     const d = this.h.doc;
-    for (const c of this.h.spec.columns) {
-      const cb = el(d, 'input', { type: 'checkbox', id: 'rs-col-' + c.id }) as HTMLInputElement;
-      cb.checked = !this.hidden.has(c.id);
-      if (c.kind === 'id') cb.disabled = true;
-      cb.addEventListener('change', () => {
-        if (cb.checked) this.hidden.delete(c.id);
-        else this.hidden.add(c.id);
-        this.grid.refresh();
+    const cols = this.h.spec.columns.filter((c) => c.kind !== 'id');
+    body.classList.add('rs-colpanel');
+    const boxes = new Map<string, HTMLInputElement>();
+    const switches: Array<{ el: HTMLInputElement; ids: string[] }> = [];
+    const sync = (): void => {
+      for (const [id, cb] of boxes) cb.checked = !this.hidden.has(id);
+      for (const sw of switches) {
+        const on = sw.ids.filter((id) => !this.hidden.has(id)).length;
+        sw.el.checked = on === sw.ids.length;
+        sw.el.indeterminate = on > 0 && on < sw.ids.length;
+      }
+    };
+    const changed = (): void => {
+      saveHidden(this.h.spec.kind, this.hidden);
+      this.grid.refresh();
+      sync();
+    };
+    const preset = (label: string, title: string, run: () => void): HTMLElement => {
+      const b = el(d, 'button', { type: 'button', class: 'mini', title }, [label]);
+      b.addEventListener('click', () => {
+        run();
+        changed();
       });
-      body.appendChild(el(d, 'label', { class: 'rs-chk', for: 'rs-col-' + c.id }, [cb, ' ' + c.id]));
+      return b;
+    };
+    body.appendChild(el(d, 'div', { class: 'rs-colpresets' }, [
+      preset('All', 'Show every column', () => this.hidden.clear()),
+      preset('Essentials', 'Show only the columns most rules need', () => {
+        this.hidden.clear();
+        for (const c of cols) if (!c.core) this.hidden.add(c.id);
+      }),
+      el(d, 'span', { class: 'help' }, ['Remembered in this browser, not in the model.']),
+    ]));
+    const groups: Array<{ id: string; label: string; tone: number; cols: GridColumn[] }> = [];
+    for (const c of cols) {
+      const gid = c.group ? c.group.id : '';
+      let g = groups[groups.length - 1];
+      if (!g || g.id !== gid) groups.push((g = { id: gid, label: c.group ? c.group.label : 'Other', tone: c.group ? c.group.tone : 5, cols: [] }));
+      g.cols.push(c);
     }
+    const wrap = el(d, 'div', { class: 'rs-colgroups' });
+    for (const g of groups) {
+      const sw = el(d, 'input', { type: 'checkbox', id: 'rs-colgroup-' + g.id, 'aria-label': `Show the ${g.label} columns` }) as HTMLInputElement;
+      const ids = g.cols.map((c) => c.id);
+      switches.push({ el: sw, ids });
+      sw.addEventListener('change', () => {
+        for (const id of ids) {
+          if (sw.checked) this.hidden.delete(id);
+          else this.hidden.add(id);
+        }
+        changed();
+      });
+      const box = el(d, 'div', { class: 'rs-colgroup rs-g' + g.tone }, [el(d, 'label', { class: 'rs-chk rs-colhead', for: 'rs-colgroup-' + g.id }, [sw, ' ' + g.label])]);
+      for (const c of g.cols) {
+        const cb = el(d, 'input', { type: 'checkbox', id: 'rs-col-' + c.id }) as HTMLInputElement;
+        boxes.set(c.id, cb);
+        cb.addEventListener('change', () => {
+          if (cb.checked) this.hidden.delete(c.id);
+          else this.hidden.add(c.id);
+          changed();
+        });
+        box.appendChild(el(d, 'label', { class: 'rs-chk rs-colitem' + (c.mono ? ' mono' : ''), for: 'rs-col-' + c.id, title: c.legend.meaning }, [cb, ' ' + c.id]));
+      }
+      wrap.appendChild(box);
+    }
+    body.appendChild(wrap);
+    sync();
   }
 
   private legendSheet(body: HTMLElement): void {

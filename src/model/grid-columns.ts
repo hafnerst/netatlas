@@ -3,6 +3,7 @@
  * enums, legend texts, monospace flags, the cell grammar and `rowProblems`). This file adds only what the grid needs on
  * top: the id column, the default column set (decision 19), widths, and the row → problems bridge.
  */
+import { groupOf, groupedColumns } from './column-groups';
 import { CellKind, COLUMNS, Column, ID_PREFIX, Legend, RowProblem, RulesetDeviceCtx, RulesetKind, RulesetRow, canonicalCell, refProblems, rowProblems } from './ruleset';
 
 export type ColKind = 'id' | CellKind;
@@ -12,8 +13,12 @@ export interface GridColumn {
   kind: ColKind;
   values?: readonly string[];
   mono: boolean;
-  /** shown unless the person hides it */
+  /** in the "Essentials" preset of the Columns panel (every column is shown by default: DECISIONS-RS-UX D5) */
   core: boolean;
+  /** the column group (model/column-groups.ts): its id, label and colour tone (1-5), and whether it opens its group */
+  group?: { id: string; label: string; tone: number; first: boolean };
+  /** the contract lets it stay empty without a warning */
+  optional?: boolean;
   width: number;
   legend: Legend;
   /** an empty cell warns (fill it in) or is allowed */
@@ -39,8 +44,14 @@ const ID_LEGEND: Legend = { meaning: 'The row’s stable id: it stays when the r
 
 export function specOf(kind: RulesetKind): RulesetSpec {
   const cols: GridColumn[] = [{ id: 'id', kind: 'id', mono: true, core: true, width: NARROW.id, legend: ID_LEGEND, empty: 'allowed' }];
-  for (const c of COLUMNS[kind] as readonly Column[]) {
+  // the display order is the groups' (Source, Destination, Protocol, Decision, Extras), not the contract's
+  const byId = new Map((COLUMNS[kind] as readonly Column[]).map((c) => [c.id, c]));
+  const shown = groupedColumns(kind).map((id) => byId.get(id)).filter((c): c is Column => !!c);
+  for (const c of shown) {
+    const g = groupOf(kind, c.id);
     cols.push({
+      group: g ? { id: g.id, label: g.label, tone: g.tone, first: g.columns[0] === c.id } : undefined,
+      optional: c.empty === 'allowed',
       id: c.id,
       kind: c.kind,
       values: c.values,

@@ -59,13 +59,13 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   const rows0 = all('#modal .rs-row').length;
   check('the editor opens as a full-window dialog over a grid of 500 rows: aria-rowcount 501, only the window (under 60 rows) is in the DOM', !!dlg() && grid().getAttribute('role') === 'grid' && grid().getAttribute('aria-rowcount') === '501' && rows0 > 5 && rows0 < 60, `${rows0} rows`);
   check('the focus is on a grid cell (a roving tab stop), the id column first', active().classList.contains('rs-cell') && active().getAttribute('tabindex') === '0' && cellText('cm-1', 0) === 'cm-1', active().className);
-  check('every column header names its field and carries its legend as its tooltip; the default columns are shown (11 with id)', all('#modal .rs-hcell[data-h]').length === 11 && /Source address range/.test((q('#modal .rs-hcell[data-h="s-ip"]') as HTMLElement).title), String(all('#modal .rs-hcell[data-h]').length));
+  check('every column header names its field and carries its legend as its tooltip; every column is shown by default (21 with id)', all('#modal .rs-hcell[data-h]').length === 21 && /Source address range/.test((q('#modal .rs-hcell[data-h="s-ip"]') as HTMLElement).title), String(all('#modal .rs-hcell[data-h]').length));
 
   // ---- keyboard navigation
   key(active(), 'ArrowDown');
   check('ArrowDown moves the active cell down one row and keeps the focus on it', rowOf(active()).getAttribute('data-id') === 'cm-2' && active().classList.contains('rs-cell'), rowOf(active()).getAttribute('data-id') || '');
   key(active(), 'End');
-  check('End goes to the last column of the row', active().getAttribute('data-c') === '10', active().getAttribute('data-c') || '');
+  check('End goes to the last column of the row', active().getAttribute('data-c') === '20', active().getAttribute('data-c') || '');
   key(active(), 'End', { ctrlKey: true });
   await tick(10);
   check('Ctrl+End goes to the last row, scrolled into the window: cm-500 is drawn (aria-rowindex 501) and holds the focus', rowOf(active()).getAttribute('data-id') === 'cm-500' && rowOf(active()).getAttribute('aria-rowindex') === '501' && all('#modal .rs-row').length < 60, rowOf(active()).getAttribute('data-id') || '');
@@ -108,9 +108,9 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
 
   // ---- enum: a select
   key(active(), 'Home');
-  for (let i = 0; i < 9; i++) key(active(), 'ArrowRight');
+  for (let i = 0; i < 11; i++) key(active(), 'ArrowRight');
   const colId = (): string => (all('#modal .rs-hcell[data-h]')[Number(active().getAttribute('data-c'))] || { getAttribute: () => '' }).getAttribute('data-h') || '';
-  check('the active column after nine steps is action', colId() === 'action', colId());
+  check('the active column after eleven steps is action (the groups’ order: Source, Destination, Protocol, then Decision)', colId() === 'action', colId());
   key(active(), 'Enter');
   // (a closed list is a combobox that opens with every value and its meaning; the first Esc closes the list, the second ends the edit)
   check('an enum cell is edited in a combobox that lists the closed list, each value with its meaning', active().tagName === 'INPUT' && active().getAttribute('role') === 'combobox' && active().getAttribute('aria-expanded') === 'true' && all('#modal .rs-editor .rs-sug').length === 9 && !!all('#modal .rs-editor .rs-sug-detail').length, `${active().tagName} ${all('#modal .rs-editor .rs-sug').length}`);
@@ -180,10 +180,10 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   check('Bulk edit shows its scope with the row count and what will change before it does anything', /all: 502 rows/.test(pv) && /will change/.test(pv) && /DENY_LOG/.test(pv), pv);
   (q('#modal .rs-sheet .primary') as HTMLElement).click();
   await tick(10);
-  check('…and applying it changes the draft only: every row now says DENY_LOG', cellText('cm-1', 9) === 'DENY_LOG' && applied.length === 0, cellText('cm-1', 9));
+  check('…and applying it changes the draft only: every row now says DENY_LOG', cellText('cm-1', 11) === 'DENY_LOG' && applied.length === 0, cellText('cm-1', 11));
   btn('undo').click();
   await tick(10);
-  check('the editor’s Undo takes the whole bulk edit back in one step', cellText('cm-1', 9) !== 'DENY_LOG', cellText('cm-1', 9));
+  check('the editor’s Undo takes the whole bulk edit back in one step', cellText('cm-1', 11) !== 'DENY_LOG', cellText('cm-1', 11));
 
   // ---- legend and columns
   btn('legend').click();
@@ -193,11 +193,26 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   btn('legend').click();
   btn('columns').click();
   await tick(10);
+  check('the Columns panel has one switch per group (Source, Destination, Protocol, Decision, Extras) and the presets', all('#modal .rs-colgroup').length === 5 && /Source/.test((q('#modal .rs-colgroup') as HTMLElement).textContent || '') && /Essentials/.test((q('#modal .rs-colpresets') as HTMLElement).textContent || ''), String(all('#modal .rs-colgroup').length));
+  const presetBtn = (t: string): HTMLElement => all('#modal .rs-colpresets button').find((b) => b.textContent === t) as HTMLElement;
+  presetBtn('Essentials').click();
+  await tick(10);
+  check('the Essentials preset shows 11 headers (with id)', all('#modal .rs-hcell[data-h]').length === 11, String(all('#modal .rs-hcell[data-h]').length));
   const cb = q('#modal #rs-col-Comment') as HTMLInputElement;
   cb.checked = true;
   cb.dispatchEvent(new win.Event('change', { bubbles: true }));
   await tick(10);
-  check('Columns… shows a hidden column (Comment): 12 headers', all('#modal .rs-hcell[data-h]').length === 12, String(all('#modal .rs-hcell[data-h]').length));
+  check('ticking a hidden column (Comment) shows it: 12 headers', all('#modal .rs-hcell[data-h]').length === 12, String(all('#modal .rs-hcell[data-h]').length));
+  const sw = q('#modal #rs-colgroup-source') as HTMLInputElement;
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event('change', { bubbles: true }));
+  await tick(10);
+  check('a group switch hides the group’s columns (s-host, s-ip, s-port)', !q('#modal .rs-hcell[data-h="s-ip"]') && !q('#modal .rs-hcell[data-h="s-host"]') && !!q('#modal .rs-hcell[data-h="d-ip"]'), '');
+  presetBtn('All').click();
+  await tick(10);
+  check('the All preset shows every column again', all('#modal .rs-hcell[data-h]').length === 21, String(all('#modal .rs-hcell[data-h]').length));
+  check('a band above the names has one coloured segment per group, in the order Source, Destination, Protocol, Decision, Extras', all('#modal .rs-bseg[data-g]').map((x) => x.textContent).join(',') === 'Source,Destination,Protocol,Decision,Extras' && !!q('#modal .rs-bseg.rs-g1') && !!q('#modal .rs-hcell.rs-g4[data-h="action"]'), all('#modal .rs-bseg[data-g]').map((x) => x.textContent).join(','));
+  check('optional columns have a lighter header, the others do not', !!q('#modal .rs-hcell.rs-hopt[data-h="priority"]') && !q('#modal .rs-hcell.rs-hopt[data-h="action"]'), '');
   btn('columns').click();
 
   // ---- Esc and Cancel with a draft ask first; the host is untouched
