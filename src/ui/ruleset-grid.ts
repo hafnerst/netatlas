@@ -262,6 +262,11 @@ export class RulesetGrid {
     });
     d.addEventListener('mousedown', away, true);
     this.root.appendChild(menu);
+    // inside the grid (its edge clips): move the menu back when it would stick out at the right or the bottom
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    if (box.width && mw) menu.style.left = Math.max(0, Math.min(parseFloat(menu.style.left), box.width - mw - 4)) + 'px';
+    if (box.height && mh) menu.style.top = Math.max(0, Math.min(parseFloat(menu.style.top), box.height - mh - 4)) + 'px';
     const first = menu.querySelector('button');
     if (first) (first as HTMLElement).focus();
   }

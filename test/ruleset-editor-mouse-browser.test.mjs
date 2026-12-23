@@ -151,3 +151,42 @@ test('the row strip inserts above and below, duplicates and deletes through the 
     await page.close();
   }
 });
+
+// the ⋯ menu and the cell menu are in front of the sticky band and header, the frozen id column and the row strip, inside the
+// modal, and clickable at their corners and edges (elementFromPoint finds the menu, not what lies under it)
+const EDGES = (sel) => `(() => {
+  const e = document.querySelector(${JSON.stringify(sel)});
+  if (!e) return null;
+  const r = e.getBoundingClientRect();
+  const pts = [[r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6], [(r.left + r.right) / 2, r.top + 2], [r.left + 2, (r.top + r.bottom) / 2], [r.right - 2, (r.top + r.bottom) / 2], [(r.left + r.right) / 2, r.bottom - 2]];
+  return pts.map(([x, y]) => { const h = document.elementFromPoint(x, y); return h && e.contains(h) ? 'inside' : (h ? (h.id || h.className || h.tagName) : 'none'); });
+})()`;
+
+for (const [W, dark] of [[1440, false], [1440, true], [620, false], [620, true]]) {
+  test(`the ⋯ menu and the cell menu are in front and clickable at their edges (${W} px, ${dark ? 'dark' : 'light'} theme)`, { skip, timeout: 120000 }, async () => {
+    const page = await openPage(url, { width: W, height: 900 });
+    try {
+      await open(page);
+      await page.eval(`document.documentElement.getAttribute('data-theme') !== ${JSON.stringify(dark ? 'dark' : 'light')} && document.getElementById('theme-btn').click(), true`);
+      await page.settle(100);
+      await page.eval(`document.querySelector('#modal [data-rs="more"]').click(), true`);
+      await page.settle(60);
+      const more = await page.eval(EDGES('#modal .rs-more-menu'));
+      assert.ok(more && more.length, 'the ⋯ menu is open');
+      assert.deepEqual(more.filter((x) => x !== 'inside'), [], `the ⋯ menu is in front: ${JSON.stringify(more)}`);
+      await page.eval(`document.querySelector('#modal [data-rs="more"]').click(), true`);
+      // an unlisted host name in a host cell: right-click offers "Add to host list"
+      await dbl(page, 's-host', 'plain-host');
+      const c = await colIndex(page, 's-host');
+      const b = await cellBox(page, c);
+      await mouse(page, 'mouseMoved', b.x, b.y);
+      await page.cmd('Input.dispatchMouseEvent', { type: 'mousePressed', x: b.x, y: b.y, button: 'right', clickCount: 1 });
+      await page.cmd('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'right', clickCount: 1 });
+      await waitFor(page, `document.querySelector('#modal .rs-cellmenu')`, 'the cell menu');
+      const cell = await page.eval(EDGES('#modal .rs-cellmenu'));
+      assert.deepEqual(cell.filter((x) => x !== 'inside'), [], `the cell menu is in front: ${JSON.stringify(cell)}`);
+    } finally {
+      await page.close();
+    }
+  });
+}
