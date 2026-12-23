@@ -59,7 +59,7 @@ export const FORMAT_TEXT: { [f in ExportFormat]: { label: string; short: string;
     short: 'As .xlsx, plus a macro that checks every cell as NetAtlas does and explains each problem.',
     hint: "As .xlsx, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does (IPv6 too) and explains a problem in a note. A cell right of the table says whether the macros run. Excel blocks the macros of a downloaded file: right-click the file, Properties, tick Unblock, then open it and click Enable Content. If you don't want to run macros, use .xlsx (the highlighting, without the explanations) or CSV.",
   },
-  csv: { label: 'CSV (.csv)', short: 'Only the values; NetAtlas checks every cell when you import it.', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated. No checks in the file; NetAtlas checks every cell on import.' },
+  csv: { label: 'CSV (.csv)', short: 'Only the values; NetAtlas checks every cell on import.', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated. No checks in the file; NetAtlas checks every cell on import.' },
 };
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
