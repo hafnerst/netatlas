@@ -7,7 +7,7 @@
  */
 import type { ModelDoc } from './document';
 import type { DraftHost, OtherChange, OtherRuleset } from '../model/host-draft';
-import { HostCellChange, HostRowList, RuleHost, hostEditChanges, hostListProblems, hostUses } from '../model/host-list';
+import { HostCellChange, HostRowList, RuleHost, hostEditChanges, hostListProblems, hostUses, newHostListProblem } from '../model/host-list';
 import { RULESET_KINDS, RulesetKind, RulesetRow, asciiLower, cellText } from '../model/ruleset';
 import { YMap, YNode, mapNode, seqNode, strNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
@@ -237,9 +237,8 @@ export interface RulesetEdit {
  */
 export function applyRuleset(doc: ModelDoc, e: RulesetEdit, label: string): string | null {
   const now = hostsOf(doc);
-  const had = new Set(hostListProblems(now).map((p) => p.message));
-  const bad = hostListProblems(e.hosts).find((p) => !had.has(p.message));
-  if (bad) return bad.message;
+  const bad = newHostListProblem(now, e.hosts);
+  if (bad) return bad;
   if (e.hosts.some((h) => h.origin !== undefined && !now[h.origin])) return 'the host list changed since the editor opened';
   const cells: Array<{ m: YMap; col: string; after: string; order: string[] }> = [];
   for (const o of e.others) {

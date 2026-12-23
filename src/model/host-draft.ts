@@ -25,12 +25,12 @@ import {
   hostChoices,
   hostEditChanges,
   hostIndex,
-  hostListProblems,
   hostListRows,
   hostProblems,
   hostUses,
   hostsFromRules,
   listWithChoice,
+  newHostListProblem,
   useNameChanges,
 } from './host-list';
 import { RulesetRow, asciiLower, cellText } from './ruleset';
@@ -213,9 +213,7 @@ export class HostDraft {
 
   /** Why the list as `next` can't be, compared with now (a problem the list already had doesn't count); null when it can. */
   private refuse(next: readonly RuleHost[]): string | null {
-    const had = new Set(hostListProblems(this.state.hosts).map((p) => p.message));
-    const p = hostListProblems(next).find((x) => !had.has(x.message));
-    return p ? p.message : null;
+    return newHostListProblem(this.state.hosts, next);
   }
 
   /** Add hosts at the end of the list as one step, all or none. Returns why not, or null when done. */
