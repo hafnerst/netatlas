@@ -63,6 +63,7 @@ import { supportNote } from './support-note';
 import { IPV6_METHODS } from '../model/ipv6';
 import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
+import { VpnCardHost, vpnCard } from './vpn-card';
 import { CardState, renderConfigCard } from './settings-card';
 import { BINDING_MAX, bindingNote, bindingSuggestions, matchingSuggestions } from './binding-note';
 import { GroupKind, LOCAL_KINDS } from '../model/net-policy';
@@ -5612,27 +5613,40 @@ export class Editor {
     const out: HTMLElement[] = [];
     const ports = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && e.id).map((e) => e.id as string);
     const logical = doc.interfaceEntries(devIndex).filter((e) => e.kind !== 'interface' && e.id);
-    // the VPN gateway function
+    // the VPN (ui/vpn-card.ts): on every VPN gateway, router and firewall, and wherever one is written
     const vp = base.concat('services', 'vpn');
-    if (caps.vpnOnlyTransit || doc.get(vp)) {
-      const kids: Array<HTMLElement | null> = [];
-      if (!doc.get(vp)) {
-        kids.push(this.e('p', { class: 'field-err' }, [`A ${deviceTypeInText('vpn_gateway')} needs the configuration of its VPN: its operation, technology and tunnels or listener. Nothing is chosen for it.`]));
-        kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-block', 'data-p': J(vp), 'data-what': 'VPN gateway configuration' }, ['+ Configure the VPN gateway'])]));
-      } else {
-        const op = doc.text(vp.concat('operation')) || '';
-        kids.push(this.field('Operation *', this.labelledSelect(vp.concat('operation'), 'vpn', VPN_OPERATIONS.map((x) => [x.id, x.label]), 'Select operation'), vp.concat('operation'), 'Site to site: tunnels to fixed peers. Remote access: clients connect to it.'));
-        kids.push(this.field('Technology *', this.labelledSelect(vp.concat('technology'), 'vpn', VPN_TECHNOLOGIES.map((x) => [x.id, x.label]), 'Select technology'), vp.concat('technology'), 'Not chosen for you.'));
-        if (op === 'site_to_site' || doc.get(vp.concat('tunnels'))) kids.push(this.chipsField(vp.concat('tunnels'), 'Tunnels *', logical.filter((e) => e.type === 'tunnel').map((e) => e.id as string), 'Its tunnel interfaces, each with its source (local end) and destination (peer).', 'Add a tunnel interface'));
-        if (op === 'remote_access' || doc.get(vp.concat('listener'))) kids.push(this.field('Listener *', this.selectEl(vp.concat('listener'), 'text', 'vpn', ports.concat(logical.map((e) => e.id as string)), doc.text(vp.concat('listener')) || '', 'Select interface'), vp.concat('listener'), 'The interface its clients connect to (it needs an address).'));
-        if (op === 'remote_access' || doc.get(vp.concat('pool'))) kids.push(this.textField(vp.concat('pool'), 'Client pool *', 'vpn', 'text', undefined, 'The clients’ addresses: a prefix.', '10.250.0.0/24'));
-        kids.push(this.listField(vp.concat('protected'), 'Protected networks *', 'vpn', 'a network id or a prefix', 'The networks behind it that its VPN reaches.'));
-        kids.push(this.e('p', { class: 'help' }, ['It forwards only to and from its VPN: traffic between its other interfaces is refused.']));
-      }
-      const vpnBuiltIn = isBuiltIn(serviceDef('vpn') as SvcDef, this.likeAt(base));
-      if (!vpnBuiltIn) kids.unshift(this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, ['A service of this device']), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': 'vpn', 'data-index': String(devIndex), title: 'Remove the VPN gateway', 'aria-label': 'Remove the VPN gateway' }, ['×'])]));
-      kids.push(supportNote(this.d, (serviceDef('vpn') as SvcDef).support, 'VPN gateway'));
-      out.push(this.group(vpnBuiltIn ? 'VPN gateway (built in)' : 'VPN gateway', kids, 'vpn'));
+    const vpnDef = serviceDef('vpn') as SvcDef;
+    const vpnType = doc.text(base.concat('type')) || '';
+    if (doc.get(vp) || ((vpnType === 'vpn_gateway' || vpnType === 'router' || vpnType === 'firewall') && serviceEligibility(vpnDef, this.likeAt(base)) === null)) {
+      const host: VpnCardHost = {
+        d: this.d,
+        text: (p) => doc.text(p) || '',
+        has: (p) => !!doc.get(p),
+        count: (p) => {
+          const n = doc.get(p);
+          return n && n.kind === 'seq' ? n.items.length : 0;
+        },
+        textField: (p, label, order, help, placeholder) => this.textField(p, label, order, 'text', undefined, help, placeholder),
+        intField: (p, label, order, help) => this.intField(p, label, order, help),
+        listField: (p, label, order, placeholder, help) => this.listField(p, label, order, placeholder, help),
+        chipsField: (p, label, options, help, addLabel) => this.chipsField(p, label, options, help, addLabel),
+        select: (p, order, options, emptyLabel) => this.labelledSelect(p, order, options, emptyLabel),
+        field: (label, control, p, help) => this.field(label, control, p, help),
+        issues: (p) => doc.issuesAt(p, true).map((x) => this.issueMsg(x)),
+        isOpen: (card) => this.open.has(card),
+      };
+      out.push(
+        vpnCard(host, {
+          path: vp,
+          devIndex,
+          device: doc.text(base.concat('id')) || '',
+          builtIn: isBuiltIn(vpnDef, this.likeAt(base)),
+          onlyTransit: caps.vpnOnlyTransit,
+          tunnels: logical.filter((e) => e.type === 'tunnel').map((e) => e.id as string),
+          interfaces: ports.concat(logical.map((e) => e.id as string)),
+          support: supportNote(this.d, vpnDef.support, 'VPN gateway'),
+        }),
+      );
     }
     // the other built-in functions: an access point's Wireless access, a load balancer's Load balancing, an IDS/IPS's Inspection
     const like = this.likeAt(base);

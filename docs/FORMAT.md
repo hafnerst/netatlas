@@ -1347,6 +1347,67 @@ decapsulation in the trace and the simulation). A VPN is not a separation:
 it protects traffic on its way, it does not decide what may cross between
 domains.
 
+##### VPN parameters
+
+What the configuration of a VPN needs beyond that, for any device that runs
+one (a VPN gateway, a router, a firewall, a server). The block is optional
+and named after the technology: `wireguard:` or `ipsec:` (OpenVPN has none
+yet). Without it nothing changes. Once it is written, what a configuration
+needs and the block does not state is a warning at its key and is listed by
+the [device configuration](DEVICE-CONFIG.md); **nothing is assumed**. The
+parameters are configuration only: the trace and the simulation do not use
+them. The block of the other technology is an error.
+
+Every private key, pre-shared key and certificate is a **secret reference**
+(`vault:`, `env:` … as for [users](#device-settings)), never the secret: a
+literal is an error, is not kept, and no message quotes it.
+
+`wireguard:`
+
+| Key | Needed | Description |
+|---|---|---|
+| `private_key` | yes | the device's private key, a secret reference |
+| `address` | unless its tunnel interface has one | the WireGuard interface's addresses, with their prefix length |
+| `listen_port` | remote access | the UDP port it listens on (1–65535) |
+| `peers` | yes | at most 128: `name`, `public_key` (needed), `preshared_key` (a secret reference), `endpoint` (`address:port` or `name:port`; an IPv6 address in brackets; none: the peer connects to the device), `allowed_ips` (needed; prefixes), `keepalive` (seconds) |
+
+`ipsec:` has `peers` (at most 128), each with:
+
+| Key | Needed | Description |
+|---|---|---|
+| `name` | | what the connection is called here |
+| `tunnel` | | the VPN's tunnel interface it protects; its source and destination are then the two peers |
+| `ike_version` | yes | `2` or `1` |
+| `local`, `remote` | without `tunnel` (`remote`: site to site) | this device's address; the other end's address or name |
+| `auth` | yes | `psk` or `certificate` |
+| `psk`, `certificate` | the one `auth` names | a secret reference |
+| `local_subnets`, `remote_subnets` | without `tunnel` (`remote_subnets`: site to site) | the prefixes the tunnel carries |
+| `encryption` | yes | `aes-256-gcm`, `aes-128-gcm`, `chacha20-poly1305`, `aes-256-cbc`, `aes-128-cbc`, `3des-cbc` |
+| `integrity` | with a CBC cipher | `sha-256`, `sha-384`, `sha-512`, `sha-1` |
+| `dh_group` | yes | 14, 15, 16, 19, 20, 21, 31, or the legacy 5 and 2 |
+| `ike_lifetime`, `ipsec_lifetime` | | seconds (60–604800) |
+
+```yaml
+services:
+  vpn:
+    operation: site_to_site
+    technology: wireguard
+    tunnels: [wg0]
+    protected: [10.1.0.0/16]
+    wireguard:
+      private_key: vault:vpn/hq/wg0
+      listen_port: 51820
+      peers:
+        - name: branch-1
+          public_key: xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+          endpoint: 198.51.100.6:51820
+          allowed_ips: [10.2.0.0/16]
+          keepalive: 25
+```
+
+IKEv1, 3DES, SHA-1 and DH groups 2 and 5 are accepted, because devices
+still run them, and reported (`vpn-weak-crypto`).
+
 #### Security gateway
 
 A Security gateway (`security_gateway`) is a security boundary between
@@ -5069,6 +5130,7 @@ VLANs is routed, not "access in VLAN 1").
 | `feature-incomplete` | warning | a feature that is on without what it needs: NTP, syslog or AAA without a server, SNMPv3 without a user, SNMPv2c without a community, DHCP snooping or ARP inspection without a VLAN, ARP inspection without DHCP snooping, port access control without a RADIUS server | the same feature's settings; `settings.aaa.servers` |
 | `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
 | `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
+| `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |
 | `routing-auth-mismatch` | warning | the two ends of an OSPF, IS-IS or BGP relation with another authentication mode, key reference, key ID or GTSM; VRRP members that authenticate differently | relations: `attrs` (`auth`, `auth-key`, `auth-key-id`, `ttl-security`); interfaces: `vrrp` |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |

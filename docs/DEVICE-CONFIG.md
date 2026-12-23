@@ -54,7 +54,7 @@ file; the keys the model gained for it (`hostname`, `admin_state`) are in
 | `igmp_mld_snooping` | A switch's per-VLAN setting, `enabled` true or false. |
 | `dns_servers` | The resolvers written on the device. |
 | `protocols` | The routing protocols the device enables, with the parameters written on the device and the **bindings** (below). |
-| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp` and `dns`. |
+| `services` | The services of the registry the device runs, with their parameters and lists as written, plus `dhcp`, `dns` and `vpn`. A VPN has the parameters of its technology as written (`wireguard` or `ipsec`); its keys and certificates are the references of the model, never the secrets, and what its configuration needs but nobody stated is in its `not_stated`. |
 | `policy`, `nat`, `communication_matrix`, `nat_rules` | The ACL / firewall and NAT features and their rows: see [Features, ids and disabled](#features-ids-and-disabled). |
 | `settings` | The device settings, by category, as **effective values**: the profiles the device lists, then its own values ([Device settings](#device-settings)). |
 | `users`, `roles` | The local users (a secret only as the reference written in the model) and the roles they use, with their permissions and vendor hints. |
@@ -103,7 +103,7 @@ The export is refused while any of these holds (each is listed in the dialog, an
 * a host name in a row stands for **several addresses** and the row's address names none of them (`s-host: edge2` with `s-ip: 10.1.30.0/24`, while `edge2` has four addresses): the file would not say which one the row means. A row whose address is one of the host's addresses is clear;
 * an inspection's `block` list or a Security gateway's transfer `rules` are written: they act as policy and have no rows, so the file cannot carry them.
 
-Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, route policy lists, protocols the model defines itself, VPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
+Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, route policy lists, protocols the model defines itself, the parameters of an OpenVPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
 
 ## Features, ids and disabled
 

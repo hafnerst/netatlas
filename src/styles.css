@@ -3123,3 +3123,11 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .svc-used { margin-left: 8px; font-weight: 400; }
 .inspector .run-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.7; }
 .inspector .nat-ends { display: flex; flex-direction: column; gap: 7px; }
+
+/* ---- the VPN card (ui/vpn-card.ts; it-security, EDIT-UX) ---- */
+.inspector .vpn-line, .inspector .vpn-card > summary { display: flex; align-items: center; gap: 8px; }
+.inspector .vpn-line .feat-tog, .inspector .vpn-card > summary .feat-tog { margin-left: auto; }
+.inspector .vpn-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
+.inspector .vpn-params { border-top: 1px solid var(--border); margin-top: 8px; }
+.inspector .vpn-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.inspector .vpn-secret-entry { margin-top: 4px; }

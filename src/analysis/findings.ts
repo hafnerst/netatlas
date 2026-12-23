@@ -69,6 +69,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'secure-off-not-stated': M('missing', 'Write the features off on the Configuration card (“Write Off”), or list the Hardening profile.', 'The device keeps its own default; an unencrypted login or a neighbour protocol may be open.'),
   'feature-incomplete': M('missing', 'Give the feature what it needs, or turn it off.', 'The device refuses the configuration, or the feature does nothing.'),
   'setting-no-effect': M('risk', 'Turn the feature on, or clear its details.'),
+  'vpn-weak-crypto': M('contradiction', 'Choose IKEv2, an AES-GCM cipher, SHA-256 or better and DH group 14 or higher, on both ends.', 'Recorded VPN traffic can be decrypted, or its keys negotiated down.'),
   'fips-algorithms': M('contradiction', 'Offer only approved algorithms (AES, NIST curves), or turn FIPS mode off.', 'The device refuses or ignores the algorithm.'),
   'routing-auth-mismatch': M('contradiction', 'Give both ends (all members) the same authentication: mode, key reference and key ID.', 'The adjacency or session does not form; a VRRP group has two masters.'),
   'part-speed-limit': M('risk', 'Use a converter or adapter of the cable’s speed, or set the cable’s speed to the limit.', 'The link runs at the slower speed of the part.'),

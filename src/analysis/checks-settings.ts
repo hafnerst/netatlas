@@ -16,12 +16,14 @@
  *   feature-incomplete      a feature that is on without what it needs (NTP without servers, SNMPv3 without users,
  *                           ARP inspection without DHCP snooping, 802.1X without a RADIUS server …);
  *   setting-no-effect       a detail the device itself writes for a feature that is written off;
- *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved.
+ *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved;
+ *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH group 2 / 5 (services.vpn.ipsec).
  */
 import { portL2 } from '../model/derive';
 import { parsePrefix } from '../model/ip';
 import { Lookup, SettingDef, SettingsDevice, SettingsModel, applicable, catalogSetting, effectiveSettings, effectiveUsers, gateOf, lookupFor, ruledOut, settingsClass, toggleState } from '../model/settings-catalog';
 import { portsHold } from '../model/ruleset';
+import { vpnPeerName, vpnWeak } from '../model/vpn-params';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
 import { virtualGateways } from './identity';
@@ -211,6 +213,23 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         // the values the device writes itself; an interface setting on the device is judged with the port defaults
         if (d.settings) say(d.settings.keys(), lookupFor(sm(model), dev), d.id, 'settings');
         for (const i of d.interfaces) if (i.settings) say(i.settings.keys(), lookupFor(sm(model), dev, i.id), `${d.id}:${i.id}`, `interfaces.${i.id}.settings`);
+      }
+    },
+  },
+  {
+    id: 'vpn-weak-crypto',
+    severity: 'warning',
+    title: 'VPN with a weak key exchange or cipher',
+    reads: 'services.vpn.ipsec.peers: ike_version, encryption, integrity, dh_group',
+    run(model: Model, emit) {
+      for (const d of model.devices) {
+        const ps = d.vpn && d.vpn.params;
+        if (!ps) continue;
+        const weak = vpnWeak(ps);
+        ps.peers.forEach((p, k) => {
+          const what = weak.filter((w) => w.peer === k);
+          if (what.length) emit({ message: `${d.id}: the VPN's ${vpnPeerName(p, k)} uses ${what.map((w) => w.what).join(', ')}, which hardening guides no longer accept`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: `services.vpn.ipsec.peers[${k}].${what[0].key}` } });
+        });
       }
     },
   },

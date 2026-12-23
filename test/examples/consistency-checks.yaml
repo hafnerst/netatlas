@@ -283,6 +283,24 @@ devices:
       ospf: {}                                                # firewall-routing: a firewall that runs OSPF
     settings:
       management: {allowed_networks: [10.0.99.0/24], vrf: mgmt}
+    services:
+      vpn:
+        operation: remote_access
+        technology: ipsec
+        listener: in
+        pool: 10.250.9.0/24
+        protected: [10.90.0.0/24]
+        ipsec:
+          peers:
+            - name: clients
+              ike_version: 1                                  # vpn-weak-crypto: IKEv1, SHA-1
+              local: 10.90.0.1
+              auth: certificate
+              certificate: vault:vpn/edge-fw
+              local_subnets: [10.90.0.0/24]
+              encryption: aes-256-cbc
+              integrity: sha-1
+              dh_group: 14
     interfaces:
       - {id: in, ip: 10.90.0.1/24, vrf: mgmt}
     policy:
