@@ -19,6 +19,7 @@ const I = load('model/sheet-ids.js');
 const L = load('model/sheet-look.js');
 const S = load('model/ruleset-sheets.js');
 const RS = load('model/ruleset.js');
+const G = load('model/column-groups.js');
 const csv = load('model/csv.js');
 const V = load('model/vba-project.js');
 /** A stand-in for bugfix's checks module (model/ruleset-vba.ts) until it lands: the same two entry points. */
@@ -327,11 +328,11 @@ test('the XLSX writer: parts, element order, text format, dropdowns, notes, lege
   const wb = await text('xl/workbook.xml');
   assert.match(wb, /<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'communication_matrix'!\$A\$1:\$C\$2<\/definedName>/);
   assert.match(await text('xl/comments1.xml'), /<comment ref="A1" authorId="0"><text><t xml:space="preserve">Who may open the connection.\nValues: UNI, BI.<\/t>/);
-  // styles: every body style is Text (49) with wrap; header accent + white bold; zebra bg; border; id muted mono
+  // styles: every body and header style is Text (49) with wrap (7, and the optional columns' lighter header); header accent + white bold; zebra bg; border; id muted mono
   const st = await text('xl/styles.xml');
   const T = L.SHEET_TOKENS;
   for (const tok of ['accent', 'on-accent', 'text', 'bg', 'border', 'muted']) assert.ok(st.includes(`rgb="${L.argb(T[tok])}"`), tok);
-  assert.equal((st.match(/<xf numFmtId="49"[^>]*><alignment vertical="top" wrapText="1"\/><\/xf>/g) || []).length, 7);
+  assert.equal((st.match(/<xf numFmtId="49"[^>]*><alignment vertical="top" wrapText="1"\/><\/xf>/g) || []).length, 8);
   assert.match(st, /<font><b\/><sz val="11"\/><color rgb="FFFFFFFF"\/><name val="Calibri"\/>/);
   assert.match(st, /<font><sz val="11"\/><color rgb="FF5F6879"\/><name val="Consolas"\/>/);
   // columns keep the text style for rows typed later
@@ -421,10 +422,10 @@ test('the XLSX reader refuses or reports what it must, and never unpacks macros'
     const r = await R.readXlsx(craftWorkbook({ sheets: cm('<row r="1048576"><c r="XFD1048576" t="inlineStr"><is><t>x</t></is></c></row>') }), ['communication_matrix']);
     return [r, performance.now() - t];
   })();
-  assert.match(farRow.error, /more than 5000 rows/);
+  assert.match(farRow.error, /more than 5002 rows/);
   assert.ok(t1 < 500, `${t1.toFixed(0)} ms`);
   await err(craftWorkbook({ sheets: cm('<row r="1"><c r="XFD1" t="inlineStr"><is><t>x</t></is></c></row>') }), /more than 64 columns/);
-  await err(craftWorkbook({ sheets: cm('<row r="4"><c r="A4" t="inlineStr"><is><t>x</t></is></c></row>') }), /more than 2 rows/, ['communication_matrix'], { maxRows: 3, maxCols: 64 });
+  await err(craftWorkbook({ sheets: cm('<row r="4"><c r="A4" t="inlineStr"><is><t>x</t></is></c></row>') }), /more than 3 rows/, ['communication_matrix'], { maxRows: 3, maxCols: 64 });
   // empty cells past the caps are fine (Excel writes styled empty cells)
   const styledEmpty = await R.readXlsx(craftWorkbook({ sheets: cm('<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c><c r="XFD1" s="0"/></row>') }), ['communication_matrix']);
   assert.deepEqual(styledEmpty.sheets.get('communication_matrix').rows, [[{ text: 'a' }]]);
@@ -895,11 +896,14 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   // sheets: the ruleset, Defines, Legend
   const wb = p.get('xl/workbook.xml');
   assert.deepEqual(Array.from(wb.matchAll(/<sheet name="([^"]+)"/g), (x) => x[1]), ['communication_matrix', 'Defines', 'Legend']);
-  // the Table over the data, in the NetAtlas style, its columns the headers
+  // the Table over the header (row 2, below the band) and the data, in the NetAtlas style, its columns the headers in the groups' order
   const table = p.get('xl/tables/table1.xml');
   const last = W.colName(RS.CM_COLUMNS.length);
-  assert.match(table, new RegExp(`<table [^>]*name="NetAtlasRules" displayName="NetAtlasRules" ref="A1:${last}4"[^>]*><autoFilter ref="A1:${last}4"/>`));
-  assert.deepEqual(Array.from(table.matchAll(/<tableColumn id="\d+" name="([^"]+)"/g), (x) => x[1]), RS.columnIds('communication_matrix').concat(['netatlas-id full fw-1 communication_matrix']));
+  const SC = S.sheetColumns('communication_matrix');
+  const DR = S.SHEET_ROWS.data;
+  assert.deepEqual(S.SHEET_ROWS, { band: 1, header: 2, data: 3 });
+  assert.match(table, new RegExp(`<table [^>]*name="NetAtlasRules" displayName="NetAtlasRules" ref="A2:${last}5"[^>]*><autoFilter ref="A2:${last}5"/>`));
+  assert.deepEqual(Array.from(table.matchAll(/<tableColumn id="\d+" name="([^"]+)"/g), (x) => x[1]), G.groupedColumns('communication_matrix').concat(['netatlas-id full fw-1 communication_matrix']));
   assert.match(table, /<tableStyleInfo name="NetAtlas" [^>]*showRowStripes="1"/);
   const sheet = p.get('xl/worksheets/sheet1.xml');
   assert.ok(!/<autoFilter/.test(sheet), 'the Table filters, not the sheet');
@@ -912,30 +916,30 @@ test('the ruleset workbook: Table, Defines with named lists, Legend, warnings, n
   for (const [i, c] of enums.entries()) {
     const nm = S.definesName(c.id);
     assert.match(wb, new RegExp(`<definedName name="${nm}">Defines!\\$${W.colName(i)}\\$2:\\$${W.colName(i)}\\$${c.values.length + 1}</definedName>`));
-    const col = W.colName(RS.CM_COLUMNS.indexOf(c));
-    assert.match(sheet, new RegExp(`<dataValidation type="list"[^>]* sqref="${col}2:${col}5001"><formula1>${nm}</formula1>`));
+    const col = W.colName(SC.indexOf(c));
+    assert.match(sheet, new RegExp(`<dataValidation type="list"[^>]* sqref="${col}3:${col}5002"><formula1>${nm}</formula1>`));
   }
   const defines = p.get('xl/worksheets/sheet2.xml');
   assert.match(defines, /<sheetProtection sheet="1"/);
   for (const c of enums) for (const v of c.values) assert.ok(defines.includes(`<t xml:space="preserve">${v}</t>`), `${c.id} ${v}`);
   // warnings: fixed formulas, each over its column's rows, with the warning format
-  const cf = Array.from(sheet.matchAll(/<conditionalFormatting sqref="([A-Z]+)2:\1(\d+)"><cfRule type="expression" dxfId="3" priority="(\d+)"><formula>([^<]+)<\/formula>/g));
+  const cf = Array.from(sheet.matchAll(/<conditionalFormatting sqref="([A-Z]+)3:\1(\d+)"><cfRule type="expression" dxfId="3" priority="(\d+)"><formula>([^<]+)<\/formula>/g));
   assert.ok(cf.length >= RS.CM_COLUMNS.length, `${cf.length} warnings`);
   assert.deepEqual(cf.map((x) => Number(x[3])), cf.map((_, i) => i + 1), 'distinct priorities');
   const formulas = cf.map((x) => x[4].replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<'));
-  const pt = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'p-type'));
-  assert.ok(formulas.includes(`AND(LEN(TRIM(${pt}2))>0,COUNTIF(NA_p_type,TRIM(${pt}2))=0)`), 'an enum not in Defines');
-  const sip = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 's-ip'));
-  assert.ok(formulas.includes(`AND(COUNTA($A2:$${W.colName(RS.CM_COLUMNS.length - 1)}2)>0,LEN(TRIM(${sip}2))=0)`), 'a required field left empty on a used row');
-  const pot = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'p-option-type'));
-  assert.ok(formulas.includes(`AND(LEN(TRIM(${pot}2))>0,NOT(OR(UPPER(TRIM($${pt}2))="ICMP",UPPER(TRIM($${pt}2))="IPV6")))`), 'an option on a protocol other than ICMP and IPV6');
-  const pr = W.colName(RS.CM_COLUMNS.findIndex((c) => c.id === 'priority'));
-  assert.ok(!formulas.some((f) => f.startsWith(`AND(COUNTA`) && f.includes(`LEN(TRIM(${pr}2))=0`)), 'priority may stay empty');
+  const pt = W.colName(SC.findIndex((c) => c.id === 'p-type'));
+  assert.ok(formulas.includes(`AND(LEN(TRIM(${pt}${DR}))>0,COUNTIF(NA_p_type,TRIM(${pt}${DR}))=0)`), 'an enum not in Defines');
+  const sip = W.colName(SC.findIndex((c) => c.id === 's-ip'));
+  assert.ok(formulas.includes(`AND(COUNTA($A${DR}:$${W.colName(RS.CM_COLUMNS.length - 1)}${DR})>0,LEN(TRIM(${sip}${DR}))=0)`), 'a required field left empty on a used row');
+  const pot = W.colName(SC.findIndex((c) => c.id === 'p-option-type'));
+  assert.ok(formulas.includes(`AND(LEN(TRIM(${pot}${DR}))>0,NOT(OR(UPPER(TRIM($${pt}${DR}))="ICMP",UPPER(TRIM($${pt}${DR}))="IPV6")))`), 'an option on a protocol other than ICMP and IPV6');
+  const pr = W.colName(SC.findIndex((c) => c.id === 'priority'));
+  assert.ok(!formulas.some((f) => f.startsWith(`AND(COUNTA`) && f.includes(`LEN(TRIM(${pr}${DR}))=0`)), 'priority may stay empty');
   for (const f of formulas) assert.ok(!/[\u0080-￿]/.test(f) && !ROWS.some((r) => Object.values(r).some((v) => v.length > 3 && f.includes(v))), 'no model text in a formula');
   // the nat_rules warnings: ports only for DNAT, an SNAT's nat-ip may stay empty
   const natF = S.sheetWarnings('nat_rules', 5001).map((w) => w.formula);
-  const nt = W.colName(RS.NAT_COLUMNS.findIndex((c) => c.id === 'nat-type'));
-  assert.ok(natF.some((f) => f.includes(`NOT(UPPER(TRIM($${nt}2))="SNAT")`)));
+  const nt = W.colName(S.sheetColumns('nat_rules').findIndex((c) => c.id === 'nat-type'));
+  assert.ok(natF.some((f) => f.includes(`NOT(UPPER(TRIM($${nt}${DR}))="SNAT")`)));
   // notes, the Legend sheet with examples, the id column's note
   const legend = p.get('xl/worksheets/sheet3.xml');
   for (const c of RS.CM_COLUMNS) assert.ok(legend.includes(W.ooxmlText(RS.LEGEND_EXAMPLES.communication_matrix[c.id])), `example of ${c.id}`);
@@ -1048,7 +1052,7 @@ test('the exchange panel\'s pure parts: file names, formats, a marked selection,
   const xlsm = E.exportFile(host, 'xlsm', null);
   assert.equal(xlsm.blob.type, 'application/vnd.ms-excel.sheet.macroenabled.12');
   assert.equal((await S.importRulesetXlsx(new Uint8Array(await xlsm.blob.arrayBuffer()))).macros, true);
-  assert.match(E.FORMAT_TEXT.xlsm.hint, /blocks macros/);
+  assert.match(E.FORMAT_TEXT.xlsm.hint, /blocks the macros of a downloaded file: right-click the file, Properties, tick Unblock, then open it and click Enable Content/);
   assert.match(E.FORMAT_TEXT.xlsm.hint, /use \.xlsx .* or CSV/);
   // the plan as the editor's RulePlan: missing rows are not "removed" (an update keeps them)
   const exp = S.rulesetTable({ kind: 'communication_matrix', device: 'fw-1', rows: ROWS });
@@ -1078,7 +1082,8 @@ function evalSheetFormula(formula, cells, lists) {
     return false;
   };
   const ref = () => {
-    const m = /^\$?([A-Z]{1,3})\$?2(?::\$?([A-Z]{1,3})\$?2)?/.exec(formula.slice(i));
+    const DR = S.SHEET_ROWS.data;
+    const m = new RegExp(`^\\$?([A-Z]{1,3})\\$?${DR}(?::\\$?([A-Z]{1,3})\\$?${DR})?`).exec(formula.slice(i));
     if (!m) return null;
     i += m[0].length;
     return m[2] ? { range: [m[1], m[2]] } : { cell: m[1] };
@@ -1154,7 +1159,7 @@ function evalSheetFormula(formula, cells, lists) {
 
 test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the code only with 43) agree with the contract', () => {
   const kind = 'communication_matrix';
-  const cols = RS.COLUMNS[kind];
+  const cols = S.sheetColumns(kind);
   const letter = (id) => W.colName(cols.findIndex((c) => c.id === id));
   const warnings = S.sheetWarnings(kind, 10);
   const lists = Object.fromEntries(cols.filter((c) => c.kind === 'enum').map((c) => [S.definesName(c.id), [...c.values]]));
@@ -1170,7 +1175,7 @@ test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the cod
         const problems = RS.rowProblems(kind, row);
         for (const id of ['p-option-type', 'p-option-code']) {
           const x = letter(id);
-          const flagged = warnings.filter((w) => w.sqref.startsWith(x + '2:')).some((w) => evalSheetFormula(w.formula, cells, lists));
+          const flagged = warnings.filter((w) => w.sqref.startsWith(x + S.SHEET_ROWS.data + ':')).some((w) => evalSheetFormula(w.formula, cells, lists));
           const contract = problems.some((pr) => pr.column === id);
           assert.equal(flagged, contract, `${id} with p-type ${p}, p-option-type "${t}", p-option-code "${code}": workbook ${flagged}, contract ${contract} (${problems.filter((pr) => pr.column === id).map((pr) => pr.message).join('; ')})`);
           pairs++;

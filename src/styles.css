@@ -95,6 +95,12 @@
   --an: #9c4f00;
   --an-soft: #fff4e6;
   --ok: #2a7d3a;
+  /* the ruleset column groups' band (model/column-groups.ts tone 1-5; the workbook's band too, model/sheet-look.ts) */
+  --rg-1: #dbe9f6;
+  --rg-2: #dff3e4;
+  --rg-3: #f3e8fd;
+  --rg-4: #e3f4f1;
+  --rg-5: #eceef1;
   --shadow: rgba(0, 0, 0, 0.16);
   --backdrop: rgba(0, 0, 0, 0.35);
   color-scheme: light;
@@ -143,6 +149,11 @@
   --an: #ffa94d;
   --an-soft: #3a2a17;
   --ok: #7cc68a;
+  --rg-1: #1d3550;
+  --rg-2: #1c3a26;
+  --rg-3: #33284a;
+  --rg-4: #173a37;
+  --rg-5: #2a2f36;
   --shadow: rgba(0, 0, 0, 0.45);
   --backdrop: rgba(0, 0, 0, 0.55);
   color-scheme: dark;

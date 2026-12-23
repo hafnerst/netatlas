@@ -24,6 +24,12 @@ export const SHEET_TOKENS = {
   warn: '#a85200',
   /** a warning's fill */
   'an-soft': '#fff4e6',
+  /** the column groups' band (row 1), by tone (model/column-groups.ts) */
+  'rg-1': '#dbe9f6',
+  'rg-2': '#dff3e4',
+  'rg-3': '#f3e8fd',
+  'rg-4': '#e3f4f1',
+  'rg-5': '#eceef1',
 } as const;
 
 /** The fonts: the body's, and the monospaced one of addresses, ports and ids (the mono stack's first font Excel and LibreOffice have). */

@@ -19,7 +19,7 @@
 import { RulePlan, PlanRow, PlanStatus, PLAN_STATUSES } from '../model/rule-plan';
 import { columnIds, RulesetKind, RulesetRow } from '../model/ruleset';
 import { ImportPlan, planRulesetImport, PlanChoices, replaceAllRows, updatedRows } from '../model/ruleset-import-plan';
-import { ID_NOTE, importRulesetCsv, importRulesetXlsx, ImportedTable, rulesetCsv, rulesetXlsx } from '../model/ruleset-sheets';
+import { importRulesetCsv, importRulesetXlsx, ImportedTable, rulesetCsv, rulesetXlsx } from '../model/ruleset-sheets';
 import { vbaModuleSource } from '../model/ruleset-vba';
 import { ZIP_CAPS } from '../model/zip';
 import { el } from './dom';
@@ -44,12 +44,15 @@ export type ExportFormat = 'xlsx' | 'xlsm' | 'csv';
 
 /** The texts of the format choice (the README's and the manual's note on the macro say the same). */
 export const FORMAT_TEXT: { [f in ExportFormat]: { label: string; hint: string } } = {
-  xlsx: { label: 'Excel workbook (.xlsx)', hint: 'Dropdowns from the Defines sheet, warnings by formulas, a Legend sheet. No macros. Recommended.' },
+  xlsx: {
+    label: 'Excel workbook (.xlsx)',
+    hint: 'Columns in groups (Source, Destination, Protocol, Decision, Extras), dropdowns for the list columns, and highlighting by formulas: empty required cells, values not in a list, fields that do not apply, and malformed IPv4 ranges, ports and ICMP values. No macros. A Legend sheet explains every column. Recommended.',
+  },
   xlsm: {
     label: 'Excel workbook with NetAtlas checks (.xlsm)',
-    hint: "As .xlsx, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does and explains a problem in a note. Excel blocks macros in downloaded files until you unblock the file and enable them. If you don't want to run macros, use .xlsx (dropdowns and formula warnings, without the explanations) or CSV.",
+    hint: "As .xlsx, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does (IPv6 too) and explains a problem in a note. A cell right of the table says whether the macros run. Excel blocks the macros of a downloaded file: right-click the file, Properties, tick Unblock, then open it and click Enable Content. If you don't want to run macros, use .xlsx (the highlighting, without the explanations) or CSV.",
   },
-  csv: { label: 'CSV (.csv)', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated.' },
+  csv: { label: 'CSV (.csv)', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated. No checks in the file; NetAtlas checks every cell on import.' },
 };
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
@@ -181,7 +184,7 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
   const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': 'Import into the ruleset' }, [
     el(d, 'h3', {}, [`Import ${h.kind} of ${h.device}`]),
     el(d, 'p', { class: 'hint' }, [
-      `A CSV, .xlsx or .xlsm file with this ruleset's columns. Rows are matched by netatlas-id, which you never need to fill: leave it blank for new rows and NetAtlas gives them ids. A file without that column (the original template) can only be appended. You see what changes before anything is written; importing is one undo step. ${ID_NOTE.split('. ').slice(-1)[0]}`,
+      `A CSV, .xlsx or .xlsm file with this ruleset's columns, in any order (a workbook may have NetAtlas's column groups in row 1). Rows are matched by netatlas-id where the file has it, otherwise by what the rule matches (addresses, ports, protocol, direction, interfaces, filter group). You never need to fill netatlas-id, or have that column at all. You see what changes before anything is written; importing is one undo step.`,
     ]),
     h.readOnly ? el(d, 'p', { class: 'rs-readonly' }, [`Import is off: ${h.readOnly}.`]) : null,
     input,
@@ -218,7 +221,7 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
     if (c.unmatched) {
       const cb = el(d, 'input', { type: 'checkbox', 'data-act': 'rs-import-append' }) as HTMLInputElement;
       cb.addEventListener('change', () => (choices.appendUnmatched = cb.checked));
-      planBox.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [cb, ` Append its ${plural(c.unmatched, 'row')} as new rows (the file has no netatlas-id column; nothing is matched by label or address)`]));
+      planBox.appendChild(el(d, 'label', { class: 'rs-exchange-opt' }, [cb, ` Append its ${plural(c.unmatched, 'row')} as new rows (the file has no netatlas-id column)`]));
     }
     const apply = el(d, 'button', { type: 'button', class: 'primary', 'data-act': 'rs-import-apply' }, ['Import']);
     apply.addEventListener('click', () => {

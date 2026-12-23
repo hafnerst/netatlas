@@ -36,6 +36,8 @@ export interface Grid {
   name: string;
   /** rows[0] is row 1; each row as long as the widest used row; null: an empty cell. Trailing empty rows are left out. */
   rows: Array<Array<Cell | null>>;
+  /** merged ranges as [first row, first column, last row, last column] (0-based): only the first cell holds a value */
+  merges: Array<[number, number, number, number]>;
 }
 
 export interface XlsxRead {
@@ -54,8 +56,10 @@ export interface XlsxLimits {
   maxCols: number;
 }
 
-/** 5,000 rules and the header (DECISIONS-RULESETS 18); more columns than any ruleset has. */
-export const XLSX_LIMITS: XlsxLimits = { maxRows: 5001, maxCols: 64 };
+/** 5,000 rules, the header and the group band above it (DECISIONS-RULESETS 18, DECISIONS-RS-UX D6); more columns than any ruleset has. */
+export const XLSX_LIMITS: XlsxLimits = { maxRows: 5002, maxCols: 64 };
+/** The most merged ranges a sheet may declare (NetAtlas writes one per column group). */
+export const MAX_MERGES = 256;
 
 const MAIN_TYPES = new Set(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', 'application/vnd.ms-excel.sheet.macroEnabled.main+xml']);
 const MACRO_MAIN = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml';
@@ -219,6 +223,7 @@ function readSheet(text: string, name: string, sst: string[], dates: boolean[], 
   let inT = 0;
   let phonetic = 0;
   let fail: Fail | null = null;
+  const merges: Array<[number, number, number, number]> = [];
   const where = (): string => `the ${name} sheet, cell ${cellRef(row, col)}`;
   const done = (): void => {
     if (!c || fail) return;
@@ -250,7 +255,7 @@ function readSheet(text: string, name: string, sst: string[], dates: boolean[], 
     }
     if (!cell) return;
     if (row >= limits.maxRows) {
-      fail = { error: `The ${name} sheet has more than ${limits.maxRows - 1} rows below its header.` };
+      fail = { error: `The ${name} sheet has more than ${limits.maxRows} rows.` };
       return;
     }
     if (col >= limits.maxCols) {
@@ -292,6 +297,13 @@ function readSheet(text: string, name: string, sst: string[], dates: boolean[], 
         c.inline = c.inline || '';
       } else if (n === 'rPh') phonetic++;
       else if (n === 't') inT++;
+      else if (n === 'mergeCell') {
+        const ref = (a.get('ref') || '').split(':');
+        const p = ref.length === 2 ? [parseRef(ref[0]), parseRef(ref[1])] : [null, null];
+        if (!p[0] || !p[1] || p[1][0] < p[0][0] || p[1][1] < p[0][1]) fail = { error: `The workbook is damaged: the ${name} sheet has a merged range that is not one.` };
+        else if (merges.length >= MAX_MERGES) fail = { error: `The ${name} sheet has more than ${MAX_MERGES} merged ranges.` };
+        else merges.push([p[0][0], p[0][1], p[1][0], p[1][1]]);
+      }
     },
     close: (n) => {
       if (n === 'c') {
@@ -317,7 +329,7 @@ function readSheet(text: string, name: string, sst: string[], dates: boolean[], 
     if (m) m.forEach((v, k) => (line[k] = v));
     rows.push(line);
   }
-  return { name, rows };
+  return { name, rows, merges };
 }
 
 /** The wanted sheets of a workbook's bytes, or why the file is refused. */

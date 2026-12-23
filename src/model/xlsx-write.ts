@@ -19,6 +19,13 @@
  *    sheet), and warnings by conditional formatting: formulas the caller
  *    gives, written as given (fixed code from the caller's column layout,
  *    never model text), shown with the warning fill.
+ *  - A data sheet can have a band above its header (row 1: merged cells,
+ *    one per column group, in the group's colour; the header is then row 2
+ *    and the data starts in row 3), and a status cell right of the table
+ *    in row 1 (after one empty column), covered by a defined name.
+ *  - Optional columns have a lighter header. List columns show an input
+ *    message; a column can instead carry a custom-formula validation (the
+ *    caller's fixed code) whose message is a warning, never a refusal.
  *  - A sheet can be protected (read-only, no password: a convenience, not
  *    protection).
  *  - With a VBA project (model/vba-project.ts) the workbook is
@@ -43,6 +50,28 @@ export interface SheetColumn {
   list?: readonly string[];
   /** a dropdown of the cells a defined name covers (wins over `list`) */
   listName?: string;
+  /** may stay empty: the header is drawn lighter */
+  optional?: boolean;
+  /** the input message of the column's dropdown (shown when a cell is selected) */
+  prompt?: string;
+  /** a custom-formula validation instead of a dropdown: the formula (true = valid, relative to the first data cell; fixed code, never model text) and the warning shown otherwise */
+  validation?: { formula: string; title: string; message: string };
+}
+
+/** One merged cell of the band above the header: columns from..to (0-based, inclusive), its text and colour (1-5). */
+export interface BandCell {
+  from: number;
+  to: number;
+  text: string;
+  tone: 1 | 2 | 3 | 4 | 5;
+}
+
+/** The status cell right of the table in row 1: its text, the defined name that covers it, and its look. */
+export interface StatusCell {
+  text: string;
+  name: string;
+  /** 'warn': the warning colours; 'note': muted text */
+  look: 'warn' | 'note';
 }
 
 /** A warning by conditional formatting: where, and the formula (relative to the range's top-left cell) that is true for a cell to warn about. */
@@ -68,6 +97,10 @@ export interface SheetSpec {
   formatRows?: number;
   /** the VBA code name of the sheet (a macro-enabled workbook ties it to its document module) */
   codeName?: string;
+  /** the band above the header (row 1); the header moves to row 2 */
+  band?: BandCell[];
+  /** the status cell (with a band only) */
+  status?: StatusCell;
 }
 
 export interface WorkbookSpec {
@@ -128,7 +161,9 @@ export function ooxmlText(s: string, attr = false): string {
 const xmlCode = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The style indexes of styles.xml (cellXfs) and its differential formats (dxfs). */
-const S = { header: 1, text: 2, textZebra: 3, mono: 4, monoZebra: 5, id: 6, idZebra: 7 };
+const S = { header: 1, text: 2, textZebra: 3, mono: 4, monoZebra: 5, id: 6, idZebra: 7, headerOptional: 8, band: 9, statusWarn: 14, statusNote: 15 };
+/** The status cell's widest text, in characters (its column width). */
+const STATUS_WIDTH = 70;
 const DXF = { table: 0, tableHeader: 1, stripe: 2, warning: 3 };
 
 function stylesXml(): string {
@@ -139,17 +174,25 @@ function stylesXml(): string {
   const side = (n: string): string => `<${n} style="thin"><color rgb="${argb(t.border)}"/></${n}>`;
   const xf = (font: number, fill: number): string =>
     `<xf numFmtId="49" fontId="${font}" fillId="${fill}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>`;
+  // the band: bold text, centred, the group's fill; the status cell: no wrap (it runs over the empty cells to its right)
+  const xfBand = (fill: number): string =>
+    `<xf numFmtId="49" fontId="4" fillId="${fill}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`;
+  const xfPlain = (font: number, fill: number): string =>
+    `<xf numFmtId="49" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>`;
   // differential formats: a dxf's solid fill takes its colour in bgColor
   const dxfFill = (hex: string): string => `<fill><patternFill patternType="solid"><bgColor rgb="${argb(hex)}"/></patternFill></fill>`;
   const dxfBorder = `<border>${side('left')}${side('right')}${side('top')}${side('bottom')}${side('horizontal')}</border>`;
   return (
     HEAD +
     `<styleSheet xmlns="${NS_MAIN}">` +
-    `<fonts count="4">${font({ color: t.text, name: SHEET_FONTS.body, family: 2 })}${font({ b: true, color: t['on-accent'], name: SHEET_FONTS.body, family: 2 })}${font({ color: t.text, name: SHEET_FONTS.mono, family: 3 })}${font({ color: t.muted, name: SHEET_FONTS.mono, family: 3 })}</fonts>` +
-    `<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${solid(t.accent)}${solid(t.bg)}</fills>` +
+    `<fonts count="7">${font({ color: t.text, name: SHEET_FONTS.body, family: 2 })}${font({ b: true, color: t['on-accent'], name: SHEET_FONTS.body, family: 2 })}${font({ color: t.text, name: SHEET_FONTS.mono, family: 3 })}${font({ color: t.muted, name: SHEET_FONTS.mono, family: 3 })}` +
+    `${font({ b: true, color: t.text, name: SHEET_FONTS.body, family: 2 })}${font({ b: true, color: t.accent, name: SHEET_FONTS.body, family: 2 })}${font({ color: t.warn, name: SHEET_FONTS.body, family: 2 })}</fonts>` +
+    `<fills count="10"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${solid(t.accent)}${solid(t.bg)}${solid(t['an-soft'])}` +
+    `${solid(t['rg-1'])}${solid(t['rg-2'])}${solid(t['rg-3'])}${solid(t['rg-4'])}${solid(t['rg-5'])}</fills>` +
     `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${side('left')}${side('right')}${side('top')}${side('bottom')}<diagonal/></border></borders>` +
     `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-    `<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(1, 2)}${xf(0, 0)}${xf(0, 3)}${xf(2, 0)}${xf(2, 3)}${xf(3, 0)}${xf(3, 3)}</cellXfs>` +
+    `<cellXfs count="16"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(1, 2)}${xf(0, 0)}${xf(0, 3)}${xf(2, 0)}${xf(2, 3)}${xf(3, 0)}${xf(3, 3)}` +
+    `${xf(5, 3)}${[5, 6, 7, 8, 9].map((fill) => xfBand(fill)).join('')}${xfPlain(6, 4)}${xfPlain(3, 0)}</cellXfs>` +
     `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
     `<dxfs count="4"><dxf>${dxfBorder}</dxf><dxf><font><b/><color rgb="${argb(t['on-accent'])}"/></font>${dxfFill(t.accent)}</dxf><dxf>${dxfFill(t.bg)}</dxf>` +
     `<dxf><font><color rgb="${argb(t.warn)}"/></font>${dxfFill(t['an-soft'])}</dxf></dxfs>` +
@@ -166,6 +209,8 @@ interface Built {
   table: string | null;
   /** the sheet's _FilterDatabase range (a sheet filter; a Table has its own) */
   filter: string | null;
+  /** the status cell's defined name and reference */
+  status: { name: string; ref: string } | null;
 }
 
 /** One worksheet's XML (and its notes and table), or why it can't be written. */
@@ -179,32 +224,69 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
     const z = zebra && zebraOn;
     return isId(c) ? (z ? S.idZebra : S.id) : cols[c].mono ? (z ? S.monoZebra : S.mono) : z ? S.textZebra : S.text;
   };
+  // the band (row 1) pushes the header to row 2 (H) and the data to row 3
+  const band = spec.band && spec.band.length ? spec.band : null;
+  const H = band ? 2 : 1;
+  if (spec.status && !band) return { error: 'A status cell needs the band row.' };
+  if (band) {
+    let next = 0;
+    for (const b of band) {
+      if (b.from !== next || b.to < b.from || b.to >= cols.length || !b.text || [1, 2, 3, 4, 5].indexOf(b.tone) < 0) return { error: `The ${spec.name} sheet's band does not cover its columns in order.` };
+      next = b.to + 1;
+    }
+    if (next !== cols.length) return { error: `The ${spec.name} sheet's band does not cover its columns in order.` };
+  }
+  // the status cell: one empty column after the table, then the text (row 1)
+  const statusCol = cols.length + 1;
+  if (spec.status && !NAME_RE.test(spec.status.name)) return { error: 'The status cell names no valid defined name.' };
   // a Table needs a data row: an empty one when there are none
   const dataRows = spec.table && !spec.rows.length ? 1 : spec.rows.length;
-  const lastRow = dataRows + 1;
-  const fmtLast = Math.max(spec.formatRows || XLSX_LIST_ROWS, dataRows) + 1;
+  const lastRow = dataRows + H;
+  const fmtLast = Math.max(spec.formatRows || XLSX_LIST_ROWS, dataRows) + H;
+  const lastCol = spec.status ? colName(statusCol) : last;
   const parts: string[] = [];
   parts.push(HEAD + `<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_R}">`);
   if (spec.codeName) parts.push(`<sheetPr codeName="${spec.codeName}"/>`);
-  parts.push(`<dimension ref="A1:${last}${lastRow}"/>`);
-  parts.push(`<sheetViews><sheetView workbookViewId="0"${index === 0 ? ' tabSelected="1"' : ''}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>`);
+  parts.push(`<dimension ref="A1:${lastCol}${lastRow}"/>`);
+  parts.push(`<sheetViews><sheetView workbookViewId="0"${index === 0 ? ' tabSelected="1"' : ''}><pane ySplit="${H}" topLeftCell="A${H + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${H + 1}" sqref="A${H + 1}"/></sheetView></sheetViews>`);
   parts.push('<sheetFormatPr defaultRowHeight="15"/>');
-  parts.push('<cols>' + cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 16}" style="${bodyStyle(i, false)}" customWidth="1"/>`).join('') + '</cols>');
+  parts.push(
+    '<cols>' +
+      cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 16}" style="${bodyStyle(i, false)}" customWidth="1"/>`).join('') +
+      (spec.status ? `<col min="${statusCol + 1}" max="${statusCol + 1}" width="${STATUS_WIDTH}" customWidth="1"/>` : '') +
+      '</cols>',
+  );
   parts.push('<sheetData>');
   const cell = (r: number, c: number, v: string, s: number): string | { error: string } => {
     if (v.length > XLSX_MAX_CELL) return { error: `The ${spec.name} sheet's row ${r - 1}, column ${cols[c].header}, has more than ${XLSX_MAX_CELL} characters, the most a spreadsheet cell holds.` };
     const ref = colName(c) + r;
     return v === '' ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${ooxmlText(v)}</t></is></c>`;
   };
-  let row = `<row r="1">`;
+  let row: string;
+  if (band) {
+    row = `<row r="1" ht="18" customHeight="1">`;
+    for (const b of band)
+      for (let c = b.from; c <= b.to; c++) {
+        const x = cell(1, c, c === b.from ? b.text : '', S.band + b.tone - 1);
+        if (typeof x !== 'string') return x;
+        row += x;
+      }
+    if (spec.status) {
+      const x = cell(1, statusCol, spec.status.text, spec.status.look === 'warn' ? S.statusWarn : S.statusNote);
+      if (typeof x !== 'string') return x;
+      row += x;
+    }
+    parts.push(row + '</row>');
+  }
+  row = `<row r="${H}">`;
   for (let c = 0; c < cols.length; c++) {
-    const x = cell(1, c, cols[c].header, S.header);
+    const x = cell(H, c, cols[c].header, cols[c].optional && !isId(c) ? S.headerOptional : S.header);
     if (typeof x !== 'string') return x;
     row += x;
   }
   parts.push(row + '</row>');
   for (let k = 0; k < dataRows; k++) {
-    const r = k + 2;
+    const r = k + H + 1;
     row = `<row r="${r}">`;
     for (let c = 0; c < cols.length; c++) {
       const v = spec.rows[k] && spec.rows[k][c] !== undefined ? String(spec.rows[k][c]) : '';
@@ -216,17 +298,32 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
   }
   parts.push('</sheetData>');
   if (spec.protect) parts.push('<sheetProtection sheet="1" objects="1" scenarios="1" autoFilter="0" sort="0"/>');
-  if (!spec.table && !spec.protect) parts.push(`<autoFilter ref="A1:${last}${lastRow}"/>`);
+  if (!spec.table && !spec.protect) parts.push(`<autoFilter ref="A${H}:${last}${lastRow}"/>`);
+  if (band) {
+    const merged = band.filter((b) => b.to > b.from);
+    if (merged.length) parts.push(`<mergeCells count="${merged.length}">${merged.map((b) => `<mergeCell ref="${colName(b.from)}1:${colName(b.to)}1"/>`).join('')}</mergeCells>`);
+  }
   if (spec.warnings && spec.warnings.length)
     spec.warnings.forEach((w, k) => {
       if (!/^[A-Z]{1,3}[0-9]+(:[A-Z]{1,3}[0-9]+)?$/.test(w.sqref)) throw new Error('a warning range is no cell range');
       parts.push(`<conditionalFormatting sqref="${w.sqref}"><cfRule type="expression" dxfId="${DXF.warning}" priority="${k + 1}"><formula>${xmlCode(w.formula)}</formula></cfRule></conditionalFormatting>`);
     });
   const lists: string[] = [];
+  // Excel caps a validation's title at 32 characters and its messages at 255
+  const attr = (v: string, max: number): string => ooxmlText(v.slice(0, max), true);
   for (let c = 0; c < cols.length; c++) {
     const col = colName(c);
-    const sq = `${col}2:${col}${fmtLast}`;
-    const open = `<dataValidation type="list" errorStyle="warning" allowBlank="1" showErrorMessage="1" errorTitle="${ooxmlText(cols[c].header, true)}"`;
+    const sq = `${col}${H + 1}:${col}${fmtLast}`;
+    const prompt = cols[c].prompt ? ` showInputMessage="1" promptTitle="${attr(cols[c].header, 32)}" prompt="${attr(cols[c].prompt as string, 255)}"` : '';
+    const v = cols[c].validation;
+    if (v) {
+      if (cols[c].listName || cols[c].list) return { error: `The ${spec.name} sheet's column ${cols[c].header} has a dropdown and a formula check.` };
+      lists.push(
+        `<dataValidation type="custom" errorStyle="warning" allowBlank="1" showErrorMessage="1"${prompt} errorTitle="${attr(v.title, 32)}" error="${attr(v.message, 255)}" sqref="${sq}"><formula1>${xmlCode(v.formula)}</formula1></dataValidation>`,
+      );
+      continue;
+    }
+    const open = `<dataValidation type="list" errorStyle="warning" allowBlank="1" showErrorMessage="1"${prompt} errorTitle="${attr(cols[c].header, 32)}"`;
     if (cols[c].listName) {
       if (!NAME_RE.test(cols[c].listName as string)) return { error: 'A dropdown names no valid defined name.' };
       lists.push(`${open} error="Use one of the values of the list." sqref="${sq}"><formula1>${cols[c].listName}</formula1></dataValidation>`);
@@ -236,7 +333,7 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
     if (!l || !l.length) continue;
     const joined = l.join(',');
     if (joined.length > MAX_LIST || l.some((v) => !v || /[,"]/.test(v))) return { error: `The list of the ${spec.name} sheet's column ${cols[c].header} is too long for a dropdown or holds a comma or a quote.` };
-    lists.push(`${open} error="${ooxmlText(`Use one of: ${l.join(', ')}.`.slice(0, 255), true)}" sqref="${sq}"><formula1>"${ooxmlText(joined)}"</formula1></dataValidation>`);
+    lists.push(`${open} error="${attr(`Use one of: ${l.join(', ')}.`, 255)}" sqref="${sq}"><formula1>"${ooxmlText(joined)}"</formula1></dataValidation>`);
   }
   if (lists.length) parts.push(`<dataValidations count="${lists.length}">${lists.join('')}</dataValidations>`);
   parts.push('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>');
@@ -248,7 +345,7 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
     comments =
       HEAD +
       `<comments xmlns="${NS_MAIN}"><authors><author>NetAtlas</author></authors><commentList>` +
-      noted.map((x) => `<comment ref="${colName(x.i)}1" authorId="0"><text><t xml:space="preserve">${ooxmlText(x.note as string)}</t></text></comment>`).join('') +
+      noted.map((x) => `<comment ref="${colName(x.i)}${H}" authorId="0"><text><t xml:space="preserve">${ooxmlText(x.note as string)}</t></text></comment>`).join('') +
       '</commentList></comments>';
     const sid = index + 1;
     vml =
@@ -260,7 +357,7 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
           (x, k) =>
             `<v:shape id="_x0000_s${sid * 1024 + k + 1}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:2pt;width:240pt;height:110pt;z-index:${k + 1};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">` +
             '<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>' +
-            `<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${x.i + 1}, 15, 0, 2, ${x.i + 5}, 15, 8, 2</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>0</x:Row><x:Column>${x.i}</x:Column></x:ClientData></v:shape>`,
+            `<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${x.i + 1}, 15, ${H - 1}, 2, ${x.i + 5}, 15, ${H + 7}, 2</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>${H - 1}</x:Row><x:Column>${x.i}</x:Column></x:ClientData></v:shape>`,
         )
         .join('') +
       '</xml>';
@@ -268,7 +365,7 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
   let table: string | null = null;
   if (spec.table) {
     parts.push(`<tableParts count="1"><tablePart r:id="rId3"/></tableParts>`);
-    const ref = `A1:${last}${lastRow}`;
+    const ref = `A${H}:${last}${lastRow}`;
     table =
       HEAD +
       `<table xmlns="${NS_MAIN}" id="${tableId}" name="${spec.table}" displayName="${spec.table}" ref="${ref}" totalsRowShown="0"><autoFilter ref="${ref}"/>` +
@@ -277,7 +374,14 @@ function sheetXml(spec: SheetSpec, index: number, tableId: number): Built | { er
   }
   parts.push('</worksheet>');
   const quoted = "'" + spec.name.replace(/'/g, "''") + "'";
-  return { xml: parts.join(''), comments, vml, table, filter: !spec.table && !spec.protect ? `${quoted}!$A$1:$${last}$${lastRow}` : null };
+  return {
+    xml: parts.join(''),
+    comments,
+    vml,
+    table,
+    filter: !spec.table && !spec.protect ? `${quoted}!$A$${H}:$${last}$${lastRow}` : null,
+    status: spec.status ? { name: spec.status.name, ref: `${quoted}!$${colName(statusCol)}$1` } : null,
+  };
 }
 
 /** The workbook's bytes, or why it can't be written (a sheet or table name, a header, a cell too long, a list too long). */
@@ -301,9 +405,9 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
       }
     }
   }
-  for (const n of spec.names || []) {
-    if (!NAME_RE.test(n.name) || CELLISH.test(n.name) || globalNames.has(n.name.toLowerCase())) return { error: `"${n.name.slice(0, 40)}" cannot be a defined name.` };
-    globalNames.add(n.name.toLowerCase());
+  for (const n of (spec.names || []).map((x) => x.name).concat(all.filter((s) => s.status).map((s) => (s.status as StatusCell).name))) {
+    if (!NAME_RE.test(n) || CELLISH.test(n) || globalNames.has(n.toLowerCase())) return { error: `"${n.slice(0, 40)}" cannot be a defined name.` };
+    globalNames.add(n.toLowerCase());
   }
   const built: Built[] = [];
   let tables = 0;
@@ -347,7 +451,8 @@ export function workbookBytes(spec: WorkbookSpec): { bytes: Uint8Array } | { err
   add('_rels/.rels', HEAD + `<Relationships xmlns="${NS_PKG_REL}"><Relationship Id="rId1" Type="${REL}officeDocument" Target="xl/workbook.xml"/></Relationships>`);
   const defined =
     built.map((b, i) => (b.filter ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${ooxmlText(b.filter)}</definedName>` : '')).join('') +
-    (spec.names || []).map((n) => `<definedName name="${n.name}">${xmlCode(n.ref)}</definedName>`).join('');
+    (spec.names || []).map((n) => `<definedName name="${n.name}">${xmlCode(n.ref)}</definedName>`).join('') +
+    built.map((b) => (b.status ? `<definedName name="${b.status.name}">${ooxmlText(b.status.ref)}</definedName>` : '')).join('');
   add(
     'xl/workbook.xml',
     HEAD +
