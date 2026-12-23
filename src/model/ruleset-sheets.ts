@@ -26,13 +26,13 @@
  */
 import { COLUMN_GROUPS, GROUP_LABELS, groupedColumns, isOptionalColumn } from './column-groups';
 import { argb, SHEET_TOKENS } from './sheet-look';
-import { asciiLower, cellText, COLUMNS, HEADER_VARIANTS, LEGEND_EXAMPLES, Column, parseRowId, RULESET_KINDS, RowProblem, rowCanonical, rowProblems, RulesetKind, RulesetRow } from './ruleset';
+import { asciiLower, cellText, COLUMNS, HEADER_VARIANTS, ID_ALIAS, ID_PREFIX, idAliasProblem, LEGEND_EXAMPLES, Column, parseRowId, RULESET_KINDS, RULESET_NAME, RowProblem, rowCanonical, rowProblems, RulesetKind, RulesetRow } from './ruleset';
 import { Device } from './types';
 import { csvFile, csvRoundTrips, CSV_LIMITS, parseCsv } from './rules-csv';
 import { ID_COLUMN, idCell, IdCellRead, isIdHeader, parseIdCell, parseScopeHeader, rowHash, scopeHeader, ScopeRead } from './sheet-ids';
 import { Cell, cellRef, Grid, readXlsx, XLSX_LIMITS } from './xlsx-read';
 import { BandCell, colName, SheetCheck, SheetColumn, SheetSpec, SheetWarning, workbookBytes, XLSX_LIST_ROWS } from './xlsx-write';
-import { GRAMMAR_FORMULA, GRAMMAR_MESSAGE } from './sheet-formulas';
+import { GRAMMAR_FORMULA, GRAMMAR_MESSAGE, icmpCodeBad } from './sheet-formulas';
 import { documentModuleSource, vbaProjectBin } from './vba-project';
 
 /** A ruleset to export: its rows in authored order, and whether it is all of them. */
@@ -219,6 +219,8 @@ export function sheetWarnings(kind: RulesetKind, lastRow: number, firstRow: numb
     if (applies) add(`AND(${[some(x), `NOT(${applies})`].concat(harmless ? [`NOT(${harmless})`] : []).join(',')})`);
     if (c.kind === 'enum') add(`AND(${some(x)},COUNTIF(${definesName(c.id)},TRIM(${x}${r}))=0)`);
     if (GRAMMAR_FORMULA[c.kind]) add(GRAMMAR_FORMULA[c.kind](`${x}${r}`));
+    // an ICMP code that doesn't fit its type (ruleset.ts icmpCodeFit; too long for a validation's 255 characters)
+    if (kind === 'communication_matrix' && c.id === 'p-option-code') add(icmpCodeBad(`${x}${r}`, `$${at('p-option-type')}${r}`, `$${at('p-type')}${r}`));
   }
   return out;
 }
@@ -364,20 +366,24 @@ export interface ImportedTable {
 
 type Fail = { error: string };
 
-const knownHeader = (kind: RulesetKind) => (h: string): boolean => COLUMNS[kind].some((c) => c.id === h) || HEADER_VARIANTS[asciiLower(h)] !== undefined || isIdHeader(h);
+const knownHeader = (kind: RulesetKind) => (h: string): boolean => COLUMNS[kind].some((c) => c.id === h) || HEADER_VARIANTS[asciiLower(h)] !== undefined || isIdHeader(h) || h.trim() === ID_ALIAS;
 
 /** The contract column of each header cell (or the id column), or why the header is refused. */
-function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | null>; idAt: number; mapped: string[] } | Fail {
+function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | null>; idAt: number; alias: boolean; mapped: string[] } | Fail {
   const ids = COLUMNS[kind].map((c) => c.id);
   const cols: Array<string | null> = [];
   const seen = new Set<string>();
   const mapped: string[] = [];
   let idAt = -1;
+  let alias = false;
   for (let i = 0; i < header.length; i++) {
     const h = header[i].trim();
-    if (isIdHeader(h)) {
-      if (idAt >= 0) return { error: `The header has two "${ID_COLUMN}" columns.` };
+    // the id column: NetAtlas's `netatlas-id` (an id and its baseline), or a plain `id` (the editor's header: the id only)
+    if (isIdHeader(h) || h === ID_ALIAS) {
+      const mine = h === ID_ALIAS;
+      if (idAt >= 0) return { error: mine === alias ? `The header has two "${h}" columns.` : `The header has both "${ID_COLUMN}" and "${ID_ALIAS}": keep one of them (Export writes "${ID_COLUMN}").` };
       idAt = i;
+      alias = mine;
       cols.push(null);
       continue;
     }
@@ -386,7 +392,8 @@ function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | 
     if (!id) {
       const near = ids.find((x) => asciiLower(x) === asciiLower(h));
       if (h === '' && header.slice(i).every((x) => x.trim() === '')) break;
-      return { error: near ? `The column "${h.slice(0, 40)}" must be written "${near}".` : `The column "${h.slice(0, 40)}" is not one of ${kind}'s.` };
+      if (!near && asciiLower(h) === ID_ALIAS) return { error: `The column "${h.slice(0, 40)}" must be written "${ID_ALIAS}" (the row's id) or "${ID_COLUMN}" (as Export writes it).` };
+      return { error: near ? `The column "${h.slice(0, 40)}" must be written "${near}".` : `The column "${h.slice(0, 40)}" is not a column of ${RULESET_NAME[kind]}: rename it to one of its columns, or delete it. For row ids use "${ID_COLUMN}" (Export fills it) or "${ID_ALIAS}".` };
     }
     if (seen.has(id)) return { error: `The column "${id}" appears twice.` };
     seen.add(id);
@@ -394,7 +401,7 @@ function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | 
   }
   const missing = ids.filter((x) => !seen.has(x));
   if (missing.length) return { error: `The header lacks ${missing.length === 1 ? 'the column' : 'the columns'} ${missing.join(', ')}.` };
-  return { cols, idAt, mapped };
+  return { cols, idAt, alias, mapped };
 }
 
 const PROBLEM_TEXT: { [k: string]: string } = {
@@ -408,9 +415,10 @@ const PROBLEM_TEXT: { [k: string]: string } = {
 function importTable(kind: RulesetKind, header: string[], body: Array<Array<string | Cell | null>>, lines: number[]): ImportedTable | Fail {
   const m = mapHeader(kind, header);
   if ('error' in m) return m;
-  const scope = m.idAt >= 0 ? parseScopeHeader(header[m.idAt], RULESET_KINDS) : null;
+  // (a plain `id` column has no scope: the file is like one without an id column, only matched by id first)
+  const scope = m.idAt >= 0 && !m.alias ? parseScopeHeader(header[m.idAt], RULESET_KINDS) : null;
   if (scope && 'error' in scope) return scope;
-  if (scope && 'ruleset' in scope && scope.ruleset !== kind) return { error: `The file holds ${scope.ruleset}, not ${kind}.` };
+  if (scope && 'ruleset' in scope && scope.ruleset !== kind) return { error: `The file holds ${RULESET_NAME[scope.ruleset as RulesetKind] || scope.ruleset}, not ${RULESET_NAME[kind]}.` };
   const out: ImportedTable = { kind, scope, rows: [], mapped: m.mapped, blank: 0 };
   for (let k = 0; k < body.length; k++) {
     const cells = body[k];
@@ -428,11 +436,18 @@ function importTable(kind: RulesetKind, header: string[], body: Array<Array<stri
         continue;
       }
       const text = v === null || v === undefined ? '' : typeof v === 'string' ? v : v.text;
+      if (c === m.idAt && m.alias) {
+        // the plain `id` column: an id of this ruleset without a baseline; anything else warns and the content decides
+        const bad = idAliasProblem(kind, text);
+        id = bad ? { error: bad } : cellText(text) === '' ? { blank: true } : { id: cellText(text), hash: null };
+        if ('error' in id) problems.push({ column: ID_ALIAS, value: text.slice(0, 80), expected: `a row id (${ID_PREFIX[kind]}1 …), or empty for a new row`, message: `${id.error} The row is matched by its content instead.`, severity: 'warning' });
+        continue;
+      }
       if (c === m.idAt) {
         id = parseIdCell(text);
         if ('id' in id) {
           const p = parseRowId(id.id);
-          if (!p || p.kind !== kind) id = { error: `"${ID_COLUMN}" holds an id that is not a ${kind} row's.` };
+          if (!p || p.kind !== kind) id = { error: `"${ID_COLUMN}" holds an id that is no row id of ${RULESET_NAME[kind]}.` };
         }
         // NetAtlas's own column: a damaged cell never blocks the import; the row is then matched by its content
         if ('error' in id) problems.push({ column: ID_COLUMN, value: text.slice(0, 80), expected: '<id>@<8 hex digits>, or empty for a new row', message: `${id.error} The row is matched by its content instead.`, severity: 'warning' });
@@ -503,7 +518,7 @@ function headerRow(kind: RulesetKind, g: Grid): { row: number } | Fail {
     const t = rowTexts(g, r);
     if (Array.isArray(t) && t.some((h) => known(h.trim()))) return { error: `The header is in row ${r + 1}: it must be row 1, or row 2 below NetAtlas's column groups. Delete the rows above it.` };
   }
-  return { error: band && named.length ? 'Row 2 holds no column names: the header must be the row below the column groups.' : `Row 1 holds no column names of ${kind}.` };
+  return { error: band && named.length ? 'Row 2 holds no column names: the header must be the row below the column groups.' : `Row 1 holds no column names of ${RULESET_NAME[kind]}.` };
 }
 
 /** The rulesets of a workbook (.xlsx or .xlsm): each sheet named by its kind that the file has, and what it lacks or ignores. */

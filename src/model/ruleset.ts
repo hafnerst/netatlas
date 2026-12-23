@@ -16,6 +16,7 @@
  *             ports outside TCP/UDP/SCTP), which stays empty silently. Empty
  *             never means ANY: a row with an empty matching field is not
  *             evaluated (`matchingGaps`);
+ *   icmp      with p-type ICMP a numeric code is one of its type's (`icmpCodeFit`);
  *   ids       `cm-<n>` and `nat-<n>`, unique per model; the next is the
  *             highest of its prefix plus one (`nextId`).
  *
@@ -24,9 +25,13 @@
  */
 
 import { hasHostBits, parseAddress, parseIPv4, parsePrefix } from './ip';
+import { icmpCodeProblem } from './icmp-types';
 
 export type RulesetKind = 'communication_matrix' | 'nat_rules';
 export const RULESET_KINDS: readonly RulesetKind[] = ['communication_matrix', 'nat_rules'];
+
+/** A ruleset's name in a sentence ("the communication matrix"), for messages: never the YAML key. */
+export const RULESET_NAME: { readonly [k in RulesetKind]: string } = { communication_matrix: 'the communication matrix', nat_rules: 'the NAT rules' };
 
 /** Closed lists of the contract (REQ §2), in contract spelling. */
 export const P_TYPES = ['TCP', 'UDP', 'ICMP', 'IPV4', 'IPV6', 'PIM', 'IGMP', 'GRE', 'AH', 'ESP', 'OSPF', 'SCTP'] as const;
@@ -391,6 +396,26 @@ function cellProblem(col: Column, raw: string): string | null {
   }
 }
 
+/**
+ * Does an ICMP row's code fit its type ('' when it does, or when it isn't for this rule to say)? A numeric code needs a
+ * numeric type and must be one of that type's codes (model/icmp-types.ts icmpCodeProblem); with the type ANY or empty
+ * only ANY is a code. Only for p-type ICMP and cells of good grammar (a bad cell has its own error). An error, as a
+ * value written where it doesn't apply is: the row is still evaluated as written (it can only match no real message).
+ */
+export function icmpCodeFit(row: RulesetRow): string {
+  if (parseEnum(P_TYPES, row['p-type'] || '') !== 'ICMP') return '';
+  const codeRaw = row['p-option-code'] === undefined ? '' : row['p-option-code'];
+  if (isEmptyCell(codeRaw)) return '';
+  const code = parseIcmpCell(codeRaw);
+  if (!('value' in code)) return '';
+  const typeRaw = row['p-option-type'] === undefined ? '' : row['p-option-type'];
+  if (isEmptyCell(typeRaw)) return `${code.value} needs a p-option-type: choose the type first, or write ANY`;
+  const type = parseIcmpCell(typeRaw);
+  if ('any' in type) return `${code.value} is a code of one type, but p-option-type is ANY: choose the type, or write ANY`;
+  if ('problem' in type) return '';
+  return icmpCodeProblem(type.value, code.value);
+}
+
 function clip(t: string): string {
   return t.length > 40 ? t.slice(0, 40) + '…' : t;
 }
@@ -431,6 +456,11 @@ export function rowProblems(kind: RulesetKind, row: RulesetRow): RowProblem[] {
       out.push({ column: col.id, value, expected, message: `${col.id}: ${p}`, severity: 'error' });
       continue;
     }
+    const fit = kind === 'communication_matrix' && col.id === 'p-option-code' ? icmpCodeFit(row) : '';
+    if (fit) {
+      out.push({ column: col.id, value, expected, message: `${col.id}: ${fit}`, severity: 'error' });
+      continue;
+    }
     if (col.kind === 'cidr') {
       const c = parseCidrCell(value);
       if ('hostBits' in c && c.hostBits) out.push({ column: col.id, value, expected, message: `${col.id}: ${cellText(value)} has host bits set; it matches its whole network (kept as written)`, severity: 'warning' });
@@ -443,6 +473,21 @@ export function rowProblems(kind: RulesetKind, row: RulesetRow): RowProblem[] {
     if (!p || p.kind !== kind) out.push({ column: 'id', value: idText, expected: `${ID_PREFIX[kind]}<n>`, message: `"${clip(idText)}" is no ${nat ? 'NAT rule' : 'communication matrix'} id (${ID_PREFIX[kind]}1, ${ID_PREFIX[kind]}2 …)`, severity: 'error' });
   }
   return out;
+}
+
+/** The header of a file's plain row-id column (the editor's "id"): an import tolerance beside `netatlas-id`, matched without a baseline. */
+export const ID_ALIAS = 'id';
+
+/**
+ * What is wrong with a cell of the plain `id` column ('' when it is blank or a row id of this ruleset): a warning on
+ * import, where the row is then matched by its content. The same message as the workbook's macro.
+ */
+export function idAliasProblem(kind: RulesetKind, raw: string): string {
+  const t = cellText(raw);
+  if (t === '') return '';
+  const p = parseRowId(t);
+  if (p && p.kind === kind) return '';
+  return `"${ID_ALIAS}" holds "${clip(t)}", which is no row id of ${RULESET_NAME[kind]} (${ID_PREFIX[kind]}1, ${ID_PREFIX[kind]}2 …).`;
 }
 
 /** What a model reference in s-host / d-host is, as the device's context resolves it. */

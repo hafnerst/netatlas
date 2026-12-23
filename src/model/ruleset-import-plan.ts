@@ -12,7 +12,8 @@
  *    from its rows). A taken row is `unchanged` (the same canonical text), `cosmetic` (only spelling differs),
  *    `changed` (its baseline equals the rule now) or a conflict `stale` (the rule changed after the export too).
  *    The other id conflicts: `unknown-id`, `duplicate-id`, `wrong-device`. A malformed id cell is a warning of the
- *    sheet reader and falls through to tier 2.
+ *    sheet reader and falls through to tier 2. A plain `id` column (the editor's header, ID_ALIAS) is tier 1 without a
+ *    baseline: the same id checks, but a changed row is `changed`, never `stale`, and no row counts as "as exported".
  *  - Tier 2, the key (no id column, a blank or malformed id): the match tuple (`KEY_COLUMNS`, canonical). Exactly one
  *    device row and one file row with a key: matched (`unchanged`, `cosmetic` or `changed`; never stale: there is no
  *    baseline). Several on either side: each such file row is `ambiguous`, with the device rows it could be; nothing
@@ -179,7 +180,7 @@ export function planRulesetImport(device: string, current: readonly RulesetRow[]
     const text = rowCanonical(kind, r.row);
     // the row matches another rule: by its key (its own key changed), or it is that rule exactly (twins with one key);
     // a row still as exported for this id (its text hashes to the cell's baseline) has not moved
-    const asExported = rowHash(text) === fileId.hash;
+    const asExported = fileId.hash !== null && rowHash(text) === fileId.hash;
     const others = asExported ? [] : key !== curKeys[k] ? (byKey.get(key) || []).filter((x) => x !== k) : text !== curText[k] ? (byText.get(text) || []).filter((x) => x !== k) : [];
     if (others.length) {
       conflict('id-moved', { index: k, candidates: others });
@@ -190,7 +191,8 @@ export function planRulesetImport(device: string, current: readonly RulesetRow[]
     taken.add(k);
     claimed.add(k);
     const m = matched(kind, current[k], r.row);
-    if (m.kind === 'changed' && fileId.hash !== rowHash(rowCanonical(kind, current[k]))) entries.push({ ...base, kind: 'conflict', id, index: k, by: 'id', reason: 'stale', diffs: m.diffs });
+    // (an id without a baseline, the plain `id` column, can't know whether the rule changed since: never stale)
+    if (m.kind === 'changed' && fileId.hash !== null && fileId.hash !== rowHash(rowCanonical(kind, current[k]))) entries.push({ ...base, kind: 'conflict', id, index: k, by: 'id', reason: 'stale', diffs: m.diffs });
     else entries.push({ ...base, ...m, id, index: k, by: 'id' });
   }
   // tier 2: the key, among the device rows tier 1 did not take

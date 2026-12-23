@@ -75,7 +75,7 @@ test('the VBA rules agree with the TypeScript rules on every vector (the pure VB
     const diffs = [];
     for (const v of fixture) {
       if (v.kind !== kind && v.kind !== 'any') continue;
-      const got = v.column === 'netatlas-id' ? vba.NA_IdCheck(v.value) : vba.NA_Check(v.column, v.value, v.ptype, v.nattype, v.optype || '');
+      const got = v.column === 'netatlas-id' ? vba.NA_IdCheck(v.value) : v.column === 'id' ? vba.NA_IdAlias(v.value) : vba.NA_Check(v.column, v.value, v.ptype, v.nattype, v.optype || '');
       n++;
       if (got !== v.expect) diffs.push(`${v.column} [${v.value.slice(0, 30)}] ${v.ptype}/${v.nattype}: want [${v.expect}] got [${got}]`);
     }

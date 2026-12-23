@@ -210,6 +210,53 @@ test('round trip: the new layout imports unchanged (xlsx and xlsm), the old layo
   assert.ok(csv.replace(/^﻿/, '').startsWith(RS.columnIds('communication_matrix').join(',') + ','));
 });
 
+// TASK-UX2: the NAT rules have the matrix's whole spreadsheet path: the band of their own groups, the status cell, the
+// round trip of .xlsx, .xlsm and CSV, and the import plan
+const NAT_ROWS = [
+  { id: 'nat-1', 'nat-type': 'DNAT', 's-host': 'ANY', 'd-host': 'web', 'nat-ip': '203.0.113.5', 'translation-ip': '10.0.0.10', 'p-type': 'TCP', 'nat-port': '443', 'translation-port': '8443', 'network-interface': 'wan', Comment: 'port forward' },
+  { id: 'nat-2', 'nat-type': 'SNAT', 's-host': 'lan', 'd-host': 'ANY', 'nat-ip': '203.0.113.6', 'translation-ip': '10.0.0.0', 'p-type': 'UDP', 'network-interface': 'wan' },
+];
+const NAT = { kind: 'nat_rules', device: 'fw-1', rows: NAT_ROWS };
+
+test('NAT rules: the band of their groups, the status cell, and the round trip of .xlsx, .xlsm and CSV; the import plan', async () => {
+  const IP = load('model/ruleset-import-plan.js');
+  const plain = await parts(S.rulesetXlsx(NAT).bytes);
+  const sheet = text(plain, 'xl/worksheets/sheet1.xml');
+  const row1 = /<row r="1"[^>]*>(.*?)<\/row>/.exec(sheet)[1];
+  const labels = Array.from(row1.matchAll(/<t xml:space="preserve">([^<]*)<\/t>/g), (x) => x[1]);
+  assert.deepEqual(labels, G.COLUMN_GROUPS.nat_rules.map((g) => g.label).concat([S.ID_BAND, S.STATUS_TEXT.xlsx]));
+  assert.deepEqual(G.COLUMN_GROUPS.nat_rules.map((g) => g.label), ['Rule', 'Addresses', 'Protocol and ports', 'Interface', 'Extras']);
+  const row2 = /<row r="2">(.*?)<\/row>/.exec(sheet)[1];
+  assert.deepEqual(Array.from(row2.matchAll(/<t xml:space="preserve">([^<]*)<\/t>/g), (x) => x[1]), G.groupedColumns('nat_rules').concat(['netatlas-id full fw-1 nat_rules']));
+  assert.match(text(plain, 'xl/workbook.xml'), /<definedName name="NA_Status">'nat_rules'!/);
+  for (const bytes of [S.rulesetXlsx(NAT).bytes, S.rulesetXlsx(NAT, { vbaSource: STUB }).bytes]) {
+    const r = await S.importRulesetXlsx(bytes, ['nat_rules']);
+    assert.ok(!r.error, r.error);
+    const t = r.tables[0];
+    assert.deepEqual(t.scope, { scope: 'full', device: 'fw-1', ruleset: 'nat_rules' });
+    assert.deepEqual(t.rows.map((x) => x.line), [3, 4]);
+    for (let k = 0; k < NAT_ROWS.length; k++) assert.equal(RS.rowCanonical('nat_rules', t.rows[k].row), RS.rowCanonical('nat_rules', NAT_ROWS[k]));
+    assert.deepEqual(IP.planRulesetImport('fw-1', NAT_ROWS, t).entries.map((e) => [e.kind, e.by, e.id]), [['unchanged', 'id', 'nat-1'], ['unchanged', 'id', 'nat-2']]);
+  }
+  const macro = await parts(S.rulesetXlsx(NAT, { vbaSource: STUB }).bytes);
+  assert.ok(macro.get('xl/vbaProject.bin'), 'the .xlsm has its VBA project');
+  const csv = S.importRulesetCsv('nat_rules', S.rulesetCsv(NAT).text.replace(/^﻿/, ''));
+  assert.ok(!csv.error, csv.error);
+  assert.deepEqual(csv.rows.map((x) => RS.rowCanonical('nat_rules', x.row)), NAT_ROWS.map((x) => RS.rowCanonical('nat_rules', x)));
+  // a NAT workbook read for the matrix holds no matrix sheet: reported missing, nothing imported
+  const wrong = await S.importRulesetXlsx(S.rulesetXlsx(NAT).bytes, ['communication_matrix']);
+  assert.deepEqual([wrong.tables, wrong.missing], [[], ['communication_matrix']]);
+});
+
+test('Q2: a workbook whose id column is headed "id" (as the editor names it) imports, matched by id without a baseline', async () => {
+  const bytes = await tamper(exported(), (x) => x.replace(/(<c r="[A-Z]+2"[^>]*><is><t xml:space="preserve">)netatlas-id full fw-1 communication_matrix(<\/t>)/, '$1id$2').replace(/>cm-([12])@[0-9a-f]{8}</g, '>cm-$1<'));
+  const t = await imported(bytes);
+  assert.ok(!t.error, t.error);
+  assert.equal(t.scope, null);
+  assert.deepEqual(t.rows.map((r) => r.id), [{ id: 'cm-1', hash: null }, { id: 'cm-2', hash: null }]);
+  assert.deepEqual(t.rows.map((r) => r.problems.filter((p) => p.severity === 'error')), [[], []]);
+});
+
 test('hostile workbooks: text above the header, a header lower down, formulas in the band, merged cells, look-alike status', async () => {
   const base = exported();
   const refuse = async (bytes, re, why) => {
