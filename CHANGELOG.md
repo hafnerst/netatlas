@@ -168,9 +168,42 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   use with permissions and vendor hints, the vendor passthrough, a
   `not_stated` list of what nobody wrote, the filter groups with their kind
   and bindings, and the routing protocols' authentication.
+- **A host list** (`hosts`, a new optional top-level key): named hosts with
+  one address or prefix each, shared by the rules of every device. A rule's
+  `s-host` or `d-host` written as listed is marked *listed* and its address
+  is checked against the list; written in another case ("The host list
+  writes WEB01"), with another address ("WEB01 is 10.1.0.10 in the host
+  list"), or in another case than other rules write it ("Written WEB01 in 3
+  other rules"), it is a warning with a one-click fix. Renaming a host or
+  changing its address asks whether the rules that use it change too, in
+  the same undo step. The list changes no evaluation: a rule matches the
+  addresses it writes. The model's devices are offered as hosts to add.
+- **Importing rules without the `netatlas-id` column.** A spreadsheet's rows
+  are matched to the rules by their id when it holds, otherwise by what the
+  rule matches (addresses, ports, protocol and options, direction,
+  interfaces, filter group; a NAT rule's type, address, protocol, port and
+  interface). Each row is new, changed, unchanged, ambiguous (it fits
+  several rules: you choose), or a conflict; the rules the file does not
+  hold are listed as *not in the file*. An id that a sort or a paste moved
+  onto another rule's row is a conflict ("this id belongs to rule 4, but
+  the row matches rule 7"), never applied as a change. A row and a rule
+  that differ in one column are shown as possibly the same rule, to link
+  with one choice. You choose per row and per changed cell, or by bulk
+  action: apply all (new and changed rows), add new rows, update changed
+  rows, delete the rules not in the file (separate, with the count). The
+  whole import is one undo step.
+- **Excel checks without macros.** The `.xlsx` and `.xlsm` of a ruleset mark
+  addresses with an octet over 255 or a prefix over 32, ports outside
+  1–65535, malformed port lists and ranges, and ICMP values over 255 by
+  their formatting alone; a one-port or ICMP cell warns as you type it. The
+  macro finds the header below a band row.
 
 ### Changed
 
+- **An import no longer stops at a conflict**: the rows you take are
+  applied, and conflicting or ambiguous rows stay as they are until you
+  choose for them. A row with an error still stops the whole import. A file
+  without the `netatlas-id` column is no longer only appended.
 - The release size budget is 6.5 MiB (from 6 MiB), by the maintainer's decision, for the ruleset editor, the hosts view and the CSV / XLSX / XLSM exchange.
 - **A firewall without a policy is not evaluated.** It no longer permits
   the traffic of the model's relations through it and its `allow` list:
