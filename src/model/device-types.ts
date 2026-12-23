@@ -574,8 +574,8 @@ export function purposeDef(id: string | undefined): PurposeDef | undefined {
  * "switch:l3"), and for a server whether it runs guests ("server:hypervisor",
  * "server:container"), so that these can be shown or hidden apart.
  */
-export function typeKey(d: { type: string; layer3?: boolean; hypervisor?: unknown; containerEngine?: unknown }): string {
-  if (d.type === 'switch') return d.layer3 ? 'switch:l3' : 'switch:l2';
+export function typeKey(d: { type: string; layer3?: boolean; unmanaged?: boolean; hypervisor?: unknown; containerEngine?: unknown }): string {
+  if (d.type === 'switch') return d.unmanaged ? 'switch:unmanaged' : d.layer3 ? 'switch:l3' : 'switch:l2';
   // a server by the service it runs guests with (one with both counts as a hypervisor)
   if (d.type === 'server' && d.hypervisor) return 'server:hypervisor';
   if (d.type === 'server' && d.containerEngine) return 'server:container';
@@ -584,14 +584,14 @@ export function typeKey(d: { type: string; layer3?: boolean; hypervisor?: unknow
 
 /** The keys a type's entry of the Device types filter may have, in the order they are listed. */
 export function typeKeysOf(type: string): string[] {
-  if (type === 'switch') return ['switch:l2', 'switch:l3'];
+  if (type === 'switch') return ['switch:l2', 'switch:l3', 'switch:unmanaged'];
   if (type === 'server') return ['server:hypervisor', 'server:container', 'server'];
   return [type];
 }
 
 /** A sub-entry's name under its type in the Device types filter ("Layer 2", "Hypervisor"). */
 export function typeKeySubLabel(key: string): string {
-  const subs: Record<string, string> = { 'switch:l2': 'Layer 2', 'switch:l3': 'Layer 3', 'server:hypervisor': 'Hypervisor', 'server:container': 'Container host', server: 'Other' };
+  const subs: Record<string, string> = { 'switch:l2': 'Layer 2', 'switch:l3': 'Layer 3', 'switch:unmanaged': 'Unmanaged', 'server:hypervisor': 'Hypervisor', 'server:container': 'Container host', server: 'Other' };
   return subs[key] || typeKeyLabel(key);
 }
 
@@ -599,6 +599,7 @@ export function typeKeySubLabel(key: string): string {
 export function typeKeyLabel(key: string): string {
   if (key === 'switch:l2') return 'Layer 2 switch';
   if (key === 'switch:l3') return 'Layer 3 switch';
+  if (key === 'switch:unmanaged') return 'Unmanaged switch';
   if (key === 'server:hypervisor') return 'Hypervisor server';
   if (key === 'server:container') return 'Container host server';
   return deviceTypeLabel(key) || key;
@@ -626,11 +627,11 @@ export function deviceTypeInText(id: string, plural = false): string {
  * switch" / "Layer 3 switch" for a switch, the mode where it matters),
  * then its kind ("Router · Cloud gateway").
  */
-export function deviceSubtitle(type: string, layer3?: boolean, extra?: { kind?: string; kindLabel?: string; mode?: string; purpose?: string }): string {
+export function deviceSubtitle(type: string, layer3?: boolean, extra?: { kind?: string; kindLabel?: string; mode?: string; purpose?: string; unmanaged?: boolean }): string {
   // a collapsed group's box (model/collapse.ts) is no device of its own
   if (extra && extra.kind === 'collapsed_group') return 'Collapsed group';
   let t = deviceTypeLabel(type);
-  if (type === 'switch') t = layer3 ? 'Layer 3 switch' : 'Layer 2 switch';
+  if (type === 'switch') t = extra && extra.unmanaged ? 'Unmanaged switch' : layer3 ? 'Layer 3 switch' : 'Layer 2 switch';
   else if (type === 'vm' && layer3) t = 'Virtual machine · Layer 3';
   const x = extra || {};
   const parts = [t];
@@ -648,11 +649,11 @@ export function deviceSubtitle(type: string, layer3?: boolean, extra?: { kind?: 
 }
 
 /** A device's line under its name: its type (with the switch's layer), its mode, a System's purpose and its kind ("Firewall · Transparent · NGFW"). */
-export function deviceTypeLine(d: { type: string; layer3?: boolean; kind?: string; kindLabel?: string; mode?: string; purpose?: string }): string {
-  return deviceSubtitle(d.type, d.layer3, { kind: d.kind, kindLabel: d.kindLabel, mode: d.mode, purpose: d.purpose });
+export function deviceTypeLine(d: { type: string; layer3?: boolean; unmanaged?: boolean; kind?: string; kindLabel?: string; mode?: string; purpose?: string }): string {
+  return deviceSubtitle(d.type, d.layer3, { kind: d.kind, kindLabel: d.kindLabel, mode: d.mode, purpose: d.purpose, unmanaged: d.unmanaged });
 }
 
 /** The type's name for a device, with the switch's layer ("Layer 3 switch"). */
-export function deviceKindLabel(d: { type: string; layer3?: boolean }): string {
+export function deviceKindLabel(d: { type: string; layer3?: boolean; unmanaged?: boolean }): string {
   return deviceTypeLine(d);
 }

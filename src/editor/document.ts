@@ -36,6 +36,7 @@ import { rawLayoutKeys, rawManualIds, writeLayout, writeManual, writeRouting } f
 import { keepTrivia, sameSet, setKey } from './tree';
 import * as SD from './settings-doc';
 import * as HD from './hosts-doc';
+import * as SW from './switch-doc';
 import type { HostCellChange, RuleHost } from '../model/host-list';
 import type { CustomRole, LocalUser, SettingValue } from '../model/settings-catalog';
 import { isGuest } from '../model/virtual';
@@ -1271,27 +1272,41 @@ export class ModelDoc {
     });
   }
 
-  /**
-   * A switch's IGMP / MLD snooping choice for a VLAN or range (its key in
-   * igmp_mld_snooping): enabled, disabled, or '' to remove it (not
-   * configured). One undo step; the mapping is written in flow style, its
-   * entries by VLAN, and goes when its last entry does.
-   */
+  // ------------------------------------------------------------ a switch's kind, features and snooping (editor/switch-doc.ts)
+
+  /** What a switch is as written: Layer 2, Layer 3 or unmanaged; null: the device is no switch. */
+  switchKind(devIndex: number): SW.SwitchKind | null {
+    return SW.switchKind(this, devIndex);
+  }
+  /** What changing a switch's kind takes away, in words (nothing: change it without asking), and the relations that stay and are then reported. */
+  switchKindPlan(devIndex: number, kind: SW.SwitchKind): { removed: string[]; relations: string[] } {
+    return SW.switchKindPlan(this, devIndex, kind);
+  }
+  /** Make a switch Layer 2, Layer 3 or unmanaged, with what switchKindPlan lists (one undo step). */
+  setSwitchKind(devIndex: number, kind: SW.SwitchKind): boolean {
+    return SW.setSwitchKind(this, devIndex, kind);
+  }
+  /** The ACL / firewall policy on or off: writes `policy.enabled` only (one undo step). */
+  setPolicyEnabled(devIndex: number, on: boolean): boolean {
+    return SW.setPolicyEnabled(this, devIndex, on);
+  }
+  /** NAT on or off: writes `services.nat.enabled` only (one undo step). */
+  setNatEnabled(devIndex: number, on: boolean): boolean {
+    return SW.setNatEnabled(this, devIndex, on);
+  }
+  /** The IGMP / MLD snooping choice of VLANs; '' for none. A written range that covers one is split (one undo step). */
+  setSnoopingVlans(devIndex: number, vlans: ReadonlyArray<number>, value: '' | 'enabled' | 'disabled'): boolean {
+    return SW.setSnoopingVlans(this, devIndex, SW.vlanRuns(vlans), value || undefined);
+  }
+  /** State snooping for every switched VLAN without a choice (one undo step); how many. */
+  stateUnsetSnooping(devIndex: number, value: 'enabled' | 'disabled'): number {
+    return SW.stateUnsetSnooping(this, devIndex, value);
+  }
+  /** A snooping choice by its key as written (a VLAN or a range), '' to remove it (one undo step). */
   setSnooping(devIndex: number, key: string, value: '' | 'enabled' | 'disabled'): void {
-    const p: Path = ['devices', devIndex, 'igmp_mld_snooping'];
-    this.change(`${value ? 'Set' : 'Clear'} IGMP / MLD snooping of VLAN ${key}`, () => {
-      const cur = this.get(p);
-      const entries: Array<[string, YNode]> = cur && cur.kind === 'map' ? Array.from(cur.entries.values()).map((e) => [e.key, e.value] as [string, YNode]) : [];
-      const kept = entries.filter(([k]) => k !== key);
-      if (value) kept.push([key, strNode(value)]);
-      if (!kept.length) {
-        this.removeAt(p);
-        return;
-      }
-      const first = (k: string): number => Number(k.split('-')[0]) || 0;
-      kept.sort((a, b) => first(a[0]) - first(b[0]));
-      this.setAt(p, mapNode(kept, true), this.orderFor(p.slice(0, -1)));
-    });
+    const x = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(key);
+    if (x) SW.setSnoopingVlans(this, devIndex, [{ from: Number(x[1]), to: Number(x[2] || x[1]) }], value || undefined);
+    else if (!value) this.remove(['devices', devIndex, 'igmp_mld_snooping', key], `Clear IGMP / MLD snooping of VLAN ${key}`);
   }
 
   // ------------------------------------------------- the edges ports sit on
@@ -1675,6 +1690,7 @@ export class ModelDoc {
     return {
       type: v('type', dp.concat('type')) || '',
       layer3: this.text(dp.concat('layer3')) === 'true' ? true : undefined,
+      unmanaged: (change && change.key === 'unmanaged' ? change.value : this.text(dp.concat('unmanaged'))) === 'true' ? true : undefined,
       mode: v('mode', dp.concat('mode')),
       purpose: v('purpose', dp.concat('purpose')),
       separation: { implementation: v('implementation', dp.concat('services', 'separation', 'implementation')) },
@@ -4117,4 +4133,4 @@ export function ifaceSchemaKind(path: Path): 'interface' | 'logical' | undefined
 }
 
 /** What deviceModelPlan changes. */
-export type DeviceModelKey = 'type' | 'mode' | 'purpose' | 'implementation';
+export type DeviceModelKey = 'type' | 'mode' | 'purpose' | 'implementation' | 'unmanaged';

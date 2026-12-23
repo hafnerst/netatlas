@@ -1243,6 +1243,7 @@ interfaces, cables, VLANs, routes and policy.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Router |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | Switch |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Switch · Unmanaged |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Switch · Supports Layer 3 |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | Firewall · Routed |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
 | Firewall · Transparent |  | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |

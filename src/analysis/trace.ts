@@ -35,13 +35,13 @@
  * not modelled. Results are sorted by values, never by the order of the
  * file.
  */
-import { endPortVlans } from './net';
+import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from './net';
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
 import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
-import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf } from '../model/derive';
+import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
 import { compareAddr, comparePrefix, formatAddr, inPrefix, networkOf, prefixText } from './ipmath';
 import { VirtualGateway, virtualGateways } from './identity';
 import { sharedDomain, virtEnd, virtRefText } from './trace-virtual';
@@ -1067,7 +1067,12 @@ interface L2State {
   device: string;
   via: Link | null;
   prev: L2State | null;
+  /** the VLAN the device bridges the frame in (0: untagged on a transparent device); undefined: not followed */
+  inside?: number;
 }
+
+/** A frame on a cable: untagged (null) or with its 802.1Q tag; undefined: not known, and then not checked. */
+type Wire = number | null | undefined;
 
 type Segment = ({ kind: 'ok'; links: string[]; devices: string[] } | { kind: 'uncabled'; detail: string } | { kind: 'none'; detail: string; denied?: boolean; at?: string }) & { virtual?: string[]; notes?: string[] };
 
@@ -1188,9 +1193,47 @@ function cabled(
     return { kind: 'uncabled', detail: `${side} has no cable in the model: the way between ${a.device} and ${b.device} is not drawn` };
   }
   const linkUp = (l: Link): boolean => (!ctx.linkUp || ctx.linkUp(l.id)) && endUp(ctx, l.a) && endUp(ctx, l.b);
-  // breadth-first over devices; a step leaves a device through a cable end and enters the next through the far end
+  // the frame as each cable carries it, by the port rules the simulation uses (net.ts carries, ingressVlan): a device
+  // that is not VLAN-aware passes it as it came, so whether it is tagged where a VLAN-aware port or the far
+  // interface takes it is decided further back. Not followed without a VLAN, or from an end inside a host.
+  let dropped = '';
+  const drop = (e: LinkEnd, tag: Wire): void => {
+    if (!dropped) dropped = `${e.device}${e.iface !== undefined ? ':' + e.iface : ''} drops it: it arrives ${tag === null ? 'untagged' : `tagged with VLAN ${tag}`}${isBridgePort(endL2(model, e)) ? ` (${portVlansText(endPortVlans(model, e))})` : ''}`;
+  };
+  /** How an end's own interface sends and takes its frames at its port. */
+  const ownTag = (at: { device: string; iface: string }, e: LinkEnd): Wire => {
+    if (vlan === undefined || !plain) return undefined;
+    if (isBridgePort(endL2(model, e))) return portCarries(endPortVlans(model, e), vlan) === 'tagged' ? vlan : null;
+    const i = model.index.interfaces.get(ifaceKey(at.device, at.iface));
+    return i && subinterfaceParent(model, i) !== undefined ? interfaceVlans(model, i)[0] : null;
+  };
+  /** Out of a bridging device: the frame on the cable; false: the port does not carry it. */
+  const leaves = (e: LinkEnd, inside: number | undefined): Wire | false => {
+    if (inside === undefined) return undefined;
+    const c = portCarries(endPortVlans(model, e), inside);
+    return c === null ? false : c === 'untagged' ? null : inside;
+  };
+  /** Into a device that is not the destination: the VLAN it bridges the frame in; false: dropped at the port. */
+  const enters = (e: LinkEnd, tag: Wire): number | undefined | false => {
+    if (tag === undefined) return undefined;
+    const v = ingressVlan(endPortVlans(model, e), tag);
+    if (v !== null) return v;
+    drop(e, tag);
+    return false;
+  };
+  /** Does the destination's interface take the frame? */
+  const arrives = (e: LinkEnd, tag: Wire): boolean => {
+    const own = ownTag(b, e);
+    if (tag === undefined || own === undefined) return true;
+    const ok = isBridgePort(endL2(model, e)) ? ingressVlan(endPortVlans(model, e), tag) === vlan : tag === own;
+    if (!ok) drop(e, tag);
+    return ok;
+  };
+  // breadth-first over devices (and the VLAN each bridges the frame in); a step leaves a device through a cable end and
+  // enters the next through the far end
   const queue: L2State[] = [];
-  const seenDev = new Set<string>([devA]);
+  const at = (device: string, inside: number | undefined): string => `${device}|${inside === undefined ? '' : inside}`;
+  const seenDev = new Set<string>();
   for (const l of startLinks) {
     if (!linkUp(l)) continue;
     const near = atA(l.a) ? l.a : l.b;
@@ -1198,11 +1241,17 @@ function cabled(
     // a unidirectional cable carries traffic from its end a to its end b only
     if (l.direction === 'unidirectional' && near !== l.a) continue;
     if (!carries(model, near, vlan) || !carries(model, far, vlan)) continue;
-    if (atB(far)) return finish(model, ctx, { device: far.device, via: l, prev: null });
-    if (seenDev.has(far.device)) continue;
-    queue.push({ device: far.device, via: l, prev: null });
+    const tag = ownTag(a, near);
+    if (atB(far)) {
+      if (!arrives(far, tag)) continue;
+      return finish(model, ctx, { device: far.device, via: l, prev: null });
+    }
+    if (far.device === devA) continue;
+    const inside = enters(far, tag);
+    if (inside === false) continue;
+    queue.push({ device: far.device, via: l, prev: null, inside });
   }
-  for (const s of queue) seenDev.add(s.device);
+  for (const s of queue) seenDev.add(at(s.device, s.inside));
   let denial: string | null = null;
   let denialAt = '';
   const crossNotes = new Map<L2State, string[]>();
@@ -1232,18 +1281,25 @@ function cabled(
         }
         continue;
       }
-      const next: L2State = { device: far.device, via: l, prev: s };
+      const tag = leaves(near, s.inside);
+      if (tag === false) continue;
+      const end = atB(far);
+      if (end ? !arrives(far, tag) : far.device === devA) continue;
+      const inside = end ? undefined : enters(far, tag);
+      if (inside === false) continue;
+      const next: L2State = { device: far.device, via: l, prev: s, inside };
       crossNotes.set(next, notes);
-      if (atB(far)) {
+      if (end) {
         const seg = finish(model, ctx, next);
         return notes.length ? { ...seg, notes } : seg;
       }
-      if (seenDev.has(far.device)) continue;
-      seenDev.add(far.device);
+      if (seenDev.has(at(far.device, inside))) continue;
+      seenDev.add(at(far.device, inside));
       queue.push(next);
     }
   }
   if (denial) return { kind: 'none', detail: denial, denied: true, at: denialAt };
+  if (dropped) return { kind: 'none', detail: `no way from ${a.device}:${a.iface} to ${b.device}:${b.iface}${vtext}: ${dropped} (missing layer-2 adjacency)` };
   return { kind: 'none', detail: `no cable path from ${a.device}:${a.iface} to ${b.device}:${b.iface}${vtext} in the model (missing layer-2 adjacency)` };
 }
 
@@ -1287,7 +1343,7 @@ function crossDenied(w: Walk, dev: Device, inPort: string | undefined, outPort: 
   if (!v) {
     const l = w.model.links.find((x) => (x.a.device === dev.id && x.a.iface === inPort) || (x.b.device === dev.id && x.b.iface === inPort));
     if (l) {
-      const pv = endPortVlans(w.model, l, l.a.device === dev.id && l.a.iface === inPort ? l.a : l.b);
+      const pv = endPortVlans(w.model, l.a.device === dev.id && l.a.iface === inPort ? l.a : l.b);
       if (pv.untagged) v = pv.untagged;
     }
   }

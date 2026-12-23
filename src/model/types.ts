@@ -402,6 +402,12 @@ export interface Device {
    */
   layer3?: boolean;
   /**
+   * An unmanaged switch (`unmanaged: true`): a VLAN-unaware learning bridge
+   * with no IP stack, no configuration and no switch protocols (it forwards
+   * BPDUs as frames). Only switches have it; never with `layer3`.
+   */
+  unmanaged?: boolean;
+  /**
    * A switch's IGMP / MLD snooping per VLAN (`igmp_mld_snooping:`), as
    * written: a VLAN or range each, enabled or disabled (model/snooping.ts).
    * A switched VLAN without an entry is not configured (an error of the
