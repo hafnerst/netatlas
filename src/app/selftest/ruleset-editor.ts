@@ -247,10 +247,20 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   check('Esc closes the row menu only: the focus is back on the cell, the dialog open', !q('#modal .rs-cellmenu') && !!dlg() && active().classList.contains('rs-cell'), '');
   {
     // R2-8: the strip has a gutter of its own, in every row and in the header, so it never lies over a cell
-    const r = grid().querySelector('.rs-row') as HTMLElement;
-    const acts = r.querySelector('.rs-acts') as HTMLElement;
-    const last = Array.from(r.querySelectorAll('.rs-cell')).pop() as HTMLElement;
-    check('every row ends in the strip’s gutter (and the header in its own), after the last cell, with line icons', !!acts && acts.previousElementSibling === last && !!q('#modal .rs-names .rs-hgut') && acts.querySelectorAll('.rs-act svg').length === 4, '');
+    const rows = Array.from(grid().querySelectorAll('.rs-row')) as HTMLElement[];
+    const gutters = rows.filter((r) => {
+      const acts = r.lastElementChild as HTMLElement | null;
+      const last = Array.from(r.querySelectorAll('.rs-cell')).pop() as HTMLElement;
+      return !!acts && acts.classList.contains('rs-acts') && acts.previousElementSibling === last;
+    });
+    const cur = grid().querySelector('.rs-row.rs-cur') as HTMLElement;
+    check('every row ends in the strip’s gutter (and the header in its own), after the last cell; the current row’s strip has the four line icons', rows.length > 2 && gutters.length === rows.length && !!q('#modal .rs-names .rs-hgut') && !!cur && cur.querySelectorAll('.rs-acts .rs-act svg').length === 4, `${gutters.length}/${rows.length}`);
+    // the buttons are built for the current row and a row the pointer comes onto only (a redraw of hidden buttons in every row
+    // cost a third of its time); a hidden button took no click before either
+    const other = rows.find((r) => r !== cur && !r.querySelector('.rs-act')) as HTMLElement | undefined;
+    const emptyBefore = !!other;
+    if (other) other.querySelector('.rs-cell')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    check('a row the pointer comes onto gets the strip’s buttons (the other rows keep an empty gutter)', emptyBefore && !!other && other.querySelectorAll('.rs-acts .rs-act[data-a]').length === 4 && other.querySelector('.rs-acts')!.getAttribute('aria-label') === 'Row actions', '');
   }
 
   // ---- Esc and Cancel with a draft ask first; the host is untouched

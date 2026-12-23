@@ -27,6 +27,11 @@ export const BAND_H = 22;
 const HEAD_H = BAND_H + ROW_H;
 const OVERSCAN = 6;
 /**
+ * the rows on each side of a whole window drawn because of a far scroll (a jump to the scroll bar's other end): the next
+ * scroll step adds the rest of OVERSCAN to what is drawn, so the jump draws a sixth fewer rows (a jump is a full redraw)
+ */
+const JUMP_OVERSCAN = 3;
+/**
  * the strip of a row's actions: a gutter of its own at the right end of every row and of the header (R2-8), always there
  * and opaque, so a cell scrolls up to it and never under a strip that appears on hover; its buttons show on one row only
  */
@@ -96,7 +101,11 @@ export class RulesetGrid {
   private readonly rowsBox: HTMLElement;
   /** the rows [first, last) in the DOM; a redraw of everything (`refresh`) sets `dirty` and draws them all again */
   private drawn: { first: number; last: number } | null = null;
+  /** the scroll position and view height the drawn rows were drawn for: a second scroll event for the same place draws nothing */
+  private drawnAt = '';
   private dirty = true;
+  /** the row strip as built once; every row gets a deep copy (cloning is native: building four icons per row was a third of a redraw) */
+  private stripTemplate: HTMLElement | null = null;
   private active: Active = { id: null, row: 0, col: 0 };
   private anchor = 0;
   /** closes the open row menu (null: none is open) */
@@ -116,6 +125,11 @@ export class RulesetGrid {
     this.scroller.addEventListener('scroll', () => this.renderRows(true));
     this.root.addEventListener('keydown', (e) => this.key(e));
     this.root.addEventListener('click', (e) => this.click(e));
+    // the pointer coming onto a row gives its gutter the strip's buttons (they show on the hovered row only: see actionStrip)
+    this.rowsBox.addEventListener('mouseover', (e) => {
+      const row = (e.target as Element).closest ? ((e.target as Element).closest('.rs-row') as HTMLElement | null) : null;
+      if (row) this.fillStrip(row);
+    });
     // a press on the strip of a row's actions
     this.root.addEventListener('mousedown', (e) => {
       const b = (e.target as Element).closest ? ((e.target as Element).closest('.rs-act') as HTMLElement | null) : null;
@@ -366,7 +380,10 @@ export class RulesetGrid {
       if (k === 0 && c.kind === 'id') cell.style.left = NUM_W + 'px';
       row.appendChild(cell);
     });
-    if (!ro) row.appendChild(this.actionStrip(d));
+    if (!ro) {
+      row.appendChild(el(d, 'div', { class: 'rs-acts' }));
+      if (i === this.active.row) this.fillStrip(row);
+    }
     return row;
   }
 
@@ -376,7 +393,11 @@ export class RulesetGrid {
     const cols = this.host.columns();
     const off = this.offsets();
     const viewH = Math.max(ROW_H * 3, (this.scroller.clientHeight || 420) - HEAD_H);
-    const { first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, OVERSCAN);
+    const at = this.scroller.scrollTop + '/' + viewH + '/' + n;
+    if (scrolled && !this.dirty && this.drawn !== null && at === this.drawnAt) return;
+    this.drawnAt = at;
+    let { first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, OVERSCAN);
+    if (scrolled && (this.dirty || this.drawn === null || last <= this.drawn.first || first >= this.drawn.last)) ({ first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, JUMP_OVERSCAN));
     this.rowsBox.style.top = first * ROW_H + 'px';
     // (the row menu lives in the grid too: a redraw never takes the focus back from it)
     const inMenu = !!(this.doc.activeElement && (this.doc.activeElement as Element).closest && (this.doc.activeElement as Element).closest('.rs-cellmenu'));
@@ -397,8 +418,11 @@ export class RulesetGrid {
       for (let i = this.drawn.first - 1; i >= first; i--) this.rowsBox.insertBefore(this.buildRow(i, cols, ro), this.rowsBox.firstChild);
       for (let i = this.drawn.last; i < last; i++) this.rowsBox.appendChild(this.buildRow(i, cols, ro));
     } else {
-      while (this.rowsBox.firstChild) this.rowsBox.removeChild(this.rowsBox.firstChild);
-      for (let i = first; i < last; i++) this.rowsBox.appendChild(this.buildRow(i, cols, ro));
+      // one removal and one insertion: a child at a time cost a jump a fifth of its time
+      this.rowsBox.textContent = '';
+      const rows = this.doc.createDocumentFragment();
+      for (let i = first; i < last; i++) rows.appendChild(this.buildRow(i, cols, ro));
+      this.rowsBox.appendChild(rows);
       this.dirty = false;
     }
     this.drawn = { first, last };
@@ -483,13 +507,31 @@ export class RulesetGrid {
       next.classList.add('rs-active');
       this.rowsBox.querySelectorAll('.rs-row.rs-cur').forEach((r) => r.classList.remove('rs-cur'));
       const rowEl = next.parentElement;
-      if (rowEl) rowEl.classList.add('rs-cur');
+      if (rowEl) {
+        rowEl.classList.add('rs-cur');
+        this.fillStrip(rowEl);
+      }
     } else this.renderRows(); // outside the drawn window: draw, then scroll to it (focusCell / ensureVisible draw again)
     if (focus) this.focusCell();
     else this.ensureVisible();
   }
 
-  /** The strip a row shows while the pointer or the focus is on it: Insert above, Insert below, Duplicate, Delete. */
+  /**
+   * The strip a row shows while the pointer or the focus is on it: Insert above, Insert below, Duplicate, Delete. Every row
+   * has the strip's gutter; only the current row and a row the pointer came onto get its buttons (copies of one built strip),
+   * because hidden buttons in every row cost a redraw a third of its time in style and paint. A hidden button took no click
+   * before either, so nothing a person can reach changes.
+   */
+  private fillStrip(row: HTMLElement): void {
+    const gutter = row.lastElementChild as HTMLElement | null;
+    if (!gutter || !gutter.classList.contains('rs-acts') || gutter.firstChild) return;
+    if (!this.stripTemplate) this.stripTemplate = this.actionStrip(this.doc);
+    const strip = this.stripTemplate.cloneNode(true) as HTMLElement;
+    gutter.setAttribute('role', 'group');
+    gutter.setAttribute('aria-label', 'Row actions');
+    while (strip.firstChild) gutter.appendChild(strip.firstChild);
+  }
+
   private actionStrip(d: Document): HTMLElement {
     const mk = (a: string, label: string, glyph: string): HTMLElement => el(d, 'button', { type: 'button', class: 'rs-act' + (a === 'delete' ? ' danger' : ''), 'data-a': a, tabindex: '-1', title: label, 'aria-label': label }, [icon(d, glyph)]);
     return el(d, 'div', { class: 'rs-acts', role: 'group', 'aria-label': 'Row actions' }, [mk('insert-above', 'Insert a row above', 'insert-above'), mk('insert', 'Insert a row below', 'insert-below'), mk('duplicate', 'Duplicate the row (Ctrl+D)', 'duplicate'), mk('delete', 'Delete the row (Ctrl+Delete)', 'delete')]);
