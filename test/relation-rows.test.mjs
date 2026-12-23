@@ -61,4 +61,22 @@ test('Propose rows from relations: one BI row per pair whose traced path crosses
   assert.equal(C.checkCommunication(d.result.model, { from: 'pc', to: 'srv', service: 'tcp/22' }).verdict, 'violated', 'only what the relations carry');
   d.undo();
   assert.equal(d.exportText(), before);
+  // a policy that was only turned on gets its missing default action (deny); what is written is never changed
+  const rows = snap.proposals.map((p) => p.row);
+  const withPolicy = (set) => {
+    const x = doc(REL);
+    const i = x.findEntity('device', 'fw').index;
+    x.setPolicyEnabled(i, true);
+    set(x, ['devices', i, 'policy']);
+    const t = x.exportText();
+    x.addProposedRows(i, rows);
+    const text = (k) => x.text(['devices', i, 'policy', k]);
+    const got = [text('enabled'), text('default_action'), x.result.errors.length];
+    x.undo();
+    assert.equal(x.exportText(), t, 'one undo step');
+    return got;
+  };
+  assert.deepEqual(withPolicy(() => {}), ['true', 'deny', 0]);
+  assert.deepEqual(withPolicy((x, p) => x.setValue(p.concat('default_action'), 'allow')), ['true', 'allow', 0]);
+  assert.deepEqual(withPolicy((x, p) => { x.setValue(p.concat('default_action'), 'allow'); x.setYesNo(p.concat('enabled'), 'false'); }), ['false', 'allow', 0], 'turned off stays off');
 });
