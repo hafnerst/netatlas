@@ -1361,7 +1361,7 @@ parameters are configuration only: the trace and the simulation do not use
 them. The block of the other technology is an error.
 
 Every private key, pre-shared key and certificate is a **secret reference**
-(`vault:`, `env:` … as for [users](#device-settings)), never the secret: a
+(`vault:`, `env:` … as for [users](#device-settings-config_profiles-port_profiles-custom_settings-roles)), never the secret: a
 literal is an error, is not kept, and no message quotes it.
 
 `wireguard:`

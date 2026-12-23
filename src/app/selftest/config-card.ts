@@ -23,6 +23,10 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
 
   app.select('device:edge1');
   await tick(30);
+  // the category starts folded: open it as a person does, so a redraw keeps it open
+  const cat = q('#side-body details[data-group="config"]') as HTMLDetailsElement | null;
+  if (cat && !cat.open) (cat.querySelector('summary') as HTMLElement).click();
+  await tick(20);
   const card = q('#side-body [data-group="config"] .cfg-card');
   const groups = all('#side-body [data-group="config"] .cfg-group').map((g) => g.getAttribute('data-cfg-group')).join();
   check('edge1 (a router) has a Configuration card with its settings in five groups, no Switching', !!card && groups === 'system,access,auth,monitoring,routing', groups);
@@ -36,9 +40,9 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   // every group's header is visible at once, one click away (it replaces the tabs and their select)
   const heads = all('#side-body [data-group="config"] .cfg-group-head');
   check('every group header is shown with its summary, open or not', heads.length === 5 && heads.every((h) => h.getClientRects().length > 0 && !!(h.querySelector('.cfg-group-sum') as HTMLElement).textContent), heads.map((h) => h.textContent).join(' | '));
-  // the index chip, the links to the model-wide sheets, and no picker with nothing to add
-  const chip = all('#side-body .sec-index .sec-chip').find((c) => /^Configuration/.test(c.textContent || ''));
-  check('the device form’s index has a Configuration chip with how many settings the device sets itself (R2-11)', !!chip && /^Configuration \d+ set$/.test(chip.textContent || ''), chip ? chip.textContent || '' : all('#side-body .sec-index .sec-chip').map((c) => c.textContent).join(' | '));
+  // the category's header line, the links to the model-wide sheets, and no picker with nothing to add
+  const head = q('#side-body details[data-group="config"] > summary');
+  check('the Configuration category says in its header how many settings the device sets itself', !!head && /\d+ set/.test(head.textContent || ''), head ? head.textContent || '' : 'no category');
   const links = all('#side-body [data-group="config"] [data-cfg-links] [data-command]').map((b) => b.getAttribute('data-command'));
   check('under the profiles: Profiles… · Coverage… · Roles and users… (the Find menu’s commands, R2-3); no profile picker while every profile is listed', links.join() === 'edit.profiles,edit.coverage,edit.roles' && !q('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] select'), links.join());
   check('the device lists its profiles in order (Hardening, then Core router), with Up, Down and Remove', all('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] [data-cfg-profile]').map((x) => x.getAttribute('data-cfg-profile')).join() === 'hardening,core-router', '');
