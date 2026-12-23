@@ -488,7 +488,8 @@ links:
 | `icon` | | Systems only: one of its purpose's icons (`console`, `protocol_gateway`, `tap` …). Not written: the purpose's first. |
 | `host` | VMs and containers: yes | A **guest's host**: the device it runs on — for a VM a server with the Hypervisor service, for a container a server or a VM with the Container engine service. Required on a VM or a container (except a [cloud instance](#public-cloud-regions-vpcs-and-vnets)), an error on any other type. See [Virtualization](#virtualization-hypervisors-vms-and-containers). |
 | `layer3` | | Switches and VMs only: `layer3: true` makes a switch a **Layer 3 switch** (a VM a virtual router or firewall), with the full Layer 3+ feature set (routing protocols, a router ID, addresses on several interfaces, VRRP / HSRP groups, tunnels, VRFs). Without it a switch is a **Layer 2 switch** (see [Layer 2 and Layer 3 switches](#layer-2-and-layer-3-switches)). On any other type it is an error. |
-| `igmp_mld_snooping` | switches: every VLAN of their ports | Switches only: **IGMP / MLD snooping per VLAN**, `enabled` or `disabled` for each VLAN (or range) its ports carry: `igmp_mld_snooping: {10: enabled, 20: enabled, 99: disabled}`. A VLAN without a choice is an error of the checks (`snooping-not-configured`). See [IGMP / MLD snooping per VLAN](#igmp--mld-snooping-per-vlan). |
+| `unmanaged` | | Switches only: `unmanaged: true` makes it an **unmanaged switch**: it forwards every frame as it came and has no VLANs, addresses, services or configuration. Never together with `layer3: true`. See [Unmanaged switches](#unmanaged-switches). |
+| `igmp_mld_snooping` | switches: every VLAN of their ports | Switches only: **IGMP / MLD snooping per VLAN**, `enabled` or `disabled` for each VLAN (or range) its ports carry: `igmp_mld_snooping: {10: enabled, 20: enabled, 99: disabled}`. A VLAN without a choice is a warning of the checks (`snooping-not-configured`). See [IGMP / MLD snooping per VLAN](#igmp--mld-snooping-per-vlan). |
 | `group` | | Id of the group the device is located in. A guest (VM or container) has none of its own: it is where its host is, and `group` on it is an error — except a cloud instance, which is in its cloud group. |
 | `tier` | | 0–9: vertical row in the physical view (0 = top). By default this comes from the device's role, else from what it does (see [Roles](#roles)). Set it to place a device elsewhere. |
 | `port_sides` | | Physical view: the edges of its box its ports may sit on, a list of 1–4 of `top`, `bottom`, `left`, `right` (`port_sides: [left, right]`). Not written: all four. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
@@ -1061,7 +1062,7 @@ row.
 | Display name | `type` | Kinds (`kind`) | Modes (`mode`) | What it does |
 |---|---|---|---|---|
 | Router | `router` | `router`, `cpe`, `sd_wan`, `cloud_gateway`★, `other` | | routes between its interfaces |
-| Switch | `switch` | `campus`, `data_center`, `industrial`, `other` | | bridges by VLAN; with `layer3: true` also routes |
+| Switch | `switch` | `campus`, `data_center`, `industrial`, `other` | | bridges by VLAN; with `layer3: true` also routes; with `unmanaged: true` forwards every frame as it came |
 | Firewall | `firewall` | `ngfw`, `utm`, `cloud_firewall`, `other` | `routed`, `transparent` | routes with its policy; transparent: bridges its data ports with its policy |
 | Access point | `ap` | `indoor`, `outdoor`, `mesh`, `bridge`, `other` | `standalone`, `controller` | bridges its wireless side to its wired side (Wireless access) |
 | Load balancer | `load_balancer` | `hardware`, `virtual`, `other` | | routes; ends client connections and passes them to its pool |
@@ -1538,7 +1539,8 @@ gateway or a switch of the VPC); its group is its cloud group. See
 
 ### Layer 2 and Layer 3 switches
 
-A switch is a **Layer 2 switch** unless it says `layer3: true`. A Layer 2
+A switch is a **Layer 2 switch** unless it says `layer3: true` (or
+`unmanaged: true`, see [below](#unmanaged-switches)). A Layer 2
 switch forwards frames between its ports and routes nothing; it keeps a
 **management address** and **static routes** (for example a default
 gateway towards management). Exactly these rules apply, and validation
@@ -1613,7 +1615,7 @@ together; the format has no separate MLD setting):
 |---|---|
 | `enabled` | The switch learns **router ports** (where IGMP / MLD queries or PIM Hellos arrive) and **member ports** per VLAN and group (where a member's report arrives). A group's data goes to its member ports in that VLAN and to the router ports, never back out of the port it came in on. A group **without members** goes to the router ports only — **never flooded to the hosts**. Reports and leaves go to the router ports only (no other host hears them); queries and the other link-local groups (224.0.0.0/24, ff02::/16: routing protocols' control traffic) are flooded. |
 | `disabled` | Every multicast frame is flooded to every port of the VLAN (and only that VLAN). |
-| not written | **Not configured**: an error of the consistency checks (`snooping-not-configured`, one finding per switch listing its VLANs), never taken as either value. Until it is chosen the simulation floods that VLAN's multicast, as a switch without snooping, and its log says so. |
+| not written | **Not configured**: a warning of the consistency checks (`snooping-not-configured`, one finding per switch listing its VLANs), never taken as either value: the switch's own default decides, which the model does not know. Until it is chosen the simulation floods that VLAN's multicast, as a switch without snooping, and its log says so. |
 
 Keys are VLAN IDs (1–4094) or ranges (`30-39`); values `enabled` or
 `disabled`; a VLAN chosen twice, any other value and the key on a device
@@ -1637,6 +1639,42 @@ interfaces, routes in other VRFs, and `routed: true` on its routed ports
 reported until they get them). Relations at it that need routing are
 listed but kept (they belong to other devices too) and reported until they
 are changed.
+
+### Unmanaged switches
+
+`unmanaged: true` on a switch says that it cannot be configured: a small
+desk or plug-in switch.
+
+```yaml
+devices:
+  - {id: desk1, type: switch, unmanaged: true, interfaces: [{id: p1}, {id: p2}, {id: p3}]}
+```
+
+* **What it does.** It learns MAC addresses and forwards every frame as it
+  came: an untagged frame stays untagged, a tagged one keeps its tag. It
+  assigns no VLAN and filters none. A host behind it is in the VLAN that the
+  managed port above it sends untagged (an access port's VLAN, a trunk's
+  native VLAN); a trunk's tagged VLANs pass through it too, and a host that
+  does not tag drops them. Multicast is flooded. Path trace and the
+  simulation follow the same rule.
+* **What it may have.** Its identity, label, group, description, placement
+  and attributes; ports with `id`, `label`, `mac`, `mtu`, `description` and
+  their placement; cables; the simulation attributes that apply to it.
+  Everything else is an error: `layer3`, `logical_interfaces`, `protocols`,
+  `routes`, `services`, `policy`, `communication_matrix`, `nat_rules`,
+  `igmp_mld_snooping`, `dns_names`, `dns_servers`, `management`, `profiles`,
+  `settings`, `users`, and on a port `vlans`, `native`, `routed`,
+  addresses, `vrf`, `dhcp_relay`, `protocols`, `multicast`, `admin_state`,
+  `profiles` and `settings`. It speaks no protocol, so it is no endpoint of
+  a relation either.
+* **Spanning tree.** It runs none and passes the BPDUs of the switches
+  around it, which then see one shared segment: they block their own ports,
+  never one of the unmanaged switch. (A real one may drop BPDUs instead;
+  then a loop through it is not found.) A loop made only of unmanaged
+  switches is blocked by nobody: the check `unmanaged-loop` reports it, and
+  the simulation shows the broadcast storm.
+* **No device configuration.** Export → Device configuration is not
+  available for it, and the configuration analyses leave it out.
 
 ### Interfaces
 
@@ -1767,6 +1805,7 @@ interfaces:
   | Layer 3 switch | the same, unless it is a routed port (`routed: true`) |
   | router, firewall and other Layer 3 devices | a **routed port**: VLANs are optional; with VLANs it is a bridge port (for a BVI / IRB) |
   | hosts (servers, endpoints …) | unaffected: their ports are just ports |
+  | unmanaged switch | the only possibility: `vlans`, `native` and `routed` are errors. It passes every frame as it came, untagged or with its tag |
 
 * **Aggregates:** the VLANs are written on the aggregate, and its member
   ports take them. A member with VLANs (or `native`, `routed`) of its own is
@@ -5165,7 +5204,8 @@ VLANs is routed, not "access in VLAN 1").
 | `tunnel-underlay` | warning | a tunnel whose `over` does not connect its endpoints (links join their two devices, networks their members, relations their devices) | tunnel relations: endpoints, `over` |
 | `vrf-name-case` | warning | VRF names that differ only in case (the spelling used most is taken as meant; the others are reported) | interfaces: `vrf`; routes: `vrf` |
 | `relation-vrf-mismatch` | warning | a relation between interfaces in different VRFs (only where both name a VRF: a VRF interface facing one without, as a provider edge facing a customer, is normal) | relation endpoints; interfaces: `vrf` |
-| `snooping-not-configured` | error | a switch that carries VLANs on its ports without an IGMP / MLD snooping choice for each (one finding per switch, listing them); until chosen the simulation floods their multicast | devices (switches): `igmp_mld_snooping`; their ports' and aggregates' `vlans` |
+| `snooping-not-configured` | warning | a switch that carries VLANs on its ports without an IGMP / MLD snooping choice for each (one finding per switch, listing them); until chosen the simulation floods their multicast | devices (switches): `igmp_mld_snooping`; their ports' and aggregates' `vlans` |
+| `unmanaged-loop` | warning | cables that close a loop of unmanaged switches only (or lead from one back to itself): no spanning tree blocks it | devices (switches): `unmanaged`; links |
 | `multicast-no-querier` | warning | an interface that joins a group in a subnet where no multicast router (PIM, its querier not off) has an interface, and no switch on its Layer 2 way is a snooping querier | interfaces: `multicast.join`, `ip`; devices: `protocols.pim`, simulation `igmp_querier`, `snooping_querier`; links |
 | `multicast-no-rp` | warning | routers in PIM sparse mode and any-source groups joined or streamed, but no rendezvous point (no `rp`, no `candidate_rp: yes`, no relation `rp`) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |
 | `multicast-rp-conflict` | warning | routers of one PIM domain whose RP for a joined or streamed any-source group differs (each uses its own static `rp`, else its PIM relations' `rp`, else the domain's candidate RP) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |

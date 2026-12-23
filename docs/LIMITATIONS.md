@@ -208,6 +208,10 @@ rather than every VLAN.
   20 000); Cisco's STP and Rapid PVST+ use the short values (4) unless
   configured, so set `stp_cost` when comparing with such a switch. The path tracer takes
   the shortest cable way through layer-2 devices (as a tree might leave it).
+* **Unmanaged switches** pass BPDUs, as most do. One that drops them hides a
+  loop through it from the switches around it: that is not modeled. A loop of
+  unmanaged switches only is reported (`unmanaged-loop`) and storms in the
+  simulation.
 * **Layer 2 switches** have one management interface with addresses; a
   switch that routes says `layer3: true`.
 * **LACP** (IEEE 802.1AX): each LACPDU carries its actor's LACP_Timeout;

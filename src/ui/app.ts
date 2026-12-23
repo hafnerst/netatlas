@@ -4766,6 +4766,12 @@ export class App {
     return dev && s.model.index.devices.has(dev) ? dev : null;
   }
 
+  /** Why a device has no configuration to export (an unmanaged switch), or '' when it has one. */
+  configRefusal(device: string | null): string {
+    const d = device && this.session ? this.session.model.index.devices.get(device) : undefined;
+    return d && d.unmanaged ? `${d.id} is an unmanaged switch: it has no configuration` : '';
+  }
+
   /** Bulk edit ports…: one VLAN change on several ports, previewed, applied as one undo step. */
   openBulkPorts(dev: string | null = this.bulkTarget()): boolean {
     const s = this.session;

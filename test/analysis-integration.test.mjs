@@ -1372,7 +1372,7 @@ test('saved views: validated (diagram, focus, filters, viewport), display state 
   const base = guardOnly + 'views:\n  - id: fw-close\n    name: The firewall\n    view: logical\n    focus: {target: fw, hops: 2}\n    devices: [pc, fw, srv]\n    hide_types: [switch]\n    options: {labels: false}\n    viewport: {x: 100, y: 50, zoom: 1.5}\n';
   const m = model(base);
   const v = m.views[0];
-  assert.deepEqual([v.view, v.focus.target, v.focus.hops, v.devices.join(), v.hideTypes.join(), v.options.labels, v.viewport.zoom], ['logical', 'fw', 2, 'pc,fw,srv', 'switch:l2,switch:l3', false, 1.5], 'a type stands for each of its kinds');
+  assert.deepEqual([v.view, v.focus.target, v.focus.hops, v.devices.join(), v.hideTypes.join(), v.options.labels, v.viewport.zoom], ['logical', 'fw', 2, 'pc,fw,srv', 'switch:l2,switch:l3,switch:unmanaged', false, 1.5], 'a type stands for each of its kinds');
   const errs = (y) => validate.loadModel(y).errors.map((e) => e.message).join(' | ');
   const one = (body) => guardOnly + 'views:\n  - id: v\n    name: V\n' + body;
   assert.match(errs(one('')), /a saved view needs its diagram: physical or logical/);
