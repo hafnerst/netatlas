@@ -3095,7 +3095,7 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .cat-wrap .cat[open] { border-color: var(--accent); }
 .inspector .cat-wrap.is-off .cat > .fold-head { cursor: default; }
 .inspector .cat-wrap.is-off .cat > .fold-head::before { content: none; }
-.inspector .cat-wrap.is-off .fold-sum { color: var(--disabled-text); }
+.inspector .cat-wrap.is-off .fold-sum { color: var(--muted); }
 .inspector .cat-info { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; border: 1px solid var(--control-border); border-radius: 50%; background: var(--canvas); color: var(--muted); font: italic 700 11px/16px Georgia, 'Times New Roman', serif; text-align: center; cursor: pointer; }
 .inspector .cat-info:hover, .inspector .cat-info[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
 .inspector .cat-pop { position: absolute; top: 34px; right: 8px; z-index: 3; max-width: min(340px, 90%); margin: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--text); font-size: 12px; line-height: 1.4; box-shadow: 0 4px 12px var(--shadow); }

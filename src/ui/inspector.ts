@@ -1020,6 +1020,16 @@ export class Editor {
     const win = this.d.defaultView;
     const reduce = !!win && typeof win.matchMedia === 'function' && win.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: r.height > b.height ? 'start' : 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    // Chrome now and then never starts the smooth scroll (seen in about 1 of 6 clicks in headless Chrome 155): when nothing
+    // has moved after half a second, jump there. A scroll that did start, or the person's own, is left alone.
+    const from = box.scrollTop;
+    const pane = box;
+    if (!reduce && win) win.setTimeout(() => {
+      if (!el.isConnected || pane.scrollTop !== from) return;
+      const now = el.getBoundingClientRect();
+      const p = pane.getBoundingClientRect();
+      if (now.top > p.bottom || now.bottom < p.top || (now.height <= p.height && now.bottom > p.bottom)) pane.scrollTop += now.height > p.height || now.top < p.top ? now.top - p.top : now.bottom - p.bottom;
+    }, 500);
   }
 
   /** The first element matching `sel` whose attribute `attr` is `value` (paths contain quotes: no attribute selector). */
