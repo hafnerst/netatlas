@@ -135,7 +135,7 @@ function peerCard(h: VpnCardHost, list: Path, k: number, b: VpnBlock, o: VpnCard
   const where = b === 'wireguard' ? h.text(pp.concat('endpoint')) : h.text(pp.concat('tunnel')) || h.text(pp.concat('remote'));
   const card = el(d, 'details', { class: 'card', 'data-card': J(pp), 'data-vpn-peer': String(k) }, [
     el(d, 'summary', {}, [
-      el(d, 'span', { class: 'card-title' }, [where ? `${name} · ${where}` : name]),
+      el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [where ? `${name} · ${where}` : name]),
       el(d, 'button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Delete', 'aria-label': `Delete ${name}` }, ['×']),
     ]),
     ...h.issues(pp),
