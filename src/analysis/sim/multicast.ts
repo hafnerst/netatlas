@@ -1286,7 +1286,7 @@ export class Multicast {
     const mode = this.snoopMode(sd.id, vlan);
     const unregistered = this.unregisteredPolicy(sd.id, vlan);
     if (mode !== 'enabled') {
-      if (mode === 'unset' && !isLinkLocalGroup(p.dst)) this.snoopNote(`snoopunset|${sd.id}|${vlan}`, 'note', sd.id, `${sd.id} floods ${frame.msg.label} to ${formatAddr(p.dst)} in ${vlanName(vlan)}: its IGMP / MLD snooping is not configured there (a configuration error: choose enabled or disabled)`, t, frame.msg);
+      if (mode === 'unset' && !isLinkLocalGroup(p.dst)) this.snoopNote(`snoopunset|${sd.id}|${vlan}`, 'note', sd.id, `${sd.id} floods ${frame.msg.label} to ${formatAddr(p.dst)} in ${vlanName(vlan)}: its IGMP / MLD snooping is not configured there (choose enabled or disabled: the switch’s own default is not known)`, t, frame.msg);
       return { ports: null, members: new Map(), routers: new Map(), kind: isLinkLocalGroup(p.dst) ? 'linklocal' : 'off', mode, unregistered };
     }
     const st = this.snoopState(sd.id, vlan);
@@ -2474,7 +2474,7 @@ export class Multicast {
     if (rp.length) notes.push(`Snooping enabled in VLAN ${vlanRangesShown(rp, true)}: a group goes to its member ports and the router ports; a group without members (unregistered) to the router ports only — none there, nowhere (unregistered_multicast: router-ports, RFC 4541 §2.1.2).`);
     if (fl.length) notes.push(`Snooping enabled in VLAN ${vlanRangesShown(fl, true)}: a group goes to its member ports and the router ports; a group without members is flooded to every port (unregistered_multicast: flood).`);
     if (dis.length) notes.push(`Snooping disabled in VLAN ${vlanRangesShown(dis, true)}: multicast is flooded to every port of the VLAN.`);
-    if (unset.length) notes.push(`Not configured in VLAN ${vlanRangesShown(unset, true)}: a configuration error (choose enabled or disabled); flooded meanwhile.`);
+    if (unset.length) notes.push(`Not configured in VLAN ${vlanRangesShown(unset, true)}: choose enabled or disabled (the switch’s own default is not known); flooded meanwhile.`);
     notes.push('Reports and leaves go to the router ports only; link-local groups (224.0.0.0/24, ff02::/16: queries, routing protocols) are flooded.');
     const sd = this.P.sd(dev);
     // its role in each VLAN with snooping enabled, as its badges on the diagram say (Show querier election has the timers)

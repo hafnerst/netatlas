@@ -33,10 +33,12 @@
  * the port's `vlans` and `native` (an aggregate's for its members):
  *   access  carries its VLAN, untagged;
  *   trunk   its VLANs 802.1Q-tagged, the native one (if any) untagged;
- *   none    a port of an access point, IDS / IPS or cloud without VLANs is
- *           transparent: it carries every VLAN tagged, and untagged frames
- *           in the VLAN of the network the far end's addresses are in (when
- *           that is one VLAN), else 0.
+ *   none    a port of an access point, IDS / IPS, cloud, Layer 2 System or
+ *           unmanaged switch without VLANs is transparent: a frame leaves
+ *           as it came, untagged (0) or with its tag. The VLAN of the far
+ *           end's address is never guessed: with one VLAN per port, a frame
+ *           came in untagged and left tagged, and an access port dropped it
+ *           while Trace path passed it.
  */
 import { interfaceVlans, isBridgePort, portL2, subinterfaceParent, endL2 } from '../model/derive';
 import { deviceRoutingRole, isLayer2Switch, Capabilities, capabilities } from '../model/capabilities';
@@ -200,42 +202,12 @@ export function otherEnd(net: SimNet, e: CableEnd): CableEnd {
   return { link: e.link, end: e.end === 'a' ? 'b' : 'a', device: o.device, port: linkPort(net.model, l, o) };
 }
 
-/** The VLAN of the network an interface's addresses are in, when they are in exactly one. */
-function addrVlan(model: Model, device: string, iface: string | undefined): number | null {
-  if (!iface) return null;
-  const i = model.index.interfaces.get(ifaceKey(device, iface));
-  if (!i || !i.addresses.length) return null;
-  const vlans = new Set<number>();
-  for (const a of i.addresses) {
-    const p = parsePrefix(a, false);
-    if (!p) continue;
-    for (const n of model.networks) {
-      if (n.vlan === undefined || !n.cidr) continue;
-      const np = parsePrefix(n.cidr);
-      if (np && np.version === p.version && inNet(networkOf(np), p)) vlans.add(n.vlan);
-    }
-  }
-  return vlans.size === 1 ? Array.from(vlans)[0] : null;
-}
-
-function inNet(n: IpAddr & { prefix: number }, a: IpAddr): boolean {
-  if (n.version !== a.version) return false;
-  let bits = n.prefix;
-  for (let i = 0; i < n.bytes.length && bits > 0; i++, bits -= 8) {
-    const mask = bits >= 8 ? 0xff : (0xff << (8 - bits)) & 0xff;
-    if ((n.bytes[i] & mask) !== (a.bytes[i] & mask)) return false;
-  }
-  return true;
-}
-
 /** The VLANs a link end carries at its port (see the module comment). */
-export function endPortVlans(model: Model, l: Link, e: LinkEnd): PortVlans {
+export function endPortVlans(model: Model, e: LinkEnd): PortVlans {
   const p = endL2(model, e);
   if (p && p.kind === 'access') return { mode: 'access', untagged: p.untagged as number, tagged: [] };
   if (p && p.kind === 'trunk') return { mode: 'trunk', untagged: p.native !== undefined ? p.native : null, tagged: p.tagged };
-  const far = e === l.a ? l.b : l.a;
-  const v = addrVlan(model, far.device, far.iface);
-  return { mode: 'none', untagged: v !== null ? v : 0, tagged: 'all' };
+  return { mode: 'none', untagged: 0, tagged: 'all' };
 }
 
 /** A bridge port's VLANs in words: "access port, VLAN 10", "trunk of VLANs 10,20 (native 10)". */
@@ -368,7 +340,7 @@ export function buildNet(model: Model): SimNet {
         const first = members.map((m) => ends.get(portKey(d.id, m))).find((x) => !!x);
         if (!first) return;
         const l = links.get(first.link) as Link;
-        const pv = endPortVlans(model, l, first.end === 'a' ? l.a : l.b);
+        const pv = endPortVlans(model, first.end === 'a' ? l.a : l.b);
         if (pv.untagged) vlanSet.add(pv.untagged);
         if (pv.tagged !== 'all') for (const v of pv.tagged) vlanSet.add(v);
         sd.bridgePorts.set(id, { id, members, vlans: pv });
@@ -624,6 +596,66 @@ export interface StpConfig {
 export const STP_DEFAULTS: StpConfig = { priority: () => 32768, cost: () => 20000, portPriority: () => 128, enabled: () => true, rootGuard: () => false };
 
 /**
+ * The spanning-tree neighbours of a bridge's port: the bridge port at the far end of its cable, or, through unmanaged
+ * switches (which pass BPDUs as any frame and take no part themselves), every bridge port on the segment they make —
+ * the bridge's own other ports too. `shared`: such a segment.
+ */
+export function stpNeighbours(net: SimNet, dev: string, port: string, linkDown: (id: string) => boolean): Array<{ dev: string; port: string; bp: string; link: string; shared: boolean }> {
+  const first = net.ends.get(portKey(dev, port));
+  if (!first || linkDown(first.link)) return [];
+  const out: Array<{ dev: string; port: string; bp: string; link: string; shared: boolean }> = [];
+  const seen = new Set<string>();
+  const walk = (o: CableEnd, shared: boolean): void => {
+    const d = net.devices.get(o.device);
+    if (!d || !d.bridge || d.virt) return;
+    if (!d.caps.vlanUnaware) {
+      const bp = d.portOf.get(o.port);
+      if (bp !== undefined && !(o.device === dev && o.port === port)) out.push({ dev: o.device, port: o.port, bp, link: first.link, shared });
+      return;
+    }
+    if (seen.has(o.device)) return;
+    seen.add(o.device);
+    for (const p of Array.from(d.portOf.keys()).sort(cmp)) {
+      const e = net.ends.get(portKey(o.device, p));
+      if (p !== o.port && e && !linkDown(e.link)) walk(otherEnd(net, e), true);
+    }
+  };
+  walk(otherEnd(net, first), false);
+  return out;
+}
+
+/**
+ * The loops made of unmanaged switches only: no spanning tree blocks them (they run none). One entry per group of
+ * joined switches: its switches, and the cables that close its loops (the later ids; without them there is none).
+ */
+export function unmanagedLoops(model: Model, linkDown: (id: string) => boolean = () => false): Array<{ devices: string[]; links: string[] }> {
+  const parent = new Map<string, string>();
+  for (const d of model.devices) if (d.unmanaged) parent.set(d.id, d.id);
+  if (!parent.size) return [];
+  const root = (x: string): string => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r) as string;
+    return r;
+  };
+  const closing: Link[] = [];
+  for (const l of model.links.slice().sort((x, y) => cmp(x.id, y.id))) {
+    if (!parent.has(l.a.device) || !parent.has(l.b.device) || l.direction === 'unidirectional' || linkDown(l.id)) continue;
+    const a = root(l.a.device);
+    const b = root(l.b.device);
+    if (a === b) closing.push(l);
+    else parent.set(cmp(a, b) < 0 ? b : a, cmp(a, b) < 0 ? a : b);
+  }
+  const out = new Map<string, { devices: string[]; links: string[] }>();
+  for (const l of closing) {
+    const r = root(l.a.device);
+    const g = out.get(r) || { devices: Array.from(parent.keys()).filter((x) => root(x) === r).sort(cmp), links: [] };
+    g.links.push(l.id);
+    out.set(r, g);
+  }
+  return Array.from(out.keys()).sort(cmp).map((k) => out.get(k) as { devices: string[]; links: string[] });
+}
+
+/**
  * The spanning tree of one VLAN, as IEEE 802.1D-2004 elects it: the root is
  * the bridge with the lowest bridge id (priority, then its MAC); every
  * other bridge's root port is the one with the lowest root path cost (the
@@ -636,13 +668,17 @@ export const STP_DEFAULTS: StpConfig = { priority: () => 32768, cost: () => 2000
  * behind it, it is blocked (root-inconsistent). A port without spanning
  * tree takes no part (never blocked; a loop over it is not broken). Only
  * cables between two bridges matter (a router never forwards frames); each
- * connected part of the VLAN has its own root. Keys: "device|bridgePort".
+ * connected part of the VLAN has its own root. Unmanaged switches between
+ * bridges make one shared segment: the best port on it is its designated
+ * port, a bridge's second port to it is a backup port (blocked). Keys:
+ * "device|bridgePort".
  */
 export function spanningTree(net: SimNet, vlan: number, linkDown: (id: string) => boolean, cfg: StpConfig = STP_DEFAULTS): { root: string; blocked: Set<string>; ports: Set<string>; inconsistent: Set<string>; rootPorts: Set<string> } {
-  type Edge = { from: string; fromPort: string; to: string; toPort: string; link: string };
+  type Edge = { from: string; fromPort: string; to: string; toPort: string; link: string; shared: boolean };
   const edges = new Map<string, Edge[]>();
-  // (a virtual switch or container network takes no part: it never loops, see the engine)
-  const bridges = Array.from(net.devices.values()).filter((d) => d.bridge && !d.virt);
+  // (a virtual switch or container network takes no part: it never loops, see the engine; an unmanaged switch neither:
+  // it passes the BPDUs, so the bridges around it share one segment)
+  const bridges = Array.from(net.devices.values()).filter((d) => d.bridge && !d.virt && !d.caps.vlanUnaware);
   const mac = (d: SimDevice): string => d.bridgeId.split('.')[1] || '00:00:00:00:00:00';
   const bid = (id: string): string => `${String(cfg.priority(id, vlan)).padStart(5, '0')}.${mac(net.devices.get(id) as SimDevice)}`;
   // the port number breaks a tie of priorities (802.1Q-2022 clause 13): a lower number wins, so "p2" before "p10", not by text
@@ -653,14 +689,12 @@ export function spanningTree(net: SimNet, vlan: number, linkDown: (id: string) =
     for (const bp of Array.from(b.bridgePorts.values()).sort((x, y) => cmp(x.id, y.id))) {
       if (!carries(bp.vlans, vlan) || !cfg.enabled(b.id, bp.id)) continue;
       for (const m of bp.members) {
-        const e = net.ends.get(portKey(b.id, m));
-        if (!e || linkDown(e.link)) continue;
-        const o = otherEnd(net, e);
-        const ob = net.devices.get(o.device);
-        if (!ob || !ob.bridge || ob.virt) continue;
-        const obp = ob.portOf.get(o.port);
-        if (!obp || !carries((ob.bridgePorts.get(obp) as BridgePort).vlans, vlan) || !cfg.enabled(ob.id, obp)) continue;
-        if (!out.some((x) => x.fromPort === bp.id && x.toPort === obp && x.to === ob.id)) out.push({ from: b.id, fromPort: bp.id, to: ob.id, toPort: obp, link: e.link });
+        for (const o of stpNeighbours(net, b.id, m, linkDown)) {
+          const ob = net.devices.get(o.dev) as SimDevice;
+          if (!carries((ob.bridgePorts.get(o.bp) as BridgePort).vlans, vlan) || !cfg.enabled(ob.id, o.bp)) continue;
+          if (ob.id === b.id && o.bp === bp.id) continue;
+          if (!out.some((x) => x.fromPort === bp.id && x.toPort === o.bp && x.to === ob.id)) out.push({ from: b.id, fromPort: bp.id, to: ob.id, toPort: o.bp, link: o.link, shared: o.shared });
+        }
       }
     }
     edges.set(b.id, out);
@@ -685,7 +719,7 @@ export function spanningTree(net: SimNet, vlan: number, linkDown: (id: string) =
       let pick = own;
       for (const e of edges.get(b.id) as Edge[]) {
         const nb = best.get(e.to);
-        if (!nb) continue;
+        if (!nb || e.to === b.id) continue;
         const v: Vec = { root: nb.root, cost: nb.cost + cfg.cost(b.id, e.fromPort), dBridge: bid(e.to), dPort: pid(e.to, e.toPort), port: pid(b.id, e.fromPort) };
         if (!better(v, pick)) continue;
         // root guard: a superior root behind the port is not taken (the port is root-inconsistent)
@@ -706,6 +740,8 @@ export function spanningTree(net: SimNet, vlan: number, linkDown: (id: string) =
   const ports = new Set<string>();
   const rootPorts = new Set<string>();
   const designated = new Set<string>();
+  // a segment shared through unmanaged switches has one designated port: the best of all on it
+  const lost = new Set<string>();
   for (const b of bridges) {
     const v = best.get(b.id);
     if (!v) continue;
@@ -717,10 +753,11 @@ export function spanningTree(net: SimNet, vlan: number, linkDown: (id: string) =
       const mine = { root: v.root, cost: v.cost, dBridge: bid(b.id), dPort: pid(b.id, e.fromPort), port: '' };
       const theirs = { root: nb.root, cost: nb.cost, dBridge: bid(e.to), dPort: pid(e.to, e.toPort), port: '' };
       if (better(mine, theirs)) designated.add(portKey(b.id, e.fromPort));
+      else if (e.shared) lost.add(portKey(b.id, e.fromPort));
     }
   }
   const blocked = new Set<string>();
-  for (const k of ports) if (!rootPorts.has(k) && !designated.has(k)) blocked.add(k);
+  for (const k of ports) if (!rootPorts.has(k) && (!designated.has(k) || lost.has(k))) blocked.add(k);
   for (const k of inconsistent) if (ports.has(k)) {
     blocked.add(k);
     rootPorts.delete(k);

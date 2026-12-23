@@ -57,6 +57,7 @@ export interface Neighbour {
   /** its type, for the icon (diagram/icons.ts glyphFor) */
   type: string;
   layer3?: boolean;
+  unmanaged?: boolean;
   kind?: string;
   kindLabel?: string;
   mode?: string;
@@ -93,6 +94,7 @@ export interface DeviceViewFacts {
   name: string;
   type: string;
   layer3?: boolean;
+  unmanaged?: boolean;
   kind?: string;
   kindLabel?: string;
   mode?: string;
@@ -167,9 +169,9 @@ function addressOf(addrs: string[], none: string): NeighbourAddress {
 }
 
 /** The neighbour's fields that come from its device. */
-function who(d: Device | undefined, id: string): Pick<Neighbour, 'device' | 'name' | 'type' | 'layer3' | 'kind' | 'kindLabel' | 'mode' | 'icon' | 'purpose'> {
+function who(d: Device | undefined, id: string): Pick<Neighbour, 'device' | 'name' | 'type' | 'layer3' | 'unmanaged' | 'kind' | 'kindLabel' | 'mode' | 'icon' | 'purpose'> {
   if (!d) return { device: id, name: id, type: 'generic' };
-  return { device: d.id, name: d.label || d.id, type: d.type, layer3: d.layer3, kind: d.kind, kindLabel: d.kindLabel, mode: d.mode, icon: d.icon, purpose: d.purpose };
+  return { device: d.id, name: d.label || d.id, type: d.type, layer3: d.layer3, unmanaged: d.unmanaged, kind: d.kind, kindLabel: d.kindLabel, mode: d.mode, icon: d.icon, purpose: d.purpose };
 }
 
 /** The place of a port among a device's ports (its interfaces, then logical ones, then opaque ports), by file order. */

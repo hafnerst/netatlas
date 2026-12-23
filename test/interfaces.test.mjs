@@ -544,8 +544,8 @@ test('export -> reload: the format round-trips (both categories, members, VLAN, 
 
 test('every example (and generated fixture) uses the format and draws in both views', () => {
   const files = exampleNames.map((f) => [f, example(f)]).concat(fixtureNames.map((f) => [f, fixture(f)]));
-  // the 13 public examples, the 23 internal ones (test/examples/) and the 3 generated fixtures
-  assert.equal(files.length, 13 + 23 + 3);
+  // the 13 public examples, the 24 internal ones (test/examples/) and the 3 generated fixtures
+  assert.equal(files.length, 13 + 24 + 3);
   for (const [f, text] of files) {
     const r = validate.loadModel(text);
     assert.deepEqual(r.errors.concat(r.warnings).map((e) => `${e.line}: ${e.message}`), [], f);

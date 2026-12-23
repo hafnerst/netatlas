@@ -533,7 +533,7 @@ class PageWriter {
     if (kind === 'device') {
       const d = ix.devices.get(id);
       if (d) {
-        put('type', d.type + (d.layer3 ? ' (layer 3)' : ''));
+        put('type', d.type + (d.unmanaged ? ' (unmanaged)' : d.layer3 ? ' (layer 3)' : ''));
         put('kind', d.kindLabel || d.kind);
         put('role', d.role);
         put('group', d.group);

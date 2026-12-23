@@ -397,6 +397,7 @@ function protocolsBlock(model: Model, dev: Device, notRep: DcFinding[]): DcObj |
 export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceConfigOptions = {}): DeviceConfigResult {
   const dev = model.index.devices.get(deviceId);
   if (!dev) return { device: deviceId, config: null, blockers: [{ what: 'device', why: `"${deviceId}" is not a device of the model` }], notRepresented: [] };
+  if (dev.unmanaged) return { device: deviceId, config: null, blockers: [{ what: 'device', why: `${deviceId} is an unmanaged switch: it has no configuration` }], notRepresented: [] };
   const blockers: DcFinding[] = [];
   const notRep: DcFinding[] = [];
   for (const e of (opts.errors || []).slice(0, 10)) blockers.push({ what: 'model', why: 'the model has an error on this device: ' + e });

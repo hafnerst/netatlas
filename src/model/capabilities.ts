@@ -80,6 +80,11 @@ export interface Capabilities {
   /** runs the spanning tree and the switches' features (MAC table, IGMP snooping, storm control) */
   switchFeatures: boolean;
   /**
+   * an unmanaged switch: a learning bridge that is not VLAN-aware — its ports carry no VLAN configuration, a frame
+   * leaves as it came (untagged stays untagged, a tag is kept), it runs no spanning tree (BPDUs pass it as frames)
+   */
+  vlanUnaware: boolean;
+  /**
    * may pass illustrative data between explicitly grouped opaque ports
    * (`opaque_transit:`, model/interconnect.ts): a System as a fabric
    * switch module or an active hub, an equipment device as a PDU, a
@@ -123,6 +128,7 @@ const NONE: Capabilities = {
   serviceHost: false,
   networkServices: false,
   switchFeatures: false,
+  vlanUnaware: false,
   opaqueTransit: false,
   opaqueConvert: false,
 };
@@ -131,6 +137,8 @@ const NONE: Capabilities = {
 export interface DeviceLike {
   type: string;
   layer3?: boolean;
+  /** an unmanaged switch (`unmanaged: true`) */
+  unmanaged?: boolean;
   mode?: string;
   purpose?: string;
   separation?: { implementation?: string };
@@ -162,6 +170,8 @@ function resolve(t: DeviceTypeDef, d: DeviceLike): Partial<Capabilities> {
     case 'router':
       return d.wireless ? { ...ROUTER, wirelessAccess: true, settingsClass: 'router' } : { ...ROUTER, settingsClass: 'router' };
     case 'switch':
+      // an unmanaged switch: bridges, VLAN-unaware; no IP stack, no configuration, no switch protocols
+      if (d.unmanaged) return { l2Forward: true, l2Transit: true, vlanUnaware: true };
       // a Layer 2 switch has a management address and static routes, and routes nothing; "Supports Layer 3" makes it route
       return d.layer3 ? { ...ROUTER, l2Forward: true, l2Transit: true, switchFeatures: true, settingsClass: 'l3switch' } : { l2Forward: true, l2Transit: true, switchFeatures: true, ipStack: true, routingTable: true, settingsClass: 'l2switch' };
     case 'firewall':

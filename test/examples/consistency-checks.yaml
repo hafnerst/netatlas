@@ -324,7 +324,13 @@ devices:
         description: ssh to the firewall
         filter-group: mgmt-in
         source: hardening review
+  # unmanaged-loop: two unmanaged switches joined by two cables; neither runs a spanning tree
+  - {id: um1, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}]}
+  - {id: um2, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}]}
+
 links:
+  - {id: l-um-a, a: "um1:p1", b: "um2:p1"}
+  - {id: l-um-b, a: "um1:p2", b: "um2:p2"}
   - {id: l12, a: "r1:e0", b: "r2:e0", medium: fiber, speed: 10G}
   - {id: l13, a: "r1:e1", b: "r3:e0", medium: fiber, speed: 10G}
   - {id: lag-a, a: "r1:e3", b: "r2:e3", medium: fiber, speed: 10G}
