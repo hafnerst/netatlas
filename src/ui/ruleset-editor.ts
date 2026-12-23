@@ -1200,8 +1200,10 @@ class RulesetEditor {
     body.appendChild(confirmBox);
 
     // ---- add from the model: search, tick, add (R2-10: grouped by device, a name per pick that the list does not have)
-    const sugg = hl.suggestions();
-    const nets = hl.networks ? hl.networks() : [];
+    // (an address the list has under any name is not offered again: the model's suggestions leave out only name + address)
+    const listedIps = new Set(hosts.map((x) => x.ip.trim().toLowerCase().replace(/\/(32|128)$/, '')));
+    const sugg = hl.suggestions().filter((x) => !listedIps.has(x.ip.toLowerCase()));
+    const nets = (hl.networks ? hl.networks() : []).filter((n) => !listedIps.has(n.cidr.toLowerCase()));
     if (sugg.length || nets.length) {
       type Pick = { key: string; group: string; label: string; ip: string; base: string; alt: string };
       const picks: Pick[] = [];
