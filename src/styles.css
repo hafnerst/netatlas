@@ -3081,7 +3081,7 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .feat-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #side .id-more > .fold-head > h4.fgroup-title { margin: 0; }
 .inspector details.fgroup.id-more:not([open]) { gap: 0; padding: 5px 9px; }
-.inspector [data-filtered] { display: none; }
+.inspector [data-cf-hidden] { display: none; }
 .inspector .cat-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
 .inspector .cat-filter .cf-text { flex: 1 1 150px; min-width: 0; }
 .inspector .cat-filter .cf-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -3094,3 +3094,13 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .svc-used { margin-left: 8px; font-weight: 400; }
 .inspector .run-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.7; }
 .inspector .nat-ends { display: flex; flex-direction: column; gap: 7px; }
+.inspector .vlan-table-wrap { overflow-x: auto; }
+.inspector .vlan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.inspector .vlan-table th, .inspector .vlan-table td { padding: 4px 6px 4px 0; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); font-weight: 400; }
+.inspector .vlan-table thead th { font-size: 11px; color: var(--muted); }
+.inspector .vlan-table tr.chosen > * { background: var(--accent-soft); }
+.inspector .vlan-table .vt-snoop { white-space: nowrap; }
+.inspector .vlan-table .feat-tog { display: inline-flex; margin-left: 0; }
+.inspector .switch-kind .sk-label { font-size: 12px; color: var(--muted); }
+.inspector .switch-kind .sk-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.ol-layer.um { border-style: dashed; }
