@@ -951,12 +951,14 @@ the rules of every device share, each with one address or prefix:
 hosts:
   - {name: WEB01, ip: 10.1.0.10, description: Web server}
   - {name: Staff, ip: 10.20.0.0/24}
+  - {name: WEB02, ip: 10.1.0.11, aliases: [www, mail]}
 ```
 
 | Key | Meaning |
 |---|---|
 | `name` | required: the text a rule's `s-host` / `d-host` writes; unique ignoring case; not `ANY` |
 | `ip` | required: one IPv4 or IPv6 address (a host) or a prefix; a rule's address cell writes a bare address with /32 or /128 |
+| `aliases` | optional list (at most 32): other names of the same host, kept on purpose; each follows the rules of `name`, and names and aliases together are unique ignoring case |
 | `description` | optional text |
 
 A row's host cell is compared with the list, as a warning, never an error:
@@ -967,9 +969,21 @@ written in another case, the warning names the list's spelling ("The host
 list writes WEB01"); not listed but written in another case by other rules,
 the warning names theirs ("Written WEB01 in 3 other rules"). An empty, ANY
 or invalid address cell is not compared, and a name that is a model id
-stays a reference to that object. The list changes no evaluation: a row
-matches its addresses as written. Renaming a host or changing its address in
-the editor can update the rules that use it in the same step.
+stays a reference to that object. A cell that writes an alias counts as
+listed: its address is compared with the host's. The list changes no
+evaluation: a row matches its addresses as written.
+
+Two names for one address are reported once per address
+(`host-address-shared`, a consistency check). The names of the list, of every
+device's rules and of the model objects used in the cells are compared.
+`10.0.0.5` and `10.0.0.5/32` are one address, and so are two spellings of an
+IPv6 address; a prefix is only the same as the same prefix. Names that differ
+only in case are one name, and the `aliases` of a host are never reported.
+
+The ruleset editor changes the host list together with the rules: Apply writes
+both as one undo step, with the renames in other devices' rules. It also adds
+the hosts that only the rules name when their address is clear: exactly one
+valid address stands beside the name.
 
 **Filter-group kinds.** A filter group may say which traffic its rows
 filter with `kind`. Its name stays free, and a row's `filter-group` names it
@@ -5162,6 +5176,7 @@ VLANs is routed, not "access in VLAN 1").
 | `redirect-port` | warning | a DENY_REDIRECT row whose `egress` port has no cable, or whose cable's far end has no address there to take the traffic | devices: `communication_matrix` (`action`, `egress`); links; the far interface's addresses |
 | `filter-binding-unknown` | info | a filter-group binding that names no port, interface, zone or VLAN of its device: it matches nothing | devices: `policy.filter_groups` (`kind`, `bind`); interfaces, zones, VLANs |
 | `filter-group-nothing` | warning | a filter group none of whose bindings names anything of its device: it filters nothing (also listed by the device export) | devices: `policy.filter_groups` |
+| `host-address-shared` | warning | one address with two host names or more, with the rules that use each; not the `aliases` of a host | `hosts`; devices: `communication_matrix`, `nat_rules` (`s-host`, `d-host` and the address beside them) |
 | `vlan1-in-use` | warning | on a switch configured with settings: an access port in VLAN 1, a trunk with native VLAN 1, or the management interface in VLAN 1 | interfaces: `vlans`, `native`, `vlan`; `settings.management.interface` |
 | `management-in-band` | info | a device configured with settings that uses VRFs, has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
 | `firewall-routing` | info | a firewall configured with settings that runs a routing protocol | devices: `protocols` |

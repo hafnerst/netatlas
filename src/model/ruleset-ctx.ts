@@ -48,6 +48,18 @@ export function modelRowLists(model: Model): HostRowList[] {
   return out;
 }
 
+/** The addresses of a model reference as the host index takes them: a device's or interface's, or a network's prefix. */
+export function refAddressesOf(model: Model, text: string): string[] {
+  const r = hostRefOf(model, text);
+  if (!r) return [];
+  return r.kind === 'network' ? (r.cidr ? [r.cidr] : []) : (r.addresses || []).slice();
+}
+
+/** The devices and networks a host cell can name, each with its addresses: suggestions while typing (host-list.ts hostChoices). */
+export function modelHostObjects(model: Model): Array<{ name: string; addresses: string[] }> {
+  return model.devices.map((d) => d.id).concat(model.networks.map((n) => n.id)).map((name) => ({ name, addresses: refAddressesOf(model, name) }));
+}
+
 const hostIndexes = new WeakMap<Model, HostIndex>();
 
 /**
@@ -56,10 +68,10 @@ const hostIndexes = new WeakMap<Model, HostIndex>();
  * place of the device's).
  */
 export function modelHostIndex(model: Model, lists?: readonly HostRowList[]): HostIndex {
-  if (lists) return hostIndex(model.hosts || [], lists, (t) => hostRefOf(model, t) !== null);
+  if (lists) return hostIndex(model.hosts || [], lists, (t) => hostRefOf(model, t) !== null, (t) => refAddressesOf(model, t));
   let ix = hostIndexes.get(model);
   if (!ix) {
-    ix = hostIndex(model.hosts || [], modelRowLists(model), (t) => hostRefOf(model, t) !== null);
+    ix = hostIndex(model.hosts || [], modelRowLists(model), (t) => hostRefOf(model, t) !== null, (t) => refAddressesOf(model, t));
     hostIndexes.set(model, ix);
   }
   return ix;
