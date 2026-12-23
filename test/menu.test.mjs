@@ -284,7 +284,7 @@ test('Export menu: next to File: "Export view as PNG…", "Export view as SVG…
     assert.match(cmds, new RegExp(`id: '${reEscape(cmd)}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
   }
   assert.doesNotMatch(exp, /export-formats|btn-export-as/);
-  assert.match(cmds, /id: 'export\.device-config',[\s\S]{0,500}off\('Select a device first'\)[\s\S]{0,200}run: \(app\) => \{ const d = app\.configTarget\(\); if \(d\) void app\.exportDeviceConfig\(d\); \},/);
+  assert.match(cmds, /id: 'export\.device-config',[\s\S]{0,600}off\('Select a device first'\)[\s\S]{0,200}run: \(app\) => \{ const d = app\.configTarget\(\); if \(d\) void app\.exportDeviceConfig\(d\); \},/);
   assert.equal([...exp.matchAll(/aria-haspopup/g)].length, 2);
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);

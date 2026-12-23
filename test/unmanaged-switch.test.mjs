@@ -173,6 +173,20 @@ test('spanning tree: an unmanaged switch is one shared segment; a managed port o
   assert.deepEqual(C.runChecks(m).filter((f) => f.check === 'unmanaged-loop'), []);
 });
 
+test('BPDU guard behind an unmanaged switch: the managed port hears the bridge on its far side and is err-disabled', () => {
+  const y = ring().replace("  - {id: c, a: \"s1:p2\", b: \"s2:p2\"}\n", '').replace('{id: s1, type: switch, igmp_mld_snooping: {1: disabled}, interfaces: [{id: p1, vlans: 1}', '{id: s1, type: switch, igmp_mld_snooping: {1: disabled}, interfaces: [{id: p1, vlans: 1, simulation: {stp_bpdu_guard: on}}');
+  const s = new S.Simulation(model(y));
+  s.runTo(4000);
+  const e = s.events().filter((x) => x.what === 'BPDU guard');
+  assert.equal(e.length, 1);
+  assert.match(e[0].detail, /BPDU guard on s1:p1 .*a BPDU from s2:p1/);
+  assert.ok(s.engine.shutPorts.has('s1|p1'));
+});
+
+test('an unmanaged switch is no endpoint of a relation: it speaks no protocol', () => {
+  for (const p of ['stp', 'lldp', 'lacp']) assert.match(errorsOf(ring() + `relations:\n  - {id: r, protocol: ${p}, endpoints: ["s1:p1", "um:x1"]}\n`).map((e) => e.message).join(), /"um" is an unmanaged switch: it can't be an endpoint/, p);
+});
+
 test('a loop only of unmanaged switches: the check names its cable, and no spanning tree blocks it', () => {
   const m = model(ring('  - {id: d, a: "um:x3", b: "um:x4"}\n'));
   const f = C.runChecks(m).filter((x) => x.check === 'unmanaged-loop');

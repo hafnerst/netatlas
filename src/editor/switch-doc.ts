@@ -10,6 +10,7 @@ import type { ModelDoc } from './document';
 import { SNOOPING_KEY, unsetSnoopingVlans } from '../model/snooping';
 import { UNMANAGED_DEVICE_KEYS, UNMANAGED_PORT_KEYS, isVendorKey } from '../model/unmanaged';
 import { vlanRangesText } from '../model/derive';
+import { unmanagedOption } from '../model/capabilities';
 import { typeParams } from '../validation/simulation';
 import { YMap, YNode, boolNode, mapNode, strNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
@@ -29,7 +30,7 @@ const count = (n: number, one: string, many = one + 's'): string => `${n} ${n ==
 /** What a switch is as written; null: the device is no switch. */
 export function switchKind(doc: ModelDoc, devIndex: number): SwitchKind | null {
   const dp = device(devIndex);
-  if (doc.text(dp.concat('type')) !== 'switch') return null;
+  if (!unmanagedOption(doc.text(dp.concat('type')) || '')) return null;
   return doc.text(dp.concat('unmanaged')) === 'true' ? 'unmanaged' : doc.text(dp.concat('layer3')) === 'true' ? 'l3' : 'l2';
 }
 

@@ -548,28 +548,30 @@
  },
  "consistency-checks.yaml physical": {
   "positions": [
-   "acc-sw 1382 497",
-   "ct-host 1014 987",
+   "acc-sw 1620 497",
+   "ct-host 669 987",
    "dhcp-pc 110 306",
    "dhcp-r 223 71",
    "dhcp1 370 306",
-   "edge-fw 257 534",
-   "hv-a 692 1070",
-   "hv-b 1588 525",
+   "edge-fw 2174 75",
+   "hv-a 990 1070",
+   "hv-b 1826 525",
    "mc-r1 568 75",
    "mc-r2 794 75",
    "mc-r3 1750 47",
    "mc-r4 1976 47",
-   "mc-rx 1794 517",
+   "mc-rx 2032 517",
    "mc-src 681 307",
    "r1 1276 221",
    "r2 1022 221",
    "r3 1526 221",
-   "sw1 481 659",
-   "sw2 912 659",
-   "sw3 1158 659"
+   "sw1 243 659",
+   "sw2 674 659",
+   "sw3 920 659",
+   "um1 1152 659",
+   "um2 1390 659"
   ],
-  "scene": "4b5d08bada1585a1"
+  "scene": "9c01ea8d571973b4"
  },
  "consistency-checks.yaml logical": {
   "positions": [
@@ -1092,6 +1094,35 @@
    "sw-b 547 109"
   ],
   "scene": "28073e6f887358e9"
+ },
+ "unmanaged-switch.yaml physical": {
+  "positions": [
+   "gw 595 27",
+   "pbx 863 624",
+   "pc1 339 624",
+   "pc2 113 624",
+   "pc3 1089 624",
+   "pc4 607 624",
+   "sw1 595 215",
+   "um-desk1 345 433",
+   "um-desk2 107 433",
+   "um-lab 607 433",
+   "um-meet 976 433"
+  ],
+  "scene": "5f7a25725f017f49"
+ },
+ "unmanaged-switch.yaml logical": {
+  "positions": [
+   "gw 683 99",
+   "office 623 430",
+   "pbx 920 428",
+   "pc1 96 417",
+   "pc2 326 417",
+   "pc3 1150 404",
+   "pc4 609 771",
+   "voice 994 21"
+  ],
+  "scene": "f1a59f333094f180"
  },
  "vlan-ports.yaml physical": {
   "positions": [
