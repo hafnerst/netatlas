@@ -3125,7 +3125,8 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .nat-ends { display: flex; flex-direction: column; gap: 7px; }
 
 /* ---- the VPN card (ui/vpn-card.ts; it-security, EDIT-UX) ---- */
-.inspector .vpn-line, .inspector .vpn-card > summary { display: flex; align-items: center; gap: 8px; }
+.inspector .vpn-line { display: flex; align-items: center; gap: 8px; }
+.inspector .vpn-card > .field, .inspector .vpn-params > .field, .inspector .vpn-params > .card > .field { margin-top: 8px; }
 .inspector .vpn-line .feat-tog, .inspector .vpn-card > summary .feat-tog { margin-left: auto; }
 .inspector .vpn-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
 .inspector .vpn-params { border-top: 1px solid var(--border); margin-top: 8px; }

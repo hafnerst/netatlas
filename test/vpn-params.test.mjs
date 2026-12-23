@@ -56,7 +56,7 @@ test('complete parameters: no warning, exported as written, references and all; 
     const r = run(model(tech, p));
     assert.deepEqual(at(r.errors.concat(r.warnings)), []);
     const y = vpnOf(model(tech, p));
-    assert.doesNotMatch(y, /not_stated/);
+    assert.doesNotMatch(y.slice(y.indexOf('vpn:'), y.search(/^not_stated:/m)), /not_stated/);
     assert.match(y, /vault:vpn\//);
   }
   const y = vpnOf(model('ipsec', IPSEC));

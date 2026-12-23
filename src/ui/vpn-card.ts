@@ -191,7 +191,7 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   const knob = el(d, 'span', { class: 'feat-knob', 'aria-hidden': 'true' });
   const name = 'VPN';
   if (!on) {
-    return el(d, 'section', { class: 'fgroup vpn-card vpn-off', 'data-group': 'vpn' }, [
+    return el(d, 'section', { class: 'card vpn-card vpn-off', 'data-group': 'vpn' }, [
       el(d, 'div', { class: 'vpn-line' }, [
         el(d, 'span', { class: 'card-title' }, [name]),
         el(d, 'span', { class: 'help small' }, [o.builtIn ? '' : 'Not in the configuration']),
@@ -204,9 +204,11 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   const op = h.text(at('operation'));
   const tech = h.text(at('technology'));
   const label = (list: ReadonlyArray<{ id: string; label: string }>, id: string): string => (list.find((x) => x.id === id) || { label: '' }).label;
+  // (the registry's label of ipsec names IKEv2; here the version is a field of each peer)
+  const techs = VPN_TECHNOLOGIES.map((x) => (x.id === 'ipsec' ? { id: x.id, label: VPN_BLOCK_LABEL.ipsec } : x));
   const kids: Child[] = [
     h.field('Operation *', h.select(at('operation'), 'vpn', VPN_OPERATIONS.map((x): [string, string] => [x.id, x.label]), 'Select operation'), at('operation'), 'Site to site: tunnels to fixed peers. Remote access: clients connect to it.'),
-    h.field('Technology *', h.select(at('technology'), 'vpn', VPN_TECHNOLOGIES.map((x): [string, string] => [x.id, x.label]), 'Select technology'), at('technology'), 'Not chosen for you.'),
+    h.field('Technology *', h.select(at('technology'), 'vpn', techs.map((x): [string, string] => [x.id, x.label]), 'Select technology'), at('technology'), 'Not chosen for you.'),
   ];
   if (op === 'site_to_site' || h.has(at('tunnels'))) kids.push(h.chipsField(at('tunnels'), 'Tunnels *', o.tunnels, 'Its tunnel interfaces, each with its source (local end) and destination (peer).', 'Add a tunnel interface'));
   if (op === 'remote_access' || h.has(at('listener'))) {
@@ -218,8 +220,8 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   kids.push(h.listField(at('protected'), 'Protected networks *', 'vpn', 'a network id or a prefix', 'The networks behind it that its VPN reaches.'));
   if (o.onlyTransit) kids.push(el(d, 'p', { class: 'help' }, ['It forwards only to and from its VPN: traffic between its other interfaces is refused.']));
   kids.push(...parameters(h, o), o.support);
-  const sum = [label(VPN_TECHNOLOGIES, tech), label(VPN_OPERATIONS, op)].filter((x) => !!x).join(' · ');
-  const card = el(d, 'details', { class: 'fgroup fold vpn-card', 'data-group': 'vpn', 'data-card': 'grp|vpn' }, [
+  const sum = [label(techs, tech), label(VPN_OPERATIONS, op)].filter((x) => !!x).join(' · ');
+  const card = el(d, 'details', { class: 'card svc-fold vpn-card', 'data-group': 'vpn', 'data-card': 'grp|vpn' }, [
     el(d, 'summary', {}, [
       el(d, 'span', { class: 'card-title' }, [sum ? `${name} · ${sum}` : name]),
       o.builtIn

@@ -17,6 +17,8 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   };
   const sw = (id: string): HTMLButtonElement => (row(id) as HTMLElement).querySelector('.cfg-switch') as HTMLButtonElement;
   const caption = (id: string): string => ((row(id) as HTMLElement).querySelector('.cfg-caption') as HTMLElement).textContent || '';
+  /** no Reset to press: hidden, or not drawn (a switch row) */
+  const noReset = (r: HTMLElement): boolean => Array.from(r.querySelectorAll('.cfg-reset')).every((b) => (b as HTMLElement).hidden);
   const fire = (e: Element, type: string): void => void e.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event(type, { bubbles: true }));
 
   app.select('device:edge1');
@@ -26,9 +28,9 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   check('edge1 (a router) has a Configuration card with its settings in five groups, no Switching', !!card && groups === 'system,access,auth,monitoring,routing', groups);
   await openGroup('access');
   const telnet = row('management.telnet');
-  check('telnet is inherited from the Hardening profile: the chip names it, there is nothing to Reset', !!telnet && telnet.getAttribute('data-cfg-state') === 'inherited' && /from profile hardening/.test((telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '') && (telnet.querySelector('.cfg-reset') as HTMLElement).hidden, telnet ? (telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');
+  check('telnet is inherited from the Hardening profile: the chip names it, there is nothing to Reset', !!telnet && telnet.getAttribute('data-cfg-state') === 'inherited' && /from profile hardening/.test((telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '') && noReset(telnet), telnet ? (telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');
   const sshT = row('management.ssh_timeout');
-  check('a setting nobody states is "Not stated", and is not defaulted (no value, no Reset)', !!sshT && sshT.getAttribute('data-cfg-state') === 'none' && (sshT.querySelector('.cfg-reset') as HTMLElement).hidden, sshT ? sshT.getAttribute('data-cfg-state') || '' : 'no row');
+  check('a setting nobody states is "Not stated", and is not defaulted (no value, no Reset)', !!sshT && sshT.getAttribute('data-cfg-state') === 'none' && noReset(sshT), sshT ? sshT.getAttribute('data-cfg-state') || '' : 'no row');
   const note = q('#side-body [data-group="config"] .cfg-card [data-cfg-note]') as HTMLElement | null;
   check('a setting shows what it means; the tab says once that its settings are configuration only, and only a simulated setting carries a badge (R2-11)', !!sshT && !sshT.querySelector('.cfg-badge') && !!note && /^Configuration only/.test(note.textContent || '') && all('#side-body [data-group="config"] .cfg-card .cfg-badge').every((b) => b.textContent === 'simulated') && /Example:/.test((sshT.querySelector('.cfg-label') as HTMLElement).getAttribute('title') || ''), note ? note.textContent || '' : 'no note');
   // every group's header is visible at once, one click away (it replaces the tabs and their select)

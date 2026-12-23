@@ -17,9 +17,12 @@
  *                           ARP inspection without DHCP snooping, 802.1X without a RADIUS server …);
  *   setting-no-effect       a detail the device itself writes for a feature that is written off;
  *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved;
+ *   unmanaged-vlan-mix, unmanaged-behind-port-auth, unmanaged-behind-port-security
+ *                           what an unmanaged switch undoes of the ports around it (every model);
  *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH group 2 / 5 (services.vpn.ipsec).
  */
-import { portL2 } from '../model/derive';
+import { portL2, vlanRangesText } from '../model/derive';
+import { compareNames } from '../model/order';
 import { parsePrefix } from '../model/ip';
 import { Lookup, SettingDef, SettingsDevice, SettingsModel, applicable, catalogSetting, effectiveSettings, effectiveUsers, gateOf, lookupFor, ruledOut, settingsClass, toggleState } from '../model/settings-catalog';
 import { portsHold } from '../model/ruleset';
@@ -280,4 +283,96 @@ export const SETTINGS_CHECKS: CheckDef[] = [
       }
     },
   },
+  {
+    id: 'unmanaged-vlan-mix',
+    severity: 'warning',
+    title: 'Frames of several VLANs meet in an unmanaged switch',
+    reads: 'devices (switches): unmanaged; links; the VLANs of the ports facing it',
+    run(model: Model, emit) {
+      for (const c of unmanagedClusters(model)) {
+        const vlans = new Set<number>();
+        const from: string[] = [];
+        for (const e of c.ends) {
+          const l2 = portL2(model, e.device, e.iface);
+          if (!l2 || !l2.vlans.length) continue;
+          for (const v of l2.vlans) vlans.add(v);
+          from.push(`${e.device}:${e.iface}`);
+        }
+        if (vlans.size < 2) continue;
+        emit({ message: `${c.devices.join(', ')} ${c.devices.length === 1 ? 'joins' : 'join'} VLANs ${vlanRangesText(Array.from(vlans).sort((a, b) => a - b))} (${from.join(', ')}): an unmanaged switch does not separate them, so a host on it can reach each of them`, refs: c.devices.map((d) => `device:${d}`), at: { ref: `device:${c.devices[0]}` } });
+      }
+    },
+  },
+  {
+    id: 'unmanaged-behind-port-auth',
+    severity: 'warning',
+    title: 'An unmanaged switch behind a port that authenticates',
+    reads: 'devices (switches): unmanaged; links; settings: l2.port_auth of the port facing it',
+    run(model: Model, emit) {
+      facingPorts(model, (d, port, c) => {
+        const v = lookupFor(sm(model), sd(d), port)('l2.port_auth');
+        if (typeof v !== 'string' || v === 'off') return;
+        emit({ message: `${d.id}:${port} authenticates (${v}), but the unmanaged switch ${c.near} is behind it: where the port admits by its first host, that one opens it for every other host there`, refs: [`device:${d.id}`, `device:${c.near}`], at: { ref: `device:${d.id}`, field: `interfaces.${port}.settings` } });
+      });
+    },
+  },
+  {
+    id: 'unmanaged-behind-port-security',
+    severity: 'info',
+    title: 'Several hosts on an unmanaged switch behind a port that learns one MAC address',
+    reads: 'devices (switches): unmanaged; links; settings: l2.port_security, l2.port_security_max_macs of the port facing it',
+    run(model: Model, emit) {
+      facingPorts(model, (d, port, c) => {
+        const look = lookupFor(sm(model), sd(d), port);
+        if (look('l2.port_security_max_macs') !== 1 || toggleState(catalogSetting('l2.port_security') as SettingDef, look).state !== 'on') return;
+        const hosts = Array.from(new Set(c.ends.map((e) => e.device))).filter((x) => x !== d.id);
+        if (hosts.length < 2) return;
+        emit({ message: `${d.id}:${port} learns one MAC address, but ${hosts.length} devices are behind it on the unmanaged switch ${c.near}: the port blocks all but the first`, refs: [`device:${d.id}`, `device:${c.near}`], at: { ref: `device:${d.id}`, field: `interfaces.${port}.settings` } });
+      });
+    },
+  },
 ];
+
+interface UnmanagedCluster {
+  /** the unmanaged switches that are cabled together, by id */
+  devices: string[];
+  /** the ports of every other device cabled to one of them (`near`: that unmanaged switch) */
+  ends: Array<{ device: string; iface: string; near: string }>;
+}
+
+/** The groups of unmanaged switches cabled to each other: each is one segment to everything around it. */
+function unmanagedClusters(model: Model): UnmanagedCluster[] {
+  const of = new Map<string, UnmanagedCluster>();
+  for (const d of model.devices) if (d.unmanaged) of.set(d.id, { devices: [d.id], ends: [] });
+  if (!of.size) return [];
+  const links = model.links.slice().sort((a, b) => compareNames(a.id, b.id));
+  for (const l of links) {
+    const a = of.get(l.a.device);
+    const b = of.get(l.b.device);
+    if (!a || !b || a === b) continue;
+    a.devices.push(...b.devices);
+    for (const x of b.devices) of.set(x, a);
+  }
+  for (const l of links) {
+    const a = of.get(l.a.device);
+    const b = of.get(l.b.device);
+    if (a && !b && l.b.iface) a.ends.push({ device: l.b.device, iface: l.b.iface, near: l.a.device });
+    else if (b && !a && l.a.iface) b.ends.push({ device: l.a.device, iface: l.a.iface, near: l.b.device });
+  }
+  const out = Array.from(new Set(of.values()));
+  for (const c of out) {
+    c.devices.sort(compareNames);
+    c.ends.sort((x, y) => compareNames(x.device, y.device) || compareNames(x.iface, y.iface));
+  }
+  return out.sort((x, y) => compareNames(x.devices[0], y.devices[0]));
+}
+
+/** Every port of a configured device that faces an unmanaged switch. */
+function facingPorts(model: Model, f: (d: Device, port: string, c: { near: string; ends: UnmanagedCluster['ends'] }) => void): void {
+  for (const c of unmanagedClusters(model)) {
+    for (const e of c.ends) {
+      const d = model.index.devices.get(e.device);
+      if (d && configured(d)) f(d, e.iface, { near: e.near, ends: c.ends });
+    }
+  }
+}

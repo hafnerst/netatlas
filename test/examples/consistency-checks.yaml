@@ -327,8 +327,23 @@ devices:
   # unmanaged-loop: two unmanaged switches joined by two cables; neither runs a spanning tree
   - {id: um1, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}]}
   - {id: um2, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}]}
+  # unmanaged-vlan-mix (VLANs 31 and 32 meet in um3), unmanaged-behind-port-auth and -port-security (um-sw:p1)
+  - id: um-sw
+    type: switch
+    group: access
+    igmp_mld_snooping: {31: enabled, 32: enabled}
+    interfaces:
+      - {id: p1, vlans: 31, settings: {l2: {port_auth: mab, port_security_max_macs: 1}}}
+      - {id: p2, vlans: 32}
+  - {id: um3, type: switch, unmanaged: true, group: access, interfaces: [{id: p1}, {id: p2}, {id: p3}, {id: p4}]}
+  - {id: um-pc, type: endpoint, group: access, interfaces: [{id: eth0}]}
+  - {id: um-cam, type: endpoint, group: access, interfaces: [{id: eth0}]}
 
 links:
+  - {id: l-um3-1, a: "um-sw:p1", b: "um3:p1"}
+  - {id: l-um3-2, a: "um3:p2", b: "um-pc:eth0"}
+  - {id: l-um3-3, a: "um3:p3", b: "um-cam:eth0"}
+  - {id: l-um3-4, a: "um-sw:p2", b: "um3:p4"}
   - {id: l-um-a, a: "um1:p1", b: "um2:p1"}
   - {id: l-um-b, a: "um1:p2", b: "um2:p2"}
   - {id: l12, a: "r1:e0", b: "r2:e0", medium: fiber, speed: 10G}
