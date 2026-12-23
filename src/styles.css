@@ -3028,3 +3028,4 @@ table.rs-hl-table tr.rs-hl-editing td { background: var(--accent-soft); }
 .rs-hl-more { margin: 0; }
 .rs-sheet-body > .rs-search { flex: none; width: 100%; box-sizing: border-box; }
 table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
+.rs-cellname { margin-left: 3px; color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; text-overflow: ellipsis; }

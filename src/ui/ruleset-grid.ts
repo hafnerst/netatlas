@@ -343,6 +343,15 @@ export class RulesetGrid {
         // an empty cell says what it wants: a closed list "Choose…", an optional field "optional", a required one nothing (its tint)
         cell.appendChild(el(d, 'span', { class: 'rs-ph', 'aria-hidden': 'true' }, [list ? 'Choose…' : optional ? 'optional' : '']));
       }
+      if (c.kind === 'icmp' && text && !na) {
+        // DECISIONS-RS-UX D5: a filled ICMP cell names its value, "8 (Echo request)", from the list the cell offers
+        const v = text.trim();
+        const hit = (this.listOf(r, c) || []).find((x) => x.value === v && !!x.detail && x.value !== 'ANY');
+        if (hit) {
+          cell.appendChild(el(d, 'span', { class: 'rs-cellname' }, [` (${hit.detail})`]));
+          if (!p) cell.setAttribute('title', `${v}: ${hit.detail}`);
+        }
+      }
       if (list) cell.appendChild(el(d, 'span', { class: 'rs-caret', 'aria-hidden': 'true' }, ['▾']));
       const hm = this.host.hostMark && (c.id === 's-host' || c.id === 'd-host') ? this.host.hostMark(r, c) : null;
       if (hm && hm.kind === 'listed') cell.appendChild(el(d, 'span', { class: 'rs-listed', title: 'This host is in the host list', 'aria-label': 'listed' }, ['listed']));
