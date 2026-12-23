@@ -175,6 +175,23 @@ test('Apply writes rows, host list and the other device in ONE undo step and kee
   assert.equal(doc.exportText(), text, 'one undo step');
 });
 
+test('a change of the host list alone leaves the rows and their comments as written', () => {
+  const { doc, hd, apply } = open(MODEL(LIST, A.replace('description: d}', 'description: d} # why'), B));
+  assert.equal(hd.addHosts([{ name: 'new', ip: '10.7.0.1' }]), null);
+  assert.equal(apply(), null);
+  assert.match(doc.exportText(), /# why/);
+  assert.equal(doc.hosts().some((h) => h.name === 'new'), true);
+});
+
+test('an address follows only cells that held the old one: with none or an invalid one before, ANY, empty and invalid cells stay', () => {
+  const rows = ['ANY', '', '10.0.0.300', '10.0.0.7/32'].map((ip) => cm({ 's-host': 'A', 's-ip': ip }));
+  const lists = [{ kind: 'communication_matrix', rows }];
+  for (const ip of ['', '10.0.0.300', '10.0.0.8']) assert.deepEqual(H.hostEditChanges({ name: 'A', ip }, { name: 'A', ip: '10.0.0.1' }, lists), [], ip);
+  assert.deepEqual(H.hostEditChanges({ name: 'A', ip: '10.0.0.7' }, { name: 'A', ip: '10.0.0.1' }, lists).map((c) => [c.row, c.after]), [[3, '10.0.0.1/32']]);
+  // the name still follows
+  assert.equal(H.hostEditChanges({ name: 'A', ip: '' }, { name: 'B', ip: '10.0.0.1' }, lists).length, 4);
+});
+
 test('Keep both names: the others become aliases of one entry, no rule changes; a model object is never written by Use X everywhere', () => {
   const both = LIST + '  - {name: www, ip: 10.1.0.10/32, aliases: [shop]}\n';
   const { doc, hd, apply } = open(MODEL(both, A, B));
