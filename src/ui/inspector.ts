@@ -1810,7 +1810,7 @@ export class Editor {
       const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
       svcKids.splice(add < 0 ? svcKids.length : add, 0, vpn);
     }
-    if (svcKids.some((x) => !!x)) cats.appendChild(this.category({ key: 'netservices', title: 'Services', kids: svcKids, summary: this.servicesSummary(index, !!natg), info: 'The services this device runs, active ones first; add or remove one here. DNS: this device’s own names and the resolvers it asks.' }));
+    if (svcKids.some((x) => !!x)) cats.appendChild(this.category({ key: 'netservices', title: 'Services', kids: svcKids, summary: this.servicesSummary(index, !!natg), info: 'The services this device runs, active ones first; add or remove one here. DNS: this device’s own names (tied to its interfaces; a DNS server’s zone that holds one answers it) and the resolvers it asks.' }));
     // ---- ACL / firewall policy, with its main toggle
     const npol = devNow && !unmanaged ? this.netPolicyGroup(index, devNow) : null;
     if (npol && devNow) {
@@ -3176,7 +3176,7 @@ export class Editor {
         this.e('h4', {}, [`DNS names (${entries.length})`]),
         this.e('span', { class: 'ctl row' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-dns', 'data-index': String(devIndex), title: 'Add a DNS name and associate it with interfaces of this device' }, ['+ DNS name'])]),
       ]),
-      entries.length ? null : this.e('p', { class: 'muted small' }, ['Names of this device, tied to its interfaces; a DNS server’s zone that holds one answers it.']),
+      entries.length ? null : this.e('p', { class: 'muted small' }, ['No names.']),
       n && n.kind !== 'seq' && !(n.kind === 'scalar' && n.value === null) ? this.e('p', { class: 'field-err' }, ['"dns_names" is not a list; fix it in the YAML tab.']) : null,
     ]);
     const eligible = sortedByName(doc.dnsEligible(devIndex), (e) => e.id as string).map((e) => e.id as string);
@@ -6523,7 +6523,7 @@ export class Editor {
         this.e('h4', {}, [`Static routes (${entries.length})`]),
         this.e('span', { class: 'ctl row' }, [this.e('button', allowed ? { type: 'button', class: 'mini', 'data-act': 'add-route', 'data-index': String(devIndex), title: 'Add a static route to this device' } : { type: 'button', class: 'mini', disabled: '', title: 'This device type has no routing table' }, ['+ Route'])]),
       ]),
-      entries.length ? null : this.e('p', { class: 'muted small' }, ['Prefix and next hop. A default gateway is a route to 0.0.0.0/0 or ::/0.']),
+      entries.length ? null : this.e('p', { class: 'muted small' }, ['No static route.']),
     ]);
     const n = doc.get(['devices', devIndex, 'routes']);
     if (n && n.kind !== 'seq' && !(n.kind === 'scalar' && n.value === null)) sec.appendChild(this.e('p', { class: 'field-err' }, ['"routes" is not a list; fix it in the YAML tab.']));

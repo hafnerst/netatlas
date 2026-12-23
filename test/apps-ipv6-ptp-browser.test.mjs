@@ -20,7 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, jsLiteral } from './helpers.mjs';
+import { root, jsLiteral, OPEN_CATEGORIES } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -47,7 +47,7 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       await page.settle(150);
 
       // ------------------------------------------------------------ the thermostat's applications
-      await page.eval(`netatlas.select('device:thermostat', true), netatlas.showTab('edit'), true`);
+      await page.eval(`${OPEN_CATEGORIES}, netatlas.select('device:thermostat', true), netatlas.showTab('edit'), true`);
       await page.settle(150);
       await page.eval(`(() => { const g = document.querySelector('section.fgroup[data-group="netservices"]'); if (g && g.tagName === 'DETAILS') g.open = true; const b = g && g.querySelector('[aria-expanded="false"]'); if (b) b.click(); return true; })()`);
       await page.settle(100);
@@ -112,13 +112,13 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
       assert.deepEqual(await page.eval(NO_SIDEWAYS), []);
 
       // ------------------------------------------------------------ IPv6: the laptop's method, the core's router advertisements
-      await page.eval(`netatlas.select('device:laptop', true), netatlas.showTab('edit'), true`);
+      await page.eval(`${OPEN_CATEGORIES}, netatlas.select('device:laptop', true), netatlas.showTab('edit'), true`);
       await page.settle(150);
       const m6 = await page.eval(`(() => { const s = document.querySelector('select[data-t="ipv6-method"]'); return s ? { value: s.value, options: Array.from(s.options).map((o) => o.textContent) } : null; })()`);
       assert.ok(m6, 'the IPv6 method field');
       assert.equal(m6.value, 'slaac');
       assert.deepEqual(m6.options, ['None (no IPv6 address)', 'Automatic (SLAAC)', 'Automatic (DHCPv6)', 'Automatic (SLAAC and DHCPv6)'], 'one choice: no address written, so no static method offered');
-      await page.eval(`netatlas.select('device:core', true), netatlas.showTab('edit'), true`);
+      await page.eval(`${OPEN_CATEGORIES}, netatlas.select('device:core', true), netatlas.showTab('edit'), true`);
       await page.settle(150);
       const ra = await page.eval(`(() => { const out = []; for (const cb of document.querySelectorAll('input[data-act="ra-toggle"]')) { const card = cb.closest('.card, details, .field'); out.push({ checked: cb.checked, label: (document.querySelector('label[for="' + cb.id + '"]') || {}).textContent || '', adv: card ? Array.from(card.parentElement.querySelectorAll('details.adv-section')).map((d) => d.open) : [] }); } return out; })()`);
       assert.ok(ra.some((r) => r.checked), 'Vlan10 sends router advertisements');

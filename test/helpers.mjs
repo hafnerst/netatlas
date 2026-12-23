@@ -97,3 +97,9 @@ export function cmRow(f) {
 export function rowPolicy(defaultAction, rows = [], extra = '') {
   return `    policy: {enabled: true, default_action: ${defaultAction}${extra}, filter_groups: [{name: all, bind: [{at: ANY, dir: in}]}]}\n` + (rows.length ? '    communication_matrix:\n' + rows.map((f, k) => cmRow({ id: `cm-${k + 1}`, ...f })).join('\n') + '\n' : '');
 }
+
+/**
+ * Page code that has the Edit form's categories open the next time it is drawn (as if the person had opened them): a
+ * real click or focus needs them open. Run it before selecting the object.
+ */
+export const OPEN_CATEGORIES = ['ifaces', 'routing', 'netservices', 'dns', 'other', 'id-more'].map((k) => `netatlas.editor.open.add('grp|${k}')`).join(', ');
