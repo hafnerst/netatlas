@@ -5,7 +5,7 @@
 import { type SelfTestContext, tick } from './context';
 
 export async function formAccess(ctx: SelfTestContext): Promise<void> {
-  const { app, doc, q, check, setField } = ctx;
+  const { app, doc, q, check, setField, visibleNotes } = ctx;
   const side = q('#side-body') as HTMLElement;
   const shown = (e: Element | null): boolean => !!e && (e as HTMLElement).getClientRects().length > 0;
   /** the visible controls of the Edit tab that have no accessible name from the markup */
@@ -26,6 +26,20 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
     missing.push(...unnamed().map((x) => ref + ': ' + x));
   }
   check('every visible control of the Edit tab has an accessible name (a label, aria-label or aria-labelledby): devices with their cards open, a link, a relation, a network, a group', seen > 100 && !missing.length, `${missing.length} of ${seen}: ${missing.slice(0, 4).join(' | ')}`);
+
+  // what a person sees as notes in a freshly opened device form: no field hint (a hint belongs to the ⓘ, to a field in
+  // use or to an error), and the other notes (sentences of a section, "Used by", counts) stay within today's number:
+  // this check only ever tightens, so a hint cannot come back unnoticed
+  app.select('device:hq-rtr1');
+  await tick();
+  if (doc.activeElement && doc.activeElement !== doc.body) (doc.activeElement as HTMLElement).blur();
+  const notes = visibleNotes();
+  const fieldHints = notes.filter((h) => h.matches('.field > .help') && !(h.parentElement as HTMLElement).classList.contains('invalid'));
+  check(
+    'a freshly opened device form shows no field hint, and no more than 33 other notes (today's number; it only ever goes down) (the ⓘ and the field in use show hints)',
+    fieldHints.length === 0 && notes.length - fieldHints.length <= 33,
+    `${fieldHints.length} field hints: ${fieldHints.slice(0, 3).map((h) => (h.textContent || '').slice(0, 40)).join(' | ')}; ${notes.length - fieldHints.length} other notes`,
+  );
 
   // a field's label names its control; its hint describes it, folded away until the field is in use
   app.select('device:hq-rtr1');
