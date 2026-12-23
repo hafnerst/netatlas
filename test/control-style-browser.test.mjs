@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root } from './helpers.mjs';
+import { root, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -28,7 +28,7 @@ for (const theme of ['dark', 'light']) {
     try {
       await ready(page);
       await page.eval(`netatlas.loadExampleNamed('dmz-services.yaml'), true`);
-      await page.eval(`netatlas.theme.set(${JSON.stringify(theme)}), true`);
+      await page.eval(`netatlas.theme.set(${jsLiteral(theme)}), true`);
       await page.settle(300);
       let seen = 0;
       const look = async (what) => {
@@ -48,7 +48,7 @@ for (const theme of ['dark', 'light']) {
       await run(page, `Array.from(document.querySelectorAll('#modal .rs-footer button')).find((b) => /^Cancel/.test(b.textContent)).click();`);
       await page.settle(400);
       for (const [cmd, what, min] of [['trace.open', 'Trace path', 3], ['analyze.open', 'Analyze', 2]]) {
-        await run(page, `netatlas.runCommand(${JSON.stringify(cmd)})`);
+        await run(page, `netatlas.runCommand(${jsLiteral(cmd)})`);
         await page.settle(600);
         assert.ok((await look(what)) >= min, what);
         await run(page, `netatlas.runCommand('ws.exit')`);
