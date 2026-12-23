@@ -2358,6 +2358,9 @@ export class ModelDoc {
       const group = mapNode([['name', strNode('all')], ['bind', seqNode([mapNode([['at', strNode('ANY')], ['dir', strNode('in')]], true)])]], true);
       this.setAt(pp, mapNode([['enabled', boolNode(true)], ['default_action', strNode(def)], ['filter_groups', seqNode([group])]]), this.orderFor(['devices', devIndex]));
     }
+    // (one the Edit form's switch made has only `enabled`; what is written stays as it is)
+    if (!this.get(pp.concat('enabled'))) this.setAt(pp.concat('enabled'), boolNode(true), KEY_ORDER.netPolicy);
+    if (!this.get(pp.concat('default_action'))) this.setAt(pp.concat('default_action'), strNode(def), KEY_ORDER.netPolicy);
     return pp;
   }
 
@@ -2371,8 +2374,8 @@ export class ModelDoc {
 
   /**
    * Rows proposed from the relations through a firewall (analysis/relation-rows.ts), the ones the user accepted:
-   * appended to its communication matrix with new ids; a firewall without a policy gets one (enabled, default deny,
-   * the group `all`). One undo step; returns how many rows.
+   * appended to its communication matrix with new ids; what its policy lacks is written with them (enabled, default
+   * deny, the group `all`), what it says stays. One undo step; returns how many rows.
    */
   addProposedRows(devIndex: number, rows: RulesetRow[]): number {
     if (!rows.length) return 0;

@@ -3981,6 +3981,7 @@ export class Editor {
 
   /** Opens the device form's "Port placement" section the next time the form is drawn (the right-click menu's Edit…). */
   revealPlacement(): void {
+    // (placement sits inside the "Simulation & other" category: both open)
     this.open.add('grp|other');
     this.open.add('grp|placement');
   }

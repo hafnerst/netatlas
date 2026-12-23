@@ -40,9 +40,9 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   // every group's header is visible at once, one click away (it replaces the tabs and their select)
   const heads = all('#side-body [data-group="config"] .cfg-group-head');
   check('every group header is shown with its summary, open or not', heads.length === 5 && heads.every((h) => h.getClientRects().length > 0 && !!(h.querySelector('.cfg-group-sum') as HTMLElement).textContent), heads.map((h) => h.textContent).join(' | '));
-  // the category's header line, the links to the model-wide sheets, and no picker with nothing to add
-  const head = q('#side-body details[data-group="config"] > summary');
-  check('the Configuration category says in its header how many settings the device sets itself', !!head && /\d+ set/.test(head.textContent || ''), head ? head.textContent || '' : 'no category');
+  // the category's summary, the links to the model-wide sheets, and no picker with nothing to add
+  const head = q('#side-body [data-group="config"] > summary');
+  check('the Configuration category’s header says how many settings the device sets itself (R2-11), and there is no section index', !!head && /Configuration\s*\d+ set/.test(head.textContent || '') && !q('#side-body .sec-index'), head ? head.textContent || '' : 'no header');
   const links = all('#side-body [data-group="config"] [data-cfg-links] [data-command]').map((b) => b.getAttribute('data-command'));
   check('under the profiles: Profiles… · Coverage… · Roles and users… (the Find menu’s commands, R2-3); no profile picker while every profile is listed', links.join() === 'edit.profiles,edit.coverage,edit.roles' && !q('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] select'), links.join());
   check('the device lists its profiles in order (Hardening, then Core router), with Up, Down and Remove', all('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] [data-cfg-profile]').map((x) => x.getAttribute('data-cfg-profile')).join() === 'hardening,core-router', '');
