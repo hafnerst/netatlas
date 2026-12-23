@@ -2490,19 +2490,20 @@ body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: 
 .pr-summary { margin: 0 0 6px; font-weight: 600; }
 .issue .pr-line { margin-top: 4px; }
 
-/* ux-forms: field hints (FORM-1). A hint shows while its field is in use, has an
-   error or needs a value, or when its toggle (after the label) is pressed; the
-   preference "Show all field hints" shows them all. Hidden hints stay the
-   controls' descriptions (aria-describedby). */
+/* ux-forms: field hints. A hint belongs to its toggle (the ⓘ after the label): it shows as a popover while the pointer is
+   over the ⓘ (after 0.3 s), pinned in the form after a click (hint-open), while the field has the focus from the keyboard
+   (hint-kb, set by the Editor: a mouse click into a field shows nothing) and at a field with an error. Hidden hints stay
+   the controls' descriptions (aria-describedby). A field that needs a value says "required" in its label. */
 .inspector .field.has-hint { position: relative; }
 .inspector .field.has-hint > label { padding-right: 22px; }
 .inspector .field > .hint-tog { position: absolute; top: 0; right: 0; width: 16px; height: 16px; min-height: 0; padding: 0; border: 1px solid var(--control-border); border-radius: 50%; background: var(--canvas); color: var(--muted); font: italic 700 10.5px/14px Georgia, 'Times New Roman', serif; text-align: center; cursor: pointer; }
 .inspector .field > .hint-tog:hover, .inspector .field > .hint-tog[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
 .inspector .field.has-hint > .help { display: none; }
 /* (no :has() here: in a form of hundreds of fields it made every change of an attribute costly) */
-.inspector .field.has-hint:focus-within > .help, .inspector .field.has-hint.invalid > .help, .inspector .field.has-hint.hint-needed > .help,
-.inspector .field.has-hint.hint-open > .help, .inspector.all-hints .field.has-hint > .help { display: block; }
-.inspector .hint-pref { display: flex; align-items: center; gap: 6px; margin: 2px 2px 0; font-size: 11.5px; color: var(--muted); }
+.inspector .field.has-hint.invalid > .help, .inspector .field.has-hint.hint-open > .help, .inspector .field.has-hint.hint-kb > .help { display: block; }
+.inspector .field.has-hint:not(.invalid):not(.hint-open):not(.hint-kb) > .hint-tog:hover ~ .help { display: block; position: absolute; z-index: var(--z-tooltip); left: 0; right: 0; top: 22px; margin: 0; padding: 5px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); color: var(--text); animation: hint-in 0s .3s backwards; }
+@keyframes hint-in { from { visibility: hidden; } }
+.inspector .field.hint-needed > label::after { content: " · required"; color: var(--muted); font-size: 11px; font-weight: 400; }
 .inspector .ctl.ep-bind { margin-top: 0; }
 
 /* ux-forms: the device form (FORM-5, FORM-6). Folded sections: a summary row
@@ -3110,7 +3111,7 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .feat-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #side .id-more > .fold-head > h4.fgroup-title { margin: 0; }
 .inspector details.fgroup.id-more:not([open]) { gap: 0; padding: 5px 9px; }
-.inspector [data-filtered] { display: none; }
+.inspector [data-cf-hidden] { display: none; }
 .inspector .cat-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
 .inspector .cat-filter .cf-text { flex: 1 1 150px; min-width: 0; }
 .inspector .cat-filter .cf-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -3123,6 +3124,16 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .svc-used { margin-left: 8px; font-weight: 400; }
 .inspector .run-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.7; }
 .inspector .nat-ends { display: flex; flex-direction: column; gap: 7px; }
+.inspector .vlan-table-wrap { overflow-x: auto; }
+.inspector .vlan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.inspector .vlan-table th, .inspector .vlan-table td { padding: 4px 6px 4px 0; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); font-weight: 400; }
+.inspector .vlan-table thead th { font-size: 11px; color: var(--muted); }
+.inspector .vlan-table tr.chosen > * { background: var(--accent-soft); }
+.inspector .vlan-table .vt-snoop { white-space: nowrap; }
+.inspector .vlan-table .feat-tog { display: inline-flex; margin-left: 0; }
+.inspector .switch-kind .sk-label { font-size: 12px; color: var(--muted); }
+.inspector .switch-kind .sk-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.ol-layer.um { border-style: dashed; }
 
 /* ---- the VPN card (ui/vpn-card.ts; it-security, EDIT-UX) ---- */
 .inspector .vpn-line { display: flex; align-items: center; gap: 8px; }
