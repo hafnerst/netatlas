@@ -3097,9 +3097,11 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .rs-hp-picks input { margin: 0; }
 .rs-hp-picks li.rs-hp-listed { color: var(--muted); }
 .rs-hp-picks li.rs-hp-hit { background: var(--accent-soft); border-radius: 4px; }
+.rs-hp-rules { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
 .rs-hp-morepicks { padding: 4px 6px; border-top: 1px solid var(--grid); color: var(--muted); }
 .rs-hp-foot { display: contents; }
 .rs-hp-foot[hidden] { display: none; }
+.rs-sheet-foot:has(> .rs-hp-foot[hidden]) { display: none; }
 .rs-cellname { margin-left: 3px; color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; text-overflow: ellipsis; }
 
 /* ui-polish (EDIT-UX): a device's form as categories. Each category is a fold (details.fgroup.fold.cat) in a

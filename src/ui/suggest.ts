@@ -12,8 +12,8 @@ export interface Suggestion {
   value: string;
   /** a second, dimmer line: what it is ("Device", "Interface · 10.0.0.1/24") */
   detail?: string;
-  /** the value of the cell beside it that belongs to this choice (a host's address, an address's host): a pick sets both */
-  pair?: string;
+  /** the cells a choice sets together (a host and the address beside it): the grid writes them as one edit */
+  cells?: ReadonlyArray<{ col: string; value: string }>;
 }
 
 export const SUGGEST_MAX = 50;

@@ -12,21 +12,24 @@
  */
 import { GridColumn, RulesetSpec } from '../model/grid-columns';
 import { BulkOp, Draft, GridRow, Scope, ViewQuery, cellOf, planBulk, scopeIds, viewOf } from '../model/grid-draft';
+import { markInvisible } from '../model/doc-tree';
 import { parseClipboard, planPaste, toClipboard } from '../model/grid-paste';
 import type { HostDraft } from '../model/host-draft';
-import { HostIndex, HostMark, HostRowList, RuleHost, HostCellChange, hostAddressCell, hostFromCell, hostIndex, hostMark, hostProblems, pairedAddressColumn } from '../model/host-list';
+import { HostMark, RuleHost, SharedAddress, addressCellValue, hostFromCell, hostIdentity, hostMark, newHostListProblem, pairedAddressColumn, pairedHostColumn, suggestHosts } from '../model/host-list';
+import { ModelAddresses, hostPicks } from '../model/host-picks';
 import { planBetween } from '../model/rule-plan';
 import { ImportedTable } from '../model/ruleset-sheets';
 import { planRulesetImport } from '../model/ruleset-import-plan';
 import { renderReview } from './ruleset-review';
 import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
-import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetKind, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
+import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
 import { valueHelp } from '../model/ruleset-values';
 import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
 import { el, icon } from './dom';
-import { renderPlan } from './plan-view';
+import { renderHostDiff, renderPlan } from './plan-view';
 import { GridCommand, GridHost, RulesetGrid } from './ruleset-grid';
+import { HostPanelRow, HostsPanel, HostsPanelHost } from './ruleset-hosts';
 import { Suggestion } from './suggest';
 
 export interface RulesetEditorHost {
@@ -48,46 +51,14 @@ export interface RulesetEditorHost {
   currentVersion(): number;
   suggest(col: GridColumn, filter: string): Suggestion[];
   /**
-   * The device's other ruleset (the NAT rules beside the matrix, or the reverse), when it has rows: the hosts view shows the
-   * hosts of both and changes both in one step. Apply writes both lists in one model change.
-   */
-  other?: { spec: RulesetSpec; rows: GridRow[] };
-  /** what the model says about a host name and an address (the hosts view) */
-  hosts?: HostEnv;
-  /**
-   * The model's host list (D2): the marks on host cells, picking a host fills its address, and the Edit hosts panel. The list is
-   * the model's, so a change to it writes into the model at once (one undo step each) and the editor opens again over the new
-   * rows: the panel needs a draft with no edits.
-   */
-  hostList?: {
-    hosts(): RuleHost[];
-    /** every other ruleset's rows (not this one's): the draft's stand in for them */
-    otherLists(): HostRowList[];
-    isReference(label: string): boolean;
-    ruleCount(name: string): number;
-    problem(at: number, next: RuleHost): string | null;
-    preview(name: string, next: RuleHost): HostCellChange[];
-    add(h: RuleHost): boolean;
-    /** change or delete (`next` null) a host; the rules changed, or null when refused */
-    set(name: string, next: RuleHost | null, updateRules: boolean): number | null;
-    suggestions(): Array<{ name: string; ip: string; device: string; iface: string }>;
-    /** the model's networks with a prefix, offered as hosts too (optional) */
-    networks?(): Array<{ name: string; cidr: string }>;
-    /** add several hosts as ONE undo step; the number added (optional: without it each is its own step) */
-    addMany?(hs: RuleHost[]): number;
-  };
-  /**
    * The host list as a part of the draft (model/host-draft.ts): the editor calls it once with its rows' draft, uses the
-   * result's `undo` / `redo` / `editCount` instead of the rows' own, and writes with `applyAll`. It takes the place of
-   * `hostList`, `hosts` and `other`.
+   * result's `undo` / `redo` / `editCount` instead of the rows' own, and writes with `applyAll`.
    */
-  hostDraft?(rules: Draft): HostDraft;
+  hostDraft(rules: Draft): HostDraft;
+  /** the model's addresses, for "Add from the model" */
+  modelAddresses(): ModelAddresses;
   /** Write the rows, the host list and other devices' renames as ONE undo step; why not, or null when written. */
-  applyAll?(rows: GridRow[], hosts: HostDraft, label: string): string | null;
-  /** open on this panel (after a host-list change reloaded the editor) */
-  startSheet?: 'hostlist';
-  /** a line to show when it opens (what the host-list change that reloaded it did) */
-  startMessage?: string;
+  applyAll(rows: GridRow[], hosts: HostDraft, label: string): string | null;
   /**
    * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX, XLSM). `panel` returns the element the editor shows in its
    * sheet area (one panel at a time, Esc closes it): it owns its own steps and calls `close('done', message)` when finished (the
@@ -95,8 +66,6 @@ export interface RulesetEditorHost {
    * and the host opens it again over the new rows. Import… is offered only when the editor is not read only and the draft has no edits.
    */
   exchange?: { panel(which: 'export' | 'import', selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void, review?: (table: ImportedTable, notes: string[]) => void): HTMLElement };
-  /** write the rows as one model change; `label` is the undo step's name. `other`: the other ruleset's rows, when the hosts view changed it */
-  apply(rows: GridRow[], label: string, other?: GridRow[]): void;
   dialog(opts: DialogOpts): Promise<string>;
 }
 
@@ -141,9 +110,8 @@ function saveHidden(kind: string, hidden: ReadonlySet<string>): void {
 
 class RulesetEditor {
   readonly draft: Draft;
-  /** the other ruleset's draft: only the hosts view changes it, in the same steps as `draft` */
-  private readonly twin: Draft | null;
-  private readonly twinErrors: number;
+  /** the host list, and what a host's rename changes in the model's other rulesets; its Undo and Redo are the editor's */
+  private readonly hosts: HostDraft;
   readonly root: HTMLElement;
   private grid!: RulesetGrid;
   private view: number[] = [];
@@ -165,7 +133,11 @@ class RulesetEditor {
   /** the control that opened the panel: Close and Esc give it the focus back */
   private opener: HTMLElement | null = null;
   private buttons = new Map<string, HTMLButtonElement>();
-  private hostIxCache: HostIndex | null = null;
+  private hostsPanel: HostsPanel | null = null;
+  /** the table shows only the rules that name this host (a click in the Hosts panel) */
+  private onlyHost: string | null = null;
+  private pickCache: { ix: object; picks: ReturnType<typeof hostPicks> } | null = null;
+  private addresses: ModelAddresses | null = null;
   private moreMenu!: HTMLElement;
   private moreButton!: HTMLButtonElement;
   private selbar!: HTMLElement;
@@ -175,11 +147,9 @@ class RulesetEditor {
   private message = '';
 
   constructor(private readonly h: RulesetEditorHost) {
-    // the host marks follow the DRAFT: the index is built from the draft's rows (and the other rulesets'), not the model's
-    const ctx = h.ctx && h.hostList ? { ...h.ctx, hostProblems: (kind: RulesetKind, row: RulesetRow) => hostProblems(kind, row, this.hostIx()) } : h.ctx;
-    this.draft = new Draft(h.spec, h.rows, h.elsewhere, ctx);
-    this.twin = h.other ? new Draft(h.other.spec, h.other.rows, h.elsewhere, ctx) : null;
-    this.twinErrors = this.twin ? this.twin.problemCounts().errors : 0;
+    this.draft = new Draft(h.spec, h.rows, h.elsewhere, h.ctx);
+    // (from here on the marks of the host cells follow the draft: its hosts, its rows and the other rulesets as it leaves them)
+    this.hosts = h.hostDraft(this.draft);
     // every column is shown unless the person hid some on this browser (DECISIONS-RS-UX D5)
     for (const id of savedHidden(h.spec.kind, h.spec.columns)) this.hidden.add(id);
     const d = h.doc;
@@ -206,21 +176,11 @@ class RulesetEditor {
     return b;
   }
 
-  // ------------------------------------------------------------ the host list (D2, D4)
-
-  /** The index the marks read: the list, and how the rules (this draft's and the other rulesets') spell each host. */
-  private hostIx(): HostIndex {
-    const hl = this.h.hostList;
-    if (this.hostIxCache) return this.hostIxCache;
-    const kinds = (d: Draft): HostRowList => ({ kind: d.spec.kind, rows: d.rows.map((r) => asRulesetRow(r.id, r.cells)) });
-    const lists = (hl ? hl.otherLists() : []).concat([kinds(this.draft)]).concat(this.twin ? [kinds(this.twin)] : []);
-    this.hostIxCache = hostIndex(hl ? hl.hosts() : [], lists, hl ? (t) => hl.isReference(t) : undefined);
-    return this.hostIxCache;
-  }
+  // ------------------------------------------------------------ the hosts
 
   private markFull(row: GridRow, col: string): HostMark | null {
-    if (!this.h.hostList || (col !== 's-host' && col !== 'd-host')) return null;
-    return hostMark(this.h.spec.kind, asRulesetRow(row.id, row.cells), col, this.hostIx());
+    if (col !== 's-host' && col !== 'd-host') return null;
+    return hostMark(this.h.spec.kind, asRulesetRow(row.id, row.cells), col, this.hosts.index);
   }
 
   private markOf(row: GridRow, col: string): { kind: 'listed' | 'warn' | 'plain'; fix?: string } | null {
@@ -241,29 +201,166 @@ class RulesetEditor {
     this.say(`${m.fix.column} of ${id} set to ${m.fix.value}`);
   }
 
-  /** A host from the list was written in a host cell: its address goes into the empty address cell beside it. */
-  private fillAddress(id: string, col: string): void {
-    const hl = this.h.hostList;
+  /** The hosts and addresses a host or address cell offers while the person types (null: neither). */
+  private hostSuggest(row: GridRow, col: GridColumn, filter: string): Suggestion[] | null {
+    const isHost = col.id === 's-host' || col.id === 'd-host';
+    const r = asRulesetRow(row.id, row.cells);
+    // (an address column that pairs no host in this row, a NAT target for one, keeps its own suggestions)
+    if (!isHost && !pairedHostColumn(this.h.spec.kind, r, col.id)) return null;
+    const out: Suggestion[] = suggestHosts(this.hosts.choices(), this.h.spec.kind, r, col.id, filter).map((c) => {
+      const own = c.cells.find((x) => x.col === col.id);
+      return { value: own ? own.value : c.name, detail: isHost ? c.address : c.name, cells: c.cells };
+    });
+    const f = filter.trim().toLowerCase();
+    const any: Suggestion[] = !f || 'any'.indexOf(f) === 0 ? [{ value: 'ANY', detail: 'any' }] : [];
+    if (!isHost) return any.concat(out);
+    // after the hosts: the other names a host cell may hold (interfaces, zones)
+    const seen = new Set(any.concat(out).map((x) => x.value));
+    return any.concat(out, this.h.suggest(col, filter).filter((x) => !seen.has(x.value)));
+  }
+
+  /** A cell was edited: a host of the list also fills the empty address cell beside it, in the same step. */
+  private editCell(id: string, col: string, text: string): void {
     const row = this.draft.rows.find((r) => r.id === id);
-    if (!hl || !row) return;
-    const kind = this.h.spec.kind;
-    const listed = hl.hosts().find((x) => x.name === cellOf(row, col));
-    if (!listed || !listed.ip) return;
-    const acol = pairedAddressColumn(kind, asRulesetRow(id, row.cells), col as 's-host' | 'd-host');
-    if (!acol || cellOf(row, acol)) return; // a different address is not overwritten: the cell's mark says so and offers the fix
-    const value = acol === 'nat-ip' ? (listed.ip.indexOf('/') < 0 || /\/32$/.test(listed.ip) ? listed.ip.replace(/\/32$/, '') : '') : hostAddressCell(listed.ip);
-    if (value) this.draft.setCell(id, acol, value);
+    if (row && (col === 's-host' || col === 'd-host')) {
+      const name = text.trim();
+      const ix = this.hosts.index;
+      const listed = ix.exact.get(name) || ix.aliases.get(name);
+      const r = asRulesetRow(id, row.cells);
+      const acol = pairedAddressColumn(this.h.spec.kind, r, col);
+      // (another address is not overwritten: the cell's mark says so and offers the fix)
+      const value = listed && acol && !cellOf(row, acol) ? addressCellValue(acol, listed.ip) : '';
+      if (acol && value) {
+        this.hosts.fill(id, [{ col, value: name }, { col: acol, value }]);
+        return;
+      }
+    }
+    this.draft.setCell(id, col, text);
   }
 
   private addHostOf(id: string, col: string): void {
-    const hl = this.h.hostList;
     const row = this.draft.rows.find((r) => r.id === id);
-    if (!hl || !row) return;
-    if (this.edits() > 0) return this.say('Apply or discard the draft first: the host list is the model’s, and the editor opens again over it');
+    if (!row) return;
+    if (this.h.readOnly) return this.say(this.h.readOnly);
     const host = hostFromCell(this.h.spec.kind, asRulesetRow(id, row.cells), col as 's-host' | 'd-host');
     if (!host) return this.say('This name cannot be a host-list name');
-    if (!hl.add(host)) return this.say('The host list refused it (a name is used once, ignoring case)');
-    closeDialogWith(this.root, `reload-hosts:Added ${host.name} to the host list`);
+    if (!host.ip) {
+      this.showHosts();
+      if (this.hostsPanel) this.hostsPanel.showName(host.name);
+      return this.say(`${host.name} needs an address: write it in the Hosts panel`);
+    }
+    const why = this.hosts.addHosts([host]);
+    this.update();
+    this.say(why || `Added ${host.name} to the host list`);
+  }
+
+  /** Open the Hosts panel (or leave it open). */
+  private showHosts(): void {
+    if (this.sheet !== 'hostlist') this.open('hostlist');
+  }
+
+  /** Is this row one of the rules that name the host the table is narrowed to? */
+  private namesHost(row: GridRow, id: string): boolean {
+    return ['s-host', 'd-host'].some((c) => !!cellOf(row, c) && hostIdentity(this.hosts.index, cellOf(row, c)) === id);
+  }
+
+  private panelRows(): HostPanelRow[] {
+    const ix = this.hosts.index;
+    const here = new Map<string, number>();
+    for (const r of this.draft.rows) for (const id of new Set(['s-host', 'd-host'].map((c) => cellOf(r, c)).filter((t) => t).map((t) => hostIdentity(ix, t)))) here.set(id, (here.get(id) || 0) + 1);
+    return this.hosts.rows().map((r) => ({
+      name: r.name,
+      ip: r.address || (r.source === 'model' ? r.choices.join(', ') : ''),
+      description: r.description,
+      source: r.source,
+      ...(r.state === 'needs-address' ? { needs: r.problem, choices: r.choices } : {}),
+      ...(r.state === 'invalid' ? { invalid: r.problem } : {}),
+      shared: r.shared ? r.shared.names.map((n) => n.name).filter((n) => n !== r.name) : [],
+      aliases: r.aliases.slice(),
+      fresh: r.isNew,
+      rules: r.rules,
+      here: here.get(hostIdentity(ix, r.name)) || 0,
+    }));
+  }
+
+  /** "2 rules here, 6 rules on edge2": where a host step changes cells. */
+  private effectText(p: ReturnType<HostDraft['previewHost']>): string {
+    const own = new Set(p.changes.filter((c) => c.list === 0).map((c) => c.row)).size;
+    const parts = own ? [`${plural(own, 'rule')} here`] : [];
+    for (const e of p.elsewhere) parts.push(e.device === this.h.device ? `${plural(e.rules, 'rule')} in its ${this.h.spec.kind === 'nat_rules' ? 'communication matrix' : 'NAT rules'}` : `${plural(e.rules, 'rule')} on ${e.device}`);
+    return parts.join(', ');
+  }
+
+  /** After a step of the Hosts panel: draw the draft (and the panel with it) and say what happened, or give back why not. */
+  private hostStep(refused: string | null, done: string): string {
+    if (refused) return refused;
+    this.update();
+    this.say(done);
+    return '';
+  }
+
+  private panelHost(): HostsPanelHost {
+    const hd = this.hosts;
+    const entry = (name: string): RuleHost | undefined => hd.hosts.find((x) => x.name === name);
+    // (the panel edits name, address and description: the entry's aliases stay)
+    const whole = (name: string, next: RuleHost): RuleHost => {
+      const cur = entry(name);
+      const f = next.name.toLowerCase();
+      const aliases = ((cur && cur.aliases) || []).filter((a) => a.toLowerCase() !== f);
+      return aliases.length ? { ...next, aliases } : next;
+    };
+    const groupOf = (key: string): SharedAddress | undefined => hd.index.usage().shared.find((g) => g.key === key);
+    const gone = 'This address no longer has these names';
+    const others = (p: ReturnType<HostDraft['previewUse']>): string => (p.rules ? `: ${this.effectText(p)} changed` : '');
+    return {
+      doc: this.h.doc,
+      readOnly: () => this.h.readOnly,
+      rows: () => this.panelRows(),
+      groups: () => hd.index.usage().shared.map((g) => ({ key: g.key, ip: g.address, names: g.names.map((n) => ({ name: n.name, rules: n.rules, source: n.source })) })),
+      picks: () => {
+        const ix = hd.index;
+        this.addresses = this.addresses || this.h.modelAddresses();
+        if (!this.pickCache || this.pickCache.ix !== ix) this.pickCache = { ix, picks: hostPicks(this.addresses, ix) };
+        return this.pickCache.picks;
+      },
+      problem: (name, next) => {
+        const cur = name === null ? undefined : entry(name);
+        return newHostListProblem(hd.hosts, cur ? hd.hosts.map((x) => (x === cur ? whole(cur.name, next) : x)) : hd.hosts.concat([next]));
+      },
+      effect: (name, next) => this.effectText(hd.previewHost(name, whole(name, next))),
+      add: (hs) => this.hostStep(hd.addHosts(hs), hs.length === 1 ? `Added ${hs[0].name}` : `Added ${hs.length} hosts`),
+      change: (name, next) => {
+        const p = hd.previewHost(name, whole(name, next));
+        const why = hd.setHost(name, whole(name, next), true);
+        if (!why && this.onlyHost === name) this.onlyHost = next.name;
+        return this.hostStep(why, `Changed ${next.name}${others(p)}`);
+      },
+      remove: (name) => this.hostStep(hd.removeHosts([name]) ? null : `${name} is not in the list`, `Deleted ${name} from the list`),
+      useEffect: (g, name) => {
+        const now = groupOf(g.key);
+        return now ? this.effectText(hd.previewUse(now, name)) : '';
+      },
+      useEverywhere: (g, name) => {
+        const now = groupOf(g.key);
+        if (!now) return gone;
+        const p = hd.previewUse(now, name);
+        const why = hd.useName(now, name);
+        if (!why && this.onlyHost !== null && now.names.some((n) => n.name === this.onlyHost)) this.onlyHost = name;
+        return this.hostStep(why, `${name} is the name of ${now.address}${others(p)}`);
+      },
+      keepNames: (g, main) => {
+        const now = groupOf(g.key);
+        return now ? this.hostStep(hd.keepNames(now, main), `The names of ${now.address} are kept, as aliases of ${main}`) : gone;
+      },
+      fromRules: () => hd.fromRules(),
+      filterRules: (name) => {
+        this.onlyHost = name;
+        this.update();
+        this.say(name === null ? 'All rules are shown' : `The rules that name ${name}: ${this.view.length} of ${this.draft.rows.length}`);
+      },
+      filtered: () => this.onlyHost,
+      announce: (t) => this.say(t),
+    };
   }
 
   private closeMore(): void {
@@ -298,8 +395,7 @@ class RulesetEditor {
       },
       readOnly: () => this.h.readOnly,
       edit: (id, col, text) => {
-        this.draft.setCell(id, col, text);
-        if (col === 's-host' || col === 'd-host') this.fillAddress(id, col);
+        this.editCell(id, col, text);
         this.update();
       },
       command: (c) => this.command(c),
@@ -307,9 +403,15 @@ class RulesetEditor {
       copyText: () => this.copyText(),
       suggest: (c, f) => this.h.suggest(c, f),
       choices: (row, c, f) => this.choicesOf(row, c, f),
-      hostMark: this.h.hostList ? (row, c) => this.markOf(row, c.id) : undefined,
-      hostFix: this.h.hostList ? (id, col) => this.fixMark(id, col) : undefined,
-      hostAdd: this.h.hostList ? (id, col) => this.addHostOf(id, col) : undefined,
+      hostSuggest: (row, c, f) => this.hostSuggest(row, c, f),
+      pick: (id, col, it) => {
+        const n = this.hosts.fill(id, it.cells || []);
+        this.update();
+        if (n) this.say((it.cells || []).map((c) => `${c.col} of ${id} set to ${c.value}`).join(', '));
+        void col;
+      },
+      hostMark: (row, c) => this.markOf(row, c.id),
+      hostFix: (id, col) => this.fixMark(id, col),
       rowMenu: (id, col) => this.rowMenu(id, col),
       unavailable: (row, c) => this.unavailableText(row, c),
       sort: (col) => {
@@ -337,6 +439,7 @@ class RulesetEditor {
       this.query = { search: '', filters: [], sort: null, onlyProblems: false };
       search.value = '';
       problems.checked = false;
+      this.onlyHost = null;
       this.update();
       this.say('Search, filters and sort are reset');
     }, '', 'Clear the search, the filters and the sort');
@@ -379,7 +482,7 @@ class RulesetEditor {
       this.btn('Undo', 'undo', () => this.command('undo'), '', 'Undo in this editor (Ctrl+Z)'),
       this.btn('Redo', 'redo', () => this.command('redo'), '', 'Redo in this editor (Ctrl+Y)'),
       ...(this.h.exchange ? [this.btn('Import…', 'import', () => this.openExchange('import'), '', 'Read rows from CSV, XLSX or XLSM; previewed before anything is written'), this.btn('Export…', 'export', () => this.openExchange('export'), '', 'Write the rows as CSV, XLSX or XLSM')] : []),
-      ...(this.h.hostList ? [this.btn('Hosts…', 'hosts', () => this.open('hostlist'), '', 'Every host the rules name, with its address, and hosts to add from the model')] : []),
+      this.btn('Hosts…', 'hosts', () => this.open('hostlist'), '', 'Every host the rules name, with its address, and hosts to add from the model'),
       this.btn('Columns', 'columns', () => this.open('columns'), '', 'Which columns are shown'),
       el(d, 'span', { class: 'rs-more' }, [more, moreMenu]),
     ]);
@@ -446,8 +549,6 @@ class RulesetEditor {
     });
     this.update();
     this.syncSheetButtons();
-    if (this.h.startMessage) this.message = this.h.startMessage;
-    if (this.h.startSheet === 'hostlist' && this.h.hostList) this.open('hostlist');
     if (this.h.focusId) {
       const at = this.view.findIndex((k) => this.draft.rows[k].id === this.h.focusId);
       if (at >= 0) {
@@ -465,8 +566,11 @@ class RulesetEditor {
   }
 
   private update(grid = true): void {
-    this.hostIxCache = null;
     this.view = viewOf(this.draft, this.query);
+    if (this.onlyHost !== null) {
+      const id = hostIdentity(this.hosts.index, this.onlyHost);
+      this.view = this.view.filter((k) => this.namesHost(this.draft.rows[k], id));
+    }
     // the selection keeps only rows that still exist
     const ids = new Set(this.draft.rows.map((r) => r.id));
     for (const id of Array.from(this.selected)) if (!ids.has(id)) this.selected.delete(id);
@@ -474,7 +578,7 @@ class RulesetEditor {
     else this.grid.refresh();
     const total = this.draft.rows.length;
     const pc = this.draft.problemCounts();
-    const filtered = !!(this.query.search.trim() || this.query.filters.length || this.query.onlyProblems);
+    const filtered = !!(this.query.search.trim() || this.query.filters.length || this.query.onlyProblems || this.onlyHost !== null);
     const d = this.h.doc;
     // the title line (R2-9): the device and the ruleset once, the feature's state as a chip, the problems; the count is at the right
     this.status.textContent = '';
@@ -511,9 +615,8 @@ class RulesetEditor {
     set('redo', !ro && this.draft.canRedo);
     set('next', pc.errors > 0);
     const edits = this.edits();
-    const twinBad = this.twin ? this.twin.problemCounts().errors > this.twinErrors : false;
     set('review', edits > 0);
-    set('apply', !ro && edits > 0 && pc.errors === 0 && !twinBad);
+    set('apply', !ro && edits > 0 && pc.errors === 0);
     set('hosts', true);
     set('import', !ro);
     const apply = this.buttons.get('apply');
@@ -529,6 +632,7 @@ class RulesetEditor {
       const again = keep ? (this.h.doc.getElementById(keep) as HTMLElement | null) : null;
       if (again) again.focus();
     }
+    if (this.sheet === 'hostlist' && this.hostsPanel) this.hostsPanel.refresh();
   }
 
   private exchangeKind: 'export' | 'import' = 'export';
@@ -611,9 +715,9 @@ class RulesetEditor {
     this.drawProblem();
   }
 
-  /** the edits of the draft and, with the hosts view, of the other ruleset's */
+  /** the edits of the draft: the rows', the host list's and those of other devices' rules */
   private edits(): number {
-    return this.draft.editCount + (this.twin ? this.twin.editCount : 0);
+    return this.hosts.editCount;
   }
 
   private ids(scope: Scope): string[] {
@@ -664,22 +768,12 @@ class RulesetEditor {
         }
         return;
       }
-      case 'undo': {
-        const t = this.draft.undoTag;
-        if (this.draft.undo()) {
-          if (t && this.twin && this.twin.undoTag === t) this.twin.undo();
-          this.update();
-        }
+      case 'undo':
+        if (this.hosts.undo()) this.update();
         return;
-      }
-      case 'redo': {
-        if (this.draft.redo()) {
-          const t = this.draft.undoTag;
-          if (t && this.twin && this.twin.redoTag === t) this.twin.redo();
-          this.update();
-        }
+      case 'redo':
+        if (this.hosts.redo()) this.update();
         return;
-      }
       case 'detail':
         return this.open('detail');
     }
@@ -823,10 +917,23 @@ class RulesetEditor {
       items.push({ label: 'Duplicate the row', run: () => (at(), this.command('duplicate')) });
     }
     items.push({ label: 'Edit row…', run: () => (at(), this.open('detail')) });
-    if (!ro && this.h.hostList && (col === 's-host' || col === 'd-host')) {
+    if (!ro && (col === 's-host' || col === 'd-host')) {
       const row = this.draft.rows.find((r) => r.id === rowId);
       const m = row ? this.markFull(row, col) : null;
       if (m && m.kind === 'plain') items.push({ label: 'Add to host list', run: () => this.addHostOf(rowId, col) });
+      const shared = m && m.kind === 'shared-address' ? m.shared : undefined;
+      if (m && shared) {
+        for (const n of shared.names.filter((x) => x.name !== m.name).slice(0, 4))
+          items.push({ label: `Use ${markInvisible(n.name)} here`, run: () => {
+            this.draft.setCell(rowId, col, n.name);
+            this.update();
+            this.say(`${col} of ${rowId} set to ${n.name}`);
+          } });
+        items.push({ label: `Choose a name for ${shared.address}…`, run: () => {
+          this.showHosts();
+          if (this.hostsPanel) this.hostsPanel.showAddress(shared.key);
+        } });
+      }
     }
     if (!ro) items.push({ label: 'Delete the row…', run: () => (at(), this.command('delete')), danger: true });
     return items;
@@ -1049,7 +1156,6 @@ class RulesetEditor {
 
   /** Hosts… (ui/ruleset-hosts.ts): the same panel while the editor is open, so its filter, ticks and open devices stay. */
   private hostsSheet(body: HTMLElement, foot: HTMLElement): void {
-    if (!this.h.hostList) return;
     if (!this.hostsPanel) this.hostsPanel = new HostsPanel(this.panelHost());
     else this.hostsPanel.refresh();
     body.appendChild(this.hostsPanel.body);
@@ -1101,7 +1207,8 @@ class RulesetEditor {
     const d = this.h.doc;
     body.appendChild(el(d, 'p', {}, ['Nothing is in the model until Apply; Apply is one undo step.']));
     body.appendChild(renderPlan(d, planBetween(this.h.spec, this.draft.base, this.draft.rows), { lead: `${this.h.spec.title}:` }));
-    if (this.twin && this.twin.editCount) body.appendChild(renderPlan(d, planBetween(this.twin.spec, this.twin.base, this.twin.rows), { lead: `${this.twin.spec.title} (changed by the hosts view):` }));
+    const hosts = renderHostDiff(d, this.hosts.diff(), this.h.device);
+    if (hosts) body.appendChild(hosts);
   }
 
   private confirmSheet(body: HTMLElement, foot: HTMLElement): void {
@@ -1251,6 +1358,7 @@ class RulesetEditor {
       return false;
     }
     if (this.grid.closeMenu()) return false;
+    if (this.sheet === 'hostlist' && this.hostsPanel && this.hostsPanel.escape()) return false;
     if (this.sheet) {
       this.close();
       return false;
@@ -1284,18 +1392,21 @@ class RulesetEditor {
     }
     const edits = this.edits();
     if (!edits || this.draft.problemCounts().errors) return;
-    if (this.twin && this.twin.problemCounts().errors > this.twinErrors) return;
-    const both = !!this.twin && this.twin.editCount > 0;
-    this.h.apply(this.draft.rows.slice(), `Edit ${both ? 'the rulesets' : this.h.spec.title.toLowerCase()} of ${this.h.device} (${plural(edits, 'change')})`, both && this.twin ? this.twin.rows.slice() : undefined);
+    const why = this.h.applyAll(this.draft.rows.slice(), this.hosts, `Edit ${this.draft.editCount || !this.hosts.hostEditCount ? this.h.spec.title.toLowerCase() + ' of ' + this.h.device : 'the host list'} (${plural(edits, 'change')})`);
+    if (why) {
+      this.message = `Not applied: ${why}`;
+      this.update();
+      return this.say(this.message);
+    }
     closeDialogWith(this.root, 'applied');
   }
 }
 
 /**
  * Open the editor; resolves 'applied' (the host wrote the rows), 'cancelled' (nothing was written), 'reload' (an import wrote
- * the model: open it again) or 'reload-hosts:<message>' (the host list changed: open it again on Edit hosts with the message).
+ * the model: open it again).
  */
-export async function openRulesetEditor(h: RulesetEditorHost): Promise<'applied' | 'cancelled' | 'reload' | `reload-hosts:${string}`> {
+export async function openRulesetEditor(h: RulesetEditorHost): Promise<'applied' | 'cancelled' | 'reload'> {
   const ed = new RulesetEditor(h);
   const answer = await h.dialog({
     title: `${h.spec.title} — ${h.device}`,
@@ -1305,7 +1416,5 @@ export async function openRulesetEditor(h: RulesetEditorHost): Promise<'applied'
     focus: '.rs-cell[tabindex="0"]',
     confirmCancel: () => ed.confirmCancel(),
   });
-  // (before UX2 a host-list change came back as 'cancelled', so the editor never opened again over the new list)
-  if (answer.indexOf('reload-hosts:') === 0) return answer as `reload-hosts:${string}`;
   return answer === 'applied' ? 'applied' : answer === 'reload' ? 'reload' : 'cancelled';
 }

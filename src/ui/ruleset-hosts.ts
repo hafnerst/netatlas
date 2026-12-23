@@ -82,6 +82,10 @@ export interface HostsPanelHost {
   remove(name: string): string;
   useEverywhere(group: HostPanelGroup, name: string): string;
   keepNames(group: HostPanelGroup, main: string): string;
+  /** what `useEverywhere` would change, in words */
+  useEffect(group: HostPanelGroup, name: string): string;
+  /** the hosts Apply adds because the rules name them */
+  fromRules(): RuleHost[];
   /** show only the rules that name a host (null: every rule), and which one is shown now */
   filterRules(name: string | null): void;
   filtered(): string | null;
@@ -181,14 +185,27 @@ export class HostsPanel {
     if (k) this.focusOn(k);
   }
 
-  /** Show the group of an address ("Choose a name for 10.1.30.10…" of a cell's menu). */
-  showAddress(ip: string): void {
-    this.filter = 'problems';
-    this.search = '';
-    this.drawTools();
-    this.drawList();
-    const g = this.h.groups().find((x) => x.ip === ip);
+  /** Show the group of a shared address ("Choose a name for 10.1.30.10…" of a cell's menu). */
+  showAddress(key: string): void {
+    this.reset('problems');
+    const g = this.h.groups().find((x) => x.key === key);
     if (g) this.focusOn(`keep:${g.key}:${this.kept(g)}`);
+  }
+
+  /** Show a name that needs an address, on its field. */
+  showName(name: string): void {
+    this.reset('all');
+    this.focusOn('need:' + name);
+  }
+
+  private reset(filter: HostFilter): void {
+    this.filter = filter;
+    this.search = '';
+    this.limit = HOST_PAGE;
+    this.drawTools();
+    // (a list longer than one page: what is asked for may stand further down)
+    if (filter === 'problems') this.limit = Infinity;
+    this.drawList();
   }
 
   /** Esc: ends the row's edit first; whether it did. */
@@ -292,6 +309,10 @@ export class HostsPanel {
         this.refresh();
         this.focusOn('host:' + only);
       })]));
+    const fromRules = ro ? [] : this.h.fromRules();
+    if (fromRules.length) this.list.appendChild(el(d, 'div', { class: 'rs-hp-rules help' }, [`Apply adds ${plural(fromRules.length, 'host')} from the rules to the host list. `, this.btn('Add to the draft now', 'collect', () => {
+      if (this.done(this.h.add(this.h.fromRules()))) this.focusOn('filter:all');
+    }, '', { 'data-act': 'rs-hp-collect', title: 'Without another edit there is nothing to apply: this makes adding them an edit of its own' })]));
     const table = el(d, 'table', { class: 'rs-hl-table' }, [el(d, 'thead', {}, [el(d, 'tr', {}, ['Name', 'Address', 'Source', 'State', 'Used by', ''].map((x) => el(d, 'th', { scope: 'col', 'aria-label': x ? null : 'Actions' }, [x])))])]);
     const shown = shownRows(rows, groups, this.filter, this.search);
     let tb: HTMLElement | null = null;
@@ -423,6 +444,8 @@ export class HostsPanel {
     });
     const kids: Array<Node | null> = [el(d, 'div', { class: 'help' }, [`${g.ip} has ${g.names.length} names. Use one, or keep them if that is intended.`]), box];
     if (!ro) {
+      const what = this.h.useEffect(g, cur);
+      if (what) kids.push(el(d, 'div', { class: 'help rs-hp-effect' }, [`Use ${markInvisible(cur)} everywhere changes ${what}.`]));
       // an alias is written on a host entry: a model object has none, so another of the names carries it
       const main = g.names.find((n) => n.name === cur && n.source !== 'model') || g.names.find((n) => n.source !== 'model');
       kids.push(

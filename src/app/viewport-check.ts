@@ -11,6 +11,7 @@ import { EXAMPLES } from '../generated/examples';
 import { App } from '../ui/app';
 import { ONE_REGION_QUERY, Region } from '../ui/region-tabs';
 import { outlineStability } from './outline-check';
+import { HostDraft } from '../model/host-draft';
 import { openRulesetEditor } from '../ui/ruleset-editor';
 import { MATRIX_SPEC } from '../model/grid-columns';
 
@@ -854,7 +855,9 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
         version: 1,
         currentVersion: () => 1,
         suggest: () => [],
-        apply: () => undefined,
+        hostDraft: (r) => new HostDraft(r, [], [], { isReference: () => false, refAddresses: () => [], objects: () => [] }),
+        modelAddresses: () => ({ devices: [], networks: [], deviceIds: [], networkIds: [] }),
+        applyAll: () => null,
         dialog: (o) => app.dialog(o),
       });
       await tick(30);

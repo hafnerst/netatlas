@@ -4,6 +4,7 @@
 // paste, move, bulk with a scope preview, Esc and Cancel with a draft ask first and leave the host untouched, Apply writes once, and a
 // read-only editor edits nothing.
 import { type SelfTestContext, tick } from './context';
+import { HostDraft } from '../../model/host-draft';
 import { openRulesetEditor, type RulesetEditorHost } from '../../ui/ruleset-editor';
 import { MATRIX_SPEC } from '../../model/grid-columns';
 import type { GridRow } from '../../model/grid-draft';
@@ -37,7 +38,12 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
     version: 1,
     currentVersion: () => 1,
     suggest: (_c, f) => ['web', 'db', 'ANY'].filter((x) => x.toLowerCase().indexOf(f.toLowerCase()) >= 0).map((value) => ({ value })),
-    apply: (rows, label) => void applied.push({ rows, label }),
+    hostDraft: (r) => new HostDraft(r, [], [], { isReference: () => false, refAddresses: () => [], objects: () => [] }),
+    modelAddresses: () => ({ devices: [], networks: [], deviceIds: [], networkIds: [] }),
+    applyAll: (rows, _hosts, label) => {
+      applied.push({ rows, label });
+      return null;
+    },
     dialog: (o) => app.dialog(o),
   });
   const dlg = (): HTMLElement | null => q('#modal[open].ruleset-dialog');
