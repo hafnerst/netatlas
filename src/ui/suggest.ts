@@ -12,6 +12,8 @@ export interface Suggestion {
   value: string;
   /** a second, dimmer line: what it is ("Device", "Interface · 10.0.0.1/24") */
   detail?: string;
+  /** the value of the cell beside it that belongs to this choice (a host's address, an address's host): a pick sets both */
+  pair?: string;
 }
 
 export const SUGGEST_MAX = 50;
@@ -34,7 +36,7 @@ export class Suggest {
     private readonly host: HTMLElement,
     private readonly offer: (filter: string) => Suggestion[],
     private readonly label: string,
-    private readonly onChoose: (value: string) => void,
+    private readonly onChoose: (value: string, item: Suggestion) => void,
   ) {
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
@@ -108,7 +110,7 @@ export class Suggest {
     this.close();
     if (!it) return;
     this.input.value = it.value;
-    this.onChoose(it.value);
+    this.onChoose(it.value, it);
   }
 
   /** A key typed in the field: true when the list used it (the caller then does nothing else with it). */
