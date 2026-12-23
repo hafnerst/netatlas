@@ -129,7 +129,7 @@ test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step,
     const kinds = await page.eval(`[...document.querySelectorAll('#modal .rs-rv-row')].map((r) => r.dataset.kind).sort().join(',')`);
     assert.equal(kinds, 'changed,new', kinds);
     assert.ok(await page.eval(`!!document.querySelector('#modal .rs-rv-row[data-kind="changed"] s.rs-rv-old')`), 'the old value is struck through');
-    await page.eval(`[...document.querySelectorAll('#modal .rs-rv-bar button')].find((b) => /^Apply all/.test(b.textContent)).click(), true`);
+    await page.eval(`[...document.querySelectorAll('#modal .rs-rv-bar button')].find((b) => /^Tick all/.test(b.textContent)).click(), true`);
     await page.eval(`document.querySelector('#modal [data-act="rs-review-apply"]').click(), true`);
     await page.settle(50);
     assert.equal(await page.eval('netatlas.exportText()'), before, 'the review only changes the draft: the model is as it was');
@@ -167,10 +167,10 @@ test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step,
     await openExchange(page, 'communication_matrix', 'import');
     await importFile(page, staleFile);
     assert.equal(await page.eval(`document.querySelectorAll('#modal .rs-rv-row[data-kind="conflict"]').length`), 1, 'one conflict');
-    // Apply all never takes a conflict: the stale row stays as NetAtlas has it (nothing ticked: the button is off)
-    await page.eval(`[...document.querySelectorAll('#modal .rs-rv-bar button')].find((b) => /^Apply all/.test(b.textContent)).click(), true`);
+    // Tick all never takes a conflict: the stale row stays as NetAtlas has it (nothing ticked: the button is off)
+    await page.eval(`[...document.querySelectorAll('#modal .rs-rv-bar button')].find((b) => /^Tick all/.test(b.textContent)).click(), true`);
     assert.equal(await page.eval(`document.querySelector('#modal [data-act="rs-review-apply"]').disabled`), true, 'a conflict is not taken unless chosen');
-    // choose it: tick the stale row, then Apply to the draft, then the editor's Apply
+    // choose it: tick the stale row, then take the ticked rows into the draft, then the editor's Apply
     await page.eval(`document.querySelector('#modal .rs-rv-row[data-kind="conflict"] input[type="checkbox"]').click(), document.querySelector('#modal [data-act="rs-review-apply"]').click(), true`);
     await page.eval(`document.querySelector('#modal [data-rs="apply"]').click(), true`);
     await waitFor(page, `!document.querySelector('#modal[open]')`, 'the editor closed after Apply');

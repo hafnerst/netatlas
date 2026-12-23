@@ -24,14 +24,20 @@ export async function rulesetHostlist(ctx: SelfTestContext): Promise<void> {
   check('a rule that writes shop where the list writes SHOP is marked: a warning on the cell and a one-click Fix', fixes.length >= 1 && !!(fixes[0].closest('.rs-cell') as HTMLElement).className.match(/rs-warn/), String(fixes.length));
   check('the toolbar has few buttons: Add rule, Undo, Redo, Import, Export, Edit hosts, Columns, ⋯ (no Duplicate or Delete until rows are selected)', !!btn('insert') && /Add rule/.test(btn('insert').textContent || '') && (q('#modal .rs-selbar') as HTMLElement).hidden === true, '');
 
-  // Edit hosts: the list with the rules that use each host
+  // Edit hosts: the list with the rules that use each host (UX2: a table to read; Edit turns one row into fields, Save asks)
   btn('hosts').click();
   await tick(20);
   const row = q('#modal .rs-hostlist tr[data-host="SHOP"]') as HTMLElement | null;
-  check('Edit hosts lists SHOP with its address and the number of rules that use it', !!row && /\d+ rules?/.test((row.querySelector('.rs-hl-uses') as HTMLElement).textContent || '') && (row.querySelectorAll('input')[1] as HTMLInputElement).value === '10.1.30.10', row ? row.textContent || '' : 'no row');
-  const name = row!.querySelectorAll('input')[0] as HTMLInputElement;
+  check('Edit hosts lists SHOP with its address and the number of rules that use it', !!row && /\d+ rules?/.test((row.querySelector('.rs-hl-uses') as HTMLElement).textContent || '') && (row.querySelector('.rs-hl-ip') as HTMLElement).textContent === '10.1.30.10' && !row.querySelector('input'), row ? row.textContent || '' : 'no row');
+  check('the panel takes the editor’s body (a task of its own) and its toolbar button says it is open', (q('#modal .rs-body') as HTMLElement).getAttribute('data-sheet') === 'page' && btn('hosts').getAttribute('aria-expanded') === 'true', '');
+  (row!.querySelector('[data-act="rs-hl-edit"]') as HTMLElement).click();
+  await tick(5);
+  const editing = q('#modal .rs-hostlist tr.rs-hl-editing[data-host="SHOP"]') as HTMLElement | null;
+  check('Edit turns the row into its fields (name, address, description) with Save and Cancel, the name field focused', !!editing && editing.querySelectorAll('input').length === 3 && (editing.querySelectorAll('input')[1] as HTMLInputElement).value === '10.1.30.10' && doc.activeElement === editing.querySelector('input'), editing ? editing.textContent || '' : 'no edit row');
+  const name = editing!.querySelectorAll('input')[0] as HTMLInputElement;
   name.value = 'STORE';
-  fire(name, 'change');
+  fire(name, 'input');
+  (editing!.querySelector('[data-act="rs-hl-save"]') as HTMLElement).click();
   await tick(10);
   const ask = q('#modal .rs-hl-confirm') as HTMLElement;
   check('renaming a host that rules use asks first: "N rules use WEB1. Update them too?" with Update rules, Only the list and Cancel', !ask.hidden && /rules? use?s? SHOP\. Update them too\?/.test((ask.textContent || '').replace(/uses?/, 'use')) && all('#modal .rs-hl-confirm button').map((b) => b.textContent).join(',') === 'Update rules,Only the list,Cancel', ask.textContent || '');

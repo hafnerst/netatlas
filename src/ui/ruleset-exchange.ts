@@ -48,19 +48,24 @@ export interface ExchangeHost {
 export type ExportFormat = 'xlsx' | 'xlsm' | 'csv';
 
 /** The texts of the format choice (the README's and the manual's note on the macro say the same). */
-export const FORMAT_TEXT: { [f in ExportFormat]: { label: string; hint: string } } = {
+export const FORMAT_TEXT: { [f in ExportFormat]: { label: string; short: string; hint: string } } = {
   xlsx: {
     label: 'Excel workbook (.xlsx)',
+    short: 'Dropdowns and highlighting of problems by formulas; no macros. Recommended.',
     hint: 'Columns in groups (Source, Destination, Protocol, Decision, Extras), dropdowns for the list columns, and highlighting by formulas: empty required cells, values not in a list, fields that do not apply, and malformed IPv4 ranges, ports and ICMP values. No macros. A Legend sheet explains every column. Recommended.',
   },
   xlsm: {
     label: 'Excel workbook with NetAtlas checks (.xlsm)',
+    short: 'As .xlsx, plus a macro that checks every cell as NetAtlas does and explains each problem.',
     hint: "As .xlsx, plus NetAtlas's own validation macro: it checks every cell as NetAtlas does (IPv6 too) and explains a problem in a note. A cell right of the table says whether the macros run. Excel blocks the macros of a downloaded file: right-click the file, Properties, tick Unblock, then open it and click Enable Content. If you don't want to run macros, use .xlsx (the highlighting, without the explanations) or CSV.",
   },
-  csv: { label: 'CSV (.csv)', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated. No checks in the file; NetAtlas checks every cell on import.' },
+  csv: { label: 'CSV (.csv)', short: 'Only the values; NetAtlas checks every cell when you import it.', hint: 'Only the values: one row per rule, the columns in contract order, UTF-8 with a byte order mark, comma-separated. No checks in the file; NetAtlas checks every cell on import.' },
 };
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
+
+/** The ruleset's name in a sentence ("the communication matrix", "the NAT rules"): never the YAML key (R2-5). */
+export const kindTitle = (kind: RulesetKind): string => (kind === 'nat_rules' ? 'the NAT rules' : 'the communication matrix');
 
 /** The file name of an export: device, ruleset, "selection" when it is one. */
 export function exportName(device: string, kind: RulesetKind, format: ExportFormat, selection: boolean): string {
@@ -146,31 +151,41 @@ export function toRulePlan(plan: ImportPlan, problems: Map<number, string>): Rul
 function exportPanel(h: ExchangeHost, selectedIds: string[], close: (result: 'reload' | 'done', message?: string) => void): HTMLElement {
   const d = h.doc;
   const msg = el(d, 'p', { class: 'rs-exchange-msg', role: 'status' });
+  // each format in one line; the full texts in a disclosure (R2-5)
   const radios = (Object.keys(FORMAT_TEXT) as ExportFormat[]).map((f, i) =>
     el(d, 'label', { class: 'rs-exchange-opt' }, [
       el(d, 'input', { type: 'radio', name: 'rs-export-format', value: f, ...(i === 0 ? { checked: '' } : {}) }),
       ' ',
       el(d, 'span', { class: 'rs-exchange-label' }, [FORMAT_TEXT[f].label]),
-      el(d, 'span', { class: 'hint' }, [FORMAT_TEXT[f].hint]),
+      el(d, 'span', { class: 'hint' }, [FORMAT_TEXT[f].short]),
     ]),
   );
-  const scope = el(d, 'label', { class: 'rs-exchange-opt' }, [
-    el(d, 'input', { type: 'checkbox', name: 'rs-export-selection', ...(selectedIds.length ? {} : { disabled: '' }) }),
-    ` Only the ${plural(selectedIds.length, 'selected row')} (marked as a selection in the file: importing it updates those rows and never replaces the ruleset)`,
+  const more = el(d, 'details', { class: 'rs-exchange-more' }, [
+    el(d, 'summary', {}, ['What each format checks']),
+    ...(Object.keys(FORMAT_TEXT) as ExportFormat[]).map((f) => el(d, 'p', { class: 'hint' }, [el(d, 'strong', {}, [FORMAT_TEXT[f].label + ': ']), FORMAT_TEXT[f].hint])),
   ]);
+  // the selection only when rows are selected: an option that cannot apply is not offered
+  const scope = selectedIds.length
+    ? el(d, 'label', { class: 'rs-exchange-opt' }, [
+        el(d, 'input', { type: 'checkbox', name: 'rs-export-selection' }),
+        ` Only the ${plural(selectedIds.length, 'selected row')} (marked as a selection in the file: importing it updates those rows and never replaces the ruleset)`,
+      ])
+    : el(d, 'p', { class: 'hint' }, ['All rows. To export only some, select them in the table first.']);
   const go = el(d, 'button', { type: 'button', class: 'primary', 'data-act': 'rs-export-go' }, ['Download']);
-  const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': 'Export the ruleset' }, [
-    el(d, 'h3', {}, [`Export ${h.kind} of ${h.device}`]),
+  const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': `Export ${kindTitle(h.kind)} of ${h.device}` }, [
     el(d, 'fieldset', {}, [el(d, 'legend', {}, ['Format'])].concat(radios)),
+    more,
     scope,
-    el(d, 'p', { class: 'hint' }, ['The file holds the rows as they are in the model; changes not yet applied in the editor are not in it. The last column, netatlas-id, is filled by NetAtlas: you never need to fill it, leave it blank for new rows.']),
-    el(d, 'div', { class: 'rs-exchange-actions' }, [go]),
+    el(d, 'p', { class: 'hint' }, ['The file holds the rows as they are in the model; changes not yet applied in the editor are not in it. NetAtlas fills the last column, netatlas-id: leave it blank for new rows.']),
     msg,
+    // (the editor moves the actions into its panel's footer, which stays in sight)
+    el(d, 'div', { class: 'rs-exchange-actions' }, [go]),
   ]);
   go.addEventListener('click', () => {
     const checked = box.querySelector('input[name="rs-export-format"]:checked') as HTMLInputElement | null;
     const f = (checked ? checked.value : 'xlsx') as ExportFormat;
-    const only = !!(box.querySelector('input[name="rs-export-selection"]') as HTMLInputElement).checked;
+    const selBox = box.querySelector('input[name="rs-export-selection"]') as HTMLInputElement | null;
+    const only = !!(selBox && selBox.checked);
     const r = exportFile(h, f, only ? selectedIds : null);
     if ('error' in r) {
       msg.textContent = r.error;
@@ -189,10 +204,9 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
   const msg = el(d, 'p', { class: 'rs-exchange-msg', role: 'status', 'aria-live': 'polite' });
   const planBox = el(d, 'div', { class: 'rs-exchange-plan' });
   const input = el(d, 'input', { type: 'file', accept: '.csv,.xlsx,.xlsm,text/csv', 'aria-label': 'The file to import', 'data-act': 'rs-import-file', ...(h.readOnly ? { disabled: '' } : {}) }) as HTMLInputElement;
-  const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': 'Import into the ruleset' }, [
-    el(d, 'h3', {}, [`Import ${h.kind} of ${h.device}`]),
+  const box = el(d, 'section', { class: 'rs-exchange', 'aria-label': `Import into ${kindTitle(h.kind)} of ${h.device}` }, [
     el(d, 'p', { class: 'hint' }, [
-      `A CSV, .xlsx or .xlsm file with this ruleset's columns, in any order (a workbook may have NetAtlas's column groups in row 1). Rows are matched by netatlas-id where the file has it, otherwise by what the rule matches (addresses, ports, protocol, direction, interfaces, filter group). You never need to fill netatlas-id, or have that column at all. You see what changes before anything is written; importing is one undo step.`,
+      `A CSV, .xlsx or .xlsm file with the columns of ${kindTitle(h.kind)}, in any order (a workbook may have NetAtlas's column groups in row 1). A row is matched by its id where the file has one (the column netatlas-id, which Export fills, or a column named id), otherwise by what the rule matches (addresses, ports, protocol, direction, interfaces, filter group). You never need an id column. You review every row before anything goes into the draft.`,
     ]),
     h.readOnly ? el(d, 'p', { class: 'rs-readonly' }, [`Import is off: ${h.readOnly}.`]) : null,
     input,
@@ -277,7 +291,7 @@ function importPanel(h: ExchangeHost, close: (result: 'reload' | 'done', message
     msg.textContent = notes.join(' ');
     if (h.review) {
       h.review(r.table, notes);
-      close('done', 'Review the rows of the file in the table: tick what to take, then Apply to the draft.');
+      close('done', 'Review the rows of the file: tick what to take, then Take the ticked rows into the draft.');
       return;
     }
     show(planRulesetImport(h.device, h.rows(), r.table), problems);

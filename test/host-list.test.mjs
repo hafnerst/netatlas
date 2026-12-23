@@ -162,3 +162,17 @@ test('suggestions from the model (hostname or id, each address; listed ones left
   assert.deepEqual(H.hostFromCell('communication_matrix', { 'd-host': 'X', 'd-ip': 'ANY' }, 'd-host'), { name: 'X', ip: '' });
   assert.equal(H.hostFromCell('communication_matrix', { 'd-host': 'any' }, 'd-host'), null);
 });
+
+test('ModelDoc.addHosts: several hosts as ONE undo step, all or none (Edit hosts: Add from the model)', () => {
+  const d = docOf(BASE(LIST, ROWS));
+  const start = d.exportText();
+  assert.equal(d.addHosts([{ name: 'edge1', ip: '10.0.0.1' }, { name: 'edge1-Gi0/1', ip: '10.1.10.2' }]), 2);
+  assert.deepEqual(d.hosts().map((h) => h.name), ['WEB01', 'Mail', 'edge1', 'edge1-Gi0/1']);
+  d.undo();
+  assert.equal(d.exportText(), start, 'one undo step');
+  assert.equal(d.addHosts([{ name: 'a', ip: '10.9.0.1' }, { name: 'web01', ip: '10.9.0.2' }]), 0, 'a name the list has (ignoring case): nothing added');
+  assert.equal(d.addHosts([{ name: 'a', ip: '10.9.0.1' }, { name: 'A', ip: '10.9.0.2' }]), 0, 'two of the same name: nothing added');
+  assert.equal(d.addHosts([{ name: 'a', ip: 'nope' }]), 0);
+  assert.equal(d.addHosts([]), 0);
+  assert.equal(d.exportText(), start);
+});
