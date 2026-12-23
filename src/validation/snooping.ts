@@ -4,8 +4,8 @@
  * `disabled`. Only switches have it; a VLAN may be chosen once. A choice
  * for a VLAN none of the switch's ports carries is a warning (it does
  * nothing). A switched VLAN without a choice is reported by the consistency
- * check `snooping-not-configured` (an error there, not a format error: the
- * model still loads and draws).
+ * check `snooping-not-configured` (a warning there: the switch's own default
+ * decides, which the model does not know).
  */
 import { Device, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { SNOOPING_KEY, SnoopingRange, hasSnooping, switchedVlans } from '../model/snooping';
@@ -20,7 +20,7 @@ export function readSnooping(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Dev
   const node = n.value;
   const path = `${dpath}.${SNOOPING_KEY}`;
   if (!hasSnooping(dev)) {
-    c.error(node, path, `${SNOOPING_KEY} is a switch's setting (IGMP / MLD snooping per VLAN); "${dev.id}" is ${deviceTypeLabel(dev.type) ? 'a ' + deviceTypeLabel(dev.type) : 'not a switch'} — delete it`);
+    c.error(node, path, dev.unmanaged ? `"${dev.id}" is an unmanaged switch: it snoops nothing and floods multicast — delete ${SNOOPING_KEY}` : `${SNOOPING_KEY} is a switch's setting (IGMP / MLD snooping per VLAN); "${dev.id}" is ${deviceTypeLabel(dev.type) ? 'a ' + deviceTypeLabel(dev.type) : 'not a switch'} — delete it`);
     return undefined;
   }
   const map = r.map(node, path);

@@ -87,6 +87,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'tunnel-underlay': M('missing', 'Give the tunnel an underlay that reaches its destination (a route, a relation it runs over).', 'The tunnel has no way to its far end in the model.'),
   'vrf-name-case': M('risk', 'Write the VRF name the same way everywhere (VRF names are case-sensitive).'),
   'relation-vrf-mismatch': M('contradiction', 'Put the relation’s endpoints in the same VRF, or correct the endpoints.'),
+  'unmanaged-loop': M('risk', 'Remove a cable of the loop, or replace a switch on it with a managed one (spanning tree).', 'A broadcast storm: the first broadcast circulates until the loop is broken, and the segment is unusable.'),
   'snooping-not-configured': M('missing', 'Say for the VLAN whether IGMP/MLD snooping is enabled (igmp_mld_snooping).'),
   'multicast-no-querier': M('missing', 'Add a querier for the VLAN (a router running IGMP/PIM, or a snooping querier).', 'Snooping switches age the memberships out: receivers lose the stream.'),
   'multicast-no-rp': M('missing', 'Name the rendezvous point for PIM sparse mode.', 'Sources and receivers don’t meet: no shared tree.'),

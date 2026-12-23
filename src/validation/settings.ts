@@ -433,7 +433,7 @@ function readIfaceSettings(r: Reader, c: Ctx, m: YMap, path: string, model: Mode
   const pn = get(m, 'profiles');
   const sn = get(m, 'settings');
   if (!cls && (!isNull(pn) || !isNull(sn))) {
-    c.error((pn || sn) as YNode, path + '.settings', `${dev.id} is no router, switch or firewall: the settings catalog applies to those only`);
+    c.error((pn || sn) as YNode, path + '.settings', dev.unmanaged ? `${dev.id} is an unmanaged switch: it has no configuration — delete its ports' profiles and settings` : `${dev.id} is no router, switch or firewall: the settings catalog applies to those only`);
     return;
   }
   const profiles = idList(r, c, pn, path + '.profiles', (id) => model.portProfiles.some((p) => p.id === id), 'port profile', SETTINGS_LIMITS.profilesPerObject);
@@ -462,7 +462,7 @@ export function readDeviceSettings(r: Reader, c: Ctx, top: YMap, model: Model): 
     const sn = get(n, 'settings');
     const un = get(n, 'users');
     if (!cls) {
-      if (!isNull(pn) || !isNull(sn) || !isNull(un)) c.error((pn || sn || un) as YNode, path, `${id} is no router, switch or firewall: profiles, settings and users apply to those only`);
+      if (!isNull(pn) || !isNull(sn) || !isNull(un)) c.error((pn || sn || un) as YNode, path, dev.unmanaged ? `${id} is an unmanaged switch: it has no configuration — delete its profiles, settings and users` : `${id} is no router, switch or firewall: profiles, settings and users apply to those only`);
     } else {
       const profiles = idList(r, c, pn, path + '.profiles', (x) => model.configProfiles.some((p) => p.id === x), 'device profile', SETTINGS_LIMITS.profilesPerObject);
       if (profiles) dev.profiles = profiles;

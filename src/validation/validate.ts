@@ -20,6 +20,7 @@ import { readMulticast } from './multicast';
 import { SimBlock, checkObjectBlocks, readDeviceSimulation, readLinkSimulation, readSimBlock } from './simulation';
 import { NetServiceNodes, checkNetServices, readAddressList, readNetServices } from './netservices';
 import { readVlanRanges, vlanTextOf } from './vlans';
+import { UNMANAGED_PORT_KEYS } from '../model/unmanaged';
 import { checkSnoopingVlans, readSnooping } from './snooping';
 import { VirtNodes, checkVirtual, isGuestType, readGuestFields, readVirtIface, readVirtServices } from './virtual';
 import { Ctx, DEFAULT_MODEL_LIMITS, ID_RE, IFACE_RE, Issue, ModelLimits, Reader, TooManyErrors, endpointHint, get, isNull, kindOf, scalarText, suggest } from './reader';
@@ -366,12 +367,23 @@ function build(root: YNode | null, c: Ctx): Model | null {
     if (layer3 !== undefined && !l3Type) {
       c.error(l3Node as YNode, dpath + '.layer3', `layer3 is for switches and VMs (a switch or a VM routes with layer3: true); "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dtype) || dtype}`}, whose layer follows from its type`);
     }
+    // unmanaged: a switch without an IP stack, configuration or VLANs (a VLAN-unaware learning bridge); never with layer3
+    const umNode = get(m, 'unmanaged');
+    const unmanagedV = r.bool(umNode, dpath + '.unmanaged');
+    const unmanaged = unmanagedV === true && dtype === 'switch';
+    if (unmanagedV !== undefined && dtype !== 'switch') {
+      c.error(umNode as YNode, dpath + '.unmanaged', `unmanaged is for switches; "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dtype) || dtype}`}: delete "unmanaged"`);
+    }
+    if (unmanaged && layer3 === true) {
+      c.error(l3Node as YNode, dpath + '.layer3', `"${id}" is an unmanaged switch: it routes nothing — delete "layer3" or "unmanaged"`);
+    }
     const dev: Device = {
       id,
       label: r.field(m, 'label', dpath, L.maxLabel) || id,
       hostname: readHostname(r, c, m, dpath),
       type: dtype,
-      layer3: l3Type && layer3 === true ? true : undefined,
+      layer3: l3Type && layer3 === true && !unmanaged ? true : undefined,
+      unmanaged: unmanaged ? true : undefined,
       simulation: undefined,
       group: group !== undefined && groupMap.has(group) ? group : undefined,
       tier,
@@ -750,6 +762,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       portNodes.set(k, { node: ifaceNodes.get(k) as YMap, path: ifacePaths.get(k) as string });
     }
     portRules(c, dev, portNodes, memberOf);
+    if (dev.unmanaged) unmanagedRules(c, m, dpath, dev, portNodes);
     checkSnoopingVlans(c, m, dpath, dev);
     if (isLayer2Switch(dev)) layer2SwitchRules(c, m, dpath, dev);
     for (const s of dev.services) {
@@ -1568,6 +1581,36 @@ function portRules(c: Ctx, dev: Device, nodes: Map<string, { node: YMap; path: s
     if (capabilities(dev).switchFeatures && !configured(g)) c.error(a.node, a.path + '.vlans', `aggregate "${g.id}" of switch "${dev.id}" needs its VLANs (its members ${g.members.join(', ')} take them): one VLAN (access) or several (a trunk)${dev.layer3 ? ', or "routed: true"' : ''}`, { key: 'vlans' });
     if (g.vlans.length && (g.addresses.length || g.dhcp)) c.error(get(a.node, g.dhcp ? 'ipv4' : 'ip') as YNode, `${a.path}.${g.dhcp ? 'ipv4' : 'ip'}`, `aggregate "${g.id}" is a switch port (VLANs ${vlanTextOf(g.vlans)}): it has no address of its own — put it on the VLAN interface of its VLAN`);
   }
+}
+
+/**
+ * An unmanaged switch (`unmanaged: true`): what it can't have that no other rule refuses — VLANs and addresses on its
+ * ports and their configuration, logical interfaces, services, DNS. (Routes, protocols, policy, rulesets, snooping,
+ * settings, profiles, users and management are refused by their own rules, from its capabilities.)
+ */
+/** Refused by rules of their own: the VLAN rules (native, routed) and validation/settings.ts. */
+const OWN_PORT_RULES = ['native', 'routed', 'profiles', 'settings'];
+function unmanagedRules(c: Ctx, m: YMap, dpath: string, dev: Device, nodes: Map<string, { node: YMap; path: string }>): void {
+  const who = `"${dev.id}" is an unmanaged switch`;
+  for (const i of dev.interfaces) {
+    const a = nodes.get(ifaceKey(dev.id, i.id));
+    if (!a || !a.node) continue;
+    for (const k of UNMANAGED_PORT_KEYS) {
+      if (OWN_PORT_RULES.indexOf(k) >= 0) continue;
+      const n = get(a.node, k);
+      if (isNull(n)) continue;
+      const why = k === 'vlans' ? 'it is not VLAN-aware (a frame leaves as it came: untagged, or with its tag)' : k === 'admin_state' ? 'it has no configuration: its ports are always up' : 'its ports have no IP configuration';
+      c.error(n as YNode, `${a.path}.${k}`, `${who}: ${why} — delete "${k}" on ${i.id}`);
+    }
+  }
+  const one = (k: string, why: string): void => {
+    const n = get(m, k);
+    if (!isNull(n)) c.error(n as YNode, `${dpath}.${k}`, `${who}: ${why} — delete "${k}"`);
+  };
+  one('logical_interfaces', 'it has no VLAN interfaces, aggregates, loopbacks or tunnels');
+  one('services', 'it runs no services');
+  one('dns_names', 'it has no address to name');
+  one('dns_servers', 'it asks no DNS server');
 }
 
 /**
