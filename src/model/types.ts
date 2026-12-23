@@ -4,6 +4,7 @@ import type { ServiceRegistry } from './services';
 import type { RoutingPolicy } from './routing-policy';
 import type { NetPolicy } from './net-policy';
 import type { RulesetRow } from './ruleset';
+import type { RuleHost } from './host-list';
 
 import type { Experiment } from './experiments';
 import type { SavedView } from './views';
@@ -1208,6 +1209,8 @@ export interface Model {
   portProfiles: SettingsProfile[];
   customSettings: CustomSettingDef[];
   roles: CustomRole[];
+  /** the host list (`hosts:`, model/host-list.ts): named addresses the rules of every device share */
+  hosts: RuleHost[];
   /** saved architecture expectations (analysis data: checked, never change the network objects) */
   expectations: Expectation[];
   /** saved experiments (`experiments:`, model/experiments.ts) */

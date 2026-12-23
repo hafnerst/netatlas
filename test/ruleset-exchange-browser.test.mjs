@@ -162,10 +162,15 @@ test('export CSV/XLSX/XLSM and import through the ruleset editor: one undo step,
     const changed = await page.eval('netatlas.exportText()');
     await openExchange(page, 'communication_matrix', 'import');
     await importFile(page, staleFile);
+    assert.match(await page.eval(`document.querySelector('#modal .rs-exchange-plan').textContent`), /1 conflict/);
+    // Import (Apply all) never takes a conflict: the stale row stays as NetAtlas has it
     await page.eval(`document.querySelector('#modal [data-act="rs-import-apply"]').click(), true`);
-    await page.settle(50);
-    assert.match(await page.eval(`document.querySelector('#modal .rs-exchange-msg').textContent`), /conflict \(stale\)/);
-    assert.equal(await page.eval('netatlas.exportText()'), changed, 'a conflict writes nothing');
+    await waitFor(page, `!!document.querySelector('#modal[open] .rs-grid') && !document.querySelector('#modal .rs-exchange')`, 'the editor reopened');
+    assert.equal((await modelRows(page, 'communication_matrix'))[target].description, 'changed in NetAtlas', 'a conflict is not taken unless chosen');
+    await closeEditor(page);
+    assert.equal(await page.eval('netatlas.exportText()'), changed, 'nothing written');
+    await openExchange(page, 'communication_matrix', 'import');
+    await importFile(page, staleFile);
     await page.eval(`document.querySelector('#modal .rs-exchange-plan input[data-id]').click(), document.querySelector('#modal [data-act="rs-import-apply"]').click(), true`);
     await waitFor(page, `!!document.querySelector('#modal[open] .rs-grid') && !document.querySelector('#modal .rs-exchange')`, 'the editor reopened');
     const taken = await modelRows(page, 'communication_matrix');

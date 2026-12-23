@@ -12,7 +12,7 @@ import type { Model } from './types';
 /** keys of the model itself that are no network facts (`showAttrs`: which attrs the diagram draws) */
 const TOP_SKIP = new Set(['layout', 'index', 'services', 'showAttrs']);
 /** keys of the model that are left out while empty (added after the fingerprints were pinned: a model without them keeps its fingerprint) */
-const EMPTY_SKIP = new Set(['configProfiles', 'portProfiles', 'customSettings', 'roles']);
+const EMPTY_SKIP = new Set(['configProfiles', 'portProfiles', 'customSettings', 'roles', 'hosts']);
 const cache = new WeakMap<Model, string>();
 
 /** A short identity of a model's fingerprint (two FNV-1a hashes, 16 hex digits): what an export names the model by. */
