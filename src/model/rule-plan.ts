@@ -1,6 +1,6 @@
 /**
  * A plan of what a set of rows would become: every row added, changed, removed, moved, unchanged or in conflict, with the
- * fields' before → after. DOM-free and shared: the ruleset editor's Review and the hosts view show one, and the rule
+ * fields' before → after. DOM-free and shared: the ruleset editor's Review shows one, and the rule
  * import's preview (CSV / XLSX) builds the same plan from the imported rows against the current ones, drawn with
  * `ui/plan-view.ts`. Rows are matched by id; the order of `after` is the order that would be written.
  */
