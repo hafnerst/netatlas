@@ -10,11 +10,13 @@
  * (IFERROR, SUMPRODUCT, SUBSTITUTE, MID, FIND, REPT, TEXT, ROW). The contract's verdict (model/ruleset.ts
  * parseCidrCell, parsePortsCell, parsePortCell, parseIpv4Cell, parseIcmpCell) is the reference: check:office
  * evaluates these formulas on the shared vectors in LibreOffice, and test/sheet-formulas.test.mjs pins their text.
+ * `icmpCodeBad` is the one rule across cells: an ICMP code that doesn't fit its type.
  * Not checked by formula (the macro's and the import's job): the groups of an IPv6 address, host bits, lengths over
  * the contract's limits.
  *
  * DOM-free.
  */
+import { ICMPV6_SHARED_CODES, ICMP_TYPES } from './icmp-types';
 
 /** TRIM of the cell (spreadsheet TRIM also folds inner runs of spaces: the contract's cellText does not, so such a cell is flagged by the other checks, never passed here). */
 const trimmed = (x: string): string => `TRIM(${x})`;
@@ -94,6 +96,28 @@ export function portBad(x: string): string {
 export function icmpBad(x: string): string {
   const t = trimmed(x);
   return `IF(OR(LEN(${t})=0,UPPER(${t})="ANY"),FALSE,NOT(IFERROR(AND(TEXT(--${t},"0")=${t},--${t}>=0,--${t}<=255),FALSE)))`;
+}
+
+/** The ICMP types and codes as "|type:code|…|" (model/icmp-types.ts): one string constant (Excel keeps at most 255 characters). */
+export const ICMP_PAIRS = '|' + ICMP_TYPES.map((t) => t.codes.map((c) => `${t.type}:${c.code}`).join('|')).join('|') + '|';
+if (ICMP_PAIRS.length > 255) throw new Error('sheet-formulas: the ICMP code table is longer than an Excel string constant');
+
+/**
+ * An ICMP row's code that doesn't fit its type (model/ruleset.ts icmpCodeFit): with p-type ICMP, a numeric code of good
+ * grammar needs a numeric type and must be one of that type's codes; with the type ANY or empty only ANY. A type
+ * not in the table takes any code; ICMPv6's shared numbers take their codes too. `code`, `type` and `ptype` are cell
+ * references of the same row. TRUE: bad.
+ */
+export function icmpCodeBad(code: string, type: string, ptype: string): string {
+  const c = trimmed(code);
+  const t = trimmed(type);
+  const missing = (needle: string): string => `ISERROR(FIND(${needle},"${ICMP_PAIRS}"))`;
+  const has = (needle: string): string => `NOT(${missing(needle)})`;
+  const v6 = Object.keys(ICMPV6_SHARED_CODES).map((n) => `IFERROR(AND(${t}="${n}",--${c}<=${ICMPV6_SHARED_CODES[Number(n)]}),FALSE)`);
+  const numeric = `AND(LEN(${c})>0,UPPER(${c})<>"ANY",NOT(${icmpBad(code)}))`;
+  const noType = `OR(LEN(${t})=0,UPPER(${t})="ANY")`;
+  const notOfType = `AND(${[has(`"|"&${t}&":"`), missing(`"|"&${t}&":"&${c}&"|"`)].concat(v6.map((x) => `NOT(${x})`)).join(',')})`;
+  return `IF(UPPER(TRIM(${ptype}))<>"ICMP",FALSE,AND(${numeric},OR(${noType},${notOfType})))`;
 }
 
 /** What each grammar kind of the contract is checked by (kinds not listed have no formula check). */

@@ -143,6 +143,78 @@ test('a malformed id cell (a warning of the reader) falls through to the key; a 
   assert.ok(plan.applicable);
 });
 
+// Q2 (REQ-UX2): the editor calls the column "id"; a file with that header is matched by id first (tier 1 without a baseline)
+const aliasFile = (rows) => {
+  const exp = S.rulesetTable({ kind, device: 'edge1', rows });
+  return { header: ['id'].concat(exp.header.slice(0, -1)), rows: exp.rows.map((r, k) => [rows[k].id].concat(r.slice(0, -1))) };
+};
+
+test('Q2: a column named exactly "id" is the row id: matched by id, never stale (no baseline), ids sorted apart still caught', () => {
+  const rows = edge1().commMatrix;
+  const f = aliasFile(rows);
+  const t = csvOf(f.header, f.rows);
+  assert.equal(t.scope, null, 'no scope: like a file without netatlas-id');
+  assert.deepEqual(t.rows[0].id, { id: rows[0].id, hash: null });
+  const same = IP.planRulesetImport('edge1', rows, t);
+  assert.deepEqual(same.entries.map((e) => [e.kind, e.by, e.id]), rows.map((r) => ['unchanged', 'id', r.id]));
+  assert.equal(same.scope, 'none');
+  // a row edited in the file, while its rule changed in the model too: an update by id (there is no baseline to call it stale)
+  const dp = f.header.indexOf('d-port');
+  const edited = f.rows.map((r) => r.slice());
+  edited[0][dp] = '8443';
+  const now = rows.map((r, k) => (k === 0 ? { ...r, Comment: 'changed in the model' } : r));
+  const plan = IP.planRulesetImport('edge1', now, csvOf(f.header, edited));
+  assert.equal(plan.entries[0].kind, 'changed');
+  assert.equal(plan.entries[0].by, 'id');
+  assert.deepEqual(plan.entries[0].diffs.map((d) => [d.column, d.after]), [['d-port', '8443'], ['Comment', rows[0].Comment || '']]);
+  // the twins cm-3 / cm-4 (one key) swapped under their ids: id-moved by content, as with netatlas-id
+  const swapped = f.rows.map((r) => r.slice());
+  [swapped[2][0], swapped[3][0]] = [swapped[3][0], swapped[2][0]];
+  const sw = IP.planRulesetImport('edge1', rows, csvOf(f.header, swapped));
+  assert.deepEqual(sw.entries.slice(2, 4).map((e) => e.reason), ['id-moved', 'id-moved']);
+  // the id checks: unknown, duplicate
+  const other = f.rows.map((r) => r.slice());
+  other[0][0] = 'cm-999';
+  other[2][0] = other[1][0];
+  const o = IP.planRulesetImport('edge1', rows, csvOf(f.header, other));
+  assert.deepEqual(o.entries.slice(0, 3).map((e) => e.reason), ['unknown-id', 'duplicate-id', 'duplicate-id']);
+});
+
+test('Q2: a cell of the "id" column that is no row id of the ruleset warns and the row is matched by its content', () => {
+  const rows = edge1().commMatrix;
+  const f = aliasFile(rows);
+  const file = f.rows.map((r) => r.slice());
+  file[0][0] = 'r1';
+  file[1][0] = 'nat-1';
+  file[2][0] = '';
+  const t = csvOf(f.header, file);
+  assert.deepEqual(t.rows[0].problems.map((p) => [p.column, p.severity, p.message]), [['id', 'warning', '"id" holds no row id of the communication matrix (cm-1, cm-2 …). The row is matched by its content instead.']]);
+  assert.equal(t.rows[0].problems[0].value, 'r1', 'the cell is the value, never quoted in the message');
+  assert.ok('error' in t.rows[1].id);
+  assert.deepEqual(t.rows[2].id, { blank: true });
+  const plan = IP.planRulesetImport('edge1', rows, t);
+  assert.deepEqual(plan.entries.slice(0, 2).map((e) => [e.kind, e.by, e.id]), [['unchanged', 'key', rows[0].id], ['unchanged', 'key', rows[1].id]]);
+  assert.ok(plan.applicable);
+  // NAT rules: the same column
+  const m = model(example('edge-router.yaml'));
+  const dev = m.devices.find((d) => d.natRules && d.natRules.length);
+  const nexp = S.rulesetTable({ kind: 'nat_rules', device: dev.id, rows: dev.natRules });
+  const nt = S.importRulesetCsv('nat_rules', C.csvFile(['id'].concat(nexp.header.slice(0, -1)), nexp.rows.map((r, k) => [dev.natRules[k].id].concat(r.slice(0, -1)))));
+  assert.deepEqual(IP.planRulesetImport(dev.id, dev.natRules, nt).entries.map((e) => [e.kind, e.by]), dev.natRules.map(() => ['unchanged', 'id']));
+});
+
+test('Q2 / R2-6: the header messages: both id columns, a mis-spelt "ID", any other unknown column (by the ruleset\'s name)', () => {
+  const ids = RS.COLUMNS[kind].map((c) => c.id);
+  const err = (h) => S.importRulesetCsv(kind, h.join(',') + '\n').error;
+  assert.equal(err(['id'].concat(ids, ['netatlas-id'])), 'The header has both "netatlas-id" and "id": keep one of them (Export writes "netatlas-id").');
+  assert.equal(err(['id'].concat(ids, ['id'])), 'The header has two "id" columns.');
+  assert.equal(err(['ID'].concat(ids)), 'The column "ID" must be written "id" (the row\'s id) or "netatlas-id" (as Export writes it).');
+  assert.equal(err(['row'].concat(ids)), 'The column "row" is not a column of the communication matrix: rename it to one of its columns, or delete it. For row ids use "netatlas-id" (Export fills it) or "id".');
+  assert.match(S.importRulesetCsv('nat_rules', ['x'].concat(RS.COLUMNS.nat_rules.map((c) => c.id)).join(',') + '\n').error, /not a column of the NAT rules:/);
+  // the header of the editor (id first, then the columns) imports
+  assert.equal(err(['id'].concat(ids)), undefined);
+});
+
 test('the bulk actions touch exactly their classes; a selection has no rules "not in the file"', () => {
   const rows = edge1().commMatrix;
   const exp = S.rulesetTable({ kind, device: 'edge1', rows });

@@ -19,6 +19,7 @@ const I = load('model/sheet-ids.js');
 const L = load('model/sheet-look.js');
 const S = load('model/ruleset-sheets.js');
 const RS = load('model/ruleset.js');
+const F = load('model/sheet-formulas.js');
 const G = load('model/column-groups.js');
 const csv = load('model/csv.js');
 const V = load('model/vba-project.js');
@@ -616,8 +617,11 @@ test('an import maps variant headers, reports cell problems with places, and ref
   assert.match(S.importRulesetCsv('communication_matrix', ids.filter((h) => h !== 'Comment').join(',') + '\n').error, /lacks the column Comment/);
   assert.match(S.importRulesetCsv('communication_matrix', ids.concat(['s-ip']).join(',') + '\n').error, /appears twice/);
   assert.match(S.importRulesetCsv('communication_matrix', ids.map((h) => (h === 'Comment' ? 'comment' : h)).join(',') + '\n').error, /must be written "Comment"/);
-  assert.match(S.importRulesetCsv('communication_matrix', ids.concat(['extra']).join(',') + '\n').error, /not one of communication_matrix's/);
-  assert.match(S.importRulesetCsv('communication_matrix', ids.concat(['netatlas-id full r1 nat_rules']).join(',') + '\n').error, /holds nat_rules/);
+  // (R2-6: the ruleset by its name, never its YAML key, and what to do)
+  const extra = S.importRulesetCsv('communication_matrix', ids.concat(['extra']).join(',') + '\n').error;
+  assert.match(extra, /^The column "extra" is not a column of the communication matrix: rename it to one of its columns, or delete it\. For row ids use "netatlas-id" \(Export fills it\) or "id"\.$/);
+  assert.doesNotMatch(extra, /communication_matrix/);
+  assert.match(S.importRulesetCsv('communication_matrix', ids.concat(['netatlas-id full r1 nat_rules']).join(',') + '\n').error, /^The file holds the NAT rules, not the communication matrix\.$/);
   // an id of the wrong kind, a malformed id cell
   const idRow = (cell) => S.importRulesetCsv('communication_matrix', [ids.concat(['netatlas-id full r1 communication_matrix']).join(','), ids.map((h) => ROWS[0][h] || '').map((v) => `"${v.replace(/"/g, '""')}"`).concat([cell]).join(',')].join('\n')).rows[0];
   assert.ok(idRow('nat-1@00000000').problems.some((p) => p.column === 'netatlas-id'));
@@ -1199,6 +1203,7 @@ test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the cod
   const lists = Object.fromEntries(cols.filter((c) => c.kind === 'enum').map((c) => [S.definesName(c.id), [...c.values]]));
   const base = { 's-host': 'web', 's-ip': '10.0.0.0/24', 's-port': 'ANY', 'd-host': 'db', 'd-ip': '10.0.1.5/32', 'd-port': 'ANY', dir: 'UNI', action: 'ACCEPT', ingress: 'inside', egress: 'outside', priority: '', bandwith: '', 'max-latency': '', Comment: '' };
   let pairs = 0;
+  let fits = 0;
   for (const p of ['ICMP', 'icmp', 'IPV6', 'TCP', 'UDP', 'IPV4']) {
     for (const t of ['', '8', '43', '0', 'ANY']) {
       for (const code of ['', '0', '4', 'ANY']) {
@@ -1211,7 +1216,12 @@ test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the cod
           const x = letter(id);
           // the grammar formulas (IF(...), model/sheet-formulas.ts) are not this evaluator's: check:office evaluates them in LibreOffice
           const flagged = warnings.filter((w) => w.sqref.startsWith(x + S.SHEET_ROWS.data + ':') && !w.formula.startsWith('IF(')).some((w) => evalSheetFormula(w.formula, cells, lists));
-          const contract = problems.some((pr) => pr.column === id);
+          // (the code that doesn't fit its type is a rule across cells whose formula is an IF(...) too: check:office
+          // section 4b evaluates it in LibreOffice on every vector; here it must be present on the column)
+          const fit = id === 'p-option-code' ? RS.icmpCodeFit(row) : '';
+          const contract = problems.some((pr) => pr.column === id && !(fit && pr.message === `${id}: ${fit}`));
+          if (fit) assert.ok(warnings.some((w) => w.sqref.startsWith(x + S.SHEET_ROWS.data + ':') && w.formula === F.icmpCodeBad(`${x}${S.SHEET_ROWS.data}`, `$${letter('p-option-type')}${S.SHEET_ROWS.data}`, `$${letter('p-type')}${S.SHEET_ROWS.data}`)), 'the ICMP code formula is on p-option-code');
+          if (fit) fits++;
           assert.equal(flagged, contract, `${id} with p-type ${p}, p-option-type "${t}", p-option-code "${code}": workbook ${flagged}, contract ${contract} (${problems.filter((pr) => pr.column === id).map((pr) => pr.message).join('; ')})`);
           pairs++;
         }
@@ -1219,4 +1229,5 @@ test('the workbook warnings of p-option-* (ICMP; IPV6 extension headers, the cod
     }
   }
   assert.equal(pairs, 6 * 5 * 4 * 2);
+  assert.ok(fits >= 6, `rows whose code doesn't fit its type: ${fits}`);
 });

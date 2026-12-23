@@ -271,6 +271,13 @@ async function main() {
         ['s-ip', 5, '10.9.0.0/16', 'none', null],
         ['d-port', 5, '443', 'none', null],
         ['action', 6, 'accept', 'none', null],
+        // the ICMP code follows its type, read from the row (model/ruleset.ts icmpCodeFit)
+        ['p-type', 7, 'ICMP', 'none', null],
+        ['p-option-type', 7, '8', 'none', null],
+        ['p-option-code', 7, '3', 'error', /no code of ICMP type 8/],
+        ['p-type', 8, 'icmp', 'none', null],
+        ['p-option-type', 8, '3', 'none', null],
+        ['p-option-code', 8, '3', 'none', null],
       ],
       nat_rules: [
         ['nat-ip', 2, '203.0.113.0/24', 'error', /IPv4 address/],
@@ -363,7 +370,7 @@ async function main() {
     const cells = rows.map((r, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t xml:space="preserve">${esc(r.value)}</t></is></c><c r="B${i + 1}"><f>${esc(F.GRAMMAR_FORMULA[r.kind]('A' + (i + 1)))}</f></c></row>`);
     const enc = (t) => new TextEncoder().encode(t);
     const H = '<?xml version="1.0" encoding="UTF-8"?>';
-    const zip = Z.zipFiles([
+    const sheetZip = (cells) => Z.zipFiles([
       { name: '[Content_Types].xml', data: enc(H + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>') },
       { name: '_rels/.rels', data: enc(H + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') },
       { name: 'xl/workbook.xml', data: enc(H + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="t" sheetId="1" r:id="rId1"/></sheets></workbook>') },
@@ -372,7 +379,7 @@ async function main() {
     ]);
     const fdir = join(dir, 'formulas');
     mkdirSync(fdir, { recursive: true });
-    writeFileSync(join(fdir, 'f.xlsx'), zip);
+    writeFileSync(join(fdir, 'f.xlsx'), sheetZip(cells));
     const r = await office(['--convert-to', 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true', '--outdir', fdir, join(fdir, 'f.xlsx')]);
     const csvPath = join(fdir, 'f.csv');
     check('the grammar formulas calculate in LibreOffice', !r.timeout && existsSync(csvPath), r.timeout ? 'timed out' : '');
@@ -394,6 +401,40 @@ async function main() {
       });
       check(`the grammar formulas agree with the contract on ${rows.length} cells (the shared vectors and more)`, wrong.length === 0 && rows.length >= 180, wrong.slice(0, 5).join('; ') || `${rows.length} cells`);
       note(`the IPv6 check is light: ${light} cell(s) the contract refuses (group counts) pass the formula, the macro and the import catch them`);
+    }
+
+    // 4b. the one rule across cells: an ICMP code that doesn't fit its type (sheet-formulas.ts icmpCodeBad), on every
+    //     shared vector of p-option-code with its p-type and p-option-type, against model/ruleset.ts icmpCodeFit
+    const fit = [];
+    const fseen = new Set();
+    for (const v of vectors) {
+      if (v.kind !== 'communication_matrix' || v.column !== 'p-option-code') continue;
+      const k = [v.ptype, v.optype || '', v.value].join('\u0000');
+      if (fseen.has(k)) continue;
+      fseen.add(k);
+      fit.push({ ptype: v.ptype, optype: v.optype || '', value: v.value });
+    }
+    for (const [ptype, optype, value] of [['ICMP', '8', '0'], ['ICMP', '8', '3'], ['ICMP', ' 3 ', '13'], ['ICMP', '3', '16'], ['ICMP', '43', '4'], ['ICMP', '43', '5'], ['ICMP', '4', '10'], ['ICMP', '4', '11'], ['ICMP', '250', '99'], ['ICMP', 'ANY', '0'], ['ICMP', '', '0'], ['TCP', '', '3'], ['ICMP', '3', '1e1'], ['ICMP', '3', '+1']])
+      fit.push({ ptype, optype, value });
+    const t = (r, c, v) => `<c r="${c}${r}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+    const fcells = fit.map((x, i) => `<row r="${i + 1}">${t(i + 1, 'A', x.ptype)}${t(i + 1, 'B', x.optype)}${t(i + 1, 'C', x.value)}<c r="D${i + 1}"><f>${esc(F.icmpCodeBad('C' + (i + 1), 'B' + (i + 1), 'A' + (i + 1)))}</f></c></row>`);
+    writeFileSync(join(fdir, 'g.xlsx'), sheetZip(fcells));
+    const r2 = await office(['--convert-to', 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true', '--outdir', fdir, join(fdir, 'g.xlsx')]);
+    const gPath = join(fdir, 'g.csv');
+    if (!existsSync(gPath)) check('the ICMP code formula calculates in LibreOffice', false, r2.timeout ? 'timed out' : 'no output');
+    else {
+      const lines = readFileSync(gPath, 'utf8').split('\n');
+      const wrong = [];
+      let bad = 0;
+      fit.forEach((x, i) => {
+        const got = (lines[i] || '').split(',').pop().trim().replace(/"/g, '').toUpperCase();
+        const row = { id: 'cm-1', 'p-type': x.ptype, 'p-option-type': x.optype, 'p-option-code': x.value };
+        const contractBad = RS.icmpCodeFit(row) !== '';
+        if (contractBad) bad++;
+        if ((got === 'TRUE' || got === 'FALSE') && (got === 'TRUE') === contractBad) return;
+        wrong.push(`${x.ptype}/${x.optype}/"${x.value}": formula ${got || '?'}, contract ${contractBad ? 'refuses' : 'accepts'}`);
+      });
+      check(`the ICMP code formula agrees with the contract on ${fit.length} rows (${bad} refused)`, wrong.length === 0 && fit.length >= 150 && bad >= 40, wrong.slice(0, 5).join('; ') || `${fit.length} rows`);
     }
   }
 

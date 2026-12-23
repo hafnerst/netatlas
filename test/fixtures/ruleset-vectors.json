@@ -2445,7 +2445,7 @@
   "value": "0",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 0 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2453,7 +2453,7 @@
   "value": "8",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 8 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2461,7 +2461,7 @@
   "value": "255",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 255 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2533,7 +2533,7 @@
   "value": " 8 ",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 8 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2541,7 +2541,7 @@
   "value": "8 ",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 8 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2573,7 +2573,7 @@
   "value": "0",
   "ptype": "icmp",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 0 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2581,7 +2581,7 @@
   "value": "8",
   "ptype": "icmp",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 8 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2589,7 +2589,7 @@
   "value": "255",
   "ptype": "icmp",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 255 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2661,7 +2661,7 @@
   "value": " 8 ",
   "ptype": "icmp",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 8 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -2669,7 +2669,7 @@
   "value": "8 ",
   "ptype": "icmp",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 8 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -3493,7 +3493,7 @@
   "value": "0",
   "ptype": "ICMP",
   "nattype": "",
-  "expect": ""
+  "expect": "E|p-option-code: 0 needs a p-option-type: choose the type first, or write ANY"
  },
  {
   "kind": "communication_matrix",
@@ -3659,6 +3659,1788 @@
   "ptype": "",
   "nattype": "",
   "optype": "8",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 1 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 3 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 4 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 10 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 11 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 15 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 0 (Echo reply): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "0",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 3 (Destination unreachable): it has the codes 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 3 (Destination unreachable): it has the codes 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": "E|p-option-code: 11 is no code of ICMP type 4 (Source quench (deprecated)): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": "E|p-option-code: 15 is no code of ICMP type 4 (Source quench (deprecated)): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 4 (Source quench (deprecated)): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 4 (Source quench (deprecated)): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "4",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: 4 is no code of ICMP type 5 (Redirect): it has the codes 0, 1, 2, 3, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: 10 is no code of ICMP type 5 (Redirect): it has the codes 0, 1, 2, 3, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: 11 is no code of ICMP type 5 (Redirect): it has the codes 0, 1, 2, 3, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: 15 is no code of ICMP type 5 (Redirect): it has the codes 0, 1, 2, 3, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 5 (Redirect): it has the codes 0, 1, 2, 3, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 5 (Redirect): it has the codes 0, 1, 2, 3, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "5",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: 1 is no code of ICMP type 9 (Router advertisement): it has the codes 0, 16, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: 3 is no code of ICMP type 9 (Router advertisement): it has the codes 0, 16, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: 4 is no code of ICMP type 9 (Router advertisement): it has the codes 0, 16, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: 10 is no code of ICMP type 9 (Router advertisement): it has the codes 0, 16, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: 11 is no code of ICMP type 9 (Router advertisement): it has the codes 0, 16, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: 15 is no code of ICMP type 9 (Router advertisement): it has the codes 0, 16, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 9 (Router advertisement): it has the codes 0, 16, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "9",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: 3 is no code of ICMP type 11 (Time exceeded): it has the codes 0, 1, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: 4 is no code of ICMP type 11 (Time exceeded): it has the codes 0, 1, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: 10 is no code of ICMP type 11 (Time exceeded): it has the codes 0, 1, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: 11 is no code of ICMP type 11 (Time exceeded): it has the codes 0, 1, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: 15 is no code of ICMP type 11 (Time exceeded): it has the codes 0, 1, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 11 (Time exceeded): it has the codes 0, 1, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 11 (Time exceeded): it has the codes 0, 1, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "11",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: 3 is no code of ICMP type 12 (Parameter problem): it has the codes 0, 1, 2, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: 4 is no code of ICMP type 12 (Parameter problem): it has the codes 0, 1, 2, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: 10 is no code of ICMP type 12 (Parameter problem): it has the codes 0, 1, 2, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: 11 is no code of ICMP type 12 (Parameter problem): it has the codes 0, 1, 2, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: 15 is no code of ICMP type 12 (Parameter problem): it has the codes 0, 1, 2, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 12 (Parameter problem): it has the codes 0, 1, 2, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 12 (Parameter problem): it has the codes 0, 1, 2, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "12",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: 10 is no code of ICMP type 43 (Extended echo reply): it has the codes 0, 1, 2, 3, 4, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: 11 is no code of ICMP type 43 (Extended echo reply): it has the codes 0, 1, 2, 3, 4, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: 15 is no code of ICMP type 43 (Extended echo reply): it has the codes 0, 1, 2, 3, 4, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 43 (Extended echo reply): it has the codes 0, 1, 2, 3, 4, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 43 (Extended echo reply): it has the codes 0, 1, 2, 3, 4, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "43",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "200",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 0 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 1 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 3 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 4 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 10 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 11 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 15 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 16 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: 255 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "ANY",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 0 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 1 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 3 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 4 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 10 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 11 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 15 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 16 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: 255 is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "any",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": "E|p-option-code: 16 is no code of ICMP type 3 (Destination unreachable): it has the codes 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": "E|p-option-code: 255 is no code of ICMP type 3 (Destination unreachable): it has the codes 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": " 3 ",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "03",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "x",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "1",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "4",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "10",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "11",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "15",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "16",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "255",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "ANY",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": "W|p-option-code is empty: fill it in (an empty field is never ANY; the row isn't evaluated until it is)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "03",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": "E|p-option-code: \"03\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "x",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "256",
+  "expect": "E|p-option-code: \"x\" is no ICMP value (ANY or 0\u2013255)"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "3",
+  "ptype": "icmp",
+  "nattype": "",
+  "optype": "8",
+  "expect": "E|p-option-code: 3 is no code of ICMP type 8 (Echo request): it has only code 0, or write ANY"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": "0",
+  "ptype": "icmp",
+  "nattype": "",
+  "optype": "8",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-option-code",
+  "value": " 3 ",
+  "ptype": "ICMP",
+  "nattype": "",
+  "optype": "3",
   "expect": ""
  },
  {
@@ -7132,6 +8914,262 @@
   "ptype": "",
   "nattype": "",
   "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": " cm-12 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-0",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-01",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-1x",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "CM-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "nat-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "nat-7",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-1@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-999999999999999",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "cm-9999999999999999",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "r1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "id",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the communication matrix (cm-1, cm-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "  ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": " cm-12 ",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-0",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-01",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-1x",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "CM-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "nat-1",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "nat-7",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-1@0123abcd",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-999999999999999",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "cm-9999999999999999",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "r1",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
+ },
+ {
+  "kind": "nat_rules",
+  "column": "id",
+  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "ptype": "",
+  "nattype": "",
+  "expect": "W|\"id\" holds no row id of the NAT rules (nat-1, nat-2 \u2026)."
  },
  {
   "kind": "any",

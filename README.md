@@ -457,7 +457,10 @@ changed in NetAtlas since the export; without it (or with a damaged cell, which
 only warns), a row is matched to the rule with the same addresses, ports,
 protocol, direction, interfaces and filter group, and a row that fits several
 rules is left for you to decide. The columns may be in any order; a workbook's
-header is row 1, or row 2 under NetAtlas's column groups. An import deletes a
+header is row 1, or row 2 under NetAtlas's column groups. A column named `id`
+(as the editor calls it) is read as the rows' ids too: rows are matched by it
+first, without noticing changes made in NetAtlas since (the review shows every
+changed cell). An import deletes a
 rule that is not in the file only when you choose so; **Replace all** is a
 separate, confirmed choice. A file with an error, or a formula in a cell,
 imports nothing.
