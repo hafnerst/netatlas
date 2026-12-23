@@ -5,6 +5,7 @@ import type { RoutingPolicy } from './routing-policy';
 import type { NetPolicy } from './net-policy';
 import type { RulesetRow } from './ruleset';
 import type { RuleHost } from './host-list';
+import type { VpnParams } from './vpn-params';
 
 import type { Experiment } from './experiments';
 import type { SavedView } from './views';
@@ -570,6 +571,8 @@ export interface VpnService {
   pool?: string;
   /** the networks behind it that the tunnels reach (network ids or prefixes) */
   protected: string[];
+  /** the configuration parameters of its technology (`wireguard:` / `ipsec:`, model/vpn-params.ts); absent when not written */
+  params?: VpnParams;
   line: number;
 }
 

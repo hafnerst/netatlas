@@ -38,7 +38,12 @@ export const SCHEMA = {
   /** two ports a device passes traffic between: an entry of `port_pairs` */
   portPair: ['a', 'b', 'direction', 'copy'],
   /** a VPN gateway's VPN gateway function (`services.vpn`) */
-  vpn: ['operation', 'technology', 'tunnels', 'listener', 'pool', 'protected'],
+  vpn: ['operation', 'technology', 'tunnels', 'listener', 'pool', 'protected', 'wireguard', 'ipsec'],
+  /** its configuration parameters (model/vpn-params.ts): WireGuard's, IPsec's, and a peer of each */
+  vpnWireguard: ['private_key', 'address', 'listen_port', 'peers'],
+  vpnWireguardPeer: ['name', 'public_key', 'preshared_key', 'endpoint', 'allowed_ips', 'keepalive'],
+  vpnIpsec: ['peers'],
+  vpnIpsecPeer: ['name', 'tunnel', 'ike_version', 'local', 'remote', 'auth', 'psk', 'certificate', 'local_subnets', 'remote_subnets', 'encryption', 'integrity', 'dh_group', 'ike_lifetime', 'ipsec_lifetime'],
   /** a Security gateway's Domain separation (`services.separation`) */
   separation: ['implementation', 'domains', 'directions', 'rules', 'profiles', 'simulation'],
   /** a security domain: an entry of `services.separation.domains` */

@@ -33,7 +33,9 @@ import { compareNames } from '../model/order';
 import { SERVICES, SvcDef, SvcParam, SvcValues } from '../model/service-registry';
 import { ParamDef, ServiceDef, paramsAt } from '../model/services';
 import { autoIpv6 } from '../model/ipv6';
-import type { Device, Interface, Model, Route, ServiceConfig } from '../model/types';
+import type { Device, Interface, Model, Route, ServiceConfig, VpnService } from '../model/types';
+import { VpnParam, VpnValues, WIREGUARD_PARAMS, vpnMissing, vpnPeerName, vpnPeerParams, vpnTunnelAddress } from '../model/vpn-params';
+import { isSecretRef } from '../model/secret-ref';
 
 /** The version of the document format (`schema_version`). */
 export const DEVICE_CONFIG_VERSION = 1;
@@ -224,6 +226,14 @@ function routeEntry(r: Route): DcObj {
   ]);
 }
 
+/** Prefixes as text in address order; what is no prefix (a network's id) last, by name. */
+function comparePrefixText(a: string, b: string): number {
+  const pa = parsePrefix(a);
+  const pb = parsePrefix(b);
+  if (pa && pb) return pa.version - pb.version || comparePrefix(pa, pb) || compareNames(a, b);
+  return pa ? -1 : pb ? 1 : compareNames(a, b);
+}
+
 function compareRoutes(a: Route, b: Route): number {
   const va = a.vrf || '';
   const vb = b.vrf || '';
@@ -273,6 +283,46 @@ function genericService(def: SvcDef, inst: { values: SvcValues; lists: { [k: str
     if (!rows) continue;
     e.push([l.key, rows.map((row) => obj(l.params.map((p) => param(p, row, `services.${def.id}.${l.key}`)).filter((x): x is [string, DcValue] => !!x)))]);
   }
+  return obj(e);
+}
+
+/**
+ * A device's VPN: its operation, technology, tunnels and protected networks (as prefixes), and the parameters of its
+ * technology. A secret is written only as its reference; what a configuration needs and the model does not state is in
+ * `not_stated`, never filled in.
+ */
+function vpnConfig(model: Model, dev: Device, notRep: DcFinding[]): DcObj {
+  const v = dev.vpn as VpnService;
+  const e: Array<[string, DcValue | undefined]> = [['operation', v.operation], ['technology', v.technology]];
+  if (v.tunnels.length) e.push(['tunnels', v.tunnels.slice().sort(compareNames)]);
+  e.push(['listener', v.listener], ['pool', v.pool]);
+  if (v.protected.length) {
+    const nets = v.protected.map((x) => {
+      const n = model.index.networks.get(x);
+      return n && n.cidr ? n.cidr : x;
+    });
+    e.push(['protected', Array.from(new Set(nets)).sort(comparePrefixText)]);
+  }
+  const missing: string[] = [];
+  const ps = v.params;
+  const values = (defs: readonly VpnParam[], vals: VpnValues): Array<[string, DcValue]> => {
+    const out: Array<[string, DcValue]> = [];
+    for (const d of defs) {
+      const x = vals.get(d.key);
+      // validation keeps no secret written as text; checked again here, so the export never writes one
+      if (x === undefined || (d.type === 'secret' && !isSecretRef(String(x)))) continue;
+      out.push([d.key, d.key === 'ike_version' || d.key === 'dh_group' ? Number(x) : Array.isArray(x) ? x.slice().sort(comparePrefixText) : x]);
+    }
+    return out;
+  };
+  if (ps) {
+    const own = values(WIREGUARD_PARAMS, ps.own);
+    if (ps.peers.length) own.push(['peers', ps.peers.map((p) => obj(values(vpnPeerParams(ps.block), p)))]);
+    e.push([ps.block, obj(own)]);
+    for (const m of vpnMissing(ps, v.operation, vpnTunnelAddress(dev))) missing.push(`${ps.block}.${m.peer === undefined ? '' : `peers.${vpnPeerName(ps.peers[m.peer], m.peer)}.`}${m.key}`);
+  } else if (v.technology === 'wireguard' || v.technology === 'ipsec') missing.push(v.technology);
+  else notRep.push({ what: 'services.vpn', why: `the model holds no configuration parameters for ${v.technology || 'this VPN'}: its keys, ciphers and peers are not in the document` });
+  if (missing.length) e.push(['not_stated', missing]);
   return obj(e);
 }
 
@@ -404,7 +454,7 @@ export function buildDeviceConfig(model: Model, deviceId: string, opts: DeviceCo
     }
   }
   netServices(model, dev, svc);
-  if (dev.vpn) notRep.push({ what: 'services.vpn', why: 'a VPN gateway’s tunnels and protected networks are not part of the document yet' });
+  if (dev.vpn) svc.push(['vpn', vpnConfig(model, dev, notRep)]);
   if (dev.wireless) notRep.push({ what: 'services.wireless', why: 'Wi-Fi networks are not part of the document yet (a passphrase is a secret and is never exported)' });
   if (dev.hypervisor) notRep.push({ what: 'services.hypervisor', why: 'virtualization is not part of the document' });
   if (dev.containerEngine) notRep.push({ what: 'services.container_engine', why: 'virtualization is not part of the document' });
