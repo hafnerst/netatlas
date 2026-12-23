@@ -1775,7 +1775,10 @@ export class Editor {
     const dnsc = this.dnsClientGroup(base);
     if (dnsc) dnsKids.push(dnsc);
     const svcKids: Array<HTMLElement | null> = svcs ? this.partKids(svcs) : [];
-    svcKids.unshift(appl('vpn'), ...appliance.filter((x) => /^svc-/.test(x.getAttribute('data-group') || '')));
+    // built-in functions first; a VPN that is on with the services in use, one that is off after them
+    const vpn = appl('vpn');
+    const vpnOff = !!vpn && vpn.classList.contains('vpn-off');
+    svcKids.unshift(vpnOff ? null : vpn, ...appliance.filter((x) => /^svc-/.test(x.getAttribute('data-group') || '')));
     if (dnsKids.length && !unmanaged) {
       // one DNS card: this device's names, the resolvers it asks and, while it runs a DNS server, its zones
       const server = svcs ? (svcs.querySelector('[data-svc-card="dns"]') as HTMLElement | null) : null;
@@ -1792,6 +1795,10 @@ export class Editor {
       // before Add service…, after the services in use
       const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
       svcKids.splice(add < 0 ? svcKids.length : add, 0, card);
+    }
+    if (vpnOff) {
+      const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
+      svcKids.splice(add < 0 ? svcKids.length : add, 0, vpn);
     }
     if (svcKids.some((x) => !!x)) cats.appendChild(this.category({ key: 'netservices', title: 'Services', kids: svcKids, summary: this.servicesSummary(index, !!natg), info: 'The services this device runs, active ones first; add or remove one here. DNS: this device’s own names and the resolvers it asks.' }));
     // ---- ACL / firewall policy, with its main toggle
