@@ -434,6 +434,11 @@ relations:
   # relation-vrf-mismatch: VRF red at r1, VRF blue at r2
   - {id: bfd-vrf, protocol: bfd, endpoints: ["r1:e7", "r2:e7"], over: l-vrf}
 
+hosts:
+  - {name: WEB01, ip: 10.0.99.10}                             # host-address-shared: WEB01 and SHOP are one address
+  - {name: SHOP, ip: 10.0.99.10/32}
+  - {name: MAIL01, ip: 10.0.99.20, aliases: [mail, smtp]}     # two more names of one host, kept on purpose: not reported
+
 # a model can switch checks off or change their severity
 checks:
   duplicate-mac: info

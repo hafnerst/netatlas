@@ -39,6 +39,10 @@ export class Draft {
   /** the device the rows belong to, for the reference checks (interfaces, zones, groups, hosts); none: the cells alone */
   ctx: RulesetDeviceCtx | null;
   private memo = new WeakMap<GridRow, RowProblem[]>();
+  /** the host marks of a host draft (model/host-draft.ts): they depend on every row, so they are kept per host index */
+  private marks: { index(): object; problems(r: GridRow): RowProblem[] } | null = null;
+  private marked = new WeakMap<GridRow, RowProblem[]>();
+  private markedFor: object | null = null;
 
   constructor(
     readonly spec: RulesetSpec,
@@ -280,8 +284,30 @@ export class Draft {
 
   // ------------------------------------------------------------- problems
 
-  /** All problems of a row (cached per row object: rows are immutable). */
+  /** Take the host cells' problems from a host draft instead of the context's own check. */
+  useHostMarks(marks: { index(): object; problems(r: GridRow): RowProblem[] }): void {
+    this.marks = marks;
+    if (this.ctx) this.ctx = { ...this.ctx, hostProblems: undefined };
+    this.memo = new WeakMap();
+  }
+  /** All problems of a row (cached per row object: rows are immutable; the host marks also per host index). */
   problemsOf(r: GridRow): RowProblem[] {
+    const own = this.ownProblems(r);
+    if (!this.marks) return own;
+    const ix = this.marks.index();
+    if (ix !== this.markedFor) {
+      this.marked = new WeakMap();
+      this.markedFor = ix;
+    }
+    let all = this.marked.get(r);
+    if (!all) {
+      const host = this.marks.problems(r);
+      all = host.length ? own.concat(host) : own;
+      this.marked.set(r, all);
+    }
+    return all;
+  }
+  private ownProblems(r: GridRow): RowProblem[] {
     let p = this.memo.get(r);
     if (!p) {
       p = problemsOfRow(this.spec, r.id, r.cells, this.ctx);

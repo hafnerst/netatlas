@@ -50,8 +50,9 @@ import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
 import { openRulesetEditor } from './ruleset-editor';
 import { exchangePanel } from './ruleset-exchange';
 import { MATRIX_SPEC, NAT_SPEC, RulesetSpec } from '../model/grid-columns';
+import { HostDraft } from '../model/host-draft';
 import { HostRowList } from '../model/host-list';
-import { addressOwners, hostRefOf, hostSuggestions, rulesetCtx } from '../model/ruleset-ctx';
+import { addressOwners, hostModelInfo, hostRefOf, hostSuggestions, rulesetCtx } from '../model/ruleset-ctx';
 import { GridRow } from '../model/grid-draft';
 import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
@@ -3172,6 +3173,19 @@ export class App {
           }
         },
         suggestions: () => hostSuggestions(model),
+      },
+      hostDraft: (rules) => new HostDraft(rules, md.hosts(), md.otherRulesets(path), hostModelInfo(model)),
+      applyAll: (out, hd, label) => {
+        const r = hd.result();
+        try {
+          const why = md.applyRuleset({ path, rows: out.map(toEntries), hosts: r.hosts, others: r.others }, label);
+          if (why) return why;
+        } catch (e) {
+          this.refusedEdit(e);
+          return 'The model refused the change';
+        }
+        this.afterEdit();
+        return null;
       },
       startSheet: again ? again.sheet : undefined,
       startMessage: again ? again.message : undefined,

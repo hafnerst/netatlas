@@ -3,6 +3,7 @@
  * zones and filter groups, and what a host name in a row (`s-host`, `d-host`) refers to. One definition for validation,
  * the editors and the device configuration export.
  */
+import type { HostModelInfo } from './host-draft';
 import { HostIndex, HostRowList, hostIndex, hostProblems } from './host-list';
 import { parseAddress } from './ip';
 import type { RulesetDeviceCtx, HostRef } from './ruleset';
@@ -48,6 +49,28 @@ export function modelRowLists(model: Model): HostRowList[] {
   return out;
 }
 
+/** The addresses of a model reference as the host index takes them: a device's or interface's, or a network's prefix. */
+export function refAddressesOf(model: Model, text: string): string[] {
+  const r = hostRefOf(model, text);
+  if (!r) return [];
+  return r.kind === 'network' ? (r.cidr ? [r.cidr] : []) : (r.addresses || []).slice();
+}
+
+/** The devices and networks a host cell can name, each with its addresses: suggestions while typing (host-list.ts hostChoices). */
+export function modelHostObjects(model: Model): Array<{ name: string; addresses: string[] }> {
+  return model.devices.map((d) => d.id).concat(model.networks.map((n) => n.id)).map((name) => ({ name, addresses: refAddressesOf(model, name) }));
+}
+
+/** What a ruleset editor's host draft (model/host-draft.ts) asks the model. */
+export function hostModelInfo(model: Model): HostModelInfo {
+  let objects: ReturnType<typeof modelHostObjects> | null = null;
+  return {
+    isReference: (t) => hostRefOf(model, t) !== null,
+    refAddresses: (t) => refAddressesOf(model, t),
+    objects: () => objects || (objects = modelHostObjects(model)),
+  };
+}
+
 const hostIndexes = new WeakMap<Model, HostIndex>();
 
 /**
@@ -56,10 +79,10 @@ const hostIndexes = new WeakMap<Model, HostIndex>();
  * place of the device's).
  */
 export function modelHostIndex(model: Model, lists?: readonly HostRowList[]): HostIndex {
-  if (lists) return hostIndex(model.hosts || [], lists, (t) => hostRefOf(model, t) !== null);
+  if (lists) return hostIndex(model.hosts || [], lists, (t) => hostRefOf(model, t) !== null, (t) => refAddressesOf(model, t));
   let ix = hostIndexes.get(model);
   if (!ix) {
-    ix = hostIndex(model.hosts || [], modelRowLists(model), (t) => hostRefOf(model, t) !== null);
+    ix = hostIndex(model.hosts || [], modelRowLists(model), (t) => hostRefOf(model, t) !== null, (t) => refAddressesOf(model, t));
     hostIndexes.set(model, ix);
   }
   return ix;
