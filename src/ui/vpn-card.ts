@@ -135,7 +135,7 @@ function peerCard(h: VpnCardHost, list: Path, k: number, b: VpnBlock, o: VpnCard
   const where = b === 'wireguard' ? h.text(pp.concat('endpoint')) : h.text(pp.concat('tunnel')) || h.text(pp.concat('remote'));
   const card = el(d, 'details', { class: 'card', 'data-card': J(pp), 'data-vpn-peer': String(k) }, [
     el(d, 'summary', {}, [
-      el(d, 'span', { class: 'card-title' }, [where ? `${name} · ${where}` : name]),
+      el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [where ? `${name} · ${where}` : name]),
       el(d, 'button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Delete', 'aria-label': `Delete ${name}` }, ['×']),
     ]),
     ...h.issues(pp),
@@ -193,7 +193,7 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   if (!on) {
     return el(d, 'section', { class: 'card vpn-card vpn-off', 'data-group': 'vpn' }, [
       el(d, 'div', { class: 'vpn-line' }, [
-        el(d, 'span', { class: 'card-title' }, [name]),
+        el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [name]),
         el(d, 'span', { class: 'help small' }, [o.builtIn ? '' : 'Not in the configuration']),
         el(d, 'button', { type: 'button', class: 'feat-tog small', role: 'switch', 'aria-checked': 'false', 'aria-label': `${name} on ${o.device}: off`, 'data-act': 'add-block', 'data-p': J(o.path), 'data-what': 'VPN' }, [knob, 'Off']),
       ]),
@@ -223,7 +223,7 @@ export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   const sum = [label(techs, tech), label(VPN_OPERATIONS, op)].filter((x) => !!x).join(' · ');
   const card = el(d, 'details', { class: 'card svc-fold vpn-card', 'data-group': 'vpn', 'data-card': 'grp|vpn' }, [
     el(d, 'summary', {}, [
-      el(d, 'span', { class: 'card-title' }, [sum ? `${name} · ${sum}` : name]),
+      el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [sum ? `${name} · ${sum}` : name]),
       o.builtIn
         ? el(d, 'span', { class: 'help small' }, ['built in'])
         : el(d, 'button', { type: 'button', class: 'feat-tog small on', role: 'switch', 'aria-checked': 'true', 'aria-label': `${name} on ${o.device}: on`, 'data-act': 'remove-service', 'data-svc': 'vpn', 'data-index': String(o.devIndex), title: 'Turn the VPN off: its configuration is removed (Ctrl+Z brings it back)' }, [knob, 'On']),

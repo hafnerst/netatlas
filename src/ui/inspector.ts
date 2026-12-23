@@ -1178,7 +1178,7 @@ export class Editor {
       else if (!PROTO_RE.test(normalizeProtocol(p))) out.protocol = `“${p}” is not a protocol name: use letters, digits and _ . + -`;
       else if (model && dr.ends.some((e) => !!e.device && this.isL2Switch(e.device)) && relationNeedsLayer3(protocolBase(model.protocols, normalizeProtocol(p)), lookupProtocol(model.protocols, p).category)) {
         const l2 = dr.ends.filter((e) => this.isL2Switch(e.device)).map((e) => e.device);
-        out.protocol = `${p} requires Layer 3: ${l2.join(' and ')} ${l2.length === 1 ? 'is a Layer 2 switch' : 'are Layer 2 switches'} (tick Supports Layer 3 in ${l2.length === 1 ? 'its' : 'their'} Edit tab first).`;
+        out.protocol = `${p} requires Layer 3: ${l2.join(' and ')} ${l2.length === 1 ? 'is a Layer 2 switch' : 'are Layer 2 switches'} (make ${l2.length === 1 ? 'it a Layer 3 switch in its' : 'them Layer 3 switches in their'} Edit tab first).`;
       } else if (model && dr.ends.every((e) => !!e.device)) {
         const dup = duplicateRelation(model, dr.ends, { protocol: p, label: v.label, direction: v.direction === 'unidirectional' ? 'unidirectional' : 'bidirectional' });
         if (dup) out.ends = `The same relation already exists (“${dup.id}”: same endpoints, protocol, label and direction). Give this one another label or direction, or cancel.`;
@@ -2430,7 +2430,7 @@ export class Editor {
     }
     if (!this.capsAt(devIndex).routingProtocols) {
       if (!enabled.length && !doc.get(base.concat('router_id'))) return null;
-      kids.push(this.e('p', { class: 'field-err' }, [`Only Layer 3+ devices (${ROUTING_PROTOCOL_TYPES.map((t) => deviceTypeInText(t)).join(', ')}; a switch or VM with Supports Layer 3; a System that is a Layer 3 forwarder) run routing protocols. Remove ${enabled.length ? 'them' : 'the router ID'}, or change what the device is.`]));
+      kids.push(this.e('p', { class: 'field-err' }, [`Only Layer 3+ devices (${ROUTING_PROTOCOL_TYPES.map((t) => deviceTypeInText(t)).join(', ')}; a Layer 3 switch; a VM with Supports Layer 3; a System that is a Layer 3 forwarder) run routing protocols. Remove ${enabled.length ? 'them' : 'the router ID'}, or change what the device is.`]));
       for (const id of enabled) kids.push(this.e('div', { class: 'svc-row' }, [this.e('span', {}, [label(id)]), this.disableButton(devIndex, devId, id, label(id))]));
       if (doc.get(base.concat('router_id'))) kids.push(this.textField(base.concat('router_id'), 'Router ID', 'device'));
       return this.group('Protocols in use', kids, 'protocols');
@@ -6766,7 +6766,7 @@ export class Editor {
     if (!this.endpointNeedsLayer3(p)) return '';
     const l2 = this.deviceIds().filter((id) => this.isL2Switch(id));
     if (!l2.length) return '';
-    return `Not offered: ${l2.join(', ')} (Layer 2 switch${l2.length === 1 ? '' : 'es'}; this protocol requires Layer 3 — tick Supports Layer 3 on the switch first).`;
+    return `Not offered: ${l2.join(', ')} (Layer 2 switch${l2.length === 1 ? '' : 'es'}; this protocol requires Layer 3 — make it a Layer 3 switch first).`;
   }
 
   private overField(p: Path, label: string, order: string, selfIndex: number): HTMLElement {
@@ -7161,7 +7161,7 @@ export class Editor {
         const di = Number(target.getAttribute('data-index'));
         // a Layer 2 switch offers its protocols disabled only: a value that still arrives (a script, a stale form) changes nothing
         if (this.isL2Switch(doc.text(['devices', di, 'id']) || '')) {
-          this.host.changed(`Requires Layer 3: ${this.devName(di)} is a Layer 2 switch (tick Supports Layer 3 first).`);
+          this.host.changed(`Requires Layer 3: ${this.devName(di)} is a Layer 2 switch (make it a Layer 3 switch first).`);
           return true;
         }
         doc.enableService(di, val);
