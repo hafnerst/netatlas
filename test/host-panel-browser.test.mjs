@@ -51,6 +51,26 @@ test('a draft edit does not lock Add from the model; the host and the edit are o
     const boxes = await page.eval(`(() => { const all = [...document.querySelectorAll('#modal input[type="checkbox"][data-pick]')]; return { all: all.length, off: all.filter((b) => b.disabled).length }; })()`);
     assert.ok(boxes.all > 0);
     assert.equal(boxes.off, 0, `no checkbox is locked by the draft edit (${boxes.off} of ${boxes.all} are)`);
+
+    // the pick goes into the same draft as the new row
+    await click(page, '#modal input[type="checkbox"][data-pick]');
+    await page.settle(60);
+    await click(page, '#modal [data-act="rs-hl-addpicked"]');
+    await page.settle(80);
+    const added = await page.eval(`[...document.querySelectorAll('#modal .rs-hostlist tr[data-source="list"]')].map((r) => r.getAttribute('data-host'))`);
+    assert.equal(added.length, 1, 'the picked host is in the list');
+    assert.equal(await page.eval(`netatlas.exportText()`), before, 'nothing is in the model before Apply');
+    // the new row is empty, which only warns: Apply takes the row and the host together
+    await waitFor(page, `!document.querySelector('#modal [data-rs="apply"]').disabled`, 'Apply to be on');
+    await click(page, '#modal [data-rs="apply"]');
+    await waitFor(page, `!document.querySelector('#modal[open]')`, 'the editor to close');
+    const after = await page.eval(`netatlas.exportText()`);
+    assert.ok(after.includes('hosts:') && after.includes(`name: ${added[0]}`), 'the host is written');
+    const rules = (t) => (t.match(/\bid: cm-\d+/g) || []).length;
+    assert.equal(rules(after), rules(before) + 1, 'and so is the new rule');
+    await page.eval(`netatlas.undo(), true`);
+    await page.settle(150);
+    assert.equal(await page.eval(`netatlas.exportText()`), before, 'one Undo takes both back');
   } finally {
     await page.close();
   }
