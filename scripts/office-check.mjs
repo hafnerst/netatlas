@@ -249,7 +249,7 @@ async function main() {
     }
     const plan = IP.planRulesetImport('edge1', rowsOf(x.kind), t);
     const c = plan.counts;
-    check(`${x.name} after LibreOffice: every row unchanged`, c.unchanged === rowsOf(x.kind).length && !c.changed && !c.added && !c.conflict && !c.invalid, JSON.stringify(c));
+    check(`${x.name} after LibreOffice: every row unchanged`, c.unchanged === rowsOf(x.kind).length && !c.changed && !c.new && !c.conflict && !c.invalid, JSON.stringify(c));
   }
   note('a CSV opened in LibreOffice with the default (Standard) columns turns "80,443" into 80443: NetAtlas refuses that row on import; read CSVs with every column as Text, or use the .xlsx');
 

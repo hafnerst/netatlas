@@ -934,6 +934,33 @@ own, or `dir: BI`. A REJECT on a Layer 2 switch drops (it has no address on
 the way to answer from: the simulation says so). `nat_rules` on a Layer 2
 switch are an error: it translates nothing.
 
+**The host list (`hosts`).** An optional top-level list names the hosts
+the rules of every device share, each with one address or prefix:
+
+```yaml
+hosts:
+  - {name: WEB01, ip: 10.1.0.10, description: Web server}
+  - {name: Staff, ip: 10.20.0.0/24}
+```
+
+| Key | Meaning |
+|---|---|
+| `name` | required: the text a rule's `s-host` / `d-host` writes; unique ignoring case; not `ANY` |
+| `ip` | required: one IPv4 or IPv6 address (a host) or a prefix; a rule's address cell writes a bare address with /32 or /128 |
+| `description` | optional text |
+
+A row's host cell is compared with the list, as a warning, never an error:
+written exactly as listed, its address cell (`s-ip`, `d-ip`; a NAT row's
+`nat-ip` where its type pairs it with the host) must hold the list's
+address, or the warning names it ("WEB01 is 10.1.0.10 in the host list");
+written in another case, the warning names the list's spelling ("The host
+list writes WEB01"); not listed but written in another case by other rules,
+the warning names theirs ("Written WEB01 in 3 other rules"). An empty, ANY
+or invalid address cell is not compared, and a name that is a model id
+stays a reference to that object. The list changes no evaluation: a row
+matches its addresses as written. Renaming a host or changing its address in
+the editor can update the rules that use it in the same step.
+
 **Filter-group kinds.** A filter group may say which traffic its rows
 filter with `kind`. Its name stays free, and a row's `filter-group` names it
 as before. A group without a `kind` is a transit group bound to interfaces

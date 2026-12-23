@@ -31,6 +31,7 @@ import { checkPtp } from './ptp';
 import { checkRaPrefixes, readIpv6 } from './ipv6';
 import { ipConfigured } from '../model/ipv6';
 import { PolicyNodes, checkNetPolicies, readNetPolicy } from './policy';
+import { readHosts } from './hosts';
 import { readExperiments } from './experiments';
 import { readViews } from './views';
 import { readLogicalSide, readPortSides, readSide } from './port-sides';
@@ -1322,6 +1323,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
     portProfiles: [],
     customSettings: [],
     roles: [],
+    hosts: [],
     expectations: [],
     experiments: [],
     views: [],
@@ -1329,6 +1331,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
   };
   readSettingsTop(r, c, top, model);
   readDeviceSettings(r, c, top, model);
+  readHosts(r, c, top, model);
   checkRelationSecrets(r, c, top, model);
   model.demands = readDemands(r, c, top, model);
   model.failureDomains = readFailureDomains(r, c, top, model);
