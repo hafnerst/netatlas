@@ -18,6 +18,7 @@
  *    are never marked: they keep their own checks.
  *  - Renaming a host or changing its address can update the rules that use it, as the same step (`hostEditChanges`).
  */
+import { HOST_ALIASES_MAX, HOST_NAME_MAX, hostNameProblem } from './host-names';
 import { parseAddress, parsePrefix } from './ip';
 import { CELL_MAX, RowProblem, RulesetKind, RulesetRow, cellText, isEmptyCell, parseCidrCell, parseIpv4Cell, asciiLower } from './ruleset';
 
@@ -29,17 +30,9 @@ export interface RuleHost {
   description?: string;
 }
 
-export const HOST_LIMITS = { hosts: 5000, name: 64, description: 500 } as const;
+export const HOST_LIMITS = { hosts: 5000, name: HOST_NAME_MAX, aliases: HOST_ALIASES_MAX, description: 500 } as const;
 
-/** A host name: printable, no leading or trailing space, at most 64 characters (it is a rule's s-host / d-host text). */
-export function hostNameProblem(name: string): string | null {
-  if (!name) return 'a host needs a name';
-  if (name.length > HOST_LIMITS.name) return `a host name has at most ${HOST_LIMITS.name} characters`;
-  if (name !== name.trim()) return 'a host name has no leading or trailing spaces';
-  if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029\ufeff]/.test(name)) return 'a host name holds no control or direction characters';
-  if (asciiLower(name) === 'any') return 'ANY is no host name: it is the wildcard of an address cell';
-  return null;
-}
+export { hostNameProblem };
 
 /** Why `ip` is not one address or prefix, or null. */
 export function hostIpProblem(ip: string): string | null {
