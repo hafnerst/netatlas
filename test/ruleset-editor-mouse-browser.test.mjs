@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root } from './helpers.mjs';
+import { root, jsLiteral } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -49,7 +49,7 @@ const key = async (page, k, code, vk, text) => {
 };
 const enter = (page) => key(page, 'Enter', 'Enter', 13, '\r');
 const esc = (page) => key(page, 'Escape', 'Escape', 27);
-const draftCell = (page, id, col) => page.eval(`(() => { const row = [...document.querySelectorAll('#modal .rs-grid .rs-row')].find((r) => r.dataset.id === ${JSON.stringify(id)}); return row ? row.querySelector('.rs-cell[data-c="${col}"]').textContent : null; })()`);
+const draftCell = (page, id, col) => page.eval(`(() => { const row = [...document.querySelectorAll('#modal .rs-grid .rs-row')].find((r) => r.dataset.id === ${jsLiteral(id)}); return row ? row.querySelector('.rs-cell[data-c="${Number(col)}"]').textContent : null; })()`);
 
 async function open(page) {
   await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.loadExampleNamed('edge-router.yaml'), true`);
@@ -59,7 +59,7 @@ async function open(page) {
 }
 
 // a column's index in the grid (the columns stand in the groups' order, not the contract's)
-const colIndex = async (page, id) => (await page.eval(`[...document.querySelectorAll('#modal .rs-head .rs-hcell')].findIndex((h) => h.dataset.h === ${JSON.stringify(id)}) - 1`));
+const colIndex = async (page, id) => (await page.eval(`[...document.querySelectorAll('#modal .rs-head .rs-hcell')].findIndex((h) => h.dataset.h === ${jsLiteral(id)}) - 1`));
 
 async function dbl(page, id, text) {
   const c = await colIndex(page, id);
@@ -155,7 +155,7 @@ test('the row strip inserts above and below, duplicates and deletes through the 
 // the ⋯ menu and the cell menu are in front of the sticky band and header, the frozen id column and the row strip, inside the
 // modal, and clickable at their corners and edges (elementFromPoint finds the menu, not what lies under it)
 const EDGES = (sel) => `(() => {
-  const e = document.querySelector(${JSON.stringify(sel)});
+  const e = document.querySelector(${jsLiteral(sel)});
   if (!e) return null;
   const r = e.getBoundingClientRect();
   const pts = [[r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6], [(r.left + r.right) / 2, r.top + 2], [r.left + 2, (r.top + r.bottom) / 2], [r.right - 2, (r.top + r.bottom) / 2], [(r.left + r.right) / 2, r.bottom - 2]];
@@ -167,7 +167,7 @@ for (const [W, dark] of [[1440, false], [1440, true], [620, false], [620, true]]
     const page = await openPage(url, { width: W, height: 900 });
     try {
       await open(page);
-      await page.eval(`document.documentElement.getAttribute('data-theme') !== ${JSON.stringify(dark ? 'dark' : 'light')} && document.getElementById('theme-btn').click(), true`);
+      await page.eval(`document.documentElement.getAttribute('data-theme') !== ${jsLiteral(dark ? "dark" : "light")} && document.getElementById('theme-btn').click(), true`);
       await page.settle(100);
       await page.eval(`document.querySelector('#modal [data-rs="more"]').click(), true`);
       await page.settle(60);
