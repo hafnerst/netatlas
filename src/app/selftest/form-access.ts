@@ -140,6 +140,6 @@ export async function formAccess(ctx: SelfTestContext): Promise<void> {
 
   // the sections of a form are headings (screen-reader navigation by heading)
   const groups = Array.prototype.slice.call(side.querySelectorAll('.inspector [data-group]')) as HTMLElement[];
-  const noHeading = groups.filter((g) => !g.querySelector(':scope > h4, :scope > h5, :scope > summary > h4, :scope > summary [role="heading"]')).map((g) => g.getAttribute('data-group'));
+  const noHeading = groups.filter((g) => !g.querySelector(':scope > h4, :scope > h5, :scope > .fold-head > h4, :scope > summary [role="heading"]')).map((g) => g.getAttribute('data-group'));
   check('every section of the Edit tab has a heading as its title (h4; h5 inside an interface card)', groups.length > 3 && !noHeading.length, noHeading.join(', '));
 }

@@ -1782,7 +1782,7 @@ export class Editor {
       const res = this.listTexts(base.concat('dns_servers'));
       const said = [nn ? plural(nn, 'name') : 'no names', res.length ? 'asks ' + res.join(', ') : '', server ? 'DNS server' : ''].filter((x) => !!x).join(' · ');
       const ck = 'grp|dns';
-      const card = this.e('details', { class: 'card svc-fold dns-part', 'data-group': 'dns', 'data-card': ck }, [this.e('summary', {}, [this.e('span', { class: 'card-title' }, [`DNS · ${said}`])]), ...dnsKids]);
+      const card = this.e('details', { class: 'card svc-fold dns-part', 'data-group': 'dns', 'data-card': ck }, [this.e('summary', {}, [this.e('span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [`DNS · ${said}`])]), ...dnsKids]);
       if (this.open.has(ck)) card.setAttribute('open', '');
       // before Add service…, after the services in use
       const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
@@ -1941,14 +1941,14 @@ export class Editor {
     const link = this.docField(base, o);
     const loc = this.locationGroup(base, guest, o);
     const desc = (doc.text(base.concat('description')) || '').split('\n')[0];
-    const notes = this.e('div', { class: 'id-notes', 'data-group': 'notes' }, [this.textField(base.concat('description'), 'Notes', o, 'textarea')]);
+    const notes = this.e('div', { class: 'id-notes', 'data-part': 'notes' }, [this.textField(base.concat('description'), 'Notes', o, 'textarea')]);
     const vals = [doc.text(base.concat('hostname')) || 'no hostname', doc.text(base.concat('group')) ? 'in ' + doc.text(base.concat('group')) : 'no group', desc ? (desc.length > 30 ? desc.slice(0, 29) + '…' : desc) : 'no notes'];
     if (doc.get(base.concat('doc'))) vals.push('link');
     const more = this.group('Hostname, group, notes, link', [hostname, ...this.partKids(loc), notes, link], 'id-more', vals.join(' · '));
     more.classList.add('id-more');
-    // the group select keeps its data-group "location" (selectors and the diagram's "group" link find it)
+    // the group select keeps its data-group "location" (the group's field is found by it)
     const grpField = Array.prototype.find.call(more.children, (c: Element) => !!c.querySelector && !!c.querySelector(`[data-p='${J(base.concat('group'))}']`)) as HTMLElement | undefined;
-    if (grpField) grpField.setAttribute('data-group', 'location');
+    if (grpField) grpField.setAttribute('data-part', 'location');
     idg.appendChild(more);
     return idg;
   }
@@ -2087,6 +2087,7 @@ export class Editor {
     return {
       type: doc.text(b.concat('type')) || '',
       layer3: doc.text(b.concat('layer3')) === 'true' ? true : undefined,
+      unmanaged: doc.text(b.concat('unmanaged')) === 'true' ? true : undefined,
       mode: doc.text(b.concat('mode')) || undefined,
       purpose: doc.text(b.concat('purpose')) || undefined,
       separation: { implementation: doc.text(b.concat('services', 'separation', 'implementation')) || undefined },
@@ -2330,7 +2331,7 @@ export class Editor {
     const model = doc.result.model;
     const devId = doc.text(base.concat('id')) || '';
     const dev = model && devId ? model.index.devices.get(devId) : undefined;
-    if (!hasSnooping({ type, layer3: doc.text(base.concat('layer3')) === 'true' })) {
+    if (!hasSnooping({ type, layer3: doc.text(base.concat('layer3')) === 'true', unmanaged: doc.switchKind(devIndex) === 'unmanaged' })) {
       if (!node) return null;
       return this.group('IGMP / MLD snooping', [this.e('p', { class: 'field-err' }, ['Only switches snoop IGMP / MLD: remove igmp_mld_snooping here (in the YAML tab), or change what the device is.'])], 'snooping');
     }
@@ -3556,7 +3557,7 @@ export class Editor {
         const set = ((dv as Device).interfaces.find((i) => i.id === id) || { settings: undefined }).settings;
         const profs = ((dv as Device).interfaces.find((i) => i.id === id) || { profiles: undefined }).profiles || [];
         const ck = J(p.concat('#config'));
-        const fold = this.e('details', { class: 'adv-section port-config', 'data-group': 'port-config', 'data-card': ck }, [this.e('summary', {}, ['Port configuration', this.e('span', { class: 'muted small' }, [` · ${set ? set.size : 0} set${profs.length ? ' · ' + profs.join(', ') : ''}`])]), ...this.partKids(pc)]);
+        const fold = this.e('details', { class: 'adv-section port-config', 'data-group': 'port-config', 'data-card': ck }, [this.e('summary', {}, [this.e('span', { role: 'heading', 'aria-level': '5' }, ['Port configuration']), this.e('span', { class: 'muted small' }, [` · ${set ? set.size : 0} set${profs.length ? ' · ' + profs.join(', ') : ''}`])]), ...this.partKids(pc)]);
         if (this.open.has(ck)) fold.setAttribute('open', '');
         card.appendChild(fold);
       }

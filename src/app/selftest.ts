@@ -74,6 +74,7 @@ import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch, rulesetEditorHo
 import { rulesetHostlist } from './selftest/ruleset-hostlist';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
+import { editCategories } from './selftest/edit-categories';
 import { formAccess } from './selftest/form-access';
 import { formIssues } from './selftest/form-issues';
 
@@ -131,6 +132,7 @@ export const SECTIONS: Section[] = [
   { name: 'help-manual', model: 'enterprise-wan.yaml', run: helpManual },
   { name: 'quick-actions', model: 'enterprise-wan.yaml', run: quickActions },
   { name: 'edit-details', model: 'enterprise-wan.yaml', run: editDetails },
+  { name: 'edit-categories', model: 'edge-router.yaml', run: editCategories },
   { name: 'form-access', model: 'enterprise-wan.yaml', run: formAccess },
   { name: 'form-issues', model: null, run: formIssues },
   { name: 'ports', model: 'long-labels.yaml', run: ports },
