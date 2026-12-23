@@ -146,3 +146,23 @@ test('names survive CSV and XLSX both ways; a name the list refuses is still imp
   assert.deepEqual(t.rows.map((r) => r.row['s-host']), bad, 'nothing is repaired silently');
   for (const r of t.rows) assert.equal(H.hostFromCell('communication_matrix', r.row, 's-host'), null, 'not proposed for the host list');
 });
+
+test('aliases reach the host list, a rule\'s cell and the device configuration export as written; bad ones are refused by validation', () => {
+  const group = (list) => list.map((n) => JSON.stringify(n)).join(', ');
+  const hosts = `hosts:\n  - {name: MAIN, ip: 10.2.0.1, aliases: [${group(NAMES.slice(0, 16))}]}\n  - {name: SECOND, ip: 10.2.0.2, aliases: [${group(NAMES.slice(16))}]}\n`;
+  const rows = NAMES.map((n, k) => ROW(`cm-${k + 1}`, n, k < 16 ? '10.2.0.1/32' : '10.2.0.2/32', 'ANY', 'ANY'));
+  const text = MODEL(rows).replace('devices:\n', hosts + 'devices:\n');
+  const back = validate.loadModel(ED.ModelDoc.fromText(text, 'x.yaml', 'file').doc.exportText());
+  assert.deepEqual(back.errors.map((e) => e.message), []);
+  assert.deepEqual(back.model.hosts.flatMap((h) => h.aliases), NAMES);
+  assert.deepEqual(back.warnings.filter((w) => /host list|also named/.test(w.message)), [], 'an alias beside its host\'s address is no problem');
+  const r = DC.buildDeviceConfig(back.model, 'fw');
+  assert.deepEqual(r.blockers, [], JSON.stringify(r.blockers));
+  const plain = DC.dcPlain(r.config);
+  assert.deepEqual(plain.communication_matrix.map((x) => x['s-host']), NAMES, 'the alias, not the main name');
+  assert.ok(!/MAIN|SECOND|aliases/.test(W.deviceConfigYaml(r.config)), 'the host list itself is not in a device\'s file');
+  const bad = validate.loadModel(MODEL([ROWS[0]]).replace('devices:\n', `hosts:\n  - {name: A, ip: 10.2.0.1, aliases: [ok, "x${ch(0x200b)}", ANY, a, "${'n'.repeat(65)}"]}\ndevices:\n`));
+  const m = bad.errors.map((e) => e.message).join('\n');
+  for (const want of [/an alias holds no control/, /ANY is no alias/, /alias "a" is the host's own name/, /an alias has at most 64/]) assert.match(m, want);
+  assert.deepEqual(bad.model ? bad.model.hosts[0].aliases : ['ok'], ['ok']);
+});
