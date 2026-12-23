@@ -60,6 +60,15 @@ export interface GridHost {
    * code lists. `filter` is what the person typed ('' lists everything).
    */
   choices?(row: GridRow, col: GridColumn, filter: string): Suggestion[] | null;
+  /**
+   * The host list's mark of a host cell: `listed` (a small badge), or a warning with a one-click fix; null for any other cell.
+   * `fix` is the button's tooltip (fixed text).
+   */
+  hostMark?(row: GridRow, col: GridColumn): { kind: 'listed' | 'warn' | 'plain'; fix?: string } | null;
+  /** The one-click fix of a host cell's mark. */
+  hostFix?(rowId: string, col: string): void;
+  /** Add the host of this cell to the host list (the cell menu of an unlisted host). */
+  hostAdd?(rowId: string, col: string): void;
   /** A cell that cannot hold a value for this row ("greyed out": the protocol has no such option) and why ('' when it can). */
   unavailable?(row: GridRow, col: GridColumn): string;
   sort(col: string): void;
@@ -110,6 +119,18 @@ export class RulesetGrid {
         this.activate(c.row, c.col, false);
         this.startEdit();
       }
+    });
+    // right-click on an unlisted host cell: "Add to host list"
+    this.root.addEventListener('contextmenu', (e) => {
+      const c = this.cellOf(e.target);
+      if (!c || c.col < 0 || !this.host.hostAdd || !this.host.hostMark || this.host.readOnly()) return;
+      const col = this.host.columns()[c.col];
+      if (!col || (col.id !== 's-host' && col.id !== 'd-host')) return;
+      const row = this.host.rowAt(c.row);
+      const m = this.host.hostMark(row, col);
+      if (!m || m.kind !== 'plain') return;
+      e.preventDefault();
+      this.openCellMenu(e as MouseEvent, [{ label: 'Add to host list', run: () => this.host.hostAdd && this.host.hostAdd(row.id, col.id) }]);
     });
     this.root.addEventListener('paste', (e) => this.onPaste(e as ClipboardEvent));
     this.root.addEventListener('copy', (e) => this.onCopy(e as ClipboardEvent));
@@ -210,6 +231,41 @@ export class RulesetGrid {
     numCell.style.width = NUM_W + 'px';
   }
 
+  /** A small menu at the pointer (one level: the cell menu). Esc, a click elsewhere or a choice closes it. */
+  private openCellMenu(e: MouseEvent, items: Array<{ label: string; run: () => void }>): void {
+    const d = this.doc;
+    const old = this.root.querySelector('.rs-cellmenu');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    const menu = el(d, 'div', { class: 'rs-cellmenu', role: 'menu' }, items.map((it) => el(d, 'button', { type: 'button', role: 'menuitem', class: 'mini' }, [it.label])));
+    const box = this.root.getBoundingClientRect();
+    menu.style.left = Math.max(0, e.clientX - box.left) + 'px';
+    menu.style.top = Math.max(0, e.clientY - box.top) + 'px';
+    const close = (): void => {
+      if (menu.parentNode) menu.parentNode.removeChild(menu);
+      d.removeEventListener('mousedown', away, true);
+    };
+    const away = (ev: Event): void => {
+      if (!menu.contains(ev.target as Node)) close();
+    };
+    Array.from(menu.querySelectorAll('button')).forEach((b, k) =>
+      b.addEventListener('click', () => {
+        close();
+        items[k].run();
+      }),
+    );
+    menu.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        ev.stopPropagation();
+        close();
+        this.focusCell();
+      }
+    });
+    d.addEventListener('mousedown', away, true);
+    this.root.appendChild(menu);
+    const first = menu.querySelector('button');
+    if (first) (first as HTMLElement).focus();
+  }
+
   /** One row of the window as it is drawn now. */
   private buildRow(i: number, cols: readonly GridColumn[], ro: string): HTMLElement {
     const d = this.doc;
@@ -239,6 +295,9 @@ export class RulesetGrid {
         cell.appendChild(el(d, 'span', { class: 'rs-ph', 'aria-hidden': 'true' }, [list ? 'Choose…' : optional ? 'optional' : '']));
       }
       if (list) cell.appendChild(el(d, 'span', { class: 'rs-caret', 'aria-hidden': 'true' }, ['▾']));
+      const hm = this.host.hostMark && (c.id === 's-host' || c.id === 'd-host') ? this.host.hostMark(r, c) : null;
+      if (hm && hm.kind === 'listed') cell.appendChild(el(d, 'span', { class: 'rs-listed', title: 'This host is in the host list', 'aria-label': 'listed' }, ['listed']));
+      if (hm && hm.fix) cell.appendChild(el(d, 'button', { type: 'button', class: 'rs-fix', 'data-fix': c.id, tabindex: '-1', title: hm.fix }, ['Fix']));
       if (p) {
         cell.setAttribute('title', p.message);
         if (p.severity === 'error') cell.setAttribute('aria-invalid', 'true');
@@ -377,6 +436,12 @@ export class RulesetGrid {
   }
 
   private click(e: MouseEvent): void {
+    const fix = (e.target as Element).closest ? ((e.target as Element).closest('.rs-fix') as HTMLElement | null) : null;
+    if (fix) {
+      const frow = fix.closest('.rs-row') as HTMLElement | null;
+      if (frow && this.host.hostFix) this.host.hostFix(frow.getAttribute('data-id') || '', fix.getAttribute('data-fix') || '');
+      return;
+    }
     const act = (e.target as Element).closest ? ((e.target as Element).closest('.rs-act') as HTMLElement | null) : null;
     if (act) {
       const row = act.closest('.rs-row') as HTMLElement | null;

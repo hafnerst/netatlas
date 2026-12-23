@@ -50,7 +50,8 @@ import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
 import { openRulesetEditor } from './ruleset-editor';
 import { exchangePanel } from './ruleset-exchange';
 import { MATRIX_SPEC, NAT_SPEC, RulesetSpec } from '../model/grid-columns';
-import { addressOwners, hostRefOf, rulesetCtx } from '../model/ruleset-ctx';
+import { HostRowList } from '../model/host-list';
+import { addressOwners, hostRefOf, hostSuggestions, rulesetCtx } from '../model/ruleset-ctx';
 import { GridRow } from '../model/grid-draft';
 import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
@@ -3042,7 +3043,7 @@ export class App {
    * A hidden entry point of the ruleset editor (PR 4 wires the Inspector's "Configure entries…" to it): the device's
    * `communication_matrix` or `nat_rules` in the full-window editor. Resolves 'applied', 'cancelled' or a reason it did not open.
    */
-  async openRulesetEditor(feature: RulesetKind, deviceId: string, focusId?: string): Promise<string> {
+  async openRulesetEditor(feature: RulesetKind, deviceId: string, focusId?: string, again?: { sheet: 'hostlist'; message: string }): Promise<string> {
     const md = this.mdoc;
     const model = this.session ? this.session.model : null;
     if (!md || !model) return 'no model';
@@ -3089,7 +3090,8 @@ export class App {
     const otherPath = ['devices', di, otherKind];
     const otherSpec = otherKind === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
     const toEntriesOf = (sp: RulesetSpec) => (r: GridRow): Array<[string, string]> => {
-      const ids = sp.columns.map((c) => c.id);
+      // the model keeps the CONTRACT's key order; the editor's display order (the column groups) is only how it shows them
+      const ids = columnIds(sp.kind);
       const out: Array<[string, string]> = [['id', r.id]];
       for (const c of ids) if (c !== 'id' && r.cells[c]) out.push([c, r.cells[c]]);
       for (const k of Object.keys(r.cells)) if (ids.indexOf(k) < 0) out.push([k, r.cells[k]]);
@@ -3104,6 +3106,8 @@ export class App {
       const f2 = filter.trim().toLowerCase();
       const all: Array<{ value: string; detail?: string }> = [{ value: 'ANY', detail: 'any' }];
       if (col.kind === 'host') {
+        // the host list first (picking one fills the address beside it), then the model's own names
+        for (const h of md.hosts()) all.push({ value: h.name, detail: 'Host list · ' + h.ip });
         for (const d of model.devices) all.push({ value: d.id, detail: 'Device' });
         for (const n of model.networks) all.push({ value: n.id, detail: 'Network' + (n.cidr ? ' · ' + n.cidr : '') });
       }
@@ -3122,6 +3126,40 @@ export class App {
       ctx: rulesetCtx(model, dev),
       other: otherRows.length ? { spec: otherSpec, rows: otherRows } : undefined,
       hosts: { ref: (t) => hostRefOf(model, t), owners: addressOwners(model) },
+      hostList: {
+        hosts: () => md.hosts(),
+        otherLists: () => {
+          const out: HostRowList[] = [];
+          for (const dv of model.devices) {
+            if (dv.commMatrix && dv.commMatrix.length && !(dv === dev && feature === 'communication_matrix')) out.push({ kind: 'communication_matrix', rows: dv.commMatrix });
+            if (dv.natRules && dv.natRules.length && !(dv === dev && feature === 'nat_rules')) out.push({ kind: 'nat_rules', rows: dv.natRules });
+          }
+          return out;
+        },
+        isReference: (t) => hostRefOf(model, t) !== null,
+        ruleCount: (n) => md.hostRuleCount(n),
+        problem: (at, next) => md.hostEditProblem(at, next),
+        preview: (n, next) => md.hostEditPreview(n, next),
+        add: (h) => {
+          try {
+            return md.addHost(h);
+          } catch (e) {
+            this.refusedEdit(e);
+            return false;
+          }
+        },
+        set: (n, next, update) => {
+          try {
+            return md.setHost(n, next, update);
+          } catch (e) {
+            this.refusedEdit(e);
+            return null;
+          }
+        },
+        suggestions: () => hostSuggestions(model),
+      },
+      startSheet: again ? again.sheet : undefined,
+      startMessage: again ? again.message : undefined,
       readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
       version,
       currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
@@ -3158,6 +3196,7 @@ export class App {
     });
     // an import wrote new rows into the model: the editor opens again over them
     if (res === 'reload') return this.openRulesetEditor(feature, deviceId);
+    if (res.indexOf('reload-hosts:') === 0) return this.openRulesetEditor(feature, deviceId, undefined, { sheet: 'hostlist', message: res.slice('reload-hosts:'.length) });
     return res;
   }
 

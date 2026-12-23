@@ -278,7 +278,7 @@ export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
   await tick(40);
   const grid = q('#modal .rs-grid') as HTMLElement | null;
   check('the card’s button opens the editor over edge1’s 8 rows, with the state of its policy', !!grid && grid.getAttribute('aria-rowcount') === '9' && /edge1 · Communication matrix · enabled/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
-  key(active(), 'End');
+  for (let i = 0; i < 18; i++) key(active(), 'ArrowRight'); // to description: the 19th column in the groups' order (Extras)
   key(active(), 'Enter');
   (active() as HTMLInputElement).value = 'staff reach the intranet (checked)';
   key(active(), 'Enter');
@@ -364,6 +364,9 @@ export async function rulesetEditorHosts(ctx: SelfTestContext): Promise<void> {
   await tick(40);
   btn('hosts').click();
   await tick(10);
+  // (with the model's host list the button opens Edit hosts; the rows-only view is one click further)
+  (q('#modal [data-act="rs-rowhosts"]') as HTMLElement).click();
+  await tick(10);
   const item = (label: string): HTMLElement | null => q(`#modal [data-host="${label}"]`) as HTMLElement | null;
   check('Hosts… lists the labels of both rulesets, with their row counts', !!item('lan10') && !!item('web1') && /\d+ rows?/.test(item('lan10')?.textContent || ''), item('lan10')?.textContent || 'none');
   item('lan10')!.click();
@@ -410,6 +413,8 @@ export async function rulesetEditorHosts(ctx: SelfTestContext): Promise<void> {
   void app.openRulesetEditor('communication_matrix', 'edge1');
   await tick(40);
   btn('hosts').click();
+  await tick(10);
+  (q('#modal [data-act="rs-rowhosts"]') as HTMLElement).click();
   await tick(10);
   item('lan10')!.click();
   await tick(10);
