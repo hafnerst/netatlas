@@ -45,7 +45,7 @@ test('A switch’s Layer 3 choice: the radios, no protocol list on a Layer 2 swi
     assert.equal(f.select, false, 'no protocol can be chosen');
     assert.equal(f.chips, 0, 'nothing suggested');
     // the command palette's Enable a protocol: the same reason
-    assert.equal(await page.eval(`netatlas.protocolTargetBlocked()`), 'Requires Layer 3: acc-sw is a Layer 2 switch (make it a Layer 3 switch first)');
+    assert.equal(await page.eval(`netatlas.protocolTargetBlocked()`), 'Requires Layer 3: acc-sw is a Layer 2 switch (make it a Layer 3 switch in its Edit tab first)');
     // an OSPF relation: no Layer 2 switch offered as an endpoint, and why
     const rel = await page.eval(`netatlas.session.model.relations.find((r) => r.protocol === 'ospf').id`);
     await edit(page, 'relation:' + rel);
