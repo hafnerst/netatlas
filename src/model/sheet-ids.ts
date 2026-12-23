@@ -30,7 +30,8 @@ export function rowHash(canonical: string): string {
 /** The id cell of a row. */
 export const idCell = (id: string, hash: string): string => `${id}@${hash}`;
 
-export type IdCellRead = { id: string; hash: string } | { blank: true } | { error: string };
+/** `hash` null: an id without a baseline (the plain `id` column, model/ruleset.ts ID_ALIAS): matched by id, never stale. */
+export type IdCellRead = { id: string; hash: string | null } | { blank: true } | { error: string };
 
 /** What an id cell says: an id and its baseline, blank (a new row), or why it is not an id cell. */
 export function parseIdCell(cell: string): IdCellRead {

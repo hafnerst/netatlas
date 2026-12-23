@@ -67,6 +67,11 @@ export function inputs() {
   out.push(...cm('p-option-type', ['', 'ANY', 'any', '0', '43', '44', '60', '255', '256', '-1', 'x', ' 43 '], 'IPV6'), ...cm('p-option-type', ['43', ''], 'ipv6'));
   for (const op of ['', '43', ' 43 ', '043', 'ANY', '44', '0x2b', 'x']) out.push(...cm('p-option-code', ['', '0', '255', '256', 'ANY', 'any', 'x', ' 1 '], 'IPV6', op));
   for (const op of ['', '43', '8']) out.push(...cm('p-option-code', ['', '0', 'ANY'], 'ICMP', op), ...cm('p-option-code', ['0', ''], 'TCP', op), ...cm('p-option-code', ['0', ''], '', op));
+  // the ICMP code follows its type: a type's own codes, ANY, none without a numeric type; a type not in the table takes any
+  // code; ICMPv6's type 4 (parameter problem) codes 0-10 are accepted too
+  for (const op of ['0', '3', '4', '5', '9', '11', '12', '43', '200', 'ANY', 'any', ' 3 ', '03', 'x', '256'])
+    out.push(...cm('p-option-code', ['0', '1', '3', '4', '10', '11', '15', '16', '255', 'ANY', '', '03', 'x'], 'ICMP', op));
+  out.push(...cm('p-option-code', ['3', '0'], 'icmp', '8'), ...cm('p-option-code', [' 3 '], 'ICMP', '3'));
   out.push(...cm('p-type', ENUM(P_TYPES)), ...cm('p-type', ['']));
   out.push(...cm('dir', ENUM(['UNI', 'BI', 'MC', 'BC'])), ...cm('dir', ['']));
   out.push(...cm('action', ENUM(['ACCEPT', 'ACCEPT_LOG', 'DENY', 'DENY_LOG', 'DENY_REDIRECT', 'REJECT', 'REJECT_LOG', 'INSPECT', 'LOG_ONLY'])), ...cm('action', ['']));
@@ -84,6 +89,9 @@ export function inputs() {
   out.push(...nat('p-type', ENUM(['TCP', 'UDP']).concat(['ICMP', 'SCTP', ''])));
   for (const col of ['nat-port', 'translation-port']) for (const t of ['', 'DNAT', 'SNAT']) out.push(...nat(col, PORT1.concat(['', '  ']), t));
   for (const col of ['s-host', 'd-host', 'network-interface', 'Comment']) out.push(...nat(col, TEXT));
+  // the plain "id" column (the editor's header): a row id of the ruleset, blank, or a warning
+  const ALIAS = ['', '  ', 'cm-1', ' cm-12 ', 'cm-0', 'cm-01', 'cm-', 'cm-1x', 'CM-1', 'nat-1', 'nat-7', 'cm-1@0123abcd', 'cm-' + '9'.repeat(15), 'cm-' + '9'.repeat(16), 'r1', 'x'.repeat(50)];
+  for (const kind of ['communication_matrix', 'nat_rules']) for (const value of ALIAS) out.push({ kind, column: 'id', value, ptype: '', nattype: '' });
   // the netatlas-id cell (both rulesets)
   for (const [value, expect] of ID_VECTORS) out.push({ kind: 'any', column: 'netatlas-id', value, ptype: '', nattype: '', expect });
   return out;
@@ -92,6 +100,10 @@ export function inputs() {
 /** The verdict of the TypeScript rules for an input: "", "W|message" or "E|message" (the column's own problem only). */
 export function verdict(R, v) {
   if (v.kind === 'any') return v.expect;
+  if (v.column === 'id') {
+    const p = R.idAliasProblem(v.kind, v.value);
+    return p ? 'W|' + p : '';
+  }
   const row = { id: v.kind === 'nat_rules' ? 'nat-1' : 'cm-1', [v.column]: v.value };
   if (v.kind === 'communication_matrix') {
     row['p-type'] = v.ptype;

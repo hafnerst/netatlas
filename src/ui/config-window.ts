@@ -30,7 +30,8 @@ export function renderConfigWindow(host: ConfigWindowHost, first: SheetId = 'pro
     cur = id;
     tabs.textContent = '';
     for (const s of SHEETS) {
-      const b = el(d, 'button', { type: 'button', role: 'tab', class: 'cfg-tab', 'aria-selected': s.id === cur ? 'true' : 'false', 'data-cw-sheet': s.id }, [s.label]);
+      // one tab in the Tab order, the selected one (R2-12: a focus ring on another tab read as a second selection)
+      const b = el(d, 'button', { type: 'button', role: 'tab', class: 'cfg-tab', 'aria-selected': s.id === cur ? 'true' : 'false', tabindex: s.id === cur ? '0' : '-1', 'data-cw-sheet': s.id }, [s.label]);
       b.addEventListener('click', () => show(s.id));
       tabs.appendChild(b);
     }
@@ -38,6 +39,15 @@ export function renderConfigWindow(host: ConfigWindowHost, first: SheetId = 'pro
     body.setAttribute('data-cw-open', cur);
     body.appendChild(cur === 'profiles' ? renderProfiles(host) : cur === 'coverage' ? renderCoverage(host) : cur === 'compare' ? renderCompare(host) : renderRoles(host));
   };
+  // ← → move between the sheets and keep the focus on the tab
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const at = SHEETS.findIndex((s) => s.id === cur);
+    show(SHEETS[(at + (e.key === 'ArrowRight' ? 1 : SHEETS.length - 1)) % SHEETS.length].id);
+    const b = tabs.querySelector('[aria-selected="true"]') as HTMLElement | null;
+    if (b) b.focus();
+  });
   root.append(tabs, body);
   show(first);
   return root;

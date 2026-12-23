@@ -177,6 +177,19 @@ export function buildCommands(): Command[] {
     { id: 'export.cableplan.pdf', label: 'Export cable and port plan (PDF)', menuLabel: 'PDF…', group: 'Export', keywords: 'cabling patch ports installation build sheet rack bill of materials test plan pdf a4 print', state: (app) => needDiagram(app, 'Save the cable and port plan as one PDF file (A4), with the same content as the HTML plan'), run: (app) => void app.exportDocument('cableplan.pdf') },
     { id: 'export.cables.csv', label: 'Export cable list (CSV)', menuLabel: 'Cable list (CSV)…', group: 'Export', keywords: 'cabling spreadsheet labels csv', state: (app) => needDiagram(app, 'Save every cable with both ends as a CSV table (one row per cable)'), run: (app) => void app.exportDocument('cables') },
     { id: 'export.ports.csv', label: 'Export port list (CSV)', menuLabel: 'Port list (CSV)…', group: 'Export', keywords: 'interfaces spreadsheet free ports csv', state: (app) => needDiagram(app, 'Save every port, cabled or free, as a CSV table (one row per port)'), run: (app) => void app.exportDocument('ports') },
+    {
+      id: 'export.device-config',
+      label: 'Export device configuration (YAML)',
+      menuLabel: 'Device configuration (YAML)…',
+      group: 'Export',
+      keywords: 'device configuration settings yaml config file export selected device',
+      state: (app) => {
+        if (!app.session) return off(NO_MODEL);
+        const d = app.configTarget();
+        return d ? on(`Save ${d}’s configuration as a standalone YAML file (what it leaves out is listed first)`) : off('Select a device first');
+      },
+      run: (app) => { const d = app.configTarget(); if (d) void app.exportDeviceConfig(d); },
+    },
     // ---------------------------------------------------------------- Find
     {
       id: 'find.diagram',
@@ -458,6 +471,7 @@ export function buildCommands(): Command[] {
     {
       id: 'edit.profiles',
       label: 'Configuration profiles…',
+      menuLabel: 'Profiles…',
       group: 'Find',
       keywords: 'configuration profiles device port profile settings hardening starter template apply duplicate used by',
       state: (app) => {
@@ -469,6 +483,7 @@ export function buildCommands(): Command[] {
     {
       id: 'edit.coverage',
       label: 'Configuration coverage…',
+      menuLabel: 'Coverage…',
       group: 'Find',
       keywords: 'configuration coverage not stated gaps devices categories settings missing filter groups nothing',
       state: (app) => (app.session ? on('Devices × categories: how much of each device’s configuration the model states') : off('Open or create a model first')),
@@ -477,6 +492,7 @@ export function buildCommands(): Command[] {
     {
       id: 'edit.compare',
       label: 'Compare device configurations…',
+      menuLabel: 'Compare devices…',
       group: 'Find',
       keywords: 'compare configuration two devices differences settings side by side diff',
       state: (app) => (app.session ? on('Two devices’ effective settings side by side, with where each value comes from') : off('Open or create a model first')),
@@ -485,6 +501,7 @@ export function buildCommands(): Command[] {
     {
       id: 'edit.roles',
       label: 'Roles and users…',
+      menuLabel: 'Roles and users…',
       group: 'Find',
       keywords: 'roles users permissions local users admin operator auditor read-only secret reference password matrix custom role',
       state: (app) => (app.session ? on('The role permission matrix, custom roles and each device’s local users (secrets only as references)') : off('Open or create a model first')),

@@ -2432,6 +2432,10 @@ export class ModelDoc {
   addHost(h: RuleHost): boolean {
     return HD.addHost(this, h);
   }
+  /** Add several hosts as ONE undo step, all or none; the number added (0 when refused). */
+  addHosts(hs: readonly RuleHost[]): number {
+    return HD.addHosts(this, hs);
+  }
   /**
    * Change a host (name, address, description) or with null delete it, as ONE undo step; with `updateRules` the rules
    * that use it follow. Returns the number of rules changed, or null when refused.

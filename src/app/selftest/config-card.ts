@@ -20,7 +20,18 @@ export async function configCard(ctx: SelfTestContext): Promise<void> {
   check('telnet is inherited from the Hardening profile: the chip names it, there is nothing to Reset', !!telnet && telnet.getAttribute('data-cfg-state') === 'inherited' && /from profile hardening/.test((telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '') && (telnet.querySelector('.cfg-reset') as HTMLElement).hidden, telnet ? (telnet.querySelector('.cfg-chip') as HTMLElement).textContent || '' : 'no row');
   const sshT = row('management.ssh_timeout');
   check('a setting nobody states is "Not stated", and is not defaulted (no value, no Reset)', !!sshT && sshT.getAttribute('data-cfg-state') === 'none' && (sshT.querySelector('.cfg-reset') as HTMLElement).hidden, sshT ? sshT.getAttribute('data-cfg-state') || '' : 'no row');
-  check('a setting shows what it means, whether the simulation uses it', !!sshT && /configuration only|simulated/.test(sshT.textContent || '') && /Example:/.test((sshT.querySelector('.cfg-label') as HTMLElement).getAttribute('title') || ''), '');
+  const note = q('#side-body [data-group="config"] .cfg-card [data-cfg-note]') as HTMLElement | null;
+  check('a setting shows what it means; the tab says once that its settings are configuration only, and only a simulated setting carries a badge (R2-11)', !!sshT && !sshT.querySelector('.cfg-badge') && !!note && /^Configuration only/.test(note.textContent || '') && all('#side-body [data-group="config"] .cfg-card .cfg-badge').every((b) => b.textContent === 'simulated') && /Example:/.test((sshT.querySelector('.cfg-label') as HTMLElement).getAttribute('title') || ''), note ? note.textContent || '' : 'no note');
+  // the tabs never wrap to a second row: one row, or (a narrow card) one select of the categories
+  const shownTabs = all('#side-body [data-group="config"] .cfg-card .cfg-tab').filter((b) => b.getClientRects().length > 0);
+  const tabSel = q('#side-body [data-group="config"] .cfg-card .cfg-tabsel') as HTMLSelectElement | null;
+  const selShown = !!tabSel && tabSel.getClientRects().length > 0;
+  check('the categories are one row of tabs or, in a narrow card, one select (never two rows; R2-11)', selShown ? !shownTabs.length && tabSel!.value === 'Management' : shownTabs.length >= 4 && shownTabs.every((b) => b.offsetTop === shownTabs[0].offsetTop), `select ${selShown}, ${shownTabs.length} tabs`);
+  // the index chip, the links to the model-wide sheets, and no picker with nothing to add
+  const chip = all('#side-body .sec-index .sec-chip').find((c) => /^Configuration/.test(c.textContent || ''));
+  check('the device form’s index has a Configuration chip with how many settings the device sets itself (R2-11)', !!chip && /^Configuration \d+ set$/.test(chip.textContent || ''), chip ? chip.textContent || '' : all('#side-body .sec-index .sec-chip').map((c) => c.textContent).join(' | '));
+  const links = all('#side-body [data-group="config"] [data-cfg-links] [data-command]').map((b) => b.getAttribute('data-command'));
+  check('under the profiles: Profiles… · Coverage… · Roles and users… (the Find menu’s commands, R2-3); no profile picker while every profile is listed', links.join() === 'edit.profiles,edit.coverage,edit.roles' && !q('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] select'), links.join());
   check('the device lists its profiles in order (Hardening, then Core router), with Up, Down and Remove', all('#side-body [data-group="config"] .cfg-profiles[data-cfg-profiles="config"] [data-cfg-profile]').map((x) => x.getAttribute('data-cfg-profile')).join() === 'hardening,core-router', '');
 
   const before = app.exportText();

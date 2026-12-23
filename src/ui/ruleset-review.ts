@@ -2,9 +2,11 @@
  * The import review (DECISIONS-RS-UX D7): the rows of an imported file shown as the editor's table with what each one would do,
  * instead of a list of text lines. New rows are green with a "+"; a changed row is amber and each changed cell shows the file's
  * value with the old one struck through beneath, and a switch to keep the old value; a rule the file does not have is striped
- * red ("not in the file"); an unchanged row is plain and can be hidden. Each row has a tick, a bulk bar acts on all of one kind
- * (Apply all, Add new, Update changed, Delete not in the file — never preselected, confirmed with the count — and Discard), and
- * the result is ONE step in the editor's draft (Draft.applyUpdates); nothing is in the model before the editor's Apply.
+ * red ("not in the file"); an unchanged row is plain and can be hidden. Each row has a tick, a bar ticks all of one kind
+ * (Tick all, Tick new, Tick changed, Tick deletions — never preselected, confirmed with the count — and Clear ticks), and
+ * "Take the ticked rows into the draft" makes ONE step in the editor's draft (Draft.applyUpdates); nothing is in the model
+ * before the editor's Apply. The review takes the editor's body while it is open (UX2, Q3 (a)): its note column comes third,
+ * so the hint that pairs a changed rule and the choice it offers are in sight, and the columns keep the grid's widths.
  *
  * The matching and the bulk semantics are the plan's (model/ruleset-import-plan.ts); this file only shows and chooses.
  * File and model text reach the page only as text nodes.
@@ -12,13 +14,15 @@
 import { GridColumn } from '../model/grid-columns';
 import { ImportPlan, PlanChoices, PlanEdits, PlanEntry, PlanKind, RowChoice, bulkChoices, planEdits } from '../model/ruleset-import-plan';
 import { RulesetRow } from '../model/ruleset';
-import { el } from './dom';
+import { el, icon } from './dom';
 
 export interface ReviewHost {
   doc: Document;
   plan: ImportPlan;
   /** the columns the editor shows (without the id) */
   columns: readonly GridColumn[];
+  /** one line over the review: what it applies to (the draft) */
+  draftLine?: string;
   /** the draft's rows the plan was made against, in order */
   current(): readonly RulesetRow[];
   /** why nothing can be applied now ('' when it can) */
@@ -70,14 +74,15 @@ export function renderReview(h: ReviewHost): HTMLElement {
   let page = 1;
   let confirmDelete = false;
 
-  const root = el(d, 'section', { class: 'rs-review-box', 'aria-label': 'Review the imported rows' });
-  const bar = el(d, 'div', { class: 'rs-rv-bar' });
-  const chips = el(d, 'div', { class: 'rs-rv-chips', role: 'group', 'aria-label': 'Show' });
+  const root = el(d, 'section', { class: 'rs-review-box', 'aria-labelledby': 'rs-rv-title' });
+  const head = el(d, 'div', { class: 'rs-rv-head' }, [el(d, 'h3', { id: 'rs-rv-title' }, ['Review the import']), h.draftLine ? el(d, 'span', { class: 'rs-rv-draft' }, [h.draftLine]) : null]);
+  const bar = el(d, 'div', { class: 'rs-rv-bar', role: 'toolbar', 'aria-label': 'Tick rows' });
+  const chips = el(d, 'div', { class: 'rs-rv-chips', role: 'group', 'aria-labelledby': 'rs-rv-show' });
   const summary = el(d, 'p', { class: 'rs-rv-sum', role: 'status', 'aria-live': 'polite' });
   const wrap = el(d, 'div', { class: 'rs-rv-wrap' });
   const foot = el(d, 'div', { class: 'rs-rv-foot' });
-  root.appendChild(bar);
-  root.appendChild(chips);
+  root.appendChild(head);
+  root.appendChild(el(d, 'div', { class: 'rs-rv-tools' }, [bar, chips]));
   root.appendChild(summary);
   root.appendChild(wrap);
   root.appendChild(foot);
@@ -103,12 +108,13 @@ export function renderReview(h: ReviewHost): HTMLElement {
   const drawBar = (): void => {
     bar.textContent = '';
     confirmDelete = confirmDelete && nMissing > 0;
-    bar.appendChild(button(`Apply all (${nNew + nChanged})`, 'primary', () => { choices = bulkChoices(plan, 'apply-all', choices); redraw(); h.announce(`New and changed rows ticked`); }, 'Tick every new and every changed row. Never the rows that need a choice, and never a deletion', nNew + nChanged === 0));
-    bar.appendChild(button(`Add new (${nNew})`, '', () => { choices = bulkChoices(plan, 'add-new', choices); redraw(); }, 'Tick the new rows', nNew === 0));
-    bar.appendChild(button(`Update changed (${nChanged})`, '', () => { choices = bulkChoices(plan, 'update-changed', choices); redraw(); }, 'Tick the changed rows', nChanged === 0));
+    // (R2-15: these only tick rows; the footer's button takes them into the draft, and only the editor's Apply writes the model)
+    bar.appendChild(button(`Tick all (${nNew + nChanged})`, '', () => { choices = bulkChoices(plan, 'apply-all', choices); redraw(); h.announce(`New and changed rows ticked`); }, 'Tick every new and every changed row. Never the rows that need a choice, and never a deletion', nNew + nChanged === 0));
+    bar.appendChild(button(`Tick new (${nNew})`, '', () => { choices = bulkChoices(plan, 'add-new', choices); redraw(); }, 'Tick the new rows', nNew === 0));
+    bar.appendChild(button(`Tick changed (${nChanged})`, '', () => { choices = bulkChoices(plan, 'update-changed', choices); redraw(); }, 'Tick the changed rows', nChanged === 0));
     bar.appendChild(
       button(
-        confirmDelete ? `Delete ${plural(nMissing, 'rule')}: press again` : `Delete not in the file (${nMissing})`,
+        confirmDelete ? `Tick ${plural(nMissing, 'deletion')}: press again` : `Tick deletions (${nMissing})`,
         'danger',
         () => {
           if (!confirmDelete) {
@@ -123,15 +129,16 @@ export function renderReview(h: ReviewHost): HTMLElement {
         nMissing === 0,
       ),
     );
-    bar.appendChild(button('Discard choices', '', () => { choices = { rows: new Map() }; redraw(); }, 'Untick everything', choices.rows.size === 0));
+    bar.appendChild(button('Clear ticks', '', () => { choices = { rows: new Map() }; redraw(); }, 'Untick everything', choices.rows.size === 0));
   };
 
   const drawChips = (): void => {
     chips.textContent = '';
+    chips.appendChild(el(d, 'span', { class: 'rs-rv-showlabel', id: 'rs-rv-show' }, ['Show:']));
     for (const c of CHIPS) {
       const n = plan.entries.filter((e) => chipOf(e) === c.id).length;
       if (!n) continue;
-      const b = el(d, 'button', { type: 'button', class: 'mini rs-rv-chip', 'aria-pressed': shown.has(c.id) ? 'true' : 'false', 'data-chip': c.id }, [`${c.label} (${n})`]);
+      const b = el(d, 'button', { type: 'button', class: 'mini rs-rv-chip', 'aria-pressed': shown.has(c.id) ? 'true' : 'false', 'data-chip': c.id }, [icon(d, 'ok'), `${c.label} (${n})`]);
       b.addEventListener('click', () => {
         if (shown.has(c.id)) shown.delete(c.id);
         else shown.add(c.id);
@@ -147,7 +154,7 @@ export function renderReview(h: ReviewHost): HTMLElement {
     for (const c of h.columns) {
       const text = String(e.row[c.id] ?? '');
       const df = diff.get(c.id);
-      const td = el(d, 'td', { class: 'rs-rv-cell' + (c.mono ? ' mono' : '') + (df && !df.cosmetic ? ' rs-rv-chg' : '') });
+      const td = el(d, 'td', { class: 'rs-rv-cell' + (c.mono ? ' mono' : '') + (c.kind === 'enum' ? ' rs-rv-enum' : '') + (c.group && c.group.first ? ' rs-gfirst' : '') + (df && !df.cosmetic ? ' rs-rv-chg' : '') });
       if (e.kind === 'changed' && df && !df.cosmetic) {
         const keep = choices.rows.get(i) && choices.rows.get(i)!.cells && choices.rows.get(i)!.cells![c.id] === false;
         td.appendChild(el(d, 'span', { class: 'rs-rv-new' + (keep ? ' rs-rv-off' : '') }, [df.after || '(empty)']));
@@ -195,9 +202,9 @@ export function renderReview(h: ReviewHost): HTMLElement {
       note.push(p ? `${p.column}: ${p.message}` : 'see the file');
     }
     if (e.kind === 'cosmetic') note.push('spelling only');
+    if (e.kind === 'ambiguous') note.push(`matches ${plural((e.candidates || []).length, 'rule')}: choose one, or add it as new`);
     if (e.hint) note.push(e.hint.text);
-    tr.appendChild(el(d, 'td', { class: 'rs-rv-id mono' }, [e.id || (e.line ? `line ${e.line}` : '')]));
-    valueCells(e, i, tr);
+    // the note comes third (R2-1): "not in the file", the reason a row needs a choice, the hint that pairs it with a rule
     const last = el(d, 'td', { class: 'rs-rv-note' }, [note.join(' · ')]);
     // a row that needs a choice: add it as a new rule, or update one of the rules it could be
     if (e.kind === 'ambiguous' || (e.kind === 'conflict' && (e.reason === 'id-moved' || e.reason === 'unknown-id' || e.reason === 'duplicate-id')) || (e.kind === 'new' && e.hint)) {
@@ -213,10 +220,12 @@ export function renderReview(h: ReviewHost): HTMLElement {
         else setChoice(i, { take: true, pair: Number(sel.value.slice(5)) });
         redraw(false);
       });
-      last.appendChild(el(d, 'br'));
+      if (note.length) last.appendChild(el(d, 'br'));
       last.appendChild(sel);
     }
     tr.appendChild(last);
+    tr.appendChild(el(d, 'td', { class: 'rs-rv-id mono' }, [e.id || (e.line ? `line ${e.line}` : '')]));
+    valueCells(e, i, tr);
     return tr;
   };
 
@@ -224,10 +233,33 @@ export function renderReview(h: ReviewHost): HTMLElement {
     wrap.textContent = '';
     const list = plan.entries.map((e, i) => ({ e, i })).filter((x) => shown.has(chipOf(x.e)));
     const table = el(d, 'table', { class: 'rs-rv-table' });
-    const head = el(d, 'tr', {}, [el(d, 'th', { scope: 'col' }, ['']), el(d, 'th', { scope: 'col' }, ['']), el(d, 'th', { scope: 'col' }, ['id'])]);
-    for (const c of h.columns) head.appendChild(el(d, 'th', { scope: 'col', class: c.mono ? 'mono' : '' }, [c.id]));
-    head.appendChild(el(d, 'th', { scope: 'col' }, ['']));
-    table.appendChild(el(d, 'thead', {}, [head]));
+    // the column widths are the grid's, so a value reads as it does there (R2-1 (c))
+    const cg = el(d, 'colgroup', {}, [el(d, 'col', { class: 'rs-rv-c-tick' }), el(d, 'col', { class: 'rs-rv-c-state' }), el(d, 'col', { class: 'rs-rv-c-note' }), el(d, 'col', { class: 'rs-rv-c-id' })]);
+    let width = 30 + 24 + 240 + 76; // (the four leading columns: styles.css)
+    for (const c of h.columns) {
+      const col = el(d, 'col');
+      col.style.width = c.width + 'px';
+      width += c.width;
+      cg.appendChild(col);
+    }
+    table.appendChild(cg);
+    table.style.width = width + 'px'; // a fixed layout keeps these widths; the box scrolls sideways
+    // the group band over the names, as in the grid (R2-1 (d)); fixed text, never model text
+    const band = el(d, 'tr', { class: 'rs-rv-band', 'aria-hidden': 'true' }, [el(d, 'th', { colspan: '4', class: 'rs-rv-blead' }, [''])]);
+    let seg: HTMLElement | null = null;
+    let segId: string | null = null;
+    for (const c of h.columns) {
+      const gid = c.group ? c.group.id : '';
+      if (!seg || gid !== segId) {
+        seg = el(d, 'th', { colspan: '0', class: 'rs-rv-bseg' + (c.group ? ' rs-g' + c.group.tone : '') }, [c.group ? c.group.label : '']);
+        band.appendChild(seg);
+        segId = gid;
+      }
+      seg.setAttribute('colspan', String(Number(seg.getAttribute('colspan')) + 1));
+    }
+    const head = el(d, 'tr', {}, [el(d, 'th', { scope: 'col' }, [el(d, 'span', { class: 'sr-only' }, ['Take'])]), el(d, 'th', { scope: 'col' }, [el(d, 'span', { class: 'sr-only' }, ['Change'])]), el(d, 'th', { scope: 'col' }, ['Note']), el(d, 'th', { scope: 'col' }, ['id'])]);
+    for (const c of h.columns) head.appendChild(el(d, 'th', { scope: 'col', class: c.group && c.group.first ? 'rs-gfirst' : '', title: c.legend.meaning }, [c.id]));
+    table.appendChild(el(d, 'thead', {}, [band, head]));
     const tb = el(d, 'tbody');
     for (const x of list.slice(0, page * PAGE)) tb.appendChild(rowFor(x.e, x.i));
     table.appendChild(tb);
@@ -243,15 +275,19 @@ export function renderReview(h: ReviewHost): HTMLElement {
     foot.textContent = '';
     const edits = planEdits(plan, h.current(), choices);
     const ok = !('error' in edits);
-    if ('error' in edits) summary.textContent = choices.rows.size ? edits.error : 'Nothing is ticked yet. Tick rows, or use a button above.';
+    // the summary says what the FILE has and what is ticked, apart (R2-15): before any tick it never reads as "no changes"
+    const has = [nNew ? `${nNew} new` : '', nChanged ? `${nChanged} changed` : '', nMissing ? `${nMissing} not in it` : ''].filter((x) => x).join(', ');
+    const fileLine = has ? `The file has ${has}.` : 'The file changes no rule.';
+    if ('error' in edits) summary.textContent = choices.rows.size ? edits.error : `Ticked: none yet. ${fileLine}`;
     else {
       const upd = new Set(edits.updates.map((u) => u.id)).size;
-      summary.textContent = `${plural(edits.appended.length, 'rule')} added, ${plural(upd, 'rule')} updated, ${plural(edits.deletedIds.length, 'rule')} deleted. Nothing is in the model before Apply.`;
+      const n = edits.appended.length + upd + edits.deletedIds.length;
+      summary.textContent = n ? `Ticked: ${edits.appended.length} to add, ${upd} to update, ${edits.deletedIds.length} to delete. ${fileLine} Nothing is in the model until the editor’s Apply.` : `Ticked: none yet. ${fileLine}`;
     }
     const total = ok ? (edits as PlanEdits).appended.length + (edits as PlanEdits).updates.length + (edits as PlanEdits).deletedIds.length : 0;
     foot.appendChild(el(d, 'span', { class: 'rs-rv-notes' }, [h.notes.join(' ')]));
     foot.appendChild(button('Discard the import', '', () => h.cancel()));
-    const go = button('Apply to the draft', 'primary', () => {
+    const go = button('Take the ticked rows into the draft', 'primary', () => {
       const e = planEdits(plan, h.current(), choices);
       if ('error' in e) {
         summary.textContent = e.error;

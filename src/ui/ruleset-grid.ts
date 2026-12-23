@@ -9,14 +9,15 @@
  * move; Enter or F2 edits (a printable key starts an edit with that character); Tab and Shift+Tab move to the next and previous
  * cell; Esc in the editor cancels the edit; Space toggles the row's selection, Shift+Arrow extends it, Ctrl+A selects every
  * row shown; Delete empties the cell; Alt+↑ and Alt+↓ move the selected rows; Ctrl+D duplicates, Insert inserts a row, Ctrl+Delete
- * deletes (the editor asks which rows). Copy and paste are the clipboard's: the host gets the text.
+ * deletes (the editor asks which rows); Shift+F10 or the menu key opens the row's menu (as a right-click does). Copy and paste
+ * are the clipboard's: the host gets the text. Tab stays Excel's on purpose: F6 (the editor's) leaves the grid.
  *
  * Model text reaches the page only as text nodes. No timer: every handler acts on its event alone.
  */
 import { GridColumn } from '../model/grid-columns';
 import { GridRow, cellOf } from '../model/grid-draft';
 import { RowProblem } from '../model/ruleset';
-import { el } from './dom';
+import { el, icon } from './dom';
 import { Suggest, Suggestion } from './suggest';
 
 export const ROW_H = 28;
@@ -25,8 +26,16 @@ const NUM_W = 56;
 export const BAND_H = 22;
 const HEAD_H = BAND_H + ROW_H;
 const OVERSCAN = 6;
-/** the strip of a row's actions: a last column after the data, so it never covers a cell */
-const ACT_W = 124;
+/**
+ * the rows on each side of a whole window drawn because of a far scroll (a jump to the scroll bar's other end): the next
+ * scroll step adds the rest of OVERSCAN to what is drawn, so the jump draws a sixth fewer rows (a jump is a full redraw)
+ */
+const JUMP_OVERSCAN = 3;
+/**
+ * the strip of a row's actions: a gutter of its own at the right end of every row and of the header (R2-8), always there
+ * and opaque, so a cell scrolls up to it and never under a strip that appears on hover; its buttons show on one row only
+ */
+const ACT_W = 112;
 
 /** The rows [first, last) a window shows: the visible ones and `over` more on each side. Pure (unit-tested). */
 export function windowOf(scrollTop: number, viewH: number, rowH: number, count: number, over: number): { first: number; last: number } {
@@ -69,6 +78,8 @@ export interface GridHost {
   hostFix?(rowId: string, col: string): void;
   /** Add the host of this cell to the host list (the cell menu of an unlisted host). */
   hostAdd?(rowId: string, col: string): void;
+  /** The row's right-click menu (D10): its entries for this row and cell. */
+  rowMenu?(rowId: string, col: string): Array<{ label: string; run: () => void; danger?: boolean }>;
   /** A cell that cannot hold a value for this row ("greyed out": the protocol has no such option) and why ('' when it can). */
   unavailable?(row: GridRow, col: GridColumn): string;
   sort(col: string): void;
@@ -90,9 +101,15 @@ export class RulesetGrid {
   private readonly rowsBox: HTMLElement;
   /** the rows [first, last) in the DOM; a redraw of everything (`refresh`) sets `dirty` and draws them all again */
   private drawn: { first: number; last: number } | null = null;
+  /** the scroll position and view height the drawn rows were drawn for: a second scroll event for the same place draws nothing */
+  private drawnAt = '';
   private dirty = true;
+  /** the row strip as built once; every row gets a deep copy (cloning is native: building four icons per row was a third of a redraw) */
+  private stripTemplate: HTMLElement | null = null;
   private active: Active = { id: null, row: 0, col: 0 };
   private anchor = 0;
+  /** closes the open row menu (null: none is open) */
+  private menuClose: (() => void) | null = null;
   private editor: { wrap: HTMLElement; field: HTMLInputElement | HTMLSelectElement; suggest: Suggest | null; done: boolean; id: string; col: GridColumn } | null = null;
 
   constructor(
@@ -108,6 +125,11 @@ export class RulesetGrid {
     this.scroller.addEventListener('scroll', () => this.renderRows(true));
     this.root.addEventListener('keydown', (e) => this.key(e));
     this.root.addEventListener('click', (e) => this.click(e));
+    // the pointer coming onto a row gives its gutter the strip's buttons (they show on the hovered row only: see actionStrip)
+    this.rowsBox.addEventListener('mouseover', (e) => {
+      const row = (e.target as Element).closest ? ((e.target as Element).closest('.rs-row') as HTMLElement | null) : null;
+      if (row) this.fillStrip(row);
+    });
     // a press on the strip of a row's actions
     this.root.addEventListener('mousedown', (e) => {
       const b = (e.target as Element).closest ? ((e.target as Element).closest('.rs-act') as HTMLElement | null) : null;
@@ -120,17 +142,18 @@ export class RulesetGrid {
         this.startEdit();
       }
     });
-    // right-click on an unlisted host cell: "Add to host list"
+    // right-click on a row (D10): Insert above / below, Duplicate, Edit row…, Delete…, and "Add to host list" on an unlisted
+    // host cell; Shift+F10 or the menu key opens the same menu at the active cell (key())
     this.root.addEventListener('contextmenu', (e) => {
+      const inMenu = (e.target as Element).closest ? (e.target as Element).closest('.rs-cellmenu') : null;
+      if (inMenu) return e.preventDefault(); // the menu key's own event, after key() opened the row menu
       const c = this.cellOf(e.target);
-      if (!c || c.col < 0 || !this.host.hostAdd || !this.host.hostMark || this.host.readOnly()) return;
-      const col = this.host.columns()[c.col];
-      if (!col || (col.id !== 's-host' && col.id !== 'd-host')) return;
-      const row = this.host.rowAt(c.row);
-      const m = this.host.hostMark(row, col);
-      if (!m || m.kind !== 'plain') return;
+      if (!c || this.editor || !this.host.rowMenu) return;
+      const me = e as MouseEvent;
       e.preventDefault();
-      this.openCellMenu(e as MouseEvent, [{ label: 'Add to host list', run: () => this.host.hostAdd && this.host.hostAdd(row.id, col.id) }]);
+      if (me.button !== 2) return; // from the keyboard: key() has opened it at the active cell already
+      this.activate(c.row, c.col < 0 ? this.active.col : c.col, false);
+      this.openRowMenu(me.clientX, me.clientY);
     });
     this.root.addEventListener('paste', (e) => this.onPaste(e as ClipboardEvent));
     this.root.addEventListener('copy', (e) => this.onCopy(e as ClipboardEvent));
@@ -220,7 +243,7 @@ export class RulesetGrid {
     names.appendChild(el(d, 'div', { class: 'rs-hcell rs-num', role: 'columnheader', 'aria-colindex': '1', title: 'The row’s place in the authored order. Click a row’s number to select it' }, ['#']));
     cols.forEach((c, k) => {
       const sorted = sort && sort.col === c.id ? sort.dir : null;
-      const h = el(d, 'div', { class: 'rs-hcell' + (c.mono ? ' mono' : '') + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (c.group ? ' rs-g' + c.group.tone : '') + (c.group && c.group.first ? ' rs-gfirst' : '') + (c.optional ? ' rs-hopt' : ''), role: 'columnheader', 'aria-colindex': String(k + 2), 'aria-sort': sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : 'none', title: `${c.legend.meaning}\n${c.legend.values}${c.optional ? '\n(optional: it may stay empty)' : ''}`, 'data-h': c.id }, [
+      const h = el(d, 'div', { class: 'rs-hcell' + (k === 0 && c.kind === 'id' ? ' rs-frozen' : '') + (c.group ? ' rs-g' + c.group.tone : '') + (c.group && c.group.first ? ' rs-gfirst' : '') + (c.optional ? ' rs-hopt' : ''), role: 'columnheader', 'aria-colindex': String(k + 2), 'aria-sort': sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : 'none', title: `${c.legend.meaning}\n${c.legend.values}${c.optional ? '\n(optional: it may stay empty)' : ''}`, 'data-h': c.id }, [
         el(d, 'button', { type: 'button', class: 'rs-hbtn', tabindex: '-1', 'aria-label': `${c.id}: sort the view (the order of the rows does not change)` }, [c.id, sorted ? (sorted === 'asc' ? ' ▲' : ' ▼') : '']),
       ]);
       h.style.width = c.width + 'px';
@@ -229,21 +252,38 @@ export class RulesetGrid {
     });
     const numCell = names.firstChild as unknown as HTMLElement;
     numCell.style.width = NUM_W + 'px';
+    // the gutter's head (the row strip's column): empty, opaque, at the right edge like the strips below it
+    if (!this.host.readOnly()) {
+      names.appendChild(el(d, 'div', { class: 'rs-hcell rs-hgut', 'aria-hidden': 'true' }));
+      band.appendChild(el(d, 'div', { class: 'rs-bseg rs-bgut', 'aria-hidden': 'true' }));
+    }
+  }
+
+  /** The row menu at a point of the window (or at the active cell): the host's entries for the active row and column. */
+  private openRowMenu(x: number, y: number): void {
+    if (!this.host.rowMenu || !this.active.id) return;
+    const col = this.host.columns()[this.active.col];
+    const items = this.host.rowMenu(this.active.id, col ? col.id : '');
+    if (!items.length) return;
+    this.openCellMenu({ clientX: x, clientY: y } as MouseEvent, items);
   }
 
   /** A small menu at the pointer (one level: the cell menu). Esc, a click elsewhere or a choice closes it. */
-  private openCellMenu(e: MouseEvent, items: Array<{ label: string; run: () => void }>): void {
+  private openCellMenu(e: MouseEvent, items: Array<{ label: string; run: () => void; danger?: boolean }>): void {
     const d = this.doc;
     const old = this.root.querySelector('.rs-cellmenu');
     if (old && old.parentNode) old.parentNode.removeChild(old);
-    const menu = el(d, 'div', { class: 'rs-cellmenu', role: 'menu' }, items.map((it) => el(d, 'button', { type: 'button', role: 'menuitem', class: 'mini' }, [it.label])));
+    const menu = el(d, 'div', { class: 'rs-cellmenu', role: 'menu', 'aria-label': 'Row' }, items.map((it) => el(d, 'button', { type: 'button', role: 'menuitem', tabindex: '-1', class: 'mini' + (it.danger ? ' danger' : '') }, [it.label])));
     const box = this.root.getBoundingClientRect();
     menu.style.left = Math.max(0, e.clientX - box.left) + 'px';
     menu.style.top = Math.max(0, e.clientY - box.top) + 'px';
     const close = (): void => {
       if (menu.parentNode) menu.parentNode.removeChild(menu);
       d.removeEventListener('mousedown', away, true);
+      if (this.menuClose === close) this.menuClose = null;
     };
+    if (this.menuClose) this.menuClose();
+    this.menuClose = close;
     const away = (ev: Event): void => {
       if (!menu.contains(ev.target as Node)) close();
     };
@@ -254,10 +294,19 @@ export class RulesetGrid {
       }),
     );
     menu.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') {
+      const bs = Array.from(menu.querySelectorAll('button')) as HTMLElement[];
+      const at = bs.indexOf(d.activeElement as HTMLElement);
+      if (ev.key === 'Escape' || ev.key === 'Tab') {
+        ev.preventDefault();
         ev.stopPropagation();
         close();
         this.focusCell();
+      } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        bs[(at + (ev.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus();
+      } else if (ev.key === 'Home' || ev.key === 'End') {
+        ev.preventDefault();
+        bs[ev.key === 'Home' ? 0 : bs.length - 1].focus();
       }
     });
     d.addEventListener('mousedown', away, true);
@@ -269,6 +318,15 @@ export class RulesetGrid {
     if (box.height && mh) menu.style.top = Math.max(0, Math.min(parseFloat(menu.style.top), box.height - mh - 4)) + 'px';
     const first = menu.querySelector('button');
     if (first) (first as HTMLElement).focus();
+  }
+
+  /** Close the row menu if it is open (Esc on the editor); whether one was open. */
+  closeMenu(): boolean {
+    const close = this.menuClose;
+    if (!close) return false;
+    close();
+    this.focusCell();
+    return true;
   }
 
   /** One row of the window as it is drawn now. */
@@ -299,6 +357,15 @@ export class RulesetGrid {
         // an empty cell says what it wants: a closed list "Choose…", an optional field "optional", a required one nothing (its tint)
         cell.appendChild(el(d, 'span', { class: 'rs-ph', 'aria-hidden': 'true' }, [list ? 'Choose…' : optional ? 'optional' : '']));
       }
+      if (c.kind === 'icmp' && text && !na) {
+        // DECISIONS-RS-UX D5: a filled ICMP cell names its value, "8 (Echo request)", from the list the cell offers
+        const v = text.trim();
+        const hit = (this.listOf(r, c) || []).find((x) => x.value === v && !!x.detail && x.value !== 'ANY');
+        if (hit) {
+          cell.appendChild(el(d, 'span', { class: 'rs-cellname' }, [` (${hit.detail})`]));
+          if (!p) cell.setAttribute('title', `${v}: ${hit.detail}`);
+        }
+      }
       if (list) cell.appendChild(el(d, 'span', { class: 'rs-caret', 'aria-hidden': 'true' }, ['▾']));
       const hm = this.host.hostMark && (c.id === 's-host' || c.id === 'd-host') ? this.host.hostMark(r, c) : null;
       if (hm && hm.kind === 'listed') cell.appendChild(el(d, 'span', { class: 'rs-listed', title: 'This host is in the host list', 'aria-label': 'listed' }, ['listed']));
@@ -313,7 +380,10 @@ export class RulesetGrid {
       if (k === 0 && c.kind === 'id') cell.style.left = NUM_W + 'px';
       row.appendChild(cell);
     });
-    if (!ro) row.appendChild(this.actionStrip(d));
+    if (!ro) {
+      row.appendChild(el(d, 'div', { class: 'rs-acts' }));
+      if (i === this.active.row) this.fillStrip(row);
+    }
     return row;
   }
 
@@ -323,9 +393,15 @@ export class RulesetGrid {
     const cols = this.host.columns();
     const off = this.offsets();
     const viewH = Math.max(ROW_H * 3, (this.scroller.clientHeight || 420) - HEAD_H);
-    const { first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, OVERSCAN);
+    const at = this.scroller.scrollTop + '/' + viewH + '/' + n;
+    if (scrolled && !this.dirty && this.drawn !== null && at === this.drawnAt) return;
+    this.drawnAt = at;
+    let { first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, OVERSCAN);
+    if (scrolled && (this.dirty || this.drawn === null || last <= this.drawn.first || first >= this.drawn.last)) ({ first, last } = windowOf(this.scroller.scrollTop, viewH, ROW_H, n, JUMP_OVERSCAN));
     this.rowsBox.style.top = first * ROW_H + 'px';
-    const hadFocus = this.root.contains(this.doc.activeElement) && !this.editor;
+    // (the row menu lives in the grid too: a redraw never takes the focus back from it)
+    const inMenu = !!(this.doc.activeElement && (this.doc.activeElement as Element).closest && (this.doc.activeElement as Element).closest('.rs-cellmenu'));
+    const hadFocus = this.root.contains(this.doc.activeElement) && !this.editor && !inMenu;
     const ro = this.host.readOnly();
     const incremental = scrolled && !this.dirty && this.drawn !== null && last > this.drawn.first && first < this.drawn.last;
     if (incremental && this.drawn) {
@@ -342,8 +418,11 @@ export class RulesetGrid {
       for (let i = this.drawn.first - 1; i >= first; i--) this.rowsBox.insertBefore(this.buildRow(i, cols, ro), this.rowsBox.firstChild);
       for (let i = this.drawn.last; i < last; i++) this.rowsBox.appendChild(this.buildRow(i, cols, ro));
     } else {
-      while (this.rowsBox.firstChild) this.rowsBox.removeChild(this.rowsBox.firstChild);
-      for (let i = first; i < last; i++) this.rowsBox.appendChild(this.buildRow(i, cols, ro));
+      // one removal and one insertion: a child at a time cost a jump a fifth of its time
+      this.rowsBox.textContent = '';
+      const rows = this.doc.createDocumentFragment();
+      for (let i = first; i < last; i++) rows.appendChild(this.buildRow(i, cols, ro));
+      this.rowsBox.appendChild(rows);
       this.dirty = false;
     }
     this.drawn = { first, last };
@@ -387,7 +466,7 @@ export class RulesetGrid {
     const frozen = NUM_W + (cols[0] && cols[0].kind === 'id' ? cols[0].width : 0);
     const left = off[this.active.col];
     const right = off[this.active.col + 1];
-    const viewW = sc.clientWidth;
+    const viewW = sc.clientWidth - (this.host.readOnly() ? 0 : ACT_W);
     if (this.active.col > 0 || !(cols[0] && cols[0].kind === 'id')) {
       if (left < sc.scrollLeft + frozen) sc.scrollLeft = Math.max(0, left - frozen);
       else if (right > sc.scrollLeft + viewW) sc.scrollLeft = right - viewW;
@@ -428,16 +507,34 @@ export class RulesetGrid {
       next.classList.add('rs-active');
       this.rowsBox.querySelectorAll('.rs-row.rs-cur').forEach((r) => r.classList.remove('rs-cur'));
       const rowEl = next.parentElement;
-      if (rowEl) rowEl.classList.add('rs-cur');
+      if (rowEl) {
+        rowEl.classList.add('rs-cur');
+        this.fillStrip(rowEl);
+      }
     } else this.renderRows(); // outside the drawn window: draw, then scroll to it (focusCell / ensureVisible draw again)
     if (focus) this.focusCell();
     else this.ensureVisible();
   }
 
-  /** The strip a row shows while the pointer or the focus is on it: Insert above, Insert below, Duplicate, Delete. */
+  /**
+   * The strip a row shows while the pointer or the focus is on it: Insert above, Insert below, Duplicate, Delete. Every row
+   * has the strip's gutter; only the current row and a row the pointer came onto get its buttons (copies of one built strip),
+   * because hidden buttons in every row cost a redraw a third of its time in style and paint. A hidden button took no click
+   * before either, so nothing a person can reach changes.
+   */
+  private fillStrip(row: HTMLElement): void {
+    const gutter = row.lastElementChild as HTMLElement | null;
+    if (!gutter || !gutter.classList.contains('rs-acts') || gutter.firstChild) return;
+    if (!this.stripTemplate) this.stripTemplate = this.actionStrip(this.doc);
+    const strip = this.stripTemplate.cloneNode(true) as HTMLElement;
+    gutter.setAttribute('role', 'group');
+    gutter.setAttribute('aria-label', 'Row actions');
+    while (strip.firstChild) gutter.appendChild(strip.firstChild);
+  }
+
   private actionStrip(d: Document): HTMLElement {
-    const mk = (a: string, label: string, glyph: string): HTMLElement => el(d, 'button', { type: 'button', class: 'rs-act' + (a === 'delete' ? ' danger' : ''), 'data-a': a, tabindex: '-1', title: label, 'aria-label': label }, [glyph]);
-    return el(d, 'div', { class: 'rs-acts', role: 'group', 'aria-label': 'Row actions' }, [mk('insert-above', 'Insert a row above', '↑+'), mk('insert', 'Insert a row below', '↓+'), mk('duplicate', 'Duplicate the row (Ctrl+D)', '2×'), mk('delete', 'Delete the row (Ctrl+Delete)', '×')]);
+    const mk = (a: string, label: string, glyph: string): HTMLElement => el(d, 'button', { type: 'button', class: 'rs-act' + (a === 'delete' ? ' danger' : ''), 'data-a': a, tabindex: '-1', title: label, 'aria-label': label }, [icon(d, glyph)]);
+    return el(d, 'div', { class: 'rs-acts', role: 'group', 'aria-label': 'Row actions' }, [mk('insert-above', 'Insert a row above', 'insert-above'), mk('insert', 'Insert a row below', 'insert-below'), mk('duplicate', 'Duplicate the row (Ctrl+D)', 'duplicate'), mk('delete', 'Delete the row (Ctrl+Delete)', 'delete')]);
   }
 
   private click(e: MouseEvent): void {
@@ -545,6 +642,13 @@ export class RulesetGrid {
         this.host.command(k === 'y' || e.shiftKey ? 'redo' : 'undo');
         return;
       }
+      return;
+    }
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      e.preventDefault();
+      const c = this.activeCell();
+      const r = c ? c.getBoundingClientRect() : this.root.getBoundingClientRect();
+      this.openRowMenu(r.left + 8, r.bottom - 4);
       return;
     }
     switch (e.key) {

@@ -25,14 +25,23 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     // an ACL / firewall policy: none on the router until its default action is chosen
     const np = q('#side-body .np-box[data-np]') as HTMLDetailsElement | null;
     check('an ACL / firewall policy is one collapsed line too: none written, it forwards everything it routes', !!np && !np.open && /^ACL \/ firewall policy · none: it forwards everything it routes$/.test(np.querySelector('summary')!.textContent || ''), np ? np.querySelector('summary')!.textContent || '' : 'no box');
+    // the NAT rules: a group of their own on every device that routes, with an empty state that starts the first (TASK-UX2)
+    const natG = q('#side-body [data-group="nat"]') as HTMLElement | null;
+    const natStart = q('#side-body [data-group="nat"] [data-act="rs-open"][data-v="nat_rules"]') as HTMLElement | null;
+    check('a router without NAT rules still shows its NAT rules as a group of their own (not inside the policy), saying none yet and that they are not simulated without a NAT service, with "Add the first NAT rule…"', !!natG && !natG.closest('.np-box') && /none · no NAT service: not simulated/.test((natG.querySelector('.fold-sum') as HTMLElement | null)?.textContent || '') && !!natStart && natStart.textContent === 'Add the first NAT rule…' && /No NAT rules yet/.test(natG.textContent || ''), natG ? (natG.textContent || '').slice(0, 160) : 'no NAT group');
+    natStart!.click();
+    await tick(40);
+    check('… it opens the NAT rules editor on that router, empty (nothing in the model until Apply)', !!q('#modal[open].ruleset-dialog') && /NAT rules/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && (q('#modal .rs-grid') as HTMLElement).getAttribute('aria-rowcount') === '1' && app.exportText() === before, (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
+    (q('#modal [data-rs="cancel"]') as HTMLElement).click();
+    await tick(20);
     const start = q('#side-body .np-box select[data-t="np-add"]') as HTMLSelectElement;
     start.value = 'deny';
     start.dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
-    check('… choosing its default action starts it (enabled, default_action: deny, one filter group), the box stays open with its communication matrix and "Configure entries…"', /policy:\n\s+enabled: true\n\s+default_action: deny\n\s+filter_groups:/.test(app.exportText()) && (q('#side-body .np-box[data-np]') as HTMLDetailsElement).open && !!q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-open"]') && /^0 rows/.test((q('#side-body .np-box [data-rs-summary="communication_matrix"]') as HTMLElement).textContent || ''));
+    check('… choosing its default action starts it (enabled, default_action: deny, one filter group), the box stays open with its communication matrix and "Configure communication matrix…"', /policy:\n\s+enabled: true\n\s+default_action: deny\n\s+filter_groups:/.test(app.exportText()) && (q('#side-body .np-box[data-np]') as HTMLDetailsElement).open && (q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-open"]') as HTMLElement | null)?.textContent === 'Configure communication matrix…' && /^0 rows/.test((q('#side-body .np-box [data-rs-summary="communication_matrix"]') as HTMLElement).textContent || ''));
     (q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-open"]') as HTMLElement).click();
     await tick(40);
-    check('… "Configure entries…" opens the full-window ruleset editor on that device’s communication matrix', !!q('#modal[open].ruleset-dialog') && /Communication matrix/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && /enabled/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
+    check('… "Configure communication matrix…" opens the full-window ruleset editor on that device’s communication matrix', !!q('#modal[open].ruleset-dialog') && /Communication matrix/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && /enabled/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
     const key = (el: Element, k: string): void => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
     const beforeInsert = app.exportText();
     (q('#modal [data-rs="insert"]') as HTMLElement).click();

@@ -324,7 +324,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
       list: 'trace-ends',
       autocomplete: 'off',
       spellcheck: 'false',
-      placeholder: id === 'to' ? 'device, address, app or host name' : 'device, address or app',
+      placeholder: id === 'to' ? 'device, address or host' : 'device, address or app',
       'aria-describedby': 'trace-' + id + '-bind',
       'data-t': 'trace',
       'data-p': id,
@@ -381,7 +381,7 @@ export function commRequest(doc: Document, model: Model, form: TraceForm, run: T
   back.addEventListener('change', () => act.input('back', back.checked));
   adv.appendChild(el(doc, 'div', { class: 'tf-check' }, [back, el(doc, 'label', { for: 'trace-back' }, ['Return direction too (reverse routing and path symmetry)'])]));
   f.appendChild(adv);
-  const go = el(doc, 'button', { type: 'submit', class: 'primary', id: 'trace-go' }, ['Check communication']);
+  const go = el(doc, 'button', { type: 'submit', class: 'primary', id: 'trace-go' }, ['Trace path']);
   const swap = el(doc, 'button', { type: 'button', class: 'mini tf-swap', id: 'trace-swap', title: 'Swap source and destination', 'aria-label': 'Swap source and destination' }, ['⇅ Swap']);
   swap.addEventListener('click', () => act.swap());
   const actions = el(doc, 'div', { class: 'tf-actions' }, [go, swap]);

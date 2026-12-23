@@ -98,6 +98,11 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   btn('next').click();
   await tick(10);
   check('Next problem jumps to the invalid cell and focuses it', active().getAttribute('aria-invalid') === 'true' && rowOf(active()).getAttribute('data-id') === 'cm-2', rowOf(active()).getAttribute('data-id') || '');
+  {
+    // R2-7: the problem in words, under the grid (not only in the cell's tooltip), with Next problem beside it
+    const bar = q('#modal .rs-problem') as HTMLElement;
+    check('the problem bar says the active row’s problem in words, with Next problem in it', !bar.hidden && /^Row cm-2 · d-port/.test((bar.querySelector('.rs-problem-text') as HTMLElement).textContent || '') && bar.contains(btn('next')), bar.textContent || '');
+  }
   key(active(), 'Delete');
   check('Delete empties the cell: the error is gone, an empty cell only asks to be filled in (a warning)', !q('#modal .rs-cell[aria-invalid="true"]') && !btn('apply').disabled, '');
   key(active(), 'z', { ctrlKey: true });
@@ -214,10 +219,54 @@ export async function rulesetEditor(ctx: SelfTestContext): Promise<void> {
   check('a band above the names has one coloured segment per group, in the order Source, Destination, Protocol, Decision, Extras', all('#modal .rs-bseg[data-g]').map((x) => x.textContent).join(',') === 'Source,Destination,Protocol,Decision,Extras' && !!q('#modal .rs-bseg.rs-g1') && !!q('#modal .rs-hcell.rs-g4[data-h="action"]'), all('#modal .rs-bseg[data-g]').map((x) => x.textContent).join(','));
   check('optional columns have a lighter header, the others do not', !!q('#modal .rs-hcell.rs-hopt[data-h="priority"]') && !q('#modal .rs-hcell.rs-hopt[data-h="action"]'), '');
   btn('columns').click();
+  await tick(5);
+
+  // ---- UX2: one panel pattern; F6 between the regions; the row menu; the strip's gutter
+  btn('filters').focus();
+  btn('filters').click();
+  await tick(5);
+  const sheet = q('#modal .rs-sheet') as HTMLElement;
+  check('a panel has a header (title, Close), a body and a footer; it docks beside the grid and its button says it is open', !sheet.hidden && !!sheet.querySelector('.rs-sheet-head h3') && !!sheet.querySelector('.rs-sheet-close') && !!sheet.querySelector('.rs-sheet-body') && (q('#modal .rs-body') as HTMLElement).getAttribute('data-sheet') === 'side' && btn('filters').getAttribute('aria-expanded') === 'true', '');
+  key(active(), 'Escape');
+  await tick(5);
+  check('Esc closes the panel and gives the focus back to the button that opened it; the dialog stays open', !!dlg() && sheet.hidden && active() === btn('filters') && btn('filters').getAttribute('aria-expanded') === 'false', active().className);
+  (grid().querySelector('.rs-cell[tabindex="0"]') as HTMLElement).focus();
+  key(active(), 'F6');
+  const f6a = active();
+  key(active(), 'F6');
+  const f6b = active();
+  key(active(), 'F6', { shiftKey: true });
+  check('F6 leaves the grid for the next region (Tab stays Excel’s), Shift+F6 goes back', !grid().contains(f6a) && f6a !== f6b && active() === f6a, `${f6a.textContent} / ${f6b.textContent}`);
+  (grid().querySelector('.rs-cell[tabindex="0"]') as HTMLElement).focus();
+  key(active(), 'F10', { shiftKey: true });
+  await tick(5);
+  const menuItems = all('#modal .rs-cellmenu [role="menuitem"]').map((b) => b.textContent);
+  check('Shift+F10 on a cell opens the row’s menu (as a right-click does): Insert above, Insert below, Duplicate, Edit row…, Delete…', menuItems.join('|') === 'Insert a row above|Insert a row below|Duplicate the row|Edit row…|Delete the row…' && active().getAttribute('role') === 'menuitem', menuItems.join('|'));
+  key(active(), 'Escape');
+  await tick(5);
+  check('Esc closes the row menu only: the focus is back on the cell, the dialog open', !q('#modal .rs-cellmenu') && !!dlg() && active().classList.contains('rs-cell'), '');
+  {
+    // R2-8: the strip has a gutter of its own, in every row and in the header, so it never lies over a cell
+    const rows = Array.from(grid().querySelectorAll('.rs-row')) as HTMLElement[];
+    const gutters = rows.filter((r) => {
+      const acts = r.lastElementChild as HTMLElement | null;
+      const last = Array.from(r.querySelectorAll('.rs-cell')).pop() as HTMLElement;
+      return !!acts && acts.classList.contains('rs-acts') && acts.previousElementSibling === last;
+    });
+    const cur = grid().querySelector('.rs-row.rs-cur') as HTMLElement;
+    check('every row ends in the strip’s gutter (and the header in its own), after the last cell; the current row’s strip has the four line icons', rows.length > 2 && gutters.length === rows.length && !!q('#modal .rs-names .rs-hgut') && !!cur && cur.querySelectorAll('.rs-acts .rs-act svg').length === 4, `${gutters.length}/${rows.length}`);
+    // the buttons are built for the current row and a row the pointer comes onto only (a redraw of hidden buttons in every row
+    // cost a third of its time); a hidden button took no click before either
+    const other = rows.find((r) => r !== cur && !r.querySelector('.rs-act')) as HTMLElement | undefined;
+    const emptyBefore = !!other;
+    if (other) other.querySelector('.rs-cell')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    check('a row the pointer comes onto gets the strip’s buttons (the other rows keep an empty gutter)', emptyBefore && !!other && other.querySelectorAll('.rs-acts .rs-act[data-a]').length === 4 && other.querySelector('.rs-acts')!.getAttribute('aria-label') === 'Row actions', '');
+  }
 
   // ---- Esc and Cancel with a draft ask first; the host is untouched
+  // (UX2: Esc is the editor's own keydown, step by step; the dialog's cancel event, which Chrome lets a page refuse only once
+  // per click, is no longer what keeps the draft)
   key(q('#modal .rs-cell[tabindex="0"]') as Element, 'Escape');
-  dlg()!.dispatchEvent(new win.Event('cancel', { cancelable: true }));
   await tick(10);
   check('Esc with a draft keeps the dialog open and asks whether to discard it', !!dlg() && /Discard the draft/.test((q('#modal .rs-sheet') as HTMLElement).textContent || ''), '');
   (q('#modal .rs-sheet .danger') as HTMLElement).click();
@@ -270,7 +319,11 @@ export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
   app.select('device:edge1');
   await tick(30);
   const sum = (k: string): string => (q(`#side-body [data-rs-summary="${k}"]`) as HTMLElement | null)?.textContent || '';
-  check('the ACL / firewall card summarises its rows and offers "Configure entries…" (matrix and NAT)', /^8 rows/.test(sum('communication_matrix')) && /^3 rows/.test(sum('nat_rules')) && !!q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') && !!q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
+  const openBtn = (k: string): HTMLElement | null => q(`#side-body [data-act="rs-open"][data-v="${k}"]`) as HTMLElement | null;
+  check('the ACL / firewall card summarises the matrix with "Configure communication matrix…", the NAT rules group (its own, outside the policy) with "Configure NAT rules…": two buttons, two names (R2-14)', /^8 rows/.test(sum('communication_matrix')) && /^3 rows/.test(sum('nat_rules')) && openBtn('communication_matrix')?.textContent === 'Configure communication matrix…' && openBtn('nat_rules')?.textContent === 'Configure NAT rules…' && !!openBtn('nat_rules')!.closest('[data-group="nat"]') && !openBtn('nat_rules')!.closest('[data-group="policy"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
+  const removeBtn = q('#side-body [data-group="policy"] .np-remove [data-act="del-item"]') as HTMLElement | null;
+  const policyBox = q('#side-body .np-box[data-np]') as HTMLElement | null;
+  check('Remove policy is the policy card’s last control, apart from the matrix’s button (R2-14)', !!removeBtn && !!policyBox && policyBox.lastElementChild === removeBtn.parentElement && removeBtn.parentElement !== openBtn('communication_matrix')!.parentElement, '');
 
   // ---- the matrix: open from the card, edit, Apply, Undo
   const before = app.exportText();
@@ -338,7 +391,7 @@ export async function rulesetEditorSwitch(ctx: SelfTestContext): Promise<void> {
   app.select('device:acc1');
   await tick(30);
   const open = q('#side-body [data-act="rs-open"][data-v="communication_matrix"]') as HTMLElement | null;
-  check('a Layer 2 switch’s policy card offers "Configure entries…" for its matrix, and none for NAT', !!open && !q('#side-body [data-act="rs-open"][data-v="nat_rules"]'), '');
+  check('a Layer 2 switch’s policy card offers "Configure communication matrix…" for its matrix, and no NAT rules (it routes nothing)', !!open && !q('#side-body [data-act="rs-open"][data-v="nat_rules"]') && !q('#side-body [data-group="nat"]'), '');
   const before = app.exportText();
   open!.click();
   await tick(40);

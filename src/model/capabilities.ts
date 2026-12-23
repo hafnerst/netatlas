@@ -254,6 +254,15 @@ export function isLayer3Device(d: DeviceLike): boolean {
   return capabilities(d).l3Forward;
 }
 
+/**
+ * May the device hold NAT rules (`nat_rules`)? A device that routes, except a Security gateway (its Domain separation is
+ * its policy). Validation refuses the key elsewhere, and the Inspector offers the NAT rules exactly here.
+ */
+export function natRulesApply(d: DeviceLike): boolean {
+  const c = capabilities(d);
+  return c.l3Forward && !c.securityGateway;
+}
+
 /** Is the device a Layer 2 switch: a switch's features without routing? */
 export function isLayer2Switch(d: DeviceLike): boolean {
   const c = capabilities(d);

@@ -63,7 +63,16 @@ export function compareDevices(model: Model, aId: string, bId: string): CompareR
   });
 }
 
-const WORD: { [s in CompareStatus]: string } = { differs: 'differs', 'only-a': 'only in the first', 'only-b': 'only in the second', same: 'same', neither: 'not stated in either', 'not-applicable': 'applies to one only' };
+/** A row's result in words, naming the device (R2-13: "only edge1", not "only in the first"). */
+export function compareWord(r: CompareRow, a: string, b: string): string {
+  switch (r.status) {
+    case 'only-a': return `only ${a}`;
+    case 'only-b': return `only ${b}`;
+    case 'not-applicable': return r.a === 'does not apply' ? (r.b === 'does not apply' ? 'applies to neither' : `applies to ${b} only`) : `applies to ${a} only`;
+    case 'neither': return 'not stated in either';
+    default: return r.status;
+  }
+}
 
 export function renderCompare(host: CompareHost, state?: Partial<CompareState>): HTMLElement {
   const d = host.doc;
@@ -105,7 +114,7 @@ export function renderCompare(host: CompareHost, state?: Partial<CompareState>):
         tb.appendChild(el(d, 'tr', { class: 'cmp-cat' }, [el(d, 'th', { colspan: '4', scope: 'colgroup' }, [c ? c.label : cat])]));
       }
       const cell = (text: string, from: string): HTMLElement => el(d, 'td', {}, [el(d, 'span', { class: r.status === 'not-applicable' ? 'help' : '' }, [text]), from ? el(d, 'div', { class: 'help small' }, [from]) : null]);
-      tb.appendChild(el(d, 'tr', { 'data-cmp-row': r.def.id, 'data-cmp-status': r.status }, [el(d, 'th', { scope: 'row', title: r.def.meaning }, [r.def.label, el(d, 'div', { class: 'help small' }, [r.def.id])]), cell(r.a, r.aFrom), cell(r.b, r.bFrom), el(d, 'td', {}, [WORD[r.status]])]));
+      tb.appendChild(el(d, 'tr', { 'data-cmp-row': r.def.id, 'data-cmp-status': r.status }, [el(d, 'th', { scope: 'row', title: r.def.meaning }, [r.def.label, el(d, 'div', { class: 'help small' }, [r.def.id])]), cell(r.a, r.aFrom), cell(r.b, r.bFrom), el(d, 'td', {}, [compareWord(r, st.a, st.b)])]));
     }
     out.appendChild(el(d, 'div', { class: 'cov-scroll' }, [el(d, 'table', { class: 'data-table cmp-table' }, [el(d, 'thead', {}, [el(d, 'tr', {}, [el(d, 'th', { scope: 'col' }, ['Setting']), el(d, 'th', { scope: 'col' }, [st.a]), el(d, 'th', { scope: 'col' }, [st.b]), el(d, 'th', { scope: 'col' }, ['Result'])])]), tb])]));
   };

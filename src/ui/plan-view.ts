@@ -18,6 +18,27 @@ export function planLine(r: PlanRow): string {
   return `${MARK[r.status]} ${r.id} ${WORD[r.status]}${r.note ? ` (${r.note})` : ''}${f && r.status !== 'unchanged' ? `: ${f}` : ''}`;
 }
 
+/**
+ * One plan row as the import review shows a change (R2-16): the mark, the id, what happens, then each field with the old
+ * value struck through and the new one after it. Its text is planLine's, so a reader of the text gets the same words.
+ */
+function planItem(doc: Document, r: PlanRow): HTMLElement {
+  const li = el(doc, 'li', { 'data-status': r.status, class: 'rs-pl-' + r.status }, [
+    el(doc, 'span', { class: 'rs-pl-mark', 'aria-hidden': 'true' }, [MARK[r.status]]),
+    ' ',
+    el(doc, 'span', { class: 'rs-pl-id mono' }, [r.id]),
+    ` ${WORD[r.status]}${r.note ? ` (${r.note})` : ''}`,
+  ]);
+  if (r.cells.length && r.status !== 'unchanged') {
+    li.appendChild(doc.createTextNode(': '));
+    r.cells.forEach((c, k) => {
+      if (k) li.appendChild(doc.createTextNode('; '));
+      li.appendChild(el(doc, 'span', { class: 'rs-pl-cell' }, [el(doc, 'span', { class: 'rs-pl-col mono' }, [c.col]), ' ', el(doc, 's', { class: 'rs-pl-old' }, [q(c.before)]), ' → ', el(doc, 'span', { class: 'rs-pl-new' }, [q(c.after)])]));
+    });
+  }
+  return li;
+}
+
 export interface PlanViewOptions {
   /** at most this many rows are listed (default 100) */
   cap?: number;
@@ -47,7 +68,7 @@ export function renderPlan(doc: Document, plan: RulePlan, opts: PlanViewOptions 
       total++;
       if (shown >= cap) continue;
       shown++;
-      list.appendChild(el(doc, 'li', { 'data-status': r.status }, [planLine(r)]));
+      list.appendChild(planItem(doc, r));
     }
     more.textContent = total > shown ? `…and ${total - shown} more.` : '';
   };

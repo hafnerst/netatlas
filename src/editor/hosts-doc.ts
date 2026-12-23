@@ -95,6 +95,26 @@ export function addHost(doc: ModelDoc, h: RuleHost): boolean {
 }
 
 /**
+ * Add several hosts at the end of the list as ONE undo step (Edit hosts' "Add from the model"). All or nothing: refused (0)
+ * when any is invalid, or its name is taken by the list or by another of them (ignoring case). Returns the number added.
+ */
+export function addHosts(doc: ModelDoc, hs: readonly RuleHost[]): number {
+  if (!hs.length) return 0;
+  const seen = new Set<string>();
+  for (const h of hs) {
+    const f = asciiLower(h.name);
+    if (hostEditProblem(doc, -1, h) || seen.has(f)) return 0;
+    seen.add(f);
+  }
+  const label = hs.length === 1 ? `Add host ${hs[0].name}` : `Add ${hs.length} hosts`;
+  doc.change(label, () => {
+    const seq = doc.ensureSeq(['hosts']);
+    for (const h of hs) seq.items.push(hostNode(h));
+  }, { layout: false });
+  return hs.length;
+}
+
+/**
  * Change the host named `name` to `next` (its name, address or description), or delete it with null, as ONE undo
  * step. With `updateRules` the rules follow (hostEditChanges: host cells get the new name, address cells that held
  * the old address the new one); without it only the list changes. Deleting changes no rule. Returns the number of

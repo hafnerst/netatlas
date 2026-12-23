@@ -2276,7 +2276,8 @@ export class App {
         m ? el(this.doc, 'span', { class: 'st-note' }, [m.title]) : '',
       ].filter((p) => p !== '');
       parts.forEach((p, i) => {
-        if (i) rest.appendChild(this.doc.createTextNode(' · '));
+        // the separator is an element, so the CSS can drop it together with the part it belongs to (UX2 R2-18)
+        if (i) rest.appendChild(el(this.doc, 'span', { class: 'st-sep', 'aria-hidden': 'true' }, [' · ']));
         rest.appendChild(typeof p === 'string' ? this.doc.createTextNode(p) : p);
       });
       rest.title = rest.textContent || '';
@@ -3148,6 +3149,15 @@ export class App {
             return false;
           }
         },
+        addMany: (hs) => {
+          try {
+            return md.addHosts(hs);
+          } catch (e) {
+            this.refusedEdit(e);
+            return 0;
+          }
+        },
+        networks: () => model.networks.filter((n) => n.cidr).map((n) => ({ name: n.id, cidr: n.cidr as string })),
         set: (n, next, update) => {
           try {
             return md.setHost(n, next, update);
@@ -4746,6 +4756,16 @@ export class App {
     return d && d.interfaces.some((i) => !i.routed) ? d.id : null;
   }
 
+  /** The device Export → Device configuration (YAML)… exports: the selected device, or the device of a selected port. */
+  configTarget(): string | null {
+    const s = this.session;
+    const sel = s ? s.state.selected : null;
+    if (!s || !sel) return null;
+    const [kind, id] = splitRef(sel);
+    const dev = kind === 'device' ? id : kind === 'iface' ? id.split(':')[0] : '';
+    return dev && s.model.index.devices.has(dev) ? dev : null;
+  }
+
   /** Bulk edit ports…: one VLAN change on several ports, previewed, applied as one undo step. */
   openBulkPorts(dev: string | null = this.bulkTarget()): boolean {
     const s = this.session;
@@ -4818,7 +4838,7 @@ export class App {
       setUser: (t, name, user) => guard(false, () => d.setUser(t, name, user)),
       say: (note) => this.afterEdit(note),
     }, sheet);
-    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : sheet === 'roles' ? 'Roles and users' : 'Configuration profiles', body, width: 700, height: 640, focus: '[data-pv-add]' });
+    this.openWindow({ id: 'profiles', title: sheet === 'coverage' ? 'Configuration coverage' : sheet === 'compare' ? 'Compare device configurations' : sheet === 'roles' ? 'Roles and users' : 'Configuration profiles', body, width: 700, height: 640, focus: sheet === 'profiles' ? '[data-pv-add]' : `[data-cw-sheet="${sheet}"]` });
     return true;
   }
 

@@ -16,7 +16,8 @@
  *   NetAtlasCheckAll()                         checks the whole sheet and says how many cells need attention.
  * Columns are found by their header text (never by position) in the header row: the first of rows 1 to 5
  * with three column ids, so a band row above it is fine; data starts in the row below. The `netatlas-id`
- * column (a header starting with "netatlas-id") is never changed or required: only a malformed value gets a warning.
+ * column (a header starting with "netatlas-id") is never changed or required: only a malformed value gets a warning;
+ * so does a plain "id" column (the editor's header, an import tolerance) whose cell is no row id of the ruleset.
  *
  * Safety: the module declares no API, starts no program, opens no file and no network connection, and reads and
  * writes only the cells of its own sheet (fill and note). The pure part (between the "pure rules" markers) uses
@@ -27,7 +28,8 @@
  * same vectors inside Excel. It is not part of the shipped workbook.
  * Pure, DOM-free.
  */
-import { COLUMNS, CELL_MAX, ID_PREFIX, NAT_TYPES, PORT_LIST_MAX, PORT_P_TYPES, P_TYPES, RulesetKind } from './ruleset';
+import { ICMPV6_SHARED_CODES, ICMP_TYPES } from './icmp-types';
+import { COLUMNS, CELL_MAX, ID_ALIAS, ID_PREFIX, RULESET_NAME, NAT_TYPES, PORT_LIST_MAX, PORT_P_TYPES, P_TYPES, RulesetKind } from './ruleset';
 
 /** The markers around the pure part of the module (the test runs what is between them). */
 export const VBA_PURE_BEGIN = "' ==== pure rules begin ====";
@@ -88,6 +90,9 @@ function pureRules(kind: RulesetKind): string[] {
     spec.push(`        Case ${vbaString(c.id)}`, `            NA_Spec = ${fields.map(vbaString).join(' & "~" & ')}`);
   }
   const portTypes = list(PORT_P_TYPES);
+  // the ICMP types and their codes (model/icmp-types.ts): "name~|0|1|", and the ICMPv6 codes a shared number also takes
+  const icmpTable = ICMP_TYPES.map((t) => `        Case ${vbaString(String(t.type))}\r\n            NA_IcmpType = ${vbaString(t.name + '~' + list(t.codes.map((c) => String(c.code))))}`.split('\r\n')).reduce((a, b) => a.concat(b), [] as string[]);
+  const icmpV6 = Object.keys(ICMPV6_SHARED_CODES).map((t) => `    If t = ${vbaString(t)} And CLng(c) <= ${ICMPV6_SHARED_CODES[Number(t)]} Then\r\n        Exit Function\r\n    End If`.split('\r\n')).reduce((a, b) => a.concat(b), [] as string[]);
   const applies = nat
     ? [
         '    NA_Applies = True',
@@ -640,6 +645,59 @@ Public Function NA_Icmp(ByVal raw As String) As String
     End If
 End Function
 
+' An ICMP type's name and codes, "name~|0|1|", or "" for a type that is not in the table (it takes any code).
+Public Function NA_IcmpType(ByVal t As String) As String
+    NA_IcmpType = ""
+    Select Case t
+${icmpTable.join('\n')}
+    End Select
+End Function
+
+' Does an ICMP row's code (value) fit its type (optype)? "" or the problem: a numeric code needs a numeric type and
+' must be one of its codes; with the type ANY or empty only ANY. Cells of bad grammar have their own problem.
+Public Function NA_IcmpFit(ByVal value As String, ByVal optype As String) As String
+    Dim c As String
+    Dim t As String
+    Dim k As String
+    Dim f() As String
+    Dim inner As String
+    NA_IcmpFit = ""
+    c = NA_CellText(value)
+    If NA_IsEmpty(value) Or NA_IsAny(value) Then
+        Exit Function
+    End If
+    If NA_Icmp(value) <> "" Then
+        Exit Function
+    End If
+    If NA_IsEmpty(optype) Then
+        NA_IcmpFit = c & " needs a p-option-type: choose the type first, or write ANY"
+        Exit Function
+    End If
+    t = NA_CellText(optype)
+    If NA_IsAny(optype) Then
+        NA_IcmpFit = c & " is a code of one type, but p-option-type is ANY: choose the type, or write ANY"
+        Exit Function
+    End If
+    If NA_Icmp(optype) <> "" Then
+        Exit Function
+    End If
+    k = NA_IcmpType(t)
+    If k = "" Then
+        Exit Function
+    End If
+    f = Split(k, "~")
+    If InStr(f(1), "|" & c & "|") > 0 Then
+        Exit Function
+    End If
+${icmpV6.join('\n')}
+    inner = Replace(Mid(f(1), 2, Len(f(1)) - 2), "|", ", ")
+    If InStr(inner, ",") = 0 Then
+        NA_IcmpFit = c & " is no code of ICMP type " & t & " (" & f(0) & "): it has only code " & inner & ", or write ANY"
+    Else
+        NA_IcmpFit = c & " is no code of ICMP type " & t & " (" & f(0) & "): it has the codes " & inner & ", or write ANY"
+    End If
+End Function
+
 ' A planning number cell (0 or more, decimals, no sign or unit): "" or "P:" and the problem.
 Public Function NA_Number(ByVal raw As String) As String
     Dim t As String
@@ -770,11 +828,40 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
                 p = "P:" & Chr(34) & NA_Clip(q, 40) & Chr(34) & " is not one of " & Replace(Mid(f(4), 2, Len(f(4)) - 2), "|", ", ")
             End If
     End Select
+    If p = "" And colId = "p-option-code" And Not nat Then
+        If NA_EnumVal(${vbaString(list(P_TYPES))}, ptype) = "ICMP" Then
+            q = NA_IcmpFit(value, optype)
+            If q <> "" Then
+                NA_Check = "E|" & colId & ": " & q
+                Exit Function
+            End If
+        End If
+    End If
     If Left(p, 2) = "P:" Then
         NA_Check = "E|" & colId & ": " & Mid(p, 3)
     ElseIf p = "H" Then
         NA_Check = "W|" & colId & ": " & q & " has host bits set; it matches its whole network (kept as written)"
     End If
+End Function
+
+' The plain "id" cell (the editor's header): "" (blank, or a row id of this ruleset) or "W|message" (model/ruleset.ts idAliasProblem).
+Public Function NA_IdAlias(ByVal value As String) As String
+    Dim t As String
+    Dim d As String
+    NA_IdAlias = ""
+    t = NA_CellText(value)
+    If t = "" Then
+        Exit Function
+    End If
+    If Len(t) <= 24 And Left(t, Len(NA_ID_PREFIX)) = NA_ID_PREFIX Then
+        d = Mid(t, Len(NA_ID_PREFIX) + 1)
+        If Len(d) >= 1 And Len(d) <= 15 And NA_Digits(d) Then
+            If Left(d, 1) <> "0" Then
+                Exit Function
+            End If
+        End If
+    End If
+    NA_IdAlias = "W|" & Chr(34) & ${vbaString(ID_ALIAS)} & Chr(34) & " holds no row id of " & ${vbaString(RULESET_NAME[kind])} & " (" & NA_ID_PREFIX & "1, " & NA_ID_PREFIX & "2 " & ChrW(8230) & ")."
 End Function
 
 ' The netatlas-id cell: "" (blank or well-formed) or "W|message" (a warning: malformed).
@@ -971,6 +1058,8 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
         h = NA_HeaderText(ws, hr, c)
         If NA_IsIdHeader(h) Then
             ids(c) = "@id"
+        ElseIf h = "id" Then
+            ids(c) = "@alias"
         ElseIf NA_Spec(h) <> "" Then
             ids(c) = h
             If h = "p-type" Then
@@ -1006,6 +1095,9 @@ Private Function NA_CheckRows(ByVal ws As Worksheet, ByVal first As Long, ByVal 
             If ids(c) = "@id" Then
                 verdict = NA_IdCheck(NA_CellValue(ws.Cells(r, c)))
                 NA_Mark ws.Cells(r, c), verdict, "<id>@<8 hex digits>, or empty for a new row"
+            ElseIf ids(c) = "@alias" Then
+                verdict = NA_IdAlias(NA_CellValue(ws.Cells(r, c)))
+                NA_Mark ws.Cells(r, c), verdict, "a row id, or empty for a new row"
             ElseIf ids(c) <> "" Then
                 verdict = NA_Check(ids(c), NA_CellValue(ws.Cells(r, c)), ptype, nattype, optype)
                 spec = NA_Spec(ids(c))
@@ -1154,6 +1246,8 @@ export function vbaSelfCheckSource(kind: RulesetKind, vectors: readonly VbaVecto
     '        NA_Vec i, col, val, ptype, nattype, optype, want',
     '        If col = "netatlas-id" Then',
     '            got = NetAtlasChecks.NA_IdCheck(val)',
+    '        ElseIf col = "id" Then',
+    '            got = NetAtlasChecks.NA_IdAlias(val)',
     '        Else',
     '            got = NetAtlasChecks.NA_Check(col, val, ptype, nattype, optype)',
     '        End If',
