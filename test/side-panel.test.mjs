@@ -148,10 +148,11 @@ test('tabs never cut off or squeezed, the active one always shown, and no sidewa
             const cut = g.tabs.filter((t) => !t.whole).map((t) => t.name);
             if (cut.length) problems.push(`${where}: tabs cut off or squeezed: ${cut.join(', ')}`);
             if (!g.tabs.some((t) => t.active && t.whole)) problems.push(`${where}: the active tab is not shown whole`);
-            const narrow = W / z <= 860;
+            // under 720 px of width or 640 of height one region at a time (ONE_REGION_QUERY, UX2 R2-21): a tab of the Inspector brings it to the front, whole
+            const one = W / z <= 720 || H / z <= 640;
+            // the splitter shows only beside a diagram: not in a narrow window, and not while one region has the whole width
+            const narrow = W / z <= 860 || one;
             if (narrow === g.splitter) problems.push(`${where}: the splitter is ${g.splitter ? 'shown' : 'hidden'}`);
-            // under 720 px of width or 560 of height one region at a time: a tab of the Inspector brings it to the front, whole
-            const one = W / z <= 720 || H / z <= 560;
             if (one !== (g.region === 'inspector')) problems.push(`${where}: ${one ? 'the Inspector is not in front' : 'one region at a time'} (${g.region})`);
             if (one && Math.abs(g.side - g.main) > 1) problems.push(`${where}: the Inspector has ${g.side} of ${g.main}px`);
             if (!narrow && g.canvas < 330) problems.push(`${where}: the diagram has only ${g.canvas}px`);
