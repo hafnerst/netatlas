@@ -3,7 +3,9 @@
 // "Update rules too" changing the rules in the same step.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, validate } from './helpers.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { load, validate, root } from './helpers.mjs';
 
 const H = load('model/host-list.js');
 const RC = load('model/ruleset-ctx.js');
@@ -175,4 +177,32 @@ test('ModelDoc.addHosts: several hosts as ONE undo step, all or none (Edit hosts
   assert.equal(d.addHosts([{ name: 'a', ip: 'nope' }]), 0);
   assert.equal(d.addHosts([]), 0);
   assert.equal(d.exportText(), start);
+});
+
+test('one address with two names: the check and the editor\u2019s cell marks agree on every example and fixture', () => {
+  let addresses = 0;
+  for (const dir of ['examples', 'test/examples']) {
+    for (const file of readdirSync(join(root, dir)).filter((f) => f.endsWith('.yaml'))) {
+      const res = validate.loadModel(readFileSync(join(root, dir, file), 'utf8'));
+      if (!res.model) continue;
+      const ix = RC.modelHostIndex(res.model);
+      const findings = res.findings.filter((f) => f.check === 'host-address-shared');
+      const found = new Set(findings.map((f) => f.message.split(' has ')[0]));
+      const cells = new Map();
+      for (const d of res.model.devices) {
+        for (const [kind, key, rows] of [['communication_matrix', 'communication_matrix', d.commMatrix], ['nat_rules', 'nat_rules', d.natRules]]) {
+          (rows || []).forEach((r, k) => {
+            for (const col of ['s-host', 'd-host']) {
+              const m = H.hostMark(kind, r, col, ix);
+              if (m && m.kind === 'shared-address') cells.set(`devices.${d.id}.${key}[${k}].${col}`, m.shared.address);
+            }
+          });
+        }
+      }
+      for (const [path, address] of cells) assert.ok(found.has(address), `${file} ${path}: the cell is marked for ${address}, validation does not report it`);
+      for (const f of findings) if (f.path.startsWith('devices.')) assert.ok(cells.has(f.path), `${file} ${f.path}: reported, the cell is not marked`);
+      addresses += found.size;
+    }
+  }
+  assert.ok(addresses > 0, 'a fixture has a shared address');
 });
