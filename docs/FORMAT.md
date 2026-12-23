@@ -488,7 +488,8 @@ links:
 | `icon` | | Systems only: one of its purpose's icons (`console`, `protocol_gateway`, `tap` …). Not written: the purpose's first. |
 | `host` | VMs and containers: yes | A **guest's host**: the device it runs on — for a VM a server with the Hypervisor service, for a container a server or a VM with the Container engine service. Required on a VM or a container (except a [cloud instance](#public-cloud-regions-vpcs-and-vnets)), an error on any other type. See [Virtualization](#virtualization-hypervisors-vms-and-containers). |
 | `layer3` | | Switches and VMs only: `layer3: true` makes a switch a **Layer 3 switch** (a VM a virtual router or firewall), with the full Layer 3+ feature set (routing protocols, a router ID, addresses on several interfaces, VRRP / HSRP groups, tunnels, VRFs). Without it a switch is a **Layer 2 switch** (see [Layer 2 and Layer 3 switches](#layer-2-and-layer-3-switches)). On any other type it is an error. |
-| `igmp_mld_snooping` | switches: every VLAN of their ports | Switches only: **IGMP / MLD snooping per VLAN**, `enabled` or `disabled` for each VLAN (or range) its ports carry: `igmp_mld_snooping: {10: enabled, 20: enabled, 99: disabled}`. A VLAN without a choice is an error of the checks (`snooping-not-configured`). See [IGMP / MLD snooping per VLAN](#igmp--mld-snooping-per-vlan). |
+| `unmanaged` | | Switches only: `unmanaged: true` makes it an **unmanaged switch**: it forwards every frame as it came and has no VLANs, addresses, services or configuration. Never together with `layer3: true`. See [Unmanaged switches](#unmanaged-switches). |
+| `igmp_mld_snooping` | switches: every VLAN of their ports | Switches only: **IGMP / MLD snooping per VLAN**, `enabled` or `disabled` for each VLAN (or range) its ports carry: `igmp_mld_snooping: {10: enabled, 20: enabled, 99: disabled}`. A VLAN without a choice is a warning of the checks (`snooping-not-configured`). See [IGMP / MLD snooping per VLAN](#igmp--mld-snooping-per-vlan). |
 | `group` | | Id of the group the device is located in. A guest (VM or container) has none of its own: it is where its host is, and `group` on it is an error — except a cloud instance, which is in its cloud group. |
 | `tier` | | 0–9: vertical row in the physical view (0 = top). By default this comes from the device's role, else from what it does (see [Roles](#roles)). Set it to place a device elsewhere. |
 | `port_sides` | | Physical view: the edges of its box its ports may sit on, a list of 1–4 of `top`, `bottom`, `left`, `right` (`port_sides: [left, right]`). Not written: all four. See [Where the ports sit](#where-the-ports-sit-port_sides-side-logical_side). |
@@ -1061,7 +1062,7 @@ row.
 | Display name | `type` | Kinds (`kind`) | Modes (`mode`) | What it does |
 |---|---|---|---|---|
 | Router | `router` | `router`, `cpe`, `sd_wan`, `cloud_gateway`★, `other` | | routes between its interfaces |
-| Switch | `switch` | `campus`, `data_center`, `industrial`, `other` | | bridges by VLAN; with `layer3: true` also routes |
+| Switch | `switch` | `campus`, `data_center`, `industrial`, `other` | | bridges by VLAN; with `layer3: true` also routes; with `unmanaged: true` forwards every frame as it came |
 | Firewall | `firewall` | `ngfw`, `utm`, `cloud_firewall`, `other` | `routed`, `transparent` | routes with its policy; transparent: bridges its data ports with its policy |
 | Access point | `ap` | `indoor`, `outdoor`, `mesh`, `bridge`, `other` | `standalone`, `controller` | bridges its wireless side to its wired side (Wireless access) |
 | Load balancer | `load_balancer` | `hardware`, `virtual`, `other` | | routes; ends client connections and passes them to its pool |
@@ -1243,6 +1244,7 @@ interfaces, cables, VLANs, routes and policy.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Router |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | Switch |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Switch · Unmanaged |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Switch · Supports Layer 3 |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | Firewall · Routed |  |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
 | Firewall · Transparent |  | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
@@ -1346,6 +1348,67 @@ tunnel does (IKE, ESP, the encapsulation, the underlay and the
 decapsulation in the trace and the simulation). A VPN is not a separation:
 it protects traffic on its way, it does not decide what may cross between
 domains.
+
+##### VPN parameters
+
+What the configuration of a VPN needs beyond that, for any device that runs
+one (a VPN gateway, a router, a firewall, a server). The block is optional
+and named after the technology: `wireguard:` or `ipsec:` (OpenVPN has none
+yet). Without it nothing changes. Once it is written, what a configuration
+needs and the block does not state is a warning at its key and is listed by
+the [device configuration](DEVICE-CONFIG.md); **nothing is assumed**. The
+parameters are configuration only: the trace and the simulation do not use
+them. The block of the other technology is an error.
+
+Every private key, pre-shared key and certificate is a **secret reference**
+(`vault:`, `env:` … as for [users](#device-settings)), never the secret: a
+literal is an error, is not kept, and no message quotes it.
+
+`wireguard:`
+
+| Key | Needed | Description |
+|---|---|---|
+| `private_key` | yes | the device's private key, a secret reference |
+| `address` | unless its tunnel interface has one | the WireGuard interface's addresses, with their prefix length |
+| `listen_port` | remote access | the UDP port it listens on (1–65535) |
+| `peers` | yes | at most 128: `name`, `public_key` (needed), `preshared_key` (a secret reference), `endpoint` (`address:port` or `name:port`; an IPv6 address in brackets; none: the peer connects to the device), `allowed_ips` (needed; prefixes), `keepalive` (seconds) |
+
+`ipsec:` has `peers` (at most 128), each with:
+
+| Key | Needed | Description |
+|---|---|---|
+| `name` | | what the connection is called here |
+| `tunnel` | | the VPN's tunnel interface it protects; its source and destination are then the two peers |
+| `ike_version` | yes | `2` or `1` |
+| `local`, `remote` | without `tunnel` (`remote`: site to site) | this device's address; the other end's address or name |
+| `auth` | yes | `psk` or `certificate` |
+| `psk`, `certificate` | the one `auth` names | a secret reference |
+| `local_subnets`, `remote_subnets` | without `tunnel` (`remote_subnets`: site to site) | the prefixes the tunnel carries |
+| `encryption` | yes | `aes-256-gcm`, `aes-128-gcm`, `chacha20-poly1305`, `aes-256-cbc`, `aes-128-cbc`, `3des-cbc` |
+| `integrity` | with a CBC cipher | `sha-256`, `sha-384`, `sha-512`, `sha-1` |
+| `dh_group` | yes | 14, 15, 16, 19, 20, 21, 31, or the legacy 5 and 2 |
+| `ike_lifetime`, `ipsec_lifetime` | | seconds (60–604800) |
+
+```yaml
+services:
+  vpn:
+    operation: site_to_site
+    technology: wireguard
+    tunnels: [wg0]
+    protected: [10.1.0.0/16]
+    wireguard:
+      private_key: vault:vpn/hq/wg0
+      listen_port: 51820
+      peers:
+        - name: branch-1
+          public_key: xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+          endpoint: 198.51.100.6:51820
+          allowed_ips: [10.2.0.0/16]
+          keepalive: 25
+```
+
+IKEv1, 3DES, SHA-1 and DH groups 2 and 5 are accepted, because devices
+still run them, and reported (`vpn-weak-crypto`).
 
 #### Security gateway
 
@@ -1476,7 +1539,8 @@ gateway or a switch of the VPC); its group is its cloud group. See
 
 ### Layer 2 and Layer 3 switches
 
-A switch is a **Layer 2 switch** unless it says `layer3: true`. A Layer 2
+A switch is a **Layer 2 switch** unless it says `layer3: true` (or
+`unmanaged: true`, see [below](#unmanaged-switches)). A Layer 2
 switch forwards frames between its ports and routes nothing; it keeps a
 **management address** and **static routes** (for example a default
 gateway towards management). Exactly these rules apply, and validation
@@ -1551,7 +1615,7 @@ together; the format has no separate MLD setting):
 |---|---|
 | `enabled` | The switch learns **router ports** (where IGMP / MLD queries or PIM Hellos arrive) and **member ports** per VLAN and group (where a member's report arrives). A group's data goes to its member ports in that VLAN and to the router ports, never back out of the port it came in on. A group **without members** goes to the router ports only — **never flooded to the hosts**. Reports and leaves go to the router ports only (no other host hears them); queries and the other link-local groups (224.0.0.0/24, ff02::/16: routing protocols' control traffic) are flooded. |
 | `disabled` | Every multicast frame is flooded to every port of the VLAN (and only that VLAN). |
-| not written | **Not configured**: an error of the consistency checks (`snooping-not-configured`, one finding per switch listing its VLANs), never taken as either value. Until it is chosen the simulation floods that VLAN's multicast, as a switch without snooping, and its log says so. |
+| not written | **Not configured**: a warning of the consistency checks (`snooping-not-configured`, one finding per switch listing its VLANs), never taken as either value: the switch's own default decides, which the model does not know. Until it is chosen the simulation floods that VLAN's multicast, as a switch without snooping, and its log says so. |
 
 Keys are VLAN IDs (1–4094) or ranges (`30-39`); values `enabled` or
 `disabled`; a VLAN chosen twice, any other value and the key on a device
@@ -1575,6 +1639,42 @@ interfaces, routes in other VRFs, and `routed: true` on its routed ports
 reported until they get them). Relations at it that need routing are
 listed but kept (they belong to other devices too) and reported until they
 are changed.
+
+### Unmanaged switches
+
+`unmanaged: true` on a switch says that it cannot be configured: a small
+desk or plug-in switch.
+
+```yaml
+devices:
+  - {id: desk1, type: switch, unmanaged: true, interfaces: [{id: p1}, {id: p2}, {id: p3}]}
+```
+
+* **What it does.** It learns MAC addresses and forwards every frame as it
+  came: an untagged frame stays untagged, a tagged one keeps its tag. It
+  assigns no VLAN and filters none. A host behind it is in the VLAN that the
+  managed port above it sends untagged (an access port's VLAN, a trunk's
+  native VLAN); a trunk's tagged VLANs pass through it too, and a host that
+  does not tag drops them. Multicast is flooded. Path trace and the
+  simulation follow the same rule.
+* **What it may have.** Its identity, label, group, description, placement
+  and attributes; ports with `id`, `label`, `mac`, `mtu`, `description` and
+  their placement; cables; the simulation attributes that apply to it.
+  Everything else is an error: `layer3`, `logical_interfaces`, `protocols`,
+  `routes`, `services`, `policy`, `communication_matrix`, `nat_rules`,
+  `igmp_mld_snooping`, `dns_names`, `dns_servers`, `management`, `profiles`,
+  `settings`, `users`, and on a port `vlans`, `native`, `routed`,
+  addresses, `vrf`, `dhcp_relay`, `protocols`, `multicast`, `admin_state`,
+  `profiles` and `settings`. It speaks no protocol, so it is no endpoint of
+  a relation either.
+* **Spanning tree.** It runs none and passes the BPDUs of the switches
+  around it, which then see one shared segment: they block their own ports,
+  never one of the unmanaged switch. (A real one may drop BPDUs instead;
+  then a loop through it is not found.) A loop made only of unmanaged
+  switches is blocked by nobody: the check `unmanaged-loop` reports it, and
+  the simulation shows the broadcast storm.
+* **No device configuration.** Export → Device configuration is not
+  available for it, and the configuration analyses leave it out.
 
 ### Interfaces
 
@@ -1705,6 +1805,7 @@ interfaces:
   | Layer 3 switch | the same, unless it is a routed port (`routed: true`) |
   | router, firewall and other Layer 3 devices | a **routed port**: VLANs are optional; with VLANs it is a bridge port (for a BVI / IRB) |
   | hosts (servers, endpoints …) | unaffected: their ports are just ports |
+  | unmanaged switch | the only possibility: `vlans`, `native` and `routed` are errors. It passes every frame as it came, untagged or with its tag |
 
 * **Aggregates:** the VLANs are written on the aggregate, and its member
   ports take them. A member with VLANs (or `native`, `routed`) of its own is
@@ -2819,6 +2920,21 @@ devices:
   not exported, it is not "off", and the coverage view and the export's
   `not_stated` list it. *Absent* is not *disabled*: `telnet: false` is a
   statement, no `telnet` key is not.
+* **Features and their details.** Many settings only matter while another is on:
+  `ssh_version` while `management.ssh` is, `snmp.v3_users` while the version
+  includes v3. A detail may be written while its feature is off or not stated;
+  it is kept and exported, and has no effect while the feature is written off
+  (the coverage view then counts it as not applicable). The editor shows a
+  feature as one switch and its details only while it is on; it draws "not
+  stated" as off and says "not in the configuration", and writes nothing until
+  you act.
+* **A feature its list implies.** `logging.ntp`, `logging.syslog`,
+  `aaa.enabled`, `l2.dhcp_snooping`, `l2.arp_inspection` and
+  `l2.port_security` state whether the feature is on. Not stated, the feature
+  is on while its main detail is written (`ntp_servers`, `syslog_servers`,
+  `aaa.servers`, `dhcp_snooping_vlans`, `arp_inspection_vlans`,
+  `port_security_max_macs`), so a list alone means what it always meant;
+  `ntp: false` beside a list turns it off and keeps the list.
 * **Which value wins**, weakest first: the device profiles in the order listed,
   the device's own value, the port profiles in order, the port's own value. A
   port setting written on a device, or in a device profile, is the default of
@@ -2878,14 +2994,21 @@ devices:
 | `management.enable_secret` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | secret reference | The secret for privileged mode (enable), as a reference to a vault | `vault:net/enable` | configuration only |
 | `users.password_min_length` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–128 | The shortest password a local user may set | `12` | configuration only |
 | `users.password_complexity` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether passwords must mix character classes | `true` | configuration only |
+| `users.password_min_upper` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest upper-case letters a password must hold | `1` | configuration only |
+| `users.password_min_lower` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest lower-case letters a password must hold | `1` | configuration only |
+| `users.password_min_digits` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest digits a password must hold | `1` | configuration only |
+| `users.password_min_special` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest special characters (neither letter nor digit) a password must hold | `1` | configuration only |
 | `users.password_hash` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | strongest / sha512 / scrypt / pbkdf2 | How local passwords are stored (a one-way hash: the strongest the device has, or a named one) | `scrypt` | configuration only |
 | `users.lockout_attempts` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–100 | Failed logins before the account is locked (0: no lockout) | `5` | configuration only |
 | `users.lockout_time` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–86400 s | How long a locked account stays locked (seconds) | `900` | configuration only |
+| `aaa.enabled` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether logins are checked with RADIUS or TACACS+ servers (not stated with servers listed: on) | `true` | configuration only |
 | `aaa.servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | rows: host, protocol, key (secret), port | The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference | `[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]` | configuration only |
 | `aaa.authentication_order` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of local / radius / tacacs | The methods a login is checked with, in order | `[tacacs, local]` | configuration only |
 | `aaa.accounting` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether logins and commands are reported to the AAA servers | `true` | configuration only |
+| `logging.ntp` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether its clock follows NTP servers (not stated with servers listed: on) | `true` | configuration only |
 | `logging.ntp_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The time servers its clock follows (the simulation uses the model’s NTP relations, not this list) | `[10.0.99.10, 10.0.99.11]` | configuration only |
 | `logging.ntp_key` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | secret reference | The key NTP packets are authenticated with, as a reference | `vault:net/ntp` | configuration only |
+| `logging.syslog` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether it sends its log messages to syslog servers (not stated with servers listed: on) | `true` | configuration only |
 | `logging.syslog_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The servers its log messages are sent to | `[10.0.99.20]` | configuration only |
 | `logging.source_interface` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (name) | The interface its log messages are sent from (one of its interfaces) | `Loopback0` | configuration only |
 | `logging.config_changes` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether every configuration change is logged (who, what, when) | `true` | configuration only |
@@ -2926,14 +3049,17 @@ devices:
 | `l2.root_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port refuses a better root bridge behind it | `false` | yes |
 | `l2.loop_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether a port that stops receiving BPDUs is blocked rather than forwarding | `true` | configuration only |
 | `l2.port_auth` | interface | Layer 2 switch, Layer 3 switch | off / dot1x / mab / dot1x-mab | Port-based access control: off, 802.1X, MAC authentication bypass, or both | `dot1x-mab` | configuration only |
+| `l2.port_security` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port limits the MAC addresses it learns (not stated with a limit written: on) | `true` | configuration only |
 | `l2.port_security_max_macs` | interface | Layer 2 switch, Layer 3 switch | 1–4096 | The most MAC addresses the port learns | `2` | configuration only |
 | `l2.port_security_violation` | interface | Layer 2 switch, Layer 3 switch | protect / restrict / shutdown | What the port does with a further MAC address: drop it, drop and log, or shut down | `restrict` | configuration only |
 | `l2.storm_control` | interface | Layer 2 switch, Layer 3 switch | 0.01–100 % | The share of the port’s bandwidth broadcasts may use before they are dropped (percent) | `5` | configuration only |
 | `l2.ip_source_guard` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port drops IP packets whose source is not in the DHCP snooping table | `true` | configuration only |
 | `l2.trunk_negotiation` | interface | Layer 2 switch, Layer 3 switch | bool | Whether the port negotiates trunking (DTP) | `false` | configuration only |
 | `l2.udld` | interface | Layer 2 switch, Layer 3 switch | off / normal / aggressive | Unidirectional link detection on the port (normal: reports a one-way link; aggressive: also disables the port) | `aggressive` | configuration only |
+| `l2.dhcp_snooping` | device | Layer 2 switch, Layer 3 switch | bool | Whether it inspects DHCP, so that only trusted ports may answer (not stated with VLANs listed: on) | `true` | configuration only |
 | `l2.dhcp_snooping_vlans` | device | Layer 2 switch, Layer 3 switch | list of vlan | The VLANs whose DHCP it inspects (only trusted ports may answer) | `["10", "20-29"]` | configuration only |
 | `l2.dhcp_snooping_trusted` | interface | Layer 2 switch, Layer 3 switch | bool | Whether DHCP servers may answer through the port | `false` | configuration only |
+| `l2.arp_inspection` | device | Layer 2 switch, Layer 3 switch | bool | Whether it checks ARP against the DHCP snooping table (not stated with VLANs listed: on) | `true` | configuration only |
 | `l2.arp_inspection_vlans` | device | Layer 2 switch, Layer 3 switch | list of vlan | The VLANs whose ARP it checks against the DHCP snooping table | `["10"]` | configuration only |
 | `l2.arp_inspection_trusted` | interface | Layer 2 switch, Layer 3 switch | bool | Whether ARP through the port skips dynamic ARP inspection | `false` | configuration only |
 | `l2.unused_ports_vlan` | device | Layer 2 switch, Layer 3 switch | 1–4094 | The VLAN its unused ports are parked in (never VLAN 1) | `999` | configuration only |
@@ -5040,6 +5166,14 @@ VLANs is routed, not "access in VLAN 1").
 | `management-in-band` | info | a device configured with settings that uses VRFs, has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
 | `firewall-routing` | info | a firewall configured with settings that runs a routing protocol | devices: `protocols` |
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
+| `secure-off-not-stated` | info | on a device configured with settings: features whose hardened state is off (Telnet, HTTP, auxiliary port, CDP, proxy ARP, directed broadcasts, source routing, ICMP redirects and mask replies, accepting gratuitous ARP, trunk negotiation) that nobody states; the device's own default decides. One finding per device | `settings.management`, `settings.discovery`, `settings.security`, `settings.l2` |
+| `feature-incomplete` | warning | a feature that is on without what it needs: NTP, syslog or AAA without a server, SNMPv3 without a user, SNMPv2c without a community, DHCP snooping or ARP inspection without a VLAN, ARP inspection without DHCP snooping, port access control without a RADIUS server | the same feature's settings; `settings.aaa.servers` |
+| `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
+| `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
+| `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |
+| `unmanaged-vlan-mix` | warning | an unmanaged switch (or several cabled together) whose neighbours' ports carry more than one VLAN: it does not separate them | `unmanaged` |
+| `unmanaged-behind-port-auth` | warning | an unmanaged switch behind a port with `l2.port_auth` other than `off`: one host's sign-in can open the port for all | `settings` of the port |
+| `unmanaged-behind-port-security` | info | two or more devices on an unmanaged switch behind a port with `l2.port_security_max_macs: 1` | `settings` of the port |
 | `routing-auth-mismatch` | warning | the two ends of an OSPF, IS-IS or BGP relation with another authentication mode, key reference, key ID or GTSM; VRRP members that authenticate differently | relations: `attrs` (`auth`, `auth-key`, `auth-key-id`, `ttl-security`); interfaces: `vrrp` |
 | `link-duplex-mismatch` | error | duplex that differs between the ends | links: `a`/`b` `duplex` |
 | `lag-member-speed` | warning | member links of one aggregate with different speeds | virtual interfaces: `members`; links: `speed`, `a`/`b` `speed` |
@@ -5070,7 +5204,8 @@ VLANs is routed, not "access in VLAN 1").
 | `tunnel-underlay` | warning | a tunnel whose `over` does not connect its endpoints (links join their two devices, networks their members, relations their devices) | tunnel relations: endpoints, `over` |
 | `vrf-name-case` | warning | VRF names that differ only in case (the spelling used most is taken as meant; the others are reported) | interfaces: `vrf`; routes: `vrf` |
 | `relation-vrf-mismatch` | warning | a relation between interfaces in different VRFs (only where both name a VRF: a VRF interface facing one without, as a provider edge facing a customer, is normal) | relation endpoints; interfaces: `vrf` |
-| `snooping-not-configured` | error | a switch that carries VLANs on its ports without an IGMP / MLD snooping choice for each (one finding per switch, listing them); until chosen the simulation floods their multicast | devices (switches): `igmp_mld_snooping`; their ports' and aggregates' `vlans` |
+| `snooping-not-configured` | warning | a switch that carries VLANs on its ports without an IGMP / MLD snooping choice for each (one finding per switch, listing them); until chosen the simulation floods their multicast | devices (switches): `igmp_mld_snooping`; their ports' and aggregates' `vlans` |
+| `unmanaged-loop` | warning | cables that close a loop of unmanaged switches only (or lead from one back to itself): no spanning tree blocks it | devices (switches): `unmanaged`; links |
 | `multicast-no-querier` | warning | an interface that joins a group in a subnet where no multicast router (PIM, its querier not off) has an interface, and no switch on its Layer 2 way is a snooping querier | interfaces: `multicast.join`, `ip`; devices: `protocols.pim`, simulation `igmp_querier`, `snooping_querier`; links |
 | `multicast-no-rp` | warning | routers in PIM sparse mode and any-source groups joined or streamed, but no rendezvous point (no `rp`, no `candidate_rp: yes`, no relation `rp`) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |
 | `multicast-rp-conflict` | warning | routers of one PIM domain whose RP for a joined or streamed any-source group differs (each uses its own static `rp`, else its PIM relations' `rp`, else the domain's candidate RP) | devices: `protocols.pim`; relations: `rp`; interfaces: `multicast` |

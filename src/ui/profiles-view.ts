@@ -37,7 +37,9 @@ interface ViewState {
   /** the profile whose Apply… panel or settings card is open */
   panel: { id: string; what: 'apply' | 'edit' | 'delete' | 'rename' } | null;
   targets: Set<string>;
-  tab: string;
+  /** the profile card's open groups and features turned on with a value still to choose (CardState) */
+  open: string[];
+  pending: string[];
   search: string;
 }
 
@@ -56,7 +58,7 @@ export function applyTargets(model: Model, kind: Kind): Array<{ group: string; i
 
 export function renderProfiles(host: ProfilesHost, state?: Partial<ViewState>): HTMLElement {
   const d = host.doc;
-  const st: ViewState = { kind: 'config', panel: null, targets: new Set(), tab: '', search: '', ...state };
+  const st: ViewState = { kind: 'config', panel: null, targets: new Set(), open: [], pending: [], search: '', ...state };
   const root = el(d, 'div', { class: 'pv', 'data-pv': '' });
   const ro = (): string => host.readOnly();
 
@@ -183,11 +185,11 @@ export function renderProfiles(host: ProfilesHost, state?: Partial<ViewState>): 
     const box = el(d, 'div', { class: 'pv-panel', 'data-pv-panel': what });
     if (what === 'edit') {
       const stub = { id: p.id, type: 'router', interfaces: [] } as never;
-      const cardState = { tab: st.tab, search: st.search };
+      const cardState = { open: st.open, pending: st.pending, search: st.search };
       box.appendChild(renderConfigCard({
         doc: d, model, dev: stub, cls: 'router' as SettingsClass, state: cardState, readOnly: ro(),
         own: { kind, values: p.settings },
-        set: (sid, value) => { st.tab = cardState.tab; st.search = cardState.search; if (host.setSetting(kind, p.id, sid, value)) { const def: SettingDef | undefined = catalogSetting(sid) || settingOf(sid, model.customSettings); host.say(`${def ? def.label : sid} ${value === undefined ? 'taken out of' : 'set in'} profile ${p.id}.`); } draw(); },
+        set: (sid, value) => { st.search = cardState.search; if (host.setSetting(kind, p.id, sid, value)) { const def: SettingDef | undefined = catalogSetting(sid) || settingOf(sid, model.customSettings); host.say(`${def ? def.label : sid} ${value === undefined ? 'taken out of' : 'set in'} profile ${p.id}.`); } draw(); },
       }));
       return box;
     }

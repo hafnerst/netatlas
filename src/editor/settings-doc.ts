@@ -87,30 +87,41 @@ function customSecret(doc: ModelDoc, id: string): boolean {
  * never reaches the model file).
  */
 export function setSetting(doc: ModelDoc, t: SettingsTarget, id: string, value: SettingValue | undefined): boolean {
+  return setSettings(doc, t, [[id, value]], value === undefined ? `Reset ${id}` : `Set ${id}`);
+}
+
+/**
+ * Several settings of one object in one undo step (the card's "Clear details": a feature's details taken back
+ * together). False, and nothing written, when one of them is a secret written as text where a reference belongs.
+ */
+export function setSettings(doc: ModelDoc, t: SettingsTarget, changes: ReadonlyArray<readonly [string, SettingValue | undefined]>, label?: string): boolean {
   const owner = targetPath(doc, t);
-  if (!owner) return false;
-  if (value !== undefined) {
+  if (!owner || !changes.length) return false;
+  for (const [id, value] of changes) {
+    if (value === undefined) continue;
     const def = catalogSetting(id);
     if (def && holdsLiteralSecret(def, value)) return false;
     if (!def && customSecret(doc, id) && holdsLiteralSecret({ type: { kind: 'secret' } }, value)) return false;
   }
-  const [cat, name] = idPath(id);
   const sp: Path = owner.concat('settings');
   doc.change(
-    value === undefined ? `Reset ${id}` : `Set ${id}`,
+    label || `Set ${changes.length} settings`,
     () => {
-      if (value === undefined) {
-        doc.removeAt(sp.concat(cat, name));
-        const c = doc.get(sp.concat(cat));
-        if (c && c.kind === 'map' && c.entries.size === 0) doc.removeAt(sp.concat(cat));
-        const s = doc.get(sp);
-        if (s && s.kind === 'map' && s.entries.size === 0) doc.removeAt(sp);
-        return;
+      for (const [id, value] of changes) {
+        const [cat, name] = idPath(id);
+        if (value === undefined) {
+          doc.removeAt(sp.concat(cat, name));
+          const c = doc.get(sp.concat(cat));
+          if (c && c.kind === 'map' && c.entries.size === 0) doc.removeAt(sp.concat(cat));
+          const s = doc.get(sp);
+          if (s && s.kind === 'map' && s.entries.size === 0) doc.removeAt(sp);
+          continue;
+        }
+        doc.ensureMap(owner);
+        doc.ensureMap(sp, ownerOrder(owner));
+        doc.ensureMap(sp.concat(cat), CAT_ORDER);
+        doc.setAt(sp.concat(cat, name), settingNode(value), nameOrder(cat));
       }
-      doc.ensureMap(owner);
-      doc.ensureMap(sp, ownerOrder(owner));
-      doc.ensureMap(sp.concat(cat), CAT_ORDER);
-      doc.setAt(sp.concat(cat, name), settingNode(value), nameOrder(cat));
     },
     { layout: false },
   );

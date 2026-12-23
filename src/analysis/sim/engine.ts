@@ -91,7 +91,7 @@ import type { AnalysisSnapshot, SnapAddr } from '../snapshot';
 import { declaredUnderlay, encapStack, layerEnds, tunnelRelation, tracePath } from '../trace';
 import { ASSUMED_ENCAP, EncapDef, encapDef, ipHeaderBytes, layerText, maxInnerStack, outerLength } from '../encap';
 import { BROADCAST, isGroupMac, isLinkLocalGroup, isMulticastIp, multicastMac, rng, solicitedNode, modelSeed, shortMac } from '../mac';
-import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, linkPort } from '../net';
+import { BridgePort, CableEnd, L3Iface, Lease, SimAddr, SimDevice, SimNet, StpConfig, buildNet, carries, ingressVlan, l2Domain, otherEnd, portKey, portRefOf, portVlansText, spanningTree, stpNeighbours, unmanagedLoops, linkPort } from '../net';
 import { ParamChange, ParamValue, Resolved, SimParams, ceRef, changeText, durationText, formatValue, hvRef, ifaceRef, relRef, resolvedText, scopeRef, sourceText, vlanRef, vlanValue, vswRef, zoneRef } from './params';
 import { ArpRow, ArpType, Cast, DropCause, Flight, Headers, L4, MacRow, McDecision, McPort, Msg, NdState, NetEvent, PacketRecord, Pkt, Quote, SimEvent, SnoopResult, TableTimer, Track, Transition, WaitRecord } from './types';
 import { parseSpeed } from '../../model/speed';
@@ -1531,6 +1531,8 @@ export class Engine {
           if (obp !== undefined && !tr.blocked.has(portKey(o.device, obp)) && tr.loops.indexOf(e.link) < 0) tr.loops.push(e.link);
         }
       }
+      // a loop of unmanaged switches: nothing on it runs a spanning tree
+      for (const g of unmanagedLoops(this.model, (id) => !this.linkUp(id) || !this.bridging(id))) for (const l of g.links) if (tr.loops.indexOf(l) < 0) tr.loops.push(l);
       tr.loops.sort(cmp);
       t = tr;
       this.stp.set(vlan, t);
@@ -1611,10 +1613,11 @@ export class Engine {
     if (bp === undefined || this.stpOff(dev)) return;
     const at = ifaceRef(dev, bp);
     if (this.params.str('stp-port', dev, at) !== 'on') return;
-    const o = otherEnd(this.net, this.net.ends.get(portKey(dev, port)) as CableEnd);
-    const od = this.net.devices.get(o.device);
-    const obp = od && od.bridge ? od.portOf.get(o.port) : undefined;
-    const bridge = !!od && od.caps.switchFeatures && obp !== undefined && !this.stpOff(od.id) && this.params.str('stp-port', od.id, ifaceRef(od.id, obp)) === 'on';
+    const far = otherEnd(this.net, this.net.ends.get(portKey(dev, port)) as CableEnd);
+    // the bridge whose BPDUs it hears: at its cable's far end, or behind unmanaged switches (they pass BPDUs)
+    const heard = this.bridgesHeard(dev, port).filter((x) => !this.stpOff(x.dev) && this.params.str('stp-port', x.dev, ifaceRef(x.dev, x.bp)) === 'on')[0];
+    const bridge = !!heard;
+    const o = heard ? { device: heard.dev, port: heard.port } : far;
     const edge = this.params.get('stp-edge', dev, null, at);
     if (bridge) {
       // its first BPDU arrives with the far end's first hello
@@ -1655,12 +1658,14 @@ export class Engine {
     if (this.params.str('stp-edge', dev, ifaceRef(dev, bp)) === 'on') return true;
     if (this.params.str('stp-mode', dev) === 'stp') return false;
     return b.members.every((m) => {
-      const e = this.net.ends.get(portKey(dev, m));
-      if (!e) return false;
-      const o = otherEnd(this.net, e);
-      const od = this.net.devices.get(o.device);
-      return !(od && od.bridge && od.caps.switchFeatures);
+      if (!this.net.ends.get(portKey(dev, m))) return false;
+      return !this.bridgesHeard(dev, m).length;
     });
+  }
+
+  /** The switch ports whose BPDUs a port can hear: its cable's far end, or those behind unmanaged switches. */
+  private bridgesHeard(dev: string, port: string): Array<{ dev: string; port: string; bp: string }> {
+    return stpNeighbours(this.net, dev, port, () => false).filter((x) => (this.net.devices.get(x.dev) as SimDevice).caps.switchFeatures);
   }
 
   /** Does a switch run no spanning tree (its spanning tree mode is off)? */
@@ -1678,7 +1683,15 @@ export class Engine {
    * above any threshold).
    */
   private loopsBack(sd: SimDevice, port: string, vlan: number, frame: Frame, t: number): boolean {
-    const tr = this.tree(vlan);
+    let tr = this.tree(vlan);
+    // an unmanaged switch bridges a frame untagged that a switch on the loop has in a VLAN: the loop is that VLAN's
+    if (!tr.loops.length && sd.caps.vlanUnaware) {
+      const v = this.net.vlans.find((x) => this.tree(x).loops.length > 0);
+      if (v !== undefined) {
+        vlan = v;
+        tr = this.tree(v);
+      }
+    }
     if (!tr.loops.length) return false;
     const where = vlan ? 'VLAN ' + vlan : 'the untagged frames';
     let st = this.storms.get(vlan);

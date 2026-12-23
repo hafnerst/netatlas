@@ -69,11 +69,13 @@ import { notesVisible } from './selftest/notes-visible';
 import { cableParts } from './selftest/cable-parts';
 import { cableSplit } from './selftest/cable-split';
 import { bulkProfile, compareView, coverageView, profilesView, rolesView } from './selftest/profiles-view';
+import { vpnCardSection } from './selftest/vpn-card';
 import { bindingInput, configCard, configCardPort } from './selftest/config-card';
 import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch, rulesetEditorHosts } from './selftest/ruleset-editor';
 import { rulesetHostlist } from './selftest/ruleset-hostlist';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
+import { editCategories } from './selftest/edit-categories';
 import { formAccess } from './selftest/form-access';
 import { formIssues } from './selftest/form-issues';
 
@@ -131,6 +133,7 @@ export const SECTIONS: Section[] = [
   { name: 'help-manual', model: 'enterprise-wan.yaml', run: helpManual },
   { name: 'quick-actions', model: 'enterprise-wan.yaml', run: quickActions },
   { name: 'edit-details', model: 'enterprise-wan.yaml', run: editDetails },
+  { name: 'edit-categories', model: 'edge-router.yaml', run: editCategories },
   { name: 'form-access', model: 'enterprise-wan.yaml', run: formAccess },
   { name: 'form-issues', model: null, run: formIssues },
   { name: 'ports', model: 'long-labels.yaml', run: ports },
@@ -161,6 +164,7 @@ export const SECTIONS: Section[] = [
   { name: 'ruleset-editor-hosts', model: 'edge-router.yaml', run: rulesetEditorHosts },
   { name: 'ruleset-hostlist', model: 'edge-router.yaml', run: rulesetHostlist },
   { name: 'config-card', model: 'edge-router.yaml', run: configCard },
+  { name: 'vpn-card', model: 'edge-router.yaml', run: vpnCardSection },
   { name: 'config-card-port', model: 'edge-router.yaml', run: configCardPort },
   { name: 'binding-input', model: null, run: bindingInput },
   { name: 'profiles-view', model: 'edge-router.yaml', run: profilesView },

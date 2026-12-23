@@ -42,26 +42,50 @@ export type CategoryId = 'system' | 'management' | 'users' | 'aaa' | 'logging' |
 export interface Category {
   id: CategoryId;
   label: string;
-  /** the Configuration card's tab it is shown on (several categories share one) */
-  tab: string;
 }
 
 /** The categories, in the Configuration card's and the export's order. */
 export const CATEGORIES: readonly Category[] = [
-  { id: 'system', label: 'System', tab: 'System' },
-  { id: 'management', label: 'Management', tab: 'Management' },
-  { id: 'users', label: 'Users & roles', tab: 'Users & roles' },
-  { id: 'aaa', label: 'AAA', tab: 'Users & roles' },
-  { id: 'logging', label: 'Time & logging', tab: 'Time & logging' },
-  { id: 'snmp', label: 'SNMP', tab: 'Management' },
-  { id: 'discovery', label: 'Discovery', tab: 'Management' },
-  { id: 'crypto', label: 'Crypto', tab: 'Security' },
-  { id: 'security', label: 'Security', tab: 'Security' },
-  { id: 'l2', label: 'Layer 2', tab: 'Layer 2' },
-  { id: 'l3', label: 'Layer 3', tab: 'Layer 3' },
-  { id: 'interface', label: 'Interface', tab: 'Layer 2' },
-  { id: 'custom', label: 'Custom', tab: 'Custom' },
+  { id: 'system', label: 'System' },
+  { id: 'management', label: 'Management' },
+  { id: 'users', label: 'Users & roles' },
+  { id: 'aaa', label: 'AAA' },
+  { id: 'logging', label: 'Time & logging' },
+  { id: 'snmp', label: 'SNMP' },
+  { id: 'discovery', label: 'Discovery' },
+  { id: 'crypto', label: 'Crypto' },
+  { id: 'security', label: 'Security' },
+  { id: 'l2', label: 'Layer 2' },
+  { id: 'l3', label: 'Layer 3' },
+  { id: 'interface', label: 'Interface' },
+  { id: 'custom', label: 'Custom' },
 ];
+
+/**
+ * The Configuration card's groups (display only: the YAML path, the export and the profiles keep the categories). Each
+ * setting is in one group (`settingGroup`); the card shows the groups that hold a setting of the device's class.
+ */
+export type GroupId = 'system' | 'access' | 'auth' | 'monitoring' | 'switching' | 'routing' | 'custom';
+export const GROUPS: ReadonlyArray<{ id: GroupId; label: string }> = [
+  { id: 'system', label: 'System' },
+  { id: 'access', label: 'Remote access' },
+  { id: 'auth', label: 'Users & authentication' },
+  { id: 'monitoring', label: 'Monitoring' },
+  { id: 'switching', label: 'Switching' },
+  { id: 'routing', label: 'Routing & IP security' },
+  { id: 'custom', label: 'Custom' },
+];
+const GROUP_OF: { readonly [c in CategoryId]: GroupId } = {
+  system: 'system', management: 'access', users: 'auth', aaa: 'auth', logging: 'monitoring', snmp: 'monitoring', discovery: 'monitoring',
+  crypto: 'access', security: 'routing', l2: 'switching', l3: 'routing', interface: 'system', custom: 'custom',
+};
+
+/** The card group of a setting: its category's, except the banners (System) and the privileged-mode secret (Users). */
+export function settingGroup(s: Pick<SettingDef, 'id' | 'category'>): GroupId {
+  if (s.id === 'management.banner_pre_login' || s.id === 'management.banner_post_login') return 'system';
+  if (s.id === 'management.enable_secret') return 'auth';
+  return GROUP_OF[s.category];
+}
 
 /** The character rules of a text value (`textProblems`). */
 export type TextKind =
@@ -119,6 +143,32 @@ export interface SettingDef {
   home?: string;
   /** the value whose effect a bool's true has, as the export's comment and the legend say it (on: "sends") */
   vendorNote?: string;
+  /**
+   * A main toggle that is no bool: the value that means off (an enum's 'off', a number's 0). Every bool is a toggle
+   * whose off is false. On the card a toggle row shows its details only while it is on.
+   */
+  off?: string | number;
+  /** a toggle whose hardened state is off (Telnet, HTTP, CDP …): while it is not stated, the card offers "Write Off" */
+  secureOff?: true;
+  /**
+   * A feature key added after its details (FORMAT.md, the implied-on rule): the detail that implies it. Not stated, the
+   * feature counts as on while that detail is stated, so a file that lists NTP servers without `logging.ntp` keeps its
+   * meaning (a mere side detail, such as a profile's "DHCP snooping: trusted" off, implies nothing).
+   */
+  implied?: string;
+  /** a detail: shown, and in effect, only while this holds (its feature is on, or an enum holds one of the values) */
+  requires?: Requirement;
+}
+
+/**
+ * When a detail is in effect: one of `ids` (OR) is on — or, with `is`, holds one of those values — and that setting's
+ * own requirement holds. An id that does not apply to the device's class is left out; with none left, it holds.
+ */
+export interface Requirement {
+  ids: readonly string[];
+  is?: readonly string[];
+  /** several gates: the card shows these details as one box of this name, after the gates */
+  label?: string;
 }
 
 // ------------------------------------------------------------ limits (it-security's caps)
@@ -170,6 +220,11 @@ const S = (id: string, category: CategoryId, label: string, scope: SettingScope,
   ...more,
 });
 
+const on = (...ids: string[]): Requirement => ({ ids });
+const is = (id: string, ...values: string[]): Requirement => ({ ids: [id], is: values });
+/** the remote-session details: in effect while any remote login is on */
+const REMOTE: Requirement = { ...on('management.ssh', 'management.telnet', 'management.http', 'management.https'), label: 'Remote sessions' };
+
 export const SETTINGS: readonly SettingDef[] = [
   // System
   S('system.hostname', 'system', 'Hostname', 'device', ALL, { kind: 'text', text: 'name', max: 63 }, 'The name the device calls itself (prompt, logs, SNMP sysName)', 'core-sw-1', { home: 'hostname' }),
@@ -181,95 +236,105 @@ export const SETTINGS: readonly SettingDef[] = [
   S('management.banner_pre_login', 'management', 'Banner before login', 'device', ALL, { kind: 'banner' }, 'The text shown before a user logs in (a legal notice)', '"Authorized access only."'),
   S('management.banner_post_login', 'management', 'Banner after login', 'device', ALL, { kind: 'banner' }, 'The text shown after a user has logged in (message of the day)', '"Changes need a ticket."'),
   S('management.ssh', 'management', 'SSH', 'device', ALL, B, 'Whether the device accepts SSH logins', 'true'),
-  S('management.ssh_version', 'management', 'SSH versions', 'device', ALL, { kind: 'enum', values: ['2', '1-2'] }, 'The SSH protocol versions it accepts (2 only, or 1 and 2)', '"2"'),
-  S('management.ssh_timeout', 'management', 'SSH timeout', 'device', ALL, { kind: 'number', min: 1, max: 3600, unit: 's', integer: true }, 'How long an SSH login may take before the device drops it (seconds)', '60'),
-  S('management.telnet', 'management', 'Telnet', 'device', ALL, B, 'Whether the device accepts Telnet logins (unencrypted)', 'false'),
-  S('management.http', 'management', 'HTTP', 'device', ALL, B, 'Whether its web interface answers on HTTP (unencrypted)', 'false'),
+  S('management.ssh_version', 'management', 'SSH versions', 'device', ALL, { kind: 'enum', values: ['2', '1-2'] }, 'The SSH protocol versions it accepts (2 only, or 1 and 2)', '"2"', { requires: on('management.ssh') }),
+  S('management.ssh_timeout', 'management', 'SSH timeout', 'device', ALL, { kind: 'number', min: 1, max: 3600, unit: 's', integer: true }, 'How long an SSH login may take before the device drops it (seconds)', '60', { requires: on('management.ssh') }),
+  S('management.telnet', 'management', 'Telnet', 'device', ALL, B, 'Whether the device accepts Telnet logins (unencrypted)', 'false', { secureOff: true }),
+  S('management.http', 'management', 'HTTP', 'device', ALL, B, 'Whether its web interface answers on HTTP (unencrypted)', 'false', { secureOff: true }),
   S('management.https', 'management', 'HTTPS', 'device', ALL, B, 'Whether its web interface answers on HTTPS', 'true'),
   S('management.vrf', 'management', 'Management VRF', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The VRF its management traffic uses (one of its interfaces’ VRFs)', 'mgmt'),
   S('management.interface', 'management', 'Management interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its management traffic leaves by and is answered from (one of its interfaces)', 'mgmt0'),
-  S('management.allowed_networks', 'management', 'Allowed management networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks management logins may come from; others are refused', '[10.0.99.0/24]'),
+  S('management.allowed_networks', 'management', 'Allowed management networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks management logins may come from; others are refused', '[10.0.99.0/24]', { requires: REMOTE }),
   S('management.console_timeout', 'management', 'Console timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before a console session is closed (0: never)', '10'),
-  S('management.vty_timeout', 'management', 'Remote session timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before an SSH or Telnet session is closed (0: never)', '10'),
-  S('management.session_limit', 'management', 'Management sessions', 'device', ALL, { kind: 'number', min: 1, max: 64, integer: true }, 'The most management sessions at the same time', '4'),
-  S('management.ssh_auth_retries', 'management', 'SSH authentication retries', 'device', ALL, { kind: 'number', min: 1, max: 5, integer: true }, 'Failed SSH authentication attempts before the session is dropped', '3'),
-  S('management.aux_port', 'management', 'Auxiliary port logins', 'device', ['router'], B, 'Whether the auxiliary (modem) port accepts logins', 'false'),
-  S('management.tcp_keepalives', 'management', 'Management TCP keepalives', 'device', ALL, B, 'Whether idle management TCP sessions are probed and closed when dead', 'true'),
+  S('management.vty_timeout', 'management', 'Remote session timeout', 'device', ALL, { kind: 'number', min: 0, max: 1440, unit: 'min', integer: true }, 'Idle minutes before an SSH or Telnet session is closed (0: never)', '10', { requires: REMOTE }),
+  S('management.session_limit', 'management', 'Management sessions', 'device', ALL, { kind: 'number', min: 1, max: 64, integer: true }, 'The most management sessions at the same time', '4', { requires: REMOTE }),
+  S('management.ssh_auth_retries', 'management', 'SSH authentication retries', 'device', ALL, { kind: 'number', min: 1, max: 5, integer: true }, 'Failed SSH authentication attempts before the session is dropped', '3', { requires: on('management.ssh') }),
+  S('management.aux_port', 'management', 'Auxiliary port logins', 'device', ['router'], B, 'Whether the auxiliary (modem) port accepts logins', 'false', { secureOff: true }),
+  S('management.tcp_keepalives', 'management', 'Management TCP keepalives', 'device', ALL, B, 'Whether idle management TCP sessions are probed and closed when dead', 'true', { requires: REMOTE }),
   S('management.enable_secret', 'management', 'Privileged-mode secret', 'device', ALL, { kind: 'secret' }, 'The secret for privileged mode (enable), as a reference to a vault', 'vault:net/enable'),
   // Users & roles (the users and roles themselves: `users:` and `roles:`)
   S('users.password_min_length', 'users', 'Minimum password length', 'device', ALL, { kind: 'number', min: 1, max: 128, integer: true }, 'The shortest password a local user may set', '12'),
   S('users.password_complexity', 'users', 'Password complexity', 'device', ALL, B, 'Whether passwords must mix character classes', 'true'),
+  S('users.password_min_upper', 'users', 'Upper-case letters', 'device', ALL, { kind: 'number', min: 0, max: 16, integer: true }, 'The fewest upper-case letters a password must hold', '1', { requires: on('users.password_complexity') }),
+  S('users.password_min_lower', 'users', 'Lower-case letters', 'device', ALL, { kind: 'number', min: 0, max: 16, integer: true }, 'The fewest lower-case letters a password must hold', '1', { requires: on('users.password_complexity') }),
+  S('users.password_min_digits', 'users', 'Digits', 'device', ALL, { kind: 'number', min: 0, max: 16, integer: true }, 'The fewest digits a password must hold', '1', { requires: on('users.password_complexity') }),
+  S('users.password_min_special', 'users', 'Special characters', 'device', ALL, { kind: 'number', min: 0, max: 16, integer: true }, 'The fewest special characters (neither letter nor digit) a password must hold', '1', { requires: on('users.password_complexity') }),
   S('users.password_hash', 'users', 'Password storage', 'device', ALL, { kind: 'enum', values: ['strongest', 'sha512', 'scrypt', 'pbkdf2'] }, 'How local passwords are stored (a one-way hash: the strongest the device has, or a named one)', 'scrypt'),
-  S('users.lockout_attempts', 'users', 'Login attempts before lockout', 'device', ALL, { kind: 'number', min: 0, max: 100, integer: true }, 'Failed logins before the account is locked (0: no lockout)', '5'),
-  S('users.lockout_time', 'users', 'Lockout time', 'device', ALL, { kind: 'number', min: 1, max: 86400, unit: 's', integer: true }, 'How long a locked account stays locked (seconds)', '900'),
+  S('users.lockout_attempts', 'users', 'Login attempts before lockout', 'device', ALL, { kind: 'number', min: 0, max: 100, integer: true }, 'Failed logins before the account is locked (0: no lockout)', '5', { off: 0 }),
+  S('users.lockout_time', 'users', 'Lockout time', 'device', ALL, { kind: 'number', min: 1, max: 86400, unit: 's', integer: true }, 'How long a locked account stays locked (seconds)', '900', { requires: on('users.lockout_attempts') }),
   // AAA
-  S('aaa.servers', 'aaa', 'AAA servers', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'host', type: 'text', text: 'host', required: true }, { id: 'protocol', type: 'enum', values: ['radius', 'tacacs'], required: true }, { id: 'key', type: 'secret', required: true }, { id: 'port', type: 'number', min: 1, max: 65535 }] }, 'The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference', '[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]'),
-  S('aaa.authentication_order', 'aaa', 'Authentication order', 'device', ALL, { kind: 'list', item: 'enum', values: ['local', 'radius', 'tacacs'], max: 3 }, 'The methods a login is checked with, in order', '[tacacs, local]'),
-  S('aaa.accounting', 'aaa', 'Accounting', 'device', ALL, B, 'Whether logins and commands are reported to the AAA servers', 'true'),
+  S('aaa.enabled', 'aaa', 'AAA', 'device', ALL, B, 'Whether logins are checked with RADIUS or TACACS+ servers (not stated with servers listed: on)', 'true', { implied: 'aaa.servers' }),
+  S('aaa.servers', 'aaa', 'AAA servers', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'host', type: 'text', text: 'host', required: true }, { id: 'protocol', type: 'enum', values: ['radius', 'tacacs'], required: true }, { id: 'key', type: 'secret', required: true }, { id: 'port', type: 'number', min: 1, max: 65535 }] }, 'The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference', '[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]', { requires: on('aaa.enabled') }),
+  S('aaa.authentication_order', 'aaa', 'Authentication order', 'device', ALL, { kind: 'list', item: 'enum', values: ['local', 'radius', 'tacacs'], max: 3 }, 'The methods a login is checked with, in order', '[tacacs, local]', { requires: on('aaa.enabled') }),
+  S('aaa.accounting', 'aaa', 'Accounting', 'device', ALL, B, 'Whether logins and commands are reported to the AAA servers', 'true', { requires: on('aaa.enabled') }),
   // Time & logging
-  S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The time servers its clock follows (the simulation uses the model’s NTP relations, not this list)', '[10.0.99.10, 10.0.99.11]'),
-  S('logging.ntp_key', 'logging', 'NTP authentication key', 'device', ALL, { kind: 'secret' }, 'The key NTP packets are authenticated with, as a reference', 'vault:net/ntp'),
-  S('logging.syslog_servers', 'logging', 'Syslog servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The servers its log messages are sent to', '[10.0.99.20]'),
-  S('logging.source_interface', 'logging', 'Log source interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its log messages are sent from (one of its interfaces)', 'Loopback0'),
+  S('logging.ntp', 'logging', 'NTP', 'device', ALL, B, 'Whether its clock follows NTP servers (not stated with servers listed: on)', 'true', { implied: 'logging.ntp_servers' }),
+  S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The time servers its clock follows (the simulation uses the model’s NTP relations, not this list)', '[10.0.99.10, 10.0.99.11]', { requires: on('logging.ntp') }),
+  S('logging.ntp_key', 'logging', 'NTP authentication key', 'device', ALL, { kind: 'secret' }, 'The key NTP packets are authenticated with, as a reference', 'vault:net/ntp', { requires: on('logging.ntp') }),
+  S('logging.syslog', 'logging', 'Syslog', 'device', ALL, B, 'Whether it sends its log messages to syslog servers (not stated with servers listed: on)', 'true', { implied: 'logging.syslog_servers' }),
+  S('logging.syslog_servers', 'logging', 'Syslog servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The servers its log messages are sent to', '[10.0.99.20]', { requires: on('logging.syslog') }),
+  S('logging.source_interface', 'logging', 'Log source interface', 'device', ALL, { kind: 'text', text: 'name', max: 64 }, 'The interface its log messages are sent from (one of its interfaces)', 'Loopback0', { requires: on('logging.syslog') }),
   S('logging.config_changes', 'logging', 'Log configuration changes', 'device', ALL, B, 'Whether every configuration change is logged (who, what, when)', 'true'),
   S('logging.login_events', 'logging', 'Log logins', 'device', ALL, B, 'Whether successful and failed logins are logged', 'true'),
-  S('logging.syslog_severity', 'logging', 'Syslog severity', 'device', ALL, { kind: 'enum', values: SEVERITIES }, 'The least severe message it sends to the syslog servers', 'informational'),
+  S('logging.syslog_severity', 'logging', 'Syslog severity', 'device', ALL, { kind: 'enum', values: SEVERITIES }, 'The least severe message it sends to the syslog servers', 'informational', { requires: on('logging.syslog') }),
   S('logging.buffer_size', 'logging', 'Log buffer', 'device', ALL, { kind: 'number', min: 4096, max: 2147483647, unit: 'bytes', integer: true }, 'The size of its local log buffer (bytes)', '65536'),
   S('logging.timestamps', 'logging', 'Log timestamps', 'device', ALL, { kind: 'enum', values: ['none', 'uptime', 'datetime', 'datetime-ms'] }, 'How its log messages are stamped', 'datetime-ms'),
   // SNMP
   S('snmp.enabled', 'snmp', 'SNMP', 'device', ALL, B, 'Whether the device answers SNMP', 'true'),
-  S('snmp.version', 'snmp', 'SNMP versions', 'device', ALL, { kind: 'enum', values: ['v2c', 'v3', 'v2c-v3'] }, 'The SNMP versions it answers', 'v3'),
-  S('snmp.communities', 'snmp', 'SNMPv2c communities', 'device', ALL, { kind: 'table', max: 8, columns: [{ id: 'community', type: 'secret', required: true }, { id: 'access', type: 'enum', values: ['read-only', 'read-write'], required: true }] }, 'The v2c communities it answers (a community is a password: a reference only)', '[{community: "vault:net/snmp-ro", access: read-only}]'),
-  S('snmp.v3_users', 'snmp', 'SNMPv3 users', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'name', type: 'text', text: 'name', required: true }, { id: 'auth', type: 'enum', values: ['sha', 'sha-256', 'sha-384', 'sha-512'], required: true }, { id: 'auth_key', type: 'secret', required: true }, { id: 'priv', type: 'enum', values: ['aes-128', 'aes-192', 'aes-256'] }, { id: 'priv_key', type: 'secret' }] }, 'The v3 users, their authentication and privacy, with their keys as references', '[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]'),
-  S('snmp.allowed_networks', 'snmp', 'SNMP allowed networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks that may query it by SNMP; others are refused', '[10.0.99.0/24]'),
-  S('snmp.trap_receivers', 'snmp', 'Trap receivers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'Where it sends its SNMP traps', '[10.0.99.30]'),
+  S('snmp.version', 'snmp', 'SNMP versions', 'device', ALL, { kind: 'enum', values: ['v2c', 'v3', 'v2c-v3'] }, 'The SNMP versions it answers', 'v3', { requires: on('snmp.enabled') }),
+  S('snmp.communities', 'snmp', 'SNMPv2c communities', 'device', ALL, { kind: 'table', max: 8, columns: [{ id: 'community', type: 'secret', required: true }, { id: 'access', type: 'enum', values: ['read-only', 'read-write'], required: true }] }, 'The v2c communities it answers (a community is a password: a reference only)', '[{community: "vault:net/snmp-ro", access: read-only}]', { requires: is('snmp.version', 'v2c', 'v2c-v3') }),
+  S('snmp.v3_users', 'snmp', 'SNMPv3 users', 'device', ALL, { kind: 'table', max: 16, columns: [{ id: 'name', type: 'text', text: 'name', required: true }, { id: 'auth', type: 'enum', values: ['sha', 'sha-256', 'sha-384', 'sha-512'], required: true }, { id: 'auth_key', type: 'secret', required: true }, { id: 'priv', type: 'enum', values: ['aes-128', 'aes-192', 'aes-256'] }, { id: 'priv_key', type: 'secret' }] }, 'The v3 users, their authentication and privacy, with their keys as references', '[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]', { requires: is('snmp.version', 'v3', 'v2c-v3') }),
+  S('snmp.allowed_networks', 'snmp', 'SNMP allowed networks', 'device', ALL, { kind: 'list', item: 'cidr', max: 64 }, 'The networks that may query it by SNMP; others are refused', '[10.0.99.0/24]', { requires: on('snmp.enabled') }),
+  S('snmp.trap_receivers', 'snmp', 'Trap receivers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'Where it sends its SNMP traps', '[10.0.99.30]', { requires: on('snmp.enabled') }),
   // Discovery (interface scope: written on the device it is every port's)
   S('discovery.lldp', 'discovery', 'LLDP', 'interface', ALL, B, 'Whether the port sends and receives LLDP (written on the device: every port’s)', 'true'),
-  S('discovery.cdp', 'discovery', 'CDP', 'interface', ALL, B, 'Whether the port sends and receives CDP (written on the device: every port’s)', 'false'),
+  S('discovery.cdp', 'discovery', 'CDP', 'interface', ALL, B, 'Whether the port sends and receives CDP (written on the device: every port’s)', 'false', { secureOff: true }),
   // Crypto
   S('crypto.fips_mode', 'crypto', 'FIPS mode', 'device', ALL, B, 'Whether only FIPS-approved algorithms are used', 'true'),
-  S('crypto.ssh_host_key_type', 'crypto', 'SSH host key type', 'device', ALL, { kind: 'enum', values: ['rsa-2048', 'rsa-3072', 'rsa-4096', 'ecdsa-p256', 'ecdsa-p384', 'ed25519'] }, 'The algorithm (and size) of its SSH host key', 'ed25519'),
-  S('crypto.ssh_ciphers', 'crypto', 'SSH ciphers', 'device', ALL, { kind: 'list', item: 'enum', values: ['aes128-ctr', 'aes192-ctr', 'aes256-ctr', 'aes128-gcm', 'aes256-gcm', 'chacha20-poly1305'], max: 6 }, 'The SSH ciphers it offers', '[aes256-gcm, chacha20-poly1305]'),
-  S('crypto.ssh_kex', 'crypto', 'SSH key exchanges', 'device', ALL, { kind: 'list', item: 'enum', values: ['curve25519-sha256', 'ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'ecdh-sha2-nistp521', 'diffie-hellman-group14-sha256', 'diffie-hellman-group16-sha512'], max: 6 }, 'The SSH key exchanges it offers', '[curve25519-sha256]'),
-  S('crypto.ssh_macs', 'crypto', 'SSH MACs', 'device', ALL, { kind: 'list', item: 'enum', values: ['hmac-sha2-256', 'hmac-sha2-512', 'hmac-sha2-256-etm', 'hmac-sha2-512-etm'], max: 4 }, 'The SSH message authentication codes it offers', '[hmac-sha2-256-etm]'),
-  S('crypto.tls_min_version', 'crypto', 'Lowest TLS version', 'device', ALL, { kind: 'enum', values: ['1.2', '1.3'] }, 'The lowest TLS version its HTTPS and API accept', '"1.2"'),
+  S('crypto.ssh_host_key_type', 'crypto', 'SSH host key type', 'device', ALL, { kind: 'enum', values: ['rsa-2048', 'rsa-3072', 'rsa-4096', 'ecdsa-p256', 'ecdsa-p384', 'ed25519'] }, 'The algorithm (and size) of its SSH host key', 'ed25519', { requires: on('management.ssh') }),
+  S('crypto.ssh_ciphers', 'crypto', 'SSH ciphers', 'device', ALL, { kind: 'list', item: 'enum', values: ['aes128-ctr', 'aes192-ctr', 'aes256-ctr', 'aes128-gcm', 'aes256-gcm', 'chacha20-poly1305'], max: 6 }, 'The SSH ciphers it offers', '[aes256-gcm, chacha20-poly1305]', { requires: on('management.ssh') }),
+  S('crypto.ssh_kex', 'crypto', 'SSH key exchanges', 'device', ALL, { kind: 'list', item: 'enum', values: ['curve25519-sha256', 'ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'ecdh-sha2-nistp521', 'diffie-hellman-group14-sha256', 'diffie-hellman-group16-sha512'], max: 6 }, 'The SSH key exchanges it offers', '[curve25519-sha256]', { requires: on('management.ssh') }),
+  S('crypto.ssh_macs', 'crypto', 'SSH MACs', 'device', ALL, { kind: 'list', item: 'enum', values: ['hmac-sha2-256', 'hmac-sha2-512', 'hmac-sha2-256-etm', 'hmac-sha2-512-etm'], max: 4 }, 'The SSH message authentication codes it offers', '[hmac-sha2-256-etm]', { requires: on('management.ssh') }),
+  S('crypto.tls_min_version', 'crypto', 'Lowest TLS version', 'device', ALL, { kind: 'enum', values: ['1.2', '1.3'] }, 'The lowest TLS version its HTTPS and API accept', '"1.2"', { requires: on('management.https') }),
   // Security (Layer 3)
-  S('security.directed_broadcast', 'security', 'Forward directed broadcasts', 'interface', L3, B, 'Whether a packet to the broadcast address of the port’s subnet is sent out as a broadcast (RFC 2644: off)', 'false', { simulated: 'yes', sim: 'directed-broadcast' }),
-  S('security.proxy_arp', 'security', 'Proxy ARP', 'interface', L3, B, 'Whether the port answers ARP for addresses it has a route to on another interface', 'false', { simulated: 'yes', sim: 'proxy-arp' }),
-  S('security.icmp_redirects', 'security', 'ICMP redirects', 'interface', L3, B, 'Whether it tells a sender of a better next hop on the same subnet (ICMP redirect)', 'false', { simulated: 'yes', sim: 'icmp-redirects' }),
+  S('security.directed_broadcast', 'security', 'Forward directed broadcasts', 'interface', L3, B, 'Whether a packet to the broadcast address of the port’s subnet is sent out as a broadcast (RFC 2644: off)', 'false', { simulated: 'yes', sim: 'directed-broadcast', secureOff: true }),
+  S('security.proxy_arp', 'security', 'Proxy ARP', 'interface', L3, B, 'Whether the port answers ARP for addresses it has a route to on another interface', 'false', { simulated: 'yes', sim: 'proxy-arp', secureOff: true }),
+  S('security.icmp_redirects', 'security', 'ICMP redirects', 'interface', L3, B, 'Whether it tells a sender of a better next hop on the same subnet (ICMP redirect)', 'false', { simulated: 'yes', sim: 'icmp-redirects', secureOff: true }),
   S('security.icmp_unreachables', 'security', 'ICMP unreachables', 'interface', L3, B, 'Whether it answers what it can’t deliver with ICMP destination unreachable', 'true', { simulated: 'yes', sim: 'icmp-unreachables' }),
-  S('security.source_routing', 'security', 'IP source routing', 'device', L3, B, 'Whether it honours IP source-route options', 'false'),
-  S('security.urpf', 'security', 'Unicast RPF', 'interface', L3, { kind: 'enum', values: ['off', 'strict', 'loose'] }, 'Checks a packet’s source: strict (route back out of this port), loose (any route), off', 'strict'),
-  S('security.icmp_mask_reply', 'security', 'ICMP mask replies', 'interface', L3, B, 'Whether it answers ICMP address-mask requests', 'false'),
+  S('security.source_routing', 'security', 'IP source routing', 'device', L3, B, 'Whether it honours IP source-route options', 'false', { secureOff: true }),
+  S('security.urpf', 'security', 'Unicast RPF', 'interface', L3, { kind: 'enum', values: ['off', 'strict', 'loose'] }, 'Checks a packet’s source: strict (route back out of this port), loose (any route), off', 'strict', { off: 'off' }),
+  S('security.icmp_mask_reply', 'security', 'ICMP mask replies', 'interface', L3, B, 'Whether it answers ICMP address-mask requests', 'false', { secureOff: true }),
   S('security.ip_options', 'security', 'IP options', 'device', L3, { kind: 'enum', values: ['forward', 'ignore', 'drop'] }, 'What it does with packets that carry IP options', 'drop'),
   S('security.ipv6_rh0_drop', 'security', 'Drop IPv6 type-0 routing headers', 'device', L3, B, 'Whether IPv6 packets with a type-0 routing header are dropped (RFC 5095)', 'true'),
   S('security.gratuitous_arp_send', 'security', 'Send gratuitous ARP', 'interface', L3, B, 'Whether the port announces its address with a gratuitous ARP when it comes up', 'true', { simulated: 'yes', sim: 'garp-send' }),
-  S('security.gratuitous_arp_accept', 'security', 'Accept gratuitous ARP', 'interface', L3, B, 'Whether an unsolicited ARP reply updates the port’s ARP table', 'false', { simulated: 'yes', sim: 'garp-accept' }),
+  S('security.gratuitous_arp_accept', 'security', 'Accept gratuitous ARP', 'interface', L3, B, 'Whether an unsolicited ARP reply updates the port’s ARP table', 'false', { simulated: 'yes', sim: 'garp-accept', secureOff: true }),
   // Layer 2
-  S('l2.stp_mode', 'l2', 'Spanning tree mode', 'device', SW, { kind: 'enum', values: ['rstp', 'mstp', 'pvst', 'stp', 'off'] }, 'Its spanning-tree protocol: RSTP, MSTP, Rapid PVST+, STP, or off', 'rstp', { simulated: 'yes', sim: 'stp-mode' }),
-  S('l2.stp_priority', 'l2', 'Bridge priority', 'device', SW, { kind: 'number', min: 0, max: 61440, step: 4096, integer: true }, 'Its bridge priority (lower wins the root election), a multiple of 4096', '4096', { simulated: 'yes', sim: 'bridge-priority' }),
-  S('l2.stp_vlan_priority', 'l2', 'Bridge priority per VLAN', 'vlan', SW, { kind: 'vlanmap', min: 0, max: 61440, step: 4096 }, 'MSTP or Rapid PVST+: its bridge priority per VLAN (range: priority)', '{"10": 4096, "20-29": 8192}', { simulated: 'yes', sim: 'bridge-priority-vlans' }),
-  S('l2.portfast', 'l2', 'PortFast (edge port)', 'interface', SW, B, 'Whether the port forwards at once as an edge port (for hosts, never for uplinks)', 'true', { simulated: 'yes', sim: 'stp-edge' }),
-  S('l2.bpdu_guard', 'l2', 'BPDU guard', 'interface', SW, B, 'Whether the port shuts down when a BPDU arrives', 'true', { simulated: 'yes', sim: 'stp-bpdu-guard' }),
-  S('l2.root_guard', 'l2', 'Root guard', 'interface', SW, B, 'Whether the port refuses a better root bridge behind it', 'false', { simulated: 'yes', sim: 'stp-root-guard' }),
-  S('l2.loop_guard', 'l2', 'Loop guard', 'interface', SW, B, 'Whether a port that stops receiving BPDUs is blocked rather than forwarding', 'true'),
-  S('l2.port_auth', 'l2', 'Port access control', 'interface', SW, { kind: 'enum', values: ['off', 'dot1x', 'mab', 'dot1x-mab'] }, 'Port-based access control: off, 802.1X, MAC authentication bypass, or both', 'dot1x-mab'),
-  S('l2.port_security_max_macs', 'l2', 'Port security: MAC addresses', 'interface', SW, { kind: 'number', min: 1, max: 4096, integer: true }, 'The most MAC addresses the port learns', '2'),
-  S('l2.port_security_violation', 'l2', 'Port security: violation', 'interface', SW, { kind: 'enum', values: ['protect', 'restrict', 'shutdown'] }, 'What the port does with a further MAC address: drop it, drop and log, or shut down', 'restrict'),
+  S('l2.stp_mode', 'l2', 'Spanning tree mode', 'device', SW, { kind: 'enum', values: ['rstp', 'mstp', 'pvst', 'stp', 'off'] }, 'Its spanning-tree protocol: RSTP, MSTP, Rapid PVST+, STP, or off', 'rstp', { simulated: 'yes', sim: 'stp-mode', off: 'off' }),
+  S('l2.stp_priority', 'l2', 'Bridge priority', 'device', SW, { kind: 'number', min: 0, max: 61440, step: 4096, integer: true }, 'Its bridge priority (lower wins the root election), a multiple of 4096', '4096', { simulated: 'yes', sim: 'bridge-priority', requires: on('l2.stp_mode') }),
+  S('l2.stp_vlan_priority', 'l2', 'Bridge priority per VLAN', 'vlan', SW, { kind: 'vlanmap', min: 0, max: 61440, step: 4096 }, 'MSTP or Rapid PVST+: its bridge priority per VLAN (range: priority)', '{"10": 4096, "20-29": 8192}', { simulated: 'yes', sim: 'bridge-priority-vlans', requires: is('l2.stp_mode', 'mstp', 'pvst') }),
+  S('l2.portfast', 'l2', 'PortFast (edge port)', 'interface', SW, B, 'Whether the port forwards at once as an edge port (for hosts, never for uplinks)', 'true', { simulated: 'yes', sim: 'stp-edge', requires: on('l2.stp_mode') }),
+  S('l2.bpdu_guard', 'l2', 'BPDU guard', 'interface', SW, B, 'Whether the port shuts down when a BPDU arrives', 'true', { simulated: 'yes', sim: 'stp-bpdu-guard', requires: on('l2.stp_mode') }),
+  S('l2.root_guard', 'l2', 'Root guard', 'interface', SW, B, 'Whether the port refuses a better root bridge behind it', 'false', { simulated: 'yes', sim: 'stp-root-guard', requires: on('l2.stp_mode') }),
+  S('l2.loop_guard', 'l2', 'Loop guard', 'interface', SW, B, 'Whether a port that stops receiving BPDUs is blocked rather than forwarding', 'true', { requires: on('l2.stp_mode') }),
+  S('l2.port_auth', 'l2', 'Port access control', 'interface', SW, { kind: 'enum', values: ['off', 'dot1x', 'mab', 'dot1x-mab'] }, 'Port-based access control: off, 802.1X, MAC authentication bypass, or both', 'dot1x-mab', { off: 'off' }),
+  S('l2.port_security', 'l2', 'Port security', 'interface', SW, B, 'Whether the port limits the MAC addresses it learns (not stated with a limit written: on)', 'true', { implied: 'l2.port_security_max_macs' }),
+  S('l2.port_security_max_macs', 'l2', 'Port security: MAC addresses', 'interface', SW, { kind: 'number', min: 1, max: 4096, integer: true }, 'The most MAC addresses the port learns', '2', { requires: on('l2.port_security') }),
+  S('l2.port_security_violation', 'l2', 'Port security: violation', 'interface', SW, { kind: 'enum', values: ['protect', 'restrict', 'shutdown'] }, 'What the port does with a further MAC address: drop it, drop and log, or shut down', 'restrict', { requires: on('l2.port_security') }),
   S('l2.storm_control', 'l2', 'Storm control (broadcast)', 'interface', SW, { kind: 'number', min: 0.01, max: 100, unit: '%' }, 'The share of the port’s bandwidth broadcasts may use before they are dropped (percent)', '5'),
-  S('l2.ip_source_guard', 'l2', 'IP source guard', 'interface', SW, B, 'Whether the port drops IP packets whose source is not in the DHCP snooping table', 'true'),
-  S('l2.trunk_negotiation', 'l2', 'Trunk negotiation', 'interface', SW, B, 'Whether the port negotiates trunking (DTP)', 'false'),
-  S('l2.udld', 'l2', 'UDLD', 'interface', SW, { kind: 'enum', values: ['off', 'normal', 'aggressive'] }, 'Unidirectional link detection on the port (normal: reports a one-way link; aggressive: also disables the port)', 'aggressive'),
-  S('l2.dhcp_snooping_vlans', 'l2', 'DHCP snooping VLANs', 'device', SW, { kind: 'list', item: 'vlan', max: 64 }, 'The VLANs whose DHCP it inspects (only trusted ports may answer)', '["10", "20-29"]'),
-  S('l2.dhcp_snooping_trusted', 'l2', 'DHCP snooping: trusted', 'interface', SW, B, 'Whether DHCP servers may answer through the port', 'false'),
-  S('l2.arp_inspection_vlans', 'l2', 'Dynamic ARP inspection VLANs', 'device', SW, { kind: 'list', item: 'vlan', max: 64 }, 'The VLANs whose ARP it checks against the DHCP snooping table', '["10"]'),
-  S('l2.arp_inspection_trusted', 'l2', 'ARP inspection: trusted', 'interface', SW, B, 'Whether ARP through the port skips dynamic ARP inspection', 'false'),
+  S('l2.ip_source_guard', 'l2', 'IP source guard', 'interface', SW, B, 'Whether the port drops IP packets whose source is not in the DHCP snooping table', 'true', { requires: on('l2.dhcp_snooping') }),
+  S('l2.trunk_negotiation', 'l2', 'Trunk negotiation', 'interface', SW, B, 'Whether the port negotiates trunking (DTP)', 'false', { secureOff: true }),
+  S('l2.udld', 'l2', 'UDLD', 'interface', SW, { kind: 'enum', values: ['off', 'normal', 'aggressive'] }, 'Unidirectional link detection on the port (normal: reports a one-way link; aggressive: also disables the port)', 'aggressive', { off: 'off' }),
+  S('l2.dhcp_snooping', 'l2', 'DHCP snooping', 'device', SW, B, 'Whether it inspects DHCP, so that only trusted ports may answer (not stated with VLANs listed: on)', 'true', { implied: 'l2.dhcp_snooping_vlans' }),
+  S('l2.dhcp_snooping_vlans', 'l2', 'DHCP snooping VLANs', 'device', SW, { kind: 'list', item: 'vlan', max: 64 }, 'The VLANs whose DHCP it inspects (only trusted ports may answer)', '["10", "20-29"]', { requires: on('l2.dhcp_snooping') }),
+  S('l2.dhcp_snooping_trusted', 'l2', 'DHCP snooping: trusted', 'interface', SW, B, 'Whether DHCP servers may answer through the port', 'false', { requires: on('l2.dhcp_snooping') }),
+  S('l2.arp_inspection', 'l2', 'Dynamic ARP inspection', 'device', SW, B, 'Whether it checks ARP against the DHCP snooping table (not stated with VLANs listed: on)', 'true', { implied: 'l2.arp_inspection_vlans', requires: on('l2.dhcp_snooping') }),
+  S('l2.arp_inspection_vlans', 'l2', 'Dynamic ARP inspection VLANs', 'device', SW, { kind: 'list', item: 'vlan', max: 64 }, 'The VLANs whose ARP it checks against the DHCP snooping table', '["10"]', { requires: on('l2.arp_inspection') }),
+  S('l2.arp_inspection_trusted', 'l2', 'ARP inspection: trusted', 'interface', SW, B, 'Whether ARP through the port skips dynamic ARP inspection', 'false', { requires: on('l2.arp_inspection') }),
   S('l2.unused_ports_vlan', 'l2', 'VLAN of unused ports', 'device', SW, { kind: 'number', min: 1, max: 4094, integer: true }, 'The VLAN its unused ports are parked in (never VLAN 1)', '999'),
   S('l2.unused_ports_shutdown', 'l2', 'Shut unused ports', 'device', SW, B, 'Whether ports without a cable are administratively down', 'true'),
   // Layer 3
   S('l3.ip_routing', 'l3', 'IP routing', 'device', ROUTING, B, 'Whether it routes IPv4 between its interfaces', 'true'),
   S('l3.ipv6_unicast_routing', 'l3', 'IPv6 unicast routing', 'device', ROUTING, B, 'Whether it routes IPv6 between its interfaces', 'true'),
-  S('l3.ecmp_max_paths', 'l3', 'ECMP paths', 'device', L3, { kind: 'number', min: 1, max: 64, integer: true }, 'The most equal-cost next hops it uses for one destination', '4', { simulated: 'yes', sim: 'ecmp-max' }),
+  S('l3.ecmp_max_paths', 'l3', 'ECMP paths', 'device', L3, { kind: 'number', min: 1, max: 64, integer: true }, 'The most equal-cost next hops it uses for one destination', '4', { simulated: 'yes', sim: 'ecmp-max', requires: on('l3.ip_routing') }),
   // Interface (written on the interface itself)
   S('interface.description', 'interface', 'Description', 'interface', ALL, { kind: 'text', text: 'line', max: 255 }, 'What the port is for', 'uplink to core-1', { home: 'description' }),
   S('interface.admin_state', 'interface', 'Admin state', 'interface', ALL, { kind: 'enum', values: ['up', 'down'] }, 'Whether the port is enabled', 'up', { simulated: 'yes', home: 'admin_state' }),
@@ -689,6 +754,19 @@ export function originText(o: SettingOrigin): string {
  * is absent, never a default (decision 3). O(profiles × settings); deterministic.
  */
 export function effectiveSettings(model: SettingsModel, dev: SettingsDevice, port?: string): Map<string, EffectiveValue> {
+  return resolve(model, dev, port, false);
+}
+
+/**
+ * The default of every port of a device: the interface-scope settings its device profiles and the device itself write
+ * (F1 of the Edit page work: the device card shows them as "Default of every port"). A port's own values and its
+ * port profiles are not in it.
+ */
+export function portDefaults(model: SettingsModel, dev: SettingsDevice): Map<string, EffectiveValue> {
+  return resolve(model, dev, undefined, true);
+}
+
+function resolve(model: SettingsModel, dev: SettingsDevice, port: string | undefined, defaults: boolean): Map<string, EffectiveValue> {
   const cls = settingsClass(dev);
   const out = new Map<string, EffectiveValue>();
   if (!cls) return out;
@@ -697,7 +775,7 @@ export function effectiveSettings(model: SettingsModel, dev: SettingsDevice, por
   const want = (id: string): boolean => {
     const d = settingOf(id, model.customSettings);
     if (!d || d.home || d.applies.indexOf(cls) < 0) return false;
-    return port === undefined ? d.scope !== 'interface' : d.scope === 'interface';
+    return port === undefined && !defaults ? d.scope !== 'interface' : d.scope === 'interface';
   };
   const take = (vals: SettingValues | undefined, origin: SettingOrigin): void => {
     if (vals) for (const [id, v] of vals) if (want(id)) out.set(id, { value: v, origin });
@@ -715,7 +793,9 @@ export function effectiveSettings(model: SettingsModel, dev: SettingsDevice, por
     take(p.settings, { kind: 'port' });
   }
   // the settings the model writes in its own fields
-  if (port === undefined) {
+  if (defaults) {
+    // only the profiles and the device: no field of its own
+  } else if (port === undefined) {
     if (dev.hostname) out.set('system.hostname', { value: dev.hostname, origin: { kind: 'field', key: 'hostname' } });
   } else if (p) {
     if (p.description) out.set('interface.description', { value: p.description, origin: { kind: 'field', key: 'description' } });
@@ -740,6 +820,93 @@ export function effectiveUsers(model: SettingsModel, dev: SettingsDevice): Array
   return Array.from(out.values());
 }
 
+// ------------------------------------------------------------ features and details (the Edit page's main toggles)
+
+/** A setting's value as one object sees it: the device's, its port defaults and (for a port) the port's own, by id. */
+export type Lookup = (id: string) => SettingValue | undefined;
+
+/** The values a device's or a port's card reads: a port sees its own, then the device's (its features' gates). */
+export function lookupFor(model: SettingsModel, dev: SettingsDevice, port?: string): Lookup {
+  const layers = [effectiveSettings(model, dev), portDefaults(model, dev)];
+  if (port !== undefined) layers.unshift(effectiveSettings(model, dev, port));
+  return (id) => {
+    for (const l of layers) {
+      const e = l.get(id);
+      if (e) return e.value;
+    }
+    return undefined;
+  };
+}
+
+/** Is the setting a main toggle (every bool, and a setting with an `off` value)? */
+export const isToggle = (s: SettingDef): boolean => s.type.kind === 'bool' || s.off !== undefined;
+
+/** A toggle's off value (false for a bool). */
+export const offOf = (s: SettingDef): SettingValue | undefined => (s.type.kind === 'bool' ? false : s.off);
+
+const DETAILS = new Map<string, SettingDef[]>();
+for (const s of SETTINGS) if (s.requires) for (const id of s.requires.ids) DETAILS.set(id, (DETAILS.get(id) || []).concat(s));
+
+/** The details of a setting: the settings whose requirement names it, in catalog order. */
+export const detailsOf = (id: string): readonly SettingDef[] => DETAILS.get(id) || [];
+
+export type ToggleState = 'on' | 'off' | 'none';
+
+/**
+ * A toggle's state: 'on', 'off' (written off) or 'none' (not stated). A not-stated feature whose `implied` detail is
+ * stated is on (`implied` true).
+ */
+export function toggleState(s: SettingDef, look: Lookup): { state: ToggleState; implied: boolean } {
+  const v = look(s.id);
+  if (v !== undefined) return { state: sameValue(v, offOf(s) as SettingValue) ? 'off' : 'on', implied: false };
+  if (s.implied && look(s.implied) !== undefined) return { state: 'on', implied: true };
+  return { state: 'none', implied: false };
+}
+
+const appliesTo = (id: string, cls: SettingsClass | null): SettingDef | undefined => {
+  const d = BY_ID.get(id);
+  return d && (cls === null || d.applies.indexOf(cls) >= 0) ? d : undefined;
+};
+
+/** Does a detail's requirement hold (its feature is on, or its enum holds a listed value; chains followed)? */
+export function requirementHolds(s: SettingDef, look: Lookup, cls: SettingsClass | null, depth = 0): boolean {
+  const r = s.requires;
+  if (!r || depth > 4) return true;
+  const gates = r.ids.map((id) => appliesTo(id, cls)).filter((d): d is SettingDef => !!d);
+  if (!gates.length) return true;
+  return gates.some((g) => {
+    const v = look(g.id);
+    const ok = r.is ? typeof v === 'string' && r.is.indexOf(v) >= 0 : toggleState(g, look).state === 'on';
+    return ok && requirementHolds(g, look, cls, depth + 1);
+  });
+}
+
+/**
+ * Is a detail ruled out by what is stated: its requirement fails because a gate is written off (or its enum holds
+ * another value), not because the gate is not stated? Then it is "not applicable" (Coverage), and a stated value of
+ * it has no effect. A gate that is not stated rules nothing out: the device's own default decides.
+ */
+export function ruledOut(s: SettingDef, look: Lookup, cls: SettingsClass | null, depth = 0): boolean {
+  const r = s.requires;
+  if (!r || depth > 4 || requirementHolds(s, look, cls)) return false;
+  const gates = r.ids.map((id) => appliesTo(id, cls)).filter((d): d is SettingDef => !!d);
+  return gates.every((g) => {
+    const v = look(g.id);
+    const self = r.is ? v !== undefined && !(typeof v === 'string' && r.is.indexOf(v) >= 0) : toggleState(g, look).state === 'off';
+    return self || ruledOut(g, look, cls, depth + 1);
+  });
+}
+
+/** The feature a detail hangs under on the card (the first of its gates that applies), or undefined. */
+export function gateOf(s: SettingDef, cls: SettingsClass | null): SettingDef | undefined {
+  if (!s.requires) return undefined;
+  for (const id of s.requires.ids) {
+    const d = appliesTo(id, cls);
+    if (d) return d;
+  }
+  return undefined;
+}
+
 /**
  * Coverage of one device (decision 3): per category that applies to its class, how many of its settings are stated.
  * A device- or vlan-scope setting is stated when it has an effective value; an interface-scope one when every port of
@@ -751,11 +918,17 @@ export function coverage(model: SettingsModel, dev: SettingsDevice): Array<{ cat
   if (!cls) return [];
   const own = effectiveSettings(model, dev);
   const ports = dev.interfaces.map((i) => effectiveSettings(model, dev, i.id));
+  const devLook = lookupFor(model, dev);
+  const portLooks = dev.interfaces.map((i) => lookupFor(model, dev, i.id));
+  // a detail whose feature is written off (everywhere it would apply) is not applicable: neither missing nor stated
+  // a feature its detail implies is stated by it
+  const impliedOn = (s: SettingDef, l: Lookup): boolean => toggleState(s, l).implied;
+  const na = (s: SettingDef): boolean => (s.scope === 'interface' ? portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls)) : ruledOut(s, devLook, cls));
   const out: Array<{ category: CategoryId; stated: number; of: number; state: 'stated' | 'partly' | 'none'; missing: string[] }> = [];
   for (const c of CATEGORIES) {
-    const defs = applicable(cls).filter((s) => s.category === c.id && !(c.id === 'system' && s.home) && c.id !== 'interface');
+    const defs = applicable(cls).filter((s) => s.category === c.id && !(c.id === 'system' && s.home) && c.id !== 'interface' && !na(s));
     if (!defs.length) continue;
-    const missing = defs.filter((s) => (s.scope === 'interface' ? !ports.length || ports.some((m) => !m.has(s.id)) : !own.has(s.id))).map((s) => s.id);
+    const missing = defs.filter((s) => (s.scope === 'interface' ? !ports.length || ports.some((m, k) => !m.has(s.id) && !impliedOn(s, portLooks[k])) : !own.has(s.id) && !impliedOn(s, devLook))).map((s) => s.id);
     const stated = defs.length - missing.length;
     out.push({ category: c.id, stated, of: defs.length, state: stated === defs.length ? 'stated' : stated ? 'partly' : 'none', missing });
   }

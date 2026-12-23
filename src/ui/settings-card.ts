@@ -1,23 +1,34 @@
 /**
  * The Configuration card of a device or one of its ports: the catalog's settings (model/settings-catalog.ts) that apply to
- * it, in tabs, each in one of three states: "not stated" (no value anywhere), "inherited" (a profile, or the device for a
- * port, gives it; the chip says where from) or "set here" (the object's own value; Reset takes it back). Nothing is
- * defaulted: a setting nobody states stays not stated, and the card says so.
+ * it, in stacked groups (`GROUPS`, all headers visible, each one click away), each setting in one of three states: "not
+ * stated" (no value anywhere), "inherited" (a profile, or the device for a port, gives it; the chip says where from) or
+ * "set here" (the object's own value; Reset takes it back). Nothing is defaulted.
  *
- * The card is DOM only. It reads through `effectiveSettings` and hands every change to the host (`set`), which writes it as one
- * model step and redraws the card; a value that fails `checkValue` is shown at its row and not handed on. The remembered tab and
- * search (`CardState`) survive the redraw. Model text reaches the page only as text nodes.
+ * A feature is one main toggle (every bool, and a setting with an `off` value). Off and not stated both draw it off; the
+ * caption tells them apart ("Off" / "Off · not in the configuration"), and nothing is written until the person acts.
+ * Its details (`requires`) appear only while it is on; a stated detail is never hidden: under a feature that is off it is
+ * kept folded ("Off · 3 details kept", Clear details), under one not stated it is marked. A device card also shows the
+ * defaults of every port (interface settings its profiles or the device write) and, at the top, what is on and off.
+ *
+ * The card is DOM only. It reads through `effectiveSettings` / `portDefaults` and hands every change to the host (`set`,
+ * `setMany`), which writes it as one model step and redraws the card; a value that fails `checkValue` is shown at its row
+ * and not handed on. The open groups and the search (`CardState`) survive the redraw. Model text reaches the page only
+ * as text nodes; a secret is never shown in the overview.
  */
 import {
-  CATEGORIES, SettingDef, SettingOrigin, SettingValue, SettingsClass, SettingsDevice, SettingsModel, ValueProblem,
-  SETTINGS, applicable, checkValue, effectiveSettings, originText, settingOf, valueText,
+  EffectiveValue, GROUPS, GroupId, Lookup, SettingDef, SettingOrigin, SettingValue, SettingsClass, SettingsDevice, SettingsModel, ValueProblem,
+  SETTINGS, applicable, checkValue, detailsOf, effectiveSettings, gateOf, isToggle, lookupFor, offOf, originText, portDefaults,
+  requirementHolds, ruledOut, settingGroup, settingOf, toggleState, valueText,
 } from '../model/settings-catalog';
-import { el } from './dom';
+import { el, icon } from './dom';
 
-/** What survives a redraw of the card. */
+/** What survives a redraw of the card: the open groups, the search, and a feature turned on whose value is still to choose. */
 export interface CardState {
-  tab: string;
   search: string;
+  /** the open groups (ids); none open at first */
+  open?: string[];
+  /** features with an enum or number off value that the person turned on and has not given a value yet (nothing written) */
+  pending?: string[];
 }
 
 export interface ConfigCardHost {
@@ -32,6 +43,8 @@ export interface ConfigCardHost {
   state: CardState;
   /** write (or, with undefined, delete) one setting on this object; one model step */
   set(id: string, value: SettingValue | undefined): void;
+  /** several settings in one model step (Clear details); without it the card calls `set` for each */
+  setMany?(changes: Array<[string, SettingValue | undefined]>): void;
   /** a profile's own settings (the card edits the profile: every value in it is "set here", the others are not stated) */
   own?: { kind: 'config' | 'port'; values: ReadonlyMap<string, SettingValue> };
   /** the profiles this object lists (a device's device profiles, a port's port profiles), in order, later wins */
@@ -92,7 +105,7 @@ export function renderProfilePicker(host: Pick<ConfigCardHost, 'doc' | 'readOnly
 const STATE_WORD = { none: 'Not stated', inherited: 'Inherited', here: 'Set here' } as const;
 const ids = { n: 0 };
 
-/** The settings this card shows: the device card the device and VLAN ones, a port card the interface ones. */
+/** The settings this card shows: a device card the device and VLAN ones and the defaults of every port, a port card the interface ones. */
 export function cardSettings(host: Pick<ConfigCardHost, 'cls' | 'model' | 'port' | 'own'>): SettingDef[] {
   if (host.own) {
     // a profile holds a setting of any device class (the ones that do not apply to a device are skipped when it is resolved)
@@ -101,103 +114,257 @@ export function cardSettings(host: Pick<ConfigCardHost, 'cls' | 'model' | 'port'
     const cu = host.model.customSettings.map((c) => settingOf(`custom.${c.id}`, host.model.customSettings)).filter((s): s is SettingDef => !!s && (kind === 'port' ? s.scope === 'interface' : true));
     return all.concat(cu);
   }
-  const base = applicable(host.cls).filter((s) => (host.port ? s.scope === 'interface' : s.scope !== 'interface'));
+  const base = applicable(host.cls).filter((s) => (host.port ? s.scope === 'interface' : true));
   const custom = host.model.customSettings
     .map((c) => settingOf(`custom.${c.id}`, host.model.customSettings))
-    .filter((s): s is SettingDef => !!s && (host.cls === null ? false : s.applies.indexOf(host.cls) >= 0) && (host.port ? s.scope === 'interface' : s.scope !== 'interface'));
+    .filter((s): s is SettingDef => !!s && (host.cls === null ? false : s.applies.indexOf(host.cls) >= 0) && (host.port ? s.scope === 'interface' : true));
   return base.concat(custom).filter((s) => !s.home);
 }
 
-/** The tabs of a card, in the catalog's order, with their settings. */
-export function cardTabs(defs: SettingDef[]): Array<{ tab: string; defs: SettingDef[] }> {
-  const out: Array<{ tab: string; defs: SettingDef[] }> = [];
-  for (const c of CATEGORIES) {
-    const here = defs.filter((s) => s.category === c.id);
-    if (!here.length) continue;
-    const t = out.find((x) => x.tab === c.tab) || (out[out.push({ tab: c.tab, defs: [] }) - 1]);
-    t.defs.push(...here);
-  }
-  return out;
+/** The groups of a card, in `GROUPS` order, with their settings in catalog order (only groups that hold one). */
+export function cardGroups(defs: SettingDef[]): Array<{ id: GroupId; label: string; defs: SettingDef[] }> {
+  return GROUPS.map((g) => ({ id: g.id, label: g.label, defs: defs.filter((s) => settingGroup(s) === g.id) })).filter((g) => g.defs.length);
 }
 
 /** The text a setting matches a search on. */
 const haystack = (s: SettingDef): string => `${s.label} ${s.id} ${s.meaning}`.toLowerCase();
 
+/** A feature's on value in words for the overview: its value when it is no bool (STP rstp, lockout 5), never a secret. */
+const onText = (s: SettingDef, v: SettingValue | undefined): string => (s.type.kind === 'bool' || v === undefined ? '' : ` ${valueText(v)}`);
+
 export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   const d = host.doc;
   const defs = cardSettings(host);
-  const tabs = cardTabs(defs);
-  const eff = host.own ? new Map(Array.from(host.own.values, ([id, value]) => [id, { value, origin: { kind: 'device' } as SettingOrigin }])) : effectiveSettings(host.model, host.dev, host.port);
+  const groups = cardGroups(defs);
+  const onCard = new Set(defs.map((s) => s.id));
+  const deviceCard = !host.port && !host.own;
+  // the values the card shows: the object's own resolution (a device card also the defaults of every port)
+  const eff: Map<string, EffectiveValue> = host.own
+    ? new Map(Array.from(host.own.values, ([id, value]) => [id, { value, origin: { kind: 'device' } as SettingOrigin }]))
+    : new Map([...effectiveSettings(host.model, host.dev, host.port), ...(host.port ? [] : Array.from(portDefaults(host.model, host.dev)))]);
+  // the values a feature's gate is read from (a port card reads the device's features too)
+  const look: Lookup = host.own ? (id) => (host.own as { values: ReadonlyMap<string, SettingValue> }).values.get(id) : lookupFor(host.model, host.dev, host.port);
+  const cls = host.own ? null : host.cls;
   const root = el(d, 'section', { class: 'cfg-card', 'aria-label': host.port ? `Configuration of port ${host.port}` : 'Configuration' });
-  if (!tabs.length) {
+  if (!groups.length) {
     root.appendChild(el(d, 'p', { class: 'help' }, [host.port ? 'No catalog setting applies to a port of this device.' : 'No catalog setting applies to this kind of device.']));
     return root;
   }
-  if (!tabs.some((t) => t.tab === host.state.tab)) host.state.tab = tabs[0].tab;
-
-  const search = el(d, 'input', { type: 'search', class: 'cfg-search', 'aria-label': 'Search the settings', placeholder: 'Search settings…', autocomplete: 'off' }) as HTMLInputElement;
-  search.value = host.state.search;
-  const list = el(d, 'div', { class: 'cfg-list', role: 'tabpanel' });
-  const tabBar = el(d, 'div', { class: 'cfg-tabs', role: 'tablist', 'aria-label': 'Setting categories' });
-  // a narrow card (CSS container query, under 500 px) shows the tabs as one select instead of wrapping them onto a second
-  // row, where the last one read as a sub-level (R2-11); only one of the two is displayed
-  const tabSel = el(d, 'select', { class: 'cfg-tabsel', 'aria-label': 'Setting category' }) as HTMLSelectElement;
-  tabSel.addEventListener('change', () => { host.state.tab = tabSel.value; draw(); });
-  const mark = el(d, 'p', { class: 'cfg-summary', role: 'status' });
-  // what the simulation uses, said once per tab (R2-11): "simulated" marks the few settings it decides by
-  const note = el(d, 'p', { class: 'cfg-tabnote help small', 'data-cfg-note': '' });
+  const state = host.state;
+  if (!state.open) state.open = [];
+  if (!state.pending) state.pending = [];
+  const ro = !!host.readOnly;
 
   const stateOf = (s: SettingDef): 'none' | 'inherited' | 'here' => {
     const e = eff.get(s.id);
     if (!e) return 'none';
     return e.origin.kind === 'device' || e.origin.kind === 'port' ? 'here' : 'inherited';
   };
-
-  const draw = (): void => {
-    const q = host.state.search.trim().toLowerCase();
-    const shown = (t: { defs: SettingDef[] }): SettingDef[] => (q ? t.defs.filter((s) => haystack(s).indexOf(q) >= 0) : t.defs);
-    tabBar.textContent = '';
-    tabSel.textContent = '';
-    for (const t of tabs) {
-      const n = shown(t).length;
-      const on = t.tab === host.state.tab;
-      const b = el(d, 'button', { type: 'button', role: 'tab', class: 'cfg-tab', 'aria-selected': on ? 'true' : 'false', tabindex: on ? '0' : '-1', 'data-cfg-tab': t.tab }, [t.tab, q ? ` (${n})` : '']);
-      b.addEventListener('click', () => { host.state.tab = t.tab; draw(); });
-      tabBar.appendChild(b);
-      const o = el(d, 'option', { value: t.tab }, [t.tab, q ? ` (${n})` : '']) as HTMLOptionElement;
-      o.selected = on;
-      tabSel.appendChild(o);
-    }
-    // a search looks in every tab: the open tab shows its hits, the counts show where the others are
-    const cur = tabs.find((t) => t.tab === host.state.tab) || tabs[0];
-    list.textContent = '';
-    const rows = shown(cur);
-    const counts = { none: 0, inherited: 0, here: 0 };
-    for (const s of cur.defs) counts[stateOf(s)]++;
-    mark.textContent = `${cur.tab}: ${counts.here} set here, ${counts.inherited} inherited, ${counts.none} not stated.`;
-    const sims = cur.defs.filter((s) => s.simulated === 'yes').length;
-    note.textContent = !sims ? 'Configuration only: written to the device configuration, not simulated.' : sims === cur.defs.length ? 'Simulated: the simulation decides by these settings.' : 'Configuration only: not simulated, except the settings marked “simulated”.';
-    if (!rows.length) list.appendChild(el(d, 'p', { class: 'help' }, [q ? 'No setting in this tab matches the search.' : 'Nothing here.']));
-    for (const s of rows) list.appendChild(settingRow(s));
+  const setMany = (changes: Array<[string, SettingValue | undefined]>): void => {
+    if (!changes.length) return;
+    if (host.setMany) host.setMany(changes);
+    else for (const [id, v] of changes) host.set(id, v);
+  };
+  /** the feature a detail hangs under on this card (its gate, when the gate is on the card and is no several-gate box) */
+  const parentOf = (s: SettingDef): SettingDef | undefined => {
+    if (!s.requires || s.requires.label) return undefined;
+    const g = gateOf(s, cls);
+    return g && onCard.has(g.id) && settingGroup(g) === settingGroup(s) ? g : undefined;
   };
 
-  const settingRow = (s: SettingDef): HTMLElement => {
+  const search = el(d, 'input', { type: 'search', class: 'cfg-search', 'aria-label': 'Search the settings', placeholder: 'Search settings…', autocomplete: 'off' }) as HTMLInputElement;
+  search.value = state.search;
+  const list = el(d, 'div', { class: 'cfg-groups' });
+  const mark = el(d, 'p', { class: 'cfg-summary', role: 'status' });
+
+  const draw = (): void => {
+    const q = state.search.trim().toLowerCase();
+    list.textContent = '';
+    const counts = { none: 0, inherited: 0, here: 0 };
+    for (const s of defs) counts[stateOf(s)]++;
+    mark.textContent = `${counts.here} set here, ${counts.inherited} inherited, ${counts.none} not stated.`;
+    let hits = 0;
+    for (const g of groups) {
+      const shown = q ? g.defs.filter((s) => haystack(s).indexOf(q) >= 0) : g.defs;
+      hits += shown.length;
+      if (q && !shown.length) continue;
+      list.appendChild(groupBox(g, shown, !!q));
+    }
+    if (q && !hits) list.appendChild(el(d, 'p', { class: 'help' }, ['No setting matches the search.']));
+  };
+
+  const groupBox = (g: { id: GroupId; label: string; defs: SettingDef[] }, shown: SettingDef[], searching: boolean): HTMLElement => {
+    const box = el(d, 'details', { class: 'cfg-group', 'data-cfg-group': g.id }) as HTMLDetailsElement;
+    box.open = searching || (state.open as string[]).indexOf(g.id) >= 0;
+    const on = g.defs.filter((s) => isToggle(s) && !s.requires && toggleState(s, look).state === 'on').length;
+    const here = g.defs.filter((s) => stateOf(s) === 'here').length;
+    const inh = g.defs.filter((s) => stateOf(s) === 'inherited').length;
+    const sum = [on ? `${on} on` : '', here ? `${here} set here` : '', inh ? `${inh} inherited` : ''].filter((x) => x).join(' · ') || 'nothing stated';
+    box.appendChild(el(d, 'summary', { class: 'cfg-group-head' }, [el(d, 'span', { class: 'cfg-group-title' }, [g.label]), el(d, 'span', { class: 'cfg-group-sum' }, [searching ? `${shown.length} found` : sum])]));
+    box.addEventListener('toggle', () => {
+      if (searching) return;
+      const o = state.open as string[];
+      const at = o.indexOf(g.id);
+      if (box.open && at < 0) o.push(g.id);
+      if (!box.open && at >= 0) o.splice(at, 1);
+    });
+    const body = el(d, 'div', { class: 'cfg-group-body' });
+    // what the simulation uses, said once per group (R2-11): "simulated" marks the few settings it decides by
+    const sims = g.defs.filter((s) => s.simulated === 'yes').length;
+    body.appendChild(el(d, 'p', { class: 'cfg-tabnote help small', 'data-cfg-note': '' }, [!sims ? 'Configuration only: written to the device configuration, not simulated.' : sims === g.defs.length ? 'Simulated: the simulation decides by these settings.' : 'Configuration only: not simulated, except the settings marked “simulated”.']));
+    if (searching) {
+      // a search lists every hit flat, details too, each saying what it belongs to
+      for (const s of shown) body.appendChild(settingRow(s, true));
+    } else {
+      const own = shown.filter((s) => !(deviceCard && s.scope === 'interface'));
+      const ports = shown.filter((s) => deviceCard && s.scope === 'interface');
+      appendRows(body, own);
+      if (ports.length) {
+        body.appendChild(el(d, 'h5', { class: 'cfg-sub' }, ['Default of every port']));
+        appendRows(body, ports);
+      }
+    }
+    box.appendChild(body);
+    return box;
+  };
+
+  /** Top-level rows (features with their details nested), then the several-gate boxes (Remote sessions). */
+  const appendRows = (body: HTMLElement, rows: SettingDef[]): void => {
+    const boxes = new Map<string, SettingDef[]>();
+    for (const s of rows) {
+      if (parentOf(s)) continue;
+      if (s.requires && s.requires.label) {
+        boxes.set(s.requires.label, (boxes.get(s.requires.label) || []).concat(s));
+        continue;
+      }
+      if (s.requires && !requirementHolds(s, look, cls) && look(s.id) === undefined) continue; // a gate elsewhere is off: nothing to show
+      body.appendChild(isToggle(s) ? toggleRow(s) : settingRow(s, false));
+    }
+    for (const [label, ds] of boxes) {
+      const live = requirementHolds(ds[0], look, cls);
+      const stated = ds.filter((s) => look(s.id) !== undefined);
+      if (!live && !stated.length) continue;
+      const b = el(d, 'div', { class: 'cfg-box', 'data-cfg-box': label, role: 'group', 'aria-label': label }, [el(d, 'h5', { class: 'cfg-sub' }, [label])]);
+      for (const s of live ? ds : stated) b.appendChild(isToggle(s) ? toggleRow(s) : settingRow(s, false));
+      body.appendChild(b);
+    }
+  };
+
+  /** A detail's mark when its feature does not let it act: "No effect: SSH is off", or the gate is not stated. */
+  const noEffect = (s: SettingDef): string => {
+    if (!s.requires || look(s.id) === undefined || requirementHolds(s, look, cls)) return '';
+    const g = gateOf(s, cls);
+    const name = s.requires.label || (g ? g.label : 'its feature');
+    if (ruledOut(s, look, cls)) return s.requires.label ? `No effect: ${name.toLowerCase()} are off` : `No effect: ${name} is off`;
+    return s.requires.label ? 'Applies only while a remote login is on' : `${name} is not stated: applies only if the device has it on`;
+  };
+
+  const settingRow = (s: SettingDef, searching: boolean): HTMLElement => {
     const st = stateOf(s);
     const e = eff.get(s.id);
     const id = `cfg-${ids.n++}`;
     const row = el(d, 'div', { class: 'cfg-row', 'data-cfg-id': s.id, 'data-cfg-state': st });
     const label = el(d, 'label', { for: id, class: 'cfg-label', title: `${s.meaning} Example: ${s.example}` }, [s.label]);
     const badges: Array<Node | string> = [];
-    // only the simulated ones carry a badge: the tab's note says the rest are configuration only
+    // only the simulated ones carry a badge: the group's note says the rest are configuration only
     if (s.simulated === 'yes') badges.push(el(d, 'span', { class: 'cfg-badge cfg-sim', title: 'The simulation decides by this setting.' }, ['simulated']));
     const chip = el(d, 'span', { class: `cfg-chip cfg-${st}` }, [st === 'inherited' && e ? originText(e.origin) : STATE_WORD[st]]);
     const err = el(d, 'div', { class: 'field-err cfg-err', id: `${id}-err`, role: 'status' });
     const control = valueControl(s, id, e ? e.value : undefined, err);
+    const reset = resetButton(s, st);
+    row.append(el(d, 'div', { class: 'cfg-head' }, [label, ...badges, chip]), el(d, 'div', { class: 'cfg-body' }, [control, reset]));
+    const ne = noEffect(s);
+    if (ne) row.appendChild(el(d, 'p', { class: 'cfg-noeffect small', 'data-cfg-noeffect': '' }, [ne]));
+    if (searching && s.requires) {
+      const g = gateOf(s, cls);
+      if (g || s.requires.label) row.appendChild(el(d, 'p', { class: 'help small' }, [`Detail of ${s.requires.label || (g as SettingDef).label}`]));
+    }
+    row.appendChild(err);
+    return row;
+  };
+
+  const resetButton = (s: SettingDef, st: 'none' | 'inherited' | 'here'): HTMLButtonElement => {
     const reset = el(d, 'button', { type: 'button', class: 'mini cfg-reset', 'aria-label': `Reset ${s.label}: take back the value set here` }, ['Reset']) as HTMLButtonElement;
     reset.hidden = st !== 'here';
-    reset.disabled = !!host.readOnly;
+    reset.disabled = ro;
     reset.addEventListener('click', () => host.set(s.id, undefined));
-    row.append(el(d, 'div', { class: 'cfg-head' }, [label, ...badges, chip]), el(d, 'div', { class: 'cfg-body' }, [control, reset]), err);
+    return reset;
+  };
+
+  /** A feature: the main toggle, its caption and origin, and its details while it is on (kept folded while it is off). */
+  const toggleRow = (s: SettingDef): HTMLElement => {
+    const st = stateOf(s);
+    const e = eff.get(s.id);
+    const ts = toggleState(s, look);
+    const pending = ts.state !== 'on' && (state.pending as string[]).indexOf(s.id) >= 0;
+    const shownOn = ts.state === 'on' || pending;
+    const id = `cfg-${ids.n++}`;
+    const row = el(d, 'div', { class: 'cfg-row cfg-toggle', 'data-cfg-id': s.id, 'data-cfg-state': st, 'data-cfg-on': pending ? 'pending' : ts.state });
+    const caption = el(d, 'span', { class: 'cfg-caption small', id: `${id}-cap` }, [
+      ts.state === 'on' ? (ts.implied ? 'On: its details are stated' : 'On') : pending ? 'On: choose a value (nothing written yet)' : ts.state === 'off' ? 'Off' : 'Off · not in the configuration',
+    ]);
+    if (ts.state === 'none' && !pending) caption.setAttribute('title', 'Not stated: the device keeps its own default. Turn it on, or write Off, to state it.');
+    const sw = el(d, 'button', { type: 'button', role: 'switch', class: 'cfg-switch', id, 'aria-checked': shownOn ? 'true' : 'false', 'aria-label': s.label, 'aria-describedby': `${id}-cap ${id}-err` }) as HTMLButtonElement;
+    sw.disabled = ro;
+    sw.addEventListener('click', () => {
+      const p = state.pending as string[];
+      if (shownOn) {
+        if (pending) p.splice(p.indexOf(s.id), 1);
+        if (ts.state === 'on') host.set(s.id, offOf(s));
+        else draw();
+        return;
+      }
+      if (s.type.kind === 'bool') return host.set(s.id, true);
+      // an enum or number feature: its value is chosen, never assumed
+      p.push(s.id);
+      draw();
+      const c = root.querySelector(`[data-cfg-id="${s.id}"] .cfg-value`) as HTMLElement | null;
+      if (c) c.focus();
+    });
+    const head: Array<Node | string> = [el(d, 'span', { class: 'cfg-label', title: `${s.meaning} Example: ${s.example}` }, [s.label]), sw, caption];
+    if (s.simulated === 'yes') head.push(el(d, 'span', { class: 'cfg-badge cfg-sim', title: 'The simulation decides by this setting.' }, ['simulated']));
+    if (st !== 'none') head.push(el(d, 'span', { class: `cfg-chip cfg-${st}` }, [st === 'inherited' && e ? originText(e.origin) : STATE_WORD[st]]));
+    if (st === 'here') head.push(resetButton(s, st));
+    if (s.secureOff && ts.state === 'none' && !pending && !ro) {
+      const w = el(d, 'button', { type: 'button', class: 'link cfg-writeoff', 'data-cfg-writeoff': s.id, 'aria-label': `Write ${s.label} off: state it disabled` }, ['Write Off']);
+      w.addEventListener('click', () => host.set(s.id, offOf(s)));
+      head.push(w);
+    }
+    row.appendChild(el(d, 'div', { class: 'cfg-head cfg-toggle-head' }, head));
+    const err = el(d, 'div', { class: 'field-err cfg-err', id: `${id}-err`, role: 'status' });
+    // an enum or number feature that is on: its value, without the off value
+    if (shownOn && s.type.kind !== 'bool') row.appendChild(el(d, 'div', { class: 'cfg-body' }, [valueControl(s, `${id}-v`, e && ts.state === 'on' ? e.value : undefined, err, true)]));
+    const ne = noEffect(s);
+    if (ne) row.appendChild(el(d, 'p', { class: 'cfg-noeffect small', 'data-cfg-noeffect': '' }, [ne]));
+    row.appendChild(err);
+    // the details on this card
+    const det = detailsOf(s.id).filter((x) => onCard.has(x.id) && parentOf(x) === s);
+    if (det.length) {
+      const stated = det.filter((x) => look(x.id) !== undefined);
+      if (ts.state === 'on') {
+        const box = el(d, 'div', { class: 'cfg-details', 'data-cfg-details': s.id, role: 'group', 'aria-label': `${s.label} details` });
+        for (const x of det) if (requirementHolds(x, look, cls) || look(x.id) !== undefined) box.appendChild(isToggle(x) ? toggleRow(x) : settingRow(x, false));
+        if (box.childNodes.length) row.appendChild(box);
+      } else if (stated.length && ts.state === 'off') {
+        const kept = el(d, 'details', { class: 'cfg-kept', 'data-cfg-kept': s.id }, [el(d, 'summary', {}, [`Off · ${stated.length} detail${stated.length === 1 ? '' : 's'} kept`])]);
+        for (const x of stated) kept.appendChild(isToggle(x) ? toggleRow(x) : settingRow(x, false));
+        const mine = stated.filter((x) => stateOf(x) === 'here');
+        if (mine.length) {
+          const secrets = mine.filter((x) => x.type.kind === 'secret' || (x.type.kind === 'table' && x.type.columns.some((c) => c.type === 'secret')));
+          const clear = el(d, 'button', { type: 'button', class: 'mini cfg-clear', 'data-cfg-clear': s.id, title: `Takes back ${mine.map((x) => x.label).join(', ')}${secrets.length ? ` (with ${secrets.length} secret reference${secrets.length === 1 ? '' : 's'})` : ''}; one Undo brings them back` }, [`Clear ${mine.length} detail${mine.length === 1 ? '' : 's'}`]) as HTMLButtonElement;
+          clear.disabled = ro;
+          clear.addEventListener('click', () => setMany(mine.map((x) => [x.id, undefined] as [string, SettingValue | undefined])));
+          kept.appendChild(clear);
+        }
+        if (mine.length < stated.length) kept.appendChild(el(d, 'p', { class: 'help small' }, ['Details from a profile stay: change them in the profile.']));
+        row.appendChild(kept);
+      } else if (stated.length) {
+        // not stated, details stated: shown, each marked
+        const box = el(d, 'div', { class: 'cfg-details', 'data-cfg-details': s.id, role: 'group', 'aria-label': `${s.label} details` });
+        for (const x of stated) box.appendChild(isToggle(x) ? toggleRow(x) : settingRow(x, false));
+        row.appendChild(box);
+      }
+    }
     return row;
   };
 
@@ -207,18 +374,21 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     const bad = r.problems.filter((p: ValueProblem) => p.severity === 'error');
     err.textContent = r.problems.map((p) => `${p.severity === 'error' ? '' : 'Note: '}${p.at ? `Row ${p.at}: ` : ''}${p.message}`).join(' ');
     if (bad.length || r.value === undefined) return;
+    const p = state.pending as string[];
+    if (p.indexOf(s.id) >= 0) p.splice(p.indexOf(s.id), 1);
     host.set(s.id, r.value);
   };
 
-  const valueControl = (s: SettingDef, id: string, value: SettingValue | undefined, err: HTMLElement): HTMLElement => {
-    const ro = !!host.readOnly;
+  /** A value's control; `feature`: the value of a feature that is on (its off value is the switch's, not a choice here). */
+  const valueControl = (s: SettingDef, id: string, value: SettingValue | undefined, err: HTMLElement, feature = false): HTMLElement => {
     const t = s.type;
     const describedby = `${id}-err`;
     if (t.kind === 'bool' || t.kind === 'enum') {
-      const opts = t.kind === 'bool' ? [['on', 'on'], ['off', 'off']] : t.values.map((v) => [v, v]);
-      const sel = el(d, 'select', { id, 'aria-describedby': describedby }, [el(d, 'option', { value: '' }, [value === undefined ? '(not stated)' : '(take back the value set here)']), ...opts.map(([v, text]) => el(d, 'option', { value: v }, [text]))]) as HTMLSelectElement;
-      const cur = value === undefined ? '' : t.kind === 'bool' ? (value ? 'on' : 'off') : String(value);
-      sel.value = cur;
+      const values = t.kind === 'bool' ? [['on', 'on'], ['off', 'off']] : t.values.filter((v) => !(feature && v === s.off)).map((v) => [v, v]);
+      const first = feature ? (value === undefined ? 'choose…' : '') : value === undefined ? '(not stated)' : '(take back the value set here)';
+      const opts = [first ? el(d, 'option', { value: '' }, [first]) : null, ...values.map(([v, text]) => el(d, 'option', { value: v }, [text]))].filter((x): x is HTMLElement => !!x);
+      const sel = el(d, 'select', { id, class: 'cfg-value', 'aria-describedby': describedby, 'aria-label': feature ? `${s.label}: value` : s.label }, opts) as HTMLSelectElement;
+      sel.value = value === undefined ? '' : t.kind === 'bool' ? (value ? 'on' : 'off') : String(value);
       sel.disabled = ro;
       sel.addEventListener('change', () => {
         if (sel.value === '') return host.set(s.id, undefined);
@@ -227,7 +397,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       return sel;
     }
     if (t.kind === 'banner') {
-      const ta = el(d, 'textarea', { id, rows: '4', class: 'cfg-banner', 'aria-describedby': describedby }) as HTMLTextAreaElement;
+      const ta = el(d, 'textarea', { id, rows: '4', class: 'cfg-banner cfg-value', 'aria-describedby': describedby }) as HTMLTextAreaElement;
       ta.value = typeof value === 'string' ? value : '';
       ta.disabled = ro;
       ta.addEventListener('change', () => (ta.value === '' ? host.set(s.id, undefined) : commit(s, ta.value, err)));
@@ -237,10 +407,10 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       // a table or a VLAN map is edited in the model's text for now; the card shows what is in effect
       return el(d, 'div', { class: 'cfg-readonly', id }, [value === undefined ? 'not stated' : valueText(value), ' ', el(d, 'span', { class: 'help' }, ['(edit in the model text)'])]);
     }
-    const input = el(d, 'input', { id, type: 'text', class: t.kind === 'secret' ? 'mono' : '', 'aria-describedby': describedby, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+    const input = el(d, 'input', { id, type: 'text', class: `cfg-value${t.kind === 'secret' ? ' mono' : ''}`, 'aria-describedby': describedby, 'aria-label': feature ? `${s.label}: value` : s.label, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
     if (t.kind === 'secret') input.placeholder = 'a reference, e.g. vault:path (never the secret)';
     else if (t.kind === 'list') input.placeholder = 'comma-separated';
-    else if (t.kind === 'number') input.placeholder = t.unit ? t.unit : '';
+    else if (t.kind === 'number') input.placeholder = feature ? `${t.min === 0 ? 1 : t.min}–${t.max}${t.unit ? ' ' + t.unit : ''}` : t.unit ? t.unit : '';
     input.value = value === undefined ? '' : valueText(value);
     input.disabled = ro;
     input.addEventListener('change', () => {
@@ -253,19 +423,68 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     return input;
   };
 
-  search.addEventListener('input', () => { host.state.search = search.value; draw(); });
-  tabBar.addEventListener('keydown', (ev) => {
-    const k = (ev as KeyboardEvent).key;
-    if (k !== 'ArrowRight' && k !== 'ArrowLeft') return;
-    const at = tabs.findIndex((t) => t.tab === host.state.tab);
-    host.state.tab = tabs[(at + (k === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].tab;
-    draw();
-    const b = tabBar.querySelector('[aria-selected="true"]') as HTMLElement | null;
-    if (b) b.focus();
-  });
+  search.addEventListener('input', () => { state.search = search.value; draw(); });
   if (host.readOnly) root.appendChild(el(d, 'p', { class: 'help' }, [`Read only: ${host.readOnly}`]));
+  if (deviceCard) root.appendChild(renderOverview(d, defs, look, (gid, sid) => {
+    const o = state.open as string[];
+    if (o.indexOf(gid) < 0) o.push(gid);
+    state.search = '';
+    search.value = '';
+    draw();
+    const target = root.querySelector(`[data-cfg-id="${sid}"] .cfg-switch`) as HTMLElement | null;
+    if (target) target.focus();
+  }));
   if (host.profiles) root.appendChild(renderProfilePicker(host, host.profiles, host.port ? `port ${host.port}` : host.dev.id));
-  root.append(el(d, 'div', { class: 'cfg-tools' }, [search]), tabBar, tabSel, mark, note, list);
+  root.append(el(d, 'div', { class: 'cfg-tools' }, [search]), mark, list);
   draw();
   return root;
+}
+
+/** The features the overview names: the top-level toggles (no detail of another feature), in group order. */
+const MONITOR_FIRST = ['snmp.enabled', 'logging.ntp', 'logging.syslog', 'aaa.enabled'];
+
+/**
+ * "What is on" at the top of a device's card: the features that are on (with an enum's or number's value), the ones
+ * written off, and the ones not in the configuration (Telnet, HTTP … and the monitoring ones first, marked: the device
+ * keeps its defaults). Each name is a button that opens its group and focuses its switch. Counts and values only: a
+ * secret never appears here.
+ */
+export function renderOverview(d: Document, defs: SettingDef[], look: Lookup, go: (group: GroupId, id: string) => void): HTMLElement {
+  const feats = defs.filter((s) => isToggle(s) && !s.requires);
+  const byGroup = (a: SettingDef, b: SettingDef): number => GROUPS.findIndex((g) => g.id === settingGroup(a)) - GROUPS.findIndex((g) => g.id === settingGroup(b));
+  feats.sort(byGroup);
+  const on = feats.filter((s) => toggleState(s, look).state === 'on');
+  const off = feats.filter((s) => toggleState(s, look).state === 'off');
+  const none = feats.filter((s) => toggleState(s, look).state === 'none');
+  const risky = (s: SettingDef): boolean => !!s.secureOff || MONITOR_FIRST.indexOf(s.id) >= 0;
+  none.sort((a, b) => (risky(a) === risky(b) ? byGroup(a, b) : risky(a) ? -1 : 1));
+  const name = (s: SettingDef, extra = ''): HTMLElement => {
+    const b = el(d, 'button', { type: 'button', class: 'link cfg-ov-item', 'data-cfg-goto': s.id }, [s.label, extra]);
+    b.addEventListener('click', () => go(settingGroup(s), s.id));
+    return b;
+  };
+  const line = (items: HTMLElement[]): Array<Node | string> => {
+    const out: Array<Node | string> = [];
+    items.forEach((x, i) => { if (i) out.push(' · '); out.push(x); });
+    return out;
+  };
+  const dl = el(d, 'dl', { class: 'cfg-overview', 'data-cfg-overview': '', 'aria-label': 'What is configured' });
+  const row = (key: string, kind: string, items: Array<Node | string>): void => {
+    dl.append(el(d, 'dt', { 'data-cfg-ov': kind }, [key]), el(d, 'dd', { 'data-cfg-ov': kind }, items));
+  };
+  row('On', 'on', on.length ? line(on.map((s) => name(s, onText(s, look(s.id))))) : ['nothing']);
+  row('Off', 'off', off.length ? line(off.map((s) => name(s))) : ['nothing written off']);
+  const marked = none.filter(risky);
+  const shown = none.slice(0, Math.max(8, marked.length));
+  const items: Array<Node | string> = [];
+  shown.forEach((s, i) => {
+    if (i) items.push(' · ');
+    if (risky(s)) items.push(el(d, 'span', { class: 'cfg-ov-warn', title: s.secureOff ? `${s.label} is not stated: the device keeps its own default, which is often on` : `${s.label} is not stated: the device keeps its own default` }, [icon(d, 'warning')]));
+    items.push(name(s));
+  });
+  if (none.length > shown.length) items.push(` · and ${none.length - shown.length} more`);
+  if (!none.length) items.push('every feature is stated');
+  else items.push(el(d, 'span', { class: 'cfg-ov-note' }, [' — the device keeps its own defaults']));
+  row('Not in the configuration', 'none', items);
+  return dl;
 }

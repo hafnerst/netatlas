@@ -24,9 +24,11 @@ import { el, icon, materialize } from './dom';
 import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
 import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
-import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, VPN_OPERATIONS, VPN_TECHNOLOGIES, SEPARATION_IMPLEMENTATIONS, TRANSFER_PROFILES, WIFI_SECURITY } from '../model/types';
+import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, SEPARATION_IMPLEMENTATIONS, TRANSFER_PROFILES, WIFI_SECURITY } from '../model/types';
 import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
-import { SNOOPING_KEY, hasSnooping, snoopingEnabledVlans, unsetSnoopingVlans } from '../model/snooping';
+import { SNOOPING_KEY, hasSnooping, unsetSnoopingVlans } from '../model/snooping';
+import { vlanTable } from '../analysis/device-summary';
+import { SwitchKind } from '../editor/switch-doc';
 import { Capabilities, ROUTE_DEVICE_TYPES, capabilities, deviceRoutingRole, natRulesApply, isLayer2Switch, relationNeedsLayer3, layer3Option, DeviceLike, ROUTING_PROTOCOL_TYPES } from '../model/capabilities';
 import { nextHopCandidates, vrfKey } from '../analysis/routing';
 import { CHECKS } from '../analysis/checks';
@@ -63,6 +65,7 @@ import { supportNote } from './support-note';
 import { IPV6_METHODS } from '../model/ipv6';
 import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
+import { VpnCardHost, vpnCard } from './vpn-card';
 import { CardState, renderConfigCard } from './settings-card';
 import { BINDING_MAX, bindingNote, bindingSuggestions, matchingSuggestions } from './binding-note';
 import { GroupKind, LOCAL_KINDS } from '../model/net-policy';
@@ -176,8 +179,19 @@ const KIND_TITLE: { [k in EntityKind]: string } = {
 /** A feature's state for its main toggle: not written, on, off, or written without saying on or off. */
 type FeatureState = 'unstated' | 'on' | 'off' | 'open';
 
+/** A list's filter: words typed, a kind (one chip) and, for the ports, a VLAN chosen in the VLANs table. */
+interface CatFilter {
+  text: string;
+  kind: string;
+  vlan?: number;
+}
+/** How many ports or static routes a device needs before their list gets a filter. */
+const FILTER_FROM = 8;
+
 export class Editor {
   sel: EditorSel = null;
+  /** What each category's list is filtered by ("ports|<device>", "routes|<device>"): kept while the page is open, never stored. */
+  private catFilters = new Map<string, CatFilter>();
   /** open interface cards / collapsible sections, by path */
   private open = new Set<string>();
   private filter = '';
@@ -403,7 +417,9 @@ export class Editor {
           const k = p.getAttribute('data-card');
           if (k) this.open.add(k);
         }
+        p.removeAttribute('data-cf-hidden');
       }
+      e.removeAttribute('data-cf-hidden');
     };
     const firstKey = c.first ? J(c.path.concat(c.first)) : null;
     // (a field of that key that is not there, a guest's type: the first field, as without one)
@@ -960,6 +976,7 @@ export class Editor {
       if (btn && btn.parentElement === target) target.insertBefore(tag, btn);
       else target.appendChild(tag);
     }
+    target.removeAttribute('data-cf-hidden');
     // a mark inside a folded section (the attributes) opens it
     for (let p = target.parentElement; p && p !== wrap; p = p.parentElement) {
       if (p.tagName === 'DETAILS' && !p.hasAttribute('open')) {
@@ -1492,6 +1509,7 @@ export class Editor {
     const m = det ? (det.querySelector('[data-shown-issue]') as HTMLElement | null) : null;
     if (!m) return;
     for (let d: HTMLElement | null = foldOf(m); d; d = foldOf(d)) {
+      d.removeAttribute('data-cf-hidden');
       if (d.hasAttribute('open')) continue;
       d.setAttribute('open', '');
       const key = d.getAttribute('data-card');
@@ -1499,10 +1517,12 @@ export class Editor {
     }
     const wrap = m.closest('.inspector') || this.d;
     const described = m.id ? (wrap.querySelector(`[aria-describedby~="${m.id}"]`) as HTMLElement | null) : null;
-    const box = m.closest('.field, .card, .other, .fgroup') || m.parentElement;
-    // (never a control inside a section that stays folded, such as the attributes: it cannot take the focus)
-    const shut = (c: Element): boolean => !!c.closest('details:not([open]) > :not(summary)');
-    const ctl = described || (box ? ((Array.from(box.querySelectorAll('input:not([type="hidden"]), select, textarea')) as HTMLElement[]).find((c) => !shut(c)) || null) : null);
+    const box = m.closest('.field, .card, .fgroup') || m.parentElement;
+    // the row the message stands under (an unknown key), else the first control of its section that is not in a closed fold
+    const row = m.previousElementSibling;
+    const inFold = (x: Element): boolean => !!x.closest('details:not([open])');
+    const near = (e: Element | null): HTMLElement | null => (e ? ((Array.prototype.slice.call(e.querySelectorAll('input:not([type="hidden"]), select, textarea')) as HTMLElement[]).find((x) => !inFold(x)) || null) : null);
+    const ctl = described || near(row && row.classList.contains('g-row') ? row : null) || near(box);
     if (typeof m.scrollIntoView === 'function') m.scrollIntoView({ block: 'nearest' });
     if (ctl) ctl.focus({ preventScroll: true });
   }
@@ -1704,8 +1724,8 @@ export class Editor {
     const guest = isGuest({ type: dtype });
     const devId = doc.text(base.concat('id')) || '';
     const devNow = doc.result.model ? doc.result.model.index.devices.get(devId) : undefined;
-    const caps = capabilities({ type: dtype, mode: doc.text(base.concat('mode')), layer3: doc.text(base.concat('layer3')) === 'true' });
-    const unmanaged = doc.text(base.concat('unmanaged')) === 'true';
+    const caps = capabilities({ type: dtype, mode: doc.text(base.concat('mode')), layer3: doc.text(base.concat('layer3')) === 'true', unmanaged: doc.switchKind(index) === 'unmanaged' });
+    const unmanaged = doc.switchKind(index) === 'unmanaged';
     // parts built as today, into a box, then moved into their categories (by their data-group / data-list keys)
     const box = this.e('div');
     const take = (sel: string): HTMLElement | null => {
@@ -1714,6 +1734,7 @@ export class Editor {
       return e;
     };
     w.appendChild(this.identityPart(base, index, guest));
+    if (unmanaged) w.appendChild(this.e('p', { class: 'unmanaged-note muted small' }, ['Unmanaged: no configuration, VLANs or services. It forwards every frame it receives.']));
     if (guest) {
       const vm = isVm({ type: dtype });
       const said = (vm ? [doc.text(base.concat('guest_os')), doc.text(base.concat('vcpu')) ? doc.text(base.concat('vcpu')) + ' vCPU' : '', doc.text(base.concat('ram'))] : [doc.text(base.concat('image'))]).filter((x) => !!x).join(' · ');
@@ -1725,13 +1746,14 @@ export class Editor {
     this.renderInterfaces(box, index);
     const ifKids: Array<HTMLElement | null> = [];
     if (caps.l2Forward && !unmanaged) ifKids.push(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
-    const snoop = this.snoopingGroup(base, index);
+    const snoop = unmanaged && !doc.get(base.concat(SNOOPING_KEY)) ? null : this.snoopingGroup(base, index);
     if (snoop) ifKids.push(snoop);
-    ifKids.push(take('[data-list="interfaces"]'), take('[data-list="logical"]'));
+    const logicalList = take('[data-list="logical"]');
+    ifKids.push(take('[data-list="interfaces"]'), unmanaged && !(logicalList && logicalList.querySelector('details.card, .field-err')) ? null : logicalList);
     const appliance = this.applianceGroups(base, index);
     const appl = (key: string): HTMLElement | null => appliance.find((x) => x.getAttribute('data-group') === key) || null;
     ifKids.push(appl('management'), appl('port-pairs'), appl('opaque-transit'));
-    cats.appendChild(this.category({ key: 'ifaces', title: unmanaged ? 'Ports' : 'Interfaces & VLANs', kids: ifKids, summary: this.ifacesSummary(index, devNow), info: unmanaged ? 'The ports of this unmanaged switch: what is cabled to them, speed and duplex. It has no VLANs and no addresses.' : 'Ports and logical interfaces (loopbacks, VLAN interfaces, bonds, subinterfaces, tunnels; never cabled) and the VLANs they carry, with IGMP / MLD snooping per VLAN.' }));
+    cats.appendChild(this.category({ key: 'ifaces', title: unmanaged ? 'Ports' : 'Interfaces & VLANs', kids: ifKids, summary: this.ifacesSummary(index, devNow), info: unmanaged ? 'The ports of this unmanaged switch. It has no VLANs and no addresses.' : caps.switchFeatures ? 'Its VLANs, ports and logical interfaces (loopbacks, VLAN interfaces, bonds, tunnels; never cabled). IGMP / MLD snooping, per VLAN: on, a group goes only to the ports that asked for it and to multicast routers; off, multicast is flooded. Press a VLAN to see only its ports.' : 'Ports and logical interfaces (loopbacks, VLAN interfaces, bonds, subinterfaces, tunnels; never cabled).' }));
     // ---- Routing (Management on a Layer 2 switch: its default gateway)
     const protos = this.protocolsGroup(base, index);
     this.renderRoutes(box, index);
@@ -1742,19 +1764,43 @@ export class Editor {
     if (!unmanaged && routingKids.some((x) => !!x)) cats.appendChild(this.category({ key: 'routing', title: l2 ? 'Management' : 'Routing', kids: routingKids, summary: this.routingSummary(index, l2), info: l2 ? 'How the switch itself is reached: its default gateway is a static route to 0.0.0.0/0 or ::/0.' : 'The routing protocols in use, then the static routes (prefix and next hop; a default gateway is a route to 0.0.0.0/0 or ::/0).' }));
     // ---- Services (the NAT service card goes to NAT rules; DNS names and the DNS client are one DNS part)
     const svcs = unmanaged ? null : this.netServicesGroup(base, index);
-    const natCard = svcs ? (svcs.querySelector('.svc-card[data-svc="nat"], [data-svc-card="nat"]') as HTMLElement | null) : null;
+    const natDef = serviceDef('nat') as SvcDef;
+    const natCard = doc.get(base.concat('services', 'nat')) ? this.e('div', { class: 'nat-ends', 'data-svc-card': 'nat' }, natDef.params.filter((x) => x.key !== 'enabled' && (!x.when || x.when(this.valuesAt(base.concat('services', 'nat'))))).map((x) => this.svcParamField(base.concat('services', 'nat'), x, 'nat', index))) : null;
     const natg = devNow && !unmanaged ? this.natGroup(index, devNow) : null;
-    if (natCard && natg) natCard.remove();
+    const oldNat = svcs && natg ? svcs.querySelector('[data-svc-card="nat"]') : null;
+    if (oldNat) oldNat.remove();
     const dnsKids: HTMLElement[] = [];
     const names = take('[data-list="dns-names"]');
     if (names) dnsKids.push(names);
     const dnsc = this.dnsClientGroup(base);
     if (dnsc) dnsKids.push(dnsc);
     const svcKids: Array<HTMLElement | null> = svcs ? this.partKids(svcs) : [];
-    svcKids.push(appl('vpn'));
-    for (const x of appliance) if (/^svc-/.test(x.getAttribute('data-group') || '')) svcKids.push(x);
-    if (dnsKids.length && !unmanaged) svcKids.push(this.e('section', { class: 'fgroup dns-part', 'data-group': 'dns', 'aria-labelledby': 'fg-dns' }, [this.e('h4', { class: 'fgroup-title', id: 'fg-dns' }, ['DNS: names and resolvers']), ...dnsKids]));
-    if (svcKids.some((x) => !!x)) cats.appendChild(this.category({ key: 'netservices', title: 'Services', kids: svcKids, summary: this.servicesSummary(devNow, !!natg), info: 'The services this device runs, active ones first; add or remove one here. DNS: this device’s own names and the resolvers it asks.' }));
+    // built-in functions first; a VPN that is on with the services in use, one that is off after them
+    const vpn = appl('vpn');
+    const vpnOff = !!vpn && vpn.classList.contains('vpn-off');
+    svcKids.unshift(vpnOff ? null : vpn, ...appliance.filter((x) => /^svc-/.test(x.getAttribute('data-group') || '')));
+    if (dnsKids.length && !unmanaged) {
+      // one DNS card: this device's names, the resolvers it asks and, while it runs a DNS server, its zones
+      const server = svcs ? (svcs.querySelector('[data-svc-card="dns"]') as HTMLElement | null) : null;
+      if (server) {
+        svcKids.splice(svcKids.indexOf(server), 1);
+        dnsKids.push(server);
+      }
+      const nn = doc.dnsEntries(index).length;
+      const res = this.listTexts(base.concat('dns_servers'));
+      const said = [nn ? plural(nn, 'name') : 'no names', res.length ? 'asks ' + res.join(', ') : '', server ? 'DNS server' : ''].filter((x) => !!x).join(' · ');
+      const ck = 'grp|dns';
+      const card = this.e('details', { class: 'card svc-fold dns-part', 'data-group': 'dns', 'data-card': ck }, [this.e('summary', {}, [this.e('span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [`DNS · ${said}`])]), ...dnsKids]);
+      if (this.open.has(ck)) card.setAttribute('open', '');
+      // before Add service…, after the services in use
+      const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
+      svcKids.splice(add < 0 ? svcKids.length : add, 0, card);
+    }
+    if (vpnOff) {
+      const add = svcKids.findIndex((x) => !!x && !!x.querySelector('select[data-t="add-service"]'));
+      svcKids.splice(add < 0 ? svcKids.length : add, 0, vpn);
+    }
+    if (svcKids.some((x) => !!x)) cats.appendChild(this.category({ key: 'netservices', title: 'Services', kids: svcKids, summary: this.servicesSummary(index, !!natg), info: 'The services this device runs, active ones first; add or remove one here. DNS: this device’s own names and the resolvers it asks.' }));
     // ---- ACL / firewall policy, with its main toggle
     const npol = devNow && !unmanaged ? this.netPolicyGroup(index, devNow) : null;
     if (npol && devNow) {
@@ -1780,7 +1826,8 @@ export class Editor {
       const inside = svc ? this.listTexts(base.concat('services', 'nat', 'inside')).join(', ') : '';
       const outside = svc ? this.listTexts(base.concat('services', 'nat', 'outside')).join(', ') : '';
       const sum = state === 'on' ? `${plural(rows, 'rule')}${inside || outside ? ` · inside ${inside || '?'} → outside ${outside || '?'}` : ''}` : state === 'off' ? `Off${kept}` : state === 'open' ? `on or off not stated${rows ? ' · ' + plural(rows, 'rule') : ''}` : `Off · not stated${kept}`;
-      const kids: Array<HTMLElement | null> = [natCard, ...this.partKids(natg)];
+      const drop = written ? this.e('div', { class: 'rule-add np-remove' }, [this.e('span', { class: 'help small' }, ['Removes the NAT settings; the rules stay (Ctrl+Z brings it back).']), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': 'nat', 'data-index': String(index) }, ['Remove NAT'])]) : null;
+      const kids: Array<HTMLElement | null> = [natCard, ...this.partKids(natg), drop];
       cats.appendChild(this.category({ key: 'nat', title: 'NAT rules', summary: sum, toggle: this.featureToggle(index, 'nat', 'NAT', state), ...this.featureBody(state, 'nat', index, [base.concat('services', 'nat'), base.concat('nat_rules')], kids), rulesKey: rows ? 'nat_rules' : undefined, devId, info: 'Address translation between the inside and outside interfaces, by the NAT rules (in order: the first that matches translates).' }));
     }
     // ---- Configuration
@@ -1892,6 +1939,11 @@ export class Editor {
     ]);
   }
 
+  /** The toggle of a service or protocol in use: On; pressing it removes the block (it asks first when that loses values). */
+  private useToggle(act: string, devIndex: number, id: string, name: string, dev: string, why: string): HTMLElement {
+    return this.e('button', { type: 'button', class: 'feat-tog small on', role: 'switch', 'aria-checked': 'true', 'aria-label': `${name} on ${dev}: on`, 'data-act': act, 'data-index': String(devIndex), 'data-svc': id, title: why }, [this.e('span', { class: 'feat-knob', 'aria-hidden': 'true' }), 'On']);
+  }
+
   /** Identity (open): type, kind, ID, role, label, the switch's kind; hostname, group, notes and link in one fold line. */
   private identityPart(base: Path, index: number, guest: boolean): HTMLElement {
     const doc = this.doc;
@@ -1901,14 +1953,14 @@ export class Editor {
     const link = this.docField(base, o);
     const loc = this.locationGroup(base, guest, o);
     const desc = (doc.text(base.concat('description')) || '').split('\n')[0];
-    const notes = this.e('div', { class: 'id-notes', 'data-group': 'notes' }, [this.textField(base.concat('description'), 'Notes', o, 'textarea')]);
+    const notes = this.e('div', { class: 'id-notes', 'data-part': 'notes' }, [this.textField(base.concat('description'), 'Notes', o, 'textarea')]);
     const vals = [doc.text(base.concat('hostname')) || 'no hostname', doc.text(base.concat('group')) ? 'in ' + doc.text(base.concat('group')) : 'no group', desc ? (desc.length > 30 ? desc.slice(0, 29) + '…' : desc) : 'no notes'];
     if (doc.get(base.concat('doc'))) vals.push('link');
     const more = this.group('Hostname, group, notes, link', [hostname, ...this.partKids(loc), notes, link], 'id-more', vals.join(' · '));
     more.classList.add('id-more');
-    // the group select keeps its data-group "location" (selectors and the diagram's "group" link find it)
+    // the group select keeps its data-group "location" (the group's field is found by it)
     const grpField = Array.prototype.find.call(more.children, (c: Element) => !!c.querySelector && !!c.querySelector(`[data-p='${J(base.concat('group'))}']`)) as HTMLElement | undefined;
-    if (grpField) grpField.setAttribute('data-group', 'location');
+    if (grpField) grpField.setAttribute('data-part', 'location');
     idg.appendChild(more);
     return idg;
   }
@@ -1919,19 +1971,17 @@ export class Editor {
     const phys = entries.filter((e) => e.kind === 'interface').length;
     const logical = entries.length - phys;
     const out = [plural(phys, 'port')];
-    if (d) {
-      const trunks = d.interfaces.filter((i) => i.vlans && (i.vlans.length > 1 || (i.vlans[0] && i.vlans[0].to > i.vlans[0].from))).length;
-      if (trunks) out.push(plural(trunks, 'trunk'));
-    }
+    const rows = this.doc.result.model && d ? vlanTable(this.doc.result.model, d.id) : [];
+    const trunks = new Set(rows.reduce((a, x) => a.concat(x.trunk), [] as string[])).size;
+    if (trunks) out.push(plural(trunks, 'trunk'));
     if (logical) out.push(`${logical} logical`);
-    if (d) {
-      const vl = new Set<number>();
-      for (const i of d.interfaces) for (const r of i.vlans || []) for (let v = r.from; v <= r.to && vl.size < 64; v++) vl.add(v);
-      const list = Array.from(vl).sort((a, b) => a - b);
-      if (list.length) out.push(`VLAN${list.length === 1 ? '' : 's'} ${list.length > 6 ? list.slice(0, 6).join(', ') + ', …' : list.join(', ')}`);
-      const on = hasSnooping(d) ? snoopingEnabledVlans(d) : [];
-      if (on.length) out.push(`snooping on ${on.length > 6 ? on.slice(0, 6).join(', ') + ', …' : on.join(', ')}`);
-    }
+    const runs = (list: typeof rows): string => {
+      const t = vlanRangesText(list.reduce((a, x) => a.concat(Array.from({ length: x.to - x.from + 1 }, (_y, k) => x.from + k)), [] as number[])).split(',');
+      return (t.length > 6 ? t.slice(0, 6).concat('…') : t).join(', ');
+    };
+    if (rows.length) out.push(`VLAN${rows.length === 1 && rows[0].from === rows[0].to ? '' : 's'} ${runs(rows)}`);
+    const on = rows.filter((x) => x.snooping === 'enabled');
+    if (on.length) out.push(`snooping on ${runs(on)}`);
     return out.join(' · ');
   }
 
@@ -1943,15 +1993,15 @@ export class Editor {
     const def = list.findIndex((e) => /^(0\.0\.0\.0\/0|::\/0)$/.test(e.prefix));
     if (l2) return def >= 0 ? `default gateway ${list[def].via || first(def)}` : n ? plural(n, 'static route') : 'no default gateway';
     const pn = this.doc.get(['devices', devIndex, 'protocols']);
-    const protos = pn && pn.kind === 'map' ? Array.from(pn.entries.keys()).map((x) => x.toUpperCase()) : [];
+    const protos = pn && pn.kind === 'map' ? Array.from(pn.entries.keys()).map((x) => (this.doc.servicesRegistry().get(x) || { label: x.toUpperCase() }).label) : [];
     const routes = n ? `${plural(n, 'static route')} (${first(def >= 0 ? def : 0)}${n > 1 ? ', …' : ''})` : 'no static route';
     return `${protos.length ? protos.join(', ') : 'no routing protocol'} · ${routes}`;
   }
 
   /** "active: NTP, DNS" or "none active" (NAT counts in its own category where it has one). */
-  private servicesSummary(d: Device | undefined, natOwn: boolean): string {
-    const ids: string[] = [];
-    if (d && d.appServices) d.appServices.forEach((_v, k) => { if (!(natOwn && k === 'nat')) ids.push(k); });
+  private servicesSummary(devIndex: number, natOwn: boolean): string {
+    const n = this.doc.get(['devices', devIndex, 'services']);
+    const ids = n && n.kind === 'map' ? Array.from(n.entries.keys()).filter((k) => k !== 'separation' && !(natOwn && k === 'nat')) : [];
     const names = ids.map((k) => { const def = serviceDef(k); return def ? def.badge : k.toUpperCase(); });
     return names.length ? `active: ${names.join(', ')}` : 'none active';
   }
@@ -1995,7 +2045,7 @@ export class Editor {
     const cls = settingsClass(d);
     if (!model || !cls) return null;
     const key = port ? `${d.id}:${port}` : d.id;
-    const state = this.cfgStates.get(key) || { tab: '', search: '' };
+    const state: CardState = this.cfgStates.get(key) || { search: '' };
     this.cfgStates.set(key, state);
     const target = port ? { device: d.id, iface: port } : { device: d.id };
     const card = renderConfigCard({
@@ -2011,6 +2061,9 @@ export class Editor {
         const def = settingOf(id, model.customSettings);
         if (!this.doc.setSetting(target, id, value)) return;
         this.host.changed(value === undefined ? `${def ? def.label : id} taken back on ${key}.` : `${def ? def.label : id} set on ${key}.`);
+      },
+      setMany: (changes) => {
+        if (this.doc.setSettings(target, changes, `Clear ${changes.length} settings`)) this.host.changed(`${changes.length} setting${changes.length === 1 ? '' : 's'} taken back on ${key}.`);
       },
     });
     return this.group('Configuration', [card], port ? 'port-config' : 'config');
@@ -2049,6 +2102,7 @@ export class Editor {
     return {
       type: doc.text(b.concat('type')) || '',
       layer3: doc.text(b.concat('layer3')) === 'true' ? true : undefined,
+      unmanaged: doc.text(b.concat('unmanaged')) === 'true' ? true : undefined,
       mode: doc.text(b.concat('mode')) || undefined,
       purpose: doc.text(b.concat('purpose')) || undefined,
       separation: { implementation: doc.text(b.concat('services', 'separation', 'implementation')) || undefined },
@@ -2281,11 +2335,9 @@ export class Editor {
   }
 
   /**
-   * A switch's IGMP / MLD snooping (`igmp_mld_snooping`), its own
-   * configuration: one choice per VLAN its ports carry — Not configured (an
-   * error until chosen), Enabled or Disabled — beside what each means. A
-   * range written in the file is one row; VLANs without a choice are listed
-   * as runs. Another device that has the key gets it listed to remove.
+   * A switch's VLANs in one table: the networks in each, its ports by mode, its VLAN interface and its IGMP / MLD
+   * snooping toggle (`igmp_mld_snooping`). A VLAN nobody chose for is drawn off, "not stated"; one press states every
+   * such VLAN off. Pressing a VLAN shows only its ports below. Another device that has the key gets it listed to remove.
    */
   private snoopingGroup(base: Path, devIndex: number): HTMLElement | null {
     const doc = this.doc;
@@ -2294,44 +2346,60 @@ export class Editor {
     const model = doc.result.model;
     const devId = doc.text(base.concat('id')) || '';
     const dev = model && devId ? model.index.devices.get(devId) : undefined;
-    if (!hasSnooping({ type, layer3: doc.text(base.concat('layer3')) === 'true' })) {
+    if (!hasSnooping({ type, layer3: doc.text(base.concat('layer3')) === 'true', unmanaged: doc.switchKind(devIndex) === 'unmanaged' })) {
       if (!node) return null;
       return this.group('IGMP / MLD snooping', [this.e('p', { class: 'field-err' }, ['Only switches snoop IGMP / MLD: remove igmp_mld_snooping here (in the YAML tab), or change what the device is.'])], 'snooping');
     }
-    const rows: Array<{ key: string; value: string }> = [];
-    if (node && node.kind === 'map') node.entries.forEach((e, k) => rows.push({ key: k, value: e.value.kind === 'scalar' ? String(e.value.value) : '' }));
-    // the VLANs of its ports without a choice, as runs (a choice on a run writes the run)
-    const unset = dev ? unsetSnoopingVlans(dev) : [];
-    for (const run of vlanRangesText(unset).split(',').filter((x) => x)) rows.push({ key: run, value: '' });
-    const first = (k: string): number => Number(k.split('-')[0]) || 0;
-    rows.sort((a, b) => first(a.key) - first(b.key));
+    if (!model || !dev) return this.group('VLANs', [this.e('p', { class: 'muted small' }, ['Not available while the model has errors that keep it from being read.'])], 'snooping');
+    const rows = vlanTable(model, devId);
+    const info = `snoop-help-${devIndex}`;
     const kids: HTMLElement[] = [];
-    kids.push(this.e('p', { class: 'help', id: `snoop-help-${devIndex}` }, ['Per VLAN its ports carry, for IGMP (IPv4) and MLD (IPv6) together. Enabled: a group goes only to ports where a member reported it, and to multicast router ports — never flooded when nobody did. Disabled: multicast is flooded in the VLAN. Not configured is an error until you choose.']));
+    // a written entry that is no VLAN, or whose value is neither enabled nor disabled: its problem, and Remove
+    if (node && node.kind === 'map')
+      node.entries.forEach((e, k) => {
+        const v = e.value.kind === 'scalar' ? String(e.value.value) : '';
+        const iss = doc.issuesAt(base.concat(SNOOPING_KEY, k));
+        if (iss.length || (v !== 'enabled' && v !== 'disabled'))
+          kids.push(this.e('div', { class: 'field snoop-bad', 'data-p': J(base.concat(SNOOPING_KEY, k)) }, [this.e('span', {}, [`Snooping entry ${k}: ${v || '?'} `]), this.e('button', { type: 'button', class: 'mini', 'data-act': 'snoop-clear', 'data-index': String(devIndex), 'data-key': k, 'aria-label': `Remove the snooping entry ${k}` }, ['Remove']), ...iss.map((x) => this.issueMsg(x))]));
+      });
     if (!rows.length) kids.push(this.e('p', { class: 'muted small' }, ['Its ports carry no VLAN yet: give them their VLANs first.']));
-    for (const r of rows) {
-      const shown = r.key.replace('-', '–');
-      const sel = this.e('select', { id: `snoop-${devIndex}-${r.key}`, 'data-t': 'snooping', 'data-index': String(devIndex), 'data-key': r.key, 'data-p': J(base.concat(SNOOPING_KEY, r.key)), 'aria-describedby': `snoop-help-${devIndex}` }) as HTMLSelectElement;
-      sel.appendChild(this.e('option', { value: '' }, ['Not configured — choose']));
-      sel.appendChild(this.e('option', { value: 'enabled' }, ['Enabled']));
-      sel.appendChild(this.e('option', { value: 'disabled' }, ['Disabled']));
-      if (r.value && r.value !== 'enabled' && r.value !== 'disabled') sel.appendChild(this.e('option', { value: r.value }, [r.value + ' (invalid)']));
-      sel.value = r.value;
-      if (!r.value) sel.classList.add('unset', 'invalid');
-      const f = this.e('div', { class: 'field snoop-row', 'data-p': J(base.concat(SNOOPING_KEY, r.key)) }, [this.e('label', { for: `snoop-${devIndex}-${r.key}` }, [`VLAN ${shown}`]), sel]);
-      if (!r.value) f.appendChild(this.e('div', { class: 'field-err' }, [`VLAN ${shown}: no IGMP / MLD snooping choice — choose Enabled or Disabled.`]));
-      for (const is of doc.issuesAt(base.concat(SNOOPING_KEY, r.key))) f.appendChild(this.issueMsg(is));
-      kids.push(f);
+    else {
+      const flt = this.catFilters.get(`ports|${devId}`);
+      const body = rows.map((x) => {
+        const name = x.from === x.to ? String(x.from) : `${x.from}–${x.to}`;
+        const ports = [x.access.length ? `${x.access.length} access` : '', x.trunk.length ? `${x.trunk.length} trunk` : ''].filter((t) => !!t).join(' · ');
+        const svi = x.svis.map((i) => [i.id, i.addresses[0] || (i.dhcp ? 'DHCP' : '')].filter((t) => !!t).join(' ')).join(', ');
+        const on = x.snooping === 'enabled';
+        const chosen = !!flt && flt.vlan === x.from;
+        const said = x.snooping === 'unset' ? `Not stated for VLAN ${name}: multicast is treated as flooded and a warning says so, until you turn it on or off` : on ? `Snooping on in VLAN ${name}: a group goes only to the ports that asked for it` : `Snooping off in VLAN ${name}: multicast is flooded`;
+        const tog = x.snooping === undefined ? null : this.e('button', { type: 'button', class: 'feat-tog small' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': `IGMP / MLD snooping of VLAN ${name}: ${x.snooping === 'unset' ? 'off, not stated' : on ? 'on' : 'off'}`, 'data-act': 'snoop', 'data-index': String(devIndex), 'data-from': String(x.from), 'data-to': String(x.to), 'data-state': x.snooping, title: said }, [this.e('span', { class: 'feat-knob', 'aria-hidden': 'true' }), on ? 'On' : 'Off']);
+        return this.e('tr', { 'data-vlan-row': String(x.from), class: chosen ? 'chosen' : '' }, [
+          this.e('th', { scope: 'row' }, [x.carried ? this.e('button', { type: 'button', class: 'ref', 'data-act': 'vlan-ports', 'data-index': String(devIndex), 'data-vlan': String(x.from), 'aria-pressed': chosen ? 'true' : 'false', title: chosen ? 'Show every port again' : `Show only the ports of VLAN ${name}` }, [name]) : name]),
+          this.e('td', {}, [x.networks.length ? x.networks.map((n) => n.label || n.id).join(', ') : this.e('span', { class: 'muted' }, ['–'])]),
+          this.e('td', {}, [ports || this.e('span', { class: 'muted' }, [x.carried ? '–' : 'no port'])]),
+          this.e('td', {}, [svi || this.e('span', { class: 'muted' }, ['–'])]),
+          this.e('td', { class: 'vt-snoop' }, [
+            x.snooping === 'unset' ? this.e('span', { class: 'muted small' }, ['not stated']) : null,
+            !x.carried && x.key ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'snoop-clear', 'data-index': String(devIndex), 'data-key': `${x.from}${x.to > x.from ? '-' + x.to : ''}`, title: 'No port carries this VLAN: remove the choice', 'aria-label': `Remove the snooping choice of VLAN ${name}` }, ['Remove']) : tog,
+          ]),
+        ]);
+      });
+      kids.push(this.e('div', { class: 'vlan-table-wrap' }, [this.e('table', { class: 'vlan-table', 'aria-describedby': info }, [
+        this.e('thead', {}, [this.e('tr', {}, ['VLAN', 'Network', 'Ports', 'VLAN interface', 'Snooping'].map((t) => this.e('th', { scope: 'col', title: t === 'Snooping' ? 'IGMP / MLD snooping' : '' }, [t])))]),
+        this.e('tbody', {}, body),
+      ])]));
     }
-    return this.group('IGMP / MLD snooping', kids, 'snooping');
+    const unset = unsetSnoopingVlans(dev).length;
+    if (unset) kids.push(this.e('div', { class: 'rule-add' }, [this.e('span', { class: 'field-warn' }, [`Snooping is not stated for ${plural(unset, 'VLAN')}.`]), this.e('button', { type: 'button', class: 'mini', 'data-act': 'snoop-rest', 'data-index': String(devIndex), title: 'Write "disabled" for every VLAN without a choice (one undo step)' }, ['State all unset: Off'])]));
+    kids.push(this.e('p', { class: 'sr-only', id: info }, ['Snooping covers IGMP (IPv4) and MLD (IPv6) together. On: a group goes only to ports where a member reported it, and to multicast router ports. Off: multicast is flooded in the VLAN.']));
+    return this.group('VLANs', kids, 'snooping');
   }
 
   /**
-   * A device's routing services (its `protocols:`). Only Layer 3+ devices
-   * have the section; on another device enabled protocols are listed so
-   * they can be removed. Each enabled protocol shows its parameters at the
-   * device; the router ID its protocols share is shown while one of them
-   * uses it. Protocols the device's relations (or its static routes) use
-   * but that are not enabled are offered with one click.
+   * A device's routing protocols in use (its `protocols:`): a card each with its parameters at the device and its toggle,
+   * the router ID while one of them uses it, Add protocol…, and where they run. Only Layer 3+ devices have them; on
+   * another device what its file still has is listed so it can be removed. Protocols its relations use but that are not
+   * enabled are offered with one click.
    */
   private protocolsGroup(base: Path, devIndex: number): HTMLElement | null {
     const doc = this.doc;
@@ -2343,26 +2411,19 @@ export class Editor {
     const kids: Array<HTMLElement | null> = [];
     const label = (id: string): string => (reg.get(id) || { label: id }).label;
     if (capabilities({ type: type }).switchFeatures && doc.text(base.concat('layer3')) !== 'true') {
-      // a Layer 2 switch: the routing protocols are listed, but can't be chosen (they require Layer 3)
+      // a Layer 2 switch runs no routing protocol: only what its file still has is listed, to turn it off
+      if (!enabled.length && !doc.get(base.concat('router_id'))) return null;
+      kids.push(this.e('p', { class: 'field-err' }, ['Routing protocols, multicast routing and VRRP / HSRP require Layer 3: turn them off, or make it a Layer 3 switch (Identity).']));
       for (const id of enabled) kids.push(this.e('div', { class: 'svc-row' }, [this.e('span', {}, [label(id)]), this.disableButton(devIndex, devId, id, label(id))]));
       if (doc.get(base.concat('router_id'))) kids.push(this.textField(base.concat('router_id'), 'Router ID', 'device'));
-      const sel = this.e('select', { 'data-t': 'enable-service', 'data-index': String(devIndex), 'aria-label': `Enable a protocol on ${devId}`, 'aria-describedby': `l3-why-${devIndex}` }) as HTMLSelectElement;
-      sel.appendChild(this.e('option', { value: '' }, ['Enable a protocol…']));
-      const og = this.e('optgroup', { label: 'Requires Layer 3' });
-      for (const s of Array.from(reg.values()).sort((a, b) => (a.label.toLowerCase() < b.label.toLowerCase() ? -1 : 1))) og.appendChild(this.e('option', { value: s.id, disabled: '' }, [`${s.label} — requires Layer 3`]));
-      sel.appendChild(og);
-      sel.classList.add('unset');
-      const f = this.field('Enable a protocol', sel, []);
-      f.appendChild(this.e('p', { class: 'help', id: `l3-why-${devIndex}` }, [`Routing protocols, multicast routing and VRRP / HSRP require Layer 3: tick Supports Layer 3 above. Its Layer 2 protocols (STP, LACP, LLDP) and management routes need nothing more; IGMP / MLD snooping is its own section.`]));
-      kids.push(f);
-      return this.group('Protocols (routing services)', kids, 'protocols');
+      return this.group('Protocols in use', kids, 'protocols');
     }
     if (!this.capsAt(devIndex).routingProtocols) {
       if (!enabled.length && !doc.get(base.concat('router_id'))) return null;
       kids.push(this.e('p', { class: 'field-err' }, [`Only Layer 3+ devices (${ROUTING_PROTOCOL_TYPES.map((t) => deviceTypeInText(t)).join(', ')}; a switch or VM with Supports Layer 3; a System that is a Layer 3 forwarder) run routing protocols. Remove ${enabled.length ? 'them' : 'the router ID'}, or change what the device is.`]));
       for (const id of enabled) kids.push(this.e('div', { class: 'svc-row' }, [this.e('span', {}, [label(id)]), this.disableButton(devIndex, devId, id, label(id))]));
       if (doc.get(base.concat('router_id'))) kids.push(this.textField(base.concat('router_id'), 'Router ID', 'device'));
-      return this.group('Protocols (routing services)', kids, 'protocols');
+      return this.group('Protocols in use', kids, 'protocols');
     }
     // what the device's relations and routes use, offered with one click
     const model = doc.result.model;
@@ -2381,7 +2442,8 @@ export class Editor {
       }
       kids.push(this.field('Suggested', chips, [], 'Used by its relations, not enabled.'));
     }
-    // the router ID the enabled protocols share
+    for (const id of enabled) kids.push(this.serviceCard(base, devIndex, devId, id));
+    // the router ID the enabled protocols share: only while one uses it (or the file still has it)
     const users = enabled.filter((id) => {
       const d = reg.get(id);
       return !!d && d.routerId !== 'none';
@@ -2395,21 +2457,63 @@ export class Editor {
       const rmodel = doc.result.model;
       kids.push(this.withHelpers(this.textField(base.concat('router_id'), 'Router ID', 'device', 'text', undefined, help, loops.length ? loops[0].id + ' or 10.255.0.1' : '10.255.0.1'), base.concat('router_id'), 'text', rmodel && devId ? routerIdSuggestions(rmodel, devId, doc.text(base.concat('router_id'))) : [], 'router ID', devId));
     }
-    for (const id of enabled) kids.push(this.serviceCard(base, devIndex, devId, id));
     // enable another
     const avail = Array.from(reg.values())
       .filter((s) => enabled.indexOf(s.id) < 0)
       .sort((a, b) => (a.label.toLowerCase() < b.label.toLowerCase() ? -1 : 1));
     const sel = this.e('select', { 'data-t': 'enable-service', 'data-index': String(devIndex), 'aria-label': `Enable a protocol on ${devId}` }) as HTMLSelectElement;
-    sel.appendChild(this.e('option', { value: '' }, ['Enable a protocol…']));
+    sel.appendChild(this.e('option', { value: '' }, ['Add protocol…']));
     for (const s of avail) sel.appendChild(this.e('option', { value: s.id }, [s.label + (s.builtin ? '' : ' (defined in this model)')]));
     sel.classList.add('unset');
-    kids.push(this.field('Enable a protocol', sel, [], 'Required parameters show as errors until filled in.'));
-    return this.group('Protocols (routing services)', kids, 'protocols');
+    kids.push(this.field('Add protocol', sel, [], 'Required parameters show as errors until filled in.'));
+    const run = this.whereTheyRun(devIndex, devId, enabled);
+    if (run) kids.push(run);
+    return this.group('Protocols in use', kids, 'protocols');
+  }
+
+  /**
+   * Where the protocols in use run: each interface with a protocol's own parameters there (its groups) and those its
+   * relations end at (with that end's parameters). Read-only: each leads to the interface, or to the relation, where it
+   * is edited.
+   */
+  private whereTheyRun(devIndex: number, devId: string, enabled: string[]): HTMLElement | null {
+    const doc = this.doc;
+    const model = doc.result.model;
+    if (!model || !enabled.length) return null;
+    const reg = doc.servicesRegistry();
+    const rows: Array<{ at: string; ref: string; proto: string; text: string; rel?: string }> = [];
+    for (const id of enabled) {
+      const def = reg.get(id);
+      const name = def ? def.label : id;
+      for (const e of doc.interfaceEntries(devIndex)) {
+        const n = e.id ? doc.get(e.path.concat('protocols', id)) : null;
+        if (!n) continue;
+        const said = def ? paramsAt(def, 'interface').map((x) => [x.label, doc.text(e.path.concat('protocols', id, x.key))]).filter((x) => !!x[1]).slice(0, 3).map((x) => `${x[0]} ${x[1]}`) : [];
+        rows.push({ at: e.id as string, ref: `iface:${devId}:${e.id}`, proto: name, text: said.join(' · ') });
+      }
+      model.relations.forEach((rel) => {
+        if (protocolBase(model.protocols, rel.protocol) !== id) return;
+        const end = rel.endpoints.find((x) => x.device === devId);
+        const at = doc.findEntity('relation', rel.id);
+        if (!end || !at) return;
+        const ap: Path = ['relations', at.index, 'attrs'];
+        const said = def ? paramsAt(def, 'endpoint').map((x) => [x.label, doc.text(ap.concat(x.key, devId)) || doc.text(ap.concat(x.key))]).filter((x) => !!x[1]).slice(0, 3).map((x) => `${x[0]} ${x[1]}`) : [];
+        rows.push({ at: end.iface || rel.id, ref: end.iface ? `iface:${devId}:${end.iface}` : `relation:${rel.id}`, proto: name, text: said.join(' · '), rel: rel.id });
+      });
+    }
+    if (!rows.length) return null;
+    const ck = `run|${devId}`;
+    const ref = (to: string, text: string, title: string): HTMLElement => this.e('button', { type: 'button', class: 'ref', 'data-goto': to, title }, [text]);
+    const det = this.e('details', { class: 'adv-section where-run', 'data-card': ck }, [
+      this.e('summary', {}, ['Where they run', this.e('span', { class: 'muted small' }, [` · ${plural(new Set(rows.map((x) => x.at)).size, 'place')}`])]),
+      this.e('ul', { class: 'run-list' }, rows.map((x) => this.e('li', {}, [ref(x.ref, x.at, `Edit ${x.at}`), ` ${x.proto}${x.text ? ' · ' + x.text : ''}`, x.rel && x.rel !== x.at ? ' · ' : '', x.rel && x.rel !== x.at ? ref(`relation:${x.rel}`, x.rel, `Edit the relation ${x.rel}, where these parameters are set`) : null]))),
+    ]);
+    if (this.open.has(ck)) det.setAttribute('open', '');
+    return det;
   }
 
   private disableButton(devIndex: number, devId: string, id: string, name: string): HTMLElement {
-    return this.e('button', { type: 'button', class: 'mini', 'data-act': 'disable-service', 'data-index': String(devIndex), 'data-svc': id, 'aria-label': `Disable ${name} on ${devId}`, title: `Disable ${name} (asks first when it has values)` }, ['Disable']);
+    return this.useToggle('disable-service', devIndex, id, name, devId, `Turn ${name} off (asks first when it has values)`);
   }
 
   /** One enabled protocol: its device parameters, its own router ID, and where its other parameters are set. */
@@ -2417,9 +2521,11 @@ export class Editor {
     const def = this.doc.servicesRegistry().get(id);
     const name = def ? def.label : id;
     const sp = base.concat('protocols', id);
-    const card = this.e('div', { class: 'svc-card', 'data-svc': id, role: 'group', 'aria-label': `${name} on ${devId}` }, [this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [name]), this.disableButton(devIndex, devId, id, name)])]);
-    if (!def) return card;
     const m = this.doc.result.model;
+    const rels = m && def && def.sessions ? m.relations.filter((x) => protocolBase(m.protocols, x.protocol) === id && x.endpoints.some((e) => e.device === devId)).length : -1;
+    const used = rels < 0 || (!rels && paramsAt(def as ServiceDef, 'interface').length) ? null : this.e('span', { class: 'muted small svc-used' }, [rels ? `used by ${plural(rels, 'relation')}` : 'used by no relation']);
+    const card = this.e('div', { class: 'svc-card', 'data-svc': id, role: 'group', 'aria-label': `${name} on ${devId}` }, [this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [name]), used, this.disableButton(devIndex, devId, id, name)])]);
+    if (!def) return card;
     for (const p of paramsAt(def, 'device')) {
       const extra = !m ? undefined : p.key === 'asn' && id === 'bgp' ? asnSuggestions(m, devId) : p.type === 'net' ? netSuggestions(m, devId, this.doc.text(sp.concat(p.key))) : undefined;
       card.appendChild(this.paramField(sp.concat(p.key), p, id, '', `${name} on ${devId}`, extra));
@@ -2435,11 +2541,9 @@ export class Editor {
     }
     const atIf = paramsAt(def, 'interface');
     if (atIf.length) {
-      const where = this.doc.interfaceEntries(devIndex).filter((e) => !!this.doc.get(e.path.concat('protocols', id))).map((e) => e.id as string);
-      card.appendChild(this.e('p', { class: 'muted small' }, [where.length ? `Groups per interface: ${where.join(', ')}.` : 'Groups are set per interface: none yet.']));
+      const where = this.doc.interfaceEntries(devIndex).filter((e) => !!this.doc.get(e.path.concat('protocols', id)));
+      if (!where.length) card.appendChild(this.e('p', { class: 'muted small' }, ['Groups are set per interface: none yet.']));
     }
-    const atEp = paramsAt(def, 'endpoint');
-    if (atEp.length) card.appendChild(this.e('p', { class: 'muted small' }, [`${atEp[0].label}${atEp.length > 1 ? ' and more' : ''}: per ${name} relation.`]));
     if (POLICY_PROTOCOLS.indexOf(id) >= 0) card.appendChild(this.routingPolicyBox(sp, devId, id, name));
     return card;
   }
@@ -2891,13 +2995,16 @@ export class Editor {
         this.e('span', { class: 'ctl row' }, [
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-iface', 'data-index': String(devIndex), title: 'Add one physical interface' }, ['+ Interface']),
           this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-range', 'data-index': String(devIndex), title: 'Add a numbered range of physical interfaces, e.g. ge 1/1 to ge 1/24' }, ['+ Port Range']),
-          phys.length ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'assign-vlans', 'data-index': String(devIndex), title: 'Choose ports from a list and give them the same VLANs (access, trunk, or none), in one step' }, ['Assign VLANs to ports…']) : null,
+          phys.length && doc.switchKind(devIndex) !== 'unmanaged' ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'assign-vlans', 'data-index': String(devIndex), title: 'Choose ports from a list and give them the same VLANs (access, trunk, or none), in one step' }, ['Assign VLANs to ports…']) : null,
         ]),
       ]),
       phys.length ? null : this.e('p', { class: 'muted small' }, ['Ports: the only interfaces that can be cabled.']),
       notList('interfaces'),
     ]);
+    const pf = this.portFilter(devIndex, phys);
+    if (pf) is.appendChild(pf.bar);
     for (const e of phys) is.appendChild(this.ifaceCard(devIndex, e));
+    if (pf) pf.apply(is);
     if (!guest || phys.length) w.appendChild(is);
 
     const logical = sorted('logical');
@@ -2926,6 +3033,102 @@ export class Editor {
   // ------------------------------------------------------------ DNS names
 
   /** How an interface is shown in DNS-name selectors: its name (label), with the id it is stored as. */
+  /** What the ports of a device can be filtered by: each port's words, its kinds (chips) and its VLANs. */
+  private portFilter(devIndex: number, phys: IfaceEntry[]): { bar: HTMLElement; apply: (list: HTMLElement) => void } | null {
+    const doc = this.doc;
+    const dev = doc.text(['devices', devIndex, 'id']) || '';
+    const fk = `ports|${dev}`;
+    const flt = this.catFilters.get(fk);
+    if (phys.length < FILTER_FROM && !(flt && flt.vlan !== undefined)) return null;
+    const model = doc.result.model;
+    const facts = new Map<string, { words: string; kinds: string[]; vlans: number[] }>();
+    for (const e of phys) {
+      const l = model && dev && e.id ? portL2(model, dev, e.id) : undefined;
+      const kinds: string[] = [];
+      if (l && (l.kind === 'access' || l.kind === 'trunk' || l.kind === 'routed')) kinds.push(l.kind);
+      if (model && e.id && !model.links.some((x) => (x.a.device === dev && x.a.iface === e.id) || (x.b.device === dev && x.b.iface === e.id)) && !model.index.portInterconnect.has(`${dev}:${e.id}`)) kinds.push('unused');
+      if (doc.issuesAt(e.path).length) kinds.push('problems');
+      facts.set(J(e.path), { words: [e.id || '', doc.text(e.path.concat('label')) || '', doc.text(e.path.concat('description')) || '', ...this.listTexts(e.path.concat('ip')), l ? portBadgeText(l) : ''].join(' ').toLowerCase(), kinds, vlans: l ? l.vlans : [] });
+    }
+    const all = Array.from(facts.values());
+    const chips = [['access', 'Access'], ['trunk', 'Trunk'], ['routed', 'Routed'], ['unused', 'Unused'], ['problems', 'With problems']].filter(([k]) => all.some((x) => x.kinds.indexOf(k) >= 0));
+    return this.listFilter(fk, 'ports', 'Name, VLAN or address', chips as Array<[string, string]>, phys.length >= FILTER_FROM, (key, v) => {
+      const x = facts.get(key);
+      if (!x) return true;
+      if (v.vlan !== undefined && x.vlans.indexOf(v.vlan) < 0) return false;
+      if (v.kind && x.kinds.indexOf(v.kind) < 0) return false;
+      return v.text.toLowerCase().split(/\s+/).every((t) => !t || x.words.indexOf(t) >= 0 || (/^\d+$/.test(t) && x.vlans.indexOf(Number(t)) >= 0));
+    });
+  }
+
+  /**
+   * A filter over the cards of one list (ports, static routes): a box, one chip per kind that matches something, and how
+   * many are shown. It only hides cards (data-cf-hidden), never redraws the form, and never hides the selected one.
+   */
+  private listFilter(fk: string, what: string, hint: string, chips: Array<[string, string]>, box: boolean, match: (card: string, f: CatFilter) => boolean): { bar: HTMLElement; apply: (list: HTMLElement) => void } {
+    const flt: CatFilter = this.catFilters.get(fk) || { text: '', kind: '' };
+    if (flt.kind && !chips.some(([k]) => k === flt.kind)) flt.kind = '';
+    const cid = `cf-${nextUid()}`;
+    const count = this.e('span', { class: 'cf-count muted small', id: cid });
+    const bar = this.e('div', { class: 'cat-filter', role: 'search', 'aria-label': `Filter the ${what}` });
+    let list: HTMLElement | null = null;
+    const run = (): void => {
+      const on = !!(flt.text.trim() || flt.kind || flt.vlan !== undefined);
+      if (on) this.catFilters.set(fk, flt);
+      else this.catFilters.delete(fk);
+      if (!list) return;
+      const cards = Array.prototype.slice.call(list.querySelectorAll(':scope > details.card')) as HTMLElement[];
+      const s = this.sel;
+      const kept = s ? [s.iface, s.route].filter((x): x is Path => !!x).map(J) : [];
+      let n = 0;
+      for (const c of cards) {
+        const key = c.getAttribute('data-card') as string;
+        const show = !on || match(key, flt) || kept.indexOf(key) >= 0;
+        if (show) n++;
+        c.toggleAttribute('data-cf-hidden', !show);
+      }
+      count.textContent = on ? `${n} of ${cards.length} ${what}` : '';
+      for (const b of Array.prototype.slice.call(bar.querySelectorAll('[data-cf-kind]')) as HTMLElement[]) b.setAttribute('aria-pressed', (b.getAttribute('data-cf-kind') || '') === flt.kind ? 'true' : 'false');
+    };
+    if (box) {
+      const inp = this.e('input', { type: 'search', class: 'cf-text', placeholder: hint, 'aria-label': `Filter the ${what}: ${hint.toLowerCase()}`, 'aria-describedby': cid, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+      inp.value = flt.text;
+      inp.addEventListener('input', () => {
+        flt.text = inp.value;
+        run();
+      });
+      inp.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Escape' || !inp.value) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        inp.value = '';
+        flt.text = '';
+        run();
+      });
+      bar.appendChild(inp);
+      if (chips.length)
+        bar.appendChild(this.e('span', { class: 'cf-chips', role: 'group', 'aria-label': `Kind of ${what}` }, [['', 'All'] as [string, string], ...chips].map(([k, label]) => {
+          const b = this.e('button', { type: 'button', class: 'cf-chip', 'data-cf-kind': k, 'aria-pressed': 'false' }, [label]);
+          b.addEventListener('click', () => {
+            flt.kind = flt.kind === k ? '' : k;
+            run();
+          });
+          return b;
+        })));
+    }
+    if (flt.vlan !== undefined) {
+      const v = this.e('button', { type: 'button', class: 'cf-chip cf-vlan', 'aria-label': `Only VLAN ${flt.vlan}: show every port again`, title: 'Show every port again' }, [`VLAN ${flt.vlan} `, this.e('span', { 'aria-hidden': 'true' }, ['×'])]);
+      v.addEventListener('click', () => {
+        delete flt.vlan;
+        v.remove();
+        run();
+      });
+      bar.appendChild(v);
+    }
+    bar.appendChild(count);
+    return { bar, apply: (l) => { list = l; run(); } };
+  }
+
   private ifaceName(devIndex: number, id: string): string {
     const e = this.doc.interfaceEntries(devIndex).find((x) => x.id === id);
     const label = e ? this.doc.text(e.path.concat('label')) : undefined;
@@ -3264,17 +3467,23 @@ export class Editor {
     // a guest's virtual NIC and a container's network attachment: what they are attached to, right after what they are
     if (kind === 'vnic') for (const f of this.vnicFields(devIndex, p, id || '')) card.appendChild(f);
     if (kind === 'veth') for (const f of this.vethFields(devIndex, p, id || '')) card.appendChild(f);
+    // a Layer 2 switch's port has no IP: addresses, VRF and IPv6 only while its file has them (with their error)
+    const caps = this.capsAt(devIndex);
+    const plain = doc.switchKind(devIndex) === 'unmanaged';
+    const l2port = o === 'interface' && (plain || (caps.switchFeatures && !caps.l3Forward));
+    const written = (...keys: string[]): boolean => keys.some((k) => doc.get(p.concat(k)) !== undefined || doc.issuesAt(p.concat(k)).length > 0);
+    const withIp = !l2port || written('ip', 'ipv4');
     // the essentials first (FORM-9): its addresses (and the next free one), its VLANs, its label, what they make of it
-    card.appendChild(this.addressField(p, loop, o));
-    if (!loop && !dhcp && id) {
+    if (withIp) card.appendChild(this.addressField(p, loop, o));
+    if (withIp && !loop && !dhcp && id) {
       const nf = this.nextFreeField(devIndex, p, id);
       if (nf) card.appendChild(nf);
     }
     // a port's (or an aggregate's) VLANs
     const isLagCard = o === 'logical' && !!doc.get(p.concat('members'));
-    if (o === 'interface' || isLagCard || doc.get(p.concat('vlans')) || doc.get(p.concat('native')) || doc.get(p.concat('routed'))) card.appendChild(this.portVlanField(devIndex, p, entry));
+    if ((o === 'interface' && !plain) || isLagCard || doc.get(p.concat('vlans')) || doc.get(p.concat('native')) || doc.get(p.concat('routed'))) card.appendChild(this.portVlanField(devIndex, p, entry));
     card.appendChild(this.textField(p.concat('label'), loop ? 'Name' : 'Label', o, 'text', undefined, loop ? 'Descriptive name, e.g. “Router ID” or “BGP source”.' : undefined));
-    card.appendChild(this.ifaceDerivedField(devIndex, p));
+    if (withIp) card.appendChild(this.ifaceDerivedField(devIndex, p));
     if (o === 'logical') {
       // Each association belongs to one type. A field of another type is only shown while the file still has it, so it can be removed.
       const has = (k: string): boolean => !!doc.get(p.concat(k));
@@ -3310,11 +3519,11 @@ export class Editor {
     // how it gets its IPv6 addresses, and a router's advertisements on it
     if (o === 'interface' || doc.get(p.concat('side'))) moreKids.push(this.sideField(devIndex, p, id || '', false));
     moreKids.push(this.sideField(devIndex, p, id || '', true));
-    if (!loop && kind !== 'tunnel') moreKids.push(this.ipv6Field(p, o));
-    const raCard = this.raCard(devIndex, p, o, id || '');
+    if (!loop && kind !== 'tunnel' && (withIp || written('ipv6'))) moreKids.push(this.ipv6Field(p, o));
+    const raCard = withIp || written('ipv6_ra', 'ra') ? this.raCard(devIndex, p, o, id || '') : null;
     if (raCard) moreKids.push(raCard);
-    moreKids.push(this.enumField(p.concat('admin_state'), 'Admin state', o, ['up', 'down'], '(not stated)'));
-    moreKids.push(this.vrfField(p.concat('vrf'), owner, 'The VRF this interface is assigned to, if any.'));
+    if (!plain || written('admin_state')) moreKids.push(this.enumField(p.concat('admin_state'), 'Admin state', o, ['up', 'down'], '(not stated)'));
+    if (withIp || written('vrf')) moreKids.push(this.vrfField(p.concat('vrf'), owner, 'The VRF this interface is assigned to, if any.'));
     const model = doc.result.model;
     const live = model && devName && id ? model.index.interfaces.get(devName + ':' + id) : undefined;
     if (!loop || doc.get(p.concat('mtu'))) {
@@ -3358,7 +3567,15 @@ export class Editor {
     if (o === 'interface' && id) {
       const dv = doc.result.model ? doc.result.model.index.devices.get(String(doc.text(['devices', devIndex, 'id']))) : undefined;
       const pc = dv ? this.configGroup(dv, id) : null;
-      if (pc) card.appendChild(pc);
+      if (pc) {
+        // the port's own settings: one fold line, remembered per port
+        const set = ((dv as Device).interfaces.find((i) => i.id === id) || { settings: undefined }).settings;
+        const profs = ((dv as Device).interfaces.find((i) => i.id === id) || { profiles: undefined }).profiles || [];
+        const ck = J(p.concat('#config'));
+        const fold = this.e('details', { class: 'adv-section port-config', 'data-group': 'port-config', 'data-card': ck }, [this.e('summary', {}, [this.e('span', { role: 'heading', 'aria-level': '5' }, ['Port configuration']), this.e('span', { class: 'muted small' }, [` · ${set ? set.size : 0} set${profs.length ? ' · ' + profs.join(', ') : ''}`])]), ...this.partKids(pc)]);
+        if (this.open.has(ck)) fold.setAttribute('open', '');
+        card.appendChild(fold);
+      }
     }
     card.appendChild(this.attrsField(p.concat('attrs'), 'Attributes (attrs)', o));
     card.appendChild(this.otherProps(p, o));
@@ -4161,12 +4378,10 @@ export class Editor {
 
   private layerTag(devIndex: number): HTMLElement | null {
     const doc = this.doc;
-    if (!this.capsAt(devIndex).switchFeatures) return null;
-    const l3 = doc.text(['devices', devIndex, 'layer3']) === 'true';
-    return this.e('span', { class: 'ol-layer' + (l3 ? ' l3' : ''), title: l3 ? 'Layer 3 switch' : 'Layer 2 switch' }, [
-      this.e('span', { 'aria-hidden': 'true' }, [l3 ? 'L3' : 'L2']),
-      this.e('span', { class: 'sr-only' }, [l3 ? ' (Layer 3 switch)' : ' (Layer 2 switch)']),
-    ]);
+    if (!this.capsAt(devIndex).switchFeatures && doc.switchKind(devIndex) !== 'unmanaged') return null;
+    const kind = doc.switchKind(devIndex);
+    const [cls, short, long] = kind === 'unmanaged' ? [' um', 'UM', 'Unmanaged switch'] : doc.text(['devices', devIndex, 'layer3']) === 'true' ? [' l3', 'L3', 'Layer 3 switch'] : ['', 'L2', 'Layer 2 switch'];
+    return this.e('span', { class: 'ol-layer' + cls, title: long }, [this.e('span', { 'aria-hidden': 'true' }, [short]), this.e('span', { class: 'sr-only' }, [` (${long})`])]);
   }
 
   /**
@@ -4178,9 +4393,9 @@ export class Editor {
     const doc = this.doc;
     const type = doc.text(base.concat('type')) || '';
     const on = doc.text(base.concat('layer3')) === 'true';
+    const kind = doc.switchKind(devIndex);
+    if (kind) return this.switchKindField(base, devIndex, kind);
     if (!layer3Option(type) && !doc.get(base.concat('layer3'))) return null;
-    const id = doc.text(base.concat('id')) || '';
-    void id;
     // one short question; what it means is the tooltip (the badge in the diagram says which kind it is)
     const box = this.e('input', { type: 'checkbox', id: `layer3-${devIndex}`, 'data-act': 'layer3', 'data-index': String(devIndex), title: 'Routing, routing protocols, and gateways' }) as HTMLInputElement;
     box.checked = on;
@@ -4189,6 +4404,30 @@ export class Editor {
       isVm({ type: type }) ? this.e('div', { class: 'help' }, ['A virtual router or firewall: the rules of a Layer 3 switch.']) : !capabilities({ type: type }).switchFeatures ? this.e('div', { class: 'help' }, ['Only switches and VMs have it; untick to remove it.']) : null,
     ]);
     for (const is of doc.issuesAt(base.concat('layer3'))) f.appendChild(this.issueMsg(is));
+    return f;
+  }
+
+  /**
+   * What a switch is: Layer 2, Layer 3 or unmanaged, one choice (`layer3` and `unmanaged` are never written
+   * together). A change that takes something away asks first and lists it.
+   */
+  private switchKindField(base: Path, devIndex: number, kind: SwitchKind): HTMLElement {
+    const doc = this.doc;
+    const lid = `sk-label-${devIndex}`;
+    const opts: Array<[SwitchKind, string, string]> = [
+      ['l2', 'Layer 2 (managed)', 'Switches frames in its VLANs; routes nothing'],
+      ['l3', 'Layer 3 (managed)', 'Routes between its VLANs and subnets too: routing protocols, gateways'],
+      ['unmanaged', 'Unmanaged', 'No configuration: no VLANs, no addresses, no services; it forwards every frame'],
+    ];
+    const f = this.e('div', { class: 'field switch-kind', 'data-p': J(base.concat(kind === 'unmanaged' ? 'unmanaged' : 'layer3')) }, [
+      this.e('span', { class: 'sk-label', id: lid }, ['Switch']),
+      this.e('span', { class: 'sk-opts', role: 'radiogroup', 'aria-labelledby': lid }, opts.map(([v, label, tip]) => {
+        const b = this.e('input', { type: 'radio', name: `switch-kind-${devIndex}`, value: v, 'data-act': 'switch-kind', 'data-index': String(devIndex), title: tip }) as HTMLInputElement;
+        b.checked = v === kind;
+        return this.e('label', { class: 'check', title: tip }, [b, ' ' + label]);
+      })),
+    ]);
+    for (const k of ['layer3', 'unmanaged']) for (const is of doc.issuesAt(base.concat(k))) f.appendChild(this.issueMsg(is));
     return f;
   }
 
@@ -4224,7 +4463,7 @@ export class Editor {
       const c = this.e('details', { class: 'card svc-fold', 'data-svc-card': id, 'data-card': ck }, [
         this.e('summary', {}, [
           this.e('span', { class: 'card-title' }, [[label, sum].filter((x) => !!x).join(' · ')]),
-          this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'netsvc-off', 'data-svc': id, 'data-index': String(devIndex), title: `Remove the ${label}`, 'aria-label': `Remove the ${label} from ${dev}` }, ['×']),
+          this.useToggle('netsvc-off', devIndex, id, label, dev, `Turn the ${label} off: its configuration is removed (Ctrl+Z brings it back)`),
         ]),
         supportNote(this.d, (serviceDef(id) as SvcDef).support, label),
         ...body,
@@ -4269,7 +4508,7 @@ export class Editor {
     // the Hypervisor (a server) and the Container engine (a server or a VM): their own folded card (with its Remove),
     // and their guests (with + VM) always in view
     const remove = (c: HTMLElement, id: Own, label: string): HTMLElement => {
-      (c.querySelector(':scope > summary') as HTMLElement).appendChild(this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'netsvc-off', 'data-svc': id, 'data-index': String(devIndex), title: `Remove the ${label}`, 'aria-label': `Remove the ${label} from ${dev}` }, ['×']));
+      (c.querySelector(':scope > summary') as HTMLElement).appendChild(this.useToggle('netsvc-off', devIndex, id, label, dev, `Turn the ${label} off: its configuration is removed (Ctrl+Z brings it back)`));
       return c;
     };
     if (doc.get(sp.concat('hypervisor'))) kids.push(remove(this.hypervisorCard(sp.concat('hypervisor'), dev, devIndex), 'hypervisor', 'Hypervisor'), this.guestsField(dev, devIndex, 'vm'));
@@ -4400,7 +4639,7 @@ export class Editor {
     if (off.childNodes.length) sel.appendChild(off);
     sel.classList.add('unset');
     const f = this.field('Add service', sel, sp, 'Required fields are errors until you fill them in.');
-    f.appendChild(this.e('p', { class: 'muted small', id: `svc-why-${devIndex}` }, ['Services it can’t run are listed with the reason.']));
+    f.appendChild(this.e('p', { class: 'sr-only', id: `svc-why-${devIndex}` }, ['Services it can’t run are listed with the reason.']));
     return f;
   }
 
@@ -4422,7 +4661,7 @@ export class Editor {
     const sum = [def.label + (builtIn ? ' (built in)' : '')].concat(shown, lists.filter((x) => !!x)).join(' · ');
     const head = this.e('summary', { class: 'svc-head' }, [
       this.e('span', { class: 'svc-name card-title' }, [sum]),
-      builtIn ? null : this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': def.id, 'data-index': String(devIndex), title: `Remove ${def.label}`, 'aria-label': `Remove ${def.label}` }, ['×']),
+      builtIn ? null : this.useToggle('remove-service', devIndex, def.id, def.label, doc.text(['devices', devIndex, 'id']) || '', `Turn ${def.label} off (asks first when it has values)`),
     ]);
     const ck = J(p);
     const card = this.e('details', { class: 'card svc-card svc-fold', 'data-svc-card': def.id, 'data-card': ck }, [head, this.e('p', { class: 'help' }, [def.help]), supportNote(this.d, def.support, def.label)]);
@@ -5437,27 +5676,40 @@ export class Editor {
     const out: HTMLElement[] = [];
     const ports = doc.interfaceEntries(devIndex).filter((e) => e.kind === 'interface' && e.id).map((e) => e.id as string);
     const logical = doc.interfaceEntries(devIndex).filter((e) => e.kind !== 'interface' && e.id);
-    // the VPN gateway function
+    // the VPN (ui/vpn-card.ts): on every VPN gateway, router and firewall, and wherever one is written
     const vp = base.concat('services', 'vpn');
-    if (caps.vpnOnlyTransit || doc.get(vp)) {
-      const kids: Array<HTMLElement | null> = [];
-      if (!doc.get(vp)) {
-        kids.push(this.e('p', { class: 'field-err' }, [`A ${deviceTypeInText('vpn_gateway')} needs the configuration of its VPN: its operation, technology and tunnels or listener. Nothing is chosen for it.`]));
-        kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-block', 'data-p': J(vp), 'data-what': 'VPN gateway configuration' }, ['+ Configure the VPN gateway'])]));
-      } else {
-        const op = doc.text(vp.concat('operation')) || '';
-        kids.push(this.field('Operation *', this.labelledSelect(vp.concat('operation'), 'vpn', VPN_OPERATIONS.map((x) => [x.id, x.label]), 'Select operation'), vp.concat('operation'), 'Site to site: tunnels to fixed peers. Remote access: clients connect to it.'));
-        kids.push(this.field('Technology *', this.labelledSelect(vp.concat('technology'), 'vpn', VPN_TECHNOLOGIES.map((x) => [x.id, x.label]), 'Select technology'), vp.concat('technology'), 'Not chosen for you.'));
-        if (op === 'site_to_site' || doc.get(vp.concat('tunnels'))) kids.push(this.chipsField(vp.concat('tunnels'), 'Tunnels *', logical.filter((e) => e.type === 'tunnel').map((e) => e.id as string), 'Its tunnel interfaces, each with its source (local end) and destination (peer).', 'Add a tunnel interface'));
-        if (op === 'remote_access' || doc.get(vp.concat('listener'))) kids.push(this.field('Listener *', this.selectEl(vp.concat('listener'), 'text', 'vpn', ports.concat(logical.map((e) => e.id as string)), doc.text(vp.concat('listener')) || '', 'Select interface'), vp.concat('listener'), 'The interface its clients connect to (it needs an address).'));
-        if (op === 'remote_access' || doc.get(vp.concat('pool'))) kids.push(this.textField(vp.concat('pool'), 'Client pool *', 'vpn', 'text', undefined, 'The clients’ addresses: a prefix.', '10.250.0.0/24'));
-        kids.push(this.listField(vp.concat('protected'), 'Protected networks *', 'vpn', 'a network id or a prefix', 'The networks behind it that its VPN reaches.'));
-        kids.push(this.e('p', { class: 'help' }, ['It forwards only to and from its VPN: traffic between its other interfaces is refused.']));
-      }
-      const vpnBuiltIn = isBuiltIn(serviceDef('vpn') as SvcDef, this.likeAt(base));
-      if (!vpnBuiltIn) kids.unshift(this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, ['A service of this device']), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'remove-service', 'data-svc': 'vpn', 'data-index': String(devIndex), title: 'Remove the VPN gateway', 'aria-label': 'Remove the VPN gateway' }, ['×'])]));
-      kids.push(supportNote(this.d, (serviceDef('vpn') as SvcDef).support, 'VPN gateway'));
-      out.push(this.group(vpnBuiltIn ? 'VPN gateway (built in)' : 'VPN gateway', kids, 'vpn'));
+    const vpnDef = serviceDef('vpn') as SvcDef;
+    const vpnType = doc.text(base.concat('type')) || '';
+    if (doc.get(vp) || ((vpnType === 'vpn_gateway' || vpnType === 'router' || vpnType === 'firewall') && serviceEligibility(vpnDef, this.likeAt(base)) === null)) {
+      const host: VpnCardHost = {
+        d: this.d,
+        text: (p) => doc.text(p) || '',
+        has: (p) => !!doc.get(p),
+        count: (p) => {
+          const n = doc.get(p);
+          return n && n.kind === 'seq' ? n.items.length : 0;
+        },
+        textField: (p, label, order, help, placeholder) => this.textField(p, label, order, 'text', undefined, help, placeholder),
+        intField: (p, label, order, help) => this.intField(p, label, order, help),
+        listField: (p, label, order, placeholder, help) => this.listField(p, label, order, placeholder, help),
+        chipsField: (p, label, options, help, addLabel) => this.chipsField(p, label, options, help, addLabel),
+        select: (p, order, options, emptyLabel) => this.labelledSelect(p, order, options, emptyLabel),
+        field: (label, control, p, help) => this.field(label, control, p, help),
+        issues: (p) => doc.issuesAt(p, true).map((x) => this.issueMsg(x)),
+        isOpen: (card) => this.open.has(card),
+      };
+      out.push(
+        vpnCard(host, {
+          path: vp,
+          devIndex,
+          device: doc.text(base.concat('id')) || '',
+          builtIn: isBuiltIn(vpnDef, this.likeAt(base)),
+          onlyTransit: caps.vpnOnlyTransit,
+          tunnels: logical.filter((e) => e.type === 'tunnel').map((e) => e.id as string),
+          interfaces: ports.concat(logical.map((e) => e.id as string)),
+          support: supportNote(this.d, vpnDef.support, 'VPN gateway'),
+        }),
+      );
     }
     // the other built-in functions: an access point's Wireless access, a load balancer's Load balancing, an IDS/IPS's Inspection
     const like = this.likeAt(base);
@@ -6252,7 +6504,8 @@ export class Editor {
     const md = model ? model.index.devices.get(dev) : undefined;
     const order = (e: RouteEntry): string => {
       const r = md ? md.routes.find((x) => x.index === e.index) : undefined;
-      return [e.vrf, r ? '0' : '1', e.prefix, e.distance.padStart(3, '0'), e.metric.padStart(10, '0'), e.via, e.iface, String(e.index).padStart(4, '0')].join('|');
+      // (the default route first in its table)
+      return [e.vrf, /^(0\.0\.0\.0\/0|::\/0)$/.test(e.prefix) ? '0' : '1', r ? '0' : '1', e.prefix, e.distance.padStart(3, '0'), e.metric.padStart(10, '0'), e.via, e.iface, String(e.index).padStart(4, '0')].join('|');
     };
     const sorted = entries.slice().sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
     const sec = this.e('section', { class: 'sub', 'data-list': 'routes' }, [
@@ -6264,7 +6517,11 @@ export class Editor {
     ]);
     const n = doc.get(['devices', devIndex, 'routes']);
     if (n && n.kind !== 'seq' && !(n.kind === 'scalar' && n.value === null)) sec.appendChild(this.e('p', { class: 'field-err' }, ['"routes" is not a list; fix it in the YAML tab.']));
+    const words = new Map(sorted.map((e) => [J(e.path), [e.prefix, e.via, e.iface, e.blackhole ? 'blackhole' : '', e.vrf, e.name, doc.text(e.path.concat('description')) || ''].join(' ').toLowerCase()] as [string, string]));
+    const rf = sorted.length >= FILTER_FROM ? this.listFilter(`routes|${dev}`, 'routes', 'Prefix, next hop or comment', [], true, (key, v) => v.text.toLowerCase().split(/\s+/).every((t) => (words.get(key) || '').indexOf(t) >= 0)) : null;
+    if (rf) sec.appendChild(rf.bar);
     for (const e of sorted) sec.appendChild(this.routeCard(devIndex, e));
+    if (rf) rf.apply(sec);
     w.appendChild(sec);
   }
 
@@ -6282,7 +6539,7 @@ export class Editor {
       this.e('summary', {}, [
         this.e('span', { class: 'card-title' }, [summary]),
         iss.length ? this.badge(errs, iss.length - errs) : null,
-        this.e('button', { type: 'button', class: 'mini', 'data-act': 'dup-route', 'data-index': String(devIndex), 'data-k': String(e.index), title: 'Duplicate this route (e.g. for a backup with another distance)', 'aria-label': `Duplicate route ${e.prefix}` }, ['⧉']),
+        this.e('button', { type: 'button', class: 'mini', 'data-act': 'dup-route', 'data-index': String(devIndex), 'data-k': String(e.index), title: 'Duplicate this route (e.g. for a backup with another distance)', 'aria-label': `Duplicate route ${e.prefix}` }, [icon(this.d, 'duplicate') as unknown as Node]),
         this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-route', 'data-index': String(devIndex), 'data-k': String(e.index), title: 'Delete this route', 'aria-label': `Delete route ${e.prefix}` }, ['×']),
       ]),
     );
@@ -6984,17 +7241,76 @@ export class Editor {
         if (!was) showCatPop(btn, true);
         return true;
       }
+      case 'snoop': {
+        // a VLAN's (or a run of like VLANs') snooping: On ↔ Off; not stated goes to On (Off for the rest: State all unset)
+        const from = Number(btn.getAttribute('data-from'));
+        const to = Number(btn.getAttribute('data-to'));
+        const on = btn.getAttribute('data-state') !== 'enabled';
+        doc.setSnoopingVlans(index, Array.from({ length: to - from + 1 }, (_x, k) => from + k), on ? 'enabled' : 'disabled');
+        this.host.changed(`IGMP / MLD snooping of VLAN ${from}${to > from ? '–' + to : ''} turned ${on ? 'on' : 'off'}.`);
+        return true;
+      }
+      case 'snoop-clear': {
+        const key = btn.getAttribute('data-key') as string;
+        doc.setSnooping(index, key, '');
+        this.host.changed(`The snooping entry of VLAN ${key.replace('-', '–')} was removed.`);
+        return true;
+      }
+      case 'snoop-rest': {
+        const n = doc.stateUnsetSnooping(index, 'disabled');
+        this.host.changed(`IGMP / MLD snooping stated off for ${plural(n, 'VLAN')}.`);
+        return true;
+      }
+      case 'vlan-ports': {
+        // a VLAN of the table: its ports only (again: every port); nothing is edited
+        const v = Number(btn.getAttribute('data-vlan'));
+        const fk = `ports|${doc.text(['devices', index, 'id']) || ''}`;
+        const f = this.catFilters.get(fk) || { text: '', kind: '' };
+        const again = f.vlan === v;
+        if (again) delete f.vlan;
+        else f.vlan = v;
+        if (f.vlan === undefined && !f.text && !f.kind) this.catFilters.delete(fk);
+        else this.catFilters.set(fk, f);
+        this.host.changed('filter');
+        return true;
+      }
+      case 'switch-kind': {
+        const to = (btn as unknown as HTMLInputElement).value as SwitchKind;
+        const dev = doc.text(['devices', index, 'id']) || 'the switch';
+        const what = to === 'l2' ? 'a Layer 2 switch' : to === 'l3' ? 'a Layer 3 switch' : 'an unmanaged switch';
+        const plan = doc.switchKindPlan(index, to);
+        if (plan.removed.length || plan.relations.length) {
+          const list = (xs: string[]): HTMLElement => this.e('ul', { class: 'removal-list' }, xs.map((x) => this.e('li', {}, [x])));
+          const body: Array<string | HTMLElement> = [];
+          if (plan.removed.length) body.push('These no longer apply and are removed (nothing is kept hidden in the model):', list(plan.removed));
+          if (plan.relations.length) body.push(`These relations end at ${dev}; they stay and are reported until you change them:`, list(plan.relations));
+          body.push('You can undo this with Ctrl+Z.');
+          const a = await this.host.dialog({ help: 'switches', title: `Make ${dev} ${what}?`, body: body as unknown as string[], buttons: [{ label: 'Cancel', value: 'cancel' }, { label: `Make it ${to === 'unmanaged' ? 'unmanaged' : what.slice(2)}`, value: 'go', kind: 'danger' }] });
+          if (a !== 'go') {
+            this.host.changed();
+            return true;
+          }
+        }
+        doc.setSwitchKind(index, to);
+        this.host.changed(`${dev} is ${what} now.`);
+        return true;
+      }
       case 'feature': {
         // a feature's main toggle (EDIT-UX): on writes only that it is on (its required details then show their
         // errors, nothing is chosen for the user); off writes enabled: false and keeps its rows
         const feat = btn.getAttribute('data-feature') || '';
         const on = btn.hasAttribute('data-set') ? btn.getAttribute('data-set') === 'true' : btn.getAttribute('aria-checked') !== 'true';
         const dev = doc.text(['devices', index, 'id']) || '';
-        const path: Path | null = feat === 'policy' ? ['devices', index, 'policy', 'enabled'] : feat === 'nat' ? ['devices', index, 'services', 'nat', 'enabled'] : null;
-        if (!path) return true;
-        doc.setYesNo(path, on ? 'true' : 'false');
+        if (feat === 'nat') doc.setNatEnabled(index, on);
+        else if (feat === 'policy') doc.setPolicyEnabled(index, on);
+        else return true;
         if (on) this.open.add('grp|' + feat);
-        this.host.changed(`${feat === 'nat' ? 'NAT' : 'The ACL / firewall policy'} turned ${on ? 'on' : 'off'} for ${dev}.`);
+        this.host.changed(`${feat === 'nat' ? 'NAT' : 'The ACL / firewall policy'} turned ${on ? 'on' : 'off'} for ${dev}${on ? (feat === 'nat' ? ': choose its inside and outside interfaces' : ': choose its default action') : ''}.`);
+        // what it still needs is the next thing to fill in
+        if (on) {
+          const need = this.d.querySelector(`#side-body [data-cat="${feat}"] .field.invalid :is(select, input), #side-body [data-cat="${feat}"] details :is(select, input)`) as HTMLElement | null;
+          if (need) need.focus();
+        }
         return true;
       }
       case 'netsvc':

@@ -453,12 +453,13 @@ function netServiceItems(model: Model): LegendItem[] {
   return out;
 }
 
-/** The legend's switch entries: the Layer 2 and the Layer 3 switch (those the model has), each with its glyph and badge. */
+/** The legend's switch entries: the Layer 2, the Layer 3 and the unmanaged switch (those the model has), each with its glyph and badge. */
 function switchItems(model: Model): LegendItem[] {
   const out: LegendItem[] = [];
   for (const l3 of [false, true]) {
     if (!model.devices.some((d) => capabilities(d).switchFeatures && !!d.layer3 === l3)) continue;
     out.push({ swatch: [deviceIcon('switch', 4, 0, 22, l3), layerBadge(l3, 17, 12)], swatchH: 24, label: l3 ? 'Layer 3 switch (L3: routes between its VLANs)' : 'Layer 2 switch (L2: forwards frames only)' });
   }
+  if (model.devices.some((d) => d.unmanaged)) out.push({ swatch: [deviceIcon('switch', 4, 0, 22, false)], swatchH: 24, label: 'Unmanaged switch (no VLANs, no configuration)' });
   return out;
 }

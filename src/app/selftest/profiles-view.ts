@@ -87,7 +87,7 @@ export async function profilesView(ctx: SelfTestContext): Promise<void> {
   await tick(20);
   act('core-router', 'edit').click();
   await tick(10);
-  const l3 = q('[data-pv] [data-pv-panel="edit"] [data-cfg-tab="Layer 3"]');
+  const l3 = q('[data-pv] [data-pv-panel="edit"] [data-cfg-group="routing"] > summary');
   if (l3) l3.click();
   await tick(10);
   const row = q('[data-pv] [data-pv-panel="edit"] [data-cfg-id="l3.ecmp_max_paths"]');
