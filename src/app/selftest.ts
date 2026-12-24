@@ -75,6 +75,7 @@ import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch, rulesetEditorHo
 import { rulesetHostlist } from './selftest/ruleset-hostlist';
 import { equipment } from './selftest/equipment';
 import { offline } from './selftest/offline';
+import { autoConnections } from './selftest/auto-connections';
 import { editCategories } from './selftest/edit-categories';
 import { editForms } from './selftest/edit-forms';
 import { formAccess } from './selftest/form-access';
@@ -177,6 +178,7 @@ export const SECTIONS: Section[] = [
   { name: 'roles-view', model: 'edge-router.yaml', run: rolesView },
   { name: 'equipment', model: null, run: equipment },
   { name: 'ux-general', model: null, run: uxGeneral },
+  { name: 'auto-connections', model: null, run: autoConnections },
   { name: 'offline', model: 'enterprise-wan.yaml', run: offline },
 ];
 
