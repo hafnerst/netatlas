@@ -3161,13 +3161,16 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .ol-layer.um { border-style: dashed; }
 
 /* ---- the VPN card (ui/vpn-card.ts; it-security, EDIT-UX) ---- */
-.inspector .vpn-line { display: flex; align-items: center; gap: 8px; }
 .inspector .vpn-card > .field, .inspector .vpn-params > .field, .inspector .vpn-params > .card > .field { margin-top: 8px; }
-.inspector .vpn-line .feat-tog, .inspector .vpn-card > summary .feat-tog { margin-left: auto; }
+.inspector .vpn-card > summary .feat-tog { margin-left: auto; }
 .inspector .vpn-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
 .inspector .vpn-params { border-top: 1px solid var(--border); margin-top: 8px; }
 .inspector .vpn-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .inspector .vpn-secret-entry { margin-top: 4px; }
+
+/* ---- the security devices' forms (ui/form-security.ts; it-security, EDIT-UX2) ---- */
+.inspector .np-fold > summary.rule-title { cursor: pointer; margin-bottom: 0; overflow-wrap: anywhere; }
+.inspector .np-fold[open] > summary.rule-title { margin-bottom: 4px; }
 
 /* ---- Edit several ports (ui/ports-panel.ts): the panel in place of a device's Interfaces & VLANs section ---- */
 .inspector .ports-panel { display: flex; flex-direction: column; gap: 8px; border-color: var(--accent); }

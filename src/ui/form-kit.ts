@@ -10,6 +10,7 @@ import type { Capabilities } from '../model/capabilities';
 import type { DeviceForm, FormPart, PartKey } from '../model/form-parts';
 import type { SvcDef } from '../model/service-registry';
 import type { Device } from '../model/types';
+import type { VpnCardHost } from './vpn-card';
 
 /** One category: its header (title, one-line summary, ⓘ, chip, switch) and what it holds. */
 export interface CategorySpec {
@@ -72,6 +73,8 @@ export interface FormKit {
   simRows(yaml: readonly string[]): HTMLElement[];
   /** a simulation parameter's value in effect, as text (its own, else what it inherits) */
   simSaid(yaml: string): string;
+  /** a VPN's prefixes from the model, and writing them */
+  vpnFill: Pick<VpnCardHost, 'fill' | 'applyFill'>;
 }
 
 /**

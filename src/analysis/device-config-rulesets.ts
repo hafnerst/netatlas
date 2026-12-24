@@ -22,10 +22,13 @@
  * filled in (not evaluated), host bits in a prefix, and a row the simulation
  * does not take (`matchingGaps`).
  */
+import { inspectionList } from './inspection';
 import { groupsFilteringNothing } from './checks-rulesets';
 import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
 import { rulesetCtx } from '../model/ruleset-ctx';
 import { natSides } from '../model/nat-ways';
+import { capabilities } from '../model/capabilities';
+import { builtInServices } from '../model/service-registry';
 import type { Device, Model } from '../model/types';
 import type { DcFinding, DcObj, DcValue, FeatureBlock } from './device-config';
 
@@ -122,6 +125,26 @@ function pinned(cell: string | undefined, addresses: readonly string[]): boolean
   return addresses.some((x) => x.split('/')[0] === a);
 }
 
+/** The security function of a device that the document leaves out and that blocks nothing (its rows or block list would). */
+function securityGaps(model: Model, dev: Device): DcFinding[] {
+  const caps = capabilities(dev);
+  const out: DcFinding[] = [];
+  const sep = dev.separation;
+  if ((caps.securityGateway || sep) && !(sep && sep.rules.length)) {
+    const why = sep && sep.implementation ? 'its Domain separation has no transfer rules' : 'its Domain separation has no implementation chosen';
+    out.push({ what: 'services.separation', why: `${why}: it transfers nothing between its domains, and the document does not carry the separation` });
+  }
+  const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
+  const like = { type: dev.type, mode: dev.mode, layer3: dev.layer3 };
+  if ((insp || builtInServices(like).some((x) => x.id === 'inspection')) && !inspectionList(model, dev.id).length) {
+    out.push({ what: 'services.inspection', why: `its Inspection names nothing to ${dev.mode === 'passive' ? 'alert on' : 'block: it passes everything'}, and the document does not carry the inspection` });
+  }
+  if (caps.firewallPolicy && !dev.policy && !(dev.commMatrix && dev.commMatrix.length)) {
+    out.push({ what: 'policy', why: 'the firewall has no policy: whether it filters is not stated, and the document says nothing about it' });
+  }
+  return out;
+}
+
 /**
  * The features block of a device from the model: the rows as written, the state and settings of the ACL / firewall and
  * NAT features, and what blocks. Blocks besides the rows' own (see rulesetFeatures):
@@ -129,6 +152,9 @@ function pinned(cell: string | undefined, addresses: readonly string[]): boolean
  *     would not say which address the row means);
  *   - what the document cannot carry yet and that acts as policy: the inspection's `block` list and a Security gateway's
  *     separation rules.
+ * A security function that is there but says nothing is not silent (what a reader of the file could take for plain ports):
+ * a Domain separation without rules, an Inspection without a block list and a firewall without a policy each give one
+ * `not_represented` line.
  */
 export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
   const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
@@ -145,8 +171,9 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
   });
   const blockers = out.blockers.slice();
   const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
-  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
+  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || inspectionList(model, dev.id).length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
   if (dev.separation && dev.separation.rules.length) blockers.push({ what: 'services.separation.rules', why: 'a Security gateway’s transfer rules act as policy and have no rows yet: the document cannot carry them' });
+  const notRepresented = out.notRepresented.concat(securityGaps(model, dev));
   // a host name that stands for several addresses
   for (const [kind, rows] of [['communication_matrix', dev.commMatrix || []], ['nat_rules', dev.natRules || []]] as Array<[RulesetKind, RulesetRow[]]>) {
     for (const row of rows) {
@@ -159,5 +186,5 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
       }
     }
   }
-  return { entries: out.entries, blockers, notRepresented: out.notRepresented };
+  return { entries: out.entries, blockers, notRepresented };
 }
