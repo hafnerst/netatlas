@@ -14,6 +14,19 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Configuration for more device types**: VPN gateways, load balancers,
+  access points, IDS/IPS and Security gateways can hold device settings,
+  configuration profiles and local users, and their Edit form has the
+  Configuration category. VPN gateways and load balancers take the same
+  settings as a firewall, the others the management settings. On an IDS/IPS
+  and a Security gateway, port settings and port profiles are for the
+  management interfaces only; a management or logging source interface that
+  names a data or domain port is warned about. The device configuration
+  export of these types lists their settings and what is not stated.
+- A Security gateway and an IDS/IPS ask the AAA, syslog and NTP servers
+  their settings name by a management interface only, in Trace path, the
+  dependencies and the simulation, also when the management cable fails.
+
 - **Edit several ports…** (formerly *Bulk edit ports…*) opens in the
   Inspector in place of *Interfaces & VLANs*, not in a floating window.
   Ports are picked on a port strip (click, `Shift`+click or drag for a run,
@@ -263,6 +276,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- When a device's type changes, the settings the new type can't hold are
+  listed under *Not used by this device* ("Settings that do not apply"),
+  with one Remove.
+- The Coverage view names each device's type under its id.
+- *Edit several ports* and *Profiles › Apply…* offer port profiles only for
+  ports that can hold settings.
 - **The Edit form of every device type** follows the router and switch form.
   The categories follow the device, and its main function comes second:
   Firewall policy, Inspection, VPN, Domain separation, Wi-Fi networks,
