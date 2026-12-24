@@ -33,17 +33,17 @@ test('File menu: New model, Open model…, Save model, Save model as…, Close m
   assert.match(header, /<div id="main-menu" class="dropdown menu" role="menu"[^>]*hidden>/);
   const entries = [...menu.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
   // (ux2-menus: the examples are one entry, "Open example", that opens a submenu; it is tested below)
-  assert.deepEqual(entries, [['btn-new', 'New model'], ['open', 'Open model…'], ['btn-save', 'Save model'], ['btn-save-as', 'Save model as…'], ['btn-copy-link', 'Copy link to this model'], ['btn-copy-view-link', 'Copy view-only link'], ['btn-allow-edit', 'Allow editing'], ['btn-close', 'Close model'], ['btn-examples', 'Open example']]);
+  assert.deepEqual(entries, [['btn-new', 'New model'], ['open', 'Open model…'], ['btn-save', 'Save model'], ['btn-save-as', 'Save model as…'], ['btn-copy-link', 'Copy link to this model'], ['btn-copy-view-link', 'Copy view-only link'], ['btn-allow-edit', 'Allow editing'], ['btn-compare', 'Compare with model…'], ['btn-close', 'Close model'], ['btn-examples', 'Open example']]);
   // one wording rule for every entry: verb + "model", sentence case; "…" (the character, not three dots)
   // exactly where the command asks for something first (a file to open, a name and place to save to);
   // Save model and Close model act at once (Close asks only when there are unsaved changes)
   const modelEntries = entries.filter(([id]) => id !== 'btn-examples');
-  for (const [, label] of modelEntries.filter(([id]) => !/^btn-(copy|allow)/.test(id))) assert.match(label, /^(New|Open|Save|Close) model( as)?(…)?$/);
+  for (const [, label] of modelEntries.filter(([id]) => !/^btn-(copy|allow|compare)/.test(id))) assert.match(label, /^(New|Open|Save|Close) model( as)?(…)?$/);
   assert.equal(entries.find(([id]) => id === 'btn-copy-link')[1], 'Copy link to this model');
-  for (const [id, label] of modelEntries) assert.equal(label.endsWith('…'), id === 'open' || id === 'btn-save-as', label);
+  for (const [id, label] of modelEntries) assert.equal(label.endsWith('…'), id === 'open' || id === 'btn-save-as' || id === 'btn-compare', label);
   assert.doesNotMatch(menu + header, /\.\.\.|YAML file…|Download model/);
   // both save entries are always there; until a model is open, they (and Close) are unavailable
-  for (const id of ['btn-save', 'btn-save-as', 'btn-copy-link', 'btn-copy-view-link', 'btn-allow-edit', 'btn-close']) assert.match(menu, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="[^"]+" title="[^"]*" disabled( hidden)?>`), id);
+  for (const id of ['btn-save', 'btn-save-as', 'btn-copy-link', 'btn-copy-view-link', 'btn-allow-edit', 'btn-compare', 'btn-close']) assert.match(menu, new RegExp(`<button id="${id}" type="button" role="menuitem" data-command="[^"]+" title="[^"]*" disabled( hidden)?>`), id);
   // Allow editing is in the menu only while the model is view only
   assert.match(menu, /id="btn-allow-edit"[^>]* hidden>/);
   assert.match(menu, /id="btn-close"[^>]*title="Close the current model and return to the start screen"/);

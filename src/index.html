@@ -32,6 +32,7 @@
       <button id="btn-copy-link" type="button" role="menuitem" data-command="file.copylink" title="Open or create a model first" disabled><span class="mi-label">Copy link to this model</span></button>
       <button id="btn-copy-view-link" type="button" role="menuitem" data-command="file.copyviewlink" title="Open or create a model first" disabled><span class="mi-label">Copy view-only link</span></button>
       <button id="btn-allow-edit" type="button" role="menuitem" data-command="file.allowedit" title="Only while the model is view only (opened from a view-only link)" disabled hidden><span class="mi-label">Allow editing</span></button>
+      <button id="btn-compare" type="button" role="menuitem" data-command="file.compare" title="Open or create a model first" disabled><span class="mi-label">Compare with model…</span></button>
       <button id="btn-close" type="button" role="menuitem" data-command="file.close" title="Close the current model and return to the start screen" disabled><span class="mi-label">Close model</span></button>
       <div class="menu-sep" role="separator"></div>
       <button id="btn-examples" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-examples" title="Open one of the built-in example models"><span class="mi-label">Open example</span><span class="mi-hint sub-caret" aria-hidden="true">▸</span></button>
@@ -127,6 +128,7 @@
     <div id="overflow-menu" class="dropdown menu overflow-panel" role="menu" aria-label="More tools" hidden></div>
   </div>
   <input id="file" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
+  <input id="file-compare" type="file" accept=".yaml,.yml,application/yaml,application/x-yaml,text/yaml,text/plain" hidden>
   <div id="view-pill" class="ws-pill view-pill" role="group" aria-label="View only" hidden>
     <span class="wp-name">View only</span>
     <button id="view-pill-edit" type="button" class="mini" data-command="file.allowedit">Allow editing</button>
