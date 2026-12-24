@@ -3149,7 +3149,6 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .feat-tog.small .feat-knob { width: 12px; height: 12px; }
 .inspector .svc-used { margin-left: 8px; font-weight: 400; }
 .inspector .run-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.7; }
-.inspector .nat-ends { display: flex; flex-direction: column; gap: 7px; }
 .inspector .vlan-table-wrap { overflow-x: auto; }
 .inspector .vlan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .inspector .vlan-table th, .inspector .vlan-table td { padding: 4px 6px 4px 0; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); font-weight: 400; }
@@ -3198,3 +3197,6 @@ button.ports-action[aria-checked="true"], .ports-choice button[aria-pressed="tru
 .ports-preview:empty { display: none; }
 .port-pick-mark { fill: none; stroke: var(--sel); stroke-width: 2.5; pointer-events: none; }
 @media (forced-colors: active) { button.port-tile[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; } .port-tile[aria-pressed="true"] .pt-num { color: HighlightText; } .port-pick-mark { stroke: Highlight; } }
+.inspector .issue-fix { margin-left: 6px; }
+.cfg-with-fill { flex: 1 1 auto; min-width: 0; }
+.cfg-with-fill > input { width: 100%; }

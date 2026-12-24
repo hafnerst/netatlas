@@ -22,7 +22,9 @@ import { ImportedTable } from '../model/ruleset-sheets';
 import { planRulesetImport } from '../model/ruleset-import-plan';
 import { renderReview } from './ruleset-review';
 import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
-import { ACTIONS, LEGEND_EXAMPLES, NAT_TYPES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
+import { ACTIONS, LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
+import type { FilterGroup } from '../model/net-policy';
+import { natHostDefaults, newRuleCells, placesFromGroup } from '../model/rule-suggest';
 import { valueHelp } from '../model/ruleset-values';
 import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
@@ -50,10 +52,8 @@ export interface RulesetEditorHost {
   version: number;
   currentVersion(): number;
   suggest(col: GridColumn, filter: string): Suggestion[];
-  /** the ingress and egress a filter group's own bindings give a row, each only when it is a single place (none: nothing is filled) */
-  placeFromGroup?(group: string): { ingress?: string; egress?: string };
-  /** the device's filter group when it has exactly one: a new row starts in it */
-  onlyGroup?: string;
+  /** the filter groups of the device's policy: what a row's group says about its places (model/rule-suggest.ts) */
+  groups?: readonly FilterGroup[];
   /**
    * The host list as a part of the draft (model/host-draft.ts): the editor calls it once with its rows' draft, uses the
    * result's `undo` / `redo` / `editCount` instead of the rows' own, and writes with `applyAll`.
@@ -223,23 +223,14 @@ class RulesetEditor {
     return any.concat(out, this.h.suggest(col, filter).filter((x) => !seen.has(x.value)));
   }
 
-  /**
-   * What setting a cell also says about empty cells of its row: the filter group's single way in and out; for a NAT type,
-   * ANY for the host that side doesn't look at. A cell that holds something is never changed.
-   */
+  /** What setting a cell also says about empty cells of its row (model/rule-suggest.ts): a filter group's places, a NAT type's open end. */
   private alsoFills(row: GridRow, col: string, text: string): Array<{ col: string; value: string }> {
-    const out: Array<{ col: string; value: string }> = [];
-    if (col === 'filter-group' && text.trim() && this.h.placeFromGroup) {
-      const at = this.h.placeFromGroup(text.trim());
-      if (at.ingress) out.push({ col: 'ingress', value: at.ingress });
-      // (the egress of a redirect is the port it sends to, not the way out)
-      if (at.egress && parseEnum(ACTIONS, cellOf(row, 'action')) !== 'DENY_REDIRECT') out.push({ col: 'egress', value: at.egress });
-    }
-    if (col === 'nat-type') {
-      const t = parseEnum(NAT_TYPES, text);
-      if (t) out.push({ col: t === 'SNAT' ? 'd-host' : 's-host', value: 'ANY' });
-    }
-    return out.filter((x) => !cellOf(row, x.col));
+    if (!text.trim() || (col !== 'filter-group' && col !== 'nat-type')) return [];
+    const next = asRulesetRow(row.id, { ...row.cells, [col]: text.trim() });
+    const more: { [c: string]: string | undefined } = col === 'nat-type' ? natHostDefaults(next) : { ...placesFromGroup(this.h.groups || [], next) };
+    // (the egress of a redirect is the port it sends to, not the way out)
+    if (col === 'filter-group' && parseEnum(ACTIONS, cellOf(row, 'action')) === 'DENY_REDIRECT') delete more.egress;
+    return Object.keys(more).filter((c) => more[c]).map((c) => ({ col: c, value: more[c] as string }));
   }
 
   /** Set a cell and what it also says, as one step; the text says what else was filled ('' nothing). */
@@ -275,11 +266,12 @@ class RulesetEditor {
 
   /** A new row; with one filter group on the device it starts in it (and in its places), as part of the same step. */
   private addRow(insert: () => string): string {
-    const g = this.h.spec.kind === 'communication_matrix' ? this.h.onlyGroup : undefined;
-    if (!g) return insert();
+    const cells = this.h.spec.kind === 'communication_matrix' ? newRuleCells(this.h.groups || []) : {};
+    const cols = Object.keys(cells);
+    if (!cols.length) return insert();
     return this.draft.asOneStep(() => {
       const id = insert();
-      this.setWithFills(id, 'filter-group', g);
+      this.draft.applyUpdates(cols.map((col) => ({ id, col, value: cells[col] })), []);
       return id;
     });
   }

@@ -40,6 +40,8 @@ export interface ConfigCardHost {
   port?: string;
   /** why nothing can be changed now ('' when it can) */
   readOnly: string;
+  /** what the model says for a setting without a value: its placeholder and, with `fill` (what it is), a button that writes it */
+  suggest?(id: string): { value: string; fill?: string } | undefined;
   state: CardState;
   /** write (or, with undefined, delete) one setting on this object; one model step */
   set(id: string, value: SettingValue | undefined): void;
@@ -411,6 +413,8 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
     if (t.kind === 'secret') input.placeholder = 'a reference, e.g. vault:path (never the secret)';
     else if (t.kind === 'list') input.placeholder = 'comma-separated';
     else if (t.kind === 'number') input.placeholder = feature ? `${t.min === 0 ? 1 : t.min}–${t.max}${t.unit ? ' ' + t.unit : ''}` : t.unit ? t.unit : '';
+    const sug = value === undefined && host.suggest ? host.suggest(s.id) : undefined;
+    if (sug) input.placeholder = sug.value;
     input.value = value === undefined ? '' : valueText(value);
     input.disabled = ro;
     input.addEventListener('change', () => {
@@ -420,6 +424,11 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       if (t.kind === 'list') return commit(s, text.split(',').map((x) => x.trim()).filter((x) => x !== ''), err);
       commit(s, text, err);
     });
+    if (sug && sug.fill && !ro) {
+      const use = el(d, 'button', { type: 'button', class: 'chip helper', 'data-cfg-fill': s.id, title: `Write ${sug.value}, ${sug.fill}`, 'aria-label': `Set ${s.label} to ${sug.value}, ${sug.fill}` }, [sug.value]);
+      use.addEventListener('click', () => commit(s, sug.value, err));
+      return el(d, 'div', { class: 'cfg-with-fill' }, [input, el(d, 'div', { class: 'helpers' }, [use])]);
+    }
     return input;
   };
 

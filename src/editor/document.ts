@@ -2221,6 +2221,13 @@ export class ModelDoc {
     });
   }
 
+  /** Several text lists at once (a VPN peer's prefixes, filled from the model): one undo step. */
+  setTextLists(lists: ReadonlyArray<{ path: Path; items: readonly string[] }>, label: string): void {
+    this.change(label, () => {
+      for (const { path, items } of lists) this.setAt(path, items.length === 1 ? strNode(items[0]) : seqNode(items.map((x) => strNode(x)), true), this.orderFor(path.slice(0, -1)));
+    });
+  }
+
   /**
    * An object's documentation links (`doc:`) as written: one per item of its
    * list, or the one link of the single-value form (0.1.7). A value that is
