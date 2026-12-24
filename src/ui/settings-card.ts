@@ -20,6 +20,7 @@ import {
   SETTINGS, applicable, checkValue, detailsOf, effectiveSettings, gateOf, isToggle, lookupFor, offOf, originText, portDefaults,
   requirementHolds, ruledOut, settingGroup, settingOf, toggleState, valueText,
 } from '../model/settings-catalog';
+import { capabilities } from '../model/capabilities';
 import { el, icon } from './dom';
 
 /** What survives a redraw of the card: the open groups, the search, and a feature turned on whose value is still to choose. */
@@ -232,7 +233,7 @@ export function renderConfigCard(host: ConfigCardHost): HTMLElement {
       const ports = shown.filter((s) => deviceCard && s.scope === 'interface');
       appendRows(body, own);
       if (ports.length) {
-        body.appendChild(el(d, 'h5', { class: 'cfg-sub' }, ['Default of every port']));
+        body.appendChild(el(d, 'h5', { class: 'cfg-sub' }, [capabilities(host.dev).settingsPorts === 'management' ? 'Default of every management interface' : 'Default of every port']));
         appendRows(body, ports);
       }
     }
