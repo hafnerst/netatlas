@@ -9,7 +9,7 @@
  */
 import { Device, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { SNOOPING_KEY, SnoopingRange, hasSnooping, switchedVlans } from '../model/snooping';
-import { deviceTypeLabel } from '../model/device-types';
+import { deviceTypeLabel, withArticle } from '../model/device-types';
 import { YMap, YNode } from '../yaml/parse';
 import { Ctx, Reader, isNull, kindOf, scalarText } from './reader';
 
@@ -20,7 +20,7 @@ export function readSnooping(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Dev
   const node = n.value;
   const path = `${dpath}.${SNOOPING_KEY}`;
   if (!hasSnooping(dev)) {
-    c.error(node, path, dev.unmanaged ? `"${dev.id}" is an unmanaged switch: it snoops nothing and floods multicast — delete ${SNOOPING_KEY}` : `${SNOOPING_KEY} is a switch's setting (IGMP / MLD snooping per VLAN); "${dev.id}" is ${deviceTypeLabel(dev.type) ? 'a ' + deviceTypeLabel(dev.type) : 'not a switch'} — delete it`);
+    c.error(node, path, dev.unmanaged ? `"${dev.id}" is an unmanaged switch: it snoops nothing and floods multicast — delete ${SNOOPING_KEY}` : `${SNOOPING_KEY} is a switch's setting (IGMP / MLD snooping per VLAN); "${dev.id}" is ${deviceTypeLabel(dev.type) ? withArticle(deviceTypeLabel(dev.type)) : 'not a switch'} — delete it`);
     return undefined;
   }
   const map = r.map(node, path);

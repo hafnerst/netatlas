@@ -96,7 +96,7 @@ The export is refused while any of these holds (each is listed in the dialog, an
 * the model has an error on this device;
 * a reference the file would write does not resolve (a `router_id` loopback, a route's exit interface, an aggregate's member);
 * a feature does not state its state: `policy.enabled` or `services.nat.enabled` is not written. Not stated is neither enabled nor disabled, and the file never makes it one;
-* the ACL / firewall feature has no `default_action` (none is ever assumed);
+* the ACL / firewall feature has no `default_action` (none is ever assumed), unless it is off (`enabled: false`): then it filters nothing and needs none;
 * rows exist but no feature owns them (rows of `communication_matrix` without a `policy`, of `nat_rules` without `services.nat`);
 * a row has an error: a bad cell, an `ingress`, `egress`, `network-interface` or `filter-group` that is no interface, zone or group of the device, a missing or wrong id, or `DENY_REDIRECT` without a physical port in `egress`;
 * an id is used twice in the model;
@@ -104,6 +104,8 @@ The export is refused while any of these holds (each is listed in the dialog, an
 * an inspection's `block` list or a Security gateway's transfer `rules` are written: they act as policy and have no rows, so the file cannot carry them.
 
 Everything else that cannot be written only goes to `not_represented`: a row with an empty field that should be filled in (`not evaluated`, or `not simulated` for a NAT row), host bits in a prefix, router advertisements, route policy lists, protocols the model defines itself, the parameters of an OpenVPN, Wi-Fi, virtualization and application instances, DNS names, management interfaces, port pairs, and every secret that is set.
+
+A security function that says nothing is named there too, so that the file never reads like plain ports: a Domain separation without an implementation or without transfer rules (`services.separation`), an Inspection without a block list (`services.inspection`) and a firewall without a policy (`policy`).
 
 ## Features, ids and disabled
 
