@@ -132,3 +132,25 @@ test('the checks and the simulation read the new types: secure-off once per devi
   assert.equal(cfg.get('iface:d1:e0').get('proxy-arp').value, 'on');
   assert.equal(cfg.get('dev:d1').get('ecmp-max').value, 2);
 });
+
+test('a firewall changed to a VPN gateway or a load balancer keeps its Layer 3 hardening: no error, nothing left over, one undo', () => {
+  const { ModelDoc } = load('editor/document.js');
+  const text = `netatlas: 1
+title: t
+devices:
+  - id: d1
+    type: firewall
+    settings: {management: {telnet: false}, security: {ip_options: drop, proxy_arp: false}, l3: {ecmp_max_paths: 2}}
+    interfaces:
+      - {id: e0, ip: 10.0.0.1/24, settings: {security: {urpf: strict}}}
+`;
+  for (const type of ['vpn_gateway', 'load_balancer']) {
+    const doc = ModelDoc.fromText(text, 't.yaml', 'file').doc;
+    doc.applyDeviceModel(0, 'type', type);
+    assert.deepEqual(doc.result.errors.filter((e) => /settings|apply|managed/.test(e.message)).map((e) => e.message), [], type);
+    assert.deepEqual(doc.leftovers(0).filter((x) => /settings|profiles|users/.test(x.id)), [], type);
+    assert.equal(K.settingsClass({ type }), 'appliance_l3');
+    doc.undo();
+    assert.equal(doc.exportText(), text, type);
+  }
+});

@@ -11939,10 +11939,12 @@ exports.MAC_AGING_DEFAULT = 300;
 __defs["model/settings-catalog"] = function (module, exports) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.detailsOf = exports.offOf = exports.isToggle = exports.isSecretRef = exports.SECRET_SCHEMES = exports.AUTH_METHODS = exports.BUILTIN_ROLES = exports.PERMISSION_IDS = exports.PERMISSIONS = exports.catalogSetting = exports.SETTINGS = exports.VENDOR_KEY = exports.SETTING_ID = exports.SETTINGS_LIMITS = exports.GROUPS = exports.CATEGORIES = exports.CLASS_LABEL = exports.SETTINGS_CLASSES = void 0;
+exports.detailsOf = exports.offOf = exports.isToggle = exports.isSecretRef = exports.SECRET_SCHEMES = exports.AUTH_METHODS = exports.BUILTIN_ROLES = exports.PERMISSION_IDS = exports.PERMISSIONS = exports.catalogSetting = exports.SETTINGS = exports.VENDOR_KEY = exports.SETTING_ID = exports.SETTINGS_LIMITS = exports.GROUPS = exports.CATEGORIES = exports.SETTINGS_TYPES_TEXT = exports.CLASS_LABEL = exports.SETTINGS_CLASSES = void 0;
 exports.settingGroup = settingGroup;
 exports.roleOf = roleOf;
 exports.settingsClass = settingsClass;
+exports.portHoldsSettings = portHoldsSettings;
+exports.settingsDeviceText = settingsDeviceText;
 exports.applicable = applicable;
 exports.textProblems = textProblems;
 exports.parseVlanRange = parseVlanRange;
@@ -11963,11 +11965,16 @@ exports.gateOf = gateOf;
 exports.coverage = coverage;
 exports.settingsTableMarkdown = settingsTableMarkdown;
 const capabilities_1 = __req("model/capabilities");
+const device_types_1 = __req("model/device-types");
 const ip_1 = __req("model/ip");
 const ruleset_1 = __req("model/ruleset");
 const secret_ref_1 = __req("model/secret-ref");
-exports.SETTINGS_CLASSES = ['l2switch', 'l3switch', 'router', 'firewall'];
-exports.CLASS_LABEL = { l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router', firewall: 'Firewall' };
+exports.SETTINGS_CLASSES = ['l2switch', 'l3switch', 'router', 'firewall', 'appliance_l3', 'appliance'];
+exports.CLASS_LABEL = {
+l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router', firewall: 'Firewall',
+appliance_l3: 'VPN gateway / load balancer', appliance: 'Security appliance / access point',
+};
+exports.SETTINGS_TYPES_TEXT = 'routers, switches, firewalls, VPN gateways, load balancers, access points, IDS/IPS and Security gateways';
 exports.CATEGORIES = [
 { id: 'system', label: 'System' },
 { id: 'management', label: 'Management' },
@@ -12022,7 +12029,7 @@ vendorHints: 32,
 exports.SETTING_ID = /^[a-z][a-z0-9_]{0,40}(\.[a-z][a-z0-9_]{0,40}){1,3}$/;
 exports.VENDOR_KEY = /^x-[a-z0-9][a-z0-9-]{0,31}$/;
 const ALL = exports.SETTINGS_CLASSES;
-const L3 = ['l3switch', 'router', 'firewall'];
+const L3 = ['l3switch', 'router', 'firewall', 'appliance_l3'];
 const ROUTING = ['l3switch', 'router'];
 const SW = ['l2switch', 'l3switch'];
 const B = { kind: 'bool' };
@@ -12193,6 +12200,14 @@ return { id: c.id, label: c.label || c.id, meaning: c.description || (base ? `${
 exports.AUTH_METHODS = ['password', 'ssh-key', 'aaa'];
 function settingsClass(dev) {
 return (0, capabilities_1.capabilities)(dev).settingsClass;
+}
+function portHoldsSettings(dev, port) {
+const c = (0, capabilities_1.capabilities)(dev);
+return c.settingsClass !== null && (c.settingsPorts === 'all' || (dev.management || []).indexOf(port) >= 0);
+}
+function settingsDeviceText(dev) {
+const cls = settingsClass(dev);
+return `${cls === 'l2switch' || cls === 'l3switch' ? exports.CLASS_LABEL[cls] : (0, device_types_1.deviceTypeInText)(dev.type)} ${dev.id}`;
 }
 function applicable(cls, scope) {
 if (!cls)
@@ -12455,8 +12470,9 @@ if (!d || d.home || d.applies.indexOf(cls) < 0)
 return false;
 return port === undefined && !defaults ? d.scope !== 'interface' : d.scope === 'interface';
 };
+const holds = port === undefined || portHoldsSettings(dev, port);
 const take = (vals, origin) => {
-if (vals)
+if (vals && holds)
 for (const [id, v] of vals)
 if (want(id))
 out.set(id, { value: v, origin });
@@ -12581,11 +12597,13 @@ const cls = settingsClass(dev);
 if (!cls)
 return [];
 const own = effectiveSettings(model, dev);
-const ports = dev.interfaces.map((i) => effectiveSettings(model, dev, i.id));
+const held = dev.interfaces.filter((i) => portHoldsSettings(dev, i.id));
+const noPort = !held.length && (0, capabilities_1.capabilities)(dev).settingsPorts === 'management';
+const ports = held.map((i) => effectiveSettings(model, dev, i.id));
 const devLook = lookupFor(model, dev);
-const portLooks = dev.interfaces.map((i) => lookupFor(model, dev, i.id));
+const portLooks = held.map((i) => lookupFor(model, dev, i.id));
 const impliedOn = (s, l) => toggleState(s, l).implied;
-const na = (s) => (s.scope === 'interface' ? portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls)) : ruledOut(s, devLook, cls));
+const na = (s) => (s.scope === 'interface' ? noPort || (portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls))) : ruledOut(s, devLook, cls));
 const out = [];
 for (const c of exports.CATEGORIES) {
 const defs = applicable(cls).filter((s) => s.category === c.id && !(c.id === 'system' && s.home) && c.id !== 'interface' && !na(s));
@@ -12620,7 +12638,7 @@ return t.kind;
 };
 const esc = (s) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const head = '| id | scope | applies to | value | meaning | example | simulated |\n|---|---|---|---|---|---|---|';
-const rows = exports.SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.map((c) => exports.CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
+const rows = exports.SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.length === exports.SETTINGS_CLASSES.length ? 'every class' : s.applies.map((c) => exports.CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
 return [head].concat(rows).join('\n');
 }
 
@@ -12666,6 +12684,7 @@ loadBalancing: false,
 needsPortPairs: false,
 managementInterfaces: false,
 settingsClass: null,
+settingsPorts: 'all',
 firewallPolicy: false,
 inspection: false,
 monitoring: false,
@@ -12704,13 +12723,13 @@ return mode === 'transparent'
 ? { l2Forward: true, l2Transit: true, policy: true, firewallPolicy: true, managementInterfaces: true, ipStack: true, routingTable: true, settingsClass: 'firewall' }
 : { ...ROUTER, policy: true, firewallPolicy: true, managementInterfaces: true, settingsClass: 'firewall' };
 case 'access_point':
-return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true };
+return { l2Forward: true, l2Transit: true, wirelessAccess: true, ipStack: true, routingTable: true, settingsClass: 'appliance' };
 case 'load_balancer':
-return { ...ROUTER, sessionBreak: true, loadBalancing: true };
+return { ...ROUTER, sessionBreak: true, loadBalancing: true, settingsClass: 'appliance_l3' };
 case 'ids_ips':
-return mode === 'passive' ? { passiveCopy: true, inspection: true, managementInterfaces: true } : { inline: true, l2Transit: true, needsPortPairs: true, inspection: true, managementInterfaces: true };
+return { ...(mode === 'passive' ? { passiveCopy: true } : { inline: true, l2Transit: true, needsPortPairs: true }), inspection: true, managementInterfaces: true, settingsClass: 'appliance', settingsPorts: 'management' };
 case 'vpn_gateway':
-return { ...ROUTER, vpnTermination: true, vpnOnlyTransit: true };
+return { ...ROUTER, vpnTermination: true, vpnOnlyTransit: true, settingsClass: 'appliance_l3' };
 case 'security_gateway':
 return separationCaps(d);
 case 'host':
@@ -12732,7 +12751,7 @@ return {};
 }
 function separationCaps(d) {
 const impl = d.separation && d.separation.implementation;
-const base = { securityGateway: true, policy: true, managementInterfaces: true, ipStack: true };
+const base = { securityGateway: true, policy: true, managementInterfaces: true, ipStack: true, settingsClass: 'appliance', settingsPorts: 'management' };
 if (impl === 'filtering_bridge')
 return { ...base, separation: impl, l2Forward: true, l2Transit: true, routingTable: true };
 if (impl === 'filtering_router')
@@ -38045,6 +38064,7 @@ __defs["analysis/checks-settings"] = function (module, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SETTINGS_CHECKS = void 0;
 exports.configured = configured;
+const capabilities_1 = __req("model/capabilities");
 const derive_1 = __req("model/derive");
 const order_1 = __req("model/order");
 const ip_1 = __req("model/ip");
@@ -38121,6 +38141,8 @@ run(model, emit) {
 for (const d of model.devices) {
 if (!configured(d) || !(0, types_1.deviceInterfaces)(d).some((i) => !!i.vrf))
 continue;
+if ((0, capabilities_1.capabilities)(d).settingsPorts === 'management' && d.management.length)
+continue;
 const eff = (0, settings_catalog_1.effectiveSettings)(model, sd(d));
 const remote = ['management.ssh', 'management.https', 'management.http', 'management.telnet'].some((id) => {
 const v = eff.get(id);
@@ -38191,7 +38213,7 @@ if (!configured(d))
 continue;
 const dev = sd(d);
 const look = (0, settings_catalog_1.lookupFor)(sm(model), dev);
-const ports = d.interfaces.map((i) => (0, settings_catalog_1.effectiveSettings)(sm(model), dev, i.id));
+const ports = d.interfaces.filter((i) => (0, settings_catalog_1.portHoldsSettings)(d, i.id)).map((i) => (0, settings_catalog_1.effectiveSettings)(sm(model), dev, i.id));
 const open = (0, settings_catalog_1.applicable)((0, settings_catalog_1.settingsClass)(d)).filter((s) => s.secureOff && (s.scope === 'interface' ? ports.length > 0 && ports.some((p) => !p.has(s.id)) : look(s.id) === undefined));
 if (open.length)
 emit({ message: `${d.id} does not state ${open.map((s) => s.label).join(', ')}: the device’s own default decides, and it can be on. Write them off, or list a hardening profile`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'settings' } });
@@ -43664,7 +43686,11 @@ const what = `${dev.id}:${iface.id}`;
 const pn = (0, reader_1.get)(m, 'profiles');
 const sn = (0, reader_1.get)(m, 'settings');
 if (!cls && (!(0, reader_1.isNull)(pn) || !(0, reader_1.isNull)(sn))) {
-c.error((pn || sn), path + '.settings', dev.unmanaged ? `${dev.id} is an unmanaged switch: it has no configuration — delete its ports' profiles and settings` : `${dev.id} is no router, switch or firewall: the settings catalog applies to those only`);
+c.error((pn || sn), path + '.settings', dev.unmanaged ? `${dev.id} is an unmanaged switch: it has no configuration — delete its ports' profiles and settings` : `${dev.id} is no managed network device: port profiles and settings are for ${settings_catalog_1.SETTINGS_TYPES_TEXT} only`);
+return;
+}
+if (cls && !(0, settings_catalog_1.portHoldsSettings)(dev, iface.id) && (!(0, reader_1.isNull)(pn) || !(0, reader_1.isNull)(sn))) {
+c.error(((0, reader_1.isNull)(sn) ? pn : sn), path + ((0, reader_1.isNull)(sn) ? '.profiles' : '.settings'), `${what} is not a management interface of ${dev.id}: only ${dev.type === 'ids_ips' ? 'an IDS/IPS' : 'a Security gateway'}’s management interfaces hold port settings and port profiles — delete them, or list "${iface.id}" under "management"`);
 return;
 }
 const profiles = idList(r, c, pn, path + '.profiles', (id) => model.portProfiles.some((p) => p.id === id), 'port profile', settings_catalog_1.SETTINGS_LIMITS.profilesPerObject);
@@ -43694,13 +43720,13 @@ const sn = (0, reader_1.get)(n, 'settings');
 const un = (0, reader_1.get)(n, 'users');
 if (!cls) {
 if (!(0, reader_1.isNull)(pn) || !(0, reader_1.isNull)(sn) || !(0, reader_1.isNull)(un))
-c.error((pn || sn || un), path, dev.unmanaged ? `${id} is an unmanaged switch: it has no configuration — delete its profiles, settings and users` : `${id} is no router, switch or firewall: profiles, settings and users apply to those only`);
+c.error((pn || sn || un), path, dev.unmanaged ? `${id} is an unmanaged switch: it has no configuration — delete its profiles, settings and users` : `${id} is no managed network device: profiles, settings and users are for ${settings_catalog_1.SETTINGS_TYPES_TEXT} only`);
 }
 else {
 const profiles = idList(r, c, pn, path + '.profiles', (x) => model.configProfiles.some((p) => p.id === x), 'device profile', settings_catalog_1.SETTINGS_LIMITS.profilesPerObject);
 if (profiles)
 dev.profiles = profiles;
-const vals = readValues(r, c, sn, path + '.settings', { scopes: ['device', 'vlan', 'interface'], cls, what: `${settings_catalog_1.CLASS_LABEL[cls].toLowerCase().replace('layer', 'Layer')} ${id}`, homes: false }, model.customSettings);
+const vals = readValues(r, c, sn, path + '.settings', { scopes: ['device', 'vlan', 'interface'], cls, what: (0, settings_catalog_1.settingsDeviceText)(dev), homes: false }, model.customSettings);
 if (vals)
 dev.settings = vals;
 const users = readUsers(r, c, un, path + '.users', roleKnown);
@@ -43747,6 +43773,9 @@ c.error(at, path + '.settings', `management.interface: "${String(mi.value)}" is 
 const ls = eff.get('logging.source_interface');
 if (ls && !(0, types_1.deviceInterfaces)(dev).some((x) => x.id === ls.value))
 c.error(at, path + '.settings', `logging.source_interface: "${String(ls.value)}" is no interface of ${dev.id}`);
+for (const [id, v] of [['management.interface', mi], ['logging.source_interface', ls]])
+if (v && (0, types_1.deviceInterfaces)(dev).some((x) => x.id === v.value) && !(0, settings_catalog_1.portHoldsSettings)(dev, String(v.value)))
+c.warn(at, path + '.settings', `${id}: ${dev.id}:${String(v.value)} is not a management interface: management traffic would use a port of the data path — choose one listed under "management"`);
 const count = (id) => {
 const v = eff.get(id);
 return v && Array.isArray(v.value) ? v.value.length : 0;
@@ -43790,8 +43819,8 @@ continue;
 const far = link.a.device === dev.id && link.a.iface === iface.id ? link.b.device : link.a.device;
 const fd = model.index.devices.get(far);
 const fc = fd ? (0, settings_catalog_1.settingsClass)(fd) : null;
-if (fc)
-c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${settings_catalog_1.CLASS_LABEL[fc].toLowerCase().replace('layer', 'Layer')} ${far}: an uplink is no edge port`);
+if (fd && fc && fc !== 'appliance' && fc !== 'appliance_l3')
+c.warn(at, path + '.settings', `${dev.id}:${iface.id} has PortFast (${pf.origin.kind === 'port-profile' ? 'port profile ' + pf.origin.profile : pf.origin.kind === 'profile' ? 'profile ' + pf.origin.profile : 'set here'}) but is cabled to the ${(0, settings_catalog_1.settingsDeviceText)(fd)}: an uplink is no edge port`);
 }
 }
 function checkRelationSecrets(r, c, top, model) {
@@ -47468,7 +47497,7 @@ if (d.unmanaged && (0, capabilities_1.unmanagedOption)(d.type))
 return 'Ports';
 if (c.inspection || c.needsPortPairs || behaviour === 'equipment')
 return 'Ports';
-const vlans = c.switchFeatures || (c.settingsClass !== null && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
+const vlans = c.switchFeatures || (c.settingsClass !== null && c.settingsClass !== 'appliance_l3' && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
 return vlans ? 'Interfaces & VLANs' : 'Interfaces';
 }
 function policyTitle(d) {
@@ -49890,8 +49919,8 @@ figures: [['ruleset-editor', 'The communication matrix of edge1 in edge-router.y
 id: 'device-settings',
 title: 'Configure devices: settings, profiles, roles and users',
 steps: [
-'Select a device and open its **Configuration** category in the **Edit** tab. Its settings are in groups (System, Remote access, Users & authentication, Monitoring, Switching, Routing & IP security, Custom), all headers in view with what is on in each; **Search settings…** looks in every group. Only the settings that suit the device’s kind are listed. Each row says where its value comes from: **Set here** (the device itself), **Inherited** (named with the profile it comes from) or **Not stated**. Nothing is filled in for you: a setting you never state stays *not stated*, which is not the same as off.',
-'A physical port’s card has its own **Configuration** card for the settings of one port (PortFast, BPDU guard, port security, storm control …). The order, weakest first: the device’s profiles, the device, the port’s profiles, the port. Each card has a list of **Profiles**: add a profile, move one with **↑** and **↓** (a later profile wins over an earlier one) or remove it with **×**.',
+'Select a router, switch, firewall, VPN gateway, load balancer, Security gateway, IDS/IPS or access point and open its **Configuration** category in the **Edit** tab. A VPN gateway and a load balancer have the settings a firewall has; a Security gateway, an IDS/IPS and an access point have the management ones only. Its settings are in groups (System, Remote access, Users & authentication, Monitoring, Switching, Routing & IP security, Custom), all headers in view with what is on in each; **Search settings…** looks in every group. Only the settings that suit the device’s kind are listed. Each row says where its value comes from: **Set here** (the device itself), **Inherited** (named with the profile it comes from) or **Not stated**. Nothing is filled in for you: a setting you never state stays *not stated*, which is not the same as off.',
+'A physical port’s card has its own **Configuration** card for the settings of one port (PortFast, BPDU guard, port security, storm control …). On an IDS/IPS and a Security gateway only the management interfaces have it: the other ports are inspected or domain ports. The order, weakest first: the device’s profiles, the device, the port’s profiles, the port. Each card has a list of **Profiles**: add a profile, move one with **↑** and **↓** (a later profile wins over an earlier one) or remove it with **×**.',
 '**Find → Device configuration → Profiles…** (also **Profiles…** under the profile list of a device’s **Configuration** card) lists the model’s device profiles and port profiles, what each one sets and which devices or ports use it. **Add profile ▾** starts an empty one or copies a starter (Hardening, Campus access switch, Core router, User port, Uplink, AP port, Server port): a starter states no addresses, VLAN numbers, names or secrets, and is a starting point to review, not a claim of compliance. Each profile has **Edit settings**, **Apply…**, **Duplicate**, **Rename** and **Delete**. **Delete** names the devices and ports that lose the profile and asks first.',
 '**Apply…** on a profile lists the devices (or ports) it fits as tick boxes, and shows for each one what changes before anything is written. It adds the profile to the ones you tick; it never changes a value they state themselves.',
 '**Edit several ports…** also has **Port profile**: pick the ports, choose the profile, check the preview and press **Apply**. It appears once the model has port profiles.',

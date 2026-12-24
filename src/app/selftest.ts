@@ -70,7 +70,7 @@ import { cableParts } from './selftest/cable-parts';
 import { cableSplit } from './selftest/cable-split';
 import { bulkProfile, compareView, coverageView, profilesView, rolesView } from './selftest/profiles-view';
 import { vpnCardSection } from './selftest/vpn-card';
-import { bindingInput, configCard, configCardPort } from './selftest/config-card';
+import { bindingInput, configCard, configCardPort, configTypes } from './selftest/config-card';
 import { rulesetEditor, rulesetEditorModel, rulesetEditorSwitch, rulesetEditorHosts } from './selftest/ruleset-editor';
 import { rulesetHostlist } from './selftest/ruleset-hostlist';
 import { equipment } from './selftest/equipment';
@@ -169,6 +169,7 @@ export const SECTIONS: Section[] = [
   { name: 'vpn-card', model: 'edge-router.yaml', run: vpnCardSection },
   { name: 'config-card-port', model: 'edge-router.yaml', run: configCardPort },
   { name: 'binding-input', model: null, run: bindingInput },
+  { name: 'config-types', model: null, run: configTypes },
   { name: 'profiles-view', model: 'edge-router.yaml', run: profilesView },
   { name: 'bulk-profile', model: 'edge-router.yaml', run: bulkProfile },
   { name: 'coverage-view', model: 'consistency-checks.yaml', run: coverageView },
