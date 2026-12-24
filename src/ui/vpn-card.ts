@@ -10,6 +10,7 @@
  */
 import { SECRET_REF_HINT, isSecretRef } from '../model/secret-ref';
 import { VPN_OPERATIONS, VPN_TECHNOLOGIES } from '../model/types';
+import type { VpnFill } from '../analysis/vpn-fill';
 import { VPN_BLOCKS, VPN_BLOCK_LABEL, VpnBlock, VpnParam, WIREGUARD_PARAMS, isAead, vpnPeerParams } from '../model/vpn-params';
 
 type Path = Array<string | number>;
@@ -33,6 +34,10 @@ export interface VpnCardHost {
   field(label: string, control: HTMLElement, p: Path, help: string): HTMLElement;
   /** the problems at a path that no field shows (a block's own) */
   issues(p: Path): HTMLElement[];
+  /** the prefixes the model says for a peer (its index), or why it says none; null: no model to ask */
+  fill(k: number): VpnFill | null;
+  /** write them (the peer's path and index): one undo step */
+  applyFill(peer: Path, k: number): void;
   /** did the person open this fold? (`data-card`, Editor.onToggle) */
   isOpen(card: string): boolean;
 }
@@ -127,6 +132,28 @@ function applies(h: VpnCardHost, pp: Path, b: VpnBlock, key: string): boolean {
   return true;
 }
 
+/**
+ * "Fill from the model": the prefixes both gateways' protected networks give this peer. Not with a tunnel interface (it
+ * has no prefixes to fill) nor before the other end is written; without an answer the reason stands in its place. Lists
+ * that hold something else are named on the button: it replaces them.
+ */
+function fillRow(h: VpnCardHost, pp: Path, k: number, b: VpnBlock): HTMLElement | null {
+  const d = h.d;
+  if (b === 'ipsec' && h.has(pp.concat('tunnel'))) return null;
+  if (!h.has(pp.concat(b === 'wireguard' ? 'endpoint' : 'remote'))) return null;
+  const f = h.fill(k);
+  if (!f) return null;
+  if ('why' in f) return el(d, 'p', { class: 'help small', 'data-vpn-fill': 'none' }, [`Prefixes from the model: ${f.why}`]);
+  const label = (key: string): string => (vpnPeerParams(b).find((x) => x.key === key) || { label: key }).label;
+  const todo = f.values.filter((x) => x.now !== 'same');
+  const over = todo.filter((x) => x.now === 'other').map((x) => label(x.key));
+  const btn = el(d, 'button', { type: 'button', class: 'mini', 'data-vpn-fill': todo.length ? 'ready' : 'same' }, [over.length ? `Replace ${over.join(' and ')} from the model` : 'Fill from the model']) as HTMLButtonElement;
+  btn.disabled = !todo.length;
+  btn.addEventListener('click', () => h.applyFill(pp, k));
+  const says = todo.length ? todo.map((x) => `${label(x.key)}: ${x.prefixes.join(', ')} (protected by ${x.from})`).join('; ') : `Already as the model says (peer ${f.peer}).`;
+  return el(d, 'div', { class: 'field vpn-fill' }, [btn, el(d, 'p', { class: 'help small' }, [says])]);
+}
+
 function peerCard(h: VpnCardHost, list: Path, k: number, b: VpnBlock, o: VpnCardOptions): HTMLElement {
   const d = h.d;
   const pp = list.concat(k);
@@ -142,6 +169,7 @@ function peerCard(h: VpnCardHost, list: Path, k: number, b: VpnBlock, o: VpnCard
     ...vpnPeerParams(b)
       .filter((x) => applies(h, pp, b, x.key))
       .map((x) => paramField(h, pp.concat(x.key), order, x, o)),
+    fillRow(h, pp, k, b),
   ]);
   if (h.isOpen(J(pp)) || card.querySelector('.field-err:not([hidden]), .field.invalid')) card.setAttribute('open', '');
   return card;
