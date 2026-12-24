@@ -12,6 +12,10 @@
  *  read-only `legend` sheet from the legend texts, the monospaced font where
  *  the contract says `mono`, optional columns with a lighter header.
  *
+ *  A communication matrix exported with its rows' connection states also has
+ *  the read-only `connection` column before it (CONNECTION_COLUMN): what the
+ *  editor's mark says, for the reader. Import ignores it, whatever it holds.
+ *
  *  Import: the header mapped to contract ids (exact; the variant spellings
  *  of `bandwith` and `max-latency` mapped and reported), in any order. A
  *  workbook's header is row 1 (the old layout) or row 2 under a row 1 that
@@ -42,7 +46,18 @@ export interface RulesetExport {
   rows: RulesetRow[];
   /** a selection: the number of rows the ruleset has */
   selectionOf?: number;
+  /** a communication matrix: what each row's connection mark says, by row id (connectionText); the export then has the `connection` column */
+  connections?: ReadonlyMap<string, string>;
 }
+
+/** The read-only column of a communication matrix that says whether a row's traffic is modelled. */
+export const CONNECTION_COLUMN = 'connection';
+
+/** What the connection column is, for its header note and the Legend sheet. */
+export const CONNECTION_NOTE = 'Read-only: whether the model has a connection for this row, as the mark in NetAtlas shows it at export. Import ignores this column.';
+
+/** Has an export the connection column? */
+const withConnection = (e: RulesetExport): boolean => e.kind === 'communication_matrix' && !!e.connections;
 
 /** A device's ruleset as an export (Device.commMatrix / natRules, as written, in order). `only`: the row ids of a selection (in the device's order). */
 export function rulesetExportOf(dev: Device, kind: RulesetKind, only?: readonly string[]): RulesetExport {
@@ -56,6 +71,7 @@ export function rulesetExportOf(dev: Device, kind: RulesetKind, only?: readonly 
 export function rulesetTable(e: RulesetExport): { header: string[]; rows: string[][] } | { error: string } {
   const cols = COLUMNS[e.kind];
   const header = cols.map((c) => c.id);
+  if (withConnection(e)) header.push(CONNECTION_COLUMN);
   header.push(
     scopeHeader(e.selectionOf === undefined ? { scope: 'full', device: e.device, ruleset: e.kind } : { scope: 'selection', device: e.device, ruleset: e.kind, count: e.rows.length, total: e.selectionOf }),
   );
@@ -65,6 +81,7 @@ export function rulesetTable(e: RulesetExport): { header: string[]; rows: string
     if (!r.id) return { error: `Row ${k + 1} of ${e.device}'s ${e.kind} has no id: assign the missing ids first.` };
     if (e.rows.findIndex((x) => x.id === r.id) !== k) return { error: `The id ${r.id} is used twice in ${e.device}'s ${e.kind}: assign new ids first.` };
     const line = cols.map((c) => (r[c.id] === undefined ? '' : String(r[c.id])));
+    if (withConnection(e)) line.push((e.connections as ReadonlyMap<string, string>).get(r.id) || '');
     line.push(idCell(r.id, rowHash(rowCanonical(e.kind, r))));
     rows.push(line);
   }
@@ -76,7 +93,7 @@ export function rulesetCsv(e: RulesetExport): { text: string; notRoundTripping: 
   const t = rulesetTable(e);
   if ('error' in t) return t;
   const bad: Array<{ row: number; column: string }> = [];
-  t.rows.forEach((r, k) => r.forEach((v, c) => !csvRoundTrips(v) && bad.push({ row: k + 1, column: t.header[c] })));
+  t.rows.forEach((r, k) => r.forEach((v, c) => t.header[c] !== CONNECTION_COLUMN && !csvRoundTrips(v) && bad.push({ row: k + 1, column: t.header[c] })));
   return { text: csvFile(t.header, t.rows), notRoundTripping: bad };
 }
 
@@ -280,13 +297,15 @@ export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {})
       ...(c.kind === 'enum' ? { listName: definesName(c.id), prompt: listPrompt(c) } : {}),
     };
   });
+  const conn = withConnection(e);
+  if (conn) columns.push({ header: CONNECTION_COLUMN, note: CONNECTION_NOTE, width: 30, optional: true });
   columns.push({ header: t.header[t.header.length - 1], note: ID_NOTE, mono: true, width: 24 });
-  // the rows' cells in the sheet's order (rulesetTable gives the contract's, then the id)
-  const order = cols.map((c) => contract.indexOf(c)).concat([contract.length]);
+  // the rows' cells in the sheet's order (rulesetTable gives the contract's, then the connection, then the id)
+  const order = cols.map((c) => contract.indexOf(c)).concat(conn ? [contract.length, contract.length + 1] : [contract.length]);
   const rows = t.rows.map((r) => order.map((k) => r[k]));
   const band: BandCell[] = [];
   for (const g of COLUMN_GROUPS[kind]) band.push({ from: band.length ? band[band.length - 1].to + 1 : 0, to: (band.length ? band[band.length - 1].to + 1 : 0) + g.columns.length - 1, text: g.label, tone: g.tone });
-  band.push({ from: cols.length, to: cols.length, text: ID_BAND, tone: 5 });
+  band.push({ from: cols.length, to: cols.length + (conn ? 1 : 0), text: ID_BAND, tone: 5 });
   const macro = opts.vbaSource !== undefined;
   const data: SheetSpec = {
     name: kind,
@@ -312,6 +331,7 @@ export function rulesetXlsx(e: RulesetExport, opts: { vbaSource?: string } = {})
   };
   const names = enums.map((c, i) => ({ name: definesName(c.id), ref: `${N.defines}!$${colName(i)}$2:$${colName(i)}$${(c.values as readonly string[]).length + 1}` }));
   const legendRows = contract.map((c) => [c.id, c.legend.meaning, c.legend.values, c.legend.empty, LEGEND_EXAMPLES[kind][c.id] || '']);
+  if (conn) legendRows.push([CONNECTION_COLUMN, CONNECTION_NOTE, 'modelled, automatic, not modelled, or empty', 'not a connection (a subnet, ANY, a row that refuses the traffic)', 'modelled: web-db']);
   legendRows.push([ID_COLUMN, ID_NOTE, '<id>@<8 hex digits>, or empty', 'a new row (NetAtlas gives it an id)', 'cm-12@3fa9c2d1']);
   const legend: SheetSpec = {
     name: N.legend,
@@ -368,14 +388,18 @@ export interface ImportedTable {
 
 type Fail = { error: string };
 
-const knownHeader = (kind: RulesetKind) => (h: string): boolean => COLUMNS[kind].some((c) => c.id === h) || HEADER_VARIANTS[asciiLower(h)] !== undefined || isIdHeader(h) || h.trim() === ID_ALIAS;
+const knownHeader = (kind: RulesetKind) => (h: string): boolean => COLUMNS[kind].some((c) => c.id === h) || HEADER_VARIANTS[asciiLower(h)] !== undefined || isIdHeader(h) || h.trim() === ID_ALIAS || isConnectionHeader(kind, h);
+
+/** Is a header cell the read-only connection column of a communication matrix? */
+const isConnectionHeader = (kind: RulesetKind, h: string): boolean => kind === 'communication_matrix' && h.trim() === CONNECTION_COLUMN;
 
 /** The contract column of each header cell (or the id column), or why the header is refused. */
-function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | null>; idAt: number; alias: boolean; mapped: string[] } | Fail {
+function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | null>; idAt: number; alias: boolean; ignored: ReadonlySet<number>; mapped: string[] } | Fail {
   const ids = COLUMNS[kind].map((c) => c.id);
   const cols: Array<string | null> = [];
   const seen = new Set<string>();
   const mapped: string[] = [];
+  const ignored = new Set<number>();
   let idAt = -1;
   let alias = false;
   for (let i = 0; i < header.length; i++) {
@@ -386,6 +410,11 @@ function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | 
       if (idAt >= 0) return { error: mine === alias ? `The header has two "${h}" columns.` : `The header has both "${ID_COLUMN}" and "${ID_ALIAS}": keep one of them (Export writes "${ID_COLUMN}").` };
       idAt = i;
       alias = mine;
+      cols.push(null);
+      continue;
+    }
+    if (isConnectionHeader(kind, h)) {
+      ignored.add(i);
       cols.push(null);
       continue;
     }
@@ -403,7 +432,7 @@ function mapHeader(kind: RulesetKind, header: string[]): { cols: Array<string | 
   }
   const missing = ids.filter((x) => !seen.has(x));
   if (missing.length) return { error: `The header lacks ${missing.length === 1 ? 'the column' : 'the columns'} ${missing.join(', ')}.` };
-  return { cols, idAt, alias, mapped };
+  return { cols, idAt, alias, ignored, mapped };
 }
 
 const PROBLEM_TEXT: { [k: string]: string } = {
@@ -423,7 +452,8 @@ function importTable(kind: RulesetKind, header: string[], body: Array<Array<stri
   if (scope && 'ruleset' in scope && scope.ruleset !== kind) return { error: `The file holds ${RULESET_NAME[scope.ruleset as RulesetKind] || scope.ruleset}, not ${RULESET_NAME[kind]}.` };
   const out: ImportedTable = { kind, scope, rows: [], mapped: m.mapped, blank: 0 };
   for (let k = 0; k < body.length; k++) {
-    const cells = body[k];
+    // (the read-only connection column is dropped before anything looks at it: a row with nothing else is blank)
+    const cells = m.ignored.size ? body[k].map((c, i) => (m.ignored.has(i) ? null : c)) : body[k];
     if (cells.every((c) => c === null || c === undefined || (typeof c === 'string' ? c.trim() === '' : 'text' in c && c.text.trim() === ''))) {
       out.blank++;
       continue;
@@ -432,6 +462,7 @@ function importTable(kind: RulesetKind, header: string[], body: Array<Array<stri
     const problems: RowProblem[] = [];
     let id: IdCellRead | null = m.idAt >= 0 ? { blank: true } : null;
     for (let c = 0; c < m.cols.length; c++) {
+      if (m.ignored.has(c)) continue;
       const v = cells[c];
       if (v !== null && v !== undefined && typeof v !== 'string' && 'problem' in v) {
         problems.push({ column: m.cols[c] || ID_COLUMN, value: '', expected: 'a value', message: `${cellRef(lines[k] - 1, c)} holds ${PROBLEM_TEXT[v.problem]}.`, severity: 'error' });
