@@ -65,7 +65,7 @@ import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } f
 import { exportBoxes } from '../diagram/networks-box';
 import { DRAWIO_MIME, DrawioModelResult, drawioModelFile } from '../diagram/drawio';
 import { Session, View } from '../diagram/session';
-import { SelectionContext, attachedRefs, search, selectionContext, splitRef } from '../model/queries';
+import { SelectionContext, attachedRefs, refExists, search, selectionContext, splitRef } from '../model/queries';
 import { sortedByName } from '../model/order';
 import { lookupProtocol, normalizeProtocol } from '../model/protocols';
 import { hostOf, isGuest, machineOf } from '../model/virtual';
@@ -99,6 +99,7 @@ import { modelFingerprint } from '../model/fingerprint';
 import { ContextBarState } from './analysis-ui';
 import { FailureResult, failureRefs } from '../analysis/failure';
 import { focusWindowBody } from './focus-window';
+import { COMPARE_WINDOW, CompareModels } from './compare-models';
 import { ToolWindowOpts, ToolWindows } from './toolwindow';
 import { SimulationMode } from './simulation-mode';
 import { SimController, SimStartOptions } from './sim-controller';
@@ -211,6 +212,18 @@ export class App {
     this.an = new AnalyzeController(this.analyzeHost());
     this.ex = new ExperimentsController(this.experimentsHost());
     this.arr = new ArrangeController(this.arrangeHost());
+    this.compare = new CompareModels({
+      doc: this.doc,
+      open: () => (this.mdoc && this.session ? { result: this.mdoc.result, fileName: this.mdoc.fileName } : null),
+      appVersion: () => this.appVersion(),
+      toolWindow: () => this.toolWindow(),
+      openWindow: (o) => this.openWindow(o),
+      replaceWindowBody: (b) => this.replaceWindowBody(b),
+      dialog: (o) => this.dialog(o),
+      toast: (t) => this.toast(t),
+      has: (ref) => !!this.session && refExists(this.session.model, ref),
+      show: (ref) => this.showObject(ref),
+    });
     const tasks = this.taskHost();
     this.onoff = new OneViewTask({
       ...tasks,
@@ -4363,6 +4376,9 @@ export class App {
       case 'views':
         this.renderViews();
         break;
+      case COMPARE_WINDOW:
+        this.compare.refresh();
+        break;
     }
   }
 
@@ -4864,6 +4880,53 @@ export class App {
     this.renderOutline();
     this.updateChrome();
     return true;
+  }
+
+  // ------------------------------------------------------------ compare with another model
+
+  /** File → Compare with model…: the window and its content (ui/compare-models.ts). */
+  readonly compare: CompareModels;
+
+  /** Choose the other file (the browser's file input: the page never gets write access to it). */
+  compareWithModel(): void {
+    this.openMenu(null);
+    if (this.session) this.$<HTMLInputElement>('file-compare').click();
+  }
+
+  /** Select an object and bring it into view, in the diagram that draws it; says so when a filter or a focus hides it. */
+  private showObject(ref: string): void {
+    const s = this.session;
+    if (!s) return;
+    if (this.regionTabs) this.regionTabs.reveal('diagram');
+    const kind = splitRef(ref)[0];
+    const drawn = (): boolean => Array.prototype.some.call(this.viewport.querySelectorAll('[data-ref]'), (e: Element) => e.getAttribute('data-ref') === ref || (kind === 'relation' && e.getAttribute('data-ref') === 'hub:' + splitRef(ref)[1]));
+    const home = kind === 'link' || kind === 'interconnect' ? 'physical' : kind === 'relation' || kind === 'network' ? 'logical' : null;
+    if (!drawn() && home && s.state.view !== home) this.setView(home);
+    this.select(ref, true);
+    this.clearOfWindow(ref);
+    if (!drawn()) this.toast('It is selected, but the diagram doesn’t show it now (the view, a filter, a focus or a collapsed group).');
+  }
+
+  /** Pan (never zoom) an object out from under a floating tool window, to the middle of the largest free part of the diagram. */
+  private clearOfWindow(ref: string): void {
+    const win = this.doc.getElementById('toolwin');
+    const mark = Array.prototype.find.call(this.viewport.querySelectorAll('[data-ref]'), (e: Element) => e.getAttribute('data-ref') === ref) as Element | undefined;
+    if (!win || win.hidden || !mark) return;
+    const w = win.getBoundingClientRect();
+    const c = this.svg.getBoundingClientRect();
+    const r = mark.getBoundingClientRect();
+    if (r.right <= w.left || r.left >= w.right || r.bottom <= w.top || r.top >= w.bottom) return;
+    const free = [
+      { x: c.left, y: c.top, w: w.left - c.left, h: c.height },
+      { x: w.right, y: c.top, w: c.right - w.right, h: c.height },
+      { x: c.left, y: c.top, w: c.width, h: w.top - c.top },
+      { x: c.left, y: w.bottom, w: c.width, h: c.bottom - w.bottom },
+    ].filter((f) => f.w >= 80 && f.h >= 60);
+    if (!free.length) return;
+    const best = free.reduce((p, q) => (q.w * q.h > p.w * p.h ? q : p));
+    this.zoom.tx += best.x + best.w / 2 - (r.left + r.width / 2);
+    this.zoom.ty += best.y + best.h / 2 - (r.top + r.height / 2);
+    this.applyZoom();
   }
 
   // ------------------------------------------------------------ saved views
@@ -5580,6 +5643,12 @@ export class App {
       const f = fileInput.files && fileInput.files[0];
       if (f) void this.loadFile(f);
       fileInput.value = '';
+    });
+    const compareInput = this.$<HTMLInputElement>('file-compare');
+    compareInput.addEventListener('change', () => {
+      const f = compareInput.files && compareInput.files[0];
+      if (f) void this.compare.compareFile(f);
+      compareInput.value = '';
     });
     this.$('menu-examples').addEventListener('click', async (e) => {
       const t = (e.target as Element).closest('[data-example]');
