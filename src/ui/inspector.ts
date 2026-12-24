@@ -8119,28 +8119,26 @@ export class Editor {
       case 'layer3': {
         const box = btn as unknown as HTMLInputElement;
         const dev = doc.text(['devices', index, 'id']) || '';
-        const vm = isVm({ type: doc.text(['devices', index, 'type']) || '' });
-        const less = vm ? 'a host' : 'a Layer 2 switch';
-        // (a VM's choice is two radios, a switch's is one checkbox)
-        if (box.type === 'radio' ? box.value === 'router' : box.checked) {
+        // (a VM's choice, two radios; a switch's kind is `switch-kind`)
+        if (box.value === 'router') {
           doc.setLayer3(index, true);
-          this.host.changed(`${dev} is ${vm ? 'a virtual router or firewall' : 'a Layer 3 switch'} now.`);
+          this.host.changed(`${dev} is a virtual router or firewall now.`);
           return true;
         }
         const plan = doc.layer2Removal(index);
         if (plan.removed.length || plan.relations.length || plan.kept.length) {
           const list = (xs: string[]): HTMLElement => this.e('ul', { class: 'removal-list' }, xs.map((x) => this.e('li', {}, [x])));
           const body: Array<string | HTMLElement> = [];
-          if (plan.removed.length) body.push(`${vm ? 'A host routes nothing for others' : 'A Layer 2 switch routes nothing'}. These values are removed with its Layer 3 role (nothing is kept hidden in the model):`, list(plan.removed));
+          if (plan.removed.length) body.push('A host routes nothing for others. These values are removed with its Layer 3 role (nothing is kept hidden in the model):', list(plan.removed));
           if (plan.relations.length) body.push(`These relations need routing at ${dev}; they stay and are reported until you change them:`, list(plan.relations));
           if (plan.kept.length) body.push('These stay and are reported until you remove them:', list(plan.kept));
           body.push('You can undo this with Ctrl+Z.');
           const a = await this.host.dialog({
-            help: 'switches', title: `Make ${dev} ${less}?`,
+            title: `Make ${dev} a host?`,
             body: body as unknown as string[],
             buttons: [
               { label: 'Cancel', value: 'cancel' },
-              { label: vm ? 'Make it a host' : 'Make it Layer 2', value: 'l2', kind: 'danger' },
+              { label: 'Make it a host', value: 'l2', kind: 'danger' },
             ],
           });
           if (a !== 'l2') {
@@ -8149,7 +8147,7 @@ export class Editor {
           }
         }
         doc.setLayer3(index, false);
-        this.host.changed(`${dev} is ${less} now${plan.removed.length ? '; its Layer 3 values were removed' : ''}.`);
+        this.host.changed(`${dev} is a host now${plan.removed.length ? '; its Layer 3 values were removed' : ''}.`);
         return true;
       }
       case 'disable-service': {
