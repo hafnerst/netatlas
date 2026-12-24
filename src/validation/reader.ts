@@ -6,7 +6,7 @@
 import { Attrs, VLAN_MAX, VLAN_MIN } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
 import { MAX_DOCS, docUrlProblem } from '../model/doc-link';
-import { formerNow } from '../yaml/schema';
+import { formerOf } from '../yaml/schema';
 
 export interface Issue {
   /** error and warning: the format's rules (validate.ts); a consistency check (analysis/checks.ts) may also report info */
@@ -20,6 +20,8 @@ export interface Issue {
   node?: YNode;
   /** the key concerned, when the issue is about a key of `node` (missing / unknown key) */
   key?: string;
+  /** a kind the interface acts on: 'removed-key' (the key `key` of `node` can simply be deleted) */
+  code?: 'removed-key';
   /** set for a finding of a consistency check: its id (analysis/checks.ts) */
   check?: string;
   /** a check finding: every object it concerns, as refs ("link:x", "route:d:0" …) */
@@ -70,6 +72,7 @@ export class TooManyErrors extends Error {}
 export interface At {
   key?: string;
   line?: number;
+  code?: Issue['code'];
 }
 
 export class Ctx {
@@ -81,6 +84,7 @@ export class Ctx {
   private mk(severity: Issue['severity'], node: YNode, path: string, message: string, at: At): Issue {
     const is: Issue = { severity, line: at.line !== undefined ? at.line : node.line, path, message, node };
     if (at.key !== undefined) is.key = at.key;
+    if (at.code !== undefined) is.code = at.code;
     return is;
   }
   error(node: YNode, path: string, message: string, at: At = {}): void {
@@ -135,7 +139,7 @@ export function suggest(name: string, candidates: Iterable<string>, listIfFew = 
 }
 
 /** Where an unknown key is: the kinds of mapping that have removed keys (FORMER) or common slips (ALIASES). */
-export type KeyScope = 'top' | 'device' | 'interface' | 'group' | 'link' | 'linkEnd' | 'network' | 'relation' | 'relEndpoint' | 'policy' | 'nat';
+export type KeyScope = 'top' | 'device' | 'interface' | 'group' | 'link' | 'linkEnd' | 'network' | 'relation' | 'relEndpoint' | 'policy' | 'nat' | 'wireless_controller';
 
 /**
  * Slips with a known meaning: a key that other formats or the other sections use for what NetAtlas
@@ -229,14 +233,19 @@ export class Reader {
   }
 
   /**
-   * Unknown keys are errors. What it says instead: `where` (a place's own hints), else what replaced the key
+   * Unknown keys are errors, except a removed key that is only ignored (FORMER with severity 'warn': a warning, code `removed-key`). What it says instead: `where` (a place's own hints), else what replaced the key
    * (FORMER, for `scope`), else the key of the same meaning (ALIASES), else the closest known key.
    */
   keys(m: YMap, allowed: string[], path: string, hint = '', where: { [key: string]: string } = {}, scope?: KeyScope): void {
     m.entries.forEach((e, k) => {
       if (allowed.indexOf(k) >= 0) return;
       const own = Object.prototype.hasOwnProperty;
-      const former = scope ? formerNow(scope, 'key', k) : undefined;
+      const gone = scope ? formerOf(scope, 'key', k) : undefined;
+      if (gone && gone.severity === 'warn') {
+        this.c.warn(m, path ? path + '.' + k : k, `"${k}" is no longer used and is ignored: delete it (${gone.now})`, { key: k, line: e.keyLine, code: 'removed-key' });
+        return;
+      }
+      const former = gone ? gone.now : undefined;
       const alias = scope && own.call(ALIASES, scope) && own.call(ALIASES[scope], k) ? ALIASES[scope][k] : undefined;
       const instead = own.call(where, k) ? ` (${where[k]})` : former !== undefined ? ` (${former})` : alias !== undefined ? ` — ${alias}` : suggest(k, allowed, KNOWN_LISTED) + hint;
       this.c.error(m, path ? path + '.' + k : k, `unknown key "${k}"${instead}`, { key: k, line: e.keyLine });

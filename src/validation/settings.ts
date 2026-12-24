@@ -527,6 +527,9 @@ function crossChecks(c: Ctx, n: YMap, path: string, model: Model, dev: Device): 
   if (park && park.value === 1) c.warn(at, path + '.settings', `${dev.id}: l2.unused_ports_vlan is VLAN 1, the default VLAN: park unused ports in a VLAN of their own`);
   const mv = eff.get('management.vrf');
   if (mv && !deviceInterfaces(dev).some((x) => x.vrf === mv.value)) c.warn(at, path + '.settings', `management.vrf: no interface of ${dev.id} is in the VRF "${String(mv.value)}"`);
+  // (the management interface says the VRF too: a stated one that differs is a contradiction)
+  const mif = mi ? deviceInterfaces(dev).find((x) => x.id === mi.value) : undefined;
+  if (mv && mif && mif.vrf !== mv.value) c.warn(at, path + '.settings', `management.vrf is "${String(mv.value)}", but the management interface ${mif.id} is in ${mif.vrf ? `the VRF "${mif.vrf}"` : 'no VRF'}: write the interface's VRF, or choose an interface of that VRF`);
   // PortFast on a port cabled to a switch or a router (an uplink): a loop is not blocked at once
   for (const iface of dev.interfaces) {
     const pf = effectiveSettings(model, dev, iface.id).get('l2.portfast');

@@ -268,7 +268,7 @@ export const SETTINGS: readonly SettingDef[] = [
   S('aaa.accounting', 'aaa', 'Accounting', 'device', ALL, B, 'Whether logins and commands are reported to the AAA servers', 'true', { requires: on('aaa.enabled') }),
   // Time & logging
   S('logging.ntp', 'logging', 'NTP', 'device', ALL, B, 'Whether its clock follows NTP servers (not stated with servers listed: on)', 'true', { implied: 'logging.ntp_servers' }),
-  S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The time servers its clock follows (the simulation uses the model’s NTP relations, not this list)', '[10.0.99.10, 10.0.99.11]', { requires: on('logging.ntp') }),
+  S('logging.ntp_servers', 'logging', 'NTP servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The time servers its clock follows (the simulation asks those that are NTP servers of the model)', '[10.0.99.10, 10.0.99.11]', { requires: on('logging.ntp') }),
   S('logging.ntp_key', 'logging', 'NTP authentication key', 'device', ALL, { kind: 'secret' }, 'The key NTP packets are authenticated with, as a reference', 'vault:net/ntp', { requires: on('logging.ntp') }),
   S('logging.syslog', 'logging', 'Syslog', 'device', ALL, B, 'Whether it sends its log messages to syslog servers (not stated with servers listed: on)', 'true', { implied: 'logging.syslog_servers' }),
   S('logging.syslog_servers', 'logging', 'Syslog servers', 'device', ALL, { kind: 'list', item: 'host', max: 8 }, 'The servers its log messages are sent to', '[10.0.99.20]', { requires: on('logging.syslog') }),

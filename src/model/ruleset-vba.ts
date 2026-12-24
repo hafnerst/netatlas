@@ -729,6 +729,12 @@ Public Function NA_EnumVal(ByVal values As String, ByVal raw As String) As Strin
         Exit Function
     End If
     u = NA_Up(t)
+    If InStr(u, ",") > 0 Then
+        u = Replace(u, " ", "")
+        If u = "UDP,TCP" Then
+            u = "TCP,UDP"
+        End If
+    End If
     If InStr(values, "|" & u & "|") > 0 Then
         NA_EnumVal = u
     End If
@@ -792,6 +798,9 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
         If grammar = "icmp" And NA_EnumVal(${vbaString(list(P_TYPES))}, ptype) = "IPV6" Then
             Exit Function
         End If
+        If nat And colId = "network-interface" And NA_EnumVal(${vbaString(list(NAT_TYPES))}, nattype) = "DNAT" Then
+            Exit Function
+        End If
         If nat And colId = "nat-ip" And NA_EnumVal(${vbaString(list(NAT_TYPES))}, nattype) = "SNAT" Then
             Exit Function
         End If
@@ -825,7 +834,7 @@ Public Function NA_Check(ByVal colId As String, ByVal value As String, ByVal pty
             p = NA_Number(value)
         Case "enum"
             If NA_EnumVal(f(4), value) = "" Then
-                p = "P:" & Chr(34) & NA_Clip(q, 40) & Chr(34) & " is not one of " & Replace(Mid(f(4), 2, Len(f(4)) - 2), "|", ", ")
+                p = "P:" & Chr(34) & NA_Clip(q, 40) & Chr(34) & " is not one of " & f(3)
             End If
     End Select
     If p = "" And colId = "p-option-code" And Not nat Then

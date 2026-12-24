@@ -15,6 +15,8 @@
  *                           device's own default decides, and it is often on (one finding per device);
  *   feature-incomplete      a feature that is on without what it needs (NTP without servers, SNMPv3 without users,
  *                           ARP inspection without DHCP snooping, 802.1X without a RADIUS server …);
+ *   server-setting-mismatch an AAA, syslog or NTP server its settings name that is a device of the model without that
+ *                           service, or an AAA server that speaks the other protocol;
  *   setting-no-effect       a detail the device itself writes for a feature that is written off;
  *   fips-algorithms         FIPS mode with an SSH algorithm that is not FIPS-approved;
  *   unmanaged-vlan-mix, unmanaged-behind-port-auth, unmanaged-behind-port-security
@@ -29,6 +31,7 @@ import { portsHold } from '../model/ruleset';
 import { vpnPeerName, vpnWeak } from '../model/vpn-params';
 import { Device, Model, deviceInterfaces } from '../model/types';
 import { CheckDef } from './checks';
+import { ClientService, SERVER_SETTING, aaaProtocol, namedServers, runsService } from './service-clients';
 import { virtualGateways } from './identity';
 import { authRefusal, routingProtocol } from './routing';
 import { relationDevices } from '../model/types';
@@ -188,6 +191,26 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         if (radius) continue;
         const auth = d.interfaces.filter((i) => toggleState(catalogSetting('l2.port_auth') as SettingDef, lookupFor(sm(model), dev, i.id)).state === 'on').map((i) => i.id);
         if (auth.length) emit({ message: `${d.id}: port access control is on (${auth.slice(0, 5).join(', ')}${auth.length > 5 ? ` and ${auth.length - 5} more` : ''}), but no RADIUS server (aaa.servers) can authenticate anyone`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'settings.aaa.servers' } });
+      }
+    },
+  },
+  {
+    id: 'server-setting-mismatch',
+    severity: 'warning',
+    title: 'A server a device’s settings name does not serve it',
+    reads: 'settings: aaa.servers, logging.syslog_servers, logging.ntp_servers; the named device’s services: aaa (protocol), syslog, ntp',
+    run(model: Model, emit) {
+      const WHAT: { [k in ClientService]: string } = { aaa: 'AAA server', syslog: 'syslog collector', ntp: 'NTP server' };
+      const PROTO: { [k: string]: string } = { radius: 'RADIUS', tacacs: 'TACACS+' };
+      for (const d of model.devices) {
+        for (const n of namedServers(model, d.id)) {
+          if (!n.holders.length) continue;
+          const setting = SERVER_SETTING[n.service].setting;
+          const say = (text: string): void => emit({ message: `${d.id} (${setting}): ${text}`, refs: [`device:${d.id}`].concat(n.holders.filter((h) => h !== d.id).map((h) => `device:${h}`)), at: { ref: `device:${d.id}`, field: `settings.${setting}` } });
+          const runs = n.holders.filter((h) => runsService(model, h, n.service));
+          if (!runs.length) say(`${n.host} is ${n.holders.join(' and ')}’s, which run${n.holders.length === 1 ? 's' : ''} no ${WHAT[n.service]}`);
+          else if (n.service === 'aaa' && n.protocol !== undefined && runs.every((h) => aaaProtocol(model, h) !== n.protocol)) say(`it asks ${n.host} (${runs.join(' and ')}) by ${PROTO[n.protocol] || n.protocol}, but that server speaks ${PROTO[aaaProtocol(model, runs[0])]}`);
+        }
       }
     },
   },
