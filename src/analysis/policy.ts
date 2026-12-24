@@ -37,7 +37,7 @@ import { FilterGroup, LOCAL_KINDS, NetPolicy, PolicyRule, policyRuleText } from 
 import { protocolBase } from '../model/protocols';
 import { P_TYPE_NUMBER, portsHold } from '../model/ruleset';
 import { simProfile } from '../model/sim-profiles';
-import { Device, Model } from '../model/types';
+import { Device, Model, deviceInterfaces } from '../model/types';
 import { inPrefix, networkOf } from './ipmath';
 
 /** One direction of a flow as a policy sees it. */
@@ -190,6 +190,39 @@ export function groupApplies(pol: NetPolicy, g: FilterGroup, f: PolicyFlow): boo
   if (k === 'forward' && f.bridged) return false;
   if (k === 'forward' && !g.bind.length) return true;
   return g.bind.some((b) => bindHolds(pol, g, b, f));
+}
+
+/** The interfaces a place stands for (an interface, a zone's); null: every one (ANY). */
+function placeInterfaces(pol: NetPolicy, dev: Device, place: string): string[] | null {
+  if (place === 'ANY') return null;
+  return deviceInterfaces(dev).map((i) => i.id).filter((i) => placeHolds(pol, place, i));
+}
+
+const placesMeet = (a: string[] | null, b: string[] | null): boolean => (a === null || b === null ? (a || b || ['*']).length > 0 : a.some((x) => b.indexOf(x) >= 0));
+
+/**
+ * Can a row never match because of where its group is bound: its ingress and egress against the bindings, exactly as
+ * ruleMatches decides them (groupApplies and the row's places on the same packet)? Says which of the row's places no
+ * binding can hold; null when some packet may meet both, when the group has no bindings, applies by VLAN, by port or
+ * everywhere, or names nothing of the device (another check says that), or a place of the row is a gap.
+ */
+export function unreachablePlace(dev: Device, r: PolicyRule): { column: 'ingress' | 'egress'; place: string; bound: string[] } | null {
+  const pol = dev.policy;
+  const g = pol && r.group !== undefined ? pol.filterGroups.find((x) => x.name === r.group) : undefined;
+  if (!pol || !g || !g.bind.length || g.kind === 'global' || g.kind === 'vlan' || g.kind === 'port') return null;
+  if (r.ingress === undefined || r.egress === undefined) return null;
+  const input = g.kind === 'input' || g.kind === 'control-plane';
+  const output = g.kind === 'output';
+  const binds = g.bind.map((b) => ({ at: b.at, on: placeInterfaces(pol, dev, b.at), in: b.dir !== 'out' && !output, out: b.dir !== 'in' && !input }));
+  if (binds.every((b) => b.on !== null && !b.on.length)) return null;
+  const redirect = r.action === 'DENY_REDIRECT';
+  const ways: Array<{ in: string | undefined; out: string | undefined }> = [{ in: r.ingress, out: redirect ? undefined : r.egress }];
+  if (r.dir === 'BI') ways.push({ in: redirect ? undefined : r.egress, out: r.ingress });
+  const at = (p: string | undefined): string[] | null => (p === undefined ? null : placeInterfaces(pol, dev, p));
+  for (const w of ways) if (binds.some((b) => (b.in && placesMeet(b.on, at(w.in))) || (b.out && placesMeet(b.on, at(w.out))))) return null;
+  // (every binding failed: the row's way in is what to correct when a binding filters what comes in, else its way out)
+  const column = binds.some((b) => b.in) ? 'ingress' : 'egress';
+  return { column, place: column === 'ingress' ? r.ingress : r.egress, bound: Array.from(new Set(binds.filter((b) => (column === 'ingress' ? b.in : b.out)).map((b) => b.at))) };
 }
 
 /** The groups of the device's own traffic (input / control-plane, output) that filter a flow, in their order. */

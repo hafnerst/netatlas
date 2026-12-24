@@ -11,7 +11,7 @@
  * services name exist, a Wi-Fi network's VLAN is carried by the device's
  * uplink (or, on a router, is one of its VLANs), a wireless connection names
  * a network of its access point on the radio it ends on, a
- * controller-managed access point and its controller list each other.
+ * controller-managed access point's controller runs a Wireless controller.
  */
 import { formatAddr } from '../analysis/ipmath';
 import { parseValue } from '../analysis/sim/params';
@@ -87,7 +87,7 @@ function readGeneric(r: Reader, c: Ctx, def: SvcDef, n: YNode, path: string, nod
   const m = isNull(n) ? null : r.map(n, path);
   const inst: ServiceInstance = { id: def.id, values: {}, lists: {}, line: n.line };
   const keys = def.params.map((p) => p.key).concat((def.lists || []).map((l) => l.key));
-  if (m) r.keys(m, keys, path, '', {}, def.id === 'nat' ? 'nat' : undefined);
+  if (m) r.keys(m, keys, path, '', {}, def.id === 'nat' || def.id === 'wireless_controller' ? def.id : undefined);
   inst.values = readParams(r, c, def.params, m, n, path, nodes, def.label);
   for (const l of def.lists || []) {
     const ln = m ? get(m, l.key) : undefined;
@@ -316,18 +316,7 @@ export function checkServices(c: Ctx, model: Model, all: ServiceNodes[], linkNod
     }
     if (sn.wireless) checkWireless(c, model, d, sn.wireless);
   }
-  // a controller and its access points name each other
-  for (const d of model.devices) {
-    const wc = d.appServices ? d.appServices.get('wireless_controller') : undefined;
-    const aps = wc && Array.isArray(wc.values.aps) ? (wc.values.aps as string[]) : [];
-    const sn = all.find((x) => x.device === d.id);
-    for (const ap of aps) {
-      const a = devs.get(ap);
-      if (!a) continue;
-      if (!capabilities(a).wirelessAccess || a.mode !== 'controller') c.error((sn && sn.map ? get(sn.map, 'wireless_controller') : undefined) as YNode, `devices.${d.id}.services.wireless_controller.aps`, `"${ap}" is not a controller-managed access point (an access point with mode: controller)`);
-      else if (a.wireless && a.wireless.controller !== d.id) c.error((sn && sn.map ? get(sn.map, 'wireless_controller') : undefined) as YNode, `devices.${d.id}.services.wireless_controller.aps`, `"${ap}" names ${a.wireless.controller ? `"${a.wireless.controller}"` : 'no controller'} as its controller, not "${d.id}"`);
-    }
-  }
+  // a controller-managed access point's controller runs the service (the only entry: the controller's list is derived)
   for (const d of model.devices) {
     if (!d.wireless || !d.wireless.controller) continue;
     const ctl = devs.get(d.wireless.controller);
@@ -335,7 +324,6 @@ export function checkServices(c: Ctx, model: Model, all: ServiceNodes[], linkNod
     const wc = ctl.appServices ? ctl.appServices.get('wireless_controller') : undefined;
     const sn = all.find((x) => x.device === d.id);
     if (!wc) c.error((sn && sn.wireless ? get(sn.wireless.node, 'controller') : undefined) as YNode, `devices.${d.id}.services.wireless.controller`, `"${ctl.id}" runs no Wireless controller service`);
-    else if (!(Array.isArray(wc.values.aps) && (wc.values.aps as string[]).indexOf(d.id) >= 0)) c.error((sn && sn.wireless ? get(sn.wireless.node, 'controller') : undefined) as YNode, `devices.${d.id}.services.wireless.controller`, `the Wireless controller of "${ctl.id}" does not list "${d.id}" among its access points`);
   }
   // wireless connections: at a radio of a Wireless access, they name one of its networks on that radio
   for (const l of model.links) {

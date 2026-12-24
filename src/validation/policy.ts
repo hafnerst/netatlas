@@ -281,7 +281,7 @@ export function checkNetPolicies(c: Ctx, model: Model, nodes: PolicyNodes[]): vo
     } else if (e.cm.length && e.cmNode) c.warn(e.cmNode, `devices.${dev.id}.communication_matrix`, `${dev.id} has a communication matrix but no policy: block — enabled, default_action: until one is written its traffic is not evaluated`);
     if (e.nat.length && e.natNode) {
       const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
-      if (!nat) c.warn(e.natNode, `devices.${dev.id}.nat_rules`, `${dev.id} has NAT rules but no NAT service (services.nat: enabled, inside, outside): they are not simulated`);
+      if (!nat) c.warn(e.natNode, `devices.${dev.id}.nat_rules`, `${dev.id} has NAT rules but no NAT service (services.nat: enabled): they are not simulated`);
       else if (nat.values.enabled === undefined) c.warn(e.natNode, `devices.${dev.id}.nat_rules`, `${dev.id}'s NAT service doesn't say whether it is enabled: write enabled: true or false in services.nat (until then its rules are not simulated)`);
     }
     // a firewall's multicast passthrough: with an enabled policy its rows decide routed multicast

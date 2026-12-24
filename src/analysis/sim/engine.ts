@@ -101,7 +101,7 @@ import { capabilities } from '../../model/capabilities';
 import { SeparationSim } from './separation';
 import { domainOf, otherDomain } from '../separation';
 import { filtersBridged, policyKind } from '../policy';
-import { dnatFor, natNotSimulated, natOf, snatFor, NatFeature } from '../nat';
+import { dnatFor, dnatMeant, natNotSimulated, natOf, snatFor, snatMeant, NatFeature } from '../nat';
 
 /** A packet's fragments that have not all arrived within this are dropped (Linux ipfrag_time 30 s). */
 export const REASSEMBLY_MS = 30000;
@@ -2764,14 +2764,14 @@ export class Engine {
   /** devices whose NAT rows that are not simulated were said (once per device) */
   private natSaid = new Set<string>();
 
-  /** A packet a NAT device sends out untranslated: why, once per device — its NAT not stated, or rows not simulated. */
-  private natUnsimulated(dev: string, nat: NatFeature, pkt: Pkt): void {
+  /** A packet a NAT device sends out (or takes itself, `took`) untranslated: why, once per device — its NAT not stated, or rows not simulated. */
+  private natUnsimulated(dev: string, nat: NatFeature, pkt: Pkt, took = false): void {
     if (this.natSaid.has(dev)) return;
     const rows = natNotSimulated(nat);
     if (nat.state === 'on' && !rows.length) return;
     this.natSaid.add(dev);
     const why = nat.state === 'unstated' ? `its NAT is not stated (no NAT service, or enabled not written): its NAT rules are not simulated` : `its NAT rows ${rows.join(', ')} are not simulated`;
-    this.note('route', pkt.msg.protocol, dev, '', 'NAT not simulated', '', `${dev} sends ${pkt.msg.label} untranslated: ${why}`, this.now, pkt.msg);
+    this.note('route', pkt.msg.protocol, dev, '', 'NAT not simulated', '', `${dev} ${took ? 'takes' : 'sends'} ${pkt.msg.label} ${took ? 'itself, ' : ''}untranslated: ${why}`, this.now, pkt.msg);
   }
 
   /** A live translation by its key (an idle one past its timeout is removed: the next packet finds none); `use` refreshes it. */
@@ -2856,7 +2856,7 @@ export class Engine {
         return { ...pkt, src: d.addr, l4: { ...pkt.l4, sport: d.port } };
       }
     }
-    // the NAT rules: from a row's network-interface out of an outside interface, a source its SNAT row names (analysis/nat.ts)
+    // the NAT rules: from a row's network-interface out of the interface its translation-ip belongs to, a source its SNAT row names (analysis/nat.ts)
     const nat = natOf(this.model, dev);
     if (nat && pkt.l4 && (pkt.l4.proto === 'tcp' || pkt.l4.proto === 'udp')) {
       const rule = snatFor(nat, from.id, out.id, pkt.src, pkt.l4.proto);
@@ -2870,7 +2870,7 @@ export class Engine {
         return { ...pkt, src: to, l4: moved && pkt.l4 ? withNatPort(pkt.l4, 'src', port as number) : pkt.l4 };
       }
     }
-    if (nat && nat.outside.indexOf(out.id) >= 0 && nat.state !== 'off') this.natUnsimulated(dev, nat, pkt);
+    if (nat && nat.state !== 'off' && snatMeant(nat, from.id, out.id)) this.natUnsimulated(dev, nat, pkt);
     const b = this.bridgeNet(dev, from);
     if (!b || !b.nat || out.id === from.id || this.bridgeNet(dev, out)) return pkt;
     const a = out.addrs.find((x) => x.addr.version === pkt.src.version);
@@ -2883,7 +2883,7 @@ export class Engine {
   }
 
   /** A packet to a container host's own address: the reply to a translated packet, or to a published port, goes on to its container. */
-  private dnat(dev: string, pkt: Pkt): Pkt | null {
+  private dnat(dev: string, inIface: string, pkt: Pkt): Pkt | null {
     const d = this.model.index.devices.get(dev);
     const nat = natOf(this.model, dev);
     if (!d || (!d.containerEngine && !nat)) return null;
@@ -2914,7 +2914,7 @@ export class Engine {
     // a published port: on to the container (TCP and UDP); a NAT service's port forward: on to its inside address
     if (!pkt.l4 || (pkt.l4.proto !== 'tcp' && pkt.l4.proto !== 'udp') || dport === undefined) return null;
     if (nat) {
-      const r = dnatFor(nat, pkt.dst, pkt.l4.proto, dport);
+      const r = dnatFor(nat, inIface, pkt.dst, pkt.l4.proto, dport);
       const to = r ? r.translationIp : undefined;
       if (r && to) {
         const toPort = r.translationPort !== undefined ? r.translationPort : dport;
@@ -2922,6 +2922,7 @@ export class Engine {
         if (pkt.l4.sport !== undefined) this.dnatTable.set(`${dev}|${formatAddr(to)}|${toPort}|${formatAddr(pkt.src)}|${pkt.l4.sport}`, { addr: pkt.dst, port: dport });
         return { ...pkt, dst: to, l4: { ...pkt.l4, dport: toPort } };
       }
+      if (nat.state !== 'off' && dnatMeant(nat, pkt.dst)) this.natUnsimulated(dev, nat, pkt, true);
     }
     if (!d.containerEngine) return null;
     for (const c of this.model.devices) {
@@ -3058,7 +3059,7 @@ export class Engine {
     }
     // to a container host's address: a reply to a translated packet, or to a published port, goes on to its container
     if (own && !bcast && !isMulticastIp(pkt.dst) && !pkt.encap) {
-      const back = this.dnat(dev, pkt);
+      const back = this.dnat(dev, l3.id, pkt);
       if (back) {
         this.forward(dev, back, { l3, frame });
         return;
