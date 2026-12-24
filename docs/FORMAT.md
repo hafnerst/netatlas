@@ -2287,7 +2287,20 @@ is shared. The exchanges a service implies (NTP to its upstreams, RADIUS
 from its clients, syslog from its senders, SNMP polls of its targets,
 CAPWAP to the controller) are simulated as relations the model doesn't
 have to draw; an exchange a relation of the model already describes is not
-added twice.
+added twice. They are **automatic connections**: worked out from the
+settings and services, never written to the file. So are a host's DNS
+servers (`dns_servers`) and a DHCP relay's servers (`dhcp_relay`), whose
+messages the simulation sends when a host asks, and the SNMP trap receivers
+(`snmp.trap_receivers`), which are drawn only: traps are not simulated.
+
+Two attributes of a service relation (`attrs`) say what its protocol alone
+doesn't; a relation kept from an automatic connection or created from a
+matrix row carries them:
+
+| Attribute | Example | Meaning |
+|---|---|---|
+| `service-proto` | `TCP 6514`, `UDP 5246/5247` | the transport and ports its server listens on, when they are not the protocol's own; also gives a protocol of the model's own its port |
+| `upstream` | `192.0.2.1` | NTP: the exact address the client asks |
 
 **A client is written once, on either side.** A device is a client of an AAA,
 syslog or NTP server of the model when the server lists it (`clients`,
@@ -5245,6 +5258,7 @@ VLANs is routed, not "access in VLAN 1").
 | `secure-off-not-stated` | info | on a device configured with settings: features whose hardened state is off (Telnet, HTTP, auxiliary port, CDP, proxy ARP, directed broadcasts, source routing, ICMP redirects and mask replies, accepting gratuitous ARP, trunk negotiation) that nobody states; the device's own default decides. One finding per device | `settings.management`, `settings.discovery`, `settings.security`, `settings.l2` |
 | `feature-incomplete` | warning | a feature that is on without what it needs: NTP, syslog or AAA without a server, SNMPv3 without a user, SNMPv2c without a community, DHCP snooping or ARP inspection without a VLAN, ARP inspection without DHCP snooping, port access control without a RADIUS server | the same feature's settings; `settings.aaa.servers` |
 | `server-setting-mismatch` | warning | a server that a device's settings name is a device of the model that runs no such service, or an AAA server that speaks the other protocol | settings: `aaa.servers`, `logging.syslog_servers`, `logging.ntp_servers`; the named device's `services` |
+| `relation-not-in-settings` | warning | a syslog, NTP, AAA, SNMP trap, DNS, DHCP relay or CAPWAP relation to a server that its client's settings don't name, though they name others; not when the server lists the client, or the settings say nothing | relations; `settings`: `logging`, `aaa.servers`, `snmp.trap_receivers`; `dns_servers`, `dhcp_relay`; `services`: `ntp`, `wireless` |
 | `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
 | `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
 | `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |

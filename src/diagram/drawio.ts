@@ -30,6 +30,7 @@
  * built-in icons. A documentation link is written only through
  * model/doc-link.ts (docsOf), as `link` on its object; a refused link never.
  */
+import { ImpliedConnection, ImpliedHub, drawnImplied } from '../analysis/implied';
 import { Rect } from '../layout/geometry';
 import { textWidth } from '../layout/text';
 import { Model } from '../model/types';
@@ -527,6 +528,18 @@ class PageWriter {
   }
 
   /** Model data shown by draw.io's Edit Data, for an object. */
+  /** What the automatic lines of the page stand for, by the line's ref: one connection, or a gathered line's. */
+  private implied(): Map<string, { connections: ImpliedConnection[]; hub?: ImpliedHub }> {
+    if (!this.impliedByRef) {
+      this.impliedByRef = new Map();
+      const d = drawnImplied(this.input.model);
+      for (const c of d.lines) this.impliedByRef.set(c.id, { connections: [c] });
+      for (const h of d.hubs) this.impliedByRef.set(h.id, { connections: h.members, hub: h });
+    }
+    return this.impliedByRef;
+  }
+  private impliedByRef: Map<string, { connections: ImpliedConnection[]; hub?: ImpliedHub }> | null = null;
+
   private dataOf(ref: string, extra: string[] = []): Array<[string, string]> {
     const m = this.input.model;
     const ix = m.index;
@@ -589,6 +602,16 @@ class PageWriter {
         put('topology', ic.topology);
       }
     }
+    const auto = kind === 'auto' || kind === 'auto-hub' ? this.implied().get(ref) : undefined;
+    if (auto) {
+      const c = auto.connections;
+      put('client', c.length === 1 ? c[0].client : auto.hub && auto.hub.direction === 'out' ? auto.hub.hub : undefined);
+      put('server', c.length === 1 ? c[0].server : auto.hub && auto.hub.direction === 'in' ? auto.hub.hub : undefined);
+      put('port', Array.from(new Set(c.map((x) => `${x.transport.toUpperCase()} ${x.ports.join(', ')}`))).sort().join('; '));
+      // (every sender's setting would be a list of thousands: a gathered line says how many)
+      put('source', c.length === 1 ? c[0].sources.map((x) => x.text).join('; ') : `${c.length} connections`);
+      if (c.every((x) => x.run === 'none')) put('simulated', 'no');
+    }
     let tip = this.input.tooltip ? this.input.tooltip(ref === 'hub:' + id ? 'relation:' + id : ref) : [];
     // a relation's free attributes (where a key or a community may be written) stay out of the file, as they stay out of the pictures
     const rel = kind === 'relation' || kind === 'hub' ? ix.relations.get(id) : undefined;
@@ -596,6 +619,7 @@ class PageWriter {
       const attrLines = new Set(rel.attrs.map(([k, v]) => `${k}: ${v}`));
       tip = tip.filter((l) => !attrLines.has(l));
     }
+    if (auto && !tip.length) tip = ['Automatic connection, from settings and services'].concat(out.slice(1).map(([k, v]) => `${k}: ${v}`));
     const lines = tip.concat(extra).filter((l) => !!l);
     if (lines.length) out.push(['tooltip', lines.join('\n')]);
     const tags: string[] = [];
@@ -1432,12 +1456,15 @@ export function viewPageName(v: SavedView): string {
  * device gets no page and is named in `skipped`; a view whose focus can't be
  * shown is drawn without it, as the app does, and that is named in `lost`.
  * Two views with the same page name get the view's id added to it. A view's
- * zoom is not part of a page (draw.io shows the whole page).
+ * zoom is not part of a page (draw.io shows the whole page). `auto`: draw the
+ * automatic connections, on a layer of their own (the app's switch; it is
+ * nothing a saved view holds, so it is the same on every page).
  */
-export function drawioModelFile(model: Model, version: string, tooltip?: (ref: string) => string[]): DrawioModelResult {
+export function drawioModelFile(model: Model, version: string, tooltip?: (ref: string) => string[], auto = true): DrawioModelResult {
   const pages = DRAWIO_PAGES.map((p) => {
     const s = new Session(model);
     s.setView(p.view);
+    s.state.showAuto = auto;
     return pageOf(s, p.name);
   });
   const skipped: string[] = [];
@@ -1448,6 +1475,7 @@ export function drawioModelFile(model: Model, version: string, tooltip?: (ref: s
   for (const v of model.views) {
     const s = new Session(model);
     applyViewState(s, v);
+    s.state.showAuto = auto;
     const f = viewFocus(model, v);
     if (f && !s.setFocus(f.ref, f.hops, f.context)) notes.push(`the focus of the view “${v.name}” on ${(v.focus as { target: string }).target} (drawn without it)`);
     if (!s.shownDevices(v.view).size) {

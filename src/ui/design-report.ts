@@ -32,6 +32,7 @@ import { AddressingOverview, NetEntry, addressingOverview, countText } from '../
 import { metresText, partsLine, partsOf, splitName, totalLengthM } from '../model/cable-parts';
 import { capacityAnalysis } from '../analysis/capacity';
 import type { Finding } from '../analysis/checks';
+import { impliedConnections } from '../analysis/implied';
 import { evaluateExpectations } from '../analysis/expectations';
 import { singlePointsOfFailure } from '../analysis/failure';
 import { CLASS_TEXT, presentFinding } from '../analysis/findings';
@@ -84,6 +85,8 @@ export interface ReportInput {
   fileName: string;
   /** the model's problems: the format's errors and warnings, and the consistency checks' findings */
   issues: { errors: Issue[]; warnings: Issue[]; findings: Issue[] };
+  /** list the automatic connections (the view's switch; default true) */
+  autoConnections?: boolean;
   /** the diagrams in their order: Physical, Logical, then the saved views */
   diagrams: ReportDiagram[];
 }
@@ -244,7 +247,7 @@ export function designReportSpec(input: ReportInput): ReportSpec {
   sections.push(addressingSection(model, addr));
   sections.push(layer2Section(model));
   sections.push(routingSection(model));
-  sections.push(servicesSection(model));
+  sections.push(servicesSection(model, input.autoConnections !== false));
   sections.push(securitySection(model));
   sections.push(multicastSection(model));
   sections.push(demandsSection(model));
@@ -656,7 +659,15 @@ function valuesText(v: { [k: string]: unknown }, params: ReadonlyArray<SvcParam>
     .join('; ');
 }
 
-function servicesSection(model: Model): H.DocSection {
+/** What each device's settings and services connect it to and no relation of the model describes: null when there is none (the report then has no such part). */
+function autoConnectionsPart(model: Model): H.DocPart | null {
+  const open = impliedConnections(model).connections.filter((c) => !c.coveredBy.length);
+  if (!open.length) return null;
+  const rows = open.map((c): H.Inline[] => [c.client, c.server, c.run === 'none' ? `${c.label} (not simulated)` : c.label, `${c.transport.toUpperCase()} ${c.ports.join(', ')}`, H.join(c.sources.map((x) => x.text), H.br())]);
+  return { id: 'svc-auto', title: 'Automatic connections (from settings and services)', body: [H.para('Connections that settings and services imply and no relation of the model describes, by the device that asks.'), H.table({ columns: ['Device', 'Connects to', 'Protocol', 'Port', 'From settings'], rows, empty: '' })] };
+}
+
+function servicesSection(model: Model, auto: boolean): H.DocSection {
   const parts: H.DocPart[] = [];
   const devs = devicesSorted(model);
   // DNS
@@ -691,6 +702,8 @@ function servicesSection(model: Model): H.DocSection {
     for (const r of reg.get(id) as H.Inline[][]) regRows.push([def ? def.label : id, ...r]);
   }
   parts.push({ id: 'svc-registry', title: 'Network services (NTP, PTP, AAA, syslog, NAT, load balancing …)', body: H.table({ columns: ['Service', 'Device', 'Settings', 'Lists'], rows: regRows, empty: 'No device runs such a service.' }) });
+  const implied = auto ? autoConnectionsPart(model) : null;
+  if (implied) parts.push(implied);
   const apps: H.Inline[][] = [];
   for (const d of devs) for (const a of byKey(d.applications || [], (x) => x.id)) apps.push([d.id, appSummary(a), a.description || '']);
   parts.push({ id: 'svc-apps', title: 'Applications (including MQTT)', body: H.table({ columns: ['Device', 'Application', 'Description'], rows: apps, empty: 'No application is configured.' }) });

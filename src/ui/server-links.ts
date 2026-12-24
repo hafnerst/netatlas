@@ -1,11 +1,13 @@
 /**
  * Beside each server a device's settings name (syslog, NTP, AAA, trap receivers, DNS): where it leads, "→ log1" (a
  * link to the device), "not in the model" with + Add server, or "two devices have this address"
- * (analysis/server-place.ts). + Add server writes one step through ModelDoc.addServerFor; it asks only when the model
+ * (analysis/implied.ts serverStatus: the same answer the drawn connection gives). + Add server writes one step through ModelDoc.addServerFor; it asks only when the model
  * doesn't say where the server goes. Model text reaches the page as text nodes only.
  */
-import { ADDED_WORD, SERVER_FIELDS, ServerPlace, serverPlace, serverStatus, statusText } from '../analysis/server-place';
+import { serverStatus } from '../analysis/implied';
+import { ADDED_WORD, SERVER_FIELDS, ServerPlace, serverPlace } from '../analysis/server-place';
 import type { AddServer } from '../editor/connections-doc';
+import { parseAddress } from '../model/ip';
 import { Model } from '../model/types';
 import type { DialogOpts } from './dialogs';
 import { el } from './dom';
@@ -41,30 +43,33 @@ export function serverEntries(value: unknown): ServerEntry[] {
   return out;
 }
 
-/** The list under a server field, or null when the field names no server. */
+/** The list under a server field, or null when there is nothing to say (no server, or its feature is off). */
 export function serverLinks(h: ServerLinksHost, field: string, entries: readonly ServerEntry[]): HTMLElement | null {
-  const service = SERVER_FIELDS.get(field);
-  if (!service || !entries.length) return null;
+  const of = SERVER_FIELDS.get(field);
+  if (!of) return null;
   const d = h.doc;
-  const list = el(d, 'ul', { class: 'srv-links', 'data-servers': field, 'aria-label': 'Where these servers are in the model' });
+  const items: HTMLElement[] = [];
   for (const e of entries) {
-    const s = serverStatus(h.model, e.host);
-    const li = el(d, 'li', { 'data-server-state': s.state }, [el(d, 'span', { class: 'mono' }, [e.host]), ' ']);
-    if (s.state === 'device') {
-      const dev = h.model.index.devices.get(s.devices[0]);
-      li.appendChild(el(d, 'button', { type: 'button', class: 'ref', 'data-goto': 'device:' + s.devices[0], title: dev && dev.label !== s.devices[0] ? `Select ${dev.label}` : 'Select the device' }, [statusText(s)]));
-    } else {
-      li.appendChild(el(d, 'span', { class: 'srv-note', ...(s.devices.length ? { title: s.devices.join(', ') } : {}) }, [statusText(s)]));
-      if (s.canAdd) {
-        const b = el(d, 'button', { type: 'button', class: 'chip helper', 'data-add-server': e.host, 'aria-label': `Add server ${e.host}: a ${ADDED_WORD[service]} with this address`, title: `Adds a ${ADDED_WORD[service]} with this address to the model` }, ['+ Add server']) as HTMLButtonElement;
-        b.disabled = !!h.readOnly;
-        b.addEventListener('click', () => h.add({ address: e.host, service, client: h.device, ...(e.protocol !== undefined ? { protocol: e.protocol } : {}) }));
-        li.append(' ', b);
-      }
+    const s = serverStatus(h.model, h.device, of.kind, e.host);
+    if (!s) continue;
+    const li = el(d, 'li', { 'data-server-state': 'connection' in s ? 'device' : s.unresolved.why }, [el(d, 'span', { class: 'mono' }, [e.host]), ' ']);
+    items.push(li);
+    if ('connection' in s) {
+      const id = s.connection.server;
+      const dev = h.model.index.devices.get(id);
+      li.appendChild(el(d, 'button', { type: 'button', class: 'ref', 'data-goto': 'device:' + id, title: dev && dev.label !== id ? `Select ${dev.label}` : 'Select the device' }, [`→ ${id}`]));
+      continue;
     }
-    list.appendChild(li);
+    const u = s.unresolved;
+    // (its text starts with the host, which stands before it here)
+    li.appendChild(el(d, 'span', { class: 'srv-note' }, [u.text.indexOf(`${e.host}: `) === 0 ? u.text.slice(e.host.length + 2) : u.text]));
+    if (u.why !== 'not-in-model' || !parseAddress(e.host)) continue;
+    const b = el(d, 'button', { type: 'button', class: 'chip helper', 'data-add-server': e.host, 'aria-label': `Add server ${e.host}: ${ADDED_WORD[of.service]} with this address`, title: `Adds a server with this address to the model: ${ADDED_WORD[of.service]}` }, ['+ Add server']) as HTMLButtonElement;
+    b.disabled = !!h.readOnly;
+    b.addEventListener('click', () => h.add({ address: e.host, service: of.service, client: h.device, ...(e.protocol !== undefined ? { protocol: e.protocol } : {}) }));
+    li.append(' ', b);
   }
-  return list;
+  return items.length ? el(d, 'ul', { class: 'srv-links', 'data-servers': field, 'aria-label': 'Where these servers are in the model' }, items) : null;
 }
 
 /**

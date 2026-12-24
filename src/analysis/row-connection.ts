@@ -259,13 +259,14 @@ function planned(model: Model, t: RowTraffic, ports: number[]): NewRelation {
   const one = protocolOfPort(model, t.transport, ports[0]);
   const all = !!one && ports.every((p) => protocolOfPort(model, t.transport, p) === one || (COMPANIONS[protocolBase(model.protocols, one)] || []).some((c) => c.transport === t.transport && c.port === p));
   const text = `${t.transport} ${ports.join('/')}`;
-  const protocol = all && one ? one : text;
+  // (a protocol name has no space: "tcp-8443", shown as its label "TCP 8443")
+  const slug = text.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const protocol = all && one ? one : slug;
   // SNMP polling is written with its manager last, the end that asks (sim-profiles.ts `fromServer`)
   const flip = protocol === 'snmp';
   const [a, b] = flip ? [t.to, t.from] : [t.from, t.to];
   const end = (e: RowEnd): { device: string; iface?: string } => (e.iface === undefined ? { device: e.device } : { device: e.device, iface: e.iface });
-  const slug = protocol.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  return { id: `${slug}-${t.from.device}-${t.to.device}`, protocol, category: 'service', endpoints: [end(a), end(b)], direction: t.both ? 'bidirectional' : 'unidirectional', attrs: [[SERVICE_PROTO_ATTR, text]] };
+  return { id: `${protocol}-${t.from.device}-${t.to.device}`, protocol, category: 'service', ...(protocol === slug ? { label: text } : {}), endpoints: [end(a), end(b)], direction: t.both ? 'bidirectional' : 'unidirectional', attrs: [[SERVICE_PROTO_ATTR, text]] };
 }
 
 /**

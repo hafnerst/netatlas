@@ -63,6 +63,7 @@ import { exampleInfo, findExample } from './examples';
 import { Rect } from '../layout/geometry';
 import { IssueCount, detailsFor, headOf, legendFor, relationList, tooltipFor } from './panels';
 import { exportBoxes } from '../diagram/networks-box';
+import { rowConnectionTexts } from '../analysis/row-connection-text';
 import { DRAWIO_MIME, DrawioModelResult, drawioModelFile } from '../diagram/drawio';
 import { Session, View } from '../diagram/session';
 import { SelectionContext, attachedRefs, search, selectionContext, splitRef } from '../model/queries';
@@ -3214,6 +3215,7 @@ export class App {
                 this.afterEdit();
               },
               newIds: (n) => nextIds(feature, md.rulesetIds(), n),
+              ...(feature === 'communication_matrix' ? { connections: () => rowConnectionTexts(model, dev.id, md.rowsAt(path).map((r) => Object.fromEntries(r) as RulesetRow)) } : {}),
             },
             which,
             selectedIds,
@@ -7432,7 +7434,7 @@ export class App {
   drawioFile(): DrawioModelResult | null {
     if (!this.session) return null;
     const model = this.session.model;
-    return drawioModelFile(model, this.appVersion(), (ref) => tooltipFor(model, ref));
+    return drawioModelFile(model, this.appVersion(), (ref) => tooltipFor(model, ref), this.session.state.showAuto);
   }
 
   /**
@@ -7513,6 +7515,8 @@ export class App {
     if (!this.session) return [];
     const model = this.session.model;
     const out: ReportDiagram[] = [];
+    // the switch of the window's view: every diagram of the report follows it
+    const auto = this.session.state.showAuto;
     const draw = (title: string, s: Session, caption?: string, note?: string): void => {
       try {
         const p = this.documentPicture(s);
@@ -7524,11 +7528,13 @@ export class App {
     for (const v of ['physical', 'logical'] as View[]) {
       const s = new Session(model);
       s.setView(v);
+      s.state.showAuto = auto;
       draw(v === 'physical' ? 'Physical' : 'Logical', s, v === 'physical' ? 'Devices, cables and locations.' : 'Networks, routing and the relations between devices.');
     }
     for (const v of reportViews(model)) {
       const s = new Session(model);
       applyViewState(s, v);
+      s.state.showAuto = auto;
       const f = viewFocus(model, v);
       const note = f && !s.setFocus(f.ref, f.hops, f.context) ? `its focus on ${(v.focus as { target: string }).target} can’t be shown: drawn without it` : undefined;
       const title = `${v.view === 'logical' ? 'Logical' : 'Physical'} · ${v.name}`;
@@ -7544,7 +7550,7 @@ export class App {
   designReport(format: 'html' | 'pdf' = 'html'): { html: string; lost: string[] } | { pdf: Uint8Array; lost: string[] } | null {
     if (!this.session || !this.mdoc) return null;
     const d = this.mdoc;
-    const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams() };
+    const input = { model: this.session.model, version: this.appVersion(), fileName: d.fileName, issues: { errors: d.errors, warnings: d.warnings, findings: d.findings }, diagrams: this.reportDiagrams(), autoConnections: this.session.state.showAuto };
     return format === 'pdf' ? designReportPdf(input) : designReportHtml(input);
   }
 
