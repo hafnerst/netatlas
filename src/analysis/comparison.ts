@@ -8,7 +8,7 @@
  */
 import { csvText } from '../model/csv';
 import { DocSection, Html, Inline, htmlDocument, list, markInvisible, para, span, strong, table } from '../model/html-doc';
-import { FunctionalDiff, functionalDiff } from './functional-diff';
+import { FunctionalDiff, functionalDiff, shownIssue } from './functional-diff';
 import { FunctionalPart, FunctionalRow, PART_TITLE, functionalRows } from './functional-diff-text';
 import { LoadedIssue, LoadedModel, ModelDiff, ObjectDiff, countDifferences, fieldText, modelDiff } from './model-diff';
 
@@ -17,6 +17,7 @@ export interface ComparedSide {
   file: string;
   /** the model's title */
   title: string;
+  /** as they may be shown (`shownIssue`): a path can quote a configuration line that holds a secret */
   errors: readonly LoadedIssue[];
 }
 
@@ -35,7 +36,7 @@ export interface Comparison {
 /** Both halves of the comparison. Ask `notComparable` (model-diff.ts) first: this throws when the two can't be compared. */
 export function compareModels(before: LoadedModel, after: LoadedModel, names: { before: string; after: string }): Comparison {
   const model = modelDiff(before, after);
-  const side = (x: LoadedModel, file: string): ComparedSide => ({ file, title: x.model ? x.model.title : '', errors: x.errors });
+  const side = (x: LoadedModel, file: string): ComparedSide => ({ file, title: x.model ? x.model.title : '', errors: x.errors.map(shownIssue) });
   const full = (x: LoadedModel) => ({ model: x.model as NonNullable<LoadedModel['model']>, errors: x.errors, warnings: x.warnings, findings: x.findings });
   const functional = functionalDiff(full(before), full(after));
   return {

@@ -6,7 +6,7 @@ import { validate, load } from './helpers.mjs';
 
 const C = load('analysis/comparison.js');
 
-const model = ({ title = 'Lab', gw = 'gw', mgmt = true, rules = ['r1', 'r2'], extra = '' } = {}) => `netatlas: 1
+const model = ({ title = 'Lab', gw = 'gw', mgmt = true, rules = ['cm-1', 'cm-2'], extra = '' } = {}) => `netatlas: 1
 title: ${title}
 devices:
   - id: ${gw}
@@ -14,7 +14,7 @@ devices:
     interfaces:
       - {id: e0, ip: 10.0.0.1/24}
 ${mgmt ? '      - {id: mgmt0, ip: 10.9.0.1/24}\n' : ''}    communication_matrix:
-${rules.map((r) => `      - {id: ${r}, source: any, destination: any, service: any, action: ${r === 'r1' ? 'allow' : 'deny'}}`).join('\n')}
+${rules.map((r) => `      - {id: ${r}, s-host: ANY, s-ip: ANY, d-host: ANY, d-ip: ANY, p-type: ${r === 'cm-1' ? 'TCP' : 'UDP'}, action: DENY}`).join('\n')}
   - id: srv
     type: server
     interfaces:
@@ -29,11 +29,11 @@ const compare = (a, b, names = { before: 'a.yaml', after: 'b.yaml' }) => {
 };
 
 test('the lines: names, what they are in, moves and renames in words', () => {
-  const c = compare(model(), model({ mgmt: false, rules: ['r2', 'r1'] }));
+  const c = compare(model(), model({ mgmt: false, rules: ['cm-2', 'cm-1'] }));
   const flat = C.flatObjects(c.model.objects).map(({ o, path }) => `${path.join(' > ')}: ${o.change}${C.changeNote(o) ? ' ' + C.changeNote(o) : ''}`);
   assert.ok(flat.includes('device gw > interface mgmt0: removed'), flat.join('\n'));
   assert.ok(flat.includes('cable lm: removed'));
-  assert.ok(flat.includes('device gw > rule r2: moved from place 2 to 1'), flat.join('\n'));
+  assert.ok(flat.includes('device gw > rule cm-2: moved from place 2 to 1'), flat.join('\n'));
   assert.ok(!flat.some((l) => l.startsWith('device gw: ')), 'an object that differs only in what is in it has no line of its own');
   const r = compare(model({ mgmt: false }), model({ mgmt: false, gw: 'gw2' }));
   assert.ok(C.flatObjects(r.model.objects).some(({ o }) => C.changeNote(o) === 'probably renamed from gw'));
@@ -60,6 +60,7 @@ test('CSV: one line per difference; text a spreadsheet would read as a formula i
 
 test('errors of a file that is still compared are listed in both files', () => {
   const c = compare(model(), model({ extra: 'nonsense: 1\n' }));
+  assert.equal(c.before.errors.length, 0);
   assert.equal(c.after.errors.length, 1);
   assert.match(C.comparisonHtml(c, { version: 'x' }), /Errors in the files[\s\S]*nonsense/);
   assert.match(C.comparisonCsv(c), /Errors in the files,chosen file,error,.*nonsense/);
@@ -70,4 +71,12 @@ test('a removed cable carries the note about what still counts as reachable with
   const rows = [{ kind: 'note', subject: 'gw → srv syslog', text: 'its way is no longer drawn', links: ['lm'] }, { kind: 'note', subject: 'x', text: 'y', links: ['other'] }];
   assert.deepEqual(C.cableNotes(o, rows), ['gw → srv syslog its way is no longer drawn']);
   assert.deepEqual(C.cableNotes({ ...o, change: 'changed' }, rows), []);
+});
+
+test('an error that quotes a configuration line hides the secret in it, in both files', () => {
+  const line = 'snmp-server community S3cretWord';
+  const text = model().replace('    type: firewall\n', `    type: firewall\n    x-cisco: {passthrough: {"${line}": [1, {a: 1}]}}\n`);
+  assert.ok(validate.loadModel(text).errors.some((e) => (e.path + e.message).includes('S3cretWord')), 'the loader’s error quotes the line');
+  const c = compare(model(), text);
+  assert.ok(!(C.comparisonHtml(c, { version: 'x' }) + C.comparisonCsv(c)).includes('S3cretWord'));
 });
