@@ -298,8 +298,10 @@ function ports(kit: FormKit, base: () => CategorySpec | null): CategorySpec | nu
   const c = base();
   if (!c || kit.form.ports.management === 'no' || !kit.caps.managementInterfaces) return c;
   const by = kit.texts(kit.base.concat('management'));
-  const why = dataPortsWithoutIp(kit.doc.deviceLike(kit.index)) ? ' Its data ports have no address of their own: name a port as a management interface to give it one.' : '';
-  return { ...c, summary: `${c.summary} · ${by.length ? 'managed by ' + shortList(by, 2) : 'no management interface'}`, info: (c.info || '') + why };
+  // (only where its own address needs one: a routed firewall is reached at any address of its ports)
+  const needs = dataPortsWithoutIp(kit.doc.deviceLike(kit.index));
+  const why = needs ? ' Its data ports have no address of their own: name a port as a management interface to give it one.' : '';
+  return { ...c, summary: [c.summary, by.length ? 'managed by ' + shortList(by, 2) : needs ? 'no management interface' : ''].filter((x) => x !== '').join(' · '), info: (c.info || '') + why };
 }
 
 export const SECURITY_FORM: FormModule = {
