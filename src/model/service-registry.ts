@@ -158,7 +158,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     params: [
       { key: 'protocol', label: 'Protocol', type: 'enum', required: true, options: [{ id: 'radius', label: 'RADIUS' }, { id: 'tacacs', label: 'TACACS+' }], help: 'RADIUS (UDP 1812) or TACACS+ (TCP 49).' },
       { key: 'secret', label: 'Shared secret', type: 'secret', required: true, help: 'A placeholder, never the secret itself.', placeholder: '<radius-secret>' },
-      { key: 'clients', label: 'Clients', type: 'devices', required: true, help: 'The devices that authenticate against it.' },
+      { key: 'clients', label: 'Clients', type: 'devices', help: 'Devices that authenticate against it, besides those whose settings name it.' },
     ],
   },
   {
@@ -172,7 +172,7 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     params: [
       { key: 'port', label: 'Port', type: 'port', ...PORT, help: 'The port it listens on (514 if empty).', placeholder: '514' },
       { key: 'transport', label: 'Transport', type: 'enum', options: [{ id: 'udp', label: 'UDP' }, { id: 'tcp', label: 'TCP' }], help: 'UDP if empty.' },
-      { key: 'senders', label: 'Senders', type: 'devices', help: 'The devices that log to it (besides its syslog relations).' },
+      { key: 'senders', label: 'Senders', type: 'devices', help: 'Devices that log to it, besides its relations and those whose settings name it.' },
     ],
   },
   {
@@ -237,14 +237,12 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     id: 'nat',
     label: 'NAT',
     badge: 'NAT',
-    help: 'Translates addresses between its inside and outside interfaces, by the device’s NAT rules.',
-    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of TCP and UDP between its inside and outside interfaces, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ICMP and other protocols, ALGs, hairpinning, port-block allocation.' },
+    help: 'Translates addresses by the device’s NAT rules.',
+    support: { level: 'modeled', does: 'The device’s NAT rules (nat_rules): source NAT (PAT when s-host names a network) and destination NAT (port forwarding) of TCP and UDP, at the interface whose network holds the row’s outside address, with the translations for the replies.', not: 'rows outside these semantics (they are marked not simulated), ICMP and other protocols, ALGs, hairpinning, port-block allocation.' },
     types: ['router', 'switch', 'firewall', 'load_balancer', 'vpn_gateway', 'vm', 'system'],
     needs: (c) => (!c.l3Forward ? 'NAT is a Layer 3 forwarder’s: it routes nothing' : null),
     params: [
       { key: 'enabled', label: 'Enabled', type: 'bool', help: 'Yes: its NAT rules are applied; no: nothing is translated (the rules are kept); empty: not stated, not simulated.' },
-      { key: 'inside', label: 'Inside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the private side.' },
-      { key: 'outside', label: 'Outside interfaces', type: 'interfaces', required: true, help: 'The interfaces of the public side.' },
     ],
   },
   {
@@ -263,11 +261,11 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     id: 'wireless_controller',
     label: 'Wireless controller',
     badge: 'WLC',
-    help: 'Manages access points (CAPWAP control).',
+    help: 'Manages the access points that name it as their controller (CAPWAP control).',
     support: { level: 'modeled', does: 'The CAPWAP control channel to its access points (echo requests at the RFC 5415 interval).', not: 'firmware and radio management (channels, power).' },
     types: ['server', 'vm', 'system'],
     needs: systemHost,
-    params: [{ key: 'aps', label: 'Managed access points', type: 'devices', required: true, help: 'The access points it manages (each in Controller-managed mode).' }],
+    params: [],
   },
   {
     id: 'hypervisor',

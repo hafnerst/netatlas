@@ -18,6 +18,7 @@ const P_TYPE: { [v: string]: string } = {
   ESP: 'IPsec encrypted payload (protocol 50)',
   OSPF: 'OSPF routing (protocol 89)',
   SCTP: 'Stream control transmission, e.g. signalling (protocol 132)',
+  'TCP,UDP': 'Both, with one NAT rule',
 };
 
 const VALUES: { [column: string]: { [v: string]: string } } = {

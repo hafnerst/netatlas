@@ -58,7 +58,7 @@ export function bulkBody(doc: Document, dev: Device, locked: string, act: BulkAc
   box.appendChild(list);
   // the operation
   const op = el(doc, 'select', { id: 'bulk-op', 'aria-label': 'Operation' }) as HTMLSelectElement;
-  for (const [v, t] of [['add', 'Add a VLAN'], ['remove', 'Remove a VLAN'], ['access', 'Make access ports of a VLAN'], ['trunk', 'Make trunks of VLANs'], ['clear', 'Remove every VLAN']]) op.appendChild(el(doc, 'option', { value: v }, [t]));
+  for (const [v, t] of [['add', 'Add a VLAN'], ['remove', 'Remove a VLAN'], ['access', 'Make access ports of a VLAN'], ['trunk', 'Make trunks of VLANs']]) op.appendChild(el(doc, 'option', { value: v }, [t]));
   const vlan = el(doc, 'input', { type: 'text', id: 'bulk-vlan', inputmode: 'numeric', 'aria-label': 'VLAN', placeholder: 'VLAN (e.g. 20)', size: '8' }) as HTMLInputElement;
   const vlans = el(doc, 'input', { type: 'text', id: 'bulk-vlans', 'aria-label': 'VLANs', placeholder: 'VLANs (10, 20, 30-39)', size: '18' }) as HTMLInputElement;
   const native = el(doc, 'input', { type: 'text', id: 'bulk-native', inputmode: 'numeric', 'aria-label': 'Native VLAN (optional)', placeholder: 'native (optional)', size: '10' }) as HTMLInputElement;
@@ -79,7 +79,6 @@ export function bulkBody(doc: Document, dev: Device, locked: string, act: BulkAc
   const chosen = (): string[] => boxes.filter((b) => b.checked && !b.disabled).map((b) => b.getAttribute('data-bulk-port') as string);
   const current = (): BulkOp | string => {
     const k = op.value;
-    if (k === 'clear') return { kind: 'clear' };
     if (k === 'trunk') {
       const vs = parseVlanList(vlans.value);
       if (typeof vs === 'string') return vs;
@@ -96,7 +95,7 @@ export function bulkBody(doc: Document, dev: Device, locked: string, act: BulkAc
   };
   const show = (): void => {
     const isProfile = op.value === 'profile';
-    vlan.hidden = isProfile || op.value === 'trunk' || op.value === 'clear';
+    vlan.hidden = isProfile || op.value === 'trunk';
     vlans.hidden = native.hidden = isProfile || op.value !== 'trunk';
     prof.hidden = !isProfile;
     for (const b of boxes) b.disabled = !isProfile && okFor.get(b.getAttribute('data-bulk-port') as string) === false;

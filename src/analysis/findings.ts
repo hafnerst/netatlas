@@ -61,6 +61,8 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'part-converters-adjacent': M('risk', 'Put the cable segment between the two converters, or remove one.'),
   'redirect-port': M('contradiction', 'Cable the redirect port to the device that should take the traffic (an interface with an address), or choose another egress.', 'The redirected traffic goes nowhere: it ends at the redirecting device or its far end.'),
   'filter-binding-unknown': M('missing', 'Name a port, interface, zone or VLAN of the device, or delete the binding.', 'The binding matches nothing: its group’s rows do not apply there.'),
+  'rule-place-unreachable': M('contradiction', 'Set the rule’s ingress or egress to a place its group is bound to, choose another group, or bind the group there.', 'The rule never matches: the traffic it was written for falls to a later rule or the default action.'),
+  'server-setting-mismatch': M('contradiction', 'Correct the address or the protocol in the device’s settings, or give the named device the service.', 'The device asks a server that does not answer it.'),
   'host-address-shared': M('risk', 'Use one name in every rule, or keep the others as aliases of the host (Hosts… in the ruleset editor).', 'Rules for one machine look like rules for two: a change to one of them is easily missed in the other.'),
   'filter-group-nothing': M('risk', 'Correct the bindings so they name ports, interfaces, zones or VLANs of the device.', 'The group filters nothing: its rows — and its protection — never apply.'),
   'vlan1-in-use': M('risk', 'Put the port, the trunk’s native VLAN or the management interface in a VLAN of its own.', 'VLAN 1 is where every unconfigured port lands: traffic there reaches it.'),
