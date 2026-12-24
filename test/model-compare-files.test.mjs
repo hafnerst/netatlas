@@ -75,7 +75,7 @@ test('a removed cable carries the note about what still counts as reachable with
 
 test('an error that quotes a configuration line hides the secret in it, in both files', () => {
   const line = 'snmp-server community S3cretWord';
-  const text = model().replace('    type: firewall\n', `    type: firewall\n    x-cisco: {passthrough: {"${line}": [1, {a: 1}]}}\n`);
+  const text = model().replace('    type: firewall\n', `    type: firewall\n    x-cisco: {"${line}": RO}\n`);
   assert.ok(validate.loadModel(text).errors.some((e) => (e.path + e.message).includes('S3cretWord')), 'the loader’s error quotes the line');
   const c = compare(model(), text);
   assert.ok(!(C.comparisonHtml(c, { version: 'x' }) + C.comparisonCsv(c)).includes('S3cretWord'));
