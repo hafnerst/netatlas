@@ -141,8 +141,6 @@ devices:
     services:
       nat:
         enabled: true
-        inside: [lan.110, lan.120, lan.130]
-        outside: [wan]
       dns:
         zones:
           - {name: home.arpa}
@@ -215,12 +213,9 @@ devices:
         source: the house's zone plan
         relation: web-guest
     nat_rules:
-      - {id: nat-1, nat-type: SNAT, s-host: internal, d-host: ANY, translation-ip: 203.0.113.10, p-type: TCP, network-interface: lan.110}
-      - {id: nat-2, nat-type: SNAT, s-host: internal, d-host: ANY, translation-ip: 203.0.113.10, p-type: UDP, network-interface: lan.110}
-      - {id: nat-3, nat-type: SNAT, s-host: iot, d-host: ANY, translation-ip: 203.0.113.10, p-type: TCP, network-interface: lan.120}
-      - {id: nat-4, nat-type: SNAT, s-host: iot, d-host: ANY, translation-ip: 203.0.113.10, p-type: UDP, network-interface: lan.120}
-      - {id: nat-5, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: 203.0.113.10, p-type: TCP, network-interface: lan.130}
-      - {id: nat-6, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: 203.0.113.10, p-type: UDP, network-interface: lan.130}
+      - {id: nat-1, nat-type: SNAT, s-host: internal, d-host: ANY, translation-ip: 203.0.113.10, p-type: "TCP,UDP", network-interface: lan.110}
+      - {id: nat-3, nat-type: SNAT, s-host: iot, d-host: ANY, translation-ip: 203.0.113.10, p-type: "TCP,UDP", network-interface: lan.120}
+      - {id: nat-5, nat-type: SNAT, s-host: guest, d-host: ANY, translation-ip: 203.0.113.10, p-type: "TCP,UDP", network-interface: lan.130}
   - id: core
     label: core (Layer 3 switch)
     type: switch

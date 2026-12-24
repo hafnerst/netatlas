@@ -188,7 +188,7 @@ devices:
   - {id: pc, type: endpoint, interfaces: [{id: eth0, ip: 192.168.1.10/24}], routes: [{prefix: 0.0.0.0/0, via: 192.168.1.1}]}
   - id: gw
     type: router
-    services: {nat: {enabled: true, inside: [lan], outside: [wan]}}
+    services: {nat: {enabled: true}}
     interfaces: [{id: lan, ip: 192.168.1.1/24}, {id: wan, ip: 203.0.113.1/24}]
     nat_rules:
       - {id: nat-1, nat-type: SNAT, s-host: lan-net, d-host: ANY, translation-ip: 203.0.113.1, p-type: TCP, network-interface: lan}
