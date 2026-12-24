@@ -8,6 +8,7 @@
  * cabled to a switch or router, the management interface and VRF. Maps keyed by model text are read into `Map`s.
  * Profiles are a flat list: a profile never lists profiles.
  */
+import { deviceTypeLabel, withArticle } from '../model/device-types';
 import { Device, Interface, Model, deviceInterfaces } from '../model/types';
 import {
   AUTH_METHODS,
@@ -439,7 +440,7 @@ function readIfaceSettings(r: Reader, c: Ctx, m: YMap, path: string, model: Mode
     return;
   }
   if (cls && !portHoldsSettings(dev, iface.id) && (!isNull(pn) || !isNull(sn))) {
-    c.error((isNull(sn) ? pn : sn) as YNode, path + (isNull(sn) ? '.profiles' : '.settings'), `${what} is not a management interface of ${dev.id}: only ${dev.type === 'ids_ips' ? 'an IDS/IPS' : 'a Security gateway'}’s management interfaces hold port settings and port profiles — delete them, or list "${iface.id}" under "management"`);
+    c.error((isNull(sn) ? pn : sn) as YNode, path + (isNull(sn) ? '.profiles' : '.settings'), `${what} is not a management interface of ${dev.id}: only ${withArticle(deviceTypeLabel(dev.type))}’s management interfaces hold port settings and port profiles — delete them, or list "${iface.id}" under "management"`);
     return;
   }
   const profiles = idList(r, c, pn, path + '.profiles', (id) => model.portProfiles.some((p) => p.id === id), 'port profile', SETTINGS_LIMITS.profilesPerObject);
