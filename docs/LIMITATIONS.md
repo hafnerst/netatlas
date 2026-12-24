@@ -1036,7 +1036,7 @@ application's configured dependencies.
   performance, the throughput a protocol achieves.
 * **Dependencies are what the model configures** (an application's peer, an
   MQTT client's broker, resolvers, DHCP servers, a timing source, syslog
-  senders, AAA clients). A DHCP server's loss stops new assignments; leases
+  senders and AAA clients, as the server lists them or their settings say). A DHCP server's loss stops new assignments; leases
   already given are taken to last.
 * **Failure domains are documentation and a scope.** `failure_domains` are
   listed in the design report and can be an Experiments scope; Analyze
