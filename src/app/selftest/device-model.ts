@@ -18,8 +18,8 @@ export async function deviceModel(ctx: SelfTestContext): Promise<void> {
       const side = q('#side-body') as HTMLElement;
       const impl = side.querySelector('select[data-key="implementation"]') as HTMLSelectElement | null;
       check(
-        `${theme}: a Security gateway's Edit tab: Domain separation built in (no remove), its implementation chosen, two domains, the permitted direction, its transfer profile and its rule; management interfaces apart`,
-        /Domain separation \(built in\)/.test(side.textContent || '') && !!impl && impl.value === 'protocol_break' && side.querySelectorAll('.domain-card').length === 2 && side.querySelectorAll('.profile-card').length === 1 && side.querySelectorAll('.rule-card').length === 1 &&
+        `${theme}: a Security gateway's Edit tab: Domain separation is its first category, built in (no switch, no remove), its implementation chosen, two domains, the permitted direction, its transfer profile and its rule; management interfaces apart`,
+        (side.querySelector('.cat-wrap') as HTMLElement).getAttribute('data-cat') === 'separation' && (side.querySelector('[data-cat="separation"] .cat-chip') || { textContent: '' }).textContent === 'Built in' && !side.querySelector('[data-cat="separation"] [role="switch"]') && !!impl && impl.value === 'protocol_break' && side.querySelectorAll('.domain-card').length === 2 && side.querySelectorAll('.profile-card').length === 1 && side.querySelectorAll('.rule-card').length === 1 &&
           side.querySelectorAll('.sep-dirs input:checked').length === 1 && /Management interfaces/.test(side.textContent || '') && !side.querySelector('[data-act="disable-service"][data-svc="separation"]'),
         (side.textContent || '').slice(0, 200),
       );

@@ -164,7 +164,8 @@ export function deviceForm(f: FormFacts): DeviceForm {
     logical: orWritten(!unmanaged && !undecided && !c.externalTransit && !c.inspection && !c.needsPortPairs && (networkPort || !(c.host || c.opaqueTransit) || c.canBeGuest !== null), f.logical > 0),
     portPairs: (c.needsPortPairs ? 'yes' : 'no') as Shown,
     management: (c.managementInterfaces ? 'yes' : 'no') as Shown,
-    assignVlans: !unmanaged && !c.externalTransit && f.networkPorts > 0,
+    // (an IDS/IPS switches no VLAN: its port cards show a VLAN only while one is written)
+    assignVlans: !unmanaged && !c.externalTransit && !c.inspection && f.networkPorts > 0,
   };
 
   // ---- the categories

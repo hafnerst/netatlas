@@ -65,6 +65,7 @@ test('the security devices’ Edit forms', { skip, timeout: 180000 }, async () =
     assert.deepEqual(await order(), ['inspection', 'ifaces', 'other'], 'the main function first; no empty category');
     assert.deepEqual(await cat('inspection'), { sum: 'no block list: passes everything', warn: true, chip: 'Built in' });
     assert.match((await cat('ifaces')).sum, /managed by mg$/);
+    assert.doesNotMatch(await text('[data-cat="ifaces"]'), /Assign VLANs/, 'it switches no VLAN');
     assert.ok((await labels('[data-group="inspection"]')).includes('Block'), 'inline: Block');
     assert.equal(await has('[data-group="inspection"] [role="switch"]'), false, 'built in: no switch');
     assert.equal(await has('[data-group="port-pairs"] .pair-card'), true);
@@ -118,6 +119,8 @@ test('the security devices’ Edit forms', { skip, timeout: 180000 }, async () =
     assert.deepEqual(await cat('policy'), { sum: 'Not stated: filtering not evaluated', warn: true, chip: '' });
     assert.equal((await cfg())[1], 1, 'a stated one is shown');
     await on('rfw');
+    assert.doesNotMatch((await cat('ifaces')).sum, /management/, 'a routed firewall needs none');
+    assert.match(await text('[data-cat="ifaces"]'), /Assign VLANs/);
     assert.deepEqual(await cat('policy'), { sum: 'default deny · stateful · 0 rules', warn: false, chip: '' });
     assert.ok((await cfg())[0] > 0, 'a routed firewall has them');
     const zones = await page.eval(`(() => { const z = document.querySelector('#side-body details[data-np-zones]'); return { open: z.open, sum: z.querySelector('summary').textContent }; })()`);
