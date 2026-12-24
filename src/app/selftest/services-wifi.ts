@@ -84,7 +84,7 @@ export async function servicesWifi(ctx: SelfTestContext): Promise<void> {
       add.dispatchEvent(new Event('change', { bubbles: true }));
     }
     await tick(30);
-    const added = /guest-gw[\s\S]*?ntp:/.test(app.exportText()) && !!q('#side-body [data-svc-card="ntp"]') && /needs its stratum/.test(q('#side-body')!.textContent || '');
+    const added = /guest-gw[\s\S]*?ntp:/.test(app.exportText()) && !!q('#side-body [data-svc-card="ntp"]') && /needs a stratum or an upstream server/.test(q('#side-body')!.textContent || '');
     click('#btn-undo');
     await tick(30);
     check('Add service… writes the service with nothing chosen (its required fields are errors) and one undo takes it back', added && app.exportText() === y0);

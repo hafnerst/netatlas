@@ -788,7 +788,7 @@ Domain separation stays its own (a `policy:` or rows there are an error).
     nat: {enabled: true}
   policy:
     enabled: true                       # true | false; omitted: not stated (its traffic is not evaluated)
-    default_action: deny                # required: deny (an allowlist) or allow (a denylist); never assumed
+    default_action: deny                # required unless enabled: false: deny (an allowlist) or allow (a denylist); never assumed
     stateful: true                      # optional; without it a firewall keeps sessions, a router is stateless
     zones:
       - {name: inside, interfaces: [lan]}
@@ -2272,7 +2272,7 @@ The parameters of the services without a section of their own:
 | `syslog` | `port` (514), `transport` (`udp`, `tcp`), `senders` (devices) | its senders' messages (one way), besides its syslog relations |
 | `monitoring` | **`targets`** (devices), `icmp_interval`, `snmp_interval` | polls each target by SNMP (and the ICMP probes of the monitoring attributes) |
 | `proxy` | **`mode`** (`forward`, `reverse`), **`listener`** (port), `upstream` (address; **required for a reverse proxy**), `upstream_port` | ends the client's connection at its listener and opens its own to the upstream; the answer goes back on the first connection |
-| `load_balancing` | `virtual_address`, `port`, `backends` (devices), `algorithm`, `snat` | its backends (else its service relations' servers) are its pool: health checks, the algorithm, persistence |
+| `load_balancing` | `virtual_address`, `port`, `backends` (devices), `algorithm`, `snat` | its backends (else its service relations' servers) are its pool: health checks, the algorithm, persistence. `virtual_address` and `snat` are not simulated: clients connect to an address of its interfaces, and backends always see the load balancer's own |
 | `nat` | `enabled`; the rules are the device's [`nat_rules`](#rulesets-the-acl--firewall-policy-and-the-nat-rules), which also say its inside and outside | translates by its NAT rules on the way out (SNAT, PAT) and forwards outside ports in (DNAT), the replies translated back; the path tracer notes the translation |
 | `wireless_controller` | none (`wireless_controller: {}`): it manages every access point whose `services.wireless.controller` names it | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
 | `storage` | **`protocols`** (`nfs`, `smb`, `iscsi`) | listens on TCP 2049, 445, 3260 |
