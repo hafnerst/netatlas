@@ -1220,6 +1220,8 @@ li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--ac
 .auto-list li { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-top: 1px solid var(--grid); }
 .auto-list li > div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .auto-list li > button { flex: none; }
+#side-body [data-cat="connections"] .auto-list { max-height: 45vh; overflow: auto; }
+.auto-matches { margin: 2px 0 8px; color: var(--muted); }
 .auto-why { color: var(--warn); }
 .auto-preview, .rs-relplan { max-height: 45vh; overflow: auto; margin: 8px 0; padding-left: 20px; }
 .rs-btn[hidden] { display: none; }

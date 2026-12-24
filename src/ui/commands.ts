@@ -459,6 +459,20 @@ export function buildCommands(): Command[] {
       run: (app) => void app.openStartDialog(),
     },
     {
+      id: 'edit.keep-auto',
+      label: 'Keep all automatic connections as relations…',
+      menuLabel: 'Keep all automatic connections…',
+      group: 'Edit',
+      edits: true,
+      keywords: 'automatic implied connections settings services syslog ntp radius snmp dns relation write materialize',
+      state: (app) => {
+        if (!app.session) return off(NO_MODEL);
+        const n = app.auto.count();
+        return n ? on(`Writes ${n === 1 ? 'the connection' : `the ${n} connections`} that settings and services imply into the file as relations, after a preview (one undo step)`) : off('No automatic connections: settings and services imply none, or relations cover them');
+      },
+      run: (app) => void app.auto.keepAll(),
+    },
+    {
       id: 'edit.bulk-ports',
       label: 'Edit several ports…',
       group: 'Find',

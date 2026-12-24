@@ -73,6 +73,7 @@ import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
 import { VpnCardHost, vpnCard } from './vpn-card';
 import { CardState, renderConfigCard } from './settings-card';
+import type { AddServer } from '../editor/connections-doc';
 import { ServerLinksHost, askServerPlace, serverEntries, serverLinks } from './server-links';
 import { PortTile, PortsOp, PortsPreview, PortsState, focusPortsPanel, newPortsState, renderPortsPanel } from './ports-panel';
 import { BulkOp, groupPortPlan, planPortEdit, portNames } from '../model/bulk-ports';
@@ -125,6 +126,8 @@ export interface EditorHost {
   dialog(opts: DialogOpts): Promise<string>;
   toast(msg: string): void;
   /** open a documentation link (`doc:`) in a new tab, after checking it (false: not an allowed link) */
+  /** a device's Connections category: its relations and the automatic connections (null: none) */
+  connections?(device: string): CategorySpec | null;
   /** open the ruleset editor on a device's `communication_matrix` or `nat_rules` */
   openRulesets?(kind: RulesetKind, device: string): void;
   openDoc?(href: string): boolean;
@@ -1085,6 +1088,8 @@ export class Editor {
     }
     const pm = /^parts\.(\d+)(\.|$)/.exec(d.field);
     if (pm) return wrap.querySelector(`[data-act="part-pick"][data-index="${pm[1]}"]`) as HTMLElement | null;
+    // a setting of the Configuration card: its row there
+    if (d.field.indexOf('settings.') === 0) return this.byPath(wrap, '[data-cfg-id]', 'data-cfg-id', d.field.slice(9));
     if (d.field === 'attr') return near(this.byPath(wrap, 'input.g-key', 'data-p', J(scope.concat('attrs')), (e) => e.getAttribute('data-k') === d.value), '.g-row');
     if (d.field === 'dhcp') return near(this.byPath(wrap, 'button.dhcp-switch', 'data-p', J(scope)), '.field');
     // a field inside a block ("protocols.bgp.asn")
@@ -1790,6 +1795,9 @@ export class Editor {
       const spec = make();
       if (spec) cats.appendChild(this.category({ ...(part.builtIn ? { chip: 'Built in' } : {}), ...spec }));
     }
+    // what it is connected to, read from the model: nothing of it is written on the device
+    const con = kit.id && !this.simOutside && this.host.connections ? this.host.connections(kit.id) : null;
+    if (con) cats.appendChild(this.category(con));
   }
 
   /** The kit of the device being drawn, or a new one for another device. */
@@ -2254,6 +2262,18 @@ export class Editor {
     if (c.l3Forward) out.push('forward', 'output');
     out.push('input', 'control-plane');
     return out;
+  }
+
+  /** Add the server a device's setting names (asks where only when the model doesn't say): one undo step. */
+  addServer(device: string, s: AddServer): void {
+    const model = this.doc.result.model;
+    if (model) this.serverLinksHost(model, device).add(s);
+  }
+
+  /** Go to setting: the Configuration card shows every setting again (a search would hide it), and the field is scrolled to. */
+  openSetting(field: string): void {
+    this.markedKey = '';
+    if (field.indexOf('settings.') === 0) this.cfgStates.forEach((c) => (c.search = ''));
   }
 
   /** What the server fields of a device need to say where each server is, and to add a missing one. */

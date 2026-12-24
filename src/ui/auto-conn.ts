@@ -134,7 +134,7 @@ function pickList(h: AutoConnHost, list: readonly ConnView[], chosen: boolean, d
   const all = el(d, 'input', { type: 'checkbox' }) as HTMLInputElement;
   const sync = (): void => {
     const n = boxes.filter((b) => b.checked).length;
-    keep.textContent = n === 1 ? 'Keep 1 as relation' : `Keep ${n} as relations`;
+    keep.textContent = n === 0 ? 'Keep as relations' : n === 1 ? 'Keep 1 as relation' : `Keep ${n} as relations`;
     keep.disabled = n === 0 || !!h.readOnly();
     all.checked = n > 0 && n === boxes.length;
     all.indeterminate = n > 0 && n < boxes.length;

@@ -211,7 +211,7 @@ test('Find menu: next to Export, with Find in diagram… (/) and Filter object l
   assert.match(header, /<span id="view-title" class="tool-group-title">View<\/span>/, 'the View group of Physical / Logical keeps its name');
   const view = /<div id="find-menu" class="dropdown menu" role="menu" aria-label="Find" hidden>([\s\S]*?)\n    <\/div>/.exec(header)[1];
   const entries = [...view.matchAll(/<button id="([^"]+)"[^>]*role="menuitem"[^>]*disabled><span class="mi-label">([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…'], ['btn-profiles', 'Profiles…'], ['btn-coverage', 'Coverage…'], ['btn-compare', 'Compare devices…'], ['btn-roles', 'Roles and users…']], 'disabled until a model is open');
+  assert.deepEqual(entries, [['btn-find', 'Find in diagram…'], ['btn-outline-filter', 'Filter object list…'], ['btn-views', 'Saved views…'], ['btn-browse', 'Applications, VLANs and VRFs…'], ['btn-keep-auto', 'Keep all automatic connections…'], ['btn-profiles', 'Profiles…'], ['btn-coverage', 'Coverage…'], ['btn-compare', 'Compare devices…'], ['btn-roles', 'Roles and users…']], 'disabled until a model is open');
   // the device configuration's windows (R2-3): under their own heading, between separators, each a dialog naming its command
   assert.deepEqual([...view.matchAll(/<div class="menu-title" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]), ['Device configuration']);
   assert.match(view, /<div class="menu-sep" role="separator"><\/div>\s*<div class="menu-title" role="presentation">Device configuration<\/div>\s*<button id="btn-profiles"[\s\S]*?<button id="btn-roles"[^>]*>[^\n]*\n\s*<div class="menu-sep" role="separator"><\/div>\s*<button id="btn-palette"/);
@@ -242,7 +242,7 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   assert.match(group[1], /<button id="more-filters-btn" type="button" class="menu-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="more-filters" hidden disabled>Filters/);
   // on the start screen every filter is disabled; the app enables them once a model is drawn
   const inputs = [...group[1].matchAll(/<input id="(opt-[^"]+)"[^>]*>/g)];
-  assert.equal(inputs.length, 6);
+  assert.equal(inputs.length, 7);
   for (const m of inputs) assert.match(m[0], / disabled>$/, m[1]);
   assert.match(group[1], /<button id="devices-btn"[^>]* disabled>/);
   assert.match(group[1], /<button id="types-btn"[^>]* disabled>/);

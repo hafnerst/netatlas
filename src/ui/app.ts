@@ -86,6 +86,8 @@ import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
 import { SheetId, renderConfigWindow } from './config-window';
 import { browseBody } from './browse-ui';
 import { collapsedGroup } from '../model/collapse';
+import { AutoController } from './auto-controller';
+import { isAutoRef } from '../diagram/session';
 import { viewsBody } from './views-ui';
 import { SavedView, viewSummary } from '../model/views';
 import { applyViewState, viewFocus } from '../diagram/saved-view';
@@ -201,6 +203,8 @@ export class App {
   private example: number | null = null;
   /** the name of the copy last downloaded by Save model as… (the browser couldn't write a chosen file) */
   private copyName: string | null = null;
+  /** the automatic connections: their cards, lists and edits (ui/auto-controller.ts) */
+  readonly auto: AutoController;
   /** a connection being drawn in the diagram: its first endpoint and where the pointer is */
   private conn: { view: View; first: Endpoint; ref: string; at: Pt | null } | null = null;
   /** Light or Dark (the default); switching repaints in place (state, selection, zoom and layout are kept) */
@@ -211,6 +215,23 @@ export class App {
     this.an = new AnalyzeController(this.analyzeHost());
     this.ex = new ExperimentsController(this.experimentsHost());
     this.arr = new ArrangeController(this.arrangeHost());
+    this.auto = new AutoController({
+      doc,
+      session: () => this.session,
+      mdoc: () => this.mdoc,
+      lock: () => this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
+      dialog: (o) => this.dialog(o),
+      toast: (t) => this.toast(t),
+      guarded: (run) => this.guarded(run),
+      afterEdit: (note) => this.afterEdit(note),
+      select: (ref, reveal) => this.select(ref, reveal),
+      openField: (ref, field) => this.openField(ref, field),
+      showLogical: (ref) => {
+        if (this.session && this.session.state.view !== 'logical') this.setView('logical');
+        this.select(ref, true);
+      },
+      addServer: (device, s) => this.editor.addServer(device, s),
+    });
     const tasks = this.taskHost();
     this.onoff = new OneViewTask({
       ...tasks,
@@ -270,6 +291,7 @@ export class App {
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
       proposalCtx: () => this.proposalCtx(),
+      connections: (device) => this.auto.category(device),
     }, () => this.mdoc);
     this.wire();
     this.fillExamples();
@@ -907,7 +929,7 @@ export class App {
       // a device's Simulation settings (the edit allowed during a simulation, or its undo) apply there at once
       if (this.simCtl && model) this.simCtl.modelChanged(model);
       // keep the diagram selection in step with the editor (a set of objects stays while its primary is the editor's)
-      if (this.session && !(this.session.state.multi.length && this.editor.selectedRef() === this.session.state.selected)) this.session.select(this.editor.selectedRef());
+      if (this.session && !this.auto.selected().length && !(this.session.state.multi.length && this.editor.selectedRef() === this.session.state.selected)) this.session.select(this.editor.selectedRef());
       this.render();
       // an open Analyze window shows its result as computed, marked outdated when the edit concerns it (Refresh computes it again)
       if (model) this.refreshWindow();
@@ -1499,7 +1521,9 @@ export class App {
   /** The session's selection changed: the Inspector, the highlight, the lists and the commands follow it. */
   private selectionShown(chosen: boolean, detail: SelDetail | null = null): void {
     if (!this.session) return;
-    this.editor.selectRef(this.session.state.selected);
+    const sel = this.session.state.selected;
+    // (an automatic connection is no entry of the file: the editor has nothing selected, its card is shown instead)
+    this.editor.selectRef(sel && isAutoRef(sel) ? null : sel);
     this.editor.setDetail(this.session.state.selected ? detail : null);
     if (chosen && this.session.state.selected && this.tab !== 'details' && this.tab !== 'yaml') this.tab = 'edit';
     this.applyHighlight();
@@ -1507,6 +1531,17 @@ export class App {
     this.renderSide();
     this.updateChrome();
     if (this.simCtl) this.simCtl.selectionChanged();
+  }
+
+  /** Select an object and open one field of its form, with the focus in it (an automatic connection's Go to setting). */
+  private openField(ref: string, field: string): void {
+    this.tab = 'edit';
+    this.editor.openSetting(field);
+    this.select(ref, false, { field, value: '' });
+    if (this.regionTabs) this.regionTabs.reveal('inspector');
+    const mark = this.$('side-body').querySelector('.sel-mark');
+    const c = mark && !mark.classList.contains('insp-head') ? (mark.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not([tabindex="-1"])') as HTMLElement | null) : null;
+    if (c) c.focus();
   }
 
   /** Shift/Ctrl+click on a movable object in the diagram: it joins the selection, or leaves it. */
@@ -1765,13 +1800,16 @@ export class App {
     }
     if (this.tabOverflow) this.tabOverflow.layout(this.tab);
     // several objects selected in the diagram: the Edit tab shows their card instead of a form
-    this.editor.multi = s ? s.state.multi : [];
+    const autoSel = this.auto.selected();
+    this.editor.multi = s && !autoSel.length ? s.state.multi : [];
     const focus = captureFocus(this.doc);
     if (this.tab === 'problems' || !this.mdoc) this.renderProblems(body);
+    else if ((this.tab === 'edit' || this.tab === 'details') && autoSel.length && this.auto.renderCard(body)) { /* its card, in place of a form */ }
     // the notice and the read-only form only while a simulation runs
     else if (this.tab === 'edit' && this.mdoc.lock && (this.simulation || this.viewOnly)) this.renderLockedEdit(body);
     else if (this.tab === 'edit') {
       this.editor.renderInspector(body);
+      this.auto.markMatches(body, this.editor.multi.length ? null : this.editor.selectedRef());
       this.markPart();
     } else if (this.tab === 'yaml') this.renderYaml(body);
     else if (!s) mount(body, { tag: 'p', attrs: { class: 'muted' }, children: [], text: 'Nothing to show: the model has too many errors to be drawn. See Problems.' });
@@ -1790,8 +1828,11 @@ export class App {
           },
         ]);
       }
-    } else if (this.tab === 'legend') mount(body, legendFor(s.viewModel(), s.state.view, s.state.hiddenProtocols, !!this.simulation));
-    else mount(body, relationList(s.model, this.selectionContext()));
+    } else if (this.tab === 'legend') mount(body, legendFor(s.viewModel(), s.state.view, s.state.hiddenProtocols, !!this.simulation, s.autoLines().length > 0));
+    else {
+      mount(body, relationList(s.model, this.selectionContext()));
+      this.auto.renderList(body);
+    }
     restoreFocus(this.doc, focus);
   }
 
@@ -3133,13 +3174,17 @@ export class App {
       focusId,
       elsewhere,
       ctx: rulesetCtx(model, dev),
+      connections: feature === 'communication_matrix' ? this.auto.rowConnections(dev.id, () => md.rowsAt(path).map((r) => ({ id: (r.find(([k]) => k === 'id') || ['', ''])[1], cells: Object.fromEntries(r.filter(([k]) => k !== 'id')) }))) : undefined,
       hostDraft: (rules) => new HostDraft(rules, md.hosts(), md.otherRulesets(path), hostModelInfo(model)),
       modelAddresses: () => modelAddresses(model),
-      applyAll: (out, hd, label) => {
+      applyAll: (out, hd, label, relationsFor) => {
         const r = hd.result();
+        const before = md.version;
         try {
           const why = md.applyRuleset({ path, rows: out.map(toEntries), hosts: r.hosts, others: r.others }, label);
           if (why) return why;
+          // the relations of the marked rows, in the same undo step (when the rows changed anything)
+          if (relationsFor.length) this.auto.createForRows(dev.id, out.filter((x) => relationsFor.indexOf(x.id) >= 0), md.version !== before ? md.undoTop() : undefined);
         } catch (e) {
           this.refusedEdit(e);
           return 'The model refused the change';
@@ -6776,6 +6821,9 @@ export class App {
           drag.set = set;
           drag.w0 = w;
         }
+      } else if ((e.shiftKey || e.ctrlKey || e.metaKey) && ref && isAutoRef(ref) && this.ws === 'edit') {
+        // an automatic connection: it joins the selection of such lines, or leaves it (Keep n as relations)
+        drag = { mode: 'pan', ref, sx: e.clientX, sy: e.clientY, ox: this.zoom.tx, oy: this.zoom.ty, moved: false, id: e.pointerId, detail: null, toggle: true };
       } else if (editing && e.shiftKey) {
         // Shift+drag where no object can move: a selection rectangle (with Ctrl/Cmd it adds to the selection)
         drag = { mode: 'rect', ref, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, moved: false, id: e.pointerId, detail: detailRef === ref ? detail : null, add: e.ctrlKey || e.metaKey };
@@ -7061,7 +7109,11 @@ export class App {
     let ref = target.getAttribute('data-ref') as string;
     if (ref.indexOf('hub:') === 0) ref = 'relation:' + ref.slice(4);
     this.markAttached(ref);
-    const lines = tooltipFor(s.model, ref);
+    const lines = isAutoRef(ref) ? this.auto.tooltip(ref) : tooltipFor(s.model, ref);
+    if (ref.indexOf('relation:') === 0) {
+      const same = this.auto.matches(ref.slice(9));
+      if (same) lines.push(same);
+    }
     if (this.errorRefs.has(ref)) lines.push('⚠ has validation errors — see the Edit tab');
     if (target.classList.contains('conn-ok')) lines.push('Right-click: connect here');
     else if (target.classList.contains('conn-no')) lines.push('Can’t be connected to the first endpoint');

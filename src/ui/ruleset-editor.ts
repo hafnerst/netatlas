@@ -40,6 +40,11 @@ export interface RowConnections {
   stateOf(row: GridRow): { state: 'modelled' | 'auto' | 'none' | 'no'; text: string; ref?: string };
   /** the relations these rows make, in words, rows of the same traffic together: what the preview lists and Apply writes */
   plan(rows: GridRow[]): Array<{ text: string; rows: string[] }>;
+  /**
+   * Write the relations of these rows into the model now, as one undo step of the model (the draft has no edits): the
+   * ruleset's rows as the model has them after it and what was written, in words; or why not.
+   */
+  create(rows: string[]): { rows: GridRow[]; text: string } | string;
   /** close the editor and show a relation or an automatic connection in the Logical view */
   show(ref: string): void;
 }
@@ -156,6 +161,8 @@ class RulesetEditor {
   private creating: ReadonlySet<string> = new Set();
   private creatingPast = new Map<object, { before: ReadonlySet<string>; after: ReadonlySet<string> }>();
   private marks = new WeakMap<GridRow, ReturnType<RowConnections['stateOf']>>();
+  /** the model's version the draft is of: the one the editor opened on, or the one its own Create relation wrote */
+  private version: number;
   /** the table shows only the rows whose traffic is not modelled */
   private onlyUnmodelled = false;
   private pickCache: { ix: object; picks: ReturnType<typeof hostPicks> } | null = null;
@@ -169,6 +176,7 @@ class RulesetEditor {
   private message = '';
 
   constructor(private readonly h: RulesetEditorHost) {
+    this.version = h.version;
     this.draft = new Draft(h.spec, h.rows, h.elsewhere, h.ctx);
     // (from here on the marks of the host cells follow the draft: its hosts, its rows and the other rulesets as it leaves them)
     this.hosts = h.hostDraft(this.draft);
@@ -460,6 +468,36 @@ class RulesetEditor {
     this.draft.replaceAll(this.draft.rows.slice(), tag);
   }
 
+  /**
+   * Create the relations of these rows. With no edits waiting they are written at once, one undo step of the model;
+   * beside unapplied edits they join the draft (Apply writes all of it as one step), as the rows are not in the model yet.
+   */
+  private createRelations(ids: string[], what: string): void {
+    if (this.edits() > 0) {
+      this.setCreating(ids, true);
+      this.update();
+      return this.say(`${what}: added to the draft. Apply writes it with your other changes`);
+    }
+    if (this.h.currentVersion() !== this.version) {
+      this.message = 'The model changed since the editor opened: close it and open it again.';
+      return this.update();
+    }
+    const r = (this.h.connections as RowConnections).create(ids);
+    if (typeof r === 'string') {
+      this.message = `Not created: ${r}`;
+      this.update();
+      return this.say(this.message);
+    }
+    this.version = this.h.currentVersion();
+    this.hosts.rebase(r.rows);
+    this.marks = new WeakMap();
+    this.creating = new Set();
+    this.creatingPast.clear();
+    this.message = '';
+    this.update();
+    this.say(r.text);
+  }
+
   private pressMark(id: string): void {
     const row = this.draft.rows.find((r) => r.id === id);
     const con = this.h.connections;
@@ -467,10 +505,10 @@ class RulesetEditor {
     const m = this.stateOf(row);
     if (m.state === 'none') {
       if (this.h.readOnly) return this.say(this.h.readOnly);
-      const on = !this.creating.has(id);
-      this.setCreating([id], on);
+      if (!this.creating.has(id)) return this.createRelations([id], `Relation of ${id}`);
+      this.setCreating([id], false);
       this.update();
-      return this.say(on ? `Relation of ${id}: ${m.text}. Apply writes it` : `The relation of ${id} is left out`);
+      return this.say(`The relation of ${id} is left out`);
     }
     if (m.state === 'no' || !m.ref) return this.say(m.text);
     if (this.edits() > 0) return this.say(`${m.text}. Apply or discard the draft to see it in the diagram`);
@@ -490,10 +528,8 @@ class RulesetEditor {
     if (plan.length > SHOWN) body.appendChild(el(d, 'p', { class: 'muted' }, [`and ${plan.length - SHOWN} more`]));
     const go = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'relations-go' }, [`Create ${plural(plan.length, 'relation')}`]);
     go.addEventListener('click', () => {
-      this.setCreating(rows.map((r) => r.id), true);
       this.close();
-      this.update();
-      this.say(`${plural(plan.length, 'relation')} added to the draft. Apply writes them`);
+      this.createRelations(rows.map((r) => r.id), plural(plan.length, 'relation'));
     });
     foot.appendChild(go);
   }
@@ -1581,7 +1617,7 @@ class RulesetEditor {
 
   private apply(): void {
     if (this.h.readOnly) return;
-    if (this.h.currentVersion() !== this.h.version) {
+    if (this.h.currentVersion() !== this.version) {
       this.message = 'The model changed since the editor opened: close it and open it again.';
       return this.update();
     }
