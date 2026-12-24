@@ -24,7 +24,7 @@ import { el, icon, materialize } from './dom';
 import { headOf, objectHead } from './panels';
 import { compareNames, sortedByName } from '../model/order';
 import { LOGICAL_SIDES, LogicalSide, SIDES, Side } from '../model/port-sides';
-import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS, SEPARATION_IMPLEMENTATIONS, TRANSFER_PROFILES } from '../model/types';
+import { CATEGORIES, DIRECTIONS, DUPLEXES, Direction, InterfaceKind, LINE_STYLES, LOGICAL_IFACE_TYPES, VLAN_MAX, VLAN_MIN, ifaceKey, interfaceKindLabel, routeKey, CLOUD_GROUP_KINDS, CLOUD_PROVIDERS } from '../model/types';
 import { PortL2, containingNetworks, derivedVlanText, endL2, endNetworks, endTagText, interfaceAddresses, interfaceVlans, isBridgePort, lagOf, networkMembers, portBadgeText, portL2, portRuns, subinterfaceParent, tagMismatch, tagMismatchText, vlanPortsByMode, vlanRangesText } from '../model/derive';
 import { SNOOPING_KEY, unsetSnoopingVlans } from '../model/snooping';
 import { vlanTable } from '../analysis/device-summary';
@@ -1824,6 +1824,7 @@ export class Editor {
       serviceSwitch: (sid, label) => this.useToggle('remove-service', index, sid, label, id, `Turn ${label} off (asks first when it has values)`),
       simRows: (yaml) => this.simRows(index, yaml),
       simSaid: (yaml) => this.simSaid(index, yaml),
+      vpnFill: this.vpnFills(base),
     };
   }
 
@@ -2268,6 +2269,7 @@ export class Editor {
     const target = port ? { device: d.id, iface: port } : { device: d.id };
     const card = renderConfigCard({
       doc: this.d, model, dev: d, cls, port, state,
+      bridges: capabilities(d).firewallPolicy && !capabilities(d).l3Forward,
       readOnly: this.doc.readOnly,
       suggest: port ? undefined : (id) => {
         if (id === 'management.interface') {
@@ -2875,7 +2877,7 @@ export class Editor {
       // zones: name and interfaces, one row each
       const zn = this.doc.get(pp.concat('zones'));
       const zones = zn && zn.kind === 'seq' ? zn.items : [];
-      const zbox = this.e('div', { class: 'rule-ed', 'data-np-zones': '' }, [this.e('div', { class: 'rule-title' }, ['Zones'])]);
+      const zbox = this.policyFold('Zones', pp.concat('zones'), zones.map((_z, k) => this.doc.text(pp.concat('zones', k, 'name')) || ''), { 'data-np-zones': '' });
       zones.forEach((_z, k) => {
         const zp = pp.concat('zones', k);
         zbox.appendChild(this.e('div', { class: 'list-row' }, [this.input(zp.concat('name'), 'text', this.doc.text(zp.concat('name')) || '', { placeholder: 'name', 'aria-label': `Name of zone ${k + 1}` }), this.input(zp.concat('interfaces'), 'csv', this.csvOf(zp.concat('interfaces')), { placeholder: 'interfaces, comma-separated', 'aria-label': `Interfaces of zone ${k + 1}` }), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(zp), 'aria-label': `Delete zone ${k + 1}` }, ['×'])]));
@@ -2885,7 +2887,7 @@ export class Editor {
       // filter groups: a name and its bindings (where: an interface, a zone or ANY; in or out)
       const gn = this.doc.get(pp.concat('filter_groups'));
       const groups = gn && gn.kind === 'seq' ? gn.items : [];
-      const gbox = this.e('div', { class: 'rule-ed', 'data-np-groups': '' }, [this.e('div', { class: 'rule-title' }, ['Filter groups'])]);
+      const gbox = this.policyFold('Filter groups', pp.concat('filter_groups'), groups.map((_g, k) => this.doc.text(pp.concat('filter_groups', k, 'name')) || ''), { 'data-np-groups': '' });
       // what each field of a row is (R2-14): the fields carry only placeholders and accessible names
       if (groups.length) gbox.appendChild(this.e('div', { class: 'np-group-head help small', 'aria-hidden': 'true' }, ['Name · Kind · Bound to · Direction']));
       groups.forEach((_g, k) => {
@@ -2933,6 +2935,15 @@ export class Editor {
     // Remove policy last, apart from the matrix's button (R2-14): next to it, it read as "remove the matrix"
     if (pol) box.appendChild(this.e('div', { class: 'rule-add np-remove' }, [this.e('span', { class: 'help small' }, ['Removes the policy settings; the matrix rows stay (Ctrl+Z brings it back).']), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Remove the policy, its rows stay (Ctrl+Z brings it back)' }, ['Remove policy'])]));
     return this.group('ACL / firewall policy', [box], 'policy');
+  }
+
+  /** The zones or the filter groups of a policy, folded to one line: "Filter groups · 2 (from-lan, from-wan)"; open while one has a problem. */
+  private policyFold(title: string, p: Path, names: string[], attrs: { [k: string]: string }): HTMLElement {
+    const said = names.filter((x) => x !== '');
+    const key = J(p);
+    const box = this.e('details', { class: 'rule-ed np-fold', 'data-card': key, ...attrs }, [this.e('summary', { class: 'rule-title' }, [`${title} · ${names.length ? names.length : 'none'}${said.length ? ` (${said.slice(0, 3).join(', ')}${said.length > 3 ? ' …' : ''})` : ''}`])]);
+    if (this.open.has(key) || this.doc.issuesAt(p).length) box.setAttribute('open', '');
+    return box;
   }
 
   /**
@@ -4588,6 +4599,8 @@ export class Editor {
     const doc = this.doc;
     const dev = doc.text(base.concat('id')) || '';
     const allowed = this.allowedSides(base);
+    // (a guest has no port of its own to place)
+    const guest = !!this.capsAt(base[1] as number).canBeGuest && doc.get(base.concat('port_sides')) === undefined;
     const box = this.e('div', { class: 'port-sides-box', role: 'group', 'aria-label': 'Edges the ports may sit on in the Physical view' });
     for (const x of SIDES) {
       const id = `ps-${nextUid()}`;
@@ -4606,10 +4619,10 @@ export class Editor {
     if (!cur) sel.classList.add('unset');
     const own = this.field('Logical view: own port on', sel, base.concat('logical_side'), 'The side of its box where relations bound to the device itself attach.');
     const tier = doc.text(base.concat('tier'));
-    const sum = `tier ${tier || 'auto'} · ${allowed.length === 4 ? 'ports on every edge' : 'ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
+    const sum = `tier ${tier || 'auto'}${guest ? '' : allowed.length === 4 ? ' · ports on every edge' : ' · ports ' + allowed.join(', ')}${cur ? ' · own port ' + cur : ''}`;
     const g = this.group(
       'Port placement',
-      [this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), ports, own],
+      [this.intField(base.concat('tier'), 'Tier (0–9)', o, 'Row in the physical view (0 = top). Empty: automatic.'), guest ? null : ports, own],
       'placement',
       sum,
     );
@@ -5665,8 +5678,11 @@ export class Editor {
     const path: Path = ['devices', devIndex];
     // (running, the whole list is drawn in the Actions panel; a host polls others only with the Monitoring service)
     const written = this.writtenSim(path);
-    const polls = !capabilities(live).serviceHost || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
-    const defs = deviceAttributes(model, live, written).filter((x) => (this.simOutside || !this.simTaken.has(x.yaml)) && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
+    const c = capabilities(live);
+    const polls = !c.monitoring || c.passiveCopy || !!(live.appServices && live.appServices.has('monitoring')) || model.relations.some((r) => protocolBase(model.protocols, r.protocol) === 'snmp' && r.endpoints.some((x) => x.device === id));
+    // (a transparent firewall routes nothing: proxy ARP and redirects only while written)
+    const idle = c.firewallPolicy && !c.l3Forward ? ['proxy_arp', 'icmp_redirects'].filter((k) => written.indexOf(k) < 0) : [];
+    const defs = deviceAttributes(model, live, written).filter((x) => idle.indexOf(x.yaml) < 0 && (this.simOutside || !this.simTaken.has(x.yaml)) && (polls || written.indexOf(x.yaml) >= 0 || !(x.device && x.device.every((a) => a === 'monitor'))));
     return this.simSection({ path, device: id, at: null, idBase: 'dev', what: 'this device', name: id, top: true }, defs);
   }
 
@@ -5767,24 +5783,22 @@ export class Editor {
       }
       params.setObject(o.at, o.device, own);
     }
+    // an endpoint's test traffic: one switch; what it sends shows while it is on (or is written)
+    const tt = defs.find((x) => x.yaml === 'test_traffic');
+    const own = tt && o.device ? params.deviceValue(o.device, tt.key) : undefined;
+    const sends = !!tt && !!o.device && String(own !== undefined ? own : params.inherited(tt.key, o.device).value) === 'on';
+    const shown = defs.filter((x) => !tt || sends || TEST_TRAFFIC.indexOf(x.yaml) < 0 || written.indexOf(x.yaml) >= 0);
     const key = 'sim-section|' + J(o.path);
     const open = this.open.has(key);
     const bodyId = `fg-sim-body-${o.idBase}`;
     const btnId = o.top ? 'fg-simulation' : `fg-sim-${o.idBase}`;
     const set = defs.filter((d) => written.indexOf(d.yaml) >= 0).length;
-    const btn = this.e('button', { type: 'button', class: 'fgroup-toggle', id: btnId, 'data-act': 'sim-toggle', 'data-key': key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': bodyId }, [`Simulation (${defs.length})`]);
+    const btn = this.e('button', { type: 'button', class: 'fgroup-toggle', id: btnId, 'data-act': 'sim-toggle', 'data-key': key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': bodyId }, [`Simulation (${shown.length})`]);
     const body = this.e('div', { class: 'sim-attrs', id: bodyId }, [
       this.e('p', { class: 'muted small' }, [`For Simulate ▾. Empty fields inherit; only values set here are saved.${o.note ? ' ' + o.note : ''}`]),
     ]);
     if (!open) body.hidden = true;
-    // an endpoint's test traffic: one switch; what it sends shows while it is on (or is written)
-    const tt = defs.find((x) => x.yaml === 'test_traffic');
-    const own = tt && o.device ? params.deviceValue(o.device, tt.key) : undefined;
-    const sends = !!tt && !!o.device && String(own !== undefined ? own : params.inherited(tt.key, o.device).value) === 'on';
-    for (const def of defs) {
-      if (tt && !sends && TEST_TRAFFIC.indexOf(def.yaml) >= 0 && written.indexOf(def.yaml) < 0) continue;
-      body.appendChild(this.simAttrRow(o, def, params, doc.text(o.path.concat('simulation', def.yaml))));
-    }
+    for (const def of shown) body.appendChild(this.simAttrRow(o, def, params, doc.text(o.path.concat('simulation', def.yaml))));
     return this.e('section', { class: 'fgroup sim-section' + (o.top ? '' : ' sim-sub') + (open ? '' : ' folded'), 'data-group': o.top ? 'simulation' : 'simulation-' + o.idBase, 'aria-labelledby': btnId }, [
       this.e(o.top ? 'h4' : 'h5', { class: 'fgroup-title fgroup-disclosure' }, [btn, this.e('span', { class: 'small muted' }, [set ? ` ${set} set on ${o.what}` : ' none set']) ]),
       body,
@@ -6055,7 +6069,7 @@ export class Editor {
     // the VPN (ui/vpn-card.ts): on every VPN gateway, and wherever one is written; elsewhere it is off, a line like any service
     const vp = base.concat('services', 'vpn');
     const vpnDef = serviceDef('vpn') as SvcDef;
-    if (doc.get(vp) || isBuiltIn(vpnDef, this.likeAt(base))) {
+    if (doc.get(vp) && !isBuiltIn(vpnDef, this.likeAt(base))) {
       const host: VpnCardHost = {
         d: this.d,
         text: (p) => doc.text(p) || '',
@@ -6072,39 +6086,23 @@ export class Editor {
         field: (label, control, p, help) => this.field(label, control, p, help),
         issues: (p) => doc.issuesAt(p, true).map((x) => this.issueMsg(x)),
         isOpen: (card) => this.open.has(card),
-        fill: (k) => (doc.result.model ? vpnFill(doc.result.model, doc.text(base.concat('id')) || '', k) : null),
-        applyFill: (peer, k) => {
-          // (from the model as it is now, not from what the button said when it was drawn)
-          const f = doc.result.model ? vpnFill(doc.result.model, doc.text(base.concat('id')) || '', k) : null;
-          if (!f || 'why' in f) return;
-          const todo = f.values.filter((x) => x.now !== 'same');
-          if (!todo.length) return;
-          (this.host.guarded || ((run: () => void): void => run()))(() => {
-            doc.setTextLists(todo.map((x) => ({ path: peer.concat(x.key), items: x.prefixes })), 'Fill VPN prefixes from the model');
-            this.host.changed(`${todo.map((x) => x.key).join(' and ')} filled from the protected networks of ${Array.from(new Set(todo.map((x) => x.from))).join(' and ')}.`);
-          });
-        },
+        ...this.vpnFills(base),
       };
       out.push(
         vpnCard(host, {
           path: vp,
           devIndex,
           device: doc.text(base.concat('id')) || '',
-          builtIn: isBuiltIn(vpnDef, this.likeAt(base)),
-          onlyTransit: caps.vpnOnlyTransit,
           tunnels: logical.filter((e) => e.type === 'tunnel').map((e) => e.id as string),
           interfaces: ports.concat(logical.map((e) => e.id as string)),
-          support: supportNote(this.d, vpnDef.support, 'VPN gateway'),
+          support: supportNote(this.d, vpnDef.support, 'VPN'),
         }),
       );
     }
-    // the Domain separation function
-    const sp = base.concat('services', 'separation');
-    if (caps.securityGateway || doc.get(sp)) out.push(this.separationGroup(sp, devIndex, ports, logical.map((e) => e.id as string)));
     // port pairs
     const ppath = base.concat('port_pairs');
     if (caps.needsPortPairs || doc.get(ppath)) {
-      const kids: Array<HTMLElement | null> = [this.e('p', { class: 'help' }, [caps.passThrough ? 'Joins each pair physically (no IP stack); a copy port gets what passes.' : 'Passes traffic only within a pair (one way if set); a copy port gets a copy.'])];
+      const kids: Array<HTMLElement | null> = [this.e('p', { class: 'help' }, [caps.passThrough ? 'Joins each pair physically (no IP stack); a copy port gets what passes.' : caps.inspection ? 'Passes traffic only within a pair (one way if set).' : 'Passes traffic only within a pair (one way if set); a copy port gets a copy.'])];
       const pn = doc.get(ppath);
       const n = pn && pn.kind === 'seq' ? pn.items.length : 0;
       for (let j = 0; j < n; j++) {
@@ -6115,7 +6113,7 @@ export class Editor {
           this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [`Pair ${j + 1}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(ip), title: 'Delete this pair', 'aria-label': `Delete pair ${j + 1}` }, ['×'])]),
           this.field('Ports', this.e('span', { class: 'ctl row' }, [pick('a'), this.e('span', { 'aria-hidden': 'true' }, [' ↔ ']), pick('b')]), ip, undefined),
           this.field('Direction', dir, ip.concat('direction'), 'Both ways, or only from port a to port b (a one-way device).'),
-          this.chipsField(ip.concat('copy'), 'Copy to', ports, 'Monitor ports: they get a copy and send nothing back.', 'Add a copy port'),
+          caps.inspection && !doc.get(ip.concat('copy')) ? null : this.chipsField(ip.concat('copy'), 'Copy to', ports, 'Monitor ports: they get a copy and send nothing back.', 'Add a copy port'),
         ]);
         kids.push(card);
       }
@@ -6144,7 +6142,7 @@ export class Editor {
     // management interfaces
     const mpath = base.concat('management');
     if (caps.managementInterfaces || doc.get(mpath)) {
-      out.push(this.group('Management', [this.chipsField(mpath, 'Management interfaces', ports, 'Its interfaces for managing it: never forwarded, in no domain.', 'Add a management interface')], 'management'));
+      out.push(this.group('Management interfaces', [ports.length || doc.get(mpath) ? this.chipsField(mpath, 'Management interfaces', ports, 'Its interfaces for managing it: never forwarded, in no domain.', 'Add a management interface') : this.e('p', { class: 'help' }, ['Add a port first.'])], 'management'));
     }
     return out;
   }
@@ -6257,120 +6255,23 @@ export class Editor {
     return sel;
   }
 
-  /**
-   * A Security gateway's Domain separation: its implementation (none
-   * chosen for it), its two domains with their interfaces, the permitted
-   * directions, its rules in order and a protocol break's transfer
-   * profiles. Everything not permitted is denied, both ways.
-   */
-  private separationGroup(sp: Path, devIndex: number, ports: string[], logical: string[]): HTMLElement {
+  /** The prefixes the model says for a VPN's peers, and writing them (ui/vpn-card.ts). */
+  private vpnFills(base: Path): Pick<VpnCardHost, 'fill' | 'applyFill'> {
     const doc = this.doc;
-    const kids: Array<HTMLElement | null> = [];
-    const impl = doc.text(sp.concat('implementation')) || '';
-    const isel = this.e('select', { 'data-p': J(sp.concat('implementation')), 'data-t': 'dev-model', 'data-key': 'implementation', 'data-index': String(devIndex), 'data-o': 'separation', 'aria-required': 'true' }) as HTMLSelectElement;
-    isel.appendChild(this.e('option', { value: '' }, ['Select how it separates']));
-    for (const x of SEPARATION_IMPLEMENTATIONS) isel.appendChild(this.e('option', { value: x.id }, [x.label]));
-    isel.value = impl;
-    if (!impl) isel.classList.add('unset');
-    const def = SEPARATION_IMPLEMENTATIONS.find((x) => x.id === impl);
-    kids.push(this.field('Implementation *', isel, sp.concat('implementation'), def ? def.help : SEPARATION_IMPLEMENTATIONS.map((x) => `${x.label}: ${x.help}`).join(' ')));
-    kids.push(supportNote(this.d, (serviceDef('separation') as SvcDef).support, 'Domain separation'));
-    // the two domains
-    const dl = doc.get(sp.concat('domains'));
-    const nd = dl && dl.kind === 'seq' ? dl.items.length : 0;
-    const names: string[] = [];
-    for (let j = 0; j < nd; j++) {
-      const dp = sp.concat('domains', j);
-      const name = doc.text(dp.concat('name')) || '';
-      if (name) names.push(name);
-      kids.push(
-        this.e('div', { class: 'svc-card domain-card', role: 'group', 'aria-label': `Domain ${j + 1}` }, [
-          this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [`Domain ${j + 1}${name ? ': ' + name : ''}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(dp), title: 'Delete this domain', 'aria-label': `Delete domain ${j + 1}` }, ['×'])]),
-          this.textField(dp.concat('name'), 'Name *', 'sepDomain', 'text', j === 0 ? ['Red', 'HIGH', 'IT'] : ['Black', 'LOW', 'OT'], 'Any name: NetAtlas reads no classification, trust or direction from it.', j === 0 ? 'Red' : 'Black'),
-          this.chipsField(dp.concat('interfaces'), 'Interfaces *', ports.concat(logical), 'Its data interfaces on this side (not a management interface).', 'Add an interface'),
-        ]),
-      );
-    }
-    if (nd < 2) kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(sp.concat('domains')), 'data-what': 'domain' }, [`+ Add domain (${2 - nd} more)`])]));
-    // the permitted directions
-    if (names.length === 2) {
-      const box = this.e('div', { class: 'sep-dirs', role: 'group', 'aria-label': 'Permitted directions' });
-      for (const [a, b] of [
-        [names[0], names[1]],
-        [names[1], names[0]],
-      ]) {
-        const on = this.hasDirection(sp, a, b);
-        const id = `sepdir-${devIndex}-${a}-${b}`.replace(/[^A-Za-z0-9_-]/g, '_');
-        const cb = this.e('input', { type: 'checkbox', id, 'data-t': 'sep-direction', 'data-p': J(sp), 'data-from': a, 'data-to': b }) as HTMLInputElement;
-        cb.checked = on;
-        box.appendChild(this.e('label', { class: 'check', for: id }, [cb, ` ${a} → ${b}`]));
-      }
-      kids.push(this.field('Permitted directions *', box, sp.concat('directions'), 'Who may start a transfer. Replies come back; the other way needs its own rule.'));
-    }
-    // the profiles of a protocol break
-    const pl = doc.get(sp.concat('profiles'));
-    const np = pl && pl.kind === 'seq' ? pl.items.length : 0;
-    const profIds: string[] = [];
-    if (impl === 'protocol_break' || np) {
-      for (let j = 0; j < np; j++) {
-        const pp = sp.concat('profiles', j);
-        const pid = doc.text(pp.concat('id')) || '';
-        if (pid) profIds.push(pid);
-        const tp = TRANSFER_PROFILES.find((x) => x.id === doc.text(pp.concat('type')));
-        kids.push(
-          this.e('div', { class: 'svc-card profile-card', role: 'group', 'aria-label': `Transfer profile ${pid || j + 1}` }, [
-            this.e('div', { class: 'svc-head' }, [this.e('span', { class: 'svc-name' }, [`Transfer profile ${pid || j + 1}`]), this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(pp), title: 'Delete this profile', 'aria-label': `Delete transfer profile ${pid || j + 1}` }, ['×'])]),
-            this.textField(pp.concat('id'), 'Id *', 'transferProfile', 'text', undefined, 'Its rules name it.', 'web'),
-            this.field('Transfer *', this.labelledSelect(pp.concat('type'), 'transferProfile', TRANSFER_PROFILES.map((x) => [x.id, `${x.label} (${x.transport.toUpperCase()} ${x.port})`]), 'Select what it transfers'), pp.concat('type'), tp ? tp.help : 'What the gateway terminates and starts again. Only these transfers can be modelled.'),
-            this.field('Listens on *', this.selectEl(pp.concat('listen', 'interface'), 'text', 'profileListen', ports.concat(logical), doc.text(pp.concat('listen', 'interface')) || '', 'Select interface'), pp.concat('listen', 'interface'), 'An interface of the domain the transfer comes from.'),
-            this.intField(pp.concat('listen', 'port'), 'Listening port *', 'profileListen', tp ? `Usually ${tp.port}.` : undefined),
-            this.textField(pp.concat('forward', 'address'), 'Sends to (address) *', 'profileForward', 'text', undefined, 'Where the gateway starts its new transfer, in the other domain.', '10.20.0.80'),
-            this.intField(pp.concat('forward', 'port'), 'Sends to (port) *', 'profileForward', tp ? `Usually ${tp.port}.` : undefined),
-          ]),
-        );
-      }
-      kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(sp.concat('profiles')), 'data-what': 'transfer profile' }, ['+ Add transfer profile'])]));
-    }
-    // the rules, in order
-    const rl = doc.get(sp.concat('rules'));
-    const nr = rl && rl.kind === 'seq' ? rl.items.length : 0;
-    kids.push(this.e('p', { class: 'help' }, [nr ? 'Checked in order: the first match permits. Everything else is denied, both ways.' : 'No rules: an empty policy permits nothing. Everything not permitted is denied, both ways.']));
-    for (let j = 0; j < nr; j++) {
-      const rp = sp.concat('rules', j);
-      const rid = doc.text(rp.concat('id')) || '';
-      const proto = doc.text(rp.concat('protocol')) || '';
-      kids.push(
-        this.e('div', { class: 'svc-card rule-card', role: 'group', 'aria-label': `Rule ${j + 1}${rid ? ' ' + rid : ''}` }, [
-          this.e('div', { class: 'svc-head' }, [
-            this.e('span', { class: 'svc-name' }, [`${j + 1}. Rule ${rid}`]),
-            this.e('span', { class: 'svc-btns' }, [
-              j > 0 ? this.e('button', { type: 'button', class: 'mini', 'data-act': 'move-up', 'data-p': J(rp), title: 'Check it one earlier', 'aria-label': `Move rule ${rid || j + 1} up` }, ['↑']) : null,
-              this.e('button', { type: 'button', class: 'mini danger', 'data-act': 'del-item', 'data-p': J(rp), title: 'Delete this rule', 'aria-label': `Delete rule ${rid || j + 1}` }, ['×']),
-            ]),
-          ]),
-          this.textField(rp.concat('id'), 'Id *', 'sepRule', 'text', undefined, 'Stays the same when the rules are reordered.', 'web'),
-          this.textField(rp.concat('description'), 'Description', 'sepRule'),
-          this.field('From *', this.selectEl(rp.concat('from'), 'text', 'sepRule', names, doc.text(rp.concat('from')) || '', 'Select domain'), rp.concat('from'), undefined),
-          this.field('To *', this.selectEl(rp.concat('to'), 'text', 'sepRule', names, doc.text(rp.concat('to')) || '', 'Select domain'), rp.concat('to'), undefined),
-          this.textField(rp.concat('source'), 'Source *', 'sepRule', 'text', ['any'], 'An address, a prefix, or any (written: an empty field is never any).', '10.10.0.0/24'),
-          this.textField(rp.concat('destination'), 'Destination *', 'sepRule', 'text', ['any'], impl === 'protocol_break' ? 'The new transfer’s destination (its profile’s address), or any.' : 'An address, a prefix, or any.', '10.20.0.80'),
-          this.field('Protocol *', this.selectEl(rp.concat('protocol'), 'text', 'sepRule', ['tcp', 'udp', 'icmp', 'any'], proto, 'Select protocol'), rp.concat('protocol'), undefined),
-          proto === 'tcp' || proto === 'udp' || doc.get(rp.concat('ports')) ? this.textField(rp.concat('ports'), 'Destination ports *', 'sepRule', 'text', ['any'], 'Ports and ranges ("443", "80, 443", "8000-8080") or any.', '443') : null,
-          impl === 'protocol_break' || doc.get(rp.concat('profile')) ? this.field('Transfer profile *', this.selectEl(rp.concat('profile'), 'text', 'sepRule', profIds, doc.text(rp.concat('profile')) || '', 'Select profile'), rp.concat('profile'), 'In a protocol break, each permitted transfer is one of its profiles.') : null,
-        ]),
-      );
-    }
-    kids.push(this.e('div', { class: 'field' }, [this.e('button', { type: 'button', class: 'mini', 'data-act': 'add-svc-item', 'data-p': J(sp.concat('rules')), 'data-what': 'rule' }, ['+ Add rule'])]));
-    kids.push(this.e('p', { class: 'muted small' }, ['A model of how such a boundary behaves: no product, no assurance of real separation.']));
-    return this.group('Domain separation (built in)', kids, 'separation');
-  }
-
-  /** Is a direction from one domain to the other permitted (written in `directions:`)? */
-  private hasDirection(sp: Path, from: string, to: string): boolean {
-    const lp = sp.concat('directions');
-    const n = this.doc.get(lp);
-    if (!n || n.kind !== 'seq') return false;
-    return n.items.some((_x, j) => this.doc.text(lp.concat(j, 'from')) === from && this.doc.text(lp.concat(j, 'to')) === to);
+    return {
+    fill: (k) => (doc.result.model ? vpnFill(doc.result.model, doc.text(base.concat('id')) || '', k) : null),
+    applyFill: (peer, k) => {
+      // (from the model as it is now, not from what the button said when it was drawn)
+      const f = doc.result.model ? vpnFill(doc.result.model, doc.text(base.concat('id')) || '', k) : null;
+      if (!f || 'why' in f) return;
+      const todo = f.values.filter((x) => x.now !== 'same');
+      if (!todo.length) return;
+      (this.host.guarded || ((run: () => void): void => run()))(() => {
+        doc.setTextLists(todo.map((x) => ({ path: peer.concat(x.key), items: x.prefixes })), 'Fill VPN prefixes from the model');
+        this.host.changed(`${todo.map((x) => x.key).join(' and ')} filled from the protected networks of ${Array.from(new Set(todo.map((x) => x.from))).join(' and ')}.`);
+      });
+    },
+    };
   }
 
   private enumField(p: Path, label: string, order: string, options: string[], emptyLabel: string): HTMLElement {

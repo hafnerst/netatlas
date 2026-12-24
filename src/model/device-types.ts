@@ -610,6 +610,11 @@ export function deviceTypeLabel(id: string): string {
   return t ? t.label : '';
 }
 
+/** A type's name with its article: "a Router", "an IDS/IPS", "an Access point". */
+export function withArticle(name: string): string {
+  return `${/^[aeio]/i.test(name) ? 'an' : 'a'} ${name}`;
+}
+
 /**
  * A type's display name inside a sentence ("… on access points and VPN gateways"): the label (or the
  * plural) in sentence case with its first word lowercased, acronyms (VPN, IDS/IPS) kept as they are.
