@@ -62,7 +62,7 @@ test('the security devices’ Edit forms', { skip, timeout: 180000 }, async () =
 
     // ---- IDS/IPS
     await on('ips');
-    assert.deepEqual(await order(), ['inspection', 'ifaces', 'other'], 'the main function first; no empty category');
+    assert.deepEqual(await order(), ['inspection', 'ifaces', 'config', 'other'], 'the main function first; no empty category');
     assert.deepEqual(await cat('inspection'), { sum: 'no block list: passes everything', warn: true, chip: 'Built in' });
     assert.match((await cat('ifaces')).sum, /managed by mg$/);
     assert.doesNotMatch(await text('[data-cat="ifaces"]'), /Assign VLANs/, 'it switches no VLAN');
