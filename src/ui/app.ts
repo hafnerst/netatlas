@@ -2307,6 +2307,7 @@ export class App {
       ['opt-groups', s ? s.state.showGroups : true],
       ['opt-networks', s ? s.state.showNetworks : true],
       ['opt-routes', s ? s.state.showRoutes : true],
+      ['opt-auto', s ? s.state.showAuto : true],
     ];
     for (const [id, v] of opts) {
       const cb = this.$(id) as HTMLInputElement;
@@ -5694,6 +5695,7 @@ export class App {
     opt('opt-groups', (v) => this.session && (this.session.state.showGroups = v));
     opt('opt-networks', (v) => this.session && (this.session.state.showNetworks = v));
     opt('opt-routes', (v) => this.session && (this.session.state.showRoutes = v));
+    opt('opt-auto', (v) => this.session && (this.session.state.showAuto = v));
     // IP / non-IP: at least one stays on (switching the last one off switches the other one back on)
     for (const [id, other] of [['opt-ip', 'opt-nonip'], ['opt-nonip', 'opt-ip']]) {
       this.$<HTMLInputElement>(id).addEventListener('change', (e) => {

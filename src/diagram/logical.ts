@@ -19,6 +19,8 @@
  *   has a thin dotted line from its line in the route table to that
  *   interface's row (an arrow at the next hop). Routes switch both off; the
  *   room of the tables stays, so nothing moves.
+ * - Connections the settings and services imply ("auto") are thin dashed
+ *   lines with an arrow at the server, drawn last (diagram/auto-lines.ts).
  * - Groups / locations are frames around their devices, as in the physical
  *   view (auto-arrange keeps the devices of a group together).
  * - All text is drawn in full. Every relation label gets its own place along
@@ -43,6 +45,7 @@ import { nextHopTargets } from '../analysis/routing';
 import { VNode, h } from './scene';
 import { NETWORK_COLOR } from './style';
 import { relationStyle } from '../model/protocols';
+import { AutoLine, renderAutoLines } from './auto-lines';
 import { glyphFor } from './icons';
 import { serviceListText } from '../model/service-registry';
 import { Lanes, addLanes, newLanes, orthoRoute, simplify } from '../layout/orthogonal';
@@ -56,6 +59,8 @@ export interface LogicalOptions {
   showGroups?: boolean;
   hiddenProtocols: Set<string>;
   positions: Map<string, Pt>;
+  /** the automatic connections to draw (diagram/auto-lines.ts), after everything else is placed; none: no layer for them */
+  auto?: readonly AutoLine[];
   /** route relations, network memberships and next-hop lines with horizontal and vertical segments only (the Structured arrangement) */
   orthogonal?: boolean;
 }
@@ -442,6 +447,18 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
     }
   });
 
+  // ---- automatic connections: last, so nothing of the model gives way to them
+  let auto: ReturnType<typeof renderAutoLines> | null = null;
+  if (opts.auto && opts.auto.length) {
+    const boxes: Array<{ id: string; r: Rect }> = [];
+    const others: Rect[] = [];
+    nodes.forEach((n) => {
+      if (n.kind === 'device') boxes.push({ id: n.id, r: boxRect(deviceRect(n), 6) });
+      else if (n.kind !== 'network' || opts.showNetworks) others.push(boxRect(n, 6));
+    });
+    auto = renderAutoLines(opts.auto, { box: dev, boxes, others, placer, showLabels: opts.showLabels, orthogonal: !!opts.orthogonal });
+  }
+
   const rects: Rect[] = [];
   grects.forEach((r) => rects.push({ x: r.x - 20, y: r.y - 20, w: r.w + 40, h: r.h + 40 }));
   nodes.forEach((n) => {
@@ -452,14 +469,17 @@ export function renderLogical(model: Model, layout: LogicalLayout, opts: Logical
   for (const r of labelRects) rects.push({ x: r.x - 14, y: r.y - 14, w: r.w + 28, h: r.h + 28 });
   // and so do the bends of routes led around other boxes
   for (const r of routeRects) rects.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
+  if (auto) for (const r of auto.rects) rects.push({ x: r.x - 12, y: r.y - 12, w: r.w + 24, h: r.h + 24 });
   const root = h('g', { class: 'scene scene-logical' + (opts.orthogonal ? ' orthogonal' : '') }, [
     h('g', { class: 'layer-groups' }, groupNodes),
     h('g', { class: 'layer-members' }, members),
+    ...(auto && auto.lines.length ? [h('g', { class: 'layer-auto' }, auto.lines)] : []),
     h('g', { class: 'layer-relations' }, relNodes),
     h('g', { class: 'layer-next-hops' }, nhLines.nodes),
     h('g', { class: 'layer-nodes' }, nodeLayer),
     h('g', { class: 'layer-ports' }, portNodes),
     h('g', { class: 'layer-labels' }, groupTitles.concat(labels)),
+    ...(auto && auto.labels.length ? [h('g', { class: 'layer-auto-labels' }, auto.labels)] : []),
   ]);
   // the documentation links: on top of everything, so a click always reaches them
   const docs = docBadges(model, root);

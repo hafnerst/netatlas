@@ -718,6 +718,7 @@ export function buildCommands(): Command[] {
         ['opt-groups', 'Groups / Locations', 'The frames of groups and locations', false],
         ['opt-networks', 'Networks', 'Network nodes and their membership lines', true],
         ['opt-routes', 'Routes', 'Route tables and next-hop lines', true],
+        ['opt-auto', 'Automatic connections', 'Connections from settings and services', true],
 
       ] as Array<[string, string, string, boolean]>
     ).map(

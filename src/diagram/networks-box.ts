@@ -212,10 +212,12 @@ export interface ExportBoxes {
 export function exportBoxes(model: Model, view: View, opts: ExportOptions, scene: SceneResult): ExportBoxes {
   // the legend names the DNS names only when the picture shows some (Labels on, a device with names drawn)
   let dns = false;
+  let auto = false;
   walk(scene.root, (n) => {
     if (/(^| )dns-chip( |$)/.test(n.attrs.class || '')) dns = true;
+    if (n.attrs.class === 'auto-conn') auto = true;
   });
-  const legend = svgLegend(model, view, { ...opts, dnsShown: dns }, scene.bounds);
+  const legend = svgLegend(model, view, { ...opts, dnsShown: dns, autoShown: auto }, scene.bounds);
   const networks = svgNetworks(model, view, sceneRefs(scene.root), legend.box, legend.viewBox);
   return { legend, networks, viewBox: networks.viewBox };
 }

@@ -646,6 +646,18 @@ button.ref:hover { text-decoration: underline; }
 .nh-arrow { fill: var(--member); }
 .has-selection .hl .nh-line, .selected .nh-line, .hover-hl .nh-line { stroke: var(--sel); stroke-width: 2; }
 .has-selection .hl .nh-arrow, .selected .nh-arrow { fill: var(--sel); }
+/* automatic connections (diagram/auto-lines.ts): thin, dashed, the accent colour; the word "auto" says it too */
+.auto-conn { cursor: pointer; }
+.auto-line { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.auto-arrow { fill: var(--accent); }
+.auto-node { fill: var(--canvas); stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 3 2; }
+.auto-count { font-size: 9.5px; font-weight: 700; fill: var(--text); }
+.auto-pill .pill-box { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 2; }
+.auto-pill .pill-text { font-weight: 500; }
+.auto-conn:hover .auto-line, .hover-hl .auto-line { stroke-width: 2.4; }
+.selected .auto-line, .has-selection .hl .auto-line { stroke: var(--sel); stroke-width: 2.4; }
+.selected .auto-arrow, .has-selection .hl .auto-arrow { fill: var(--sel); }
+.selected.auto-pill .pill-box, .selected .auto-node { stroke: var(--sel); stroke-width: 2; stroke-dasharray: none; }
 .link-label { font-size: 10.5px; font-weight: 600; }
 .link-label.net-mismatch, .net-warn { fill: var(--warn) !important; }
 .net-warn { font-size: 14px; font-weight: 700; cursor: pointer; }
@@ -1195,6 +1207,23 @@ li.assign-opt.on .assign-box { background: var(--accent); border-color: var(--ac
 /* the selection rectangle (Shift+drag on the canvas), and the Edit tab's card for several selected objects */
 .sel-rect { pointer-events: none; fill: var(--sel); fill-opacity: 0.12; stroke: var(--sel); stroke-width: 1; stroke-dasharray: 4 3; }
 .multi-list { list-style: none; margin: 6px 0 10px; padding: 0; }
+/* automatic connections: the selected one's card, the lists to keep some as relations, a device's Connections */
+.badge[data-kind="auto"] { border-style: dashed; }
+.auto-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
+.auto-kv dt { color: var(--muted); }
+.auto-kv dd { margin: 0; overflow-wrap: anywhere; }
+.auto-card .row-btns { flex-wrap: wrap; margin: 10px 0; }
+.auto-note { border-left: 3px solid var(--accent); padding-left: 8px; }
+.auto-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.auto-all { display: inline-flex; align-items: center; gap: 4px; }
+.auto-list { list-style: none; margin: 4px 0 8px; padding: 0; }
+.auto-list li { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-top: 1px solid var(--grid); }
+.auto-list li > div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.auto-list li > button { flex: none; }
+.auto-why { color: var(--warn); }
+.auto-preview, .rs-relplan { max-height: 45vh; overflow: auto; margin: 8px 0; padding-left: 20px; }
+.rs-btn[hidden] { display: none; }
+.rs-chipbtn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .multi-list li { padding: 2px 0; }
 .side-note { color: var(--muted); }
 @media (forced-colors: active) { .port-drop rect.near { fill: Highlight; stroke: Highlight; } }
@@ -2722,6 +2751,17 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-row.rs-sel .rs-num { background: var(--accent-soft); font-weight: 700; }
 .rs-head .rs-num { background: var(--accent-soft); }
 .rs-cell.rs-frozen { background: var(--panel); }
+/* a matrix row's connection mark: filled = modelled, dashed = automatic (from settings), hollow = not modelled yet (press: create the relation) */
+.rs-num.rs-marked { justify-content: space-between; padding-left: 2px; }
+.rs-mk, .rs-mk-no { flex: none; width: 22px; height: 24px; }
+.rs-mk { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.rs-mk::before { content: ""; box-sizing: border-box; width: 10px; height: 10px; border: 1.5px solid var(--accent); border-radius: 50%; }
+.rs-mk-modelled::before, .rs-mk-new::before { background: var(--accent); }
+.rs-mk-new::before { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--accent); }
+.rs-mk-auto::before { border-style: dashed; }
+.rs-mk-none::before { border-color: var(--muted); }
+.rs-mk:hover::before { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (forced-colors: active) { .rs-mk-modelled::before, .rs-mk-new::before { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; } }
 .rs-row.rs-sel .rs-cell.rs-frozen { background: var(--accent-soft); }
 .rs-cell.rs-ro { color: var(--muted); }
 .rs-cell.rs-bad { box-shadow: inset 0 -2px 0 var(--error); }

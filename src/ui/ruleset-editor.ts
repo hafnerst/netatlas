@@ -30,11 +30,23 @@ import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
 import { el, icon } from './dom';
 import { renderHostDiff, renderPlan } from './plan-view';
-import { GridCommand, GridHost, RulesetGrid } from './ruleset-grid';
+import { GridCommand, GridHost, RowMark, RulesetGrid } from './ruleset-grid';
 import { HostPanelRow, HostsPanel, HostsPanelHost } from './ruleset-hosts';
 import { Suggestion } from './suggest';
 
+/** The connections of a communication matrix's rows: what is modelled, and what one press creates (the app answers from analysis/implied.ts). */
+export interface RowConnections {
+  /** the row's state as the model has it: `new` is the editor's own (created with this draft) */
+  stateOf(row: GridRow): { state: 'modelled' | 'auto' | 'none' | 'no'; text: string; ref?: string };
+  /** the relations these rows make, in words, rows of the same traffic together: what the preview lists and Apply writes */
+  plan(rows: GridRow[]): Array<{ text: string; rows: string[] }>;
+  /** close the editor and show a relation or an automatic connection in the Logical view */
+  show(ref: string): void;
+}
+
 export interface RulesetEditorHost {
+  /** the matrix's connection marks (none: no mark column, as for the NAT rules) */
+  connections?: RowConnections;
   doc: Document;
   spec: RulesetSpec;
   device: string;
@@ -61,8 +73,8 @@ export interface RulesetEditorHost {
   hostDraft(rules: Draft): HostDraft;
   /** the model's addresses, for "Add from the model" */
   modelAddresses(): ModelAddresses;
-  /** Write the rows, the host list and other devices' renames as ONE undo step; why not, or null when written. */
-  applyAll(rows: GridRow[], hosts: HostDraft, label: string): string | null;
+  /** Write the rows, the host list, other devices' renames and the relations of the rows `relationsFor` as ONE undo step; why not, or null when written. */
+  applyAll(rows: GridRow[], hosts: HostDraft, label: string, relationsFor: string[]): string | null;
   /**
    * Export… / Import… of the toolbar (the rule exchange: CSV, XLSX, XLSM). `panel` returns the element the editor shows in its
    * sheet area (one panel at a time, Esc closes it): it owns its own steps and calls `close('done', message)` when finished (the
@@ -74,7 +86,7 @@ export interface RulesetEditorHost {
 }
 
 /** the panels; Legend takes the editor's body (`PAGE_SHEETS`), the others dock at its right (Hosts… the widest) */
-type Sheet = 'hostlist' | 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'exchange';
+type Sheet = 'hostlist' | 'bulk' | 'delete' | 'move' | 'columns' | 'legend' | 'filters' | 'review' | 'confirm' | 'detail' | 'paste' | 'exchange' | 'relations';
 
 /** 4312 as "4,312" (the count under the search). */
 const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -85,7 +97,7 @@ const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n =
 const PAGE_SHEETS: ReadonlySet<string> = new Set(['legend']);
 
 /** The toolbar button that opens each panel (its aria-expanded follows the panel). */
-const SHEET_BUTTON: { [s: string]: string } = { filters: 'filters', columns: 'columns', hostlist: 'hosts', review: 'review', bulk: 'bulk', move: 'move', delete: 'delete' };
+const SHEET_BUTTON: { [s: string]: string } = { filters: 'filters', columns: 'columns', hostlist: 'hosts', review: 'review', bulk: 'bulk', move: 'move', delete: 'delete', relations: 'relations' };
 
 /** The columns whose use depends on the row's protocol or NAT type (`applies` in model/ruleset.ts): the only ones worth asking about. */
 const APPLICABILITY = new Set(['p-option-type', 'p-option-code', 's-port', 'd-port', 'nat-port', 'translation-port']);
@@ -140,6 +152,12 @@ class RulesetEditor {
   private hostsPanel: HostsPanel | null = null;
   /** the table shows only the rules that name this host (a click in the Hosts panel) */
   private onlyHost: string | null = null;
+  /** the rows whose relation this draft creates (their mark was pressed): a step of the draft like any edit */
+  private creating: ReadonlySet<string> = new Set();
+  private creatingPast = new Map<object, { before: ReadonlySet<string>; after: ReadonlySet<string> }>();
+  private marks = new WeakMap<GridRow, ReturnType<RowConnections['stateOf']>>();
+  /** the table shows only the rows whose traffic is not modelled */
+  private onlyUnmodelled = false;
   private pickCache: { ix: object; picks: ReturnType<typeof hostPicks> } | null = null;
   private addresses: ModelAddresses | null = null;
   private moreMenu!: HTMLElement;
@@ -405,6 +423,81 @@ class RulesetEditor {
     };
   }
 
+  // ------------------------------------------------------------ the rows' connections
+
+  private stateOf(row: GridRow): ReturnType<RowConnections['stateOf']> {
+    let m = this.marks.get(row);
+    if (!m) {
+      m = (this.h.connections as RowConnections).stateOf(row);
+      this.marks.set(row, m);
+    }
+    return m;
+  }
+
+  private markOfRow(row: GridRow): RowMark {
+    const m = this.stateOf(row);
+    if (m.state !== 'none') return m;
+    if (this.creating.has(row.id)) return { state: 'new', text: `Its relation is created with Apply: ${m.text}. Press to leave it out` };
+    return { state: 'none', text: this.h.readOnly ? `Not modelled: ${m.text}` : `Not modelled. Create relation: ${m.text}` };
+  }
+
+  /** The rows whose relation Apply creates: chosen, still here, and still without one. */
+  private creatingRows(): GridRow[] {
+    return this.creating.size ? this.draft.rows.filter((r) => this.creating.has(r.id) && this.stateOf(r).state === 'none') : [];
+  }
+
+  private unmodelled(): GridRow[] {
+    return this.h.connections ? this.draft.rows.filter((r) => this.stateOf(r).state === 'none' && !this.creating.has(r.id)) : [];
+  }
+
+  /** Create (or leave out) the relations of these rows: one step of the draft. */
+  private setCreating(ids: readonly string[], on: boolean): void {
+    const next = new Set(this.creating);
+    for (const id of ids) on ? next.add(id) : next.delete(id);
+    const tag = {};
+    this.creatingPast.set(tag, { before: this.creating, after: next });
+    this.creating = next;
+    this.draft.replaceAll(this.draft.rows.slice(), tag);
+  }
+
+  private pressMark(id: string): void {
+    const row = this.draft.rows.find((r) => r.id === id);
+    const con = this.h.connections;
+    if (!row || !con) return;
+    const m = this.stateOf(row);
+    if (m.state === 'none') {
+      if (this.h.readOnly) return this.say(this.h.readOnly);
+      const on = !this.creating.has(id);
+      this.setCreating([id], on);
+      this.update();
+      return this.say(on ? `Relation of ${id}: ${m.text}. Apply writes it` : `The relation of ${id} is left out`);
+    }
+    if (m.state === 'no' || !m.ref) return this.say(m.text);
+    if (this.edits() > 0) return this.say(`${m.text}. Apply or discard the draft to see it in the diagram`);
+    closeDialogWith(this.root, 'cancel');
+    con.show(m.ref);
+  }
+
+  /** The preview of Create relations for n rows: what each relation joins, and which rows it comes from. */
+  private relationsSheet(body: HTMLElement, foot: HTMLElement): void {
+    const d = this.h.doc;
+    const rows = this.unmodelled();
+    const plan = rows.length ? (this.h.connections as RowConnections).plan(rows) : [];
+    body.appendChild(el(d, 'p', {}, [rows.length ? `${plural(plan.length, 'relation')} for ${plural(rows.length, 'row')}. They are drawn in the Logical view, and each row names its relation. Rows of the same traffic share one.` : 'Every row that describes a connection has one.']));
+    if (!rows.length) return;
+    const SHOWN = 200;
+    body.appendChild(el(d, 'ul', { class: 'rs-relplan' }, plan.slice(0, SHOWN).map((p) => el(d, 'li', {}, [p.text + ' ', el(d, 'span', { class: 'muted small' }, [p.rows.slice(0, 6).join(', ') + (p.rows.length > 6 ? ` and ${p.rows.length - 6} more` : '')])]))));
+    if (plan.length > SHOWN) body.appendChild(el(d, 'p', { class: 'muted' }, [`and ${plan.length - SHOWN} more`]));
+    const go = el(d, 'button', { type: 'button', class: 'mini primary', 'data-rs': 'relations-go' }, [`Create ${plural(plan.length, 'relation')}`]);
+    go.addEventListener('click', () => {
+      this.setCreating(rows.map((r) => r.id), true);
+      this.close();
+      this.update();
+      this.say(`${plural(plan.length, 'relation')} added to the draft. Apply writes them`);
+    });
+    foot.appendChild(go);
+  }
+
   private closeMore(): void {
     this.moreMenu.setAttribute('hidden', '');
     this.moreButton.setAttribute('aria-expanded', 'false');
@@ -465,6 +558,7 @@ class RulesetEditor {
       },
       sortState: () => this.query.sort || null,
       announce: (t) => this.say(t),
+      ...(this.h.connections ? { rowMark: (row: GridRow) => this.markOfRow(row), pressMark: (id: string) => this.pressMark(id) } : {}),
     };
     this.grid = new RulesetGrid(d, host, `${this.h.spec.title} of ${this.h.device}`);
 
@@ -482,6 +576,7 @@ class RulesetEditor {
       this.query = { search: '', filters: [], sort: null, onlyProblems: false };
       search.value = '';
       problems.checked = false;
+      this.onlyUnmodelled = false;
       this.onlyHost = null;
       this.update();
       this.say('Search, filters and sort are reset');
@@ -514,6 +609,14 @@ class RulesetEditor {
       search,
       this.btn('Filter…', 'filters', () => this.open('filters')),
       el(d, 'label', { class: 'rs-chk', for: 'rs-only-problems' }, [problems, ' only rows with problems']),
+      ...(this.h.connections ? [
+        this.btn('Not modelled', 'unmodelled', () => {
+          this.onlyUnmodelled = !this.onlyUnmodelled;
+          this.update();
+          this.say(this.onlyUnmodelled ? `${plural(this.view.length, 'row')} without a relation` : 'All rows are shown');
+        }, 'rs-chipbtn', 'Show only the rows whose traffic no relation or automatic connection shows'),
+        this.btn('Create relations', 'relations', () => this.open('relations'), '', 'A preview first; Apply writes them with the draft, as one undo step'),
+      ] : []),
       reset,
       this.counts,
     ]);
@@ -614,6 +717,7 @@ class RulesetEditor {
       const id = hostIdentity(this.hosts.index, this.onlyHost);
       this.view = this.view.filter((k) => this.namesHost(this.draft.rows[k], id));
     }
+    if (this.onlyUnmodelled) this.view = this.view.filter((k) => this.stateOf(this.draft.rows[k]).state === 'none' && !this.creating.has(this.draft.rows[k].id));
     // the selection keeps only rows that still exist
     const ids = new Set(this.draft.rows.map((r) => r.id));
     for (const id of Array.from(this.selected)) if (!ids.has(id)) this.selected.delete(id);
@@ -621,7 +725,7 @@ class RulesetEditor {
     else this.grid.refresh();
     const total = this.draft.rows.length;
     const pc = this.draft.problemCounts();
-    const filtered = !!(this.query.search.trim() || this.query.filters.length || this.query.onlyProblems || this.onlyHost !== null);
+    const filtered = !!(this.query.search.trim() || this.query.filters.length || this.query.onlyProblems || this.onlyHost !== null || this.onlyUnmodelled);
     const d = this.h.doc;
     // the title line (R2-9): the device and the ruleset once, the feature's state as a chip, the problems; the count is at the right
     this.status.textContent = '';
@@ -662,6 +766,16 @@ class RulesetEditor {
     set('apply', !ro && edits > 0 && pc.errors === 0);
     set('hosts', true);
     set('import', !ro);
+    if (this.h.connections) {
+      const n = this.unmodelled().length;
+      const chip = this.buttons.get('unmodelled') as HTMLButtonElement;
+      const all = this.buttons.get('relations') as HTMLButtonElement;
+      chip.textContent = `Not modelled (${thousands(n)})`;
+      chip.setAttribute('aria-pressed', this.onlyUnmodelled ? 'true' : 'false');
+      set('unmodelled', n > 0 || this.onlyUnmodelled);
+      all.textContent = `Create relations for ${n === 1 ? '1 row' : thousands(n) + ' rows'}`;
+      all.hidden = n === 0 || ro;
+    }
     const apply = this.buttons.get('apply');
     if (apply) apply.setAttribute('title', pc.errors ? `Fix the ${plural(pc.errors, 'row')} with errors first` : edits ? '' : 'Nothing has changed');
     const draftEl = this.footer.firstChild as HTMLElement;
@@ -760,7 +874,7 @@ class RulesetEditor {
 
   /** the edits of the draft: the rows', the host list's and those of other devices' rules */
   private edits(): number {
-    return this.hosts.editCount;
+    return this.hosts.editCount + this.creatingRows().length;
   }
 
   private ids(scope: Scope): string[] {
@@ -812,10 +926,22 @@ class RulesetEditor {
         return;
       }
       case 'undo':
-        if (this.hosts.undo()) this.update();
+        {
+          const t = this.draft.undoTag;
+          const c = t ? this.creatingPast.get(t) : undefined;
+          if (!this.hosts.undo()) return;
+          if (c) this.creating = c.before;
+          this.update();
+        }
         return;
       case 'redo':
-        if (this.hosts.redo()) this.update();
+        {
+          const t = this.draft.redoTag;
+          const c = t ? this.creatingPast.get(t) : undefined;
+          if (!this.hosts.redo()) return;
+          if (c) this.creating = c.after;
+          this.update();
+        }
         return;
       case 'detail':
         return this.open('detail');
@@ -938,7 +1064,7 @@ class RulesetEditor {
   /** The toolbar buttons that open panels say whether their panel is open. */
   private syncSheetButtons(): void {
     const open = this.sheet === 'exchange' ? this.exchangeKind : this.sheet ? SHEET_BUTTON[this.sheet] || '' : '';
-    for (const id of ['filters', 'columns', 'hosts', 'review', 'import', 'export', 'bulk', 'move', 'delete']) {
+    for (const id of ['filters', 'columns', 'hosts', 'review', 'import', 'export', 'bulk', 'move', 'delete', 'relations']) {
       const b = this.buttons.get(id);
       if (!b) continue;
       b.setAttribute('aria-controls', 'rs-sheet');
@@ -958,6 +1084,13 @@ class RulesetEditor {
       items.push({ label: 'Insert a row above', run: () => (at(), this.command('insert-above')) });
       items.push({ label: 'Insert a row below', run: () => (at(), this.command('insert')) });
       items.push({ label: 'Duplicate the row', run: () => (at(), this.command('duplicate')) });
+    }
+    const con = this.h.connections ? this.draft.rows.find((r) => r.id === rowId) : undefined;
+    if (con) {
+      const st = this.markOfRow(con).state;
+      if (st === 'none' && !ro) items.push({ label: 'Create relation', run: () => this.pressMark(rowId) });
+      else if (st === 'new' && !ro) items.push({ label: 'Leave its relation out', run: () => this.pressMark(rowId) });
+      else if (st === 'modelled' || st === 'auto') items.push({ label: st === 'auto' ? 'Show its automatic connection' : 'Show its relation', run: () => this.pressMark(rowId) });
     }
     items.push({ label: 'Edit row…', run: () => (at(), this.open('detail')) });
     if (!ro && (col === 's-host' || col === 'd-host')) {
@@ -1085,7 +1218,7 @@ class RulesetEditor {
     if (!this.sheet) return;
     const d = this.h.doc;
     const kindName = this.h.spec.kind === 'nat_rules' ? 'NAT rules' : 'communication matrix';
-    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hostlist: 'Hosts', exchange: this.exchangeKind === 'export' ? `Export the ${kindName}` : `Import into the ${kindName}` }[this.sheet];
+    const title = { bulk: 'Bulk edit', delete: 'Delete rows', move: 'Move rows to…', columns: 'Columns', legend: 'Legend: what every column means', filters: 'Filters', review: 'Review changes', confirm: 'Discard the draft?', detail: 'Edit row', paste: 'Paste', hostlist: 'Hosts', relations: 'Create relations', exchange: this.exchangeKind === 'export' ? `Export the ${kindName}` : `Import into the ${kindName}` }[this.sheet];
     const closeBtn = el(d, 'button', { type: 'button', class: 'mini rs-sheet-close', title: 'Close this panel (Esc)', 'aria-keyshortcuts': 'Escape' }, ['Close']);
     closeBtn.addEventListener('click', () => this.close());
     b.appendChild(el(d, 'div', { class: 'rs-sheet-head' }, [el(d, 'h3', { id: 'rs-sheet-title' }, [title]), closeBtn]));
@@ -1117,6 +1250,8 @@ class RulesetEditor {
         return this.hostsSheet(body, foot);
       case 'exchange':
         return this.exchangeSheet(body, foot);
+      case 'relations':
+        return this.relationsSheet(body, foot);
       case 'delete':
         return this.scopeSheet(body, foot, 'delete');
       case 'move':
@@ -1254,6 +1389,11 @@ class RulesetEditor {
     const d = this.h.doc;
     body.appendChild(el(d, 'p', {}, ['Nothing is in the model until Apply; Apply is one undo step.']));
     body.appendChild(renderPlan(d, planBetween(this.h.spec, this.draft.base, this.draft.rows), { lead: `${this.h.spec.title}:` }));
+    const made = this.creatingRows();
+    if (made.length && this.h.connections) {
+      const plan = this.h.connections.plan(made);
+      body.appendChild(el(d, 'p', {}, [el(d, 'strong', {}, [`${plural(plan.length, 'relation')} created: `]), plan.slice(0, 20).map((p) => p.text).join('; ') + (plan.length > 20 ? ` and ${plan.length - 20} more` : '')]));
+    }
     const hosts = renderHostDiff(d, this.hosts.diff(), this.h.device);
     if (hosts) body.appendChild(hosts);
   }
@@ -1447,7 +1587,7 @@ class RulesetEditor {
     }
     const edits = this.edits();
     if (!edits || this.draft.problemCounts().errors) return;
-    const why = this.h.applyAll(this.draft.rows.slice(), this.hosts, `Edit ${this.draft.editCount || !this.hosts.hostEditCount ? this.h.spec.title.toLowerCase() + ' of ' + this.h.device : 'the host list'} (${plural(edits, 'change')})`);
+    const why = this.h.applyAll(this.draft.rows.slice(), this.hosts, `Edit ${this.draft.editCount || !this.hosts.hostEditCount ? this.h.spec.title.toLowerCase() + ' of ' + this.h.device : 'the host list'} (${plural(edits, 'change')})`, this.creatingRows().map((r) => r.id));
     if (why) {
       this.message = `Not applied: ${why}`;
       this.update();

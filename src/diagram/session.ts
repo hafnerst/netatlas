@@ -63,6 +63,8 @@ export interface ViewState {
   showNetworks: boolean;
   /** route tables in the device boxes and next-hop lines (logical view); hiding them never moves anything */
   showRoutes: boolean;
+  /** automatic connections (analysis/implied.ts) in the logical view; hiding them never moves anything */
+  showAuto: boolean;
   /** frames of groups / locations, in both views (hiding them never moves a device) */
   showGroups: boolean;
   hiddenProtocols: Set<string>;
@@ -93,6 +95,7 @@ export function createViewState(): ViewState {
     showLabels: true,
     showNetworks: true,
     showRoutes: true,
+    showAuto: true,
     showGroups: true,
     hiddenProtocols: new Set(),
     devices: null,
