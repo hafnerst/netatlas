@@ -99,6 +99,7 @@ import { partsDelayMs, partsOf, partsSpeedLimit } from '../../model/cable-parts'
 import { inspectionBlock } from '../inspection';
 import { capabilities } from '../../model/capabilities';
 import { SeparationSim } from './separation';
+import { managementRefusal } from '../service-clients';
 import { domainOf, otherDomain } from '../separation';
 import { filtersBridged, policyKind } from '../policy';
 import { dnatFor, dnatMeant, natNotSimulated, natOf, snatFor, snatMeant, NatFeature } from '../nat';
@@ -3339,6 +3340,15 @@ export class Engine {
     if (came && sd.caps.vpnOnlyTransit && !this.vpnTransit(sd, came.l3, out, pkt)) return;
     // a firewall, or a router with a network policy, applies it to what it forwards (it logs and rejects itself)
     if (came && (sd.caps.firewallPolicy || !!sd.dev.policy) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, came.l3, out, hop.gateway || null, { inVlan: came.l3.kind === 'svi' ? came.l3.vlan : undefined, outVlan: out.kind === 'svi' ? out.vlan : undefined })) return;
+    // a Security gateway or an IDS/IPS asks the servers its settings name by a management interface only (the tracer's rule)
+    if (!came && (sd.caps.securityGateway || sd.caps.inspection) && pkt.l4 && !(pkt.msg.data && pkt.msg.data.breakLeg)) {
+      const why = managementRefusal(this.model, dev, out.id, pkt.dst, pkt.l4.proto, pkt.l4.dport);
+      if (why) {
+        this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `${why} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-sent', iface: out.id }, pkt) });
+        if (this.protocols && this.protocols.localError) this.protocols.localError(dev, pkt, 'net', why);
+        return;
+      }
+    }
     // what the device sends itself: its output groups (decision 17: only when it has one)
     if (!came && this.ownFiltered(sd) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, out, out, hop.gateway || null, { traffic: 'output' })) return;
     // then source NAT on the way out (its policy saw the packet as it came, its sessions stay those of the inside addresses):

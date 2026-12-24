@@ -63,3 +63,21 @@ test('the comparison is the same whichever way it is asked, and nothing is inven
   }
   assert.deepEqual(C.compareDevices(model(), 'r1', 'nope'), []);
 });
+
+test('every managed type is a device to compare and has its coverage; a Layer 3 setting says it does not apply to an IDS/IPS', () => {
+  const { coverage, settingsClass } = load('model/settings-catalog.js');
+  const types = ['vpn_gateway', 'load_balancer', 'ap', 'ids_ips', 'security_gateway'];
+  const m = validate.loadModel(`netatlas: 1
+devices:
+  - {id: fw, type: firewall, settings: {management: {ssh: true}, security: {source_routing: false}}, interfaces: [{id: e0}]}
+${types.map((t) => `  - {id: ${t}, type: ${t}, settings: {management: {ssh: true}}, interfaces: [{id: e0}]}`).join('\n')}
+`).model;
+  for (const t of types) {
+    const d = m.index.devices.get(t);
+    assert.ok(settingsClass(d), t);
+    assert.equal(coverage(m, d).find((c) => c.category === 'management').stated, 1, t);
+    const rows = C.compareDevices(m, 'fw', t);
+    assert.equal(row(rows, 'management.ssh').status, 'same', t);
+    assert.equal(row(rows, 'security.source_routing').status, t === 'vpn_gateway' || t === 'load_balancer' ? 'only-a' : 'not-applicable', t);
+  }
+});

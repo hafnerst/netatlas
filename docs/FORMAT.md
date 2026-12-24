@@ -2304,6 +2304,14 @@ routing tells which one the client reaches (the simulation). An
 client; the check `server-setting-mismatch` reports that, and a setting that
 names a device without the service.
 
+A Security gateway and an IDS/IPS ask a server their settings name **by a
+management interface only** (`management`): from its address, to the address
+the settings name. Where their route leaves by a domain's or a data port, the
+request is not sent. Trace path, the dependencies and the simulation all say
+so. A protocol break's permitted transfer to the same collector is not
+affected, and a server that only the server's own list or a drawn relation
+connects to the device follows its routes as before.
+
 The diagram writes a device's services as **badges** in a line under its
 type — at most three, then how many more (`DHCP · DNS · NTP +3`); its
 tooltip names every one, and the legend lists the badges the model uses.

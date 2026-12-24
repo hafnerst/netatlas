@@ -1653,6 +1653,7 @@ export class Transport {
     const data: { [k: string]: unknown } = { from: '', ...(app ? app.data : {}) };
     if (s.mark) data.tcpMark = { id: s.mark.id, end: s.mark.end, kind: s.mark.msg.kind, bytes: s.mark.msg.kind === 'app' ? s.mark.msg.app.bytes : s.mark.msg.bytes, label: app ? app.label : undefined, detail: app ? app.detail : undefined };
     if (app) data.appType = app.type;
+    if (this.transfers(c)) data.breakLeg = true;
     const msg: Msg = { protocol: (app ? app.protocol : sh ? sh.protocol : 'tcp') as Msg['protocol'], type: app ? app.type : type, label, detail, data, relation: app && app.relation ? app.relation : sh ? sh.relation : undefined };
     if (app && app.waited && s.sent === 0) msg.waited = app.waited;
     if (s.at === undefined) s.at = this.e.now;
@@ -1660,6 +1661,11 @@ export class Transport {
     this.lastPkt = p.id;
     if (app && app.carried) app.carried(p.id);
     return p;
+  }
+
+  /** Is the connection a protocol break's second leg: a transfer passed on, not a request of the gateway's own? */
+  private transfers(c: Conn): boolean {
+    return !!c.test && c.test.source === 'upstream' && this.P.sd(c.dev).caps.securityGateway;
   }
 
   /** A segment's header in the log's words: "TCP 10.0.1.10:49152 → 10.0.2.10:80 [S] seq 1000, MSS 1460". */
@@ -1676,6 +1682,7 @@ export class Transport {
       m.protocol = sh.protocol as Msg['protocol'];
       if (sh.relation) m.relation = sh.relation;
     }
+    if (this.transfers(c)) (m.data as { breakLeg?: boolean }).breakLeg = true;
     this.sendPkt(c.dev, c.local, c.remote, c.vrf, m, l4, tcpHeaderLen(l4), true, this.e.ownerOf(c.remote) || '', c.conv);
   }
 
