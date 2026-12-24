@@ -95,11 +95,26 @@ test('Edit several ports, the Profiles targets and Coverage follow the same rule
   }
 });
 
-test('a firewall that becomes a VPN gateway keeps its settings: nothing to confirm, nothing reported', { skip, timeout: 120000 }, async () => {
+test('a firewall that becomes a VPN gateway keeps its settings: nothing to confirm; as an IDS/IPS what it refuses is named, and Remove takes it', { skip, timeout: 120000 }, async () => {
   const page = await open();
   try {
     const i = TYPES.indexOf('firewall');
     assert.deepEqual(await json(page, `netatlas.mdoc.deviceModelPlan(${i}, 'type', 'vpn_gateway').kept`), []);
+    // an IDS/IPS has no Layer 3 settings: the change names them, and the form offers Remove
+    const ids = await json(page, `netatlas.mdoc.deviceModelPlan(${i}, 'type', 'ids_ips').kept`);
+    assert.equal(ids.length, 1, ids.join(' | '));
+    await page.eval(`netatlas.mdoc.applyDeviceModel(${i}, 'type', 'ids_ips'), netatlas.editor.open.add('grp|unused'), netatlas.select('device:firewall', true), true`);
+    await page.settle(100);
+    const row = `document.querySelector('#side-body [data-unused]')`;
+    assert.ok(await page.eval(`!!${row}`), 'a row under Not used by this device');
+    assert.match(await page.eval(`${row}.textContent`), /does not apply/);
+    await page.eval(`${row}.querySelector('[data-act="unused-remove"]').click(), true`);
+    await page.settle(100);
+    const text = await page.eval(`netatlas.exportText().split('\\nlayout:')[0]`);
+    assert.ok(!/proxy_arp/.test(text) && /ssh: true/.test(text), 'only the refused setting goes');
+    assert.equal(await page.eval(`!!${row}`), false);
+    await page.eval(`netatlas.undo(), netatlas.undo(), true`);
+    await page.settle(80);
     const kept = await json(page, `netatlas.mdoc.deviceModelPlan(${i}, 'type', 'server').kept`);
     assert.ok(kept.some((x) => /^Configuration settings/.test(x)) && kept.some((x) => /^Configuration profiles/.test(x)), kept.join(' | '));
   } finally {
