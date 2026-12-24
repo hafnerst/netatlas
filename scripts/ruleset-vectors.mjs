@@ -87,6 +87,8 @@ export function inputs() {
   out.push(...nat('nat-type', ENUM(['DNAT', 'SNAT'])), ...nat('nat-type', ['']));
   for (const col of ['nat-ip', 'translation-ip']) for (const t of ['', 'DNAT', 'SNAT']) out.push(...nat(col, IPV4.concat(['', '   ']), t));
   out.push(...nat('p-type', ENUM(['TCP', 'UDP']).concat(['ICMP', 'SCTP', ''])));
+  out.push(...nat('p-type', ['TCP,UDP', 'UDP,TCP', 'udp, tcp', ' tcp , udp ', 'TCP,', ',UDP', 'TCP,TCP', 'TCP;UDP', 'TCP UDP', 'TCP,UDP,TCP', 'TCP,ICMP']), ...cm('p-type', ['TCP,UDP', 'UDP,TCP']));
+  for (const t of ['DNAT', 'dnat', 'SNAT']) out.push(...nat('network-interface', ['', ' ', 'eth0'], t));
   for (const col of ['nat-port', 'translation-port']) for (const t of ['', 'DNAT', 'SNAT']) out.push(...nat(col, PORT1.concat(['', '  ']), t));
   for (const col of ['s-host', 'd-host', 'network-interface', 'Comment']) out.push(...nat(col, TEXT));
   // the plain "id" column (the editor's header): a row id of the ruleset, blank, or a warning

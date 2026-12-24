@@ -7945,7 +7945,7 @@
   "value": "NOPE",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"NOPE\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"NOPE\" is not one of TCP, UDP or TCP,UDP"
  },
  {
   "kind": "nat_rules",
@@ -7969,7 +7969,7 @@
   "value": "TCPTCP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"TCPTCP\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"TCPTCP\" is not one of TCP, UDP or TCP,UDP"
  },
  {
   "kind": "nat_rules",
@@ -7977,7 +7977,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not one of TCP, UDP or TCP,UDP"
  },
  {
   "kind": "nat_rules",
@@ -7985,7 +7985,7 @@
   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026\" is not one of TCP, UDP or TCP,UDP"
  },
  {
   "kind": "nat_rules",
@@ -7993,7 +7993,7 @@
   "value": "xxxxxxxxxxxx",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"xxxxxxxxxxxx\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"xxxxxxxxxxxx\" is not one of TCP, UDP or TCP,UDP"
  },
  {
   "kind": "nat_rules",
@@ -8001,7 +8001,7 @@
   "value": "ICMP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"ICMP\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"ICMP\" is not one of TCP, UDP or TCP,UDP"
  },
  {
   "kind": "nat_rules",
@@ -8009,7 +8009,7 @@
   "value": "SCTP",
   "ptype": "",
   "nattype": "",
-  "expect": "E|p-type: \"SCTP\" is not one of TCP, UDP"
+  "expect": "E|p-type: \"SCTP\" is not one of TCP, UDP or TCP,UDP"
  },
  {
   "kind": "nat_rules",
@@ -8018,6 +8018,182 @@
   "ptype": "",
   "nattype": "",
   "expect": "W|p-type is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP,UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "UDP,TCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "udp, tcp",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": " tcp , udp ",
+  "ptype": "",
+  "nattype": "",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP,",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCP,\" is not one of TCP, UDP or TCP,UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": ",UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \",UDP\" is not one of TCP, UDP or TCP,UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP,TCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCP,TCP\" is not one of TCP, UDP or TCP,UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP;UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCP;UDP\" is not one of TCP, UDP or TCP,UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCP UDP\" is not one of TCP, UDP or TCP,UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP,UDP,TCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCP,UDP,TCP\" is not one of TCP, UDP or TCP,UDP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "p-type",
+  "value": "TCP,ICMP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCP,ICMP\" is not one of TCP, UDP or TCP,UDP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "TCP,UDP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"TCP,UDP\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "communication_matrix",
+  "column": "p-type",
+  "value": "UDP,TCP",
+  "ptype": "",
+  "nattype": "",
+  "expect": "E|p-type: \"UDP,TCP\" is not one of TCP, UDP, ICMP, IPV4, IPV6, PIM, IGMP, GRE, AH, ESP, OSPF, SCTP"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": " ",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "eth0",
+  "ptype": "",
+  "nattype": "DNAT",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "",
+  "ptype": "",
+  "nattype": "dnat",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": " ",
+  "ptype": "",
+  "nattype": "dnat",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "eth0",
+  "ptype": "",
+  "nattype": "dnat",
+  "expect": ""
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "W|network-interface is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": " ",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": "W|network-interface is empty: fill it in (an empty field is never ANY; the row isn't simulated until it is)"
+ },
+ {
+  "kind": "nat_rules",
+  "column": "network-interface",
+  "value": "eth0",
+  "ptype": "",
+  "nattype": "SNAT",
+  "expect": ""
  },
  {
   "kind": "nat_rules",

@@ -12,7 +12,7 @@ import { Pt } from '../layout/geometry';
 import { isMovableRef, moveLabel, moverRefs, offsetAll, refsInBox, spanBox } from '../diagram/multi-select';
 import { ArrangeStrategy, STRATEGIES } from '../layout/strategies';
 import { compatibleEndpoints, connectionKind, endpointName, endpointOfRef, endpointProblem, endpointRef, pairProblem } from '../model/connect';
-import { Device, Endpoint, Model, deviceInterfaces } from '../model/types';
+import { Endpoint, Model, deviceInterfaces } from '../model/types';
 import { autoIpv6 } from '../model/ipv6';
 import type { RoutingCtx } from '../analysis/routing';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
@@ -79,10 +79,8 @@ import { TraceForm, TraceRun, traceSummary, traceVerdict } from './trace';
 import { portL2 } from '../model/derive';
 import { ExecScope, communicationScope, dependencyScope, domainScope, entireScope, groupScope, vlanScope } from '../analysis/exec-scope';
 import { scopeChooser } from './scope-ui';
-import { bulkBody } from './bulk-ui';
-import { planPortEdit } from '../model/bulk-ports';
+import { PORT_MARKS_ID, drawPortMarks } from './ports-panel';
 import { profileUsers } from '../editor/settings-doc';
-import { settingsClass, valueText } from '../model/settings-catalog';
 import { starterTemplate } from '../editor/starter-doc';
 import { STARTER_PROFILES, StarterProfile } from '../model/starter-profiles';
 import { SheetId, renderConfigWindow } from './config-window';
@@ -260,6 +258,15 @@ export class App {
       openDoc: (href) => this.openDocLink(href),
       deviceView: (id) => this.openDeviceView(id),
       openDocMenu: (anchor, title, resolve) => !!this.docMenu.open(title, resolve, anchor.getBoundingClientRect(), anchor),
+      portsChosen: (device, ports) => {
+        this.pickedPorts = { device, ports };
+        drawPortMarks(this.viewport, this.doc, device, ports);
+      },
+      guarded: (run) => this.guarded(run),
+      announce: (t) => {
+        const live = this.$('ports-live');
+        if (live.textContent !== t) live.textContent = t;
+      },
       fileState: () => this.fileState().text,
       simParams: () => (this.simCtl ? this.simCtl.sim.params.simValues() : this.storedSimParams()),
       proposalCtx: () => this.proposalCtx(),
@@ -1432,6 +1439,7 @@ export class App {
     }
     this.syncDocGhost();
     drawNoteMarks(this.viewport, this.doc, this.session ? this.session.model : null);
+    drawPortMarks(this.viewport, this.doc, this.pickedPorts.device, this.pickedPorts.ports);
     this.markPart();
   }
 
@@ -3142,6 +3150,7 @@ export class App {
       version,
       currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
       suggest: suggest as never,
+      groups: dev.policy ? dev.policy.filterGroups : [],
       dialog: (o) => this.dialog(o),
       // Export… / Import… (src/ui/ruleset-exchange.ts): the model's rows, an import written as one undo step
       exchange: {
@@ -4701,9 +4710,9 @@ export class App {
     }
   }
 
-  // ------------------------------------------------------------ bulk port edits
+  // ------------------------------------------------------------ several ports at once
 
-  /** The device a bulk port edit works on: the selected device, or the device of the selected interface. */
+  /** The device Edit several ports works on: the selected device, or the device of the selected interface. */
   bulkTarget(): string | null {
     const s = this.session;
     const sel = s ? s.state.selected : null;
@@ -4711,7 +4720,7 @@ export class App {
     const [kind, id] = splitRef(sel);
     const dev = kind === 'device' ? id : kind === 'iface' ? id.split(':')[0] : '';
     const d = dev ? s.model.index.devices.get(dev) : undefined;
-    return d && d.interfaces.some((i) => !i.routed) ? d.id : null;
+    return d && d.interfaces.length && !d.unmanaged ? d.id : null;
   }
 
   /** The device Export → Device configuration (YAML)… exports: the selected device, or the device of a selected port. */
@@ -4730,48 +4739,25 @@ export class App {
     return d && d.unmanaged ? `${d.id} is an unmanaged switch: it has no configuration` : '';
   }
 
-  /** Bulk edit ports…: one VLAN change on several ports, previewed, applied as one undo step. */
+  /** Edit several ports…: the panel in the Inspector, in place of the device's Interfaces & VLANs section (ui/ports-panel.ts). */
   openBulkPorts(dev: string | null = this.bulkTarget()): boolean {
     const s = this.session;
-    const d = this.mdoc;
-    const device = dev && s ? s.model.index.devices.get(dev) : undefined;
-    if (!s || !d || !device) return false;
-    const devIndex = s.model.devices.indexOf(device);
-    const body = bulkBody(this.doc, device, this.editLock(), {
-      plan: (ports, op) => planPortEdit((this.session as Session).model.index.devices.get(device.id) as Device, ports, op),
-      apply: (ports, op) => {
-        const rows = planPortEdit((this.session as Session).model.index.devices.get(device.id) as Device, ports, op);
-        const n = rows.filter((r) => r.write).length;
-        try {
-          d.applyPortPlan(devIndex, rows, `Edit ${n} port${n === 1 ? '' : 's'} of ${device.id}`);
-        } catch (e) {
-          this.refusedEdit(e);
-          return;
-        }
-        this.afterEdit(`${n} port${n === 1 ? '' : 's'} of ${device.id} changed (Ctrl+Z undoes all of it).`);
-        this.closeToolWindow();
-      },
-      profiles: settingsClass(device) && s.model.portProfiles.length
-        ? {
-            available: s.model.portProfiles.map((x) => ({ id: x.id, label: x.label })),
-            preview: (ports, id) => d.applyProfilePreview('port', id, ports.map((p) => `${device.id}:${p}`)).map((c) => ({ target: c.target.slice(device.id.length + 1), already: c.already, changes: c.changes.map((x) => `${x.id}: ${x.from ? valueText(x.from.value) : 'not stated'} → ${x.to ? valueText(x.to.value) : 'not stated'}`) })),
-            apply: (ports, id) => {
-              let n = 0;
-              try {
-                n = d.applyProfile('port', id, ports.map((p) => `${device.id}:${p}`));
-              } catch (e) {
-                this.refusedEdit(e);
-                return;
-              }
-              this.afterEdit(`${id} added to ${n} port${n === 1 ? '' : 's'} of ${device.id} (Ctrl+Z undoes all of it).`);
-              this.closeToolWindow();
-            },
-          }
-        : undefined,
-    });
-    this.openWindow({ id: 'bulk', title: `Bulk edit ports of ${device.id}`, body, width: 640, height: 620, focus: '#bulk-op' });
+    if (!s || !this.mdoc || this.editLock() || !dev || !s.model.index.devices.has(dev)) return false;
+    // (from Analyze or Experiments: back to editing first, where the Inspector is)
+    if (this.ws !== 'edit') {
+      void this.exitWorkspace().then((left) => left && this.ws === 'edit' && this.openBulkPorts(dev));
+      return true;
+    }
+    // (a selected port of the device is taken into the panel's choice)
+    if (this.editor.selectedRef() !== `device:${dev}` && (this.editor.selectedRef() || '').indexOf(`iface:${dev}:`) !== 0) this.select(`device:${dev}`);
+    this.editor.openPorts(dev);
+    this.showTab('edit');
+    this.editor.focusPorts(this.$('side-body'));
     return true;
   }
+
+  /** The ports chosen in Edit several ports, marked on their device in the diagram. */
+  private pickedPorts: { device: string; ports: string[] } = { device: '', ports: [] };
 
   /** Find → Configuration profiles…: the device and port profiles (ui/profiles-view.ts); each change is one model step. */
   openProfiles(sheet: SheetId = 'profiles'): boolean {
@@ -7167,6 +7153,9 @@ export class App {
     // … nor the notes' marks
     const noteMarks = clone.querySelector('#' + NOTES_ID);
     if (noteMarks) noteMarks.remove();
+    // … nor the ports chosen in Edit several ports
+    const portMarks = clone.querySelector('#' + PORT_MARKS_ID);
+    if (portMarks) portMarks.remove();
     const marked = clone.querySelectorAll('.conn-start, .conn-source, .conn-ok, .conn-no, .hover-hl, .sim-tx, .sim-rx');
     for (let i = 0; i < marked.length; i++) marked[i].classList.remove('conn-start', 'conn-source', 'conn-ok', 'conn-no', 'hover-hl', 'sim-tx', 'sim-rx');
     // … and so is what the pointer is on

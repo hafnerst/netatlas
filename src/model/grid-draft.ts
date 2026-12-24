@@ -100,6 +100,15 @@ export class Draft {
     this.commit(next, tag);
   }
 
+  /** Run edits that belong together (a new row and what it starts with): one Undo takes all of them back. */
+  asOneStep<T>(run: () => T): T {
+    const past = this.past.slice();
+    const before = this.rows;
+    const out = run();
+    if (this.rows !== before) this.past = past.concat([{ rows: before }]).slice(-200);
+    return out;
+  }
+
   // ------------------------------------------------------------- ids
 
   /** The next free id: one above the highest number in this draft, the base and the rest of the model. */

@@ -4,7 +4,7 @@
  * possible answer; the person sees the value in the row and can change it (an empty cell is still never ANY). Pure.
  */
 import type { FilterGroup } from './net-policy';
-import { NAT_TYPES, RulesetRow, cellText, isEmptyCell, parseEnum } from './ruleset';
+import { ACTIONS, NAT_TYPES, RulesetRow, cellText, isEmptyCell, parseEnum } from './ruleset';
 
 /** The kinds whose bindings are no way through the device a row's places could take. */
 const NO_PLACES = ['control-plane', 'input', 'output', 'global', 'vlan', 'port'];
@@ -13,7 +13,8 @@ const NO_PLACES = ['control-plane', 'input', 'output', 'global', 'vlan', 'port']
  * The empty places of a row that its filter group answers: `ingress` from the group's one binding for what comes in
  * (dir in, or both), `egress` from its one for what goes out (dir out, or both). {} for an unknown group, several
  * such bindings or a kind without places. One interface or zone is never filled in (or added) as both ways of a row:
- * such a row would match nothing that passes through; a binding for both directions then fills nothing.
+ * such a row would match nothing that passes through; a binding for both directions then fills nothing. A DENY_REDIRECT
+ * row's egress is the port it sends the traffic to, never filled in.
  */
 export function placesFromGroup(groups: ReadonlyArray<FilterGroup>, row: RulesetRow): { ingress?: string; egress?: string } {
   const name = cellText(row['filter-group']);
@@ -25,7 +26,7 @@ export function placesFromGroup(groups: ReadonlyArray<FilterGroup>, row: Ruleset
   };
   const out: { ingress?: string; egress?: string } = {};
   const i = isEmptyCell(row.ingress) ? one('in') : undefined;
-  const e = isEmptyCell(row.egress) ? one('out') : undefined;
+  const e = isEmptyCell(row.egress) && parseEnum(ACTIONS, row.action || '') !== 'DENY_REDIRECT' ? one('out') : undefined;
   if (i !== undefined && i !== cellText(row.egress)) out.ingress = i;
   if (e !== undefined && e !== cellText(row.ingress)) out.egress = e;
   if (out.ingress !== undefined && out.ingress === out.egress && out.ingress !== 'ANY') return {};

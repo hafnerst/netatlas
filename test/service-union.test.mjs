@@ -18,7 +18,7 @@ devices:
   - id: srv
     label: not-a-host-name
     hostname: collector
-    dns_names: [log.example.net]
+    dns_names: [{name: log.example.net, interfaces: [e0]}]
     type: server
     services:
       aaa: {protocol: radius, secret: "<radius-secret>", clients: ${lists}}
