@@ -36,14 +36,12 @@ export async function servicesWifi(ctx: SelfTestContext): Promise<void> {
       click('[data-tab="edit"]');
       await tick(20);
       const side = q('#side-body') as HTMLElement;
-      const add = side.querySelector('select[data-t="add-service"]') as HTMLSelectElement | null;
-      const offered = add ? Array.prototype.filter.call(add.options, (o: HTMLOptionElement) => o.value && !o.disabled).map((o: HTMLOptionElement) => o.value) : [];
-      const off = add ? Array.prototype.filter.call(add.options, (o: HTMLOptionElement) => o.disabled).map((o: HTMLOptionElement) => o.textContent || '') : [];
+      // (one line with a switch at Off for each service it may run and doesn't; what it can't run is not listed)
+      const offered = Array.from(side.querySelectorAll('[data-off-rows="services"] [data-off]')).map((o) => o.getAttribute('data-off') as string);
       check(
-        `${theme}: a server's Services card: a card per service it runs (NTP, AAA, Syslog collector, Monitoring), Add service… offers the rest it may run and lists the others disabled with the reason`,
-        ['ntp', 'aaa', 'syslog', 'monitoring'].every((id) => !!side.querySelector(`[data-svc-card="${id}"]`)) && offered.indexOf('proxy') >= 0 && offered.indexOf('ntp') < 0 &&
-          off.some((t) => /^Wireless access — /.test(t)) && off.some((t) => /^NAT — /.test(t)),
-        `offered ${offered.join(',')}; off ${off.join(' | ').slice(0, 200)}`,
+        `${theme}: a server's Services card: a card per service it runs (NTP, AAA, Syslog collector, Monitoring), an Off switch for each other one it may run, none for what it can’t`,
+        ['ntp', 'aaa', 'syslog', 'monitoring'].every((id) => !!side.querySelector(`[data-svc-card="${id}"]`)) && offered.indexOf('proxy') >= 0 && offered.indexOf('ntp') < 0 && offered.indexOf('wireless') < 0 && offered.indexOf('nat') < 0,
+        `offered ${offered.join(',')}`,
       );
       const secret = side.querySelector('[data-svc-card="aaa"] input[data-p*="secret"]') as HTMLInputElement | null;
       check(`${theme}: the AAA card's shared secret shows its placeholder`, !!secret && secret.value === '<radius-secret>', secret ? secret.value : 'no field');
@@ -71,23 +69,19 @@ export async function servicesWifi(ctx: SelfTestContext): Promise<void> {
     if (before === null) html.removeAttribute('data-theme');
     else html.setAttribute('data-theme', before);
     await tick(20);
-    // Add service… on a router: the empty block with its errors; one undo removes it
+    // a service switched on on a router: the empty block with its errors; one undo removes it
     app.loadExampleNamed('multi-ssid-ap.yaml');
     await tick(20);
     app.select('device:guest-gw');
     click('[data-tab="edit"]');
     await tick(20);
     const y0 = app.exportText();
-    const add = q('#side-body select[data-t="add-service"]') as HTMLSelectElement | null;
-    if (add) {
-      add.value = 'ntp';
-      add.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    click('#side-body [data-off="ntp"] [role="switch"]');
     await tick(30);
     const added = /guest-gw[\s\S]*?ntp:/.test(app.exportText()) && !!q('#side-body [data-svc-card="ntp"]') && /needs a stratum or an upstream server/.test(q('#side-body')!.textContent || '');
     click('#btn-undo');
     await tick(30);
-    check('Add service… writes the service with nothing chosen (its required fields are errors) and one undo takes it back', added && app.exportText() === y0);
+    check('a service’s switch writes it with nothing chosen (its required fields are errors) and one undo takes it back', added && app.exportText() === y0);
     // Find by SSID
     const hits = search(app.session!.model, 'Guest', 200);
     check('Find lists a Wi-Fi network by its SSID (its access point)', hits.some((h) => h.ref === 'device:ap1' && /Wi-Fi network/.test(h.kind)), hits.map((h) => h.kind + ':' + h.ref).join(', '));
