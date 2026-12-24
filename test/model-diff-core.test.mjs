@@ -151,7 +151,7 @@ test('no secret and no reference is in the result, wherever it stands; that it c
     `devices: [{id: r, type: router, attrs: {tunnel: {key: X}}}]`,
     `roles: [{id: o, base: admin, vendor_hints: {cisco-ios: "username x secret X"}}]`,
     `protocols: [{id: foo, category: other, params: [{key: phrase, label: P, type: secret, scope: device}]}]\ndevices: [{id: r, type: router, protocols: {foo: {phrase: X}}}]`,
-    `custom_settings: [{id: custom.foo, label: F, scope: device, type: secret}]\ndevices: [{id: r, type: router, settings: {custom.foo: X}}]`,
+    `custom_settings: [{id: foo, label: F, scope: device, type: secret}]\ndevices: [{id: r, type: router, settings: {custom.foo: X}}]`,
   ];
   const pairs = [['Zq9canaryX7', 'Zq9canaryX8'], ['vault:Zq9canary/a', 'vault:Zq9canary/b'], ['${Zq9canary_A}', '${Zq9canary_B}']];
   for (const p of places) {
@@ -171,6 +171,34 @@ test('no secret and no reference is in the result, wherever it stands; that it c
   assert.equal(P.isSecretKey('public_key'), false);
 });
 
+test('a setting is a secret by its type, not its name: a weakened password policy is shown', () => {
+  const K = load('model/settings-catalog.js');
+  const dev = (key, v) => `${HEAD}devices:\n  - {id: r, type: router, settings: {${key}: ${v}}}\n`;
+  assert.deepEqual(lines(dev('users.password_min_length', 14), dev('users.password_min_length', 6)), ['device r changed [settings.users.password_min_length 14 → 6]']);
+  let shown = 0;
+  let hidden = 0;
+  for (const s of K.SETTINGS) {
+    const t = s.type;
+    const pair = t.kind === 'bool' ? ['true', 'false'] : t.kind === 'number' ? [t.min, t.max] : t.kind === 'enum' ? [t.values[0], t.values[1]] : t.kind === 'secret' ? ['vault:a', 'vault:b'] : null;
+    if (!pair || pair[1] === undefined) continue;
+    const f = diff(dev(s.id, pair[0]), dev(s.id, pair[1])).objects[0].fields[0];
+    if (t.kind === 'secret') hidden++;
+    else shown++;
+    assert.equal(D.fieldText(f), t.kind === 'secret' ? 'secret changed' : `${pair[0]} → ${pair[1]}`, s.id);
+  }
+  assert.ok(shown > 20 && hidden >= 2, `${shown} / ${hidden}`);
+  // every secret column of a table is hidden
+  for (const s of K.SETTINGS.filter((x) => x.type.kind === 'table')) {
+    for (const col of s.type.columns.filter((x) => x.type === 'secret')) assert.deepEqual(lines(dev(s.id, `[{${col.id}: Zq9a}]`), dev(s.id, `[{${col.id}: Zq9b}]`)), [`device r changed [settings.${s.id} secret changed]`]);
+  }
+  // a value its type doesn't take may be the secret itself
+  assert.deepEqual(lines(dev('users.password_hash', 'Zq9a'), dev('users.password_hash', 'Zq9b')), ['device r changed [settings.users.password_hash secret changed]']);
+  const custom = (type, v) => `${HEAD}custom_settings: [{id: key_rotation, label: K, scope: device, ${type}}]\n` + dev('custom.key_rotation', v).slice(HEAD.length);
+  assert.deepEqual(lines(custom('type: number, min: 1, max: 90', 30), custom('type: number, min: 1, max: 90', 60)), ['device r changed [settings.custom.key_rotation 30 → 60]']);
+  assert.equal(P.isSecretKey('auth-key-id'), false, 'the number of a key');
+  assert.equal(P.isSecretKey('auth-key'), true);
+});
+
 test('files that are no model are not compared; files with errors are', () => {
   const ok = validate.loadModel(BASE);
   for (const bad of ['a: [1', '- 1\n', '', 'title: x\n', 'netatlas: 2\n']) {
@@ -180,6 +208,8 @@ test('files that are no model are not compared; files with errors are', () => {
     assert.ok(why[0].message.length > 5);
     assert.throws(() => D.modelDiff(ok, validate.loadModel(bad)));
   }
+  const twice = D.notComparable(ok, validate.loadModel(HEAD + 'x:\n  enable secret Zq9canary: a\n  enable secret Zq9canary: b\n'));
+  assert.match(twice[0].message, /duplicate key "\(secret\)"/);
   assert.deepEqual(lines(BASE, BASE.replace('medium: copper', 'medium: copper, colour: red')), ['cable l1 changed [colour added: red]']);
 });
 

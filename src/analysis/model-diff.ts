@@ -21,6 +21,7 @@
  */
 import { compareNames } from '../model/order';
 import { normalizeProtocol } from '../model/protocols';
+import { settingOf } from '../model/settings-catalog';
 import type { Model } from '../model/types';
 import { SECRET_SHOWN, holdsSecret, isSecretKey, movedKeys, shownText } from './diff-parts';
 
@@ -115,7 +116,7 @@ export function notComparable(before: LoadedModel, after: LoadedModel): NotCompa
     if (!x.model || !x.root) {
       const last = x.errors[x.errors.length - 1];
       // (a stopped load has its reason last, after the errors it counted)
-      out.push({ side, line: last ? last.line : 0, message: last ? last.message : 'this file is no NetAtlas model' });
+      out.push({ side, line: last ? last.line : 0, message: last ? shownProblem(last.message) : 'this file is no NetAtlas model' });
       return;
     }
     const version = x.errors.find((e) => e.path === 'netatlas');
@@ -124,6 +125,15 @@ export function notComparable(before: LoadedModel, after: LoadedModel): NotCompa
   look('before', before);
   look('after', after);
   return out;
+}
+
+/** A syntax error as it may be shown: the one about a repeated key quotes it, and a passthrough key can hold a secret. */
+function shownProblem(message: string): string {
+  const quote = 'duplicate key "';
+  const i = message.indexOf(quote);
+  if (i < 0) return message;
+  const key = message.slice(i + quote.length, message.lastIndexOf('"'));
+  return holdsSecret(key, true) ? message.split(key).join(SECRET_SHOWN) : message;
 }
 
 /** The model differences from `before` to `after`. Throws when they can't be compared: ask `notComparable` first. */
@@ -307,14 +317,29 @@ function declaredSecrets(t: CMap, out: Set<string>): void {
   const each = (v: CNode | undefined, f: (m: CMap) => void): void => {
     if (Array.isArray(v)) for (const x of v) if (x instanceof Map) f(x);
   };
-  const add = (m: CMap, key: string, also = ''): void => {
+  const add = (m: CMap, key: string, prefix = ''): void => {
     const k = m.get(key);
-    if (m.get('type') !== 'secret' || typeof k !== 'string') return;
-    out.add(k);
-    if (also) out.add(also + k);
+    if (m.get('type') === 'secret' && typeof k === 'string') out.add(prefix + k);
   };
   each(t.get('protocols'), (p) => each(p.get('params'), (m) => add(m, 'key')));
   each(t.get('custom_settings'), (m) => add(m, 'id', 'custom.'));
+}
+
+/**
+ * Is a value a secret by the key it is written under? A setting the catalog (or the model) defines is one when its type
+ * says so, whatever its name; its name decides only when the value isn't one its type takes (a hash pasted into
+ * `users.password_hash`), and for every other key.
+ */
+function secretUnder(at: string, key: string, v: CNode, c: Cx): boolean {
+  if (c.secretKeys.has(key)) return true;
+  const def = at === 'settings.' + key || at.endsWith('.settings.' + key) ? settingOf(key, c.before.customSettings.concat(c.after.customSettings)) : undefined;
+  if (!def) return isSecretKey(key);
+  const t = def.type;
+  if (t.kind === 'secret') return true;
+  // (their entries are judged one by one, a table's by its columns)
+  if (t.kind === 'list' || t.kind === 'table') return typeof v === 'string' && isSecretKey(key);
+  const fits = typeof v === 'string' && (t.kind === 'bool' ? v === 'true' || v === 'false' : t.kind === 'number' ? /^-?[0-9]{1,15}$/.test(v) : t.kind === 'enum' && t.values.indexOf(v) >= 0);
+  return !fits && isSecretKey(key);
 }
 
 /**
@@ -324,7 +349,7 @@ function declaredSecrets(t: CMap, out: Set<string>): void {
 function show(v: CNode, at: string, key: string, c: Cx, secrets: string[], inside = false, config = CONFIG.test(at)): string {
   // (ids stand as keys in these two: a device called key-server is no secret)
   const plainKeys = /^(layout|checks)(\.|$)/.test(at) || (key === 'key' && /params/.test(at));
-  if (!plainKeys && (isSecretKey(key) || c.secretKeys.has(key))) {
+  if (!plainKeys && secretUnder(at, key, v, c)) {
     secrets.push(identity(v));
     return SECRET_SHOWN;
   }
