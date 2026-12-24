@@ -545,7 +545,7 @@ relations:
     }
 
     // from here the pictures crop cards inside the Edit form's categories: have those open, as if the person had opened them
-    await page.eval(`['ifaces', 'routing', 'netservices', 'dns', 'policy', 'nat', 'separation-cat', 'other', 'id-more'].forEach((k) => netatlas.editor.open.add('grp|' + k)), true`);
+    await page.eval(`['ifaces', 'routing', 'netservices', 'dns', 'policy', 'nat', 'separation', 'wireless', 'other', 'id-more'].forEach((k) => netatlas.editor.open.add('grp|' + k)), true`);
 
     // DHCP and DNS (enterprise-campus.yaml): srv's Services card; the simulation with the leases in the diagram and srv's DHCP leases
     {
@@ -577,7 +577,7 @@ relations:
       const card = async (example, dev, group, name, h, from = `[data-group="${group}"]`) => {
         await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(await ex(example))}), netatlas.setView("physical"), netatlas.select("device:${dev}"), netatlas.showTab("edit"), true`);
         await page.eval("document.getElementById('toast').hidden = true");
-        await page.eval(`(() => { const g = document.querySelector('#side-body ${from}'); for (const c of document.querySelectorAll('#side-body [data-svc-card="ntp"], #side-body [data-svc-card="aaa"]')) c.open = true; g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+        await page.eval(`(() => { const g = document.querySelector('#side-body ${from}'); for (const c of document.querySelectorAll('#side-body [data-svc-card="ntp"], #side-body [data-svc-card="aaa"], #side-body details.wifi-card')) c.open = true; g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
         await page.mouse('mouseMoved', 700, 890);
         await page.settle(250);
         const g = await page.rect(`#side-body [data-group="${group}"]`);
@@ -586,12 +586,12 @@ relations:
         const top = Math.max(sb.y, f.y - 4);
         await save(name, { x: g.x - 4, y: top, w: g.w + 8, h: Math.min(sb.y + sb.h - top, g.y + g.h + 4 - top, h) }, { quality: 38 });
       };
-      await card('private-house', 'ap-b', 'svc-wireless', 'wifi-edit', 560);
+      await card('private-house', 'ap-b', 'wireless', 'wifi-edit', 560);
       await card('enterprise-campus', 'srv', 'netservices', 'services-add', 560, '[data-svc-card="ntp"]');
       // the thermostat's applications (private-house.yaml): two collapsed entries, the second opened with its Advanced section closed
       await page.eval(`netatlas.loadExampleNamed('private-house.yaml'), netatlas.setView("physical"), netatlas.select("device:thermostat"), netatlas.showTab("edit"), true`);
       await page.settle(150);
-      await page.eval(`(() => { document.getElementById('toast').hidden = true; const d = document.querySelector('#side-body details.app-card[data-app="sync"]'); d.open = true; document.querySelector('#side-body [data-svc-card="applications"]').scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      await page.eval(`(() => { document.getElementById('toast').hidden = true; const d = document.querySelector('#side-body details.app-card[data-app="sync"]'); d.open = true; const a = document.querySelector('#side-body [data-svc-card="applications"]'); a.open = true; a.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       {
@@ -637,6 +637,7 @@ relations:
       await page.eval(`netatlas.select("device:cdg"), netatlas.showTab("edit"), true`);
       await page.eval("document.getElementById('toast').hidden = true");
       await page.eval(`(() => { const g = document.querySelector('#side-body [data-group="separation"]'); g.scrollIntoView({ block: 'start' }); document.getElementById('side-body').scrollTop -= (document.querySelector('#side-body .sec-index') || { offsetHeight: -4 }).offsetHeight + 4; return true; })()`);
+      await page.eval(`(() => { for (const d of document.querySelectorAll('#side-body [data-group="separation"] details.profile-card')) d.open = true; return true; })()`);
       await page.mouse('mouseMoved', 700, 890);
       await page.settle(250);
       {
