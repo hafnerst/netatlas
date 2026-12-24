@@ -59,8 +59,8 @@ export async function servicesWifi(ctx: SelfTestContext): Promise<void> {
       const wcard = side.querySelector('[data-svc-card="wireless"]') as HTMLElement | null;
       const nets = wcard ? wcard.querySelectorAll('.wifi-card').length : 0;
       check(
-        `${theme}: an access point's Wireless access (built in, no Remove): a card per Wi-Fi network with its VLAN and its clients; the controller`,
-        !!wcard && nets === 2 && /Wireless access \(built in\)/.test(side.textContent || '') && !side.querySelector('[data-act="remove-service"][data-svc="wireless"]') && /w-laptop1/.test(wcard.textContent || '') && !!wcard.querySelector('[data-p*="controller"]'),
+        `${theme}: an access point's Wi-Fi networks (built in, no switch): a card per Wi-Fi network with its VLAN and its clients; the controller`,
+        !!wcard && nets === 2 && /Built in/.test((side.querySelector('[data-cat="wireless"]') || side).textContent || '') && !side.querySelector('[data-act="remove-service"][data-svc="wireless"]') && /w-laptop1/.test(wcard.textContent || '') && !!wcard.querySelector('[data-p*="controller"]'),
         wcard ? (wcard.textContent || '').slice(0, 200) : 'no card',
       );
       const drawn = Array.prototype.map.call(doc.querySelectorAll('#viewport text'), (e: Element) => e.textContent || '').join('|');

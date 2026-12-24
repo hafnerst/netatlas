@@ -3224,3 +3224,6 @@ button.ports-action[aria-checked="true"], .ports-choice button[aria-pressed="tru
 .inspector .cat-wrap .cat > .fold-head + .sub, .inspector .cat-wrap .cat > .cat-info + .sub, .inspector .cat-wrap .cat > .host-routes { border-top: 0; margin-top: 0; padding-top: 2px; }
 .inspector .cat-wrap .cat > .field + .field { margin-top: 8px; }
 .inspector .purpose-note { margin: 0; }
+
+/* ---- the Edit form of load balancers and clouds (ui/form-network.ts) */
+.fgroup.cat[data-group="load_balancing"] .field, .fgroup.cat[data-group="transit"] .field { margin: 8px 0; }

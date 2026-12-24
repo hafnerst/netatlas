@@ -238,3 +238,18 @@ test('assigning VLANs to ports leaves opaque ports alone', () => {
   assert.deepEqual(doc.assignPortVlans(0, ['p1'], '10', ''), { missing: [], done: 0 }, 'nothing to write: no step');
   assert.equal(FP.hasNetworkPort({ networkPorts: 0, logical: 0 }), false);
 });
+
+test('a Wi-Fi network has one VLAN control: a VLAN ID or untagged, never both, one undo step', () => {
+  const doc = openDoc('netatlas: 1\ndevices:\n  - id: ap\n    type: ap\n    mode: standalone\n    services: {wireless: {networks: [{id: a, ssid: A, vlan: 10, radio: r0, security: open}]}}\n    interfaces: [{id: e0, vlans: [10]}, {id: r0}]\n');
+  const np = ['devices', 0, 'services', 'wireless', 'networks', 0];
+  const at = () => [doc.text(np.concat('vlan')), doc.text(np.concat('untagged'))];
+  const before = doc.exportText();
+  doc.setWifiVlan(np, 'Untagged');
+  assert.deepEqual(at(), [undefined, 'true']);
+  doc.setWifiVlan(np, '20');
+  assert.deepEqual(at(), ['20', undefined]);
+  doc.setWifiVlan(np, '');
+  assert.deepEqual(at(), [undefined, undefined]);
+  for (let k = 0; k < 3; k++) doc.undo();
+  assert.equal(doc.exportText(), before);
+});

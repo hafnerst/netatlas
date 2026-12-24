@@ -42,6 +42,8 @@ devices:
     type: router
     interfaces: [{id: e0, ip: 10.0.0.1/24}]
   - {id: net, type: cloud, interfaces: [{id: e0}]}
+  - {id: mon, type: system, purpose: host, interfaces: [{id: e0}]}
+  - {id: box, type: system, interfaces: [{id: e0}]}
 `;
 
 test('The Edit form of every device: switches, the default gateway, a VM’s role, test traffic, unused values', { skip, timeout: 180000 }, async () => {
@@ -49,7 +51,7 @@ test('The Edit form of every device: switches, the default gateway, a VM’s rol
   try {
     await page.eval(`localStorage.clear(), netatlas.loadText(${jsLiteral(MODEL)}, 'shell.yaml', 'file'), netatlas.showTab('edit'), true`);
     await page.settle(250);
-    assert.equal(await page.eval(`netatlas.mdoc.entities('device').length`), 6, 'the model opened');
+    assert.equal(await page.eval(`netatlas.mdoc.entities('device').length`), 8, 'the model opened');
     // (the first edit also saves the arrangement drawn: not what is compared here)
     const text = async () => (await page.eval(`netatlas.exportText()`)).split('\nlayout:')[0].trimEnd();
     const go = async (dev, ...open) => {
@@ -160,6 +162,42 @@ test('The Edit form of every device: switches, the default gateway, a VM’s rol
     // a cloud has neither routing nor services
     await go('net');
     assert.equal(await page.eval(`!!document.querySelector('#side-body [data-cat="routing"], #side-body [data-cat="netservices"]')`), false);
+
+    // a System that is a host polls others only with the Monitoring service; a guest has no port to place on an edge
+    const sims = () => page.eval(`Array.from(document.querySelectorAll('#side-body [data-cat="other"] [data-sim-attr]')).map((x) => x.getAttribute('data-sim-attr'))`);
+    await go('mon', 'grp|other', 'sim-section|["devices",6]', 'grp|netservices', 'more|services');
+    assert.deepEqual(await sims(), ['boot_time']);
+    await click('#side-body [data-off="monitoring"] [role="switch"]');
+    assert.ok((await sims()).includes('snmp_interval'), (await sims()).join());
+    await undo();
+    await go('vm1');
+    assert.equal(await page.eval(`document.querySelectorAll('#side-body input[data-t="port-sides"]').length`), 0);
+    await go('srv');
+    assert.equal(await page.eval(`document.querySelectorAll('#side-body input[data-t="port-sides"]').length`), 4);
+
+    // a System without a purpose asks for it first
+    await go('box');
+    assert.match(await page.eval(`document.querySelector('#side-body .purpose-note').textContent`), /^Choose its purpose/);
+
+    // everything open, in small windows: nothing is wider than the panel
+    for (const [w, h] of [[1024, 700], [720, 450]]) {
+      await page.cmd('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      await page.settle(150);
+      await page.eval(`netatlas.regionTabs && netatlas.regionTabs.reveal('inspector'), true`);
+      await page.settle(80);
+      const wide = [];
+      for (const dev of ['srv', 'hv', 'vm1', 'pc', 'rtr', 'net', 'mon', 'box']) {
+        await go(dev);
+        wide.push(...(await page.eval(`(() => {
+          const b = document.getElementById('side-body');
+          b.querySelectorAll('details').forEach((x) => { x.setAttribute('data-auto-open', ''); x.open = true; });
+          const r = b.getBoundingClientRect();
+          if (r.width < 100 || !Array.from(b.querySelectorAll('.cat')).some((x) => x.getClientRects().length)) return [${jsLiteral(dev)} + ': the form is not visible'];
+          return Array.from(b.querySelectorAll('.off-row, .unused-row, .host-routes, .cat-wrap, .feat-tog, .off-name')).filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > r.right + 1).map((x) => ${jsLiteral(dev)} + ' ' + x.className);
+        })()`)));
+      }
+      assert.deepEqual(wide, [], `${w} × ${h}`);
+    }
   } finally {
     await page.close();
   }

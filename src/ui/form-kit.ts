@@ -73,6 +73,8 @@ export interface FormKit {
   simRows(yaml: readonly string[]): HTMLElement[];
   /** a VPN's prefixes from the model, and writing them */
   vpnFill: Pick<VpnCardHost, 'fill' | 'applyFill'>;
+  /** a simulation parameter's value in effect, as text (its own, else what it inherits) */
+  simSaid(yaml: string): string;
 }
 
 /**
@@ -83,7 +85,7 @@ export type PartBuilder = (kit: FormKit, part: FormPart, base: () => CategorySpe
 export type PartBuilders = { readonly [K in PartKey]?: PartBuilder };
 
 /** The fields of an interface's card that a device type may do without; one that is written always shows, to remove it. */
-export type PortField = 'ip' | 'vlans' | 'ipv6' | 'ra' | 'vrf' | 'mtu' | 'mac' | 'dhcp_relay';
+export type PortField = 'ip' | 'dhcp' | 'vlans' | 'ipv6' | 'ra' | 'vrf' | 'mtu' | 'mac' | 'dhcp_relay';
 
 /** The fields a module leaves out of an interface's card while nothing is written there. */
 export type PortRule = (kit: FormKit, port: IfaceEntry) => readonly PortField[];
@@ -92,4 +94,6 @@ export type PortRule = (kit: FormKit, port: IfaceEntry) => readonly PortField[];
 export interface FormModule {
   parts: PartBuilders;
   hidePortFields?: PortRule;
+  /** what an interface's card calls it instead of its kind ("Radio · 2 networks"); null: its kind */
+  portKind?: (kit: FormKit, port: IfaceEntry) => string | null;
 }
