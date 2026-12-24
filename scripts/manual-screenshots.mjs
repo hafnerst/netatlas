@@ -752,9 +752,9 @@ relations:
       await page.eval("document.getElementById('toast').hidden = true");
       await page.settle(200);
       // the MTU field just under the sticky section chips (scrollIntoView left it near the bottom here), measured
-      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers').closest('.field'); const b = document.getElementById('side-body'); const nav = b.querySelector('.sec-index'); const under = nav ? nav.getBoundingClientRect().bottom : b.getBoundingClientRect().top; b.scrollTop += f.getBoundingClientRect().top - under - 4; return true; })()`);
+      await page.eval(`(() => { const f = document.querySelector('#side-body details[open] .helpers:not(.grp-collapse)').closest('.field'); const b = document.getElementById('side-body'); const nav = b.querySelector('.sec-index'); const under = nav ? nav.getBoundingClientRect().bottom : b.getBoundingClientRect().top; b.scrollTop += f.getBoundingClientRect().top - under - 4; return true; })()`);
       await page.settle(150);
-      const f1 = await page.rect('#side-body details[open] .helpers');
+      const f1 = await page.rect('#side-body details[open] .helpers:not(.grp-collapse)');
       // down to the MAC field's Generate (the caption names it), measured: a fixed height cut it off
       const gen = await page.rect('#side-body details[open] [data-act="gen-mac"]');
       const sb = await sideBody(page);
