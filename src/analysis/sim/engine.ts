@@ -85,6 +85,7 @@ import { Link, Model, Relation, ifaceKey, relationDevices } from '../../model/ty
 import { deviceTypeInText } from '../../model/device-types';
 import { isGuest, vethNetwork, isContainer, isVm } from '../../model/virtual';
 import { compareAddr, formatAddr, inPrefix, prefixText } from '../ipmath';
+import { walkToOwner } from '../address-owner';
 import { Connected, DvTables, RibEntry, RoutingCtx, connectedIn, deviceVrfs, lookup } from '../routing';
 import { virtualGateways } from '../identity';
 import type { AnalysisSnapshot, SnapAddr } from '../snapshot';
@@ -5065,48 +5066,22 @@ export class Engine {
   ownerSeenFrom(dev: string, vrf: string, a: IpAddr, out?: string, via?: IpAddr | null): string | null {
     const all = Array.from(this.net.devices.keys()).filter((x) => this.effectiveAddrs(x).some((y) => compareAddr(y.addr, a) === 0));
     if (all.length <= 1) return all.length ? all[0] : null;
-    const owners = new Set<string>();
-    let unknown = false;
-    const seen = new Set<string>();
-    const walk = (at: string, v: string, depth: number): void => {
-      if (unknown) return;
-      if (depth > 16) {
-        unknown = true;
-        return;
-      }
-      if (at !== dev && this.ownsAddress(at, a, v)) {
-        owners.add(at);
-        return;
-      }
-      const key = `${at}|${v}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      const d = lookup(this.model, at, v, a, this.ctx(at));
-      if (d.kind === 'local') {
-        owners.add(at);
-        return;
-      }
-      if (d.kind !== 'forward' || !d.hops.length) {
-        unknown = true;
-        return;
-      }
-      const chosen = depth === 0 && out !== undefined ? d.hops.filter((h) => h.iface === out && (via === undefined || (via === null ? !h.gateway : !!h.gateway && compareAddr(h.gateway, via) === 0))) : [];
-      for (const h of chosen.length ? chosen : d.hops) {
-        const target = h.gateway || a;
-        const next = this.holderOnSegment(at, h.iface, target);
-        if (!next) {
-          unknown = true;
-          return;
-        }
-        if (!h.gateway) owners.add(next.dev);
-        else {
-          const nl = (this.net.devices.get(next.dev) as SimDevice).l3.get(next.iface);
-          walk(next.dev, nl ? nl.vrf : '', depth + 1);
-        }
-      }
-    };
-    walk(dev, vrf, 0);
-    return !unknown && owners.size === 1 ? Array.from(owners)[0] : null;
+    const first = out === undefined ? undefined : (h: { iface: string; gateway?: IpAddr }): boolean => h.iface === out && (via === undefined || (via === null ? !h.gateway : !!h.gateway && compareAddr(h.gateway, via) === 0));
+    return walkToOwner(
+      {
+        owns: (d, x, v) => !!this.ownsAddress(d, x, v),
+        route: (d, v, x) => lookup(this.model, d, v, x, this.ctx(d)),
+        holder: (d, i, x) => this.holderOnSegment(d, i, x),
+        vrfOf: (d, i) => {
+          const l = (this.net.devices.get(d) as SimDevice).l3.get(i);
+          return l ? l.vrf : '';
+        },
+      },
+      dev,
+      vrf,
+      a,
+      first,
+    );
   }
 
   /** A device's interfaces a broadcast can start from (with an IPv4 or IPv6 address, not a loopback or tunnel). */
