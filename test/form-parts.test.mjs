@@ -137,7 +137,7 @@ test('whatever validation refuses on a type is a leftover, and removing it is on
       const fits = id.startsWith('services.') ? form.services.on.concat(form.services.off).some((s) => `services.${s.id}` === id) || form.parts.some((p) => p.builtIn && `services.${p.key}` === id) || (id === 'services.nat' && form.parts.some((p) => p.key === 'nat')) : !left.length;
       if (!left.length) {
         assert.ok(fits, `${type} ${extra}: ${id} is neither usable nor a leftover`);
-        const refused = mine.filter((e) => /router, switch or firewall|has no routing table|Only|only a|forwards no IP|routes nothing: NAT|unmanaged is for|runs on /.test(e.message));
+        const refused = mine.filter((e) => /managed network device|has no routing table|Only|only a|forwards no IP|routes nothing: NAT|unmanaged is for|runs on /.test(e.message));
         assert.deepEqual(refused.map((e) => e.message), [], `${type} ${extra}: ${id} is refused but not a leftover`);
         continue;
       }
