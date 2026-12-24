@@ -14,6 +14,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Hosts… in the ruleset editor**: a panel at the right of the table that
+  lists every host the rules name, with its address, source (list, rules,
+  model) and state. Host changes are draft steps and are written by the same
+  Apply as the rules; hosts that the rules name with one valid address are
+  added to `hosts:` then. One address with two names is a warning
+  (`host-address-shared`): use one name everywhere, or keep both, which
+  records the others as the host's `aliases`. Typing in a host or address
+  cell suggests hosts with their addresses and fills both cells.
 - **Unmanaged switches** (`unmanaged: true`, switches only): chosen beside
   Layer 2 and Layer 3 on the Edit page. They forward every frame as it came,
   BPDUs too, in Trace path and in the simulation; they have no VLANs,
@@ -236,6 +244,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- **Add from the model** (Hosts…) lists the devices folded, one line each,
+  and names a picked host `<device>-<interface>`. *Rename inside these rows
+  only…* is gone: every rename is a draft step now.
 - **A calmer Edit page.** A device's form shows one line per category with
   a summary; open what you need. ACL / firewall policy, NAT, services and
   routing protocols each have one On / Off switch: off or not stated writes
@@ -316,6 +327,8 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+- An unapplied edit in the ruleset editor no longer disables *Add from the
+  model*.
 - Trace path and the simulation agree on frames through devices that are
   not VLAN-aware (access points, inline IDS, Layer 2 forwarders): such a
   port passes a frame as it came.
