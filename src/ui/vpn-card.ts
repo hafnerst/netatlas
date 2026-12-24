@@ -151,7 +151,8 @@ function fillRow(h: VpnCardHost, pp: Path, k: number, b: VpnBlock): HTMLElement 
   btn.disabled = !todo.length;
   btn.addEventListener('click', () => h.applyFill(pp, k));
   const says = todo.length ? todo.map((x) => `${label(x.key)}: ${x.prefixes.join(', ')} (protected by ${x.from})`).join('; ') : `Already as the model says (peer ${f.peer}).`;
-  return el(d, 'div', { class: 'field vpn-fill' }, [btn, el(d, 'p', { class: 'help small' }, [says])]);
+  // (always readable, not a hint behind an ⓘ: it is what the button will write)
+  return el(d, 'div', { class: 'field vpn-fill' }, [btn, el(d, 'p', { class: 'muted small' }, [says])]);
 }
 
 function peerCard(h: VpnCardHost, list: Path, k: number, b: VpnBlock, o: VpnCardOptions): HTMLElement {

@@ -1306,7 +1306,14 @@ class RulesetEditor {
       f.addEventListener('change', () => {
         const also = this.setWithFills(row.id, c.id, f.value);
         this.update();
-        if (also) this.say(also);
+        if (!also) return;
+        // (what it filled in shows in the sheet's other fields too)
+        const now = this.draft.rows.find((r) => r.id === id);
+        for (const o of now ? this.h.spec.columns : []) {
+          const x = body.querySelector('#rs-d-' + CSS.escape(o.id)) as HTMLInputElement | HTMLSelectElement | null;
+          if (x && now) x.value = cellOf(now, o.id);
+        }
+        this.say(also);
       });
       const p = this.draft.issueOf(row, c.id);
       body.appendChild(el(d, 'div', { class: 'rs-detail-row' }, [el(d, 'label', { for: fid, title: c.legend.meaning }, [c.id]), f, p ? el(d, 'span', { class: p.severity === 'error' ? 'rs-detail-bad' : 'rs-detail-warn' }, [(p.severity === 'error' ? '✖ ' : '⚠ ') + p.message]) : null]));

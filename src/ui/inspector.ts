@@ -1505,7 +1505,8 @@ export class Editor {
         rest.push(is);
         continue;
       }
-      const keep = els.filter((x) => /^fm-/.test(x.id))[0] || els[0];
+      // (NAT's own category before Services, whose block it is written in)
+      const keep = els.filter((x) => !!x.closest('[data-cat="nat"]'))[0] || els.filter((x) => /^fm-/.test(x.id))[0] || els[0];
       for (const x of els) if (x !== keep) x.remove();
       for (let d = foldOf(keep); d; d = foldOf(d)) {
         const at = folds.get(d) || [];
@@ -7506,7 +7507,7 @@ export class Editor {
         else if (feat === 'policy') doc.setPolicyEnabled(index, on);
         else return true;
         if (on) this.open.add('grp|' + feat);
-        this.host.changed(`${feat === 'nat' ? 'NAT' : 'The ACL / firewall policy'} turned ${on ? 'on' : 'off'} for ${dev}${on ? (feat === 'nat' ? ': choose its inside and outside interfaces' : ': choose its default action') : ''}.`);
+        this.host.changed(`${feat === 'nat' ? 'NAT' : 'The ACL / firewall policy'} turned ${on ? 'on' : 'off'} for ${dev}${on ? (feat === 'nat' ? ': its rules say what is translated' : ': choose its default action') : ''}.`);
         // what it still needs is the next thing to fill in
         if (on) {
           const need = this.d.querySelector(`#side-body [data-cat="${feat}"] .field.invalid :is(select, input), #side-body [data-cat="${feat}"] details :is(select, input)`) as HTMLElement | null;

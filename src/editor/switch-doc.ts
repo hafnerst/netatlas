@@ -177,7 +177,7 @@ export function setPolicyEnabled(doc: ModelDoc, devIndex: number, on: boolean): 
   return setEnabled(doc, device(devIndex).concat('policy'), on, 'the ACL / firewall policy');
 }
 
-/** NAT on or off (`services.nat.enabled`). On writes only that: its inside and outside interfaces are the user's. Off keeps them and the NAT rules. */
+/** NAT on or off (`services.nat.enabled`). On writes only that. Off keeps the NAT rules. */
 export function setNatEnabled(doc: ModelDoc, devIndex: number, on: boolean): boolean {
   return setEnabled(doc, device(devIndex).concat('services', 'nat'), on, 'NAT');
 }
