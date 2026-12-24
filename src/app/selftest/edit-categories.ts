@@ -23,7 +23,7 @@ export async function editCategories(ctx: SelfTestContext): Promise<void> {
   app.select('device:edge1', true);
   await tick(30);
   check('a router has its categories in order, each folded to one line, below Identity', cats() === 'ifaces,routing,netservices,policy,nat,config,other' && all('#side-body details.cat').every((d) => !(d as HTMLDetailsElement).open) && !!q('#side-body section[data-group="identity"]'), cats());
-  check('the summaries are computed: ports, protocols and the default route, rules', /4 ports · .*logical/.test(sum('ifaces')) && /^OSPF, VRRP · 3 static routes \(0\.0\.0\.0\/0 via /.test(sum('routing')) && /^default deny · stateful · 8 rules$/.test(sum('policy')) && /^3 rules · inside /.test(sum('nat')), ['ifaces', 'routing', 'policy', 'nat'].map(sum).join(' | '));
+  check('the summaries are computed: ports, protocols and the default route, rules', /4 ports · .*logical/.test(sum('ifaces')) && /^OSPF, VRRP · 3 static routes \(0\.0\.0\.0\/0 via /.test(sum('routing')) && /^default deny · stateful · 8 rules$/.test(sum('policy')) && /^2 rules · inside .* → outside /.test(sum('nat')), ['ifaces', 'routing', 'policy', 'nat'].map(sum).join(' | '));
   const tog = q('#side-body [data-cat="policy"] .feat-tog') as HTMLElement;
   check('a main toggle is a named switch beside the header, never inside its summary', tog.getAttribute('role') === 'switch' && tog.getAttribute('aria-checked') === 'true' && /: on$/.test(tog.getAttribute('aria-label') || '') && !tog.closest('summary') && !!tog.getAttribute('aria-describedby'));
 

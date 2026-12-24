@@ -10,7 +10,10 @@ import { root, load, validate } from './helpers.mjs';
 const { FORMER } = load('yaml/schema.js');
 const H = 'netatlas: 1\n';
 const DEV = (extra = '') => `devices:\n  - id: a\n    type: router\n${extra}    interfaces:\n      - id: e0\n  - id: b\n    type: router\n    interfaces:\n      - id: e0\n`;
+const warns = (text) => validate.loadModel(text).warnings.map((e) => e.message);
 const msgs = (text) => validate.loadModel(text).errors.map((e) => e.message);
+
+const NAT = (extra) => `devices:\n  - id: a\n    type: router\n    interfaces: [{id: i, ip: 10.0.0.1/24}, {id: o, ip: 10.0.1.1/24}]\n    services:\n      nat: {enabled: true, ${extra}}\n`;
 
 /** One file per entry of FORMER, as a release before the change would have written it. */
 const FILES = {
@@ -34,14 +37,32 @@ const FILES = {
   'policy key rules': { text: H + 'devices:\n  - id: a\n    type: router\n    policy: {enabled: true, default_action: deny, rules: [{action: permit}]}\n', key: 'rules', now: "communication_matrix" },
   'nat key rules': { text: H + 'devices:\n  - id: a\n    type: router\n    interfaces: [{id: i, ip: 10.0.0.1/24}, {id: o, ip: 10.0.1.1/24}]\n    services:\n      nat: {enabled: true, inside: [i], outside: [o], rules: [{type: pat, source: any}]}\n', key: 'rules', now: 'nat_rules' },
   'simulation key default_action': { text: H + 'devices:\n  - id: a\n    type: firewall\n    simulation: {default_action: reject}\n', key: 'default_action', now: 'deny_action', sim: true },
+  'nat key inside': { text: H + NAT('inside: [i]'), key: 'inside', now: 'out from the NAT rows' },
+  'nat key outside': { text: H + NAT('outside: [o]'), key: 'outside', now: 'out from the NAT rows' },
+  'wireless_controller key aps': { text: H + 'devices:\n  - id: wlc\n    type: server\n    services:\n      wireless_controller: {aps: [nowhere]}\n', key: 'aps', now: 'the access points name their controller' },
 };
 
 test('every entry of FORMER has a file, and each file’s error names the replacement', () => {
   const names = FORMER.map((f) => `${f.scope} ${f.kind === 'key' ? 'key' : 'value'} ${f.old}`);
   assert.deepEqual(Object.keys(FILES).sort(), names.sort(), 'one file per FORMER entry, and no entry without a file');
   for (const f of FORMER) assert.match(f.since, /^0\.1\.\d+$/, `${f.old}: the release`);
+  assert.deepEqual(FORMER.filter((f) => f.severity !== undefined).map((f) => `${f.scope} ${f.old} ${f.severity}`), ['nat inside warn', 'nat outside warn', 'wireless_controller aps warn'], 'only these load with a warning; every other entry is an error');
   for (const [name, c] of Object.entries(FILES)) {
+    const f = FORMER.find((x) => `${x.scope} ${x.kind} ${x.old}` === name);
+    if (f.severity === 'warn') {
+      // a key that is ignored: the file loads, one warning at the key says to delete it and why
+      const r = validate.loadModel(c.text);
+      assert.deepEqual(r.errors.map((e) => e.message), [], `${name}: it loads`);
+      const hits = r.warnings.filter((w) => w.code === 'removed-key');
+      assert.deepEqual(hits.map((w) => w.key), [c.key], name);
+      assert.equal(hits[0].message, `"${c.key}" is no longer used and is ignored: delete it (${f.now})`);
+      assert.ok(hits[0].message.includes(c.now), name);
+      assert.ok(hits[0].path.endsWith('.' + c.key), hits[0].path);
+      assert.equal(c.text.split('\n')[hits[0].line - 1].includes(c.key + ':'), true, `${name}: the key's line`);
+      continue;
+    }
     const all = msgs(c.text);
+    assert.ok(!warns(c.text).some((m) => m.startsWith(`"${c.key}" is no longer used`)), `${name}: an error, not a warning`);
     const re = c.sim ? new RegExp(`^unknown simulation attribute "${c.key}" \\(`) : c.key ? new RegExp(`^unknown key "${c.key}" \\(`) : new RegExp(`^unknown device type "${c.value}" \\(`);
     const hit = all.filter((m) => re.test(m));
     assert.ok(hit.length >= 1, `${name}: ${all.join(' | ')}`);
@@ -98,4 +119,14 @@ test('an unknown key gets the key of the same meaning, else the closest known ke
 test('the empty-file message says file and model', () => {
   assert.deepEqual(msgs(''), ['the file is empty — a model starts with "netatlas: 1"']);
   assert.ok(msgs('').every((m) => !/document/i.test(m)));
+});
+
+test('a key that is only ignored has no effect: the value is in no part of the model, whatever it holds', () => {
+  const load1 = (extra) => validate.loadModel(H + NAT(extra));
+  for (const v of ['inside: [nope]', 'inside: 7', 'outside: {x: "a\\nb"}']) {
+    const r = load1(v);
+    assert.deepEqual(r.errors.map((e) => e.message), [], v);
+    assert.deepEqual(Object.keys(r.model.index.devices.get('a').appServices.get('nat').values), ['enabled'], v);
+    assert.ok(r.warnings.every((w) => !w.message.includes('\n')), v);
+  }
 });

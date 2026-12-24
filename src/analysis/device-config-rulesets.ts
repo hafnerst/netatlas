@@ -25,6 +25,7 @@
 import { groupsFilteringNothing } from './checks-rulesets';
 import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
 import { rulesetCtx } from '../model/ruleset-ctx';
+import { natSides } from '../model/nat-ways';
 import type { Device, Model } from '../model/types';
 import type { DcFinding, DcObj, DcValue, FeatureBlock } from './device-config';
 
@@ -39,7 +40,7 @@ export interface RulesetFeatureInput {
     /** the groups whose bindings all name nothing of the device (checks-rulesets.ts groupsFilteringNothing) */
     filtersNothing?: readonly string[];
   };
-  /** the NAT feature, when the device has one */
+  /** the NAT feature, when the device has one; its inside and outside as its rows say (model/nat-ways.ts natSides) */
   nat?: { enabled?: boolean; inside: readonly string[]; outside: readonly string[] };
   rows: { [k in RulesetKind]: readonly RulesetRow[] };
   /** every row id of the whole model, with repeats: an id is unique per model */
@@ -91,6 +92,8 @@ export function rulesetFeatures(input: RulesetFeatureInput): FeatureBlock {
   if (n) {
     if (n.enabled === undefined) blockers.push({ what: 'nat.enabled', why: 'the NAT feature does not state whether it is enabled; not stated is neither enabled nor disabled' });
     entries.push(['nat', pairs([['enabled', n.enabled], ['inside', n.inside.length ? n.inside.slice().sort() : undefined], ['outside', n.outside.length ? n.outside.slice().sort() : undefined]])]);
+    // two rows can put one interface on both sides (one row alone is a warning of the row)
+    for (const i of n.inside.filter((x) => n.outside.indexOf(x) >= 0).sort()) notRepresented.push({ what: `nat.inside.${i}`, why: `the NAT rows make ${i} both an inside and an outside interface (written in both lists)` });
   } else if (nat.length) blockers.push({ what: 'nat_rules', why: 'the device has NAT rows but no NAT feature that owns them' });
 
   // the rows
@@ -128,14 +131,13 @@ function pinned(cell: string | undefined, addresses: readonly string[]): boolean
  */
 export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
   const nat = dev.appServices ? dev.appServices.get('nat') : undefined;
-  const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
   const allIds: string[] = [];
   for (const d of model.devices) for (const r of (d.commMatrix || []).concat(d.natRules || [])) if (r.id) allIds.push(r.id);
   const pol = dev.policy;
   const ctx = rulesetCtx(model, dev);
   const out = rulesetFeatures({
     policy: pol ? { enabled: pol.enabled, defaultAction: pol.defaultAction, stateful: pol.stateful, zones: pol.zones, filterGroups: pol.filterGroups, filtersNothing: groupsFilteringNothing(dev).map((x) => x.group.name) } : undefined,
-    nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, inside: list(nat.values.inside), outside: list(nat.values.outside) } : undefined,
+    nat: nat ? { enabled: typeof nat.values.enabled === 'boolean' ? nat.values.enabled : undefined, ...natSides(dev, dev.natRules || []) } : undefined,
     rows: { communication_matrix: dev.commMatrix || [], nat_rules: dev.natRules || [] },
     allIds,
     ctx,

@@ -143,8 +143,6 @@ devices:
     services:
       nat:
         enabled: true
-        inside: [g0]
-        outside: [g1]
     interfaces: [{id: g0, ip: 10.0.0.1/24}, {id: g1, ip: 198.51.100.1/24}]
     nat_rules:
       - {id: nat-1, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: 198.51.100.1, p-type: TCP, network-interface: g0}

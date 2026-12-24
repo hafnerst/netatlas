@@ -76,7 +76,9 @@ const DEV = (extra) => `netatlas: 1\ndevices:\n  - id: s\n    type: server\n${ex
 test('a service’s parameters: required ones (always or by the others), written only where they apply, secrets as placeholders, references that exist', () => {
   assert.deepEqual(errs(DEV('    services:\n      ntp: {stratum: 2}\n')), []);
   assert.match(errs(DEV('    services:\n      ntp: {}\n')).join('\n'), /needs its stratum[\s\S]*needs its upstream servers/);
-  assert.match(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its shared secret[\s\S]*needs its clients/);
+  assert.match(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its shared secret/);
+  // (clients may name the server in their own settings, so the server's list is not required)
+  assert.doesNotMatch(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its clients/);
   assert.match(warns(DEV('    services:\n      aaa: {protocol: radius, secret: hunter2, clients: [r]}\n')).join('\n'), /write a placeholder for the shared secret/);
   assert.deepEqual(warns(DEV('    services:\n      aaa: {protocol: radius, secret: "<radius-secret>", clients: [r]}\n')), []);
   assert.match(errs(DEV('    services:\n      aaa: {protocol: radius, secret: "<x>", clients: [nobody]}\n')).join('\n'), /"nobody" is not a device of the model/);
@@ -84,7 +86,7 @@ test('a service’s parameters: required ones (always or by the others), written
   assert.match(errs(DEV('    services:\n      proxy: {mode: forward, listener: 3128, upstream_port: 8080}\n')).join('\n'), /"upstream_port" does not apply here/);
   assert.match(errs(DEV('    services:\n      storage: {protocols: [nfs, ftp]}\n')).join('\n'), /"ftp" is not one of nfs, smb, iscsi/);
   assert.match(errs(DEV('    services:\n      applications: [{id: erp, name: ERP, profile: tcp_server, port: 99999}]\n')).join('\n'), /port/);
-  assert.match(errs(DEV('    services:\n      nat: {inside: [eth0], outside: [eth0], rules: [{type: pat}]}\n')).join('\n'), /"s" can't run NAT/);
+  assert.match(errs(DEV('    services:\n      nat: {rules: [{type: pat}]}\n')).join('\n'), /"s" can't run NAT/);
   // who may not run a service is told why, once
   const e = errs(`netatlas: 1\ndevices:\n  - id: sw\n    type: switch\n    services:\n      dhcp: {scopes: []}\n    interfaces: [{id: p, vlans: 1}]\n`);
   assert.equal(e.length, 1);
@@ -123,10 +125,14 @@ test('Wireless access: each Wi-Fi network has its SSID, its VLAN (never chosen) 
   // a second cable on an ordinary port is still an error
   const m = model(AP(NETS));
   assert.deepEqual(m.index.radioLinks.get('ap:radio0'), ['w1', 'w2']);
-  // controller-managed: the controller is named, and lists it
-  const CTL = AP(NETS.replace('        networks:', '        controller: wlc\n        networks:'), undefined, undefined, '    mode: controller\n').replace('devices:\n', 'devices:\n  - {id: wlc, type: server, services: {wireless_controller: {aps: [ap]}}, interfaces: [{id: e, ip: 10.0.99.5/24}]}\n');
+  // controller-managed: the access point names its controller, and that is the only entry
+  const CTL = AP(NETS.replace('        networks:', '        controller: wlc\n        networks:'), undefined, undefined, '    mode: controller\n').replace('devices:\n', 'devices:\n  - {id: wlc, type: server, services: {wireless_controller: {}}, interfaces: [{id: e, ip: 10.0.99.5/24}]}\n');
   assert.deepEqual(errs(CTL), []);
-  assert.match(errs(CTL.replace('aps: [ap]', 'aps: [c1]')).join('\n'), /"c1" is not a controller-managed access point[\s\S]*does not list "ap"/);
+  // the removed "aps" list is a warning, and its value has no effect (whatever it names)
+  const former = CTL.replace('wireless_controller: {}', 'wireless_controller: {aps: [c1]}');
+  assert.deepEqual(errs(former), []);
+  assert.match(warns(former).join('\n'), /"aps".*the access points name their controller/);
+  assert.match(errs(CTL.replace('controller: wlc', 'controller: c1')).join('\n'), /"c1" runs no Wireless controller service/);
   assert.match(errs(AP(NETS, undefined, undefined, '    mode: controller\n')).join('\n'), /"ap" is controller-managed: write its controller/);
 });
 
@@ -210,7 +216,7 @@ test('NAT: PAT out of the outside interface, in the simulation and as a note of 
   const t2 = T.tracePath(m, { from: 'cpe:Vlan10', to: '9.9.9.9' });
   void t2;
   const n = T.tracePath(model(example('dmz-services.yaml')), { from: 'nas', to: '203.0.113.50' });
-  assert.ok(n.paths[0].hops.some((h) => h.notes.some((x) => /^PAT: source 10\.60\.0\.50 → 203\.0\.113\.2 \(fw's NAT, inside → outside: nat-3, TCP\)/.test(x))), T.traceText(n));
+  assert.ok(n.paths[0].hops.some((h) => h.notes.some((x) => /^PAT: source 10\.60\.0\.50 → 203\.0\.113\.2 \(fw's NAT, inside → outside: nat-3, TCP and UDP\)/.test(x))), T.traceText(n));
 });
 
 // ------------------------------------------------------------ the diagram, Find, the editor

@@ -39,7 +39,8 @@ export const DIRS = ['UNI', 'BI', 'MC', 'BC'] as const;
 export const ACTIONS = ['ACCEPT', 'ACCEPT_LOG', 'DENY', 'DENY_LOG', 'DENY_REDIRECT', 'REJECT', 'REJECT_LOG', 'INSPECT', 'LOG_ONLY'] as const;
 export const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'INTEGRATION', 'DENY', 'LOG_DENY'] as const;
 export const NAT_TYPES = ['DNAT', 'SNAT'] as const;
-export const NAT_P_TYPES = ['TCP', 'UDP'] as const;
+/** (TCP,UDP: one row for both protocols; UDP,TCP is read as it) */
+export const NAT_P_TYPES = ['TCP', 'UDP', 'TCP,UDP'] as const;
 
 export type PType = (typeof P_TYPES)[number];
 export type Dir = (typeof DIRS)[number];
@@ -127,12 +128,12 @@ export const NAT_COLUMNS: readonly Column[] = [
   C('nat-type', 'enum', 'warn', true, { meaning: 'DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address', values: NAT_TYPES.join(', '), empty: WARNS }, NAT_TYPES),
   C('s-host', 'host', 'warn', false, { meaning: 'The original source (SNAT: the inside hosts or network being translated)', values: 'text, or a model reference', empty: WARNS }),
   C('d-host', 'host', 'warn', false, { meaning: 'The original destination (DNAT: the published service)', values: 'text, or a model reference', empty: WARNS }),
-  C('nat-ip', 'ipv4', 'warn', true, { meaning: 'The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT', values: 'one IPv4 address', empty: WARNS }),
-  C('translation-ip', 'ipv4', 'warn', true, { meaning: 'The address after translation: for DNAT the inside server, for SNAT the outside address', values: 'one IPv4 address', empty: WARNS }),
-  C('p-type', 'enum', 'warn', true, { meaning: 'Protocol of the translated traffic', values: NAT_P_TYPES.join(', '), empty: 'warns; such a rule isn\'t simulated' }, NAT_P_TYPES),
+  C('nat-ip', 'ipv4', 'warn', true, { meaning: 'The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT. A destination NAT rule matches what comes in through the interface whose own network holds this address', values: 'one IPv4 address', empty: WARNS }),
+  C('translation-ip', 'ipv4', 'warn', true, { meaning: 'The address after translation: for DNAT the inside server, for SNAT the outside address. A source NAT rule translates what leaves through the interface whose own network holds this address', values: 'one IPv4 address', empty: WARNS }),
+  C('p-type', 'enum', 'warn', true, { meaning: 'Protocol of the translated traffic. TCP,UDP translates both with one rule', values: 'TCP, UDP or TCP,UDP', empty: 'warns; such a rule isn\'t simulated' }, NAT_P_TYPES),
   C('nat-port', 'port', 'warn', true, { meaning: 'Original destination port', values: '1–65535', empty: WARNS }),
   C('translation-port', 'port', 'warn', true, { meaning: 'Port after translation', values: '1–65535', empty: WARNS }),
-  C('network-interface', 'iface', 'warn', true, { meaning: 'The inbound interface for SNAT rules, the outbound interface for DNAT rules, on this device, e.g. eth0', values: 'an interface of this device', empty: WARNS }),
+  C('network-interface', 'iface', 'warn', true, { meaning: 'The inbound interface for SNAT rules, on this device, e.g. eth0. For DNAT rules the outbound interface, optional: routing decides it', values: 'an interface of this device', empty: 'warns for SNAT; may stay empty for DNAT' }),
   C('Comment', 'text', 'allowed', false, { meaning: 'Free remark', values: 'text', empty: ALLOWED }),
 ];
 
@@ -218,8 +219,19 @@ export function asciiLower(t: string): string {
 export function parseEnum(values: readonly string[], text: string): string | null {
   const t = cellText(text);
   if (t.length > 32) return null;
-  const up = asciiUpper(t);
+  let up = asciiUpper(t);
+  // (a pair of protocols in either order, with or without spaces: written TCP,UDP)
+  if (up.indexOf(',') >= 0) {
+    up = up.split(' ').join('');
+    if (up === 'UDP,TCP') up = 'TCP,UDP';
+  }
   return values.indexOf(up) >= 0 ? up : null;
+}
+
+/** The protocols a NAT row's p-type names, in the order TCP, UDP; [] when it is empty or invalid. */
+export function natProtocols(ptype: string): Array<'tcp' | 'udp'> {
+  const p = parseEnum(NAT_P_TYPES, ptype);
+  return p === null ? [] : p === 'TCP,UDP' ? ['tcp', 'udp'] : p === 'TCP' ? ['tcp'] : ['udp'];
 }
 
 /** Is a cell ANY (in any case)? */
@@ -358,9 +370,10 @@ export function applies(kind: RulesetKind, column: string, row: RulesetRow): boo
   return true;
 }
 
-/** An empty cell that is no gap: IPV6's extension-header columns, where empty means no extension-header condition. */
+/** An empty cell that is no gap: IPV6's extension-header columns, where empty means no extension-header condition; a DNAT row's network-interface (its way out follows from routing). */
 export function optionalEmpty(kind: RulesetKind, column: string, row: RulesetRow): boolean {
-  return kind === 'communication_matrix' && (column === 'p-option-type' || column === 'p-option-code') && parseEnum(P_TYPES, row['p-type'] || '') === 'IPV6';
+  if (kind === 'nat_rules') return column === 'network-interface' && parseEnum(NAT_TYPES, row['nat-type'] || '') === 'DNAT';
+  return (column === 'p-option-type' || column === 'p-option-code') && parseEnum(P_TYPES, row['p-type'] || '') === 'IPV6';
 }
 
 function cellProblem(col: Column, raw: string): string | null {
@@ -374,7 +387,7 @@ function cellProblem(col: Column, raw: string): string | null {
       return 'problem' in c ? c.problem : null;
     }
     case 'enum':
-      return parseEnum(col.values as readonly string[], raw) ? null : `"${clip(cellText(raw))}" is not one of ${(col.values as readonly string[]).join(', ')}`;
+      return parseEnum(col.values as readonly string[], raw) ? null : `"${clip(cellText(raw))}" is not one of ${col.legend.values}`;
     case 'icmp': {
       const c = parseIcmpCell(raw);
       return 'problem' in c ? c.problem : null;
@@ -513,6 +526,10 @@ export interface RulesetDeviceCtx {
   groups: readonly string[];
   /** a model reference in s-host / d-host, or null for a free label */
   host?(text: string): HostRef | null;
+  /** why no single interface holds a NAT row's outside address (model/nat-ways.ts): the row isn't simulated; null when one does */
+  natWay?(row: RulesetRow): { column: string; value: string; problem: string } | null;
+  /** the interface that is both the inside and the outside of a NAT row (model/nat-ways.ts bothSides) */
+  natBothSides?(row: RulesetRow): string | undefined;
   /** the host list's marks as warnings (model/host-list.ts hostProblems); none without a host list or rules to compare */
   hostProblems?(kind: RulesetKind, row: RulesetRow): RowProblem[];
 }
@@ -538,6 +555,13 @@ export function refProblems(kind: RulesetKind, row: RulesetRow, ctx: RulesetDevi
   } else {
     const v = cellText(row['network-interface']);
     if (v !== '' && v.length <= CELL_MAX && !has(ctx.interfaces, v)) out.push({ column: 'network-interface', value: v, expected: `an interface of ${ctx.device}`, message: `network-interface: "${clip(v)}" is no interface of ${ctx.device}`, severity: 'error' });
+    const way = ctx.natWay ? ctx.natWay(row) : null;
+    if (way) out.push({ column: way.column, value: way.value, expected: `an address in the network of one interface of ${ctx.device}`, message: `${way.column} ${way.value}: ${way.problem}, so the row isn't simulated (${way.column === 'nat-ip' ? 'it translates what comes in through that interface' : 'it translates what leaves through that interface'})`, severity: 'warning' });
+    const both = ctx.natBothSides ? ctx.natBothSides(row) : undefined;
+    if (both !== undefined) {
+      const snat = parseEnum(NAT_TYPES, row['nat-type'] || '') === 'SNAT';
+      out.push({ column: 'network-interface', value: v, expected: snat ? 'the interface the inside traffic comes in on' : 'empty, or the interface towards the inside server', message: `network-interface: ${both} would be both the inside and the outside of this row (the network of ${both} holds its ${snat ? 'translation-ip' : 'nat-ip'})${snat ? '' : v === '' ? ' and its translation-ip' : ': leave it empty, or name the interface towards the inside server'}`, severity: 'warning' });
+    }
     if (parseEnum(NAT_TYPES, row['nat-type'] || '') === 'SNAT' && isEmptyCell(row['nat-ip'])) {
       const s = cellText(row['s-host']);
       const r = s && ctx.host ? ctx.host(s) : null;

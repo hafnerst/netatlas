@@ -14,6 +14,25 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Edit several ports…** (formerly *Bulk edit ports…*) opens in the
+  Inspector in place of *Interfaces & VLANs*, not in a floating window.
+  Ports are picked on a port strip (click, `Shift`+click or drag for a run,
+  quick picks), the picked ports are marked in the diagram, and five actions
+  remain: Access VLAN, Trunk VLANs, VLAN on trunks, Enable / disable (new)
+  and Port profile. The preview groups the changes.
+- **One NAT rule for TCP and UDP**: `p-type: TCP,UDP` on a NAT row.
+- **Clients from the device settings**: a switch, router or firewall whose
+  settings name an AAA, syslog or NTP server (`aaa.servers`,
+  `logging.syslog_servers`, `logging.ntp_servers`) is that server's client
+  in the simulation and the checks; the server's card lists them. The check
+  `server-setting-mismatch` reports a setting that names a device without
+  that service, or the other protocol.
+- The check `rule-place-unreachable` reports a ruleset row whose ingress or
+  egress its filter group's bindings can never match.
+- Fill from the model: a VPN peer's `local_subnets`, `remote_subnets` or
+  `allowed_ips` from the two gateways' protected networks; suggestions for a
+  DHCP scope's gateway, the management interface and the management VRF.
+
 - **Hosts… in the ruleset editor**: a panel at the right of the table that
   lists every host the rules name, with its address, source (list, rules,
   model) and state. Host changes are draft steps and are written by the same
@@ -244,6 +263,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- **NAT works out its interfaces from its rows.** A SNAT row translates on
+  the way out of the interface whose network holds its `translation-ip`, a
+  DNAT row on the way in through the interface whose network holds its
+  `nat-ip`; none or several is said and not simulated. The NAT service asks
+  only for `enabled`, a DNAT row's `network-interface` is optional, and the
+  configuration export derives the inside and outside interfaces.
+- **A Wireless controller lists no access points**: each access point names
+  its controller, and the controller's card shows them.
+- The ruleset editor fills a row's empty ingress and egress from its filter
+  group's binding, starts new rows in a device's only filter group, and a
+  new NAT row's other host with ANY.
+- Adding or removing a VLAN on several ports changes trunks only: an access
+  port is left alone. *Remove every VLAN* is gone.
+
 - **Add from the model** (Hosts…) lists the devices folded, one line each,
   and names a picked host `<device>-<interface>`. *Rename inside these rows
   only…* is gone: every rename is a draft step now.
@@ -338,6 +371,12 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   skip "Discard the draft?".
 
 ### Upgrading from 0.1.12
+
+- **Removed keys that only warn**: `services.nat.inside`,
+  `services.nat.outside` and `services.wireless_controller.aps` load with a
+  warning and are ignored; delete them (the Inspector offers it). A model
+  whose written inside / outside contradicted its NAT rows' addresses now
+  translates as the rows say.
 
 - **The rule forms of 0.1.12 are refused** (there is no conversion): a
   device's `policy.default` and `policy.rules`, a firewall's

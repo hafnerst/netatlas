@@ -99,7 +99,7 @@ devices:
         banner_pre_login: "Authorized access only."
         allowed_networks: [10.1.30.0/24]
         console_timeout: 5
-      logging: {syslog_servers: [10.1.30.10, 10.1.30.11]}
+      logging: {syslog_servers: [10.1.30.11, 10.1.30.12]}
     users:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}
     protocols:
@@ -132,8 +132,6 @@ devices:
         upstreams: [192.0.2.123]
       nat:
         enabled: true
-        inside: [Gi0/1.10, Gi0/1.20]
-        outside: [Gi0/0]
     policy:
       enabled: true
       default_action: deny
@@ -269,17 +267,9 @@ devices:
         s-host: lan10
         d-host: ANY
         translation-ip: 198.51.100.2
-        p-type: TCP
+        p-type: TCP,UDP
         network-interface: Gi0/1.10
-        Comment: the staff LAN behind the WAN address, TCP
-      - id: nat-2
-        nat-type: SNAT
-        s-host: lan10
-        d-host: ANY
-        translation-ip: 198.51.100.2
-        p-type: UDP
-        network-interface: Gi0/1.10
-        Comment: the staff LAN behind the WAN address, UDP
+        Comment: the staff LAN behind the WAN address
       - id: nat-3
         nat-type: DNAT
         s-host: ANY

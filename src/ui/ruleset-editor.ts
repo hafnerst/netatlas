@@ -23,6 +23,8 @@ import { planRulesetImport } from '../model/ruleset-import-plan';
 import { renderReview } from './ruleset-review';
 import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
 import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
+import type { FilterGroup } from '../model/net-policy';
+import { natHostDefaults, newRuleCells, placesFromGroup } from '../model/rule-suggest';
 import { valueHelp } from '../model/ruleset-values';
 import { asRulesetRow } from '../model/grid-columns';
 import { DialogOpts, closeDialogWith } from './dialogs';
@@ -50,6 +52,8 @@ export interface RulesetEditorHost {
   version: number;
   currentVersion(): number;
   suggest(col: GridColumn, filter: string): Suggestion[];
+  /** the filter groups of the device's policy: what a row's group says about its places (model/rule-suggest.ts) */
+  groups?: readonly FilterGroup[];
   /**
    * The host list as a part of the draft (model/host-draft.ts): the editor calls it once with its rows' draft, uses the
    * result's `undo` / `redo` / `editCount` instead of the rows' own, and writes with `applyAll`.
@@ -219,8 +223,28 @@ class RulesetEditor {
     return any.concat(out, this.h.suggest(col, filter).filter((x) => !seen.has(x.value)));
   }
 
-  /** A cell was edited: a host of the list also fills the empty address cell beside it, in the same step. */
-  private editCell(id: string, col: string, text: string): void {
+  /** What setting a cell also says about empty cells of its row (model/rule-suggest.ts): a filter group's places, a NAT type's open end. */
+  private alsoFills(row: GridRow, col: string, text: string): Array<{ col: string; value: string }> {
+    if (!text.trim() || (col !== 'filter-group' && col !== 'nat-type')) return [];
+    const next = asRulesetRow(row.id, { ...row.cells, [col]: text.trim() });
+    const more: { [c: string]: string | undefined } = col === 'nat-type' ? natHostDefaults(next) : { ...placesFromGroup(this.h.groups || [], next) };
+    return Object.keys(more).filter((c) => more[c]).map((c) => ({ col: c, value: more[c] as string }));
+  }
+
+  /** Set a cell and what it also says, as one step; the text says what else was filled ('' nothing). */
+  private setWithFills(id: string, col: string, text: string): string {
+    const row = this.draft.rows.find((r) => r.id === id);
+    const more = row ? this.alsoFills(row, col, text) : [];
+    if (!more.length || (row && cellOf(row, col) === text.trim())) {
+      this.draft.setCell(id, col, text);
+      return '';
+    }
+    this.draft.applyUpdates([{ id, col, value: text }].concat(more.map((x) => ({ id, ...x }))), []);
+    return `${more.map((x) => `${x.col} set to ${x.value}`).join(', ')} too`;
+  }
+
+  /** A cell was edited: a host of the list also fills the empty address cell beside it, in the same step. What else was filled, in words. */
+  private editCell(id: string, col: string, text: string): string {
     const row = this.draft.rows.find((r) => r.id === id);
     if (row && (col === 's-host' || col === 'd-host')) {
       const name = text.trim();
@@ -232,10 +256,28 @@ class RulesetEditor {
       const value = listed && acol && !cellOf(row, acol) ? addressCellValue(acol, listed.ip) : '';
       if (acol && value) {
         this.hosts.fill(id, [{ col, value: name }, { col: acol, value }]);
-        return;
+        return '';
       }
     }
-    this.draft.setCell(id, col, text);
+    return this.setWithFills(id, col, text);
+  }
+
+  /** A new row; with one filter group on the device it starts in it (and in its places), as part of the same step. */
+  private addRow(insert: () => string): string {
+    const cells = this.h.spec.kind === 'communication_matrix' ? newRuleCells(this.h.groups || []) : {};
+    const cols = Object.keys(cells);
+    if (!cols.length) return insert();
+    return this.draft.asOneStep(() => {
+      const id = insert();
+      this.draft.applyUpdates(cols.map((col) => ({ id, col, value: cells[col] })), []);
+      return id;
+    });
+  }
+
+  private startText(id: string): string {
+    const row = this.draft.rows.find((r) => r.id === id);
+    const set = row ? Object.keys(row.cells) : [];
+    return row && set.length ? ` in the device’s only filter group: ${set.map((c) => `${c} ${row.cells[c]}`).join(', ')}` : ': empty, nothing defaulted';
   }
 
   private addHostOf(id: string, col: string): void {
@@ -395,8 +437,9 @@ class RulesetEditor {
       },
       readOnly: () => this.h.readOnly,
       edit: (id, col, text) => {
-        this.editCell(id, col, text);
+        const also = this.editCell(id, col, text);
         this.update();
+        if (also) this.say(also);
       },
       command: (c) => this.command(c),
       paste: (text, row, col) => this.pasteText(text, row, col),
@@ -732,17 +775,17 @@ class RulesetEditor {
     switch (c) {
       case 'insert-above': {
         if (!act.id) return;
-        const id = this.draft.insertBefore(act.id);
+        const id = this.addRow(() => this.draft.insertBefore(act.id as string));
         this.update();
         this.grid.activate(this.view.findIndex((k) => this.draft.rows[k].id === id), this.grid.position.col);
-        this.say(`Row ${id} inserted above: empty, nothing defaulted`);
+        this.say(`Row ${id} inserted above${this.startText(id)}`);
         return;
       }
       case 'insert': {
-        const id = this.draft.insertAfter(act.id);
+        const id = this.addRow(() => this.draft.insertAfter(act.id));
         this.update();
         this.grid.activate(this.view.findIndex((k) => this.draft.rows[k].id === id), this.grid.position.col);
-        this.say(`Row ${id} inserted: empty, nothing defaulted`);
+        this.say(`Row ${id} inserted${this.startText(id)}`);
         return;
       }
       case 'duplicate': {
@@ -973,13 +1016,17 @@ class RulesetEditor {
   }
 
   private finishPaste(plan: ReturnType<typeof planPaste>, append: boolean): void {
-    const n = this.draft.applyUpdates(plan.updates, append ? plan.overflow : []);
+    // (one pasted cell is an edit of that cell: it fills what the same text typed there would)
+    const one = plan.updates.length === 1 && !(append && plan.overflow.length) ? plan.updates[0] : null;
+    const was = this.draft.rows;
+    const also = one ? this.setWithFills(one.id, one.col, one.value) : '';
+    const n = one ? (this.draft.rows !== was ? 1 : 0) : this.draft.applyUpdates(plan.updates, append ? plan.overflow : []);
     this.message = '';
     this.pending = null;
     this.close();
     const extra = [plan.skipped ? `${plural(plan.skipped, 'cell')} on the id column skipped` : '', plan.unknown.length ? `unknown columns ignored: ${plan.unknown.join(', ')}` : '', !append && plan.overflow.length ? `${plural(plan.overflow.length, 'row')} beyond the last row not added` : ''].filter((x) => x).join('; ');
     this.update();
-    this.say(`Pasted ${plural(n, 'cell')}${plan.matched === 'header' ? ' by column names' : ''}${extra ? '. ' + extra : ''}. Nothing is in the model until Apply.`);
+    this.say(`Pasted ${plural(n, 'cell')}${plan.matched === 'header' ? ' by column names' : ''}${also ? ', ' + also : ''}${extra ? '. ' + extra : ''}. Nothing is in the model until Apply.`);
   }
 
   // ------------------------------------------------------------ panels
@@ -1257,8 +1304,16 @@ class RulesetEditor {
       }
       if (c.kind === 'id' || ro) f.disabled = true;
       f.addEventListener('change', () => {
-        this.draft.setCell(row.id, c.id, f.value);
+        const also = this.setWithFills(row.id, c.id, f.value);
         this.update();
+        if (!also) return;
+        // (what it filled in shows in the sheet's other fields too)
+        const now = this.draft.rows.find((r) => r.id === id);
+        for (const o of now ? this.h.spec.columns : []) {
+          const x = body.querySelector('#rs-d-' + CSS.escape(o.id)) as HTMLInputElement | HTMLSelectElement | null;
+          if (x && now) x.value = cellOf(now, o.id);
+        }
+        this.say(also);
       });
       const p = this.draft.issueOf(row, c.id);
       body.appendChild(el(d, 'div', { class: 'rs-detail-row' }, [el(d, 'label', { for: fid, title: c.legend.meaning }, [c.id]), f, p ? el(d, 'span', { class: p.severity === 'error' ? 'rs-detail-bad' : 'rs-detail-warn' }, [(p.severity === 'error' ? '✖ ' : '⚠ ') + p.message]) : null]));

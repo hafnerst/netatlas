@@ -460,13 +460,13 @@ export function buildCommands(): Command[] {
     },
     {
       id: 'edit.bulk-ports',
-      label: 'Bulk edit ports…',
+      label: 'Edit several ports…',
       group: 'Find',
-      keywords: 'bulk edit ports vlan many several access trunk native add remove batch',
+      keywords: 'bulk edit ports interfaces vlan many several access trunk native add remove batch enable disable shutdown profile',
       state: (app) => {
         if (!app.session) return off('Open or create a model first');
         if (app.editLock()) return off(app.editLock());
-        return app.bulkTarget() ? on('One VLAN change on several ports of the selected device, previewed, as one undo step') : off('Select a device with ports');
+        return app.bulkTarget() ? on('Choose ports of the selected device and change their VLANs, state or profile at once: previewed, one undo step') : off('Select a device with ports');
       },
       run: (app) => void app.openBulkPorts(),
     },

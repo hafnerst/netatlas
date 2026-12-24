@@ -9,7 +9,7 @@
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { actionDef, observeDef } from '../model/experiments';
 import { targetProblem } from '../validation/experiments';
-import type { PortPlanRow } from '../model/bulk-ports';
+import type { PortPlanRow, PortWrite } from '../model/bulk-ports';
 import type { SavedView } from '../model/views';
 import { POLICY_PROTOCOLS, ROUTE_POLICY_KEYS, ROUTE_RULE_KEYS } from '../model/routing-policy';
 import { ROUTER_ID_KEY, ServiceRegistry, builtinServices, paramsAt } from '../model/services';
@@ -2221,6 +2221,13 @@ export class ModelDoc {
     });
   }
 
+  /** Several text lists at once (a VPN peer's prefixes, filled from the model): one undo step. */
+  setTextLists(lists: ReadonlyArray<{ path: Path; items: readonly string[] }>, label: string): void {
+    this.change(label, () => {
+      for (const { path, items } of lists) this.setAt(path, items.length === 1 ? strNode(items[0]) : seqNode(items.map((x) => strNode(x)), true), this.orderFor(path.slice(0, -1)));
+    });
+  }
+
   /**
    * An object's documentation links (`doc:`) as written: one per item of its
    * list, or the one link of the single-value form (0.1.7). A value that is
@@ -2550,7 +2557,7 @@ export class ModelDoc {
    * Apply a bulk port plan (model/bulk-ports.ts) to a device's ports: every
    * row that changes, as one undo step. A port is found by its id; its
    * VLANs are written as one ID (access) or a flow list with ranges, and its
-   * native set or removed.
+   * native set or removed; a state operation writes its `admin_state` only.
    */
   applyPortPlan(devIndex: number, rows: PortPlanRow[], what: string): number {
     const todo = rows.filter((r) => r.write);
@@ -2563,8 +2570,14 @@ export class ModelDoc {
         const k = list.items.findIndex((x) => x.kind === 'map' && scalarText(x.entries.get('id') ? (x.entries.get('id') as { value: YNode }).value : nullNode()) === r.port);
         if (k < 0) continue;
         const base: Path = ['devices', devIndex, 'interfaces', k];
-        const w = r.write as { vlans: number[]; native?: number };
+        const w = r.write as PortWrite;
         const order = this.orderFor(base);
+        if ('adminState' in w) {
+          this.ensureMap(base, order);
+          this.setAt(base.concat('admin_state'), strNode(w.adminState), order);
+          n++;
+          continue;
+        }
         if (!w.vlans.length) this.removeAt(base.concat('vlans'));
         else if (w.vlans.length === 1 && w.native === undefined) this.setAt(base.concat('vlans'), numNode(w.vlans[0]), order);
         else {

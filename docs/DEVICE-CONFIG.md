@@ -109,7 +109,7 @@ Everything else that cannot be written only goes to `not_represented`: a row wit
 
 The ACL / firewall feature (`policy`), the NAT feature (`nat`) and the two rulesets are written by `src/analysis/device-config-rulesets.ts`, from the model's rows and the rulesets contract (`src/model/ruleset.ts`).
 
-* `policy`: `enabled`, `default_action` (`allow` or `deny`), `stateful` when written, `zones` and `filter_groups` (each with its `bind`: `at` an interface, a zone or `ANY`, and `dir`). `nat`: `enabled`, `inside`, `outside`.
+* `policy`: `enabled`, `default_action` (`allow` or `deny`), `stateful` when written, `zones` and `filter_groups` (each with its `bind`: `at` an interface, a zone or `ANY`, and `dir`). `nat`: `enabled`, and `inside` and `outside` as the NAT rows say: inside is every SNAT row's `network-interface` and every DNAT row's way out (its `network-interface`, else the interface whose network holds its `translation-ip`); outside is the interface whose network holds a SNAT row's `translation-ip` or a DNAT row's `nat-ip`. Both are sorted; an address that no interface or several interfaces hold adds none, and its row is listed in `not_represented`. A row with `p-type: TCP,UDP` is written as one row; a device that takes one protocol per statement needs two.
 * A **Layer 2 switch** may have `policy` and `communication_matrix` (never `nat` or `nat_rules`): its rows decide the IP packets it bridges, its ports as `ingress` and `egress`. Its `stateful` is written only when the model writes it; without it a switch is stateless.
 * `communication_matrix` and `nat_rules`: **every row, in the order it was written**: that order is the rules' meaning (the first row that decides wins), so these lists are never sorted. A row is its `id` (`cm-<n>` or `nat-<n>`, unique in the model) and then the contract's fields in the contract's order and spelling: enumerated values in upper case, `ANY` in upper case, everything else as written. **An empty field is left out**: empty is never `ANY` and never a default.
 * **Disabled.** `enabled: false` means the feature does not filter or translate: **its rules must not be applied**. The file still carries all of them, in order, so that enabling the feature again needs no other change. A feature whose `enabled` is missing blocks the export (above).
@@ -152,12 +152,12 @@ Generated from `src/model/ruleset.ts` (a test compares these tables with it). *E
 | `nat-type` | DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address | DNAT, SNAT | warns |
 | `s-host` | The original source (SNAT: the inside hosts or network being translated) | text, or a model reference | warns |
 | `d-host` | The original destination (DNAT: the published service) | text, or a model reference | warns |
-| `nat-ip` | The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT | one IPv4 address | warns |
-| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address | one IPv4 address | warns |
-| `p-type` | Protocol of the translated traffic | TCP, UDP | warns; such a rule isn't simulated |
+| `nat-ip` | The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT. A destination NAT rule matches what comes in through the interface whose own network holds this address | one IPv4 address | warns |
+| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address. A source NAT rule translates what leaves through the interface whose own network holds this address | one IPv4 address | warns |
+| `p-type` | Protocol of the translated traffic. TCP,UDP translates both with one rule | TCP, UDP or TCP,UDP | warns; such a rule isn't simulated |
 | `nat-port` | Original destination port | 1–65535 | warns |
 | `translation-port` | Port after translation | 1–65535 | warns |
-| `network-interface` | The inbound interface for SNAT rules, the outbound interface for DNAT rules, on this device, e.g. eth0 | an interface of this device | warns |
+| `network-interface` | The inbound interface for SNAT rules, on this device, e.g. eth0. For DNAT rules the outbound interface, optional: routing decides it | an interface of this device | warns for SNAT; may stay empty for DNAT |
 | `Comment` | Free remark | text | allowed |
 
 ## Device settings
@@ -382,7 +382,7 @@ settings:
     lockout_attempts: 5
     lockout_time: 900
   logging:
-    syslog_servers: [10.1.30.10, 10.1.30.11]
+    syslog_servers: [10.1.30.11, 10.1.30.12]
     config_changes: true
     login_events: true
     syslog_severity: informational
@@ -447,7 +447,7 @@ policy:
           dir: in
 nat:
   enabled: true
-  inside: [Gi0/1.10, Gi0/1.20]
+  inside: [Gi0/1.10, Gi0/3]
   outside: [Gi0/0]
 communication_matrix:
   - id: cm-1
@@ -574,17 +574,9 @@ nat_rules:
     s-host: lan10
     d-host: ANY
     translation-ip: 198.51.100.2
-    p-type: TCP
+    p-type: TCP,UDP
     network-interface: Gi0/1.10
-    Comment: the staff LAN behind the WAN address, TCP
-  - id: nat-2
-    nat-type: SNAT
-    s-host: lan10
-    d-host: ANY
-    translation-ip: 198.51.100.2
-    p-type: UDP
-    network-interface: Gi0/1.10
-    Comment: the staff LAN behind the WAN address, UDP
+    Comment: the staff LAN behind the WAN address
   - id: nat-3
     nat-type: DNAT
     s-host: ANY

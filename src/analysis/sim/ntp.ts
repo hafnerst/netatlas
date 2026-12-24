@@ -39,6 +39,7 @@
 import { compareAddr, formatAddr } from '../ipmath';
 import { IpAddr, parseAddress } from '../../model/ip';
 import { addressHolders } from '../names';
+import { ntpUpstreams } from '../service-clients';
 import { durationText } from './params';
 import { ProtocolSim } from './protocols';
 import { GridTable, SessionStatus } from './types';
@@ -76,9 +77,10 @@ export class NtpSim {
     P.shared.set('ntp', this);
     for (const d of P.m.devices.slice().sort((x, y) => cmp(x.id, y.id))) {
       const s = d.appServices ? d.appServices.get('ntp') : undefined;
-      if (!s) continue;
-      const ups = Array.isArray(s.values.upstreams) ? (s.values.upstreams as string[]) : [];
-      this.devs.set(d.id, { dev: d.id, own: typeof s.values.stratum === 'number' ? (s.values.stratum as number) : undefined, upstreams: ups.map((a) => ({ addr: a, dev: this.owner(d.id, a) })), gen: 0 });
+      // (its service's upstreams and the servers its device settings name: service-clients.ts)
+      const ups = ntpUpstreams(P.m, d.id);
+      if (!s && !ups.length) continue;
+      this.devs.set(d.id, { dev: d.id, own: s && typeof s.values.stratum === 'number' ? (s.values.stratum as number) : undefined, upstreams: ups.map((a) => ({ addr: a, dev: this.owner(d.id, a) })), gen: 0 });
     }
     P.handlers.set('ntp', (dev, _l3, msg, pkt) => {
       const d = (msg.data || {}) as { from?: string; stratum?: number };

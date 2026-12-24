@@ -27,8 +27,8 @@ export const SCHEMA = {
   monitoring: ['targets', 'icmp_interval', 'snmp_interval'],
   proxy: ['mode', 'listener', 'upstream', 'upstream_port'],
   load_balancing: ['virtual_address', 'port', 'backends', 'algorithm', 'snat'],
-  nat: ['enabled', 'inside', 'outside'],
-  wireless_controller: ['aps'],
+  nat: ['enabled'],
+  wireless_controller: [],
   storage: ['protocols'],
   mqtt_broker: ['port', 'retry_interval'],
   ptp: ['clock', 'profile', 'domain', 'interfaces', 'role', 'priority1', 'clock_class', 'clock_accuracy', 'variance', 'priority2', 'announce_interval', 'sync_interval', 'delay_req_interval', 'announce_receipt_timeout', 'clock_offset', 'drift', 'timestamping'],
@@ -159,16 +159,18 @@ export type SchemaKind = keyof typeof SCHEMA;
  *
  *   scope  where the key is: 'top', 'device', 'interface' (also logical interfaces), 'linkEnd', 'relation',
  *          'relEndpoint', a device's simulation attributes ('simulation'), its `policy` ('policy'), its NAT
- *          service ('nat'), or the device's 'type' value ('deviceType')
+ *          service ('nat'), its Wireless controller ('wireless_controller'), or the device's 'type' value ('deviceType')
  *   since  the release whose CHANGELOG section describes the removal
  *   now    what to write instead (shown in parentheses after the unknown key or type)
+ *   severity  'warn': the key loads with a warning that says to delete it, and its value is ignored; an error otherwise
  */
 export interface Former {
-  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType' | 'simulation' | 'policy' | 'nat';
+  scope: 'top' | 'device' | 'interface' | 'linkEnd' | 'relation' | 'relEndpoint' | 'deviceType' | 'simulation' | 'policy' | 'nat' | 'wireless_controller';
   kind: 'key' | 'value';
   old: string;
   now: string;
   since: string;
+  severity?: 'warn';
 }
 
 const PORT_VLANS = 'a port\'s VLANs are configured on the port: "vlans" on the device\'s interface';
@@ -194,10 +196,18 @@ export const FORMER: Former[] = [
   { scope: 'policy', kind: 'key', old: 'rules', since: '0.1.13', now: 'the rules are rows of the device\'s communication_matrix (each with its id, s-ip, d-ip, ports, p-type, dir, action, ingress, egress, filter-group …): see FORMAT.md, Rulesets' },
   { scope: 'nat', kind: 'key', old: 'rules', since: '0.1.13', now: 'the NAT rules are rows of the device\'s nat_rules (nat-type SNAT or DNAT, nat-ip, translation-ip, p-type, ports, network-interface): see FORMAT.md, Rulesets' },
   { scope: 'simulation', kind: 'key', old: 'allow', since: '0.1.13', now: 'a firewall\'s allow list is gone: write a policy (enabled, default_action) with a communication_matrix row per permitted service' },
+  { scope: 'nat', kind: 'key', old: 'inside', since: '0.1.13', severity: 'warn', now: 'NetAtlas works the inside and outside interfaces out from the NAT rows' },
+  { scope: 'nat', kind: 'key', old: 'outside', since: '0.1.13', severity: 'warn', now: 'NetAtlas works the inside and outside interfaces out from the NAT rows' },
+  { scope: 'wireless_controller', kind: 'key', old: 'aps', since: '0.1.13', severity: 'warn', now: 'the access points name their controller' },
 ];
+
+/** The entry of a removed key or value (see FORMER), or undefined. */
+export function formerOf(scope: string, kind: Former['kind'], old: string): Former | undefined {
+  return FORMER.find((x) => x.scope === scope && x.kind === kind && x.old === old);
+}
 
 /** What replaced a removed key or value (see FORMER), or undefined. */
 export function formerNow(scope: string, kind: Former['kind'], old: string): string | undefined {
-  const f = FORMER.find((x) => x.scope === scope && x.kind === kind && x.old === old);
+  const f = formerOf(scope, kind, old);
   return f ? f.now : undefined;
 }

@@ -195,7 +195,9 @@ family and VRF — where it names interfaces (see *Relations* under
 Each of these was accepted by an earlier release. The format is still
 `netatlas: 1` and nothing is converted: a file that uses one gets an error
 that names the replacement, and still opens as a draft so it can be fixed in
-the editor. The table is the `FORMER` list in `src/yaml/schema.ts`; a test
+the editor. A key marked *warning, ignored* is no error: the file loads, a
+warning at the key says to delete it, and its value has no effect anywhere.
+The table is the `FORMER` list in `src/yaml/schema.ts`; a test
 loads one file per row.
 
 | Where | Removed | Since | Write instead |
@@ -213,6 +215,9 @@ loads one file per row.
 | a firewall's `simulation` | `allow` | 0.1.13 | a policy (`enabled`, `default_action`) with a `communication_matrix` row per permitted service |
 | a device's `policy` | `default`, `rules` | 0.1.13 | `default_action: allow \| deny`; the rules as rows of the device's `communication_matrix` ([Rulesets](#rulesets-the-acl--firewall-policy-and-the-nat-rules)) |
 | the NAT service (`services.nat`) | `rules` | 0.1.13 | rows of the device's `nat_rules` |
+| the NAT service (`services.nat`) | `inside` (warning, ignored) | 0.1.13 | delete it: NetAtlas works the inside and outside interfaces out from the NAT rows |
+| the NAT service (`services.nat`) | `outside` (warning, ignored) | 0.1.13 | delete it: NetAtlas works the inside and outside interfaces out from the NAT rows |
+| the Wireless controller (`services.wireless_controller`) | `aps` (warning, ignored) | 0.1.13 | delete it: the access points name their controller (`services.wireless.controller`) |
 
 An interface end is written `device:interface`; `device.interface` is an
 unknown device, and the error says to use the colon.
@@ -780,7 +785,7 @@ Domain separation stays its own (a `policy:` or rows there are an error).
   type: firewall
   interfaces: [{id: lan, ip: 10.1.0.1/24}, {id: dmz, ip: 10.9.0.1/24}, {id: wan, ip: 203.0.113.2/30}]
   services:
-    nat: {enabled: true, inside: [lan, dmz], outside: [wan]}
+    nat: {enabled: true}
   policy:
     enabled: true                       # true | false; omitted: not stated (its traffic is not evaluated)
     default_action: deny                # required: deny (an allowlist) or allow (a denylist); never assumed
@@ -794,7 +799,7 @@ Domain separation stays its own (a `policy:` or rows there are an error).
        p-type: TCP, dir: UNI, action: ACCEPT, ingress: inside, egress: dmz, description: web access,
        filter-group: from-inside, source: ticket 4711}
   nat_rules:                            # in order: the first that matches translates
-    - {id: nat-1, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: 203.0.113.2, p-type: TCP, network-interface: lan}
+    - {id: nat-1, nat-type: SNAT, s-host: lan, d-host: ANY, translation-ip: 203.0.113.2, p-type: "TCP,UDP", network-interface: lan}
     - {id: nat-2, nat-type: DNAT, s-host: ANY, d-host: web, nat-ip: 203.0.113.2, translation-ip: 10.9.0.10,
        p-type: TCP, nat-port: 443, translation-port: 443, network-interface: dmz}
 ```
@@ -836,12 +841,12 @@ tooltips and the spreadsheet's legend sheet also show):
 | `nat-type` | DNAT changes the destination: publishes an inside service at an outside address. SNAT changes the source: hides inside hosts behind an outside address | DNAT, SNAT | warns |
 | `s-host` | The original source (SNAT: the inside hosts or network being translated) | text, or a model reference | warns |
 | `d-host` | The original destination (DNAT: the published service) | text, or a model reference | warns |
-| `nat-ip` | The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT | one IPv4 address | warns |
-| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address | one IPv4 address | warns |
-| `p-type` | Protocol of the translated traffic | TCP, UDP | warns; such a rule isn't simulated |
+| `nat-ip` | The original IP address to be translated, e.g. 203.0.113.5: the source IP for SNAT, the destination IP for DNAT. A destination NAT rule matches what comes in through the interface whose own network holds this address | one IPv4 address | warns |
+| `translation-ip` | The address after translation: for DNAT the inside server, for SNAT the outside address. A source NAT rule translates what leaves through the interface whose own network holds this address | one IPv4 address | warns |
+| `p-type` | Protocol of the translated traffic. TCP,UDP translates both with one rule | TCP, UDP or TCP,UDP | warns; such a rule isn't simulated |
 | `nat-port` | Original destination port | 1–65535 | warns |
 | `translation-port` | Port after translation | 1–65535 | warns |
-| `network-interface` | The inbound interface for SNAT rules, the outbound interface for DNAT rules, on this device, e.g. eth0 | an interface of this device | warns |
+| `network-interface` | The inbound interface for SNAT rules, on this device, e.g. eth0. For DNAT rules the outbound interface, optional: routing decides it | an interface of this device | warns for SNAT; may stay empty for DNAT |
 | `Comment` | Free remark | text | allowed |
 
 **Empty is not ANY.** Only `priority`, `bandwith`, `max-latency` and
@@ -1030,16 +1035,24 @@ what it bridges, its `forward` and ungrouped rows what it routes.
       - {name: guests, kind: vlan, bind: [{at: "20", dir: in}]}
 ```
 
-**NAT rules.** `services.nat` gives `enabled`, `inside` and `outside`. A
-`SNAT` row translates traffic that comes in on its `network-interface` and
-leaves by an outside interface, from its `nat-ip` (one address, ports kept)
+**NAT rules.** `services.nat` says whether NAT is `enabled`; where a row
+applies follows from its addresses. A `SNAT` row translates traffic that
+comes in on its `network-interface` and leaves through the interface whose
+own IPv4 network holds its `translation-ip`, from its `nat-ip` (one address, ports kept)
 or from the network its `s-host` names (many to one: PAT, ports allocated),
-of its `p-type`, to `translation-ip`. A `DNAT` row forwards traffic to
+of its `p-type`, to `translation-ip`. A `DNAT` row forwards traffic that
+comes in through the interface whose own IPv4 network holds its `nat-ip`, to
 `nat-ip`, its `p-type` and `nat-port`, to `translation-ip`:`translation-port`
-(its `network-interface` is the outbound interface, written for the export;
-the simulation does not check it). The replies are translated back. A row
-outside these semantics (an empty or invalid field) is not simulated, and
-the simulation says so. Only TCP and UDP are translated. Trace path notes
+(its `network-interface` is the outbound interface, optional and written for
+the export; routing decides the way out). The replies are translated back.
+Every address of an interface counts, secondary ones too; a loopback never
+does. When no interface or more than one holds the outside address, the row
+gets a warning and is not simulated: nothing is guessed. A row whose inside
+and outside would be the same interface gets a warning too. A row outside these
+semantics (an empty or invalid field) is not simulated either, and
+the simulation says so. Only TCP and UDP are translated; `p-type: TCP,UDP`
+translates both with one row (`UDP,TCP` is read as the same; in a `{…}`
+mapping it is quoted, `"TCP,UDP"`). Trace path notes
 the source translation and traces a port forward on from the NAT device.
 
 **Rules written for 0.1.12.** The rule forms of 0.1.12 are removed keys
@@ -1052,7 +1065,7 @@ to write instead. Rewrite them by hand: `default: permit | deny` is
 `egress`, `permit` / `deny` as `ACCEPT` / `DENY`, the rows in a filter
 group); an allow list is a policy (enabled, default deny) with a row per
 service; a NAT rule is a row of `nat_rules` (PAT: a SNAT row whose `s-host`
-names the inside network, one per protocol and inside interface; a port
+names the inside network, one per inside interface; a port
 forward: a DNAT row). Incompatibilities: a firewall without a `policy:` no
 longer permits the traffic of the model's relations through it (it is not
 evaluated: *Propose rows from relations…* below proposes rows for that
@@ -2255,13 +2268,13 @@ The parameters of the services without a section of their own:
 | Service | Parameters (required in **bold**) | What the simulation does |
 |---|---|---|
 | `ntp` | **`stratum`** (1–15) or **`upstreams`** (addresses): one of them | asks its upstreams (NTP client request / server response, every 64 s); listens on UDP 123. With a stratum it serves time as a reference (taken as given); with upstreams it is *unsynchronized* (stratum 16) until a usable upstream answered, then *synchronized* to it at one stratum more, and unsynchronized again after 8 unanswered polls. No offset or accuracy is computed; NTP and PTP never discipline each other |
-| `aaa` | **`protocol`** (`radius`, `tacacs`), **`secret`** (a placeholder), **`clients`** (devices) | each client's authentication request and the answer; listens on UDP 1812 (TACACS+: TCP 49) |
+| `aaa` | **`protocol`** (`radius`, `tacacs`), **`secret`** (a placeholder), `clients` (devices) | each client's authentication request and the answer; listens on UDP 1812 (TACACS+: TCP 49) |
 | `syslog` | `port` (514), `transport` (`udp`, `tcp`), `senders` (devices) | its senders' messages (one way), besides its syslog relations |
 | `monitoring` | **`targets`** (devices), `icmp_interval`, `snmp_interval` | polls each target by SNMP (and the ICMP probes of the monitoring attributes) |
 | `proxy` | **`mode`** (`forward`, `reverse`), **`listener`** (port), `upstream` (address; **required for a reverse proxy**), `upstream_port` | ends the client's connection at its listener and opens its own to the upstream; the answer goes back on the first connection |
 | `load_balancing` | `virtual_address`, `port`, `backends` (devices), `algorithm`, `snat` | its backends (else its service relations' servers) are its pool: health checks, the algorithm, persistence |
-| `nat` | `enabled`, **`inside`**, **`outside`** (interfaces); the rules are the device's [`nat_rules`](#rulesets-the-acl--firewall-policy-and-the-nat-rules) (the earlier `rules` are read and converted) | translates by its NAT rules on the way from inside to outside (SNAT, PAT) and forwards outside ports in (DNAT), the replies translated back; the path tracer notes the translation |
-| `wireless_controller` | **`aps`** (devices: controller-managed access points) | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
+| `nat` | `enabled`; the rules are the device's [`nat_rules`](#rulesets-the-acl--firewall-policy-and-the-nat-rules), which also say its inside and outside | translates by its NAT rules on the way out (SNAT, PAT) and forwards outside ports in (DNAT), the replies translated back; the path tracer notes the translation |
+| `wireless_controller` | none (`wireless_controller: {}`): it manages every access point whose `services.wireless.controller` names it | the CAPWAP control channel with each access point (echo every 30 s); listens on UDP 5246 |
 | `storage` | **`protocols`** (`nfs`, `smb`, `iscsi`) | listens on TCP 2049, 445, 3260 |
 | `mqtt_broker` | `port` (1883), `retry_interval` (advanced) | an MQTT 5.0 broker: [MQTT](#mqtt-broker-and-clients) |
 | `applications` | a list: [Applications](#applications-servicesapplications) | each listener, client and periodic sender |
@@ -2275,6 +2288,21 @@ from its clients, syslog from its senders, SNMP polls of its targets,
 CAPWAP to the controller) are simulated as relations the model doesn't
 have to draw; an exchange a relation of the model already describes is not
 added twice.
+
+**A client is written once, on either side.** A device is a client of an AAA,
+syslog or NTP server of the model when the server lists it (`clients`,
+`senders`; NTP: the client's own `upstreams`) or when the device's
+[settings](#device-settings-config_profiles-port_profiles-custom_settings-roles) name the server:
+`aaa.servers`, `logging.syslog_servers` or `logging.ntp_servers`, from the
+device or a profile, unless the feature is off. Written on both sides it is
+still one exchange. A setting names a device by the exact address of one of
+its interfaces, by its `hostname` or by one of its `dns_names`, never by its
+id or label; an address or name that no device has is outside the model and
+means nothing here, and one that several devices have is taken only where
+routing tells which one the client reaches (the simulation). An
+`aaa.servers` entry with the other `protocol` than the server's makes no
+client; the check `server-setting-mismatch` reports that, and a setting that
+names a device without the service.
 
 The diagram writes a device's services as **badges** in a line under its
 type — at most three, then how many more (`DHCP · DNS · NTP +3`); its
@@ -2469,7 +2497,7 @@ links:
 
 A controller-managed access point (`mode: controller`) names its
 `controller` in `services.wireless` (a device with the Wireless controller
-service, which lists it among its `aps`).
+service, whose access points are the ones that name it).
 
 **Physical interfaces, VLANs and attachment points stay apart.** The radio
 is a physical interface; the uplink is a wired port with its VLANs, as any
@@ -3020,7 +3048,7 @@ devices:
 | `aaa.authentication_order` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of local / radius / tacacs | The methods a login is checked with, in order | `[tacacs, local]` | configuration only |
 | `aaa.accounting` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether logins and commands are reported to the AAA servers | `true` | configuration only |
 | `logging.ntp` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether its clock follows NTP servers (not stated with servers listed: on) | `true` | configuration only |
-| `logging.ntp_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The time servers its clock follows (the simulation uses the model’s NTP relations, not this list) | `[10.0.99.10, 10.0.99.11]` | configuration only |
+| `logging.ntp_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The time servers its clock follows (the simulation asks those that are NTP servers of the model) | `[10.0.99.10, 10.0.99.11]` | configuration only |
 | `logging.ntp_key` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | secret reference | The key NTP packets are authenticated with, as a reference | `vault:net/ntp` | configuration only |
 | `logging.syslog` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether it sends its log messages to syslog servers (not stated with servers listed: on) | `true` | configuration only |
 | `logging.syslog_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The servers its log messages are sent to | `[10.0.99.20]` | configuration only |
@@ -5176,6 +5204,7 @@ VLANs is routed, not "access in VLAN 1").
 | `redirect-port` | warning | a DENY_REDIRECT row whose `egress` port has no cable, or whose cable's far end has no address there to take the traffic | devices: `communication_matrix` (`action`, `egress`); links; the far interface's addresses |
 | `filter-binding-unknown` | info | a filter-group binding that names no port, interface, zone or VLAN of its device: it matches nothing | devices: `policy.filter_groups` (`kind`, `bind`); interfaces, zones, VLANs |
 | `filter-group-nothing` | warning | a filter group none of whose bindings names anything of its device: it filters nothing (also listed by the device export) | devices: `policy.filter_groups` |
+| `rule-place-unreachable` | warning | a rule whose `ingress` (or `egress`) no binding of its filter group can hold, because every one names another place: it never matches (`ANY` never triggers it; a group by VLAN, port or everywhere is left out) | devices: `communication_matrix` (`ingress`, `egress`, `dir`, `filter-group`), `policy` (`zones`, `filter_groups`) |
 | `host-address-shared` | warning | one address with two host names or more, with the rules that use each; not the `aliases` of a host | `hosts`; devices: `communication_matrix`, `nat_rules` (`s-host`, `d-host` and the address beside them) |
 | `vlan1-in-use` | warning | on a switch configured with settings: an access port in VLAN 1, a trunk with native VLAN 1, or the management interface in VLAN 1 | interfaces: `vlans`, `native`, `vlan`; `settings.management.interface` |
 | `management-in-band` | info | a device configured with settings that uses VRFs, has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
@@ -5183,6 +5212,7 @@ VLANs is routed, not "access in VLAN 1").
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
 | `secure-off-not-stated` | info | on a device configured with settings: features whose hardened state is off (Telnet, HTTP, auxiliary port, CDP, proxy ARP, directed broadcasts, source routing, ICMP redirects and mask replies, accepting gratuitous ARP, trunk negotiation) that nobody states; the device's own default decides. One finding per device | `settings.management`, `settings.discovery`, `settings.security`, `settings.l2` |
 | `feature-incomplete` | warning | a feature that is on without what it needs: NTP, syslog or AAA without a server, SNMPv3 without a user, SNMPv2c without a community, DHCP snooping or ARP inspection without a VLAN, ARP inspection without DHCP snooping, port access control without a RADIUS server | the same feature's settings; `settings.aaa.servers` |
+| `server-setting-mismatch` | warning | a server that a device's settings name is a device of the model that runs no such service, or an AAA server that speaks the other protocol | settings: `aaa.servers`, `logging.syslog_servers`, `logging.ntp_servers`; the named device's `services` |
 | `setting-no-effect` | info | a setting the device or port itself writes for a feature that is written off (values from a profile are left out) | `settings` |
 | `fips-algorithms` | warning | `crypto.fips_mode` on with an SSH cipher or key exchange that is not FIPS-approved (`chacha20-poly1305`, `curve25519-sha256`) | `settings.crypto` |
 | `vpn-weak-crypto` | warning | a VPN whose IPsec parameters use IKEv1, 3DES, SHA-1 or DH group 2 or 5 | `services.vpn` |

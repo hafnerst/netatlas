@@ -744,7 +744,10 @@ test('ids for appended rows come from the model (ModelDoc.rulesetIds, nextIds), 
   const r = D.ModelDoc.fromText(example('dmz-services.yaml'), 'dmz-services.yaml', 'example');
   assert.ok(r.doc, JSON.stringify(r.errors));
   const ids = r.doc.rulesetIds();
-  assert.ok(ids.length >= 8);
+  // every row's id of the file, and no other (the example has 6: its TCP and UDP rows are one)
+  const written = Array.from(example('dmz-services.yaml').matchAll(/^\s*- (?:\{)?id: ((?:cm|nat)-\d+)\b/gm), (x) => x[1]);
+  assert.ok(written.length > 4);
+  assert.deepEqual(ids.slice().sort(), written.sort());
   const next = RS.nextIds('communication_matrix', ids, 2);
   const max = Math.max(...ids.filter((x) => x.startsWith('cm-')).map((x) => Number(x.slice(3))));
   assert.deepEqual(next, [`cm-${max + 1}`, `cm-${max + 2}`]);

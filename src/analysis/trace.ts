@@ -410,7 +410,8 @@ export function tracePath(model: Model, req: TraceRequest, ctx: RoutingCtx = {})
   // a port forward: the NAT device's DNAT row (analysis/nat.ts, the simulation's) sends it on to the inside address — traced as a second leg from there
   if (main && main.end.kind === 'reached' && svc && (svc.proto === 'tcp' || svc.proto === 'udp') && svc.port !== undefined) {
     const nat = natOf(model, main.end.device);
-    const r = nat ? dnatFor(nat, walkDest, svc.proto, svc.port) : null;
+    const cameIn = main.hops[main.hops.length - 1].ingress;
+    const r = nat && cameIn !== undefined ? dnatFor(nat, cameIn, walkDest, svc.proto, svc.port) : null;
     if (r && r.translationIp) {
       const toPort = r.translationPort !== undefined ? r.translationPort : svc.port;
       const note = `DNAT at ${main.end.device} (${r.id}): ${formatAddr(walkDest)}:${svc.port} → ${formatAddr(r.translationIp)}:${toPort}. The translated packet is traced on from ${main.end.device} (its policy on that hop is evaluated in the simulation)`;
@@ -2058,16 +2059,15 @@ function redirectHops(w: Walk, hop: Hop, r: { device: string; port: string; text
   return walk(w, { device: far.device, vrf: ifaceVrf(model, far.device, far.iface as string), ingress: far.iface, inAddr: formatAddr(addr as IpAddr) }, before.concat(hop), seen);
 }
 
-/** A NAT row translating the walk's source on its way from its interface out of an outside one (analysis/nat.ts, the simulation's rows): said in the hop. */
+/** A NAT row translating the walk's source on its way from its interface out of the one its translation-ip belongs to (analysis/nat.ts, the simulation's rows): said in the hop. */
 function natNote(w: Walk, dev: Device, inIface: string, outIface: string, hop: Hop): void {
   const nat = natOf(w.model, dev.id);
   if (!nat || !w.src) return;
-  // (a row is TCP or UDP: with a service, that one's; without one, the first that translates TCP or UDP, said so)
+  // (a row is TCP, UDP or both: with a service, that one's; without one, the first that translates TCP or UDP, said so)
   if (w.svc && w.svc.proto !== 'tcp' && w.svc.proto !== 'udp') return;
   const protos = w.svc ? [w.svc.proto] : ['tcp', 'udp'];
-  let rule = null;
-  for (const p of protos) if (!rule) rule = snatFor(nat, inIface, outIface, w.src, p);
+  const rule = protos.map((p) => snatFor(nat, inIface, outIface, w.src as IpAddr, p)).find((r) => !!r);
   if (!rule || !rule.translationIp) return;
   hop.nat = 'snat';
-  hop.notes.push(`${rule.natNet ? 'PAT' : 'SNAT'}: source ${formatAddr(w.src)} → ${formatAddr(rule.translationIp)} (${dev.id}'s NAT, ${inIface} → ${outIface}: ${rule.id}${w.svc ? '' : `, ${(rule.proto || '').toUpperCase()}`})`);
+  hop.notes.push(`${rule.natNet ? 'PAT' : 'SNAT'}: source ${formatAddr(w.src)} → ${formatAddr(rule.translationIp)} (${dev.id}'s NAT, ${inIface} → ${outIface}: ${rule.id}${w.svc ? '' : `, ${rule.protos.map((p) => p.toUpperCase()).join(' and ')}`})`);
 }
