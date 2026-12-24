@@ -8,7 +8,7 @@
  * page only as text nodes and attributes. A secret is a reference: the card says only that one is set, never which, and
  * text that is no reference is refused here before it can reach the file.
  */
-import type { FormHost, FormPath, MainPart } from './form-host';
+import { FormHost, FormPath, MainPart, blockIssues } from './form-host';
 import { SECRET_REF_HINT, isSecretRef } from '../model/secret-ref';
 import { VPN_OPERATIONS, VPN_TECHNOLOGIES } from '../model/types';
 import type { VpnFill } from '../analysis/vpn-fill';
@@ -234,7 +234,7 @@ export function vpnPart(h: VpnCardHost, o: VpnCardOptions): MainPart {
   const tech = h.text(o.path.concat('technology'));
   const block = VPN_BLOCKS.find((b) => b === tech);
   const n = block ? h.count(o.path.concat(block, 'peers')) : 0;
-  const kids: Array<HTMLElement | null> = [...h.issues(o.path), ...(on ? vpnFields(h, o) : [...choices(h, o), o.support])].map((x) => (typeof x === 'string' ? null : (x as HTMLElement | null)));
+  const kids: Array<HTMLElement | null> = [...blockIssues(h, o.path), ...(on ? vpnFields(h, o) : [...choices(h, o), o.support])].map((x) => (typeof x === 'string' ? null : (x as HTMLElement | null)));
   return {
     title: 'VPN',
     summary: says.length ? says.concat(block ? [`${n} peer${n === 1 ? '' : 's'}`] : []).join(' · ') : 'operation and technology not chosen',

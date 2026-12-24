@@ -16,7 +16,7 @@ import type { DeviceLike } from '../model/capabilities';
 import { serviceDef } from '../model/service-registry';
 import type { SvcDef } from '../model/service-registry';
 import { supportNote } from './support-note';
-import type { FormHost, FormPath, MainPart } from './form-host';
+import { FormHost, FormPath, MainPart, blockIssues } from './form-host';
 import { el } from './dom';
 
 const J = (p: FormPath): string => JSON.stringify(p);
@@ -218,7 +218,7 @@ export function separationPart(h: FormHost, o: SeparationOptions): MainPart {
   if (!impl) sel.classList.add('unset');
   kids.push(h.field('Implementation *', sel, sp.concat('implementation'), def ? def.help : SEPARATION_IMPLEMENTATIONS.map((x) => `${x.label}: ${x.help}`).join(' ')));
   // the block's own problem (nothing written yet: "needs its Domain separation") at the field that starts it
-  kids.push(...h.issues(sp));
+  kids.push(...blockIssues(h, sp));
   const nd = h.count(sp.concat('domains'));
   for (let j = 0; j < nd; j++) kids.push(domainCard(h, o, j));
   if (nd < 2) kids.push(addButton(h, sp.concat('domains'), 'domain', `+ Add domain (${2 - nd} more)`));

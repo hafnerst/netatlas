@@ -36,3 +36,12 @@ export interface MainPart {
   info: string;
   kids: Array<HTMLElement | null>;
 }
+
+/**
+ * The problems of a service's block itself (`services.<id>`). While the device has no `services` at all, "it needs its
+ * VPN" is reported at that missing key: it belongs to the block too.
+ */
+export function blockIssues(h: FormHost, block: FormPath): HTMLElement[] {
+  const services = block.slice(0, -1);
+  return h.issues(block).concat(h.has(services) ? [] : h.issues(services));
+}
