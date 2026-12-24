@@ -110,8 +110,13 @@ export function functionalRows(d: FunctionalDiff): FunctionalRow[] {
   for (const f of d.findings.added) finding(f, 'after', 'new');
   for (const f of d.findings.resolved) finding(f, 'before', 'resolved');
   for (const f of d.findings.changed) finding(f.after, 'both', 'changed', [`was ${findingText(f.before)}`]);
+  const off = d.findings.checksNotRun;
+  if (off.length) {
+    const who = off.length === 2 ? 'both files have errors, so their checks' : `the ${off[0] === 'before' ? 'first' : 'second'} file has errors, so its checks`;
+    out.push({ part: 'findings', kind: 'not_comparable', in: 'both', subject: 'Consistency checks', text: `not comparable: ${who} did not run`, details: [] });
+  }
   const n = d.findings.unchanged;
   const any = d.findings.added.length + d.findings.resolved.length + d.findings.changed.length > 0;
-  if (!any || n) out.push({ part: 'findings', kind: 'unchanged', in: 'both', subject: any ? 'Other findings' : 'No new or resolved findings', text: n ? `${n} unchanged` : 'none on either side', details: [] });
+  if (n || (!any && !off.length)) out.push({ part: 'findings', kind: 'unchanged', in: 'both', subject: any ? 'Other findings' : 'No new or resolved findings', text: n ? `${n} unchanged` : 'none on either side', details: [] });
   return out;
 }
