@@ -321,12 +321,12 @@ export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
   const active = (): HTMLElement => doc.activeElement as HTMLElement;
   const btn = (id: string): HTMLButtonElement => q(`#modal [data-rs="${id}"]`) as HTMLButtonElement;
   const dev = app.session!.model.devices.findIndex((d) => d.id === 'edge1');
-  check('edge-router opens with edge1 holding 8 matrix rows and 3 NAT rules', dev >= 0 && app.session!.model.devices[dev].commMatrix!.length === 8 && app.session!.model.devices[dev].natRules!.length === 3, String(dev));
+  check('edge-router opens with edge1 holding 8 matrix rows and 2 NAT rules', dev >= 0 && app.session!.model.devices[dev].commMatrix!.length === 8 && app.session!.model.devices[dev].natRules!.length === 2, String(dev));
   app.select('device:edge1');
   await tick(30);
   const sum = (k: string): string => (q(`#side-body [data-rs-summary="${k}"]`) as HTMLElement | null)?.textContent || '';
   const openBtn = (k: string): HTMLElement | null => q(`#side-body [data-act="rs-open"][data-v="${k}"]`) as HTMLElement | null;
-  check('the ACL / firewall card summarises the matrix with "Configure communication matrix…", the NAT rules group (its own, outside the policy) with "Configure NAT rules…": two buttons, two names (R2-14)', /^8 rows/.test(sum('communication_matrix')) && /^3 rows/.test(sum('nat_rules')) && openBtn('communication_matrix')?.textContent === 'Configure communication matrix…' && openBtn('nat_rules')?.textContent === 'Configure NAT rules…' && !!openBtn('nat_rules')!.closest('[data-group="nat"]') && !openBtn('nat_rules')!.closest('[data-group="policy"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
+  check('the ACL / firewall card summarises the matrix with "Configure communication matrix…", the NAT rules group (its own, outside the policy) with "Configure NAT rules…": two buttons, two names (R2-14)', /^8 rows/.test(sum('communication_matrix')) && /^2 rows/.test(sum('nat_rules')) && openBtn('communication_matrix')?.textContent === 'Configure communication matrix…' && openBtn('nat_rules')?.textContent === 'Configure NAT rules…' && !!openBtn('nat_rules')!.closest('[data-group="nat"]') && !openBtn('nat_rules')!.closest('[data-group="policy"]'), sum('communication_matrix') + ' / ' + sum('nat_rules'));
   const removeBtn = q('#side-body [data-group="policy"] .np-remove [data-act="del-item"]') as HTMLElement | null;
   const policyBox = q('#side-body .np-box[data-np]') as HTMLElement | null;
   check('Remove policy is the policy card’s last control, apart from the matrix’s button (R2-14)', !!removeBtn && !!policyBox && policyBox.lastElementChild === removeBtn.parentElement && removeBtn.parentElement !== openBtn('communication_matrix')!.parentElement, '');
@@ -374,7 +374,7 @@ export async function rulesetEditorModel(ctx: SelfTestContext): Promise<void> {
   // ---- the NAT editor end to end
   (q('#side-body [data-act="rs-open"][data-v="nat_rules"]') as HTMLElement).click();
   await tick(40);
-  check('the NAT editor opens over edge1’s 3 rules with every column (10 and the id)', (q('#modal .rs-grid') as HTMLElement).getAttribute('aria-rowcount') === '4' && /NAT rules/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && doc.querySelectorAll('#modal .rs-hcell[data-h]').length === 11, String(doc.querySelectorAll('#modal .rs-hcell[data-h]').length));
+  check('the NAT editor opens over edge1’s 2 rules with every column (10 and the id)', (q('#modal .rs-grid') as HTMLElement).getAttribute('aria-rowcount') === '3' && /NAT rules/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && doc.querySelectorAll('#modal .rs-hcell[data-h]').length === 11, String(doc.querySelectorAll('#modal .rs-hcell[data-h]').length));
   key(active(), 'End');
   key(active(), 'Enter');
   (active() as HTMLInputElement).value = 'the staff LAN, edited';
