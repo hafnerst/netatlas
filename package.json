@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check:dist": "node scripts/gen-examples.mjs --check && node scripts/gen-help.mjs --check && tsc -p tsconfig.json && node scripts/make-fixtures.mjs --check && node scripts/gen-support.mjs --check && node scripts/build.mjs --check",
     "check:repro": "node scripts/check-repro.mjs",
+    "diff": "node scripts/model-diff.mjs",
     "check:office": "node scripts/office-check.mjs",
     "test": "npm run build && node scripts/run-tests.mjs all",
     "test:unit": "node scripts/run-tests.mjs unit",
