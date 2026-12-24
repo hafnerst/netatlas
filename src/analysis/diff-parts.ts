@@ -52,10 +52,14 @@ function risingLengths(seq: readonly number[]): number[] {
 /** What stands in place of a secret (or of a text that holds one). */
 export const SECRET_SHOWN = '(secret)';
 
-/** Does a key name a value that is never shown? A public key is public; a certificate comes with its key. */
+/**
+ * Does a key's name say that its value is never shown? A public key is public and a key's id (`auth-key-id`) is a
+ * number; a certificate comes with its key. For a setting ask the catalog first (model-diff.ts): `password_min_length`
+ * is no password.
+ */
 export function isSecretKey(key: string): boolean {
   const k = key.toLowerCase();
-  if (k === 'public_key' || k === 'public-key') return false;
+  if (k === 'public_key' || k === 'public-key' || k.endsWith('key-id') || k.endsWith('key_id')) return false;
   return k === 'certificate' || isSecretName(key);
 }
 
