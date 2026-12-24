@@ -242,7 +242,7 @@ const LISTS: ReadonlyMap<string, ListDef> = new Map(
 );
 
 /** Mappings that only hold keys: one that is not there is the same as an empty one, and each key is a field. */
-const HOLDERS = /(^|\.)(services|protocols|settings|attrs|simulation|checks|layout|physical|logical|manual)$/;
+const HOLDERS = /(^|\.)(services|protocols|settings|settings\.[^.[]+|attrs|simulation|checks|layout|physical|logical|manual)$/;
 /** Whose keys switch something on by being there, with nothing under them: `protocols: {ospf: }`. */
 const SWITCHED = /(^|\.)(services|protocols)$/;
 /** Free text keyed by commands or vendors: configuration lines. */
@@ -331,8 +331,10 @@ function declaredSecrets(t: CMap, out: Set<string>): void {
  * `users.password_hash`), and for every other key.
  */
 function secretUnder(at: string, key: string, v: CNode, c: Cx): boolean {
-  if (c.secretKeys.has(key)) return true;
-  const def = at === 'settings.' + key || at.endsWith('.settings.' + key) ? settingOf(key, c.before.customSettings.concat(c.after.customSettings)) : undefined;
+  // (written nested, `settings: {users: {password_min_length: 14}}`: the id is the category and the name)
+  const id = /(?:^|\.)settings\.([^.]+\.[^.]+)$/.exec(at);
+  if (c.secretKeys.has(key) || (id && c.secretKeys.has(id[1]))) return true;
+  const def = id ? settingOf(id[1], c.before.customSettings.concat(c.after.customSettings)) : undefined;
   if (!def) return isSecretKey(key);
   const t = def.type;
   if (t.kind === 'secret') return true;
@@ -434,7 +436,7 @@ function diffMap(a: CMap, b: CMap, at: string, c: Cx, parent: Parent, path = '',
     const ma = under(va);
     const mb = under(vb);
     // (what is under a secret key is one secret)
-    if (ma && mb && (/^layout/.test(kat) || !(isSecretKey(k) || c.secretKeys.has(k)))) {
+    if (ma && mb && (/^layout/.test(kat) || !secretUnder(kat, k, (va || vb) as CNode, c))) {
       const d = diffMap(ma, mb, kat, c, parent, kpath);
       fields.push(...d.fields);
       children.push(...d.children);
