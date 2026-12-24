@@ -117,7 +117,8 @@ export function readParams(r: Reader, c: Ctx, params: SvcParam[], m: YMap | null
   for (const p of params) {
     const node = m ? get(m, p.key) : undefined;
     const need = typeof p.required === 'function' ? p.required(v) : !!p.required;
-    if (need && isNull(node)) c.error(m || owner, `${path}.${p.key}`, `${what} needs its ${p.label.toLowerCase()}: ${p.help.replace(/\.$/, '')}`, { key: p.key });
+    if (need && isNull(node) && p.either) c.error(m || owner, `${path}.${p.key}`, `${what} needs ${p.either}`, { key: p.key });
+    else if (need && isNull(node) && !p.saidAt) c.error(m || owner, `${path}.${p.key}`, `${what} needs its ${p.label.toLowerCase()}: ${p.help.replace(/\.$/, '')}`, { key: p.key });
     if (p.when && !isNull(node) && !p.when(v)) c.error(node as YNode, `${path}.${p.key}`, `"${p.key}" does not apply here: ${p.help.replace(/\.$/, '')} — delete it`);
   }
   return v;

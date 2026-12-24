@@ -75,7 +75,8 @@ const DEV = (extra) => `netatlas: 1\ndevices:\n  - id: s\n    type: server\n${ex
 
 test('a service’s parameters: required ones (always or by the others), written only where they apply, secrets as placeholders, references that exist', () => {
   assert.deepEqual(errs(DEV('    services:\n      ntp: {stratum: 2}\n')), []);
-  assert.match(errs(DEV('    services:\n      ntp: {}\n')).join('\n'), /needs its stratum[\s\S]*needs its upstream servers/);
+  // (either one is enough: said once)
+  assert.deepEqual(errs(DEV('    services:\n      ntp: {}\n')).filter((x) => /stratum|upstream/.test(x)).map((x) => x.replace(/^.*needs/, 'needs')), ['needs a stratum or an upstream server']);
   assert.match(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its shared secret/);
   // (clients may name the server in their own settings, so the server's list is not required)
   assert.doesNotMatch(errs(DEV('    services:\n      aaa: {protocol: radius}\n')).join('\n'), /needs its clients/);
@@ -245,7 +246,7 @@ test('editor: removing a service lists its values and what stays reported (the c
   const d = D.ModelDoc.fromText(example('multi-ssid-ap.yaml'), 't.yaml', 'file').doc;
   const ap = d.entities('device').find((x) => x.id === 'ap1').index;
   const plan = d.appServiceRemoval(ap, 'wireless');
-  assert.match(plan.values.join('\n'), /^networks:/);
+  assert.deepEqual(plan.values, ['3 Wi-Fi networks']);
   assert.deepEqual(plan.kept, ['wireless connection w-laptop (network staff)', 'wireless connection w-phone (network guest)', 'wireless connection w-sensor (network iot)']);
   assert.deepEqual(d.networkClients('ap1', 'guest'), ['w-phone']);
   const before = d.exportText();
@@ -256,7 +257,7 @@ test('editor: removing a service lists its values and what stays reported (the c
   // a service added by its id is an empty block: its required fields are errors, nothing is chosen
   const r = d.entities('device').find((x) => x.id === 'guest-gw').index;
   d.addBlock(['devices', r, 'services', 'ntp'], 'NTP');
-  assert.ok(d.result.errors.some((e) => /needs its stratum/.test(e.message)));
+  assert.ok(d.result.errors.some((e) => /needs a stratum or an upstream server/.test(e.message)));
 });
 
 // ------------------------------------------------ the editor's parameter rules (FORM-2, FORM-12)

@@ -102,7 +102,13 @@ test('the Services card: off by default; DHCP and DNS added show what they need 
     assert.equal(await page.eval(`document.querySelectorAll('#side-body [data-group="netservices"] .mini-table input').length`), 0, 'derived records are read-only');
     // remove both (a real click on each card's ×): the services are gone; one undo brings the DHCP server back
     await press(page, '#side-body [data-act="netsvc-off"][data-svc="dns"]');
+    // (it holds values: it asks first, and lists them)
+    assert.match(await page.eval(`(document.querySelector('#modal[open]') || { textContent: '' }).textContent.replace(/\\s+/g, ' ')`), /Disable the DNS server of “web”\?.*1 DNS zone/);
+    await press(page, '#modal[open] [data-value="disable"]');
     await press(page, '#side-body [data-act="netsvc-off"][data-svc="dhcp"]');
+    // (it holds values: it asks first, and lists them)
+    assert.match(await page.eval(`(document.querySelector('#modal[open]') || { textContent: '' }).textContent.replace(/\\s+/g, ' ')`), /Disable the DHCP server of “web”\?.*1 DHCP scope/);
+    await press(page, '#modal[open] [data-value="disable"]');
     // (a service's badge changes the box, so the positions shown were written to keep the diagram still; the rest is as before)
     assert.equal((await page.eval(`netatlas.exportText()`)).replace(/\n+layout:[\s\S]*$/, '\n'), before.replace(/\n+layout:[\s\S]*$/, '\n'), 'removed: the model as before');
     await page.eval(`netatlas.undo(), true`);
