@@ -38,6 +38,7 @@ import * as SD from './settings-doc';
 import * as HD from './hosts-doc';
 import * as SW from './switch-doc';
 import * as FD from './form-doc';
+import * as CD from './connections-doc';
 import type { DeviceForm, FormFacts } from '../model/form-parts';
 import type { OtherRuleset } from '../model/host-draft';
 import type { HostCellChange, RuleHost } from '../model/host-list';
@@ -2528,6 +2529,21 @@ export class ModelDoc {
   /** Add, replace or with null delete a custom role. */
   setRole(id: string, role: CustomRole | null): boolean {
     return SD.setRole(this, id, role);
+  }
+
+  // ------------------------------------------------------------ connections (editor/connections-doc.ts)
+
+  /** Keep automatic connections as relations (one, a selection or all; one undo step); returns their ids. */
+  keepAsRelations(relations: readonly CD.NewRelation[]): string[] {
+    return CD.keepAsRelations(this, relations);
+  }
+  /** Create the relations of communication matrix rows and name them in the rows (one undo step, or part of the step `joinSerial`); returns their ids. */
+  createRelationsFromRows(specs: readonly CD.RowsRelation[], opts?: { joinSerial?: number; label?: string }): string[] {
+    return CD.createRelationsFromRows(this, specs, opts);
+  }
+  /** Add the server a setting names, with its service on (one undo step); returns its id, or why not. */
+  addServerFor(s: CD.AddServer): { id: string } | { problem: string } {
+    return CD.addServerFor(this, s);
   }
 
   // ------------------------------------------------------------ the host list (editor/hosts-doc.ts)

@@ -2834,6 +2834,9 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .cfg-chip.cfg-here { color: var(--text); background: var(--accent-soft); border-color: var(--accent); }
 .cfg-chip.cfg-inherited { color: var(--text); }
 .cfg-readonly { font-size: 12px; overflow-wrap: anywhere; }
+.srv-links { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.srv-links li { overflow-wrap: anywhere; margin: 2px 0; }
+.srv-links .srv-note { color: var(--muted); }
 .cfg-profiles { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
 .cfg-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .cfg-chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
