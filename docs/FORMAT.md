@@ -2920,13 +2920,26 @@ devices:
 
 ## Device settings (`config_profiles`, `port_profiles`, `custom_settings`, `roles`)
 
-A router, a Layer 2 switch, a Layer 3 switch or a firewall can carry its
-configuration: the hostname and banners, management and AAA, users and roles,
+A managed network device can carry its configuration: the hostname and banners, management and AAA, users and roles,
 logging and SNMP, security and Layer 2 or Layer 3 settings. Every setting is
 defined once in a **catalog** (`src/model/settings-catalog.ts`): its id, value
 type and range, the device classes it applies to, a legend text and an example,
 and whether the simulation uses it. The editor, the validation, the export and
 this page all read it; a new setting is one entry there.
+
+The device classes, as `applies` names them:
+
+| Class | Devices | Settings |
+|---|---|---|
+| `l2switch`, `l3switch` | a switch, by `layer3` | management, Layer 2; a Layer 3 switch also Layer 3 |
+| `router` | a router | management, Layer 3 |
+| `firewall` | a firewall, routed or transparent | management, Layer 3 except turning routing on |
+| `appliance_l3` | a VPN gateway, a load balancer | the same as a firewall |
+| `appliance` | an access point, an IDS/IPS, a Security gateway | management only: system, remote access, users, AAA, time and logging, SNMP, crypto, and LLDP / CDP per port |
+
+Any other device (a server, a VM, a container, storage, an endpoint, a cloud, a
+System, equipment, an unmanaged switch) holds no `settings`, `profiles` or
+`users`: writing them is an error.
 
 ```yaml
 config_profiles:                 # device profiles
@@ -2984,6 +2997,17 @@ devices:
   the device's class is skipped, so one Hardening profile serves routers and
   switches; the same setting written on the device or the port itself is an
   error.
+* **On an IDS/IPS and a Security gateway only the management interfaces**
+  (`management:`) hold port settings and port profiles. Their other ports are
+  inspected or belong to a security domain: the device itself speaks nothing
+  there, and LLDP or CDP would tell one domain about the other. `settings` or
+  `profiles` on such a port is an error, and a port setting written on the device
+  or in a device profile is the default of its management interfaces alone. A
+  `management.interface` or `logging.source_interface` that is not a management
+  interface is reported.
+* **A custom setting without `applies`** is for every class, so also for
+  VPN gateways, load balancers, access points, IDS/IPS and Security gateways.
+  Name the classes to limit it.
 * **Profiles are flat.** A profile cannot list profiles. They are per model: a
   starter profile (Hardening, Campus access switch, Core router, User port,
   Uplink, AP port, Server port) is copied into the model and is yours to change.
@@ -3011,78 +3035,78 @@ devices:
 
 | id | scope | applies to | value | meaning | example | simulated |
 |---|---|---|---|---|---|---|
-| `system.hostname` (the `hostname` key) | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (name) | The name the device calls itself (prompt, logs, SNMP sysName) | `core-sw-1` | configuration only |
-| `system.domain_name` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (domain) | The DNS domain the device appends to its hostname and to short names | `example.net` | configuration only |
-| `system.timezone` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (timezone) | The time zone of its clock, logs and timestamps (an IANA zone or UTC with an offset) | `Europe/Berlin` | configuration only |
-| `system.contact` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (line) | Who is responsible for the device (also SNMP sysContact) | `noc@example.net` | configuration only |
-| `system.location` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (line) | Where the device is (also SNMP sysLocation) | `Building A, rack 3` | configuration only |
-| `management.banner_pre_login` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | banner | The text shown before a user logs in (a legal notice) | `"Authorized access only."` | configuration only |
-| `management.banner_post_login` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | banner | The text shown after a user has logged in (message of the day) | `"Changes need a ticket."` | configuration only |
-| `management.ssh` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether the device accepts SSH logins | `true` | configuration only |
-| `management.ssh_version` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 2 / 1-2 | The SSH protocol versions it accepts (2 only, or 1 and 2) | `"2"` | configuration only |
-| `management.ssh_timeout` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–3600 s | How long an SSH login may take before the device drops it (seconds) | `60` | configuration only |
-| `management.telnet` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether the device accepts Telnet logins (unencrypted) | `false` | configuration only |
-| `management.http` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether its web interface answers on HTTP (unencrypted) | `false` | configuration only |
-| `management.https` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether its web interface answers on HTTPS | `true` | configuration only |
-| `management.vrf` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (name) | The VRF its management traffic uses (one of its interfaces’ VRFs) | `mgmt` | configuration only |
-| `management.interface` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (name) | The interface its management traffic leaves by and is answered from (one of its interfaces) | `mgmt0` | configuration only |
-| `management.allowed_networks` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of cidr | The networks management logins may come from; others are refused | `[10.0.99.0/24]` | configuration only |
-| `management.console_timeout` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–1440 min | Idle minutes before a console session is closed (0: never) | `10` | configuration only |
-| `management.vty_timeout` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–1440 min | Idle minutes before an SSH or Telnet session is closed (0: never) | `10` | configuration only |
-| `management.session_limit` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–64 | The most management sessions at the same time | `4` | configuration only |
-| `management.ssh_auth_retries` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–5 | Failed SSH authentication attempts before the session is dropped | `3` | configuration only |
+| `system.hostname` (the `hostname` key) | device | every class | text (name) | The name the device calls itself (prompt, logs, SNMP sysName) | `core-sw-1` | configuration only |
+| `system.domain_name` | device | every class | text (domain) | The DNS domain the device appends to its hostname and to short names | `example.net` | configuration only |
+| `system.timezone` | device | every class | text (timezone) | The time zone of its clock, logs and timestamps (an IANA zone or UTC with an offset) | `Europe/Berlin` | configuration only |
+| `system.contact` | device | every class | text (line) | Who is responsible for the device (also SNMP sysContact) | `noc@example.net` | configuration only |
+| `system.location` | device | every class | text (line) | Where the device is (also SNMP sysLocation) | `Building A, rack 3` | configuration only |
+| `management.banner_pre_login` | device | every class | banner | The text shown before a user logs in (a legal notice) | `"Authorized access only."` | configuration only |
+| `management.banner_post_login` | device | every class | banner | The text shown after a user has logged in (message of the day) | `"Changes need a ticket."` | configuration only |
+| `management.ssh` | device | every class | bool | Whether the device accepts SSH logins | `true` | configuration only |
+| `management.ssh_version` | device | every class | 2 / 1-2 | The SSH protocol versions it accepts (2 only, or 1 and 2) | `"2"` | configuration only |
+| `management.ssh_timeout` | device | every class | 1–3600 s | How long an SSH login may take before the device drops it (seconds) | `60` | configuration only |
+| `management.telnet` | device | every class | bool | Whether the device accepts Telnet logins (unencrypted) | `false` | configuration only |
+| `management.http` | device | every class | bool | Whether its web interface answers on HTTP (unencrypted) | `false` | configuration only |
+| `management.https` | device | every class | bool | Whether its web interface answers on HTTPS | `true` | configuration only |
+| `management.vrf` | device | every class | text (name) | The VRF its management traffic uses (one of its interfaces’ VRFs) | `mgmt` | configuration only |
+| `management.interface` | device | every class | text (name) | The interface its management traffic leaves by and is answered from (one of its interfaces) | `mgmt0` | configuration only |
+| `management.allowed_networks` | device | every class | list of cidr | The networks management logins may come from; others are refused | `[10.0.99.0/24]` | configuration only |
+| `management.console_timeout` | device | every class | 0–1440 min | Idle minutes before a console session is closed (0: never) | `10` | configuration only |
+| `management.vty_timeout` | device | every class | 0–1440 min | Idle minutes before an SSH or Telnet session is closed (0: never) | `10` | configuration only |
+| `management.session_limit` | device | every class | 1–64 | The most management sessions at the same time | `4` | configuration only |
+| `management.ssh_auth_retries` | device | every class | 1–5 | Failed SSH authentication attempts before the session is dropped | `3` | configuration only |
 | `management.aux_port` | device | Router | bool | Whether the auxiliary (modem) port accepts logins | `false` | configuration only |
-| `management.tcp_keepalives` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether idle management TCP sessions are probed and closed when dead | `true` | configuration only |
-| `management.enable_secret` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | secret reference | The secret for privileged mode (enable), as a reference to a vault | `vault:net/enable` | configuration only |
-| `users.password_min_length` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–128 | The shortest password a local user may set | `12` | configuration only |
-| `users.password_complexity` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether passwords must mix character classes | `true` | configuration only |
-| `users.password_min_upper` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest upper-case letters a password must hold | `1` | configuration only |
-| `users.password_min_lower` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest lower-case letters a password must hold | `1` | configuration only |
-| `users.password_min_digits` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest digits a password must hold | `1` | configuration only |
-| `users.password_min_special` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–16 | The fewest special characters (neither letter nor digit) a password must hold | `1` | configuration only |
-| `users.password_hash` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | strongest / sha512 / scrypt / pbkdf2 | How local passwords are stored (a one-way hash: the strongest the device has, or a named one) | `scrypt` | configuration only |
-| `users.lockout_attempts` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 0–100 | Failed logins before the account is locked (0: no lockout) | `5` | configuration only |
-| `users.lockout_time` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1–86400 s | How long a locked account stays locked (seconds) | `900` | configuration only |
-| `aaa.enabled` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether logins are checked with RADIUS or TACACS+ servers (not stated with servers listed: on) | `true` | configuration only |
-| `aaa.servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | rows: host, protocol, key (secret), port | The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference | `[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]` | configuration only |
-| `aaa.authentication_order` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of local / radius / tacacs | The methods a login is checked with, in order | `[tacacs, local]` | configuration only |
-| `aaa.accounting` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether logins and commands are reported to the AAA servers | `true` | configuration only |
-| `logging.ntp` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether its clock follows NTP servers (not stated with servers listed: on) | `true` | configuration only |
-| `logging.ntp_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The time servers its clock follows (the simulation asks those that are NTP servers of the model) | `[10.0.99.10, 10.0.99.11]` | configuration only |
-| `logging.ntp_key` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | secret reference | The key NTP packets are authenticated with, as a reference | `vault:net/ntp` | configuration only |
-| `logging.syslog` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether it sends its log messages to syslog servers (not stated with servers listed: on) | `true` | configuration only |
-| `logging.syslog_servers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | The servers its log messages are sent to | `[10.0.99.20]` | configuration only |
-| `logging.source_interface` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | text (name) | The interface its log messages are sent from (one of its interfaces) | `Loopback0` | configuration only |
-| `logging.config_changes` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether every configuration change is logged (who, what, when) | `true` | configuration only |
-| `logging.login_events` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether successful and failed logins are logged | `true` | configuration only |
-| `logging.syslog_severity` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | emergency / alert / critical / error / warning / notice / informational / debugging | The least severe message it sends to the syslog servers | `informational` | configuration only |
-| `logging.buffer_size` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 4096–2147483647 bytes | The size of its local log buffer (bytes) | `65536` | configuration only |
-| `logging.timestamps` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | none / uptime / datetime / datetime-ms | How its log messages are stamped | `datetime-ms` | configuration only |
-| `snmp.enabled` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether the device answers SNMP | `true` | configuration only |
-| `snmp.version` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | v2c / v3 / v2c-v3 | The SNMP versions it answers | `v3` | configuration only |
-| `snmp.communities` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | rows: community (secret), access | The v2c communities it answers (a community is a password: a reference only) | `[{community: "vault:net/snmp-ro", access: read-only}]` | configuration only |
-| `snmp.v3_users` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | rows: name, auth, auth_key (secret), priv, priv_key (secret) | The v3 users, their authentication and privacy, with their keys as references | `[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]` | configuration only |
-| `snmp.allowed_networks` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of cidr | The networks that may query it by SNMP; others are refused | `[10.0.99.0/24]` | configuration only |
-| `snmp.trap_receivers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of host | Where it sends its SNMP traps | `[10.0.99.30]` | configuration only |
-| `discovery.lldp` | interface | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether the port sends and receives LLDP (written on the device: every port’s) | `true` | configuration only |
-| `discovery.cdp` | interface | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether the port sends and receives CDP (written on the device: every port’s) | `false` | configuration only |
-| `crypto.fips_mode` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | bool | Whether only FIPS-approved algorithms are used | `true` | configuration only |
-| `crypto.ssh_host_key_type` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | rsa-2048 / rsa-3072 / rsa-4096 / ecdsa-p256 / ecdsa-p384 / ed25519 | The algorithm (and size) of its SSH host key | `ed25519` | configuration only |
-| `crypto.ssh_ciphers` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of aes128-ctr / aes192-ctr / aes256-ctr / aes128-gcm / aes256-gcm / chacha20-poly1305 | The SSH ciphers it offers | `[aes256-gcm, chacha20-poly1305]` | configuration only |
-| `crypto.ssh_kex` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of curve25519-sha256 / ecdh-sha2-nistp256 / ecdh-sha2-nistp384 / ecdh-sha2-nistp521 / diffie-hellman-group14-sha256 / diffie-hellman-group16-sha512 | The SSH key exchanges it offers | `[curve25519-sha256]` | configuration only |
-| `crypto.ssh_macs` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | list of hmac-sha2-256 / hmac-sha2-512 / hmac-sha2-256-etm / hmac-sha2-512-etm | The SSH message authentication codes it offers | `[hmac-sha2-256-etm]` | configuration only |
-| `crypto.tls_min_version` | device | Layer 2 switch, Layer 3 switch, Router, Firewall | 1.2 / 1.3 | The lowest TLS version its HTTPS and API accept | `"1.2"` | configuration only |
-| `security.directed_broadcast` | interface | Layer 3 switch, Router, Firewall | bool | Whether a packet to the broadcast address of the port’s subnet is sent out as a broadcast (RFC 2644: off) | `false` | yes |
-| `security.proxy_arp` | interface | Layer 3 switch, Router, Firewall | bool | Whether the port answers ARP for addresses it has a route to on another interface | `false` | yes |
-| `security.icmp_redirects` | interface | Layer 3 switch, Router, Firewall | bool | Whether it tells a sender of a better next hop on the same subnet (ICMP redirect) | `false` | yes |
-| `security.icmp_unreachables` | interface | Layer 3 switch, Router, Firewall | bool | Whether it answers what it can’t deliver with ICMP destination unreachable | `true` | yes |
-| `security.source_routing` | device | Layer 3 switch, Router, Firewall | bool | Whether it honours IP source-route options | `false` | configuration only |
-| `security.urpf` | interface | Layer 3 switch, Router, Firewall | off / strict / loose | Checks a packet’s source: strict (route back out of this port), loose (any route), off | `strict` | configuration only |
-| `security.icmp_mask_reply` | interface | Layer 3 switch, Router, Firewall | bool | Whether it answers ICMP address-mask requests | `false` | configuration only |
-| `security.ip_options` | device | Layer 3 switch, Router, Firewall | forward / ignore / drop | What it does with packets that carry IP options | `drop` | configuration only |
-| `security.ipv6_rh0_drop` | device | Layer 3 switch, Router, Firewall | bool | Whether IPv6 packets with a type-0 routing header are dropped (RFC 5095) | `true` | configuration only |
-| `security.gratuitous_arp_send` | interface | Layer 3 switch, Router, Firewall | bool | Whether the port announces its address with a gratuitous ARP when it comes up | `true` | yes |
-| `security.gratuitous_arp_accept` | interface | Layer 3 switch, Router, Firewall | bool | Whether an unsolicited ARP reply updates the port’s ARP table | `false` | yes |
+| `management.tcp_keepalives` | device | every class | bool | Whether idle management TCP sessions are probed and closed when dead | `true` | configuration only |
+| `management.enable_secret` | device | every class | secret reference | The secret for privileged mode (enable), as a reference to a vault | `vault:net/enable` | configuration only |
+| `users.password_min_length` | device | every class | 1–128 | The shortest password a local user may set | `12` | configuration only |
+| `users.password_complexity` | device | every class | bool | Whether passwords must mix character classes | `true` | configuration only |
+| `users.password_min_upper` | device | every class | 0–16 | The fewest upper-case letters a password must hold | `1` | configuration only |
+| `users.password_min_lower` | device | every class | 0–16 | The fewest lower-case letters a password must hold | `1` | configuration only |
+| `users.password_min_digits` | device | every class | 0–16 | The fewest digits a password must hold | `1` | configuration only |
+| `users.password_min_special` | device | every class | 0–16 | The fewest special characters (neither letter nor digit) a password must hold | `1` | configuration only |
+| `users.password_hash` | device | every class | strongest / sha512 / scrypt / pbkdf2 | How local passwords are stored (a one-way hash: the strongest the device has, or a named one) | `scrypt` | configuration only |
+| `users.lockout_attempts` | device | every class | 0–100 | Failed logins before the account is locked (0: no lockout) | `5` | configuration only |
+| `users.lockout_time` | device | every class | 1–86400 s | How long a locked account stays locked (seconds) | `900` | configuration only |
+| `aaa.enabled` | device | every class | bool | Whether logins are checked with RADIUS or TACACS+ servers (not stated with servers listed: on) | `true` | configuration only |
+| `aaa.servers` | device | every class | rows: host, protocol, key (secret), port | The RADIUS and TACACS+ servers it asks, in order, each with its shared key as a reference | `[{host: 10.0.99.5, protocol: tacacs, key: "vault:net/tacacs"}]` | configuration only |
+| `aaa.authentication_order` | device | every class | list of local / radius / tacacs | The methods a login is checked with, in order | `[tacacs, local]` | configuration only |
+| `aaa.accounting` | device | every class | bool | Whether logins and commands are reported to the AAA servers | `true` | configuration only |
+| `logging.ntp` | device | every class | bool | Whether its clock follows NTP servers (not stated with servers listed: on) | `true` | configuration only |
+| `logging.ntp_servers` | device | every class | list of host | The time servers its clock follows (the simulation asks those that are NTP servers of the model) | `[10.0.99.10, 10.0.99.11]` | configuration only |
+| `logging.ntp_key` | device | every class | secret reference | The key NTP packets are authenticated with, as a reference | `vault:net/ntp` | configuration only |
+| `logging.syslog` | device | every class | bool | Whether it sends its log messages to syslog servers (not stated with servers listed: on) | `true` | configuration only |
+| `logging.syslog_servers` | device | every class | list of host | The servers its log messages are sent to | `[10.0.99.20]` | configuration only |
+| `logging.source_interface` | device | every class | text (name) | The interface its log messages are sent from (one of its interfaces) | `Loopback0` | configuration only |
+| `logging.config_changes` | device | every class | bool | Whether every configuration change is logged (who, what, when) | `true` | configuration only |
+| `logging.login_events` | device | every class | bool | Whether successful and failed logins are logged | `true` | configuration only |
+| `logging.syslog_severity` | device | every class | emergency / alert / critical / error / warning / notice / informational / debugging | The least severe message it sends to the syslog servers | `informational` | configuration only |
+| `logging.buffer_size` | device | every class | 4096–2147483647 bytes | The size of its local log buffer (bytes) | `65536` | configuration only |
+| `logging.timestamps` | device | every class | none / uptime / datetime / datetime-ms | How its log messages are stamped | `datetime-ms` | configuration only |
+| `snmp.enabled` | device | every class | bool | Whether the device answers SNMP | `true` | configuration only |
+| `snmp.version` | device | every class | v2c / v3 / v2c-v3 | The SNMP versions it answers | `v3` | configuration only |
+| `snmp.communities` | device | every class | rows: community (secret), access | The v2c communities it answers (a community is a password: a reference only) | `[{community: "vault:net/snmp-ro", access: read-only}]` | configuration only |
+| `snmp.v3_users` | device | every class | rows: name, auth, auth_key (secret), priv, priv_key (secret) | The v3 users, their authentication and privacy, with their keys as references | `[{name: monitor, auth: sha-256, auth_key: "vault:net/snmp-auth", priv: aes-128, priv_key: "vault:net/snmp-priv"}]` | configuration only |
+| `snmp.allowed_networks` | device | every class | list of cidr | The networks that may query it by SNMP; others are refused | `[10.0.99.0/24]` | configuration only |
+| `snmp.trap_receivers` | device | every class | list of host | Where it sends its SNMP traps | `[10.0.99.30]` | configuration only |
+| `discovery.lldp` | interface | every class | bool | Whether the port sends and receives LLDP (written on the device: every port’s) | `true` | configuration only |
+| `discovery.cdp` | interface | every class | bool | Whether the port sends and receives CDP (written on the device: every port’s) | `false` | configuration only |
+| `crypto.fips_mode` | device | every class | bool | Whether only FIPS-approved algorithms are used | `true` | configuration only |
+| `crypto.ssh_host_key_type` | device | every class | rsa-2048 / rsa-3072 / rsa-4096 / ecdsa-p256 / ecdsa-p384 / ed25519 | The algorithm (and size) of its SSH host key | `ed25519` | configuration only |
+| `crypto.ssh_ciphers` | device | every class | list of aes128-ctr / aes192-ctr / aes256-ctr / aes128-gcm / aes256-gcm / chacha20-poly1305 | The SSH ciphers it offers | `[aes256-gcm, chacha20-poly1305]` | configuration only |
+| `crypto.ssh_kex` | device | every class | list of curve25519-sha256 / ecdh-sha2-nistp256 / ecdh-sha2-nistp384 / ecdh-sha2-nistp521 / diffie-hellman-group14-sha256 / diffie-hellman-group16-sha512 | The SSH key exchanges it offers | `[curve25519-sha256]` | configuration only |
+| `crypto.ssh_macs` | device | every class | list of hmac-sha2-256 / hmac-sha2-512 / hmac-sha2-256-etm / hmac-sha2-512-etm | The SSH message authentication codes it offers | `[hmac-sha2-256-etm]` | configuration only |
+| `crypto.tls_min_version` | device | every class | 1.2 / 1.3 | The lowest TLS version its HTTPS and API accept | `"1.2"` | configuration only |
+| `security.directed_broadcast` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether a packet to the broadcast address of the port’s subnet is sent out as a broadcast (RFC 2644: off) | `false` | yes |
+| `security.proxy_arp` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether the port answers ARP for addresses it has a route to on another interface | `false` | yes |
+| `security.icmp_redirects` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether it tells a sender of a better next hop on the same subnet (ICMP redirect) | `false` | yes |
+| `security.icmp_unreachables` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether it answers what it can’t deliver with ICMP destination unreachable | `true` | yes |
+| `security.source_routing` | device | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether it honours IP source-route options | `false` | configuration only |
+| `security.urpf` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | off / strict / loose | Checks a packet’s source: strict (route back out of this port), loose (any route), off | `strict` | configuration only |
+| `security.icmp_mask_reply` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether it answers ICMP address-mask requests | `false` | configuration only |
+| `security.ip_options` | device | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | forward / ignore / drop | What it does with packets that carry IP options | `drop` | configuration only |
+| `security.ipv6_rh0_drop` | device | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether IPv6 packets with a type-0 routing header are dropped (RFC 5095) | `true` | configuration only |
+| `security.gratuitous_arp_send` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether the port announces its address with a gratuitous ARP when it comes up | `true` | yes |
+| `security.gratuitous_arp_accept` | interface | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | bool | Whether an unsolicited ARP reply updates the port’s ARP table | `false` | yes |
 | `l2.stp_mode` | device | Layer 2 switch, Layer 3 switch | rstp / mstp / pvst / stp / off | Its spanning-tree protocol: RSTP, MSTP, Rapid PVST+, STP, or off | `rstp` | yes |
 | `l2.stp_priority` | device | Layer 2 switch, Layer 3 switch | 0–61440, step 4096 | Its bridge priority (lower wins the root election), a multiple of 4096 | `4096` | yes |
 | `l2.stp_vlan_priority` | vlan | Layer 2 switch, Layer 3 switch | VLAN range: number | MSTP or Rapid PVST+: its bridge priority per VLAN (range: priority) | `{"10": 4096, "20-29": 8192}` | yes |
@@ -3108,10 +3132,10 @@ devices:
 | `l2.unused_ports_shutdown` | device | Layer 2 switch, Layer 3 switch | bool | Whether ports without a cable are administratively down | `true` | configuration only |
 | `l3.ip_routing` | device | Layer 3 switch, Router | bool | Whether it routes IPv4 between its interfaces | `true` | configuration only |
 | `l3.ipv6_unicast_routing` | device | Layer 3 switch, Router | bool | Whether it routes IPv6 between its interfaces | `true` | configuration only |
-| `l3.ecmp_max_paths` | device | Layer 3 switch, Router, Firewall | 1–64 | The most equal-cost next hops it uses for one destination | `4` | yes |
-| `interface.description` (the `description` key) | interface | Layer 2 switch, Layer 3 switch, Router, Firewall | text (line) | What the port is for | `uplink to core-1` | configuration only |
-| `interface.admin_state` (the `admin_state` key) | interface | Layer 2 switch, Layer 3 switch, Router, Firewall | up / down | Whether the port is enabled | `up` | yes |
-| `interface.mtu` (the `mtu` key) | interface | Layer 2 switch, Layer 3 switch, Router, Firewall | 68–65535 | The largest IP packet the port sends (bytes) | `9000` | yes |
+| `l3.ecmp_max_paths` | device | Layer 3 switch, Router, Firewall, VPN gateway / load balancer | 1–64 | The most equal-cost next hops it uses for one destination | `4` | yes |
+| `interface.description` (the `description` key) | interface | every class | text (line) | What the port is for | `uplink to core-1` | configuration only |
+| `interface.admin_state` (the `admin_state` key) | interface | every class | up / down | Whether the port is enabled | `up` | yes |
+| `interface.mtu` (the `mtu` key) | interface | every class | 68–65535 | The largest IP packet the port sends (bytes) | `9000` | yes |
 
 The export of these values is in [DEVICE-CONFIG.md](DEVICE-CONFIG.md).
 
@@ -5207,7 +5231,7 @@ VLANs is routed, not "access in VLAN 1").
 | `rule-place-unreachable` | warning | a rule whose `ingress` (or `egress`) no binding of its filter group can hold, because every one names another place: it never matches (`ANY` never triggers it; a group by VLAN, port or everywhere is left out) | devices: `communication_matrix` (`ingress`, `egress`, `dir`, `filter-group`), `policy` (`zones`, `filter_groups`) |
 | `host-address-shared` | warning | one address with two host names or more, with the rules that use each; not the `aliases` of a host | `hosts`; devices: `communication_matrix`, `nat_rules` (`s-host`, `d-host` and the address beside them) |
 | `vlan1-in-use` | warning | on a switch configured with settings: an access port in VLAN 1, a trunk with native VLAN 1, or the management interface in VLAN 1 | interfaces: `vlans`, `native`, `vlan`; `settings.management.interface` |
-| `management-in-band` | info | a device configured with settings that uses VRFs, has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` | `settings.management`; `users` |
+| `management-in-band` | info | a device configured with settings that uses VRFs, has users or remote management (SSH, HTTP(S), Telnet) and no `management.vrf` (not an IDS/IPS or a Security gateway with a management interface) | `settings.management`; `users` |
 | `firewall-routing` | info | a firewall configured with settings that runs a routing protocol | devices: `protocols` |
 | `management-acl-outside` | warning | an input or control-plane row that admits management (SSH, Telnet, HTTP(S), SNMP, NETCONF) from a source outside `management.allowed_networks` | `communication_matrix`, `policy.filter_groups`; `settings.management.allowed_networks` |
 | `secure-off-not-stated` | info | on a device configured with settings: features whose hardened state is off (Telnet, HTTP, auxiliary port, CDP, proxy ARP, directed broadcasts, source routing, ICMP redirects and mask replies, accepting gratuitous ARP, trunk negotiation) that nobody states; the device's own default decides. One finding per device | `settings.management`, `settings.discovery`, `settings.security`, `settings.l2` |
