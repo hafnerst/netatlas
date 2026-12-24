@@ -2229,8 +2229,8 @@ others' values — and where it applies), who may run it, its badge, and its
 simulation. Nothing is enabled implicitly: a service is there when it is
 written, and its required fields are errors until they are. A device that
 may not run a service is told why ("a Layer 2 switch routes nothing: tick
-Supports Layer 3 first"); the Edit tab's **Add service…** lists those
-entries disabled with the same reason. A **built-in** function is its
+Supports Layer 3 first"); the Edit tab offers no switch for those, and a
+written one stands under **Not used by this device** with its **Remove**. A **built-in** function is its
 appliance's: always there and not removable (an access point's Wireless
 access, a load balancer's Load balancing, an IDS/IPS's Inspection, a VPN
 Gateway's VPN gateway, a Security gateway's Domain separation); where its
