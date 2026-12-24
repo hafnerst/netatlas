@@ -98,6 +98,8 @@ const fields = await page.eval(`[...document.querySelectorAll('#side-body input[
     assert.match(before, /inside: \[lan\]/);
     const said = await page.eval(`[...document.querySelectorAll('#side-body .issue-fix')].map((b) => b.getAttribute('aria-label') + ' | ' + b.parentElement.textContent)`);
     assert.ok(said.some((x) => /^Delete inside \| .*no longer used/.test(x)), said.join('\n'));
+    assert.equal(await page.eval(`[...document.querySelectorAll('#side-body .issue-fix')].filter((b) => b.closest('[data-cat="nat"]')).length`), 2, 'said once each, in NAT rules');
+    assert.equal(said.length, 2);
     await press(page, '#side-body .issue-fix[aria-label="Delete inside"]');
     await page.settle(100);
     const after = await text(page);
@@ -170,6 +172,13 @@ test('the ruleset editor: Add rule starts in the only filter group with its plac
   try {
     await page.eval(`void netatlas.openRulesetEditor('communication_matrix', 'r1'), true`);
     await waitFor(page, `document.querySelector('#modal[open] .rs-grid .rs-row')`, 'the editor');
+    await press(page, '#modal .rs-grid .rs-row .rs-cell');
+    await press(page, '#modal [data-rs="detail"]');
+    await waitFor(page, `document.getElementById('rs-d-filter-group')`, 'the sheet');
+    const places = await page.eval(`(() => { const f = document.getElementById('rs-d-filter-group'); f.value = 'from-lan'; f.dispatchEvent(new Event('change', {bubbles: true})); return ['ingress', 'egress'].map((x) => document.getElementById('rs-d-' + x).value).join(); })()`);
+    assert.equal(places, 'inside,outside', 'Edit row… shows what the group filled in');
+    await press(page, '#modal [data-rs="undo"]');
+    await page.settle(100);
     const rows = () => page.eval(`[...document.querySelectorAll('#modal .rs-grid .rs-row')].map((r) => { const at = (id) => { const c = [...document.querySelectorAll('#modal .rs-head .rs-hcell')].findIndex((h) => h.dataset.h === id) - 1; const x = r.querySelector('.rs-cell[data-c="' + c + '"]'); return x && x.firstChild ? x.firstChild.textContent : ''; }; return [at('filter-group'), at('ingress'), at('egress')].join(); })`);
     assert.equal((await rows()).length, 1);
     await press(page, '#modal [data-rs="insert"]');
