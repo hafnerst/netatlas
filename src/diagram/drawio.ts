@@ -19,7 +19,9 @@
  *    point where the drawing ends it (a port, a row, a box: port-accurate);
  *    its labels are edge labels;
  *  - the logical page has one layer per protocol, named as the Legend tab's
- *    protocol filter names it, so draw.io's layer panel works like the filter.
+ *    protocol filter names it, so draw.io's layer panel works like the filter;
+ *    the automatic connections (diagram/auto-lines.ts), when the scene draws
+ *    them, are on one layer of their own, "Automatic connections".
  *
  * Untrusted text: every model value is XML-escaped (attributes and text,
  * control characters XML 1.0 forbids are replaced), labels are plain text
@@ -486,6 +488,9 @@ function ownerDevice(ref: string): string | null {
 /** What a cable's or an interconnect's group holds besides its parts: its line, the arrowhead, the wide hit area, the invisible track. */
 const LINE_PARTS = ['cable-line', 'cable-arrow', 'ic-line', 'ic-arrow', 'hit', 'ic-track'];
 
+/** What an automatic connection's group holds (diagram/auto-lines.ts). */
+const AUTO_PARTS = ['hit', 'auto-line', 'auto-arrow', 'auto-node', 'auto-count'];
+
 const RANK = { group: 0, node: 1, row: 2, port: 3, deco: 4, text: 5, edge: 6, label: 7, doc: 8 };
 
 // ------------------------------------------------------------------- a page
@@ -913,6 +918,35 @@ class PageWriter {
     if (e) this.connect(e);
   }
 
+  /**
+   * An automatic connection (diagram/auto-lines.ts): dashed, in the accent colour, with its arrow at the server. A
+   * bundle is its node with the count and one edge per strand, each strand's arrow where the scene draws one.
+   */
+  private autoConnection(n: VNode): void {
+    const ref = n.attrs['data-ref'] || '';
+    const tips = n.children.filter((c) => hasClass(c, 'auto-arrow')).map((c) => pathPoints(c.attrs.d)[0]).filter((p) => !!p);
+    const node = n.children.find((c) => hasClass(c, 'auto-node'));
+    const r = node ? rectOf(node) : null;
+    let hub: Cell | undefined;
+    if (r) {
+      const count = n.children.find((c) => hasClass(c, 'auto-count'));
+      const ti = count ? textInfo(count) : null;
+      hub = this.vertex(`${ref}:node`, ref, r, `ellipse;html=0;resizable=0;fillColor=${C.pill};strokeColor=${C.accent};strokeWidth=1.4;align=center;verticalAlign=middle;spacing=0;fontSize=9;fontColor=${C.text};fontFamily=${FONT};`, ti ? ti.lines.join('') : '', RANK.node, this.dataOf(ref), this.layerOf.get('auto'));
+      this.terminals.push({ cell: hub, prio: 2 });
+      this.main.set(ref, hub);
+    }
+    const strands = n.children.filter((c) => hasClass(c, 'auto-line')).map((c) => pathPoints(c.attrs.d)).filter((pts) => pts.length >= 2);
+    for (const pts of strands) {
+      const ends = [pts[0], pts[pts.length - 1]];
+      const tip = tips.find((t) => ends.some((e) => Math.hypot(e.x - t.x, e.y - t.y) < 0.2));
+      // (a strand is named by the device it reaches, so its id doesn't depend on the order they are drawn in)
+      const far = ends.map((p) => this.terminalAt(p, hub ? hub.id : undefined)).find((c) => !!c);
+      const e = this.edge(hub ? `${ref}:strand:${far ? far.id : ''}` : ref, ref, pts, `strokeColor=${C.accent};strokeWidth=1.4;${dash('5 4')}endSize=5;startSize=5;`, 'auto', !hub, tip);
+      if (e) this.connect(e);
+    }
+    for (const c of n.children) if (c.tag !== 'title' && !AUTO_PARTS.some((k) => hasClass(c, k))) this.lost.add('a drawing on an automatic connection (' + (c.attrs['class'] || c.tag) + ')');
+  }
+
   // ---------------------------------------------------------------- the page
 
   build(): void {
@@ -929,6 +963,7 @@ class PageWriter {
       this.layer('main', 'Devices and networks', true);
       this.layer('members', 'Network memberships');
       this.layer('routes', 'Static routes (next hops)');
+      if (this.page.root.children.some((l) => l.attrs['class'] === 'layer-auto' && l.children.length > 0)) this.layer('auto', 'Automatic connections');
       // one layer per protocol, named as the Legend tab's protocol filter names it; by name (the legend's order follows the file's)
       const protos: Array<{ id: string; label: string }> = [];
       for (const s of legendOf(this.input.model, 'logical').sections) for (const i of s.items) if (i.protocol !== undefined) protos.push({ id: i.protocol, label: i.label });
@@ -946,10 +981,11 @@ class PageWriter {
         else if (name === 'nodes' || name === 'ports') nodes.push(n);
         else if (name === 'links') later.push(() => (hasClass(n, 'cable') ? this.cable(n) : hasClass(n, 'ic') ? this.interconnect(n) : this.lost.add('a line (' + (n.attrs['class'] || n.tag) + ')')));
         else if (name === 'relations') later.push(() => this.relation(n, layerOfRelation(n.attrs['data-ref'] || '')));
+        else if (name === 'auto') later.push(() => this.autoConnection(n));
         else if (name === 'members') later.push(() => this.simpleLine(n, 'members', C.member, 1.3));
         else if (name === 'next-hops') later.push(() => this.nextHop(n));
         else if (name === 'vwires') later.push(() => this.simpleLine(n, 'main', C.member, hasClass(n, 'vwire-uplink') || hasClass(n, 'vwire-passthrough') || hasClass(n, 'vwire-parent') ? 2 : 1.4));
-        else if (name === 'labels' || name === 'docs') {
+        else if (name === 'labels' || name === 'auto-labels' || name === 'docs') {
           /* after the edges */
         } else this.lost.add('a drawing (' + (n.attrs['class'] || n.tag) + ')');
       }
@@ -978,7 +1014,7 @@ class PageWriter {
     }
     for (const f of later) f();
     for (const layer of this.page.root.children) {
-      if (layer.attrs['class'] === 'layer-labels') for (const n of layer.children) this.label(n);
+      if (layer.attrs['class'] === 'layer-labels' || layer.attrs['class'] === 'layer-auto-labels') for (const n of layer.children) this.label(n);
     }
     this.docLinks();
     this.boxes();
@@ -1147,7 +1183,7 @@ class PageWriter {
       const box = n.children.find((c) => hasClass(c, 'pill-box'));
       const text = n.children.find((c) => hasClass(c, 'pill-text'));
       t = text ? textInfo(text) : null;
-      if (box) boxed = `labelBorderColor=${color(box.attrs.stroke, C.text)};labelBackgroundColor=${C.pill};spacing=3;`;
+      if (box) boxed = `labelBorderColor=${color(box.attrs.stroke, hasClass(n, 'auto-pill') ? C.accent : C.text)};labelBackgroundColor=${C.pill};spacing=3;`;
     } else if (hasClass(n, 'ic-role')) {
       const text = n.children.find((c) => c.tag === 'text');
       t = text ? textInfo(text, 'ic-role') : null;

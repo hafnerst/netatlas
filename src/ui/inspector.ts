@@ -73,6 +73,7 @@ import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
 import { VpnCardHost, vpnCard } from './vpn-card';
 import { CardState, renderConfigCard } from './settings-card';
+import { ServerLinksHost, askServerPlace, serverEntries, serverLinks } from './server-links';
 import { PortTile, PortsOp, PortsPreview, PortsState, focusPortsPanel, newPortsState, renderPortsPanel } from './ports-panel';
 import { BulkOp, groupPortPlan, planPortEdit, portNames } from '../model/bulk-ports';
 import { natSides } from '../model/nat-ways';
@@ -2255,6 +2256,26 @@ export class Editor {
     return out;
   }
 
+  /** What the server fields of a device need to say where each server is, and to add a missing one. */
+  private serverLinksHost(model: Model, device: string): ServerLinksHost {
+    return {
+      doc: this.d, model, device, readOnly: this.doc.readOnly,
+      add: (s) => {
+        void askServerPlace(this.d, model, s, this.host).then((at) => {
+          // (the model may have changed while the dialog was open: addServerFor checks everything again)
+          if (!at) return;
+          const run = (): void => {
+            const r = this.doc.addServerFor(at);
+            if ('problem' in r) this.host.toast(r.problem);
+            else this.host.changed(`Added server ${r.id} for ${s.address}.`);
+          };
+          if (this.host.guarded) this.host.guarded(run);
+          else run();
+        });
+      },
+    };
+  }
+
   /** The remembered tab and search of each Configuration card (per device or port), kept over redraws. */
   private cfgStates = new Map<string, CardState>();
 
@@ -2282,6 +2303,7 @@ export class Editor {
         const v = suggestManagementVrf(d, at ? String(at.value) : undefined);
         return v !== undefined ? { value: v } : undefined;
       },
+      servers: port ? undefined : (id, value) => serverLinks(this.serverLinksHost(model, d.id), id, serverEntries(value)),
       profiles: {
         kind: port ? 'port' : 'config',
         current: (port ? (d.interfaces.find((i) => i.id === port) || { profiles: undefined }).profiles : d.profiles) || [],
@@ -5665,7 +5687,10 @@ export class Editor {
     const doc = this.doc;
     const srvs = this.serviceAddrs('dns');
     const f = this.withHelpers(this.listField(base.concat('dns_servers'), 'DNS servers', 'device', '10.0.0.53', 'The DNS servers it asks (a DHCP client gets them from its lease as well).'), base.concat('dns_servers'), 'text', srvs.map((x) => ({ value: x.a, label: `${x.a} (${x.d})`, title: `The DNS server ${x.d}` })), 'DNS servers', doc.text(base.concat('id')) || '');
-    return this.group('Name resolution (DNS client)', [f], 'dnsclient');
+    const model = doc.result.model;
+    const dev = model ? model.index.devices.get(doc.text(base.concat('id')) || '') : undefined;
+    const links = model && dev && dev.dnsServers ? serverLinks(this.serverLinksHost(model, dev.id), 'dns_servers', dev.dnsServers.map((host) => ({ host }))) : null;
+    return this.group('Name resolution (DNS client)', [f, links], 'dnsclient');
   }
 
   /**
