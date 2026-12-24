@@ -37,7 +37,7 @@ test('A switch’s Layer 3 choice: the radios, no protocol list on a Layer 2 swi
       return { group: fld.querySelector('[role="radiogroup"]') ? document.getElementById(fld.querySelector('[role="radiogroup"]').getAttribute('aria-labelledby')).textContent : '',
         opts: radios.map((r) => r.value + '|' + r.closest('label').textContent.trim() + '|' + r.checked), helps: Array.from(fld.querySelectorAll('.help')).map((h) => h.textContent),
         title: document.querySelector('#side-body [data-group="routing"] > summary h4') ? document.querySelector('#side-body [data-group="routing"] > summary h4').textContent : '',
-        select: !!document.querySelector('#side-body select[data-t="enable-service"]'), chips: document.querySelectorAll('#side-body [data-act="enable-service"]').length }; })()`);
+        select: !!document.querySelector('#side-body [data-off-rows="protocols"]'), chips: document.querySelectorAll('#side-body [data-act="enable-service"]').length }; })()`);
     assert.equal(f.group, 'Switch');
     assert.deepEqual(f.opts, ['l2|Layer 2 (managed)|true', 'l3|Layer 3 (managed)|false', 'unmanaged|Unmanaged|false'], 'a Layer 2 switch by default');
     assert.deepEqual(f.helps, [], 'no explanation beside it');
@@ -71,7 +71,7 @@ test('A switch’s Layer 3 choice: the radios, no protocol list on a Layer 2 swi
     await page.click('#side-body input[data-act="switch-kind"][value="l3"]');
     await page.settle(200);
     assert.equal(await page.eval(`netatlas.session.model.index.devices.get('acc-sw').layer3`), true);
-    assert.ok(await page.eval(`Array.from(document.querySelector('#side-body select[data-t="enable-service"]').options).filter((o) => o.value && !o.disabled).length >= 10`));
+    assert.ok(await page.eval(`document.querySelectorAll('#side-body [data-off-rows="protocols"] [role="switch"]').length >= 10`));
     assert.equal(await page.eval(`netatlas.protocolTargetBlocked()`), '');
     // unticking it on a configured Layer 3 switch: the confirmation lists what goes; one undo brings it back
     await edit(page, 'device:core1');

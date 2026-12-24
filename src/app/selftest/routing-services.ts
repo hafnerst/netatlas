@@ -104,7 +104,7 @@ export async function routingServices(ctx: SelfTestContext): Promise<void> {
     check('the command palette has “Enable a protocol on the selected device…”', !!app.command('protocol.enable') && app.command('protocol.enable')!.state(app).enabled);
     app.runCommand('protocol.enable');
     await tick();
-    check('… which opens the Edit tab at the protocol choice', doc.activeElement === q('#side-body select[data-t="enable-service"]'));
+    check('… which opens the Edit tab at the first protocol that is off', !!doc.activeElement && doc.activeElement === q('#side-body [data-off-rows="protocols"] [role="switch"]'));
     app.select(null);
     md.markSaved();
   }

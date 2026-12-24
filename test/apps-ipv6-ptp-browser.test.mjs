@@ -55,7 +55,10 @@ for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1440, 900],
         { id: 'control', title: 'Local control · TCP listener · 8080', open: false },
         { id: 'sync', title: 'Cloud sync · TCP request/response · web/web', open: false },
       ]);
-      assert.equal(await page.eval(`document.querySelector('[data-svc-card="applications"] .svc-name').textContent`), 'Applications (2)');
+      assert.equal(await page.eval(`document.querySelector('[data-svc-card="applications"] .svc-name').textContent`), 'Applications (2) · Local control, Cloud sync');
+      // (the Applications box is a fold with a switch: opened first, by its summary so it stays open)
+      await click('[data-svc-card="applications"] > summary');
+      await page.settle(100);
       // opened: its basic fields, the profile's support note and a closed Advanced section
       await click('[data-svc-card="applications"] details.app-card[data-app="sync"] > summary');
       await page.settle(100);
