@@ -37,12 +37,15 @@ import { keepTrivia, sameSet, setKey } from './tree';
 import * as SD from './settings-doc';
 import * as HD from './hosts-doc';
 import * as SW from './switch-doc';
+import * as FD from './form-doc';
+import type { DeviceForm, FormFacts } from '../model/form-parts';
 import type { OtherRuleset } from '../model/host-draft';
 import type { HostCellChange, RuleHost } from '../model/host-list';
 import type { CustomRole, LocalUser, SettingValue } from '../model/settings-catalog';
-import { isGuest } from '../model/virtual';
+import { isGuest, isVm } from '../model/virtual';
 import { LogicalSide, SIDES, Side } from '../model/port-sides';
-import { DeviceLike, capabilities, layer3Option, deviceRoutingRole } from '../model/capabilities';
+import { DeviceLike, capabilities, layer3Option, deviceRoutingRole, unmanagedOption } from '../model/capabilities';
+import { serviceDef, serviceEligibility } from '../model/service-registry';
 import { kindsOf, modesOf, purposeDef, deviceTypeLabel, hasPurpose } from '../model/device-types';
 
 /** A model's layout input and its signature, built once per model (a model never changes once it is built). */
@@ -1066,11 +1069,37 @@ export class ModelDoc {
    * interface with addresses), its routed ports (they need VLANs then), the VRFs of the others, its tunnel interfaces and the routes
    * in other VRFs; as texts, in file order. `relations`: the relations at it
    * that need routing (OSPF, GRE …); they are not deleted (they belong to
-   * other devices too) and are reported until they are changed.
+   * other devices too) and are reported until they are changed. `kept`: the
+   * rulesets and settings it can't use then; they stay too (they are work),
+   * until they are removed under "Not used by this device".
+   *
+   * A VM that becomes a host again keeps its addresses, VRFs and tunnels: a
+   * host has them too.
    */
-  layer2Removal(devIndex: number): { removed: string[]; relations: string[] } {
+  layer2Removal(devIndex: number): { removed: string[]; relations: string[]; kept: string[] } {
     const plan = this.layer2Plan(devIndex);
-    return { removed: plan.map((x) => x.text), relations: this.layer3RelationsAt(devIndex) };
+    return { removed: plan.map((x) => x.text), relations: this.layer3RelationsAt(devIndex), kept: this.keptLeftovers(devIndex, { ...this.deviceLike(devIndex), layer3: undefined }, plan.map((x) => x.path)) };
+  }
+
+  /** What stays on a device that becomes `next` though it can't use it (its leftovers then), as lines; `gone`: the paths the change removes. */
+  private keptLeftovers(devIndex: number, next: DeviceLike, gone: Path[]): string[] {
+    const covered = (p: Path): boolean => gone.some((g) => g.length <= p.length && g.every((k, i) => p[i] === k));
+    return FD.leftoverEntries(this, devIndex, next)
+      .filter((x) => !x.paths.every(covered))
+      .map(FD.leftoverText);
+  }
+
+  /** The services a device has written that it can't run once it is `next`. */
+  private servicesGone(devIndex: number, next: DeviceLike): Array<{ path: Path; text: string }> {
+    const sp: Path = ['devices', devIndex, 'services'];
+    const b = this.get(sp);
+    const out: Array<{ path: Path; text: string }> = [];
+    if (b && b.kind === 'map')
+      b.entries.forEach((_e, k) => {
+        const def = serviceDef(k);
+        if (def && serviceEligibility(def, next) !== null) out.push({ path: sp.concat(k), text: `the ${def.label} service` });
+      });
+    return out;
   }
 
   /** The relations at a device whose protocol needs a Layer 3 device (routing, FHRP, BFD, LDP, PIM, tunnels, overlays), by id. */
@@ -1095,7 +1124,13 @@ export class ModelDoc {
     const block = this.get(dp.concat('protocols'));
     if (block && block.kind === 'map') block.entries.forEach((_e, k) => add(dp.concat('protocols', k), `protocol ${(this.servicesRegistry().get(k) || { label: k }).label}`));
     if (this.get(dp.concat('router_id'))) add(dp.concat('router_id'), `router_id: ${this.text(dp.concat('router_id')) || ''}`);
+    for (const x of this.servicesGone(devIndex, { ...this.deviceLike(devIndex), layer3: undefined })) add(x.path, x.text);
     const entries = this.interfaceEntries(devIndex);
+    if (!unmanagedOption(this.text(dp.concat('type')) || '')) {
+      // not a switch (a VM): a host keeps its addresses; only the protocols on its interfaces go
+      for (const e of entries) if (this.get(e.path.concat('protocols'))) add(e.path.concat('protocols'), `${e.id || '?'}: ${flowText(this.get(e.path.concat('protocols')) as YNode) || 'protocols'}`);
+      return out;
+    }
     const has = (p: Path, k: string): boolean => {
       const v = this.get(p.concat(k));
       return !!v && !(v.kind === 'seq' && !v.items.length);
@@ -1140,13 +1175,14 @@ export class ModelDoc {
 
   /**
    * A switch becomes a Layer 3 switch (`layer3: true`), or a Layer 2 switch
-   * again: then everything layer2Removal lists goes with it. One undo step.
+   * again (a VM: a virtual router or firewall, or a host again): then everything layer2Removal lists goes with it. One undo step.
    */
   setLayer3(devIndex: number, on: boolean): void {
     const dp: Path = ['devices', devIndex];
-    const id = this.text(dp.concat('id')) || 'the switch';
+    const id = this.text(dp.concat('id')) || 'the device';
+    const sw = unmanagedOption(this.text(dp.concat('type')) || '');
     if (on) {
-      this.change(`Make ${id} a Layer 3 switch`, () => this.setAt(dp.concat('layer3'), boolNode(true), this.orderFor(dp)));
+      this.change(`Make ${id} ${sw ? 'a Layer 3 switch' : 'a virtual router or firewall'}`, () => this.setAt(dp.concat('layer3'), boolNode(true), this.orderFor(dp)));
       return;
     }
     const plan = this.layer2Plan(devIndex);
@@ -1160,13 +1196,13 @@ export class ModelDoc {
       return b.length - a.length;
     };
     plan.sort((a, b) => cmpPath(a.path, b.path) || b.order - a.order);
-    this.change(`Make ${id} a Layer 2 switch`, () => {
+    this.change(`Make ${id} ${sw ? 'a Layer 2 switch' : 'a host'}`, () => {
       for (const x of plan) this.removeAt(x.path);
       for (const e of this.interfaceEntries(devIndex)) {
         const ib = this.get(e.path.concat('ip'));
         if (ib && ib.kind === 'seq' && !ib.items.length) this.removeAt(e.path.concat('ip'));
       }
-      for (const k of ['protocols', 'routes', 'logical_interfaces']) {
+      for (const k of ['protocols', 'services', 'routes', 'logical_interfaces']) {
         const b = this.get(dp.concat(k));
         if (b && ((b.kind === 'map' && b.entries.size === 0) || (b.kind === 'seq' && !b.items.length))) this.removeAt(dp.concat(k));
       }
@@ -1277,6 +1313,25 @@ export class ModelDoc {
     });
   }
 
+  // ------------------------------------------------------------ the Edit form of a device (editor/form-doc.ts, model/form-parts.ts)
+
+  /** What is written on a device, as far as its form depends on it. */
+  formFacts(devIndex: number): FormFacts {
+    return FD.formFacts(this, devIndex);
+  }
+  /** Which parts a device's form shows, with their titles, its services and what its file has that it can't use. */
+  deviceForm(devIndex: number): DeviceForm {
+    return FD.formOf(this, devIndex);
+  }
+  /** What a device's file has that the device can't use, with its size and its paths ("Not used by this device"). */
+  leftovers(devIndex: number): FD.LeftoverEntry[] {
+    return FD.leftoverEntries(this, devIndex);
+  }
+  /** Remove one of `leftovers` by its id, wherever it is written (one undo step); false: there is none. */
+  removeLeftover(devIndex: number, id: string): boolean {
+    return FD.removeLeftover(this, devIndex, id);
+  }
+
   // ------------------------------------------------------------ a switch's kind, features and snooping (editor/switch-doc.ts)
 
   /** What a switch is as written: Layer 2, Layer 3 or unmanaged; null: the device is no switch. */
@@ -1284,7 +1339,7 @@ export class ModelDoc {
     return SW.switchKind(this, devIndex);
   }
   /** What changing a switch's kind takes away, in words (nothing: change it without asking), and the relations that stay and are then reported. */
-  switchKindPlan(devIndex: number, kind: SW.SwitchKind): { removed: string[]; relations: string[] } {
+  switchKindPlan(devIndex: number, kind: SW.SwitchKind): { removed: string[]; relations: string[]; kept: string[] } {
     return SW.switchKindPlan(this, devIndex, kind);
   }
   /** Make a switch Layer 2, Layer 3 or unmanaged, with what switchKindPlan lists (one undo step). */
@@ -1414,6 +1469,16 @@ export class ModelDoc {
       }
       this.ensureMap(path.slice(0, -1), this.orderFor(path.slice(0, -2)));
       this.setAt(path, boolNode(value === 'true'), this.orderFor(path.slice(0, -1)));
+    });
+  }
+
+  /** Where a Wi-Fi network is bridged to: a VLAN ID, or "untagged" (the uplink's untagged VLAN): the other key goes in the same step; '' removes both. */
+  setWifiVlan(netPath: Path, text: string): void {
+    const untagged = /^untagged$/i.test(text);
+    this.change(text ? 'Set the VLAN of the Wi-Fi network' : 'Remove the VLAN of the Wi-Fi network', () => {
+      this.removeAt(netPath.concat(untagged || !text ? 'vlan' : 'untagged'));
+      if (!text) this.removeAt(netPath.concat('untagged'));
+      else this.setAt(netPath.concat(untagged ? 'untagged' : 'vlan'), untagged ? boolNode(true) : autoNode(text), this.orderFor(netPath));
     });
   }
 
@@ -1553,7 +1618,8 @@ export class ModelDoc {
    * Assign VLANs to ports… : write the same VLANs (and native VLAN, or none)
    * on several ports of a device at once, one undo step. `ports` are ids of
    * the device's interfaces; those it doesn't have are returned, and then
-   * nothing is written.
+   * nothing is written. An opaque port has no network stack: it is left out
+   * (and counted in neither).
    */
   assignPortVlans(devIndex: number, ports: string[], text: string, native: string): { missing: string[]; done: number } {
     const entries = this.interfaceEntries(devIndex);
@@ -1561,8 +1627,8 @@ export class ModelDoc {
     const missing: string[] = [];
     for (const id of ports) {
       const e = entries.find((x) => x.id === id);
-      if (e) paths.push(e.path);
-      else missing.push(id);
+      if (!e) missing.push(id);
+      else if (this.text(e.path.concat('stack')) !== 'opaque') paths.push(e.path);
     }
     if (missing.length || !paths.length) return { missing, done: 0 };
     this.change(`Assign VLANs to ${paths.length} port${paths.length === 1 ? '' : 's'}`, () => {
@@ -1707,7 +1773,8 @@ export class ModelDoc {
    * implementation takes away, before it is done: the values the device
    * could no longer have (removed with the change, listed for the
    * confirmation) and what stays but is then reported (its guests, the
-   * relations that need routing). Nothing more permissive is put in their
+   * relations that need routing, and its rulesets and settings: they are
+   * work, so they go only by "Not used by this device" › Remove). Nothing more permissive is put in their
    * place, and nothing new is chosen: a VPN gateway's VPN, a Separation
    * gateway's policy or a System's purpose are left to be filled in.
    */
@@ -1738,6 +1805,7 @@ export class ModelDoc {
         gone(dp.concat('icon'), `icon: ${shown(dp.concat('icon'))} (a System's)`);
       }
       if (!layer3Option(next.type)) gone(dp.concat('layer3'), 'Supports Layer 3');
+      if (!unmanagedOption(next.type)) gone(dp.concat('unmanaged'), 'Unmanaged (a switch’s)');
     }
     if (key === 'purpose' && this.text(dp.concat('icon')) && !purposeDef(value)?.icons.some((x) => x.id === this.text(dp.concat('icon')))) gone(dp.concat('icon'), `icon: ${shown(dp.concat('icon'))} (not an icon of this purpose)`);
     // the built-in functions: a VPN gateway's VPN, a Security gateway's policy
@@ -1758,6 +1826,7 @@ export class ModelDoc {
       gone(dp.concat('services', 'dhcp'), 'the DHCP server');
       gone(dp.concat('services', 'dns'), 'the DNS server');
     }
+    for (const x of this.servicesGone(devIndex, next)) if (!removed.some((y) => y.path.join('/') === x.path.join('/'))) removed.push(x);
     // routing, pairs and management, by what it can do
     if (!c.routingProtocols) {
       const block = this.get(dp.concat('protocols'));
@@ -1776,6 +1845,7 @@ export class ModelDoc {
     const id = this.text(dp.concat('id')) || '';
     if (now.canHostGuests.vms || now.canHostGuests.containers) for (const g of this.guestsOfHost(id)) if (!(capabilities({ type: g.type }).canBeGuest === 'vm' ? c.canHostGuests.vms : c.canHostGuests.containers)) kept.push(`guest ${g.id} (it runs on ${id})`);
     if (now.l3Forward && !c.l3Forward) for (const r of this.layer3RelationsAt(devIndex)) kept.push(`relation ${r}`);
+    for (const x of this.keptLeftovers(devIndex, next, removed.map((y) => y.path))) kept.push(x);
     // (nested removals are covered by their parent)
     const out = removed.filter((x) => !removed.some((y) => y !== x && y.path.length < x.path.length && y.path.every((k, i) => x.path[i] === k)));
     return { removed: out, kept };
@@ -1821,17 +1891,33 @@ export class ModelDoc {
 
   /**
    * What removing a service of a device takes with it, as lines for the
-   * confirmation: its values (and, for Wireless access, the connections
-   * that name its networks: they stay and are then reported).
+   * confirmation: its values (a list of scopes or zones by its number) and
+   * what names it and stays, reported from then on: Wireless access, the
+   * connections of its networks; a Wireless controller, its access points;
+   * the Hypervisor and the Container engine, their guests. Both empty: there
+   * is nothing to ask about.
    */
   appServiceRemoval(devIndex: number, id: string): { values: string[]; kept: string[] } {
     const sp: Path = ['devices', devIndex, 'services', id];
     const n = this.get(sp);
     const values: string[] = [];
-    if (n && n.kind === 'map') n.entries.forEach((e, k) => values.push(`${k}: ${flowText(e.value) || scalarText(e.value) || '…'}`));
+    const ONE: { [k: string]: string } = { scopes: 'DHCP scope', zones: 'DNS zone', networks: id === 'wireless' ? 'Wi-Fi network' : 'container network', vswitches: 'virtual switch' };
+    if (n && n.kind === 'map')
+      n.entries.forEach((e, k) => {
+        const list = e.value.kind === 'seq' && ONE[k] ? e.value.items : null;
+        if (list && !list.length) return;
+        if (list) values.push(`${list.length} ${ONE[k]}${list.length === 1 ? '' : ONE[k].slice(-2) === 'ch' ? 'es' : 's'}`);
+        else values.push(`${k}: ${flowText(e.value) || scalarText(e.value) || '…'}`);
+      });
+    else if (n && n.kind === 'seq' && n.items.length) values.push(id === 'applications' ? `${n.items.length} application${n.items.length === 1 ? '' : 's'}` : `${n.items.length} ${n.items.length === 1 ? 'entry' : 'entries'}`);
     const kept: string[] = [];
     const model = this.result.model;
     const dev = this.text(['devices', devIndex, 'id']);
+    if (dev && id === 'wireless_controller') this.entities('device').forEach((d) => {
+      if (this.text(['devices', d.index, 'services', 'wireless', 'controller']) === dev) kept.push(`access point ${d.id || '?'} (it names ${dev} as its controller)`);
+    });
+    if (dev && (id === 'hypervisor' || id === 'container_engine'))
+      for (const g of this.guestsOfHost(dev)) if (capabilities({ type: g.type }).canBeGuest === (id === 'hypervisor' ? 'vm' : 'container')) kept.push(`guest ${g.id} (${isVm(g) ? 'VM' : 'container'}), which runs on ${dev}`);
     if (id === 'wireless' && model && dev) {
       const d = model.index.devices.get(dev);
       const nets = d && d.wireless ? d.wireless.networks.map((x) => x.id) : [];
@@ -3821,6 +3907,11 @@ export class ModelDoc {
   /** Add a physical interface to a device; returns its index in the `interfaces` list. */
   addInterface(devIndex: number, fields: Array<[string, YNode]> = [], base = 'eth0'): number {
     return this.change('Add interface', () => this.newIface(devIndex, 'interfaces', fields, base));
+  }
+
+  /** Add an opaque port (no network stack) to a device; returns its index in the `interfaces` list. */
+  addOpaquePort(devIndex: number): number {
+    return this.addInterface(devIndex, [['stack', strNode('opaque')]], 'p1');
   }
 
   /**

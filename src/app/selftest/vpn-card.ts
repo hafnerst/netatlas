@@ -19,8 +19,10 @@ export async function vpnCardSection(ctx: SelfTestContext): Promise<void> {
   app.select('device:edge1');
   await tick(30);
   const before = app.exportText();
-  const off = inCard('[role="switch"]');
-  check('a router has the VPN in its Services: a switch, off, and nothing else', !!off && off.getAttribute('aria-checked') === 'false' && !inCard('select') && /Not in the configuration/.test((q('#side-body [data-group="vpn"]') as HTMLElement).textContent || ''), off ? off.outerHTML.slice(0, 120) : 'no switch');
+  // (off, it is an Off line like the other services; on, its own card)
+  const offLine = (): HTMLElement | null => q('#side-body [data-off-rows="services"] [data-off="vpn"] [role="switch"]');
+  const off = offLine();
+  check('a router has the VPN in its Services: a switch, off, and nothing else', !!off && off.getAttribute('aria-checked') === 'false' && !q('#side-body [data-group="vpn"]'), off ? off.outerHTML.slice(0, 120) : 'no switch');
   if (!off) return;
   off.click();
   await tick(30);
@@ -52,5 +54,5 @@ export async function vpnCardSection(ctx: SelfTestContext): Promise<void> {
   let n = 0;
   while (app.exportText() !== before && n++ < 20) app.undo();
   await tick(30);
-  check('Undo takes every step back, byte for byte, and the switch is off again', app.exportText() === before && (inCard('[role="switch"]') as HTMLElement).getAttribute('aria-checked') === 'false', `${n} steps`);
+  check('Undo takes every step back, byte for byte, and the switch is off again', app.exportText() === before && !!offLine() && offLine()!.getAttribute('aria-checked') === 'false' && !q('#side-body [data-group="vpn"]'), `${n} steps`);
 }

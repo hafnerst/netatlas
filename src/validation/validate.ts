@@ -5,7 +5,7 @@ import { CATEGORIES, Category, DIRECTIONS, DUPLEXES, Duplex, Device, Direction, 
 import { CLASS_ROLES, CLASS_TEXT, IC_ACCESS, IC_CLASSES, IC_DATA, IC_ROLES, IC_TOPOLOGIES, opaqueIndex, receives, sends } from '../model/interconnect';
 import { dnsNameKey, dnsNameProblem } from '../model/dns';
 import { BUILTIN_SERVICES, PARAM_SCOPES, PARAM_TYPES, ParamDef, ParamScope, ParamType, ROUTER_ID_KEY, RouterIdUse, ServiceDef, ServiceRegistry, builtinServices, paramProblem, paramsAt, routerIdAddress, usesRouterId } from '../model/services';
-import { DEVICE_TYPE_IDS, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint } from '../model/device-types';
+import { DEVICE_TYPE_IDS, deviceTypeInText, deviceTypeLabel, isDeviceType, NO_DEVICE_TYPE, deviceTypeLine, typeHint, withArticle } from '../model/device-types';
 import { ROUTE_DEVICE_TYPES, ROUTING_PROTOCOL_TYPES, capabilities, deviceRoutingRole, isLayer2Switch, layer3Option, relationNeedsLayer3, unmanagedOption } from '../model/capabilities';
 import { DeviceModelNodes, checkDeviceModel, readApplianceFunctions, readDeviceModel } from './device-model';
 import { COLOR_RE, DEFAULT_STYLE, builtinProtocols, lookupProtocol, normalizeProtocol, protocolBase } from '../model/protocols';
@@ -365,14 +365,14 @@ function build(root: YNode | null, c: Ctx): Model | null {
     const layer3 = r.bool(l3Node, dpath + '.layer3');
     const l3Type = layer3Option(dtype);
     if (layer3 !== undefined && !l3Type) {
-      c.error(l3Node as YNode, dpath + '.layer3', `layer3 is for switches and VMs (a switch or a VM routes with layer3: true); "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dtype) || dtype}`}, whose layer follows from its type`);
+      c.error(l3Node as YNode, dpath + '.layer3', `layer3 is for switches and VMs (a switch or a VM routes with layer3: true); "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeLabel(dtype) || dtype)}, whose layer follows from its type`);
     }
     // unmanaged: a switch without an IP stack, configuration or VLANs (a VLAN-unaware learning bridge); never with layer3
     const umNode = get(m, 'unmanaged');
     const unmanagedV = r.bool(umNode, dpath + '.unmanaged');
     const unmanaged = unmanagedV === true && unmanagedOption(dtype);
     if (unmanagedV !== undefined && !unmanagedOption(dtype)) {
-      c.error(umNode as YNode, dpath + '.unmanaged', `unmanaged is for switches; "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dtype) || dtype}`}: delete "unmanaged"`);
+      c.error(umNode as YNode, dpath + '.unmanaged', `unmanaged is for switches; "${id}" is ${dtype === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeLabel(dtype) || dtype)}: delete "unmanaged"`);
     }
     if (unmanaged && layer3 === true) {
       c.error(l3Node as YNode, dpath + '.layer3', `"${id}" is an unmanaged switch: it routes nothing — delete "layer3" or "unmanaged"`);
@@ -428,7 +428,7 @@ function build(root: YNode | null, c: Ctx): Model | null {
       if (isLayer2Switch(dev)) {
         c.error(protoNode as YNode, dpath + '.protocols', `"${id}" is a Layer 2 switch: it runs no routing protocols (set layer3: true to make it a Layer 3 switch)`);
       } else if (!capabilities(dev).routingProtocols) {
-        const what = dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dev.type) || dev.type} (${dev.type}${dev.mode ? ', ' + dev.mode : ''}${dev.purpose ? ', ' + dev.purpose : ''})`;
+        const what = dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `${withArticle(deviceTypeLabel(dev.type) || dev.type)} (${dev.type}${dev.mode ? ', ' + dev.mode : ''}${dev.purpose ? ', ' + dev.purpose : ''})`;
         c.error(protoNode as YNode, dpath + '.protocols', `"${id}" is ${what}: only Layer 3+ devices (${ROUTING_PROTOCOL_TYPES.join(', ')}; a switch or VM with layer3: true; a System that is a Layer 3 forwarder) run routing protocols`);
       } else dev.services = readServices(r, c, protoNode as YNode, dpath + '.protocols', services, 'device', id, svcRids);
     }
@@ -1537,7 +1537,7 @@ function readPortVlans(r: Reader, c: Ctx, im: YMap, ipath: string, iface: Interf
   const routed = r.bool(rn, ipath + '.routed');
   if (routed === true) {
     if (!capabilities(dev).switchFeatures) {
-      const why = deviceRoutingRole(dev) === 'router' ? `a ${deviceTypeLabel(dev.type) || dev.type}'s port without VLANs is routed anyway — delete "routed"` : `a ${dev.type === NO_DEVICE_TYPE ? 'device without a type' : (deviceTypeLabel(dev.type) || dev.type).toLowerCase()} routes nothing`;
+      const why = deviceRoutingRole(dev) === 'router' ? `${withArticle(deviceTypeLabel(dev.type) || dev.type)}'s port without VLANs is routed anyway — delete "routed"` : `${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeInText(dev.type))} routes nothing`;
       c.error(rn as YNode, ipath + '.routed', `"routed" is a Layer 3 switch's setting for a port: ${why}`);
     } else if (!dev.layer3) {
       c.error(rn as YNode, ipath + '.routed', `"${dev.id}" is a Layer 2 switch: its ports are switch ports (they need VLANs); set layer3: true on it to make a routed port`);
@@ -2149,7 +2149,7 @@ function readOpaqueTransit(r: Reader, c: Ctx, m: YMap, dpath: string, dev: Devic
   const node = get(m, 'opaque_transit');
   if (isNull(node)) return [];
   if (!capabilities(dev).opaqueTransit) {
-    c.error(node as YNode, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub) or an equipment device (a PDU, a breakout box); "${dev.id}" is ${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(dev.type) || dev.type}`}`);
+    c.error(node as YNode, dpath + '.opaque_transit', `opaque_transit is for a System (a fabric switch module, an active hub) or an equipment device (a PDU, a breakout box); "${dev.id}" is ${dev.type === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeLabel(dev.type) || dev.type)}`);
     return [];
   }
   const own = new Set(dev.opaquePorts.map((p) => p.id));

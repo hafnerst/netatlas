@@ -51,7 +51,7 @@ import { PolicyFlow, PolicyUnknown, filtersBridged, policyDecision, policyKind, 
 import { dnatFor, natOf, snatFor } from './nat';
 import type { Verdict } from './result';
 import { decide, decideBreak, profileAt, rulesBetween, ruleServiceText, ruleText, domainOf } from './separation';
-import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE } from '../model/device-types';
+import { deviceTypeInText, deviceTypeLine, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
 import {
   Connected,
   Decision,
@@ -513,7 +513,7 @@ function walk(w: Walk, at: At, before: Hop[], seen: Set<string>): Path[] {
     }
     if (caps.securityGateway) return stop('denied', `${at.device} transfers nothing: its Domain separation has no implementation chosen`);
     const what = d.type === 'generic' ? 'device without a type' : isLayer2Switch(d) ? 'Layer 2 switch' : deviceTypeLine(d);
-    return stop('not-forwarding', `${at.device} is a ${what} and does not forward traffic for others`);
+    return stop('not-forwarding', `${at.device} is ${withArticle(what)} and does not forward traffic for others`);
   }
   if (decision.kind === 'blackhole') {
     const e = decision.entries[0];

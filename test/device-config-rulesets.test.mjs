@@ -217,3 +217,31 @@ test('docs/DEVICE-CONFIG.md: the field tables are the contract’s, and the two 
   assert.ok(doc.includes(fence(W.deviceConfigYaml(cfg(EDGE, 'edge1').config))), 'the router example is current');
   assert.ok(doc.includes(fence(W.deviceConfigYaml(cfg(SWITCH(), 'acc1').config))), 'the switch example is current');
 });
+
+test('a security function that says nothing is named in not_represented: separation without rules, Inspection without a block list, a firewall without a policy', () => {
+  const head = 'netatlas: 1\ntitle: t\ndevices:\n';
+  const gap = (text, id) => {
+    // (built without the model's own errors: a gateway without its separation has one, which blocks the export by itself)
+    const r = DC.buildDeviceConfig(validate.loadModel(head + text).model, id);
+    assert.deepEqual(r.blockers, [], JSON.stringify(r.blockers));
+    const written = plain(r).not_represented || [];
+    assert.deepEqual(written, r.notRepresented, 'the document says it, not only the dialog');
+    return written.filter((x) => ['services.separation', 'services.inspection', 'policy'].includes(x.what)).map((x) => `${x.what}: ${x.why}`);
+  };
+  const sg = (sep) => `  - id: sg\n    type: security_gateway\n${sep}    interfaces: [r, b]\n`;
+  assert.match(gap(sg(''), 'sg')[0], /^services\.separation: .*no implementation chosen: it transfers nothing/);
+  assert.match(gap(sg('    services:\n      separation:\n        implementation: filtering_router\n        domains:\n          - {name: Red, interfaces: [r]}\n          - {name: Black, interfaces: [b]}\n'), 'sg')[0], /^services\.separation: .*no transfer rules: it transfers nothing/);
+  const ips = (mode, more = '') => `  - id: ips\n    type: ids_ips\n    mode: ${mode}\n${more}    interfaces: [n, s]\n`;
+  assert.match(gap(ips('inline', '    port_pairs:\n      - {a: n, b: s}\n'), 'ips')[0], /^services\.inspection: .*nothing to block: it passes everything/);
+  assert.match(gap(ips('passive'), 'ips')[0], /^services\.inspection: .*nothing to alert on/);
+  assert.match(gap(ips('passive', '    services: {inspection: {block: [none]}}\n'), 'ips')[0], /^services\.inspection: /, 'an empty list written as none');
+  const fw = (pol) => `  - id: fw\n    type: firewall\n${pol}    interfaces: [a, b]\n`;
+  assert.match(gap(fw(''), 'fw')[0], /^policy: the firewall has no policy/);
+  assert.deepEqual(gap(fw('    policy: {enabled: true, default_action: deny}\n'), 'fw'), [], 'a stated policy is in the document itself');
+  // a router and a switch filter nothing unless asked: no line
+  assert.deepEqual(gap('  - {id: r, type: router, interfaces: [a]}\n', 'r'), []);
+  // off: written as off, and it needs no default action
+  const off = DC.buildDeviceConfig(validate.loadModel(head + fw('    policy: {enabled: false}\n')).model, 'fw');
+  assert.deepEqual(off.blockers, []);
+  assert.deepEqual(plain(off).policy, { enabled: false });
+});

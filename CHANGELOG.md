@@ -263,6 +263,32 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- **The Edit form of every device type** follows the router and switch form.
+  The categories follow the device, and its main function comes second:
+  Firewall policy, Inspection, VPN, Domain separation, Wi-Fi networks,
+  Load balancing, or Transit on a cloud. A built-in function shows a
+  "Built in" chip and no switch. Ports show only the fields they can use,
+  unless a value is written.
+- **Services and routing protocols are switches**, on routers and switches
+  too: the ones in use first, then an Off line for every other one the
+  device can run (more than six are folded). What a device can't run is not
+  listed. Turning one off asks first when values would go.
+- **Devices that don't route** (servers, endpoints, access points, VMs as
+  hosts …) have *Management* with a default gateway and static routes only,
+  and no routing protocols.
+- **Not used by this device** lists the values a device can't use, each
+  with Remove. Changing a device's type, mode or purpose says which values
+  stay.
+- A VM is a host or a virtual router or firewall, in one choice. A
+  firewall's policy says "Off: passes everything" or "Not stated: filtering
+  not evaluated". A transparent firewall shows no Layer 3 settings and no
+  addresses on its data ports unless they are written. Equipment shows its
+  network and opaque ports apart, adds an opaque port in one step, and says
+  what passes between them under Transit.
+- A load balancer's virtual address and Source NAT are marked as not
+  simulated. The device export names missing domain separation, inspection
+  or firewall policy in `not_represented`.
+
 - **NAT works out its interfaces from its rows.** A SNAT row translates on
   the way out of the interface whose network holds its `translation-ip`, a
   DNAT row on the way in through the interface whose network holds its
@@ -359,6 +385,14 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
   still applies where no setting is written.
 
 ### Fixed
+
+- *Assign VLANs to ports…* no longer offers opaque ports.
+- A policy that is switched off no longer needs a default action (it blocked
+  the device export).
+- NTP without a stratum or an upstream server gives one message, not two.
+- Turning a Wireless controller off asks first and lists the access points
+  that name it. A VM changed from router to host keeps its addresses.
+- Messages say "an IDS/IPS" and "an Access point".
 
 - An unapplied edit in the ruleset editor no longer disables *Add from the
   model*.

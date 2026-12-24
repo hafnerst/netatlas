@@ -285,7 +285,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       await tick();
       const why: string[] = [];
       const side = (q('#side-body') as HTMLElement).getBoundingClientRect();
-      const els = doc.querySelectorAll('#side-body .svc-card, #side-body button.chip, #side-body select[data-t="enable-service"], #side-body [data-group="protocols"] input');
+      const els = doc.querySelectorAll('#side-body .svc-card, #side-body button.chip, #side-body [data-off-rows="protocols"] [role="switch"], #side-body [data-group="protocols"] input');
       if (els.length < 4) why.push(`the Protocols section shows ${els.length} parts`);
       for (let i = 0; i < els.length; i++) {
         const r = els[i].getBoundingClientRect();
@@ -372,7 +372,7 @@ export async function runViewportCheck(app: App, doc: Document): Promise<Check[]
       else hw2.push('no virtual switch card');
       await tick();
       const side4 = (q('#side-body') as HTMLElement).getBoundingClientRect();
-      const hparts = doc.querySelectorAll('#side-body select[data-t="add-service"], #side-body [data-act="netsvc-off"], #side-body details[data-svc-card] summary, #side-body details[data-vswitch] input, #side-body details[data-vswitch] select, #side-body button[data-act="add-guest"], #side-body [data-derived^="guests-"] button');
+      const hparts = doc.querySelectorAll('#side-body [data-off-rows="services"] [role="switch"], #side-body [data-act="netsvc-off"], #side-body details[data-svc-card] summary, #side-body details[data-vswitch] input, #side-body details[data-vswitch] select, #side-body button[data-act="add-guest"], #side-body [data-derived^="guests-"] button');
       if (hparts.length < 8) hw2.push(`the Hypervisor's configuration shows ${hparts.length} parts`);
       for (let i = 0; i < hparts.length; i++) {
         const r = hparts[i].getBoundingClientRect();

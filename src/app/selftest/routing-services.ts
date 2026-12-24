@@ -26,8 +26,8 @@ export async function routingServices(ctx: SelfTestContext): Promise<void> {
     // the same in the Problems tab
     check('… and the Problems tab reports it (protocol-not-enabled); static routes need no protocol, so nothing asks to enable static routing', md.findings.some((f) => f.check === 'protocol-not-enabled' && /r3 is an endpoint of OSPF ospf-13/.test(f.message)) && !md.findings.some((f) => /static routing/i.test(f.message)));
     check(
-      'Enable a protocol… offers no static routing (routes are configured in the Routes section)',
-      Array.from(doc.querySelectorAll('#side-body select[data-t="enable-service"] option')).every((o) => (o as HTMLOptionElement).value !== 'static' && !/static/i.test(o.textContent || '')),
+      'the protocol switches offer no static routing (routes are configured in the Routes section)',
+      doc.querySelectorAll('#side-body [data-off-rows="protocols"] [data-off]').length > 0 && !q('#side-body [data-off-rows="protocols"] [data-off="static"]'),
     );
     chips[0].focus();
     chips[0].click();
@@ -40,12 +40,12 @@ export async function routingServices(ctx: SelfTestContext): Promise<void> {
     );
     await setField(`#side-body [data-p='["devices",2,"router_id"]']`, '10.255.0.3');
     check('the router ID filled in: the error is gone', !md.errors.length && /router_id: 10\.255\.0\.3/.test(app.exportText()) && !/OSPF needs a router ID/.test(err()), err());
-    // enabling from the keyboard: the "Enable a protocol" choice
-    const pick = q('#side-body select[data-t="enable-service"]') as HTMLSelectElement;
-    check('“Enable a protocol” is a labelled choice of the protocols not enabled yet', !!pick && pick.getAttribute('aria-label') === 'Enable a protocol on r3' && Array.from(pick.options).some((o) => o.value === 'isis') && !Array.from(pick.options).some((o) => o.value === 'ospf' || o.value === 'bgp'));
-    pick.focus();
-    pick.value = 'isis';
-    pick.dispatchEvent(new Event('change', { bubbles: true }));
+    // enabling from the keyboard: the protocol's own switch
+    const off = (id: string): HTMLButtonElement | null => q(`#side-body [data-off-rows="protocols"] [data-off="${id}"] [role="switch"]`) as HTMLButtonElement | null;
+    const pick = off('isis');
+    check('each protocol not enabled yet has a labelled switch at Off', !!pick && pick.tagName === 'BUTTON' && pick.getAttribute('aria-label') === 'IS-IS on r3: off' && pick.getAttribute('aria-checked') === 'false' && !off('ospf'));
+    pick!.focus();
+    pick!.click();
     await tick();
     check('IS-IS enabled: its NET is required (an error at its field); its level offers level-2', md.errors.some((e) => /IS-IS needs net \(system ID\) \(net\)|IS-IS needs/.test(e.message)) && !!q(`#side-body [data-svc="isis"] [data-p='["devices",2,"protocols","isis","net"]']`) && !!q(`#side-body [data-svc="isis"] select[data-p='["devices",2,"protocols","isis","level"]']`));
     md.undo();
@@ -104,7 +104,7 @@ export async function routingServices(ctx: SelfTestContext): Promise<void> {
     check('the command palette has “Enable a protocol on the selected device…”', !!app.command('protocol.enable') && app.command('protocol.enable')!.state(app).enabled);
     app.runCommand('protocol.enable');
     await tick();
-    check('… which opens the Edit tab at the protocol choice', doc.activeElement === q('#side-body select[data-t="enable-service"]'));
+    check('… which opens the Edit tab at the first protocol that is off', !!doc.activeElement && doc.activeElement === q('#side-body [data-off-rows="protocols"] [role="switch"]'));
     app.select(null);
     md.markSaved();
   }

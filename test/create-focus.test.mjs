@@ -242,10 +242,11 @@ test('addresses, protocols, interface groups, attributes, endpoints, members and
     ready(s, 'attribute');
     assert.match(s.p, /"attrs","rack-unit"\]$/);
     assert.match(s.toast, /^Attribute “rack-unit” added — enter its value\.$/);
-    // a protocol from Enable a protocol… (a choice): its card is focused
+    // a protocol's switch turned on: its card is focused
     await open(page, 'enterprise-wan.yaml', 'device:isp2-pe');
-    await page.eval(`(() => { const sel = document.querySelector('#side-body select[data-t="enable-service"]'); sel.scrollIntoView({ block: 'nearest' }); sel.focus(); sel.value = 'ospf'; sel.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await page.settle(150);
+    await page.eval(`(() => { const b = document.querySelector('#side-body [data-off="ospf"] [role="switch"]'); for (let d = b.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; return true; })()`);
+    await page.settle(100);
+    await press(page, '#side-body [data-off="ospf"] [role="switch"]');
     s = await page.eval(STATE);
     assert.equal(s.inSide, true);
     assert.equal(s.inView, true, 'the protocol is in view');

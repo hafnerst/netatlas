@@ -257,7 +257,8 @@ export function checkNetPolicies(c: Ctx, model: Model, nodes: PolicyNodes[]): vo
         const fits = g.kind === 'input' || g.kind === 'control-plane' ? true : g.kind === 'global' || g.kind === 'vlan' || g.kind === 'port' ? sw : routes;
         if (!fits) c.error(e.node as YMap, `${e.path}.filter_groups[${k}].kind`, `a ${g.kind} group needs ${g.kind === 'global' || g.kind === 'vlan' || g.kind === 'port' ? 'a switch (it filters what a switch bridges)' : 'a device that routes (a router, a firewall or a Layer 3 switch)'}: ${dev.id} is no such device`);
       });
-      if (pol.defaultAction === undefined && !get(e.node, 'default_action')) c.error(e.node, e.path, 'a policy needs its default action: default_action: allow (a denylist) or deny (an allowlist) — never assumed', { key: 'default_action' });
+      // (a policy that is off filters nothing: it needs no default action until it is turned on)
+      if (pol.enabled !== false && pol.defaultAction === undefined && !get(e.node, 'default_action')) c.error(e.node, e.path, 'a policy needs its default action: default_action: allow (a denylist) or deny (an allowlist) — never assumed', { key: 'default_action' });
       if (pol.enabled === undefined) c.warn(e.node, e.path, `${dev.id}'s policy doesn't say whether it is enabled: write enabled: true or false (until then its traffic is not evaluated)`, { key: 'enabled' });
     }
     // the rows: each cell, each reference

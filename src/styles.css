@@ -3161,13 +3161,16 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .ol-layer.um { border-style: dashed; }
 
 /* ---- the VPN card (ui/vpn-card.ts; it-security, EDIT-UX) ---- */
-.inspector .vpn-line { display: flex; align-items: center; gap: 8px; }
 .inspector .vpn-card > .field, .inspector .vpn-params > .field, .inspector .vpn-params > .card > .field { margin-top: 8px; }
-.inspector .vpn-line .feat-tog, .inspector .vpn-card > summary .feat-tog { margin-left: auto; }
+.inspector .vpn-card > summary .feat-tog { margin-left: auto; }
 .inspector .vpn-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
 .inspector .vpn-params { border-top: 1px solid var(--border); margin-top: 8px; }
 .inspector .vpn-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .inspector .vpn-secret-entry { margin-top: 4px; }
+
+/* ---- the security devices' forms (ui/form-security.ts; it-security, EDIT-UX2) ---- */
+.inspector .np-fold > summary.rule-title { cursor: pointer; margin-bottom: 0; overflow-wrap: anywhere; }
+.inspector .np-fold[open] > summary.rule-title { margin-bottom: 4px; }
 
 /* ---- Edit several ports (ui/ports-panel.ts): the panel in place of a device's Interfaces & VLANs section ---- */
 .inspector .ports-panel { display: flex; flex-direction: column; gap: 8px; border-color: var(--accent); }
@@ -3200,3 +3203,27 @@ button.ports-action[aria-checked="true"], .ports-choice button[aria-pressed="tru
 .inspector .issue-fix { margin-left: 6px; }
 .cfg-with-fill { flex: 1 1 auto; min-width: 0; }
 .cfg-with-fill > input { width: 100%; }
+
+/* ui-polish (EDIT-UX2): the shell's parts for every device type. An Off line (ui/service-rows.ts): name, what it does,
+   switch; "More services (n)" folds them. Values the device can't use: one line each with its message. */
+.inspector .off-rows { list-style: none; margin: 0; padding: 0; }
+.inspector .off-row { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 2px; border-top: 1px solid var(--border); }
+.inspector .off-row:first-child { border-top: 0; }
+.inspector .off-name { font-size: 12.5px; overflow-wrap: anywhere; }
+.inspector .off-line { min-width: 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inspector .off-fold { margin-top: 4px; }
+.inspector .off-fold > summary { cursor: pointer; font-size: 12.5px; padding: 3px 2px; }
+.inspector .off-fold > .off-rows { margin: 2px 0 0 14px; }
+.inspector .fold-sum.warn, .inspector .cat-wrap.is-off .fold-sum.warn { color: var(--warn); }
+.inspector .unused-row { display: grid; gap: 3px; padding: 5px 0; border-top: 1px solid var(--border); }
+.inspector .unused-row:first-of-type { border-top: 0; }
+.inspector .unused-line { display: flex; align-items: center; gap: 8px; }
+.inspector .unused-line > .mini { margin-left: auto; }
+.inspector .unused-name { font-size: 12.5px; overflow-wrap: anywhere; }
+.inspector .host-routes { display: grid; gap: 8px; }
+.inspector .cat-wrap .cat > .fold-head + .sub, .inspector .cat-wrap .cat > .cat-info + .sub, .inspector .cat-wrap .cat > .host-routes { border-top: 0; margin-top: 0; padding-top: 2px; }
+.inspector .cat-wrap .cat > .field + .field { margin-top: 8px; }
+.inspector .purpose-note { margin: 0; }
+
+/* ---- the Edit form of load balancers and clouds (ui/form-network.ts) */
+.fgroup.cat[data-group="load_balancing"] .field, .fgroup.cat[data-group="transit"] .field { margin: 8px 0; }

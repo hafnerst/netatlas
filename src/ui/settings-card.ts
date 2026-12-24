@@ -38,6 +38,8 @@ export interface ConfigCardHost {
   cls: SettingsClass | null;
   /** a port's id: the card shows the interface settings of that port */
   port?: string;
+  /** the device bridges and routes nothing (a transparent firewall): the Layer 3 settings of its class show only while stated */
+  bridges?: boolean;
   /** why nothing can be changed now ('' when it can) */
   readOnly: string;
   /** what the model says for a setting without a value: its placeholder and, with `fill` (what it is), a button that writes it */
@@ -123,6 +125,14 @@ export function cardSettings(host: Pick<ConfigCardHost, 'cls' | 'model' | 'port'
   return base.concat(custom).filter((s) => !s.home);
 }
 
+/**
+ * A catalog setting about routing packets (proxy ARP, redirects, uRPF, ECMP …): one a firewall may have and a Layer 2 switch
+ * may not. The class of a transparent firewall stays `firewall`, so a file may state them; the card doesn't offer them.
+ */
+export function isLayer3Setting(s: SettingDef): boolean {
+  return s.applies.indexOf('firewall') >= 0 && s.applies.indexOf('l2switch') < 0 && !/^custom\./.test(s.id);
+}
+
 /** The groups of a card, in `GROUPS` order, with their settings in catalog order (only groups that hold one). */
 export function cardGroups(defs: SettingDef[]): Array<{ id: GroupId; label: string; defs: SettingDef[] }> {
   return GROUPS.map((g) => ({ id: g.id, label: g.label, defs: defs.filter((s) => settingGroup(s) === g.id) })).filter((g) => g.defs.length);
@@ -136,14 +146,14 @@ const onText = (s: SettingDef, v: SettingValue | undefined): string => (s.type.k
 
 export function renderConfigCard(host: ConfigCardHost): HTMLElement {
   const d = host.doc;
-  const defs = cardSettings(host);
-  const groups = cardGroups(defs);
-  const onCard = new Set(defs.map((s) => s.id));
   const deviceCard = !host.port && !host.own;
   // the values the card shows: the object's own resolution (a device card also the defaults of every port)
   const eff: Map<string, EffectiveValue> = host.own
     ? new Map(Array.from(host.own.values, ([id, value]) => [id, { value, origin: { kind: 'device' } as SettingOrigin }]))
     : new Map([...effectiveSettings(host.model, host.dev, host.port), ...(host.port ? [] : Array.from(portDefaults(host.model, host.dev)))]);
+  const defs = cardSettings(host).filter((s) => !host.bridges || !isLayer3Setting(s) || eff.has(s.id));
+  const groups = cardGroups(defs);
+  const onCard = new Set(defs.map((s) => s.id));
   // the values a feature's gate is read from (a port card reads the device's features too)
   const look: Lookup = host.own ? (id) => (host.own as { values: ReadonlyMap<string, SettingValue> }).values.get(id) : lookupFor(host.model, host.dev, host.port);
   const cls = host.own ? null : host.cls;

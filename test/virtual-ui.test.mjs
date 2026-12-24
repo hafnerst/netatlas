@@ -51,6 +51,9 @@ test('the Edit tab: a hypervisor’s card, + VM with its Host picker, + Virtual 
     assert.equal(await page.eval(`!!document.querySelector('#side-body details[data-svc-card="hypervisor"] > summary [data-act="netsvc-off"][data-svc="hypervisor"]')`), true);
     assert.ok(await page.eval(`!!document.querySelector('#side-body details[data-svc-card="hypervisor"] > summary')`));
     // + VM (a real click): a new VM on hv1, selected; its first field, Host, has the focus and offers the hypervisors only
+    // (+ VM stands inside the Hypervisor card: opened first)
+    await page.eval(`document.querySelector('#side-body details[data-svc-card="hypervisor"]').open = true, true`);
+    await page.settle(100);
     await press(page, '#side-body button[data-act="add-guest"][data-type="vm"]');
     const sel = await page.eval(`netatlas.session.state.selected`);
     assert.match(sel, /^device:/);
@@ -82,7 +85,7 @@ test('the Edit tab: a hypervisor’s card, + VM with its Host picker, + Virtual 
     await edit(page, 'device:hv2');
     await press(page, '#side-body [data-act="netsvc-off"][data-svc="hypervisor"]');
     const dlg = await page.eval(`(() => { const d = document.querySelector('#modal[open]'); return d ? d.textContent.replace(/\\s+/g, ' ') : ''; })()`);
-    assert.match(dlg, /Disable the Hypervisor of “hv2”\?/);
+    assert.match(dlg, /Turn Hypervisor off on hv2\?/);
     assert.match(dlg, /app1 \(VM\).*vr1 \(VM\).*lab1 \(VM\)/);
     await page.key('Escape', 'Escape', 27);
     await page.settle(150);
@@ -90,6 +93,8 @@ test('the Edit tab: a hypervisor’s card, + VM with its Host picker, + Virtual 
     assert.equal(await page.eval(`!!document.querySelector('#side-body details[data-svc-card="hypervisor"] [data-act="netsvc-off"]')`), true);
     // + Container on the Docker host, a network attachment on the bridge, the next free address
     await edit(page, 'device:ctr1');
+    await page.eval(`document.querySelector('#side-body details[data-svc-card="container_engine"]').open = true, true`);
+    await page.settle(100);
     await press(page, '#side-body button[data-act="add-guest"][data-type="container"]');
     const cid = (await page.eval(`netatlas.session.state.selected`)).slice(7);
     await press(page, '#side-body button[data-act="add-logical"][data-kind="veth"], #side-body button[data-type="veth"]');

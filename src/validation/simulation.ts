@@ -8,7 +8,7 @@
  */
 import { Applies, ParamDef, ParamLevel, ParamValue, PARAMS, deviceParamByYaml, deviceWide, formatValue, interfaceParams, levelParams, levelText, paramDef, parseValue, relationParams } from '../analysis/sim/params';
 import { ifaceFacts, deviceFacts, relFacts } from '../analysis/sim/attrs';
-import { deviceTypeLabel, NO_DEVICE_TYPE } from '../model/device-types';
+import { deviceTypeLabel, NO_DEVICE_TYPE, withArticle } from '../model/device-types';
 import { DeviceLike, capabilities } from '../model/capabilities';
 import { LinkSimulation, Model } from '../model/types';
 import { YMap, YNode } from '../yaml/parse';
@@ -83,7 +83,7 @@ export function readDeviceSimulation(r: Reader, c: Ctx, n: YNode | undefined, pa
   const out = new Map<string, ParamValue>();
   if (!m) return out;
   const allowed = typeParams(d);
-  const what = type === NO_DEVICE_TYPE ? 'a device without a type' : `a ${deviceTypeLabel(type) || type}`;
+  const what = type === NO_DEVICE_TYPE ? 'a device without a type' : withArticle(deviceTypeLabel(type) || type);
   m.entries.forEach((e, k) => {
     const def = deviceParamByYaml(k);
     const node = e.value;
