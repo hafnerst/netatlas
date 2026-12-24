@@ -115,7 +115,7 @@ export function interfacesTitle(d: DeviceLike): string {
   if (d.unmanaged && unmanagedOption(d.type)) return 'Ports';
   if (c.inspection || c.needsPortPairs || behaviour === 'equipment') return 'Ports';
   // (VLANs matter where it switches or routes between networks of its own; not on an appliance that forwards one service)
-  const vlans = c.switchFeatures || (c.settingsClass !== null && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
+  const vlans = c.switchFeatures || (c.settingsClass !== null && c.settingsClass !== 'appliance_l3' && c.l3Forward) || (behaviour === 'system' && (c.l2Forward || c.l3Forward));
   return vlans ? 'Interfaces & VLANs' : 'Interfaces';
 }
 
