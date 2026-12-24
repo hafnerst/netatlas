@@ -22,6 +22,7 @@
  * filled in (not evaluated), host bits in a prefix, and a row the simulation
  * does not take (`matchingGaps`).
  */
+import { inspectionList } from './inspection';
 import { groupsFilteringNothing } from './checks-rulesets';
 import { ACTIONS, COLUMNS, RulesetDeviceCtx, RulesetKind, RulesetRow, allProblems, canonicalCell, cellText, matchingGaps, parseEnum } from '../model/ruleset';
 import { rulesetCtx } from '../model/ruleset-ctx';
@@ -125,7 +126,7 @@ function pinned(cell: string | undefined, addresses: readonly string[]): boolean
 }
 
 /** The security function of a device that the document leaves out and that blocks nothing (its rows or block list would). */
-function securityGaps(dev: Device): DcFinding[] {
+function securityGaps(model: Model, dev: Device): DcFinding[] {
   const caps = capabilities(dev);
   const out: DcFinding[] = [];
   const sep = dev.separation;
@@ -135,8 +136,7 @@ function securityGaps(dev: Device): DcFinding[] {
   }
   const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
   const like = { type: dev.type, mode: dev.mode, layer3: dev.layer3 };
-  const block = insp ? insp.values.block : undefined;
-  if ((insp || builtInServices(like).some((x) => x.id === 'inspection')) && !(Array.isArray(block) && block.length)) {
+  if ((insp || builtInServices(like).some((x) => x.id === 'inspection')) && !inspectionList(model, dev.id).length) {
     out.push({ what: 'services.inspection', why: `its Inspection names nothing to ${dev.mode === 'passive' ? 'alert on' : 'block: it passes everything'}, and the document does not carry the inspection` });
   }
   if (caps.firewallPolicy && !dev.policy && !(dev.commMatrix && dev.commMatrix.length)) {
@@ -171,9 +171,9 @@ export function deviceRulesetFeatures(model: Model, dev: Device): FeatureBlock {
   });
   const blockers = out.blockers.slice();
   const insp = dev.appServices ? dev.appServices.get('inspection') : undefined;
-  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || insp.values.block.length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
+  if (insp && insp.values.block !== undefined && (!Array.isArray(insp.values.block) || inspectionList(model, dev.id).length)) blockers.push({ what: 'services.inspection.block', why: 'an inspection’s block list acts as policy and has no rows yet: the document cannot carry it, and leaving it out could change what the device allows' });
   if (dev.separation && dev.separation.rules.length) blockers.push({ what: 'services.separation.rules', why: 'a Security gateway’s transfer rules act as policy and have no rows yet: the document cannot carry them' });
-  const notRepresented = out.notRepresented.concat(securityGaps(dev));
+  const notRepresented = out.notRepresented.concat(securityGaps(model, dev));
   // a host name that stands for several addresses
   for (const [kind, rows] of [['communication_matrix', dev.commMatrix || []], ['nat_rules', dev.natRules || []]] as Array<[RulesetKind, RulesetRow[]]>) {
     for (const row of rows) {

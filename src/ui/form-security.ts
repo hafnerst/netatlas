@@ -1,8 +1,8 @@
 /**
  * The forms of the security devices' main functions (EDIT-UX2): an IDS/IPS's Inspection, a Security gateway's Domain
  * separation, and what a firewall's policy says in one line. Each builder returns a `MainPart`: the summary, the
- * explanation behind the category's ⓘ and the fields; the Inspector draws the category around it (a VPN gateway's part is
- * ui/vpn-card.ts `vpnPart`).
+ * explanation behind the category's ⓘ and the fields; `SECURITY_FORM` mounts them in the shell's
+ * categories (ui/form-kit.ts; a VPN gateway's part is ui/vpn-card.ts `vpnPart`).
  *
  * What is built in has no switch: it cannot be off in the model, and "off" would suggest a way around it. The fields show
  * at once; nothing is written, and nothing is chosen, until one is filled in.
@@ -18,6 +18,8 @@ import type { SvcDef } from '../model/service-registry';
 import { supportNote } from './support-note';
 import { FormHost, FormPath, MainPart, blockIssues } from './form-host';
 import { el } from './dom';
+import type { CategorySpec, FormKit, FormModule, PartBuilder } from './form-kit';
+import { vpnPart } from './vpn-card';
 
 const J = (p: FormPath): string => JSON.stringify(p);
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -245,3 +247,80 @@ export function separationPart(h: FormHost, o: SeparationOptions): MainPart {
     kids,
   };
 }
+
+// ------------------------------------------------------------------ the module
+
+/** The kit's field builders as the form modules' host. */
+function hostOf(kit: FormKit): FormHost {
+  const { doc } = kit;
+  return {
+    d: kit.d,
+    text: (p) => doc.text(p) || '',
+    has: (p) => !!doc.get(p),
+    count: (p) => {
+      const n = doc.get(p);
+      return n && n.kind === 'seq' ? n.items.length : 0;
+    },
+    textField: (p, label, order, help, placeholder, suggestions) => kit.textField(p, label, order, help || undefined, placeholder || undefined, suggestions),
+    intField: (p, label, order, help) => kit.intField(p, label, order, help || undefined),
+    listField: (p, label, order, placeholder, help) => kit.listField(p, label, order, placeholder, help),
+    chipsField: (p, label, options, help, addLabel) => kit.chipsField(p, label, options, help, addLabel),
+    select: (p, order, options, emptyLabel) => kit.labelledSelect(p, order, options, emptyLabel),
+    field: (label, control, p, help) => kit.field(label, control, p, help || undefined),
+    issues: (p) => kit.issues(p, true),
+    isOpen: (card) => kit.isOpen(card),
+  };
+}
+
+const entriesOf = (kit: FormKit): { ports: string[]; logical: string[]; tunnels: string[] } => {
+  const all = kit.doc.interfaceEntries(kit.index).filter((x) => !!x.id);
+  const ids = (list: typeof all): string[] => list.map((x) => x.id as string);
+  return { ports: ids(all.filter((x) => x.kind === 'interface')), logical: ids(all.filter((x) => x.kind !== 'interface')), tunnels: ids(all.filter((x) => x.type === 'tunnel')) };
+};
+
+const main = (build: (kit: FormKit) => MainPart): PartBuilder => (kit, part) => ({ key: part.key, ...build(kit) });
+
+/** A firewall's policy: the shell's category, with the words for off and not stated that say what happens to the traffic. */
+function policy(kit: FormKit, base: () => CategorySpec | null): CategorySpec | null {
+  const c = base();
+  if (!c || !kit.caps.firewallPolicy) return c;
+  const p = kit.base.concat('policy');
+  const enabled = kit.doc.text(p.concat('enabled'));
+  const state: PolicyState = !kit.doc.get(p) ? 'unstated' : enabled === 'true' ? 'on' : enabled === 'false' ? 'off' : 'open';
+  const spec = { ...c, info: FIREWALL_INFO };
+  if (state === 'on') return spec;
+  const rows = kit.doc.get(kit.base.concat('communication_matrix'));
+  return { ...spec, summary: firewallOffSummary(state, rows && rows.kind === 'seq' ? rows.items.length : 0), warn: true };
+}
+
+/** The ports of a device with management interfaces: its summary says which they are, its ⓘ why a data port has no address. */
+function ports(kit: FormKit, base: () => CategorySpec | null): CategorySpec | null {
+  const c = base();
+  if (!c || kit.form.ports.management === 'no' || !kit.caps.managementInterfaces) return c;
+  const by = kit.texts(kit.base.concat('management'));
+  const why = dataPortsWithoutIp(kit.doc.deviceLike(kit.index)) ? ' Its data ports have no address of their own: name a port as a management interface to give it one.' : '';
+  return { ...c, summary: `${c.summary} · ${by.length ? 'managed by ' + shortList(by, 2) : 'no management interface'}`, info: (c.info || '') + why };
+}
+
+export const SECURITY_FORM: FormModule = {
+  parts: {
+    inspection: main((kit) => inspectionPart(hostOf(kit), kit.base.concat('services'), !kit.caps.needsPortPairs)),
+    separation: main((kit) => {
+      const own = entriesOf(kit);
+      return separationPart(hostOf(kit), { path: kit.base.concat('services', 'separation'), devIndex: kit.index, ports: own.ports, logical: own.logical });
+    }),
+    vpn: main((kit) => {
+      const own = entriesOf(kit);
+      const def = serviceDef('vpn') as SvcDef;
+      return vpnPart({ ...hostOf(kit), ...kit.vpnFill }, { path: kit.base.concat('services', 'vpn'), devIndex: kit.index, device: kit.id, tunnels: own.tunnels, interfaces: own.ports.concat(own.logical), support: supportNote(kit.d, def.support, 'VPN gateway') });
+    }),
+    policy: (kit, _part, base) => policy(kit, base),
+    ifaces: (kit, _part, base) => ports(kit, base),
+  },
+  hidePortFields: (kit, port) => {
+    const like = kit.doc.deviceLike(kit.index);
+    const managed = !!port.id && kit.texts(kit.base.concat('management')).indexOf(port.id) >= 0;
+    if (port.kind !== 'interface') return [];
+    return [...(dataPortsWithoutIp(like) && !managed ? (['ip', 'ipv6', 'ra', 'vrf', 'dhcp_relay'] as const) : []), ...(portsWithoutVlans(like) ? (['vlans'] as const) : [])];
+  },
+};

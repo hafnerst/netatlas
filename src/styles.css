@@ -3169,6 +3169,10 @@ table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .inspector .vpn-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .inspector .vpn-secret-entry { margin-top: 4px; }
 
+/* ---- the security devices' forms (ui/form-security.ts; it-security, EDIT-UX2) ---- */
+.inspector .np-fold > summary.rule-title { cursor: pointer; margin-bottom: 0; overflow-wrap: anywhere; }
+.inspector .np-fold[open] > summary.rule-title { margin-bottom: 4px; }
+
 /* ---- Edit several ports (ui/ports-panel.ts): the panel in place of a device's Interfaces & VLANs section ---- */
 .inspector .ports-panel { display: flex; flex-direction: column; gap: 8px; border-color: var(--accent); }
 .ports-head { display: flex; align-items: center; gap: 8px; }

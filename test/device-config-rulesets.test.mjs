@@ -234,6 +234,7 @@ test('a security function that says nothing is named in not_represented: separat
   const ips = (mode, more = '') => `  - id: ips\n    type: ids_ips\n    mode: ${mode}\n${more}    interfaces: [n, s]\n`;
   assert.match(gap(ips('inline', '    port_pairs:\n      - {a: n, b: s}\n'), 'ips')[0], /^services\.inspection: .*nothing to block: it passes everything/);
   assert.match(gap(ips('passive'), 'ips')[0], /^services\.inspection: .*nothing to alert on/);
+  assert.match(gap(ips('passive', '    services: {inspection: {block: [none]}}\n'), 'ips')[0], /^services\.inspection: /, 'an empty list written as none');
   const fw = (pol) => `  - id: fw\n    type: firewall\n${pol}    interfaces: [a, b]\n`;
   assert.match(gap(fw(''), 'fw')[0], /^policy: the firewall has no policy/);
   assert.deepEqual(gap(fw('    policy: {enabled: true, default_action: deny}\n'), 'fw'), [], 'a stated policy is in the document itself');
