@@ -67,9 +67,11 @@ import { formatAddr, networkOf } from '../analysis/ipmath';
 import { plural } from './plural';
 import { VpnCardHost, vpnCard } from './vpn-card';
 import { CardState, renderConfigCard } from './settings-card';
+import { PortTile, PortsOp, PortsPreview, PortsState, focusPortsPanel, newPortsState, renderPortsPanel } from './ports-panel';
+import { BulkOp, planPortEdit } from '../model/bulk-ports';
 import { BINDING_MAX, bindingNote, bindingSuggestions, matchingSuggestions } from './binding-note';
 import { GroupKind, LOCAL_KINDS } from '../model/net-policy';
-import { settingOf, settingsClass } from '../model/settings-catalog';
+import { settingOf, settingsClass, valueText } from '../model/settings-catalog';
 /** how many of the model's links an empty link field offers at most */
 const DOC_SUGGESTIONS = 8;
 
@@ -119,6 +121,10 @@ export interface EditorHost {
   openDocMenu?(anchor: HTMLElement, title: string, resolve: () => DocEntry[]): boolean;
   /** open the Device view of a device (a read-only pop-up of it and its neighbours) */
   deviceView?(device: string): void;
+  /** the ports chosen in Edit several ports changed (none: the panel is closed): their marks in the diagram */
+  portsChosen?(device: string, ports: string[]): void;
+  /** say something to a screen reader, from a live region outside the panels that are redrawn */
+  announce?(text: string): void;
   /** how the model's file is saved, in words (for the model settings) */
   fileState(): string;
   /** the simulation-wide parameters in effect (the running simulation's, else those remembered for the next start) */
@@ -782,6 +788,8 @@ export class Editor {
       return;
     }
     const s = this.sel;
+    // Edit several ports belongs to its device: another selection closes it
+    if (this.ports && !(s && s.kind === 'device' && doc.text(['devices', s.index, 'id']) === this.ports.device)) this.closePorts();
     if (!s || (s.kind !== 'document' && !doc.entities(s.kind)[s.index])) {
       box.appendChild(wrap);
       this.sel = null;
@@ -937,6 +945,8 @@ export class Editor {
   private markSelection(wrap: HTMLElement): void {
     const s = this.sel;
     if (!s || s.kind === 'document') return;
+    // (Edit several ports is what is being worked on: nothing else is marked or scrolled to)
+    if (wrap.querySelector('#ports-panel')) return;
     // the ends of a selected relation or link: the interfaces (or devices) it is attached to in the diagram
     if (s.kind === 'relation' || s.kind === 'link') {
       const ends = wrap.querySelectorAll('.ep-bind');
@@ -1755,7 +1765,8 @@ export class Editor {
     // ---- Interfaces & VLANs (Ports on an unmanaged switch)
     this.renderInterfaces(box, index);
     const ifKids: Array<HTMLElement | null> = [];
-    if (caps.l2Forward && !unmanaged) ifKids.push(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Bulk edit ports…'])]));
+    const nports = devNow ? devNow.interfaces.length : 0;
+    if (nports && !unmanaged && (caps.l2Forward || nports > 1)) ifKids.push(this.e('div', { class: 'helpers grp-collapse' }, [this.e('button', { type: 'button', 'data-command': 'edit.bulk-ports' }, ['Edit several ports…'])]));
     const snoop = unmanaged && !doc.get(base.concat(SNOOPING_KEY)) ? null : this.snoopingGroup(base, index);
     if (snoop) ifKids.push(snoop);
     const logicalList = take('[data-list="logical"]');
@@ -1763,7 +1774,9 @@ export class Editor {
     const appliance = this.applianceGroups(base, index);
     const appl = (key: string): HTMLElement | null => appliance.find((x) => x.getAttribute('data-group') === key) || null;
     ifKids.push(appl('management'), appl('port-pairs'), appl('opaque-transit'));
-    cats.appendChild(this.category({ key: 'ifaces', title: unmanaged ? 'Ports' : 'Interfaces & VLANs', kids: ifKids, summary: this.ifacesSummary(index, devNow), info: unmanaged ? 'The ports of this unmanaged switch. It has no VLANs and no addresses.' : caps.switchFeatures ? 'Its VLANs, ports and logical interfaces (loopbacks, VLAN interfaces, bonds, tunnels; never cabled). IGMP / MLD snooping, per VLAN: on, a group goes only to the ports that asked for it and to multicast routers; off, multicast is flooded. Press a VLAN to see only its ports.' : 'Ports and logical interfaces (loopbacks, VLAN interfaces, bonds, subinterfaces, tunnels; never cabled).' }));
+    // (Edit several ports stands here in place of the section, while it is open)
+    if (devNow && this.ports && this.ports.device === devId && !this.simOutside) cats.appendChild(this.portsPanel(index, devNow, this.ports));
+    else cats.appendChild(this.category({ key: 'ifaces', title: unmanaged ? 'Ports' : 'Interfaces & VLANs', kids: ifKids, summary: this.ifacesSummary(index, devNow), info: unmanaged ? 'The ports of this unmanaged switch. It has no VLANs and no addresses.' : caps.switchFeatures ? 'Its VLANs, ports and logical interfaces (loopbacks, VLAN interfaces, bonds, tunnels; never cabled). IGMP / MLD snooping, per VLAN: on, a group goes only to the ports that asked for it and to multicast routers; off, multicast is flooded. Press a VLAN to see only its ports.' : 'Ports and logical interfaces (loopbacks, VLAN interfaces, bonds, subinterfaces, tunnels; never cabled).' }));
     // ---- Routing (Management on a Layer 2 switch: its default gateway)
     const protos = this.protocolsGroup(base, index);
     this.renderRoutes(box, index);
@@ -2077,6 +2090,119 @@ export class Editor {
       },
     });
     return this.group('Configuration', [card], port ? 'port-config' : 'config');
+  }
+
+  // ------------------------------------------------------ Edit several ports
+
+  /** Edit several ports, while it is open: whose ports, which are chosen, and the change being prepared. */
+  private ports: PortsState | null = null;
+
+  /** Open Edit several ports on a device (the selected port, if one is, is chosen). Draw the Inspector after it, then `focusPorts`. */
+  openPorts(device: string): void {
+    const m = this.doc.result.model;
+    const d = m ? m.index.devices.get(device) : undefined;
+    if (!d) return;
+    const ref = this.selectedRef() || '';
+    const pre = `iface:${device}:`;
+    const port = ref.indexOf(pre) === 0 ? ref.slice(pre.length) : '';
+    if (!this.ports || this.ports.device !== device) this.ports = newPortsState(device, d.interfaces.some((i) => i.id === port) ? [port] : []);
+  }
+
+  /** Show the panel at the top of the Inspector, with the focus in its ports. */
+  focusPorts(box: HTMLElement): void {
+    const p = box.querySelector('#ports-panel') as HTMLElement | null;
+    if (!p) return;
+    p.scrollIntoView({ block: 'start' });
+    focusPortsPanel(p);
+  }
+
+  private closePorts(): void {
+    if (!this.ports) return;
+    const dev = this.ports.device;
+    this.ports = null;
+    if (this.host.portsChosen) this.host.portsChosen(dev, []);
+  }
+
+  private portsPanel(devIndex: number, dev: Device, state: PortsState): HTMLElement {
+    const model = this.doc.result.model as Model;
+    // the model as it is at each call: an undo while the panel is open changes it
+    const now = (): Device => (this.doc.result.model as Model).index.devices.get(dev.id) as Device;
+    const tiles = dev.interfaces.map((i): PortTile => {
+      const l2 = portL2(model, dev.id, i.id);
+      const lid = model.index.ifaceLink.get(ifaceKey(dev.id, i.id));
+      const link = lid !== undefined ? model.index.links.get(lid) : undefined;
+      const far = link ? (link.a.device === dev.id && link.a.iface === i.id ? link.b : link.a) : undefined;
+      const mode: PortTile['mode'] = !l2 ? 'none' : l2.kind === 'access' || l2.kind === 'trunk' || l2.kind === 'routed' ? l2.kind : 'none';
+      const words = mode === 'access' ? `access VLAN ${(l2 as PortL2).untagged}` : mode === 'trunk' ? `trunk ${vlanRangesText((l2 as PortL2).vlans).replace(/,/g, ', ')}${(l2 as PortL2).native !== undefined ? ` (native ${(l2 as PortL2).native})` : ''}` : mode === 'routed' ? 'routed' : 'no VLAN';
+      return { id: i.id, mode, ...(mode === 'access' ? { vlan: (l2 as PortL2).untagged } : {}), text: words + (l2 && l2.lag ? `, member of ${l2.lag}` : ''), peer: far ? far.device : '', down: i.adminState === 'down' };
+    });
+    const vlans: Array<{ id: number; name: string }> = [];
+    for (const r of vlanTable(model, dev.id)) for (let v = r.from; v <= r.to; v++) {
+      const n = model.networks.find((x) => x.vlan === v);
+      vlans.push({ id: v, name: n ? (n.label && n.label !== n.id ? `${n.label} (${n.id})` : n.id) : '' });
+    }
+    const target = (p: string): string => `${dev.id}:${p}`;
+    const profiles = settingsClass(dev) ? model.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [];
+    const preview = (ports: string[], op: PortsOp): PortsPreview => {
+      const out: PortsPreview = { changes: [], left: [] };
+      const change = (text: string, port: string): void => {
+        const g = out.changes.find((x) => x.text === text);
+        if (g) g.ports.push(port);
+        else out.changes.push({ text, ports: [port] });
+      };
+      const left = (reason: string, port: string): void => {
+        const g = out.left.find((x) => x.reason === reason);
+        if (g) g.ports.push(port);
+        else out.left.push({ reason, ports: [port] });
+      };
+      if (op.kind === 'profile') {
+        for (const c of this.doc.applyProfilePreview('port', op.id, ports.map(target))) {
+          const port = c.target.slice(dev.id.length + 1);
+          const what = c.changes.map((x) => `${x.id}: ${x.from ? valueText(x.from.value) : 'not stated'} → ${x.to ? valueText(x.to.value) : 'not stated'}`);
+          if (c.already) left(`already has ${op.id}`, port);
+          else change(`${op.id} added; ${what.length ? what.slice(0, 6).join('; ') + (what.length > 6 ? `; and ${what.length - 6} more` : '') : 'no value in effect changes'}`, port);
+        }
+        return out;
+      }
+      for (const r of planPortEdit(now(), ports, op as BulkOp)) {
+        if (r.write) change(`${r.before} → ${r.after}`, r.port);
+        else left(r.note || 'nothing to change', r.port);
+      }
+      return out;
+    };
+    return renderPortsPanel({
+      doc: this.d,
+      device: dev.id,
+      tiles,
+      vlans,
+      profiles,
+      locked: this.doc.readOnly,
+      preview,
+      apply: (ports, op) => {
+        let n: number;
+        if (op.kind === 'profile') n = this.doc.applyProfile('port', op.id, ports.map(target));
+        else {
+          const rows = planPortEdit(now(), ports, op as BulkOp);
+          n = rows.filter((r) => r.write).length;
+          this.doc.applyPortPlan(devIndex, rows, `Edit ${plural(n, 'port')} of ${dev.id}`);
+        }
+        this.host.changed(`${plural(n, 'port')} of ${dev.id} changed (Ctrl+Z undoes all of it).`);
+        // the panel stays open for the next change; Apply is off now, so the keyboard goes back to the ports
+        const p = this.d.getElementById('ports-panel');
+        if (p) focusPortsPanel(p);
+      },
+      selected: (ports) => this.host.portsChosen && this.host.portsChosen(dev.id, ports),
+      close: () => {
+        this.closePorts();
+        this.open.add('grp|ifaces');
+        this.host.changed('filter');
+        const b = this.d.querySelector('#side-body [data-command="edit.bulk-ports"]') as HTMLElement | null;
+        if (!b) return;
+        b.scrollIntoView({ block: 'nearest' });
+        b.focus({ preventScroll: true });
+      },
+      announce: (t) => this.host.announce && this.host.announce(t),
+    }, state);
   }
 
   // ------------------------------------------------------ input helpers
@@ -3418,6 +3544,7 @@ export class Editor {
   /** Forget everything that belonged to the model that was open: selection, open cards, filter, folded sections, YAML draft. */
   reset(): void {
     this.sel = null;
+    this.closePorts();
     this.undoBack.clear();
     this.created = null;
     this.fresh = null;
