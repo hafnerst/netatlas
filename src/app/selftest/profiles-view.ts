@@ -94,32 +94,34 @@ export async function profilesView(ctx: SelfTestContext): Promise<void> {
   check('Edit settings shows the profile\'s own values, each "Set here"', !!row && row.getAttribute('data-cfg-state') === 'here', row ? row.getAttribute('data-cfg-state') || '' : 'no row');
 }
 
-// Bulk edit ports offers "Add a port profile": the ports to tick (a routed port too), a preview of the settings that change, one step.
+// Edit several ports offers "Port profile": the ports on the strip (a routed port too), a preview of the settings that change, one step.
 export async function bulkProfile(ctx: SelfTestContext): Promise<void> {
   const { app, doc, check, q } = ctx;
   const win = doc.defaultView as Window & typeof globalThis;
-  const fire = (e: Element, type: string): void => void e.dispatchEvent(new win.Event(type, { bubbles: true }));
   const base = app.exportText();
   app.select('device:edge1');
   await tick(20);
-  check('Bulk edit ports opens for edge1', app.openBulkPorts('edge1') === true && !!q('#bulk-op'), '');
+  check('Edit several ports opens for edge1', app.openBulkPorts('edge1') === true && !!q('#ports-panel'), '');
   await tick(20);
-  const op = q('#bulk-op') as HTMLSelectElement;
-  check('the operations include "Add a port profile"', Array.from(op.options).some((o) => o.value === 'profile'), Array.from(op.options).map((o) => o.value).join());
-  op.value = 'profile';
-  fire(op, 'change');
-  const cb = q('[data-bulk-port="Gi0/3"]') as HTMLInputElement;
-  cb.checked = true;
-  fire(cb, 'change');
+  const prof = q('#ports-panel [data-ports-action="profile"]') as HTMLElement | null;
+  check('the actions include "Port profile"', !!prof, '');
+  (q('#ports-panel [data-port="Gi0/3"]') as HTMLElement).click();
+  prof!.click();
+  const sel = q('#ports-profile') as HTMLSelectElement;
+  sel.value = 'wan-port';
+  sel.dispatchEvent(new win.Event('change', { bubbles: true }));
   await tick(10);
-  const prev = q('#bulk-preview') as HTMLElement;
-  check('the preview names the settings that change on the ticked port, and nothing is written yet', /Gi0\/3/.test(prev.textContent || '') && /security\.urpf/.test(prev.textContent || '') && app.exportText() === base, (prev.textContent || '').slice(0, 200));
-  (q('#bulk-apply') as HTMLElement).click();
+  const prev = q('#ports-preview') as HTMLElement;
+  check('the preview names the settings that change on the chosen port, and nothing is written yet', /Gi0\/3/.test(prev.textContent || '') && /security\.urpf/.test(prev.textContent || '') && app.exportText() === base, (prev.textContent || '').slice(0, 200));
+  (q('#ports-apply') as HTMLElement).click();
   await tick(30);
   check('Apply lists wan-port on that port, one step', /Gi0\/3[^\n]*profiles: \[wan-port\]/.test(app.exportText()), '');
   app.undo();
   await tick(30);
   check('one Undo restores the YAML byte for byte', app.exportText() === base, '');
+  (q('#ports-back') as HTMLElement).click();
+  await tick(10);
+  check('Back closes the panel', !q('#ports-panel'), '');
 }
 
 // The coverage sheet: devices × categories with "stated / of" and a word, the missing settings on a click, and the filter groups

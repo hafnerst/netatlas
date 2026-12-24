@@ -74,8 +74,6 @@ devices:
         protected: [10.60.0.0/24]
       nat:
         enabled: true
-        inside: [dmz, inside]
-        outside: [outside]
     interfaces:
       - {id: outside, ip: 203.0.113.2/24}
       - {id: dmz, ip: 10.50.0.1/24}
@@ -138,10 +136,8 @@ devices:
         filter-group: all
         source: DMZ design
     nat_rules:
-      - {id: nat-1, nat-type: SNAT, s-host: net-dmz, d-host: ANY, translation-ip: 203.0.113.2, p-type: TCP, network-interface: dmz}
-      - {id: nat-2, nat-type: SNAT, s-host: net-dmz, d-host: ANY, translation-ip: 203.0.113.2, p-type: UDP, network-interface: dmz}
-      - {id: nat-3, nat-type: SNAT, s-host: net-inside, d-host: ANY, translation-ip: 203.0.113.2, p-type: TCP, network-interface: inside}
-      - {id: nat-4, nat-type: SNAT, s-host: net-inside, d-host: ANY, translation-ip: 203.0.113.2, p-type: UDP, network-interface: inside}
+      - {id: nat-1, nat-type: SNAT, s-host: net-dmz, d-host: ANY, translation-ip: 203.0.113.2, p-type: "TCP,UDP", network-interface: dmz}
+      - {id: nat-3, nat-type: SNAT, s-host: net-inside, d-host: ANY, translation-ip: 203.0.113.2, p-type: "TCP,UDP", network-interface: inside}
       - id: nat-5
         nat-type: DNAT
         s-host: ANY
