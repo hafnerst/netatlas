@@ -8,7 +8,14 @@ const D = load('analysis/model-diff.js');
 const P = load('analysis/diff-parts.js');
 const W = load('yaml/write.js');
 
-const diff = (a, b) => D.modelDiff(validate.loadModel(a), validate.loadModel(b));
+/** a text the loader takes without an error: a fixture it refuses proves nothing about real files */
+const valid = (text) => {
+  assert.deepEqual(validate.loadModel(text).errors.map((e) => `${e.path}: ${e.message}`), [], text);
+  return text;
+};
+const diff = (a, b) => D.modelDiff(validate.loadModel(valid(a)), validate.loadModel(valid(b)));
+/** the same for files with errors on purpose */
+const diffBroken = (a, b) => D.modelDiff(validate.loadModel(a), validate.loadModel(b));
 /** A difference as short text: "device r1 changed [mtu 1500 → 9000] {interface e0 removed}" */
 const line = (o) =>
   [o.kind, o.id, o.change + (o.moved ? ` ${o.moved.from}→${o.moved.to}` : '')].filter(Boolean).join(' ') +
@@ -16,6 +23,7 @@ const line = (o) =>
   (o.fields.length ? ` [${o.fields.map((f) => `${f.path} ${D.fieldText(f)}`).join('; ')}]` : '') +
   (o.children.length ? ` {${o.children.map(line).join('; ')}}` : '');
 const lines = (a, b) => diff(a, b).objects.map(line);
+const linesBroken = (a, b) => diffBroken(a, b).objects.map(line);
 
 const HEAD = 'netatlas: 1\n';
 const BASE = `${HEAD}title: T
@@ -66,7 +74,7 @@ devices:
 });
 
 test('an ordered ruleset: a moved row is a difference, once for a long move, twice for a swap', () => {
-  const rows = (ids) => `${HEAD}devices:\n  - id: fw\n    type: firewall\n    communication_matrix:\n${ids.map((i) => `      - {id: cm-${i}, action: PERMIT, Comment: c${i}}\n`).join('')}`;
+  const rows = (ids) => `${HEAD}devices:\n  - id: fw\n    type: firewall\n    communication_matrix:\n${ids.map((i) => `      - {id: cm-${i}, action: ACCEPT, Comment: c${i}}\n`).join('')}`;
   assert.deepEqual(lines(rows([1, 2, 3, 4]), rows([1, 3, 2, 4])), ['device fw changed {rule cm-3 moved 3→2; rule cm-2 moved 2→3}']);
   assert.deepEqual(lines(rows([1, 2, 3, 4]), rows([2, 3, 4, 1])), ['device fw changed {rule cm-1 moved 1→4}']);
   assert.deepEqual(lines(rows([1, 2, 3]), rows([1, 9, 2, 3])), ['device fw changed {rule cm-9 added}'], 'an inserted row moves nothing');
@@ -124,11 +132,11 @@ test('routes are named by destination, and by their way where several lead there
 });
 
 test('services, settings and the display group', () => {
-  const dev = (more) => `${HEAD}devices:\n  - {id: r, type: router${more}}\n`;
+  const dev = (more) => `${HEAD}devices:\n  - {id: r, type: router, router_id: 10.0.0.1${more}}\n`;
   assert.deepEqual(lines(dev(''), dev(', protocols: {ospf: }')), ['device r changed [protocols.ospf added: {}]'], 'a service that is on without parameters');
   assert.deepEqual(lines(dev(', protocols: {ospf: }'), dev(', protocols: {ospf: {}}')), []);
-  assert.deepEqual(lines(dev(''), dev(', settings: {logging.syslog_servers: [10.0.0.9]}')), ['device r changed [settings.logging.syslog_servers added: [10.0.0.9]]']);
-  assert.deepEqual(lines(dev(', settings: {logging.ntp_servers: []}'), dev('')), ['device r changed [settings.logging.ntp_servers removed: []]'], 'an empty list overrides a profile');
+  assert.deepEqual(lines(dev(''), dev(', settings: {logging: {syslog_servers: [10.0.0.9]}}')), ['device r changed [settings.logging.syslog_servers added: [10.0.0.9]]']);
+  assert.deepEqual(lines(dev(', settings: {logging: {ntp_servers: []}}'), dev('')), ['device r changed [settings.logging.ntp_servers removed: []]'], 'an empty list overrides a profile');
   const d = diff(BASE, BASE + 'show_attrs: [serial]\nlayout: {physical: {r1: [10, 20]}}\nviews: [{id: v1, name: V, view: physical}]\n');
   assert.deepEqual(d.objects, []);
   assert.deepEqual(d.display.map(line), ['layout changed [layout.physical.r1 added: [10, 20]; show_attrs added: [serial]]', 'saved view v1 added']);
@@ -138,8 +146,8 @@ test('no secret and no reference is in the result, wherever it stands; that it c
   // each place holds `S` in one file and `T` in the other
   const places = [
     `devices: [{id: r, type: router, services: {aaa: {secret: X}}}]`,
-    `devices: [{id: r, type: router, settings: {management.enable_secret: X}}]`,
-    `devices: [{id: r, type: router, settings: {aaa.servers: [{host: 10.0.0.1, protocol: radius, key: X}]}}]`,
+    `devices: [{id: r, type: router, settings: {management: {enable_secret: X}}}]`,
+    `devices: [{id: r, type: router, settings: {aaa: {servers: [{host: 10.0.0.1, protocol: radius, key: X}]}}}]`,
     `devices: [{id: r, type: router, users: [{name: a, role: admin, auth: password, secret: X}]}]`,
     `devices: [{id: r, type: router, x-cisco-ios: {snmp-server community: "X RO"}}]`,
     `devices: [{id: r, type: router, x-cisco-ios: {"enable secret X": ""}}]`,
@@ -151,7 +159,7 @@ test('no secret and no reference is in the result, wherever it stands; that it c
     `devices: [{id: r, type: router, attrs: {tunnel: {key: X}}}]`,
     `roles: [{id: o, base: admin, vendor_hints: {cisco-ios: "username x secret X"}}]`,
     `protocols: [{id: foo, category: other, params: [{key: phrase, label: P, type: secret, scope: device}]}]\ndevices: [{id: r, type: router, protocols: {foo: {phrase: X}}}]`,
-    `custom_settings: [{id: foo, label: F, scope: device, type: secret}]\ndevices: [{id: r, type: router, settings: {custom.foo: X}}]`,
+    `custom_settings: [{id: foo, label: F, scope: device, type: secret}]\ndevices: [{id: r, type: router, settings: {custom: {foo: X}}}]`,
   ];
   const pairs = [['Zq9canaryX7', 'Zq9canaryX8'], ['vault:Zq9canary/a', 'vault:Zq9canary/b'], ['${Zq9canary_A}', '${Zq9canary_B}']];
   for (const p of places) {
@@ -159,7 +167,9 @@ test('no secret and no reference is in the result, wherever it stands; that it c
       const text = (x) => HEAD + p.replace(/\bX\b/g, () => (/X\b(?=[},\]])/.test(p) && !/"[^"]*X[^"]*"/.test(p) ? JSON.stringify(x) : x)) + '\n';
       for (const [a, b] of [[text(s), text(t)], [HEAD, text(t)], [text(s), HEAD]]) {
         assert.ok(validate.loadModel(a).root && validate.loadModel(b).root, a);
-        const d = diff(a, b);
+        const unknown = [a, b].flatMap((x) => validate.loadModel(x).errors.filter((e) => /unknown (key|setting)/.test(e.message)));
+        assert.deepEqual(unknown.map((e) => e.path), [], 'the fixture writes it where the format has it');
+        const d = diffBroken(a, b);
         assert.ok(d.objects.length > 0, p);
         const out = JSON.stringify(d) + d.objects.map(line).join();
         assert.ok(!out.includes('Zq9canary'), `${p}: ${out}`);
@@ -167,13 +177,17 @@ test('no secret and no reference is in the result, wherever it stands; that it c
       }
     }
   }
-  assert.deepEqual(lines(HEAD + places[2].replace('X', 'vault:a') + '\n', HEAD + places[2].replace('X', 'vault:b') + '\n'), ['device r changed [settings.aaa.servers secret changed]']);
+  assert.deepEqual(linesBroken(HEAD + places[2].replace('X', 'vault:a') + '\n', HEAD + places[2].replace('X', 'vault:b') + '\n'), ['device r changed [settings.aaa.servers secret changed]']);
   assert.equal(P.isSecretKey('public_key'), false);
 });
 
 test('a setting is a secret by its type, not its name: a weakened password policy is shown', () => {
   const K = load('model/settings-catalog.js');
-  const dev = (key, v) => `${HEAD}devices:\n  - {id: r, type: router, settings: {${key}: ${v}}}\n`;
+  const text = (type, key, v) => {
+    const [cat, name] = key.split('.');
+    return `${HEAD}devices:\n  - {id: r, type: ${type}, settings: {${cat}: {${name}: ${v}}}}\n`;
+  };
+  const dev = (key, v) => text('router', key, v);
   assert.deepEqual(lines(dev('users.password_min_length', 14), dev('users.password_min_length', 6)), ['device r changed [settings.users.password_min_length 14 → 6]']);
   let shown = 0;
   let hidden = 0;
@@ -181,20 +195,30 @@ test('a setting is a secret by its type, not its name: a weakened password polic
     const t = s.type;
     const pair = t.kind === 'bool' ? ['true', 'false'] : t.kind === 'number' ? [t.min, t.max] : t.kind === 'enum' ? [t.values[0], t.values[1]] : t.kind === 'secret' ? ['vault:a', 'vault:b'] : null;
     if (!pair || pair[1] === undefined) continue;
-    const f = diff(dev(s.id, pair[0]), dev(s.id, pair[1])).objects[0].fields[0];
+    // at its own place in a file: a device's setting on a class that has it, an interface's in a port profile
+    const [cat, name] = s.id.split('.');
+    const file = (v) => (s.scope === 'interface' ? `${HEAD}port_profiles: [{id: p, settings: {${cat}: {${name}: ${v}}}}]\n` : `${HEAD}config_profiles: [{id: p, settings: {${cat}: {${name}: ${v}}}}]\n`);
+    const [x, y] = pair.map(file);
+    if (s.home) continue; // (written as a key of the device or port, not under settings)
+    const f = diff(x, y).objects[0].fields[0];
     if (t.kind === 'secret') hidden++;
     else shown++;
+    assert.equal(f.path, 'settings.' + s.id);
     assert.equal(D.fieldText(f), t.kind === 'secret' ? 'secret changed' : `${pair[0]} → ${pair[1]}`, s.id);
   }
   assert.ok(shown > 20 && hidden >= 2, `${shown} / ${hidden}`);
   // every secret column of a table is hidden
   for (const s of K.SETTINGS.filter((x) => x.type.kind === 'table')) {
-    for (const col of s.type.columns.filter((x) => x.type === 'secret')) assert.deepEqual(lines(dev(s.id, `[{${col.id}: Zq9a}]`), dev(s.id, `[{${col.id}: Zq9b}]`)), [`device r changed [settings.${s.id} secret changed]`]);
+    for (const col of s.type.columns.filter((x) => x.type === 'secret')) assert.deepEqual(linesBroken(dev(s.id, `[{${col.id}: Zq9a}]`), dev(s.id, `[{${col.id}: Zq9b}]`)), [`device r changed [settings.${s.id} secret changed]`]);
   }
   // a value its type doesn't take may be the secret itself
-  assert.deepEqual(lines(dev('users.password_hash', 'Zq9a'), dev('users.password_hash', 'Zq9b')), ['device r changed [settings.users.password_hash secret changed]']);
+  assert.deepEqual(linesBroken(dev('users.password_hash', 'Zq9a'), dev('users.password_hash', 'Zq9b')), ['device r changed [settings.users.password_hash secret changed]']);
   const custom = (type, v) => `${HEAD}custom_settings: [{id: key_rotation, label: K, scope: device, ${type}}]\n` + dev('custom.key_rotation', v).slice(HEAD.length);
   assert.deepEqual(lines(custom('type: number, min: 1, max: 90', 30), custom('type: number, min: 1, max: 90', 60)), ['device r changed [settings.custom.key_rotation 30 → 60]']);
+  // a secret by its declaration alone, also when the file (wrongly) holds it as text
+  assert.deepEqual(linesBroken(custom('type: secret', 'Zq9a').replaceAll('key_rotation', 'phrase'), custom('type: secret', 'Zq9b').replaceAll('key_rotation', 'phrase')), ['device r changed [settings.custom.phrase secret changed]']);
+  // a category that one side doesn't have: each setting is still a field of its own
+  assert.deepEqual(lines(HEAD + 'devices: [{id: r, type: router}]\n', valid(`${HEAD}devices: [{id: r, type: router, settings: {users: {password_min_length: 6, password_min_digits: 1}}}]\n`)), ['device r changed [settings.users.password_min_digits added: 1; settings.users.password_min_length added: 6]']);
   assert.equal(P.isSecretKey('auth-key-id'), false, 'the number of a key');
   assert.equal(P.isSecretKey('auth-key'), true);
 });
@@ -210,11 +234,11 @@ test('files that are no model are not compared; files with errors are', () => {
   }
   const twice = D.notComparable(ok, validate.loadModel(HEAD + 'x:\n  enable secret Zq9canary: a\n  enable secret Zq9canary: b\n'));
   assert.match(twice[0].message, /duplicate key "\(secret\)"/);
-  assert.deepEqual(lines(BASE, BASE.replace('medium: copper', 'medium: copper, colour: red')), ['cable l1 changed [colour added: red]']);
+  assert.deepEqual(linesBroken(BASE, BASE.replace('medium: copper', 'medium: copper, colour: red')), ['cable l1 changed [colour added: red]']);
 });
 
 test('the result does not depend on the order of the file, and model text can’t reach a prototype', () => {
-  const b = BASE.replace('type: router, interfaces: [{id: e0, ip: 10.0.0.2/24}]', 'type: router, attrs: {__proto__: x, constructor: y}');
+  const b = BASE.replace('type: router, interfaces: [{id: e0, ip: 10.0.0.2/24}]', 'type: router, attrs: {__proto__: x, constructor: y}, interfaces: [{id: e0, ip: 10.0.0.2/24}]');
   const turned = W.stringifyYaml(reshaped(yaml.parseYaml(b)));
   assert.equal(JSON.stringify(diff(BASE, b)), JSON.stringify(diff(BASE, turned)));
   assert.match(lines(BASE, b)[0], /attrs\.__proto__ added: x; attrs\.constructor added: y/);
