@@ -1,9 +1,12 @@
 /**
  * Draws a `RulePlan` (model/rule-plan.ts): a summary line, a filter by status and one line per row with the fields'
- * before → after. Used by the editor's Review and the hosts view, and by the rule import's preview. Text only: every value
+ * before → after. Used by the editor's Review and by the rule import's preview. Text only: every value
  * reaches the page as a text node. A long plan is capped (each row is cheap, but a 5000-row import is not a list to read);
  * the rest is counted.
  */
+import { markInvisible } from '../model/doc-tree';
+import type { HostDiff } from '../model/host-draft';
+import type { RuleHost } from '../model/host-list';
 import { PLAN_STATUSES, PlanRow, PlanStatus, RulePlan } from '../model/rule-plan';
 import { el } from './dom';
 
@@ -93,5 +96,49 @@ export function renderPlan(doc: Document, plan: RulePlan, opts: PlanViewOptions 
   root.appendChild(list);
   root.appendChild(more);
   draw();
+  return root;
+}
+
+/** The "Host list" part of Review changes: the hosts added, changed and deleted, those Apply adds from the rules, and the other rulesets' rules that follow; null when there is nothing. */
+export function renderHostDiff(doc: Document, diff: HostDiff, device: string, cap = 100): HTMLElement | null {
+  const others = diff.others.reduce((n, o) => n + o.rows.length, 0);
+  const total = diff.added.length + diff.removed.length + diff.changed.length + diff.fromRules.length + others;
+  if (!total) return null;
+  const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const sum = [
+    diff.added.length ? `${diff.added.length} added` : '',
+    diff.changed.length ? `${diff.changed.length} changed` : '',
+    diff.removed.length ? `${diff.removed.length} deleted` : '',
+    diff.fromRules.length ? `+${count(diff.fromRules.length, 'host')} from the rules` : '',
+    others ? `${count(others, 'rule')} of other rulesets changed` : '',
+  ].filter((x) => x);
+  const root = el(doc, 'div', { class: 'rs-plan', 'data-rs-hostdiff': '' }, [el(doc, 'p', { class: 'rs-plan-sum' }, [`Host list: ${sum.join(', ')}.`])]);
+  const list = el(doc, 'ul', { class: 'rs-review' });
+  let shown = 0;
+  const line = (status: PlanStatus, id: string, rest: Array<Node | string>): void => {
+    if (++shown > cap) return;
+    list.appendChild(el(doc, 'li', { 'data-status': status, class: 'rs-pl-' + status }, [el(doc, 'span', { class: 'rs-pl-mark', 'aria-hidden': 'true' }, [MARK[status]]), ' ', el(doc, 'span', { class: 'rs-pl-id mono rs-iso' }, [markInvisible(id)]), ' ', ...rest]));
+  };
+  const fields = (cells: ReadonlyArray<{ col: string; before: string; after: string }>): Node[] =>
+    cells.flatMap((c, k) => [
+      ...(k ? [doc.createTextNode('; ')] : []),
+      el(doc, 'span', { class: 'rs-pl-cell' }, [el(doc, 'span', { class: 'rs-pl-col mono' }, [c.col]), ' ', el(doc, 's', { class: 'rs-pl-old rs-iso' }, [q(markInvisible(c.before))]), ' → ', el(doc, 'span', { class: 'rs-pl-new rs-iso' }, [q(markInvisible(c.after))])]),
+    ]);
+  const cellsOf = (h: RuleHost): { [col: string]: string } => ({ name: h.name, address: h.ip, description: h.description || '', aliases: (h.aliases || []).join(', ') });
+  const about = (h: RuleHost): string => h.ip + (h.aliases && h.aliases.length ? ` · aliases ${markInvisible(h.aliases.join(', '))}` : '');
+  for (const h of diff.removed) line('removed', h.name, [h.ip]);
+  for (const h of diff.added) line('added', h.name, [about(h)]);
+  for (const c of diff.changed) {
+    const b = cellsOf(c.before);
+    const a = cellsOf(c.after);
+    line('changed', c.before.name, fields(Object.keys(a).filter((k) => a[k] !== b[k]).map((col) => ({ col, before: b[col], after: a[col] }))));
+  }
+  for (const h of diff.fromRules) line('added', h.name, [`${h.ip} (from the rules)`]);
+  for (const o of diff.others) {
+    const where = `${o.device === device ? 'this device' : o.device}, ${o.kind === 'nat_rules' ? 'NAT rules' : 'communication matrix'}`;
+    for (const r of o.rows) line('changed', r.id, [`(${where}): `, ...fields(r.cells)]);
+  }
+  root.appendChild(list);
+  if (total > cap) root.appendChild(el(doc, 'p', { class: 'muted' }, [`…and ${total - cap} more.`]));
   return root;
 }

@@ -2688,18 +2688,9 @@ dialog#modal.ruleset-dialog .modal-btns { display: none; }
 .rs-scope { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .rs-preview { font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
 .rs-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 12px; padding: 1px 8px; font-size: 12px; align-self: flex-start; }
-.rs-hosts { display: grid; grid-template-columns: minmax(160px, 280px) 1fr; gap: 10px; min-height: 0; }
-.rs-hosts-list { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 2px; }
-.rs-host { text-align: left; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); padding: 3px 6px; cursor: pointer; font-size: 12px; overflow-wrap: anywhere; }
-.rs-host.on, .rs-host:hover { border-color: var(--accent); background: var(--an-soft); }
-.rs-hosts-detail { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.rs-hosts-detail h4 { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
-.rs-fs { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.rs-fs legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .rs-refused { margin: 0; color: var(--error); font-size: 12px; }
 .rs-plan { display: flex; flex-direction: column; gap: 4px; }
 .rs-plan-sum { margin: 0; }
-@media (max-width: 720px) { .rs-hosts { grid-template-columns: 1fr; } .rs-hosts-list { max-height: 22vh; } }
 .rs-review { margin: 0; padding-left: 18px; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
 table.rs-legend { border-collapse: collapse; font-size: 12px; }
 table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }
@@ -2747,6 +2738,7 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .rs-sug { padding: 3px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .rs-sug[aria-selected="true"], .rs-sug:hover { background: var(--accent-soft); }
 .rs-sug-value { font-family: var(--font-mono); }
+.rs-sug-value, .rs-sug-detail, .rs-iso { unicode-bidi: isolate; }
 .rs-sug-detail { color: var(--muted); }
 @media (max-width: 720px), (max-height: 560px) {
   dialog#modal.ruleset-dialog { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
@@ -3008,7 +3000,7 @@ dialog#modal.ruleset-dialog h2 { position: absolute; width: 1px; height: 1px; ma
 .rs-sheet-foot .rs-exchange-actions { display: contents; }
 .rs-form:empty { display: none; }
 .rs-sheet-body > .rs-plan select, .rs-sheet-body select { align-self: flex-start; max-width: 100%; }
-/* a panel that is a task of its own takes the body (Legend, Edit hosts, the rows-only hosts view) */
+/* a panel that is a task of its own takes the body (Legend) */
 .rs-body[data-sheet="page"] > .rs-grid { display: none; }
 .rs-body[data-sheet="page"] > .rs-sheet { flex: 1 1 auto; }
 /* a small window: every panel takes the body */
@@ -3044,7 +3036,7 @@ dialog#modal.ruleset-dialog h2 { position: absolute; width: 1px; height: 1px; ma
 /* Export: the format choice in one line each, the details folded */
 .rs-exchange-more summary { cursor: pointer; font-size: 12px; color: var(--link); }
 .rs-exchange-more p { margin: 4px 0 0; }
-/* Edit hosts (UX2): the list as a table, the add row in its footer, the model's devices to tick */
+/* Hosts… (TASK-HOSTS): a wide panel at the right; the list as a table, the add row in its footer, the model's devices to tick */
 .rs-hl-msg { margin: 0; font-size: 12px; color: var(--muted); }
 .rs-hl-msg.rs-hl-ro { color: var(--warn); }
 .rs-hl-h { margin: 4px 0 0; font-size: 13px; }
@@ -3053,28 +3045,63 @@ table.rs-hl-table { border-collapse: collapse; font-size: 12px; width: auto; }
 table.rs-hl-table th, table.rs-hl-table td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--grid); vertical-align: middle; }
 table.rs-hl-table th { font-weight: 600; border-bottom-color: var(--border); }
 table.rs-hl-table td.rs-hl-name, table.rs-hl-table td.rs-hl-ip { white-space: nowrap; }
-table.rs-hl-table td.rs-hl-desc { max-width: 320px; overflow-wrap: anywhere; color: var(--muted); }
 table.rs-hl-table td.rs-hl-acts { white-space: nowrap; }
 table.rs-hl-table td.rs-hl-acts button + button { margin-left: 4px; }
 table.rs-hl-table input { width: 100%; min-width: 120px; box-sizing: border-box; }
 table.rs-hl-table tfoot td { border-bottom: 0; padding-top: 6px; }
 table.rs-hl-table tr.rs-hl-editing td { background: var(--accent-soft); }
-.rs-hl-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--warn); border-radius: 6px; }
-.rs-hl-confirm[hidden] { display: none; }
-.rs-hl-pick { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
-.rs-hl-pick .help, .rs-hl-pick p { margin: 0; font-size: 12px; }
 .rs-hl-find { flex: none; width: 100%; max-width: 420px; min-width: 0; box-sizing: border-box; }
-.rs-hl-picklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 12px; max-height: 40vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
-.rs-hl-pgroup { min-width: 0; }
-.rs-hl-pdev { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; font-family: inherit; }
-.rs-hl-plist { list-style: none; margin: 2px 0 0; padding: 0 0 0 4px; }
-.rs-hl-plist .rs-chk { display: flex; flex-wrap: wrap; align-items: baseline; }
-.rs-hl-as { flex-basis: 100%; padding-left: 20px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-.rs-hl-count { font-size: 12px; color: var(--muted); }
-.rs-hl-sug { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
-.rs-hl-more { margin: 0; }
 .rs-sheet-body > .rs-search { flex: none; width: 100%; box-sizing: border-box; }
 table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
+.rs-body > .rs-sheet[data-sheet="hostlist"] { flex: 0 0 max(560px, 50%); }
+@media (max-width: 1099px) {
+  .rs-body[data-sheet="side"]:has(> .rs-sheet[data-sheet="hostlist"]) > .rs-grid { display: none; }
+  .rs-body > .rs-sheet[data-sheet="hostlist"] { flex: 1 1 auto; }
+}
+.rs-hostlist { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rs-hl-msg:empty { display: none; }
+.rs-hp-tools { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.rs-hp-tools > .rs-search { flex: 1 1 180px; width: auto; }
+.rs-hp-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.rs-hp-list { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.rs-hp-list > .rs-hl-scroll { width: 100%; }
+.rs-hp-only { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; box-sizing: border-box; padding: 4px 8px; border: 1px solid var(--accent); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.rs-hostlist table.rs-hl-table { width: 100%; }
+.rs-hostlist table.rs-hl-table td { vertical-align: top; }
+.rs-hostlist table.rs-hl-table input { min-width: 70px; }
+.rs-hostlist table.rs-hl-table td.rs-hl-name { white-space: normal; overflow-wrap: anywhere; }
+.rs-hostlist table.rs-hl-table .rs-hp-name { border: 0; background: none; padding: 0; color: var(--link); white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: 12px; }
+.rs-hostlist .rs-hp-name[aria-pressed="true"] { font-weight: 700; }
+.rs-hostlist tr.rs-hp-on td { background: var(--accent-soft); }
+.rs-hl-desc { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.rs-hostlist td.rs-hl-uses { white-space: nowrap; }
+.rs-hp-warn { color: var(--warn); }
+.rs-hp-need { display: flex; gap: 4px; align-items: center; }
+/* the names of one shared address: one band, with the choice under them */
+.rs-hostlist tbody.rs-hp-shared td { background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+.rs-hostlist tbody.rs-hp-shared td:first-child { border-left: 3px solid var(--warn); padding-left: 6px; }
+.rs-hostlist tr.rs-hp-choose .help { margin: 0; }
+.rs-hp-choice { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0; }
+.rs-hostlist table.rs-hl-table .rs-hp-choice input { width: auto; min-width: 0; }
+.rs-hp-pick { border-top: 1px solid var(--border); padding-top: 6px; }
+.rs-hp-pick[hidden] { display: none; }
+.rs-hp-sum { cursor: pointer; font-size: 13px; font-weight: 600; }
+.rs-hp-pick > .rs-hl-find { margin: 6px 0; max-width: none; }
+.rs-hp-devs { border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.rs-hp-device + .rs-hp-device { border-top: 1px solid var(--grid); }
+.rs-hp-devline { display: flex; align-items: center; gap: 8px; padding: 1px 6px 1px 0; }
+.rs-hp-devline > .rs-hp-dev { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 3px 6px; text-align: left; font-size: 12px; }
+.rs-hp-devname { font-weight: 600; overflow-wrap: anywhere; }
+.rs-hp-picks { list-style: none; margin: 0; padding: 0 6px 4px 20px; }
+.rs-hp-picks label, .rs-hp-picks li.rs-hp-listed { display: grid; grid-template-columns: 18px minmax(80px, 1fr) minmax(110px, 1.2fr) minmax(130px, 2fr); gap: 0 8px; align-items: center; padding: 1px 0; overflow-wrap: anywhere; }
+.rs-hp-picks input { margin: 0; }
+.rs-hp-picks li.rs-hp-listed { color: var(--muted); }
+.rs-hp-picks li.rs-hp-hit { background: var(--accent-soft); border-radius: 4px; }
+.rs-hp-rules { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+.rs-hp-morepicks { padding: 4px 6px; border-top: 1px solid var(--grid); color: var(--muted); }
+.rs-hp-foot { display: contents; }
+.rs-hp-foot[hidden] { display: none; }
+.rs-sheet-foot:has(> .rs-hp-foot[hidden]) { display: none; }
 .rs-cellname { margin-left: 3px; color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; text-overflow: ellipsis; }
 
 /* ui-polish (EDIT-UX): a device's form as categories. Each category is a fold (details.fgroup.fold.cat) in a

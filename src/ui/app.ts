@@ -49,9 +49,10 @@ import { SURFACES, themedColor } from '../diagram/palette';
 import { DialogOpts, closeDialogWith, showDialog, showToast } from './dialogs';
 import { openRulesetEditor } from './ruleset-editor';
 import { exchangePanel } from './ruleset-exchange';
-import { MATRIX_SPEC, NAT_SPEC, RulesetSpec } from '../model/grid-columns';
-import { HostRowList } from '../model/host-list';
-import { addressOwners, hostRefOf, hostSuggestions, rulesetCtx } from '../model/ruleset-ctx';
+import { MATRIX_SPEC, NAT_SPEC } from '../model/grid-columns';
+import { HostDraft } from '../model/host-draft';
+import { modelAddresses } from '../model/host-picks';
+import { hostModelInfo, rulesetCtx } from '../model/ruleset-ctx';
 import { GridRow } from '../model/grid-draft';
 import { RulesetKind, RulesetRow, columnIds, nextIds } from '../model/ruleset';
 import { aboutBody, licenseBody, manualBody, WORKSPACE_TOPIC } from './help';
@@ -3049,7 +3050,7 @@ export class App {
    * A hidden entry point of the ruleset editor (PR 4 wires the Inspector's "Configure entries…" to it): the device's
    * `communication_matrix` or `nat_rules` in the full-window editor. Resolves 'applied', 'cancelled' or a reason it did not open.
    */
-  async openRulesetEditor(feature: RulesetKind, deviceId: string, focusId?: string, again?: { sheet: 'hostlist'; message: string }): Promise<string> {
+  async openRulesetEditor(feature: RulesetKind, deviceId: string, focusId?: string): Promise<string> {
     const md = this.mdoc;
     const model = this.session ? this.session.model : null;
     if (!md || !model) return 'no model';
@@ -3061,11 +3062,10 @@ export class App {
     const elsewhere = md.rulesetIds().slice();
     // the rows of one list as the draft takes them; a row with no id, or the second row with one id, gets a new one in the draft
     // (the editor shows it as a change); the list's own ids leave `elsewhere` (ids are unique per model, so the others' stay)
-    const draftRows = (kind: RulesetKind, fix: boolean): GridRow[] => {
-      const lp = ['devices', di, kind];
-      const own = md.rowsAt(lp);
+    const draftRows = (): GridRow[] => {
+      const own = md.rowsAt(path);
       const idOf = (r: Array<[string, string]>): string => (r.find(([k]) => k === 'id') || ['', ''])[1];
-      if (fix) for (const id of own.map(idOf).filter((x) => x)) {
+      for (const id of own.map(idOf).filter((x) => x)) {
         const at = elsewhere.indexOf(id);
         if (at >= 0) elsewhere.splice(at, 1);
       }
@@ -3078,7 +3078,7 @@ export class App {
         }
         return true;
       }).length;
-      const fresh = nextIds(kind, md.rulesetIds().concat(Array.from(seen)), missing);
+      const fresh = nextIds(feature, md.rulesetIds().concat(Array.from(seen)), missing);
       const used = new Set<string>();
       let f = 0;
       return own.map((r) => {
@@ -3090,20 +3090,15 @@ export class App {
         return { id, cells };
       });
     };
-    const rows = draftRows(feature, true);
-    const otherKind: RulesetKind = feature === 'nat_rules' ? 'communication_matrix' : 'nat_rules';
-    const otherRows = draftRows(otherKind, false);
-    const otherPath = ['devices', di, otherKind];
-    const otherSpec = otherKind === 'nat_rules' ? NAT_SPEC : MATRIX_SPEC;
-    const toEntriesOf = (sp: RulesetSpec) => (r: GridRow): Array<[string, string]> => {
+    const rows = draftRows();
+    const toEntries = (r: GridRow): Array<[string, string]> => {
       // the model keeps the CONTRACT's key order; the editor's display order (the column groups) is only how it shows them
-      const ids = columnIds(sp.kind);
+      const ids = columnIds(feature);
       const out: Array<[string, string]> = [['id', r.id]];
       for (const c of ids) if (c !== 'id' && r.cells[c]) out.push([c, r.cells[c]]);
       for (const k of Object.keys(r.cells)) if (ids.indexOf(k) < 0) out.push([k, r.cells[k]]);
       return out;
     };
-    const toEntries = toEntriesOf(spec);
     const ifaces = dev.interfaces.concat(dev.logical);
     const pol = dev.policy;
     const state = feature === 'communication_matrix' ? (!pol ? 'no policy written: not evaluated' : pol.enabled === undefined ? 'enabled not stated: not evaluated' : pol.enabled ? 'enabled' : 'disabled (rows kept, not in effect)') : dev.appServices && dev.appServices.get('nat') ? 'NAT service present' : 'no NAT service: not simulated';
@@ -3112,8 +3107,7 @@ export class App {
       const f2 = filter.trim().toLowerCase();
       const all: Array<{ value: string; detail?: string }> = [{ value: 'ANY', detail: 'any' }];
       if (col.kind === 'host') {
-        // the host list first (picking one fills the address beside it), then the model's own names
-        for (const h of md.hosts()) all.push({ value: h.name, detail: 'Host list · ' + h.ip });
+        // (the editor itself offers the hosts, each with its address: model/host-list.ts suggestHosts)
         for (const d of model.devices) all.push({ value: d.id, detail: 'Device' });
         for (const n of model.networks) all.push({ value: n.id, detail: 'Network' + (n.cidr ? ' · ' + n.cidr : '') });
       }
@@ -3130,61 +3124,24 @@ export class App {
       focusId,
       elsewhere,
       ctx: rulesetCtx(model, dev),
-      other: otherRows.length ? { spec: otherSpec, rows: otherRows } : undefined,
-      hosts: { ref: (t) => hostRefOf(model, t), owners: addressOwners(model) },
-      hostList: {
-        hosts: () => md.hosts(),
-        otherLists: () => {
-          const out: HostRowList[] = [];
-          for (const dv of model.devices) {
-            if (dv.commMatrix && dv.commMatrix.length && !(dv === dev && feature === 'communication_matrix')) out.push({ kind: 'communication_matrix', rows: dv.commMatrix });
-            if (dv.natRules && dv.natRules.length && !(dv === dev && feature === 'nat_rules')) out.push({ kind: 'nat_rules', rows: dv.natRules });
-          }
-          return out;
-        },
-        isReference: (t) => hostRefOf(model, t) !== null,
-        ruleCount: (n) => md.hostRuleCount(n),
-        problem: (at, next) => md.hostEditProblem(at, next),
-        preview: (n, next) => md.hostEditPreview(n, next),
-        add: (h) => {
-          try {
-            return md.addHost(h);
-          } catch (e) {
-            this.refusedEdit(e);
-            return false;
-          }
-        },
-        addMany: (hs) => {
-          try {
-            return md.addHosts(hs);
-          } catch (e) {
-            this.refusedEdit(e);
-            return 0;
-          }
-        },
-        networks: () => model.networks.filter((n) => n.cidr).map((n) => ({ name: n.id, cidr: n.cidr as string })),
-        set: (n, next, update) => {
-          try {
-            return md.setHost(n, next, update);
-          } catch (e) {
-            this.refusedEdit(e);
-            return null;
-          }
-        },
-        suggestions: () => hostSuggestions(model),
+      hostDraft: (rules) => new HostDraft(rules, md.hosts(), md.otherRulesets(path), hostModelInfo(model)),
+      modelAddresses: () => modelAddresses(model),
+      applyAll: (out, hd, label) => {
+        const r = hd.result();
+        try {
+          const why = md.applyRuleset({ path, rows: out.map(toEntries), hosts: r.hosts, others: r.others }, label);
+          if (why) return why;
+        } catch (e) {
+          this.refusedEdit(e);
+          return 'The model refused the change';
+        }
+        this.afterEdit();
+        return null;
       },
-      startSheet: again ? again.sheet : undefined,
-      startMessage: again ? again.message : undefined,
       readOnly: this.editLock() || (this.isViewOnly() ? VIEW_LOCK : ''),
       version,
       currentVersion: () => (this.mdoc ? this.mdoc.version : -1),
       suggest: suggest as never,
-      apply: (out, label, twin) => {
-        const lists = [{ path, rows: out.map(toEntries) }];
-        if (twin) lists.push({ path: otherPath, rows: twin.map(toEntriesOf(otherSpec)) });
-        md.replaceRowLists(lists, label);
-        this.afterEdit();
-      },
       dialog: (o) => this.dialog(o),
       // Export… / Import… (src/ui/ruleset-exchange.ts): the model's rows, an import written as one undo step
       exchange: {
@@ -3212,7 +3169,6 @@ export class App {
     });
     // an import wrote new rows into the model: the editor opens again over them
     if (res === 'reload') return this.openRulesetEditor(feature, deviceId);
-    if (res.indexOf('reload-hosts:') === 0) return this.openRulesetEditor(feature, deviceId, undefined, { sheet: 'hostlist', message: res.slice('reload-hosts:'.length) });
     return res;
   }
 

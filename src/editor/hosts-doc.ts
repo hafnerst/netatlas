@@ -6,11 +6,12 @@
  * so a list item that is no mapping keeps its place.
  */
 import type { ModelDoc } from './document';
-import { HostCellChange, HostRowList, RuleHost, hostEditChanges, hostListProblems, hostUses } from '../model/host-list';
-import { RULESET_KINDS, RulesetKind, RulesetRow, asciiLower } from '../model/ruleset';
-import { YMap, YNode, mapNode, strNode } from '../yaml/parse';
+import type { DraftHost, OtherChange, OtherRuleset } from '../model/host-draft';
+import { HostCellChange, HostRowList, RuleHost, hostEditChanges, hostListProblems, hostUses, newHostListProblem } from '../model/host-list';
+import { RULESET_KINDS, RulesetKind, RulesetRow, asciiLower, cellText } from '../model/ruleset';
+import { YMap, YNode, mapNode, seqNode, strNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
-import { setKey } from './tree';
+import { keepTrivia, setKey } from './tree';
 
 type Path = Array<string | number>;
 
@@ -26,7 +27,9 @@ export function hostsOf(doc: ModelDoc): RuleHost[] {
     const name = text(n.entries.get('name')?.value);
     if (!name) continue;
     const d = text(n.entries.get('description')?.value);
-    out.push(d ? { name, ip: text(n.entries.get('ip')?.value), description: d } : { name, ip: text(n.entries.get('ip')?.value) });
+    const a = n.entries.get('aliases')?.value;
+    const aliases = a && a.kind === 'seq' ? a.items.map(text).filter((x) => x) : a && text(a) ? [text(a)] : [];
+    out.push({ name, ip: text(n.entries.get('ip')?.value), ...(aliases.length ? { aliases } : {}), ...(d ? { description: d } : {}) });
   }
   return out;
 }
@@ -73,6 +76,7 @@ function hostNode(h: RuleHost): YNode {
     ['name', strNode(h.name)],
     ['ip', strNode(h.ip.trim())],
   ];
+  if (h.aliases && h.aliases.length) e.push(['aliases', seqNode(h.aliases.map((a) => strNode(a)), true)]);
   if (h.description) e.push(['description', strNode(h.description)]);
   return mapNode(e, true);
 }
@@ -83,6 +87,9 @@ export function hostEditProblem(doc: ModelDoc, at: number, next: RuleHost): stri
   const own = hostListProblems([next]);
   if (own.length) return own[0].message;
   const f = asciiLower(next.name);
+  const rest = list.filter((_, i) => i !== at);
+  const clash = hostListProblems(rest.concat([next])).find((p) => p.field === 'aliases' && (p.index === rest.length || (p.alias !== undefined && asciiLower(rest[p.index].aliases![p.alias]) === f)));
+  if (clash) return clash.message;
   const other = list.find((h, i) => i !== at && asciiLower(h.name) === f);
   return other ? (other.name === next.name ? `host "${next.name}" is in the list already` : `the list has "${other.name}": names are unique ignoring case`) : null;
 }
@@ -160,4 +167,101 @@ export function setHost(doc: ModelDoc, name: string, next: RuleHost | null, upda
     { layout: false },
   );
   return rules;
+}
+
+/** Every ruleset of the model except the one at `except`, as a host draft takes them (model/host-draft.ts). */
+export function otherRulesets(doc: ModelDoc, except: Path): OtherRuleset[] {
+  const skip = except.join('.');
+  return yamlRowLists(doc)
+    .filter((l) => l.path.join('.') !== skip)
+    .map((l) => ({ kind: l.kind, rows: l.rows, path: l.path, device: text(doc.get(l.path.slice(0, 2).concat('id'))) }));
+}
+
+/** Bring an entry's YAML in line with `h`: only the keys that differ change, so comments and unknown keys stay. */
+function updateHost(m: YMap, h: RuleHost): void {
+  const want = hostNode(h) as YMap;
+  for (const key of SCHEMA.ruleHost) {
+    const next = want.entries.get(key);
+    const cur = m.entries.get(key);
+    if (!next) m.entries.delete(key);
+    else if (!cur || cur.value.kind !== next.value.kind || JSON.stringify(plain(cur.value)) !== JSON.stringify(plain(next.value))) setKey(m, key, next.value, SCHEMA.ruleHost);
+  }
+}
+const plain = (n: YNode): unknown => (n.kind === 'seq' ? n.items.map(plain) : text(n));
+
+/** Write the host list a draft ends with; `origin` ties an entry to the one it was in `hostsOf`. Call inside change(). */
+function writeHosts(doc: ModelDoc, hosts: readonly DraftHost[]): void {
+  const cur = doc.get(['hosts']);
+  const items: YNode[] = [];
+  const by = new Map(hosts.filter((h) => h.origin !== undefined).map((h) => [h.origin as number, h]));
+  let k = -1;
+  let above: string[] | undefined;
+  for (const n of cur && cur.kind === 'seq' ? cur.items : []) {
+    if (n.kind === 'map' && text(n.entries.get('name')?.value)) {
+      const h = by.get(++k);
+      if (!h) {
+        // a section comment above a removed entry stays, above the next one
+        above = above || n.before;
+        continue;
+      }
+      updateHost(n, h);
+    }
+    if (above && !n.before) n.before = above;
+    above = undefined;
+    items.push(n);
+  }
+  for (const h of hosts) if (h.origin === undefined) items.push(hostNode(h));
+  if (!items.length) {
+    if (cur) doc.removeAt(['hosts']);
+    return;
+  }
+  if (cur && cur.kind === 'seq') cur.items = items;
+  else {
+    const seq = seqNode(items, false);
+    if (cur) keepTrivia(cur, seq);
+    doc.setAt(['hosts'], seq);
+  }
+}
+
+/** What a ruleset editor's Apply writes: its rows, the host list, and the cells that follow in other rulesets. */
+export interface RulesetEdit {
+  path: Path;
+  rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>;
+  hosts: readonly DraftHost[];
+  others: readonly OtherChange[];
+}
+
+/**
+ * Write an editor's rows, its host list and the other devices' cells as ONE undo step. Nothing is written, and the reason
+ * is returned, when the list would get a problem it did not have, or a cell to change no longer holds what the draft saw.
+ */
+export function applyRuleset(doc: ModelDoc, e: RulesetEdit, label: string): string | null {
+  const now = hostsOf(doc);
+  const bad = newHostListProblem(now, e.hosts);
+  if (bad) return bad;
+  if (e.hosts.some((h) => h.origin !== undefined && !now[h.origin])) return 'the host list changed since the editor opened';
+  const cells: Array<{ m: YMap; col: string; after: string; order: string[] }> = [];
+  for (const o of e.others) {
+    const l = doc.get(o.path as Path);
+    for (const r of o.rows) {
+      const m = l && l.kind === 'seq' ? l.items[r.index] : undefined;
+      for (const c of r.cells) {
+        if (!m || m.kind !== 'map' || cellText(text(m.entries.get(c.col)?.value)) !== c.before) return `${r.id || 'a rule'} of ${o.device} changed since the editor opened`;
+        cells.push({ m, col: c.col, after: c.after, order: o.kind === 'communication_matrix' ? SCHEMA.cmRow : SCHEMA.natRow });
+      }
+    }
+  }
+  // (rows the draft did not change stay as written, with their comments: the edit may be of the host list only)
+  const filled = (rows: RulesetEdit['rows']): string => JSON.stringify(rows.map((r) => r.filter(([, v]) => v !== '').sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+  const sameRows = filled(doc.rowsAt(e.path)) === filled(e.rows);
+  doc.change(
+    label,
+    () => {
+      if (!sameRows) doc.writeRowLists([{ path: e.path, rows: e.rows }]);
+      for (const c of cells) setKey(c.m, c.col, strNode(c.after), c.order);
+      writeHosts(doc, e.hosts);
+    },
+    { layout: false },
+  );
+  return null;
 }

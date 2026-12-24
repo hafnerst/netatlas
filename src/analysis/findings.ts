@@ -61,6 +61,7 @@ const MEANING: { [id: string]: CheckMeaning } = {
   'part-converters-adjacent': M('risk', 'Put the cable segment between the two converters, or remove one.'),
   'redirect-port': M('contradiction', 'Cable the redirect port to the device that should take the traffic (an interface with an address), or choose another egress.', 'The redirected traffic goes nowhere: it ends at the redirecting device or its far end.'),
   'filter-binding-unknown': M('missing', 'Name a port, interface, zone or VLAN of the device, or delete the binding.', 'The binding matches nothing: its group’s rows do not apply there.'),
+  'host-address-shared': M('risk', 'Use one name in every rule, or keep the others as aliases of the host (Hosts… in the ruleset editor).', 'Rules for one machine look like rules for two: a change to one of them is easily missed in the other.'),
   'filter-group-nothing': M('risk', 'Correct the bindings so they name ports, interfaces, zones or VLANs of the device.', 'The group filters nothing: its rows — and its protection — never apply.'),
   'vlan1-in-use': M('risk', 'Put the port, the trunk’s native VLAN or the management interface in a VLAN of its own.', 'VLAN 1 is where every unconfigured port lands: traffic there reaches it.'),
   'management-in-band': M('risk', 'Set management.vrf (and management.interface) to separate management from the data plane.', 'Management shares the paths and failures of the data it forwards.'),

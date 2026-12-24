@@ -65,6 +65,13 @@ export interface GridHost {
   copyText(): string;
   suggest(col: GridColumn, filter: string): Suggestion[];
   /**
+   * The hosts and their addresses a host cell or an address cell offers while the person types, each with the cells
+   * a choice sets (`cells`); null for any other cell.
+   */
+  hostSuggest?(row: GridRow, col: GridColumn, filter: string): Suggestion[] | null;
+  /** A suggestion with `cells` was chosen: write them as one edit. */
+  pick?(rowId: string, col: string, item: Suggestion): void;
+  /**
    * What a cell offers as a closed list (null: it is a free-text cell): a column of the contract's lists, or the ICMP type and
    * code lists. `filter` is what the person typed ('' lists everything).
    */
@@ -76,8 +83,6 @@ export interface GridHost {
   hostMark?(row: GridRow, col: GridColumn): { kind: 'listed' | 'warn' | 'plain'; fix?: string } | null;
   /** The one-click fix of a host cell's mark. */
   hostFix?(rowId: string, col: string): void;
-  /** Add the host of this cell to the host list (the cell menu of an unlisted host). */
-  hostAdd?(rowId: string, col: string): void;
   /** The row's right-click menu (D10): its entries for this row and cell. */
   rowMenu?(rowId: string, col: string): Array<{ label: string; run: () => void; danger?: boolean }>;
   /** A cell that cannot hold a value for this row ("greyed out": the protocol has no such option) and why ('' when it can). */
@@ -746,7 +751,11 @@ export class RulesetGrid {
       const inp = el(d, 'input', { type: 'text', class: 'rs-field' + (col.mono ? ' mono' : ''), 'aria-label': `${col.id} of ${row.id}`, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
       inp.value = initial !== undefined ? initial : current;
       field = inp;
-      if (col.kind === 'host' || col.kind === 'place' || col.kind === 'group' || col.kind === 'iface') {
+      if (this.host.hostSuggest && this.host.hostSuggest(row, col, '') !== null) {
+        // a host with its address: a pick fills this cell and the one beside it. Nothing is active until an arrow key says so,
+        // so Enter and Tab still take what was typed
+        suggest = new Suggest(inp, wrap, (f) => this.host.hostSuggest!(row, col, f) || [], `Hosts and addresses for ${col.id}`, (_v, it) => this.commit(true, 0, 0, it));
+      } else if (col.kind === 'host' || col.kind === 'place' || col.kind === 'group' || col.kind === 'iface') {
         suggest = new Suggest(inp, wrap, (f) => this.host.suggest(col, f), `Suggestions for ${col.id}`, () => this.commit(true));
       }
     }
@@ -803,14 +812,15 @@ export class RulesetGrid {
   }
 
   /** End the edit with what was typed; `then` moves the active cell by (rows, columns) afterwards. */
-  private commit(refocus: boolean, dRow = 0, dCol = 0): void {
+  private commit(refocus: boolean, dRow = 0, dCol = 0, item?: Suggestion): void {
     const ed = this.editor;
     if (!ed || ed.done) return;
     ed.done = true;
     const text = ed.field.value;
     const row = this.host.viewIndexOf(ed.id) >= 0 ? this.host.rowAt(this.host.viewIndexOf(ed.id)) : null;
     this.removeEditor();
-    if (row && text.trim() !== cellOf(row, ed.col.id)) this.host.edit(ed.id, ed.col.id, text);
+    if (row && item && item.cells && this.host.pick) this.host.pick(ed.id, ed.col.id, item);
+    else if (row && text.trim() !== cellOf(row, ed.col.id)) this.host.edit(ed.id, ed.col.id, text);
     if (!refocus) {
       this.refresh();
       return;

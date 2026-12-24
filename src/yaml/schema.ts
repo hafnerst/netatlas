@@ -83,7 +83,7 @@ export const SCHEMA = {
   /** the device settings (model/settings-catalog.ts): a device profile, a port profile, a custom setting, a custom role, a local user; x-<vendor> keys are allowed besides */
   configProfile: ['id', 'label', 'description', 'settings', 'users'],
   portProfile: ['id', 'label', 'description', 'settings'],
-  ruleHost: ['name', 'ip', 'description'],
+  ruleHost: ['name', 'ip', 'aliases', 'description'],
   customSetting: ['id', 'label', 'description', 'scope', 'type', 'values', 'min', 'max', 'applies'],
   role: ['id', 'label', 'description', 'base', 'add', 'remove', 'vendor_hints'],
   localUser: ['name', 'role', 'auth', 'secret'],

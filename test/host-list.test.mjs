@@ -3,7 +3,9 @@
 // "Update rules too" changing the rules in the same step.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load, validate } from './helpers.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { load, validate, root } from './helpers.mjs';
 
 const H = load('model/host-list.js');
 const RC = load('model/ruleset-ctx.js');
@@ -153,10 +155,8 @@ test('ModelDoc: add, rename and change address with "Update rules too" as ONE un
   assert.equal(d.exportText(), start);
 });
 
-test('suggestions from the model (hostname or id, each address; listed ones left out) and the entry "Add to host list" proposes', () => {
-  const m = load2(BASE('hosts:\n  - {name: srv, ip: 10.1.0.20}\n', ROWS).replace('  - id: srv\n    type: server\n', '  - id: srv\n    type: server\n    hostname: srv01\n')).model;
-  const s = RC.hostSuggestions(m).map((x) => `${x.name} ${x.ip} ${x.device}:${x.iface}`);
-  assert.deepEqual(s, ['fw 10.1.0.1 fw:in', 'fw 192.0.2.1 fw:out', 'srv01 10.1.0.20 srv:eth0']);
+test('the entry "Add to host list" proposes: the name and the address beside it, blank when there is none', () => {
+  const m = load2(BASE('', ROWS)).model;
   const r = m.index.devices.get('fw').commMatrix[2];
   assert.deepEqual(H.hostFromCell('communication_matrix', r, 's-host'), { name: 'App1', ip: '10.1.0.40/32' });
   assert.deepEqual(H.hostFromCell('communication_matrix', { 'd-host': 'X', 'd-ip': 'ANY' }, 'd-host'), { name: 'X', ip: '' });
@@ -175,4 +175,32 @@ test('ModelDoc.addHosts: several hosts as ONE undo step, all or none (Edit hosts
   assert.equal(d.addHosts([{ name: 'a', ip: 'nope' }]), 0);
   assert.equal(d.addHosts([]), 0);
   assert.equal(d.exportText(), start);
+});
+
+test('one address with two names: the check and the editor\u2019s cell marks agree on every example and fixture', () => {
+  let addresses = 0;
+  for (const dir of ['examples', 'test/examples']) {
+    for (const file of readdirSync(join(root, dir)).filter((f) => f.endsWith('.yaml'))) {
+      const res = validate.loadModel(readFileSync(join(root, dir, file), 'utf8'));
+      if (!res.model) continue;
+      const ix = RC.modelHostIndex(res.model);
+      const findings = res.findings.filter((f) => f.check === 'host-address-shared');
+      const found = new Set(findings.map((f) => f.message.split(' has ')[0]));
+      const cells = new Map();
+      for (const d of res.model.devices) {
+        for (const [kind, key, rows] of [['communication_matrix', 'communication_matrix', d.commMatrix], ['nat_rules', 'nat_rules', d.natRules]]) {
+          (rows || []).forEach((r, k) => {
+            for (const col of ['s-host', 'd-host']) {
+              const m = H.hostMark(kind, r, col, ix);
+              if (m && m.kind === 'shared-address') cells.set(`devices.${d.id}.${key}[${k}].${col}`, m.shared.address);
+            }
+          });
+        }
+      }
+      for (const [path, address] of cells) assert.ok(found.has(address), `${file} ${path}: the cell is marked for ${address}, validation does not report it`);
+      for (const f of findings) if (f.path.startsWith('devices.')) assert.ok(cells.has(f.path), `${file} ${f.path}: reported, the cell is not marked`);
+      addresses += found.size;
+    }
+  }
+  assert.ok(addresses > 0, 'a fixture has a shared address');
 });

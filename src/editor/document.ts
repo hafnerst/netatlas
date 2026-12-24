@@ -37,6 +37,7 @@ import { keepTrivia, sameSet, setKey } from './tree';
 import * as SD from './settings-doc';
 import * as HD from './hosts-doc';
 import * as SW from './switch-doc';
+import type { OtherRuleset } from '../model/host-draft';
 import type { HostCellChange, RuleHost } from '../model/host-list';
 import type { CustomRole, LocalUser, SettingValue } from '../model/settings-catalog';
 import { isGuest } from '../model/virtual';
@@ -2187,25 +2188,24 @@ export class ModelDoc {
     this.replaceRowLists([{ path: listPath, rows, order }], label);
   }
 
-  /** Several whole lists (a device's matrix and its NAT rules) in ONE undo step: the hosts view changes both. */
+  /** Several whole lists (a device's matrix and its NAT rules) in ONE undo step. */
   replaceRowLists(lists: ReadonlyArray<{ path: Path; rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>; order?: string[] }>, label: string): void {
-    this.change(
-      label,
-      () => {
-        for (const { path: listPath, rows, order } of lists) {
-          if (!rows.length) {
-            this.removeAt(listPath);
-            continue;
-          }
-          const items = rows.map((r) => mapNode(r.filter(([, v]) => v !== '').map(([k, v]) => [k, strNode(v)] as [string, YNode]), true));
-          const cur = this.get(listPath);
-          const seq = seqNode(items, false);
-          if (cur) keepTrivia(cur, seq);
-          this.setAt(listPath, seq, order || this.orderFor(listPath.slice(0, -1)));
-        }
-      },
-      { layout: false },
-    );
+    this.change(label, () => this.writeRowLists(lists), { layout: false });
+  }
+
+  /** The writing of `replaceRowLists` (not undoable by itself: call inside change()). */
+  writeRowLists(lists: ReadonlyArray<{ path: Path; rows: ReadonlyArray<ReadonlyArray<readonly [string, string]>>; order?: string[] }>): void {
+    for (const { path: listPath, rows, order } of lists) {
+      if (!rows.length) {
+        this.removeAt(listPath);
+        continue;
+      }
+      const items = rows.map((r) => mapNode(r.filter(([, v]) => v !== '').map(([k, v]) => [k, strNode(v)] as [string, YNode]), true));
+      const cur = this.get(listPath);
+      const seq = seqNode(items, false);
+      if (cur) keepTrivia(cur, seq);
+      this.setAt(listPath, seq, order || this.orderFor(listPath.slice(0, -1)));
+    }
   }
 
   /**
@@ -2469,6 +2469,15 @@ export class ModelDoc {
    */
   setHost(name: string, next: RuleHost | null, updateRules: boolean): number | null {
     return HD.setHost(this, name, next, updateRules);
+  }
+
+  /** Every ruleset of the model except the one at `except`: what a host draft (model/host-draft.ts) can rename in. */
+  otherRulesets(except: Path): OtherRuleset[] {
+    return HD.otherRulesets(this, except);
+  }
+  /** A ruleset editor's Apply: its rows, the host list and the cells of other devices' rules, as ONE undo step. Why not, or null. */
+  applyRuleset(e: HD.RulesetEdit, label: string): string | null {
+    return HD.applyRuleset(this, e, label);
   }
 
   /** A copied device's rows get new ids (ids are unique in the model). */
