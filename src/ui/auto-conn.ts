@@ -150,7 +150,7 @@ function pickList(h: AutoConnHost, list: readonly ConnView[], chosen: boolean, d
       cb,
       el(d, 'div', {}, [
         el(d, 'div', {}, [c.name + ' ', goto(h, c.ref, text), c.port ? el(d, 'span', { class: 'muted' }, [' · ' + c.port]) : '']),
-        el(d, 'div', { class: 'muted small' }, ['auto, from ' + c.source + (c.note && device !== undefined ? '. ' + c.note : '')]),
+        el(d, 'div', { class: 'muted small' }, [`auto, from ${c.source}${c.note && device !== undefined ? '. ' + c.note : ''}`]),
       ]),
     ]);
   });
@@ -180,7 +180,7 @@ export function connectionsKids(h: AutoConnHost, device: string, auto: readonly 
         const add = m.add ? button(h, '+ Add server', 'add-server', m.add, false, true) : null;
         if (add) add.setAttribute('aria-label', `Add server ${m.host}`);
         return el(d, 'li', {}, [
-          el(d, 'div', {}, [el(d, 'div', {}, [`${m.name} → `, el(d, 'span', { class: 'mono' }, [m.host])]), el(d, 'div', { class: 'small auto-why' }, [`${m.why}: no line drawn`]), el(d, 'div', { class: 'muted small' }, ['from ' + m.source])]),
+          el(d, 'div', {}, [el(d, 'div', {}, [`${m.name} → `, el(d, 'span', { class: 'mono' }, [m.host])]), el(d, 'div', { class: 'small auto-why' }, [`${m.why}: no line drawn`]), el(d, 'div', { class: 'muted small' }, [`from ${m.source}`])]),
           add || '',
         ]);
       })),

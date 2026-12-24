@@ -235,7 +235,7 @@ test('diagram filters: one group at the right of the toolbar, with a Filters dro
   assert.ok(group, 'the filters are one labelled group, the last thing in the toolbar before the theme switch');
   const opts = [...group[1].matchAll(/<label class="opt[^"]*" data-priority="(\d)"[^>]*><input id="([^"]+)"/g)].map((m) => [m[2], Number(m[1])]);
   // (IP and Non-IP: the physical view's connections, shown when the model has non-IP interconnects)
-  assert.deepEqual(opts, [['opt-labels', 4], ['opt-groups', 3], ['opt-ip', 2], ['opt-nonip', 2], ['opt-networks', 2], ['opt-routes', 1]]);
+  assert.deepEqual(opts, [['opt-labels', 4], ['opt-groups', 3], ['opt-ip', 2], ['opt-nonip', 2], ['opt-networks', 2], ['opt-routes', 1], ['opt-auto', 0]]);
   // the Device types filter stays next to Devices; the old Endpoints and Servers switches are gone
   assert.ok(group[1].indexOf('class="devices-wrap"') < group[1].indexOf('class="types-wrap"') && group[1].indexOf('class="types-wrap"') < group[1].indexOf('id="opt-labels"'));
   assert.doesNotMatch(group[1], /opt-type-|data-device-type/);
