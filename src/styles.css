@@ -2490,19 +2490,20 @@ body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: 
 .pr-summary { margin: 0 0 6px; font-weight: 600; }
 .issue .pr-line { margin-top: 4px; }
 
-/* ux-forms: field hints (FORM-1). A hint shows while its field is in use, has an
-   error or needs a value, or when its toggle (after the label) is pressed; the
-   preference "Show all field hints" shows them all. Hidden hints stay the
-   controls' descriptions (aria-describedby). */
+/* ux-forms: field hints. A hint belongs to its toggle (the ⓘ after the label): it shows as a popover while the pointer is
+   over the ⓘ (after 0.3 s), pinned in the form after a click (hint-open), while the field has the focus from the keyboard
+   (hint-kb, set by the Editor: a mouse click into a field shows nothing) and at a field with an error. Hidden hints stay
+   the controls' descriptions (aria-describedby). A field that needs a value says "required" in its label. */
 .inspector .field.has-hint { position: relative; }
 .inspector .field.has-hint > label { padding-right: 22px; }
 .inspector .field > .hint-tog { position: absolute; top: 0; right: 0; width: 16px; height: 16px; min-height: 0; padding: 0; border: 1px solid var(--control-border); border-radius: 50%; background: var(--canvas); color: var(--muted); font: italic 700 10.5px/14px Georgia, 'Times New Roman', serif; text-align: center; cursor: pointer; }
 .inspector .field > .hint-tog:hover, .inspector .field > .hint-tog[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
 .inspector .field.has-hint > .help { display: none; }
 /* (no :has() here: in a form of hundreds of fields it made every change of an attribute costly) */
-.inspector .field.has-hint:focus-within > .help, .inspector .field.has-hint.invalid > .help, .inspector .field.has-hint.hint-needed > .help,
-.inspector .field.has-hint.hint-open > .help, .inspector.all-hints .field.has-hint > .help { display: block; }
-.inspector .hint-pref { display: flex; align-items: center; gap: 6px; margin: 2px 2px 0; font-size: 11.5px; color: var(--muted); }
+.inspector .field.has-hint.invalid > .help, .inspector .field.has-hint.hint-open > .help, .inspector .field.has-hint.hint-kb > .help { display: block; }
+.inspector .field.has-hint:not(.invalid):not(.hint-open):not(.hint-kb) > .hint-tog:hover ~ .help { display: block; position: absolute; z-index: var(--z-tooltip); left: 0; right: 0; top: 22px; margin: 0; padding: 5px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px var(--shadow); color: var(--text); animation: hint-in 0s .3s backwards; }
+@keyframes hint-in { from { visibility: hidden; } }
+.inspector .field.hint-needed > label::after { content: " · required"; color: var(--muted); font-size: 11px; font-weight: 400; }
 .inspector .ctl.ep-bind { margin-top: 0; }
 
 /* ux-forms: the device form (FORM-5, FORM-6). Folded sections: a summary row
@@ -2517,9 +2518,6 @@ body[data-workspace="experiments"][data-panels="on"] main { grid-template-rows: 
 .inspector .fold-head > h4.fgroup-title { margin: 0; font-size: 10.5px; color: var(--muted); }
 .inspector .fold-sum { min-width: 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; }
 .inspector details.fold[open] > .fold-head > .fold-sum { display: none; }
-.inspector .sec-index { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; background: var(--panel); }
-.inspector .sec-chip { padding: 1px 8px; font-size: 11.5px; border-radius: 99px; border: 1px solid var(--control-border); background: var(--canvas); color: var(--text); }
-.inspector .sec-chip:hover { border-color: var(--accent); }
 .inspector .sec-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .inspector [data-group="identity"] { container-type: inline-size; }
 .inspector .id-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px 10px; }
@@ -2796,17 +2794,46 @@ table.rs-legend th, table.rs-legend td { border-bottom: 1px solid var(--border);
 .cfg-tools { display: flex; gap: 6px; }
 .cfg-search { flex: 1 1 140px; min-width: 0; }
 .cfg-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 2px; border-bottom: 1px solid var(--border); }
-/* the tabs on one row; a card narrower than they need picks the category in a select (R2-11) */
-.cfg-tabsel { display: none; }
-@container (max-width: 500px) {
-  .cfg-tabs { display: none; }
-  .cfg-tabsel { display: block; align-self: flex-start; max-width: 100%; }
-}
+/* the card's groups (stacked, every header visible) and the profiles window's kind tabs (.cfg-tabs, .cfg-tab) */
+.cfg-groups { display: flex; flex-direction: column; gap: 4px; }
+.cfg-group { border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
+.cfg-group-head::before { content: ''; flex: none; align-self: center; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.cfg-group[open] > .cfg-group-head::before { transform: rotate(45deg); }
+.cfg-group-head::-webkit-details-marker { display: none; }
+.cfg-group-head { list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 8px; cursor: pointer; font-size: 12px; }
+.cfg-group-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 7px; }
+.cfg-group-title { font-weight: 600; }
+.cfg-group-sum { color: var(--muted); }
+.cfg-group-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 8px; min-width: 0; }
+.cfg-sub { margin: 4px 0 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cfg-box { display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--border); padding-left: 8px; }
+/* a feature's main toggle: off and not stated draw it off; the caption tells them apart */
+.cfg-switch { all: unset; position: relative; flex: none; width: 28px; height: 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--canvas); cursor: pointer; box-sizing: border-box; }
+.cfg-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.cfg-switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.cfg-switch[aria-checked="true"]::after { left: 14px; background: var(--canvas); }
+.cfg-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cfg-switch:disabled { cursor: default; border-style: dashed; }
+.cfg-toggle-head > .cfg-label { flex: 1 1 120px; min-width: 0; }
+.cfg-caption { color: var(--muted); }
+.cfg-toggle[data-cfg-on="none"] .cfg-caption { font-style: italic; }
+.cfg-details { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0 6px; padding-left: 8px; border-left: 2px solid var(--accent-soft); }
+.cfg-kept { margin: 2px 0 0 6px; padding-left: 8px; border-left: 2px dashed var(--border); font-size: 12px; }
+.cfg-kept > summary { cursor: pointer; color: var(--muted); }
+.cfg-kept[open] { display: flex; flex-direction: column; gap: 6px; }
+.cfg-noeffect { margin: 0; padding-left: 6px; border-left: 2px solid var(--warn); }
+.cfg-card button.link { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font-size: 12px; }
+.cfg-card button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+/* what is on, off and not in the configuration, at the top of a device's card */
+.cfg-overview { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; }
+.cfg-overview dt { color: var(--muted); font-weight: 600; }
+.cfg-overview dd { margin: 0 0 4px; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.cfg-ov-note { color: var(--muted); }
+.cfg-ov-warn { display: inline-flex; vertical-align: -3px; margin-right: 2px; color: var(--warn); }
 .cfg-tab { all: unset; cursor: pointer; white-space: nowrap; padding: 4px 8px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
 .cfg-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .cfg-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cfg-summary { margin: 0; font-size: 12px; color: var(--muted); }
-.cfg-list { display: flex; flex-direction: column; gap: 8px; }
 .cfg-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cfg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .cfg-label { font-weight: 600; font-size: 12px; }
@@ -3049,3 +3076,72 @@ table.rs-hl-table tr.rs-hl-editing td { background: var(--accent-soft); }
 .rs-sheet-body > .rs-search { flex: none; width: 100%; box-sizing: border-box; }
 table.rs-hl-table th, table.rs-hl-table button { white-space: nowrap; }
 .rs-cellname { margin-left: 3px; color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; text-overflow: ellipsis; }
+
+/* ui-polish (EDIT-UX): a device's form as categories. Each category is a fold (details.fgroup.fold.cat) in a
+   .cat-wrap; its tools (ⓘ, chips, the main toggle) are a sibling laid into the header row, never inside the
+   summary. An Off feature (.is-off) is a header only: no chevron, no body. */
+.inspector .cats { display: flex; flex-direction: column; gap: 6px; }
+.inspector .cat-wrap { position: relative; display: grid; }
+.inspector .cat-wrap > .cat { grid-area: 1 / 1; margin: 0; }
+.inspector .cat-wrap > .cat-tools { grid-area: 1 / 1; justify-self: end; align-self: start; z-index: 1; display: flex; align-items: center; gap: 6px; min-height: 31px; padding: 7px 10px 0 0; box-sizing: border-box; pointer-events: none; }
+.inspector .cat-tools > * { pointer-events: auto; }
+.inspector .cat-wrap .cat > .fold-head, .inspector .cat-wrap .cat > summary.fold-head { padding-right: 46px; min-height: 24px; align-items: center; flex-wrap: nowrap; }
+.inspector .cat-wrap.has-toggle .cat > .fold-head { padding-right: 104px; }
+.inspector .cat-wrap.has-chip .cat > .fold-head { padding-right: 126px; }
+.inspector .cat-wrap.has-rules .cat > .fold-head { padding-right: 168px; }
+#side .cat-wrap .cat > .fold-head > h4.fgroup-title { margin: 0; font-size: 11.5px; color: var(--text); white-space: nowrap; letter-spacing: .03em; }
+.inspector .cat-wrap .cat > .fold-head > .fold-sum { font-size: 12px; }
+.inspector .cat-wrap .cat[open] > .fold-head > .fold-sum { display: inline; }
+.inspector .cat-wrap > .cat.fold:not([open]) { gap: 0; padding: 6px 10px; }
+.inspector .cat-wrap > .cat[open] { padding-top: 6px; }
+.inspector .cat-wrap .cat[open] { border-color: var(--accent); }
+.inspector .cat-wrap.is-off .cat > .fold-head { cursor: default; }
+.inspector .cat-wrap.is-off .cat > .fold-head::before { content: none; }
+.inspector .cat-wrap.is-off .fold-sum { color: var(--muted); }
+.inspector .cat-info { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; border: 1px solid var(--control-border); border-radius: 50%; background: var(--canvas); color: var(--muted); font: italic 700 11px/16px Georgia, 'Times New Roman', serif; text-align: center; cursor: pointer; }
+.inspector .cat-info:hover, .inspector .cat-info[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
+.inspector .cat-pop { position: absolute; top: 34px; right: 8px; z-index: 3; max-width: min(340px, 90%); margin: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--text); font-size: 12px; line-height: 1.4; box-shadow: 0 4px 12px var(--shadow); }
+.inspector .cat-pop[hidden] { display: none; }
+.inspector .cat-chip { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.inspector .feat-tog-box { display: inline-flex; }
+.inspector .feat-tog { display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 24px; padding: 0 9px 0 3px; border-radius: 12px; border: 1px solid var(--control-border); background: var(--canvas); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.inspector .feat-knob { width: 16px; height: 16px; border-radius: 50%; background: var(--control-border); }
+.inspector .feat-tog.on { flex-direction: row-reverse; padding: 0 3px 0 9px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.inspector .feat-tog.on .feat-knob { background: var(--on-accent); }
+.inspector .feat-tog:focus-visible, .inspector .cat-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inspector .id-more { margin-top: 2px; }
+.inspector .feat-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#side .id-more > .fold-head > h4.fgroup-title { margin: 0; }
+.inspector details.fgroup.id-more:not([open]) { gap: 0; padding: 5px 9px; }
+.inspector [data-cf-hidden] { display: none; }
+.inspector .cat-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
+.inspector .cat-filter .cf-text { flex: 1 1 150px; min-width: 0; }
+.inspector .cat-filter .cf-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.inspector .cf-chip { min-height: 0; padding: 1px 8px; font-size: 11.5px; border-radius: 99px; border: 1px solid var(--control-border); background: var(--canvas); color: var(--text); }
+.inspector .cf-chip:hover { border-color: var(--accent); }
+.inspector .cf-chip[aria-pressed="true"], .inspector .cf-vlan { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.inspector .cf-count:empty { display: none; }
+.inspector .feat-tog.small { height: 20px; font-size: 11px; margin-left: auto; }
+.inspector .feat-tog.small .feat-knob { width: 12px; height: 12px; }
+.inspector .svc-used { margin-left: 8px; font-weight: 400; }
+.inspector .run-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.7; }
+.inspector .nat-ends { display: flex; flex-direction: column; gap: 7px; }
+.inspector .vlan-table-wrap { overflow-x: auto; }
+.inspector .vlan-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.inspector .vlan-table th, .inspector .vlan-table td { padding: 4px 6px 4px 0; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); font-weight: 400; }
+.inspector .vlan-table thead th { font-size: 11px; color: var(--muted); }
+.inspector .vlan-table tr.chosen > * { background: var(--accent-soft); }
+.inspector .vlan-table .vt-snoop { white-space: nowrap; }
+.inspector .vlan-table .feat-tog { display: inline-flex; margin-left: 0; }
+.inspector .switch-kind .sk-label { font-size: 12px; color: var(--muted); }
+.inspector .switch-kind .sk-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.ol-layer.um { border-style: dashed; }
+
+/* ---- the VPN card (ui/vpn-card.ts; it-security, EDIT-UX) ---- */
+.inspector .vpn-line { display: flex; align-items: center; gap: 8px; }
+.inspector .vpn-card > .field, .inspector .vpn-params > .field, .inspector .vpn-params > .card > .field { margin-top: 8px; }
+.inspector .vpn-line .feat-tog, .inspector .vpn-card > summary .feat-tog { margin-left: auto; }
+.inspector .vpn-head { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
+.inspector .vpn-params { border-top: 1px solid var(--border); margin-top: 8px; }
+.inspector .vpn-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.inspector .vpn-secret-entry { margin-top: 4px; }

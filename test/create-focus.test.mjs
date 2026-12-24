@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { root, load } from './helpers.mjs';
+import { root, load, OPEN_CATEGORIES } from './helpers.mjs';
 import { findBrowser } from '../scripts/browser-selftest.mjs';
 import { openPage } from '../scripts/cdp.mjs';
 
@@ -54,7 +54,7 @@ async function start() {
 
 /** Load an example (by its file name) and select an object, with the Edit tab open. */
 async function open(page, example, ref) {
-  await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(example)}), ${ref ? `netatlas.select(${JSON.stringify(ref)}, true), ` : ''}netatlas.showTab('edit'), true`);
+  await page.eval(`netatlas.loadExampleNamed(${JSON.stringify(example)}), ${OPEN_CATEGORIES}, ${ref ? `netatlas.select(${JSON.stringify(ref)}, true), ` : ''}netatlas.showTab('edit'), true`);
   await page.settle(120);
 }
 

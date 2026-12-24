@@ -86,21 +86,29 @@ export async function docLinks(ctx: SelfTestContext): Promise<void> {
       app.showTab('edit');
       await tick();
       body.scrollTop = 0;
+      // (a device's link is in Identity's fold line "Hostname, group, notes, link")
+      const fold = body.querySelector('[data-group="identity"] details[data-group="id-more"]') as HTMLDetailsElement | null;
+      const inFold = !!fold;
+      if (fold && !fold.open) {
+        fold.setAttribute('data-auto-open', '');
+        fold.open = true;
+        await tick();
+      }
       const inp = body.querySelector('input[data-t="doc-link"]') as HTMLInputElement | null;
       const f = inp ? (inp.closest('.field') as HTMLElement) : null;
       const br = body.getBoundingClientRect();
       const r = f ? f.getBoundingClientRect() : null;
-      const grp = f ? f.closest('[data-group]') : null;
+      const grp = f ? f.closest('section[data-group]') : null;
       const folded = !!(inp && inp.closest('details:not([open])'));
       const label = f ? (f.querySelector('label') as HTMLElement | null) : null;
-      const ok = !!inp && !folded && !!grp && grp.getAttribute('data-group') === 'identity' && grp.tagName === 'SECTION' && !!r && r.height > 0 && r.top >= br.top && r.bottom <= br.bottom && !!label && /^Documentation link/.test(label.textContent || '');
+      const ok = !!inp && !folded && inFold === /^device:/.test(ref) && !!grp && grp.getAttribute('data-group') === 'identity' && grp.tagName === 'SECTION' && !!r && r.height > 0 && r.top >= br.top && r.bottom <= br.bottom && !!label && /^Documentation link/.test(label.textContent || '');
       const head = body.querySelector('.insp-head [data-act="open-doc"]') as HTMLElement | null;
       return { ok, open: !!(f && f.querySelector('[data-act="open-doc"]')), head, why: `${ref}: ${grp ? grp.getAttribute('data-group') : 'no field'} folded=${folded} ${r ? Math.round(r.top - br.top) + '..' + Math.round(r.bottom - br.top) + '/' + Math.round(br.height) : ''}` };
     };
     const kinds: Array<[string, string]> = [['device:a', 'device'], ['link:l1', 'link'], ['network:n1', 'network'], ['relation:r1', 'relation'], ['interconnect:x1', 'interconnect'], ['group:g1', 'group']];
     for (const [ref, kind] of kinds) {
       const x = await look(ref);
-      check(`Edit: ${kind === 'interconnect' ? 'an' : 'a'} ${kind}'s Documentation link is in its Identity section, visible without opening or scrolling anything; with a link, its Open ↗ and the header's "Open documentation"`, x.ok && x.open && !!x.head && /^Open documentation/.test(x.head.textContent || ''), x.why + ` open=${x.open} head=${x.head ? x.head.textContent : '-'}`);
+      check(`Edit: ${kind === 'interconnect' ? 'an' : 'a'} ${kind}'s Documentation link is in its Identity section (a device’s in its "Hostname, group, notes, link" line; no scrolling), with a link, its Open ↗ and the header's "Open documentation"`, x.ok && x.open && !!x.head && /^Open documentation/.test(x.head.textContent || ''), x.why + ` open=${x.open} head=${x.head ? x.head.textContent : '-'}`);
     }
     const notes = body.querySelector('[data-group="notes"]');
     check('… Notes holds the description only', !!notes && !notes.querySelector('input[data-t="doc-link"]'), notes ? notes.textContent || '' : 'no Notes');

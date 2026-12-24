@@ -222,19 +222,19 @@ export async function interfaces(ctx: SelfTestContext): Promise<void> {
       await tick();
     };
     const section = (): HTMLDetailsElement | null => q('#side-body details[data-group="placement"]') as HTMLDetailsElement | null;
-    const textsOfGroups = (): string => (Array.prototype.map.call(doc.querySelectorAll('#side-body .inspector > .fgroup'), (e: Element) => e.getAttribute('data-group')) as string[]).slice(0, 4).join();
+    const inOther = (): boolean => !!q('#side-body [data-group="other"] details[data-group="placement"]');
     const sum0 = section() ? (section()!.querySelector('summary') as HTMLElement).textContent || '' : '';
     check(
-      'a device form has an open "Group / location" section and a folded "Port placement" section right after Identity and Notes (before Interfaces): "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
-      !!section() && !section()!.open && textsOfGroups() === 'identity,notes,location,placement' && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
+      'a device form has the group field in Identity and a folded "Port placement" section in "Simulation & other": "Ports on" with the four edges all ticked (no key written) and the own port of the Logical view on Automatic',
+      !!section() && !section()!.open && inOther() && /tier/.test(sum0) && boxes().map((b) => b.getAttribute('data-side') + (b.checked ? '+' : '-')).join() === 'top+,bottom+,left+,right+' && /every edge/.test(sum0) && dev().portSides === undefined && !/port_sides/.test(app.exportText()) && (section()!.querySelector('select[data-t="logical-side"]') as HTMLSelectElement).value === '',
       sum0,
     );
     {
-      // Group / location: a plain section (no fold control), on every device; Port placement folds unless a port key is set
-      const loc = q('#side-body [data-group="location"]') as HTMLElement | null;
+      // the group: a field in Identity's fold line, on every device; Port placement folds unless a port key is set
+      const loc = q('#side-body [data-part="location"]') as HTMLElement | null;
       check(
-        '"Group / location" is its own section with the group field and no fold control, and "Port placement" holds the tier, "Ports on" and the own port but not the group',
-        !!loc && loc.tagName !== 'DETAILS' && !loc.querySelector('details, summary') && !!loc.querySelector('[data-p$=\'"group"]\']') && !section()!.querySelector('[data-p$=\'"group"]\']') && !!section()!.querySelector('[data-p$=\'"tier"]\']') && !/ no group/.test(sum0),
+        'the group field is in Identity and "Port placement" holds the tier, "Ports on" and the own port but not the group',
+        !!loc && !!loc.closest('[data-group="identity"]') && !!loc.querySelector('[data-p$=\'"group"]\']') && !section()!.querySelector('[data-p$=\'"group"]\']') && !!section()!.querySelector('[data-p$=\'"tier"]\']') && !/ no group/.test(sum0),
         loc ? loc.tagName : 'missing',
       );
     }

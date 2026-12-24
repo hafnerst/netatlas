@@ -1,0 +1,63 @@
+netatlas: 1
+title: Unmanaged switches
+description: |
+  Unmanaged switches (unmanaged true) under managed ones: a chain of two under
+  an access port, one under a trunk (its hosts see VLAN 10 untagged and drop
+  the tagged VLAN 20, a server that tags takes both), and one under a port
+  with 802.1X, where one sign-in would open the port for every desk behind it.
+
+groups:
+  - {id: desks, label: Desks, kind: room}
+  - {id: meeting, label: Meeting room, kind: room}
+  - {id: lab, label: Lab, kind: room}
+
+networks:
+  - {id: office, cidr: 10.0.10.0/24, vlan: 10}
+  - {id: voice, cidr: 10.0.20.0/24, vlan: 20}
+
+devices:
+  - id: gw
+    type: router
+    interfaces:
+      - {id: ge0}
+    logical_interfaces:
+      - {id: ge0.10, type: virtual, vlan: 10, ip: 10.0.10.1/24}
+      - {id: ge0.20, type: virtual, vlan: 20, ip: 10.0.20.1/24}
+
+  - id: sw1
+    type: switch
+    igmp_mld_snooping: {10: disabled, 20: disabled}
+    interfaces:
+      - {id: gi1, vlans: [10, 20], description: to the router}
+      - {id: gi2, vlans: 10, description: "access port: the desk chain"}
+      - {id: gi3, vlans: [10, 20], native: 10, description: "trunk into the meeting room's unmanaged switch"}
+      - {id: gi4, vlans: 10, description: "802.1X port with an unmanaged switch behind it", settings: {l2: {port_auth: dot1x}}}
+
+  # a chain of two: its hosts are in VLAN 10, as the access port decides
+  - {id: um-desk1, type: switch, group: desks, unmanaged: true, label: Desk switch 1, interfaces: [{id: p1}, {id: p2}, {id: p3}]}
+  - {id: um-desk2, type: switch, group: desks, unmanaged: true, label: Desk switch 2, interfaces: [{id: p1}, {id: p2}]}
+  # under a trunk: it passes tagged and untagged frames to every port
+  - {id: um-meet, type: switch, group: meeting, unmanaged: true, label: Meeting room switch, interfaces: [{id: p1}, {id: p2}, {id: p3}]}
+  - {id: um-lab, type: switch, group: lab, unmanaged: true, label: Lab switch, interfaces: [{id: p1}, {id: p2}]}
+
+  - {id: pc1, type: endpoint, group: desks, interfaces: [{id: eth0, ip: 10.0.10.11/24}]}
+  - {id: pc2, type: endpoint, group: desks, interfaces: [{id: eth0, ip: 10.0.10.12/24}]}
+  - {id: pc3, type: endpoint, group: meeting, interfaces: [{id: eth0, ip: 10.0.10.13/24}]}
+  - {id: pc4, type: endpoint, group: lab, interfaces: [{id: eth0, ip: 10.0.10.14/24}]}
+  - id: pbx
+    type: server
+    group: meeting
+    interfaces: [{id: eth0, ip: 10.0.10.20/24}]
+    logical_interfaces: [{id: eth0.20, type: virtual, vlan: 20, ip: 10.0.20.20/24}]
+
+links:
+  - {id: l-gw, a: "gw:ge0", b: "sw1:gi1"}
+  - {id: l-desk1, a: "sw1:gi2", b: "um-desk1:p1"}
+  - {id: l-desk2, a: "um-desk1:p3", b: "um-desk2:p1"}
+  - {id: l-meet, a: "sw1:gi3", b: "um-meet:p1"}
+  - {id: l-lab, a: "sw1:gi4", b: "um-lab:p1"}
+  - {id: l-pc1, a: "um-desk1:p2", b: "pc1:eth0"}
+  - {id: l-pc2, a: "um-desk2:p2", b: "pc2:eth0"}
+  - {id: l-pc3, a: "um-meet:p2", b: "pc3:eth0"}
+  - {id: l-pbx, a: "um-meet:p3", b: "pbx:eth0"}
+  - {id: l-pc4, a: "um-lab:p2", b: "pc4:eth0"}

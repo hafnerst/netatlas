@@ -258,13 +258,13 @@ test('snooping disabled floods every group; not configured floods too and says s
   assert.ok(!ev(off, (e) => /not configured/.test(e.detail)).length);
   assert.match(off.snoopTable('sw').notes[0], /^Snooping disabled in VLAN 1: multicast is flooded to every port of the VLAN\.$/);
   assert.deepEqual(off.snoopTable('sw').rows, [], 'nothing learned');
-  // not configured: an error of the checks, flooded meanwhile, said in the log (once per 10 s)
+  // not configured: a warning of the checks, flooded meanwhile, said in the log (once per 10 s)
   const unset = sim(NET({ snoop: '' }));
-  assert.deepEqual(C.runChecks(unset.model).filter((f) => f.check === 'snooping-not-configured').map((f) => [f.severity, f.message]), [['error', 'sw carries VLAN 1 without an IGMP / MLD snooping choice: set igmp_mld_snooping to enabled or disabled for it (until then the simulation floods its multicast, as a switch without snooping)']]);
+  assert.deepEqual(C.runChecks(unset.model).filter((f) => f.check === 'snooping-not-configured').map((f) => [f.severity, f.message]), [['warning', 'sw carries VLAN 1 without an IGMP / MLD snooping choice: set igmp_mld_snooping to enabled or disabled for it (until then the switch’s own default decides, and the simulation floods its multicast)']]);
   unset.runTo(24000);
   assert.ok(mc(unset, 'f').length, 'not configured: flooded');
-  assert.ok(ev(unset, (e) => e.device === 'sw' && /^sw floods .* in VLAN 1: its IGMP \/ MLD snooping is not configured there \(a configuration error: choose enabled or disabled\)$/.test(e.detail)).length >= 1);
-  assert.match(unset.snoopTable('sw').notes[0], /^Not configured in VLAN 1: a configuration error/);
+  assert.ok(ev(unset, (e) => e.device === 'sw' && /^sw floods .* in VLAN 1: its IGMP \/ MLD snooping is not configured there \(choose enabled or disabled: the switch’s own default is not known\)$/.test(e.detail)).length >= 1);
+  assert.match(unset.snoopTable('sw').notes[0], /^Not configured in VLAN 1: choose enabled or disabled/);
   // enabled: idle never gets a group's data, from the start (before any member reported) to the end
   const on = sim(NET());
   on.runTo(24000);

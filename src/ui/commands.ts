@@ -186,6 +186,8 @@ export function buildCommands(): Command[] {
       state: (app) => {
         if (!app.session) return off(NO_MODEL);
         const d = app.configTarget();
+        const no = app.configRefusal(d);
+        if (no) return off(no);
         return d ? on(`Save ${d}’s configuration as a standalone YAML file (what it leaves out is listed first)`) : off('Select a device first');
       },
       run: (app) => { const d = app.configTarget(); if (d) void app.exportDeviceConfig(d); },

@@ -65,6 +65,23 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
     await tick();
     return true;
   };
+  /**
+   * Open a category (a folded section) of the Edit form by its `data-group` key, as the code opens one
+   * (`data-auto-open`: the Inspector does not remember it as the person's choice), and return it. A check that
+   * clicks, focuses or measures inside a category calls this first: a closed `<details>` has no layout.
+   * Never click the summary instead: a category that was open already would be closed by it.
+   */
+  const openCategory = (key: string): HTMLDetailsElement | null => {
+    const d = q(`#side-body [data-group="${key}"]`) as HTMLDetailsElement | null;
+    if (d && d.tagName === 'DETAILS' && !d.open) {
+      d.setAttribute('data-auto-open', '');
+      d.open = true;
+    }
+    return d;
+  };
+  /** the notes of the Edit form that a person sees: hints, help lines and small notes (what the 90-character rule and the "visible hints" check read) */
+  const visibleNotes = (root: ParentNode = doc): HTMLElement[] =>
+    (Array.prototype.slice.call(root.querySelectorAll('#side-body .help, #side-body .muted.small:not(.used-by)')) as HTMLElement[]).filter((e) => e.getClientRects().length > 0 && !e.closest('details:not([open]) > :not(summary)') && !!(e.textContent || '').trim());
   const answerDialog = async (value: string): Promise<boolean> => {
     await tick(10);
     const b = q(`#modal[open] [data-value="${value}"]`);
@@ -185,6 +202,8 @@ export function createContext(app: App, doc: Document, examples: SelfTestExample
     q,
     click,
     setField,
+    openCategory,
+    visibleNotes,
     answerDialog,
     status,
     arrangeBtn,

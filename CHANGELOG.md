@@ -14,6 +14,23 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Added
 
+- **Unmanaged switches** (`unmanaged: true`, switches only): chosen beside
+  Layer 2 and Layer 3 on the Edit page. They forward every frame as it came,
+  BPDUs too, in Trace path and in the simulation; they have no VLANs,
+  addresses, services or configuration, and Export → Device configuration
+  says why it is off. The check `unmanaged-loop` finds a loop of unmanaged
+  switches that no spanning tree blocks, and three checks report what an
+  unmanaged switch undoes behind a port (VLAN mix, port authentication,
+  port security).
+- **VPN parameters for routers and firewalls.** `services.vpn` can state
+  its WireGuard (`wireguard`) or IPsec (`ipsec`) parameters, as additive
+  keys. Keys and pre-shared keys are secret references (`vault:` …), never
+  literal; the VPN card shows "set", and the device configuration names
+  what is missing.
+- **New device settings** for password rules, AAA, NTP, syslog, port
+  security, DHCP snooping and ARP inspection, with the implied-on rule, and
+  new consistency checks (`secure-off-not-stated`, `feature-incomplete`,
+  `setting-no-effect`, `fips-algorithms`, `vpn-weak-crypto`).
 - **Rulesets in the model.** A router, Layer 3 switch or firewall carries
   its ACL / firewall rules and its NAT rules in the model, as two ordered
   lists with stable ids: `communication_matrix` (cm-1, cm-2 …) and
@@ -219,6 +236,20 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Changed
 
+- **A calmer Edit page.** A device's form shows one line per category with
+  a summary; open what you need. ACL / firewall policy, NAT, services and
+  routing protocols each have one On / Off switch: off or not stated writes
+  nothing, and Off keeps the policy and NAT rules. A switch's VLANs are one
+  table with IGMP / MLD snooping per VLAN. Long port and route lists have a
+  filter. Hostname, group, notes and documentation link share one fold in
+  Identity.
+- **The Configuration card** shows its settings in groups, with one switch
+  per feature and an overview of what is on, off and not in the
+  configuration.
+- **Field hints** show only on the ⓘ (pointer, click) and on keyboard focus;
+  "Show all field hints" is removed.
+- A switched VLAN without an IGMP / MLD snooping choice is a **warning**,
+  no longer an error.
 - **The NAT rules are easy to find.** Every device that routes shows its
   NAT rules as a section of their own, also before it has any (**Add the
   first NAT rule…**), with a NAT chip in the form's index. They were folded
@@ -285,6 +316,9 @@ it is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ### Fixed
 
+- Trace path and the simulation agree on frames through devices that are
+  not VLAN-aware (access points, inline IDS, Layer 2 forwarders): such a
+  port passes a frame as it came.
 - After a change to the host list, the ruleset editor closed instead of
   opening again on Edit hosts.
 - A second Esc in the ruleset editor could close it with a panel open, or

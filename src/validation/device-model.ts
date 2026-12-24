@@ -17,6 +17,7 @@ import { YMap, YNode } from '../yaml/parse';
 import { SCHEMA } from '../yaml/schema';
 import { Ctx, Reader, get, isNull, suggest } from './reader';
 import { readSvcSim } from './virtual';
+import { checkVpnParams, readVpnParams } from './vpn';
 import { parsePortList, portInList } from '../model/port-spec';
 import { SvcDef, serviceDef, serviceEligibility, isBuiltIn } from '../model/service-registry';
 
@@ -207,6 +208,7 @@ function readVpn(r: Reader, c: Ctx, n: YNode, path: string, dev: Device, nodes: 
     only('tunnels', 'site_to_site');
   }
   if (!v.protected.length && v.operation) c.error(m, path + '.protected', `the VPN gateway needs its protected networks: the networks behind it its tunnels reach (network ids or prefixes)`, { key: 'protected' });
+  readVpnParams(r, c, m, path, v);
   dev.vpn = v;
 }
 
@@ -436,6 +438,7 @@ export function checkDeviceModel(c: Ctx, dev: Device, nodes: DeviceModelNodes, n
       if (!networks.some((n) => n.id === x) && !parsePrefix(x)) c.error(get(nodes.vpnNode!, 'protected') as YNode, `${vp}.protected[${k}]`, `"${x}" is neither a network of the model nor a prefix${suggest(x, networks.map((n) => n.id))}`);
     });
   }
+  if (v && nodes.vpnNode) checkVpnParams(c, nodes.vpnNode, p + '.services.vpn', dev, ifaceOf);
   // the separation's references
   const s = dev.separation;
   if (s && nodes.separationNode) {

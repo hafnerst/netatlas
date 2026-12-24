@@ -88,7 +88,7 @@ test('a service’s parameters: required ones (always or by the others), written
   // who may not run a service is told why, once
   const e = errs(`netatlas: 1\ndevices:\n  - id: sw\n    type: switch\n    services:\n      dhcp: {scopes: []}\n    interfaces: [{id: p, vlans: 1}]\n`);
   assert.equal(e.length, 1);
-  assert.match(e[0], /"sw" can't run DHCP server: a Layer 2 switch routes nothing: tick Supports Layer 3 first/);
+  assert.match(e[0], /"sw" can't run DHCP server: a Layer 2 switch routes nothing: make it a Layer 3 switch first/);
 });
 
 const AP = (nets, ports = '{id: eth0, vlans: [10, 20]}', links = '', mode = '') => `netatlas: 1

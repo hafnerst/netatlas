@@ -59,7 +59,7 @@ export async function routingServices(ctx: SelfTestContext): Promise<void> {
     click('[data-tab="edit"]');
     await tick();
     const dis = q('#side-body [data-act="disable-service"][data-svc="vrrp"]') as HTMLElement;
-    check('each enabled protocol has a Disable button with an accessible name', !!dis && dis.getAttribute('aria-label') === 'Disable VRRP on r1');
+    check('each enabled protocol has a named switch that disables it', !!dis && dis.getAttribute('role') === 'switch' && dis.getAttribute('aria-label') === 'VRRP on r1: on', dis ? dis.getAttribute('aria-label') || '' : 'none');
     dis.click();
     await tick(10);
     const dlg = q('#modal[open]');

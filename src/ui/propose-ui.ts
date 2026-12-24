@@ -1,5 +1,5 @@
 /**
- * Propose rows from relations… (a firewall without a policy): the rows that
+ * Propose rows from relations… (a firewall without rows): the rows that
  * would permit what the model's relations carry through it
  * (analysis/relation-rows.ts), each ticked to add (exact ones ticked, the
  * ones to review not), and the pairs that could not be traced. Add = one
@@ -24,7 +24,7 @@ export function rowLine(kind: RulesetKind, row: RulesetRow): string {
 /** Propose rows from relations…: the proposals to tick; resolves with the rows to add, or null (Cancel). */
 export async function askPropose(doc: Document, ask: Ask, device: string, proposals: RelationProposal[], untraced: Untraced[], context: string): Promise<RulesetRow[] | null> {
   const body = el(doc, 'div', { class: 'propose-win', id: 'rs-propose' });
-  body.appendChild(el(doc, 'p', { class: 'muted small' }, [`${device} has no policy: its traffic is not evaluated. These rows would permit what the model’s relations carry through it (one BI row per pair of a relation’s devices whose traced path crosses ${device}). Tick the ones to add: ${device} gets a policy (enabled, default deny) with them. Nothing is added by itself, and drawing a relation never adds a row. ${context}`]));
+  body.appendChild(el(doc, 'p', { class: 'muted small' }, [`${device} has no rows yet. These would permit what the model’s relations carry through it (one BI row per pair of a relation’s devices whose traced path crosses ${device}). Tick the ones to add. A policy that ${device} lacks, or its missing default action, is written with them (enabled, default deny); a default action already chosen stays. Nothing is added by itself, and drawing a relation never adds a row. ${context}`]));
   const boxes: Array<{ cb: HTMLInputElement; p: RelationProposal }> = [];
   if (!proposals.length) body.appendChild(el(doc, 'p', { class: 'small' }, [`No relation’s traced path crosses ${device}.`]));
   proposals.forEach((p, k) => {

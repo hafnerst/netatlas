@@ -128,7 +128,7 @@ test('examples: the File menu offers the curated public catalog; the internal ex
   assert.deepEqual(EXAMPLES.map((e) => e.name), ['enterprise-wan.yaml', 'enterprise-campus.yaml', 'datacenter-evpn.yaml', 'virtualization.yaml', 'private-house.yaml', 'dmz-services.yaml', 'hybrid-cloud.yaml', 'ot-network.yaml', 'timing-ptp.yaml', 'cross-domain.yaml', 'vme-rack.yaml', 'lab-setup.yaml', 'edge-router.yaml']);
   assert.deepEqual(readdirSync(join(root, 'examples')).filter((f) => /\.ya?ml$/.test(f)).sort(), EXAMPLES.map((e) => e.name).sort(), 'examples/ holds exactly the public catalog');
   assert.deepEqual(INTERNAL_EXAMPLES.map((e) => e.name), readdirSync(join(root, 'test', 'examples')).filter((f) => /\.ya?ml$/.test(f)).sort());
-  assert.equal(INTERNAL_EXAMPLES.length, 23);
+  assert.equal(INTERNAL_EXAMPLES.length, 24);
   assert.deepEqual(FIXTURES.map((e) => e.name).sort(), ['editor-new-network.yaml', 'metro-ring-arranged.yaml', 'minimal-edited.yaml']);
   assert.ok(!INTERNAL_EXAMPLES.some((x) => EXAMPLES.some((e) => e.name === x.name)), 'no internal example has a public name');
   // every public example has a title and a description
@@ -284,7 +284,7 @@ test('Export menu: next to File: "Export view as PNG…", "Export view as SVG…
     assert.match(cmds, new RegExp(`id: '${reEscape(cmd)}'[^\\n]*needDiagram\\([^\\n]*run: \\(app\\) => void app\\.exportDocument\\('${kind}'\\)`));
   }
   assert.doesNotMatch(exp, /export-formats|btn-export-as/);
-  assert.match(cmds, /id: 'export\.device-config',[\s\S]{0,500}off\('Select a device first'\)[\s\S]{0,200}run: \(app\) => \{ const d = app\.configTarget\(\); if \(d\) void app\.exportDeviceConfig\(d\); \},/);
+  assert.match(cmds, /id: 'export\.device-config',[\s\S]{0,600}off\('Select a device first'\)[\s\S]{0,200}run: \(app\) => \{ const d = app\.configTarget\(\); if \(d\) void app\.exportDeviceConfig\(d\); \},/);
   assert.equal([...exp.matchAll(/aria-haspopup/g)].length, 2);
   assert.match(exp, /<button id="btn-export-png"[^>]*disabled>/);
   assert.match(exp, /<button id="btn-export-svg"[^>]*disabled>/);

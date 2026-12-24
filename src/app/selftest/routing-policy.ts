@@ -22,23 +22,34 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     app.undo();
     await tick();
     check('… undo removes it (one step)', app.exportText() === before);
-    // an ACL / firewall policy: none on the router until its default action is chosen
-    const np = q('#side-body .np-box[data-np]') as HTMLDetailsElement | null;
-    check('an ACL / firewall policy is one collapsed line too: none written, it forwards everything it routes', !!np && !np.open && /^ACL \/ firewall policy · none: it forwards everything it routes$/.test(np.querySelector('summary')!.textContent || ''), np ? np.querySelector('summary')!.textContent || '' : 'no box');
-    // the NAT rules: a group of their own on every device that routes, with an empty state that starts the first (TASK-UX2)
+    // an ACL / firewall policy: nothing written, and only its main toggle, until it is turned on
+    const tog = (f: string): HTMLButtonElement | null => q(`#side-body [data-feature="${f}"][role="switch"]`) as HTMLButtonElement | null;
+    const off = q('#side-body [data-group="policy"]');
+    check('an ACL / firewall policy is one header with its toggle: none written, nothing below it', !!off && off.classList.contains('cat-off') && tog('policy')!.getAttribute('aria-checked') === 'false' && tog('policy')!.getAttribute('data-state') === 'unstated' && !q('#side-body .np-box[data-np]'), off ? off.textContent || '' : 'no category');
+    // the NAT rules: a category of their own on every device that routes; off and unstated, it is its toggle only
+    const natOff = q('#side-body [data-group="nat"]');
+    check('a router without NAT shows NAT rules as a category of their own (not inside the policy), only its toggle', !!natOff && natOff.classList.contains('cat-off') && !natOff.closest('[data-group="policy"]') && !natOff.querySelector('[data-act="rs-open"]') && tog('nat')!.getAttribute('data-state') === 'unstated' && app.exportText() === before, natOff ? natOff.textContent || '' : 'no NAT category');
+    tog('nat')!.click();
+    await tick();
     const natG = q('#side-body [data-group="nat"]') as HTMLElement | null;
     const natStart = q('#side-body [data-group="nat"] [data-act="rs-open"][data-v="nat_rules"]') as HTMLElement | null;
-    check('a router without NAT rules still shows its NAT rules as a group of their own (not inside the policy), saying none yet and that they are not simulated without a NAT service, with "Add the first NAT rule…"', !!natG && !natG.closest('.np-box') && /none · no NAT service: not simulated/.test((natG.querySelector('.fold-sum') as HTMLElement | null)?.textContent || '') && !!natStart && natStart.textContent === 'Add the first NAT rule…' && /No NAT rules yet/.test(natG.textContent || ''), natG ? (natG.textContent || '').slice(0, 160) : 'no NAT group');
+    check('… on, it writes only that NAT is on and offers "Add the first NAT rule…", saying none yet', /nat:\n\s+enabled: true/.test(app.exportText()) && !!natStart && natStart.textContent === 'Add the first NAT rule…' && /No NAT rules yet/.test(natG!.textContent || ''), natG ? (natG.textContent || '').slice(0, 160) : 'no NAT category');
+    const withNat = app.exportText();
     natStart!.click();
     await tick(40);
-    check('… it opens the NAT rules editor on that router, empty (nothing in the model until Apply)', !!q('#modal[open].ruleset-dialog') && /NAT rules/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && (q('#modal .rs-grid') as HTMLElement).getAttribute('aria-rowcount') === '1' && app.exportText() === before, (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
+    check('… it opens the NAT rules editor on that router, empty (nothing in the model until Apply)', !!q('#modal[open].ruleset-dialog') && /NAT rules/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && (q('#modal .rs-grid') as HTMLElement).getAttribute('aria-rowcount') === '1' && app.exportText() === withNat, (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
     (q('#modal [data-rs="cancel"]') as HTMLElement).click();
     await tick(20);
-    const start = q('#side-body .np-box select[data-t="np-add"]') as HTMLSelectElement;
+    app.undo();
+    await tick();
+    tog('policy')!.click();
+    await tick();
+    check('… turning the policy on writes only that it is on: no default action is chosen for the user', /policy:\n\s+enabled: true/.test(app.exportText()) && !/default_action: deny/.test(app.exportText()));
+    const start = q('#side-body .np-box [data-p$=\'"default_action"]\']') as HTMLSelectElement;
     start.value = 'deny';
     start.dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
-    check('… choosing its default action starts it (enabled, default_action: deny, one filter group), the box stays open with its communication matrix and "Configure communication matrix…"', /policy:\n\s+enabled: true\n\s+default_action: deny\n\s+filter_groups:/.test(app.exportText()) && (q('#side-body .np-box[data-np]') as HTMLDetailsElement).open && (q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-open"]') as HTMLElement | null)?.textContent === 'Configure communication matrix…' && /^0 rows/.test((q('#side-body .np-box [data-rs-summary="communication_matrix"]') as HTMLElement).textContent || ''));
+    check('… choosing its default action keeps the category open with its communication matrix and "Configure communication matrix…"', /policy:\n\s+enabled: true\n\s+default_action: deny/.test(app.exportText()) && (q('#side-body [data-group="policy"]') as HTMLDetailsElement).open && (q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-open"]') as HTMLElement | null)?.textContent === 'Configure communication matrix…' && /^0 rows/.test((q('#side-body .np-box [data-rs-summary="communication_matrix"]') as HTMLElement).textContent || ''));
     (q('#side-body .np-box [data-rules="communication_matrix"] [data-act="rs-open"]') as HTMLElement).click();
     await tick(40);
     check('… "Configure communication matrix…" opens the full-window ruleset editor on that device’s communication matrix', !!q('#modal[open].ruleset-dialog') && /Communication matrix/.test((q('#modal .rs-status') as HTMLElement).textContent || '') && /enabled/.test((q('#modal .rs-status') as HTMLElement).textContent || ''), (q('#modal .rs-status') as HTMLElement | null)?.textContent || 'no editor');
@@ -57,6 +68,8 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     await tick(40);
     check('… Apply writes the row once, the cell under its contract id', !q('#modal[open]') && /communication_matrix:\n\s+- \{id: cm-\d+, s-ip: 10\.0\.0\.0\/24\}/.test(app.exportText()), app.exportText().slice(app.exportText().indexOf('communication_matrix:'), app.exportText().indexOf('communication_matrix:') + 120));
     check('… and the Inspector says "1 row"', /^1 row/.test((q('#side-body .np-box [data-rs-summary="communication_matrix"]') as HTMLElement).textContent || ''));
+    // (three steps: turning it on, its default action, the apply)
+    app.undo();
     app.undo();
     app.undo();
     await tick();
@@ -71,25 +84,25 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     await tick();
     (q('[data-tab="edit"]') as HTMLElement).click();
     await tick();
-    const before = app.exportText();
     // a firewall without a policy: the rows its relations would need, to review and tick
     app.select('device:fw2', true);
     await tick();
+    (q('#side-body [data-feature="policy"]') as HTMLButtonElement).click();
+    await tick();
     const prop = q('#side-body [data-act="rs-propose"]') as HTMLButtonElement | null;
-    check('a firewall without a policy offers Propose rows from relations…', !!prop);
+    check('a firewall whose policy was just turned on offers Propose rows from relations…', !!prop);
+    const onText = app.exportText();
     prop!.click();
     await tick();
     const cb = q('#rs-propose input[data-rs-prop="0"]') as HTMLInputElement | null;
-    check('… the relation through it proposed as one BI row, ticked (exact), with its relation; nothing added yet', !!cb && cb.checked && /relation sql/.test(q('#rs-propose')!.textContent || '') && /dir BI/.test(q('#rs-propose')!.textContent || '') && app.exportText() === before);
+    check('… the relation through it proposed as one BI row, ticked (exact), with its relation; nothing added yet', !!cb && cb.checked && /relation sql/.test(q('#rs-propose')!.textContent || '') && /dir BI/.test(q('#rs-propose')!.textContent || '') && app.exportText() === onText);
     (q('#modal [data-value="apply"]') as HTMLElement).click();
     await tick();
     check('… adding it gives fw2 a policy (enabled, default deny) and the row with relation: sql', /id: fw2[\s\S]*policy:\n\s+enabled: true\n\s+default_action: deny[\s\S]*communication_matrix:\n\s+- id: cm-\d+[\s\S]*relation: sql/.test(app.exportText()));
+    check('… with rows in its matrix it offers no proposal any more', !q('#side-body [data-act="rs-propose"]'));
     app.undo();
     await tick();
-    check('… one undo step', app.exportText() === before);
-    app.select('device:fw', true);
-    await tick();
-    check('… a firewall with a policy offers no proposal', !q('#side-body [data-act="rs-propose"]'));
+    check('… one undo step', app.exportText() === onText);
     app.select(null);
     app.mdoc!.markSaved();
   }
@@ -102,9 +115,12 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     (q('[data-tab="edit"]') as HTMLElement).click();
     await tick();
     const before = app.exportText();
-    const np = q('#side-body .np-box[data-np="sw"]') as HTMLDetailsElement | null;
-    check('a Layer 2 switch has the ACL / firewall policy card: none written, it forwards everything it bridges; Propose rows from relations… is offered', !!np && /^ACL \/ firewall policy · none: it forwards everything it bridges$/.test(np.querySelector('summary')!.textContent || '') && !!q('#side-body [data-act="rs-propose"][data-dev="sw"]'), np ? np.querySelector('summary')!.textContent || '' : 'no card');
-    const start = q('#side-body .np-box[data-np="sw"] select[data-t="np-add"]') as HTMLSelectElement;
+    const sw = q('#side-body [data-group="policy"]');
+    check('a Layer 2 switch has the ACL / firewall policy category with its toggle; off, nothing below it', !!sw && sw.classList.contains('cat-off') && !!q('#side-body [data-feature="policy"][aria-checked="false"]') && !q('#side-body [data-group="nat"]'), sw ? sw.textContent || '' : 'no category');
+    (q('#side-body [data-feature="policy"]') as HTMLButtonElement).click();
+    await tick();
+    check('… on, it offers Propose rows from relations…', !!q('#side-body [data-act="rs-propose"][data-dev="sw"]'));
+    const start = q('#side-body .np-box[data-np="sw"] [data-p$=\'"default_action"]\']') as HTMLSelectElement;
     start.value = 'deny';
     start.dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
@@ -117,6 +133,7 @@ export async function routingPolicy(ctx: SelfTestContext): Promise<void> {
     tg2!.click();
     await tick();
     check('… off removes it again (stateless is a switch’s default)', !/stateful:/.test(app.exportText()));
+    app.undo();
     app.undo();
     app.undo();
     app.undo();

@@ -544,6 +544,9 @@ relations:
       await page.settle(100);
     }
 
+    // from here the pictures crop cards inside the Edit form's categories: have those open, as if the person had opened them
+    await page.eval(`['ifaces', 'routing', 'netservices', 'dns', 'policy', 'nat', 'separation-cat', 'other', 'id-more'].forEach((k) => netatlas.editor.open.add('grp|' + k)), true`);
+
     // DHCP and DNS (enterprise-campus.yaml): srv's Services card; the simulation with the leases in the diagram and srv's DHCP leases
     {
       const cs = 'enterprise-campus.yaml';
