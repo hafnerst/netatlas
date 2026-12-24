@@ -3341,7 +3341,7 @@ export class Engine {
     // a firewall, or a router with a network policy, applies it to what it forwards (it logs and rejects itself)
     if (came && (sd.caps.firewallPolicy || !!sd.dev.policy) && this.protocols && this.protocols.filter && !this.protocols.filter(dev, pkt, came.l3, out, hop.gateway || null, { inVlan: came.l3.kind === 'svi' ? came.l3.vlan : undefined, outVlan: out.kind === 'svi' ? out.vlan : undefined })) return;
     // a Security gateway or an IDS/IPS asks the servers its settings name by a management interface only (the tracer's rule)
-    if (!came && pkt.l4 && !(pkt.msg.data && pkt.msg.data.breakLeg)) {
+    if (!came && (sd.caps.securityGateway || sd.caps.inspection) && pkt.l4 && !(pkt.msg.data && pkt.msg.data.breakLeg)) {
       const why = managementRefusal(this.model, dev, out.id, pkt.dst, pkt.l4.proto, pkt.l4.dport);
       if (why) {
         this.note('drop', pkt.msg.protocol, dev, '', pkt.msg.type, '', `${why} (${pkt.msg.label})`, this.now, undefined, { cause: this.causeOf({ kind: 'not-sent', iface: out.id }, pkt) });
