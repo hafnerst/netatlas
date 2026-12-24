@@ -245,23 +245,14 @@ export function vpnPart(h: VpnCardHost, o: VpnCardOptions): MainPart {
 }
 
 /**
- * The card of a router's or firewall's VPN: `data-group="vpn"`. Off (nothing written): one line with its switch. On: a fold
- * with everything. The switch uses the Editor's own actions (`add-block`, `remove-service`, which asks before it loses
- * values).
+ * The card of a VPN that is on, on a device where it is a service (`data-group="vpn"`): a fold with everything. Its switch
+ * uses the Editor's own action (`remove-service`, which asks before it loses values); off, it is an Off line like the
+ * other services (ui/service-rows.ts).
  */
 export function vpnCard(h: VpnCardHost, o: VpnCardOptions): HTMLElement {
   const d = h.d;
   const knob = el(d, 'span', { class: 'feat-knob', 'aria-hidden': 'true' });
   const name = 'VPN';
-  if (!h.has(o.path)) {
-    return el(d, 'section', { class: 'card vpn-card vpn-off', 'data-group': 'vpn' }, [
-      el(d, 'div', { class: 'vpn-line' }, [
-        el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [name]),
-        el(d, 'span', { class: 'help small' }, ['Not in the configuration']),
-        el(d, 'button', { type: 'button', class: 'feat-tog small', role: 'switch', 'aria-checked': 'false', 'aria-label': `${name} on ${o.device}: off`, 'data-act': 'add-block', 'data-p': J(o.path), 'data-what': 'VPN' }, [knob, 'Off']),
-      ]),
-    ]);
-  }
   const card = el(d, 'details', { class: 'card svc-fold vpn-card', 'data-group': 'vpn', 'data-card': 'grp|vpn' }, [
     el(d, 'summary', {}, [
       el(d, 'span', { class: 'card-title', role: 'heading', 'aria-level': '4' }, [[name].concat(saysOf(h, o)).join(' · ')]),
