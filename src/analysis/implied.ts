@@ -55,6 +55,7 @@ export interface NewRelation {
   id: string;
   protocol: string;
   category?: 'service';
+  label?: string;
   endpoints: Array<{ device: string; iface?: string }>;
   direction: 'unidirectional' | 'bidirectional';
   attrs: Array<[string, string]>;
@@ -161,6 +162,9 @@ function settingSource(model: Model, dev: string, setting: string): ImpliedSourc
 }
 
 const fieldSource = (dev: string, words: string, field: string): ImpliedSource => ({ device: dev, text: `${dev} › ${words}`, at: { ref: 'device:' + dev, field } });
+
+const bySource = (a: ImpliedSource, b: ImpliedSource): number => compareNames(a.text, b.text) || cmp(a.at.ref, b.at.ref) || cmp(a.at.field, b.at.field);
+const controllerSource = (dev: string): ImpliedSource => fieldSource(dev, 'Wireless access › Controller', 'services.wireless.controller');
 
 /** The trap receivers a device's effective settings name, in their order (none while SNMP is off). */
 function trapReceivers(model: Model, d: Device): string[] {
@@ -279,7 +283,7 @@ function build(model: Model, owner: Owner): Built {
       const mon = svc.get('monitoring');
       if (mon) for (const t of list(mon.values.targets)) add({ kind: 'snmp', client: d.id, server: t, transport: 'udp', ports: [161], sources: [fieldSource(d.id, 'Monitoring › Targets', 'services.monitoring.targets')], run: 'relation', id: `snmp-${t}-${d.id}`, text: `Monitoring: ${d.id} polls ${t}`, ends: [t, d.id] });
     }
-    if (d.wireless && d.wireless.controller) add({ kind: 'capwap', client: d.id, server: d.wireless.controller, transport: 'udp', ports: [5246, 5247], sources: [fieldSource(d.id, 'Wireless access › Controller', 'services.wireless.controller')], run: 'relation', id: `capwap-${d.id}`, text: `CAPWAP: ${d.id} to its controller ${d.wireless.controller}` });
+    if (d.wireless && d.wireless.controller) add({ kind: 'capwap', client: d.id, server: d.wireless.controller, transport: 'udp', ports: [5246, 5247], sources: [controllerSource(d.id)], run: 'relation', id: `capwap-${d.id}`, text: `CAPWAP: ${d.id} to its controller ${d.wireless.controller}` });
   }
 
   // what the simulation runs no relation for: traps (not simulated), DNS queries and relayed DHCP (its own traffic)
@@ -332,6 +336,30 @@ export function statedServers(model: Model, dev: string): Stated[] {
   return out;
 }
 
+/**
+ * What a client's own settings, services and fields say against a relation of it to a server (a drawn syslog relation to
+ * another device than the configured collector): the servers they name instead, and where. Null when they agree, when they
+ * name none of that kind, when the server lists the client, or when the relation is the other way round there.
+ */
+export function contradictedRelation(model: Model, protocol: string, client: string, server: string): { kind: ImpliedKind; what: string; named: string[]; source: ImpliedSource } | null {
+  const kind = impliedKindOf(model, protocol);
+  if (!kind || kind === 'snmp') return null;
+  const named = (dev: string): Array<{ holders: string[]; text: string; source: ImpliedSource }> => {
+    const d = model.index.devices.get(dev);
+    if (kind === 'capwap') return d && d.wireless && d.wireless.controller ? [{ holders: [d.wireless.controller], text: d.wireless.controller, source: controllerSource(dev) }] : [];
+    return statedServers(model, dev).filter((s) => s.kind === kind).map((s) => {
+      const holders = hostDevices(model, s.host);
+      return { holders, text: holders.length === 1 ? `${s.host} (${holders[0]})` : s.host, source: s.source };
+    });
+  };
+  const mine = named(client);
+  if (!mine.length || mine.some((s) => s.holders.indexOf(server) >= 0) || named(server).some((s) => s.holders.indexOf(client) >= 0)) return null;
+  if (kind === 'aaa' || kind === 'syslog') {
+    if (serviceClients(model, server, kind).some((c) => c.client === client)) return null;
+  }
+  return { kind, what: KIND[kind].server, named: Array.from(new Set(mine.map((s) => s.text))).sort(compareNames), source: mine.map((s) => s.source).sort(bySource)[0] };
+}
+
 const namesText = (ids: string[]): string => (ids.length > 5 ? `${ids.slice(0, 5).join(', ')} and ${ids.length - 5} more` : ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids[ids.length - 1]}` : ids[0] || '');
 
 /** Why a stated server gives no connection; null when it does (or names the device itself). */
@@ -364,6 +392,12 @@ export function impliedConnections(model: Model, owner?: Owner): Implied {
   if (known) return known;
   const who = owner || configuredOwner(model);
   const { connections } = build(model, who);
+  // (nothing here may depend on the file's order: two interfaces that relay to one server, two addresses of it)
+  const upstream = (k: NewRelation): string => (k.attrs.find(([x]) => x === UPSTREAM_ATTR) || ['', ''])[1];
+  for (const c of connections) {
+    c.sources.sort(bySource);
+    c.keep.sort((a, b) => compareNames(upstream(a), upstream(b)));
+  }
   connections.sort((a, b) => compareNames(a.client, b.client) || compareNames(a.server, b.server) || cmp(a.id, b.id));
   let vips: Map<string, string[]> | null = null;
   const virtual = (): Map<string, string[]> => {
@@ -390,6 +424,7 @@ export function impliedConnections(model: Model, owner?: Owner): Implied {
       if (u && !(u.why === 'no-service' && u.holders.some((h) => drawn.has(JSON.stringify([s.kind, d.id, h]))))) unresolved.push(u);
     }
   }
+  unresolved.sort((a, b) => compareNames(a.client, b.client) || cmp(a.kind, b.kind) || compareNames(a.host, b.host) || bySource(a.source, b.source));
   const out = { connections, unresolved };
   if (!owner) cache.set(model, out);
   return out;

@@ -126,8 +126,8 @@ test('a server that gives no connection says why, and nothing is drawn', () => {
   const im = I.impliedConnections(m);
   assert.deepEqual(im.unresolved.map((u) => `${u.client} ${u.kind} ${u.why} | ${u.text}`), [
     'pc dns no-service | 10.0.0.8: nms runs no DNS server',
-    'r1 syslog not-in-model | 10.0.0.77: not in the model',
     'r1 syslog no-service | 10.0.0.8: nms runs no syslog collector',
+    'r1 syslog not-in-model | 10.0.0.77: not in the model',
     'r1 syslog not-in-model | elsewhere.example.net: not in the model',
   ]);
   assert.ok(!im.connections.some((c) => c.kind === 'syslog'));
@@ -175,8 +175,19 @@ test('8 clients of one protocol at one server are one hub, 7 are lines; an SNMP 
   assert.deepEqual(snmp.hubs.map((h) => [h.id, h.label, h.direction]), [['auto-hub:hub>snmp', 'SNMP · 9 agents', 'out']]);
 });
 
-test('the list does not depend on the order of the file', () => {
-  const m = model(NET({ syslog: '10.0.0.77, 10.0.0.9' }));
-  const turned = { ...m, devices: m.devices.slice().reverse(), relations: m.relations.slice().reverse() };
-  assert.deepEqual(I.impliedConnections(turned), I.impliedConnections(m));
+test('the list does not depend on the order of the file: devices, relations, interfaces, two addresses of one NTP server', () => {
+  const file = (turn) => {
+    const o = (l) => (turn ? l.slice().reverse() : l);
+    return model(`netatlas: 1\ndevices:\n${o([
+      `  - {id: core, type: router, settings: {logging: {syslog_servers: [${o(['10.0.0.77', '10.0.0.78']).join(', ')}]}}, services: {ntp: {upstreams: [${o(['10.0.0.9', '192.0.2.9']).join(', ')}]}}, interfaces: [${o(['{id: v10, ip: 10.1.0.1/24, dhcp_relay: [10.0.0.9, 10.0.0.88]}', '{id: v20, ip: 10.2.0.1/24, dhcp_relay: [10.0.0.9, 10.0.0.88]}', '{id: v0, ip: 10.0.0.1/24}']).join(', ')}]}`,
+      `  - {id: srv, type: server, services: {ntp: {stratum: 1}, dhcp: {scopes: [{network: n, range: 10.1.0.10-10.1.0.20, gateway: 10.1.0.1, dns: [10.0.0.9]}]}}, interfaces: [{id: e, ip: 10.0.0.9/24}, {id: f, ip: 192.0.2.9/24}]}`,
+    ]).join('\n')}\nnetworks:\n  - {id: n, cidr: 10.1.0.0/24}\nrelations:\n${o(['  - {id: a, protocol: dhcp, endpoints: [core, srv]}', '  - {id: b, protocol: dhcp, endpoints: [srv, core]}']).join('\n')}\n`);
+  };
+  const x = I.impliedConnections(file(false));
+  assert.deepEqual(I.impliedConnections(file(true)), x);
+  const by = (k) => x.connections.find((c) => c.kind === k);
+  assert.deepEqual(by('dhcp').sources.map((s) => s.text), ['core:v10 › DHCP relay', 'core:v20 › DHCP relay']);
+  assert.deepEqual(by('dhcp').coveredBy, ['a', 'b']);
+  assert.equal(by('ntp').keep.length, 2, 'two addresses: two associations');
+  assert.equal(x.unresolved.length, 4);
 });
