@@ -137,7 +137,7 @@ test('whatever validation refuses on a type is a leftover, and removing it is on
       const fits = id.startsWith('services.') ? form.services.on.concat(form.services.off).some((s) => `services.${s.id}` === id) || form.parts.some((p) => p.builtIn && `services.${p.key}` === id) || (id === 'services.nat' && form.parts.some((p) => p.key === 'nat')) : !left.length;
       if (!left.length) {
         assert.ok(fits, `${type} ${extra}: ${id} is neither usable nor a leftover`);
-        const refused = mine.filter((e) => /router, switch or firewall|has no routing table|Only|only a|forwards no IP|routes nothing: NAT|unmanaged is for|runs on /.test(e.message));
+        const refused = mine.filter((e) => /managed network device|has no routing table|Only|only a|forwards no IP|routes nothing: NAT|unmanaged is for|runs on /.test(e.message));
         assert.deepEqual(refused.map((e) => e.message), [], `${type} ${extra}: ${id} is refused but not a leftover`);
         continue;
       }
@@ -176,11 +176,11 @@ test('a type change removes the services the new type can’t run, and lists the
   const doc = openDoc(text);
   const plan = doc.deviceModelPlan(0, 'type', 'ids_ips');
   assert.deepEqual(plan.removed.map((x) => x.text), ['the NTP service', 'the Proxy service'].reverse());
-  assert.deepEqual(plan.kept, ['ACL / firewall policy · 2 values', 'Communication matrix · 2 rows', 'NAT rules · 1 rule', 'Configuration settings · 1 setting']);
+  assert.deepEqual(plan.kept, ['ACL / firewall policy · 2 values', 'Communication matrix · 2 rows', 'NAT rules · 1 rule'], 'its settings are an IDS/IPS’s too');
   const before = doc.exportText();
   doc.applyDeviceModel(0, 'type', 'ids_ips');
   assert.equal(doc.get(['devices', 0, 'services']), undefined);
-  assert.deepEqual(doc.leftovers(0).map((x) => x.id), ['policy', 'communication_matrix', 'nat_rules', 'settings']);
+  assert.deepEqual(doc.leftovers(0).map((x) => x.id), ['policy', 'communication_matrix', 'nat_rules']);
   doc.undo();
   assert.equal(doc.exportText(), before);
   // an access point that is no longer controller-managed keeps its controller as a leftover
@@ -264,25 +264,29 @@ devices:
     type: firewall
     settings: {management: {ssh: true}, security: {proxy_arp: false, icmp_redirects: false}, custom: {fw_only: true, any: true}}
     management: [m0]
-    interfaces: [{id: e0}, {id: m0, settings: {security: {proxy_arp: false}}}]
+    interfaces: [{id: e0, settings: {discovery: {lldp: false}}}, {id: m0, settings: {security: {proxy_arp: false}}}]
 `);
   assert.deepEqual(doc.leftovers(0), [], 'all of it is the firewall’s');
   // a VPN gateway has the firewall's Layer 3 set: only the custom setting is a firewall's alone
   assert.deepEqual(doc.deviceModelPlan(0, 'type', 'vpn_gateway').kept, ['Settings that do not apply · 1 setting']);
-  assert.deepEqual(doc.deviceModelPlan(0, 'type', 'ids_ips').kept, ['Settings that do not apply · 4 settings']);
-  assert.deepEqual(doc.deviceModelPlan(0, 'type', 'server').kept, ['Configuration settings · 3 settings', 'Port settings and profiles · 1 port'], 'a server has none at all');
+  assert.deepEqual(doc.deviceModelPlan(0, 'type', 'ids_ips').kept, ['Port settings and profiles · 1 port', 'Settings that do not apply · 4 settings']);
+  assert.deepEqual(doc.deviceModelPlan(0, 'type', 'server').kept, ['Configuration settings · 5 settings', 'Port settings and profiles · 2 ports'], 'a server has none at all');
   doc.applyDeviceModel(0, 'type', 'ids_ips');
   const left = doc.leftovers(0);
-  assert.deepEqual(left.map((x) => [x.id, x.size, x.paths.length]), [['settings.unfit', '4 settings', 4]]);
+  assert.deepEqual(left.map((x) => [x.id, x.size, x.paths.length]), [['ports.settings', '1 port', 1], ['settings.unfit', '4 settings', 4]], 'an IDS/IPS’s data port holds none; its management interface does');
   const refused = () => doc.result.errors.filter((e) => /does not apply to/.test(e.message)).length;
   assert.equal(refused(), 4, 'one per refused setting');
   const before = doc.exportText();
   assert.equal(doc.removeLeftover(0, 'settings.unfit'), true);
   assert.equal(refused(), 0);
+  assert.match(doc.exportText(), /lldp: false/);
+  assert.equal(doc.removeLeftover(0, 'ports.settings'), true);
+  assert.deepEqual(doc.result.errors.filter((e) => /settings|profiles/.test(e.path)), []);
   assert.deepEqual(doc.leftovers(0), []);
   assert.match(doc.exportText(), /ssh: true/);
   assert.match(doc.exportText(), /any: true/);
   assert.doesNotMatch(doc.exportText(), /proxy_arp|icmp_redirects|security|settings: \{\}|fw_only: true/, 'an emptied category goes too');
+  doc.undo();
   doc.undo();
   assert.equal(doc.exportText(), before);
 });

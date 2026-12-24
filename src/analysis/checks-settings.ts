@@ -23,10 +23,11 @@
  *                           what an unmanaged switch undoes of the ports around it (every model);
  *   vpn-weak-crypto         a VPN's IKEv1, 3DES, SHA-1 or DH group 2 / 5 (services.vpn.ipsec).
  */
+import { capabilities } from '../model/capabilities';
 import { portL2, vlanRangesText } from '../model/derive';
 import { compareNames } from '../model/order';
 import { parsePrefix } from '../model/ip';
-import { Lookup, SettingDef, SettingsDevice, SettingsModel, applicable, catalogSetting, effectiveSettings, effectiveUsers, gateOf, lookupFor, ruledOut, settingsClass, toggleState } from '../model/settings-catalog';
+import { Lookup, SettingDef, SettingsDevice, SettingsModel, applicable, catalogSetting, effectiveSettings, effectiveUsers, gateOf, lookupFor, portHoldsSettings, ruledOut, settingsClass, toggleState } from '../model/settings-catalog';
 import { portsHold } from '../model/ruleset';
 import { vpnPeerName, vpnWeak } from '../model/vpn-params';
 import { Device, Model, deviceInterfaces } from '../model/types';
@@ -103,6 +104,8 @@ export const SETTINGS_CHECKS: CheckDef[] = [
     run(model: Model, emit) {
       for (const d of model.devices) {
         if (!configured(d) || !deviceInterfaces(d).some((i) => !!i.vrf)) continue;
+        // (an IDS/IPS's or a Security gateway's management interfaces are kept out of the data path already)
+        if (capabilities(d).settingsPorts === 'management' && d.management.length) continue;
         const eff = effectiveSettings(model as unknown as SettingsModel, sd(d));
         const remote = ['management.ssh', 'management.https', 'management.http', 'management.telnet'].some((id) => {
           const v = eff.get(id);
@@ -162,7 +165,7 @@ export const SETTINGS_CHECKS: CheckDef[] = [
         if (!configured(d)) continue;
         const dev = sd(d);
         const look = lookupFor(sm(model), dev);
-        const ports = d.interfaces.map((i) => effectiveSettings(sm(model), dev, i.id));
+        const ports = d.interfaces.filter((i) => portHoldsSettings(d, i.id)).map((i) => effectiveSettings(sm(model), dev, i.id));
         const open = applicable(settingsClass(d)).filter((s) => s.secureOff && (s.scope === 'interface' ? ports.length > 0 && ports.some((p) => !p.has(s.id)) : look(s.id) === undefined));
         if (open.length) emit({ message: `${d.id} does not state ${open.map((s) => s.label).join(', ')}: the device’s own default decides, and it can be on. Write them off, or list a hardening profile`, refs: [`device:${d.id}`], at: { ref: `device:${d.id}`, field: 'settings' } });
       }

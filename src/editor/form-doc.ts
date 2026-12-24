@@ -5,7 +5,7 @@
  */
 import type { ModelDoc } from './document';
 import { DeviceLike } from '../model/capabilities';
-import { catalogSetting, settingsClass } from '../model/settings-catalog';
+import { catalogSetting, portHoldsSettings, settingsClass } from '../model/settings-catalog';
 import { DeviceForm, FormFacts, deviceForm } from '../model/form-parts';
 import { YNode } from '../yaml/parse';
 import { removalText } from './switch-doc';
@@ -35,14 +35,12 @@ export function formFacts(doc: ModelDoc, devIndex: number, like?: DeviceLike): F
   let opaquePorts = 0;
   let logical = 0;
   let addressed = false;
-  let portSettings = false;
   for (const e of doc.interfaceEntries(devIndex)) {
     if (e.kind === 'logical') logical++;
     else if (doc.text(e.path.concat('stack')) === 'opaque') opaquePorts++;
     else networkPorts++;
     const ip = doc.get(e.path.concat('ip'));
     if ((ip && !(ip.kind === 'seq' && !ip.items.length) && !(ip.kind === 'scalar' && ip.value === null)) || doc.text(e.path.concat('ipv4')) === 'dhcp' || doc.get(e.path.concat('ipv6'))) addressed = true;
-    if (doc.get(e.path.concat('settings')) || doc.get(e.path.concat('profiles'))) portSettings = true;
   }
   const wp = dp.concat('services', 'wireless');
   const at = like || doc.deviceLike(devIndex);
@@ -55,11 +53,25 @@ export function formFacts(doc: ModelDoc, devIndex: number, like?: DeviceLike): F
     opaquePorts,
     logical,
     addressed,
-    portSettings,
+    portSettings: refusedPortSettings(doc, devIndex, at).length > 0,
     unfitSettings: unfitSettings(doc, devIndex, at).length > 0,
     wirelessController: !!doc.get(wp.concat('controller')),
     wirelessForwarding: networksWith(doc, wp, 'forwarding').length > 0,
   };
+}
+
+/** The management interfaces of a device as written. */
+function managementOf(doc: ModelDoc, devIndex: number): string[] {
+  const n = doc.get(['devices', devIndex, 'management']);
+  return n && n.kind === 'seq' ? n.items.map((x) => (x.kind === 'scalar' && x.value !== null ? String(x.value) : '')) : [];
+}
+
+/** The `profiles` and `settings` of the ports that may hold none on this device: every port, or an IDS/IPS's data ports. */
+function refusedPortSettings(doc: ModelDoc, devIndex: number, like: DeviceLike): Path[] {
+  const dev = { ...like, management: managementOf(doc, devIndex) };
+  const out: Path[] = [];
+  for (const e of doc.interfaceEntries(devIndex)) if (!portHoldsSettings(dev, e.id || '')) for (const k of ['profiles', 'settings']) if (doc.get(e.path.concat(k))) out.push(e.path.concat(k));
+  return out;
 }
 
 /**
@@ -84,7 +96,8 @@ function unfitSettings(doc: ModelDoc, devIndex: number, like: DeviceLike): Path[
     }
   };
   at(['devices', devIndex, 'settings']);
-  for (const e of doc.interfaceEntries(devIndex)) at(e.path.concat('settings'));
+  const dev = { ...like, management: managementOf(doc, devIndex) };
+  for (const e of doc.interfaceEntries(devIndex)) if (portHoldsSettings(dev, e.id || '')) at(e.path.concat('settings'));
   return out;
 }
 
@@ -103,7 +116,7 @@ export function formOf(doc: ModelDoc, devIndex: number): DeviceForm {
 export function leftoverEntries(doc: ModelDoc, devIndex: number, like?: DeviceLike): LeftoverEntry[] {
   const dp: Path = ['devices', devIndex];
   return deviceForm(formFacts(doc, devIndex, like)).leftovers.map((x) => {
-    const paths = x.id === 'settings.unfit' ? unfitSettings(doc, devIndex, like || doc.deviceLike(devIndex)) : pathsOf(doc, devIndex, x.id);
+    const paths = pathsOf(doc, devIndex, x.id, like || doc.deviceLike(devIndex));
     const n = doc.get(paths[0] || dp);
     if (x.id.indexOf('protocols.') === 0) {
       const id = x.id.slice('protocols.'.length);
@@ -135,14 +148,11 @@ function sizeText(id: string, n: YNode): string {
 }
 
 /** Where a leftover is written. */
-function pathsOf(doc: ModelDoc, devIndex: number, id: string): Path[] {
+function pathsOf(doc: ModelDoc, devIndex: number, id: string, like: DeviceLike): Path[] {
   const dp: Path = ['devices', devIndex];
   const wp = dp.concat('services', 'wireless');
-  if (id === 'ports.settings') {
-    const out: Path[] = [];
-    for (const e of doc.interfaceEntries(devIndex)) for (const k of ['profiles', 'settings']) if (doc.get(e.path.concat(k))) out.push(e.path.concat(k));
-    return out;
-  }
+  if (id === 'ports.settings') return refusedPortSettings(doc, devIndex, like);
+  if (id === 'settings.unfit') return unfitSettings(doc, devIndex, like);
   if (id === 'wireless.controller') return [wp.concat('controller')];
   if (id === 'wireless.forwarding') return networksWith(doc, wp, 'forwarding');
   const m = /^(services|protocols)\.(.+)$/.exec(id);

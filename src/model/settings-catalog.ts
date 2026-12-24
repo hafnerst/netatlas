@@ -1,6 +1,6 @@
 /**
  * The device settings catalog (docs/FORMAT.md, "Device settings"; decisions 1–14 of the device-settings plan): every
- * configurable setting of a router, a Layer 3 switch and a Layer 2 switch, defined once — its id, category, value
+ * configurable setting of a managed network device (a router, a switch, a firewall, an appliance), defined once — its id, category, value
  * type and grammar, scope, the device classes it applies to, its legend text and example, and whether the simulation
  * uses it. Validation, the Configuration card, the profiles, the coverage view, the device export and the docs all
  * read it; none of them knows a setting on its own. A new setting is one entry here.
@@ -10,7 +10,9 @@
  *   scope     device (one value per device), interface (one per port; written on a device it is the default of every
  *             port of the device), vlan (a map from VLAN ranges to values, per device);
  *   applies   the device classes (`settingsClass`): l2switch, l3switch, router, firewall (the management, AAA,
- *             logging, SNMP, crypto and Layer 3 security settings: NET.3.2 and the CIS firewall benchmarks);
+ *             logging, SNMP, crypto and Layer 3 security settings: NET.3.2 and the CIS firewall benchmarks),
+ *             appliance_l3 (a VPN gateway, a load balancer: the firewall's) and appliance (an access point, an
+ *             IDS/IPS, a Security gateway: the settings every class has, the management ones);
  *   type      bool, enum, number (min / max / step), text (a kind with its character rules), banner (multi-line text),
  *             list (of one item grammar), secret (a reference only, never a literal: decision 7), table (rows of
  *             named columns), vlanmap;
@@ -25,15 +27,21 @@
  */
 
 import { DeviceLike, capabilities } from './capabilities';
+import { deviceTypeInText } from './device-types';
 import { parseAddress, parsePrefix } from './ip';
 import { cellText } from './ruleset';
 import { SECRET_REF_HINT, isSecretRef, literalSecretIn, secretFindingText } from './secret-ref';
 
 // ------------------------------------------------------------ the vocabulary
 
-export type SettingsClass = 'l2switch' | 'l3switch' | 'router' | 'firewall';
-export const SETTINGS_CLASSES: readonly SettingsClass[] = ['l2switch', 'l3switch', 'router', 'firewall'];
-export const CLASS_LABEL: { readonly [c in SettingsClass]: string } = { l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router', firewall: 'Firewall' };
+export type SettingsClass = 'l2switch' | 'l3switch' | 'router' | 'firewall' | 'appliance_l3' | 'appliance';
+export const SETTINGS_CLASSES: readonly SettingsClass[] = ['l2switch', 'l3switch', 'router', 'firewall', 'appliance_l3', 'appliance'];
+export const CLASS_LABEL: { readonly [c in SettingsClass]: string } = {
+  l2switch: 'Layer 2 switch', l3switch: 'Layer 3 switch', router: 'Router', firewall: 'Firewall',
+  appliance_l3: 'VPN gateway / load balancer', appliance: 'Security appliance / access point',
+};
+/** The device types that hold settings, in words (for the messages on one that does not). */
+export const SETTINGS_TYPES_TEXT = 'routers, switches, firewalls, VPN gateways, load balancers, access points, IDS/IPS and Security gateways';
 
 export type SettingScope = 'device' | 'interface' | 'vlan';
 
@@ -202,7 +210,7 @@ export const VENDOR_KEY = /^x-[a-z0-9][a-z0-9-]{0,31}$/;
 // ------------------------------------------------------------ the v1 catalog
 
 const ALL: readonly SettingsClass[] = SETTINGS_CLASSES;
-const L3: readonly SettingsClass[] = ['l3switch', 'router', 'firewall'];
+const L3: readonly SettingsClass[] = ['l3switch', 'router', 'firewall', 'appliance_l3'];
 const ROUTING: readonly SettingsClass[] = ['l3switch', 'router'];
 const SW: readonly SettingsClass[] = ['l2switch', 'l3switch'];
 const B = { kind: 'bool' } as const;
@@ -427,6 +435,21 @@ export type SettingValue = boolean | number | string | string[] | Array<Map<stri
 /** A device class for the settings: what the catalog's `applies` names (null: no catalog settings apply). */
 export function settingsClass(dev: DeviceLike): SettingsClass | null {
   return capabilities(dev).settingsClass;
+}
+
+/**
+ * May this port hold port settings and port profiles? On an IDS/IPS and a Security gateway the management interfaces
+ * only (capabilities `settingsPorts`); a port setting written on such a device is the default of those alone.
+ */
+export function portHoldsSettings(dev: DeviceLike & { management?: readonly string[] }, port: string): boolean {
+  const c = capabilities(dev);
+  return c.settingsClass !== null && (c.settingsPorts === 'all' || (dev.management || []).indexOf(port) >= 0);
+}
+
+/** The device in words, for a message: "firewall fw1", "VPN gateway vpn1", "Layer 3 switch sw1". */
+export function settingsDeviceText(dev: DeviceLike & { id: string }): string {
+  const cls = settingsClass(dev);
+  return `${cls === 'l2switch' || cls === 'l3switch' ? CLASS_LABEL[cls] : deviceTypeInText(dev.type)} ${dev.id}`;
 }
 
 /** The settings that apply to a device class and scope, in catalog order. */
@@ -714,6 +737,8 @@ export interface SettingsDevice {
   type: string;
   layer3?: boolean;
   hostname?: string;
+  /** its management interfaces (on an IDS/IPS and a Security gateway the only ports with settings) */
+  management?: readonly string[];
   profiles?: readonly string[];
   settings?: SettingValues;
   users?: readonly LocalUser[];
@@ -749,7 +774,7 @@ export function originText(o: SettingOrigin): string {
  * comes from. Weakest first, later wins: the device profiles in the order the device lists them, the device's own
  * values, then for a port its port profiles in order and its own values. Without `port`: the device- and vlan-scope
  * settings; with it: the interface-scope settings (written on the device or its profiles they are every port's
- * default). A setting that does not apply to the device's class is left out (validation says so); a profile that
+ * default; a port that may hold none, `portHoldsSettings`, has only its own fields). A setting that does not apply to the device's class is left out (validation says so); a profile that
  * isn't defined contributes nothing (validation says so). Settings with a `home` come from that field. Not stated
  * is absent, never a default (decision 3). O(profiles × settings); deterministic.
  */
@@ -777,8 +802,9 @@ function resolve(model: SettingsModel, dev: SettingsDevice, port: string | undef
     if (!d || d.home || d.applies.indexOf(cls) < 0) return false;
     return port === undefined && !defaults ? d.scope !== 'interface' : d.scope === 'interface';
   };
+  const holds = port === undefined || portHoldsSettings(dev, port);
   const take = (vals: SettingValues | undefined, origin: SettingOrigin): void => {
-    if (vals) for (const [id, v] of vals) if (want(id)) out.set(id, { value: v, origin });
+    if (vals && holds) for (const [id, v] of vals) if (want(id)) out.set(id, { value: v, origin });
   };
   for (const id of dev.profiles || []) {
     const pr = model.configProfiles.find((x) => x.id === id);
@@ -910,20 +936,23 @@ export function gateOf(s: SettingDef, cls: SettingsClass | null): SettingDef | u
 /**
  * Coverage of one device (decision 3): per category that applies to its class, how many of its settings are stated.
  * A device- or vlan-scope setting is stated when it has an effective value; an interface-scope one when every port of
- * the device has one (none without ports). 'stated': all, 'partly': some, 'none': none, with the ids missing. The
+ * the device that may hold settings has one (none without ports; an IDS/IPS or a Security gateway without a management
+ * interface has no port to state it for: not counted). 'stated': all, 'partly': some, 'none': none, with the ids missing. The
  * fields the model writes elsewhere (hostname, the Interface category) are not counted.
  */
 export function coverage(model: SettingsModel, dev: SettingsDevice): Array<{ category: CategoryId; stated: number; of: number; state: 'stated' | 'partly' | 'none'; missing: string[] }> {
   const cls = settingsClass(dev);
   if (!cls) return [];
   const own = effectiveSettings(model, dev);
-  const ports = dev.interfaces.map((i) => effectiveSettings(model, dev, i.id));
+  const held = dev.interfaces.filter((i) => portHoldsSettings(dev, i.id));
+  const noPort = !held.length && capabilities(dev).settingsPorts === 'management';
+  const ports = held.map((i) => effectiveSettings(model, dev, i.id));
   const devLook = lookupFor(model, dev);
-  const portLooks = dev.interfaces.map((i) => lookupFor(model, dev, i.id));
+  const portLooks = held.map((i) => lookupFor(model, dev, i.id));
   // a detail whose feature is written off (everywhere it would apply) is not applicable: neither missing nor stated
   // a feature its detail implies is stated by it
   const impliedOn = (s: SettingDef, l: Lookup): boolean => toggleState(s, l).implied;
-  const na = (s: SettingDef): boolean => (s.scope === 'interface' ? portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls)) : ruledOut(s, devLook, cls));
+  const na = (s: SettingDef): boolean => (s.scope === 'interface' ? noPort || (portLooks.length > 0 && portLooks.every((l) => ruledOut(s, l, cls))) : ruledOut(s, devLook, cls));
   const out: Array<{ category: CategoryId; stated: number; of: number; state: 'stated' | 'partly' | 'none'; missing: string[] }> = [];
   for (const c of CATEGORIES) {
     const defs = applicable(cls).filter((s) => s.category === c.id && !(c.id === 'system' && s.home) && c.id !== 'interface' && !na(s));
@@ -962,6 +991,6 @@ export function settingsTableMarkdown(): string {
   };
   const esc = (s: string): string => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
   const head = '| id | scope | applies to | value | meaning | example | simulated |\n|---|---|---|---|---|---|---|';
-  const rows = SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.map((c) => CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
+  const rows = SETTINGS.map((s) => `| \`${s.id}\`${s.home ? ` (the \`${s.home}\` key)` : ''} | ${s.scope} | ${s.applies.length === SETTINGS_CLASSES.length ? 'every class' : s.applies.map((c) => CLASS_LABEL[c]).join(', ')} | ${esc(typeText(s.type))} | ${esc(s.meaning)} | \`${esc(s.example)}\` | ${s.simulated === 'yes' ? 'yes' : 'configuration only'} |`);
   return [head].concat(rows).join('\n');
 }

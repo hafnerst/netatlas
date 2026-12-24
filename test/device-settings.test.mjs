@@ -159,7 +159,7 @@ test('validation: unknown categories and settings, scope, class, home keys, secr
   assert.ok(at('    profiles: [nope]\n').some((m) => /"nope" is no device profile/.test(m)));
   assert.ok(at('    settings: {management: {ssh: true}}\n').length === 0);
   // a server holds no settings
-  assert.ok(errs(BASE('', PROFILES).replace('{id: h1, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}]}', '{id: h1, type: server, profiles: [hardening], interfaces: [{id: eth0, ip: 10.0.0.10/24}]}')).some((m) => /h1 is no router, switch or firewall/.test(m)));
+  assert.ok(errs(BASE('', PROFILES).replace('{id: h1, type: server, interfaces: [{id: eth0, ip: 10.0.0.10/24}]}', '{id: h1, type: server, profiles: [hardening], interfaces: [{id: eth0, ip: 10.0.0.10/24}]}')).some((m) => /h1 is no managed network device/.test(m)));
   // an interface holds interface settings only
   assert.ok(errs(BASE('', PROFILES, ', settings: {management: {ssh: true}}')).some((m) => /management.ssh is a device setting/.test(m)));
   assert.deepEqual(errs(BASE('', PROFILES, ', settings: {security: {urpf: strict}}, x-cisco-ios: {"ip verify": "unicast source reachable-via rx"}')), []);
