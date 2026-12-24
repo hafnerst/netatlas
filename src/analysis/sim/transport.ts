@@ -66,7 +66,7 @@ import { Multicast } from './multicast';
 import { NetServicesSim } from './netsvc';
 import { dnsNameKey, dnsNameProblem } from '../../model/dns';
 import { ProtocolSim } from './protocols';
-import { profileTransport, relationProfile } from '../relation-profile';
+import { ownServers, profileTransport, relationProfile } from '../relation-profile';
 import { ConnRow, DropCause, L4, Msg, Pkt, SessionRow, SessionStatus, SimEvent, WaitRecord } from './types';
 import type { DnsAttempt } from './netsvc';
 import { capabilities } from '../../model/capabilities';
@@ -2080,13 +2080,8 @@ export class Transport {
       }
       return out;
     }
-    for (const r of this.P.m.relations.slice().sort((a, b) => cmp(a.id, b.id))) {
-      const devs = relationDevices(r);
-      if (devs.length < 2 || devs[devs.length - 1] === dev || devs.indexOf(dev) < 0) continue;
-      const prof = relationProfile(this.P.m, r);
-      if (prof.behaviour !== 'service' && prof.behaviour !== 'custom') continue;
-      const server = devs[devs.length - 1];
-      const t = profileTransport(prof.proto);
+    for (const { relation: r, server } of ownServers(this.P.m, dev)) {
+      const t = profileTransport(relationProfile(this.P.m, r).proto);
       const a = this.firstAddr(server, r);
       if (!a) continue;
       out.push({ dev: server, addr: a, port: t.ports[0] || DEFAULT_TCP_PORT, kind: t.proto === 'udp' ? 'udp' : 'tcp', rel: r.id, up: true, fails: 0, oks: 0, last: 'not checked yet' });

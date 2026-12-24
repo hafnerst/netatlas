@@ -29,21 +29,21 @@ test('a field in a closed fold: its folds open, it has the focus, and the fold s
     await page.eval(`localStorage.clear(), sessionStorage.clear(), netatlas.loadText(${jsLiteral(MODEL)}, 'focus.yaml', 'file'), netatlas.showTab('edit'), true`);
     await page.settle(250);
     assert.equal(await page.eval(`netatlas.mdoc.entities('device').length`), 3, 'the model opened');
-    const active = () => page.eval(`(() => { const a = document.activeElement; return { t: a.getAttribute('data-t') || '', p: a.getAttribute('data-p') || '', inside: !!a.closest('#side-body'), closed: !!(a.parentElement && a.parentElement.closest('details:not([open])')), seen: a.getClientRects().length > 0 }; })()`);
+    const active = () => page.eval(`(() => { const a = document.activeElement; return { t: a.getAttribute('data-t') || '', act: a.getAttribute('data-act') || '', p: a.getAttribute('data-p') || '', inside: !!a.closest('#side-body'), closed: !!(a.parentElement && a.parentElement.closest('details:not([open])')), seen: a.getClientRects().length > 0 }; })()`);
     const ok = (a) => assert.deepEqual([a.inside, a.closed, a.seen], [true, false, true], JSON.stringify(a));
 
     // Enable a protocol: in the Routing category, folded
     await page.eval(`netatlas.select('device:r1'), true`);
     await page.settle();
-    assert.equal(await page.eval(`document.querySelector('#side-body select[data-t="enable-service"]').closest('details').open`), false, 'folded before');
+    assert.equal(await page.eval(`document.querySelector('#side-body [data-off-rows="protocols"] [role="switch"]').closest('details').open`), false, 'folded before');
     await page.eval(`netatlas.openEnableProtocol(), true`);
     await page.settle();
     let a = await active();
-    assert.equal(a.t, 'enable-service');
+    assert.equal(a.act, 'enable-service');
     ok(a);
     await page.eval(`netatlas.renderSide(), true`);
     await page.settle();
-    assert.equal(await page.eval(`document.querySelector('#side-body select[data-t="enable-service"]').closest('details').open`), true, 'open after the next render');
+    assert.equal(await page.eval(`document.querySelector('#side-body [data-off-rows="protocols"] [role="switch"]').closest('details').open`), true, 'open after the next render');
 
     // a Layer 2 switch: the reason names the choice its form has
     await page.eval(`netatlas.select('device:sw'), true`);

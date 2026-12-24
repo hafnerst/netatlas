@@ -56,6 +56,8 @@ export interface SvcParam {
   max?: number;
   help: string;
   placeholder?: string;
+  /** written and checked, without an effect in the simulation: its label says so */
+  unsimulated?: true;
   /** shown in the collapsed Advanced section of its card (an infrequently changed setting, a modelling default) */
   advanced?: boolean;
   /** one of several parameters is enough: what the service needs, in words, said once at this one */
@@ -217,11 +219,11 @@ export const SERVICES: ReadonlyArray<SvcDef> = [
     types: ['load_balancer', ...SERVERS],
     builtIn: ['load_balancer'],
     params: [
-      { key: 'virtual_address', label: 'Virtual address', type: 'address', help: 'Not simulated: nothing answers at it. Clients connect to its own address.' },
+      { key: 'virtual_address', label: 'Virtual address', type: 'address', unsimulated: true, help: 'Not simulated: nothing answers at it. Clients connect to its own address.' },
       { key: 'port', label: 'Service port', type: 'port', ...PORT, help: 'The service’s port (its relations’ if empty).', placeholder: '443' },
       { key: 'backends', label: 'Backends', type: 'devices', help: 'Its pool (its service relations’ servers if empty).' },
       { key: 'algorithm', label: 'Algorithm', type: 'enum', options: [{ id: 'round-robin', label: 'Round robin' }, { id: 'least-connections', label: 'Least connections' }, { id: 'source-hash', label: 'Source hash' }], help: 'The simulation attribute’s if empty.' },
-      { key: 'snat', label: 'Source NAT', type: 'bool', help: 'Not simulated: either way, backends see its address, not the client’s.' },
+      { key: 'snat', label: 'Source NAT', type: 'bool', unsimulated: true, help: 'Not simulated: either way, backends see its address, not the client’s.' },
     ],
   },
   {

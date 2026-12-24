@@ -5,7 +5,7 @@
  */
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { SimProfile, customProfile, simProfile } from '../model/sim-profiles';
-import { Model, Relation } from '../model/types';
+import { Model, Relation, relationDevices } from '../model/types';
 
 /** The attribute a made-up service relation carries when its service listens on another transport or port than its protocol's default. */
 export const SERVICE_PROTO_ATTR = 'service-proto';
@@ -49,4 +49,19 @@ export function profileTransport(proto: string): { proto: 'tcp' | 'udp' | 'other
   }
   const ip = /\bIP(?: protocol)?\s+([0-9]{1,3})/.exec(proto);
   return { proto: 'other', ports: [], num: ip ? Number(ip[1]) : 0 };
+}
+
+/**
+ * The servers of a device's own service relations (it is a client in them), in the order of the relations' ids: a load
+ * balancer's pool when it has no backends written, a proxy's upstreams. The simulation and the Edit form both read them here.
+ */
+export function ownServers(m: Model, dev: string): Array<{ relation: Relation; server: string }> {
+  const out: Array<{ relation: Relation; server: string }> = [];
+  for (const relation of m.relations.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const devs = relationDevices(relation);
+    if (devs.length < 2 || devs[devs.length - 1] === dev || devs.indexOf(dev) < 0) continue;
+    const { behaviour } = relationProfile(m, relation);
+    if (behaviour === 'service' || behaviour === 'custom') out.push({ relation, server: devs[devs.length - 1] });
+  }
+  return out;
 }
