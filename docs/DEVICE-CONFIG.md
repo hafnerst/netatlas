@@ -447,7 +447,7 @@ policy:
           dir: in
 nat:
   enabled: true
-  inside: [Gi0/1.10, Gi0/1.20]
+  inside: [Gi0/1.10, Gi0/3]
   outside: [Gi0/0]
 communication_matrix:
   - id: cm-1
@@ -574,17 +574,9 @@ nat_rules:
     s-host: lan10
     d-host: ANY
     translation-ip: 198.51.100.2
-    p-type: TCP
+    p-type: TCP,UDP
     network-interface: Gi0/1.10
-    Comment: the staff LAN behind the WAN address, TCP
-  - id: nat-2
-    nat-type: SNAT
-    s-host: lan10
-    d-host: ANY
-    translation-ip: 198.51.100.2
-    p-type: UDP
-    network-interface: Gi0/1.10
-    Comment: the staff LAN behind the WAN address, UDP
+    Comment: the staff LAN behind the WAN address
   - id: nat-3
     nat-type: DNAT
     s-host: ANY

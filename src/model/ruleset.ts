@@ -528,6 +528,8 @@ export interface RulesetDeviceCtx {
   host?(text: string): HostRef | null;
   /** why no single interface holds a NAT row's outside address (model/nat-ways.ts): the row isn't simulated; null when one does */
   natWay?(row: RulesetRow): { column: string; value: string; problem: string } | null;
+  /** the interface that is both the inside and the outside of a NAT row (model/nat-ways.ts bothSides) */
+  natBothSides?(row: RulesetRow): string | undefined;
   /** the host list's marks as warnings (model/host-list.ts hostProblems); none without a host list or rules to compare */
   hostProblems?(kind: RulesetKind, row: RulesetRow): RowProblem[];
 }
@@ -555,6 +557,11 @@ export function refProblems(kind: RulesetKind, row: RulesetRow, ctx: RulesetDevi
     if (v !== '' && v.length <= CELL_MAX && !has(ctx.interfaces, v)) out.push({ column: 'network-interface', value: v, expected: `an interface of ${ctx.device}`, message: `network-interface: "${clip(v)}" is no interface of ${ctx.device}`, severity: 'error' });
     const way = ctx.natWay ? ctx.natWay(row) : null;
     if (way) out.push({ column: way.column, value: way.value, expected: `an address in the network of one interface of ${ctx.device}`, message: `${way.column} ${way.value}: ${way.problem}, so the row isn't simulated (${way.column === 'nat-ip' ? 'it translates what comes in through that interface' : 'it translates what leaves through that interface'})`, severity: 'warning' });
+    const both = ctx.natBothSides ? ctx.natBothSides(row) : undefined;
+    if (both !== undefined) {
+      const snat = parseEnum(NAT_TYPES, row['nat-type'] || '') === 'SNAT';
+      out.push({ column: 'network-interface', value: v, expected: snat ? 'the interface the inside traffic comes in on' : 'empty, or the interface towards the inside server', message: `network-interface: ${both} would be both the inside and the outside of this row (the network of ${both} holds its ${snat ? 'translation-ip' : 'nat-ip'})${snat ? '' : v === '' ? ' and its translation-ip' : ': leave it empty, or name the interface towards the inside server'}`, severity: 'warning' });
+    }
     if (parseEnum(NAT_TYPES, row['nat-type'] || '') === 'SNAT' && isEmptyCell(row['nat-ip'])) {
       const s = cellText(row['s-host']);
       const r = s && ctx.host ? ctx.host(s) : null;

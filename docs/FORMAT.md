@@ -1047,7 +1047,8 @@ comes in through the interface whose own IPv4 network holds its `nat-ip`, to
 the export; routing decides the way out). The replies are translated back.
 Every address of an interface counts, secondary ones too; a loopback never
 does. When no interface or more than one holds the outside address, the row
-gets a warning and is not simulated: nothing is guessed. A row outside these
+gets a warning and is not simulated: nothing is guessed. A row whose inside
+and outside would be the same interface gets a warning too. A row outside these
 semantics (an empty or invalid field) is not simulated either, and
 the simulation says so. Only TCP and UDP are translated; `p-type: TCP,UDP`
 translates both with one row (`UDP,TCP` is read as the same; in a `{…}`
@@ -2291,7 +2292,7 @@ added twice.
 **A client is written once, on either side.** A device is a client of an AAA,
 syslog or NTP server of the model when the server lists it (`clients`,
 `senders`; NTP: the client's own `upstreams`) or when the device's
-[settings](#device-settings-settings-profiles-users) name the server:
+[settings](#device-settings-config_profiles-port_profiles-custom_settings-roles) name the server:
 `aaa.servers`, `logging.syslog_servers` or `logging.ntp_servers`, from the
 device or a profile, unless the feature is off. Written on both sides it is
 still one exchange. A setting names a device by the exact address of one of

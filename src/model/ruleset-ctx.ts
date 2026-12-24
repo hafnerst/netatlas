@@ -6,7 +6,7 @@
 import type { HostModelInfo } from './host-draft';
 import { HostIndex, HostRowList, hostIndex, hostProblems } from './host-list';
 import { parseAddress } from './ip';
-import { outsideColumn, outsideOf } from './nat-ways';
+import { bothSides, outsideColumn, outsideOf } from './nat-ways';
 import type { RulesetDeviceCtx, HostRef } from './ruleset';
 import { cellText } from './ruleset';
 import { Device, Model, deviceInterfaces, ifaceKey } from './types';
@@ -100,6 +100,7 @@ export function rulesetCtx(model: Model, dev: Device, hosts?: HostIndex): Rulese
     zones: pol ? pol.zones.map((z) => z.name) : [],
     groups: pol ? pol.filterGroups.map((g) => g.name) : [],
     host: (t) => hostRefOf(model, t),
+    natBothSides: (row) => bothSides(dev, row),
     natWay: (row) => {
       const way = outsideOf(dev, row);
       const column = outsideColumn(row);

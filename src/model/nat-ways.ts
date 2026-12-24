@@ -42,32 +42,43 @@ export function outsideOf(dev: Device, row: RulesetRow): NatWay | null {
   return a && a.version === 4 ? interfaceHolding(dev, cellText(row[col as string])) : null;
 }
 
+/**
+ * The inside interface of a NAT row: SNAT's `network-interface`; DNAT's way out, its `network-interface`, else the one
+ * interface whose network holds `translation-ip`. Undefined when the row doesn't say or the device has no such interface.
+ */
+export function insideOf(dev: Device, row: RulesetRow): string | undefined {
+  const col = outsideColumn(row);
+  if (!col) return undefined;
+  const named = cellText(row['network-interface']);
+  if (named !== '') return deviceInterfaces(dev).some((i) => i.id === named) ? named : undefined;
+  const way = col === 'nat-ip' ? interfaceHolding(dev, cellText(row['translation-ip'])) : null;
+  return way && 'iface' in way ? way.iface : undefined;
+}
+
+/** The interface that is both the inside and the outside of one NAT row (a warning on the row), or undefined. */
+export function bothSides(dev: Device, row: RulesetRow): string | undefined {
+  const out = outsideOf(dev, row);
+  return out && 'iface' in out && insideOf(dev, row) === out.iface ? out.iface : undefined;
+}
+
 export interface NatSides {
   inside: string[];
   outside: string[];
 }
 
 /**
- * A device's inside and outside interfaces, as its NAT rows say (the device configuration export): inside, each SNAT
- * row's `network-interface` and each DNAT row's way out (its `network-interface`, else the interface whose network
- * holds `translation-ip`); outside, each row's outsideOf. Sorted, each once; only interfaces the device has.
+ * A device's inside and outside interfaces, as its NAT rows say (the device configuration export): each row's insideOf
+ * and outsideOf. Sorted, each once; only interfaces the device has. An interface can be in both lists (the export says
+ * so).
  */
 export function natSides(dev: Device, rows: readonly RulesetRow[]): NatSides {
-  const ids = new Set(deviceInterfaces(dev).map((i) => i.id));
   const inside = new Set<string>();
   const outside = new Set<string>();
   for (const row of rows) {
-    const col = outsideColumn(row);
-    if (!col) continue;
     const out = outsideOf(dev, row);
     if (out && 'iface' in out) outside.add(out.iface);
-    const named = cellText(row['network-interface']);
-    if (named !== '') {
-      if (ids.has(named)) inside.add(named);
-    } else if (col === 'nat-ip') {
-      const way = interfaceHolding(dev, cellText(row['translation-ip']));
-      if ('iface' in way) inside.add(way.iface);
-    }
+    const i = insideOf(dev, row);
+    if (i !== undefined) inside.add(i);
   }
   return { inside: Array.from(inside).sort(), outside: Array.from(outside).sort() };
 }

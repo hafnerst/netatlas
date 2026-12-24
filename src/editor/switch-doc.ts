@@ -3,8 +3,8 @@
  * Layer 3 or unmanaged (with what an unmanaged switch cannot have), the ACL / firewall policy and NAT on and off, and
  * IGMP / MLD snooping per VLAN. The UI calls these through ModelDoc's methods and never builds YAML.
  *
- * A feature's switch writes only that switch: what it still needs (a policy's default action, NAT's inside and
- * outside interfaces) is never chosen for the user, it is reported until filled in. Off keeps every row and setting.
+ * A feature's switch writes only that switch: what it still needs (a policy's default action, NAT's rows) is
+ * never chosen for the user, it is reported until filled in. Off keeps every row and setting.
  */
 import type { ModelDoc } from './document';
 import { SNOOPING_KEY, unsetSnoopingVlans } from '../model/snooping';
@@ -177,7 +177,7 @@ export function setPolicyEnabled(doc: ModelDoc, devIndex: number, on: boolean): 
   return setEnabled(doc, device(devIndex).concat('policy'), on, 'the ACL / firewall policy');
 }
 
-/** NAT on or off (`services.nat.enabled`). On writes only that. Off keeps the NAT rules. */
+/** NAT on or off (`services.nat.enabled`). On writes only that: its inside and outside follow from the NAT rules. Off keeps the rules. */
 export function setNatEnabled(doc: ModelDoc, devIndex: number, on: boolean): boolean {
   return setEnabled(doc, device(devIndex).concat('services', 'nat'), on, 'NAT');
 }

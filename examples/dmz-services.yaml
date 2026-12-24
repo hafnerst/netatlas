@@ -137,7 +137,13 @@ devices:
         source: DMZ design
     nat_rules:
       - {id: nat-1, nat-type: SNAT, s-host: net-dmz, d-host: ANY, translation-ip: 203.0.113.2, p-type: "TCP,UDP", network-interface: dmz}
-      - {id: nat-3, nat-type: SNAT, s-host: net-inside, d-host: ANY, translation-ip: 203.0.113.2, p-type: "TCP,UDP", network-interface: inside}
+      - id: nat-3
+        nat-type: SNAT
+        s-host: net-inside
+        d-host: ANY
+        translation-ip: 203.0.113.2
+        p-type: TCP,UDP
+        network-interface: inside
       - id: nat-5
         nat-type: DNAT
         s-host: ANY
