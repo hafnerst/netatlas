@@ -28,6 +28,7 @@ import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
 import { serviceRelations, upstreamOf } from './service-relations';
 import { relationProfile } from '../relation-profile';
+import { ClientService, managementEnds } from '../service-clients';
 import type { Transport } from './transport';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -334,6 +335,23 @@ export class ProtocolSim implements Protocols {
   }
 
   /**
+   * The sides of what a Security gateway or an IDS/IPS asks a server its settings name (service-clients.ts): its
+   * management interface and the address the settings name. Null: any other relation, or it has no management address
+   * (then the send is refused where it would leave).
+   */
+  private managementSides(profile: SimProfile, r: Relation, a: string, b: string): { a: Side; b: Side; shared: boolean } | null {
+    const service: ClientService | undefined = profile.id === 'radius' ? 'aaa' : profile.id === 'syslog' || profile.id === 'ntp' ? profile.id : undefined;
+    const ends = service ? managementEnds(this.m, a, service, b, upstreamOf(r)) : null;
+    const to = ends ? parseAddress(ends.address) : null;
+    if (!ends || !to || !this.sd(a) || !this.sd(b)) return null;
+    const own = ends.iface !== undefined ? this.sd(a).l3.get(ends.iface) : undefined;
+    const from = own ? own.addrs.find((x) => x.addr.version === to.version && inPrefix(x.net, to)) || own.addrs.find((x) => x.addr.version === to.version) : undefined;
+    const l3 = Array.from(this.sd(b).l3.values()).find((l) => l.addrs.some((x) => compareAddr(x.addr, to) === 0));
+    if (!own || !from || !l3) return null;
+    return { a: { dev: a, l3: own, addr: from.addr }, b: { dev: b, l3, addr: to }, shared: inPrefix(from.net, to) };
+  }
+
+  /**
    * IS-IS's circuit between two routers (routing.ts isisCircuit: their
    * interfaces that one's frames reach, over a cable or through bridges,
    * the relation's endpoint interfaces when written) — its adjacency forms
@@ -398,7 +416,7 @@ export class ProtocolSim implements Protocols {
     // IS-IS forms its adjacency on the link itself (its PDUs are frames, not IP): the interfaces of a cable between the two,
     // whatever their IP addresses (other subnets, none at all)
     const l2 = profile.behaviour === 'isis' ? this.linkSides(r, a, b) : null;
-    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.exactSides(r, a, b) || this.pairSides(r, a, b);
+    const sides = l2 ? { a: l2.a, b: l2.b, shared: true } : this.managementSides(profile, r, a, b) || this.exactSides(r, a, b) || this.pairSides(r, a, b);
     if (!sides) {
       // a DHCP client without its lease yet: its sessions wait for it
       const lease = [a, b].find((x) => !!this.e.waitsForLease(x));

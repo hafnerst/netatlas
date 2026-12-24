@@ -80,7 +80,7 @@ export function renderCompare(host: CompareHost, state?: Partial<CompareState>):
   const model = host.model();
   if (!model) return el(d, 'p', { class: 'help' }, ['Open or create a model first.']);
   const devs = model.devices.filter((x) => settingsClass(x));
-  if (devs.length < 2) return el(d, 'p', { class: 'help', 'data-cmp-empty': '' }, ['Compare needs two devices that hold settings (routers, switches or firewalls).']);
+  if (devs.length < 2) return el(d, 'p', { class: 'help', 'data-cmp-empty': '' }, ['Compare needs two devices that hold settings (network and security devices, not servers or end devices).']);
   const st: CompareState = { a: devs[0].id, b: devs[1].id, same: false, ...state };
   const mk = (which: 'a' | 'b', label: string): HTMLSelectElement => {
     const s = el(d, 'select', { 'aria-label': label, 'data-cmp-pick': which }, devs.map((x) => el(d, 'option', { value: x.id }, [x.label && x.label !== x.id ? `${x.id} (${x.label})` : x.id]))) as HTMLSelectElement;

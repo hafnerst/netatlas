@@ -26,16 +26,16 @@ const FORMS = [
   ['switch', 'unmanaged: true', `Identity · Ports · ${END}`],
   ['firewall', '', `Identity · Firewall policy! · Interfaces & VLANs · Routing · Services · NAT rules · Configuration · ${END}`],
   ['firewall', 'mode: transparent', `Identity · Firewall policy! · Interfaces · Management · Services · Configuration · ${END}`],
-  ['ap', '', `Identity · Wi-Fi networks! · Interfaces · Management · ${END}`],
-  ['ap', 'mode: controller', `Identity · Wi-Fi networks! · Interfaces · Management · ${END}`],
-  ['load_balancer', '', `Identity · Load balancing! · Interfaces · Routing · ACL / firewall policy · NAT rules · ${END}`],
-  ['ids_ips', '', `Identity · Inspection! · Ports · ${END}`],
-  ['ids_ips', 'mode: passive', `Identity · Inspection! · Ports · ${END}`],
-  ['vpn_gateway', '', `Identity · VPN! · Interfaces · Routing · ACL · NAT rules · ${END}`],
-  ['security_gateway', '', `Identity · Domain separation! · Interfaces · Management · ${END}`],
-  ['security_gateway', 'services: {separation: {implementation: filtering_bridge}}', `Identity · Domain separation! · Interfaces · Management · ${END}`],
-  ['security_gateway', 'services: {separation: {implementation: filtering_router}}', `Identity · Domain separation! · Interfaces · Routing · ${END}`],
-  ['security_gateway', 'services: {separation: {implementation: protocol_break}}', `Identity · Domain separation! · Interfaces · Management · ${END}`],
+  ['ap', '', `Identity · Wi-Fi networks! · Interfaces · Management · Configuration · ${END}`],
+  ['ap', 'mode: controller', `Identity · Wi-Fi networks! · Interfaces · Management · Configuration · ${END}`],
+  ['load_balancer', '', `Identity · Load balancing! · Interfaces · Routing · ACL / firewall policy · NAT rules · Configuration · ${END}`],
+  ['ids_ips', '', `Identity · Inspection! · Ports · Configuration · ${END}`],
+  ['ids_ips', 'mode: passive', `Identity · Inspection! · Ports · Configuration · ${END}`],
+  ['vpn_gateway', '', `Identity · VPN! · Interfaces · Routing · ACL · NAT rules · Configuration · ${END}`],
+  ['security_gateway', '', `Identity · Domain separation! · Interfaces · Management · Configuration · ${END}`],
+  ['security_gateway', 'services: {separation: {implementation: filtering_bridge}}', `Identity · Domain separation! · Interfaces · Management · Configuration · ${END}`],
+  ['security_gateway', 'services: {separation: {implementation: filtering_router}}', `Identity · Domain separation! · Interfaces · Routing · Configuration · ${END}`],
+  ['security_gateway', 'services: {separation: {implementation: protocol_break}}', `Identity · Domain separation! · Interfaces · Management · Configuration · ${END}`],
   ['server', '', `Identity · Interfaces · Management · Services · ${END}`],
   ['storage', '', `Identity · Interfaces · Management · Services · ${END}`],
   ['vm', '', `Identity · Virtual machine · Virtual NICs · Management · Services · ${END}`],
@@ -251,5 +251,38 @@ test('a Wi-Fi network has one VLAN control: a VLAN ID or untagged, never both, o
   doc.setWifiVlan(np, '');
   assert.deepEqual(at(), [undefined, undefined]);
   for (let k = 0; k < 3; k++) doc.undo();
+  assert.equal(doc.exportText(), before);
+});
+
+test('settings the new class refuses are one leftover, on the device and its ports; Remove takes them alone, in one step', () => {
+  const doc = openDoc(`netatlas: 1
+custom_settings:
+  - {id: fw_only, type: bool, applies: [firewall]}
+  - {id: any, type: bool}
+devices:
+  - id: d
+    type: firewall
+    settings: {management: {ssh: true}, security: {proxy_arp: false, icmp_redirects: false}, custom: {fw_only: true, any: true}}
+    management: [m0]
+    interfaces: [{id: e0}, {id: m0, settings: {security: {proxy_arp: false}}}]
+`);
+  assert.deepEqual(doc.leftovers(0), [], 'all of it is the firewall’s');
+  // a VPN gateway has the firewall's Layer 3 set: only the custom setting is a firewall's alone
+  assert.deepEqual(doc.deviceModelPlan(0, 'type', 'vpn_gateway').kept, ['Settings that do not apply · 1 setting']);
+  assert.deepEqual(doc.deviceModelPlan(0, 'type', 'ids_ips').kept, ['Settings that do not apply · 4 settings']);
+  assert.deepEqual(doc.deviceModelPlan(0, 'type', 'server').kept, ['Configuration settings · 3 settings', 'Port settings and profiles · 1 port'], 'a server has none at all');
+  doc.applyDeviceModel(0, 'type', 'ids_ips');
+  const left = doc.leftovers(0);
+  assert.deepEqual(left.map((x) => [x.id, x.size, x.paths.length]), [['settings.unfit', '4 settings', 4]]);
+  const refused = () => doc.result.errors.filter((e) => /does not apply to/.test(e.message)).length;
+  assert.equal(refused(), 4, 'one per refused setting');
+  const before = doc.exportText();
+  assert.equal(doc.removeLeftover(0, 'settings.unfit'), true);
+  assert.equal(refused(), 0);
+  assert.deepEqual(doc.leftovers(0), []);
+  assert.match(doc.exportText(), /ssh: true/);
+  assert.match(doc.exportText(), /any: true/);
+  assert.doesNotMatch(doc.exportText(), /proxy_arp|icmp_redirects|security|settings: \{\}|fw_only: true/, 'an emptied category goes too');
+  doc.undo();
   assert.equal(doc.exportText(), before);
 });

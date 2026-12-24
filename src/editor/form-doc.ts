@@ -5,6 +5,7 @@
  */
 import type { ModelDoc } from './document';
 import { DeviceLike } from '../model/capabilities';
+import { catalogSetting, settingsClass } from '../model/settings-catalog';
 import { DeviceForm, FormFacts, deviceForm } from '../model/form-parts';
 import { YNode } from '../yaml/parse';
 import { removalText } from './switch-doc';
@@ -44,8 +45,9 @@ export function formFacts(doc: ModelDoc, devIndex: number, like?: DeviceLike): F
     if (doc.get(e.path.concat('settings')) || doc.get(e.path.concat('profiles'))) portSettings = true;
   }
   const wp = dp.concat('services', 'wireless');
+  const at = like || doc.deviceLike(devIndex);
   return {
-    like: like || doc.deviceLike(devIndex),
+    like: at,
     keys,
     services: mapKeys(doc.get(dp.concat('services'))),
     protocols: mapKeys(doc.get(dp.concat('protocols'))),
@@ -54,9 +56,36 @@ export function formFacts(doc: ModelDoc, devIndex: number, like?: DeviceLike): F
     logical,
     addressed,
     portSettings,
+    unfitSettings: unfitSettings(doc, devIndex, at).length > 0,
     wirelessController: !!doc.get(wp.concat('controller')),
     wirelessForwarding: networksWith(doc, wp, 'forwarding').length > 0,
   };
+}
+
+/**
+ * The settings written on a device or its ports that don't apply to its class (a firewall's proxy ARP on an IDS/IPS):
+ * validation refuses each, and the card has no field for it. A profile's are no part of it: they are left out there.
+ */
+function unfitSettings(doc: ModelDoc, devIndex: number, like: DeviceLike): Path[] {
+  const cls = settingsClass(like);
+  if (!cls) return [];
+  // (as written: a custom setting without "applies" is every class's)
+  const custom = (name: string): boolean => {
+    const list = doc.get(['custom_settings']);
+    const k = list && list.kind === 'seq' ? list.items.findIndex((_x, i) => doc.text(['custom_settings', i, 'id']) === name) : -1;
+    const a = k < 0 ? undefined : doc.get(['custom_settings', k, 'applies']);
+    return !a || a.kind !== 'seq' || !a.items.length || a.items.some((x) => x.kind === 'scalar' && String(x.value) === cls);
+  };
+  const out: Path[] = [];
+  const at = (sp: Path): void => {
+    for (const cat of mapKeys(doc.get(sp))) for (const name of mapKeys(doc.get(sp.concat(cat)))) {
+      const def = catalogSetting(`${cat}.${name}`);
+      if (def ? !def.home && def.applies.indexOf(cls) < 0 : cat === 'custom' && !custom(name)) out.push(sp.concat(cat, name));
+    }
+  };
+  at(['devices', devIndex, 'settings']);
+  for (const e of doc.interfaceEntries(devIndex)) at(e.path.concat('settings'));
+  return out;
 }
 
 /** The paths of a key on the Wi-Fi networks that have it. */
@@ -74,12 +103,13 @@ export function formOf(doc: ModelDoc, devIndex: number): DeviceForm {
 export function leftoverEntries(doc: ModelDoc, devIndex: number, like?: DeviceLike): LeftoverEntry[] {
   const dp: Path = ['devices', devIndex];
   return deviceForm(formFacts(doc, devIndex, like)).leftovers.map((x) => {
-    const paths = pathsOf(doc, devIndex, x.id);
+    const paths = x.id === 'settings.unfit' ? unfitSettings(doc, devIndex, like || doc.deviceLike(devIndex)) : pathsOf(doc, devIndex, x.id);
     const n = doc.get(paths[0] || dp);
     if (x.id.indexOf('protocols.') === 0) {
       const id = x.id.slice('protocols.'.length);
       return { id: x.id, label: `Routing protocol ${(doc.servicesRegistry().get(id) || { label: id }).label}`, size: '', paths };
     }
+    if (x.id === 'settings.unfit') return { id: x.id, label: x.label, size: `${paths.length} setting${paths.length === 1 ? '' : 's'}`, paths };
     if (x.id === 'ports.settings') {
       const ports = new Set(paths.map((p) => p.slice(0, 4).join('/'))).size;
       return { id: x.id, label: x.label, size: `${ports} port${ports === 1 ? '' : 's'}`, paths };
@@ -131,6 +161,11 @@ export function removeLeftover(doc: ModelDoc, devIndex: number, id: string): boo
   doc.change(`Remove ${x.label}`, () => {
     // (every path is a key of a mapping: removing one moves no other)
     for (const p of x.paths) doc.removeAt(p);
+    // (a category and a settings block that this emptied go too)
+    if (id === 'settings.unfit') for (const p of x.paths) for (const up of [p.slice(0, -1), p.slice(0, -2)]) {
+      const n = doc.get(up);
+      if (n && n.kind === 'map' && !n.entries.size) doc.removeAt(up);
+    }
     const services = doc.get(['devices', devIndex, 'services']);
     if (services && services.kind === 'map' && !services.entries.size) doc.removeAt(['devices', devIndex, 'services']);
   });

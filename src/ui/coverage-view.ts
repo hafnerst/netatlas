@@ -26,7 +26,7 @@ export function renderCoverage(host: CoverageHost): HTMLElement {
   const devs = model.devices.filter((x) => settingsClass(x));
   root.appendChild(el(d, 'p', { class: 'help' }, ['What each device states, per category. Nothing is defaulted: a setting nobody states stays "not stated" (and is listed so in the device configuration export). Choose a cell to see what is missing.']));
   if (!devs.length) {
-    root.appendChild(el(d, 'p', { class: 'help', 'data-cov-empty': '' }, ['No router, switch or firewall in this model holds settings.']));
+    root.appendChild(el(d, 'p', { class: 'help', 'data-cov-empty': '' }, ['No device in this model holds settings (servers and end devices have none).']));
     return root;
   }
   const cats: CategoryId[] = [];
