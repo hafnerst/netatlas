@@ -287,7 +287,7 @@ devices:
       # secure-off-not-stated: nobody states Telnet, HTTP, CDP …
       users: {lockout_attempts: 0, lockout_time: 60}          # setting-no-effect: no lockout, yet a lockout time
       # feature-incomplete: NTP on without a server; server-setting-mismatch: r3 (10.0.31.2) is no syslog collector
-      logging: {ntp: true, syslog_servers: [10.0.31.2]}
+      logging: {ntp: true, syslog_servers: [10.0.31.2, 10.0.99.21]}
       crypto: {fips_mode: true, ssh_kex: [curve25519-sha256]} # fips-algorithms: a key exchange FIPS doesn't approve
     users:
       - {name: netadmin, role: admin, auth: password, secret: "vault:net/netadmin"}

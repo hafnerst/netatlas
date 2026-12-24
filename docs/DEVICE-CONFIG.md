@@ -382,7 +382,7 @@ settings:
     lockout_attempts: 5
     lockout_time: 900
   logging:
-    syslog_servers: [10.1.30.10, 10.1.30.11]
+    syslog_servers: [10.1.30.11, 10.1.30.12]
     config_changes: true
     login_events: true
     syslog_severity: informational
