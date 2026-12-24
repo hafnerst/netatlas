@@ -1,5 +1,5 @@
 // NTP upstreams are addresses (associations, RFC 5905 §9), not devices
-// (analysis/sim/service-relations.ts, protocols.ts exactSides, ntp.ts): the
+// (analysis/implied.ts, protocols.ts exactSides, ntp.ts): the
 // client asks exactly the address configured, a response counts for the
 // association of the address it comes from — never for another address of
 // the same server —, two addresses of one server are two associations, and

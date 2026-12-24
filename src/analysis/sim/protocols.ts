@@ -26,8 +26,8 @@ import { L3Iface, SimDevice, SimAddr, portKey } from '../net';
 import { ParamChange, Resolved, formatValue, ifaceRef, relRef, sourceText } from './params';
 import { L4, Msg, Pkt, SessionStatus, SnoopResult } from './types';
 import { tunnelOuter } from '../trace';
-import { serviceRelations, upstreamOf } from './service-relations';
-import { relationProfile } from '../relation-profile';
+import { serviceRelations } from '../implied';
+import { relationProfile, upstreamOf } from '../relation-profile';
 import { ClientService, managementEnds } from '../service-clients';
 import type { Transport } from './transport';
 
@@ -311,7 +311,7 @@ export class ProtocolSim implements Protocols {
   }
 
   /**
-   * The sides of a relation that asks one exact address (an NTP upstream, service-relations.ts): the server is
+   * The sides of a relation that asks one exact address (an NTP upstream, implied.ts): the server is
    * that address on the interface that has it; the client sends from its address of the same family on a network
    * it shares with that address, else from the one it would use towards the server (pairSides, the same family).
    * Never another address of the server. Null: not such a relation (or the address is gone from the server).
@@ -384,7 +384,7 @@ export class ProtocolSim implements Protocols {
 
   /** Build the sessions of every relation (each pair, each side). */
   build(): void {
-    // the model's relations, then the exchanges its services imply (service-relations.ts: not drawn, not in the model)
+    // the model's relations, then the exchanges its services imply (implied.ts: not drawn, not in the model)
     const owner = (client: string, address: string): string | null => {
       const a = parseAddress(address);
       return a ? this.e.ownerSeenFrom(client, '', a as IpAddr) : null;
