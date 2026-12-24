@@ -38,7 +38,7 @@
 import { carries as portCarries, endPortVlans, ingressVlan, portVlansText } from './net';
 import { partsOf, passiveText } from '../model/cable-parts';
 import { deviceRoutingRole, isLayer2Switch, capabilities } from '../model/capabilities';
-import { IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
+import { addrKey, IpAddr, IpPrefix, parseAddress, parsePrefix } from '../model/ip';
 import { lookupProtocol, protocolBase } from '../model/protocols';
 import { Interface, Link, LinkEnd, Model, Relation, deviceInterfaces, ifaceKey, Device } from '../model/types';
 import { endL2, interfaceVlanPorts, interfaceVlans, isBridgePort, associationOf, subinterfaceParent } from '../model/derive';
@@ -162,6 +162,8 @@ export interface Hop {
   /** which of them this path takes (0: the first) */
   branch: number;
   notes: string[];
+  /** the way to the next hop is not drawn: the interface without a cable ("gw:mgmt0"), and the note that says so (also in `notes`) */
+  undrawn?: { iface: string; text: string };
   /** why this hop forwards as it does: the decision data the tracer used ("Why this hop?") */
   why?: HopWhy;
 }
@@ -739,6 +741,7 @@ function step(w: Walk, at: At, hop: Hop, h: DecisionHop, before: Hop[], seen: Se
     }
     if (seg.kind === 'uncabled') {
       hop.notes.push(seg.detail);
+      hop.undrawn = { iface: seg.iface, text: seg.detail };
       why.l2 = seg.detail;
     } else {
       hop.links = seg.links;
@@ -903,8 +906,30 @@ interface Holder {
   address: string;
 }
 
+const HOLDERS = new WeakMap<Model, Map<string, Holder[]>>();
+
+/** Every configured address and the interfaces that have it, built once per model (sorted by device and interface). */
+function holderIndex(model: Model): Map<string, Holder[]> {
+  let ix = HOLDERS.get(model);
+  if (ix) return ix;
+  ix = new Map();
+  for (const d of model.devices)
+    for (const c of connectedOf(model, d.id)) {
+      const k = addrKey(c.addr);
+      const l = ix.get(k);
+      const h: Holder = { device: d.id, iface: c.iface, vrf: c.vrf, address: formatAddr(c.addr) };
+      if (l) l.push(h);
+      else ix.set(k, [h]);
+    }
+  for (const l of ix.values()) l.sort((x, y) => cmpStr(x.device, y.device) || cmpStr(x.iface, y.iface));
+  HOLDERS.set(model, ix);
+  return ix;
+}
+
 /** The interfaces that have an address (and are up), other than on `except`; sorted by device and interface. */
 function holders(model: Model, a: IpAddr, ctx: RoutingCtx, except: string | null): Holder[] {
+  // (without leased addresses the configured ones are all there are: no walk over every device per question)
+  if (!ctx.leases) return (holderIndex(model).get(addrKey(a)) || []).filter((h) => h.device !== except && up(ctx, h.device, h.iface)).map((h) => ({ ...h }));
   const out: Holder[] = [];
   for (const d of model.devices) {
     if (d.id === except) continue;
@@ -1081,7 +1106,7 @@ interface L2State {
 /** A frame on a cable: untagged (null) or with its 802.1Q tag; undefined: not known, and then not checked. */
 type Wire = number | null | undefined;
 
-type Segment = ({ kind: 'ok'; links: string[]; devices: string[] } | { kind: 'uncabled'; detail: string } | { kind: 'none'; detail: string; denied?: boolean; at?: string }) & { virtual?: string[]; notes?: string[] };
+type Segment = ({ kind: 'ok'; links: string[]; devices: string[] } | { kind: 'uncabled'; detail: string; iface: string } | { kind: 'none'; detail: string; denied?: boolean; at?: string }) & { virtual?: string[]; notes?: string[] };
 
 /**
  * May a frame cross a Layer 2 device from one of its ports to another? Its
@@ -1197,7 +1222,7 @@ function cabled(
   }
   if (!startLinks.length || !anyAtB) {
     const side = !startLinks.length ? `${a.device}:${a.iface}` : `${b.device}:${b.iface}`;
-    return { kind: 'uncabled', detail: `${side} has no cable in the model: the way between ${a.device} and ${b.device} is not drawn` };
+    return { kind: 'uncabled', iface: side, detail: `${side} has no cable in the model: the way between ${a.device} and ${b.device} is not drawn` };
   }
   const linkUp = (l: Link): boolean => (!ctx.linkUp || ctx.linkUp(l.id)) && endUp(ctx, l.a) && endUp(ctx, l.b);
   // the frame as each cable carries it, by the port rules the simulation uses (net.ts carries, ingressVlan): a device
