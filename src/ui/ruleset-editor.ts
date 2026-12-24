@@ -22,7 +22,7 @@ import { ImportedTable } from '../model/ruleset-sheets';
 import { planRulesetImport } from '../model/ruleset-import-plan';
 import { renderReview } from './ruleset-review';
 import { ICMP_TYPES, IPV6_HEADERS, IPV6_ROUTING_TYPES, icmpCodesOf, icmpNumber } from '../model/icmp-types';
-import { ACTIONS, LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
+import { LEGEND_EXAMPLES, RulesetDeviceCtx, RulesetRow, applies, asciiUpper, parseEnum, P_TYPES } from '../model/ruleset';
 import type { FilterGroup } from '../model/net-policy';
 import { natHostDefaults, newRuleCells, placesFromGroup } from '../model/rule-suggest';
 import { valueHelp } from '../model/ruleset-values';
@@ -228,8 +228,6 @@ class RulesetEditor {
     if (!text.trim() || (col !== 'filter-group' && col !== 'nat-type')) return [];
     const next = asRulesetRow(row.id, { ...row.cells, [col]: text.trim() });
     const more: { [c: string]: string | undefined } = col === 'nat-type' ? natHostDefaults(next) : { ...placesFromGroup(this.h.groups || [], next) };
-    // (the egress of a redirect is the port it sends to, not the way out)
-    if (col === 'filter-group' && parseEnum(ACTIONS, cellOf(row, 'action')) === 'DENY_REDIRECT') delete more.egress;
     return Object.keys(more).filter((c) => more[c]).map((c) => ({ col: c, value: more[c] as string }));
   }
 

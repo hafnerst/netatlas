@@ -212,3 +212,18 @@ test('ModelDoc.replaceRows: a whole list in ONE undo step with its label; rowsAt
   doc.replaceRows(path, [], 'none');
   assert.equal(doc.get(path), undefined);
 });
+
+test('several changes as one step: one undo takes them all back; a run that changes nothing leaves no step', () => {
+  const d = new D.Draft(C.MATRIX_SPEC, rows(2));
+  d.asOneStep(() => {
+    d.applyUpdates([{ id: 'cm-1', col: 'filter-group', value: 'g' }], []);
+    d.applyUpdates([{ id: 'cm-1', col: 'ingress', value: 'lan' }], []);
+  });
+  assert.equal(d.rows[0].cells['filter-group'], 'g');
+  assert.equal(d.rows[0].cells.ingress, 'lan');
+  d.undo();
+  assert.deepEqual(d.rows[0].cells, rows(1)[0].cells);
+  assert.equal(d.canUndo, false);
+  assert.equal(d.asOneStep(() => 7), 7);
+  assert.equal(d.canUndo, false);
+});
