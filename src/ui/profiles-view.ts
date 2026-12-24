@@ -7,7 +7,7 @@
  */
 import type { ApplyChange } from '../editor/settings-doc';
 import { STARTER_PROFILES } from '../model/starter-profiles';
-import { SettingDef, SettingsProfile, SettingValue, SettingsClass, catalogSetting, settingOf, settingsClass, valueText } from '../model/settings-catalog';
+import { SettingDef, SettingsProfile, SettingValue, SettingsClass, catalogSetting, portHoldsSettings, settingOf, settingsClass, valueText } from '../model/settings-catalog';
 import type { Model } from '../model/types';
 import { el } from './dom';
 import { renderConfigCard } from './settings-card';
@@ -45,13 +45,13 @@ interface ViewState {
 
 const KIND_WORD: { [k in Kind]: string } = { config: 'Device profiles', port: 'Port profiles' };
 
-/** Every target a profile can be applied to: devices that hold settings, or their ports as "device:port". */
+/** Every target a profile can be applied to: devices that hold settings, or their ports that may (an IDS/IPS's management interfaces only) as "device:port". */
 export function applyTargets(model: Model, kind: Kind): Array<{ group: string; id: string; label: string }> {
   const out: Array<{ group: string; id: string; label: string }> = [];
   for (const d of model.devices) {
     if (!settingsClass(d)) continue;
     if (kind === 'config') out.push({ group: '', id: d.id, label: d.label ? `${d.id} (${d.label})` : d.id });
-    else for (const i of d.interfaces) out.push({ group: d.id, id: `${d.id}:${i.id}`, label: i.id });
+    else for (const i of d.interfaces) if (portHoldsSettings(d, i.id)) out.push({ group: d.id, id: `${d.id}:${i.id}`, label: i.id });
   }
   return out;
 }

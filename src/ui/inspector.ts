@@ -81,7 +81,7 @@ import { suggestDhcpGateway, suggestManagementInterface, suggestManagementVrf } 
 import { vpnFill } from '../analysis/vpn-fill';
 import { BINDING_MAX, bindingNote, bindingSuggestions, matchingSuggestions } from './binding-note';
 import { GroupKind, LOCAL_KINDS } from '../model/net-policy';
-import { effectiveSettings, settingOf, settingsClass, valueText } from '../model/settings-catalog';
+import { effectiveSettings, portHoldsSettings, settingOf, settingsClass, valueText } from '../model/settings-catalog';
 /** how many of the model's links an empty link field offers at most */
 const DOC_SUGGESTIONS = 8;
 
@@ -2262,7 +2262,8 @@ export class Editor {
   private configGroup(d: Device, port?: string): HTMLElement | null {
     const model = this.doc.result.model;
     const cls = settingsClass(d);
-    if (!model || !cls) return null;
+    // (a port that may hold none, such as an IDS/IPS's data port, has no card)
+    if (!model || !cls || (port && !portHoldsSettings(d, port))) return null;
     const key = port ? `${d.id}:${port}` : d.id;
     const state: CardState = this.cfgStates.get(key) || { search: '' };
     this.cfgStates.set(key, state);
@@ -2349,7 +2350,8 @@ export class Editor {
       vlans.push({ id: v, name: n ? (n.label && n.label !== n.id ? `${n.label} (${n.id})` : n.id) : '' });
     }
     const target = (p: string): string => `${dev.id}:${p}`;
-    const profiles = settingsClass(dev) ? model.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [];
+    const holds = (p: string): boolean => portHoldsSettings(now(), p);
+    const profiles = dev.interfaces.some((i) => holds(i.id)) ? model.portProfiles.map((x) => ({ id: x.id, label: x.label })) : [];
     const preview = (ports: string[], op: PortsOp): PortsPreview => {
       if (op.kind !== 'profile') {
         const g = groupPortPlan(planPortEdit(now(), ports, op as BulkOp));
@@ -2358,7 +2360,8 @@ export class Editor {
       // a profile: the ports that get the same settings from it, together
       const by = new Map<string, string[]>();
       const had: string[] = [];
-      for (const c of this.doc.applyProfilePreview('port', op.id, ports.map(target))) {
+      const none = ports.filter((p) => !holds(p));
+      for (const c of this.doc.applyProfilePreview('port', op.id, ports.filter(holds).map(target))) {
         const port = c.target.slice(dev.id.length + 1);
         const what = c.changes.map((x) => `${x.id}: ${x.from ? valueText(x.from.value) : 'not stated'} → ${x.to ? valueText(x.to.value) : 'not stated'}`);
         const text = what.length ? what.slice(0, 6).join('; ') + (what.length > 6 ? `; and ${what.length - 6} more` : '') : 'no value in effect changes';
@@ -2367,7 +2370,10 @@ export class Editor {
       }
       return {
         changes: Array.from(by, ([text, ps]) => `${plural(ps.length, 'port')}: ${op.id} added; ${text} (${portNames(ps)})`),
-        left: had.length ? [`${plural(had.length, 'port')} left alone: ${op.id} is already there (${portNames(had)})`] : [],
+        left: [
+          ...(had.length ? [`${plural(had.length, 'port')} left alone: ${op.id} is already there (${portNames(had)})`] : []),
+          ...(none.length ? [`${plural(none.length, 'port')} left alone: only management interfaces hold settings here (${portNames(none)})`] : []),
+        ],
       };
     };
     return renderPortsPanel({
@@ -2380,7 +2386,7 @@ export class Editor {
       preview,
       apply: (ports, op) => (this.host.guarded || ((run: () => void): void => run()))(() => {
         let n: number;
-        if (op.kind === 'profile') n = this.doc.applyProfile('port', op.id, ports.map(target));
+        if (op.kind === 'profile') n = this.doc.applyProfile('port', op.id, ports.filter(holds).map(target));
         else {
           const rows = planPortEdit(now(), ports, op as BulkOp);
           n = rows.filter((r) => r.write).length;
